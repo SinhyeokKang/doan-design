@@ -1,0 +1,48 @@
+# subagent-progress — orch
+
+- 원본: [spec](spec.md) · [design](design.md) · [tasks](tasks.md)
+- chain: [chain-261128-1](../chain-261128-1/chain.md) 링크 2(병렬 그룹)
+- 시작 hash: `7ffe758fa`(canvas-message PR #430 머지 뒤 develop)
+- 통합 브랜치: `feat/subagent-progress`(lead가 만들었다). 끝은 push + develop 대상 PR이고, 머지는 lead가 한다.
+- 컨덕터: Claude Code(Opus). lead 터미널 `term_5c6f3df9-e154-40fd-8bed-93db4aac80a1`.
+
+## 모델 계열 넘기
+
+- 근거: chain 파일 '상시 권한'(링크 2의 모든 작업에 Codex 허락).
+- 시작 때 Codex 주간 사용량: 16% 사용(`~/.codex` 최신 rollout `window_minutes: 10080`, 2026-11-28 10:45).
+- 실제로 쓴 범위: 리뷰 워커 R-A·R-B·R-C(Codex Astra). 구현 배치는 Claude다. 바뀌면 여기에 적는다.
+
+## 결정 기록
+
+- 컨덕터 판단 — PoC 원본 기록(`.scratch/subagent-progress/`)이 어느 체크아웃에도 없다(지운 worktree에 있었던 것으로 보인다). T1의 fixture 커밋도 되지 않았다. 그래서 배치 P가 설치된 Claude Code 2.1.332와 Codex 0.172.0으로 fixture를 다시 잡는다. 최소 버전(2.1.284, 0.158.0) 바이너리도 없으므로, 2.1.284의 순서(빈 레벨 신호가 마지막 알림보다 먼저 옴)는 design 'PoC 결과'를 근거로 손으로 만든 표 테스트로 덮고 fixture README에 그렇게 적는다.
+- 컨덕터 판단 — 진행 push의 main↔renderer 계약(이벤트 타입, push 타입, preload listener, 프로토타입 창 라우팅)을 배치 A가 먼저 정한다. B(main 배선)와 C(renderer)가 같은 파일을 두고 기다리지 않게 하기 위해서다.
+- 컨덕터 판단 — 보고 턴이 열리지 않을 때 입력을 닫는 상한 값은 B가 PoC 관찰값(알림→`init` 최대 123 ms)을 보고 정하고 handoff에 근거를 적는다(design '입력을 열어 두는 범위').
+- 컨덕터 판단 — CLI 출력, 가이드, `doan check`, 스킬 stub을 바꾸지 않으므로 `/agent-eval` 조건에 걸리지 않는다(AGENTS.md 'Workflow').
+- 사용자에게 물을 열린 질문은 없다: 드래프트 결정과 T1·T1b 뒤 사용자 결정이 design.md에 있다.
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
+|---|---|---|---|---|---|---|
+| P | T1 잔여: fixture 다시 잡기 | `app/src/main/conversation/fixtures/claude-tasks.json`, `codex-subagent.json`, `fixtures/README.md`. probe는 `.scratch/subagent-progress/` | 없음 | Claude Opus medium — 실제 로그인 사본을 다루고 경우를 맞춰야 하지만 코드 판단은 적다 | fixture가 design 'PoC 결과'의 순서·필드와 맞음, 임시 홈·사본·Keychain 항목 삭제 확인 | 대기 |
+| A | T3 main 쪽 순수 함수와 계약 | `conversation/types.ts`, `store.ts`, `seenEvents.ts`, 새 `conversation/tasks.ts`(Claude·Codex 리듀서), `transport.ts`(Agent `callId`), `preload/index.ts`, `preload/prototype.ts`, `main/prototype/conversationScope.ts`와 각 테스트 | 없음 | Claude Opus high — 리듀서 경계 사례가 많고 B·C가 이 계약 위에 선다 | red→green, `npm --prefix app test`, `typecheck` | 대기 |
+| B | T4 main 배선(보고 턴, 열어 둔 입력, `task.done` 쓰기, 진행 push, Codex) | `conversation/runners.ts`, `service.ts`, `dispatcher.ts`, `main/index.ts`와 각 테스트 | A, P | Claude Opus high — 프로세스 수명과 큐·steer가 얽힌 동시성 | `npm --prefix app test`(기존 백그라운드 테스트 포함), `typecheck`, `lint` | 대기 |
+| C | T3 renderer 쪽 + T5 UI | `renderer/threadItems.ts`, `turnStatus.ts`, `conversationStore.ts`, `ConversationThread.tsx`, `styles.css`(작업 행·작업 인디케이터 구역), renderer 테스트 | A | Claude Opus high — 큰 컴포넌트, memo·rerender 가정, 접근성 | `npm --prefix app test`, `typecheck`, `lint` | 대기 |
+| D | T6 `/design-sync` | C의 renderer 파일, `docs/design/conversation.md`, `.scratch/design-sync/` | B, C 통합 | Claude Opus high(C 워커의 후속 Task) — 드래프트 측정과 수정 | measure 값이 드래프트와 맞음, 기록 | 대기 |
+| E | T6 `/runtime-test`(실제 Claude Code, Codex) | 코드 수정 없음, `.scratch/` | D 통합 | Claude Opus medium — 보고만, 시나리오 진행 | tasks T6의 장면 스크린샷 | 대기 |
+| R-A·R-B·R-C | 각 배치 `/code-review` | 보고만 | 해당 배치 | Codex Astra: A·C medium, B high(동시성) — 다른 계열의 독립 리뷰 | 🔴 0 | 대기 |
+| T7 | `/verify` | — | 전체 통합 | 컨덕터 | verify 통과 | 대기 |
+| T8 | 승격과 정리 | `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/BACKLOG.md`, feature 디렉터리 삭제 | T7 | 컨덕터(문서 커밋) | tasks T8의 grep | 대기 |
+| T9 | 후행 기능 시작 | — | 머지 뒤 | lead 몫 | — | 해당 없음 |
+
+## 겹침과 순서
+
+- 1단계 병렬: P, A(파일이 겹치지 않는다).
+- 2단계 병렬: A·P 통합 뒤 B와 C. B는 main, C는 renderer만 바꾼다. 계약 파일(`types.ts`, preload, `conversationScope.ts`)은 A 뒤에 바꿔야 하면 B가 맡고 C는 그 결과를 받는다.
+- 3단계: D(B·C 통합 뒤), 그다음 E. E와 D의 GUI probe는 다른 링크 2 컨덕터와 Orca 메일로 시간을 맞춘다.
+- 다른 링크 2와의 겹침: `app/src/renderer/styles.css`(구역이 다름). 나중에 머지되는 쪽이 `origin/develop`을 받는다.
+- 실기 probe 알림 대상(lead 메일): board-motion-guide `term_dab6eb10-eda9-4698-a45c-0911b415a773`, canvas-thumbnail-frame `term_4e90d3c8-44a4-4f0e-ab47-2aa43e8aeb2e`, preset-drawer-layout `term_3095893f-b706-450e-bb37-a9bdfb08165c`. probe 시작 전에 알린다. 격리된 Playwright 실행은 겹쳐도 되지만 OS 포커스나 네이티브 입력을 쓰는 것은 겹치면 안 된다. board-motion-guide의 `/agent-eval`도 실제 에이전트를 띄운다.
+
+## 리뷰·검증 기록
+
+(진행하며 적는다)
