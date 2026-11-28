@@ -52,8 +52,8 @@
 |---|---|---|---|---|
 | canvas-message | 컨덕터 Claude · `canvas-message-orch`(`feat/canvas-message`, 지움) | 2026-11-28, 0ef551850 | PR #430, 7ffe758fa | 머지 |
 | subagent-progress | 컨덕터 Claude · `subagent-progress-orch`(`feat/subagent-progress`) | 2026-11-28, 7ffe758fa | — | 진행 |
-| board-motion-guide (링크 2 병렬) | 컨덕터 Claude · `board-motion-guide-orch`(`feat/board-motion-guide`) | 2026-11-28, 7ffe758fa | — | 진행 |
-| canvas-thumbnail-frame (링크 2 병렬) | 컨덕터 Claude · `canvas-thumbnail-frame-orch`(`feat/canvas-thumbnail-frame`) | 2026-11-28, 7ffe758fa | PR #432, 6c829dfd0 | 머지 |
+| board-motion-guide (링크 2 병렬) | 컨덕터 Claude · `board-motion-guide-orch`(`feat/board-motion-guide`, 지움) | 2026-11-28, 7ffe758fa | PR #434, b1cac1cd4 | 머지 |
+| canvas-thumbnail-frame (링크 2 병렬) | 컨덕터 Claude · `canvas-thumbnail-frame-orch`(`feat/canvas-thumbnail-frame`, 지움) | 2026-11-28, 7ffe758fa | PR #432, 6c829dfd0 | 머지 |
 | preset-drawer-layout (링크 2 병렬) | 컨덕터 Claude · `preset-drawer-layout-orch`(`feat/preset-drawer-layout`, 지움) | 2026-11-28, 7ffe758fa | PR #431, 1aad558f6 | 머지 |
 
 ## 인계 기록
@@ -64,3 +64,4 @@
 - 2026-11-28 lead: 사용자가 링크 2의 모든 작업에 Codex 사용을 허락했다("링크 2의 모든 작업은 Codex 사용 허가.").
 - 2026-11-28 lead: canvas-message가 PR #430으로 머지됐다(7ffe758fa). 미검증 항목은 PR 본문 'Not verified'와 BACKLOG에 있고, subagent-progress가 알아야 할 것은 PR 본문 'For the next link'에 있다(브리프에 가리켰다). 링크 2의 컨덕터 넷을 함께 시작했다. 겹침은 `styles.css`뿐이라 GUI probe는 컨덕터끼리 메일로 조율하게 했다.
 - 2026-11-29 lead: preset-drawer-layout(PR #431, 1aad558f6)과 canvas-thumbnail-frame(PR #432, 6c829dfd0)이 머지됐다. 미검증 항목은 각 PR 본문과 BACKLOG('Preset drawer', 썸네일)에 있다. canvas-thumbnail-frame에서 사용자가 캡처 높이 상한을 16:10으로 정했다(PRODUCT·ARCHITECTURE에 반영됨). 남은 둘(subagent-progress, board-motion-guide)에 develop 머지를 알렸다.
+- 2026-11-29 lead: board-motion-guide가 PR #434로 머지됐다(b1cac1cd4). W15 Claude partial ×3(평이한 문장의 열기 제안, rubric은 뒤에 고쳐졌지만 다시 판정하지 않음), U-050 open, 보드 `:hover`는 Select에서만 확인. 링크 2에서 subagent-progress만 남았다.
