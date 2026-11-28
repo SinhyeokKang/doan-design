@@ -88,6 +88,8 @@ export class ConversationStore {
   // task id, which times a record that has no duration (a command's, Codex's) up to the record; this run only.
   private taskSets = new Map<string, TasksSignal>();
   private starts = new Map<string, ReadonlyMap<string, number>>();
+  // A read again asked while the first read or a retry was out, run once that answers (reread).
+  private following = new Map<string, () => boolean>();
   // Every list read drops the ones the list moved past, so a same-reset retry is read again; only the read holding the
   // current token may apply its answer.
   private schedules = new Map<string, { root: string; schedule: string; token: number }>();
@@ -318,6 +320,7 @@ export class ConversationStore {
     this.stages.delete(conversationId);
     this.taskSets.delete(conversationId);
     this.starts.delete(conversationId);
+    this.following.delete(conversationId);
     this.queues.delete(conversationId);
     this.sends.delete(conversationId);
     this.queueMarks.delete(conversationId);
@@ -486,34 +489,41 @@ export class ConversationStore {
   // A thread main sent no pushes for meanwhile (the prototype window's, while another canvas played) is read again; the
   // reply merges by seq and its task set by rev. current: whether the reply still applies when it comes (a newer play
   // reads again itself). A failed read again keeps the thread as it was.
+  // A first read or a retry still out was asked before this play, so its answer may predate it: this read follows it.
   reread(conversationId: string, current: () => boolean = () => true): void {
     const read = this.threads.get(conversationId)?.read;
     if (read === "ready" || read === "error") this.readThread(conversationId, current);
+    else if (read === "loading" || read === "retrying") this.following.set(conversationId, current);
   }
   private readThread(conversationId: string, current: () => boolean = () => true): void {
     void this.calls.readConversation({ conversationId }).catch(() => ({ error: "unknown" })).then(reply => {
-      const thread = this.threads.get(conversationId);
-      if (!thread || !current()) return;
-      if ("error" in reply) {
-        if (thread.read === "ready") return;
-        this.threads.set(conversationId, { ...thread, read: "error", failures: thread.read === "retrying" ? (thread.failures ?? 0) + 1 : 0 });
-        this.host.changed();
-        return;
-      }
-      // Declared required, but the reply crosses IPC and a partial one is tolerated.
-      const tolerated: { lastSeq?: number; commands?: typeof reply.commands; tasks?: TasksSignal } = reply;
-      const events = mergeEvents(reply.events, thread.events, conversationId);
-      // A read again only moves the mark on: what came while away is history, and a slower earlier reply never turns
-      // later events back into news.
-      const lastSeq = tolerated.lastSeq ?? events.at(-1)?.seq ?? 0;
-      this.threads.set(conversationId, { events, read: "ready", liveAfter: thread.read === "ready" ? Math.max(thread.liveAfter, lastSeq) : lastSeq });
-      if (tolerated.commands) this.addBoundaries(conversationId, tolerated.commands.boundaries);
-      // After the set: stage() reads the current turn from the merged history.
-      if (reply.stage) this.stage(reply.stage);
-      if (tolerated.tasks) this.tasks(tolerated.tasks);
-      this.tell(conversationId, "read");
-      this.host.changed();
+      this.applyRead(conversationId, current, reply);
+      const next = this.following.get(conversationId), read = this.threads.get(conversationId)?.read;
+      if (next && read !== "loading" && read !== "retrying") { this.following.delete(conversationId); this.reread(conversationId, next); }
     });
+  }
+  private applyRead(conversationId: string, current: () => boolean, reply: Awaited<ReturnType<StoreCalls["readConversation"]>> | { error: string }): void {
+    const thread = this.threads.get(conversationId);
+    if (!thread || !current()) return;
+    if ("error" in reply) {
+      if (thread.read === "ready") return;
+      this.threads.set(conversationId, { ...thread, read: "error", failures: thread.read === "retrying" ? (thread.failures ?? 0) + 1 : 0 });
+      this.host.changed();
+      return;
+    }
+    // Declared required, but the reply crosses IPC and a partial one is tolerated.
+    const tolerated: { lastSeq?: number; commands?: typeof reply.commands; tasks?: TasksSignal } = reply;
+    const events = mergeEvents(reply.events, thread.events, conversationId);
+    // A read again only moves the mark on: what came while away is history, and a slower earlier reply never turns
+    // later events back into news.
+    const lastSeq = tolerated.lastSeq ?? events.at(-1)?.seq ?? 0;
+    this.threads.set(conversationId, { events, read: "ready", liveAfter: thread.read === "ready" ? Math.max(thread.liveAfter, lastSeq) : lastSeq });
+    if (tolerated.commands) this.addBoundaries(conversationId, tolerated.commands.boundaries);
+    // After the set: stage() reads the current turn from the merged history.
+    if (reply.stage) this.stage(reply.stage);
+    if (tolerated.tasks) this.tasks(tolerated.tasks);
+    this.tell(conversationId, "read");
+    this.host.changed();
   }
   private tell(conversationId: string, change: "read" | "event"): void {
     for (const listener of this.listeners) listener(conversationId, change);
