@@ -50,15 +50,15 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 }
 type Line = Record<string, unknown> & { at: number };
 const seen = (root: string): Line[] => existsSync(join(root, "seen")) ? readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Line) : [];
-type Run = { runner: Awaited<ReturnType<typeof openRunner>>; events: EventPayload[]; reports: TaskReport[]; reported: string[][]; exited: ReturnType<typeof vi.fn>; root: string };
+type Run = { runner: Awaited<ReturnType<typeof openRunner>>; events: EventPayload[]; reports: TaskReport[]; reported: string[][]; exited: ReturnType<typeof vi.fn>; background: ReturnType<typeof vi.fn>; root: string };
 // reportTurn answers report-1, report-2, … unless take says no.
 async function run(frames: Frame[], body: (h: Run) => Promise<void>, take = true) {
   const root = mkdtempSync(join(tmpdir(), "doan-tasks-claude-")), command = fakeClaude(root, frames);
-  const events: EventPayload[] = [], reports: TaskReport[] = [], reported: string[][] = [], exited = vi.fn();
+  const events: EventPayload[] = [], reports: TaskReport[] = [], reported: string[][] = [], exited = vi.fn(), background = vi.fn();
   const input = { command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root },
-    tasks: (report: TaskReport) => reports.push(report), reportTurn: (ids: string[]) => { reported.push(ids); return take ? `report-${reported.length}` : undefined; } };
+    backgroundChanged: background, tasks: (report: TaskReport) => reports.push(report), reportTurn: (ids: string[]) => { reported.push(ids); return take ? `report-${reported.length}` : undefined; } };
   const runner = await openRunner(input as Parameters<typeof openRunner>[0], e => events.push(e), exited, () => {});
-  try { await body({ runner, events, reports, reported, exited, root }); }
+  try { await body({ runner, events, reports, reported, exited, background, root }); }
   finally { await runner.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 5000 }); rmSync(root, { recursive: true, force: true }); }
 }
 const terminals = (events: EventPayload[]) => events.filter(e => e.type === "turn.done" || e.type === "turn.failed" || e.type === "interrupted");
@@ -99,11 +99,13 @@ describe("a report turn after a done turn's background work", () => {
     });
   }, 15000);
   it("opens one report turn per finished top-level task, each named by the task that opened it", async () => {
-    await run(fixture("parallel-background"), async ({ runner, reports, reported, exited }) => {
+    await run(fixture("parallel-background"), async ({ runner, reports, reported, exited, background }) => {
       const sending = runner.send("run both", "turn-1").catch(() => {});
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 4000 });
       await sending;
       expect(reported).toEqual([["btask0084"], ["btask0083"]]);
+      // The line goes with the latest done turn that leaves work running: the person's, then the first report turn.
+      expect(background.mock.calls.filter(call => call[0] === true)).toEqual([[true, "turn-1"], [true, "report-1"]]);
       expect(done(reports).map(d => [d.turnId, d.event.taskId])).toEqual([["turn-1", "btask0084"], ["turn-1", "btask0083"]]);
     });
   }, 15000);
@@ -118,7 +120,7 @@ describe("a report turn after a done turn's background work", () => {
     });
   }, 15000);
   it("takes a send while the command runs as a new turn of the same process, and the task keeps the turn that started it", async () => {
-    await run(fixture("send-while-background"), async ({ runner, events, reports, reported, exited, root }) => {
+    await run(fixture("send-while-background"), async ({ runner, events, reports, reported, exited, background, root }) => {
       const first = runner.send("start it", "turn-1").catch(() => {});
       await vi.waitFor(() => expect(terminals(events)).toHaveLength(1), { timeout: 3000 });
       expect(runner.holdInput!()).toBe(true);
@@ -128,6 +130,7 @@ describe("a report turn after a done turn's background work", () => {
       expect(seen(root).filter(line => line.read)).toHaveLength(2);
       expect(done(reports)).toEqual([{ turnId: "turn-1", event: expect.objectContaining({ taskId: "btask0125", status: "completed" }) }]);
       expect(reported).toEqual([["btask0125"]]);
+      expect(background.mock.calls.filter(call => call[0] === true)).toEqual([[true, "turn-1"], [true, "turn-2"]]);
       expect(seen(root).some(line => line.signal)).toBe(false);
     });
   }, 15000);

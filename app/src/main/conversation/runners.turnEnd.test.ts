@@ -229,7 +229,7 @@ describe("background work that ignores SIGTERM", () => {
     let task = 0;
     const alive = () => { try { process.kill(-task, 0); return true; } catch { return false; } };
     try {
-      await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000", FAKE_STUBBORN: pidFile }, async ({ runner, exited, background, root }) => {
+      await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000", FAKE_STUBBORN: pidFile }, async ({ runner, exited, background }) => {
         const sending = runner.send("start a dev server", "turn-1").catch(() => {});
         await vi.waitFor(() => expect(background).toHaveBeenCalledWith(true, "turn-1"));
         await vi.waitFor(() => { task = Number(readFileSync(pidFile, "utf8")); expect(task).toBeGreaterThan(0); });

@@ -80,6 +80,7 @@ const mocks = await vi.hoisted(async () => {
     workEnded: undefined as ((id: string) => void) | undefined,
     // The callback main gave the service for a running turn's stage.
     stageConversation: undefined as ((signal: unknown) => void) | undefined,
+    tasksConversation: undefined as ((signal: unknown) => void) | undefined,
     // The conversation service main created, so a test can pin what main asks it.
     conversationService: undefined as { list(root: string): unknown[] } | undefined,
     preferences: { read: vi.fn(), current: vi.fn(), update: vi.fn(), buddyKey: vi.fn() },
@@ -167,7 +168,7 @@ vi.mock("./conversation/drafts", async (importOriginal) => {
 vi.mock("./conversation/service", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./conversation/service")>();
   return { ...actual, ConversationService: class extends actual.ConversationService {
-    constructor(...args: ConstructorParameters<typeof actual.ConversationService>) { super(...args); mocks.publishConversation = args[3] as never; mocks.deletedConversation = args[9] as never; mocks.workEnded = args[10] as never; mocks.stageConversation = args[12] as never; mocks.conversationService = this; }
+    constructor(...args: ConstructorParameters<typeof actual.ConversationService>) { super(...args); mocks.publishConversation = args[3] as never; mocks.deletedConversation = args[9] as never; mocks.workEnded = args[10] as never; mocks.stageConversation = args[12] as never; mocks.tasksConversation = args[14] as never; mocks.conversationService = this; }
   } };
 });
 vi.mock("./starPromptStore", () => ({ createStarPrompt: mocks.createStarPrompt }));
@@ -2906,6 +2907,14 @@ describe("settings page", () => {
       window().webContents.send.mockClear();
       mocks.stageConversation!(signal);
       expect(window().webContents.send.mock.calls).toEqual([["conversation:stage", signal]]);
+      expect(mocks.Notification.instances).toEqual([]);
+    });
+
+    test("a conversation's task set reaches the main window on its own channel, with no notification and not as an event", () => {
+      const signal = { conversationId: "c1", rev: 1, tasks: [{ taskId: "a1", description: "Read", kind: "agent", startedAt: 1, backgrounded: true, turnId: "t1" }] };
+      window().webContents.send.mockClear();
+      mocks.tasksConversation!(signal);
+      expect(window().webContents.send.mock.calls).toEqual([["conversation:tasks", signal]]);
       expect(mocks.Notification.instances).toEqual([]);
     });
 

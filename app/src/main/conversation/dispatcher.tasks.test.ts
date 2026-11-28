@@ -17,7 +17,7 @@ function dispatcher() {
 }
 const notifications = (until = frames.length) => frames.slice(0, until).filter(f => typeof f.method === "string");
 const spawned = frames.findIndex(f => f.method === "item/started" && (f.params!.item as { type?: string; kind?: string }).kind === "started") + 1;
-const turnEnd = frames.findLastIndex(f => f.method === "turn/completed");
+const turnEnd = frames.map(f => f.method).lastIndexOf("turn/completed");
 
 describe("Codex subagent tasks", () => {
   it("shows a row once the subagent starts, then records it completed under the Doan turn", () => {

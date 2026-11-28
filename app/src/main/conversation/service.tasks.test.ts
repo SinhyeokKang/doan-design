@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,14 +13,14 @@ import type { TaskEnded } from "./tasks";
 const paths: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 type Hooks = Parameters<OpenRunner>[0];
-type Fake = Runner & { holdInput: ReturnType<typeof vi.fn>; releaseInput: ReturnType<typeof vi.fn>; endAfterTurn: ReturnType<typeof vi.fn> };
+type Fake = Runner & { holdInput: Mock<() => boolean>; releaseInput: Mock<() => void>; endAfterTurn: Mock<() => "term">; send: Mock<Runner["send"]> };
 type Run = { input: Hooks; emit: (event: EventPayload) => void; exited: () => void; runner: Fake };
 function harness() {
   const dir = mkdtempSync(join(tmpdir(), "doan-tasks-")); paths.push(dir);
   const store = new ConversationStore(dir), runs: Run[] = [], signals: TasksSignal[] = [];
   const open = vi.fn<OpenRunner>(async (input, emit, exited) => {
-    const runner: Fake = { sessionId: input.sessionId ?? `s${runs.length + 1}`, send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}),
-      endAfterTurn: vi.fn(() => "term" as const), holdInput: vi.fn(() => false), releaseInput: vi.fn() };
+    const runner: Fake = { sessionId: input.sessionId ?? `s${runs.length + 1}`, send: vi.fn<Runner["send"]>(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}),
+      endAfterTurn: vi.fn(() => "term" as const), holdInput: vi.fn(() => false), releaseInput: vi.fn<() => void>() };
     runs.push({ input, emit, exited, runner }); return runner;
   });
   const owner = { kind: "doan" as const, provider: "claude" as const, connectionId: "conn", accountId: "acct", workspaceId: "org", profile: "claude" };
@@ -132,6 +132,27 @@ describe("a report turn", () => {
     expect(h.summary(id).suggestion).toBeUndefined();
     expect(h.summary(id).background).toBeUndefined();
   });
+  it("hands the background line to itself when it ends with work still running", async () => {
+    const h = harness(); const id = await h.start(); const [first] = h.turns(id);
+    h.runs[0]!.emit({ type: "turn.done" });
+    h.runs[0]!.input.backgroundChanged!(true, first);
+    expect(h.summary(id).background).toEqual({ turnId: first });
+    const report = h.runs[0]!.input.reportTurn!(["t1"])!;
+    h.runs[0]!.emit({ type: "turn.done" });
+    h.runs[0]!.input.backgroundChanged!(true, report);
+    expect(h.summary(id).background).toEqual({ turnId: report });
+    // A late report for an earlier turn does not take it back.
+    h.runs[0]!.input.backgroundChanged!(true, first);
+    expect(h.summary(id).background).toEqual({ turnId: report });
+  });
+  it("comes after the record of the task that opened it", async () => {
+    const h = harness(); const id = await h.start(); const [first] = h.turns(id);
+    h.runs[0]!.emit({ type: "turn.done" });
+    h.runs[0]!.input.tasks!({ tasks: [], done: [ended("t1", first!)], changed: false });
+    const report = h.runs[0]!.input.reportTurn!(["t1"]);
+    const types = h.store.read(id).map(e => [e.type, e.turnId]);
+    expect(types.slice(-2)).toEqual([["task.done", first], ["turn.started", report]]);
+  });
   it("is not taken while a turn runs, once the conversation is deleted, or during a quit", async () => {
     const h = harness(); const a = await h.start(), b = await h.start();
     expect(h.runs[0]!.input.reportTurn!(["t1"])).toBeUndefined();
@@ -160,7 +181,7 @@ describe("a send while background work runs", () => {
     expect(h.open).toHaveBeenCalledOnce();
     expect(h.runs[0]!.runner.endAfterTurn).not.toHaveBeenCalled();
     const [, second] = h.turns(id);
-    expect(h.runs[0]!.runner.send).toHaveBeenLastCalledWith(expect.any(String), second);
+    expect(h.runs[0]!.runner.send.mock.lastCall?.[1]).toBe(second);
   });
   it("opens a new process as before when the send changes the permission mode", async () => {
     const h = harness(); const id = await h.start();
