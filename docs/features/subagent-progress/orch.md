@@ -71,3 +71,4 @@
   - A-3(`ctx_378d75061d55`): 🟡2 "Agent만 기다림"은 renderer가 알 수 없다(Bash와 Agent가 함께 돌 수 있고, Codex는 스폰과 `wait` 사이가 약 1.5초). 실행 중인 호출을 아는 main이 stage `{ kind: "subagents" }`로 보낸다. C는 이것이 들어온 뒤 후속 Task로 표시를 바꾼다.
   - B(메일 `msg_501875d5330c`): `read` 응답은 언제나 현재 rev의 `tasks`를 싣는다(빈 목록 포함). 🔴1에서 읽기와 push를 rev로 가리기 위해서다.
 - C 수정 1회차: 통합 `4de9b4a23`·`ef6886731`. 🔴1·🟡1·🟡3–7·🟢1 고침, 🟡2는 A-3 뒤로 미룸. 전체 테스트 17265 통과(C 보고). R-C 재확인은 🟡2 후속까지 묶어 한 번에 한다.
+- A-3: 통합 `1cba6f15f`·`7a4a5c163`·`5526a3f36`. main이 stage `{ kind: "subagents" }`를 보낸다(Claude: 도는 호출이 모두 Agent일 때, Codex: 메인 `wait`만 돌 때). renderer `turnStatus.ts` 한 줄은 컨덕터가 허락해 A가 고쳤다(C가 같은 파일을 고치는 중이라 C가 뒤에 merge한다). 검토는 R-C 재확인에 묶는다. C-3(🟡2 후속) 진행(`ctx_0da03abc150d`).
