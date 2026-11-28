@@ -56,9 +56,11 @@ let stopBackground: ReturnType<typeof vi.fn<(turnId: string) => Promise<boolean>
 let answer: { resolve(ok: boolean): void };
 let tree: ReactElement<Record<string, unknown>>[];
 let props: ConversationThreadProps;
+// What the scroller finds for a selector (a task row's disclosure for the focus test); nothing by default.
+let select: (selector: string) => unknown = () => null;
 
 beforeEach(() => {
-  hooks.slots = []; hooks.layout = []; hooks.mocked = true;
+  hooks.slots = []; hooks.layout = []; hooks.mocked = true; select = () => null;
   active = body; composer = vi.fn<() => void>();
   stopBackground = vi.fn((_turnId: string) => new Promise<boolean>(resolve => { answer = { resolve }; }));
   vi.stubGlobal("document", { get activeElement() { return active; }, body, hasFocus: () => true });
@@ -88,7 +90,7 @@ function draw(patch: Partial<ConversationThreadProps> = {}, commit?: () => void)
   const scroller = tree.find(element => element.props.className === "thread-scroll doan-scroll")!.props.ref as { current: unknown };
   scroller.current = {
     scrollHeight: 100, scrollTop: 0, clientHeight: 100, contains: (node: unknown) => typeof node === "object" && node !== null && "item" in node,
-    querySelector: () => null,
+    querySelector: (selector: string) => select(selector),
   };
   // Focus is found within the whole thread, the answer popover included.
   (tree.find(element => element.props.className === "conversation-thread")!.props.ref as { current: unknown }).current = scroller.current;
@@ -242,4 +244,17 @@ test("a line with no task indicator left reads without a count", () => {
   expect(text(line())).toContain(SENTENCE);
   expect(status()).toBe("Background work is still running.");
   expect(tree.some(element => element.type === TaskIndicators)).toBe(false);
+});
+
+test("when parallel tasks end in reverse order, focus on the first ended row's disclosure comes back to it", () => {
+  const ended = (taskId: string, seq: number): ThreadItem => ({ kind: "task", key: `Tt1:${taskId}`, seq, task: { taskId, kind: "agent", description: taskId, status: "completed" } });
+  const button = { focus: vi.fn() };
+  select = selector => selector.includes("Tt1:kB") && selector.includes("task-head") ? button : null;
+  draw({ items: [...ITEMS, ended("kB", 8)], background: null });
+  // Focus on B's disclosure, inside its row's item.
+  active = { item: "Tt1:kB", closest: () => ({ getAttribute: () => "Tt1:kB" }) };
+  // A ends: its row joins B's stack ahead of it, and React's move takes focus to the page.
+  draw({ items: [...ITEMS, ended("kA", 9), ended("kB", 8)] }, () => { active = body; });
+  expect(button.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(composer).not.toHaveBeenCalled();
 });

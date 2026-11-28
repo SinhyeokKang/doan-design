@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { LiveTask } from "../main/conversation/types";
+import type { ConversationEvent, LiveTask } from "../main/conversation/types";
 import type { ConversationThreadProps } from "./ConversationThread";
 import type { EndedTask, ThreadItem } from "./threadItems";
 import type { ThreadTurn, TurnStatus } from "./turnStatus";
@@ -53,6 +53,7 @@ vi.mock("react", async original => {
 });
 const { ConversationThread, ThreadEntry, TaskIndicators } = await import("./ConversationThread");
 const { TooltipProvider } = await import("./components/ui/tooltip");
+const { threadItems } = await import("./threadItems");
 
 function reset() { hooks.states = []; hooks.refs = []; hooks.memos = []; hooks.effects = []; hooks.pending = []; }
 function render(component: () => ReactNode): ReactNode {
@@ -264,12 +265,54 @@ describe("ended task rows", () => {
   });
 });
 
+describe("screen reader on task ends", () => {
+  const command = (taskId: string, seq: number) => row(ended({ taskId, kind: "command", description: "", subagentType: undefined, toolUses: undefined }), seq);
+  const region = (tree: ReactNode) => all(tree).find(element => element.props.role === "status")!;
+
+  test("a stage change in the same render as a task end wins, even when React renders again before the commit", () => {
+    let p = props([user, steps], at({ kind: "general" }), { liveAfter: 4 });
+    expect(status(render(body(p)))).toBe("Claude Code is working");
+    p = props([user, steps, command("b1", 6)], at({ kind: "thinking" }), { liveAfter: 4 });
+    expect(status(render(body(p)))).toBe("Claude Code is thinking");
+  });
+
+  test("the background line appearing in the same render as a task end wins", () => {
+    let p = props([user, reply], at({ kind: "general" }), { liveAfter: 4, background: { turnId: "t1" } });
+    expect(status(render(body(p)))).toBe("Claude Code is working");
+    p = props([user, reply, command("b1", 6)], done, { liveAfter: 4, background: { turnId: "t1" }, tasks: [] });
+    expect(status(render(body(p)))).toBe("Background work is still running.");
+  });
+
+  test("two ends in separate renders with the same sentence are each read: the region's content is a new node each time", () => {
+    let p = props([user, reply], done, { liveAfter: 4 });
+    render(body(p));
+    p = props([user, reply, command("b1", 6)], done, { liveAfter: 4 });
+    const first = region(render(body(p)));
+    expect(textOf(first.props.children as ReactNode)).toBe("Background command finished.");
+    p = props([user, reply, command("b1", 6), command("b2", 7)], done, { liveAfter: 4 });
+    const second = region(render(body(p)));
+    expect(textOf(second.props.children as ReactNode)).toBe("Background command finished.");
+    const key = (element: ReactElement<Record<string, unknown>>) => (element.props.children as ReactElement).key;
+    expect(key(second)).not.toBe(key(first));
+    // Nothing new keeps the same node.
+    expect(key(region(render(body(p))))).toBe(key(second));
+  });
+});
+
 describe("report turns", () => {
-  test("a report turn's failed end offers no Edit and resend of the person's earlier message", () => {
-    const report: ThreadItem = { kind: "report", key: "rr1:k1", task: { kind: "agent", description: "Explore", status: "completed" } };
-    const end: ThreadItem = { kind: "end", key: "e9", seq: 9, end: { kind: "failed", code: "unknown" } };
-    expect(html([user, reply, report, end], null)).not.toContain("Edit and resend");
-    expect(html([user, reply, end], null)).toContain("Edit and resend");
+  test("a report turn's failed end offers no Edit and resend, with or without its marker, even after a Send now message in it", () => {
+    let seq = 0;
+    const ev = (turnId: string, payload: Record<string, unknown>) => ({ v: 1, conversationId: "c1", seq: ++seq, turnId, at: AT, ...payload }) as ConversationEvent;
+    const person = [ev("t1", { type: "user.message", text: "Fix the header", anchors: [] }), ev("t1", { type: "turn.started" }), ev("t1", { type: "turn.done" })];
+    const failed = ev("r1", { type: "turn.failed", code: "unknown" });
+    const items = (events: ConversationEvent[]) => threadItems(events, "/r", true);
+    // A hidden task opened it: no record, so no marker.
+    expect(html(items([...person, ev("r1", { type: "turn.started", report: { taskIds: ["hidden"] } }), failed]), null)).not.toContain("Edit and resend");
+    seq = 0;
+    expect(html(items([...person, ev("t1", { type: "task.done", taskId: "k1", kind: "agent", description: "Explore", status: "completed" }),
+      ev("r1", { type: "turn.started", report: { taskIds: ["k1"] } }), ev("r1", { type: "user.message", text: "And the footer", anchors: [] }), failed]), null)).not.toContain("Edit and resend");
+    seq = 0;
+    expect(html(items([ev("t1", { type: "user.message", text: "Fix the header", anchors: [] }), ev("t1", { type: "turn.started" }), ev("t1", { type: "turn.failed", code: "unknown" })]), null)).toContain("Edit and resend");
   });
 });
 
@@ -279,6 +322,10 @@ describe("styles", () => {
     expect(css).toMatch(/\.conversation-thread \.thread \{ container: doan-thread \/ inline-size; \}/);
     expect(css).toMatch(/@container doan-thread \(max-width: 420px\) \{ \.conversation-thread \.t-item\.t-tool \{ display: none; \} \}/);
     expect(css).toMatch(/@container doan-thread \(max-width: 330px\) \{ \.conversation-thread \.t-item\.t-type \{ display: none; \} \}/);
+  });
+
+  test("Overview ended rows take the label type as the Overview's other bottom lines do; the panel's keep body-sm", () => {
+    expect(css).toMatch(/\.ov-main \.conversation-thread \.task-head \{ font-size: var\(--type-label-size\); line-height: var\(--type-label-line-height\); letter-spacing: var\(--type-label-letter-spacing\); \}/);
   });
 
   test("one fixed line: the indicator and the row never wrap, and numbers keep their width", () => {

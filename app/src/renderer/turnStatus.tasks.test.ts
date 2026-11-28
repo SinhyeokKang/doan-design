@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ConversationEvent, LiveTask, StageSignal, TasksSignal, TurnStage } from "../main/conversation/types";
 import { threadItems } from "./threadItems";
-import { nextAnnouncement, newerTasks, settle, statusKey, subagentWait, threadTurn, turnAnnouncement, turnOf, turnStatus, turnText, type TurnStatus } from "./turnStatus";
+import { activityRun, nextAnnouncement, newerTasks, settle, statusKey, subagentWait, threadTurn, turnAnnouncement, turnOf, turnStatus, turnText, type TurnStatus } from "./turnStatus";
 import { backgroundText, endedFacts, expandedFacts, liveFacts, reportText, taskEndAnnouncement, taskName, toolUsesText } from "./taskView";
 
 const ROOT = "/Users/ada/code/doan";
@@ -24,6 +24,21 @@ describe("lastSeq", () => {
     const before = turnOf(events, true)!.lastSeq;
     events.push(ev("t1", { type: "task.done", taskId: "b1", kind: "command", description: "", status: "completed" }));
     expect(turnOf(events, true)!.lastSeq).toBe(before);
+  });
+});
+
+describe("a row drawn after the main agent's last activity", () => {
+  const command = (turnId: string, taskId: string) => ev(turnId, { type: "task.done", taskId, kind: "command", description: "", status: "completed" });
+  test("does not hide its streaming reply or its running tool; the running row stays the step's", () => {
+    seq = 0;
+    const replying = [...turn("t1"), ev("t1", { type: "message.delta", messageId: "m1", text: "Looking" }), command("t1", "b1"), ev("t1", { type: "message.delta", messageId: "m1", text: " now" })];
+    expect(statusOf(replying, [])).toEqual({ kind: "reply" });
+    seq = 0;
+    const reading = [...turn("t1"), ev("t1", { type: "activity", kind: "read", path: "a.ts", summary: "Read" }), command("t1", "b1")];
+    const status = statusOf(reading, []);
+    expect(status).toMatchObject({ kind: "tool", text: "Reading a.ts" });
+    const rows = activityRun(threadItems(reading, ROOT, true), status, null);
+    expect(rows.find(item => item.kind === "activity")).toMatchObject({ running: true, head: "Reading a.ts" });
   });
 });
 

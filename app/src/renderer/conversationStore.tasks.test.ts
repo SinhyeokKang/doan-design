@@ -60,6 +60,29 @@ test("a read's snapshot counts by the same rule: an older one never overwrites a
   expect(store.tasksOf(B).map(t => t.taskId)).toEqual(["k5"]);
 });
 
+test("a read again takes main's missed history and newer task set; a reply without a task set (an older main) leaves the held one", async () => {
+  const { store } = harness();
+  reply = { ...reply, tasks: tasks(A, 3, [task()]) };
+  store.track(A);
+  await flush();
+  expect(store.tasksOf(A)).toHaveLength(1);
+  // Main wrote the task's end and sent an empty set this window did not receive.
+  const ended = event(A, "t1", { type: "task.done", taskId: "k1", kind: "agent", description: "Explore", status: "completed" });
+  reply = { events: [...(reply.events as ConversationEvent[]), ended], lastSeq: ended.seq, tasks: tasks(A, 4, []) };
+  store.reread(A);
+  await flush();
+  expect(store.thread(A)!.events.at(-1)).toEqual(ended);
+  expect(store.tasksOf(A)).toEqual([]);
+  // Events that came while away are history, not news.
+  expect(store.thread(A)!.liveAfter).toBe(ended.seq);
+  store.tasks(tasks(A, 5, [task({ taskId: "k2" })]));
+  const { tasks: _gone, ...older } = reply;
+  reply = older;
+  store.reread(A);
+  await flush();
+  expect(store.tasksOf(A).map(t => t.taskId)).toEqual(["k2"]);
+});
+
 test("a task that leaves the set keeps the time this window saw it run, for a record that has none", () => {
   vi.useFakeTimers({ now: 23_000, toFake: ["Date"] });
   const { store } = harness();
