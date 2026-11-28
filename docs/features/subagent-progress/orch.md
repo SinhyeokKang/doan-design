@@ -11,7 +11,7 @@
 
 - 근거: chain 파일 '상시 권한'(링크 2의 모든 작업에 Codex 허락).
 - 시작 때 Codex 주간 사용량: 16% 사용(`~/.codex` 최신 rollout `window_minutes: 10080`, 2026-11-28 10:45).
-- 실제로 쓴 범위: 리뷰 워커 R-A·R-B·R-C(Codex Astra). 구현 배치는 Claude다. 바뀌면 여기에 적는다.
+- 실제로 쓴 범위: 리뷰 워커 R-A·R-B·R-C(Codex `gpt-6.2-astra`, `models_cache.json`의 최신 Astra). 구현 배치는 Claude다. 바뀌면 여기에 적는다.
 
 ## 결정 기록
 
@@ -26,12 +26,12 @@
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
 | P | T1 잔여: fixture 다시 잡기 | `app/src/main/conversation/fixtures/claude-tasks.json`, `codex-subagent.json`, `fixtures/README.md`. probe는 `.scratch/subagent-progress/` | 없음 | Claude Opus medium — 실제 로그인 사본을 다루고 경우를 맞춰야 하지만 코드 판단은 적다 | fixture가 design 'PoC 결과'의 순서·필드와 맞음, 임시 홈·사본·Keychain 항목 삭제 확인 | 통합 `e815562c5`(배치 `c052d47db`), worktree 지움 |
-| A | T3 main 쪽 순수 함수와 계약 | `conversation/types.ts`, `store.ts`, `seenEvents.ts`, 새 `conversation/tasks.ts`(Claude·Codex 리듀서), `transport.ts`(Agent `callId`), `preload/index.ts`, `preload/prototype.ts`, `main/prototype/conversationScope.ts`와 각 테스트 | 없음 | Claude Opus high — 리듀서 경계 사례가 많고 B·C가 이 계약 위에 선다 | red→green, `npm --prefix app test`, `typecheck` | 통합 `27dc2f531`..`76a025f7c`(배치 `e1f6196dc`..`2f995705c`). 후속 A-2(`turn.started.report`) 진행 `ctx_1d0c4360deef` |
-| B | T4 main 배선(보고 턴, 열어 둔 입력, `task.done` 쓰기, 진행 push, Codex) | `conversation/runners.ts`, `service.ts`, `dispatcher.ts`, `main/index.ts`와 각 테스트 | A, P | Claude Opus high — 프로세스 수명과 큐·steer가 얽힌 동시성 | `npm --prefix app test`(기존 백그라운드 테스트 포함), `typecheck`, `lint` | 대기 |
-| C | T3 renderer 쪽 + T5 UI | `renderer/threadItems.ts`, `turnStatus.ts`, `conversationStore.ts`, `ConversationThread.tsx`, `styles.css`(작업 행·작업 인디케이터 구역), renderer 테스트 | A | Claude Opus high — 큰 컴포넌트, memo·rerender 가정, 접근성 | `npm --prefix app test`, `typecheck`, `lint` | 대기 |
+| A | T3 main 쪽 순수 함수와 계약 | `conversation/types.ts`, `store.ts`, `seenEvents.ts`, 새 `conversation/tasks.ts`(Claude·Codex 리듀서), `transport.ts`(Agent `callId`), `preload/index.ts`, `preload/prototype.ts`, `main/prototype/conversationScope.ts`와 각 테스트 | 없음 | Claude Opus high — 리듀서 경계 사례가 많고 B·C가 이 계약 위에 선다 | red→green, `npm --prefix app test`, `typecheck` | 통합 `27dc2f531`..`76a025f7c`(배치 `e1f6196dc`..`2f995705c`). A-2 통합 `3f626679a`·`d681827a4` |
+| B | T4 main 배선(보고 턴, 열어 둔 입력, `task.done` 쓰기, 진행 push, Codex) | `conversation/runners.ts`, `service.ts`, `dispatcher.ts`, `main/index.ts`와 각 테스트 | A, P | Claude Opus high — 프로세스 수명과 큐·steer가 얽힌 동시성 | `npm --prefix app test`(기존 백그라운드 테스트 포함), `typecheck`, `lint` | 진행(`ctx_aa8c908fcc00`, `sp-B`) |
+| C | T3 renderer 쪽 + T5 UI | `renderer/threadItems.ts`, `turnStatus.ts`, `conversationStore.ts`, `ConversationThread.tsx`, `styles.css`(작업 행·작업 인디케이터 구역), renderer 테스트 | A | Claude Opus high — 큰 컴포넌트, memo·rerender 가정, 접근성 | `npm --prefix app test`, `typecheck`, `lint` | 진행(`ctx_4c9ad12ad227`, `sp-C`) |
 | D | T6 `/design-sync` | C의 renderer 파일, `docs/design/conversation.md`, `.scratch/design-sync/` | B, C 통합 | Claude Opus high(C 워커의 후속 Task) — 드래프트 측정과 수정 | measure 값이 드래프트와 맞음, 기록 | 대기 |
 | E | T6 `/runtime-test`(실제 Claude Code, Codex) | 코드 수정 없음, `.scratch/` | D 통합 | Claude Opus medium — 보고만, 시나리오 진행 | tasks T6의 장면 스크린샷 | 대기 |
-| R-A·R-B·R-C | 각 배치 `/code-review` | 보고만 | 해당 배치 | Codex Astra: A·C medium, B high(동시성) — 다른 계열의 독립 리뷰 | 🔴 0 | 대기 |
+| R-A·R-B·R-C | 각 배치 `/code-review` | 보고만 | 해당 배치 | Codex Astra: A·C medium, B high(동시성) — 다른 계열의 독립 리뷰 | 🔴 0 | R-A 진행(`ctx_9932e6ee31ef`, `sp-RA`, `gpt-6.2-astra` medium) |
 | T7 | `/verify` | — | 전체 통합 | 컨덕터 | verify 통과 | 대기 |
 | T8 | 승격과 정리 | `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/BACKLOG.md`, feature 디렉터리 삭제 | T7 | 컨덕터(문서 커밋) | tasks T8의 grep | 대기 |
 | T9 | 후행 기능 시작 | — | 머지 뒤 | lead 몫 | — | 해당 없음 |
