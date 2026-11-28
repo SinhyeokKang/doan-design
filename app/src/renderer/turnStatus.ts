@@ -166,7 +166,8 @@ export function turnAnnouncement(status: TurnStatus, provider: string): string {
 // ends: the rows that ended since the last commit as one sentence, null when none did.
 export interface Announcement { key: string; text: string; id: string }
 export function nextAnnouncement(previous: Announcement | null, phase: { key: string; text: string }, ends: { id: string; text: string } | null): Announcement {
-  if (!previous || previous.key !== phase.key) return { ...phase, id: `phase:${phase.key}` };
+  // A phase without words (the line went and nothing took its place) has nothing to win over an end with.
+  if (!previous || previous.key !== phase.key) return ends && phase.text === "" ? { key: phase.key, text: ends.text, id: ends.id } : { ...phase, id: `phase:${phase.key}` };
   return ends && ends.id !== previous.id ? { key: phase.key, text: ends.text, id: ends.id } : previous;
 }
 

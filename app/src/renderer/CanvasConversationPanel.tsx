@@ -344,7 +344,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   // The thread, and an entry's request, which opens the answer popover.
   const handle = useRef<ConversationThreadHandle | null>(null);
   const commands = conversationId && provider && thread ? threadCommands(provider, thread.events, store.boundaries(conversationId)) : null;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? store.taskTimes(conversationId) : undefined), conversationId ? store.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? store.taskStarts(conversationId) : undefined), conversationId ? store.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
   const lastTurn = thread ? turnOf(thread.events, live) : null;
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);

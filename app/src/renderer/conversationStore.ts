@@ -84,10 +84,10 @@ export class ConversationStore {
   private folds = new Map<string, ReadonlySet<string>>();
   // Kept for a conversation not read yet; the indicator uses it only for the turn and seq it names.
   private stages = new Map<string, StageSignal>();
-  // Running tasks, kept for a conversation not read yet too. times: how long each task this window saw end had run, by
-  // task id, for a record that has no duration (a command's, Codex's); this run only.
+  // Running tasks, kept for a conversation not read yet too. starts: when each task this window saw running started, by
+  // task id, which times a record that has no duration (a command's, Codex's) up to the record; this run only.
   private taskSets = new Map<string, TasksSignal>();
-  private times = new Map<string, ReadonlyMap<string, number>>();
+  private starts = new Map<string, ReadonlyMap<string, number>>();
   // Every list read drops the ones the list moved past, so a same-reset retry is read again; only the read holding the
   // current token may apply its answer.
   private schedules = new Map<string, { root: string; schedule: string; token: number }>();
@@ -317,7 +317,7 @@ export class ConversationStore {
     this.folds.delete(conversationId);
     this.stages.delete(conversationId);
     this.taskSets.delete(conversationId);
-    this.times.delete(conversationId);
+    this.starts.delete(conversationId);
     this.queues.delete(conversationId);
     this.sends.delete(conversationId);
     this.queueMarks.delete(conversationId);
@@ -444,15 +444,12 @@ export class ConversationStore {
     const next = newerTasks(held, signal);
     if (next === held) return;
     this.taskSets.set(signal.conversationId, next);
-    const gone = (held?.tasks ?? []).filter(task => !next.tasks.some(t => t.taskId === task.taskId));
-    if (gone.length) {
-      const now = Date.now();
-      this.times.set(signal.conversationId, new Map([...this.taskTimes(signal.conversationId), ...gone.map(task => [task.taskId, Math.max(0, now - task.startedAt)] as const)]));
-    }
+    const known = this.taskStarts(signal.conversationId), fresh = next.tasks.filter(task => !known.has(task.taskId));
+    if (fresh.length) this.starts.set(signal.conversationId, new Map([...known, ...fresh.map(task => [task.taskId, task.startedAt] as const)]));
     this.host.changed();
   }
   tasksOf(conversationId: string): readonly LiveTask[] { return this.taskSets.get(conversationId)?.tasks ?? NO_TASKS; }
-  taskTimes(conversationId: string): ReadonlyMap<string, number> { return this.times.get(conversationId) ?? NO_TIMES; }
+  taskStarts(conversationId: string): ReadonlyMap<string, number> { return this.starts.get(conversationId) ?? NO_STARTS; }
   boundaries(conversationId: string): ReadonlyMap<string, BoundaryKind> { return this.bounds.get(conversationId) ?? NO_BOUNDARIES; }
   boundary(signal: BoundarySignal): void {
     if (this.deletedIds.has(signal.conversationId)) return;
@@ -486,19 +483,19 @@ export class ConversationStore {
     this.readThread(conversationId);
     return false;
   }
-  // A window main sent no pushes for meanwhile (the prototype window, while another canvas played) reads its threads
-  // again; the replies merge by seq and the task set by rev.
-  rereadAll(): void {
-    for (const [conversationId, thread] of this.threads) if (thread.read === "ready") this.reread(conversationId);
+  // A thread main sent no pushes for meanwhile (the prototype window's, while another canvas played) is read again; the
+  // reply merges by seq and its task set by rev. current: whether the reply still applies when it comes (a newer play
+  // reads again itself). A failed read again keeps the thread as it was.
+  reread(conversationId: string, current: () => boolean = () => true): void {
+    const read = this.threads.get(conversationId)?.read;
+    if (read === "ready" || read === "error") this.readThread(conversationId, current);
   }
-  reread(conversationId: string): void {
-    if (this.threads.get(conversationId)?.read === "ready") this.readThread(conversationId);
-  }
-  private readThread(conversationId: string): void {
+  private readThread(conversationId: string, current: () => boolean = () => true): void {
     void this.calls.readConversation({ conversationId }).catch(() => ({ error: "unknown" })).then(reply => {
       const thread = this.threads.get(conversationId);
-      if (!thread) return;
+      if (!thread || !current()) return;
       if ("error" in reply) {
+        if (thread.read === "ready") return;
         this.threads.set(conversationId, { ...thread, read: "error", failures: thread.read === "retrying" ? (thread.failures ?? 0) + 1 : 0 });
         this.host.changed();
         return;
@@ -567,7 +564,7 @@ export class ConversationStore {
 
 const NO_BOUNDARIES: ReadonlyMap<string, BoundaryKind> = new Map();
 const NO_TASKS: readonly LiveTask[] = [];
-const NO_TIMES: ReadonlyMap<string, number> = new Map();
+const NO_STARTS: ReadonlyMap<string, number> = new Map();
 
 // A judged turn with work left (a queue about to go out) has nothing to take the message. The merged events' end wins
 // over a list that has not caught up.

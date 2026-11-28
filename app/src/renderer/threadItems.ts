@@ -11,8 +11,8 @@ export type MessagePart = { text: string } | { anchor: number };
 // sentence: wraps instead of staying on one line (Codex's MCP startup lines). lines: absent until the edit's
 // activity.result arrives.
 export interface ActivityStep { key: string; kind: "edit" | "read" | "command" | "other"; verb: string; path: string | null; sentence?: true; lines?: EditLines }
-// A subagent or background command that ended (task.done). durationMs: the record's, else the time this window saw it
-// run; absent when neither is known.
+// A subagent or background command that ended (task.done). durationMs: the record's, else from the start this window
+// saw to the record; absent when neither is known.
 export interface EndedTask { taskId: string; kind: TaskKind; description: string; subagentType?: string; status: TaskStatus; toolUses?: number; durationMs?: number }
 // detail: a usage limit's provider wording, which may name when the limit resets.
 export type TurnEnd = { kind: "failed"; code: FailureCode; model?: string; detail?: string } | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed" };
@@ -162,16 +162,18 @@ export function sameItem(a: unknown, b: unknown): boolean {
 }
 
 type TaskRecord = Extract<ConversationEvent, { type: "task.done" }>;
-function endedTask(event: TaskRecord, times: ReadonlyMap<string, number> | undefined): EndedTask {
-  const durationMs = event.durationMs ?? times?.get(event.taskId);
+// A record without a duration runs from the start this window saw to the record's time; none is made up otherwise.
+function endedTask(event: TaskRecord, starts: ReadonlyMap<string, number> | undefined): EndedTask {
+  const start = starts?.get(event.taskId), end = Date.parse(event.at);
+  const durationMs = event.durationMs ?? (start !== undefined && Number.isFinite(end) ? Math.max(0, end - start) : undefined);
   return { taskId: event.taskId, kind: event.kind, description: event.description, ...event.subagentType !== undefined ? { subagentType: event.subagentType } : {}, status: event.status,
     ...event.toolUses !== undefined ? { toolUses: event.toolUses } : {}, ...durationMs !== undefined ? { durationMs } : {} };
 }
 
 // A last turn without an end while nothing is live was cut by a quit or crash: main never writes that end, so the
-// thread shows it as stopped. A turn with a boundary draws it in place of No reply. times: task durations this window
-// measured, for records without one.
-export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, times?: ReadonlyMap<string, number>): ThreadItem[] {
+// thread shows it as stopped. A turn with a boundary draws it in place of No reply. starts: when the tasks this window
+// saw running started (ConversationStore taskStarts).
+export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, starts?: ReadonlyMap<string, number>): ThreadItem[] {
   const items: ThreadItem[] = [];
   // A task's record comes after its Agent call's activity, and can come after its turn's end (even in a later turn),
   // so records are gathered first; the first record of a task counts.
@@ -182,7 +184,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
   }
   const byCall = new Map<string, TaskRecord>();
   for (const record of records.values()) if (record.toolUseId !== undefined && calls.has(`${record.turnId}\0${record.toolUseId}`)) byCall.set(`${record.turnId}\0${record.toolUseId}`, record);
-  const taskRow = (record: TaskRecord): Extract<ThreadItem, { kind: "task" }> => ({ kind: "task", key: `T${record.turnId}:${record.taskId}`, seq: record.seq, task: endedTask(record, times) });
+  const taskRow = (record: TaskRecord): Extract<ThreadItem, { kind: "task" }> => ({ kind: "task", key: `T${record.turnId}:${record.taskId}`, seq: record.seq, task: endedTask(record, starts) });
   // A record of a turn that already ended goes after that turn's last step group or row, else after its first item.
   const work = new Map<string, ThreadItem>(), firstOf = new Map<string, ThreadItem>(), late = new Map<ThreadItem, ThreadItem[]>();
   const opened = new Set<string>();
