@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ConversationEvent, LiveTask, StageSignal, TasksSignal, TurnStage } from "../main/conversation/types";
 import { threadItems } from "./threadItems";
-import { activityRun, nextAnnouncement, newerTasks, settle, statusKey, subagentWait, threadTurn, turnAnnouncement, turnOf, turnStatus, turnText, type TurnStatus } from "./turnStatus";
+import { activityRun, nextAnnouncement, newerTasks, settle, statusKey, subagentCount, threadTurn, turnAnnouncement, turnOf, turnStatus, turnText, type TurnStatus } from "./turnStatus";
 import { backgroundText, endedFacts, expandedFacts, liveFacts, reportText, taskEndAnnouncement, taskName, toolUsesText } from "./taskView";
 
 const ROOT = "/Users/ada/code/doan";
@@ -14,7 +14,7 @@ const task = (patch: { [K in keyof LiveTask]?: LiveTask[K] | undefined } = {}): 
 const signal = (turnId: string, stage: TurnStage, at: number): StageSignal => ({ conversationId: "c1", turnId, seq: at, rev: at, stage });
 const statusOf = (events: ConversationEvent[], tasks: readonly LiveTask[], stage: StageSignal | null = null) => {
   const turnInfo = turnOf(events, true)!;
-  return turnStatus(threadItems(events, ROOT, true), turnInfo, stage, ROOT, false, subagentWait(events, turnInfo.turnId, tasks));
+  return turnStatus(threadItems(events, ROOT, true), turnInfo, stage, ROOT, false, subagentCount(turnInfo.turnId, tasks));
 };
 
 describe("lastSeq", () => {
@@ -43,61 +43,49 @@ describe("a row drawn after the main agent's last activity", () => {
 });
 
 describe("waiting on subagents", () => {
-  test("Claude: while the running tool is the Agent call of a running foreground subagent, the stage counts that turn's subagents", () => {
+  const subagents = (at: number) => signal("t1", { kind: "subagents" }, at);
+  test("only main's subagents stage waits, counting the turn's running subagents", () => {
     seq = 0;
     const events = [...turn("t1"), agent("t1", "tool-1"), agent("t1", "tool-2")];
-    const tasks = [task(), task({ taskId: "k2", toolUseId: "tool-2" })];
-    expect(statusOf(events, tasks)).toEqual({ kind: "subagents", count: 2 });
-    // Without its task the Agent call reads as today.
-    expect(statusOf(events, [])).toMatchObject({ kind: "tool", text: "Explore" });
+    const tasks = [task(), task({ taskId: "k2", toolUseId: "tool-2", backgrounded: true })];
+    expect(statusOf(events, tasks, subagents(seq))).toEqual({ kind: "subagents", count: 2 });
+    // Without that stage a running Agent call reads as today.
+    expect(statusOf(events, tasks)).toMatchObject({ kind: "tool", text: "Explore" });
   });
 
-  test("a later tool of the main agent, thinking or a reply shows as today", () => {
+  test("Claude running an Agent call and a Bash call: main's tool stage shows, not waiting", () => {
     seq = 0;
-    const events = [...turn("t1"), agent("t1", "tool-1"), ev("t1", { type: "activity", kind: "read", path: "a.ts", summary: "Read" })];
-    expect(statusOf(events, [task()])).toMatchObject({ kind: "tool", text: "Reading a.ts" });
-    seq = 0;
-    const thinking = [...turn("t1"), agent("t1", "tool-1")];
-    expect(statusOf(thinking, [task()], signal("t1", { kind: "thinking" }, seq))).toEqual({ kind: "thinking" });
-    thinking.push(ev("t1", { type: "message.delta", messageId: "m1", text: "Still" }));
-    expect(statusOf(thinking, [task()])).toEqual({ kind: "reply" });
+    const events = [...turn("t1"), ev("t1", { type: "activity", kind: "command", summary: "" }), agent("t1", "tool-1")];
+    expect(statusOf(events, [task()], signal("t1", { kind: "general" }, seq))).toEqual({ kind: "general" });
+    expect(statusOf(events, [task()])).toMatchObject({ kind: "tool", text: "Explore" });
   });
 
-  test("one of two parallel subagents ended: its row replaced the last step and the stage still waits on the other", () => {
+  test("Codex with a subagent but no wait running is not waiting; its subagents stage is", () => {
     seq = 0;
-    const events = [...turn("t1"), agent("t1", "tool-1"), agent("t1", "tool-2"),
-      ev("t1", { type: "task.done", taskId: "k2", toolUseId: "tool-2", kind: "agent", description: "Run", status: "completed" })];
-    expect(statusOf(events, [task()])).toEqual({ kind: "subagents", count: 1 });
+    const events = [...turn("t1"), ev("t1", { type: "activity", kind: "command", summary: "" })];
+    const codex = [task({ taskId: "th-1", toolUseId: undefined, description: "colors", subagentType: undefined })];
+    expect(statusOf(events, codex, signal("t1", { kind: "general" }, seq))).toEqual({ kind: "general" });
+    const waiting = statusOf(events, codex, subagents(seq));
+    expect(waiting).toEqual({ kind: "subagents", count: 1 });
+    expect(turnText(waiting, "Codex")).toBe("Codex is waiting on 1 subagent");
   });
 
-  test("a backgrounded subagent never makes the turn wait: the main agent goes on", () => {
-    seq = 0;
-    const events = [...turn("t1"), agent("t1", "tool-1")];
-    expect(statusOf(events, [task({ backgrounded: true })], signal("t1", { kind: "general" }, seq))).toEqual({ kind: "general" });
-  });
-
-  test("N counts only running subagents this turn started; commands and another turn's tasks are not counted", () => {
+  test("N counts only running subagents this turn started; with none the stage is general", () => {
     seq = 0;
     const events = [...turn("t1"), agent("t1", "tool-1")];
     const tasks = [task(), task({ taskId: "k0", toolUseId: "tool-0", turnId: "t0", backgrounded: true }), task({ taskId: "b1", toolUseId: undefined, kind: "command", backgrounded: true }),
       task({ taskId: "k3", toolUseId: "tool-3", backgrounded: true })];
-    expect(statusOf(events, tasks)).toEqual({ kind: "subagents", count: 2 });
+    expect(statusOf(events, tasks, subagents(seq))).toEqual({ kind: "subagents", count: 2 });
+    expect(statusOf(events, [task({ turnId: "t0" })], subagents(seq))).toEqual({ kind: "general" });
+    expect(statusOf(events, [], subagents(seq))).toEqual({ kind: "general" });
   });
 
-  test("Codex: while its subagents run and no step of its own runs, the general stage waits on them", () => {
-    seq = 0;
-    const events = [...turn("t1"), ev("t1", { type: "activity", kind: "command", summary: "" })];
-    const codex = [task({ taskId: "th-1", toolUseId: undefined, description: "colors", subagentType: undefined })];
-    expect(statusOf(events, codex, signal("t1", { kind: "general" }, seq))).toEqual({ kind: "subagents", count: 1 });
-    expect(statusOf(events, codex, signal("t1", { kind: "tool", activity: "read", summary: "Reading files" }, seq))).toMatchObject({ kind: "tool" });
-  });
-
-  test("threadTurn reads the waiting stage from the tasks it is given", () => {
+  test("threadTurn counts from the tasks it is given", () => {
     seq = 0;
     const events = [...turn("t1"), agent("t1", "tool-1")];
     const items = threadItems(events, ROOT, true);
-    expect(threadTurn(events, items, true, null, ROOT, false, undefined, [task()])?.status).toEqual({ kind: "subagents", count: 1 });
-    expect(threadTurn(events, items, true, null, ROOT)?.status).toMatchObject({ kind: "tool" });
+    expect(threadTurn(events, items, true, subagents(seq), ROOT, false, undefined, [task()])?.status).toEqual({ kind: "subagents", count: 1 });
+    expect(threadTurn(events, items, true, subagents(seq), ROOT)?.status).toEqual({ kind: "general" });
   });
 
   test("the words: the count on screen, none for the screen reader, so a count change is not read again", () => {
