@@ -26,7 +26,7 @@
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
 | P | T1 잔여: fixture 다시 잡기 | `app/src/main/conversation/fixtures/claude-tasks.json`, `codex-subagent.json`, `fixtures/README.md`. probe는 `.scratch/subagent-progress/` | 없음 | Claude Opus medium — 실제 로그인 사본을 다루고 경우를 맞춰야 하지만 코드 판단은 적다 | fixture가 design 'PoC 결과'의 순서·필드와 맞음, 임시 홈·사본·Keychain 항목 삭제 확인 | 통합 `e815562c5`(배치 `c052d47db`), worktree 지움 |
-| A | T3 main 쪽 순수 함수와 계약 | `conversation/types.ts`, `store.ts`, `seenEvents.ts`, 새 `conversation/tasks.ts`(Claude·Codex 리듀서), `transport.ts`(Agent `callId`), `preload/index.ts`, `preload/prototype.ts`, `main/prototype/conversationScope.ts`와 각 테스트 | 없음 | Claude Opus high — 리듀서 경계 사례가 많고 B·C가 이 계약 위에 선다 | red→green, `npm --prefix app test`, `typecheck` | 진행(`ctx_fd3f6863b5b8`, worktree `sp-A`) |
+| A | T3 main 쪽 순수 함수와 계약 | `conversation/types.ts`, `store.ts`, `seenEvents.ts`, 새 `conversation/tasks.ts`(Claude·Codex 리듀서), `transport.ts`(Agent `callId`), `preload/index.ts`, `preload/prototype.ts`, `main/prototype/conversationScope.ts`와 각 테스트 | 없음 | Claude Opus high — 리듀서 경계 사례가 많고 B·C가 이 계약 위에 선다 | red→green, `npm --prefix app test`, `typecheck` | 통합 `27dc2f531`..`76a025f7c`(배치 `e1f6196dc`..`2f995705c`). 후속 A-2(`turn.started.report`) 진행 `ctx_1d0c4360deef` |
 | B | T4 main 배선(보고 턴, 열어 둔 입력, `task.done` 쓰기, 진행 push, Codex) | `conversation/runners.ts`, `service.ts`, `dispatcher.ts`, `main/index.ts`와 각 테스트 | A, P | Claude Opus high — 프로세스 수명과 큐·steer가 얽힌 동시성 | `npm --prefix app test`(기존 백그라운드 테스트 포함), `typecheck`, `lint` | 대기 |
 | C | T3 renderer 쪽 + T5 UI | `renderer/threadItems.ts`, `turnStatus.ts`, `conversationStore.ts`, `ConversationThread.tsx`, `styles.css`(작업 행·작업 인디케이터 구역), renderer 테스트 | A | Claude Opus high — 큰 컴포넌트, memo·rerender 가정, 접근성 | `npm --prefix app test`, `typecheck`, `lint` | 대기 |
 | D | T6 `/design-sync` | C의 renderer 파일, `docs/design/conversation.md`, `.scratch/design-sync/` | B, C 통합 | Claude Opus high(C 워커의 후속 Task) — 드래프트 측정과 수정 | measure 값이 드래프트와 맞음, 기록 | 대기 |
@@ -48,3 +48,10 @@
 
 - P: 컨덕터가 fixture를 직접 봤다. 경로·id·내용이 합성 값이고(`/repo`, `session-1`, `<prompt>`), 이메일·홈 경로·토큰이 없다. 정리 증거(임시 홈, Keychain 항목, 프로세스)는 handoff에 있고, 사본을 컨덕터 `.scratch/subagent-progress-orch/evidence/`에 두었다. 코드가 아니어서 리뷰 워커는 쓰지 않았다.
 - P의 새 사실(설치된 2.1.332, SDK 0.3.312): 보고 턴의 `result`에 `origin: {kind: "task-notification", runId}`가 붙고, 사람 턴의 `result`에는 없다. SDK 타입에 있는 필드다. 알림→`init`은 13-81 ms였고, `prompt_suggestion`은 오지 않을 때도 있다. `local_agent`의 `task_started`에는 서브에이전트 프롬프트(`prompt`)가 있다(저장하지 않는다). B 브리프에 넘긴다.
+- A: 워커 자체 `/code-review` 🔴 0 / 🟡 1(기록에 띄운 턴이 없었음, `2f995705c`로 고침). 교차 계열 리뷰 R-A는 A-2 뒤에 띄운다.
+- A의 열린 점에 대한 컨덕터 판단:
+  - MCP 도구는 '지금 도구'에 도구 이름만 보인다(`doan-<slug>` 서버 이름을 감춤). ARCHITECTURE 'MCP connectors'의 이름 규칙과 맞아 그대로 둔다.
+  - Codex 턴이 끝날 때 열린 Codex 행: Doan이 멈췄으면 `stopped`, 아니면 기록 없이 지운다(끝남을 지어내지 않는다는 spec 규칙).
+  - 2.1.284가 Agent 도구를 `Task`로 불렀는지는 확인하지 못했다. 지금 transport도 `Agent`만 읽으므로 새 위험은 아니다. 한계로 PR 본문에 적는다.
+  - 같은 `task_id`가 더 새로운 `run_id`로 다시 시작되는 경우는 다시 보이지 않는다(끝남은 한 번). 관찰한 적 없는 경우라 한계로 둔다.
+- 계약 보강(A-2): 보고 턴을 사람 메시지 없는 턴으로 기록하고, renderer가 "<작업> finished" 표식을 그리려면 어느 작업이 그 턴을 열었는지 알아야 한다. 그래서 `turn.started`에 `report?: { taskIds }`를 더한다. 이전 빌드는 모르는 키를 무시한다.
