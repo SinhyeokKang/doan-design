@@ -28,7 +28,7 @@
 | P | T1 잔여: fixture 다시 잡기 | `app/src/main/conversation/fixtures/claude-tasks.json`, `codex-subagent.json`, `fixtures/README.md`. probe는 `.scratch/subagent-progress/` | 없음 | Claude Opus medium — 실제 로그인 사본을 다루고 경우를 맞춰야 하지만 코드 판단은 적다 | fixture가 design 'PoC 결과'의 순서·필드와 맞음, 임시 홈·사본·Keychain 항목 삭제 확인 | 통합 `e815562c5`(배치 `c052d47db`), worktree 지움 |
 | A | T3 main 쪽 순수 함수와 계약 | `conversation/types.ts`, `store.ts`, `seenEvents.ts`, 새 `conversation/tasks.ts`(Claude·Codex 리듀서), `transport.ts`(Agent `callId`), `preload/index.ts`, `preload/prototype.ts`, `main/prototype/conversationScope.ts`와 각 테스트 | 없음 | Claude Opus high — 리듀서 경계 사례가 많고 B·C가 이 계약 위에 선다 | red→green, `npm --prefix app test`, `typecheck` | 통합 `27dc2f531`..`76a025f7c`(배치 `e1f6196dc`..`2f995705c`). A-2 통합 `3f626679a`·`d681827a4`, 수정 `a651d9617`·`9fa428c0c`·`f201f36d6`·`dbc368167`. 완료 |
 | B | T4 main 배선(보고 턴, 열어 둔 입력, `task.done` 쓰기, 진행 push, Codex) | `conversation/runners.ts`, `service.ts`, `dispatcher.ts`, `main/index.ts`와 각 테스트 | A, P | Claude Opus high — 프로세스 수명과 큐·steer가 얽힌 동시성 | `npm --prefix app test`(기존 백그라운드 테스트 포함), `typecheck`, `lint` | 진행(`ctx_aa8c908fcc00`, `sp-B`) |
-| C | T3 renderer 쪽 + T5 UI | `renderer/threadItems.ts`, `turnStatus.ts`, `conversationStore.ts`, `ConversationThread.tsx`, `styles.css`(작업 행·작업 인디케이터 구역), renderer 테스트 | A | Claude Opus high — 큰 컴포넌트, memo·rerender 가정, 접근성 | `npm --prefix app test`, `typecheck`, `lint` | 진행(`ctx_4c9ad12ad227`, `sp-C`) |
+| C | T3 renderer 쪽 + T5 UI | `renderer/threadItems.ts`, `turnStatus.ts`, `conversationStore.ts`, `ConversationThread.tsx`, `styles.css`(작업 행·작업 인디케이터 구역), renderer 테스트 | A | Claude Opus high — 큰 컴포넌트, memo·rerender 가정, 접근성 | `npm --prefix app test`, `typecheck`, `lint` | 통합 `c7d3be41b`·`89507a327`·`d5a25b4ec`(배치 `578c52228`..`04fdfb637`). R-C 진행 |
 | D | T6 `/design-sync` | C의 renderer 파일, `docs/design/conversation.md`, `.scratch/design-sync/` | B, C 통합 | Claude Opus high(C 워커의 후속 Task) — 드래프트 측정과 수정 | measure 값이 드래프트와 맞음, 기록 | 대기 |
 | E | T6 `/runtime-test`(실제 Claude Code, Codex) | 코드 수정 없음, `.scratch/` | D 통합 | Claude Opus medium — 보고만, 시나리오 진행 | tasks T6의 장면 스크린샷 | 대기 |
 | R-A·R-B·R-C | 각 배치 `/code-review` | 보고만 | 해당 배치 | Codex Astra: A·C medium, B high(동시성) — 다른 계열의 독립 리뷰 | 🔴 0 | R-A 진행(`ctx_9932e6ee31ef`, `sp-RA`, `gpt-6.2-astra` medium) |
@@ -60,3 +60,9 @@
 - R-A 2회차: 앞선 넷은 고쳐졌다. 새 🟡 1: 레벨 신호만 보이고 `task_started` 전에 Stop하면 최상위 작업도 기록되지 않는다. 컨덕터 판단: 2.1.332 이상은 레벨 항목의 `run_id`와 `parent_task_id`로 최상위인지 알 수 있으므로 `stopped`로 기록한다. 2.1.284는 그 틈을 한계로 PR 본문에 적는다(사용자 결정이 필요 없는 드문 경우). 🟢 1(`owned_by_subagent`가 레벨 항목에 오는 경우)은 SDK와 PoC에 근거가 없어 그대로 둔다. A 수정 2회차 진행(`ctx_fb3511515093`).
 - A 수정 2회차: 통합 `f201f36d6`·`dbc368167`. 2.1.332 이상에서 레벨 항목만 보인 최상위 작업도 Stop하면 `stopped`로 기록한다. 컨덕터가 diff를 직접 봤다(작은 변경이라 R-A 3회차는 생략). A 완료, 🔴 0. A·R-A 워커 터미널을 해제했고, worktree `sp-A`·`sp-RA`는 B·C가 끝날 때까지 남긴다.
 - PR 본문에 적을 한계: 2.1.284에서 레벨 신호만 보이고 `task_started` 전에 Stop한 작업은 기록되지 않는다. 같은 `task_id`가 새 `run_id`로 다시 시작되면 다시 보이지 않는다. 2.1.284의 Agent 도구 이름(`Task` 여부)은 확인하지 못했다.
+- C: 워커 자체 `/code-review` 🔴 0 / 🟡 1(고침). 전체 테스트 17257 통과(부하 때 관계없는 시간 테스트가 가끔 흔들림, 단독 재실행 통과). 컨덕터 판단:
+  - 트리 연결선 색: spec 문장은 `--border-standard`지만 사용자가 확정한 드래프트 값은 `--border-prominent`다. 완료 조건 8(확정한 드래프트와 같음)에 따라 드래프트 값을 쓴다. 승격 때 spec 문장 대신 드래프트 값을 적는다.
+  - 권한·질문을 기다리는 동안 턴 인디케이터가 숨으므로 작업 인디케이터도 숨는다(드래프트에 없는 경우). 받아들인다.
+  - 새 문구: 대기 단계의 스크린 리더 텍스트 "<Provider> is waiting on subagents"(수를 읽지 않음), 설명이 빈 서브에이전트의 이름 "Subagent". `clarify` 프리셋을 거쳤다. 받아들인다.
+  - C가 B에 요구: 보고 턴 뒤 백그라운드 줄이 다시 나오려면 `summary.background.turnId`가 마지막에 끝난 턴으로 옮겨가야 한다. B에 메일로 보냈다(`msg_16249150a036`).
+- R-C(Codex `gpt-6.2-astra` medium) 진행(`ctx_55faa18536ca`, `sp-RC`).
