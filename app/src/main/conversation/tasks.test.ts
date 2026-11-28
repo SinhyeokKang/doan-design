@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { claudeTaskFrame, codexTaskFrame, dropOpenTasks, initialTasks, liveTasks, stopOpenTasks, topLevelAlive, type TaskState } from "./tasks";
 import type { TaskDone } from "./types";
+import captured from "./fixtures/claude-tasks.json";
 
 type Frame = Record<string, unknown>;
 const started = (id: string, o: Frame = {}): Frame => ({
@@ -332,6 +333,38 @@ describe("review round 1 frame orders", () => {
   it("Doan's stop records no task whose task_started never came", () => {
     const child = run([level(entry("a")), started("a", bg), level(entry("a"), entry("d", { task_type: "local_bash" }))]);
     expect(stopOpenTasks(child.state).done.map(ended => ended.event.taskId)).toEqual(["a"]);
+  });
+});
+
+// Doan's stop at any point after a top-level task showed records it, where the level entry already tells it runs on the
+// main thread (2.1.332+: entries carry run_id, and work inside a subagent carries parent_task_id).
+describe("Doan's stop between a task's first level entry and its task_started", () => {
+  const frames = (captured as Record<string, Frame[]>)["background-command"]!;
+  const firstLevel = frames.findIndex(f => f.subtype === "background_tasks_changed");
+  const start = frames.findIndex(f => f.subtype === "task_started");
+  const stopAfter = (index: number) => {
+    let state = initialTasks();
+    for (const raw of frames.slice(0, index + 1)) state = claudeTaskFrame(state, raw, { turnId: "t1", now: 1 })?.state ?? state;
+    return { shown: liveTasks(state).map(t => t.taskId), done: stopOpenTasks(state).done.map(ended => [ended.event.taskId, ended.event.kind, ended.event.status]) };
+  };
+
+  it("the 2.1.332 background command is recorded as stopped right after its first level entry, as right after its task_started", () => {
+    expect(firstLevel).toBeLessThan(start);
+    expect(stopAfter(firstLevel)).toEqual({ shown: ["btask0056"], done: [["btask0056", "command", "stopped"]] });
+    expect(stopAfter(start)).toEqual({ shown: ["btask0056"], done: [["btask0056", "command", "stopped"]] });
+  });
+
+  it("a 2.1.332 level entry of work inside a subagent is still never recorded", () => {
+    const { state } = run([started("a", { is_backgrounded: true, run_id: "r1" }), level(entry("a", { run_id: "r1" }), entry("c", { task_type: "local_bash", run_id: "r2", parent_task_id: "a" }))]);
+    expect(stopOpenTasks(state).done.map(ended => ended.event.taskId)).toEqual(["a"]);
+  });
+
+  // Documented limit: a 2.1.284 entry has no run_id and no parent_task_id, so a top-level task stopped before its
+  // task_started cannot be told from work inside a subagent and goes without a record.
+  it("a 2.1.284 level entry stopped before its task_started goes without a record", () => {
+    const { state } = run([level(entry("c", { task_type: "local_bash" }))]);
+    expect(liveTasks(state).map(t => t.taskId)).toEqual(["c"]);
+    expect(stopOpenTasks(state).done).toEqual([]);
   });
 });
 
