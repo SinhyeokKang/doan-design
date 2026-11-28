@@ -55,3 +55,4 @@
   - 2.1.284가 Agent 도구를 `Task`로 불렀는지는 확인하지 못했다. 지금 transport도 `Agent`만 읽으므로 새 위험은 아니다. 한계로 PR 본문에 적는다.
   - 같은 `task_id`가 더 새로운 `run_id`로 다시 시작되는 경우는 다시 보이지 않는다(끝남은 한 번). 관찰한 적 없는 경우라 한계로 둔다.
 - 계약 보강(A-2): 보고 턴을 사람 메시지 없는 턴으로 기록하고, renderer가 "<작업> finished" 표식을 그리려면 어느 작업이 그 턴을 열었는지 알아야 한다. 그래서 `turn.started`에 `report?: { taskIds }`를 더한다. 이전 빌드는 모르는 키를 무시한다.
+- R-A(Codex `gpt-6.2-astra` medium) 1회차: 🔴 2 · 🟡 2 · 🟢 2, 사용자 결정 없음(보고서 사본 `.scratch/subagent-progress-orch/evidence/review-A.md`). 늦은 레벨 신호가 `topLevelAlive`를 뒤집음, 새 `run_id`의 patch 뒤 이전 실행의 끝남이 기록됨, ambient가 다시 보임, 백그라운드로 옮긴 Bash가 다시 숨음. 모두 `tasks.ts` 안의 문제이고 API가 그대로라 B·C를 멈추지 않는다. A에 수정 1회차를 보냈다(`ctx_a1563f50bc6d`).
