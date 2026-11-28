@@ -73,3 +73,7 @@
 - C 수정 1회차: 통합 `4de9b4a23`·`ef6886731`. 🔴1·🟡1·🟡3–7·🟢1 고침, 🟡2는 A-3 뒤로 미룸. 전체 테스트 17265 통과(C 보고). R-C 재확인은 🟡2 후속까지 묶어 한 번에 한다.
 - A-3: 통합 `1cba6f15f`·`7a4a5c163`·`5526a3f36`. main이 stage `{ kind: "subagents" }`를 보낸다(Claude: 도는 호출이 모두 Agent일 때, Codex: 메인 `wait`만 돌 때). renderer `turnStatus.ts` 한 줄은 컨덕터가 허락해 A가 고쳤다(C가 같은 파일을 고치는 중이라 C가 뒤에 merge한다). 검토는 R-C 재확인에 묶는다. C-3(🟡2 후속) 진행(`ctx_0da03abc150d`).
 - C-3: 통합 `911d38fa3`·`dd2bb2cf2`. 대기 문구는 main의 `subagents` stage에서만 나온다. C의 `main/onboarding/clone.test.ts` 실패 보고는 부하 때문이었다(load 41–55, 통합 HEAD에서 단독 재실행 25/25 통과, 이 브랜치는 onboarding을 바꾸지 않음). R-C 재확인(C 수정 1회차, A-3, C-3) 진행(`ctx_ea0386278e13`).
+- B: 통합 `59d3d1c1d`·`bd3e602c8`·`e51149351`·`111309209`(merge 커밋 제외). 합친 HEAD typecheck 통과. 보고 턴 대기 상한 `REPORT_WAIT_MS = 1000`(관찰 최대 123 ms의 약 8배, 바쁜 main 루프를 견디게). R-B(Codex `gpt-6.2-astra` high) 진행(`ctx_85b569510af4`, `sp-RB`).
+- B가 남긴 차이: 작업이 도는 중의 send가 첨부를 싣거나 모델·effort·모드·Fast가 열린 프로세스와 다르면, 지금처럼 프로세스를 끝내고(작업은 기록 없이 사라짐) 새로 연다. Claude 프로세스는 이 설정과 첨부 울타리를 시작할 때만 정하기 때문이다. spec '다음 send'(작업을 살려 둔 채 보냄)와 어긋나 사용자에게 묻는다.
+- B의 그 밖의 한계(받아들임, PR 본문에 적음): 상한 대기(최대 1초) 중의 send는 프로세스를 끝낸다. 보고 턴에서는 `doan handoff`/`doan send`가 거절된다. 다시 쓴 Claude 프로세스는 시작 때의 MCP 커넥터 집합을 유지한다.
+- R-C 2회차: 앞선 9건 중 7건 고쳐짐. 🔴1 프로토타입 재진입(범위 밖 대화를 다시 읽어 오류 상태에 머묾), 🟡 재진입 스냅샷의 경과 시간, 줄이 사라질 때 끝남 알림 누락 → C 수정 2회차(`ctx_d731efa8301d`). 🟡 Codex의 동시 작업(webSearch 등)이 보이지 않아 `subagents`로 판정, 🟢 `waits` 정리 → A-4(`ctx_5e21bd28109b`).
