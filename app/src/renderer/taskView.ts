@@ -42,7 +42,6 @@ export function expandedFacts(task: EndedTask, provider: Provider): { label: str
     { label: "Result", value: RESULT[task.status] },
   ];
 }
-export const resultText = (status: TaskStatus) => RESULT[status];
 export const reportText = (task: { kind: TaskKind; description: string; status: TaskStatus }) => `${taskName(task)} ${ENDED_WORD[task.status]}`;
 
 // count: the task indicators under the line; 0 when only work inside a subagent is left.

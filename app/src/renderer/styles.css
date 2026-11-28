@@ -1289,6 +1289,8 @@ body:has(.shell-top) { background: transparent; }
 .conversation-thread .tk { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-subtle); white-space: nowrap; font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
 .conversation-thread .tk .tk-icon { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); }
 .conversation-thread .tk .tk-desc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The Overview's ended rows take the label type of its turn indicator and background line. */
+.ov-main .conversation-thread .task-head { font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
 /* The canvas panel and the prototype window take the panel's smaller type, as their turn indicator does. */
 .doan-conv-panel .conversation-thread :is(.ti-area, .bg-line) { --tk-lh: var(--type-body-sm-line-height); }
 .doan-conv-panel .conversation-thread .tk { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }

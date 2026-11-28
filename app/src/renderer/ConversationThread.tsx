@@ -851,16 +851,17 @@ export function watchBanners(field: HTMLElement, report: (paths: readonly string
 }
 
 // The last turn's end, which offers the end actions. resend: that turn began with the person's message; a turn the
-// received handoff or a task's end (a report turn) began did not, so no earlier text becomes the person's draft.
+// received handoff began, or a report turn, did not, so no earlier text becomes the person's draft.
 function lastEnd(items: readonly ThreadItem[]): { key: string; resend: boolean } | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
     // A message Send now has in flight is not in the history yet, so it starts no turn after the end.
     if (item.kind === "user" && !item.sending) return null;
     if (item.kind === "end") {
+      if (item.report) return { key: item.key, resend: false };
       let j = i - 1;
-      while (j >= 0 && items[j]!.kind !== "user" && items[j]!.kind !== "handoffCard" && items[j]!.kind !== "report") j--;
-      return { key: item.key, resend: items[j]?.kind !== "handoffCard" && items[j]?.kind !== "report" };
+      while (j >= 0 && items[j]!.kind !== "user" && items[j]!.kind !== "handoffCard") j--;
+      return { key: item.key, resend: items[j]?.kind !== "handoffCard" };
     }
   }
   return null;
@@ -868,7 +869,7 @@ function lastEnd(items: readonly ThreadItem[]): { key: string; resend: boolean }
 // Changes only with the settled stage kind. It alone announces the background line (the line has no live region), once
 // as it appears: its key stays while its count or Stopping changes. `ended`: history's cards, since a Stop ends their
 // spinners before the turn's end arrives, and the count waits for it. background: the line's task count, null without it.
-function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: Provider, shown: TurnStatus, background: number | null): Announcement {
+function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: Provider, shown: TurnStatus, background: number | null): { key: string; text: string } {
   const p = PROVIDER_NAMES[provider];
   const say = (text: string) => ({ key: text, text });
   if (items.some(waitsForPerson)) return say(`${p} needs your answer`);
@@ -1175,7 +1176,10 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     stopping: stoppingTurn !== null && stoppingTurn === props.background?.turnId,
   }) : null;
   const tasks = props.tasks ?? NO_TASKS;
-  const [announced, setAnnounced] = useState<Announcement | null>(null);
+  // The status region's last committed announcement; each render compares against it, so a render React repeats before
+  // committing decides the same (the render's result is kept in `announcing` until its commit).
+  const announced = useRef<Announcement | null>(null), announcing = useRef<Announcement | null>(null);
+  useLayoutEffect(() => { if (announcing.current) announced.current = announcing.current; });
   const stopLine = (turnId: string, stopping: boolean) => {
     const stopBackground = latest.current.onStopBackground;
     if (stopping || !stopBackground) return;
@@ -1378,12 +1382,14 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     const key = target.kind === "option" ? asks.find(ask => ask.requestId === target.requestId)!.key : null;
     handFocus(() => { if (key !== null) focusIn(key); else props.onFocusComposer?.(); });
   }, [items]);
-  // React moves the card stack past a request that folds, and moving a focused control's ancestor drops its focus to the page.
-  // Focus goes back to the same card's Open, unless the person moved it or the card is gone.
-  const cardFocused = focusedKey !== null && Array.isArray(items) && items.some(item => item.kind === "canvasCard" && item.key === focusedKey) ? focusedKey : null;
+  // React moves the card stack past a request that folds, and a task row's stack takes a new key when an earlier task's
+  // row joins it; moving or remounting a focused control's ancestor drops its focus to the page. Focus goes back to the
+  // same card's Open or row's disclosure, unless the person moved it or the item is gone.
+  const stackFocused = focusedKey !== null && Array.isArray(items) ? items.find(item => (item.kind === "canvasCard" || item.kind === "task") && item.key === focusedKey) : undefined;
+  const refocus = stackFocused ? { key: stackFocused.key, control: stackFocused.kind === "task" ? ".task-head" : ".cc-open" } : null;
   useLayoutEffect(() => {
-    if (cardFocused === null || (document.activeElement && document.activeElement !== document.body)) return;
-    handFocus(() => scroller.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(cardFocused)}"] .cc-open`)?.focus({ preventScroll: true }));
+    if (refocus === null || (document.activeElement && document.activeElement !== document.body)) return;
+    handFocus(() => scroller.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(refocus.key)}"] ${refocus.control}`)?.focus({ preventScroll: true }));
   });
   useLayoutEffect(() => {
     shown.current = Array.isArray(items) ? pendingAsks(items).map(ask => ({ ...ask, unsent: Object.values(draftOf(ask.requestId).choices).some(choice => choice.text.trim() !== "") })) : [];
@@ -1542,9 +1548,10 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   };
   // The status region reads the phase, or the task ends that arrived while the thread was open (rows the last render did
   // not draw), unless the phase changed in the same render. A body drawn afresh (a switch back) reads none.
-  const fresh = prevItems.current.length === 0 ? [] : items.flatMap(item => item.kind === "task" && item.seq > props.liveAfter && !prevItems.current.some(prev => prev.key === item.key) ? [item.task] : []);
-  const announcement = nextAnnouncement(announced, phaseText(drawn, items, provider, settled.shown, line ? tasks.length : null), taskEndAnnouncement(fresh));
-  if (announcement !== announced) setAnnounced(announcement);
+  const fresh = prevItems.current.length === 0 ? [] : items.filter((item): item is Extract<ThreadItem, { kind: "task" }> => item.kind === "task" && item.seq > props.liveAfter && !prevItems.current.some(prev => prev.key === item.key));
+  const ends = fresh.length ? { id: `ends:${fresh.map(item => item.key).join(" ")}`, text: taskEndAnnouncement(fresh.map(item => item.task)) } : null;
+  const announcement = nextAnnouncement(announced.current, phaseText(drawn, items, provider, settled.shown, line ? tasks.length : null), ends);
+  announcing.current = announcement;
   const flushes = (entry: ThreadItem) => flushesReply(entry, drawn, { stopping: props.stopping === true, notice: !!props.card });
   const toggle = (key: string) => setExpanded(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const item = (entry: ThreadItem): ReactNode => {
@@ -1641,7 +1648,8 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       onNext={() => { if (ask.kind === "question") moveStep(ask, { type: "next", questions: ask.questions }); }} onBack={() => { if (ask.kind === "question") moveStep(ask, { type: "back" }); }}
       onSend={() => { if (ask.kind === "question") sendQuestion(ask, "answer"); }} onSkip={() => { if (ask.kind === "question") sendQuestion(ask, "skip"); }} onStop={() => stop(ask.requestId)}
       onCollapse={() => collapse("bar")} onExpand={() => expand(ask.key)} onEscape={() => collapse("composer")} />}
-    <div className="sr-only" role="status">{announcement.text}</div>
+    {/* Task ends go in a node of their own, so another end with the same sentence is still a change to read. */}
+    <div className="sr-only" role="status">{announcement.id.startsWith("ends:") ? <span key={announcement.id}>{announcement.text}</span> : announcement.text}</div>
   </div></Motion.Provider></CopyFailed.Provider></ReplyCanvasContext.Provider></Actions.Provider>;
 };
 

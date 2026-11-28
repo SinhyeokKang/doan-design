@@ -38,11 +38,11 @@ function stageTool(stage: Extract<TurnStage, { kind: "tool" }>, root: string): T
 }
 const eventTool = (step: ActivityStep): TurnStatus => ({ kind: "tool", activity: step.kind, text: runningHead(step), step: step.key });
 
-// Send now's messages in flight and a turn's canvas cards sit at the thread's end, so the status and the last row are
-// judged above both.
+// Send now's messages in flight, a turn's canvas cards and ended task rows (a task's end, not the main agent acting) sit
+// at the thread's end, so the status and the last row are judged above them.
 function ownEnd(items: readonly ThreadItem[]): number {
   let end = items.length;
-  while (end > 0) { const item = items[end - 1]!; if (item.kind !== "canvasCard" && (item.kind !== "user" || !item.sending)) break; end--; }
+  while (end > 0) { const item = items[end - 1]!; if (item.kind !== "canvasCard" && item.kind !== "task" && (item.kind !== "user" || !item.sending)) break; end--; }
   return end;
 }
 
@@ -175,10 +175,12 @@ export function turnAnnouncement(status: TurnStatus, provider: string): string {
 
 // The thread's status region: `key` names the phase (the background line's stays the same while its count changes, so
 // the line is read once). A phase change wins over the task ends of the same render; otherwise the ends are read.
-export interface Announcement { key: string; text: string }
-export function nextAnnouncement(previous: Announcement | null, phase: Announcement, ends: string): Announcement {
-  if (!previous || previous.key !== phase.key) return phase;
-  return ends && ends !== previous.text ? { key: phase.key, text: ends } : previous;
+// id: what was announced (the phase's key, or the ended rows' keys), so two ends with the same sentence are each read.
+// ends: the rows that ended since the last commit as one sentence, null when none did.
+export interface Announcement { key: string; text: string; id: string }
+export function nextAnnouncement(previous: Announcement | null, phase: { key: string; text: string }, ends: { id: string; text: string } | null): Announcement {
+  if (!previous || previous.key !== phase.key) return { ...phase, id: `phase:${phase.key}` };
+  return ends && ends.id !== previous.id ? { key: phase.key, text: ends.text, id: ends.id } : previous;
 }
 
 // sending: a later turn (the person's next message, or a report turn) takes the line's place in the render it enters,

@@ -486,6 +486,14 @@ export class ConversationStore {
     this.readThread(conversationId);
     return false;
   }
+  // A window main sent no pushes for meanwhile (the prototype window, while another canvas played) reads its threads
+  // again; the replies merge by seq and the task set by rev.
+  rereadAll(): void {
+    for (const [conversationId, thread] of this.threads) if (thread.read === "ready") this.reread(conversationId);
+  }
+  reread(conversationId: string): void {
+    if (this.threads.get(conversationId)?.read === "ready") this.readThread(conversationId);
+  }
   private readThread(conversationId: string): void {
     void this.calls.readConversation({ conversationId }).catch(() => ({ error: "unknown" })).then(reply => {
       const thread = this.threads.get(conversationId);
@@ -498,7 +506,10 @@ export class ConversationStore {
       // Declared required, but the reply crosses IPC and a partial one is tolerated.
       const tolerated: { lastSeq?: number; commands?: typeof reply.commands; tasks?: TasksSignal } = reply;
       const events = mergeEvents(reply.events, thread.events, conversationId);
-      this.threads.set(conversationId, { events, read: "ready", liveAfter: tolerated.lastSeq ?? events.at(-1)?.seq ?? 0 });
+      // A read again only moves the mark on: what came while away is history, and a slower earlier reply never turns
+      // later events back into news.
+      const lastSeq = tolerated.lastSeq ?? events.at(-1)?.seq ?? 0;
+      this.threads.set(conversationId, { events, read: "ready", liveAfter: thread.read === "ready" ? Math.max(thread.liveAfter, lastSeq) : lastSeq });
       if (tolerated.commands) this.addBoundaries(conversationId, tolerated.commands.boundaries);
       // After the set: stage() reads the current turn from the merged history.
       if (reply.stage) this.stage(reply.stage);

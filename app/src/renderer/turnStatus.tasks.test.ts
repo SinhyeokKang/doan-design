@@ -142,18 +142,22 @@ describe("screen reader on task ends", () => {
 
   test("the status region: a phase change wins over ends in the same render; ends show while the phase stays; nothing new keeps the text", () => {
     const working = { key: "Claude Code is working", text: "Claude Code is working" };
-    let shown = nextAnnouncement(null, working, "");
-    expect(shown).toEqual(working);
-    shown = nextAnnouncement(shown, working, "Explore finished.");
+    let shown = nextAnnouncement(null, working, null);
+    expect(shown).toMatchObject(working);
+    shown = nextAnnouncement(shown, working, { id: "ends:k1", text: "Explore finished." });
     expect(shown.text).toBe("Explore finished.");
-    expect(nextAnnouncement(shown, working, "")).toBe(shown);
+    expect(nextAnnouncement(shown, working, null)).toBe(shown);
     const line = { key: "background", text: "2 background tasks are still running." };
-    shown = nextAnnouncement(shown, line, "Run failed.");
-    expect(shown).toEqual(line);
+    shown = nextAnnouncement(shown, line, { id: "ends:k2", text: "Run failed." });
+    expect(shown).toMatchObject(line);
     // The line's count changes as tasks end, but the line is read once, as it appears; only the end is read then.
-    shown = nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, "Run failed.");
+    shown = nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, { id: "ends:k2", text: "Run failed." });
     expect(shown.text).toBe("Run failed.");
-    expect(nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, "")).toBe(shown);
+    expect(nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, null)).toBe(shown);
+    // Another task's end with the same sentence is a new announcement.
+    const again = nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, { id: "ends:k3", text: "Run failed." });
+    expect(again).not.toBe(shown);
+    expect(again.id).not.toBe(shown.id);
   });
 });
 

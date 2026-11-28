@@ -138,6 +138,8 @@ export class PrototypeConversationRun {
       this.retrying = false;
       this.listFailures = 0;
       this.last = null;
+      // main sent no events or task sets for this canvas's conversations while another one played.
+      this.store.rereadAll();
       this.readRemembered();
     }
     this.last = playingFrameChip(view, this.last);

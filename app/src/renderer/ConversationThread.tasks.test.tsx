@@ -272,8 +272,9 @@ describe("screen reader on task ends", () => {
   test("a stage change in the same render as a task end wins, even when React renders again before the commit", () => {
     let p = props([user, steps], at({ kind: "general" }), { liveAfter: 4 });
     expect(status(render(body(p)))).toBe("Claude Code is working");
-    p = props([user, steps, command("b1", 6)], at({ kind: "thinking" }), { liveAfter: 4 });
-    expect(status(render(body(p)))).toBe("Claude Code is thinking");
+    // A reply shows at once (no settle wait), so the stage changes in this very render.
+    p = props([user, steps, command("b1", 6)], at({ kind: "reply" }), { liveAfter: 4 });
+    expect(status(render(body(p)))).toBe("Claude Code is replying");
   });
 
   test("the background line appearing in the same render as a task end wins", () => {

@@ -31,7 +31,8 @@ export type ThreadItem =
   // answers: what main kept of an answered one, by question id.
   | { kind: "question"; key: string; seq: number; requestId: string; questions: Question[]; status: "pending" | QuestionOutcome; answers: Record<string, StoredAnswer> | null }
   // seq is null for the end a crash-folded turn never wrote; its key is the turn's, so it stays when later turns arrive.
-  | { kind: "end"; key: string; seq: number | null; end: TurnEnd }
+  // report: the turn the provider opened itself (a report turn), which no message of the person's began.
+  | { kind: "end"; key: string; seq: number | null; end: TurnEnd; report?: true }
   | { kind: "marker"; key: string; seq: number; marker: "bound"; canvas: Canvas }
   // "missed": a new canvas the turn edited and asked no handoff for. The key is the turn's and the path's, so the card
   // stays the same element through every status.
@@ -218,9 +219,11 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
     group = null; items.push(item);
     if (turnId !== undefined) { lastOf.set(turnId, item); if (!firstOf.has(turnId)) firstOf.set(turnId, item); }
   };
+  const reports = new Set<string>();
+  const fromReport = (turnId: string) => reports.has(turnId) ? { report: true as const } : {};
   const foldCrashed = (turnId: string) => {
     endTurn(turnId);
-    push({ kind: "end", key: `x${turnId}`, seq: null, end: { kind: "interrupted", reason: "crashed" } }, turnId);
+    push({ kind: "end", key: `x${turnId}`, seq: null, end: { kind: "interrupted", reason: "crashed" }, ...fromReport(turnId) }, turnId);
   };
 
   for (const event of events) {
@@ -247,6 +250,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         // A new turn without an end before it: the previous one was folded by a quit or crash.
         if (turn !== null && !ended.has(turn)) foldCrashed(turn);
         turn = event.turnId;
+        if (event.report) reports.add(event.turnId);
         for (const taskId of event.report?.taskIds ?? []) {
           const record = records.get(taskId);
           if (record) push({ kind: "report", key: `r${event.turnId}:${taskId}`, task: { kind: record.kind, description: record.description, status: record.status } }, event.turnId);
@@ -368,11 +372,11 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
       }
       case "turn.failed":
         endTurn(event.turnId);
-        push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "failed", code: event.code, ...(event.model !== undefined ? { model: event.model } : {}), ...(event.code === "rate_limited" && event.detail !== undefined ? { detail: event.detail } : {}) } }, event.turnId);
+        push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "failed", code: event.code, ...(event.model !== undefined ? { model: event.model } : {}), ...(event.code === "rate_limited" && event.detail !== undefined ? { detail: event.detail } : {}) }, ...fromReport(event.turnId) }, event.turnId);
         break;
       case "interrupted":
         endTurn(event.turnId);
-        push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "interrupted", reason: event.reason } }, event.turnId);
+        push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "interrupted", reason: event.reason }, ...fromReport(event.turnId) }, event.turnId);
         break;
     }
   }
