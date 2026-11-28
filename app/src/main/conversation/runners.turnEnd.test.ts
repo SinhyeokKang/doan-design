@@ -13,7 +13,7 @@ function fakeClaude(root: string): string {
 const fs = require('node:fs'); const log = ${JSON.stringify(log)};
 const note = value => fs.appendFileSync(log, JSON.stringify(value) + '\\n');
 const send = value => process.stdout.write(JSON.stringify(value)+'\\n');
-const mode = process.env.FAKE_MODE; let task = false;
+const mode = process.env.FAKE_MODE; let task = false, noticed = false;
 // The session the run asked for, as the real CLI answers under it (a frame under another id fails the turn).
 let sid = 's';
 let stubborn = 0;
@@ -50,13 +50,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   setTimeout(() => {
    task = false; note({ taskEnded: true });
    send({type:'system',subtype:'background_tasks_changed',tasks:[],session_id:sid});
-   setTimeout(() => { note({ model: true }); send({type:'system',subtype:'status',status:'requesting',session_id:sid}); meta(); setTimeout(() => process.exit(0), 20); }, 100);
+   setTimeout(() => { noticed = true; note({ model: true }); send({type:'system',subtype:'init',session_id:sid}); send({type:'system',subtype:'status',status:'requesting',session_id:sid}); meta(); }, 100);
   }, Number(process.env.FAKE_TASK_MS || 300));
  }
  if(mode==='done') { say('own', 'hello'); send({type:'result',subtype:'success',is_error:false,result:'hello',user_message_uuids:[r.uuid],session_id:sid}); }
 }).on('close', () => {
  note({ closed: true });
- if(mode==='done') setTimeout(() => process.exit(0), Number(process.env.FAKE_EXIT_MS || 20));
+ if(mode==='done' || noticed) setTimeout(() => process.exit(0), Number(process.env.FAKE_EXIT_MS || 20));
 });
 `, { mode: 0o700 });
   return command;
@@ -137,22 +137,26 @@ describe("a Claude turn's prompt read", () => {
 });
 
 describe("background work after a done turn", () => {
-  it("reports the background set at the done turn and kills the group where it empties, before the CLI calls the model", async () => {
+  it("keeps the input open while the done turn's background work runs, and takes the report turn Claude Code opens once it ends", async () => {
+    const reportTurn = vi.fn(() => "report-1");
     await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "800" }, async ({ runner, events, exited, background, root }) => {
       // send settles only once the process is gone.
       const sending = runner.send("start a build", "turn-1").then(() => "resolved", (e: unknown) => e);
       await vi.waitFor(() => expect(terminals(events)).toEqual([{ type: "turn.done" }]));
-      await vi.waitFor(() => expect(background.mock.calls).toEqual([[true]]));
-      expect(await sending).toBe("resolved");
+      await vi.waitFor(() => expect(background.mock.calls).toEqual([[true, "turn-1"]]));
+      expect(seen(root)).not.toContainEqual({ closed: true });
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
-      expect(background.mock.calls).toEqual([[true], [false]]);
+      expect(await sending).toBe("resolved");
+      expect(reportTurn).toHaveBeenCalledOnce();
       const log = seen(root);
       expect(log).toContainEqual({ taskEnded: true });
-      // Killed, not terminated: no SIGTERM handling, and the model call never happened.
+      expect(log.some(line => line.model)).toBe(true);
+      // Its input closed at the report turn's result; nothing was signalled.
+      expect(log).toContainEqual({ closed: true });
       expect(log.some(line => line.signal)).toBe(false);
-      expect(log.some(line => line.model)).toBe(false);
-      expect(terminals(events)).toEqual([{ type: "turn.done" }]);
-    });
+      expect(terminals(events)).toEqual([{ type: "turn.done" }, { type: "turn.done" }]);
+      expect(events.filter(e => e.type === "message.done").map(e => e.type === "message.done" && e.text)).toEqual(["started", "The task finished."]);
+    }, { reportTurn });
   }, 15000);
   // The CLI calls the model for a finished task's notice after any turn, not only a done one; a failed turn shows no line.
   it("kills the group where the set empties after a failed turn too, without a line", async () => {
@@ -169,9 +173,9 @@ describe("background work after a done turn", () => {
     });
   }, 15000);
   it("lets the CLI's SIGTERM handling finish: no kill on the set it empties while stopping", async () => {
-    await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000", FAKE_SLOW_TERM: "1" }, async ({ runner, exited, root }) => {
+    await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000", FAKE_SLOW_TERM: "1" }, async ({ runner, exited, background, root }) => {
       const sending = runner.send("start a dev server", "turn-1").catch(() => {});
-      await vi.waitFor(() => expect(seen(root)).toContainEqual({ closed: true }));
+      await vi.waitFor(() => expect(background).toHaveBeenCalledWith(true, "turn-1"));
       expect(runner.endAfterTurn!()).toBe("term");
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
       expect(seen(root)).toContainEqual({ cleaned: true });
@@ -191,9 +195,9 @@ describe("background work after a done turn", () => {
     });
   }, 15000);
   it("ends a group with live background work through SIGTERM, never an immediate kill", async () => {
-    await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000" }, async ({ runner, exited, root }) => {
+    await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000" }, async ({ runner, exited, background, root }) => {
       const sending = runner.send("start a dev server", "turn-1").catch(() => {});
-      await vi.waitFor(() => expect(seen(root)).toContainEqual({ closed: true }));
+      await vi.waitFor(() => expect(background).toHaveBeenCalledWith(true, "turn-1"));
       expect(runner.endAfterTurn!()).toBe("term");
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
       expect(seen(root)).toContainEqual({ signal: "SIGTERM", task: true });
@@ -201,10 +205,10 @@ describe("background work after a done turn", () => {
     });
   }, 15000);
   it("a stop of the run while background work runs takes the SIGTERM path", async () => {
-    await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000" }, async ({ runner, exited, root }) => {
+    await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000" }, async ({ runner, exited, background, root }) => {
       // A stop aborts the Query, so send rejects; its handler is attached before that can happen (POSTMORTEM 2026-11-11).
       const sending = runner.send("start a dev server", "turn-1").catch(() => {});
-      await vi.waitFor(() => expect(seen(root)).toContainEqual({ closed: true }));
+      await vi.waitFor(() => expect(background).toHaveBeenCalledWith(true, "turn-1"));
       await runner.stop(); await sending;
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
       expect(seen(root)).toContainEqual({ signal: "SIGTERM", task: true });
@@ -225,9 +229,9 @@ describe("background work that ignores SIGTERM", () => {
     let task = 0;
     const alive = () => { try { process.kill(-task, 0); return true; } catch { return false; } };
     try {
-      await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000", FAKE_STUBBORN: pidFile }, async ({ runner, exited, root }) => {
+      await run({ FAKE_MODE: "bg", FAKE_TASK_MS: "10000", FAKE_STUBBORN: pidFile }, async ({ runner, exited, background, root }) => {
         const sending = runner.send("start a dev server", "turn-1").catch(() => {});
-        await vi.waitFor(() => expect(seen(root)).toContainEqual({ closed: true }));
+        await vi.waitFor(() => expect(background).toHaveBeenCalledWith(true, "turn-1"));
         await vi.waitFor(() => { task = Number(readFileSync(pidFile, "utf8")); expect(task).toBeGreaterThan(0); });
         await end(runner); await sending;
         await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
