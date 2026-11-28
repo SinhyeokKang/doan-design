@@ -63,8 +63,11 @@ export class CodexDispatcher {
     if ("id" in raw && (typeof raw.id !== "string" && (typeof raw.id !== "number" || !Number.isSafeInteger(raw.id)))) { this.fail(); return; }
     if ("method" in raw) {
       if (typeof raw.method !== "string" || !object(raw.params) || "result" in raw) { this.fail(); return; }
-      const task = codexTaskFrame(this.tasks, raw, { turnId: this.local, now: Date.now(), sessionId: this.context.sessionId });
-      if (task) this.taskStep(task);
+      // Only the running native turn's items: a late frame of an ended or earlier turn would open a row no end follows.
+      if (!this.state.terminal && raw.params.turnId === this.context.turnId) {
+        const task = codexTaskFrame(this.tasks, raw, { turnId: this.local, now: Date.now(), sessionId: this.context.sessionId });
+        if (task) this.taskStep(task);
+      }
       const result = normalizeCodex(this.state, raw, this.context);
       if (result.request) {
         const { id, disposition } = result.request;

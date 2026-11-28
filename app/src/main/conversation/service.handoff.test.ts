@@ -1311,6 +1311,8 @@ describe("a send", () => {
   it("tells a Claude run that a turn the agent's message started takes no report turn", async () => {
     const { h, x, s } = await pair({ provider: "claude" });
     const own = h.turnOf(x);
+    // x's finished process is gone, so the message opens a new one.
+    h.open.mock.calls[0]![2]();
     h.send(h.key(1), b.path);
     h.service.receive(s, { type: "turn.done" });
     await vi.waitFor(() => expect(userMessages(h, x)).toHaveLength(2));

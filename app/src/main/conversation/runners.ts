@@ -309,7 +309,7 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
       if (starting) { starting.stopped = true; starting.wake(); return; }
       if (activeTurn && activeTurn !== localTurn) await interrupt(activeTurn);
     },
-    async close() { closing = true; if (starting) { starting.stopped = true; starting.wake(); } dispatcher.stop("appQuit"); dispatcher.close(); await group?.stop(); },
+    async close(stopped?: boolean) { closing = true; if (starting) { starting.stopped = true; starting.wake(); } dispatcher.stop(stopped ? "user" : "appQuit"); dispatcher.close(); await group?.stop(); },
   };
 }
 // After a success result leaves a steered message unread, the CLI echoes its uuid when it starts the follow-up turn. The
@@ -345,7 +345,9 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   let readWait: ReturnType<typeof setTimeout> | undefined, readExpired = false;
   // After a done turn's terminal the CLI may send one prompt_suggestion before it exits. suggestionEnded: the next send
   // asked to end the process, so later ones belong to no one. cleanupLater: asked during the usage read; decide on close.
-  let doneTurn = false, suggestionSeen = false, suggestionEnded = false, cleanupLater = false, usageRead = false;
+  let doneTurn = false, suggestionSeen = false, suggestionEnded = false, cleanupLater = false;
+  // From a turn's terminal frame until its usage read and input decision are over: the next turn waits for settled.
+  let settling = false, settled = Promise.resolve(), endSettling = () => {};
   // stopAsked: Doan's Stop, which records open tasks stopped and takes no report turn. held: a send is on its way into
   // the open input (holdInput). endedSince: top-level tasks that ended since the last turn's end (the report turn's ids).
   let tasks = initialTasks(), stopAsked = false, held = false, reportWait: ReturnType<typeof setTimeout> | undefined, endedSince: string[] = [];
@@ -365,16 +367,19 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     doneTurn = false; suggestionSeen = false; suggestionEnded = false; cleanupLater = false; backgroundShown = false;
     clearing = false; reset = false; turnInit = undefined;
   };
-  // With no turn running and no send on its way, the open input closes once no top-level work is left; right after such
-  // work ended (emptied), only past the bound, since its report turn may still open.
+  // Top-level background work a person's turn, or a report turn, started: only its end opens a report turn Doan takes
+  // (Prepared.reportable); an agent's message keeps the process to its turn.
+  const personWork = () => topLevelAlive(tasks) && liveTasks(tasks).some(task => task.backgrounded && (input.reportable?.(task.turnId) ?? true));
+  // With no turn running and no send on its way, the open input closes once no such work is left; right after such work
+  // ended (emptied), only past the bound, since its report turn may still open.
   const settle = (emptied: boolean) => {
-    if (finished || inputClosed || !state.terminal || held) return;
-    if (topLevelAlive(tasks)) { endReportWait(); return; }
+    if (finished || inputClosed || !state.terminal || held || settling) return;
+    if (personWork()) { endReportWait(); return; }
     if (!emptied) { endReportWait(); closeInput(); return; }
     reportWait ??= setTimeout(() => { reportWait = undefined; settle(false); }, REPORT_WAIT_MS);
   };
-  // The finished turn's input is open for the next send: it ended done and top-level background work still runs.
-  const inputOpen = () => !finished && !inputClosed && !!consume && !!state.terminal && doneTurn && !stopAsked && !state.stop && topLevelAlive(tasks);
+  // The finished turn's input is open: it ended done and a person's background work runs, or its report turn may open.
+  const inputOpen = () => !finished && !inputClosed && !!consume && !!state.terminal && doneTurn && !stopAsked && !state.stop && (personWork() || reportWait !== undefined);
   // Live background tasks: all of them decide how the process ends; the shown (not ambient) ones go on the done turn's
   // line (backgroundShown). termAsked: Doan sent SIGTERM, whose handling the CLI must be let finish.
   let background: string[] = [], shown: string[] = [], backgroundShown = false, termAsked = false;
@@ -498,7 +503,9 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
       if (finished) throw new Error("process_exited");
       // A send into a finished turn's open input (holdInput) runs as this process's next turn.
       if (consume) {
-        if (inputClosed || !state.terminal || stopAsked) throw new Error("process_exited");
+        await settled;
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- the consume loop can end the process while this waits
+        if (finished || inputClosed || !state.terminal || stopAsked) throw new Error("process_exited");
         beginTurn(turnId); clearing = commandName("claude", prompt) === "clear";
         write(prompt);
         return consume;
@@ -520,14 +527,14 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
         try {
           for await (const raw of q) {
             if (readExpired) break;
-            // A top-level init after a done turn with no message of Doan's unread is a turn Claude Code opened itself, for
-            // background work that ended. Not after Doan's Stop, and not while a send is on its way into the input.
-            if (state.terminal && doneTurn && !stopAsked && !state.stop && !held && state.prompt === undefined && !state.steered?.length &&
+            // A top-level init after a done turn, its input still open and no message of Doan's written and unread, is a turn
+            // Claude Code opened itself for background work that ended; a send held meanwhile goes after it. Not after a Stop.
+            if (state.terminal && doneTurn && !inputClosed && !stopAsked && !state.stop && state.prompt === undefined && !state.steered?.length &&
                 opens(raw)) {
               const report = input.reportTurn?.(endedSince);
               if (report !== undefined) beginTurn(report);
             }
-            const alive = topLevelAlive(tasks), task = claudeTaskFrame(tasks, raw, { turnId: turn, now: Date.now() });
+            const alive = personWork(), task = claudeTaskFrame(tasks, raw, { turnId: turn, now: Date.now() });
             if (task) { reportTasks(task); if (state.terminal) endedSince.push(...task.done.map(ended => ended.event.taskId)); }
             // Only after the turn's own done terminal: a frame before it, or after a failed or stopped turn, is not this
             // turn's suggestion. The first one decides; normalizeClaude drops it like any frame after the terminal.
@@ -541,7 +548,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
               if (after && inputClosed && had && !level.length && !termAsked && !state.stop) { void group?.kill(); if (backgroundShown) input.backgroundChanged?.(false, turn); }
             }
             // The last top-level work just ended (its notification or the level signal, by version).
-            if (after && alive && !topLevelAlive(tasks)) settle(true);
+            if (after && alive && !personWork()) settle(true);
             if (after && doneTurn && !suggestionSeen && object(raw) && raw.type === "prompt_suggestion") {
               suggestionSeen = true;
               const text = promptSuggestionText(raw);
@@ -573,6 +580,13 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
             else if (report?.source === "status" && (sent === "default" || sent === "plan")) input.modeReported?.(report, init, previous, turn);
             const prompted = state.prompt !== undefined;
             const result = normalizeClaude(state, raw, input.cwd, labels); state = result.state;
+            // Decided before the terminal event goes out: the service may hand the next send over (inputOpen) or ask to end
+            // this process (endAfterTurn) as soon as it has it.
+            const ending = !after && state.terminal;
+            if (ending) {
+              doneTurn = !state.steered?.length && state.prompt === undefined && result.events.some(event => event.type === "turn.done");
+              settling = true; settled = new Promise<void>(resolve => { endSettling = resolve; });
+            }
             for (const id of result.consumed ?? []) input.steerConsumed?.(id);
             // A read ends the wait a held success result armed; a result still holding re-arms it below.
             if (result.consumed?.length || (prompted && state.prompt === undefined)) endReadWait();
@@ -581,22 +595,18 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
             if (result.stage) input.stage?.(result.stage);
             if (!state.terminal) continue;
             endReadWait();
-            // Set by the frame that ended the turn, before anything awaits: the service may ask to end this process as soon
-            // as it has the terminal event.
-            if (!after) doneTurn = !state.steered?.length && state.prompt === undefined && result.events.some(event => event.type === "turn.done");
             // Reported with the turn's end, after its terminal event, so the service knows the turn as done.
-            if (!after && doneTurn && shown.length && !backgroundShown) { backgroundShown = true; input.backgroundChanged?.(true, turn); }
-            if (after) continue;
+            if (ending && doneTurn && shown.length && !backgroundShown) { backgroundShown = true; input.backgroundChanged?.(true, turn); }
+            if (!ending) continue;
             // The CLI exits once its input closes, so a done turn's usage is read on this Query first (ARCHITECTURE §7 'Agent usage').
             // A turn the usage limit stopped is read as well: the service schedules its message for the reset it reports.
             const limitTurn = result.events.some(event => event.type === "turn.failed" && event.code === "rate_limited");
             if (input.usageAtTurnEnd && (doneTurn || limitTurn)) {
-              usageRead = true;
               await input.usageAtTurnEnd(() => timeout(q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }), TURN_USAGE_MS), limitTurn ? true : undefined).catch(() => {});
-              usageRead = false;
             }
-            // Kept open only for a done turn whose top-level background work runs on, or a send held for it meanwhile.
-            if (cleanupLater || !doneTurn || state.stop || !(held || topLevelAlive(tasks))) closeInput();
+            // Kept open only for a done turn whose person's background work runs on, or a send held for it meanwhile.
+            if (cleanupLater || !doneTurn || state.stop || stopAsked || !(held || personWork())) closeInput();
+            settling = false; endSettling();
             // The next send asked during the usage read: the input is closed now, so the decision is made.
             if (cleanupLater) { cleanupLater = false; cleanup(); }
             // A failed or aborted result can leave a steered message or the prompt unread; it goes back to the draft or the turn
@@ -610,7 +620,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
           const result = endTransport(state); state = result.state;
           for (const event of result.events) emit(event);
         } finally {
-          finished = true; endReadWait(); endReportWait(); closeInput(); expire(); void group?.stop();
+          finished = true; settling = false; endSettling(); endReadWait(); endReportWait(); closeInput(); expire(); void group?.stop();
           // No end came for what is still open: Doan's Stop records it stopped, any other end drops it.
           reportTasks(stopAsked ? stopOpenTasks(tasks) : dropOpenTasks(tasks));
         }
@@ -645,7 +655,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     // left alone: only its end can say what is left.
     endAfterTurn() {
       if (!state.terminal) return "none" as const;
-      if (!finished && !inputClosed && !usageRead) { held = false; endReportWait(); closeInput(); }
+      if (!finished && !inputClosed && !settling) { held = false; endReportWait(); closeInput(); }
       const decision = afterTurnCleanup({ finished, inputClosed, background: background.length, doneTurn, promptRead: state.prompt === undefined });
       if (decision === "none") return decision;
       suggestionEnded = true;
@@ -653,10 +663,12 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
       return cleanup();
     },
     inputOpen,
-    holdInput() { if (!inputOpen()) return false; held = true; endReportWait(); return true; },
+    // Not while a report turn may still open: the CLI could fold the send into it.
+    holdInput() { if (!inputOpen() || !personWork()) return false; held = true; return true; },
     releaseInput() { if (!held) return; held = false; settle(true); },
     async stop() { stopAsked = true; state = { ...state, stop: "user" }; endReadWait(); expire(); controller.abort(); closeInput(); await term(); },
-    async close() { state = { ...state, stop: "appQuit" }; endReadWait(); expire(); controller.abort(); closeInput(); await term(); },
+    // stopped: closed for the person's Stop (a project's Stop and remove), so open tasks are recorded stopped.
+    async close(stopped?: boolean) { if (stopped) stopAsked = true; state = { ...state, stop: "appQuit" }; endReadWait(); expire(); controller.abort(); closeInput(); await term(); },
   };
   return runner;
 }

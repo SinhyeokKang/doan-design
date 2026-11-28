@@ -89,7 +89,7 @@ describe("task.done records", () => {
   it("stay with the spawning turn when a next send runs on the same process", async () => {
     const h = harness(); const id = await h.start(); const [first] = h.turns(id);
     h.runs[0]!.emit({ type: "turn.done" });
-    h.runs[0]!.runner.holdInput.mockReturnValue(true);
+    opened(h);
     await h.service.send(id, "meanwhile", []); await tick();
     const [, second] = h.turns(id);
     expect(second).toBeDefined();
@@ -190,41 +190,17 @@ describe("a send while background work runs", () => {
   it("goes into the open process as a new turn, without ending it", async () => {
     const h = harness(); const id = await h.start();
     h.runs[0]!.emit({ type: "turn.done" });
-    h.runs[0]!.runner.holdInput.mockReturnValue(true);
+    opened(h);
     await h.service.send(id, "meanwhile", []); await tick();
     expect(h.open).toHaveBeenCalledOnce();
     expect(h.runs[0]!.runner.endAfterTurn).not.toHaveBeenCalled();
     const [, second] = h.turns(id);
     expect(h.runs[0]!.runner.send.mock.lastCall?.[1]).toBe(second);
   });
-  it("opens a new process as before when the send changes the permission mode", async () => {
-    const h = harness(); const id = await h.start();
-    h.runs[0]!.emit({ type: "turn.done" });
-    h.runs[0]!.runner.holdInput.mockReturnValue(true);
-    const sending = h.service.send(id, "carefully now", [], { permissionMode: "acceptEdits" });
-    await tick();
-    expect(h.runs[0]!.runner.endAfterTurn).toHaveBeenCalled();
-    h.runs[0]!.exited();
-    await sending; await tick();
-    expect(h.open).toHaveBeenCalledTimes(2);
-  });
-  it("opens a new process when the held one is gone by the time a handoff's judgement lets the send go", async () => {
-    const h = harness(); const id = await h.start();
-    expect(h.service.requestHandoff({ root: "/repo", handoff: h.open.mock.calls[0]![0].env.DOAN_HANDOFF!, path: ".doan/canvases/b.html", text: "go on" })).toBeNull();
-    h.runs[0]!.emit({ type: "turn.done" });
-    h.runs[0]!.runner.holdInput.mockReturnValue(true);
-    const sending = h.service.send(id, "meanwhile", []);
-    await tick();
-    h.runs[0]!.exited();
-    h.service.refreshed("/repo");
-    await sending; await tick();
-    expect(h.open).toHaveBeenCalledTimes(2);
-    expect(h.runs[1]!.runner.send).toHaveBeenCalled();
-  });
   it("releases the held input when the send is refused before it runs", async () => {
     const h = harness(); const id = await h.start();
     h.runs[0]!.emit({ type: "turn.done" });
-    h.runs[0]!.runner.holdInput.mockReturnValue(true);
+    opened(h);
     h.prepare.mockRejectedValueOnce(new Error("not_logged_in"));
     await expect(h.service.send(id, "meanwhile", [])).rejects.toThrow("not_logged_in");
     expect(h.runs[0]!.runner.releaseInput).toHaveBeenCalled();
