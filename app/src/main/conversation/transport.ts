@@ -22,17 +22,35 @@ function finish(state: TransportState, event: EventPayload, judged = true): Tran
   if (state.terminal) return unchanged(state);
   const terminal: EventPayload = state.stop ? { type: "interrupted", reason: state.stop } : event;
   const fast = judged && state.fastUnused && (terminal.type === "turn.done" || terminal.type === "turn.failed") ? [state.fastUnused] : [];
-  const { claudeFailure: _failure, claudeEdits: _claude, codexEdits: _codex, ...ended } = withoutRunning(state);
+  const { claudeFailure: _failure, claudeEdits: _claude, codexEdits: _codex, codexItems: _items, ...ended } = withoutRunning(state);
   return { state: { ...ended, terminal: true, fileSummaries: {} }, events: [...fast, ...contextBefore(state, terminal), terminal] };
 }
-// The state with the given calls (all of them when none are named) no longer running; the field goes once it is empty.
+// The state with the given calls (all of them when none are named) no longer running, waits kept to the running ones;
+// each field goes once it is empty.
 function withoutRunning(state: TransportState, ids?: readonly string[]): TransportState {
-  const { running: before, ...rest } = state;
+  const { running: before, waits: waitsBefore, ...rest } = state;
   const running = ids ? (before ?? []).filter(id => !ids.includes(id)) : [];
-  return running.length ? { ...rest, running } : rest;
+  const waits = (waitsBefore ?? []).filter(id => running.includes(id));
+  return { ...rest, ...(running.length ? { running } : {}), ...(waits.length ? { waits } : {}) };
 }
 const SUBAGENTS_STAGE: TurnStage = { kind: "subagents" };
-function waitsOnly(state: TransportState): boolean { return !!state.running?.length && state.running.every(id => state.waits?.includes(id)); }
+function waitsOnly(state: TransportState): boolean {
+  const waits = state.waits ?? [];
+  return !!state.running?.length && state.running.every(id => waits.includes(id)) && (state.codexItems ?? []).every(id => waits.includes(id));
+}
+function withItem(state: TransportState, id: string, started: boolean): TransportState {
+  const { codexItems: before, ...rest } = state;
+  const items = started ? [...(before ?? []).filter(item => item !== id), id] : (before ?? []).filter(item => item !== id);
+  return items.length ? { ...rest, codexItems: items } : rest;
+}
+// An item that starts while the turn only waits takes the stage back unless its own event does; one that ends leaving
+// only the wait gives it again.
+function waitStage<R extends TransportResult>(result: R, waiting: boolean, started: boolean): R {
+  if (result.stage) return result;
+  const now = waitsOnly(result.state);
+  if (started && waiting && !now && !result.events.length) return { ...result, stage: GENERAL_STAGE };
+  return !started && !waiting && now ? { ...result, stage: SUBAGENTS_STAGE } : result;
+}
 // The stage once a call ended: general when none runs, subagents when the rest only wait on them, else unchanged.
 function stageAfterEnd(state: TransportState): TurnStage | null { return !state.running ? GENERAL_STAGE : waitsOnly(state) ? SUBAGENTS_STAGE : null; }
 function withWait(state: TransportState, id: string): TransportState { return state.waits?.includes(id) ? state : { ...state, waits: [...state.waits ?? [], id] }; }
@@ -624,50 +642,9 @@ export function normalizeCodex(state: TransportState, raw: unknown, context: Cod
     return { state, events: [{ type: "message.delta", messageId: params.itemId, text: storableText(params.delta) }] };
   }
   if ((raw.method === "item/completed" || raw.method === "item/started") && object(params.item)) {
-    const item = params.item;
-    // A turn/steer is read on acceptance; its userMessage item echoes clientUserMessageId as clientId.
-    if (item.type === "userMessage") {
-      const read = consume(state, typeof item.clientId === "string" ? [item.clientId] : []);
-      return withConsumed(unchanged(read.state), read.consumed);
-    }
-    if (raw.method === "item/completed" && item.type === "contextCompaction") return { ...unchanged(state), boundary: "compacted" };
-    const id = text(item.id);
-    if (raw.method === "item/completed" && id in state.fileSummaries) state = { ...state, fileSummaries: withoutFileSummary(state.fileSummaries, id) };
-    if (raw.method === "item/completed" && item.type === "agentMessage" && id && !state.completedMessages.includes(id)) {
-      // A stopped turn asks nothing more; its question stays text.
-      const questions = state.stop ? null : codexAsyncQuestion(item);
-      if (questions) return { state: { ...state, completedMessages: [...state.completedMessages, id] }, events: [{ type: "question.request", requestId: id, questions }], question: { requestId: id, questions } };
-      return { state: { ...state, completedMessages: [...state.completedMessages, id] }, events: [{ type: "message.done", messageId: id, text: storableText(text(item.text)) }] };
-    }
-    // A tool item runs from its start to its completion. Only a read has a stage of its own; any tool's completion
-    // reports general once no other tool item runs.
-    const tool = item.type === "fileChange" || item.type === "commandExecution" || item.type === "mcpToolCall";
-    const started = raw.method === "item/started";
-    // The main agent's wait on its subagents runs like a tool but makes no activity.
-    if (item.type === "collabAgentToolCall" && item.tool === "wait" && id) {
-      state = started ? withWait(withRunning(state, id), id) : withoutRunning(state, [id]);
-      const stage = started ? (waitsOnly(state) ? SUBAGENTS_STAGE : null) : stageAfterEnd(state);
-      return { ...unchanged(state), ...(stage ? { stage } : {}) };
-    }
-    if (tool && id) state = started ? withRunning(state, id) : withoutRunning(state, [id]);
-    const read = started && item.type === "commandExecution" ? codexReadStage(item, context.root) : null;
-    const stage = read ?? (tool && !started ? stageAfterEnd(state) : null);
-    let events: EventPayload[] = [];
-    if (id && !state.activities.includes(id) && tool) {
-      const made = codexActivities(item, context.root, context.labels ?? PRESET_LABELS);
-      // A file approval names only its itemId, so the paths seen when the item started are kept for it.
-      const fileSummaries = made.files && raw.method === "item/started" ? withFileSummary(state.fileSummaries, id, made.files) : state.fileSummaries;
-      const edits = made.events[0]?.callId ? { codexEdits: { ...state.codexEdits, [id]: made.events.map(event => event.path ?? "") } } : {};
-      state = { ...state, activities: [...state.activities, id], fileSummaries, ...edits };
-      events = made.events;
-    }
-    if (!started && state.codexEdits && Object.hasOwn(state.codexEdits, id)) {
-      const { [id]: stored, ...rest } = state.codexEdits;
-      const { codexEdits: _, ...without } = state;
-      state = Object.keys(rest).length ? { ...without, codexEdits: rest } : without;
-      events = [...events, ...codexEditResults(item, id, stored ?? [])];
-    }
-    if (events.length || stage) return { state, events, ...(stage ? { stage } : {}) };
+    const item = params.item, id = text(item.id), started = raw.method === "item/started", waiting = waitsOnly(state);
+    const tracked = id && item.type !== "subAgentActivity" ? withItem(state, id, started) : state;
+    return waitStage(codexItem(tracked, raw.method, item, context), waiting, started);
   }
   if (raw.method === "turn/completed" && object(params.turn)) {
     if (params.turn.status === "interrupted") return aborted(state);
@@ -675,6 +652,53 @@ export function normalizeCodex(state: TransportState, raw: unknown, context: Cod
     return codexFailed(state, params.turn.error);
   }
   if (raw.method === "error" && params.willRetry !== true) return codexFailed(state, params.error);
+  return unchanged(state);
+}
+// One main-thread item/started or item/completed of this turn.
+function codexItem(state: TransportState, method: string, item: Record<string, unknown>, context: CodexContext): CodexTransportResult {
+  // A turn/steer is read on acceptance; its userMessage item echoes clientUserMessageId as clientId.
+  if (item.type === "userMessage") {
+    const read = consume(state, typeof item.clientId === "string" ? [item.clientId] : []);
+    return withConsumed(unchanged(read.state), read.consumed);
+  }
+  if (method === "item/completed" && item.type === "contextCompaction") return { ...unchanged(state), boundary: "compacted" };
+  const id = text(item.id);
+  if (method === "item/completed" && id in state.fileSummaries) state = { ...state, fileSummaries: withoutFileSummary(state.fileSummaries, id) };
+  if (method === "item/completed" && item.type === "agentMessage" && id && !state.completedMessages.includes(id)) {
+    // A stopped turn asks nothing more; its question stays text.
+    const questions = state.stop ? null : codexAsyncQuestion(item);
+    if (questions) return { state: { ...state, completedMessages: [...state.completedMessages, id] }, events: [{ type: "question.request", requestId: id, questions }], question: { requestId: id, questions } };
+    return { state: { ...state, completedMessages: [...state.completedMessages, id] }, events: [{ type: "message.done", messageId: id, text: storableText(text(item.text)) }] };
+  }
+  // A tool item runs from its start to its completion. Only a read has a stage of its own; any tool's completion
+  // reports general once no other tool item runs.
+  const tool = item.type === "fileChange" || item.type === "commandExecution" || item.type === "mcpToolCall";
+  const started = method === "item/started";
+  // The main agent's wait on its subagents runs like a tool but makes no activity.
+  if (item.type === "collabAgentToolCall" && item.tool === "wait" && id) {
+    state = started ? withWait(withRunning(state, id), id) : withoutRunning(state, [id]);
+    const stage = started ? (waitsOnly(state) ? SUBAGENTS_STAGE : null) : stageAfterEnd(state);
+    return { ...unchanged(state), ...(stage ? { stage } : {}) };
+  }
+  if (tool && id) state = started ? withRunning(state, id) : withoutRunning(state, [id]);
+  const read = started && item.type === "commandExecution" ? codexReadStage(item, context.root) : null;
+  const stage = read ?? (tool && !started ? stageAfterEnd(state) : null);
+  let events: EventPayload[] = [];
+  if (id && !state.activities.includes(id) && tool) {
+    const made = codexActivities(item, context.root, context.labels ?? PRESET_LABELS);
+    // A file approval names only its itemId, so the paths seen when the item started are kept for it.
+    const fileSummaries = made.files && method === "item/started" ? withFileSummary(state.fileSummaries, id, made.files) : state.fileSummaries;
+    const edits = made.events[0]?.callId ? { codexEdits: { ...state.codexEdits, [id]: made.events.map(event => event.path ?? "") } } : {};
+    state = { ...state, activities: [...state.activities, id], fileSummaries, ...edits };
+    events = made.events;
+  }
+  if (!started && state.codexEdits && Object.hasOwn(state.codexEdits, id)) {
+    const { [id]: stored, ...rest } = state.codexEdits;
+    const { codexEdits: _, ...without } = state;
+    state = Object.keys(rest).length ? { ...without, codexEdits: rest } : without;
+    events = [...events, ...codexEditResults(item, id, stored ?? [])];
+  }
+  if (events.length || stage) return { state, events, ...(stage ? { stage } : {}) };
   return unchanged(state);
 }
 function choice(id: string, label: string, kind: "allow" | "allowAlways" | "deny", response: unknown): PermissionChoice {

@@ -148,6 +148,9 @@ export interface TransportState {
   running?: string[];
   // Calls among running that only wait on subagents: Claude's Agent calls, Codex's main-thread wait.
   waits?: string[];
+  // Codex only: main-thread items in progress, of any type but subAgentActivity (a notice about a subagent), whether or
+  // not they make activity; the wait is the turn's only work only while it is the only one here.
+  codexItems?: string[];
 }
 export type FastUnused = Extract<EventPayload, { type: "fast.unused" }>;
 // What a live turn is doing now, read from provider frames beside the events and never stored. A tool stage follows the
