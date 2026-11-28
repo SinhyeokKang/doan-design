@@ -34,6 +34,14 @@ describe("Claude: waiting only on subagents", () => {
     expect(stages[2]).toBeUndefined();
   });
 
+  it("an ended Agent call leaves no id behind in waits", () => {
+    let state: TransportState = initialTransport();
+    for (const frame of [assistant(["a1", "Agent"], ["a2", "Agent"]), results("a1")]) state = normalizeClaude(state, frame, "/repo").state;
+    expect(state.waits).toEqual(["a2"]);
+    state = normalizeClaude(state, results("a2"), "/repo").state;
+    expect(state.waits ?? []).toEqual([]);
+  });
+
   it("a tool without an Agent keeps today's stages", () => {
     expect(claudeStages(claudeTasks["foreground-command"])).not.toContainEqual(SUBAGENTS);
   });
@@ -79,6 +87,37 @@ describe("Codex: waiting only on subagents", () => {
       item("item/completed", "collabAgentToolCall", { ...wait, status: "completed" }),
     ]);
     expect(stages).toEqual([undefined, undefined, SUBAGENTS, GENERAL]);
+  });
+
+  const wait = { tool: "wait", status: "inProgress" };
+  const search = (method: string) => ({ method, params: { threadId: sessionId, turnId, item: { type: "webSearch", id: "search-1", query: "x" } } });
+  const collab = (method: string, extra: Record<string, unknown>) => ({ method, params: { threadId: sessionId, turnId, item: { type: "collabAgentToolCall", ...extra } } });
+
+  it("a web search running before the wait starts keeps it from waiting until the search ends", () => {
+    expect(codexStages([
+      search("item/started"), item("item/started", "collabAgentToolCall", wait), search("item/completed"), item("item/completed", "collabAgentToolCall", { ...wait, status: "completed" }),
+    ])).toEqual([undefined, undefined, SUBAGENTS, GENERAL]);
+  });
+
+  it("a web search starting during the wait takes the stage back, and its end gives it again", () => {
+    expect(codexStages([
+      item("item/started", "collabAgentToolCall", wait), search("item/started"), search("item/completed"), item("item/completed", "collabAgentToolCall", { ...wait, status: "completed" }),
+    ])).toEqual([SUBAGENTS, GENERAL, SUBAGENTS, GENERAL]);
+  });
+
+  it("another collab call running beside the wait keeps it from waiting until it ends", () => {
+    const spawn = { id: "spawn-1", tool: "spawnAgent", status: "inProgress" };
+    expect(codexStages([
+      collab("item/started", spawn), item("item/started", "collabAgentToolCall", wait), collab("item/completed", { ...spawn, status: "completed" }),
+    ])).toEqual([undefined, undefined, SUBAGENTS]);
+  });
+
+  it("a finished wait leaves no id behind in waits", () => {
+    let state: TransportState = initialTransport();
+    for (const frame of [item("item/started", "collabAgentToolCall", wait), item("item/completed", "collabAgentToolCall", { ...wait, status: "completed" })]) {
+      state = normalizeCodex(state, frame, { root: "/repo", sessionId, turnId }).state;
+    }
+    expect(state.waits ?? []).toEqual([]);
   });
 
   it("a collab call other than wait is not", () => {
