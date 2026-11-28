@@ -1,0 +1,319 @@
+import { describe, expect, it } from "vitest";
+import { claudeTaskFrame, codexTaskFrame, dropOpenTasks, initialTasks, liveTasks, stopOpenTasks, topLevelAlive, type TaskState } from "./tasks";
+import type { TaskDone } from "./types";
+
+type Frame = Record<string, unknown>;
+const started = (id: string, o: Frame = {}): Frame => ({
+  type: "system", subtype: "task_started", task_id: id, tool_use_id: `tool-${id}`, description: `Desc ${id}`, task_type: "local_agent",
+  subagent_type: "Explore", is_backgrounded: false, session_id: "s", ...o,
+});
+const progress = (id: string, tools: number, o: Frame = {}): Frame => ({
+  type: "system", subtype: "task_progress", task_id: id, tool_use_id: `tool-${id}`, description: "Reading a.txt",
+  usage: { total_tokens: 10, tool_uses: tools, duration_ms: 100 * tools }, last_tool_name: "Read", session_id: "s", ...o,
+});
+const updated = (id: string, patch: Frame, o: Frame = {}): Frame => ({ type: "system", subtype: "task_updated", task_id: id, patch, session_id: "s", ...o });
+const notified = (id: string, status: string, o: Frame = {}): Frame => ({
+  type: "system", subtype: "task_notification", task_id: id, tool_use_id: `tool-${id}`, status, output_file: "/tmp/out", summary: "The subagent's result",
+  usage: { total_tokens: 99, tool_uses: 3, duration_ms: 4200 }, session_id: "s", ...o,
+});
+const entry = (id: string, o: Frame = {}): Frame => ({ task_id: id, task_type: "local_agent", description: `Desc ${id}`, ...o });
+const level = (...tasks: Frame[]): Frame => ({ type: "system", subtype: "background_tasks_changed", tasks, session_id: "s" });
+
+// Folds Claude frames through the reducer; every frame here is a task frame.
+function run(frames: readonly Frame[], state: TaskState = initialTasks(), turnId = "t1", now = 1000): { state: TaskState; done: TaskDone[] } {
+  const done: TaskDone[] = [];
+  for (const raw of frames) {
+    const step = claudeTaskFrame(state, raw, { turnId, now });
+    expect(step, JSON.stringify(raw)).not.toBeNull();
+    state = step!.state; done.push(...step!.done);
+  }
+  return { state, done };
+}
+
+describe("Claude task reducer", () => {
+  it("a foreground subagent: a row from its start, numbers from progress, one record from its notification", () => {
+    const a = run([started("a"), progress("a", 1), progress("a", 2, { last_tool_name: "Bash" })]);
+    expect(liveTasks(a.state)).toEqual([{ taskId: "a", toolUseId: "tool-a", description: "Desc a", kind: "agent", subagentType: "Explore", toolUses: 2, tool: "Bash", startedAt: 1000, backgrounded: false, turnId: "t1" }]);
+    const b = run([updated("a", { status: "completed", end_time: 5 }), notified("a", "completed")], a.state);
+    expect(liveTasks(b.state)).toEqual([]);
+    expect(b.done).toEqual([{ type: "task.done", taskId: "a", toolUseId: "tool-a", description: "Desc a", kind: "agent", subagentType: "Explore", status: "completed", toolUses: 3, durationMs: 4200 }]);
+  });
+
+  it("an unknown number stays absent, apart from zero", () => {
+    expect(liveTasks(run([started("a")]).state)[0]).not.toHaveProperty("toolUses");
+    expect(liveTasks(run([started("a"), progress("a", 0)]).state)[0]).toMatchObject({ toolUses: 0 });
+    const { done } = run([started("a"), progress("a", 2), notified("a", "failed", { usage: undefined })]);
+    expect(done).toEqual([expect.objectContaining({ status: "failed", toolUses: 2 })]);
+    expect(done[0]).not.toHaveProperty("durationMs");
+  });
+
+  it("parallel starts keep their start order and each ends with its own status, out of order", () => {
+    const both = run([started("a"), started("b"), progress("b", 1), progress("a", 4)]);
+    expect(liveTasks(both.state).map(t => [t.taskId, t.toolUses])).toEqual([["a", 4], ["b", 1]]);
+    const first = run([updated("b", { status: "failed" }), notified("b", "failed", { usage: { total_tokens: 1, tool_uses: 1, duration_ms: 900 } })], both.state);
+    expect(liveTasks(first.state).map(t => t.taskId)).toEqual(["a"]);
+    const second = run([notified("a", "completed")], first.state);
+    expect([...first.done, ...second.done].map(d => [d.taskId, d.status, d.toolUses, d.durationMs])).toEqual([["b", "failed", 1, 900], ["a", "completed", 3, 4200]]);
+    expect(liveTasks(second.state)).toEqual([]);
+  });
+
+  it("the progress description is a step phrase and never replaces the task's description", () => {
+    expect(liveTasks(run([started("a"), progress("a", 1, { description: "Running Wait 6 seconds" })]).state)[0]!.description).toBe("Desc a");
+  });
+
+  describe("level signal and task_* in either order give the same list", () => {
+    const bg = { is_backgrounded: true };
+    it("a background subagent: level first (as observed) or task_started first", () => {
+      const levelFirst = run([level(entry("a")), started("a", bg), progress("a", 2)]);
+      const startFirst = run([started("a", bg), level(entry("a")), progress("a", 2)]);
+      expect(liveTasks(levelFirst.state)).toEqual(liveTasks(startFirst.state));
+      expect(liveTasks(levelFirst.state)).toEqual([expect.objectContaining({ taskId: "a", description: "Desc a", backgrounded: true, toolUses: 2 })]);
+    });
+    it("a background command: level first or task_started first", () => {
+      const levelFirst = run([level(entry("c", { task_type: "local_bash" })), started("c", { ...bg, task_type: "local_bash", subagent_type: undefined })]);
+      const startFirst = run([started("c", { ...bg, task_type: "local_bash", subagent_type: undefined }), level(entry("c", { task_type: "local_bash" }))]);
+      expect(liveTasks(levelFirst.state)).toEqual(liveTasks(startFirst.state));
+      expect(liveTasks(levelFirst.state)).toEqual([expect.objectContaining({ taskId: "c", kind: "command", backgrounded: true })]);
+    });
+    // 2.1.332 ends with task_updated → task_notification → empty level; 2.1.284 sends the empty level 2-3 ms before them.
+    it("the last end: notification before the empty level (2.1.332) or after it (2.1.284)", () => {
+      const open = run([level(entry("a")), started("a", bg), progress("a", 2)]);
+      const newer = run([updated("a", { status: "completed" }), notified("a", "completed"), level()], open.state);
+      const older = run([level(), updated("a", { status: "completed" }), notified("a", "completed")], open.state);
+      expect(older.done).toEqual(newer.done);
+      expect(liveTasks(older.state)).toEqual(liveTasks(newer.state));
+      expect(liveTasks(older.state)).toEqual([]);
+    });
+    it("leaving the level alone ends nothing: the row runs until its notification", () => {
+      const open = run([level(entry("a")), started("a", bg), level()]);
+      expect(liveTasks(open.state).map(t => t.taskId)).toEqual(["a"]);
+      expect(open.done).toEqual([]);
+      expect(topLevelAlive(open.state)).toBe(false);
+    });
+  });
+
+  describe("late frames by run_id", () => {
+    it("a frame naming an earlier run than the row's is dropped (2.1.332)", () => {
+      const open = run([started("a", { run_id: "r2" }), progress("a", 5, { run_id: "r1" })]);
+      expect(liveTasks(open.state)[0]).not.toHaveProperty("toolUses");
+      const late = run([notified("a", "completed", { run_id: "r1" })], open.state);
+      expect(late.done).toEqual([]);
+      expect(liveTasks(late.state).map(t => t.taskId)).toEqual(["a"]);
+      const own = run([progress("a", 1, { run_id: "r2" }), notified("a", "completed", { run_id: "r2" })], late.state);
+      expect(own.done.map(d => d.taskId)).toEqual(["a"]);
+    });
+    it("a level entry naming an earlier run changes nothing", () => {
+      const open = run([started("a", { run_id: "r2", is_backgrounded: false }), level(entry("a", { run_id: "r1", ambient: true }))]);
+      expect(liveTasks(open.state).map(t => t.taskId)).toEqual(["a"]);
+    });
+    it("without run_id (2.1.284) nothing is filtered", () => {
+      const { state } = run([started("a"), progress("a", 5), progress("a", 2)]);
+      expect(liveTasks(state)[0]!.toolUses).toBe(2);
+    });
+  });
+
+  it("a task ends once: a second notification and later frames of an ended task change nothing", () => {
+    const first = run([started("a", { is_backgrounded: true }), notified("a", "stopped")]);
+    const again = run([notified("a", "completed"), started("a", { is_backgrounded: true }), progress("a", 9), level(entry("a"))], first.state);
+    expect(first.done.map(d => d.status)).toEqual(["stopped"]);
+    expect(again.done).toEqual([]);
+    expect(liveTasks(again.state)).toEqual([]);
+  });
+
+  it("a notification for a task never seen records nothing and keeps a late level entry from opening it", () => {
+    const { state, done } = run([notified("x", "completed"), level(entry("x"))]);
+    expect(done).toEqual([]);
+    expect(liveTasks(state)).toEqual([]);
+  });
+
+  it("a status outside completed, failed and stopped ends the row without a record", () => {
+    const { state, done } = run([started("a"), notified("a", "killed")]);
+    expect(done).toEqual([]);
+    expect(liveTasks(state)).toEqual([]);
+  });
+
+  it("an ambient task is never a row, a record or top-level work", () => {
+    const open = run([level(entry("w", { ambient: true })), started("w", { is_backgrounded: true, ambient: true })]);
+    expect(liveTasks(open.state)).toEqual([]);
+    expect(topLevelAlive(open.state)).toBe(false);
+    expect(run([notified("w", "completed")], open.state).done).toEqual([]);
+  });
+
+  it("an unknown task_type is not shown or recorded, but is top-level background work", () => {
+    const open = run([level(entry("m", { task_type: "monitor" })), started("m", { task_type: "monitor", is_backgrounded: true })]);
+    expect(liveTasks(open.state)).toEqual([]);
+    expect(topLevelAlive(open.state)).toBe(true);
+    expect(run([notified("m", "completed")], open.state).done).toEqual([]);
+  });
+
+  describe("work inside a subagent", () => {
+    it("parent_task_id (2.1.332): no row and no record; it keeps the level but is not top-level work", () => {
+      const open = run([started("a", { is_backgrounded: true }), level(entry("a")), started("c", { task_type: "local_bash", is_backgrounded: true, parent_task_id: "a" }), level(entry("a"), entry("c", { task_type: "local_bash", parent_task_id: "a" }))]);
+      expect(liveTasks(open.state).map(t => t.taskId)).toEqual(["a"]);
+      const subagentDone = run([notified("a", "completed"), level(entry("c", { task_type: "local_bash", parent_task_id: "a" }))], open.state);
+      expect(liveTasks(subagentDone.state)).toEqual([]);
+      expect(topLevelAlive(subagentDone.state)).toBe(false);
+      expect(run([notified("c", "completed")], subagentDone.state).done).toEqual([]);
+    });
+    it("owned_by_subagent (2.1.284, no parent_task_id): hidden once its start says so, in either order", () => {
+      const levelFirst = run([level(entry("d", { task_type: "local_bash" }))]);
+      expect(topLevelAlive(levelFirst.state)).toBe(true);
+      const owned = run([started("d", { task_type: "local_bash", is_backgrounded: true, owned_by_subagent: true })], levelFirst.state);
+      expect(liveTasks(owned.state)).toEqual([]);
+      expect(topLevelAlive(owned.state)).toBe(false);
+      const startFirst = run([started("d", { task_type: "local_bash", is_backgrounded: true, owned_by_subagent: true }), level(entry("d", { task_type: "local_bash" }))]);
+      expect(liveTasks(startFirst.state)).toEqual([]);
+      expect(topLevelAlive(startFirst.state)).toBe(false);
+      expect(run([notified("d", "completed")], owned.state).done).toEqual([]);
+    });
+  });
+
+  describe("commands", () => {
+    const bash = { task_type: "local_bash", subagent_type: undefined, description: "sleep 8 && echo SECRET" };
+    it("a foreground command (past about 3 s) is no row; one moved to the background becomes one", () => {
+      const fg = run([started("f", { ...bash, is_backgrounded: false })]);
+      expect(liveTasks(fg.state)).toEqual([]);
+      const moved = run([updated("f", { is_backgrounded: true })], fg.state);
+      expect(liveTasks(moved.state)).toEqual([expect.objectContaining({ taskId: "f", kind: "command", backgrounded: true })]);
+      expect(run([notified("f", "completed")], fg.state).done).toEqual([]);
+    });
+    it("a background command keeps neither its text nor its description, and has no numbers without usage", () => {
+      const open = run([level(entry("g", { task_type: "local_bash", description: "sleep 8 && echo SECRET" })), started("g", { ...bash, is_backgrounded: true })]);
+      expect(liveTasks(open.state)).toEqual([{ taskId: "g", toolUseId: "tool-g", description: "", kind: "command", startedAt: 1000, backgrounded: true, turnId: "t1" }]);
+      const { done } = run([notified("g", "completed", { usage: undefined, summary: 'Background command "sleep 8 && echo SECRET" completed (exit code 0)' })], open.state);
+      expect(done).toEqual([{ type: "task.done", taskId: "g", toolUseId: "tool-g", description: "", kind: "command", status: "completed" }]);
+      expect(JSON.stringify(done)).not.toContain("SECRET");
+    });
+  });
+
+  describe("text bounds", () => {
+    it("an empty description stays empty", () => {
+      expect(liveTasks(run([started("a", { description: "" })]).state)[0]!.description).toBe("");
+      expect(liveTasks(run([started("a", { description: 7 })]).state)[0]!.description).toBe("");
+    });
+    it("a long description, subagent type and tool are escaped like other stored text and cut to 512", () => {
+      const long = `\0${"x".repeat(600)}`;
+      const { state, done } = run([started("a", { description: long, subagent_type: long }), progress("a", 1, { last_tool_name: long }), notified("a", "completed")]);
+      const expected = `<U+0000>${"x".repeat(600)}`.slice(0, 512);
+      expect(done[0]).toMatchObject({ description: expected, subagentType: expected });
+      expect(liveTasks(run([started("a", { description: long }), progress("a", 1, { last_tool_name: long })]).state)[0]).toMatchObject({ description: expected, tool: expected });
+      expect(state).toBeDefined();
+    });
+    it("an MCP tool shows its tool name alone, never the server's", () => {
+      expect(liveTasks(run([started("a"), progress("a", 1, { last_tool_name: "mcp__doan-notion__search" })]).state)[0]!.tool).toBe("search");
+    });
+    it("an empty subagent type is left out", () => {
+      expect(liveTasks(run([started("a", { subagent_type: "" })]).state)[0]).not.toHaveProperty("subagentType");
+    });
+  });
+
+  it("a row keeps the turn and time it started in, while later frames come in a report turn", () => {
+    const open = run([level(entry("a")), started("a", { is_backgrounded: true })], initialTasks(), "t1", 1000);
+    const later = run([progress("a", 3), notified("a", "completed")], open.state, "t2", 9000);
+    expect(liveTasks(run([progress("a", 3)], open.state, "t2", 9000).state)[0]).toMatchObject({ turnId: "t1", startedAt: 1000 });
+    expect(later.done).toHaveLength(1);
+  });
+
+  it("changed says whether the visible list changed", () => {
+    let state = initialTasks();
+    const step = (raw: Frame) => { const s = claudeTaskFrame(state, raw, { turnId: "t1", now: 1 })!; state = s.state; return s.changed; };
+    expect(step(started("a"))).toBe(true);
+    expect(step(progress("a", 1))).toBe(true);
+    expect(step(progress("a", 1))).toBe(false);
+    expect(step(started("h", { task_type: "monitor" }))).toBe(false);
+    expect(step(level(entry("h", { task_type: "monitor" })))).toBe(false);
+    expect(step(notified("a", "completed"))).toBe(true);
+  });
+
+  it("returns null for a frame that is not a task frame", () => {
+    for (const raw of [{ type: "system", subtype: "init" }, { type: "assistant", message: { content: [] } }, null, "x", { type: "result" }]) {
+      expect(claudeTaskFrame(initialTasks(), raw, { turnId: "t1", now: 1 })).toBeNull();
+    }
+  });
+
+  describe("tasks ending without a notification", () => {
+    const open = () => run([started("a"), progress("a", 2), started("b", { is_backgrounded: true }), level(entry("b")), started("c", { task_type: "local_bash", is_backgrounded: true, parent_task_id: "b" })]);
+    it("Doan stopped it: every open row is recorded as stopped, with the numbers it had and no duration", () => {
+      const { state } = open();
+      const step = stopOpenTasks(state);
+      expect(step.done).toEqual([
+        { type: "task.done", taskId: "a", toolUseId: "tool-a", description: "Desc a", kind: "agent", subagentType: "Explore", status: "stopped", toolUses: 2 },
+        { type: "task.done", taskId: "b", toolUseId: "tool-b", description: "Desc b", kind: "agent", subagentType: "Explore", status: "stopped" },
+      ]);
+      expect(step.changed).toBe(true);
+      expect(liveTasks(step.state)).toEqual([]);
+      expect(topLevelAlive(step.state)).toBe(false);
+      expect(run([notified("a", "completed"), notified("b", "stopped")], step.state).done).toEqual([]);
+    });
+    it("any other end: every open row goes, with no record", () => {
+      const { state } = open();
+      const step = dropOpenTasks(state);
+      expect(step.done).toEqual([]);
+      expect(step.changed).toBe(true);
+      expect(liveTasks(step.state)).toEqual([]);
+      expect(topLevelAlive(step.state)).toBe(false);
+      expect(run([notified("a", "completed")], step.state).done).toEqual([]);
+    });
+    it("with nothing open, neither changes anything", () => {
+      expect(stopOpenTasks(initialTasks())).toMatchObject({ done: [], changed: false });
+      expect(dropOpenTasks(initialTasks())).toMatchObject({ done: [], changed: false });
+    });
+  });
+});
+
+describe("Codex subagent reducer", () => {
+  const at = { turnId: "t1", now: 2000, sessionId: "main" };
+  const activity = (method: string, kind: string, o: Frame = {}, threadId = "main"): Frame => ({
+    method, params: { threadId, turnId: "turn-1", item: { type: "subAgentActivity", id: kind === "started" ? "act-1" : `subagent-${kind}-1`, kind, agentThreadId: "agent-1", agentPath: "/root/colors", ...o } },
+  });
+  function fold(frames: readonly Frame[], state: TaskState = initialTasks()) {
+    const done: TaskDone[] = [];
+    for (const raw of frames) {
+      const step = codexTaskFrame(state, raw, at);
+      expect(step, JSON.stringify(raw)).not.toBeNull();
+      state = step!.state; done.push(...step!.done);
+    }
+    return { state, done };
+  }
+
+  it("started → a row named by the agent path's last segment, with no tool count", () => {
+    const { state } = fold([activity("item/started", "started"), activity("item/completed", "started")]);
+    expect(liveTasks(state)).toEqual([{ taskId: "agent-1", description: "colors", kind: "agent", startedAt: 2000, backgrounded: false, turnId: "t1" }]);
+  });
+
+  it("completed → recorded once as completed, with no number or duration", () => {
+    const open = fold([activity("item/started", "started")]);
+    const ended = fold([activity("item/started", "completed"), activity("item/completed", "completed")], open.state);
+    expect(ended.done).toEqual([{ type: "task.done", taskId: "agent-1", description: "colors", kind: "agent", status: "completed" }]);
+    expect(liveTasks(ended.state)).toEqual([]);
+  });
+
+  it("interrupted → stopped", () => {
+    const open = fold([activity("item/completed", "started")]);
+    expect(fold([activity("item/completed", "interrupted")], open.state).done).toEqual([expect.objectContaining({ taskId: "agent-1", status: "stopped" })]);
+  });
+
+  it("interacted changes nothing, and an end of an agent never started records nothing", () => {
+    const open = fold([activity("item/completed", "started"), activity("item/completed", "interacted")]);
+    expect(liveTasks(open.state)).toHaveLength(1);
+    expect(fold([activity("item/completed", "completed", { agentThreadId: "agent-9" })]).done).toEqual([]);
+  });
+
+  it("a long or odd agent path is bounded like other stored text", () => {
+    const { state } = fold([activity("item/started", "started", { agentPath: `/root/${"\0".padEnd(600, "y")}` })]);
+    expect(liveTasks(state)[0]!.description).toBe(`<U+0000>${"y".repeat(599)}`.slice(0, 512));
+    expect(liveTasks(fold([activity("item/started", "started", { agentPath: "" })]).state)[0]!.description).toBe("");
+  });
+
+  it("returns null for another thread's item, another item type or another method", () => {
+    expect(codexTaskFrame(initialTasks(), activity("item/started", "started", {}, "agent-1"), at)).toBeNull();
+    expect(codexTaskFrame(initialTasks(), { method: "item/started", params: { threadId: "main", item: { type: "commandExecution", id: "x" } } }, at)).toBeNull();
+    expect(codexTaskFrame(initialTasks(), { method: "turn/completed", params: { threadId: "main" } }, at)).toBeNull();
+    expect(codexTaskFrame(initialTasks(), activity("item/started", "started", { agentThreadId: "" }), at)).toBeNull();
+  });
+
+  it("Doan's stop records an open Codex row as stopped", () => {
+    const open = fold([activity("item/started", "started")]);
+    expect(stopOpenTasks(open.state).done).toEqual([{ type: "task.done", taskId: "agent-1", description: "colors", kind: "agent", status: "stopped" }]);
+  });
+});

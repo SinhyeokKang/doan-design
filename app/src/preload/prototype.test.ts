@@ -187,6 +187,7 @@ const SHARED_CALLS: [SharedWithMain, (api: Pick<DoanApi, SharedWithMain>) => Pro
 ];
 const SHARED_EVENTS: [SharedWithMain, string][] = [
   ["onConversationEvent", "conversation:event"], ["onConversationStage", "conversation:stage"], ["onConversationBoundary", "conversation:boundary"],
+  ["onConversationTasks", "conversation:tasks"],
   ["onConversationListChanged", "conversation:listChanged"], ["onConversationHandoff", "conversation:handoff"],
   ["onThumbnailChanged", "thumbnails:changed"],
 ];
