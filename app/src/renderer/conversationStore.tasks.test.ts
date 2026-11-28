@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ConversationEvent, LiveTask, TasksSignal } from "../main/conversation/types";
 import { ConversationStore } from "./conversationStore";
+import { threadItems } from "./threadItems";
 
 // The running tasks main pushes (conversation:tasks) or puts on a read's reply, kept by the highest rev per conversation.
 
@@ -83,18 +84,23 @@ test("a read again takes main's missed history and newer task set; a reply witho
   expect(store.tasksOf(A).map(t => t.taskId)).toEqual(["k2"]);
 });
 
-test("a task that leaves the set keeps the time this window saw it run, for a record that has none", () => {
-  vi.useFakeTimers({ now: 23_000, toFake: ["Date"] });
+test("keeps each task's start this window saw, so a record without a duration is timed from it to the record, not to its receipt", () => {
+  vi.useFakeTimers({ now: 1000, toFake: ["Date"] });
   const { store } = harness();
-  store.tasks(tasks(A, 1, [task(), task({ taskId: "k2", startedAt: 5000 })]));
-  const before = store.taskTimes(A);
-  expect(before.size).toBe(0);
-  store.tasks(tasks(A, 2, [task({ taskId: "k2", startedAt: 5000 })]));
-  expect([...store.taskTimes(A)]).toEqual([["k1", 22_000]]);
-  // Unchanged times keep the same map, so the thread's items stay the same.
-  const kept = store.taskTimes(A);
-  store.tasks(tasks(A, 3, [task({ taskId: "k2", startedAt: 5000, toolUses: 2 })]));
-  expect(store.taskTimes(A)).toBe(kept);
+  const start = Date.parse("2026-11-06T10:00:00Z");
+  store.tasks(tasks(A, 1, [task({ startedAt: start }), task({ taskId: "k2", startedAt: start + 1000 })]));
+  expect([...store.taskStarts(A)]).toEqual([["k1", start], ["k2", start + 1000]]);
+  // Unchanged starts keep the same map, so the thread's items stay the same.
+  const kept = store.taskStarts(A);
+  store.tasks(tasks(A, 2, [task({ startedAt: start, toolUses: 2 }), task({ taskId: "k2", startedAt: start + 1000 })]));
+  expect(store.taskStarts(A)).toBe(kept);
+  // Away for 10 minutes; k1 ended 5 s after it started; the empty set arrives late.
+  vi.setSystemTime(start + 600_000);
+  store.tasks(tasks(A, 5, []));
+  const record = { ...event(A, "t1", { type: "task.done", taskId: "k1", kind: "command", description: "", status: "completed" }), at: "2026-11-06T10:00:05Z" };
+  const row = threadItems([event(A, "t1", { type: "user.message", text: "Run it", anchors: [] }), event(A, "t1", { type: "turn.started" }), record], "/r", true, undefined, store.taskStarts(A))
+    .find(item => item.kind === "task");
+  expect(row).toMatchObject({ task: { durationMs: 5000 } });
 });
 
 test("a deleted conversation drops its tasks and takes no later set", () => {

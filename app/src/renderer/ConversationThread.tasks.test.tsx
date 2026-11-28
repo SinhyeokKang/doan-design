@@ -284,6 +284,13 @@ describe("screen reader on task ends", () => {
     expect(status(render(body(p)))).toBe("Background work is still running.");
   });
 
+  test("the line going with the last end, with nothing in its place, still reads that end", () => {
+    let p = props([user, reply], done, { liveAfter: 4, background: { turnId: "t1" }, tasks: [live({ taskId: "b1", kind: "command", description: "", backgrounded: true })] });
+    expect(status(render(body(p)))).toBe("1 background task is still running.");
+    p = props([user, reply, row(ended({ taskId: "b1", kind: "command", description: "", subagentType: undefined, toolUses: undefined, status: "stopped" }), 6)], done, { liveAfter: 4, background: null, tasks: [] });
+    expect(status(render(body(p)))).toBe("Background command stopped.");
+  });
+
   test("two ends in separate renders with the same sentence are each read: the region's content is a new node each time", () => {
     let p = props([user, reply], done, { liveAfter: 4 });
     render(body(p));

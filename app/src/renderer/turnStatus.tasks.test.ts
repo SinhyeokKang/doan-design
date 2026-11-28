@@ -146,6 +146,10 @@ describe("screen reader on task ends", () => {
     const again = nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, { id: "ends:k3", text: "Run failed." });
     expect(again).not.toBe(shown);
     expect(again.id).not.toBe(shown.id);
+    // The line goes with the last end and nothing takes its place (its Stop, no report turn, no end title): the end is
+    // still read, since a phase without words has nothing to win with.
+    const quiet = nextAnnouncement(again, { key: "", text: "" }, { id: "ends:k4", text: "Background command stopped." });
+    expect(quiet.text).toBe("Background command stopped.");
   });
 });
 

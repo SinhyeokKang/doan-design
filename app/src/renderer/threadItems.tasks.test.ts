@@ -82,12 +82,14 @@ describe("ended task rows", () => {
     expect(shape(threadItems(events, ROOT, true))).toEqual(["user", "task:b1:completed", "agent"]);
   });
 
-  test("a record without a duration takes the one this window measured; the record's own wins", () => {
+  test("a record without a duration runs from the start this window saw to the record's time; the record's own wins", () => {
     seq = 0;
-    const events = [...turn("t1"), done("t1", { taskId: "x1", description: "colors" }), done("t1", { taskId: "x2", description: "fonts", durationMs: 5000 })];
-    const times = new Map([["x1", 22_000], ["x2", 9000]]);
-    const tasks = threadItems(events, ROOT, true, undefined, times).filter(item => item.kind === "task");
+    const start = Date.parse("2026-11-01T00:00:00Z");
+    const events = [...turn("t1"), { ...done("t1", { taskId: "x1", description: "colors" }), at: "2026-11-01T00:00:22Z" }, done("t1", { taskId: "x2", description: "fonts", durationMs: 5000 })];
+    const starts = new Map([["x1", start], ["x2", start - 60_000]]);
+    const tasks = threadItems(events, ROOT, true, undefined, starts).filter(item => item.kind === "task");
     expect(tasks.map(item => item.kind === "task" && item.task.durationMs)).toEqual([22_000, 5000]);
+    // No start seen: no time, never one made up.
     expect(threadItems(events, ROOT, true).find(item => item.kind === "task")).not.toHaveProperty("task.durationMs");
   });
 
