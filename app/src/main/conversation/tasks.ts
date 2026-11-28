@@ -12,6 +12,8 @@ interface Row {
   toolUses?: number; tool?: string; startedAt: number; backgrounded: boolean; turnId: string; ambient: boolean; codex?: true;
   // Its own start arrived (task_started, a started activity), not only a level entry.
   started?: true;
+  // A level entry said it runs on the main thread: one with run_id and no parent_task_id (2.1.332+).
+  mainThread?: true;
 }
 interface LevelEntry { taskId: string; ambient: boolean }
 // rows: every open task, shown or not, in start order. level: Claude's last background_tasks_changed set. owned: tasks
@@ -135,9 +137,10 @@ function levelSignal(state: TaskState, raw: Record<string, unknown>, at: TaskCon
     level.push({ taskId, ambient });
     if (state.ended.includes(taskId)) continue;
     const base = rows[index] ?? newRow(taskId, at);
+    const mainThread = typeof task.run_id === "string" && task.parent_task_id === undefined;
     const next = withRun({
       ...base, ...(typeof task.task_type === "string" ? { type: task.task_type } : {}), ...(base.subagentType ? {} : subagentType(task.subagent_type)),
-      backgrounded: true, ambient,
+      backgrounded: true, ambient, ...(mainThread ? { mainThread: true as const } : {}),
     }, task.run_id);
     if (index >= 0) rows[index] = next; else rows.push(next);
   }
@@ -168,10 +171,10 @@ function endAll(state: TaskState, done: TaskEnded[]): TaskStep {
   return step(state, { rows: [], level: [], owned: state.owned, ended: [...state.ended, ...state.rows.map(r => r.taskId)] }, done);
 }
 // Doan stopped the run (a turn's Stop, the background line's Stop) and the provider sent no end: every shown open task
-// is recorded as stopped, with the numbers it had. A row only a level entry opened is left out: 2.1.284 tells work
-// inside a subagent only on its task_started.
+// is recorded as stopped, with the numbers it had. A row only a 2.1.284 level entry opened is left out: that version
+// tells work inside a subagent only on its task_started.
 export function stopOpenTasks(state: TaskState): TaskStep {
-  return endAll(state, state.rows.flatMap(row => { const kind = row.started && kindOf(row, state.owned); return kind ? [record(row, kind, "stopped")] : []; }));
+  return endAll(state, state.rows.flatMap(row => { const kind = (row.started || row.mainThread) && kindOf(row, state.owned); return kind ? [record(row, kind, "stopped")] : []; }));
 }
 // The run ended any other way (a crash, a sign-out, a quit, a last notification that never came): open tasks go without
 // a record, since nothing says how they ended.
