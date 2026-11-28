@@ -44,20 +44,23 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (typeof r.session_id === 'string') sid = r.session_id;
   note({ read: r.uuid });
   const segment = segments[next++]; if (segment) void play(segment, r.uuid);
-}).on('close', () => { note({ closed: true }); setTimeout(() => process.exit(0), 20); });
+}).on('close', () => { note({ closed: true }); setTimeout(() => process.exit(0), Number(process.env.FAKE_EXIT_MS || 20)); });
 `, { mode: 0o700 });
   return command;
 }
 type Line = Record<string, unknown> & { at: number };
 const seen = (root: string): Line[] => existsSync(join(root, "seen")) ? readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Line) : [];
 type Run = { runner: Awaited<ReturnType<typeof openRunner>>; events: EventPayload[]; reports: TaskReport[]; reported: string[][]; exited: ReturnType<typeof vi.fn>; background: ReturnType<typeof vi.fn>; root: string };
-// reportTurn answers report-1, report-2, … unless take says no.
-async function run(frames: Frame[], body: (h: Run) => Promise<void>, take = true) {
+// reportTurn answers report-1, report-2, … unless take says no. extra: more of the run's hooks; env: the fake's.
+// onEvent: called in line with each event the runner emits, with the runner.
+async function run(frames: Frame[], body: (h: Run) => Promise<void>, take = true, extra: Record<string, unknown> = {}, env: Record<string, string> = {}, onEvent?: (event: EventPayload, runner: Run["runner"]) => void) {
   const root = mkdtempSync(join(tmpdir(), "doan-tasks-claude-")), command = fakeClaude(root, frames);
   const events: EventPayload[] = [], reports: TaskReport[] = [], reported: string[][] = [], exited = vi.fn(), background = vi.fn();
-  const input = { command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root },
+  const input = { command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, ...extra,
     backgroundChanged: background, tasks: (report: TaskReport) => reports.push(report), reportTurn: (ids: string[]) => { reported.push(ids); return take ? `report-${reported.length}` : undefined; } };
-  const runner = await openRunner(input as Parameters<typeof openRunner>[0], e => events.push(e), exited, () => {});
+  let opened: Run["runner"] | undefined;
+  const runner = await openRunner(input as Parameters<typeof openRunner>[0], e => { events.push(e); if (opened) onEvent?.(e, opened); }, exited, () => {});
+  opened = runner;
   try { await body({ runner, events, reports, reported, exited, background, root }); }
   finally { await runner.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 5000 }); rmSync(root, { recursive: true, force: true }); }
 }
@@ -237,6 +240,118 @@ describe("a finished turn's open input", () => {
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: REPORT_WAIT_MS + 3000 });
       await sending;
       expect(reported).toEqual([]);
+    });
+  }, 15000);
+});
+
+describe("a turn's end and the next turn of the same process", () => {
+  it("decides the done turn and keeps its input before the terminal event goes out", async () => {
+    const open: boolean[] = [];
+    await run(fixture("background-command"), async ({ runner, exited }) => {
+      const sending = runner.send("start a build", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(open.length).toBeGreaterThan(0), { timeout: 3000 });
+      expect(open[0]).toBe(true);
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
+      await sending;
+    }, true, {}, {}, (event, runner) => { if (event.type === "turn.done") open.push(runner.inputOpen!()); });
+  }, 15000);
+  it("does not cut a done turn's usage read when the next send asks on its terminal event", async () => {
+    let release = () => {};
+    const usageAtTurnEnd = vi.fn(async () => { await new Promise<void>(resolve => { release = resolve; }); });
+    await run(fixture("foreground"), async ({ runner, events, exited, root }) => {
+      const sending = runner.send("read the files", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(terminals(events)).toEqual([{ type: "turn.done" }]), { timeout: 3000 });
+      expect(runner.endAfterTurn!()).toBe("later");
+      await vi.waitFor(() => expect(usageAtTurnEnd).toHaveBeenCalledOnce());
+      expect(seen(root).some(line => line.closed)).toBe(false);
+      release();
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
+      await sending;
+    }, true, { usageAtTurnEnd });
+  }, 15000);
+  it("starts a send held during the previous turn's usage read only after that read, and the turn ends done", async () => {
+    let release = () => {};
+    const usageAtTurnEnd = vi.fn().mockImplementationOnce(async () => { await new Promise<void>(resolve => { release = resolve; }); }).mockResolvedValue(undefined);
+    await run(fixture("send-while-background"), async ({ runner, events, exited }) => {
+      const first = runner.send("start it", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(usageAtTurnEnd).toHaveBeenCalledOnce(), { timeout: 3000 });
+      expect(runner.holdInput!()).toBe(true);
+      const second = runner.send("meanwhile", "turn-2").then(() => "resolved", (e: unknown) => e);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      release();
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 4000 });
+      await first;
+      expect(await second).toBe("resolved");
+      expect(terminals(events)).toEqual([{ type: "turn.done" }, { type: "turn.done" }, { type: "turn.done" }]);
+    }, true, { usageAtTurnEnd });
+  }, 15000);
+});
+
+describe("a report turn and a held input", () => {
+  const held = () => {
+    const frames = fixture("background-command"), at = index(frames, f => f.type === "prompt_suggestion");
+    return [...frames.slice(0, at + 1), { hold: true }, ...frames.slice(at + 1)];
+  };
+  it("takes the report turn that opens while a send holds the input but has not written its prompt", async () => {
+    await run(held(), async ({ runner, events, reported, root }) => {
+      const sending = runner.send("start a build", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(terminals(events)).toEqual([{ type: "turn.done" }]));
+      expect(runner.holdInput!()).toBe(true);
+      writeFileSync(join(root, "go"), "");
+      await vi.waitFor(() => expect(reported).toEqual([["btask0056"]]), { timeout: 3000 });
+      await vi.waitFor(() => expect(terminals(events)).toEqual([{ type: "turn.done" }, { type: "turn.done" }]), { timeout: 3000 });
+      runner.releaseInput!();
+      await sending;
+    });
+  }, 15000);
+  it("takes no report turn once the bound closed the input", async () => {
+    const frames = fixture("background-command"), init = index(frames, f => f.subtype === "init" && !f.user_message_uuids);
+    const late = [...frames.slice(0, init), { wait: REPORT_WAIT_MS + 300 }, ...frames.slice(init)];
+    await run(late, async ({ runner, reported, exited, root }) => {
+      const sending = runner.send("start a build", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(seen(root).some(line => line.closed)).toBe(true), { timeout: REPORT_WAIT_MS + 2000 });
+      await vi.waitFor(() => expect(seen(root).filter(line => line.wrote === "result")).toHaveLength(2), { timeout: 3000 });
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
+      await sending;
+      expect(reported).toEqual([]);
+    }, true, {}, { FAKE_EXIT_MS: "800" });
+  }, 15000);
+});
+
+describe("work an agent's message started", () => {
+  it("closes the input at the end of a turn an agent's message started, and takes no report turn", async () => {
+    await run(fixture("background-command"), async ({ runner, reported, exited, root }) => {
+      const sending = runner.send("start a build", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 4000 });
+      await sending;
+      expect(reported).toEqual([]);
+      const log = seen(root);
+      expect(log.find(line => line.closed)!.at).toBeLessThan(log.filter(line => line.wrote === "result")[1]?.at ?? Infinity);
+    }, true, { reportable: () => false });
+  }, 15000);
+  it("still takes the report turn for the person's work after an agent's turn ran in the same process", async () => {
+    await run(fixture("send-while-background"), async ({ runner, events, reported, exited }) => {
+      const first = runner.send("start it", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(terminals(events)).toHaveLength(1), { timeout: 3000 });
+      expect(runner.holdInput!()).toBe(true);
+      const second = runner.send("from another canvas", "turn-2").catch(() => {});
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 4000 });
+      await Promise.all([first, second]);
+      expect(reported).toEqual([["btask0125"]]);
+    }, true, { reportable: (turnId: string) => turnId !== "turn-2" });
+  }, 15000);
+});
+
+describe("a project's Stop and remove", () => {
+  it("records a running task stopped when the run is closed for a Stop", async () => {
+    const frames = fixture("background-command"), at = index(frames, f => f.type === "prompt_suggestion");
+    await run([...frames.slice(0, at + 1), { hold: true }, ...frames.slice(at + 1)], async ({ runner, events, reports, exited }) => {
+      const sending = runner.send("start a build", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(terminals(events)).toEqual([{ type: "turn.done" }]));
+      await vi.waitFor(() => expect(reports.at(-1)?.tasks).toHaveLength(1));
+      await runner.close(true); await sending;
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
+      expect(done(reports)).toEqual([{ turnId: "turn-1", event: expect.objectContaining({ taskId: "btask0056", status: "stopped" }) }]);
     });
   }, 15000);
 });

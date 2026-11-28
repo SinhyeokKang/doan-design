@@ -13,21 +13,21 @@ import type { TaskEnded } from "./tasks";
 const paths: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 type Hooks = Parameters<OpenRunner>[0];
-type Fake = Runner & { holdInput: Mock<() => boolean>; releaseInput: Mock<() => void>; endAfterTurn: Mock<() => "term">; send: Mock<Runner["send"]> };
+type Fake = Runner & { holdInput: Mock<() => boolean>; releaseInput: Mock<() => void>; inputOpen: Mock<() => boolean>; endAfterTurn: Mock<() => "term">; send: Mock<Runner["send"]>; close: Mock<(stopped?: boolean) => Promise<void>> };
 type Run = { input: Hooks; emit: (event: EventPayload) => void; exited: () => void; runner: Fake };
 function harness() {
   const dir = mkdtempSync(join(tmpdir(), "doan-tasks-")); paths.push(dir);
   const store = new ConversationStore(dir), runs: Run[] = [], signals: TasksSignal[] = [];
   const open = vi.fn<OpenRunner>(async (input, emit, exited) => {
-    const runner: Fake = { sessionId: input.sessionId ?? `s${runs.length + 1}`, send: vi.fn<Runner["send"]>(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}),
-      endAfterTurn: vi.fn(() => "term" as const), holdInput: vi.fn(() => false), releaseInput: vi.fn<() => void>() };
+    const runner: Fake = { sessionId: input.sessionId ?? `s${runs.length + 1}`, send: vi.fn<Runner["send"]>(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn<(stopped?: boolean) => Promise<void>>(async () => {}),
+      endAfterTurn: vi.fn(() => "term" as const), holdInput: vi.fn(() => false), releaseInput: vi.fn<() => void>(), inputOpen: vi.fn(() => false) };
     runs.push({ input, emit, exited, runner }); return runner;
   });
   const owner = { kind: "doan" as const, provider: "claude" as const, connectionId: "conn", accountId: "acct", workspaceId: "org", profile: "claude" };
   const prepare = vi.fn<Prepare>(async (_request, stored) => ({ runtime: "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, owner, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
   const drafts = new DraftStore(join(dir, "conversations"));
   const service = new ConversationService(store, prepare, open, () => {}, () => undefined, 10_000, () => [], () => {}, { drafts }, () => {}, () => {}, () => {}, () => {}, () => {}, signal => signals.push(signal));
-  const start = async () => (await service.start({ root: "/repo", mode: "newDesign", runtime: "claude", text: "hello", anchors: [] })).conversationId;
+  const start = async (request: { model?: string } = {}) => (await service.start({ root: "/repo", mode: "newDesign", runtime: "claude", text: "hello", anchors: [], ...request })).conversationId;
   const turns = (id: string) => store.read(id).filter(e => e.type === "turn.started").map(e => e.turnId);
   const summary = (id: string) => service.list("/repo").find(s => s.conversationId === id)!;
   return { service, store, runs, open, prepare, signals, start, turns, summary };
@@ -228,5 +228,127 @@ describe("a send while background work runs", () => {
     h.prepare.mockRejectedValueOnce(new Error("not_logged_in"));
     await expect(h.service.send(id, "meanwhile", [])).rejects.toThrow("not_logged_in");
     expect(h.runs[0]!.runner.releaseInput).toHaveBeenCalled();
+  });
+});
+
+// A done turn's open Claude process: background work runs and no turn does.
+function opened(h: ReturnType<typeof harness>, run = 0, hold = true) {
+  const runner = h.runs[run]!.runner;
+  runner.inputOpen.mockReturnValue(true); runner.holdInput.mockReturnValue(hold);
+  return runner;
+}
+const record = { name: "a.png", size: 3, kind: "image" as const, path: "/Users/me/a.png" };
+
+describe("a send that cannot go into the open process", () => {
+  it("is refused as deferred, leaving the process and its work, when it carries attachments", async () => {
+    const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
+    h.runs[0]!.emit({ type: "turn.done" }); h.runs[0]!.input.backgroundChanged!(true, turn);
+    const runner = opened(h);
+    await expect(h.service.send(id, "look at this", [], { attachments: [record] })).rejects.toThrow("deferred");
+    expect(runner.endAfterTurn).not.toHaveBeenCalled();
+    expect(runner.holdInput).not.toHaveBeenCalled();
+    expect(h.summary(id).background).toEqual({ turnId: turn });
+  });
+  it("is refused as deferred when it changes the permission mode", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h);
+    await expect(h.service.send(id, "carefully", [], { permissionMode: "acceptEdits" })).rejects.toThrow("deferred");
+    expect(runner.endAfterTurn).not.toHaveBeenCalled();
+  });
+  it("is refused as deferred while the open input waits for a report turn", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h, 0, false);
+    await expect(h.service.send(id, "meanwhile", [])).rejects.toThrow("deferred");
+    expect(runner.endAfterTurn).not.toHaveBeenCalled();
+  });
+  it("is refused as deferred when the MCP connectors changed since the process opened", async () => {
+    const h = harness(); let generation = 1;
+    h.prepare.mockImplementation(async (_request, stored) => ({ runtime: "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, mcp: { generation: () => generation, labels: () => ({}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
+    const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h); generation = 2;
+    await expect(h.service.send(id, "use the new server", [])).rejects.toThrow("deferred");
+    expect(runner.endAfterTurn).not.toHaveBeenCalled();
+    expect(runner.holdInput).not.toHaveBeenCalled();
+  });
+  it("reuses the process for a send with unchanged settings whose effort is the model's default", async () => {
+    const h = harness(); const id = await h.start({ model: "opus" });
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h);
+    await h.service.send(id, "meanwhile", [], { defaultEffort: "high" }); await tick();
+    expect(runner.endAfterTurn).not.toHaveBeenCalled();
+    expect(h.open).toHaveBeenCalledOnce();
+  });
+  it("as a queue going out after a report turn, keeps waiting until the process ends, then goes in a new one", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h);
+    h.runs[0]!.input.reportTurn!(["t1"]);
+    h.service.queue(id, { text: "and then?", anchors: [] });
+    h.service.setPermissionMode(id, "acceptEdits");
+    h.runs[0]!.emit({ type: "turn.done" }); await tick(); await tick();
+    expect(runner.endAfterTurn).not.toHaveBeenCalled();
+    expect(h.summary(id).queued).toBe(1);
+    expect(h.summary(id).working).toBe(true);
+    expect(h.open).toHaveBeenCalledOnce();
+    h.runs[0]!.exited();
+    await vi.waitFor(() => expect(h.open).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(h.runs[1]!.runner.send).toHaveBeenCalled());
+    expect(h.summary(id).queued).toBe(0);
+  });
+});
+
+describe("a held send refused before it runs", () => {
+  it("returns the input when a check refuses it", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h);
+    await expect(h.service.send(id, "/clear", [{ frame: { id: "f1" } }])).rejects.toThrow("bad_request");
+    expect(runner.holdInput.mock.calls.length).toBe(runner.releaseInput.mock.calls.length);
+  });
+  it("leaves the done turn and its background line as they were", async () => {
+    const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
+    h.runs[0]!.emit({ type: "turn.done" }); h.runs[0]!.input.backgroundChanged!(true, turn);
+    opened(h);
+    h.prepare.mockRejectedValueOnce(new Error("cli_missing"));
+    await expect(h.service.send(id, "meanwhile", [])).rejects.toThrow("cli_missing");
+    expect(h.summary(id).background).toEqual({ turnId: turn });
+    expect(typeof h.runs[0]!.input.reportTurn!(["t1"])).toBe("string");
+  });
+  it("takes a report turn that opens while it is prepared, and the send is deferred behind it", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    opened(h);
+    let ready!: () => void;
+    const original = h.prepare.getMockImplementation()!;
+    h.prepare.mockImplementationOnce(async (...args) => { await new Promise<void>(resolve => { ready = resolve; }); return original(...args); });
+    const sending = h.service.send(id, "meanwhile", []).then(() => "sent", (e: unknown) => e instanceof Error ? e.message : e);
+    await tick();
+    const report = h.runs[0]!.input.reportTurn!(["t1"]);
+    expect(typeof report).toBe("string");
+    ready();
+    expect(await sending).toBe("deferred");
+    expect(h.store.read(id).filter(e => e.type === "user.message")).toHaveLength(1);
+  });
+});
+
+describe("index reads around task records", () => {
+  it("never throw into the runner", async () => {
+    const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(h.store, "list").mockImplementation(() => { throw new Error("index unreadable"); });
+    expect(() => h.runs[0]!.input.tasks!({ tasks: [task("t1", turn!)], done: [ended("t1", turn!)], changed: true })).not.toThrow();
+  });
+});
+
+describe("a project's Stop and remove", () => {
+  it("closes the running turn's process as a Stop, so its open tasks are recorded stopped", async () => {
+    const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
+    const removing = h.service.interruptProjectTurn(id, turn!).catch(() => {});
+    await tick();
+    expect(h.runs[0]!.runner.close).toHaveBeenCalledWith(true);
+    h.runs[0]!.exited(); await removing;
   });
 });

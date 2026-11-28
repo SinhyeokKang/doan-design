@@ -1307,6 +1307,17 @@ describe("a send", () => {
     const s = await h.start();
     return { h, x, s };
   }
+  // Claude Code's report turns and the open input are for work a person's message (or a report turn after one) started.
+  it("tells a Claude run that a turn the agent's message started takes no report turn", async () => {
+    const { h, x, s } = await pair({ provider: "claude" });
+    const own = h.turnOf(x);
+    h.send(h.key(1), b.path);
+    h.service.receive(s, { type: "turn.done" });
+    await vi.waitFor(() => expect(userMessages(h, x)).toHaveLength(2));
+    const received = h.turnOf(x), runner = h.open.mock.calls.at(-1)![0];
+    expect(runner.reportable!(received)).toBe(false);
+    expect(h.open.mock.calls[0]![0].reportable!(own)).toBe(true);
+  });
   it("is taken as a request with its via, and counts with handoffs for the same canvas", async () => {
     const { h, s } = await pair();
     expect(h.send(h.key(1), b.path)).toBeNull();

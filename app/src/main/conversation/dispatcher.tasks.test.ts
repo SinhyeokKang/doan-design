@@ -52,4 +52,17 @@ describe("Codex subagent tasks", () => {
     expect(reports.flatMap(r => r.done)).toEqual([]);
     expect(reports.at(-1)!.tasks).toEqual([]);
   });
+  it("opens no row from a frame after the turn ended", () => {
+    const { rpc, reports } = dispatcher();
+    for (const frame of notifications(spawned - 2)) rpc.receive(frame);
+    rpc.receive(frames[turnEnd]);
+    rpc.receive(frames[spawned - 1]!);
+    expect(reports.filter(r => r.changed)).toEqual([]);
+  });
+  it("opens no row from a frame of another native turn", () => {
+    const { rpc, reports } = dispatcher();
+    rpc.begin({ root: "/repo", sessionId: thread, turnId: "turn-2" }); rpc.started("another-native-turn");
+    rpc.receive(frames[spawned - 1]!);
+    expect(reports.filter(r => r.changed)).toEqual([]);
+  });
 });
