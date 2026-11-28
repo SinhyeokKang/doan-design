@@ -17,7 +17,7 @@ import { conversationButton, playingFrameChip, prototypeHeadTitle, prototypeShow
 // window does reaches the main window's selection, panel or drafts. main answers only the playing canvas's rows.
 
 export type PrototypeConversationCalls = ConversationCalls & StoreCalls & DockedSupportCalls & ResumeCalls & VisibleCalls & ThumbnailCalls
-  & Pick<DoanApi, "deleteConversation" | "markConversationSeen" | "onConversationEvent" | "onConversationStage" | "onConversationBoundary" | "onConversationListChanged" | "getWork" | "onWorkChanged">
+  & Pick<DoanApi, "deleteConversation" | "markConversationSeen" | "onConversationEvent" | "onConversationStage" | "onConversationTasks" | "onConversationBoundary" | "onConversationListChanged" | "getWork" | "onWorkChanged">
   & Pick<PrototypeWindowApi, "listConversations" | "setShowing" | "reveal" | "rememberChoice" | "readComposerSettings" | "onComposerSettings" | "readTargetEntry" | "onTargetEntry" | "rememberedConversation" | "conversationListed">;
 
 export interface PrototypeRunHost {
@@ -105,6 +105,7 @@ export class PrototypeConversationRun {
     const offs = [
       this.calls.onConversationEvent(event => this.store.event(event)),
       this.calls.onConversationStage(signal => this.store.stage(signal)),
+      this.calls.onConversationTasks(signal => this.store.tasks(signal)),
       this.calls.onConversationBoundary(signal => this.store.boundary(signal)),
       this.calls.onConversationListChanged(({ root }) => {
         if (this.view?.root !== root) return;

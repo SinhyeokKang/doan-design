@@ -207,7 +207,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
 
   const handle = useRef<ConversationThreadHandle | null>(null);
   const commands = conversationId && provider && thread ? threadCommands(provider, thread.events, run.store.boundaries(conversationId)) : null;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? run.store.taskTimes(conversationId) : undefined), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
   const lastTurn = thread ? turnOf(thread.events, live) : null;
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
@@ -433,8 +433,8 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     {props.notice && <div className="doan-notice ov-notice" role="status"><AlertIcon /><span className="grow-text selectable">{props.notice}</span></div>}
     <div className="ov-scroll">
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={window.doan} homeDirectory={props.homeDirectory}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId)) : null}
-        card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId), run.store.tasksOf(conversationId)) : null}
+        tasks={run.store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => window.doan.interruptConversation(request)).then(failed => { if (failed) props.onNotice?.(failed); return failed === null; })} canvasListed={canvasListed}
         conversationListed={id => listedGrace.current!.listed(root, props.list, id, run.listReads(root))} conversationTitle={id => listedTitle(props.list, id)}
         onAnswer={(requestId, optionId) => window.doan.answerConversationPermission({ conversationId, requestId, optionId })}

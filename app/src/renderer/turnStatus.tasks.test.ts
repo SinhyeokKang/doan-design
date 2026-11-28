@@ -1,15 +1,16 @@
 import { describe, expect, test } from "vitest";
 import type { ConversationEvent, LiveTask, StageSignal, TasksSignal, TurnStage } from "../main/conversation/types";
 import { threadItems } from "./threadItems";
-import { nextAnnouncement, newerTasks, settle, statusKey, subagentWait, taskEndAnnouncement, threadTurn, turnAnnouncement, turnOf, turnStatus, turnText, type TurnStatus } from "./turnStatus";
-import { backgroundText, endedFacts, expandedFacts, liveFacts, reportText, taskName, toolUsesText } from "./taskView";
+import { nextAnnouncement, newerTasks, settle, statusKey, subagentWait, threadTurn, turnAnnouncement, turnOf, turnStatus, turnText, type TurnStatus } from "./turnStatus";
+import { backgroundText, endedFacts, expandedFacts, liveFacts, reportText, taskEndAnnouncement, taskName, toolUsesText } from "./taskView";
 
 const ROOT = "/Users/ada/code/doan";
 let seq = 0;
 const ev = (turnId: string, payload: Record<string, unknown>): ConversationEvent => ({ v: 1, conversationId: "c1", seq: ++seq, turnId, at: "2026-11-06T10:00:00.000Z", ...payload } as ConversationEvent);
 const turn = (id: string) => [ev(id, { type: "user.message", text: "Fix the header", anchors: [] }), ev(id, { type: "turn.started" })];
 const agent = (turnId: string, callId: string, summary = "Explore") => ev(turnId, { type: "activity", kind: "other", summary, callId });
-const task = (patch: Partial<LiveTask> = {}): LiveTask => ({ taskId: "k1", toolUseId: "tool-1", description: "Explore the settings screens", kind: "agent", subagentType: "Explore", startedAt: 0, backgrounded: false, turnId: "t1", ...patch });
+// An undefined in the patch drops that field.
+const task = (patch: { [K in keyof LiveTask]?: LiveTask[K] | undefined } = {}): LiveTask => Object.fromEntries(Object.entries({ taskId: "k1", toolUseId: "tool-1", description: "Explore the settings screens", kind: "agent", subagentType: "Explore", startedAt: 0, backgrounded: false, turnId: "t1", ...patch }).filter(([, value]) => value !== undefined)) as unknown as LiveTask;
 const signal = (turnId: string, stage: TurnStage, at: number): StageSignal => ({ conversationId: "c1", turnId, seq: at, rev: at, stage });
 const statusOf = (events: ConversationEvent[], tasks: readonly LiveTask[], stage: StageSignal | null = null) => {
   const turnInfo = turnOf(events, true)!;
@@ -126,18 +127,18 @@ describe("screen reader on task ends", () => {
 
   test("the status region: a phase change wins over ends in the same render; ends show while the phase stays; nothing new keeps the text", () => {
     const working = { key: "Claude Code is working", text: "Claude Code is working" };
-    let shown = nextAnnouncement(null, working, []);
+    let shown = nextAnnouncement(null, working, "");
     expect(shown).toEqual(working);
-    shown = nextAnnouncement(shown, working, [ended("Explore", "completed")]);
+    shown = nextAnnouncement(shown, working, "Explore finished.");
     expect(shown.text).toBe("Explore finished.");
-    expect(nextAnnouncement(shown, working, [])).toBe(shown);
+    expect(nextAnnouncement(shown, working, "")).toBe(shown);
     const line = { key: "background", text: "2 background tasks are still running." };
-    shown = nextAnnouncement(shown, line, [ended("Run", "failed")]);
+    shown = nextAnnouncement(shown, line, "Run failed.");
     expect(shown).toEqual(line);
     // The line's count changes as tasks end, but the line is read once, as it appears; only the end is read then.
-    shown = nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, [ended("Run", "failed")]);
+    shown = nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, "Run failed.");
     expect(shown.text).toBe("Run failed.");
-    expect(nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, [])).toBe(shown);
+    expect(nextAnnouncement(shown, { key: "background", text: "1 background task is still running." }, "")).toBe(shown);
   });
 });
 

@@ -107,7 +107,7 @@ test("a taken Stop hides the indicator at once; a done turn's background work sh
   expect(html()).toContain('<span class="ti-text ti-shimmer">Claude Code is working</span>');
   run.event(at(A, 3, { type: "turn.done" }));
   list[0] = { ...summary(A), background: { turnId: "t1" } };
-  expect(html()).toContain("Background work is still running. It stops when you send your next message or press Stop.");
+  expect(html()).toContain("Background work is still running. Claude Code reports when it finishes.");
   expect(html()).toContain('aria-label="Stop background work"');
   run.event({ ...at(A, 4, { type: "user.message", text: "Now the cart", anchors: [] }), turnId: "t2" } as ConversationEvent);
   expect(html()).not.toContain("Background work is still running");

@@ -84,9 +84,11 @@ const visibility = { onWindowVisible: () => () => {} };
 const user: ThreadItem = { kind: "user", key: "u1", seq: 1, parts: [{ text: "Fix the header" }], anchors: [], preset: null, attachments: [] };
 const steps: ThreadItem = { kind: "activity", key: "a3", running: false, head: "3 steps", steps: [] };
 const reply: ThreadItem = { kind: "agent", key: "m1", messageId: "m1", text: "Two agents are on it.", streaming: false };
-const live = (patch: Partial<LiveTask> = {}): LiveTask => ({ taskId: "k1", toolUseId: "tool-1", description: "Explore the settings screens", kind: "agent", subagentType: "Explore",
+// An undefined in a patch drops that field.
+const defined = <T,>(value: Record<string, unknown>): T => Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as T;
+const live = (patch: { [K in keyof LiveTask]?: LiveTask[K] | undefined } = {}): LiveTask => defined({ taskId: "k1", toolUseId: "tool-1", description: "Explore the settings screens", kind: "agent", subagentType: "Explore",
   toolUses: 3, tool: "Read", startedAt: START - 24_000, backgrounded: false, turnId: "t1", ...patch });
-const ended = (patch: Partial<EndedTask> = {}): EndedTask => ({ taskId: "k1", kind: "agent", description: "Explore the settings screens", subagentType: "Explore", status: "completed", toolUses: 14, durationMs: 201_000, ...patch });
+const ended = (patch: { [K in keyof EndedTask]?: EndedTask[K] | undefined } = {}): EndedTask => defined({ taskId: "k1", kind: "agent", description: "Explore the settings screens", subagentType: "Explore", status: "completed", toolUses: 14, durationMs: 201_000, ...patch });
 const row = (task: EndedTask, seq = 5): ThreadItem => ({ kind: "task", key: `Tt1:${task.taskId}`, seq, task });
 const props = (items: readonly ThreadItem[], turn: ThreadTurn | null, patch: Partial<ConversationThreadProps> = {}): ConversationThreadProps => ({
   items, conversationId: "c1", provider: "claude", project: "acme", liveAfter: 0, canvasListed: () => true, turn, visibility, now: 0,
@@ -207,9 +209,9 @@ describe("ended task rows", () => {
   test("Failed and Stopped keep their word; rows next to each other stack together; a command and a Codex row", () => {
     const out = html([user, row(ended({ status: "failed", description: "Run the header tests", subagentType: "general-purpose", toolUses: 5, durationMs: 64_000 })), row(ended({ taskId: "k2", status: "stopped" }))], null);
     expect(out.match(/class="task-stack"/g)).toHaveLength(1);
-    expect(out).toMatch(/lucide-circle-alert t-lead t-failed/);
+    expect(out).toMatch(/lucide-circle-alert[^"]* t-lead t-failed"/);
     expect(out).toContain('<span class="t-item t-state t-failed"><span class="t-sep" aria-hidden="true">·</span>Failed</span>');
-    expect(out).toMatch(/lucide-circle-stop t-lead/);
+    expect(out).toMatch(/lucide-circle-stop[^"]* t-lead"/);
     expect(out).toContain('<span class="t-item t-state"><span class="t-sep" aria-hidden="true">·</span>Stopped</span>');
     expect(out).not.toContain(">Done<");
     const command = html([user, row(ended({ taskId: "b1", kind: "command", description: "", subagentType: undefined, toolUses: undefined, durationMs: 120_000 }))], null);
@@ -256,6 +258,9 @@ describe("ended task rows", () => {
     expect(status(render(body(p)))).toBe("Claude Code is waiting on subagents");
     p = props([user, steps, row(ended({ taskId: "k0", description: "Old task" }), 3), row(ended({ status: "failed" }), 6)], working, { liveAfter: 4, tasks: [] });
     expect(status(render(body(p)))).toBe("Explore the settings screens failed.");
+    // Drawn afresh (the conversation shown again), ends that came earlier are not read again.
+    reset();
+    expect(status(render(body(p)))).toBe("Claude Code is waiting on subagents");
   });
 });
 
@@ -271,9 +276,9 @@ describe("report turns", () => {
 describe("styles", () => {
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   test("facts drop by the thread column's width: the current tool at 420 px and below, then the type at 330 px and below", () => {
-    expect(css).toMatch(/\.conversation-thread \.thread \{[^}]*container-type: inline-size;/);
-    expect(css).toMatch(/@container \(max-width: 420px\) \{ \.conversation-thread \.t-item\.t-tool \{ display: none; \} \}/);
-    expect(css).toMatch(/@container \(max-width: 330px\) \{ \.conversation-thread \.t-item\.t-type \{ display: none; \} \}/);
+    expect(css).toMatch(/\.conversation-thread \.thread \{ container: doan-thread \/ inline-size; \}/);
+    expect(css).toMatch(/@container doan-thread \(max-width: 420px\) \{ \.conversation-thread \.t-item\.t-tool \{ display: none; \} \}/);
+    expect(css).toMatch(/@container doan-thread \(max-width: 330px\) \{ \.conversation-thread \.t-item\.t-type \{ display: none; \} \}/);
   });
 
   test("one fixed line: the indicator and the row never wrap, and numbers keep their width", () => {

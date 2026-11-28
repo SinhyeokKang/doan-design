@@ -421,7 +421,7 @@ test("a taken Stop hides the indicator at once; a done turn's background work sh
   expect(await shown([summary("now", { phase: "running", working: true, stopping: true })])).not.toContain("ti-reply");
   const ended = (run: CanvasRun) => void flush().then(() => run.store.event(at(3, { type: "turn.done" })));
   const out = await shown([summary("now", { background: { turnId: "t1" } })], ended);
-  expect(out).toContain("Background work is still running. It stops when you send your next message or press Stop.");
+  expect(out).toContain("Background work is still running. Claude Code reports when it finishes.");
   expect(out).toContain('aria-label="Stop background work"');
   const next = (run: CanvasRun) => void flush().then(() => { run.store.event(at(3, { type: "turn.done" })); run.store.event(at(4, { type: "user.message", text: "Next", anchors: [] }, "t2")); });
   expect(await shown([summary("now", { background: { turnId: "t1" } })], next)).not.toContain("Background work is still running");

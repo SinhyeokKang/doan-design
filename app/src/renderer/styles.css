@@ -1253,6 +1253,46 @@ body:has(.shell-top) { background: transparent; }
 .conversation-thread .bg-line .bg-stop { grid-column: 2; justify-self: start; color: var(--text-standard); }
 .conversation-thread .bg-line .bg-stop[data-disabled] { color: var(--text-disabled); }
 
+/* Task indicators (running subagents and background commands) and ended task rows. Every line keeps one height: facts
+   drop by the thread column's width (current tool, then type), each with its own separator, and the description cuts.
+   The tree line drops from under the parent's logo or icon (--tk-x) into the child's icon, which starts where the
+   parent's text starts (--tk-indent); --tk-lh is the line height of the type in use. */
+:root { --tk-lh: var(--type-label-line-height); --tk-x: calc(var(--size-icon) / 2); --tk-indent: calc(var(--size-icon) + var(--space-2)); --tk-top: 0px; }
+@container doan-thread (max-width: 420px) { .conversation-thread .t-item.t-tool { display: none; } }
+@container doan-thread (max-width: 330px) { .conversation-thread .t-item.t-type { display: none; } }
+.conversation-thread .task-stack { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.conversation-thread .task-head .t-lead { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); }
+.conversation-thread .task-head :is(.t-lead, .t-state).t-failed { color: var(--text-danger); }
+.conversation-thread .task-head .t-desc { flex: 0 1 auto; min-width: 0; }
+.conversation-thread :is(.task-head span.t-meta, .tk .tk-meta) { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; margin-left: calc(-1 * var(--space-1)); overflow: visible; color: var(--text-metadata); font-variant-numeric: tabular-nums; }
+.conversation-thread .t-item { display: inline-flex; align-items: center; gap: var(--space-1); }
+.conversation-thread .t-sep { flex: none; color: var(--text-metadata); }
+.conversation-thread .task-head .t-meta span { overflow: visible; }
+.conversation-thread .task-head .chev { flex: none; }
+.conversation-thread .task-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); padding-left: var(--space-6); color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+.conversation-thread .task-facts dt { color: var(--text-metadata); }
+.conversation-thread .task-facts dd { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.conversation-thread .report-mark { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.conversation-thread .report-mark svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.conversation-thread .report-mark span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-thread .ti-area { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.conversation-thread .tk-list { --tk-top: calc(var(--space-1) + (var(--tk-lh) - var(--size-icon)) / 2); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.conversation-thread .tk-list > div { position: relative; min-width: 0; padding-left: var(--tk-indent); }
+.conversation-thread .tk-list > div::before { content: ""; position: absolute; left: calc(var(--tk-x) - 1px); top: calc(-1 * var(--space-1)); width: calc(var(--tk-indent) - var(--tk-x) - var(--space-1)); height: calc(var(--space-1) + var(--tk-lh) / 2); border-left: 1px solid var(--border-prominent); border-bottom: 1px solid var(--border-prominent); border-bottom-left-radius: var(--radius-inline); }
+.conversation-thread .tk-list > div:first-child::before { top: calc(-1 * var(--tk-top)); height: calc(var(--tk-top) + var(--tk-lh) / 2); }
+.conversation-thread .tk-list > div:not(:last-child)::after { content: ""; position: absolute; left: calc(var(--tk-x) - 1px); top: calc(var(--tk-lh) / 2); bottom: calc(-1 * var(--space-1)); border-left: 1px solid var(--border-prominent); }
+/* Under the background line the tree starts at its Terminal icon: the list spans both columns, and a stem runs from the
+   icon down past the (possibly wrapped) sentence. */
+.conversation-thread .bg-line .bg-lead { position: relative; align-self: stretch; display: flex; }
+.conversation-thread .bg-line .tk-list { grid-column: 1 / -1; --tk-x: calc(var(--size-icon-sm) / 2); --tk-indent: calc(var(--size-icon-sm) + var(--space-2)); --tk-top: 0px; }
+.conversation-thread .bg-line.has-tasks .bg-lead::after { content: ""; position: absolute; left: calc(var(--size-icon-sm) / 2 - 1px); top: calc((var(--tk-lh) + var(--size-icon-sm)) / 2); bottom: calc(-1 * var(--space-2)); border-left: 1px solid var(--border-prominent); }
+.conversation-thread .tk { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-subtle); white-space: nowrap; font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
+.conversation-thread .tk .tk-icon { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); }
+.conversation-thread .tk .tk-desc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The canvas panel and the prototype window take the panel's smaller type, as their turn indicator does. */
+.doan-conv-panel .conversation-thread :is(.ti-area, .bg-line) { --tk-lh: var(--type-body-sm-line-height); }
+.doan-conv-panel .conversation-thread .tk { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+
 /* The thread scrolls to the panel's edge while its column stays 720px; no mascot or gradient, which are Home's. */
 .workspace > .ov.ov-main { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 /* Tabular figures widen every "1", so these surfaces drop them; portalled menus are listed too. */

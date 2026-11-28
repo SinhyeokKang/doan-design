@@ -1,5 +1,5 @@
 import type { Question, QuestionOutcome, StoredAnswer } from "../main/conversation/question";
-import type { Anchor, AttachmentRecord, Canvas, ConversationEvent, EditLines, FailureCode, FastUnusedReason, HandoffOrigin, HandoffVia, PermissionOption } from "../main/conversation/types";
+import type { Anchor, AttachmentRecord, Canvas, ConversationEvent, EditLines, FailureCode, FastUnusedReason, HandoffOrigin, HandoffVia, PermissionOption, TaskKind, TaskStatus } from "../main/conversation/types";
 import { fastReason, splitRequest, type PresetRef } from "./homeComposer";
 import { boundaryLabel, type ThreadCommands } from "./commandView";
 import { PRESETS } from "../main/mcpConnectors/presets";
@@ -11,6 +11,9 @@ export type MessagePart = { text: string } | { anchor: number };
 // sentence: wraps instead of staying on one line (Codex's MCP startup lines). lines: absent until the edit's
 // activity.result arrives.
 export interface ActivityStep { key: string; kind: "edit" | "read" | "command" | "other"; verb: string; path: string | null; sentence?: true; lines?: EditLines }
+// A subagent or background command that ended (task.done). durationMs: the record's, else the time this window saw it
+// run; absent when neither is known.
+export interface EndedTask { taskId: string; kind: TaskKind; description: string; subagentType?: string; status: TaskStatus; toolUses?: number; durationMs?: number }
 // detail: a usage limit's provider wording, which may name when the limit resets.
 export type TurnEnd = { kind: "failed"; code: FailureCode; model?: string; detail?: string } | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed" };
 export type ThreadItem =
@@ -37,7 +40,11 @@ export type ThreadItem =
   // or {{n}} markers.
   | { kind: "handoffCard"; key: string; seq: number; origin: HandoffOrigin; text: string; at: string }
   // After a /compact or /clear turn that ran.
-  | { kind: "boundary"; key: string; label: string };
+  | { kind: "boundary"; key: string; label: string }
+  // In its launching turn's activity place. seq: its record's.
+  | { kind: "task"; key: string; seq: number; task: EndedTask }
+  // Before a turn the provider opened itself when this task ended, in place of a person's message.
+  | { kind: "report"; key: string; task: Pick<EndedTask, "kind" | "description" | "status"> };
 
 // via: the request's record; absent in an earlier build's, which handed off only to new canvases.
 export type CardHandoff = ({ outcome: "pending" | "cancelled" | "missed" } | { outcome: "started"; target: { conversationId: string; canvas: Canvas } }
@@ -153,10 +160,30 @@ export function sameItem(a: unknown, b: unknown): boolean {
   return keys.every(key => Object.hasOwn(b, key) && sameItem((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
+type TaskRecord = Extract<ConversationEvent, { type: "task.done" }>;
+function endedTask(event: TaskRecord, times: ReadonlyMap<string, number> | undefined): EndedTask {
+  const durationMs = event.durationMs ?? times?.get(event.taskId);
+  return { taskId: event.taskId, kind: event.kind, description: event.description, ...event.subagentType !== undefined ? { subagentType: event.subagentType } : {}, status: event.status,
+    ...event.toolUses !== undefined ? { toolUses: event.toolUses } : {}, ...durationMs !== undefined ? { durationMs } : {} };
+}
+
 // A last turn without an end while nothing is live was cut by a quit or crash: main never writes that end, so the
-// thread shows it as stopped. A turn with a boundary draws it in place of No reply.
-export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands): ThreadItem[] {
+// thread shows it as stopped. A turn with a boundary draws it in place of No reply. times: task durations this window
+// measured, for records without one.
+export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, times?: ReadonlyMap<string, number>): ThreadItem[] {
   const items: ThreadItem[] = [];
+  // A task's record comes after its Agent call's activity, and can come after its turn's end (even in a later turn),
+  // so records are gathered first; the first record of a task counts.
+  const records = new Map<string, TaskRecord>(), calls = new Set<string>();
+  for (const event of events) {
+    if (event.type === "task.done" && !records.has(event.taskId)) records.set(event.taskId, event);
+    if (event.type === "activity" && event.kind !== "edit" && event.callId !== undefined) calls.add(`${event.turnId}\0${event.callId}`);
+  }
+  const byCall = new Map<string, TaskRecord>();
+  for (const record of records.values()) if (record.toolUseId !== undefined && calls.has(`${record.turnId}\0${record.toolUseId}`)) byCall.set(`${record.turnId}\0${record.toolUseId}`, record);
+  const taskRow = (record: TaskRecord): Extract<ThreadItem, { kind: "task" }> => ({ kind: "task", key: `T${record.turnId}:${record.taskId}`, seq: record.seq, task: endedTask(record, times) });
+  // A record of a turn that already ended goes after that turn's last step group or row, else after its first item.
+  const work = new Map<string, ThreadItem>(), firstOf = new Map<string, ThreadItem>(), late = new Map<ThreadItem, ThreadItem[]>();
   const opened = new Set<string>();
   const agents = new Map<string, Extract<ThreadItem, { kind: "agent" }>>();
   // By turn and request id: a new Codex app-server numbers its requests from 0 again, so ids repeat across turns.
@@ -187,7 +214,10 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
     for (const [key, message] of agents) if (message.streaming && turnOf.get(key) === turnId) message.streaming = false;
     for (const ask of [...permissions.values(), ...questions.values()]) if (ask.status === "pending" && askTurn.get(ask.key) === turnId) ask.status = "expired";
   };
-  const push = (item: ThreadItem, turnId?: string) => { group = null; items.push(item); if (turnId !== undefined) lastOf.set(turnId, item); };
+  const push = (item: ThreadItem, turnId?: string) => {
+    group = null; items.push(item);
+    if (turnId !== undefined) { lastOf.set(turnId, item); if (!firstOf.has(turnId)) firstOf.set(turnId, item); }
+  };
   const foldCrashed = (turnId: string) => {
     endTurn(turnId);
     push({ kind: "end", key: `x${turnId}`, seq: null, end: { kind: "interrupted", reason: "crashed" } }, turnId);
@@ -217,7 +247,19 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         // A new turn without an end before it: the previous one was folded by a quit or crash.
         if (turn !== null && !ended.has(turn)) foldCrashed(turn);
         turn = event.turnId;
+        for (const taskId of event.report?.taskIds ?? []) {
+          const record = records.get(taskId);
+          if (record) push({ kind: "report", key: `r${event.turnId}:${taskId}`, task: { kind: record.kind, description: record.description, status: record.status } }, event.turnId);
+        }
         continue;
+      case "task.done": {
+        if (records.get(event.taskId) !== event || (event.toolUseId !== undefined && byCall.has(`${event.turnId}\0${event.toolUseId}`))) continue;
+        const row = taskRow(event);
+        if (event.turnId === turn && !ended.has(event.turnId)) { push(row, event.turnId); work.set(event.turnId, row); continue; }
+        const after = work.get(event.turnId) ?? firstOf.get(event.turnId);
+        if (after) late.set(after, [...late.get(after) ?? [], row]);
+        continue;
+      }
       // Written after the turn's end with the asking turn's id. One without a path (written before a turn could request
       // several) settles the turn's only requested card.
       case "handoff.resolved": {
@@ -260,6 +302,8 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         break;
       }
       case "activity": {
+        const record = event.kind === "edit" || event.callId === undefined ? undefined : byCall.get(`${event.turnId}\0${event.callId}`);
+        if (record) { const row = taskRow(record); push(row, event.turnId); work.set(event.turnId, row); break; }
         const next = step(event, root);
         if (event.kind === "edit" && event.callId !== undefined) {
           const id = `${event.turnId}\0${event.callId}`;
@@ -270,7 +314,8 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         else if (group && group.turnId === event.turnId) group.item.steps.push(next);
         else {
           const item = { kind: "activity" as const, key: `a${event.seq}`, running: false, head: "", steps: [next] };
-          items.push(item); lastOf.set(event.turnId, item);
+          items.push(item); lastOf.set(event.turnId, item); work.set(event.turnId, item);
+          if (!firstOf.has(event.turnId)) firstOf.set(event.turnId, item);
           group = { item, turnId: event.turnId };
           groups.push(group);
         }
@@ -340,7 +385,8 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
   // The turn indicator says whether the last row runs (turnStatus activityRun): an activity marks a tool's start or
   // end, never both.
   for (const { item } of groups) Object.assign(item, countHead(item.steps));
-  return placeCards(items, turnCards, lastOf, askTurn);
+  const placed = late.size === 0 ? items : items.flatMap(item => [item, ...late.get(item) ?? []]);
+  return placeCards(placed, turnCards, lastOf, askTurn);
 }
 
 // While a request of the running turn waits, they go right above it, so Send now's messages come after them and the

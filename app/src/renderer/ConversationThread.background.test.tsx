@@ -40,7 +40,7 @@ vi.mock("react", async original => {
     useId: () => hooks.mocked ? "k" : actual.useId(),
   };
 });
-const { ConversationThread, ThreadEntry } = await import("./ConversationThread");
+const { ConversationThread, TaskIndicators, ThreadEntry } = await import("./ConversationThread");
 
 const SENTENCE = "Background work is still running. Claude Code reports when it finishes.";
 const task = (taskId: string, description: string): LiveTask => ({ taskId, toolUseId: `tool-${taskId}`, description, kind: "agent", subagentType: "Explore", startedAt: 0, backgrounded: true, turnId: "t1" });
@@ -225,8 +225,8 @@ test("the sentence counts the task indicators under it and is read once as the l
   draw({ tasks: [task("k1", "Explore the settings screens"), task("k2", "Run the header tests")] });
   expect(text(line())).toContain("2 background tasks are still running. Claude Code reports when they finish.");
   expect(status()).toBe("2 background tasks are still running.");
-  const list = () => tree.find(element => element.props.role === "list");
-  expect(list()!.props["aria-label"]).toBe("Running tasks");
+  const list = () => tree.find(element => element.type === TaskIndicators);
+  expect((list()!.props.tasks as LiveTask[]).map(t => t.taskId)).toEqual(["k1", "k2"]);
   // A task ends: the count follows on screen, the screen reader hears the end rather than the line again.
   draw({ tasks: [task("k2", "Run the header tests")], items: [...ITEMS, { kind: "task", key: "Tt1:k1", seq: 9, task: { taskId: "k1", kind: "agent", description: "Explore the settings screens", status: "completed" } }] });
   expect(text(line())).toContain("1 background task is still running. Claude Code reports when it finishes.");
@@ -241,5 +241,5 @@ test("a line with no task indicator left reads without a count", () => {
   draw({ tasks: [] });
   expect(text(line())).toContain(SENTENCE);
   expect(status()).toBe("Background work is still running.");
-  expect(tree.some(element => element.props.role === "list")).toBe(false);
+  expect(tree.some(element => element.type === TaskIndicators)).toBe(false);
 });
