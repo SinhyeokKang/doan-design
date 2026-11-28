@@ -195,6 +195,35 @@ describe("a conversation whose canvas plays again", () => {
     expect(run.store.tasksOf("ca")).toEqual([]);
   });
 
+  test("a first read still out when the canvas plays again is followed by this play's read, so its late answer is not the last word", async () => {
+    // The first read's answer is the snapshot main had when asked, delivered only when the test says.
+    const calls = (run as unknown as { calls: { readConversation: (payload: { conversationId: string }) => Promise<unknown> } }).calls;
+    const answer = calls.readConversation;
+    let release!: () => void;
+    let first = true;
+    calls.readConversation = async payload => {
+      const reply = await answer(payload);
+      if (!first) return reply;
+      first = false;
+      return new Promise(resolve => { release = () => resolve(reply); });
+    };
+    await shownRead();
+    expect(run.store.thread("ca")?.read).toBe("loading");
+    play(B);
+    run.setView(view(B, generation));
+    await deliver(replies.length - 1);
+    // The task ended while B played; main sent this window nothing of it.
+    history = [started, ended]; set = { conversationId: "ca", rev: 2, tasks: [] };
+    play(A);
+    await shownRead();
+    release();
+    await flush();
+    await flush();
+    expect(run.store.thread("ca")?.read).toBe("ready");
+    expect(run.store.thread("ca")?.events.map(e => e.seq)).toEqual([1, 2]);
+    expect(run.store.tasksOf("ca")).toEqual([]);
+  });
+
   test("a read again that main refuses because it moved on keeps what the window had, and the next play reads", async () => {
     await shownRead();
     // main already plays B while the window's view is a new play of A.

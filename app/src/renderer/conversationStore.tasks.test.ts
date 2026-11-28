@@ -111,3 +111,35 @@ test("a deleted conversation drops its tasks and takes no later set", () => {
   store.tasks(tasks(A, 2, [task()]));
   expect(store.tasksOf(A)).toEqual([]);
 });
+
+test("a read again asked while the first read or a retry is out runs after it, so the older answer is not the last", async () => {
+  const { store } = harness();
+  const calls = (window as unknown as { doan: { readConversation: ReturnType<typeof vi.fn> } }).doan.readConversation;
+  let release!: (value: unknown) => void;
+  calls.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  store.track(A);
+  expect(store.thread(A)?.read).toBe("loading");
+  const older = { ...reply, tasks: tasks(A, 1, [task()]) };
+  const ended = event(A, "t1", { type: "task.done", taskId: "k1", kind: "agent", description: "Explore", status: "completed" });
+  reply = { events: [...(reply.events as ConversationEvent[]), ended], lastSeq: ended.seq, tasks: tasks(A, 2, []) };
+  store.reread(A);
+  release(older);
+  await flush();
+  await flush();
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(store.thread(A)?.events.at(-1)).toEqual(ended);
+  expect(store.tasksOf(A)).toEqual([]);
+  // A retry out: the read again follows it too.
+  calls.mockResolvedValueOnce({ error: "unknown" });
+  store.track(B);
+  await flush();
+  expect(store.thread(B)?.read).toBe("error");
+  calls.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  store.retryThread(B);
+  expect(store.thread(B)?.read).toBe("retrying");
+  store.reread(B);
+  release({ events: [], lastSeq: 0 });
+  await flush();
+  await flush();
+  expect(calls).toHaveBeenCalledTimes(5);
+});
