@@ -295,7 +295,7 @@ describe("a held send refused before it runs", () => {
     expect(h.summary(id).background).toEqual({ turnId: turn });
     expect(typeof h.runs[0]!.input.reportTurn!(["t1"])).toBe("string");
   });
-  it("takes a report turn that opens while it is prepared, and the send is deferred behind it", async () => {
+  it("takes a report turn that opens while it is prepared, and the send goes behind it", async () => {
     const h = harness(); const id = await h.start();
     h.runs[0]!.emit({ type: "turn.done" });
     opened(h);
@@ -307,7 +307,8 @@ describe("a held send refused before it runs", () => {
     const report = h.runs[0]!.input.reportTurn!(["t1"]);
     expect(typeof report).toBe("string");
     ready();
-    expect(await sending).toBe("deferred");
+    // It goes after the report turn, into the same process.
+    expect(await sending).toBe("behind");
     expect(h.store.read(id).filter(e => e.type === "user.message")).toHaveLength(1);
   });
 });
@@ -473,7 +474,7 @@ describe("held agent rows ahead of a person's row", () => {
     h.runs[0]!.exited(); await settle();
     expect(h.texts(id)).toEqual(["hello", "mine"]);
     expect(h.rows(id)).toEqual(["from another canvas"]);
-    h.runs[1]!.emit({ type: "turn.done" }); await settle();
+    h.runs[1]!.emit({ type: "turn.done" }); h.runs[1]!.exited(); await settle();
     expect(h.texts(id)).toEqual(["hello", "mine", "from another canvas"]);
   });
 });

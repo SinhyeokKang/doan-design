@@ -350,7 +350,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   let settling = false, settled = Promise.resolve(), endSettling = () => {};
   // stopAsked: Doan's Stop, which records open tasks stopped and takes no report turn. held: a send is on its way into
   // the open input (holdInput). endedSince: top-level tasks that ended since the last turn's end (the report turn's ids).
-  let tasks = initialTasks(), stopAsked = false, held = false, reportWait: ReturnType<typeof setTimeout> | undefined, endedSince: string[] = [];
+  let tasks = initialTasks(), stopAsked = false, held = false, reportWait: ReturnType<typeof setTimeout> | undefined, endedSince: { taskId: string; turnId: string }[] = [];
   // Per turn: the person's /clear and its reset, and the mode the turn's first top-level init reported (a later init is a
   // steered message the CLI runs as its next turn). latest: the mode the process reported last.
   let clearing = false, reset = false, turnInit: string | undefined, latest: string | undefined;
@@ -369,7 +369,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   };
   // Top-level background work a person's turn, or a report turn, started: only its end opens a report turn Doan takes
   // (Prepared.reportable); an agent's message keeps the process to its turn.
-  const personWork = () => topLevelAlive(tasks) && liveTasks(tasks).some(task => task.backgrounded && (input.reportable?.(task.turnId) ?? true));
+  const reportable = (turnId: string) => input.reportable?.(turnId) ?? true;
+  const personWork = () => topLevelAlive(tasks, reportable);
   // With no turn running and no send on its way, the open input closes once no such work is left; right after such work
   // ended (emptied), only past the bound, since its report turn may still open.
   const settle = (emptied: boolean) => {
@@ -503,7 +504,9 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
       if (finished) throw new Error("process_exited");
       // A send into a finished turn's open input (holdInput) runs as this process's next turn.
       if (consume) {
-        await settled;
+        // Written in the same tick as the service's acceptance unless the last turn is still settling, so a report turn
+        // cannot take the process in between.
+        if (settling) await settled;
         // oxlint-disable-next-line typescript/no-unnecessary-condition -- the consume loop can end the process while this waits
         if (finished || inputClosed || !state.terminal || stopAsked) throw new Error("process_exited");
         beginTurn(turnId); clearing = commandName("claude", prompt) === "clear";
@@ -531,11 +534,13 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
             // Claude Code opened itself for background work that ended; a send held meanwhile goes after it. Not after a Stop.
             if (state.terminal && doneTurn && !inputClosed && !stopAsked && !state.stop && state.prompt === undefined && !state.steered?.length &&
                 opens(raw)) {
-              const report = input.reportTurn?.(endedSince);
+              // Only for work a reportable turn started: an agent's task ending first opens none while the person's runs on.
+              const ids = endedSince.filter(ended => reportable(ended.turnId)).map(ended => ended.taskId);
+              const report = endedSince.length && !ids.length ? undefined : input.reportTurn?.(ids);
               if (report !== undefined) beginTurn(report);
             }
             const alive = personWork(), task = claudeTaskFrame(tasks, raw, { turnId: turn, now: Date.now() });
-            if (task) { reportTasks(task); if (state.terminal) endedSince.push(...task.done.map(ended => ended.event.taskId)); }
+            if (task) { reportTasks(task); if (state.terminal) endedSince.push(...task.finished ?? []); }
             // Only after the turn's own done terminal: a frame before it, or after a failed or stopped turn, is not this
             // turn's suggestion. The first one decides; normalizeClaude drops it like any frame after the terminal.
             const after = state.terminal;

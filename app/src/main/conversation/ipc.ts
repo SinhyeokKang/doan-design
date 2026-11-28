@@ -264,12 +264,13 @@ export function conversationHandler(service: ConversationService, prepare: Prepa
             await service.send(raw.conversationId, input.text, input.anchors, { ...picks, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(fastTurn ? { fastTurn: true as const } : {}) },
               store && extras.ids.length ? attachedHooks(store, extras.ids) : undefined);
           } catch (error) {
-            // The conversation's open Claude process cannot take it (background work runs): it waits in the queue for that
-            // process to end, as a queued message does, and the renderer shows it as one.
-            if (!(error instanceof Error && error.message === "deferred")) throw error;
+            // The conversation's open Claude process cannot take it (background work runs): it waits in the queue, for that
+            // process to end (deferred) or behind its report turn (behind), and the renderer shows it as a queued message.
+            if (!(error instanceof Error && (error.message === "deferred" || error.message === "behind"))) throw error;
             const ids = extras.ids.map(item => (item as { id: string }).id);
             if (store && ids.length) store.markSent(extras.ids);
-            const { itemId } = service.queueBehind(raw.conversationId, { ...input, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}) }, picks);
+            const { itemId } = service.queueBehind(raw.conversationId, { ...input, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}) }, picks,
+              { fresh: error.message === "deferred", first: (error as { first?: boolean }).first === true });
             if (store && ids.length) store.consume(extras.ids);
             return { scheduled: { itemId, at: new Date().toISOString() } } satisfies ScheduledSend;
           }

@@ -21,8 +21,9 @@ interface LevelEntry { taskId: string; ambient: boolean }
 export interface TaskState { readonly rows: readonly Row[]; readonly level: readonly LevelEntry[]; readonly owned: readonly string[]; readonly ended: readonly string[] }
 // A record to write with turnId, the turn that started the task (the event carries none: its envelope does).
 export interface TaskEnded { turnId: string; event: TaskDone }
-// changed: whether liveTasks differs from before the step.
-export interface TaskStep { state: TaskState; done: TaskEnded[]; changed: boolean }
+// changed: whether liveTasks differs from before the step. finished: a task the main thread started (not ambient, not
+// inside a subagent) that ended at its notification, shown or not, with the turn that started it.
+export interface TaskStep { state: TaskState; done: TaskEnded[]; changed: boolean; finished?: { taskId: string; turnId: string }[] }
 // turnId: the turn running or last ended when the frame came; a task keeps the one it started in.
 export interface TaskContext { turnId: string; now: number }
 
@@ -72,9 +73,10 @@ export function liveTasks(state: TaskState): LiveTask[] {
   return state.rows.flatMap(row => { const kind = kindOf(row, state.owned); return kind ? [live(row, kind)] : []; });
 }
 // Whether Claude's last level signal holds background work the main thread started (not ambient, not inside a
-// subagent): the CLI opens a report turn when such work ends.
-export function topLevelAlive(state: TaskState): boolean {
-  return state.level.some(entry => !entry.ambient && !state.owned.includes(entry.taskId) && !state.ended.includes(entry.taskId));
+// subagent): the CLI opens a report turn when such work ends. spawnedBy: only work a turn it accepts started.
+export function topLevelAlive(state: TaskState, spawnedBy?: (turnId: string) => boolean): boolean {
+  return state.level.some(entry => !entry.ambient && !state.owned.includes(entry.taskId) && !state.ended.includes(entry.taskId) &&
+    (!spawnedBy || spawnedBy(state.rows.find(row => row.taskId === entry.taskId)?.turnId ?? "")));
 }
 
 function step(before: TaskState, after: TaskState, done: TaskEnded[] = []): TaskStep {
@@ -93,7 +95,9 @@ export function claudeTaskFrame(state: TaskState, raw: unknown, at: TaskContext)
   if (raw.subtype === "task_notification") {
     const kind = row && raw.ambient !== true && kindOf(row, state.owned), ended = status(raw.status);
     const after = { ...state, rows: state.rows.filter(r => r.taskId !== taskId), ended: [...state.ended, taskId] };
-    return step(state, after, row && kind && ended ? [record(row, kind, ended, object(raw.usage) ? raw.usage : {})] : []);
+    const inside = state.owned.includes(taskId) || raw.owned_by_subagent === true || (typeof raw.parent_task_id === "string" && raw.parent_task_id !== "");
+    const top = row && !row.codex && !row.ambient && raw.ambient !== true && !inside ? { finished: [{ taskId, turnId: row.turnId }] } : {};
+    return { ...step(state, after, row && kind && ended ? [record(row, kind, ended, object(raw.usage) ? raw.usage : {})] : []), ...top };
   }
   if (raw.subtype === "task_started") {
     const base = row ?? newRow(taskId, at), toolUseId = callIdOf(text(raw.tool_use_id));
