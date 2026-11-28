@@ -49,7 +49,8 @@ function ownEnd(items: readonly ThreadItem[]): number {
 // count: the turn's running subagents. steps: the activity steps of the Agent calls still running, those of foreground
 // subagents (a backgrounded one's call returned at once). null while no foreground subagent of the turn runs.
 export interface SubagentWait { count: number; steps: ReadonlySet<string> }
-// Codex gives its subagents no call id, so only the general stage (it runs nothing of its own) waits for them.
+// The general stage (no tool of the main agent runs) waits on them too, for any provider: Codex gives its subagents no
+// call id, so that is its only way to wait.
 export function subagentWait(events: readonly ConversationEvent[], turnId: string, tasks: readonly LiveTask[]): SubagentWait | null {
   const own = tasks.filter(task => task.kind === "agent" && task.turnId === turnId);
   const foreground = own.filter(task => !task.backgrounded);
