@@ -87,3 +87,4 @@
 - C 수정 3회차: 통합 `458357995`·`604fc96e0`. 첫 읽기나 재시도가 나가 있는 동안 요청된 재진입 읽기를 그 응답 뒤에 한 번 보낸다. 컨덕터가 diff를 직접 봤다(작고, 실제 `PrototypeConversationRun`·`ConversationStore`로 회귀 테스트가 있음). R-C 4회차는 생략한다. C 완료.
 - B 수정 1회차: 통합 `e312d3b1f`·`d2a572403`. R-B의 🔴 7·🟡 5를 고쳤다. 사용자 결정의 큐 규칙: 열린 프로세스에 넣을 수 없는 send는 `service.send`가 `deferred`로 거절하고 `ipc`가 큐 메시지로 바꿔 `{ scheduled: { itemId, at } }`로 답한다(renderer는 보통 queued 행으로 보임, 사용량 한도의 `scheduledAt`과는 별개). 프로세스가 끝나면 큐가 새 프로세스로 바로 나간다. B는 `prepare.ts`(자기 프로세스의 세션 점유 구분)와 `ipc.ts`도 고쳤다. 한계(PR 본문): 보고 턴 중 `doan handoff`/`doan send` 거절, 리듀서가 숨기는 최상위 작업(모르는 종류)은 보고 턴을 위해 프로세스를 붙잡지 않음. R-B 재확인 진행.
 - E(`/runtime-test`, Opus medium) 시작(`ctx_97b7f8dbcb43`, `sp-E`). R-B 재확인과 병렬이다. 리뷰 수정이 나오면 그 수정이 닿는 장면만 다시 본다. 다른 링크 2 컨덕터에 알렸다.
+- T8(승격 문서) 워커 시작(`ctx_32601648d9e8`, `sp-T8`, Opus high). 컨덕터가 결과를 검토하고, feature 디렉터리 삭제는 마지막에 컨덕터가 한다.
