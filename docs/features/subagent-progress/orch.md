@@ -56,3 +56,4 @@
   - 같은 `task_id`가 더 새로운 `run_id`로 다시 시작되는 경우는 다시 보이지 않는다(끝남은 한 번). 관찰한 적 없는 경우라 한계로 둔다.
 - 계약 보강(A-2): 보고 턴을 사람 메시지 없는 턴으로 기록하고, renderer가 "<작업> finished" 표식을 그리려면 어느 작업이 그 턴을 열었는지 알아야 한다. 그래서 `turn.started`에 `report?: { taskIds }`를 더한다. 이전 빌드는 모르는 키를 무시한다.
 - R-A(Codex `gpt-6.2-astra` medium) 1회차: 🔴 2 · 🟡 2 · 🟢 2, 사용자 결정 없음(보고서 사본 `.scratch/subagent-progress-orch/evidence/review-A.md`). 늦은 레벨 신호가 `topLevelAlive`를 뒤집음, 새 `run_id`의 patch 뒤 이전 실행의 끝남이 기록됨, ambient가 다시 보임, 백그라운드로 옮긴 Bash가 다시 숨음. 모두 `tasks.ts` 안의 문제이고 API가 그대로라 B·C를 멈추지 않는다. A에 수정 1회차를 보냈다(`ctx_a1563f50bc6d`).
+- A 수정 1회차: 네 항목을 회귀 테스트(red)부터 고쳤다. 통합 `a651d9617`·`9fa428c0c`. 덧붙여 `stopOpenTasks`는 자기 `task_started`가 온 행만 `stopped`로 기록한다(2.1.284에서 자식 명령이 잠깐 행이 되는 틈에 Stop해도 자식이 기록되지 않게). 레벨 신호만 보이고 `task_started` 전에 Stop하면 그 작업은 기록 없이 지워진다. 아주 짧은 틈이라 받아들인다. R-A 재확인 진행(`ctx_546318ee7fe1`).
