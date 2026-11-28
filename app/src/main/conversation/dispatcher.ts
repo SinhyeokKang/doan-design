@@ -20,8 +20,8 @@ export class CodexDispatcher {
   private questions = new Map<string, Question[]>();
   private next = 1;
   private closed = false;
-  // Subagents of the main thread; a row lasts at most to its turn's end. local: Doan's turn id, which started() replaces
-  // with the server's in the context, and which a task's record is written under.
+  // Main-thread subagents, open at most to their turn's end. local: Doan's turn id, for records; started() puts the
+  // server's in the context.
   private tasks = initialTasks();
   private local = "";
   // consumed: a steered message the server echoed, called in line with emit. stage: the turn's stage after a notification,

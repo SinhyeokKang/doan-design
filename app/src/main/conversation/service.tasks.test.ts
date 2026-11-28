@@ -59,6 +59,16 @@ describe("the live task set", () => {
     h.runs[0]!.input.tasks!({ tasks: [], done: [], changed: true });
     expect(h.signals.map(s => [s.conversationId, s.rev])).toEqual([[a, 1], [b, 2], [a, 3]]);
   });
+  it("is not pushed or kept for a deleted conversation", async () => {
+    const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
+    h.runs[0]!.input.tasks!({ tasks: [task("t1", turn!)], done: [], changed: true });
+    h.runs[0]!.emit({ type: "turn.done" });
+    h.service.delete(id);
+    const pushed = h.signals.length;
+    h.runs[0]!.input.tasks!({ tasks: [], done: [], changed: true });
+    h.runs[0]!.exited();
+    expect(h.signals).toHaveLength(pushed);
+  });
   it("goes out empty once the process is gone with rows still shown", async () => {
     const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
     h.runs[0]!.input.tasks!({ tasks: [task("t1", turn!)], done: [], changed: true });
@@ -197,6 +207,19 @@ describe("a send while background work runs", () => {
     h.runs[0]!.exited();
     await sending; await tick();
     expect(h.open).toHaveBeenCalledTimes(2);
+  });
+  it("opens a new process when the held one is gone by the time a handoff's judgement lets the send go", async () => {
+    const h = harness(); const id = await h.start();
+    expect(h.service.requestHandoff({ root: "/repo", handoff: h.open.mock.calls[0]![0].env.DOAN_HANDOFF!, path: ".doan/canvases/b.html", text: "go on" })).toBeNull();
+    h.runs[0]!.emit({ type: "turn.done" });
+    h.runs[0]!.runner.holdInput.mockReturnValue(true);
+    const sending = h.service.send(id, "meanwhile", []);
+    await tick();
+    h.runs[0]!.exited();
+    h.service.refreshed("/repo");
+    await sending; await tick();
+    expect(h.open).toHaveBeenCalledTimes(2);
+    expect(h.runs[1]!.runner.send).toHaveBeenCalled();
   });
   it("releases the held input when the send is refused before it runs", async () => {
     const h = harness(); const id = await h.start();

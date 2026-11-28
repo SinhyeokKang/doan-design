@@ -470,18 +470,19 @@ export class ConversationService {
     const admittedMode = metadata.permissionMode;
     let reserved = false, opening = false, input: Prepared | undefined, leased = false;
     try {
-      // Checked again with the metadata read after the waits: a picker change since then needs a new process.
-      if (reuse && !sameRun(live.run, chosen, extras)) throw new Error("busy");
-      const reusing = !!live.runner && (runtime === "codex" || reuse);
+      // The held process may have gone during the waits, and a picker change since then needs a new one.
+      const reused = reuse && !!live.runner;
+      if (reused && !sameRun(live.run, chosen, extras)) throw new Error("busy");
+      const reusing = !!live.runner && (runtime === "codex" || reused);
       // A reused Claude process still holds its reservation (ownership.ts reserves again only for a Codex server).
-      if (!(reuse && live.runner)) { this.reserve(id, { ...metadata.session, runtime, command: "", env: {} }, reusing); reserved = true; }
+      if (!reused) { this.reserve(id, { ...metadata.session, runtime, command: "", env: {} }, reusing); reserved = true; }
       const turnId = live.turnId;
       // steerConsumed names no turn: a reused Codex server keeps the callback it opened with.
       const prepared = await this.prepare({ root: metadata.root, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), mode: "resume", text, anchors, ...(extras.attachments?.length ? { attachments: extras.attachments } : {}) }, metadata, undefined, reusing);
       input = { ...prepared, ...chosen, ...(extras.fastTurn ? { fast: true as const } : {}), modeReported: (report, turnInit, previous, turn = turnId) => this.modeReported(id, live, turn, chosen.permissionMode ?? "default", report, turnInit, previous), steerConsumed: messageId => this.steerConsumed(id, messageId), ...this.runHooks(id, live, turnId, prepared) };
       if (input.owner) live.provider = input.owner.provider;
       // A reused Claude process keeps the lease it opened with; this preparation's goes after acceptance.
-      if (!reuse) { if (input.quiet) live.quiet = input.quiet; else delete live.quiet; }
+      if (!reused) { if (input.quiet) live.quiet = input.quiet; else delete live.quiet; }
       this.checkSend(id, live);
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the send awaits
       if (live.exited) throw new Error("process_exited");
@@ -525,7 +526,7 @@ export class ConversationService {
       for (const event of this.store.appendAll(id, live.turnId, [message, { type: "turn.started" }])) this.deliver(event);
       if (held) this.drafts.release(held);
       this.changedOf(id); live.accepted = true; live.turnOf = turnOf(updated); this.suggestions.delete(id); this.noteTranscript(live, input, live.runner.sessionId); this.noteCommand(id, live, command, asIsName);
-      if (reuse) live.quiet?.(false);
+      if (reused) live.quiet?.(false);
       this.noteMode(live, runtime, metadata.owner.kind === "doan", command, chosen.permissionMode ?? "default");
       // The previous turn's handoff was resolved before this send went on (handoffWait).
       if (metadata.owner.kind === "doan") this.handoffTurns.set(id, { root: metadata.root, turnId: live.turnId, snapshot: this.snapshot(metadata.root), chain, requests: [], guided, edits: new Set(), waiters: [] });
@@ -2031,6 +2032,7 @@ export class ConversationService {
     if (report.changed && this.live.get(id) === live) this.pushTasks(id, report.tasks);
   }
   private pushTasks(id: string, tasks: LiveTask[]): void {
+    if (!this.store.list().some(e => e.conversationId === id)) return;
     const signal: TasksSignal = { conversationId: id, rev: ++this.tasksRev, tasks };
     this.taskSets.set(id, signal);
     try { this.tasked(signal); } catch (error) { console.error("doan: conversation tasks could not be delivered", error); }

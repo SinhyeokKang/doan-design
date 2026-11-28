@@ -315,9 +315,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
 // After a success result leaves a steered message unread, the CLI echoes its uuid when it starts the follow-up turn. The
 // wait is bounded so a missing echo cannot hold the turn: past it the turn ends done and the message is queued again.
 export const STEER_READ_WAIT_MS = 30_000;
-// After the last top-level background task ended, how long a done turn's open input waits for the report turn Claude
-// Code opens: its system/init came 13-123 ms after the task's notification (2.1.284 and 2.1.332), and 2.1.284 sends the
-// empty set a few ms before that notification. Generous for a busy main process; past it the input closes.
+// How long an open input waits, once the last top-level background work ended, for the report turn Claude Code opens
+// within a fraction of a second; well above that, so a busy main process does not cut it off.
 export const REPORT_WAIT_MS = 1000;
 // Claude Code refuses to start under the organization pin when the repo's settings supply their own credential. The SDK
 // keeps no stderr for a custom spawn, so the runner reads it.
@@ -337,10 +336,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   const questions = new Map<string, { input: Record<string, unknown>; read: ClaudeQuestion; resolve(value: PermissionResult): void }>();
   let unanswered = false;
   let finished = false, childExited = false, spawnFailed = false, exitCode: number | null = null, stderr = "", stderrDone: Promise<unknown> = Promise.resolve();
-  // The turn's input stays open after its first message so steer can add more, and closes once the turn ends: the CLI
-  // exits only once its stdin ends, and until then send and the next turn wait (POSTMORTEM 2026-10-28). A done turn
-  // that leaves top-level background work keeps it open: Claude Code opens a report turn as each such task ends, and a
-  // send meanwhile goes in as the next turn (settle).
+  // The input stays open for steers and closes once the turn ends, since the CLI exits only then (POSTMORTEM
+  // 2026-10-28), unless top-level background work runs on: its report turns and a send meanwhile come through it (settle).
   const inbox: { message: SDKUserMessage; accepted(): void; refused(error: Error): void }[] = [];
   let pulled = false, inputClosed = false, turn = "", wake: (() => void) | undefined;
   let state = { ...initialTransport(), ...(input.fast ? { fastRequested: true as const } : {}) };
@@ -349,12 +346,11 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   // After a done turn's terminal the CLI may send one prompt_suggestion before it exits. suggestionEnded: the next send
   // asked to end the process, so later ones belong to no one. cleanupLater: asked during the usage read; decide on close.
   let doneTurn = false, suggestionSeen = false, suggestionEnded = false, cleanupLater = false, usageRead = false;
-  // tasks: this process's subagents and background commands; stopAsked: Doan's Stop, after which open ones are recorded
-  // stopped and no report turn is taken. held: a send is on its way into the open input (holdInput). reportWait: the
-  // REPORT_WAIT_MS bound. endedSince: top-level tasks that ended since the last turn's end, which open the report turn.
+  // stopAsked: Doan's Stop, which records open tasks stopped and takes no report turn. held: a send is on its way into
+  // the open input (holdInput). endedSince: top-level tasks that ended since the last turn's end (the report turn's ids).
   let tasks = initialTasks(), stopAsked = false, held = false, reportWait: ReturnType<typeof setTimeout> | undefined, endedSince: string[] = [];
-  // Per turn: the person's /clear and its conversation_reset, and the mode the turn's first top-level init reported (a
-  // later init is a steered message the CLI runs as its next turn). latest: the mode the process reported last.
+  // Per turn: the person's /clear and its reset, and the mode the turn's first top-level init reported (a later init is a
+  // steered message the CLI runs as its next turn). latest: the mode the process reported last.
   let clearing = false, reset = false, turnInit: string | undefined, latest: string | undefined;
   let consume: Promise<void> | undefined;
   const fresh = () => ({ ...initialTransport(), ...(input.fast ? { fastRequested: true as const } : {}) });
@@ -369,8 +365,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     doneTurn = false; suggestionSeen = false; suggestionEnded = false; cleanupLater = false; backgroundShown = false;
     clearing = false; reset = false; turnInit = undefined;
   };
-  // With no turn running and no send on its way, the open input closes once no top-level work is left; after such work
-  // just ended (emptied), only past the bound, since a report turn may still open.
+  // With no turn running and no send on its way, the open input closes once no top-level work is left; right after such
+  // work ended (emptied), only past the bound, since its report turn may still open.
   const settle = (emptied: boolean) => {
     if (finished || inputClosed || !state.terminal || held) return;
     if (topLevelAlive(tasks)) { endReportWait(); return; }
@@ -540,9 +536,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
             if (level) {
               const had = background.length; background = level; shown = backgroundTasks(shown, raw) ?? [];
               if (after && doneTurn && shown.length && !backgroundShown) { backgroundShown = true; input.backgroundChanged?.(true, turn); }
-              // Work left after a turn whose input closed (it did not end done): the CLI calls the model for its notice right
-              // after this frame, which no one would see; the set is empty, so a kill orphans nothing. A stop Doan asked for
-              // already runs through SIGTERM.
+              // After a turn whose input closed, the CLI's model call for the work's notice would go unseen; the set is
+              // empty, so a kill orphans nothing. A stop Doan asked for already runs through SIGTERM.
               if (after && inputClosed && had && !level.length && !termAsked && !state.stop) { void group?.kill(); if (backgroundShown) input.backgroundChanged?.(false, turn); }
             }
             // The last top-level work just ended (its notification or the level signal, by version).
