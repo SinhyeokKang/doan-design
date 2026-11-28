@@ -70,6 +70,7 @@ export function turnStatus(all: readonly ThreadItem[], turn: TurnInfo | null, st
   if (last?.kind === "agent" && last.streaming) return { kind: "reply" };
   const status = ((): TurnStatus => {
     if (stage && stage.turnId === turn.turnId && stage.seq >= turn.lastSeq) {
+      if (stage.stage.kind === "subagents") return wait ? { kind: "subagents", count: wait.count } : { kind: "general" };
       return stage.stage.kind === "tool" ? stageTool(stage.stage, root) : { kind: stage.stage.kind };
     }
     const allowed = last?.kind === "permission" && last.status === "answered" && (last.answer?.kind === "allow" || last.answer?.kind === "allowAlways");
