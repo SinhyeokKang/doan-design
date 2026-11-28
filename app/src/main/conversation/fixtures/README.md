@@ -229,3 +229,36 @@ synthetic ids within a case. Prompts are `<prompt>` and Claude thinking text and
 contents, diffs, `structuredPatch`, `originalFile`, tool inputs, statuses, kinds, reply text and timestamps are as
 recorded. No Cursor turn could be recorded (every turn answered "Upgrade your plan to continue"), so `acp-cursor.json`
 is unchanged.
+
+`claude-tasks.json` and `codex-subagent.json` (recorded 2026-11-28) are reduced from raw frames of a probe that
+launched each provider the way Doan's runners do, outside the app, in a fresh git repo at `/repo`. Claude Code 2.1.332
+ran through Agent SDK 0.3.312 `query` (Haiku, `settingSources` user, project and local, `includePartialMessages`,
+`promptSuggestions`, no permission mode, every tool allowed) with an open input: each message was pushed with a uuid
+(as `promptTransport` and `steer` do), and the input was closed only after the last `result`, with no live background
+task and 12 s without frames; the CLI's process group was never killed on an empty `background_tasks_changed`.
+Codex 0.172.0 ran as `codex app-server` (initialize with `experimentalApi`, `thread/start`, `turn/start` with effort
+low and its default model). The minimum versions (Claude Code 2.1.284, Codex 0.158.0) were not recorded here; the
+2.1.284 order of the empty level signal before the last notification is not in these files.
+Each file is an object keyed by case name, each an ordered frame array. Claude cases: `foreground` (Agent with
+`run_in_background: false`), `background-agent` (Agent without `run_in_background`, which 2.1.332 backgrounds; its
+subagent's own foreground `sleep` became an `owned_by_subagent` task), `background-command` (`run_in_background`
+Bash, 6 s), `parallel-background` (two background commands, 12 s then 4 s, finishing out of start order with one report
+turn each), `send-while-background` (a second message pushed 1.5 s after the first `result` while a 15 s background
+command ran) and `foreground-command` (a 5 s foreground Bash). Codex case: `spawn-and-wait` (one subagent spawned,
+the main agent waits, then answers).
+Kept, in recorded order: Claude `command_lifecycle`, top-level `system/init` (only `type`, `subtype`, `cwd`,
+`session_id`, `model`, `permissionMode`, `claude_code_version`, `uuid`, `user_message_uuids`), `system/task_started`,
+`task_progress`, `task_updated`, `task_notification` and `background_tasks_changed` (whole, subagent-owned ones too),
+top-level `assistant` without thinking blocks, top-level `user` frames carrying a `tool_result`, `prompt_suggestion`
+and `result` (without its usage, cost and token counts); Codex `thread/start`'s result (thread `id`, `cwd`,
+`cliVersion`, `status`, `model`), the client's `turn/start` as `{ "request": ... }`, `turn/started`, `turn/completed`,
+`thread/status/changed` and `item/started`/`item/completed` of `subAgentActivity`, `collabAgentToolCall`,
+`agentMessage`, `userMessage` and `commandExecution` on every thread. Two synthetic markers record what the probe did:
+`{ "sent": <SDKUserMessage> }` where it pushed a message and `{ "inputClosed": true }` where it closed the input.
+Dropped: `stream_event`, `rate_limit_event`, `system/status`, `commands_changed`, `thinking_tokens`, the subagent's own
+frames (`parent_tool_use_id` set) and the other Codex notifications (deltas, MCP status, token usage, moderation).
+Prompts, model text, tool results, subagent prompts and agent reports are placeholders (`<prompt>`, `<text>`,
+`<tool result>`, `<report>`, `<result>`, `<suggestion>`, `<redacted>`); the CLI-made command summaries, tool inputs
+other than an Agent prompt, Codex command output and every status, kind, flag, usage number and timestamp are as
+recorded. Sessions are `session-1`; uuids, tool use, task, run, request, message and Codex call ids are synthetic,
+equal recorded ids keeping equal synthetic ids across both files.
