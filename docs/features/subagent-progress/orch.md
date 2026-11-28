@@ -72,3 +72,4 @@
   - B(메일 `msg_501875d5330c`): `read` 응답은 언제나 현재 rev의 `tasks`를 싣는다(빈 목록 포함). 🔴1에서 읽기와 push를 rev로 가리기 위해서다.
 - C 수정 1회차: 통합 `4de9b4a23`·`ef6886731`. 🔴1·🟡1·🟡3–7·🟢1 고침, 🟡2는 A-3 뒤로 미룸. 전체 테스트 17265 통과(C 보고). R-C 재확인은 🟡2 후속까지 묶어 한 번에 한다.
 - A-3: 통합 `1cba6f15f`·`7a4a5c163`·`5526a3f36`. main이 stage `{ kind: "subagents" }`를 보낸다(Claude: 도는 호출이 모두 Agent일 때, Codex: 메인 `wait`만 돌 때). renderer `turnStatus.ts` 한 줄은 컨덕터가 허락해 A가 고쳤다(C가 같은 파일을 고치는 중이라 C가 뒤에 merge한다). 검토는 R-C 재확인에 묶는다. C-3(🟡2 후속) 진행(`ctx_0da03abc150d`).
+- C-3: 통합 `911d38fa3`·`dd2bb2cf2`. 대기 문구는 main의 `subagents` stage에서만 나온다. C의 `main/onboarding/clone.test.ts` 실패 보고는 부하 때문이었다(load 41–55, 통합 HEAD에서 단독 재실행 25/25 통과, 이 브랜치는 onboarding을 바꾸지 않음). R-C 재확인(C 수정 1회차, A-3, C-3) 진행(`ctx_ea0386278e13`).
