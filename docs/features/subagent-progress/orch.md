@@ -88,3 +88,6 @@
 - B 수정 1회차: 통합 `e312d3b1f`·`d2a572403`. R-B의 🔴 7·🟡 5를 고쳤다. 사용자 결정의 큐 규칙: 열린 프로세스에 넣을 수 없는 send는 `service.send`가 `deferred`로 거절하고 `ipc`가 큐 메시지로 바꿔 `{ scheduled: { itemId, at } }`로 답한다(renderer는 보통 queued 행으로 보임, 사용량 한도의 `scheduledAt`과는 별개). 프로세스가 끝나면 큐가 새 프로세스로 바로 나간다. B는 `prepare.ts`(자기 프로세스의 세션 점유 구분)와 `ipc.ts`도 고쳤다. 한계(PR 본문): 보고 턴 중 `doan handoff`/`doan send` 거절, 리듀서가 숨기는 최상위 작업(모르는 종류)은 보고 턴을 위해 프로세스를 붙잡지 않음. R-B 재확인 진행.
 - E(`/runtime-test`, Opus medium) 시작(`ctx_97b7f8dbcb43`, `sp-E`). R-B 재확인과 병렬이다. 리뷰 수정이 나오면 그 수정이 닿는 장면만 다시 본다. 다른 링크 2 컨덕터에 알렸다.
 - T8(승격 문서) 워커 시작(`ctx_32601648d9e8`, `sp-T8`, Opus high). 컨덕터가 결과를 검토하고, feature 디렉터리 삭제는 마지막에 컨덕터가 한다.
+- 사용량 한도로 멈춤(2026-11-29): T8(`ctx_32601648d9e8`)과 E(`ctx_97b7f8dbcb43`)는 편집이나 실행 없이 실패로 끝났다(정리할 임시 파일 없음). E가 남긴 열린 점: 앱 안 로그인 없이 격리된 userData에 Claude/Codex 연결을 넣는 방법(`sp-E/.scratch/handoff-E.md`).
+- R-B 2회차: 🔴 8(앞선 3건 일부 남음 + 새 5건) · 🟡 2 · 🟢 2(사본 `evidence/review-B-2.md`). 새 프로세스 대기, 메시지 순서, 배경 줄 Stop, 보고 턴 수락, 권한 모드 보존. 보통 큐 응답은 캔버스와 Overview에서 사용량 한도 표시 없이 그려진다.
+- 남은 일: B 수정 2회차(R-B 2회차) → R-B 재확인 → E `/runtime-test` → T8 승격 → `/verify` → 승격 검토와 feature 디렉터리 삭제 → push와 PR.
