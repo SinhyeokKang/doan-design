@@ -15,8 +15,10 @@ interface LevelEntry { taskId: string; ambient: boolean }
 // rows: every open task, shown or not, in start order. level: Claude's last background_tasks_changed set. owned: tasks
 // known to run inside a subagent. ended: tasks that ended, whose later frames change nothing.
 export interface TaskState { readonly rows: readonly Row[]; readonly level: readonly LevelEntry[]; readonly owned: readonly string[]; readonly ended: readonly string[] }
+// A record to write with turnId, the turn that started the task (the event carries none: its envelope does).
+export interface TaskEnded { turnId: string; event: TaskDone }
 // changed: whether liveTasks differs from before the step.
-export interface TaskStep { state: TaskState; done: TaskDone[]; changed: boolean }
+export interface TaskStep { state: TaskState; done: TaskEnded[]; changed: boolean }
 // turnId: the turn running or last ended when the frame came; a task keeps the one it started in.
 export interface TaskContext { turnId: string; now: number }
 
@@ -52,13 +54,13 @@ function live(row: Row, kind: TaskKind): LiveTask {
     ...(row.tool ? { tool: row.tool } : {}), startedAt: row.startedAt, backgrounded: row.backgrounded, turnId: row.turnId,
   };
 }
-function record(row: Row, kind: TaskKind, ended: TaskStatus, usage: Record<string, unknown> = {}): TaskDone {
+function record(row: Row, kind: TaskKind, ended: TaskStatus, usage: Record<string, unknown> = {}): TaskEnded {
   const toolUses = count(usage.tool_uses) ? usage.tool_uses : row.toolUses;
-  return {
+  return { turnId: row.turnId, event: {
     type: "task.done", taskId: row.taskId, ...(row.toolUseId ? { toolUseId: row.toolUseId } : {}), description: kind === "command" ? "" : row.description, kind,
     ...(kind === "agent" && row.subagentType ? { subagentType: row.subagentType } : {}), status: ended,
     ...(toolUses !== undefined ? { toolUses } : {}), ...(count(usage.duration_ms) ? { durationMs: usage.duration_ms } : {}),
-  };
+  } };
 }
 
 // The tasks to show, in start order.
@@ -69,7 +71,7 @@ export function liveTasks(state: TaskState): LiveTask[] {
 // subagent): the CLI opens a report turn when such work ends.
 export function topLevelAlive(state: TaskState): boolean { return state.level.some(entry => !entry.ambient && !state.owned.includes(entry.taskId)); }
 
-function step(before: TaskState, after: TaskState, done: TaskDone[] = []): TaskStep {
+function step(before: TaskState, after: TaskState, done: TaskEnded[] = []): TaskStep {
   return { state: after, done, changed: JSON.stringify(liveTasks(before)) !== JSON.stringify(liveTasks(after)) };
 }
 function same(state: TaskState): TaskStep { return { state, done: [], changed: false }; }
@@ -148,7 +150,7 @@ export function codexTaskFrame(state: TaskState, raw: unknown, at: TaskContext &
   return step(state, { ...state, rows: state.rows.filter(r => r.taskId !== taskId), ended: [...state.ended, taskId] }, row ? [record(row, "agent", ended)] : []);
 }
 
-function endAll(state: TaskState, done: TaskDone[]): TaskStep {
+function endAll(state: TaskState, done: TaskEnded[]): TaskStep {
   return step(state, { rows: [], level: [], owned: state.owned, ended: [...state.ended, ...state.rows.map(r => r.taskId)] }, done);
 }
 // Doan stopped the run (a turn's Stop, the background line's Stop) and the provider sent no end: every shown open task

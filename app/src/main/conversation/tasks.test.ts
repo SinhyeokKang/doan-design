@@ -25,7 +25,7 @@ function run(frames: readonly Frame[], state: TaskState = initialTasks(), turnId
   for (const raw of frames) {
     const step = claudeTaskFrame(state, raw, { turnId, now });
     expect(step, JSON.stringify(raw)).not.toBeNull();
-    state = step!.state; done.push(...step!.done);
+    state = step!.state; done.push(...step!.done.map(ended => ended.event));
   }
   return { state, done };
 }
@@ -207,11 +207,12 @@ describe("Claude task reducer", () => {
     });
   });
 
-  it("a row keeps the turn and time it started in, while later frames come in a report turn", () => {
+  it("a row keeps the turn and time it started in, and its record names that turn, while later frames come in a report turn", () => {
     const open = run([level(entry("a")), started("a", { is_backgrounded: true })], initialTasks(), "t1", 1000);
-    const later = run([progress("a", 3), notified("a", "completed")], open.state, "t2", 9000);
     expect(liveTasks(run([progress("a", 3)], open.state, "t2", 9000).state)[0]).toMatchObject({ turnId: "t1", startedAt: 1000 });
-    expect(later.done).toHaveLength(1);
+    const step = claudeTaskFrame(open.state, notified("a", "completed"), { turnId: "t2", now: 9000 })!;
+    expect(step.done.map(ended => [ended.turnId, ended.event.taskId])).toEqual([["t1", "a"]]);
+    expect(stopOpenTasks(run([started("b")], initialTasks(), "t3").state).done.map(ended => ended.turnId)).toEqual(["t3"]);
   });
 
   it("changed says whether the visible list changed", () => {
@@ -236,7 +237,7 @@ describe("Claude task reducer", () => {
     it("Doan stopped it: every open row is recorded as stopped, with the numbers it had and no duration", () => {
       const { state } = open();
       const step = stopOpenTasks(state);
-      expect(step.done).toEqual([
+      expect(step.done.map(ended => ended.event)).toEqual([
         { type: "task.done", taskId: "a", toolUseId: "tool-a", description: "Desc a", kind: "agent", subagentType: "Explore", status: "stopped", toolUses: 2 },
         { type: "task.done", taskId: "b", toolUseId: "tool-b", description: "Desc b", kind: "agent", subagentType: "Explore", status: "stopped" },
       ]);
@@ -271,7 +272,7 @@ describe("Codex subagent reducer", () => {
     for (const raw of frames) {
       const step = codexTaskFrame(state, raw, at);
       expect(step, JSON.stringify(raw)).not.toBeNull();
-      state = step!.state; done.push(...step!.done);
+      state = step!.state; done.push(...step!.done.map(ended => ended.event));
     }
     return { state, done };
   }
@@ -314,6 +315,6 @@ describe("Codex subagent reducer", () => {
 
   it("Doan's stop records an open Codex row as stopped", () => {
     const open = fold([activity("item/started", "started")]);
-    expect(stopOpenTasks(open.state).done).toEqual([{ type: "task.done", taskId: "agent-1", description: "colors", kind: "agent", status: "stopped" }]);
+    expect(stopOpenTasks(open.state).done).toEqual([{ turnId: "t1", event: { type: "task.done", taskId: "agent-1", description: "colors", kind: "agent", status: "stopped" } }]);
   });
 });
