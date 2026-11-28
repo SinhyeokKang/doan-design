@@ -25,7 +25,7 @@
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
-| P | T1 잔여: fixture 다시 잡기 | `app/src/main/conversation/fixtures/claude-tasks.json`, `codex-subagent.json`, `fixtures/README.md`. probe는 `.scratch/subagent-progress/` | 없음 | Claude Opus medium — 실제 로그인 사본을 다루고 경우를 맞춰야 하지만 코드 판단은 적다 | fixture가 design 'PoC 결과'의 순서·필드와 맞음, 임시 홈·사본·Keychain 항목 삭제 확인 | 진행(`ctx_8dd6b31a818c`, worktree `sp-P`) |
+| P | T1 잔여: fixture 다시 잡기 | `app/src/main/conversation/fixtures/claude-tasks.json`, `codex-subagent.json`, `fixtures/README.md`. probe는 `.scratch/subagent-progress/` | 없음 | Claude Opus medium — 실제 로그인 사본을 다루고 경우를 맞춰야 하지만 코드 판단은 적다 | fixture가 design 'PoC 결과'의 순서·필드와 맞음, 임시 홈·사본·Keychain 항목 삭제 확인 | 통합 `e815562c5`(배치 `c052d47db`), worktree 지움 |
 | A | T3 main 쪽 순수 함수와 계약 | `conversation/types.ts`, `store.ts`, `seenEvents.ts`, 새 `conversation/tasks.ts`(Claude·Codex 리듀서), `transport.ts`(Agent `callId`), `preload/index.ts`, `preload/prototype.ts`, `main/prototype/conversationScope.ts`와 각 테스트 | 없음 | Claude Opus high — 리듀서 경계 사례가 많고 B·C가 이 계약 위에 선다 | red→green, `npm --prefix app test`, `typecheck` | 진행(`ctx_fd3f6863b5b8`, worktree `sp-A`) |
 | B | T4 main 배선(보고 턴, 열어 둔 입력, `task.done` 쓰기, 진행 push, Codex) | `conversation/runners.ts`, `service.ts`, `dispatcher.ts`, `main/index.ts`와 각 테스트 | A, P | Claude Opus high — 프로세스 수명과 큐·steer가 얽힌 동시성 | `npm --prefix app test`(기존 백그라운드 테스트 포함), `typecheck`, `lint` | 대기 |
 | C | T3 renderer 쪽 + T5 UI | `renderer/threadItems.ts`, `turnStatus.ts`, `conversationStore.ts`, `ConversationThread.tsx`, `styles.css`(작업 행·작업 인디케이터 구역), renderer 테스트 | A | Claude Opus high — 큰 컴포넌트, memo·rerender 가정, 접근성 | `npm --prefix app test`, `typecheck`, `lint` | 대기 |
@@ -46,4 +46,5 @@
 
 ## 리뷰·검증 기록
 
-(진행하며 적는다)
+- P: 컨덕터가 fixture를 직접 봤다. 경로·id·내용이 합성 값이고(`/repo`, `session-1`, `<prompt>`), 이메일·홈 경로·토큰이 없다. 정리 증거(임시 홈, Keychain 항목, 프로세스)는 handoff에 있고, 사본을 컨덕터 `.scratch/subagent-progress-orch/evidence/`에 두었다. 코드가 아니어서 리뷰 워커는 쓰지 않았다.
+- P의 새 사실(설치된 2.1.332, SDK 0.3.312): 보고 턴의 `result`에 `origin: {kind: "task-notification", runId}`가 붙고, 사람 턴의 `result`에는 없다. SDK 타입에 있는 필드다. 알림→`init`은 13-81 ms였고, `prompt_suggestion`은 오지 않을 때도 있다. `local_agent`의 `task_started`에는 서브에이전트 프롬프트(`prompt`)가 있다(저장하지 않는다). B 브리프에 넘긴다.
