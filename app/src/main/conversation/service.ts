@@ -288,8 +288,8 @@ export class ConversationService {
   private agentsAfterExit = new Set<string>();
   // A queued message that is a failed turn's own message sent again, by itemId, until it leaves the queue (forget).
   private repeats = new Map<string, { owner: string; turnId: string }>();
-  // Each conversation's last pushed task set while it holds a row, for read(); rev counts every push, whatever the
-  // conversation or run, so the renderer keeps the highest.
+  // Each conversation's last pushed task set, for read(), which always answers one (rev 0 before any push); rev counts
+  // every push, whatever the conversation or run, so the renderer keeps the highest of a read and a push.
   private taskSets = new Map<string, TasksSignal>();
   private tasksRev = 0;
   // workEnded: the turn can take no more `doan work update`, so main drops its work. staged, boundaryChanged: routed like
@@ -827,8 +827,8 @@ export class ConversationService {
     const live = this.live.get(id), stage = live && this.staging(id, live) ? live.stage : undefined;
     // commands: the command boundaries, which the record alone does not draw (commandTurns.ts).
     const commands = commandTurns(this.metadata(id).session.runtime, events, this.commandRuns.get(id));
-    const tasks = this.taskSets.get(id);
-    return { events, lastSeq: state.lastSeq, turn: state.turn, commands, ...(pendingPermission ? { pendingPermission } : {}), ...(stage ? { stage } : {}), ...(tasks ? { tasks } : {}) };
+    const tasks = this.taskSets.get(id) ?? { conversationId: id, rev: 0, tasks: [] };
+    return { events, lastSeq: state.lastSeq, turn: state.turn, commands, ...(pendingPermission ? { pendingPermission } : {}), ...(stage ? { stage } : {}), tasks };
   }
   // One summary per indexed conversation of the root; an unreadable history fails only its own row.
   list(root: string): ConversationSummary[] {
@@ -1896,7 +1896,7 @@ export class ConversationService {
     this.waits.get(id)?.wake();
     if (!live) return; live.exited = true; live.exitedAt = Date.now(); delete live.runner; delete live.stage;
     if (live.background) { delete live.background; this.changedOf(id); }
-    if (this.taskSets.has(id)) this.pushTasks(id, []);
+    if (this.taskSets.get(id)?.tasks.length) this.pushTasks(id, []);
     if (!live.accepted) this.live.delete(id);
     if (live.held) this.writeHeld(id, live, true);
     else if (live.accepted && live.busy) {
@@ -2032,7 +2032,7 @@ export class ConversationService {
   }
   private pushTasks(id: string, tasks: LiveTask[]): void {
     const signal: TasksSignal = { conversationId: id, rev: ++this.tasksRev, tasks };
-    if (tasks.length) this.taskSets.set(id, signal); else this.taskSets.delete(id);
+    this.taskSets.set(id, signal);
     try { this.tasked(signal); } catch (error) { console.error("doan: conversation tasks could not be delivered", error); }
   }
   // A report turn runs as any turn from here: it has no person message, and the shown suggestion and the background line

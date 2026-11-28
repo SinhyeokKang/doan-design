@@ -544,8 +544,9 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
               // after this frame, which no one would see; the set is empty, so a kill orphans nothing. A stop Doan asked for
               // already runs through SIGTERM.
               if (after && inputClosed && had && !level.length && !termAsked && !state.stop) { void group?.kill(); if (backgroundShown) input.backgroundChanged?.(false, turn); }
-              if (after && alive && !topLevelAlive(tasks)) settle(true);
             }
+            // The last top-level work just ended (its notification or the level signal, by version).
+            if (after && alive && !topLevelAlive(tasks)) settle(true);
             if (after && doneTurn && !suggestionSeen && object(raw) && raw.type === "prompt_suggestion") {
               suggestionSeen = true;
               const text = promptSuggestionText(raw);

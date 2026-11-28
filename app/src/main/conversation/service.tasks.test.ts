@@ -46,7 +46,11 @@ describe("the live task set", () => {
     expect(h.service.read(id).tasks).toEqual(h.signals[0]);
     h.runs[0]!.input.tasks!({ tasks: [], done: [], changed: true });
     expect(h.signals.at(-1)).toEqual({ conversationId: id, rev: 2, tasks: [] });
-    expect(h.service.read(id).tasks).toBeUndefined();
+    expect(h.service.read(id).tasks).toEqual({ conversationId: id, rev: 2, tasks: [] });
+  });
+  it("is read as the empty set at rev 0 before any push", async () => {
+    const h = harness(); const id = await h.start();
+    expect(h.service.read(id).tasks).toEqual({ conversationId: id, rev: 0, tasks: [] });
   });
   it("counts rev across conversations and runs", async () => {
     const h = harness(); const a = await h.start(), b = await h.start();
@@ -60,7 +64,7 @@ describe("the live task set", () => {
     h.runs[0]!.input.tasks!({ tasks: [task("t1", turn!)], done: [], changed: true });
     h.runs[0]!.emit({ type: "turn.done" }); h.runs[0]!.exited();
     expect(h.signals.at(-1)).toEqual(expect.objectContaining({ conversationId: id, tasks: [] }));
-    expect(h.service.read(id).tasks).toBeUndefined();
+    expect(h.service.read(id).tasks).toEqual(h.signals.at(-1));
   });
 });
 
