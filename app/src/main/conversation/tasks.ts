@@ -10,6 +10,8 @@ import { TASK_STATUSES, type LiveTask, type TaskDone, type TaskKind, type TaskSt
 interface Row {
   taskId: string; runId?: string; toolUseId?: string; description: string; type?: string; subagentType?: string;
   toolUses?: number; tool?: string; startedAt: number; backgrounded: boolean; turnId: string; ambient: boolean; codex?: true;
+  // Its own start arrived (task_started, a started activity), not only a level entry.
+  started?: true;
 }
 interface LevelEntry { taskId: string; ambient: boolean }
 // rows: every open task, shown or not, in start order. level: Claude's last background_tasks_changed set. owned: tasks
@@ -69,7 +71,9 @@ export function liveTasks(state: TaskState): LiveTask[] {
 }
 // Whether Claude's last level signal holds background work the main thread started (not ambient, not inside a
 // subagent): the CLI opens a report turn when such work ends.
-export function topLevelAlive(state: TaskState): boolean { return state.level.some(entry => !entry.ambient && !state.owned.includes(entry.taskId)); }
+export function topLevelAlive(state: TaskState): boolean {
+  return state.level.some(entry => !entry.ambient && !state.owned.includes(entry.taskId) && !state.ended.includes(entry.taskId));
+}
 
 function step(before: TaskState, after: TaskState, done: TaskEnded[] = []): TaskStep {
   return { state: after, done, changed: JSON.stringify(liveTasks(before)) !== JSON.stringify(liveTasks(after)) };
@@ -85,7 +89,7 @@ export function claudeTaskFrame(state: TaskState, raw: unknown, at: TaskContext)
   const taskId = callIdOf(text(raw.task_id)), row = state.rows.find(r => r.taskId === taskId);
   if (!taskId || state.ended.includes(taskId) || late(row, raw.run_id)) return same(state);
   if (raw.subtype === "task_notification") {
-    const kind = row && kindOf(row, state.owned), ended = status(raw.status);
+    const kind = row && raw.ambient !== true && kindOf(row, state.owned), ended = status(raw.status);
     const after = { ...state, rows: state.rows.filter(r => r.taskId !== taskId), ended: [...state.ended, taskId] };
     return step(state, after, row && kind && ended ? [record(row, kind, ended, object(raw.usage) ? raw.usage : {})] : []);
   }
@@ -93,12 +97,15 @@ export function claudeTaskFrame(state: TaskState, raw: unknown, at: TaskContext)
     const base = row ?? newRow(taskId, at), toolUseId = callIdOf(text(raw.tool_use_id));
     const next = withRun({
       ...base, description: bounded(raw.description), ...(toolUseId ? { toolUseId } : {}), ...(typeof raw.task_type === "string" ? { type: raw.task_type } : {}),
-      ...subagentType(raw.subagent_type), backgrounded: typeof raw.is_backgrounded === "boolean" ? raw.is_backgrounded : base.backgrounded, ambient: base.ambient || raw.ambient === true,
+      // is_backgrounded is the value at registration, so it never undoes a move to the background already seen.
+      ...subagentType(raw.subagent_type), backgrounded: base.backgrounded || raw.is_backgrounded === true, ambient: base.ambient || raw.ambient === true, started: true,
     }, raw.run_id);
     // 2.1.284 tells work inside a subagent only by owned_by_subagent, which the SDK types leave out.
     const inside = raw.owned_by_subagent === true || (typeof raw.parent_task_id === "string" && raw.parent_task_id !== "");
     const owned = inside && !state.owned.includes(taskId) ? [...state.owned, taskId] : state.owned;
-    return step(state, { ...(row ? replaced(state, next) : { ...state, rows: [...state.rows, next] }), owned });
+    // Ambient once known stays so, for the level entry too.
+    const level = next.ambient ? state.level.map(entry => entry.taskId === taskId ? { ...entry, ambient: true } : entry) : state.level;
+    return step(state, { ...(row ? replaced(state, next) : { ...state, rows: [...state.rows, next] }), owned, level });
   }
   // A task's rows start only at its start or the level signal.
   if (!row) return same(state);
@@ -106,24 +113,31 @@ export function claudeTaskFrame(state: TaskState, raw: unknown, at: TaskContext)
     const usage = object(raw.usage) ? raw.usage : {}, tool = toolName(raw.last_tool_name);
     return step(state, replaced(state, withRun({ ...row, ...(count(usage.tool_uses) ? { toolUses: usage.tool_uses } : {}), ...(tool ? { tool } : {}) }, raw.run_id)));
   }
+  // A patch of a newer run moves the row to that run even when it changes nothing shown.
   const patch = object(raw.patch) ? raw.patch : {};
-  return typeof patch.is_backgrounded === "boolean" ? step(state, replaced(state, withRun({ ...row, backgrounded: patch.is_backgrounded }, raw.run_id))) : same(state);
+  return step(state, replaced(state, withRun(typeof patch.is_backgrounded === "boolean" ? { ...row, backgrounded: patch.is_backgrounded } : row, raw.run_id)));
 }
 
 // The level signal is the whole set of live background work: it replaces the last one, and a task it holds first opens
-// a row (it often comes before that task's task_started).
+// a row (it often comes before that task's task_started). An entry of an earlier run keeps that task's last entry.
 function levelSignal(state: TaskState, raw: Record<string, unknown>, at: TaskContext): TaskState {
   const rows = [...state.rows], owned = [...state.owned], level: LevelEntry[] = [];
   for (const task of Array.isArray(raw.tasks) ? raw.tasks.filter(object) : []) {
     const taskId = callIdOf(text(task.task_id)), index = rows.findIndex(r => r.taskId === taskId);
-    if (!taskId || late(rows[index], task.run_id)) continue;
+    if (!taskId) continue;
+    if (late(rows[index], task.run_id)) {
+      const kept = state.level.find(entry => entry.taskId === taskId);
+      if (kept) level.push(kept);
+      continue;
+    }
     if (typeof task.parent_task_id === "string" && task.parent_task_id !== "" && !owned.includes(taskId)) owned.push(taskId);
-    level.push({ taskId, ambient: task.ambient === true });
+    const ambient = task.ambient === true || rows[index]?.ambient === true;
+    level.push({ taskId, ambient });
     if (state.ended.includes(taskId)) continue;
     const base = rows[index] ?? newRow(taskId, at);
     const next = withRun({
       ...base, ...(typeof task.task_type === "string" ? { type: task.task_type } : {}), ...(base.subagentType ? {} : subagentType(task.subagent_type)),
-      backgrounded: true, ambient: task.ambient === true,
+      backgrounded: true, ambient,
     }, task.run_id);
     if (index >= 0) rows[index] = next; else rows.push(next);
   }
@@ -143,7 +157,7 @@ export function codexTaskFrame(state: TaskState, raw: unknown, at: TaskContext &
   if (item.kind === "started") {
     if (row) return same(state);
     const name = text(item.agentPath).split("/").filter(Boolean).at(-1);
-    return step(state, { ...state, rows: [...state.rows, { ...newRow(taskId, at), description: bounded(name), codex: true }] });
+    return step(state, { ...state, rows: [...state.rows, { ...newRow(taskId, at), description: bounded(name), codex: true, started: true }] });
   }
   const ended: TaskStatus | null = item.kind === "completed" ? "completed" : item.kind === "interrupted" ? "stopped" : null;
   if (!ended) return same(state);
@@ -154,9 +168,10 @@ function endAll(state: TaskState, done: TaskEnded[]): TaskStep {
   return step(state, { rows: [], level: [], owned: state.owned, ended: [...state.ended, ...state.rows.map(r => r.taskId)] }, done);
 }
 // Doan stopped the run (a turn's Stop, the background line's Stop) and the provider sent no end: every shown open task
-// is recorded as stopped, with the numbers it had.
+// is recorded as stopped, with the numbers it had. A row only a level entry opened is left out: 2.1.284 tells work
+// inside a subagent only on its task_started.
 export function stopOpenTasks(state: TaskState): TaskStep {
-  return endAll(state, state.rows.flatMap(row => { const kind = kindOf(row, state.owned); return kind ? [record(row, kind, "stopped")] : []; }));
+  return endAll(state, state.rows.flatMap(row => { const kind = row.started && kindOf(row, state.owned); return kind ? [record(row, kind, "stopped")] : []; }));
 }
 // The run ended any other way (a crash, a sign-out, a quit, a last notification that never came): open tasks go without
 // a record, since nothing says how they ended.
