@@ -31,6 +31,11 @@ function withoutRunning(state: TransportState, ids?: readonly string[]): Transpo
   const running = ids ? (before ?? []).filter(id => !ids.includes(id)) : [];
   return running.length ? { ...rest, running } : rest;
 }
+const SUBAGENTS_STAGE: TurnStage = { kind: "subagents" };
+function waitsOnly(state: TransportState): boolean { return !!state.running?.length && state.running.every(id => state.waits?.includes(id)); }
+// The stage once a call ended: general when none runs, subagents when the rest only wait on them, else unchanged.
+function stageAfterEnd(state: TransportState): TurnStage | null { return !state.running ? GENERAL_STAGE : waitsOnly(state) ? SUBAGENTS_STAGE : null; }
+function withWait(state: TransportState, id: string): TransportState { return state.waits?.includes(id) ? state : { ...state, waits: [...state.waits ?? [], id] }; }
 function withRunning(state: TransportState, id: string): TransportState {
   const before = state.running ?? [];
   return before.includes(id) ? state : { ...state, running: [...before, id] };
@@ -402,6 +407,7 @@ function claudeFrame(state: TransportState, raw: Record<string, unknown>, root: 
     const activities = [...state.activities];
     const running = [...state.running ?? []];
     let edits = state.claudeEdits;
+    const waits = [...state.waits ?? []];
     const call = claudeCall(raw.message);
     // The latest assistant frame decides: a later call that went through means the error did not end the turn.
     const { claudeFailure: _failure, ...kept } = state, failure = typeof raw.error === "string" && Object.hasOwn(CLAUDE_ERROR_CODE, raw.error) ? CLAUDE_ERROR_CODE[raw.error] : undefined;
@@ -417,9 +423,12 @@ function claudeFrame(state: TransportState, raw: Record<string, unknown>, root: 
         const event = claudeActivity(text(content.name), object(content.input) ? content.input : {}, root, labels ?? PRESET_LABELS, content.id);
         events.push(event); activities.push(content.id); running.push(content.id);
         if (event.callId && event.kind === "edit") edits = { ...edits, [event.callId]: event.path ?? "" };
+        if (content.name === CLAUDE_AGENT_TOOL) waits.push(content.id);
       }
     }
-    return { state: { ...state, completedMessages, activities, ...(running.length ? { running } : {}), ...(call ? { claudeCall: call } : {}), ...(edits ? { claudeEdits: edits } : {}) }, events };
+    const next: TransportState = { ...state, completedMessages, activities, ...(running.length ? { running } : {}), ...(waits.length ? { waits } : {}), ...(call ? { claudeCall: call } : {}), ...(edits ? { claudeEdits: edits } : {}) };
+    // A frame that started calls which all only wait on subagents (a Bash beside an Agent keeps today's stage).
+    return { state: next, events, ...(running.length > (state.running?.length ?? 0) && waitsOnly(next) ? { stage: SUBAGENTS_STAGE } : {}) };
   }
   if (raw.type === "result") {
     // A result ends every call of the turn it closes, including one that waits for a steered message: the continued
@@ -469,7 +478,8 @@ function claudeFrame(state: TransportState, raw: Record<string, unknown>, root: 
     const [only] = results, id = results.length === 1 && only ? text(only.tool_use_id) : "";
     const path = id && before && Object.hasOwn(before, id) ? before[id] : undefined;
     const events = path !== undefined && only?.is_error !== true ? editResult(id, path, claudeEditLines(raw.tool_use_result)) : [];
-    return { state: next, events, ...(next.running ? {} : { stage: GENERAL_STAGE }) };
+    const stage = stageAfterEnd(next);
+    return { state: next, events, ...(stage ? { stage } : {}) };
   }
   return unchanged(state);
 }
@@ -633,9 +643,15 @@ export function normalizeCodex(state: TransportState, raw: unknown, context: Cod
     // reports general once no other tool item runs.
     const tool = item.type === "fileChange" || item.type === "commandExecution" || item.type === "mcpToolCall";
     const started = raw.method === "item/started";
+    // The main agent's wait on its subagents runs like a tool but makes no activity.
+    if (item.type === "collabAgentToolCall" && item.tool === "wait" && id) {
+      state = started ? withWait(withRunning(state, id), id) : withoutRunning(state, [id]);
+      const stage = started ? (waitsOnly(state) ? SUBAGENTS_STAGE : null) : stageAfterEnd(state);
+      return { ...unchanged(state), ...(stage ? { stage } : {}) };
+    }
     if (tool && id) state = started ? withRunning(state, id) : withoutRunning(state, [id]);
     const read = started && item.type === "commandExecution" ? codexReadStage(item, context.root) : null;
-    const stage = read ?? (tool && !started && !state.running ? GENERAL_STAGE : null);
+    const stage = read ?? (tool && !started ? stageAfterEnd(state) : null);
     let events: EventPayload[] = [];
     if (id && !state.activities.includes(id) && tool) {
       const made = codexActivities(item, context.root, context.labels ?? PRESET_LABELS);

@@ -146,6 +146,8 @@ export interface TransportState {
   // The turn's tool calls still running, in the order they started; absent when none runs. A tool's end reports general
   // only once this is empty, so a sibling's end never hides a tool still running. Every path that ends the turn clears it.
   running?: string[];
+  // Calls among running that only wait on subagents: Claude's Agent calls, Codex's main-thread wait.
+  waits?: string[];
 }
 export type FastUnused = Extract<EventPayload, { type: "fast.unused" }>;
 // What a live turn is doing now, read from provider frames beside the events and never stored. A tool stage follows the
@@ -153,6 +155,8 @@ export type FastUnused = Extract<EventPayload, { type: "fast.unused" }>;
 export type TurnStage =
   | { kind: "thinking" }
   | { kind: "tool"; activity: "read" | "edit" | "command" | "other"; path?: string; summary: string }
+  // Every call the turn runs only waits on subagents; the count is the renderer's, from the turn's live agent tasks.
+  | { kind: "subagents" }
   | { kind: "general" };
 // A stage as main sends it to the renderer. seq: the conversation's last written event seq when it was sent, which
 // orders it against events; rev: a per-live-turn counter, which orders stages that share a seq.
