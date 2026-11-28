@@ -56,12 +56,17 @@ export interface EditLines { added: number; removed: number }
 export const FAST_UNUSED_REASONS = ["plan", "extra_usage", "model", "policy", "cooldown"] as const;
 export type FastUnusedReason = (typeof FAST_UNUSED_REASONS)[number];
 export const INTERRUPT_REASONS = ["user", "appQuit", "crashed"] as const;
+export const TASK_STATUSES = ["completed", "failed", "stopped"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+// agent: a subagent (Claude's Agent tool, a Codex subagent); command: a background shell command.
+export type TaskKind = "agent" | "command";
 export type EventPayload =
   | { type: "user.message"; text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; origin?: HandoffOrigin }
   | { type: "turn.started" }
   | { type: "message.delta"; messageId: string; text: string }
   | { type: "message.done"; messageId: string; text: string }
-  // callId: edits only; the key of their activity.result (ARCHITECTURE §7 'Edit line counts').
+  // callId: an edit's, the key of its activity.result (ARCHITECTURE §7 'Edit line counts'); Claude's Agent call's, the
+  // tool_use_id its task.done names.
   | { type: "activity"; kind: "edit" | "read" | "command" | "other"; path?: string; insideDesign?: boolean; summary: string; callId?: string }
   // An older Doan cannot read a history that holds one.
   | { type: "activity.result"; callId: string; path?: string; lines: EditLines }
@@ -94,7 +99,11 @@ export type EventPayload =
   | { type: "handoff.missed"; canvas: Canvas }
   // A new canvas the turn drew (any turn: project, canvas or legacy external), written once it is listed, with the turn's
   // id; the canvas's card is built from it.
-  | { type: "canvas.drawn"; canvas: Canvas };
+  | { type: "canvas.drawn"; canvas: Canvas }
+  // A subagent or background command that ended, written once with the turn that started it (tasks.ts). description: the
+  // agent's, a Codex subagent's name, or empty for a command, whose text is never kept. toolUses, durationMs: only as the
+  // provider reported them. An older Doan cannot read a history that holds one.
+  | { type: "task.done"; taskId: string; toolUseId?: string; description: string; kind: TaskKind; subagentType?: string; status: TaskStatus; toolUses?: number; durationMs?: number };
 export type ConversationEvent = EventPayload & { v: 1; conversationId: string; seq: number; turnId: string; at: string };
 // waitingPermission: waiting for the person's answer, to a permission request or a question.
 export type TurnState = "idle" | "starting" | "streaming" | "waitingPermission" | "failed" | "interrupted";
@@ -146,6 +155,18 @@ export type TurnStage =
 // A stage as main sends it to the renderer. seq: the conversation's last written event seq when it was sent, which
 // orders it against events; rev: a per-live-turn counter, which orders stages that share a seq.
 export interface StageSignal { conversationId: string; turnId: string; seq: number; rev: number; stage: TurnStage }
+export type TaskDone = Extract<EventPayload, { type: "task.done" }>;
+// A subagent or background command still running, as main pushes it beside the events and never stores it (tasks.ts
+// liveTasks). description: as task.done's. toolUses: absent while unknown, which is not 0. tool: the tool it runs now, by
+// name. startedAt: main's Date.now() when the task first showed. turnId: the turn that started it, which a later turn
+// does not change.
+export interface LiveTask {
+  taskId: string; toolUseId?: string; description: string; kind: TaskKind; subagentType?: string; toolUses?: number; tool?: string;
+  startedAt: number; backgrounded: boolean; turnId: string;
+}
+// A conversation's whole set of live tasks in start order, empty once none runs. rev grows with every set main sends, in
+// any turn or run, so keep the highest: this push and a readConversation reply's tasks are unordered.
+export interface TasksSignal { conversationId: string; rev: number; tasks: LiveTask[] }
 // A command turn's boundary as the provider reported it in this run (conversation:boundary), never stored: after a
 // restart the thread rebuilds it from the record (service read, commandTurns.ts).
 export interface BoundarySignal { conversationId: string; turnId: string; kind: import("./commandRecords").BoundaryKind }

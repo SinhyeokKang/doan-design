@@ -327,11 +327,13 @@ function claudeToolSummary(tool: string, input: Record<string, unknown>, root: s
   return doanToolSummary(tool, labels) ?? (text(input.description) || text(input.command) || (path && displayPath(path, root)) || text(input.pattern) || GENERIC_SUMMARY[claudeKind(tool)]).slice(0, 512);
 }
 // Activity is stored and published for every call, so a shell command's text, description or arguments never go in it;
-// only the permission request shows the command. A Doan connector's tool input is never a repo file, so no path.
+// only the permission request shows the command. A Doan connector's tool input is never a repo file, so no path. An Agent
+// call keeps its id, which its subagent's task frames name as tool_use_id.
 function claudeActivity(tool: string, input: Record<string, unknown>, root: string, labels: Readonly<Record<string, string>>, id: string): ActivityEvent {
   const kind = claudeKind(tool);
-  return activity(kind, DOAN_MCP_TOOL.test(tool) ? "" : claudePath(input), kind === "command" ? GENERIC_SUMMARY.command : claudeToolSummary(tool, input, root, labels), root, kind === "edit" ? callIdOf(id) : undefined);
+  return activity(kind, DOAN_MCP_TOOL.test(tool) ? "" : claudePath(input), kind === "command" ? GENERIC_SUMMARY.command : claudeToolSummary(tool, input, root, labels), root, kind === "edit" || tool === CLAUDE_AGENT_TOOL ? callIdOf(id) : undefined);
 }
+const CLAUDE_AGENT_TOOL = "Agent";
 // A command Codex parsed into one read-only action reads files: the stage says so, its activity stays a command, and
 // only a read's path goes in. A listFiles or search names a folder, so its stage carries no path.
 function codexReadStage(item: Record<string, unknown>, root: string): TurnStage | null {
@@ -414,7 +416,7 @@ function claudeFrame(state: TransportState, raw: Record<string, unknown>, root: 
       if (object(content) && content.type === "tool_use" && typeof content.id === "string" && !activities.includes(content.id)) {
         const event = claudeActivity(text(content.name), object(content.input) ? content.input : {}, root, labels ?? PRESET_LABELS, content.id);
         events.push(event); activities.push(content.id); running.push(content.id);
-        if (event.callId) edits = { ...edits, [event.callId]: event.path ?? "" };
+        if (event.callId && event.kind === "edit") edits = { ...edits, [event.callId]: event.path ?? "" };
       }
     }
     return { state: { ...state, completedMessages, activities, ...(running.length ? { running } : {}), ...(call ? { claudeCall: call } : {}), ...(edits ? { claudeEdits: edits } : {}) }, events };

@@ -11,7 +11,7 @@ import { QUESTION_LIMITS } from "./question";
 import { CANVAS_ID } from "./replyAnchor";
 import { validProvider, type ConversationOwner, type Provider } from "../agentAuth/types";
 import { CHAIN_STEPS } from "./handoff";
-import { FAILURE_CODES, FAST_UNUSED_REASONS, INTERRUPT_REASONS, type AttachmentRecord, type Canvas, type ConversationEvent, type EventPayload, type HandoffOrigin, type Runtime } from "./types";
+import { FAILURE_CODES, FAST_UNUSED_REASONS, INTERRUPT_REASONS, TASK_STATUSES, type AttachmentRecord, type Canvas, type ConversationEvent, type EventPayload, type HandoffOrigin, type Runtime } from "./types";
 interface SessionBinding<R> { runtime: R; origin: "resumed" | "new" | "newDesign"; sessionId: string; configDir: string; cwd: string }
 export type ExternalSession = SessionBinding<Runtime>;
 // canvasesAtStart: an earlier build's, still read, never written. fromHome: a Home newDesign whose turns carry Home's
@@ -133,6 +133,10 @@ function payload(value: Record<string, unknown>): value is Record<string, unknow
       (value.turnedOff === undefined || (value.turnedOff === true && value.reason !== undefined && value.reason !== "cooldown"));
     case "context.usage": return Number.isSafeInteger(value.used) && (value.used as number) >= 0 && Number.isSafeInteger(value.size) && (value.size as number) >= 1;
     case "interrupted": return oneOf(INTERRUPT_REASONS, value.reason);
+    // The bounds tasks.ts cuts to: ids and text at 512, a description possibly empty.
+    case "task.done": return bounded(value.taskId, LIMITS.label) && (value.toolUseId === undefined || bounded(value.toolUseId, LIMITS.label)) &&
+      bounded(value.description, LIMITS.label, true) && oneOf(["agent", "command"], value.kind) && (value.subagentType === undefined || bounded(value.subagentType, LIMITS.label)) &&
+      oneOf(TASK_STATUSES, value.status) && (value.toolUses === undefined || count(value.toolUses)) && (value.durationMs === undefined || count(value.durationMs));
     case "turn.failed": return oneOf(FAILURE_CODES, value.code) && (value.detail === undefined || str(value.detail)) &&
       (value.code === "model_unavailable" ? str(value.model) && value.model !== "" : value.model === undefined);
     default: return false;

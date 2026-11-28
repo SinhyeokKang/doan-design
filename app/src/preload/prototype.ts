@@ -13,7 +13,7 @@ import type { PermissionModeId } from "../main/conversation/permissionMode";
 import type { QuestionAnswerInput } from "../main/conversation/question";
 import type { ConversationService, ScheduledItem, StartRequest, TakenDraft } from "../main/conversation/service";
 import type { ConversationSummary } from "../main/conversation/summary";
-import type { Anchor, BoundarySignal, Canvas, ConversationEvent, Runtime, SkillSummary, StageSignal, UnavailableReason } from "../main/conversation/types";
+import type { Anchor, BoundarySignal, Canvas, ConversationEvent, Runtime, SkillSummary, StageSignal, TasksSignal, UnavailableReason } from "../main/conversation/types";
 import type { DesignSkillList, DesignSkillReply } from "../main/designSkills";
 import type {
   ExportTarget, FramesMessage, GotoMessage, PanelRequest, PrototypeComposerSettings, PrototypeMode, PrototypeSnapshot, PrototypeView, PrototypeWindowApi, RevealPayload, RunMessage,
@@ -32,7 +32,7 @@ export type SharedWithMain =
   | "onConversationListChanged" | "onConversationHandoff" | "openLink" | "interruptConversation" | "answerConversationPermission"
   | "answerConversationQuestion" | "readConversation" | "listConversationModels" | "listConversationSkills"
   | "chooseAttachments" | "addAttachmentFiles" | "addPastedImage" | "addPastedText" | "removeAttachment" | "recheckAttachments" | "attachmentsFromPaths" | "releaseAttachments"
-  | "onConversationEvent" | "onConversationStage" | "onConversationBoundary" | "onAgentAuth" | "getWork" | "onWorkChanged" | "designSkills" | "onWindowVisible" | "droppedPath"
+  | "onConversationEvent" | "onConversationStage" | "onConversationBoundary" | "onConversationTasks" | "onAgentAuth" | "getWork" | "onWorkChanged" | "designSkills" | "onWindowVisible" | "droppedPath"
   | "deleteConversation" | "readAgentUsage" | "onAgentUsage" | "clockHour12"
   | "getThumbnail" | "setThumbnailVisibility" | "onThumbnailChanged";
 
@@ -187,6 +187,7 @@ const api = {
   onConversationEvent: (listener: (event: ConversationEvent) => void): (() => void) => listen("conversation:event", listener),
   onConversationStage: (listener: (signal: StageSignal) => void): (() => void) => listen("conversation:stage", listener),
   onConversationBoundary: (listener: (signal: BoundarySignal) => void): (() => void) => listen("conversation:boundary", listener),
+  onConversationTasks: (listener: (signal: TasksSignal) => void): (() => void) => listen("conversation:tasks", listener),
   designSkills: {
     list: (): Promise<DesignSkillReply<DesignSkillList>> => ipcRenderer.invoke("design-skills:list"),
   },
