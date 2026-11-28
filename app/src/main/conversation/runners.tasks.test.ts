@@ -355,3 +355,44 @@ describe("a project's Stop and remove", () => {
     });
   }, 15000);
 });
+
+// Hand-built after the 2.1.332 recordings: a person's turn leaves A, an agent's message's turn in the same process leaves
+// B, and B ends first.
+describe("report turns by the turn that started the work", () => {
+  const sys = (subtype: string, o: Frame = {}): Frame => ({ type: "system", subtype, session_id: "session-1", ...o });
+  const bash = (id: string): Frame => ({ task_id: id, task_type: "local_bash", description: `run ${id}`, run_id: `run-${id}` });
+  const say = (id: string, text: string): Frame => ({ type: "assistant", parent_tool_use_id: null, session_id: "session-1", message: { id, role: "assistant", content: [{ type: "text", text }] } });
+  const result = (uuid?: string): Frame => ({ type: "result", subtype: "success", is_error: false, result: "x", session_id: "session-1", ...(uuid ? { user_message_uuids: [uuid] } : {}) });
+  const begin = (id: string): Frame => sys("task_started", { task_id: id, task_type: "local_bash", is_backgrounded: true, description: `run ${id}`, run_id: `run-${id}` });
+  const end = (id: string): Frame => sys("task_notification", { task_id: id, status: "completed", run_id: `run-${id}` });
+  const sent = (uuid: string): Frame => ({ sent: { type: "user", uuid } });
+  it("takes no report turn for an agent's task that ends first while the person's work runs, then one for the person's", async () => {
+    const frames: Frame[] = [
+      sent("U1"), sys("init", { user_message_uuids: ["U1"] }), sys("background_tasks_changed", { tasks: [bash("A")] }), begin("A"), say("m1", "started A"), result("U1"), { hold: true },
+      sent("U2"), sys("init", { user_message_uuids: ["U2"] }), sys("background_tasks_changed", { tasks: [bash("A"), bash("B")] }), begin("B"), say("m2", "started B"), result("U2"),
+      { wait: 30 }, end("B"), sys("background_tasks_changed", { tasks: [bash("A")] }), sys("init"), say("m3", "B finished"), result(),
+      { wait: 30 }, end("A"), sys("background_tasks_changed", { tasks: [] }), sys("init"), say("m4", "A finished"), result(), { inputClosed: true },
+    ];
+    await run(frames, async ({ runner, events, reported, exited, root }) => {
+      const first = runner.send("start A", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(terminals(events)).toHaveLength(1), { timeout: 3000 });
+      expect(runner.holdInput!()).toBe(true);
+      const second = runner.send("from another canvas", "turn-2").catch(() => {});
+      writeFileSync(join(root, "go"), "");
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 4000 });
+      await Promise.all([first, second]);
+      expect(reported).toEqual([["A"]]);
+      expect(events.filter(e => e.type === "message.done").map(e => e.type === "message.done" && e.text)).not.toContain("B finished");
+    }, true, { reportable: (turnId: string) => turnId !== "turn-2" });
+  }, 15000);
+  it("keeps the input open for a person's top-level work of a type the thread does not show", async () => {
+    const frames = fixture("background-command").map(frame => JSON.parse(JSON.stringify(frame).split('"local_bash"').join('"monitor"')) as Frame);
+    await run(frames, async ({ runner, reports, reported, exited }) => {
+      const sending = runner.send("watch it", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 4000 });
+      await sending;
+      expect(reports.flatMap(r => r.tasks)).toEqual([]);
+      expect(reported).toEqual([["btask0056"]]);
+    });
+  }, 15000);
+});

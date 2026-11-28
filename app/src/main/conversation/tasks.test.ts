@@ -424,3 +424,29 @@ describe("Codex subagent reducer", () => {
     expect(stopOpenTasks(open.state).done).toEqual([{ turnId: "t1", event: { type: "task.done", taskId: "agent-1", description: "colors", kind: "agent", status: "stopped" } }]);
   });
 });
+
+// The spawning turn of top-level work, read apart from what the thread shows: a hidden task type counts for the work's
+// lifetime, and a report turn opens only for work a reportable turn started.
+describe("top-level work by the turn that started it", () => {
+  const bash = (id: string, o: Frame = {}): Frame => entry(id, { task_type: "local_bash", ...o });
+  it("filters the live top-level work by its spawning turn, hidden task types included", () => {
+    let state = run([level(entry("m1", { task_type: "monitor" }))], initialTasks(), "person").state;
+    state = run([level(entry("m1", { task_type: "monitor" }), bash("b1"))], state, "agent").state;
+    expect(liveTasks(state).map(t => t.taskId)).toEqual(["b1"]);
+    expect(topLevelAlive(state)).toBe(true);
+    expect(topLevelAlive(state, turn => turn === "person")).toBe(true);
+    expect(topLevelAlive(state, turn => turn === "nobody")).toBe(false);
+  });
+  it("names each top-level task that ended with the turn that started it, hidden ones too, and never work inside a subagent", () => {
+    let state = initialTasks();
+    state = claudeTaskFrame(state, level(entry("m1", { task_type: "monitor" })), { turnId: "person", now: 1 })!.state;
+    state = claudeTaskFrame(state, level(entry("m1", { task_type: "monitor" }), bash("b1")), { turnId: "agent", now: 2 })!.state;
+    state = claudeTaskFrame(state, started("s1", { owned_by_subagent: true, task_type: "local_bash" }), { turnId: "person", now: 3 })!.state;
+    const inner = claudeTaskFrame(state, notified("s1", "completed", { owned_by_subagent: true }), { turnId: "person", now: 4 })!;
+    expect(inner.finished ?? []).toEqual([]);
+    const agent = claudeTaskFrame(inner.state, notified("b1", "completed"), { turnId: "person", now: 5 })!;
+    expect(agent.finished).toEqual([{ taskId: "b1", turnId: "agent" }]);
+    const monitor = claudeTaskFrame(agent.state, notified("m1", "completed"), { turnId: "person", now: 6 })!;
+    expect(monitor.finished).toEqual([{ taskId: "m1", turnId: "person" }]);
+  });
+});
