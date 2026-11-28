@@ -210,3 +210,23 @@ test("a project turn's turn.done while the list still says working holds the com
   // The list's phase may already say ended; its work flag still keeps Delete unavailable with the same reason.
   expect(deleteAvailability({ ...working, phase: "ended" })).toEqual({ available: false, reason: "The agent is working on this conversation." });
 });
+
+// The same task indicators, ended rows and clock as the canvas panel's (CanvasConversationPanel.test.tsx).
+test("the thread shows the store's running tasks under the indicator and recorded ones as ended rows", async () => {
+  vi.useFakeTimers({ now: Date.parse("2026-10-30T00:01:00Z"), toFake: ["Date"] });
+  try {
+    reads[A] = [at(A, 1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(A, 2, { type: "turn.started" }),
+      at(A, 3, { type: "activity", kind: "other", summary: "Run the header tests", callId: "tool-2" }),
+      at(A, 4, { type: "task.done", taskId: "k2", toolUseId: "tool-2", kind: "agent", description: "Run the header tests", status: "failed", toolUses: 5, durationMs: 64_000 })];
+    const { run, html } = setup([{ ...summary(A), phase: "running", working: true }]);
+    run.select(ROOT, A);
+    run.store.track(A);
+    await flush();
+    run.store.tasks({ conversationId: A, rev: 1, tasks: [{ taskId: "k1", toolUseId: "tool-1", description: "Explore the settings screens", kind: "agent", subagentType: "Explore", toolUses: 3, startedAt: Date.now() - 24_000, backgrounded: true, turnId: "t1" }] });
+    const out = html();
+    expect(out).toContain('<span class="tk-desc ti-shimmer">Explore the settings screens</span>');
+    expect(out).toContain('<span class="t-item t-time"><span class="t-sep" aria-hidden="true">·</span>24s</span>');
+    expect(out).toContain('<span class="t-desc">Run the header tests</span>');
+    expect(out).toContain('<span class="t-item t-time"><span class="t-sep" aria-hidden="true">·</span>1m 4s</span>');
+  } finally { vi.useRealTimers(); }
+});

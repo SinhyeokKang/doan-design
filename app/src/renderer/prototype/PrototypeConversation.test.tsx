@@ -39,7 +39,7 @@ beforeEach(() => {
   const on = (name: string, keep?: (listener: never) => void) => vi.fn((listener: never) => { order.push(`on:${name}`); keep?.(listener); return () => {}; });
   calls = {
     onConversationEvent: on("event", listener => { event = listener; }),
-    onConversationStage: on("stage"), onConversationBoundary: on("boundary"),
+    onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"),
     onConversationListChanged: on("listChanged", listener => { listChanged = listener; }),
     onWorkChanged: on("work"), onTargetEntry: on("entry"), onComposerSettings: on("settings"), onAgentAuth: on("auth"), onWindowVisible: on("visible"),
     listConversations: vi.fn(({ root }: { root: string }) => { order.push(`list:${root}`); return new Promise(resolve => lists.set(root, resolve)); }),
@@ -80,7 +80,7 @@ describe("subscribe first, then read", () => {
     run.setView(view());
     const first = order.indexOf(`list:${ROOT}`);
     expect(first).toBeGreaterThan(-1);
-    for (const name of ["on:event", "on:stage", "on:listChanged", "on:work", "on:entry", "on:settings"]) expect(order.indexOf(name), name).toBeLessThan(first);
+    for (const name of ["on:event", "on:stage", "on:tasks", "on:listChanged", "on:work", "on:entry", "on:settings"]) { expect(order.indexOf(name), name).toBeGreaterThan(-1); expect(order.indexOf(name), name).toBeLessThan(first); }
     expect(order.indexOf("on:work")).toBeLessThan(order.indexOf("getWork"));
     expect(order.indexOf("on:entry")).toBeLessThan(order.indexOf("entry"));
   });

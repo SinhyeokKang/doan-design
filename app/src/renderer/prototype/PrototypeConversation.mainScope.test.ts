@@ -51,7 +51,7 @@ beforeEach(() => {
     conversations: () => all.map(c => ({ conversationId: c.conversationId, root: ROOT, ...(c.canvas ? { canvas: c.canvas } : {}) })),
   });
   const calls = {
-    onConversationEvent: on, onConversationStage: on, onConversationBoundary: on, onWorkChanged: on, onTargetEntry: on, onComposerSettings: on, 
+    onConversationEvent: on, onConversationStage: on, onConversationTasks: on, onConversationBoundary: on, onWorkChanged: on, onTargetEntry: on, onComposerSettings: on, 
     onConversationListChanged: (listener: typeof listChanged) => { listChanged = listener; return () => {}; },
     listConversations: (payload: unknown) => {
       const reply = list(payload);
