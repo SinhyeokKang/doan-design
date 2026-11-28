@@ -62,7 +62,9 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export type TaskKind = "agent" | "command";
 export type EventPayload =
   | { type: "user.message"; text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; origin?: HandoffOrigin }
-  | { type: "turn.started" }
+  // report: only on a turn the agent's CLI opened by itself when top-level background work ended, with no person's
+  // message; taskIds name the tasks whose ends opened it (their task.done records). An older build ignores the key.
+  | { type: "turn.started"; report?: { taskIds: string[] } }
   | { type: "message.delta"; messageId: string; text: string }
   | { type: "message.done"; messageId: string; text: string }
   // callId: an edit's, the key of its activity.result (ARCHITECTURE §7 'Edit line counts'); Claude's Agent call's, the

@@ -104,7 +104,9 @@ function readClaudeRunMode(m: ConversationMetadata): ConversationMetadata {
 }
 function payload(value: Record<string, unknown>): value is Record<string, unknown> & EventPayload {
   switch (value.type) {
-    case "turn.started": case "turn.done": case "conversation.archived": case "conversation.restored": return true;
+    case "turn.done": case "conversation.archived": case "conversation.restored": return true;
+    case "turn.started": return value.report === undefined || (object(value.report) && Array.isArray(value.report.taskIds) && value.report.taskIds.length > 0 &&
+      [...value.report.taskIds].every(id => bounded(id, LIMITS.label)));
     case "conversation.bound": return validCanvas(value.canvas);
     // A handoff's first message holds the earlier agent's text as written, so its markers are not anchor tokens.
     case "user.message": return str(value.text) && Array.isArray(value.anchors) && [...value.anchors].every(validAnchor) &&
