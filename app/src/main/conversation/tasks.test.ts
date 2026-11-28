@@ -262,6 +262,79 @@ describe("Claude task reducer", () => {
   });
 });
 
+// Frame orders from the batch A review (R-A), each fed to the reducer as written.
+describe("review round 1 frame orders", () => {
+  const bg = { is_backgrounded: true };
+  describe("a late or ended level entry never flips topLevelAlive", () => {
+    it("a level naming an earlier run keeps the task's last valid entry", () => {
+      const levelOnly = run([level(entry("a", { run_id: "r2" })), level(entry("a", { run_id: "r1" }))]);
+      expect(topLevelAlive(levelOnly.state)).toBe(true);
+      const open = run([started("a", { ...bg, run_id: "r2" }), level(entry("a", { run_id: "r2" })), level(entry("a", { run_id: "r1" }))]);
+      expect(liveTasks(open.state).map(t => t.taskId)).toEqual(["a"]);
+      expect(topLevelAlive(open.state)).toBe(true);
+    });
+    it("a level that still holds an ended or dropped task does not count it", () => {
+      const ended = run([started("a"), notified("a", "completed"), level(entry("a"))]);
+      expect(liveTasks(ended.state)).toEqual([]);
+      expect(topLevelAlive(ended.state)).toBe(false);
+      const dropped = run([level(entry("b"))], dropOpenTasks(run([started("b", bg), level(entry("b"))]).state).state);
+      expect(topLevelAlive(dropped.state)).toBe(false);
+      const closing = run([started("c", bg), level(entry("c")), notified("c", "completed")]);
+      expect(topLevelAlive(closing.state)).toBe(false);
+    });
+    it("a real empty level (2.1.284) still gives false while the row waits for its notification", () => {
+      const open = run([started("a", bg), level(entry("a")), level()]);
+      expect(topLevelAlive(open.state)).toBe(false);
+      expect(liveTasks(open.state)).toHaveLength(1);
+    });
+  });
+
+  it("a newer run's status-only patch moves the row to that run, so the older run's end is late", () => {
+    const open = run([started("a", { run_id: "r1" }), updated("a", { status: "running" }, { run_id: "r2" })]);
+    const stale = run([notified("a", "completed", { run_id: "r1" })], open.state);
+    expect(stale.done).toEqual([]);
+    expect(liveTasks(stale.state).map(t => t.taskId)).toEqual(["a"]);
+    const real = run([notified("a", "failed", { run_id: "r2" })], stale.state);
+    expect(real.done.map(d => [d.taskId, d.status])).toEqual([["a", "failed"]]);
+  });
+
+  describe("a task known ambient stays hidden in either order", () => {
+    it("task_started ambient, then a level entry without the flag, then its notification", () => {
+      const steps = [started("a", { ambient: true }), level(entry("a")), notified("a", "completed", { ambient: true })];
+      const open = run(steps.slice(0, 2));
+      expect(liveTasks(open.state)).toEqual([]);
+      expect(topLevelAlive(open.state)).toBe(false);
+      expect(run(steps.slice(2), open.state).done).toEqual([]);
+    });
+    it("a level entry first, then task_started ambient", () => {
+      const open = run([level(entry("a")), started("a", { ambient: true })]);
+      expect(liveTasks(open.state)).toEqual([]);
+      expect(topLevelAlive(open.state)).toBe(false);
+    });
+    it("only the notification says ambient", () => {
+      const open = run([started("a", bg), level(entry("a"))]);
+      expect(run([notified("a", "completed", { ambient: true })], open.state).done).toEqual([]);
+    });
+  });
+
+  it("a background command seen in the level stays a row when its registration says foreground, in either order", () => {
+    const bash = { task_type: "local_bash", subagent_type: undefined, is_backgrounded: false };
+    const levelFirst = run([level(entry("c", { task_type: "local_bash" })), started("c", bash)]);
+    const startFirst = run([started("c", bash), level(entry("c", { task_type: "local_bash" }))]);
+    expect(liveTasks(levelFirst.state)).toEqual(liveTasks(startFirst.state));
+    expect(liveTasks(levelFirst.state)).toEqual([expect.objectContaining({ taskId: "c", kind: "command", backgrounded: true })]);
+    const end = notified("c", "completed", { usage: undefined });
+    expect(run([end], levelFirst.state).done).toEqual(run([end], startFirst.state).done);
+    expect(run([end], levelFirst.state).done).toHaveLength(1);
+  });
+
+  // 2.1.284 names work inside a subagent only on its task_started, so its level entry can open a row first.
+  it("Doan's stop records no task whose task_started never came", () => {
+    const child = run([level(entry("a")), started("a", bg), level(entry("a"), entry("d", { task_type: "local_bash" }))]);
+    expect(stopOpenTasks(child.state).done.map(ended => ended.event.taskId)).toEqual(["a"]);
+  });
+});
+
 describe("Codex subagent reducer", () => {
   const at = { turnId: "t1", now: 2000, sessionId: "main" };
   const activity = (method: string, kind: string, o: Frame = {}, threadId = "main"): Frame => ({
