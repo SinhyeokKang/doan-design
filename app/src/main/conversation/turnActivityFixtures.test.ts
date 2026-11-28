@@ -40,7 +40,7 @@ it("pins the Claude thinking turn's events", () => {
 it("pins the Claude subagent turn's events", () => {
   const text = "서브에이전트가 보고한 `notes.txt`의 두 번째 줄: \"The word lantern appears only in this notes file.\"\n\n(서브에이전트의 보고 내용을 그대로 전달한 것이다. 파일은 수정하지 않았다.)";
   expect(claudeEvents(claude.task)).toEqual([
-    { type: "activity", kind: "other", summary: "Read notes.txt second line" },
+    { type: "activity", kind: "other", summary: "Read notes.txt second line", callId: "tool-1" },
     { type: "message.delta", messageId: "msg-3:0", text: "서브에이전트가 보고한 `notes.txt`의 두 번째 줄: \"The word " },
     { type: "message.delta", messageId: "msg-3:0", text: "lantern appears only in this notes file.\"\n\n" },
     { type: "message.delta", messageId: "msg-3:0", text: "(서브에이전트의 보고 내용을 그대로 전달한 것이다. 파일은 수정하지 않았다.)" },
