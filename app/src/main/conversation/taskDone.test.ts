@@ -67,6 +67,46 @@ describe("task.done history lines", () => {
   });
 });
 
+describe("a report turn's turn.started", () => {
+  const roots: string[] = [];
+  afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+  function setup() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "doan-report-turn-"))); roots.push(root);
+    return { store: new ConversationStore(root), log: join(root, "conversations", "c.jsonl") };
+  }
+  const line = (seq: number, body: Record<string, unknown>) => JSON.stringify({ v: 1, conversationId: "c", seq, turnId: "t", at: "2026-11-28T00:00:00.000Z", ...body }) + "\n";
+
+  it.each<[string, Record<string, unknown>]>([
+    ["no report, as before", {}],
+    ["one task", { report: { taskIds: ["task-1"] } }],
+    ["several tasks", { report: { taskIds: ["task-1", "task-2"] } }],
+  ])("appends and reads a turn start with %s", (_name, extra) => {
+    const { store, log } = setup();
+    const body = { type: "turn.started", ...extra };
+    expect(store.append("c", "t", body as EventPayload)).toMatchObject({ seq: 1, ...body });
+    writeFileSync(log, line(1, body));
+    expect(store.read("c")).toEqual([expect.objectContaining(body)]);
+  });
+
+  it.each<[string, unknown]>([
+    ["an empty task list", { taskIds: [] }],
+    ["a non-string id", { taskIds: ["task-1", 7] }],
+    ["an empty id", { taskIds: [""] }],
+    ["an id past 512", { taskIds: ["x".repeat(513)] }],
+    ["an id with a NUL", { taskIds: ["a\0b"] }],
+    ["no task list", {}],
+    ["a task list that is not an array", { taskIds: "task-1" }],
+    ["a report that is not an object", ["task-1"]],
+    ["a null report", null],
+  ])("reads a turn start whose report has %s as corrupt and refuses to append it", (_name, report) => {
+    const { store, log } = setup();
+    const body = { type: "turn.started", report };
+    expect(() => store.append("c", "t", body as unknown as EventPayload)).toThrow("Invalid conversation event");
+    writeFileSync(log, line(1, body));
+    expect(() => store.read("c")).toThrow("Invalid conversation event");
+  });
+});
+
 describe("toSee and task.done", () => {
   const history = (...payloads: EventPayload[]): ConversationEvent[] =>
     payloads.map((payload, i) => ({ ...payload, v: 1, conversationId: "c", seq: i + 1, turnId: "t1", at: "2026-11-28T00:00:00.000Z" }));
