@@ -46,40 +46,26 @@ function ownEnd(items: readonly ThreadItem[]): number {
   return end;
 }
 
-// count: the turn's running subagents. steps: the activity steps of the Agent calls still running, those of foreground
-// subagents (a backgrounded one's call returned at once). null while no foreground subagent of the turn runs.
-export interface SubagentWait { count: number; steps: ReadonlySet<string> }
-// The general stage (no tool of the main agent runs) waits on them too, for any provider: Codex gives its subagents no
-// call id, so that is its only way to wait.
-export function subagentWait(events: readonly ConversationEvent[], turnId: string, tasks: readonly LiveTask[]): SubagentWait | null {
-  const own = tasks.filter(task => task.kind === "agent" && task.turnId === turnId);
-  const foreground = own.filter(task => !task.backgrounded);
-  if (foreground.length === 0) return null;
-  const calls = new Set(foreground.flatMap(task => task.toolUseId === undefined ? [] : [task.toolUseId]));
-  const steps = new Set(events.flatMap(event => event.turnId === turnId && event.type === "activity" && event.kind !== "edit" && event.callId !== undefined && calls.has(event.callId) ? [`s${event.seq}`] : []));
-  return { count: own.length, steps };
-}
+// The running subagents the turn started, which main's subagents stage counts by.
+export const subagentCount = (turnId: string, tasks: readonly LiveTask[]) => tasks.filter(task => task.kind === "agent" && task.turnId === turnId).length;
 
 // A stage counts only for this turn and only while no event of it came after. stopping: the indicator goes at once,
 // although main may hold the turn's end while it reads the transcript for steered messages.
-export function turnStatus(all: readonly ThreadItem[], turn: TurnInfo | null, stage: StageSignal | null, root: string, stopping = false, wait: SubagentWait | null = null): TurnStatus {
+// subagents: subagentCount; main's subagents stage with none running reads as general.
+export function turnStatus(all: readonly ThreadItem[], turn: TurnInfo | null, stage: StageSignal | null, root: string, stopping = false, subagents = 0): TurnStatus {
   if (!turn || !turn.live || turn.ended || stopping) return { kind: "none" };
   const items = all.slice(0, ownEnd(all));
   if (items.some(waitsForPerson)) return { kind: "waiting" };
   const last = items.at(-1);
   if (last?.kind === "agent" && last.streaming) return { kind: "reply" };
-  const status = ((): TurnStatus => {
-    if (stage && stage.turnId === turn.turnId && stage.seq >= turn.lastSeq) {
-      if (stage.stage.kind === "subagents") return wait ? { kind: "subagents", count: wait.count } : { kind: "general" };
-      return stage.stage.kind === "tool" ? stageTool(stage.stage, root) : { kind: stage.stage.kind };
-    }
-    const allowed = last?.kind === "permission" && last.status === "answered" && (last.answer?.kind === "allow" || last.answer?.kind === "allowAlways");
-    const tool = last?.kind === "activity" ? last : allowed ? items.at(-2) : undefined;
-    const step = tool?.kind === "activity" ? tool.steps.at(-1) : undefined;
-    return step && !step.sentence ? eventTool(step) : { kind: "general" };
-  })();
-  const waits = wait !== null && (status.kind === "general" || (status.kind === "tool" && status.step !== undefined && wait.steps.has(status.step)));
-  return waits ? { kind: "subagents", count: wait.count } : status;
+  if (stage && stage.turnId === turn.turnId && stage.seq >= turn.lastSeq) {
+    if (stage.stage.kind === "subagents") return subagents > 0 ? { kind: "subagents", count: subagents } : { kind: "general" };
+    return stage.stage.kind === "tool" ? stageTool(stage.stage, root) : { kind: stage.stage.kind };
+  }
+  const allowed = last?.kind === "permission" && last.status === "answered" && (last.answer?.kind === "allow" || last.answer?.kind === "allowAlways");
+  const tool = last?.kind === "activity" ? last : allowed ? items.at(-2) : undefined;
+  const step = tool?.kind === "activity" ? tool.steps.at(-1) : undefined;
+  return step && !step.sentence ? eventTool(step) : { kind: "general" };
 }
 
 type ActivityItem = Extract<ThreadItem, { kind: "activity" }>;
@@ -115,7 +101,7 @@ export function threadTurn(events: readonly ConversationEvent[], items: readonly
   const turn = turnOf(events, live);
   if (!turn) return null;
   const label = labelOf?.(turn.turnId);
-  return { turnId: turn.turnId, status: turnStatus(items, turn, stage, root, stopping, subagentWait(events, turn.turnId, tasks)), at: turn.at, ...(label ? { label } : {}) };
+  return { turnId: turn.turnId, status: turnStatus(items, turn, stage, root, stopping, subagentCount(turn.turnId, tasks)), at: turn.at, ...(label ? { label } : {}) };
 }
 
 // A read's reply and a push sent after it may arrive in either order, so within a turn the higher rev wins. `current`
