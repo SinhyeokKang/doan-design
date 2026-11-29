@@ -1583,7 +1583,8 @@ describe("canvasScript hover-at", () => {
     (canvas.document as Record<string, unknown>).elementFromPoint = (x: number, y: number) => { points.push([x, y]); return span; };
     canvas.fromParent({ type: "hover-at", x: 15, y: 25.5, seq: 1 });
     expect(points).toEqual([[15, 25.5]]);
-    expect(ofType(canvas, "hover")).toEqual([{ type: "hover", href: HREF, seq: 1, viewport: 150, rect: { x: 1, y: 2, width: 30, height: 40 } }]);
+    // The next click there selects the hero frame itself, so the hover names it.
+    expect(ofType(canvas, "hover")).toEqual([{ type: "hover", href: HREF, seq: 1, viewport: 150, rect: { x: 1, y: 2, width: 30, height: 40 }, frame: { index: 1, id: "hero" } }]);
   });
 
   test("sends the same rect again after a leave, and nothing under the point is no target", () => {
@@ -1616,11 +1617,14 @@ describe("canvasScript hover-at", () => {
 describe("canvasScript frame hover", () => {
   const move = (canvas: ReturnType<typeof fakeCanvas>, target: unknown) => canvas.fireWindow("pointermove", input({ target }));
 
-  test("a hover on a frame itself names its place and id; a hover inside it does not", () => {
+  test("a hover whose target is a frame itself names its place and id; a ⌘ hover on a node inside it does not", () => {
     const { canvas, hero, span } = heroCanvas();
     move(canvas, hero); canvas.runFrame();
     expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: { x: 1, y: 2, width: 30, height: 40 }, frame: { index: 1, id: "hero" } });
+    // Inside the frame the next click still selects the frame.
     move(canvas, span); canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ frame: { index: 1, id: "hero" } });
+    canvas.fireWindow("pointermove", input({ target: span, metaKey: true })); canvas.runFrame();
     expect(ofType(canvas, "hover").at(-1)).not.toHaveProperty("frame");
   });
 

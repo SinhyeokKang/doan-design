@@ -7512,7 +7512,7 @@ describe("frame labels", () => {
       try {
         fire(hit(h, 1), "pointerenter");
         answer(h, { x: 250, y: 100, width: 200, height: 120 });
-        h.host.dispatchEvent(Object.assign(new Event("pointermove"), { target: hit(h, 1), altKey: false, metaKey: false }));
+        h.host.dispatchEvent(Object.assign(new Event("pointermove"), { altKey: false, metaKey: false }));
         expect(hoverMark(h).hidden).toBe(false);
       } finally { h.controller.dispose(); }
     });

@@ -613,14 +613,21 @@ export function canvasScript(lib: CanvasLib): void {
 
   // The hover shows what the next click would select, nothing where it would select the selection again. It keeps
   // coming while ⌥ is held: the app measures from the selection to it.
+  // A frame itself also names its place among the listed frames and its id, so the app lights that frame's label.
+  const listedFrame = (el: Element): { index: number; id: string } | undefined => {
+    if (!isFrame(el)) return undefined;
+    const index = Array.prototype.indexOf.call(document.querySelectorAll("[data-doan-frame]"), el);
+    return index < 0 || index >= MAX_FRAMES ? undefined : { index, id: lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) };
+  };
   const postHover = () => {
     const over = hoverEl;
     const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta);
     const rect = el !== null && el !== selected ? rectOf(el) : null;
-    const key = JSON.stringify([hoverSeq, rect]);
+    const frame = el === null ? undefined : listedFrame(el);
+    const key = JSON.stringify(frame === undefined ? [hoverSeq, rect] : [hoverSeq, rect, frame]);
     if (key === lastHover) return;
     lastHover = key;
-    post({ type: "hover", href: location.href, seq: hoverSeq, viewport: innerHeight, rect });
+    post({ type: "hover", href: location.href, seq: hoverSeq, viewport: innerHeight, rect, ...(frame === undefined ? {} : { frame }) });
   };
 
   // The renderer command this selection answers. A click can take a queued command's seq before it arrives, so seq alone
@@ -796,7 +803,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (type === "select-anchor") {
       if (!optionalString(frame) || !optionalString(doanId) || !optionalString(selector)) return;
       if (frame === undefined && doanId === undefined && selector === undefined) return;
-    } else if (type === "pick-frame") {
+    } else if (type === "pick-frame" || type === "hover-frame") {
       if (typeof index !== "number" || !Number.isInteger(index) || typeof id !== "string") return;
     } else if (type === "hover-alt") {
       if (typeof data.alt !== "boolean") return;
@@ -807,7 +814,7 @@ export function canvasScript(lib: CanvasLib): void {
     } else if (type === "hover-at") {
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return;
     } else if (type !== "clear" && type !== "hover-leave" && type !== "select-parent") return;
-    if (type === "hover-alt" || type === "hover-meta" || type === "hover-hand" || type === "hover-leave" || type === "hover-at") {
+    if (type === "hover-alt" || type === "hover-meta" || type === "hover-hand" || type === "hover-leave" || type === "hover-at" || type === "hover-frame") {
       if (next <= hoverSeq) return;
       hoverSeq = next;
     } else {
@@ -830,6 +837,13 @@ export function canvasScript(lib: CanvasLib): void {
       // The pointer rests where the app names (this document's client px) and no move will come to say what is under
       // it; the dedupe value is emptied as after a leave, so the same rect is sent again.
       hoverEl = document.elementFromPoint(x, y);
+      lastHover = "";
+      postHover();
+    } else if (type === "hover-frame") {
+      // A frame label is under the app's pointer: the frame is hovered as the pointer over its own background would be.
+      const el = document.querySelectorAll("[data-doan-frame]")[index as number];
+      if (el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id) return;
+      hoverEl = el;
       lastHover = "";
       postHover();
     } else if (type === "clear") {

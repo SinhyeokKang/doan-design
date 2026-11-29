@@ -91,6 +91,8 @@ interface SelectionMessageBase {
 export interface HoverMessage extends SelectionMessageBase {
   type: "hover";
   rect: CanvasRect | null;
+  // The hovered node is a listed frame itself: its place in the layout's frames and its clipped id.
+  frame?: { index: number; id: string };
 }
 
 export interface PathItem {
@@ -262,9 +264,15 @@ function parseSelectionMessage(data: Record<string, unknown>): SelectionMessage 
       if (data.key === "Space") return typeof data.down === "boolean" ? { type, ...base, key: "Space", down: data.down } : null;
       return data.key === "Alt" && typeof data.alt === "boolean" ? { type, ...base, key: "Alt", alt: data.alt } : null;
     case "hover": {
-      if (data.rect === null) return { type, ...base, rect: null };
+      const frame = data.frame;
+      let named: { frame?: { index: number; id: string } } = {};
+      if (frame !== undefined) {
+        if (!isRecord(frame) || typeof frame.index !== "number" || !Number.isInteger(frame.index) || frame.index < 0 || frame.index >= MAX_FRAMES || !within(frame.id, MAX_STRING)) return null;
+        named = { frame: { index: frame.index, id: frame.id } };
+      }
+      if (data.rect === null) return { type, ...base, rect: null, ...named };
       const rect = parseRect(data.rect);
-      return rect === null ? null : { type, ...base, rect };
+      return rect === null ? null : { type, ...base, rect, ...named };
     }
     case "select": {
       const answer: SelectMessage["answer"] = data.answer === "select-anchor" || data.answer === "select-parent" ? data.answer : undefined;
