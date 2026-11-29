@@ -8360,6 +8360,26 @@ describe("text drag edge pan", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("a completed missing or failed reading is a tick at rest, so the next good reading steps one frame, not the cap", async () => {
+    for (const reading of ["null", "reject"] as const) {
+      const h = harness();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await dragging(h);
+        if (reading === "null") h.cursor.at = null;
+        else h.pointer.mockImplementation(async () => { throw new Error("no cursor"); });
+        await h.frames(7);
+        h.cursor.at = { x: 900, y: 300 };
+        h.pointer.mockImplementation(async () => h.cursor.at);
+        // Takes the last missing reading and asks for the one at the edge.
+        await h.frame();
+        const before = view(h);
+        await h.frame();
+        expect([reading, view(h).x]).toEqual([reading, expect.closeTo(before.x - STEP, 6)]);
+      } finally { h.controller.dispose(); }
+    }
+  });
+
   it("does not move before the trust check lets the range in", async () => {
     const h = harness();
     try {
