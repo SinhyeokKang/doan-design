@@ -5,6 +5,8 @@
 function canvasInspection(post) {
   let open = false, styles = false, epoch = 0, seq = 0, selectionSeq = 0;
   let selected = null, hovered = null, preview = null, tree = [], menuNodes = [];
+  // The frame whose label the pointer is on in the page; it stands for the hover, cut to what shows as any hover is.
+  let labelFrame = null;
   let alt = false, meta = false, pan = false, overlay = false;
   let press = null, range = null, copied = "", dragged = false, cursor = null;
   let lastMarks = "", marksFrame = 0;
@@ -38,11 +40,14 @@ function canvasInspection(post) {
   };
   // While Option is held the hover is the measurement's target, which the page draws only with a
   // selection (the app's CanvasController measured), so it is sent with `alt` instead of being dropped.
+  // `hoverFrame` names a hovered frame itself as frameOf does, so the page marks its frame label.
   function marks() {
     if (!open) return;
-    const next = preview ?? (overlay || press?.state === "drag" ? null : targetOf(hovered));
+    const next = preview ?? (overlay || press?.state === "drag" ? null : labelFrame ?? targetOf(hovered));
     const box = (el) => el?.isConnected && !pan ? inspectCanvas.rectOf(el) : null;
     const fields = { selected: box(selected), hover: next === selected ? null : box(next), alt: alt && preview === null };
+    const own = fields.hover !== null && next.hasAttribute("data-doan-frame") ? frameOf(next) : null;
+    if (own?.index !== undefined) fields.hoverFrame = { index: own.index, id: own.id };
     const key = JSON.stringify(fields);
     if (key === lastMarks) return;
     lastMarks = key;
@@ -110,6 +115,11 @@ function canvasInspection(post) {
     const index = Array.from(document.querySelectorAll("[data-doan-frame]")).indexOf(frame);
     if (index >= 0 && index < MAX_FRAMES) target.index = index;
     return target;
+  }
+  function frameAt(place) {
+    if (!place || !Number.isSafeInteger(place.index) || typeof place.id !== "string") return null;
+    const el = document.querySelectorAll("[data-doan-frame]")[place.index];
+    return el && clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) === place.id ? el : null;
   }
   function inspect(element) {
     selected = element?.isConnected ? element : null;
@@ -279,7 +289,7 @@ function canvasInspection(post) {
         acceptClicks(null);
         overlay = false;
         epoch = data.epoch;
-        seq = 0; hovered = null; preview = null; tree = []; alt = false; meta = false; lastMarks = "";
+        seq = 0; hovered = null; preview = null; labelFrame = null; tree = []; alt = false; meta = false; lastMarks = "";
         if (!data.retain) selected = null;
         if (open) {
           inspect(selected);
@@ -302,6 +312,13 @@ function canvasInspection(post) {
         if (range || press?.state === "drag") clearText();
         else if (selected) inspect(inspectCanvas.escapeTarget(inspectCanvas.framesOf(selected), selected.hasAttribute("data-doan-frame")));
       } else if (data.type === "inspect-clear") inspect(null);
+      // A frame label's press and hover name the frame by its place among the layout's frames and its (possibly cut) id.
+      else if (data.type === "inspect-pick-frame") {
+        const el = frameAt(data);
+        if (el) inspect(el);
+        // The answer that ends the page's wait for this press, whether or not the frame was there.
+        if (Number.isSafeInteger(data.request)) emit("inspect-pick-done", { request: data.request, found: el !== null });
+      } else if (data.type === "inspect-label-hover") { labelFrame = data.frame === null ? null : frameAt(data.frame); marks(); }
       else if (data.type === "inspect-node" && data.selection === selectionSeq) {
         const el = tree[data.index];
         if (data.selector !== menuNodes[data.index]?.selector) return;

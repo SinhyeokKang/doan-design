@@ -51,6 +51,11 @@ describe("under forced colours", () => {
     ["the disabled Fast switch", ".fast-item[data-disabled] .fast-switch { border-color: GrayText; }"],
     ["the disabled Fast knob", ".fast-item[data-disabled] .fast-switch::before { background: GrayText; }"],
     ["the agent notice", ".doan-agent { outline: 1px solid CanvasText; outline-offset: -1px; }"],
+    // A frame label's states are fills and an inset shadow, which forced colours drop.
+    ["a hovered frame label", ".frame-label.hover:not(.selected):not(.marked) { outline: 1px solid CanvasText; outline-offset: -1px; }"],
+    ["a selected frame label", ".frame-label.selected { forced-color-adjust: none; background: Highlight; color: HighlightText; }"],
+    ["a marked frame label", ".frame-label.marked { forced-color-adjust: none; background: Canvas; color: CanvasText; outline: 2px solid Highlight; outline-offset: -2px; }"],
+    ["the jump highlight and working-frame marker's line", ".mark.jump-highlight { border-width: 3px; border-color: Highlight; box-shadow: none; }"],
     ["a queued message", ".queue-item { outline: 1px solid CanvasText; outline-offset: -1px; }"],
     ["the row's unread dot", ".row-slot.unseen i { forced-color-adjust: none; background: Highlight; }"],
     ["the header buttons' unread dot", ":is(.doan-icon-button[data-badge=\"true\"], :is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge=\"unseen\"])::after { forced-color-adjust: none; background: Highlight; box-shadow: none; }"],

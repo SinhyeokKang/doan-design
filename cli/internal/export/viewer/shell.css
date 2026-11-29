@@ -76,6 +76,7 @@
   --text-on-measure: var(--neutral-1);
   --text-danger: #641723;
   --border-prominent: #808080;
+  --size-icon-2xs: 10px;
   --size-icon-xs: 12px;
   --radius-inline: 4px;
   --radius-chip: 12px;
@@ -113,6 +114,9 @@
   --type-caption-size: 12px;
   --type-caption-line-height: 16px;
   --type-caption-letter-spacing: 0.0133em;
+  --type-caption-sm-size: 11px;
+  --type-caption-sm-line-height: 16px;
+  --type-caption-sm-letter-spacing: 0.02em;
   --type-body-sm-size: 14px;
   --type-body-sm-line-height: 20px;
   --type-body-sm-letter-spacing: -0.0025em;
@@ -585,6 +589,27 @@ html:not(.js) .doan-canvas-bottom { display: none; }
 .measure-label { position: absolute; padding: 0 var(--space-1); background: var(--affordance-measure); color: var(--text-on-measure); font: var(--type-weight-regular) var(--type-caption-size)/var(--type-caption-line-height) var(--type-family); letter-spacing: var(--type-caption-letter-spacing); border-radius: var(--radius-inline); white-space: nowrap; }
 .measure-line.h > .measure-label { top: 6px; left: 50%; transform: translateX(-50%); }
 .measure-line.v > .measure-label { left: 6px; top: 50%; transform: translateY(-50%); }
+
+/* ── Frame labels (styles.css .frame-label) ──────────────────────────────────── */
+/* In the board's scrolled content beside the size bubble, in screen px, so the scaled overlay's clip never cuts the label
+   of a frame on the canvas's top edge. The layer takes no pointer; each label does, down through the 6px gap to its frame
+   (::after), which is why the text, not the label, clips its overflow. Hand's board takes every press. */
+.vw-labels { position: absolute; inset: 0; pointer-events: none; }
+.frame-label { position: absolute; display: flex; align-items: center; box-sizing: border-box; height: var(--type-caption-sm-line-height); padding: 0 var(--space-1); border-radius: var(--radius-inline); background: var(--surface-inset); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; pointer-events: auto; cursor: default; user-select: none; -webkit-user-select: none; }
+.frame-label::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--space-1h); }
+/* Only the name gives way: the Play icon and the number never shrink. */
+.frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }
+.frame-label-num { flex: none; white-space: pre; }
+.frame-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.frame-label[hidden] { display: none; }
+.frame-label.hover { color: var(--text-accent); }
+.frame-label.hover:not(.selected) { box-shadow: inset 0 0 0 1px var(--text-accent); }
+.frame-label.selected { background: var(--affordance-accent); color: var(--text-on-accent); }
+.board[data-pan] .frame-label { pointer-events: none; }
+@media (forced-colors: active) {
+  .frame-label.hover:not(.selected) { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .frame-label.selected { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
 
 /* ── Toast (ds/surfaces.css .doan-toast, styles.css .toast) ──────────────────── */
 /* One at a time at the window's bottom right, over everything, the board's and the player's. */

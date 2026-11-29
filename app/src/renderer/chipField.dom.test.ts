@@ -52,12 +52,12 @@ let changes = 0;
 const announced = [];
 const clicked = [];
 // The host's answer for a sidebar canvas drag (canvasChipDrag.ts canvasDropDecision): the chip, or a refusal.
-const dragHost = { take: true };
+const dragHost = { take: true, anchor: null };
 const DRAGGED = { canvas: { path: ".doan/canvases/checkout-flow.html", id: "checkout" } };
 // The field's canvas and root; an Overview field has a root and no canvas.
 const chipHost = { scope: "canvas", root: "/code/doan-web" };
 const field = new Probe.ChipField(el, { onChange() { changes++; }, onInput() {}, onAnnounce(text) { announced.push(text); }, scope: () => chipHost.scope, root: () => chipHost.root,
-  chipDrag: data => !Array.from(data.types).includes("application/x-doan-canvas-row") ? null : dragHost.take ? DRAGGED : "refused",
+  chipDrag: data => !Array.from(data.types).includes("application/x-doan-canvas-row") ? null : dragHost.take ? dragHost.anchor ?? DRAGGED : "refused",
   skillNames: () => new Set(["copy-check"]), commandNames: () => new Set(), onChipClick(anchor, chip) { clicked.push([anchor, chip.className]); } }, []);
 let draft = 0;
 // ComposerField's keydown, registered after the field's own as React's is: the host's onKey first (Home's \`/\` list
@@ -189,7 +189,8 @@ const probe = window.probe = {
   },
   menu(inputType) { return probe.input(inputType); },
   insertChip: anchor => field.insertChip(anchor),
-  takeDrags(take) { dragHost.take = take; },
+  // anchor: the chip the drag carries, a canvas row's by default.
+  takeDrags(take, anchor = null) { dragHost.take = take; dragHost.anchor = anchor; },
   // A canvas renamed or moved: every canvas chip takes \`path\`.
   refresh(path) { return field.refreshChips(anchor => anchor.canvas ? { canvas: { ...anchor.canvas, path } } : anchor); },
   tips: () => Array.from(el.querySelectorAll(".anchor-chip")).map(chip => chip.dataset.tip),
@@ -1167,6 +1168,24 @@ test("a dropped canvas chip goes where it is dropped, with focus and the caret r
   expect(await call("announced")).toContain("Added checkout-flow");
   await press("Meta+z");
   expect(await text()).toBe("Make the cart look like and keep the totals");
+});
+
+// A board frame label (CanvasController) drags the same way, with its frame chip.
+test("a dropped frame label chip goes where it is dropped, with focus and the caret right after it, and one undo takes it out", { timeout: 60_000 }, async () => {
+  const FRAME = { frame: { id: "plans", title: "Plans" } };
+  await open("Make the cart look like and keep the totals");
+  await call("blur");
+  await call("takeDrags", true, FRAME);
+  try {
+    const out = await call<{ drop: { prevented: boolean } }>("dragAt", 23, CANVAS_DRAG, true);
+    expect(out.drop.prevented).toBe(true);
+    expect(await call("segments")).toEqual([plain("Make the cart look like"), chip(FRAME), plain(" and keep the totals")]);
+    expect(await focused()).toBe("f");
+    expect(await sel()).toEqual({ anchor: 24, focus: 24 });
+    expect(await caretAfterChip()).toBe(true);
+    await press("Meta+z");
+    expect(await text()).toBe("Make the cart look like and keep the totals");
+  } finally { await call("takeDrags", true); }
 });
 
 test("a drop at a list item's line start goes to the item's body, never before its marker", { timeout: 60_000 }, async () => {

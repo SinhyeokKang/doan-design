@@ -7,8 +7,8 @@
 // zoom; zoom and the frame jump use the app's constants and Fit rules; the Select and Hand tools,
 // Space and V/H/Esc use the app's key rules (lib.js toolShortcut). The canvas reports only Space,
 // V, H and Escape pressed while it has focus. Play prototype, its drawer, the frame drawer's
-// prototype mark, the size bubble and the Option measurement use the app's own judgments
-// (viewerApp.js, generated). What it leaves out: conversation, Reload, Pick and Capture.
+// prototype mark, the size bubble, the Option measurement and the frame labels use the app's own
+// judgments (viewerApp.js, generated). What it leaves out: conversation, Reload, Pick and Capture.
 
 document.documentElement.classList.add("js");
 
@@ -41,6 +41,7 @@ const selectionBox = $("selection-box");
 const sizeBubble = $("size-bubble");
 const sizeLabel = $("size-label");
 const measureLayer = $("measure");
+const labelLayer = $("frame-labels");
 const icon = (template) => template.content.firstElementChild.cloneNode(true);
 
 $("name").title = meta.name;
@@ -49,7 +50,7 @@ drawerList.setAttribute("aria-label", "Frames in " + meta.name);
 
 let viewer = initialViewer();
 // The selection's nearest frame and its marks, as the inspector last heard them (inspectView.js).
-let selection = { target: null, selected: null, hover: null, alt: false };
+let selection = { target: null, selected: null, hover: null, alt: false, hoverFrame: null };
 // The frame the prototype player plays, for the play drawer's Playing row; null while none plays.
 let playingFrame = null;
 let scale = 1;
@@ -60,6 +61,13 @@ let tool = "select";
 let pendingTool = null;
 let spaceHeld = false;
 let drag = null;
+// The frame labels (drawLabels): the frames they were built for, their nodes, the hovered one's place in them, a press on
+// one until its release, and whether the click that release makes is still to come.
+let labelsFrom = null;
+let labels = [];
+let labelHovered = null;
+let labelPressed = null;
+let labelClickSpent = false;
 
 canvas.style.width = meta.width + "px";
 canvas.style.height = viewer.height + "px";
@@ -344,6 +352,7 @@ window.addEventListener("message", (event) => {
   if (message === null) { inspector.accept(event); return; }
   if (message.type === "layout") {
     step(viewerLayout(viewer, message));
+    inspector.framesLaid(viewer.frames);
     return;
   }
   if (message.type === "key") {
@@ -428,6 +437,7 @@ function syncSurface() {
   if (!boardDrawn()) spaceHeld = false;
   const pan = board.toggleAttribute("data-pan", layerShown(tool, spaceHeld, drag !== null, boardDrawn()));
   if (!pan || tool !== "hand" || spaceHeld) textHover = false;
+  if (pan && labelHovered !== null) hoverLabel(null);
   board.toggleAttribute("data-grabbing", drag?.mode === "pan");
   board.toggleAttribute("data-text", drag === null ? textHover : drag.mode === "text" || (drag.mode === "asking" && textHover));
   if (pan !== panTold && canvas.contentWindow) {
@@ -1045,6 +1055,7 @@ function drawSelection() {
     (show.offsetParent !== null ? show : board).focus({ preventScroll: true });
   }
   drawMeasure(left, top);
+  drawLabels(left, top);
 }
 
 let measureNodes = [];
@@ -1074,6 +1085,127 @@ function drawMeasure(left, top) {
     Object.assign(element.line.style, { left: x + "px", top: y + "px", width: horizontal ? length : "", height: horizontal ? "" : length });
   });
   for (const element of measureNodes.slice(drawn.length)) element.line.hidden = true;
+}
+
+// ── Frame labels ──────────────────────────────────────────────────────────────
+// The app's frame labels (frameLabels.ts) over the top-level frames, in the board's scrolled content beside the size
+// bubble: native scrolling moves them, and a zoom or a layout places them again. A press (on release) selects its frame
+// through the canvas by place, id and request, as a press inside the frame would; Option, Ctrl and right presses select
+// nothing.
+// The page has no composer, so a drag does nothing. Names go in with textContent only.
+
+function buildLabels() {
+  labelsFrom = viewer.frames;
+  const next = viewerApp.topFrames(viewer.frames);
+  next.forEach((label, index) => {
+    let shown = labels[index];
+    if (shown === undefined) {
+      const node = document.createElement("span");
+      const number = document.createElement("span");
+      number.className = "frame-label-num";
+      const text = document.createElement("span");
+      text.className = "frame-label-text";
+      node.append(number, text);
+      bindLabel(node, index);
+      labelLayer.append(node);
+      shown = { node, number, text, play: null };
+      labels.push(shown);
+    }
+    shown.label = label;
+    shown.key = "";
+    if (label.playable && shown.play === null) {
+      shown.play = icon(playIcon);
+      shown.play.classList.add("frame-label-play");
+      shown.node.prepend(shown.play);
+    } else if (!label.playable && shown.play !== null) {
+      shown.play.remove();
+      shown.play = null;
+    }
+    // The number keeps its space, so the label reads as the drawer row's words.
+    const parts = viewerApp.labelParts(label);
+    shown.number.textContent = parts.number + " ";
+    shown.text.textContent = parts.name;
+  });
+  for (const gone of labels.splice(next.length)) gone.node.remove();
+  if (labelHovered !== null) hoverLabel(labelHovered < labels.length ? labelHovered : null, true);
+}
+
+// Hand, a held Space and a drag pan the board, which then takes a label's press (shell.css).
+const boardPans = () => layerShown(tool, spaceHeld, drag !== null, boardDrawn());
+
+function bindLabel(node, index) {
+  node.addEventListener("pointerenter", () => hoverLabel(index));
+  node.addEventListener("pointerleave", () => { if (labelHovered === index) hoverLabel(null); });
+  node.addEventListener("pointermove", (event) => inspector.labelModifiers(event.altKey, event.metaKey));
+  node.addEventListener("pointerdown", (event) => {
+    const plain = event.button === 0 && !event.ctrlKey && !event.altKey && !boardPans();
+    labelPressed = plain ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY, label: labels[index].label, node, dragged: false } : null;
+  });
+}
+
+// A label's press lasts until that pointer's release, which ends it every time. It selects only when let go on the same
+// label without having moved more than the drag distance; a drag does nothing here. Either way the click that release
+// makes is the press's own, never a press of the board, and an Esc during a drag only ends the drag.
+window.addEventListener("pointermove", (event) => {
+  if (labelPressed === null || event.pointerId !== labelPressed.pointerId) return;
+  if (viewerApp.labelDragging(labelPressed, { x: event.clientX, y: event.clientY })) labelPressed.dragged = true;
+}, true);
+for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, (event) => {
+  const press = labelPressed;
+  if (press === null || event.pointerId !== press.pointerId) return;
+  labelPressed = null;
+  if (type === "pointercancel") return;
+  labelClickSpent = true;
+  setTimeout(() => { labelClickSpent = false; }, 0);
+  if (press.dragged || event.ctrlKey || event.altKey || boardPans() || !(event.target instanceof Node) || !press.node.contains(event.target)) return;
+  board.focus({ preventScroll: true });
+  const pick = viewerApp.labelPress(press.label, "select");
+  inspector.pickFrame(pick.index, pick.id);
+}, true);
+window.addEventListener("click", (event) => {
+  if (!labelClickSpent) return;
+  labelClickSpent = false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !labelPressed?.dragged) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+
+// The canvas draws the hovered label's frame as its hover, cut to what shows, and none over the selection.
+function hoverLabel(index, again = false) {
+  if (index === labelHovered && !again) return;
+  labelHovered = index;
+  const label = index === null ? null : labels[index].label;
+  inspector.hoverLabel(label === null ? null : { index: label.index, id: label.frame.id });
+  drawSelection();
+}
+
+function labelInputs() {
+  const over = selection.hoverFrame;
+  const fromCanvas = over && viewer.frames?.[over.index]?.id === over.id ? over.index : null;
+  return { selection: playState().selection, hovered: labelHovered === null ? fromCanvas : labels[labelHovered].label.index, marked: [] };
+}
+
+function drawLabels(left, top) {
+  const drawn = boardDrawn() && viewer.frames !== null;
+  if (drawn && viewer.frames !== labelsFrom && viewerApp.labelsMeasured(viewer.frames)) buildLabels();
+  labelLayer.hidden = !drawn;
+  if (!drawn) return;
+  const view = { x: left, y: top, scale };
+  const inputs = labelInputs();
+  for (const shown of labels) {
+    const place = viewerApp.labelPlacement(shown.label.frame, view);
+    const state = viewerApp.labelState(shown.label, inputs);
+    const key = JSON.stringify([place, state.selected, state.hover]);
+    if (key === shown.key) continue;
+    shown.key = key;
+    shown.node.hidden = place === null;
+    shown.node.className = "frame-label" + (shown.label.playable ? " playable" : "") + (state.selected ? " selected" : "") + (state.hover ? " hover" : "");
+    if (place !== null) Object.assign(shown.node.style, { left: place.x + "px", top: place.y + "px", maxWidth: place.maxWidth + "px" });
+  }
 }
 
 const inspector = mountViewerInspector(canvas, board, () => drawerPopup.isOpen() || zoomPopup.isOpen() || playPopup.isOpen(), (state) => {

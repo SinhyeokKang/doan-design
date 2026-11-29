@@ -10,6 +10,7 @@ import { ADD_TO_MESSAGE_OUTSIDE_FRAMES, bubbleAddAvailability, targetAnchor } fr
 import { CanvasTools } from "./CanvasTools";
 import { TooltipContent } from "./components/ui/tooltip";
 import { drawnDocument, NOTHING_OPEN, OPEN_SURFACES } from "./drawnTarget.test-support";
+import { CANVAS_DRAG_TYPE, canvasDragging, canvasDragOf, endCanvasDrag } from "./canvasChipDrag";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -96,7 +97,9 @@ function loadedController() {
   const host = Object.assign(new EventTarget(), { getSelection: (): Selection | null => null });
   vi.stubGlobal("window", host);
   const frame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, setAttribute: vi.fn(), remove: vi.fn(), replaceWith: vi.fn() });
-  vi.stubGlobal("document", { createElement: () => frame });
+  // Marks and frame labels are plain elements.
+  const element = () => Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, append: vi.fn(), prepend: vi.fn(), before: vi.fn(), remove: vi.fn(), setAttribute: vi.fn() });
+  vi.stubGlobal("document", { createElement: (tag: string) => tag === "iframe" ? frame : element(), createElementNS: element });
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
   const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
   const changed = vi.fn();
@@ -152,6 +155,11 @@ interface FakeMark {
   readonly isConnected: boolean;
   // The pointers a fake element holds (the capture layer's drag).
   captured?: Set<number>;
+  // Frame labels: the layer puts later marks before itself, and a label drags natively.
+  before?(...nodes: FakeMark[]): void;
+  draggable?: boolean;
+  getAttribute?(key: string): string | null;
+  dispatchEvent?(event: Event): boolean;
 }
 
 // Each load gets its own iframe (and window) so messages can be sent from the
@@ -186,6 +194,7 @@ function selectionHarness() {
     // The app's document: an event dispatched on it bubbles to the window, as in the browser.
     dispatchEvent: (event: Event) => { if (event.bubbles) host.dispatchEvent(event); return !event.defaultPrevented; },
     documentElement: { setAttribute: (name: string, value: string) => { rootAttributes.set(name, value); }, removeAttribute: (name: string) => { rootAttributes.delete(name); }, hasAttribute: (name: string) => rootAttributes.has(name) },
+    createElementNS: (_namespace: string, tag: string): unknown => doc.createElement(tag),
     createElement: (tag: string) => {
       if (tag !== "iframe") {
         const captured = new Set<number>();
@@ -200,6 +209,8 @@ function selectionHarness() {
             return selector === "[data-bubble-action]" && attributes.has("data-bubble-action") ? mark : null;
           },
           remove: vi.fn(() => { detach(mark); removed.add(mark); }), focus: vi.fn(() => { doc.activeElement = mark; }),
+          // The frame label layer sits in the overlay; marks it puts before itself reach the overlay too.
+          before: vi.fn((...nodes: FakeMark[]) => { overlay.append(...nodes); }), draggable: false,
           captured, setPointerCapture: (id: number) => { captured.add(id); }, releasePointerCapture: (id: number) => { captured.delete(id); }, hasPointerCapture: (id: number) => captured.has(id) });
 
         // Removed marks are out of the page until put back; top-level marks sit in the overlay.
@@ -234,7 +245,8 @@ function selectionHarness() {
   const target = { rect: { x: 10, y: 20, width: 60, height: 18 }, tag: "span", frame: { id: "hero" }, frameIndex: 1, element: { doanId: "cta", selector: '[data-doan-id="cta"]', html: "<span>x</span>" }, path: [{ label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" }] };
   const select = (seq: number, over: Record<string, unknown> = {}) => receive({ type: "select", seq, target, ...over });
   const key = (name: string) => host.dispatchEvent(Object.assign(new Event("keydown"), { key: name }));
-  const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind));
+  // Frame labels share the hover and selected class names; they have their own helpers.
+  const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind) && !mark.className.startsWith("frame-label"));
   const state = () => changed.mock.lastCall?.[0];
   layout();
   return { controller, changed, send, frames, current, receive, layout, select, key, markOf, state, row, other, target, overlay, host, viewport, board, layer, doc, cursor, pointer, marks, nextFrame };
@@ -4586,18 +4598,20 @@ it("styles the drag layer between the board and the canvas chrome, and drops the
   expect(controls).toMatch(/\.doan-kbd\[data-ui-size="sm"\] \{[^}]*padding: 0 var\(--space-1h\);[^}]*font-size: var\(--type-caption-size\);/);
 });
 
-// The ring is drawn by a masked ::before so the 12px point keeps its circle;
-// each media fallback keeps a visible edge.
-it("styles the jump highlight as an accent gradient line with a ring and a glow, and its fallbacks", async () => {
+// The jump highlight takes the working-frame marker's look (a masked ::before, so the 12px point keeps its circle) and
+// keeps its own fade; each media fallback keeps a visible edge.
+it("styles the jump highlight as the working-frame marker's travelling line and breathing glow, without a ring, and its fallbacks", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-  expect(css).toMatch(/\.mark\.jump-highlight \{[^}]*border: 3px solid transparent;[^}]*box-shadow: 0 0 0 1px var\(--surface-panel\), 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 45%, transparent\);[^}]*animation: frame-jump-fade 1\.2s linear forwards;/);
-  expect(css).toMatch(/\.mark\.jump-highlight::before \{[^}]*content: "";[^}]*position: absolute;[^}]*inset: -3px;[^}]*padding: 3px;[^}]*border-radius: inherit;[^}]*background: linear-gradient\(135deg, var\(--affordance-accent\), var\(--indigo-600\)\);[^}]*mask: linear-gradient\(#000 0 0\) content-box, linear-gradient\(#000 0 0\);[^}]*mask-composite: exclude;/);
+  expect(css).toMatch(/\.mark\.jump-highlight \{[^}]*border: 4px solid transparent;[^}]*border-radius: 1px;[^}]*box-shadow: 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 45%, transparent\);[^}]*animation: frame-jump-fade 1\.2s linear forwards, doan-work-glow 2\.4s var\(--ease-state\) infinite;/);
+  expect(css).toMatch(/\.mark\.jump-highlight::before \{[^}]*content: "";[^}]*position: absolute;[^}]*inset: -4px;[^}]*padding: 4px;[^}]*border-radius: inherit;[^}]*background: linear-gradient\(135deg, var\(--affordance-accent\) 0%, var\(--indigo-600\) 25%, var\(--affordance-accent\) 50%, var\(--indigo-600\) 75%, var\(--affordance-accent\) 100%\);[^}]*background-size: 200% 200%;[^}]*mask: linear-gradient\(#000 0 0\) content-box, linear-gradient\(#000 0 0\);[^}]*mask-composite: exclude;[^}]*animation: doan-work-travel 4\.8s linear infinite;/);
+  expect(css).toContain(".mark.jump-highlight:not(.jump-point) { margin: -4px; }");
   expect(css).toMatch(/@keyframes frame-jump-fade \{ 0%, 66\.6667% \{ opacity: 1; \} 100% \{ opacity: 0; \} \}/);
-  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mark\.jump-highlight \{ animation: none; \} \}/);
-  expect(css).toMatch(/@media \(prefers-reduced-transparency: reduce\) \{ \.mark\.jump-highlight \{ box-shadow: 0 0 0 1px var\(--surface-panel\); \} \}/);
-  expect(css).toMatch(/@media \(forced-colors: active\) \{ \.mark\.jump-highlight \{ border-color: Highlight; box-shadow: none; \} \.mark\.jump-highlight::before \{ display: none; \} \}/);
+  expect(css).toContain("@media (prefers-reduced-motion: reduce) { .mark.jump-highlight, .mark.jump-highlight::before { animation: none; } }");
+  expect(css).toContain("@media (prefers-reduced-transparency: reduce) { .mark.jump-highlight { box-shadow: none; } .mark.jump-highlight:not(.working) { animation-name: frame-jump-fade; } }");
+  expect(css).toContain("@media (forced-colors: active) { .mark.jump-highlight { border-width: 3px; border-color: Highlight; box-shadow: none; } .mark.jump-highlight:not(.jump-point) { margin: -3px; } .mark.jump-highlight::before { display: none; } }");
   expect(css).toMatch(/\.mark\.jump-highlight\.jump-point \{ border-radius: 50%; \}/);
+  expect(css).not.toMatch(/\.mark\.jump-highlight[^{]*\{[^}]*0 0 0 1px var\(--surface-panel\)/);
   expect(css).not.toMatch(/\.mark\.jump-highlight \{[^}]*--affordance-backdrop-pressed/);
 });
 
@@ -5528,16 +5542,14 @@ describe("working-frame marker", () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.mark\.jump-highlight\.working \{[^}]*z-index: -1; animation: doan-work-glow 2\.4s var\(--ease-state\) infinite;/);
-    expect(css).toMatch(/\.mark\.jump-highlight\.working::before \{[^}]*animation: doan-work-travel 4\.8s linear infinite;/);
     expect(css).toMatch(/\.mark\.jump-highlight\.working\.moving \{ transition: left var\(--time-settle\) var\(--ease-settle\), top var\(--time-settle\) var\(--ease-settle\), width var\(--time-settle\) var\(--ease-settle\), height var\(--time-settle\) var\(--ease-settle\); \}/);
     expect(css).not.toMatch(/\.mark\.jump-highlight\.working \{[^}]*transition/);
     expect(css).toContain(".mark.jump-highlight.working.still, .mark.jump-highlight.working.still::before { animation: none; }");
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mark\.jump-highlight\.working, \.mark\.jump-highlight\.working::before \{ animation: none; \} \}/);
-    expect(css).toMatch(/\.mark\.jump-highlight\.working \{[^}]*border-width: 4px;[^}]*margin: -4px;[^}]*box-shadow: 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 45%, transparent\);/);
-    expect(css).toMatch(/\.mark\.jump-highlight\.working::before \{[^}]*inset: -4px;[^}]*padding: 4px;/);
     expect(css).toMatch(/@keyframes doan-work-glow \{ 0%, 100% \{ box-shadow: 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 45%, transparent\); \} 50% \{ box-shadow: 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 25%, transparent\); \} \}/);
     expect(css).toMatch(/@media \(prefers-reduced-transparency: reduce\) \{ \.mark\.jump-highlight\.working \{ animation: none; box-shadow: none; \} \}/);
-    expect(css).toMatch(/@media \(forced-colors: active\) \{ \.mark\.jump-highlight\.working \{ border-width: 3px; margin: -3px; box-shadow: none; \} \}/);
+    // The line, the travel and the fallbacks are the jump highlight's own (one look).
+    expect(css).not.toMatch(/\.mark\.jump-highlight\.working(::before)? \{[^}]*(border-width|inset|background):/);
   });
 });
 
@@ -7170,4 +7182,878 @@ describe("hand text drag", () => {
       expect("text" in h.layer.dataset).toBe(false);
     } finally { h.controller.dispose(); }
   });
+});
+
+// The board's frame labels: a name over each top-level frame's top-left corner, in the overlay, that selects its frame.
+describe("frame labels", () => {
+  afterEach(() => { endCanvasDrag(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  type H = ReturnType<typeof selectionHarness>;
+  const PLAY = "390x844";
+  const CUT = "c".repeat(200);
+  // Board px. The harness's view is scale 1 at (100, 80), so each top-level frame but `narrow` is over 56 screen px.
+  const FRAMES = [
+    { id: "plans", title: "Plans", prototype: PLAY, x: 0, y: 100, width: 200, height: 120 },
+    { id: "summary", title: "Summary", parent: 0, x: 10, y: 110, width: 100, height: 50 },
+    { id: "dup", x: 250, y: 100, width: 200, height: 120 },
+    { id: "dup", x: 0, y: 300, width: 200, height: 120 },
+    { id: CUT, cut: true, x: 250, y: 300, width: 200, height: 120 },
+    { id: "", x: 0, y: 500, width: 200, height: 120 },
+    { id: "narrow", x: 250, y: 500, width: 40, height: 40 },
+  ];
+  // The harness's 150 px iframe, so its selection and hover messages still match.
+  const labelled = (h: H, over: Record<string, unknown> = {}) => h.layout({ document: "d1", frames: FRAMES, ...over });
+  const harness = () => { const h = selectionHarness(); labelled(h); return h; };
+  const layer = (h: H) => h.marks.find(mark => mark.className === "frame-labels");
+  const hits = (h: H) => layer(h)?.children ?? [];
+  const hit = (h: H, at: number) => hits(h)[at]!;
+  const label = (h: H, at: number) => hit(h, at).children[0]!;
+  const part = (h: H, at: number, name: string) => label(h, at).children.find(child => child.className === name)?.textContent ?? "";
+  // The number (with its space) and the name, as the label reads.
+  const text = (h: H, at: number) => part(h, at, "frame-label-num") + part(h, at, "frame-label-text");
+  const classes = (h: H, at: number) => label(h, at).className.split(" ");
+  const shown = (h: H) => hits(h).flatMap((item, at) => item.hidden ? [] : [at]);
+  const fire = (target: FakeMark, type: string, init: Record<string, unknown> = {}) => {
+    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, clientX: 0, clientY: 0, metaKey: false, shiftKey: false, altKey: false, ctrlKey: false, ...init });
+    target.dispatchEvent!(event);
+    return event;
+  };
+  const click = (h: H, at: number, init: Record<string, unknown> = {}) => fire(hit(h, at), "click", init);
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+  const picks = (h: H) => posted(h).filter(message => message.type === "pick-frame");
+  // The layout's index for each label, in order: plans, dup, dup, cut, (no id), narrow.
+  const TOP = [0, 2, 3, 4, 5, 6];
+  // A label asks the canvas for its frame's visible box (hover-frame); the canvas answers on the hover channel.
+  const asked = (h: H) => posted(h).filter(message => message.type === "hover-frame").at(-1)!;
+  const answer = (h: H, rect: Record<string, number> | null, over: Record<string, unknown> = {}) => {
+    const question = asked(h);
+    h.receive({ type: "hover", seq: question.seq, rect, frame: { index: question.index, id: question.id }, ...over });
+  };
+  const hoverSeq = (h: H) => Math.max(0, ...posted(h).filter(message => String(message.type).startsWith("hover")).map(message => message.seq as number));
+  const frameTarget = (id: string, frameIndex: number, rect: Record<string, number>) => ({ target: { rect, tag: "section", frame: { id }, frameIndex, path: [] } });
+
+  it("names each top-level frame as the frame drawer does, none for a nested frame, with Play only on a playable one", () => {
+    const h = harness();
+    try {
+      expect(hits(h)).toHaveLength(TOP.length);
+      expect(TOP.map((_index, at) => text(h, at))).toEqual(["1. Plans", "3. dup", "4. dup", `5. ${CUT}`, "6. (no id)", "7. narrow"]);
+      expect(TOP.map((_index, at) => label(h, at).children.some(child => child.getAttribute?.("class") === "frame-label-play"))).toEqual([true, false, false, false, false, false]);
+      expect(classes(h, 0)).toContain("playable");
+      expect(classes(h, 1)).not.toContain("playable");
+    } finally { h.controller.dispose(); }
+  });
+
+  // As the exported viewer's label: an ellipsis cuts only the name, so the number and Play always show.
+  it("puts Play, the number and the name in parts of their own", () => {
+    const h = harness();
+    try {
+      const parts = (at: number) => label(h, at).children.map(child => child.getAttribute?.("class") || child.className);
+      expect(parts(0)).toEqual(["frame-label-play", "frame-label-num", "frame-label-text"]);
+      expect([part(h, 0, "frame-label-num"), part(h, 0, "frame-label-text")]).toEqual(["1. ", "Plans"]);
+      expect(parts(1)).toEqual(["frame-label-num", "frame-label-text"]);
+      expect([part(h, 4, "frame-label-num"), part(h, 4, "frame-label-text")]).toEqual(["6. ", "(no id)"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("sits just above the frame's top-left corner in screen px, as wide as the frame at most, hidden under 56 px", () => {
+    const h = harness();
+    try {
+      const { x, y, scale } = h.controller.currentView();
+      expect(hit(h, 0).style).toMatchObject({ left: `${x}px`, top: `${y + 100 * scale - 22}px`, maxWidth: `${200 * scale}px` });
+      expect(shown(h)).toEqual([0, 1, 2, 3, 4]);
+      h.controller.zoomTo(2);
+      expect(shown(h)).toEqual([0, 1, 2, 3, 4, 5]);
+      const view = h.controller.currentView();
+      expect(hit(h, 5).style).toMatchObject({ left: `${view.x + 250 * view.scale}px`, top: `${view.y + 500 * view.scale - 22}px`, maxWidth: `${40 * view.scale}px` });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("is pointer only: the layer is hidden from screen readers and no label is in the Tab order", () => {
+    const h = harness();
+    try {
+      expect(layer(h)?.getAttribute?.("aria-hidden")).toBe("true");
+      for (const item of hits(h)) {
+        expect(item.getAttribute?.("tabindex") ?? null).toBeNull();
+        expect((item as unknown as { tabIndex?: number }).tabIndex).toBeUndefined();
+      }
+    } finally { h.controller.dispose(); }
+  });
+
+  it("draws over the selection, hover and jump marks: they go in before the label layer", () => {
+    const h = harness();
+    try {
+      h.select(1);
+      expect(layer(h)?.before).toHaveBeenCalledWith(h.markOf("hover"), h.markOf("selected"));
+      h.controller.jump(0);
+      labelled(h);
+      expect(layer(h)?.before).toHaveBeenCalledWith(h.markOf("jump-highlight"));
+    } finally { h.controller.dispose(); }
+  });
+
+  it("moves with a pan and a zoom without making an element or a React render, over 1,000 top-level frames", () => {
+    const h = selectionHarness();
+    try {
+      const frames = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, x: (i % 10) * 300, y: Math.floor(i / 10) * 300, width: 200, height: 120 }));
+      h.layout({ frames });
+      expect(hits(h)).toHaveLength(1000);
+      const made = h.marks.length;
+      // A publish that changes only the view goes to the header's store, not to an App render (routeCanvasPublish).
+      let last = h.state();
+      const viewOnly = () => { for (const call of h.changed.mock.calls) { expect(viewOnlyChange(last, call[0])).toBe(true); last = call[0]; } h.changed.mockClear(); };
+      h.changed.mockClear();
+      // A pan moves the layer as one: no label's own place is written.
+      const placed = hits(h).map(item => ({ left: item.style.left, top: item.style.top }));
+      const writes: string[] = [];
+      for (const item of hits(h)) item.style = new Proxy(item.style, { set: (target, key, next: string) => { writes.push(String(key)); target[key as string] = next; return true; } });
+      h.controller.wheel({ dx: 30, dy: 40, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 200 });
+      expect(writes).toEqual([]);
+      expect(hits(h).map(item => ({ left: item.style.left, top: item.style.top }))).toEqual(placed);
+      expect(layer(h)?.style.transform).toBe("translate(-30px, -40px)");
+      viewOnly();
+      h.controller.zoomTo(0.5);
+      viewOnly();
+      const view = h.controller.currentView();
+      expect(hit(h, 11).style).toMatchObject({ left: `${view.x + 300 * view.scale}px`, top: `${view.y + 300 * view.scale - 22}px`, maxWidth: "100px" });
+      expect(layer(h)?.style.transform ?? "").toBe("");
+      expect(h.marks.length).toBe(made);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("selects its own frame by index and id without moving the view: the second of a shared id and a cut id too", () => {
+    const h = harness();
+    try {
+      const view = h.controller.currentView();
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 2);
+      expect(picks(h)).toEqual([{ type: "pick-frame", index: 3, id: "dup", seq: 1 }]);
+      click(h, 3);
+      expect(picks(h).at(-1)).toEqual({ type: "pick-frame", index: 4, id: CUT, seq: 2 });
+      expect(posted(h).some(message => message.type === "measure")).toBe(false);
+      expect(h.controller.currentView()).toEqual(view);
+      h.select(2, { target: { ...h.target, rect: { x: 250, y: 300, width: 200, height: 120 }, element: undefined, frame: { id: CUT }, frameIndex: 4 } });
+      expect(h.state().selection).toMatchObject({ frameIndex: 4, frame: { id: CUT } });
+      expect(classes(h, 3)).toContain("selected");
+      expect(classes(h, 2)).not.toContain("selected");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("waits during a reload and selects its frame from the new layout; one gone from it changes nothing and says nothing", () => {
+    const h = harness();
+    try {
+      h.controller.command("reload");
+      click(h, 2);
+      expect(picks(h)).toEqual([]);
+      labelled(h);
+      expect(picks(h)).toEqual([expect.objectContaining({ index: 3, id: "dup" })]);
+      h.controller.command("reload");
+      click(h, 0);
+      labelled(h, { frames: [FRAMES[2]] });
+      expect(picks(h)).toEqual([]);
+      expect(h.state().selection).toBeNull();
+      expect(h.state().notice).toBe("");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("keeps the selection when a reload drops the frame a waiting press named, though another frame shares its id", () => {
+    const h = harness();
+    try {
+      h.select(1, frameTarget("plans", 0, { x: 0, y: 100, width: 200, height: 120 }));
+      h.controller.command("reload");
+      click(h, 2);
+      // The second "dup" (index 3) is gone; the first is still there.
+      labelled(h, { frames: FRAMES.filter((_frame, index) => index !== 3) });
+      expect(picks(h)).toEqual([]);
+      expect(h.state().selection).toMatchObject({ frame: { id: "plans" } });
+      expect(h.state().notice).toBe("");
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("the Picker during a reload", () => {
+    const begin = () => {
+      const h = harness();
+      const picked = vi.fn();
+      h.controller.onPicked(picked);
+      h.controller.pick();
+      h.controller.command("reload");
+      click(h, 0);
+      return { h, picked };
+    };
+
+    it("waits for the new layout and takes the chip from it, with its new title", () => {
+      const { h, picked } = begin();
+      try {
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+        labelled(h, { frames: [{ ...FRAMES[0], title: "Pricing" }, ...FRAMES.slice(1)] });
+        expect(picked).toHaveBeenCalledWith({ kind: "picked", anchor: { frame: { id: "plans", title: "Pricing" } }, frames: expect.any(Array) });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("drops the press when the new layout no longer has the frame", () => {
+      const { h, picked } = begin();
+      try {
+        labelled(h, { frames: [FRAMES[2], FRAMES[3]] });
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("drops the press when the pick ended or started again meanwhile", () => {
+      const { h, picked } = begin();
+      try {
+        h.controller.cancelPick();
+        picked.mockClear();
+        h.controller.pick();
+        labelled(h);
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("a press held across a reload", () => {
+    const zero = (frames: Record<string, unknown>[]) => frames.map(frame => ({ ...frame, x: 0, y: 0, width: 0, height: 0 }));
+    // The file changed: main's list moves on and the canvas reloads by itself, with no transition of the person's.
+    const autoReload = (h: H, rev: number) => h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: rev, canvases: [h.row, h.other] }]);
+
+    it("is dropped when the reload's first layout comes from another listed canvas, whose unmeasured layout shows no old label", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        click(h, 0);
+        labelled(h, { href: h.other.url, document: "d2", frames: zero(FRAMES) });
+        expect(h.state().open?.canvas).toBe(h.other.path);
+        expect(shown(h)).toEqual([]);
+        labelled(h, { href: h.other.url, document: "d2" });
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in the Picker is dropped too when another canvas answers the reload", () => {
+      const h = harness();
+      try {
+        const picked = vi.fn();
+        h.controller.onPicked(picked);
+        h.controller.pick();
+        h.controller.command("reload");
+        click(h, 0);
+        labelled(h, { href: h.other.url, document: "d2" });
+        expect(picked).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "picked" }));
+      } finally { h.controller.dispose(); }
+    });
+
+    it("waits out an unmeasured layout that replaced ids: the kept labels show, but act only on what the measured layout still has", () => {
+      const h = harness();
+      try {
+        const picked = vi.fn();
+        h.controller.onPicked(picked);
+        h.controller.pick();
+        h.controller.command("reload");
+        const replaced = [{ ...FRAMES[0], id: "fresh" }, ...FRAMES.slice(1)];
+        labelled(h, { frames: zero(replaced) });
+        expect(shown(h)).toEqual([0, 1, 2, 3, 4]);
+        expect(fire(hit(h, 0), "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } }).defaultPrevented).toBe(true);
+        click(h, 0);
+        expect(picked).not.toHaveBeenCalled();
+        labelled(h, { frames: replaced });
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in Select acts once measured on a frame the layout still has at that place", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        labelled(h, { frames: zero(FRAMES) });
+        click(h, 2);
+        expect(picks(h)).toEqual([]);
+        labelled(h);
+        expect(picks(h)).toEqual([expect.objectContaining({ index: 3, id: "dup" })]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("is dropped when its reload fails, so the next automatic reload does not take it", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        autoReload(h, 1);
+        click(h, 0);
+        vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+        expect(h.state().status).toBe("failed");
+        autoReload(h, 2);
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it.each([
+      ["the Picker", (h: H) => { h.controller.pick(); h.controller.cancelPick(); }],
+      ["Capture area", (h: H) => { h.controller.startCapture(); h.controller.cancelCapture(); }],
+    ])("in Select is dropped once %s was entered meanwhile, even when it ended before the layout", (_name, enter) => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        click(h, 0);
+        enter(h);
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in Select is dropped once the Picker started meanwhile", () => {
+      const h = harness();
+      try {
+        autoReload(h, 1);
+        click(h, 0);
+        h.controller.pick();
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("is dropped when the frames sharing its id changed in number, so the other one does not take it", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        // The first "dup" (index 2) goes; the second moves to its place.
+        click(h, 1);
+        labelled(h, { frames: FRAMES.filter((_frame, index) => index !== 2) });
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  it("drops the old canvas's labels when a link adopts another listed canvas whose first layout is not measured", () => {
+    const h = harness();
+    try {
+      labelled(h, { href: h.other.url, document: "d2", frames: FRAMES.map(frame => ({ ...frame, x: 0, y: 0, width: 0, height: 0 })) });
+      expect(h.state().open?.canvas).toBe(h.other.path);
+      expect(shown(h)).toEqual([]);
+      expect(fire(hit(h, 0), "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } }).defaultPrevented).toBe(true);
+      expect(canvasDragging()).toBe(false);
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 0);
+      expect(picks(h)).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("puts keyboard focus on the canvas area in Select; in the Picker focus stays and the frame chip goes in", () => {
+    const h = harness();
+    try {
+      click(h, 0);
+      expect(h.viewport.focus).toHaveBeenCalledWith({ preventScroll: true, focusVisible: false });
+      h.viewport.focus.mockClear();
+      const picked = vi.fn();
+      h.controller.onPicked(picked);
+      h.controller.pick();
+      expect(fire(hit(h, 0), "mousedown").defaultPrevented).toBe(true);
+      // A frame without an id makes no chip, so the pick goes on.
+      click(h, 4);
+      expect(picked).not.toHaveBeenCalled();
+      expect(h.state().picking).toBe(true);
+      click(h, 0);
+      expect(picked).toHaveBeenCalledWith({ kind: "picked", anchor: { frame: { id: "plans", title: "Plans" } }, frames: expect.any(Array) });
+      expect(h.state().picking).toBe(false);
+      expect(h.viewport.focus).not.toHaveBeenCalled();
+      expect(picks(h)).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("presses with ⌘ or Shift as a plain press; Option, the right button and Ctrl select nothing", () => {
+    const h = harness();
+    try {
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 0, { metaKey: true });
+      click(h, 0, { shiftKey: true });
+      expect(picks(h)).toHaveLength(2);
+      click(h, 0, { altKey: true });
+      click(h, 0, { button: 2 });
+      click(h, 0, { ctrlKey: true });
+      fire(hit(h, 0), "auxclick", { button: 2 });
+      expect(picks(h)).toHaveLength(2);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("takes one Esc to deselect the frame it selected", () => {
+    const h = harness();
+    try {
+      click(h, 0);
+      const seq = picks(h).at(-1)!.seq as number;
+      h.select(seq, { target: { ...h.target, rect: { x: 0, y: 100, width: 200, height: 120 }, element: undefined, frame: { id: "plans", title: "Plans" }, frameIndex: 0 } });
+      expect(h.state().selection).not.toBeNull();
+      h.key("Escape");
+      stepAnswer(h);
+      expect(h.state().selection).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("measures from the selection to the frame while Option rests on its label", () => {
+    const h = harness();
+    try {
+      h.select(1);
+      h.host.dispatchEvent(Object.assign(new Event("keydown"), { key: "Alt" }));
+      fire(hit(h, 1), "pointerenter");
+      // The frame's right part is clipped: the measurement goes to what shows.
+      answer(h, { x: 250, y: 100, width: 150, height: 120 });
+      expect(h.marks.find(mark => mark.className.split(" ").includes("measure"))?.hidden).toBe(false);
+      expect(h.markOf("hover")).toMatchObject({ className: "mark hover measuring", style: { width: "150px" } });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("clears the canvas text range and closes the preset lists, as a canvas press does", () => {
+    const h = harness();
+    try {
+      const listener = vi.fn();
+      h.controller.canvasPress(listener);
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 0);
+      expect(listener).toHaveBeenCalledOnce();
+      expect(posted(h)).toContainEqual(expect.objectContaining({ type: "clear-text" }));
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("hover", () => {
+    const hoverMark = (h: H) => h.markOf("hover")!;
+    const canvasHover = (h: H, rect: Record<string, number> | null, over: Record<string, unknown> = {}) => h.receive({ type: "hover", seq: hoverSeq(h), rect, ...over });
+
+    // Chromium sends the app no pointerleave when the pointer goes from a label straight into the out-of-process canvas.
+    it("ends when the canvas hovers another target and main's cursor reading is over the canvas", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => h.current();
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await vi.waitFor(() => expect(classes(h, 1)).not.toContain("hover"));
+        expect(classes(h, 0)).toContain("hover");
+        expect(hoverMark(h).style.top).toBe(`${h.controller.currentView().y + 100}px`);
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x}px`);
+      } finally { h.controller.dispose(); }
+    });
+
+    // Coming back from the canvas onto the same label, Chromium sends it moves but no new pointerenter.
+    it("comes back on a move over the label after the canvas took the hover, without a new pointerenter", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => h.current();
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await vi.waitFor(() => expect(classes(h, 1)).not.toContain("hover"));
+        const asks = posted(h).filter(message => message.type === "hover-frame").length;
+        fire(hit(h, 1), "pointermove");
+        expect(posted(h).filter(message => message.type === "hover-frame")).toHaveLength(asks + 1);
+        expect(asked(h)).toMatchObject({ index: 2, id: "dup" });
+        expect(classes(h, 1)).toContain("hover");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x + 250}px`);
+        // Further moves over the same label ask nothing more.
+        fire(hit(h, 1), "pointermove");
+        expect(posted(h).filter(message => message.type === "hover-frame")).toHaveLength(asks + 1);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("stays while the cursor is still on the label, whatever late canvas hover comes", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => hit(h, 1);
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(classes(h, 1)).toContain("hover");
+        expect(classes(h, 0)).not.toContain("hover");
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x + 250}px`);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("asks the canvas for the frame's visible box and draws its hover mark there; a late canvas hover does not replace it", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        expect(asked(h)).toMatchObject({ type: "hover-frame", index: 2, id: "dup" });
+        expect(classes(h, 1)).toContain("hover");
+        // A clipping ancestor hides the frame's right part (POSTMORTEM 2026-11-19).
+        answer(h, { x: 250, y: 100, width: 150, height: 120 });
+        const { x, y } = h.controller.currentView();
+        expect(hoverMark(h)).toMatchObject({ hidden: false, style: { left: `${x + 250}px`, top: `${y + 100}px`, width: "150px", height: "120px" } });
+        canvasHover(h, { x: 0, y: 300, width: 10, height: 10 });
+        expect(hoverMark(h).style.left).toBe(`${x + 250}px`);
+        // An answer for another frame is not this label's.
+        answer(h, { x: 0, y: 300, width: 200, height: 120 }, { frame: { index: 3, id: "dup" } });
+        expect(hoverMark(h).style.top).toBe(`${y + 100}px`);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("keeps the label's hover through the app's own pointer moves over it", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        h.host.dispatchEvent(Object.assign(new Event("pointermove"), { altKey: false, metaKey: false }));
+        expect(hoverMark(h).hidden).toBe(false);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("gives the canvas its hover back once the pointer leaves the label", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        fire(hit(h, 1), "pointerleave");
+        expect(posted(h).at(-1)).toMatchObject({ type: "hover-leave" });
+        expect(hoverMark(h).hidden).toBe(true);
+        expect(classes(h, 1)).not.toContain("hover");
+        canvasHover(h, { x: 0, y: 300, width: 10, height: 10 });
+        expect(hoverMark(h)).toMatchObject({ hidden: false, style: { top: `${h.controller.currentView().y + 300}px` } });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("draws no hover mark for a frame already selected", () => {
+      const h = harness();
+      try {
+        h.select(1, frameTarget("plans", 0, { x: 0, y: 100, width: 200, height: 120 }));
+        fire(hit(h, 0), "pointerenter");
+        answer(h, null);
+        expect(hoverMark(h).hidden).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("lights the label only for a hover the canvas names as that frame, whatever its box", () => {
+      const h = harness();
+      try {
+        // A nested frame or element filling the frame has its rect but is not the frame.
+        canvasHover(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(classes(h, 1)).not.toContain("hover");
+        // The frame itself, clipped.
+        canvasHover(h, { x: 250, y: 100, width: 120, height: 120 }, { frame: { index: 2, id: "dup" } });
+        expect(classes(h, 1)).toContain("hover");
+        canvasHover(h, { x: 250, y: 100, width: 120, height: 120 }, { frame: { index: 2, id: "other" } });
+        expect(classes(h, 1)).not.toContain("hover");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("lets go of the label once its frame's index names another frame", () => {
+      const h = harness();
+      try {
+        canvasHover(h, { x: 250, y: 100, width: 200, height: 120 }, { frame: { index: 2, id: "dup" } });
+        expect(classes(h, 1)).toContain("hover");
+        labelled(h, { frames: [FRAMES[0], FRAMES[1], { ...FRAMES[2], id: "moved" }, ...FRAMES.slice(3)] });
+        expect(classes(h, 1)).not.toContain("hover");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("ends with a reload and when its frame leaves the layout", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        h.controller.command("reload");
+        expect(hoverMark(h).hidden).toBe(true);
+        expect(classes(h, 1)).not.toContain("hover");
+        labelled(h);
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        labelled(h, { frames: [FRAMES[0]] });
+        expect(hoverMark(h).hidden).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("drag", () => {
+    function transfer() {
+      const data = new Map<string, string>();
+      return { get types() { return [...data.keys()]; }, setData: vi.fn((type: string, value: string) => { data.set(type, value); }), setDragImage: vi.fn(), effectAllowed: "", values: data };
+    }
+
+    it("carries the frame's chip once the native drag starts, with only Doan's marker on the transfer, leaving the selection and the board", () => {
+      const h = harness();
+      try {
+        const transform = h.board.style.transform;
+        h.current().contentWindow.postMessage.mockClear();
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        const data = transfer();
+        const start = fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: data });
+        expect(start.defaultPrevented).toBe(false);
+        expect(canvasDragging()).toBe(true);
+        expect(canvasDragOf({ types: data.types })).toEqual({ root: "/repo", path: h.row.path, frame: { frame: { id: "plans", title: "Plans" } } });
+        expect(data.types).toEqual([CANVAS_DRAG_TYPE]);
+        for (const secret of ["/repo", h.row.path, "plans", "Plans"]) expect(JSON.stringify([...data.values])).not.toContain(secret);
+        expect(picks(h)).toEqual([]);
+        expect(h.board.style.transform).toBe(transform);
+        expect(h.state().selection).toBeNull();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("presses on a release that no native drag took, however far it moved; a drag takes no press", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        click(h, 0, { clientX: 13, clientY: 13 });
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        click(h, 0, { clientX: 30, clientY: 10 });
+        expect(picks(h)).toHaveLength(2);
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: transfer() });
+        click(h, 0, { clientX: 30, clientY: 10 });
+        expect(picks(h)).toHaveLength(2);
+      } finally { h.controller.dispose(); }
+    });
+
+    describe("ends without touching an existing selection", () => {
+      const selected = () => {
+        const h = harness();
+        h.select(1);
+        h.current().contentWindow.postMessage.mockClear();
+        return h;
+      };
+      const unchanged = (h: H, view: unknown) => {
+        expect(h.state().selection).toMatchObject({ element: { doanId: "cta" } });
+        expect(posted(h).filter(message => message.type === "clear" || message.type === "select-parent" || message.type === "pick-frame")).toEqual([]);
+        expect(h.controller.currentView()).toEqual(view);
+      };
+
+      it("on a release over the empty board margin", () => {
+        const h = selected();
+        try {
+          const view = h.controller.currentView();
+          fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+          h.viewport.dispatchEvent(Object.assign(new Event("click", { bubbles: true }), { button: 0, ctrlKey: false, altKey: false }));
+          unchanged(h, view);
+          // The next press on the margin is its own and clears as before.
+          h.host.dispatchEvent(new Event("pointerdown"));
+          h.viewport.dispatchEvent(Object.assign(new Event("click", { bubbles: true }), { button: 0, ctrlKey: false, altKey: false }));
+          expect(posted(h)).toContainEqual(expect.objectContaining({ type: "clear" }));
+        } finally { h.controller.dispose(); }
+      });
+
+      it("on a release outside the board, and the board shield goes", () => {
+        const h = selected();
+        try {
+          const view = h.controller.currentView();
+          fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+          fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: transfer() });
+          h.host.dispatchEvent(new Event("dragend"));
+          fire(hit(h, 0), "dragend");
+          expect(canvasDragging()).toBe(false);
+          unchanged(h, view);
+        } finally { h.controller.dispose(); }
+      });
+
+      it("on Esc during the drag", () => {
+        const h = selected();
+        try {
+          const view = h.controller.currentView();
+          fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+          fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: transfer() });
+          const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" });
+          h.host.dispatchEvent(esc);
+          expect(esc.defaultPrevented).toBe(true);
+          fire(hit(h, 0), "dragend");
+          expect(canvasDragging()).toBe(false);
+          unchanged(h, view);
+          // After the drag, Esc steps the selection back again.
+          h.key("Escape");
+          expect(posted(h)).toContainEqual(expect.objectContaining({ type: "select-parent" }));
+        } finally { h.controller.dispose(); }
+      });
+    });
+
+    it("does not drag a frame without an id, nor during a pick", () => {
+      const h = harness();
+      try {
+        expect(fire(hit(h, 4), "dragstart", { dataTransfer: transfer() }).defaultPrevented).toBe(true);
+        h.controller.pick();
+        expect(fire(hit(h, 0), "dragstart", { dataTransfer: transfer() }).defaultPrevented).toBe(true);
+        expect(canvasDragging()).toBe(false);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  it.each([
+    ["Hand", (h: H) => h.controller.setTool("hand")],
+    ["a held Space", (h: H) => { h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "Space", key: " " })); }],
+    ["Capture area", (h: H) => { h.controller.startCapture(); }],
+  ])("takes no press, hover or drag under %s", (_name, enter) => {
+    const h = harness();
+    try {
+      enter(h);
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 0);
+      fire(hit(h, 0), "pointerenter");
+      expect(picks(h)).toEqual([]);
+      expect(h.markOf("hover")?.hidden ?? true).toBe(true);
+      expect(fire(hit(h, 0), "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } }).defaultPrevented).toBe(true);
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("across reloads and documents", () => {
+    // Counts writes to the properties a blink would come from.
+    function watch(h: H) {
+      const writes: string[] = [];
+      for (const element of [layer(h)!, ...hits(h), ...hits(h).flatMap(item => [item.children[0]!, ...item.children[0]!.children])]) {
+        for (const key of ["hidden", "className"]) {
+          let value = (element as unknown as Record<string, unknown>)[key];
+          Object.defineProperty(element, key, { configurable: true, get: () => value, set: (next: unknown) => { writes.push(key); value = next; } });
+        }
+        const style = element.style;
+        element.style = new Proxy(style, { set: (target, key, next: string) => { if (key === "display") writes.push("display"); target[key as string] = next; return true; } });
+      }
+      return writes;
+    }
+
+    it("stays as it was through repeated reloads, unmeasured layouts included, with no hidden, display or class writes", () => {
+      const h = harness();
+      try {
+        const writes = watch(h);
+        const placed = hits(h).map(item => ({ ...item.style }));
+        for (let i = 0; i < 3; i++) {
+          h.controller.command("reload");
+          labelled(h, { frames: FRAMES.map(frame => ({ ...frame, x: 0, y: 0, width: 0, height: 0 })) });
+          expect(hits(h).map(item => ({ ...item.style }))).toEqual(placed);
+          labelled(h);
+        }
+        expect(writes).toEqual([]);
+        expect(hits(h).map(item => ({ ...item.style }))).toEqual(placed);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("keeps the text up to date and the selection when only a title changes", () => {
+      const h = harness();
+      try {
+        click(h, 0);
+        h.select(picks(h).at(-1)!.seq as number, { target: { ...h.target, rect: { x: 0, y: 100, width: 200, height: 120 }, element: undefined, frame: { id: "plans", title: "Plans" }, frameIndex: 0 } });
+        labelled(h, { frames: [{ ...FRAMES[0], title: "Pricing" }, ...FRAMES.slice(1)] });
+        expect(text(h, 0)).toBe("1. Pricing");
+        expect(h.state().selection).not.toBeNull();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("clears on a layout without frames", () => {
+      const h = harness();
+      try {
+        labelled(h, { frames: [] });
+        expect(shown(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("presses and hovers again once the canvas replaces its own document at the same address", () => {
+      const h = harness();
+      try {
+        labelled(h, { document: "d2" });
+        h.current().contentWindow.postMessage.mockClear();
+        click(h, 0);
+        expect(picks(h)).toEqual([{ type: "pick-frame", index: 0, id: "plans", seq: 1 }]);
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(h.markOf("hover")?.hidden).toBe(false);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("goes with the canvas when another canvas opens, and draws nothing for an unlisted page or a failed load", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        h.controller.openCanvas("/repo", h.other);
+        expect(shown(h)).toEqual([]);
+        labelled(h, { href: h.other.url, frames: [FRAMES[2]] });
+        expect(shown(h)).toEqual([0]);
+        labelled(h, { href: "http://localhost/t/k/f/elsewhere.html" });
+        expect(h.state().unlisted).toBe(true);
+        expect(shown(h)).toEqual([]);
+        h.controller.command("reload");
+        vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+        expect(h.state().status).toBe("failed");
+        expect(shown(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("marked", () => {
+    const work = (frame: string, waiting = false) => ({ source: "terminal:claude:s1", key: "terminal:t1", frame, waiting });
+
+    it("takes the marker's look while its frame carries the working-frame marker, holding still while the conversation waits", () => {
+      const h = harness();
+      try {
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: work("plans"), keys: ["terminal:t1"] });
+        expect(classes(h, 0)).toContain("marked");
+        expect(classes(h, 0)).not.toContain("still");
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: work("plans", true), keys: ["terminal:t1"] });
+        expect(classes(h, 0)).toEqual(expect.arrayContaining(["marked", "still"]));
+        // A nested frame's marker marks no label.
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: work("summary"), keys: ["terminal:t1"] });
+        expect(hits(h).some((_item, at) => classes(h, at).includes("marked"))).toBe(false);
+        h.controller.setWork(null);
+        expect(classes(h, 0)).not.toContain("marked");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("lets go of a jump's mark once the frame's index names another frame", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        h.controller.selectFrame(2, "dup");
+        labelled(h);
+        expect(classes(h, 1)).toContain("marked");
+        labelled(h, { frames: [FRAMES[0], FRAMES[1], FRAMES[4], FRAMES[3], FRAMES[2], FRAMES[5], FRAMES[6]] });
+        expect(hits(h).some((_item, at) => classes(h, at).includes("marked"))).toBe(false);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("takes it for a located frame chip only when the frame is top-level, whatever its box", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        const locate = (id: string, rect: Record<string, number>) => {
+          h.controller.locate({ frame: { id } }, vi.fn());
+          const query = posted(h).filter(message => message.type === "anchors-query").at(-1) as { generation: number; request: number; targets: { id: string }[] };
+          h.receive({ type: "anchors", document: "d1", generation: query.generation, request: query.request, revision: 1, width: 600, selectionSeq: 0, selected: null,
+            results: [{ id: query.targets[0]!.id, candidates: { frame: ["n1"] } }], rects: [{ node: "n1", ...rect }] });
+        };
+        // The nested frame fills its parent's box: still not the parent.
+        locate("summary", { x: 0, y: 100, width: 200, height: 120 });
+        expect(h.markOf("jump-highlight")?.hidden).toBe(false);
+        expect(classes(h, 0)).not.toContain("marked");
+        // A clipped top-level frame.
+        locate("plans", { x: 0, y: 100, width: 120, height: 120 });
+        expect(classes(h, 0)).toContain("marked");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("takes it for the jump highlight's 1.2 seconds, and keeps the selected look apart", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        h.controller.selectFrame(2, "dup");
+        labelled(h);
+        expect(classes(h, 1)).toContain("marked");
+        vi.advanceTimersByTime(1200);
+        expect(classes(h, 1)).not.toContain("marked");
+      } finally { h.controller.dispose(); }
+    });
+  });
+});
+
+it("styles the frame label as the draft: caption-sm on the inset fill, accent hover, accent fill selected, the marker's gradient marked", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).toContain(".frame-labels { position: absolute; inset: 0; pointer-events: none; }");
+  expect(css).toMatch(/\.frame-label \{[^}]*display: flex;[^}]*align-items: center;[^}]*height: var\(--type-caption-sm-line-height\);[^}]*padding: 0 var\(--space-1\);[^}]*border-radius: var\(--radius-inline\);[^}]*background: var\(--surface-inset\);[^}]*color: var\(--text-subtle\);[^}]*font: var\(--type-weight-regular\) var\(--type-caption-sm-size\)\/var\(--type-caption-sm-line-height\) var\(--type-family\);[^}]*letter-spacing: var\(--type-caption-sm-letter-spacing\);[^}]*white-space: nowrap;/);
+  expect(css).toMatch(/\.frame-label-hit \{[^}]*position: absolute;[^}]*padding-bottom: var\(--space-1h\);[^}]*pointer-events: auto;/);
+  expect(css).toContain(".frame-label.hover { color: var(--text-accent); }");
+  expect(css).toContain(".frame-label.hover:not(.selected):not(.marked) { box-shadow: inset 0 0 0 1px var(--text-accent); }");
+  expect(css).toContain(".frame-label.selected { background: var(--affordance-accent); color: var(--text-on-accent); }");
+  // The viewer's parts (shell.css): only the name takes the ellipsis.
+  expect(css).toContain(".frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }");
+  expect(css).toContain(".frame-label-num { flex: none; white-space: pre; }");
+  expect(css).toContain(".frame-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
+  expect(css).not.toContain(".frame-label.playable {");
+  expect(css).toMatch(/\.frame-label\.marked \{ background: linear-gradient\(135deg, var\(--affordance-accent\) 0%, var\(--indigo-600\) 25%, var\(--affordance-accent\) 50%, var\(--indigo-600\) 75%, var\(--affordance-accent\) 100%\); background-size: 200% 200%; color: var\(--text-on-prominent\); box-shadow: none; animation: doan-work-travel 4\.8s linear infinite; \}/);
+  expect(css).toContain(".frame-label.marked.still { animation: none; }");
+  expect(css).toContain("@media (prefers-reduced-motion: reduce) { .frame-label.marked { animation: none; } }");
+  // The size bubble over the labels, the Option measurement over the bubble.
+  expect(css).toContain(".overlay .dims { z-index: 1; }");
+  expect(css).toMatch(/\.measure \{[^}]*z-index: 1;/);
+  // The Picker keeps its crosshair over a label.
+  expect(css).toContain(".area[data-picking] .frame-label-hit { cursor: crosshair; }");
 });

@@ -456,6 +456,16 @@ describe("parseCanvasMessage: hover", () => {
     }
   });
 
+  // The hovered node is a listed frame itself: its place in the layout's frames and its (clipped) id, for its label.
+  test("keeps a frame identity and rejects a malformed one", () => {
+    const frame = { index: 3, id: "dup" };
+    expect(parseCanvasMessage({ type: "hover", href: HREF, seq: 0, viewport: 150, rect, frame: { ...frame, extra: 1 } })).toEqual({ type: "hover", href: HREF, seq: 0, viewport: 150, rect, frame });
+    expect(parseCanvasMessage({ type: "hover", href: HREF, seq: 0, viewport: 150, rect: null, frame: { index: 0, id: "" } })).toMatchObject({ frame: { index: 0, id: "" } });
+    for (const bad of [{ index: -1, id: "a" }, { index: 1.5, id: "a" }, { index: 1000, id: "a" }, { index: 1, id: 2 }, { index: 1, id: "x".repeat(201) }, "f", null]) {
+      expect(parseCanvasMessage({ type: "hover", href: HREF, seq: 0, viewport: 150, rect, frame: bad }), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
   test("rejects an over-long href or a bad viewport", () => {
     expect(parseCanvasMessage({ type: "hover", href: `${HREF}?${"q".repeat(MAX_HREF)}`, seq: 0, viewport: 150, rect: null })).toBeNull();
     expect(parseCanvasMessage({ type: "hover", href: HREF, seq: 0, viewport: -1, rect: null })).toBeNull();

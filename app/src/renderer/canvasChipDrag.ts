@@ -3,16 +3,21 @@ import type { Anchor } from "../main/conversation/types";
 import type { CanvasChipComposer } from "./canvasChip";
 import { chipNode, type ChipInsert } from "./chipField";
 import type { ComposerFieldHandle } from "./ComposerParts";
+import { frameDrop, type FrameChipComposer } from "./frameLabels";
 
-// A sidebar canvas row dragged toward a composer. The transfer carries only this marker: Chromium shows no data during
-// dragover, and a drop on the canvas iframe must not hand the absolute root to the canvas's script (SECURITY.md 'Scope').
+// A sidebar canvas row or a board frame label dragged toward a composer. The transfer carries only this marker: Chromium
+// shows no data during dragover, and a drop on the canvas iframe must not hand the absolute root to the canvas's script
+// (SECURITY.md 'Scope').
 export const CANVAS_DRAG_TYPE = "application/x-doan-canvas-row";
 
 // judge: App's canvasChipTarget for this row against a composer, so a drop and the row menu give the same reason.
-export interface CanvasDrag { root: string; path: string; id: string; judge(composer: CanvasChipComposer): string | null }
+export interface CanvasRowDrag { root: string; path: string; id: string; judge(composer: CanvasChipComposer): string | null }
+// path: the canvas the label is on, whose conversation panel alone takes its chip (frameDrop).
+export interface FrameLabelDrag { root: string; path: string; frame: Anchor }
+export type CanvasDrag = CanvasRowDrag | FrameLabelDrag;
 export type ChipComposerPlace = "canvas" | "overview" | "home";
 // focus: the row menu's, once the menu has closed (a modal menu takes back focus moved while it is open).
-export interface ChipComposer extends CanvasChipComposer { insert(anchor: Anchor): ChipInsert; focus(): void }
+export interface ChipComposer extends FrameChipComposer { insert(anchor: Anchor): ChipInsert; focus(): void }
 
 let current: CanvasDrag | null = null;
 const listeners = new Set<() => void>();
@@ -42,7 +47,7 @@ export function beginCanvasDrag(drag: CanvasDrag, data: DataTransfer, doc?: Docu
   current = drag;
   data.setData(CANVAS_DRAG_TYPE, "");
   data.effectAllowed = "copy";
-  if (doc) setChipImage(doc, data, { canvas: { path: drag.path, id: drag.id } });
+  if (doc) setChipImage(doc, data, "frame" in drag ? drag.frame : { canvas: { path: drag.path, id: drag.id } });
   // Bubbling: the composer's own drop reads the drag before the window's listener ends it.
   if (typeof window !== "undefined") for (const type of ENDS) window.addEventListener(type, endCanvasDrag);
   notify();
@@ -61,11 +66,16 @@ export function canvasDragOf(data: Pick<DataTransfer, "types"> | null): CanvasDr
   return current ?? "foreign";
 }
 
-// refused null: nothing to say (a foreign drag).
-export function canvasDropDecision(data: Pick<DataTransfer, "types"> | null, composer: CanvasChipComposer | null): { anchor: Anchor } | { refused: string | null } | null {
+// refused null: nothing to say (a foreign drag, a frame label off its canvas's conversation panel). place: the
+// composer's, which a frame label's chip needs to be "canvas".
+export function canvasDropDecision(data: Pick<DataTransfer, "types"> | null, composer: FrameChipComposer | null, place: ChipComposerPlace | null = null): { anchor: Anchor } | { refused: string | null } | null {
   const drag = canvasDragOf(data);
   if (drag === null) return null;
   if (drag === "foreign" || composer === null) return { refused: null };
+  if ("frame" in drag) {
+    const decision = frameDrop({ root: drag.root, path: drag.path, anchor: drag.frame }, place ?? "noComposer", composer);
+    return "take" in decision ? { anchor: decision.take } : decision;
+  }
   const reason = drag.judge(composer);
   return reason === null ? { anchor: { canvas: { path: drag.path, id: drag.id } } } : { refused: reason };
 }
@@ -100,8 +110,9 @@ function setChipImage(doc: Document, data: DataTransfer, anchor: Anchor): void {
 
 // The composer's side of a canvas row drag: it registers with App while it takes canvas chips, takes a drop outside its
 // text at the caret (the field takes one on its text), and keeps the reason line while a refused drag is over it.
+// canvas: the canvas the composer's conversation writes, null where it writes none.
 export function useCanvasChipDrop(input: {
-  place: ChipComposerPlace | null; root: string | null;
+  place: ChipComposerPlace | null; root: string | null; canvas?: string | null;
   field: RefObject<ComposerFieldHandle | null>;
   takes(anchor: Anchor): string | null;
   onLimit(): void;
@@ -112,6 +123,7 @@ export function useCanvasChipDrop(input: {
   const depth = useRef(0);
   const [composer] = useState<ChipComposer>(() => ({
     get root() { return latest.current.root ?? ""; },
+    get canvas() { return latest.current.canvas ?? null; },
     canTake: anchor => latest.current.takes(anchor),
     insert: anchor => {
       const field = latest.current.field.current;
@@ -125,7 +137,7 @@ export function useCanvasChipDrop(input: {
   const { place, root } = input;
   useEffect(() => place && root ? registerChipComposer(place, composer) : undefined, [place, root, composer]);
   useEffect(() => onCanvasChips(() => { if (!canvasDragging()) { depth.current = 0; setRefusal(null); } }), []);
-  const decide = (data: Pick<DataTransfer, "types"> | null) => canvasDropDecision(data, latest.current.root ? composer : null);
+  const decide = (data: Pick<DataTransfer, "types"> | null) => canvasDropDecision(data, latest.current.root ? composer : null, latest.current.place);
   const onText = (event: DragEvent<HTMLElement>) => event.target instanceof Node && !!latest.current.field.current?.element()?.contains(event.target);
   const reasonOf = (decision: { anchor: Anchor } | { refused: string | null }) => "refused" in decision ? decision.refused : null;
   const handlers = {
