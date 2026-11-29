@@ -2163,6 +2163,49 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     } finally { await mouse.up(); }
   });
 
+  // The first pan step moves the board before its scroll event: a report arriving in between is a moving board's.
+  test("a Select drag that reaches the bottom edge and moves along it at once keeps panning", async () => {
+    const frame = await openEdge(edgeTall, 700);
+    const area = await boardArea(frame);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const x = iframe.x + 60;
+    const mouse = await selectFrom(frame, 60, { x, y: area.bottom - 1 });
+    try {
+      await mouse.move(x + 70, area.bottom - 1, { steps: 7 });
+      const after = await scrollTop(frame);
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(after + 100);
+    } finally { await mouse.up(); }
+  });
+
+  // The same, with the board's scroll events held back so every report arrives before them, and a report placed by the
+  // canvas a step late.
+  test("a late Select report while the board's scroll events have not come keeps the pan going", async () => {
+    const frame = await openEdge(edgeTall, 700);
+    type Report = { type: string; epoch: number; seq: number; x: number; y: number; sx: number; sy: number; id: number };
+    type Seen = Window & { report?: Report; seq?: number };
+    await frame.evaluate(() => {
+      const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+      addEventListener("message", event => {
+        if (event.source !== canvas.contentWindow || !Number.isSafeInteger(event.data?.seq)) return;
+        (window as Seen).seq = event.data.seq;
+        if (event.data.type === "inspect-pointer") (window as Seen).report = event.data;
+      });
+      // A scroll event passes the window's capture phase on its way to the board.
+      addEventListener("scroll", event => { if (event.target === document.getElementById("board")) event.stopImmediatePropagation(); }, true);
+    });
+    const area = await boardArea(frame);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const mouse = await selectFrom(frame, 60, { x: iframe.x + 60, y: area.bottom - 1 });
+    try {
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(30);
+      const { report, seq } = await frame.evaluate(() => ({ report: (window as Seen).report!, seq: (window as Seen).seq! }));
+      const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+      await canvasFrame.evaluate(message => { parent.postMessage(message, "*"); }, { ...report, seq: seq + 1e6, y: report.y - 30 });
+      const after = await scrollTop(frame);
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(after + 60);
+    } finally { await mouse.up(); }
+  });
+
   // At a browser page zoom one screen px is not one page px. The harness cannot zoom the page, so the canvas's reports
   // for a 150 % page stand in: their screen point moves 1.5 times their page point. A report from a still board is placed
   // by its canvas point; while the board moves, by the screen distance from the last still report, in page px.
@@ -2191,16 +2234,16 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       // The board has stood still longer than a report can be late.
       await frame.waitForTimeout(150);
       const start = await scrollTop(frame);
-      // 100 page px down, 20 px inside the edge, is 150 screen px.
-      await send(0, { y: report.y + 100, sy: report.sy + 150 });
+      // 116 page px down in 4 px moves, too short each to tell the ratio, to 3 px inside the edge: 174 screen px.
+      for (let n = 1; n <= 29; n++) await send(n, { y: report.y + 4 * n, sy: report.sy + 6 * n });
       await frame.waitForTimeout(150);
       expect(await settled(frame)).toBe(true);
       expect(await scrollTop(frame)).toBe(start);
-      // The edge's last px.
-      await send(1, { y: report.y + 119, sy: report.sy + 178.5 });
+      // The edge's last px, 3 page px further.
+      await send(30, { y: report.y + 119, sy: report.sy + 178.5 });
       await expect.poll(() => scrollTop(frame)).toBeGreaterThan(start + 40);
       // Along the edge while the board moves: 60 screen px is 40 page px; the canvas point is stale.
-      await send(2, { sx: report.sx + 60, sy: report.sy + 178.5 });
+      await send(31, { sx: report.sx + 60, sy: report.sy + 178.5 });
       await expect.poll(async () => Math.round((await canvasFrame.evaluate(() => (window as Edges).edge))?.x ?? 0)).toBe(Math.round(report.x + 40));
     } finally { await mouse.up(); }
   });
