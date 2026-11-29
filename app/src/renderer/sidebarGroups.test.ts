@@ -241,3 +241,28 @@ describe("foldersToOpen", () => {
     expect(foldersToOpen({ root: "/a", path: ".doan/ds/inputs/button.html" }, { root: "/a", path: ".doan/ds/controls/button.html" })).toEqual({ group: "ds", folders: [".doan/ds/controls"] });
   });
 });
+
+// Sort (canvas-sort): each level takes its folder's effective order; the group directory decides the top level.
+describe("folder sort orders", () => {
+  const at = (path: string, mtimeMs: number): CanvasRow => ({ path, url: path, mtimeMs });
+  const tree = [at(".doan/ds/b.html", 9), at(".doan/ds/a.html", 1), at(".doan/ds/inputs/z.html", 8), at(".doan/ds/inputs/y.html", 2), at(".doan/ds/inputs/deep/q.html", 7), at(".doan/ds/inputs/deep/p.html", 3)];
+  const names = (nodes: readonly SidebarNode[]): unknown[] => nodes.map(node => "kind" in node ? [node.name, names(node.children)] : node.path.split("/").at(-1));
+  const ds = (sort?: Record<string, "name" | "edited">) => names(sidebarGroups(tree, undefined, [], sort)[0]!.nodes);
+
+  it("orders every level by last edited with no saved order", () => {
+    expect(ds()).toEqual(["b.html", ["inputs", ["z.html", ["deep", ["q.html", "p.html"]], "y.html"]], "a.html"]);
+  });
+  it("orders every folder by name when only the group is set to name", () => {
+    expect(ds({ ".doan/ds": "name" })).toEqual(["a.html", "b.html", ["inputs", [["deep", ["p.html", "q.html"]], "y.html", "z.html"]]]);
+  });
+  it("orders only below a middle folder set to last edited by last edited", () => {
+    expect(ds({ ".doan/ds": "name", ".doan/ds/inputs": "edited" })).toEqual(["a.html", "b.html", ["inputs", ["z.html", ["deep", ["q.html", "p.html"]], "y.html"]]]);
+  });
+  it("orders the other group by its own saved order", () => {
+    const groups = sidebarGroups([at(".doan/canvases/b.html", 2), at(".doan/canvases/a.html", 1), at(".doan/ds/d.html", 1), at(".doan/ds/c.html", 2)], undefined, [], { ".doan/canvases": "name" });
+    expect(groups.map(group => names(group.nodes))).toEqual([["c.html", "d.html"], ["a.html", "b.html"]]);
+  });
+  it("takes the saved orders in folderTree too", () => {
+    expect(names(folderTree(tree.filter(item => item.path.startsWith(".doan/ds/inputs/")), [], { ".doan/ds/inputs/deep": "name" }))).toEqual(["z.html", ["deep", ["p.html", "q.html"]], "y.html"]);
+  });
+});

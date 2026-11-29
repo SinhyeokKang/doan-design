@@ -283,3 +283,55 @@ test("a folder closed before the read stays closed over the stored value and the
   expect([...sidebar().projects[key]!.folders!].sort()).toEqual([".doan/ds/feedback", ".doan/ds/inputs/deep"]);
   expect([...saved()!.shellProjects![key]!.folders!].sort()).toEqual([".doan/ds/feedback", ".doan/ds/inputs/deep"]);
 });
+
+// Sort (canvas-sort): a project's sort orders are kept wherever App rebuilds the project by hand.
+const SORT = { ".doan/ds": "name", ".doan/ds/inputs": "edited" } as const;
+type Sorted = { projects: Record<string, { sort?: Record<string, string>; selectedRoot?: string }>; worktree(root: string): void };
+const sorted = () => sidebar() as unknown as Sorted;
+async function startSorted(project: Record<string, unknown> = {}, state: Record<string, unknown> = { screen: "home" }) {
+  render();
+  folders([worktreeA(), worktreeB()]);
+  readUiState({ expanded: {}, lastByRoot: {}, ...state, shellProjects: { "/w/a/.git": { roots: ["/w/a", "/w/b"], expanded: true, sort: SORT, ...project } } });
+  await Promise.resolve(); await Promise.resolve(); render();
+}
+
+test("a restart restores a project's sort orders", async () => {
+  await startSorted();
+  expect(sorted().projects["/w/a/.git"]?.sort).toEqual(SORT);
+});
+
+test("choosing another worktree keeps the project's sort orders", async () => {
+  await startSorted();
+  sorted().worktree("/w/b"); render();
+  expect(sorted().projects["/w/a/.git"]?.selectedRoot).toBe("/w/b");
+  expect(sorted().projects["/w/a/.git"]?.sort).toEqual(SORT);
+  expect((saved()?.shellProjects?.["/w/a/.git"] as { sort?: unknown } | undefined)?.sort).toEqual(SORT);
+});
+
+test("matching the selection to the loaded worktree keeps the project's sort orders", async () => {
+  await startSorted({ selectedRoot: "/w/b" }, { screen: "workspace", root: "/w/a" });
+  expect(sorted().projects["/w/a/.git"]?.selectedRoot).toBe("/w/a");
+  expect(sorted().projects["/w/a/.git"]?.sort).toEqual(SORT);
+});
+
+test("a folder's sort order is forgotten once the folder left every worktree; the group's stays", async () => {
+  await startSorted();
+  folders([worktreeA(), worktreeB([], { unreadableFolder: true } as Partial<FolderEntry>)]);
+  expect(sorted().projects["/w/a/.git"]?.sort).toEqual(SORT);
+  folders([worktreeA(), worktreeB([])]);
+  expect(sorted().projects["/w/a/.git"]?.sort).toEqual({ ".doan/ds": "name" });
+});
+
+test("a sort order chosen or cleared before the read keeps the person's value for that key only", async () => {
+  const { mergeShellProjects } = await import("./App");
+  const read = { p: { roots: ["/w/a"], expanded: true, sort: { ".doan/ds": "name", ".doan/canvases": "name", ".doan/ds/inputs": "edited" } as const } };
+  const untouched = { fold: new Set<string>(), groups: new Map(), folders: new Map() };
+  // Chosen: the person's value for `.doan/ds/x`; cleared: `.doan/canvases` stays cleared; the rest is the read's.
+  const current = { p: { roots: ["/w/a"], expanded: true, sort: { ".doan/ds/x": "name", ".doan/ds/inputs": "name" } as const } };
+  const touched = { ...untouched, sort: new Map([["p", new Set([".doan/ds/x", ".doan/canvases"])]]) };
+  expect(mergeShellProjects(read, current, touched).p?.sort).toEqual({ ".doan/ds": "name", ".doan/ds/inputs": "edited", ".doan/ds/x": "name" });
+  // Nothing touched: the read's orders as they were.
+  expect(mergeShellProjects(read, current, { ...untouched, sort: new Map() }).p?.sort).toEqual(read.p.sort);
+  // Every key cleared: no field.
+  expect(mergeShellProjects({ p: { roots: ["/w/a"], expanded: true, sort: { ".doan/ds": "name" } } }, { p: { roots: ["/w/a"], expanded: true } }, { ...untouched, sort: new Map([["p", new Set([".doan/ds"])]]) }).p).not.toHaveProperty("sort");
+});
