@@ -1,5 +1,5 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { PreferencesSnapshot } from "../main/preferences";
 
@@ -90,7 +90,7 @@ function reset() {
   doan = {
     onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), readConversation: vi.fn(async () => ({ error: "not_found" })), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
-    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
@@ -496,4 +496,113 @@ test("a modal or another page over the canvas locks it", async () => {
   expect(boardMenu()?.locked).toBe(false);
   listeners.openSettingsPage!({} as never); render();
   expect(boardMenu()?.locked).toBe(true);
+});
+
+// The board menu's exports: main's save panel and run (BB's board IPC), the canvas Export's toasts with the name kept
+// at the ask, and "Exporting" on the item from main's running event to the reply.
+describe("board exports", () => {
+  const FRAME_SELECTION = { tag: "section", frame: { id: "cart", title: "Cart" }, frameIndex: 0, path: [{ label: "cart", selector: '[data-doan-frame="cart"]' }] };
+  const MARKED = { ...LAYOUT, frames: [{ id: "cart", x: 0, y: 0, width: 10, height: 10, prototype: "390x844" }] };
+  const pending = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; };
+  const reasons = () => Object.fromEntries(boardMenu()!.items.flat().map(item => [item.id, item.reason]));
+  const lastToast = () => harness.toast.show.mock.lastCall as unknown[] | undefined;
+  const setup = async (selection: unknown = SELECTION, layout: unknown = LAYOUT) => {
+    await bubbleWithComposer();
+    doan.revealExport = vi.fn(async () => {});
+    canvas({ selection, layout });
+    boardMenuHook().open({ x: 300, y: 200 }); render();
+  };
+
+  test("Export as WebP… asks main with the selection's anchor and tag, and its result toasts under the name kept at the ask", async () => {
+    await setup();
+    const reply = pending<unknown>();
+    doan.exportWebp = vi.fn(() => reply.promise);
+    expect(boardMenu()!.choose("webp")).toBeUndefined();
+    expect(doan.exportWebp).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", path: rowA.path, anchor: { doanId: "pay", selector: '[data-doan-id="pay"]' }, tag: "button" });
+    // The selection moves on while the save panel is open; the toast still names what was exported.
+    canvas({ selection: FRAME_SELECTION });
+    reply.resolve({ kind: "exported", reveal: "r-9" });
+    await flushAll();
+    expect(lastToast()?.slice(0, 2)).toEqual(["Exported “pay”.", "Show in Finder"]);
+    (lastToast()![2] as () => void)();
+    expect(doan.revealExport).toHaveBeenCalledExactlyOnceWith("r-9");
+  });
+
+  test("a failed or refused export toasts its reason; a cancelled panel and a broken channel do as the canvas Export does", async () => {
+    await setup();
+    for (const [reply, text] of [
+      [{ kind: "failed", reason: "notFound" }, "Couldn’t export “pay”. It isn’t there when the canvas file first opens, as after a click that shows it. Export the frame that holds it, or ask your agent to show it without a click."],
+      [{ kind: "failed", reason: "busy" }, "Couldn’t export “pay”. Another export is running. Try again when it ends."],
+    ] as const) {
+      doan.exportWebp = vi.fn(async () => reply);
+      boardMenu()!.choose("webp");
+      await flushAll();
+      expect(lastToast()).toEqual([text]);
+    }
+    harness.toast.show.mockClear();
+    doan.exportWebp = vi.fn(async () => ({ kind: "cancelled" }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(harness.toast.show).not.toHaveBeenCalled();
+    doan.exportWebp = vi.fn(async () => { throw new Error("ipc"); });
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(lastToast()).toEqual(["Couldn’t export “pay”. Try again."]);
+  });
+
+  test("the item reads Exporting from main's running event until the reply, for that canvas and kind only", async () => {
+    await setup(FRAME_SELECTION, MARKED);
+    const reply = pending<unknown>();
+    doan.exportWebp = vi.fn(() => reply.promise);
+    boardMenu()!.choose("webp");
+    expect(reasons()).toMatchObject({ webp: null, prototype: null });
+    listeners.boardExportRunning!({ root: "/w/b", path: rowA.path, kind: "webp" } as never); render();
+    expect(reasons().webp).toBeNull();
+    listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp" } as never); render();
+    expect(reasons()).toMatchObject({ webp: "Exporting", prototype: null });
+    reply.resolve({ kind: "exported", reveal: "r-1" });
+    await flushAll();
+    expect(reasons()).toMatchObject({ webp: null, prototype: null });
+  });
+
+  test("a refusal because one already runs leaves that one's Exporting", async () => {
+    await setup();
+    doan.exportWebp = vi.fn(() => new Promise(() => {}));
+    boardMenu()!.choose("webp");
+    listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp" } as never); render();
+    doan.exportWebp = vi.fn(async () => ({ kind: "refused", reason: "exporting" }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(reasons().webp).toBe("Exporting");
+  });
+
+  test("Export prototype… asks main for the frame and toasts as the prototype window's Export", async () => {
+    await setup(FRAME_SELECTION, MARKED);
+    const reply = pending<unknown>();
+    doan.exportBoardPrototype = vi.fn(() => reply.promise);
+    expect(boardMenu()!.choose("prototype")).toBeUndefined();
+    expect(doan.exportBoardPrototype).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", path: rowA.path, frame: "cart" });
+    listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "prototype" } as never); render();
+    expect(reasons()).toMatchObject({ webp: null, prototype: "Exporting" });
+    canvas({ selection: SELECTION });
+    reply.resolve({ kind: "exported", external: 0, reveal: "p-1" });
+    await flushAll();
+    expect(lastToast()?.slice(0, 2)).toEqual(["Exported “Cart”. The file also contains the rest of the canvas.", "Show in Finder"]);
+    (lastToast()![2] as () => void)();
+    expect(doan.revealExport).toHaveBeenCalledExactlyOnceWith("p-1");
+  });
+
+  test("a run past a second shows the canvas Export's progress toast under the kept name", async () => {
+    vi.useFakeTimers();
+    try {
+      await setup();
+      doan.exportWebp = vi.fn(() => new Promise(() => {}));
+      boardMenu()!.choose("webp");
+      canvas({ selection: FRAME_SELECTION });
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp" } as never); render();
+      harness.toast.show.mockClear();
+      vi.advanceTimersByTime(1000);
+      expect(lastToast()).toEqual(["Exporting “pay”"]);
+    } finally { vi.useRealTimers(); }
+  });
 });
