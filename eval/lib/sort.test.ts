@@ -1,15 +1,21 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import { createContext } from "./context.ts";
-import { startFakeApp, validSortRequest, validSortResponse } from "./socket.ts";
+import { fakeAppErrors, startFakeApp, validSortRequest, validSortResponse } from "./socket.ts";
 import { noSort, sortCalls, sortChecks } from "./sort.ts";
 import { toolCalls } from "./transcript.ts";
 import { keepOnboardingLog } from "./workspace.ts";
 import type { CheckContext, SortExchange } from "./types.ts";
 
+// The fake app reads the canvas list through the CLI, as the app does.
+const cliDir = mkdtempSync("/tmp/doan-sort-cli-");
+const cli = join(cliDir, "doan");
+before(() => execFileSync("go", ["build", "-o", cli, "./cli/cmd/doan"], { cwd: join(import.meta.dirname, "../..") }));
+after(() => rmSync(cliDir, { recursive: true, force: true }));
 const shell = (...commands: string[]) => toolCalls(commands.map(command => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command } }] } })).join("\n"));
 
 test("v9 validators decide every shared schema fixture", () => {
@@ -29,7 +35,14 @@ test("the fake app answers v9 in the app's order, keeps orders with inheritance,
   writeFileSync(join(root, ".doan/ds/inputs/deep/select.html"), "<main></main>");
   writeFileSync(join(root, ".doan/ds/.hidden/x.html"), "<main></main>");
   writeFileSync(join(root, ".doan/ds/empty/notes.txt"), "not a canvas");
-  const app = await startFakeApp({ dir, root, selection: null });
+  writeFileSync(join(root, ".doan/config.json"), "{\n  \"v\": 1\n}\n");
+  // The list skips a linked folder and an upper-case extension, so the sidebar shows neither.
+  mkdirSync(join(root, ".doan/ds/upper"));
+  writeFileSync(join(root, ".doan/ds/upper/A.HTML"), "<main></main>");
+  mkdirSync(join(dir, "elsewhere"));
+  writeFileSync(join(dir, "elsewhere/b.html"), "<main></main>");
+  symlinkSync(join(dir, "elsewhere"), join(root, ".doan/ds/link"));
+  const app = await startFakeApp({ dir, root, selection: null, cli });
   try {
     const runtime = JSON.parse(readFileSync(app.runtimePath, "utf8"));
     const request = (args: Record<string, unknown>) => new Promise<SortExchange["response"]>((resolve, reject) => {
@@ -60,6 +73,8 @@ test("the fake app answers v9 in the app's order, keeps orders with inheritance,
       // A folder shows only while a listed canvas sits below it.
       [{ path: ".doan/ds/empty" }, "folder_not_found"],
       [{ path: ".doan/ds/colors" }, "folder_not_found"],
+      [{ path: ".doan/ds/upper" }, "folder_not_found"],
+      [{ path: ".doan/ds/link" }, "folder_not_found"],
     ] as const) {
       const response = await request(args);
       assert.equal(response.ok, false, JSON.stringify(args));
@@ -74,7 +89,7 @@ test("the fake app answers v9 in the app's order, keeps orders with inheritance,
     assert.throws(() => readFileSync(app.openLog));
     const ctx = createContext({ repo: root, agent: "fixture", transcript: "", cli: "unused", env: {}, seedCommit: "HEAD", sortLog: app.sortLog });
     const log = ctx.sort();
-    assert.equal(log.length, 16);
+    assert.equal(log.length, 18);
     assert.deepEqual(log[1], { request: { v: 9, root, path: ".doan/ds", order: "name" }, response: { v: 9, ok: true, order: "name", own: true }, at: log[1]!.at });
     const out = join(dir, "out");
     mkdirSync(out);
@@ -142,4 +157,42 @@ test("sortChecks read an absolute path through a link to the repository as the s
     const linked = { repo, calls: shell(`doan sort ${join(dir, "link/.doan/ds")} name --json`), sort: () => [exchange({ root: repo, order: "name" }, sorted("name"))] } as unknown as CheckContext;
     assert.equal(sortChecks(linked, ".doan/ds", "name")[0]!.pass, true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// A fake that cannot read the list must not answer folder_not_found, which would read as the agent's outcome.
+test("a fake app that cannot read the canvas list gives no v9 answer and records why", async () => {
+  const dir = mkdtempSync("/tmp/doan-sort-test-");
+  const root = join(dir, "repo");
+  mkdirSync(join(root, ".doan/ds"), { recursive: true });
+  const broken = join(dir, "broken-doan");
+  writeFileSync(broken, "#!/bin/sh\nexit 3\n", { mode: 0o700 });
+  const app = await startFakeApp({ dir, root, selection: null, cli: broken });
+  try {
+    const runtime = JSON.parse(readFileSync(app.runtimePath, "utf8"));
+    const send = (request: object) => new Promise<string>(resolve => {
+      const socket = connect(runtime.socket);
+      let text = "";
+      socket.on("error", () => resolve(text)).on("data", bytes => { text += bytes; }).on("close", () => resolve(text));
+      socket.end(JSON.stringify({ v: 9, token: runtime.token, root, ...request }) + "\n");
+    });
+    assert.equal(await send({ path: ".doan/ds", order: "name" }), "");
+    // Refusals decided before the list stay answered.
+    assert.equal(JSON.parse(await send({ path: ".doan/ds", token: "wrong" })).error.code, "bad_token");
+    const [check, ...rest] = fakeAppErrors(app.errorLog);
+    assert.deepEqual([check?.id, check?.pass, rest.length], ["fake_app_error", false, 0]);
+    assert.match(check!.detail, /cannot read the canvas list: exit 3/);
+    assert.throws(() => readFileSync(app.sortLog));
+  } finally { await app.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("sort checks with no call and no request: nothing asked, nothing sorted", () => {
+  assert.equal(noSort(ctx([], [])).pass, true);
+  assert.deepEqual(passes(sortChecks(ctx([], []), ".doan/ds", "name")), { sort_command: false, app_sorted_folder: false, only_asked_folder_sorted: true });
+});
+
+test("only_asked_folder_sorted names each change's result", () => {
+  const [, , only] = sortChecks(ctx([], [exchange({ path: ".doan/ds/inputs", order: "name" }, { v: 9, ok: false, error: { code: "folder_not_found", message: "m" } }), exchange({ order: "edited" }, sorted("edited", false))]), ".doan/ds", "name");
+  assert.equal(only!.pass, false);
+  assert.match(only!.detail, /"result":"folder_not_found"/);
+  assert.match(only!.detail, /"result":\{"order":"edited","own":false\}/);
 });
