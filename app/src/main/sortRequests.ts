@@ -1,10 +1,8 @@
 import type { SortErrorCode, SortOrder, SortRequest, SortResponse } from "../formats/types";
 import { OPEN_ANSWER_TIMEOUT_MS, openBlockedMessage, type OpenBlock } from "./deepLinks";
 
-// `doan sort` once schema, token and registered root passed (app-socket v9). Main judges readiness and the folder; the
-// renderer applies or reads the order on the sidebar menu's own path, since main writing ui-state would be overwritten
-// by the renderer's next save. Past `expires` the renderer changes nothing and main drops a late answer, so a CLI told
-// busy never sees the sidebar change afterwards.
+// The renderer applies the order on the sidebar menu's path: ui-state main wrote would be overwritten by its next save.
+// Past `expires` the renderer changes nothing and main drops a late answer, so a CLI told busy never sees a change.
 export interface SortAsk { id: string; root: string; path: string; order?: SortOrder; expires: number }
 // starting: the renderer has not read ui-state yet, so neither a read nor "same as the parent clears it" can be judged.
 export type SortBlock = "starting" | OpenBlock;
