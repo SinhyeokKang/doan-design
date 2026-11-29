@@ -1,0 +1,59 @@
+# chain-261129-2 — canvas-folders → canvas-sort → board-context-menu
+
+## 규칙
+
+- [chain 스킬](../../../.agents/skills/chain/SKILL.md)과 AGENTS.md 'Workflow'의 Chains를 따른다.
+
+## 순서
+
+세 링크는 직렬이다. 앞 링크가 만든 것을 뒤 링크가 쓰고, 같은 파일을 고친다.
+
+1. **canvas-folders** (GitHub #424) — [spec](../canvas-folders/spec.md) · [design](../canvas-folders/design.md) · [tasks](../canvas-folders/tasks.md)
+   - `/feature-review` 반영됨(e6d0ed3f1). 드래프트 `.doan/canvases/canvas-folders.html` 확정(9b9657991, design '드래프트에서 정한 것'). tasks T1은 끝났다.
+   - 순서 이유: canvas-sort가 폴더 행(`folderTree`), 순서 함수(`sortedCanvases`), ui-state의 폴더 저장값 위에 정렬을 얹는다. 경로 규칙(하위 폴더 캔버스)을 board-context-menu의 `doan export --webp`도 쓴다.
+2. **canvas-sort** (GitHub #433) — [spec](../canvas-sort/spec.md) · [design](../canvas-sort/design.md) · [tasks](../canvas-sort/tasks.md)
+   - `/feature-review` 반영됨(20c31f863, CLI 부분 4633338fb). 드래프트 `.doan/canvases/canvas-sort.html` 확정(930ba404d). tasks T1은 끝났다.
+   - 순서 이유: canvas-folders의 폴더 행 위에 메뉴와 정렬을 얹는다. 앱 공통 컨텍스트 메뉴 부품과 app-socket v9를 만든다. board-context-menu가 그 부품을 쓰고 그다음 소켓 번호를 쓴다.
+3. **board-context-menu** — [spec](../board-context-menu/spec.md) · [design](../board-context-menu/design.md) · [tasks](../board-context-menu/tasks.md)
+   - `/feature-review` 반영됨(202d366dc). 드래프트 `.doan/canvases/board-context-menu.html` 확정(8b9a17406). tasks T2(드래프트)는 끝났고 T1(PoC)이 남았다.
+   - 순서 이유: canvas-sort의 공통 컨텍스트 메뉴 부품과 v9 다음 app-socket 번호(`render`)를 쓴다.
+   - 시작 조건(이 체인 밖): chain-261129-1의 링크 2(canvas-text-edge-pan)가 머지됐다. 둘 다 `app/src/renderer/CanvasController.ts`와 내보낸 viewer를 바꾼다.
+
+## 시작 점검
+
+- 세 링크 모두 리뷰와 드래프트 확정이 끝났다. 문서에 남은 사용자 결정은 없다.
+- 링크 1의 시작: chain-261129-1의 링크 2(canvas-text-edge-pan)와 코드 파일이 겹치지 않는다(canvas-folders는 사이드바·CLI 경로 규칙·app-socket 스키마, edge-pan은 `CanvasController.ts`·`edgePan.ts`·viewer). 사용자가 체인 시작을 지시하면 그 머지를 기다리지 않고 시작할 수 있다. 공유 문서(PRODUCT, ARCHITECTURE, BACKLOG, DESIGN) 충돌은 뒤 PR이 `origin/develop`을 받아 푼다.
+- 가이드 출력 예산: develop 기준 `doan skill --json`이 21,830 B, 예산(`skillOutputBudget`) 22,000 B다. 세 링크가 모두 가이드에 문장을 더하므로, 각 링크는 더하는 만큼 다른 문장을 줄이고 가이드 계약 테스트를 지킨다. 뒤 링크는 앞 링크 머지 뒤 크기를 다시 잰다.
+- `/agent-eval`: 세 링크 모두 필요하다(가이드와 CLI 출력이 바뀐다). 각 링크의 tasks에 시나리오가 있다.
+- 링크 3의 T1 PoC에서 새 의존성(WebP 인코더 등)이 필요해지면 컨덕터가 멈추고 사용자에게 묻는다.
+- 실기 확인의 네이티브 마우스·키 구간(우클릭, Ctrl-클릭, 끌기)은 짧게 하고, 막히면 건너뛰지 않고 사용자에게 넘긴다.
+- provider 로그인은 필요 없다.
+- 시작 승인은 아직 없다. 사용자가 시작을 지시하면 `인계 기록`에 적고 링크 1부터 시작한다. 승인 뒤 컨덕터는 일상적인 판단을 스스로 내리고, 새 제품·범위 결정이나 실제 사용자 상태를 건드리는 결정만 묻는다.
+
+## 상시 권한
+
+- lead는 각 링크의 PR을 리뷰와 gate 통과 뒤 링크 순서대로 develop에 머지하고, 다음 링크의 시작 조건이 차면 사용자에게 다시 묻지 않고 시작한다.
+- 컨덕터 runtime은 Claude Code다(lead와 같은 계열).
+- 모델 계열 넘기(사용자 허락, 범위: 세 링크 모두): 컨덕터는 워커와 리뷰 워커에 Codex 모델을 쓸 수 있다(effort 상한 `high`, `/orchestrate` §0). 컨덕터는 링크 시작과 배치를 나눌 때 Codex의 남은 사용량을 확인하고, 각 링크의 `orch.md`에 실제로 쓴 범위를 적는다.
+
+## 진행 규칙
+
+- [chain 스킬 §3](../../../.agents/skills/chain/SKILL.md#3-running-the-links).
+
+## 운영 메모
+
+- 컨덕터는 워커를 기다리는 동안 터미널이 자주 쉰다. lead의 감시는 PR이 열릴 때 깨운다.
+- 기계 부하가 높으면 타이밍에 민감한 단위 테스트(`quickOpen.test.ts`, `usageRead.test.ts`, `editLines.test.ts`)가 전체 실행에서만 실패할 수 있다. 따로 다시 돌려 확인한다(chain-261129-1 링크 1의 관찰).
+- GitHub 이슈 #424, #433은 상태가 In progress다. 각 링크 PR 본문에 `Closes #424`, `Closes #433`을 넣는다.
+
+## 링크 상태
+
+| 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
+|---|---|---|---|---|
+| canvas-folders | — | — | — | 대기 |
+| canvas-sort | — | — | — | 대기 |
+| board-context-menu | — | — | — | 대기 |
+
+## 인계 기록
+
+- 2026-11-29 lead: chain 파일을 미리 썼다. 사용자가 "체인 문서만 미리 써놓자. Codex 허가"라고 해서, 세 링크 모두 Codex 워커 사용을 허락으로 적었다. 시작은 사용자가 지시할 때다.
