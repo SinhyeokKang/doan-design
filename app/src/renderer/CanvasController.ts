@@ -2228,10 +2228,12 @@ export class CanvasController {
     if (this.state.picking || this.state.capturing) return;
     if (this.tool === "hand" && this.drag?.mode !== "text" && this.textTrust === "none" && this.textCheck === null) return;
     this.personActive(false);
-    if (this.textTrust === "dragging") { this.applyText(message); return; }
+    // What the cursor check believed was one press; another, such as one after a drag the app ended, needs its own.
+    const samePress = message.press === this.textPress;
+    if (this.textTrust === "dragging" && samePress) { this.applyText(message); return; }
     // The canvas cleared it (its next press, or a drag back to its start).
     if (!message.dragging && message.rects.length === 0) { this.resetText(); return; }
-    if (this.textTrust === "held" && !message.dragging && message.text === undefined) { this.applyText(message); return; }
+    if (this.textTrust === "held" && samePress && !message.dragging && message.text === undefined) { this.applyText(message); return; }
     this.checkText(message);
   }
 
