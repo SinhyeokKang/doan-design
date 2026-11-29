@@ -431,7 +431,7 @@ function renderTargetFound(cli: string, root: string, path: string, kind: "eleme
   const code = isObj(reply) && isObj(reply.error) ? reply.error.code : undefined;
   if (code === "app_not_running") return true;
   if (code === `${kind}_not_found`) return false;
-  throw new Error(`the eval fake app cannot check the render target: ${String(code)} (exit ${result.status}): ${result.error?.message ?? ""} ${result.stderr ?? ""}`);
+  throw new Error(`the eval fake app cannot check the render target: ${String(code)} (exit ${result.status}): ${result.error?.message ?? ""} ${result.stderr}`);
 }
 
 function renderApp(o: FakeAppOptions, token: string, runtime: string) {
