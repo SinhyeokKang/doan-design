@@ -43,9 +43,10 @@
 
 | 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
 |---|---|---|---|---|
-| canvas-frame-label | — | — | — | 대기 |
+| canvas-frame-label | 컨덕터 Claude · `canvas-frame-label-orch`(`feat/canvas-frame-label`) | 2026-11-29, 376802e2d | — | 진행 |
 | canvas-text-edge-pan | — | — | — | 대기 |
 
 ## 인계 기록
 
 - 2026-11-29 lead: chain 파일을 썼다. 사용자가 `/release 0.1.33` 호출에서 "공증단계 시작되고 백 머지 끝나면 두 feat 체인문서로 묶고 시작", "체인 링크 두개 모두 Codex 워커 허가"라고 했다. 이를 시작 승인과 두 링크의 Codex 사용 허락으로 기록한다.
+- 2026-11-29 lead: 사용자가 "바로 체인 시작해"라고 해서 공증 단계를 기다리지 않고 링크 1(canvas-frame-label) 컨덕터를 시작했다(376802e2d 기준).
