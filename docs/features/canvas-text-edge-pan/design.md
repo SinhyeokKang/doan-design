@@ -34,6 +34,42 @@
 - 창 밖 확인은 Playwright CDP 마우스로 OS capture를 재현하지 못하므로 네이티브 마우스(computer-use)로 하고, 창을 앞으로 가져온 단계를 보고에 적는다.
 - 결과(고른 위치 출처, 측정값)를 이 문서 'PoC 결과'에 적는다.
 
+## PoC 결과
+
+2026-11-29, 격리된 실제 앱(이 브랜치의 빌드)과 내보낸 viewer에서 확인했다. 원자료는 `.scratch/canvas-text-edge-pan/`(`results.md`)에 있다. 네이티브 입력은 HID 단계에 CGEvent를 보내는 작은 Swift 도구로 했다. `orca computer drag`는 누르기·이동·놓기를 한 번에 끝내서 멈춰 있기, 창 밖에서 기다리기, 드래그 중 ⌘Tab을 할 수 없었다.
+
+**design과 어긋나는 결과는 없다.** `pointer:get`은 쓸 수 있고, iframe은 창 밖에서도 pointermove와 pointerup을 받는다. 다만 아래 다섯 가지는 구현과 T5에 영향을 준다.
+
+- **Select 드래그는 ⌘Tab 뒤에도 캔버스에서 계속 늘어난다.** 캔버스는 blur도 lostpointercapture도 받지 않고, 다른 앱이 앞에 있는 동안에도 capture로 pointermove를 받아 범위를 늘린다(실제 놓기에서야 끝난다). 'Select 드래그의 blur 종료'에 적은 끝내는 명령이 꼭 필요하고, 그 명령 뒤에 오는 dragging 범위는 앱이 받지 않아야 한다.
+- **Playwright의 기본 포커스 에뮬레이션은 blur를 숨긴다.** 켜진 상태에서는 ⌘Tab에도 앱 문서와 캔버스 어느 쪽도 blur를 받지 않았다(main은 resign-active를 받는다). ⌘Tab 확인은 앱 페이지와 캔버스 frame 모두에 `Emulation.setFocusEmulationEnabled {enabled:false}`를 보낸 뒤에 한다(T5).
+- **앱의 Select 텍스트 드래그는 CDP 마우스로 만들 수 없다.** OS 커서가 캔버스 영역 위에 없어서 신뢰 확인이 2 ms 안에 `clear-text`로 범위를 지운다. T5의 Select 드래그는 네이티브 입력으로 한다.
+- **버튼 상태의 대비책은 늦다.** 창 밖에서 놓으면 앱 문서는 그 순간이 아니라 포인터가 앱 영역(사이드바 등) 위로 돌아왔을 때 buttons=0 이벤트를 받는다. 놓기는 모든 실행에서 캔버스의 pointerup(+3–8 ms)이 알렸다. buttons=0 확인은 대비책으로만 둔다.
+- **viewer의 범위 메시지만으로는 좌표가 끊긴다.** 포인터가 캔버스 문서 바깥에 대응하면 `extendText`가 caret을 찾지 못해 아무것도 보내지 않는다. viewer의 frame은 범위와 따로 pointermove마다 좌표를 보내야 한다.
+
+**항목별 결과**
+
+1. **앱 Select, 위치와 OOPIF capture**: 캔버스는 4 px 문턱에서 capture를 잡고(`gotpointercapture`) 끝까지 유지했다. 버튼을 누른 채 받은 pointermove 114개가 모두 capture 상태였다: 캔버스 영역 46, 대화 패널 22, 사이드바 18, 헤더 9, 창 밖(네 방향) 19. 앱 문서는 드래그 동안 포인터 이벤트를 하나도 받지 않았다. `pointer:get`은 영역의 마지막 px(오른쪽 672의 671)과 창 밖(−100, −50, 1080, 740)을 돌려줬고, 575번 중 `null`이 없었다. 창 밖에서 놓으면 캔버스가 pointerup과 lostpointercapture를 3 ms 뒤에 받고 범위를 끝냈다(텍스트 남음).
+2. **멈춘 포인터의 위치와 비용**: rAF마다 한 번, 한 번에 하나만 보낸 `pointer:get`의 왕복 시간은 대기 중 p50 0.6 / p90 1.4 / p99 4.0 / 최대 10.6 ms, 네이티브 드래그 중 p50 0.7 / p90 1.5 / p99 2.6 / 최대 12.9 ms였다. 표본 간격은 p50 17 ms로 프레임마다 하나다. renderer의 호출 비용은 약 0.02 ms, main의 `getCursorScreenPoint()`는 0.5 µs다. 스크립트 좌표는 포인터가 멈추면 오지 않고, 보드가 움직이면 오래된 문서 좌표가 된다.
+3. **보드가 움직인 뒤 `text-point`**: 드래그 중 포인터를 멈추고 네이티브 스크롤(dx −150)을 보내자 `wheel` → `text-point`가 12 ms, `text-range`가 25 ms 뒤에 왔고, 범위 끝이 1706에서 1849로 옮겨 갔다(`text-point` x 1855 옆의 caret 경계). 범위 끝은 포인터 아래의 보드 지점을 따라간다.
+4. **viewer**: Playwright Chromium, Playwright WebKit, 실제 Safari 26.6.2 모두 frame이 capture를 유지하고, frame 밖과 창 밖(네 방향)의 pointermove와 창 밖에서 놓은 pointerup(+3–6 ms)을 받았다. Safari는 shell에 넣은 로거로 범위 메시지를 보고 판단했다(포인터가 창 밖에 있는 동안 dragging=true, 창 밖에서 놓고 6 ms 뒤 dragging=false). shell은 드래그 동안 포인터 이벤트를 받지 않는다. frame 좌표는 캔버스 문서의 CSS px이고, page 좌표는 `iframe 사각형 + x × scale`(scale = iframe 폭 / doan:width, `inspectView.js` `framePoint`의 역)이다. 측정: frame (1243, 1438) × 0.3538 + (40, 144) = page (479.8, 652.8)이 네이티브 포인터의 page 좌표와 같았다.
+5. **실제 ⌘Tab의 순서**(포커스 에뮬레이션을 끈 상태):
+   - Select: main resign-active +14 ms, 앱 문서 blur(+14 ms, `hasFocus()` false)만 온다. 캔버스는 blur와 lostpointercapture를 받지 않고 실제 놓기에서 pointerup·lostpointercapture를 받는다.
+   - Hand: 앱 blur(+11 ms) → `releaseInput`이 같은 tick에 드래그를 끝낸다(dragging=false, 범위 남음). layer의 lostpointercapture는 다음 포인터 이동 때 온다. 순서는 blur가 먼저다.
+   - ⌘Tab은 HID 단계의 CGEvent로 눌렀고, 앱 전환기가 Finder를 앞으로 가져왔다(NSWorkspace로 확인). 물리 키보드로 누르지는 않았다.
+6. **프레임 이름표**: `wheel()` → `panBy` + `applyView` 팬 두 번(+120,+80과 −200,−150) 동안 이름표와 iframe의 거리가 그대로였다(Main (40, 18), Second (40, 2658)). 이름표는 보드와 같은 프레임에 움직인다.
+
+**고른 포인터 위치 출처**
+
+- **앱 Select**: `pointer:get` 폴링(rAF마다 한 번, 한 번에 하나). 멈춘 포인터에서도 OS 커서를 돌려주고, 영역 마지막 px과 창 밖 좌표가 맞으며, 왕복 p99가 한 프레임보다 짧다. 스크립트 좌표는 멈추면 오지 않는다.
+- **앱 Hand**: `layerMove` 좌표. drag layer가 창 밖까지 포인터 이벤트를 받았다(−100, 1080 같은 좌표).
+- **viewer**: frame이 pointermove마다 보내는 좌표를 shell이 받은 시점에 page 좌표로 바꿔 둔다. 세 브라우저 모두 창 밖에서도 frame이 좌표를 받는다.
+
+**확인하지 못한 것**
+
+- 전체 화면에서 포인터가 화면 끝을 넘지 못하는 경우(창 모드에서만 확인했다).
+- 물리 키보드의 ⌘Tab(HID CGEvent로 대신했다), 여러 모니터.
+- 실제 Safari에서 frame 안의 이벤트를 직접 기록하지 않았다(shell의 범위 메시지로 판단했다).
+
 ## postmortem에서 가져온 주의점
 
 - 2026-11-26 "After ⌘Tab away from a Hand text drag, V, H and Space did nothing and the wheel extended the range": 텍스트 드래그는 두 문서에 걸쳐 있다. 이동 루프도 `releaseInput`과 blur에서 반드시 멈춘다.
