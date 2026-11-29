@@ -46,3 +46,4 @@
 - 승격 때 ARCHITECTURE에 적을 한계: R1 잔여(위조 드래그가 팬 중 자른 커서 좌표를 받음), Y2(드래그 중 영역 축소 뒤 움직임 없는 놓기), Y3(blur 직전 누르기·늦은 id 없는 종료), Y4(여러 프레임 늦은 응답의 한 번 이동, 최대 30 px), 대기 중 커서 확인 공유. 문장은 `.scratch/handoff-B2.md`.
 - B3 완료(라운드 1, 커밋 4개 → fast-forward 통합 `7287dd4f5`..`9165913a1`): viewer 메시지 `inspect-pointer`·`inspect-area`·`inspect-edge`·`inspect-release`, `inspect-text`에 `press`·`bounds`. gate 6개 통과(워커 보고). CDP가 보드 마지막 px 열과 보드 밖의 Select 이동을 OOPIF로 전달하지 않아 그 경우는 캔버스 보고를 대신 넣어 테스트했다 — T5에서 실제 Chromium·Safari로 본다. 기존 결함 수정: viewer 휠의 `inspect-extend`가 스크롤된 캔버스에서 어긋나던 것.
 - B3 리뷰 시작: dispatch `ctx_f12ad0110065`, Codex gpt-6.2-astra high, worktree `cte-pan-b3r`.
+- 통합 HEAD `047cc28dc`(B1·B2·B3)에서 `/verify`(플래그 없음) PASS: 11단계 모두. 로그 `.scratch/verify/2026-11-29T09-33-15-289Z-35403`.
