@@ -710,8 +710,7 @@ function edgeTick(run, time) {
   if (board.scrollLeft === left && board.scrollTop === top) return;
   inspector.syncArea();
   const at = viewerApp.clampToArea(pointer, area);
-  if (hand === null) inspector.extendAt(at.x, at.y);
-  else inspector.handMove(at.x, at.y);
+  inspector.edgeAt(at.x, at.y);
 }
 
 // ── Toolbar: buttons, ←/→ and the tooltip ─────────────────────────────────────

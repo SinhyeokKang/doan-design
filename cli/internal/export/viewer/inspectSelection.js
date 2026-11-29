@@ -345,9 +345,10 @@ function canvasInspection(post) {
       } else if (data.type === "inspect-overlay") { overlay = data.open; preview = null; marks(); }
       else if (data.type === "inspect-modifiers") { meta = data.meta; alt = data.alt; marks(); }
       else if (data.type === "inspect-clear-text") clearText();
-      // The wheel's end is a document point (measure.js wheel); the edge pan's is a viewport point, as the area.
+      // The wheel's end is a document point (measure.js wheel); the edge pan's is a viewport point, as the area, for the
+      // press it names only.
       else if (data.type === "inspect-extend") extend(data.x - scrollX, data.y - scrollY);
-      else if (data.type === "inspect-edge" && finite(data.x, data.y)) extend(data.x, data.y);
+      else if (data.type === "inspect-edge" && finite(data.x, data.y) && press?.id === data.press) extend(data.x, data.y);
       else if (data.type === "inspect-hand-at" && finite(data.x, data.y) && Number.isSafeInteger(data.probe)) {
         emit("inspect-hand-hit", { probe: data.probe, hit: handStart(data.x, data.y) !== null });
       } else if (data.type === "inspect-hand-press" && finite(data.x, data.y, data.sx, data.sy) && Number.isSafeInteger(data.probe)) {

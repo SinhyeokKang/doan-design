@@ -524,7 +524,8 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
       const box = canvas.getBoundingClientRect(), b = rangeBounds;
       return { left: box.left + b.x * scale, top: box.top + b.y * scale, right: box.left + (b.x + b.width) * scale, bottom: box.top + (b.y + b.height) * scale };
     },
-    extendAt(x, y) { command("inspect-edge", framePoint(x, y)); },
+    // The edge pan's end for the reported press (Select's or Hand's).
+    edgeAt(x, y) { if (dragging && rangePress !== null) command("inspect-edge", { ...framePoint(x, y), press: rangePress }); },
     // Ends the drag, keeping its range (the app's text-release): the reported press only, so an earlier press's end never
     // reaches a later one, or whatever press the canvas holds when the page has heard of none.
     release() { command("inspect-release", dragging && rangePress !== null ? { press: rangePress } : {}); },
