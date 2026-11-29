@@ -87,7 +87,9 @@ test("sortCalls reads the folder and order whatever the spelling, and only for d
   const calls = sortCalls({ calls: shell(
     "doan sort .doan/ds name --json",
     "/tmp/bin/doan sort --repo /r .doan/ds/ name",
-    "doan --json sort .doan/ds",
+    "doan sort --json .doan/ds",
+    // The CLI refuses a flag before the command.
+    "doan --json sort .doan/ds name",
     "echo 'doan sort .doan/ds name'",
     "doan ls --json",
   ) });
