@@ -66,7 +66,7 @@ func TestPrototypeRequest(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	for _, bad := range []string{"", "src/a.html", ".doan/assets/a.html", ".doan/canvases/nested/a.html", "../.doan/canvases/a.html", "/Users/me/repo/.doan/canvases/a.html"} {
+	for _, bad := range []string{"", "src/a.html", ".doan/assets/a.html", ".doan/canvases/.nested/a.html", "../.doan/canvases/a.html", "/Users/me/repo/.doan/canvases/a.html"} {
 		if request, failure := prototypeRequest(root, bad, "hero", "390x844"); failure == nil || failure.Code != "usage_error" {
 			t.Errorf("accepted %q: %v", bad, request)
 		}

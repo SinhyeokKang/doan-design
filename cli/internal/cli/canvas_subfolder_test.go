@@ -98,10 +98,10 @@ func TestWorkTargetSubfolders(t *testing.T) {
 // oldCanvasPath is the path pattern of the v3, v4 and v6 schemas before canvases in subfolders.
 var oldCanvasPath = regexp.MustCompile(`^\.doan/(canvases|ds)/[^/]+\.html$`)
 
-// oldAppAnswer answers like an app from before subfolders: its schema refuses a subfolder path as bad_request.
+// oldAppAnswer answers like an app from before subfolders: its schema refuses a subfolder path as bad_request; done has no path.
 func oldAppAnswer(version int, ok string) func(map[string]any) string {
 	return func(request map[string]any) string {
-		if path, _ := request["path"].(string); !oldCanvasPath.MatchString(path) {
+		if path, ok := request["path"].(string); ok && !oldCanvasPath.MatchString(path) {
 			return fmt.Sprintf(`{"v":%d,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v%d request."}}`, version, version)
 		}
 		return ok
