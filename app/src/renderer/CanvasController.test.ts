@@ -8899,6 +8899,23 @@ describe("board menu", () => {
       } finally { h.controller.dispose(); }
     });
 
+    // The label's frame left the canvas before the command arrived: the canvas ends the command with the selection kept.
+    it("a frame gone before its command arrives opens no menu for it, and the kept selection's next right-click opens", async () => {
+      const h = labelled();
+      try {
+        h.select(1);
+        await flush();
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        const pick = picks(h).at(-1)!;
+        h.select(pick.seq as number, { answer: "kept" });
+        expect(h.menu.open).not.toHaveBeenCalled();
+        expect(h.state().selection?.element?.doanId).toBe("cta");
+        context(h, pick.seq as number);
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: 400, y: 300 });
+      } finally { h.controller.dispose(); }
+    });
+
     it("changes nothing while a reload finds the selection again", () => {
       const h = labelled();
       try {

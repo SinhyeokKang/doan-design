@@ -592,6 +592,49 @@ describe("board exports", () => {
     expect(doan.revealExport).toHaveBeenCalledExactlyOnceWith("p-1");
   });
 
+  // One lock per canvas in main: a refused request of the other kind must not leave its name for the next run.
+  test("a WebP request refused while a prototype export runs leaves its name to no later run", async () => {
+    vi.useFakeTimers();
+    try {
+      await setup(FRAME_SELECTION, MARKED);
+      const prototype = pending<unknown>();
+      doan.exportBoardPrototype = vi.fn(() => prototype.promise);
+      boardMenu()!.choose("prototype");
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "prototype" } as never); render();
+      doan.exportWebp = vi.fn(async () => ({ kind: "refused", reason: "exporting" }));
+      boardMenu()!.choose("webp");
+      await vi.advanceTimersByTimeAsync(0); render();
+      expect(lastToast()).toEqual(["Couldn’t export “Cart”. Another export is running. Try again when it ends."]);
+      prototype.resolve({ kind: "cancelled" });
+      await vi.advanceTimersByTimeAsync(0); render();
+      canvas({ selection: SELECTION, layout: MARKED });
+      doan.exportWebp = vi.fn(() => new Promise(() => {}));
+      boardMenu()!.choose("webp");
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp" } as never); render();
+      harness.toast.show.mockClear();
+      vi.advanceTimersByTime(1000);
+      expect(lastToast()).toEqual(["Exporting “pay”"]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("an Export prototype… refused while a WebP export runs says another export is running, and the WebP run keeps its name", async () => {
+    vi.useFakeTimers();
+    try {
+      await setup(FRAME_SELECTION, MARKED);
+      doan.exportWebp = vi.fn(() => new Promise(() => {}));
+      boardMenu()!.choose("webp");
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp" } as never); render();
+      doan.exportBoardPrototype = vi.fn(async () => ({ kind: "refused", reason: "exporting" }));
+      boardMenu()!.choose("prototype");
+      await vi.advanceTimersByTimeAsync(0); render();
+      expect(lastToast()).toEqual(["Couldn’t export “Cart”. Another export is running. Try again when it ends."]);
+      harness.toast.show.mockClear();
+      vi.advanceTimersByTime(1000);
+      expect(lastToast()).toEqual(["Exporting “Cart”"]);
+      expect(reasons()).toMatchObject({ webp: "Exporting", prototype: null });
+    } finally { vi.useRealTimers(); }
+  });
+
   test("a run past a second shows the canvas Export's progress toast under the kept name", async () => {
     vi.useFakeTimers();
     try {

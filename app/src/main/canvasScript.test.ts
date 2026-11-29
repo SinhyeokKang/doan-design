@@ -525,6 +525,7 @@ interface FakeNode {
   outerHTML: string;
   isContentEditable: boolean;
   blurred: number;
+  childNodes: { nodeType: number; data?: string }[];
   readonly previousElementSibling: FakeNode | null;
   getAttribute(name: string): string | null;
   hasAttribute(name: string): boolean;
@@ -550,6 +551,8 @@ function node(localName: string, attrs: Record<string, string> = {}, children: F
     outerHTML: `<${localName}>`,
     isContentEditable: false,
     blurred: 0,
+    // Text nodes are a separate stand-in (FakeText); an element of these tests has none of its own unless a test adds them.
+    childNodes: [],
     get previousElementSibling() {
       const siblings = self.parentElement?.children ?? [];
       return siblings[siblings.indexOf(self) - 1] ?? null;
@@ -1813,11 +1816,22 @@ describe("canvasScript messages from the renderer", () => {
     canvas.fromParent({ type: "pick-frame", seq: 1, index: 1, id: "intro" });
     canvas.fromParent({ type: "pick-frame", seq: 2, index: 7, id: "hero" });
     expect(ofType(canvas, "select")).toEqual([]);
+    // Each command still ends: nothing was selected, and nothing is.
+    expect(ofType(canvas, "clear")).toEqual([{ type: "clear", href: HREF, seq: 1, viewport: 150, answer: "kept" }, { type: "clear", href: HREF, seq: 2, viewport: 150, answer: "kept" }]);
     canvas.fireWindow("pointermove", input({ target: hero }));
     canvas.runFrame();
     expect(ofType(canvas, "hover")[0]).toMatchObject({ seq: 0 });
     canvas.fromParent({ type: "pick-frame", seq: 3, index: 1, id: "hero" });
     expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 3, target: { frame: { id: "hero" }, frameIndex: 1 } });
+  });
+
+  // A frame gone before the command arrived: the command ends with the selection kept, so the renderer's seq for it is
+  // answered and later requests at it are not stale.
+  test("pick-frame for a frame no longer there answers with the selection kept", () => {
+    const { canvas, span } = heroCanvas();
+    click(canvas, span, { metaKey: true });
+    canvas.fromParent({ type: "pick-frame", seq: 5, index: 0, id: "gone" });
+    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 5, answer: "kept", target: { tag: "span", frame: { id: "hero" } } });
   });
 
   test("clear from the renderer drops the selection from later layouts", () => {
@@ -2753,12 +2767,39 @@ describe("canvasScript context menu", () => {
     expect(contexts(canvas)).toHaveLength(1);
   });
 
+  test("a right press cancelled, or focus leaving, leaves the next keyboard contextmenu the keyboard's", () => {
+    const { canvas, button } = nestedCanvas();
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("pointercancel", input({ target: button, type: "pointercancel", button: 2 }));
+    context(canvas, button, {}, false);
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("blur", {});
+    canvas.advance(0);
+    context(canvas, button, {}, false);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+  });
+
   test("a right press while the primary button is held selects nothing and asks for no menu", () => {
     const { canvas, button } = nestedCanvas();
     const event = context(canvas, button, { buttons: 3 });
     expect(event.prevented).toBe(true);
     expect(lastSelection(canvas)).toBeUndefined();
     expect(contexts(canvas)).toEqual([]);
+  });
+});
+
+// The selection's name as the element menu gives it, own text nodes only: the board menu's export toasts use it.
+describe("canvasScript selection name", () => {
+  test("a frame by its title, an element by its data-doan-id, else its tag and its own text, not a child's", () => {
+    const pay = Object.assign(node("button", {}, [], { rect: { left: 30, top: 30, width: 40, height: 20 } }), { childNodes: [{ nodeType: 3, data: " Pay " }] });
+    const wrapper = node("div", {}, [pay], { rect: { left: 20, top: 20, width: 80, height: 40 } });
+    const named = node("p", { "data-doan-id": "note" }, [], { rect: { left: 20, top: 80, width: 80, height: 20 } });
+    const frame = node("section", { "data-doan-frame": "cart", "data-doan-title": "Cart" }, [wrapper, named], { rect: { left: 10, top: 10, width: 200, height: 200 } });
+    const canvas = fakeCanvas({ readyState: "complete", body: node("body", {}, [frame]) });
+    const names: unknown[] = [];
+    for (const target of [frame, wrapper, pay, named]) { click(canvas, target, { metaKey: true }); names.push((ofType(canvas, "select").at(-1)?.target as { name?: string }).name); }
+    expect(names).toEqual(["Cart", "div", "button “Pay”", "note"]);
   });
 });
 

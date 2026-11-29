@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { WebpExportReply } from "../main/canvasExport";
 import type { SelectionView } from "./selection";
-import { boardExportKey, boardPrototypeRequest, boardTargetName, webpExportToast, webpRequest } from "./boardExport";
+import { boardExportKey, boardPrototypeRequest, boardPrototypeToast, boardTargetName, webpExportToast, webpRequest } from "./boardExport";
 
 const frame: SelectionView = { tag: "section", frame: { id: "login", title: "Sign in" }, frameIndex: 0, path: [{ label: "login", selector: '[data-doan-frame="login"]' }] };
 const untitled: SelectionView = { tag: "section", frame: { id: "login" }, frameIndex: 0, path: [{ label: "login", selector: '[data-doan-frame="login"]' }] };
@@ -16,6 +16,21 @@ describe("boardTargetName", () => {
     expect(boardTargetName(element)).toBe("signin-button");
     expect(boardTargetName(bare)).toBe("hr");
     expect(boardTargetName(texted)).toBe("p “Forgot your password? We…”");
+  });
+});
+
+describe("boardTargetName with the canvas's own-text name", () => {
+  test("a wrapper whose text is all in a child is named by its tag", () => {
+    const wrapper: SelectionView = { tag: "div", frame: { id: "login" }, frameIndex: 0, element: { selector: "section > div", html: "<div><button>Pay</button></div>", text: "Pay" }, path: [], name: "div" };
+    expect(boardTargetName(wrapper)).toBe("div");
+  });
+});
+
+describe("boardPrototypeToast", () => {
+  test("a refusal because another export of the canvas runs says so, as Export as WebP… does", () => {
+    expect(boardPrototypeToast("Cart", { kind: "refused", reason: "exporting" })).toEqual({ text: "Couldn’t export “Cart”. Another export is running. Try again when it ends." });
+    expect(boardPrototypeToast("Cart", { kind: "exported", external: 0, reveal: "r" })).toEqual({ text: "Exported “Cart”. The file also contains the rest of the canvas.", reveal: "r" });
+    expect(boardPrototypeToast("Cart", { kind: "cancelled" })).toBeNull();
   });
 });
 
