@@ -128,7 +128,7 @@ export async function prepareWorkspace(o: { scenario: LoadedScenario; agent: Age
     }
     // A worktree scenario stands for an instruction copied from the running app, so the app is up even without a
     // selection; `doan active` from the second worktree then gets project_not_open.
-    const app = o.scenario.selectionValue || o.scenario.worktree || o.scenario.onboardingValue || handoff || o.scenario.workOthers
+    const app = o.scenario.selectionValue || o.scenario.worktree || o.scenario.onboardingValue || handoff || o.scenario.workOthers || o.scenario.app
       ? await startFakeApp({ dir: join(base, "rt"), root: repo, cli: o.cli, selection: o.scenario.selectionValue ? { root: repo, ...o.scenario.selectionValue } : null, onboarding: o.scenario.onboardingValue, workOthers: o.scenario.workOthers, handoff })
       : null;
     return {

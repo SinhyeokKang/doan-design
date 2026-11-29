@@ -24,6 +24,8 @@ export interface Scenario {
   handoff: { canvas: string | null; received?: { chain: string[] } } | null;
   // The `others` the fake app puts on app-socket v3 start and update answers: the other sessions on the canvas.
   workOthers: Record<string, unknown>[] | null;
+  // Starts the fake app with nothing selected, as when Doan is open and the agent works from a terminal.
+  app: boolean;
 }
 
 export interface LoadedScenario extends Scenario {
@@ -36,7 +38,7 @@ export interface LoadedScenario extends Scenario {
 }
 
 const FOCUS = ["write", "active", "implement", "understand", "onboarding", "preset"];
-const KEYS = ["id", "title", "focus", "init", "selection", "timeoutSec", "shellCli", "git", "worktree", "onboarding", "handoff", "workOthers"];
+const KEYS = ["id", "title", "focus", "init", "selection", "timeoutSec", "shellCli", "git", "worktree", "onboarding", "handoff", "workOthers", "app"];
 // The v5 schema's path pattern.
 const HANDOFF_CANVAS = /^\.doan\/canvases\/[^/]+\.html$/;
 // The first worktree is on main (init.defaultBranch in workspace.ts).
@@ -92,9 +94,11 @@ export function parseScenarioJson(value: unknown, dirName: string): Scenario {
   }
   const workOthers = v.workOthers ?? null;
   if (workOthers !== null && !validWorkResponse({ v: 3, ok: true, others: workOthers })) fail(dirName, "workOthers must be null or an others array that matches the app-socket v3 response");
+  if (v.app !== undefined && typeof v.app !== "boolean") fail(dirName, "app must be boolean");
+  const app = v.app === true;
   const timeoutSec = v.timeoutSec ?? 900;
   if (!Number.isInteger(timeoutSec) || (timeoutSec as number) < 1) fail(dirName, "timeoutSec must be a positive whole number");
-  return { shellCli, git, worktree: worktree as Scenario["worktree"], onboarding: onboarding as Scenario["onboarding"], handoff: handoff as Scenario["handoff"], workOthers: workOthers as Scenario["workOthers"], id: dirName, title: v.title, focus: v.focus as Scenario["focus"], init: init as Scenario["init"], selection: selection as Scenario["selection"], timeoutSec: timeoutSec as number };
+  return { shellCli, git, worktree: worktree as Scenario["worktree"], onboarding: onboarding as Scenario["onboarding"], handoff: handoff as Scenario["handoff"], workOthers: workOthers as Scenario["workOthers"], app, id: dirName, title: v.title, focus: v.focus as Scenario["focus"], init: init as Scenario["init"], selection: selection as Scenario["selection"], timeoutSec: timeoutSec as number };
 }
 
 export function renderPrompt(template: string, repo: string): string {
