@@ -446,7 +446,9 @@ code, kbd { font-family: var(--type-family); }
 .qo-search { position: relative; display: block; }
 .qo-search > svg { position: absolute; left: var(--space-3); top: 50%; width: var(--size-icon); height: var(--size-icon); transform: translateY(-50%); color: var(--text-metadata); }
 .qo-search .doan-input { padding-left: calc(var(--space-3) + var(--size-icon) + var(--space-2)); }
-.qo-tabs.group-tabs.shell-modes { margin: var(--space-2) 0 0; }
+.qo-tabs.group-tabs.shell-modes { width: auto; margin: var(--space-2) 0 0; }
+/* Like the preset drawer's tabs; the 640px dialog always fits all four labels, so none ellipsize. */
+.qo-tabs.group-tabs.shell-modes button { flex: 1 1 auto; justify-content: center; min-width: 0; }
 /* `.qo-list`'s 128px is .doan-dialog's top inset; with 16px below, the field, tabs, gaps, padding and border, the dialog
    never scrolls. Clip only the block axis, or the list's negative margin loses 4px of its scrollbar. */
 .qo-height { position: relative; overflow-x: visible; overflow-y: clip; margin-top: var(--space-2); }
