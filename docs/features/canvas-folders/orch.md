@@ -24,10 +24,10 @@
 |---|---|---|---|---|---|---|
 | FA 경로·CLI·main | T2, T3 | `cli/internal/cli/*_rules.go`와 테스트(가이드 `skill.md`·`skill_test.go` 제외), `cli/internal/repo/`, `schema/app-socket.v3/v4/v5/v6/v8` 스키마와 `schema/fixtures/app-socket-v*`, `app/src/main/deepLinks.ts`·`runtime.ts`·`workState.ts`와 테스트, `app/src/formats/canvasPath.ts` | 없음 | Claude Opus high — 신뢰 경계(경로 규칙)와 Go·스키마·TS 세 곳의 일치, 예전 앱 호환 | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck, lint, verify | 통합 끝(6aaa0bdb7..10bc73781) |
 | FB 사이드바 | T4, T5 | `app/src/renderer/sidebarGroups.ts`·`canvasOrder.ts`·`ShellSidebar.tsx`·`App.tsx`·`styles.css`와 테스트, `app/src/restore/uiState.ts`와 테스트, `docs/design/shell.md` | 실기 일부만 FA(deferred) | Claude Opus high — 트리·키보드·포커스·슬롯·ui-state 정리, design-sync와 실기 확인 | `npm --prefix app test`, typecheck, lint, verify, `/design-sync`, `/runtime-test` | 통합(e5c0ec828..719da8860), 리뷰 중, deferred 실기 진행 중 |
-| FC 가이드·eval | T6 | `cli/internal/cli/skill.md`·`skill_test.go`, `eval/`(새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | `/agent-eval`만 FA(deferred) | Claude Opus medium — 예산 안에서 문장 줄이기와 시나리오 판정 설계, 구현량은 적다 | `go test ./...`, `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval` | 구현 끝(3a9e2d9f8, fd52dc2f2, 99b24dfc8, 9a6d0a739), 리뷰 중. deferred: eval 경로 패턴, W17/W19 self-test, `/agent-eval` |
+| FC 가이드·eval | T6 | `cli/internal/cli/skill.md`·`skill_test.go`, `eval/`(새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | `/agent-eval`만 FA(deferred) | Claude Opus medium — 예산 안에서 문장 줄이기와 시나리오 판정 설계, 구현량은 적다 | `go test ./...`, `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval` | 통합 끝(fbf7cb127..d9f8c541b, 6a7efde18..524aa3f7d). `/agent-eval` 18/18 통과 |
 | 리뷰 FA | — | 보고만 | FA | Codex `gpt-6.2-astra` high — 신뢰 경계라 다른 계열의 독립 판단 | `/code-review` | 끝: 1차 🔴0 🟡4 ⚪1, 재확인 🟡1 남음(한계로 둠) |
 | 리뷰 FB | — | 보고만 | FB | Codex `gpt-6.2-astra` medium — UI 상태와 접근성, 다른 계열의 독립 판단 | `/code-review` | 1차 끝: 🔴2 🟡4 ⚪1 |
-| 리뷰 FC | — | 보고만 | FC | Codex `gpt-6.2-astra` medium — 가이드를 읽는 다른 계열 에이전트의 눈으로 문장과 온보딩 줄이기를 판단(계획의 Sonnet에서 바꿈) | `/code-review` | 1차 끝: 🔴0 🟡6 ⚪2 |
+| 리뷰 FC | — | 보고만 | FC | Codex `gpt-6.2-astra` medium — 가이드를 읽는 다른 계열 에이전트의 눈으로 문장과 온보딩 줄이기를 판단(계획의 Sonnet에서 바꿈) | `/code-review` | 1차 🔴0 🟡6 ⚪2, 재확인 🔴0 🟡3 ⚪2 → 수정 2차 |
 | T7 승격 | T7 | PRODUCT, ARCHITECTURE, BACKLOG, `docs/features/canvas-folders/` | 모든 배치 통합 | 컨덕터 | 문서 대상 검사 | 대기 |
 
 ### tasks 항목 → 배치
@@ -60,3 +60,6 @@
 - 확인 못 한 것 후보(T7 BACKLOG): 숨겨진 자동 등록 worktree만 가진 폴더가 ui-state에서 지워질 수 있는 한계(FB).
 - 리뷰 FB 1차: 🔴2(읽지 못한 worktree를 빼고 폴더 상태를 지움, ui-state를 읽기 전에 조작한 폴더가 다른 폴더 상태를 덮음) 🟡4(큰 폴더의 제곱 복사, 열린 폴더가 자식 그룹을 소유하지 않음, design-sync의 spinner·폴더 안 대화 미측정, 평평한 사이드바 비교 범위가 좁음) ⚪1. FB의 deferred 실기 turn이 끝나면 수정 1차를 보낸다(진행 중인 turn에 쌓지 않는다).
 - 컨덕터 판단(리뷰 FB의 사용자 결정 항목) — 따로 기억하던 프로젝트가 하나로 합쳐질 때 폴더는 어느 한쪽에서라도 열려 있었으면 열린 채로 둔다(합집합). 근거: 한 브랜치에만 있는 폴더가 교집합에서 상태를 잃는다. 닫힘은 기본값일 뿐이라 더 열린 폴더는 해가 없다. feature 문서에 이 규칙이 없어 새 제품 결정이 아니라 기본값 선택이다.
+- FC deferred 끝: eval 경로 패턴을 v3·v5 스키마로 넓혔고(a6d270f41, 2e8e681d9), W17–W19 self-test와 verify `--eval`이 통과했다. 실제 회차 `20261129-canvas-folders`(W17, W18, W19, W1, D10g, D13, W3b, W4, W8 × Claude·Codex) 18/18 통과, 퇴행과 새 이슈 없음(acd04390a). 러너 exit 1은 회차 중 Orca Claude 프로필의 Claude Code 자격 증명 Keychain 항목이 갱신된 `keychain:provider-items` real-state 변화 때문이다(Doan 앱은 떠 있지 않았다). FB도 같은 종류(Codex MCP 자격 증명)를 봤다. 이 링크 밖의 real-state 오탐 후보로 PR에 적는다. 세 커밋을 통합했다(HEAD 524aa3f7d).
+- 리뷰 FC 재확인을 보냈다(`ctx_0f9f3a7ba9c3`). Codex 주간 남은 양 33%.
+- 리뷰 FC 재확인: 1차 지적은 해결. 새 🟡3(CSS `@import` 판정 오판 두 가지, 회차 기록의 Keychain 원인 단정, ego-lite 미리보기 실패 미기록) ⚪2. 가이드는 dev 빌드 21,830 B. 패키지 바이너리를 긴 번들 경로에서 직접 돌리면 22,138 B인데, 이것은 출력에 경로와 버전 문자열이 들어가는 기존 성질이라 이 링크의 상한 판단은 dev 빌드 기준(chain의 develop 측정과 같은 방식)으로 한다. 수정 2차를 FC에 보냈다.
