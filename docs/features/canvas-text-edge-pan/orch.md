@@ -1,0 +1,29 @@
+# 텍스트 드래그 가장자리 이동 — orch
+
+- 원본: [spec](./spec.md) · [design](./design.md) · [tasks](./tasks.md)
+- chain: [chain-261129-1](../chain-261129-1/chain.md) 링크 2. 시작 점검은 lead가 승인했다.
+- 시작 hash: `ca788d26d`(링크 1 canvas-frame-label 머지, PR #439)
+- 통합 branch: `feat/canvas-text-edge-pan`(lead가 develop에서 만들었다). 끝은 push + develop 대상 PR이다.
+- 컨덕터: Claude Code(Opus), worktree `canvas-text-edge-pan-orch`
+
+## 결정 기록
+
+- 포인터 위치 출처(앱 Select): design이 `pointer:get` 폴링을 권하고 PoC로 확정한다. 컨덕터 판단 — design '포인터 위치'에 근거가 있고, PoC 결과가 다르면 B2 시작 전에 다시 본다.
+- 멈출 자리의 프레임 사각형 출처(layout 또는 스크립트): 컨덕터 판단 — design이 "구현에서 정한다"고 했으므로 B2 워커가 정하고 handoff에 이유를 적는다.
+- 속도 값: spec이 "T5에서 사용자가 앱에서 만져 보고 확정한다"고 정했다. B2는 임시 상수를 두고, T5에서 사용자에게 묻는다.
+- 배치 분할: 모두 직렬이다. T3(앱)과 T4(viewer)가 함께 `app/src/main/canvasScript.ts`(viewer `inspect.js`로 생성됨)와 `app/src/renderer/edgePan.ts`를 건드린다.
+- 모델 계열 넘기: chain 상시 권한(두 링크 모두 Codex 워커·리뷰 워커 허용, effort 상한 high). 이 링크에서는 리뷰 워커에만 Codex를 쓴다. 링크 시작 때 Codex 주간 사용량 40%(`~/.codex` 최신 rollout `window_minutes:10080`, 2026-11-29 14:56 기록).
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| B1 | T1 PoC | `.scratch/canvas-text-edge-pan/`, `design.md` 'PoC 결과' | — | Claude Opus high: 실제 앱·OOPIF capture·네이티브 마우스 관찰을 해석해 출처를 고르는 판단 | 항목마다 `.scratch/` 결과, design 'PoC 결과' 커밋 | 대기 |
+| B2 | T2 순수 함수, T3 앱 루프 | `app/src/renderer/edgePan.ts`(+test), `CanvasController.ts`(+test), `app/src/main/canvasScript.ts`·`canvasMessage.ts`(Select 종료 명령에 필요하면), 생성물 `cli/internal/export/viewer/inspect*.js` | B1 | Claude Opus high: rAF 루프·단일 invoke·모든 종료 경로가 두 문서에 걸친 동시성 문제 | `npm --prefix app test`, `run typecheck`, `run lint`, `node app/scripts/viewerInspect.mjs --check` | 대기 |
+| B3 | T4 viewer | `cli/internal/export/viewer/`(shell.js 이름표 press/click 처리는 유지), `app/scripts/viewerInspect.mjs`, `app/src/main/exportViewer.test.ts` | B2 | Claude Opus high: frame↔shell 좌표 변환과 신뢰 경계, 실제 DOM fixture | `viewerInspect.mjs --check`, `npm --prefix app test`, `go test ./...` | 대기 |
+| B4 | T5 실기 확인 | `.scratch/canvas-text-edge-pan/runtime/` | B3 통합 | Claude Opus medium: 정해진 항목을 격리된 앱에서 관찰, 네이티브 마우스 구간 | 항목마다 스크린샷·관측값, 속도 값은 사용자 확인 | 대기 |
+| — | T6 승격 | PRODUCT, ARCHITECTURE, BACKLOG, 기능 디렉터리 삭제 | B4 | 컨덕터 | 문서를 읽어 확인 | 대기 |
+
+리뷰: B2·B3 diff마다 독립 리뷰 워커(Codex gpt-6.2-astra high, `/code-review`, 보고만).
+
+## 진행 기록
