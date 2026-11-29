@@ -3231,6 +3231,44 @@ describe("canvasScript text drag", () => {
     expect(t.ranges()).toHaveLength(count);
   });
 
+  test("each press's range reports carry its own press id", () => {
+    const t = textCanvas();
+    dragWorld(t);
+    const first = t.ranges().at(-1)?.press;
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    const second = t.ranges().at(-1)?.press;
+    expect([typeof first, typeof second]).toEqual(["number", "number"]);
+    expect(second).not.toBe(first);
+    expect(t.ranges().filter(m => m.dragging === true).every(m => m.press === second)).toBe(true);
+  });
+
+  // The app heard the button up (buttons=0) before the canvas's last report and sent an end for the drag it knew.
+  test("a text-release naming an earlier press leaves the next press alone", () => {
+    const t = textCanvas();
+    dragWorld(t);
+    const first = t.ranges().at(-1)?.press;
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0, press: first });
+    move(t, 80, 5);
+    up(t, 80, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("a text-release naming the held press ends it; one with a malformed press does nothing", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    const press = t.ranges().at(-1)?.press as number;
+    for (const bad of [-1, 1.5, "1", null]) t.canvas.fromParent({ type: "text-release", epoch: 0, press: bad });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true });
+    t.canvas.fromParent({ type: "text-release", epoch: 0, press });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
   test("text-release ends a Select press still under 4 px, so the moves after it start no drag", () => {
     const t = textCanvas();
     down(t, t.one, 60, 5);

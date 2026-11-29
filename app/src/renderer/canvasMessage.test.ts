@@ -358,6 +358,11 @@ describe("parseCanvasMessage: text-range", () => {
     }
   });
 
+  test("keeps the range's press id and rejects a malformed one", () => {
+    expect(parseCanvasMessage(textRange({ press: 3 }))).toMatchObject({ press: 3 });
+    for (const press of [-1, 1.5, "3", null]) expect(parseCanvasMessage(textRange({ press }))).toBeNull();
+  });
+
   test("keeps line breaks and tabs in the text as they are", () => {
     expect(parseCanvasMessage(textRange({ text: "a1\tb1\na2\tb2" }))).toMatchObject({ text: "a1\tb1\na2\tb2" });
   });

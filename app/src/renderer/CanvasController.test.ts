@@ -8416,6 +8416,32 @@ describe("text drag edge pan", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("the app losing focus before the canvas reported its Select press still tells the canvas to end whatever it holds", () => {
+    const h = harness();
+    try {
+      h.doc.hasFocus = () => false;
+      h.host.dispatchEvent(new Event("blur"));
+      expect(ofType(h, "text-release")).toEqual([{ type: "text-release", epoch: 0 }]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("an end the app sends names the press it was for, and only that press's late ranges are dropped", async () => {
+    for (const end of ["blur", "buttons"] as const) {
+      const h = harness();
+      try {
+        await selectDrag(h, { x: 400, y: 300 }, { press: 3 });
+        if (end === "blur") { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); h.doc.hasFocus = () => true; }
+        else h.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0 }));
+        expect([end, ofType(h, "text-release")]).toEqual([end, [{ type: "text-release", epoch: 0, press: 3 }]]);
+        await dragging(h, { press: 3, rects: [RECT, { ...RECT, y: 40 }] });
+        expect(painted(h)).toHaveLength(1);
+        // The next press, before the canvas's report for the one that ended.
+        await dragging(h, { press: 4, rects: [RECT, { ...RECT, y: 40 }] });
+        expect(painted(h)).toHaveLength(2);
+      } finally { h.controller.dispose(); }
+    }
+  });
+
   describe("does not run outside a text drag, with the button held at an edge", () => {
     it.each([
       ["a Select press the canvas reports no range for (off text, or under 4 px)", async (h: H) => { h.cursor.at = { x: 900, y: 300 }; }],
