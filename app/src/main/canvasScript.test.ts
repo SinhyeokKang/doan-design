@@ -2656,11 +2656,14 @@ describe("contextStep", () => {
 });
 
 describe("canvasScript context menu", () => {
-  const context = (canvas: ReturnType<typeof fakeCanvas>, target: unknown, fields: Partial<FakeEvent> = {}) => {
+  // A pointer's menu follows its own right (or Ctrl) press; a keyboard's has none before it.
+  const context = (canvas: ReturnType<typeof fakeCanvas>, target: unknown, fields: Partial<FakeEvent> = {}, pressed = true) => {
+    if (pressed) canvas.fireWindow("pointerdown", input({ target, button: 2, type: "pointerdown", ...fields }));
     const event = input({ target, button: 2, ...fields });
     canvas.fireWindow("contextmenu", event);
     return event;
   };
+  const documentOf = (canvas: ReturnType<typeof fakeCanvas>) => { canvas.fromParent({ type: "measure" }); return (ofType(canvas, "layout").at(-1) as { document: string }).document; };
   const contexts = (canvas: ReturnType<typeof fakeCanvas>) => ofType(canvas, "context");
   const lastSeq = (canvas: ReturnType<typeof fakeCanvas>) => messages(canvas).filter(m => m.type === "select" || m.type === "clear").at(-1)?.seq;
 
@@ -2672,7 +2675,7 @@ describe("canvasScript context menu", () => {
     const event = context(canvas, button);
     expect([event.prevented, event.stopped]).toEqual([true, true]);
     expect(ofType(canvas, "select")).toHaveLength(selects);
-    expect(contexts(canvas)).toEqual([{ type: "context", href: HREF, seq: lastSeq(canvas), viewport: 150 }]);
+    expect(contexts(canvas)).toEqual([{ type: "context", href: HREF, document: documentOf(canvas), seq: lastSeq(canvas), viewport: 150 }]);
   });
 
   test("outside the selection it selects by the left-click rule first, frame first, then asks at the new seq", () => {
@@ -2717,6 +2720,37 @@ describe("canvasScript context menu", () => {
     expect([forged.prevented, option.prevented, option.stopped]).toEqual([false, false, false]);
     expect(lastSelection(canvas)).toBeUndefined();
     expect(contexts(canvas)).toEqual([]);
+  });
+
+  // A reload's anchor not found yet: a right-click must not take its place.
+  test("while a reload's selection is still being found it neither selects nor asks", () => {
+    const { canvas, button, p } = nestedCanvas();
+    canvas.fromParent({ type: "select-anchor", seq: 1, doanId: "not-drawn-yet" });
+    const event = context(canvas, p);
+    expect(event.prevented).toBe(true);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+    // Once the anchor is answered, a right-click works again.
+    canvas.fromParent({ type: "select-anchor", seq: 2, doanId: "ok" });
+    context(canvas, button);
+    expect(contexts(canvas)).toHaveLength(1);
+  });
+
+  // A keyboard's menu key in a canvas field focused by an ⌥-click is the canvas's own, not a pointer at a target.
+  test("a contextmenu with no right or Ctrl press before it selects nothing and asks for no menu", () => {
+    const { canvas, button } = nestedCanvas();
+    const event = context(canvas, button, { button: 0 }, false);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+    expect(event.prevented).toBe(false);
+    // A primary press in between is not a right press either.
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown" }));
+    context(canvas, button, {}, false);
+    expect(contexts(canvas)).toEqual([]);
+    // Ctrl-click is a pointer's.
+    context(canvas, button, { button: 0, ctrlKey: true });
+    expect(contexts(canvas)).toHaveLength(1);
   });
 
   test("a right press while the primary button is held selects nothing and asks for no menu", () => {
@@ -3238,6 +3272,21 @@ describe("canvasScript text drag", () => {
     move(t, 20, 5, { buttons: 2 });
     t.canvas.runFrame();
     expect(t.ranges()).toHaveLength(before);
+  });
+
+  // ⌥ passes through only outside a drag: one pressed late during a Select drag is still the drag's.
+  test("an ⌥ right press during a drag is held from the canvas too, and the drag still ends at the primary-up move", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 2, buttons: 3, altKey: true, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect([menu.prevented, menu.stopped]).toEqual([true, true]);
+    expect(ofType(t.canvas, "context")).toEqual([]);
+    move(t, 110, 5, { buttons: 2, altKey: true });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.captured.size).toBe(0);
   });
 
   // The board menu waits for no drag: a right press mid-drag opens nothing and the primary release still ends it.

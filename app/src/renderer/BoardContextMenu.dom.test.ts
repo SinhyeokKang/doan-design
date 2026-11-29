@@ -119,3 +119,14 @@ test("Zoom to selection runs and focus goes back to the area; Add to message run
   await expect.poll(() => focused(frame)).toBe("composer");
   expect(await chose(frame)).toBe("zoom add");
 });
+
+test("an outside click closes it and focus goes back to the canvas area", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  const menu = await openAt(frame, 200, 120);
+  await expect.poll(() => focused(frame)).toBe("menu");
+  // On the composer, which would take focus itself if the menu's close left it there.
+  await frame.locator("#composer").click({ force: true });
+  await menu.waitFor({ state: "hidden" });
+  await expect.poll(() => focused(frame)).toBe("area");
+  expect(await chose(frame)).toBe("");
+});

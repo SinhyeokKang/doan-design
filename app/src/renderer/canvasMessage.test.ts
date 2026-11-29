@@ -281,12 +281,14 @@ describe("parseCanvasMessage: press", () => {
 
 // A request to open the board menu for the selection at `seq`; the items come from app state, never from the message.
 describe("parseCanvasMessage: context", () => {
-  test("keeps href, seq and viewport and drops anything else", () => {
-    expect(parseCanvasMessage({ type: "context", href: "x", seq: 3, viewport: 150, items: ["Export"], x: 10 })).toEqual({ type: "context", href: "x", seq: 3, viewport: 150 });
+  test("keeps href, document, seq and viewport and drops anything else", () => {
+    expect(parseCanvasMessage({ type: "context", href: "x", document: "d", seq: 3, viewport: 150, items: ["Export"], x: 10 })).toEqual({ type: "context", href: "x", document: "d", seq: 3, viewport: 150 });
   });
 
   test("refuses a malformed one", () => {
-    for (const bad of [{ href: "x", seq: -1, viewport: 1 }, { href: "x", seq: 1.5, viewport: 1 }, { href: 1, seq: 1, viewport: 1 }, { href: "x", seq: 1, viewport: -1 }, { href: "x".repeat(MAX_HREF + 1), seq: 1, viewport: 1 }, { href: "x", viewport: 1 }]) {
+    const ok = { href: "x", document: "d" };
+    for (const bad of [{ ...ok, seq: -1, viewport: 1 }, { ...ok, seq: 1.5, viewport: 1 }, { ...ok, href: 1, seq: 1, viewport: 1 }, { ...ok, seq: 1, viewport: -1 }, { ...ok, href: "x".repeat(MAX_HREF + 1), seq: 1, viewport: 1 }, { ...ok, viewport: 1 },
+      { href: "x", seq: 1, viewport: 1 }, { ...ok, document: "", seq: 1, viewport: 1 }, { ...ok, document: "d".repeat(MAX_STRING + 1), seq: 1, viewport: 1 }]) {
       expect(parseCanvasMessage({ type: "context", ...bad }), JSON.stringify(bad).slice(0, 60)).toBeNull();
     }
   });
