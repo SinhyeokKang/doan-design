@@ -537,9 +537,10 @@ describe("rows around a waiting row", () => {
     h.service.removeQueued(id, itemId); await settle();
     expect(h.summary(id).working).toBe(true);
     expect(await h.service.send(id, "later", []).then(() => "sent", failure)).toMatchObject({ message: "deferred" });
-    await h.service.interrupt(id, turn);
+    // The line's Stop waits for the group to go, as the real one does.
+    vi.mocked(runner.stop).mockImplementation(async () => { h.runs[0]!.exited(); });
+    await h.service.interrupt(id, turn); await settle();
     expect(runner.stop).toHaveBeenCalled();
-    h.runs[0]!.exited(); await settle();
     expect(h.texts(id)).toEqual(["hello", "second file"]);
   });
   it("lets a person's row past a held agent row start the person's turn before a later agent row, then sends the agent rows in arrival order", async () => {

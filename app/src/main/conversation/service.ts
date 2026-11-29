@@ -1074,7 +1074,16 @@ export class ConversationService {
     checkCommand(m.session.runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, m.session.runtime, item.text));
     if (this.quitting) throw new Error("busy");
     if (!this.working(id)) throw new Error("not_running");
-    return this.addQueued(id, item, false);
+    const queued = this.addQueued(id, item, false);
+    // Queued while only background work runs: judged as a send would be, so one the open process cannot take waits for a
+    // new one (its Send now then stops the work). One queued while a report turn runs keeps its steer.
+    if (this.needsNewProcess(id, m, item.attachments?.length ?? 0)) { this.fresh.set(queued.itemId, id); this.changed(m.root); }
+    return queued;
+  }
+  private needsNewProcess(id: string, m: ConversationMetadata, attachments: number): boolean {
+    const live = this.live.get(id);
+    if (!live?.runner || m.session.runtime !== "claude" || live.busy || live.closed || live.exited || !live.runner.inputOpen?.()) return false;
+    return attachments > 0 || !sameRun(live.run, { ...choice(m), ...mode(m.permissionMode) }, this.queueChoices(m)) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration);
   }
   private addQueued(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }, first: boolean): { itemId: string } {
     const m = this.metadata(id), itemId = randomUUID();
@@ -1095,6 +1104,9 @@ export class ConversationService {
     // The last scheduled message removed: nothing is left to send at the reset.
     if (!personRows(this.drafts.queued(id)).length) this.disarm(id);
     this.changed(m.root);
+    // The rows a removed waiting row held back go as after the done turn: into the open process when they fit, else they
+    // wait for a new one.
+    if (!this.hasFresh(id) && this.live.get(id)?.done) this.queueAfterEnd(id);
   }
   // Send now: resolves once the agent read the message; until then it stays queued, marked sending. The checks run again
   // after the provider's answer (POSTMORTEM 2026-10-27). async only so every refusal is a rejection; the rest is sync.
@@ -1728,7 +1740,8 @@ export class ConversationService {
     const open = !!live.runner && !live.exited;
     const items = this.drafts.markSending(id, queued => {
       // A held agent row waits for a done turn the person's message starts (ended): the person's rows behind it go first.
-      const rows = people ? personRows(queued) : queued, from = rows.findIndex(item => !item.origin || this.armedAgents.has(item.itemId));
+      // Past a held agent row only the person's row may go, never a later agent row; the agent rows then go in their order.
+      const rows = people ? personRows(queued) : queued, from = rows[0]?.origin && !this.armedAgents.has(rows[0].itemId) ? rows.findIndex(item => !item.origin) : 0;
       if (from < 0 || (open && rows.slice(0, from + 1).some(item => this.fresh.has(item.itemId)))) return [];
       const next = nextQueued(rows.slice(from), item => !!item.origin || (!!runtime && this.asIs(id, runtime, item.text)));
       return open && next.some(item => this.fresh.has(item.itemId)) ? [] : next;
@@ -2120,8 +2133,13 @@ export class ConversationService {
     if (this.quitting) throw new Error("busy");
     const { model: _model, effort: _effort, fast: _fast, permissionMode: _mode, ...rest } = m;
     const next = { ...rest, ...extras.model ? choice(extras) : choice(m), ...fastOf(extras.fast !== undefined ? extras : m), ...mode(extras.permissionMode !== undefined ? extras.permissionMode : m.permissionMode) } as ConversationMetadata;
-    if (next.model !== m.model || next.effort !== m.effort || next.fast !== m.fast || next.permissionMode !== m.permissionMode) { this.store.save(entries.map(e => e === m ? next : e)); this.changed(m.root); }
+    // The row first (a refusal, such as the queue's limit, changes no queued row's settings), then its picks; a pick that
+    // cannot be saved takes the row out again.
     const queued = this.addQueued(id, item, place.first === true);
+    if (next.model !== m.model || next.effort !== m.effort || next.fast !== m.fast || next.permissionMode !== m.permissionMode) {
+      try { this.store.save(entries.map(e => e === m ? next : e)); }
+      catch (error) { this.drafts.remove(id, queued.itemId); this.forget(id, [queued.itemId]); this.changed(m.root); throw error; }
+    }
     if (place.fresh) this.fresh.set(queued.itemId, id);
     this.changed(m.root);
     // Nothing may be left to take it: the process went, or the report turn ended before it was queued.
