@@ -1080,6 +1080,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       for (const item of cards) {
         const project = next[item.key], rows = full.find(group => group.key === item.key)?.rows;
         if (!project || (!project.folders && !project.sort) || !rows) continue;
+        // A member not listed yet (a failed first listing has no lastCommon, so it sits in a card of its own) could still have
+        // the folder: known from the earlier roots and from the Git worktree list.
+        const members = new Set([...previous[item.key]?.roots ?? [], ...rows.flatMap(entry => entry.kind === "list" ? entry.git?.worktrees ?? [] : [])]);
+        if (allEntries.some(entry => members.has(entry.path) && entry.kind !== "list")) continue;
         const listings = rows.map(entry => entry.kind === "list" && !entry.unreadableFolder ? entry.canvases : null);
         const kept = withoutVanishedFolders(project.folders, listings), sorted = withoutVanishedSort(project.sort, listings);
         if (kept === project.folders && sorted === project.sort) continue;
