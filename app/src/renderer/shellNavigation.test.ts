@@ -65,6 +65,15 @@ describe("shell navigation", () => {
     expect(reconcileProjects(split, [{ key: "common", roots: ["a", "b"] }]).common?.groups).toEqual({ ds: false });
     expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("groups");
   });
+  it("keeps open sidebar folders open across a folder update", () => {
+    const saved = { common: { roots: ["a"], expanded: true, folders: [".doan/ds/inputs", ".doan/ds/feedback"] } };
+    expect(reconcileProjects(saved, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs", ".doan/ds/feedback"]);
+    expect(reconcileProjects({ common: { roots: ["a"], expanded: true } }, [{ key: "common", roots: ["a"] }]).common).not.toHaveProperty("folders");
+    // Rejoined projects keep a folder open only where every one of them had opened it; closed is the default.
+    const split = { a: { roots: ["a"], expanded: true, folders: [".doan/ds/inputs", ".doan/ds/feedback"] }, b: { roots: ["b"], expanded: false, folders: [".doan/ds/inputs"] } };
+    expect(reconcileProjects(split, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs"]);
+    expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("folders");
+  });
 });
 
 describe("shell project persistence", () => {

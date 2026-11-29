@@ -116,9 +116,9 @@ function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   return [node, ...Object.values(node.props).flatMap(value => Array.isArray(value) || isValidElement(value) ? all(value as ReactNode) : [])];
 }
 function folders(entries: FolderEntry[]) { listeners.folders!(entries as never); render(); }
-type Sidebar = { projects: Record<string, { groups?: Record<string, false> }>; toggleGroup(key: string, group: "ds" | "canvases"): void; cards: { key: string }[] };
+type Sidebar = { projects: Record<string, { groups?: Record<string, false>; folders?: string[] }>; toggleGroup(key: string, group: "ds" | "canvases"): void; setFolders(key: string, paths: string[], open: boolean): void; cards: { key: string }[] };
 const sidebar = () => (all(tree).find(element => element.type === ShellSidebar)!.props as unknown as Sidebar);
-const saved = () => doan.saveUiState!.mock.lastCall?.[0] as { shellProjects?: Record<string, { groups?: Record<string, false> }> } | undefined;
+const saved = () => doan.saveUiState!.mock.lastCall?.[0] as { shellProjects?: Record<string, { groups?: Record<string, false>; folders?: string[] }> } | undefined;
 const show = (row: CanvasRow | null) => { harness.setState!({ ...initialCanvasState(), open: row && { folder: "/w/a", canvas: row.path, row }, shown: row?.path ?? null }); render(); };
 
 async function start(restored: unknown = null) {
@@ -161,4 +161,60 @@ test("a restart restores closed groups and opens the restored canvas's group", a
   // A folder update keeps what the person closed.
   folders([{ path: "/w/a", kind: "list", servedRev: 1, canvases: [ds, screen] }]);
   expect(sidebar().projects["/w/a"]?.groups).toEqual({ canvases: false });
+});
+
+// Folders (canvas-folders): open folders are stored per project like closed groups, and a newly shown canvas opens every
+// folder above it.
+const button: CanvasRow = { path: ".doan/ds/inputs/deep/button.html", id: "button", url: "u-button" };
+async function startWithFolders(restored: unknown = null, canvases: CanvasRow[] = [ds, screen, button]) {
+  render();
+  folders([{ path: "/w/a", kind: "list", servedRev: 0, canvases }]);
+  readUiState(restored); await Promise.resolve(); await Promise.resolve(); render();
+}
+
+test("opening and closing folders stores only the open ones for the project, with no field when none is open", async () => {
+  await startWithFolders();
+  const key = sidebar().cards[0]!.key;
+  sidebar().setFolders(key, [".doan/ds/inputs", ".doan/ds/inputs/deep"], true); render();
+  expect(sidebar().projects[key]?.folders).toEqual([".doan/ds/inputs", ".doan/ds/inputs/deep"]);
+  expect(saved()?.shellProjects?.[key]?.folders).toEqual([".doan/ds/inputs", ".doan/ds/inputs/deep"]);
+  sidebar().setFolders(key, [".doan/ds/inputs/deep"], false); render();
+  expect(sidebar().projects[key]?.folders).toEqual([".doan/ds/inputs"]);
+  sidebar().setFolders(key, [".doan/ds/inputs"], false); render();
+  expect(sidebar().projects[key]).not.toHaveProperty("folders");
+  expect(saved()?.shellProjects?.[key]).not.toHaveProperty("folders");
+});
+
+test("a newly shown canvas opens its group and every folder above it once; a folder closed while it stays shown stays closed", async () => {
+  await startWithFolders();
+  const key = sidebar().cards[0]!.key;
+  sidebar().toggleGroup(key, "ds"); render();
+  show(button);
+  expect(sidebar().projects[key]).not.toHaveProperty("groups");
+  expect(sidebar().projects[key]?.folders).toEqual([".doan/ds/inputs", ".doan/ds/inputs/deep"]);
+  sidebar().setFolders(key, [".doan/ds/inputs"], false); render();
+  show(button);
+  expect(sidebar().projects[key]?.folders).toEqual([".doan/ds/inputs/deep"]);
+  // The same id moved to another folder is a new shown path: its new folder opens.
+  const moved = { ...button, path: ".doan/ds/controls/button.html" };
+  folders([{ path: "/w/a", kind: "list", servedRev: 1, canvases: [ds, screen, moved] }]);
+  show(moved);
+  expect(sidebar().projects[key]?.folders).toContain(".doan/ds/controls");
+});
+
+test("a restart restores open folders and opens the restored canvas's folders", async () => {
+  const other: CanvasRow = { path: ".doan/canvases/admin/list.html", id: "list", url: "u-list" };
+  await startWithFolders({ screen: "workspace", root: "/w/a", canvas: button.path, expanded: {}, lastByRoot: {}, shellProjects: { "/w/a": { roots: ["/w/a"], expanded: true, folders: [".doan/canvases/admin"] } } }, [ds, screen, button, other]);
+  expect(sidebar().projects["/w/a"]?.folders).toEqual([".doan/canvases/admin"]);
+  show(button);
+  expect([...sidebar().projects["/w/a"]!.folders!].sort()).toEqual([".doan/canvases/admin", ".doan/ds/inputs", ".doan/ds/inputs/deep"]);
+});
+
+test("a folder that left every worktree is forgotten; one still in another worktree or in a worktree not read yet stays", async () => {
+  await startWithFolders({ screen: "home", expanded: {}, lastByRoot: {}, shellProjects: { "/w/a": { roots: ["/w/a"], expanded: true, folders: [".doan/ds/inputs", ".doan/ds/inputs/deep"] } } });
+  expect(sidebar().projects["/w/a"]?.folders).toEqual([".doan/ds/inputs", ".doan/ds/inputs/deep"]);
+  // `deep` is gone, `inputs` stays through another canvas.
+  folders([{ path: "/w/a", kind: "list", servedRev: 1, canvases: [ds, { ...button, path: ".doan/ds/inputs/button.html" }] }]);
+  expect(sidebar().projects["/w/a"]?.folders).toEqual([".doan/ds/inputs"]);
+  expect(saved()?.shellProjects?.["/w/a"]?.folders).toEqual([".doan/ds/inputs"]);
 });

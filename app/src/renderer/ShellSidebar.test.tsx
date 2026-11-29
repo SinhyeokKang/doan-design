@@ -13,7 +13,7 @@ const row = { path: ".doan/canvases/folder/canvas.html", url: "u", frames: [{ id
 const entry: Extract<FolderEntry, { kind: "list" }> = { path: "/repo", kind: "list", servedRev: 0, canvases: [row], git: { common: "/repo/.git", branch: "main", worktrees: [] } };
 function render(loaded: string | null, selected = "/repo", expanded = false, problem = false, unlisted = false) {
   const first: FolderEntry = problem ? { ...entry, canvases: [{ ...row, error: { code: "bad", message: "Unreadable" } }] } : entry;
-  return renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [first, { ...entry, path: "/other", canvases: [] }] }]} projects={{ common: { roots: ["/repo", "/other"], selectedRoot: selected, expanded } }} loaded={loaded} unlisted={unlisted} canvas={loaded ? row.path : undefined} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} />);
+  return renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [first, { ...entry, path: "/other", canvases: [] }] }]} projects={{ common: { roots: ["/repo", "/other"], selectedRoot: selected, expanded, folders: [".doan/canvases/folder"] } }} loaded={loaded} unlisted={unlisted} canvas={loaded ? row.path : undefined} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} />);
 }
 it("renders project to canvas IA, locks current expansion, and makes the branch a worktree menu", () => {
   const html = render("/repo");
@@ -129,10 +129,10 @@ test("a project row carries a bound canvas's slot only while that canvas row is 
 });
 
 // Two groups under an expanded, listed project. `others`: more worktrees of the project, after the selected `/a`.
-function groups(canvases: string[], closed?: { ds?: false; canvases?: false }, extra: { slots?: Map<string, Slot>; entry?: FolderEntry; others?: FolderEntry[]; expanded?: boolean; locked?: boolean } = {}) {
+function groups(canvases: string[], closed?: { ds?: false; canvases?: false }, extra: { slots?: Map<string, Slot>; entry?: FolderEntry; others?: FolderEntry[]; expanded?: boolean; locked?: boolean; folders?: string[] } = {}) {
   const listed: FolderEntry = extra.entry ?? { path: "/a", kind: "list", servedRev: 0, canvases: canvases.map(name => ({ path: `.doan/${name}.html`, url: name })) };
   const rows = [listed, ...(extra.others ?? [])];
-  return renderToStaticMarkup(<TooltipProvider><ShellSidebar cards={[{ key: "common", name: "demo", rows }]} projects={{ common: { roots: rows.map(row => row.path), selectedRoot: "/a", expanded: extra.expanded ?? true, ...(closed ? { groups: closed } : {}) } }} loaded={null} canvas={undefined} homeDirectory={null} {...(extra.slots ? { slots: extra.slots } : {})} {...(extra.locked ? { locked: true } : {})}
+  return renderToStaticMarkup(<TooltipProvider><ShellSidebar cards={[{ key: "common", name: "demo", rows }]} projects={{ common: { roots: rows.map(row => row.path), selectedRoot: "/a", expanded: extra.expanded ?? true, ...(closed ? { groups: closed } : {}), ...(extra.folders ? { folders: extra.folders } : {}) } }} loaded={null} canvas={undefined} homeDirectory={null} {...(extra.slots ? { slots: extra.slots } : {})} {...(extra.locked ? { locked: true } : {})}
     search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} /></TooltipProvider>);
 }
 const heads = (html: string) => [...html.matchAll(/<div class="shell-group-head row"[^>]*>.*?<\/div>/g)].map(match => match[0]);
@@ -444,7 +444,7 @@ test("CSS: the sidebar column is the resizable width and its handle sits in the 
 // A canvas row's button and menu.
 function canvasMarkup(extra: Record<string, unknown> = {}, slot?: Slot) {
   const slots = slot ? { slots: new Map([[`/repo\n${row.path}`, slot]]) } : {};
-  return renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [entry] }]} projects={{ common: { roots: ["/repo"], expanded: true } }} loaded={null} canvas={undefined} homeDirectory={null}
+  return renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [entry] }]} projects={{ common: { roots: ["/repo"], expanded: true, folders: [".doan/canvases/folder"] } }} loaded={null} canvas={undefined} homeDirectory={null}
     search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} {...slots} {...extra} />);
 }
 it("gives a canvas row, in a subdirectory too, the project row's menu button after its status spot", () => {
@@ -714,4 +714,107 @@ it("stops the sidebar chevrons turning under reduced motion", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.shell-disclosure svg, \.shell-group-head svg \{ transition: none; \}/);
+});
+
+// Folders (canvas-folders): folder rows between a group head and its canvases.
+const folderRows = (html: string) => [...html.matchAll(/<div class="shell-folder-row row"[^>]*>[\s\S]*?<span id="[^"]*" class="sr-only">[^<]*<\/span><\/div>/g)].map(match => match[0]);
+describe("folder rows", () => {
+  const INPUTS = ["ds/inputs/button", "ds/inputs/select", "ds/inputs/deep/date", "ds/entity", "canvases/checkout"];
+  test("a closed folder is a level-3 tree item named by its folder, with the group head's count chip, its description and a Folder icon", () => {
+    const html = groups(INPUTS);
+    const [inputs] = folderRows(html);
+    expect(inputs).toMatch(/^<div class="shell-folder-row row" role="treeitem" data-key="\/a\n\.doan\/ds\/inputs\/" aria-label="inputs" aria-describedby="([^"]+)"[^>]* aria-level="3" aria-expanded="false" tabindex="-?\d"/);
+    const described = inputs!.match(/aria-describedby="([^"]+)"/)![1]!;
+    expect(inputs).toContain(`<span id="${described}" class="sr-only">3 canvases</span>`);
+    expect(inputs).toContain('<span class="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">3</span>');
+    expect(inputs).toMatch(/<span class="shell-lead folder-lead"><svg[^>]*class="lucide lucide-folder folder-icon"[^>]*>.*<\/svg><button type="button" class="shell-disclosure" aria-label="Expand inputs" tabindex="-1"/);
+    expect(inputs).toMatch(/<span class="shell-folder-name"[^>]*>inputs<\/span>/);
+    // Nothing below a closed folder is drawn.
+    expect(html).not.toContain('aria-label="button"');
+    expect(html).toContain('aria-label="entity"');
+  });
+
+  test("an open folder swaps in FolderOpen and draws its rows one level deeper, each indented by its depth", () => {
+    const html = groups(INPUTS, undefined, { folders: [".doan/ds/inputs"] });
+    const [inputs, deep] = folderRows(html);
+    expect(inputs).toMatch(/aria-level="3" aria-expanded="true"/);
+    expect(inputs).toMatch(/class="lucide lucide-folder-open folder-icon"/);
+    expect(inputs).toContain('aria-label="Collapse inputs"');
+    expect(deep).toMatch(/^<div class="shell-folder-row row" style="--depth:2"[^>]*aria-label="deep"[^>]* aria-level="4" aria-expanded="false"/);
+    expect(html).toMatch(/<div class="shell-canvas-row row" style="--depth:2"[^>]*aria-label="button"[^>]* aria-level="4"/);
+    // A row directly in a group keeps the markup it had before folders.
+    expect(html).toMatch(/<div class="shell-canvas-row row" aria-label="entity"[^>]* aria-level="3"/);
+  });
+
+  test("a group without subfolders draws no folder row and no depth", () => {
+    const html = groups(["ds/button", "ds/color", "canvases/checkout"]);
+    expect(html).not.toContain("shell-folder-row");
+    expect(html).not.toContain("--depth");
+  });
+
+  test("a closed folder carries its canvases' strongest slot as an image; open, the slot is back on its canvas row", () => {
+    const slots = new Map<string, Slot>([["/a\n.doan/ds/inputs/deep/date.html", { kind: "working", label: "Claude Code is working in a terminal", source: "terminal" }], ["/a\n.doan/ds/inputs/button.html", { kind: "canvas", label: "button changed since you last opened it" }]]);
+    const closed = groups(INPUTS, undefined, { slots });
+    expect(folderRows(closed)[0]).toContain('<span class="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">3</span><span class="row-slot working" role="img" aria-label="Claude Code is working in a terminal">');
+    expect(heads(closed)[0]).not.toContain("row-slot");
+    // The outermost closed folder takes it: inputs open, deep closed.
+    const open = groups(INPUTS, undefined, { slots, folders: [".doan/ds/inputs"] });
+    const [inputs, deep] = folderRows(open);
+    expect(inputs).not.toContain("row-slot");
+    expect(deep).toContain('aria-label="Claude Code is working in a terminal"');
+    expect(open).toMatch(/aria-label="button"[^>]*>.*?<span class="row-slot unseen" role="img" aria-label="button changed since you last opened it">/);
+    // A closed group's head carries it over every folder.
+    expect(heads(groups(INPUTS, { ds: false }, { slots, folders: [".doan/ds/inputs"] }))[0]).toContain('aria-label="Claude Code is working in a terminal"');
+  });
+
+  test("a locked page shows folder rows unavailable, as group heads", () => {
+    expect(folderRows(groups(INPUTS, undefined, { locked: true }))[0]).toMatch(/aria-disabled="true"/);
+  });
+
+  test("a canvas row with a read error inside a folder indents its error line with it", () => {
+    const entry: FolderEntry = { path: "/a", kind: "list", servedRev: 0, canvases: [{ path: ".doan/ds/table/broken.html", url: "b", error: { code: "read_failed", message: "Unreadable" } }] };
+    const html = groups([], undefined, { entry, folders: [".doan/ds/table"] });
+    expect(folderRows(html)[0]).toContain(">1</span>");
+    expect(html).toMatch(/<div id="[^"]+" class="shell-canvas-error" style="--depth:2">/);
+  });
+
+  test("CSS: rows indent by 24 px a level from the depth, a folder row reveals its chevron on hover or keyboard focus only", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+    expect(css).toContain(".shell-side .shell-group :is(.shell-canvas-row, .shell-folder-row) { padding-left: calc(10px + var(--depth, 1) * (var(--size-icon) + var(--space-2))); }");
+    expect(css).toMatch(/\.shell-folder-row:is\(:hover, :focus-visible, :has\(:focus-visible\)\) \.shell-disclosure \{ visibility: visible; \}/);
+    expect(css).not.toMatch(/\.shell-folder-row[^{]*focus-within/);
+  });
+});
+
+describe("groupSlot for folders", () => {
+  const folder = (open: boolean) => ({ kind: "folder" as const, path: ".doan/ds/inputs", name: "inputs", open, rows: [{ path: ".doan/ds/inputs/a.html", url: "a" }, { path: ".doan/ds/inputs/deep/b.html", url: "b" }], children: [] });
+  test("a closed folder carries the strongest slot of every canvas below it; an open one carries nothing", () => {
+    const slots = new Map<string, Slot>([["/a\n.doan/ds/inputs/a.html", { kind: "unseen", label: "u" }], ["/a\n.doan/ds/inputs/deep/b.html", { kind: "permission", label: "p" }], ["/a\n.doan/ds/other.html", { kind: "permission", label: "elsewhere" }]]);
+    expect(groupSlot(slots, "/a", folder(false))).toEqual({ kind: "permission", label: "p" });
+    expect(groupSlot(slots, "/a", folder(true))).toBeUndefined();
+  });
+  test("among equals the first in the slots wins, as on a group head", () => {
+    const first: Slot = { kind: "canvas", label: "b changed" }, second: Slot = { kind: "canvas", label: "a changed" };
+    expect(groupSlot(new Map([["/a\n.doan/ds/inputs/deep/b.html", first], ["/a\n.doan/ds/inputs/a.html", second]]), "/a", folder(false))).toBe(first);
+  });
+});
+
+describe("focus recovery with folders", () => {
+  const project = { key: "p" }, ds = { key: "p\n#ds", parent: "p" };
+  const folder = (path: string, parent: string) => ({ key: `p\n${path}/`, parent, folder: true });
+  const canvas = (path: string, parent: string) => ({ key: `p\n${path}`, parent, canvas: true });
+  const inputs = folder(".doan/ds/inputs", ds.key), deep = folder(".doan/ds/inputs/deep", inputs.key);
+  const a = canvas(".doan/ds/inputs/a.html", inputs.key), b = canvas(".doan/ds/inputs/deep/b.html", deep.key), c = canvas(".doan/ds/inputs/deep/c.html", deep.key), top = canvas(".doan/ds/top.html", ds.key);
+  const previous = [project, ds, inputs, a, deep, b, c, top];
+  test("a canvas row that goes into a closed folder hands focus to that folder row", () => {
+    expect(recoveryKey(previous, [project, ds, inputs, a, deep, top], b.key)).toBe(deep.key);
+  });
+  test("a closed outer folder takes the focus of a row two folders down", () => {
+    expect(recoveryKey(previous, [project, ds, inputs, top], c.key)).toBe(inputs.key);
+  });
+  test("a folder row that goes (its canvases moved or deleted) hands focus to the row before it", () => {
+    expect(recoveryKey(previous, [project, ds, inputs, a, top], deep.key)).toBe(a.key);
+    expect(recoveryKey(previous, [project, ds, top], inputs.key)).toBe(ds.key);
+  });
 });
