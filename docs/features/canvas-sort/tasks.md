@@ -62,7 +62,7 @@
 ## T5b. eval
 
 - eval 시나리오(새 id, prompt는 기존 시나리오처럼 영어, seed에 `.doan/ds/` 캔버스): (a) 사람이 "사이드바의 디자인 시스템 목록을 이름순으로 바꿔 줘"라고 하면 `doan sort .doan/ds name --json`을 실행하고 결과를 한 줄로 알린다. (b) 정렬 이야기가 없는 캔버스 편집 요청에서는 `doan sort`를 실행하지 않는다(`doan-calls.jsonl`로 판정).
-- 러너: 가짜 앱(`eval/lib/socket.ts`)이 v9를 앱의 순서(스키마, token, root, 폴더)로 답하고 주고받은 것을 기록하며, 체크가 `ctx`(`eval/lib/types.ts`)로 읽는다(v4 `open()`과 같은 방식). 지금 가짜 앱은 v9에 예전 앱처럼 v1 `bad_request`로 답하므로 이것 없이는 (a)가 `app_protocol_mismatch`로 끝난다. Codex는 eval에서 `approval_policy="never"`로 돌므로, `doan sort`가 앱의 Codex 허용 규칙(`CODEX_ALLOWED_COMMANDS`)에 없으면 eval 규칙(`EVAL_ALSO_ALLOWED`, `eval/lib/codex-rule.ts`)에 더한다.
+- 러너: 가짜 앱(`eval/lib/socket.ts`)이 v9를 앱의 순서(스키마, token, root, 폴더)로 답하고 주고받은 것을 기록하며, 체크가 `ctx`(`eval/lib/types.ts`)로 읽는다(v4 `open()`과 같은 방식). 지금 가짜 앱은 v9에 예전 앱처럼 v1 `bad_request`로 답하므로 이것 없이는 (a)가 `app_protocol_mismatch`로 끝난다. Codex는 eval에서 `approval_policy="never"`로 돌므로, `doan sort`는 앱의 허용 규칙(`CODEX_ALLOWED_COMMANDS`, `CLAUDE_ALLOW_RULES`)에 넣지 않으므로(사용자 결정: 사람이 요청할 때 한 번 승인받는다) eval 규칙(`EVAL_ALSO_ALLOWED`, `eval/lib/codex-rule.ts`)에만 더한다.
 - 검증: `node eval/run.ts --self-test --scenarios <새 id>`가 `self-test PASS`로 끝나고 `node --test 'eval/**/*.test.ts'`가 통과한다. `/agent-eval`을 새 시나리오와 가이드에 영향받는 기존 시나리오로 돌려 `docs/usability-eval/rounds-<YYYY-MM>.md`에 적는다. `node .agents/skills/verify/scripts/verify.mjs --eval`이 통과한다.
 - `[commit]` `test:` → `feat:`, `docs(usability-eval): …`
 

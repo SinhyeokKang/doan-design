@@ -65,6 +65,11 @@
 
 - 없음.
 
+## 그 밖의 결정 (사용자)
+
+- `doan sort`는 에이전트 허용 규칙(`app/src/main/agentSetup/plan.ts`의 `CODEX_ALLOWED_COMMANDS`, `CLAUDE_ALLOW_RULES`)에 넣지 않는다. 사람이 요청할 때만 쓰므로 그때 한 번 승인받으면 되고, 규칙 문구를 바꾸면 `EARLIER_CODEX_RULES` 이전 작업까지 따라온다.
+- 가이드 출력 예산이 거의 찼다(develop 기준 `doan skill --json` 21,830 B, 예산 22,000 B). canvas-folders, canvas-sort, board-context-menu가 모두 가이드에 문장을 더하므로, 더하는 만큼 다른 문장을 줄인다.
+
 ## 드래프트에서 정한 것 (사용자)
 
 드래프트 `.doan/canvases/canvas-sort.html`(프레임 `menu`, `name-order`)을 사용자가 앱에서 확정했다. tasks T1은 끝났다.
