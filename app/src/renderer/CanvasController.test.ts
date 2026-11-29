@@ -7207,7 +7207,9 @@ describe("frame labels", () => {
   const hits = (h: H) => layer(h)?.children ?? [];
   const hit = (h: H, at: number) => hits(h)[at]!;
   const label = (h: H, at: number) => hit(h, at).children[0]!;
-  const text = (h: H, at: number) => label(h, at).children.find(child => child.className === "frame-label-text")?.textContent;
+  const part = (h: H, at: number, name: string) => label(h, at).children.find(child => child.className === name)?.textContent ?? "";
+  // The number (with its space) and the name, as the label reads.
+  const text = (h: H, at: number) => part(h, at, "frame-label-num") + part(h, at, "frame-label-text");
   const classes = (h: H, at: number) => label(h, at).className.split(" ");
   const shown = (h: H) => hits(h).flatMap((item, at) => item.hidden ? [] : [at]);
   const fire = (target: FakeMark, type: string, init: Record<string, unknown> = {}) => {
@@ -7237,6 +7239,18 @@ describe("frame labels", () => {
       expect(TOP.map((_index, at) => label(h, at).children.some(child => child.getAttribute?.("class") === "frame-label-play"))).toEqual([true, false, false, false, false, false]);
       expect(classes(h, 0)).toContain("playable");
       expect(classes(h, 1)).not.toContain("playable");
+    } finally { h.controller.dispose(); }
+  });
+
+  // As the exported viewer's label: an ellipsis cuts only the name, so the number and Play always show.
+  it("puts Play, the number and the name in parts of their own", () => {
+    const h = harness();
+    try {
+      const parts = (at: number) => label(h, at).children.map(child => child.getAttribute?.("class") || child.className);
+      expect(parts(0)).toEqual(["frame-label-play", "frame-label-num", "frame-label-text"]);
+      expect([part(h, 0, "frame-label-num"), part(h, 0, "frame-label-text")]).toEqual(["1. ", "Plans"]);
+      expect(parts(1)).toEqual(["frame-label-num", "frame-label-text"]);
+      expect([part(h, 4, "frame-label-num"), part(h, 4, "frame-label-text")]).toEqual(["6. ", "(no id)"]);
     } finally { h.controller.dispose(); }
   });
 
@@ -7859,13 +7873,16 @@ describe("frame labels", () => {
 it("styles the frame label as the draft: caption-sm on the inset fill, accent hover, accent fill selected, the marker's gradient marked", () => {
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toContain(".frame-labels { position: absolute; inset: 0; pointer-events: none; }");
-  expect(css).toMatch(/\.frame-label \{[^}]*height: var\(--type-caption-sm-line-height\);[^}]*padding: 0 var\(--space-1\);[^}]*border-radius: var\(--radius-inline\);[^}]*background: var\(--surface-inset\);[^}]*color: var\(--text-subtle\);[^}]*font: var\(--type-weight-regular\) var\(--type-caption-sm-size\)\/var\(--type-caption-sm-line-height\) var\(--type-family\);[^}]*letter-spacing: var\(--type-caption-sm-letter-spacing\);[^}]*white-space: nowrap;[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/);
+  expect(css).toMatch(/\.frame-label \{[^}]*display: flex;[^}]*align-items: center;[^}]*height: var\(--type-caption-sm-line-height\);[^}]*padding: 0 var\(--space-1\);[^}]*border-radius: var\(--radius-inline\);[^}]*background: var\(--surface-inset\);[^}]*color: var\(--text-subtle\);[^}]*font: var\(--type-weight-regular\) var\(--type-caption-sm-size\)\/var\(--type-caption-sm-line-height\) var\(--type-family\);[^}]*letter-spacing: var\(--type-caption-sm-letter-spacing\);[^}]*white-space: nowrap;/);
   expect(css).toMatch(/\.frame-label-hit \{[^}]*position: absolute;[^}]*padding-bottom: var\(--space-1h\);[^}]*pointer-events: auto;/);
   expect(css).toContain(".frame-label.hover { color: var(--text-accent); }");
   expect(css).toContain(".frame-label.hover:not(.selected):not(.marked) { box-shadow: inset 0 0 0 1px var(--text-accent); }");
   expect(css).toContain(".frame-label.selected { background: var(--affordance-accent); color: var(--text-on-accent); }");
-  expect(css).toContain(".frame-label.playable { display: inline-flex; align-items: center; gap: var(--space-1); }");
-  expect(css).toContain(".frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); }");
+  // The viewer's parts (shell.css): only the name takes the ellipsis.
+  expect(css).toContain(".frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }");
+  expect(css).toContain(".frame-label-num { flex: none; white-space: pre; }");
+  expect(css).toContain(".frame-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
+  expect(css).not.toContain(".frame-label.playable {");
   expect(css).toMatch(/\.frame-label\.marked \{ background: linear-gradient\(135deg, var\(--affordance-accent\) 0%, var\(--indigo-600\) 25%, var\(--affordance-accent\) 50%, var\(--indigo-600\) 75%, var\(--affordance-accent\) 100%\); background-size: 200% 200%; color: var\(--text-on-prominent\); box-shadow: none; animation: doan-work-travel 4\.8s linear infinite; \}/);
   expect(css).toContain(".frame-label.marked.still { animation: none; }");
   expect(css).toContain("@media (prefers-reduced-motion: reduce) { .frame-label.marked { animation: none; } }");
