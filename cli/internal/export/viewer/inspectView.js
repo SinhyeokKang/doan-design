@@ -75,10 +75,12 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   // The selection's nearest frame and the marks the canvas last drew, kept across a mode change that
   // retains the selection so the bubble does not blink while the canvas answers the new epoch.
   let nearest = null, marks = { selected: null, hover: null, alt: false };
-  // A frame label under the pointer shows its frame's hover in place of the canvas's, whose late replies it outlasts.
-  let labelHover = null;
-  const hoverBox = () => labelHover ?? marks.hover;
-  const changed = () => onSelection({ target: nearest, ...marks, hover: hoverBox() });
+  const changed = () => onSelection({ target: nearest, ...marks });
+  // The frame label under the pointer, which the canvas draws as the hover; sent again to each new epoch.
+  let labelFrame = null;
+  // A frame label's press until the canvas answers it. A canvas that loads again first drops it, so it is sent again
+  // for the new document's first layout if that frame is still there.
+  let pendingPick = null;
   let text = "", dragging = false, copyAttempt = 0, rowTimer = 0, point = null;
   // Hand's text drag and cursor (shell.js): probes count for both; `handDrag` while the page drives a press, whose
   // dragging range is the person's although the canvas has no focus.
@@ -116,10 +118,9 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   function paintMarks() {
     // While Option is held the hover is the measurement's target: it shows, solid, only with a
     // selection to measure from (the app's drawMarks).
-    const hover = hoverBox();
-    const measuring = marks.alt && marks.selected !== null && hover !== null;
+    const measuring = marks.alt && marks.selected !== null && marks.hover !== null;
     setBox($("selected-mark"), marks.selected);
-    setBox($("hover-mark"), marks.alt && !measuring ? null : hover);
+    setBox($("hover-mark"), marks.alt && !measuring ? null : marks.hover);
     $("selected-mark").classList.toggle("measuring", measuring);
     $("hover-mark").classList.toggle("measuring", measuring);
   }
@@ -179,7 +180,12 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     $("inspector-show-wrap").hidden = open; $("inspector-sep").hidden = open;
     show.setAttribute("aria-expanded", String(open));
     epoch++; seq = 0; acknowledged = false;
+    if (pendingPick !== null) {
+      if (reason === "reload") pendingPick.reloaded = true;
+      else pendingPick = null;
+    }
     command("inspect-mode", { open: true, styles: open, retain, input: inputMarker?.name ?? null });
+    if (labelFrame !== null) command("inspect-label-hover", { frame: labelFrame });
     if (focus || focusMoved) (open ? hide : show).focus({ preventScroll: true });
   }
   show.addEventListener("mousedown", event => event.preventDefault());
@@ -381,6 +387,10 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   for (const type of ["keydown", "keyup"]) document.addEventListener(type, event => {
     if (["Meta", "Alt"].includes(event.key)) command("inspect-modifiers", { alt: event.altKey, meta: event.metaKey });
   });
+  function pickFrame(index, id) {
+    pendingPick = { index, id, reloaded: false };
+    command("inspect-pick-frame", { index, id });
+  }
   // Option held before the pointer reached a frame label: the canvas heard no key, so the label's own pointer tells it.
   function labelModifiers(alt, meta) {
     if (alt !== marks.alt) command("inspect-modifiers", { alt, meta });
@@ -404,6 +414,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
       seq = message.seq;
       if (message.type === "inspection") {
         if (!acknowledged) { acknowledged = true; command("inspect-ready"); }
+        if (pendingPick?.reloaded === false) pendingPick = null;
         render(message);
         nearest = message.target;
         changed();
@@ -446,12 +457,18 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     clearSelection() { command("inspect-clear"); },
     clearText() { command("inspect-clear-text"); },
     // A frame label's press selects its frame by its place and (possibly cut) id (inspectSelection.js).
-    pickFrame(index, id) { command("inspect-pick-frame", { index, id }); },
-    // The frame box (canvas px) of the frame label under the pointer, or null.
-    hoverLabel(box) {
-      labelHover = box;
-      paintMarks();
-      changed();
+    pickFrame,
+    // The place and id of the frame whose label the pointer is on, or null.
+    hoverLabel(frame) {
+      labelFrame = frame;
+      command("inspect-label-hover", { frame });
+    },
+    // A layout from the canvas: a press the reload dropped is applied once, to the same frame only.
+    framesLaid(frames) {
+      const press = pendingPick;
+      if (press?.reloaded !== true) return;
+      pendingPick = null;
+      if (frames?.[press.index]?.id === press.id) pickFrame(press.index, press.id);
     },
     labelModifiers,
     handPress(x, y, done) {

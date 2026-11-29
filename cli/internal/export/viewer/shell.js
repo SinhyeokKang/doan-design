@@ -62,12 +62,12 @@ let pendingTool = null;
 let spaceHeld = false;
 let drag = null;
 // The frame labels (drawLabels): the frames they were built for, their nodes, the hovered one's place in them, a press on
-// one, and the hover box the inspector was last given for it.
+// one until its release, and whether the click that release makes is the drag's, not a press of the board.
 let labelsFrom = null;
 let labels = [];
 let labelHovered = null;
 let labelPressed = null;
-let labelBox = null;
+let labelClickSpent = false;
 
 canvas.style.width = meta.width + "px";
 canvas.style.height = viewer.height + "px";
@@ -352,6 +352,7 @@ window.addEventListener("message", (event) => {
   if (message === null) { inspector.accept(event); return; }
   if (message.type === "layout") {
     step(viewerLayout(viewer, message));
+    inspector.framesLaid(viewer.frames);
     return;
   }
   if (message.type === "key") {
@@ -1099,12 +1100,14 @@ function buildLabels() {
     let shown = labels[index];
     if (shown === undefined) {
       const node = document.createElement("span");
+      const number = document.createElement("span");
+      number.className = "frame-label-num";
       const text = document.createElement("span");
       text.className = "frame-label-text";
-      node.append(text);
+      node.append(number, text);
       bindLabel(node, index);
       labelLayer.append(node);
-      shown = { node, text, play: null };
+      shown = { node, number, text, play: null };
       labels.push(shown);
     }
     shown.label = label;
@@ -1117,10 +1120,13 @@ function buildLabels() {
       shown.play.remove();
       shown.play = null;
     }
-    shown.text.textContent = viewerApp.labelText(label);
+    // The number keeps its space, so the label reads as the drawer row's words.
+    const parts = viewerApp.labelParts(label);
+    shown.number.textContent = parts.number + " ";
+    shown.text.textContent = parts.name;
   });
   for (const gone of labels.splice(next.length)) gone.node.remove();
-  if (labelHovered !== null && labelHovered >= labels.length) labelHovered = null;
+  if (labelHovered !== null) hoverLabel(labelHovered < labels.length ? labelHovered : null, true);
 }
 
 // Hand, a held Space and a drag pan the board, which then takes a label's press (shell.css).
@@ -1144,27 +1150,39 @@ function bindLabel(node, index) {
   });
 }
 
+// A press that leaves its label by more than the drag distance is a drag, which does nothing here: its release, wherever
+// it lands, makes no click of the board, and an Esc during it only ends it.
 window.addEventListener("pointermove", (event) => {
   if (labelPressed === null || event.pointerId !== labelPressed.pointerId) return;
   if (viewerApp.labelDragging(labelPressed, { x: event.clientX, y: event.clientY })) labelPressed.dragged = true;
 }, true);
+for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, (event) => {
+  if (labelPressed === null || event.pointerId !== labelPressed.pointerId) return;
+  if (!labelPressed.dragged && type === "pointerup") return;
+  labelPressed = null;
+  if (type === "pointercancel") return;
+  labelClickSpent = true;
+  setTimeout(() => { labelClickSpent = false; }, 0);
+}, true);
+window.addEventListener("click", (event) => {
+  if (!labelClickSpent) return;
+  labelClickSpent = false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !labelPressed?.dragged) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
 
-function hoverLabel(index) {
-  if (index === labelHovered) return;
+// The canvas draws the hovered label's frame as its hover, cut to what shows, and none over the selection.
+function hoverLabel(index, again = false) {
+  if (index === labelHovered && !again) return;
   labelHovered = index;
-  if (!syncLabelBox()) drawSelection();
-}
-
-// The frame of the label under the pointer shows its hover mark, unless that frame is the selection. Returns whether the
-// box changed, which redraws through the inspector.
-function syncLabelBox() {
-  const shown = labelHovered === null ? undefined : labels[labelHovered];
-  const frame = shown !== undefined && !viewerApp.labelState(shown.label, labelInputs()).selected ? shown.label.frame : null;
-  const box = frame === null ? null : { x: frame.x, y: frame.y, width: frame.width, height: frame.height };
-  if (JSON.stringify(box) === JSON.stringify(labelBox)) return false;
-  labelBox = box;
-  inspector.hoverLabel(box);
-  return true;
+  const label = index === null ? null : labels[index].label;
+  inspector.hoverLabel(label === null ? null : { index: label.index, id: label.frame.id });
+  drawSelection();
 }
 
 function labelInputs() {
@@ -1177,7 +1195,7 @@ function drawLabels(left, top) {
   const drawn = boardDrawn() && viewer.frames !== null;
   if (drawn && viewer.frames !== labelsFrom && viewerApp.labelsMeasured(viewer.frames)) buildLabels();
   labelLayer.hidden = !drawn;
-  if (!drawn || syncLabelBox()) return;
+  if (!drawn) return;
   const view = { x: left, y: top, scale };
   const inputs = labelInputs();
   for (const shown of labels) {

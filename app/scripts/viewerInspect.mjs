@@ -33,7 +33,7 @@ const entries = [
     "main/prototype/ipc": "PROTOTYPE_LOAD_TIMEOUT_MS",
     "renderer/prototype/view": "LOADING_LABEL, RETRY, CLOSE, windowTitle, modeTooltip, viewportKey, otherMode, drawerGroups, drawerLabel, exportAvailability, linkMove",
     "renderer/viewport": "selectionView",
-    "renderer/frameLabels": "topFrames, labelText, labelPlacement, labelsMeasured, labelPress, labelState, labelDragging",
+    "renderer/frameLabels": "topFrames, labelParts, labelText, labelPlacement, labelsMeasured, labelPress, labelState, labelDragging",
     "renderer/toastState": "TOAST_MS, initialToastState, toastState",
   }],
 ];
