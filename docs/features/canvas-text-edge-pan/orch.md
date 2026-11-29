@@ -56,3 +56,5 @@
 - B3 수정 라운드 3 완료(커밋 2개 → fast-forward 통합 …`65288c612`): 워커가 이벤트 시각 배치를 측정해 쓰지 않았다(실제 CDP 입력 14개 중 2개를 브라우저가 이벤트 시각보다 12–13 ms 뒤의 iframe 위치로 변환해, 시각 배치는 한 단계 어긋난다). 화면 차이 설계를 유지하고 🔴(셸이 보드를 움직인 순간을 이동으로 기록)·🟡(비율의 첫 표본 유지)을 고쳤다. 실제 입력 테스트가 수정 전 5/5 실패.
 - 컨덕터 판단: B3 리뷰 라운드는 여기서 멈춘다(🔴 수정이 실제 입력 테스트로 고정됨, 남은 것은 실제 페이지 배율·Safari로 T5에서 본다). B3 배치 완료(라운드 4, Claude Opus high, 리뷰 Codex gpt-6.2-astra high ×3). 워커·리뷰 워커 해제, worktree `cte-pan-b3`·`cte-pan-b3r` 삭제(branch는 `65288c612`·`9165913a1`에 남김).
 - 승격 때 ARCHITECTURE에 더할 viewer 한계: 포커스 규칙으로만 늦은 범위를 막음, 한 프레임 안의 다른 도구 드래그, 보드가 멈추고 100 ms 넘게 늦은 보고, 장치 px 하나의 변 여유, 멈춘 보고 두 개를 얻기 전 비율 1. 문장은 `.scratch/handoff-B3.md`.
+- 통합 HEAD `dd833a619`(B1·B2·B3 최종)에서 `/verify` PASS, 로그 `.scratch/verify/2026-11-29T11-12-14-445Z-35525`.
+- B4 시작: dispatch `ctx_2db147ac0000`, worktree `cte-pan-b4`, Claude Opus high(표의 medium에서 올림: 네이티브 입력 도구와 앱·viewer 세 브라우저 관찰을 해석해야 한다).
