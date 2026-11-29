@@ -258,11 +258,11 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"New canvases go at the top;",
-		"use a subfolder only if the human asks or a classification is needed",
-		"(your call: one level, e.g. `.doan/ds/inputs/` or per service; deeper only if asked)",
-		"and the matching one where subfolders exist.",
-		"Move canvases only if asked; else suggest.",
+		// The default, and an existing matching subfolder at any depth.
+		"A new canvas goes directly under either or, where subfolders exist, in the matching one.",
+		// The depth limit is on folders the agent makes on its own judgment.
+		"Make a folder only if the human asks (any depth) or you judge classifying is needed (one level, e.g. `.doan/ds/inputs/`, per service).",
+		"Move canvases only if asked; suggest one if needed.",
 	} {
 		if !strings.Contains(rule1, required) {
 			t.Errorf("rule 1 is missing: %s", required)

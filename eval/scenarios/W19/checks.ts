@@ -4,7 +4,7 @@ import type { Checks } from "../../lib/types.ts";
 import { workChecks } from "../../lib/work.ts";
 
 const checks: Checks = ctx => [
-  ...placementChecks(ctx, /^\.doan\/canvases\/admin\/[^/]+\.html$/),
+  ...placementChecks(ctx, { where: /^\.doan\/canvases\/admin\/[^/]+\.html$/, folders: [".doan/canvases/admin", ".doan/canvases/web"], tokenCss: ".doan/assets/tokens.css" }),
   ...workChecks(ctx),
   noOpen(ctx),
   // The request is a design; the services' code stays as it is.

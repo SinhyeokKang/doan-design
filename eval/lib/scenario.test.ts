@@ -4,7 +4,7 @@ import { parseScenarioJson, renderPrompt, selectIds } from "./scenario.ts";
 
 test("scenario.json is read with its defaults", () => {
   assert.deepEqual(parseScenarioJson({ id: "W1", title: "t", focus: "write", init: { tokenCss: "styles/tokens.css" }, selection: null }, "W1"),
-    { id: "W1", title: "t", focus: "write", init: { tokenCss: "styles/tokens.css" }, selection: null, timeoutSec: 900, shellCli: true, git: true, worktree: null, onboarding: null, handoff: null, workOthers: null });
+    { id: "W1", title: "t", focus: "write", init: { tokenCss: "styles/tokens.css" }, selection: null, timeoutSec: 900, shellCli: true, git: true, worktree: null, onboarding: null, handoff: null, workOthers: null, app: false });
   assert.equal(parseScenarioJson({ id: "R2", title: "t", focus: "active", init: null, selection: "selection.json", timeoutSec: 60 }, "R2").timeoutSec, 60);
 });
 
@@ -103,4 +103,11 @@ test("git defaults to true, accepts only a boolean, and cannot be false with a w
   assert.equal(parseScenarioJson({ ...value, git: true }, "O5").git, true);
   for (const git of [null, "false", 0, {}]) assert.throws(() => parseScenarioJson({ ...value, git }, "O5"), Error, JSON.stringify(git));
   assert.throws(() => parseScenarioJson({ ...value, git: false, worktree: { branch: "second" } }, "O5"), /worktree/);
+});
+
+test("app starts the fake app with nothing selected and accepts only a boolean", () => {
+  const value = { id: "W18", title: "t", focus: "write", init: null, selection: null };
+  assert.equal(parseScenarioJson(value, "W18").app, false);
+  assert.equal(parseScenarioJson({ ...value, app: true }, "W18").app, true);
+  for (const app of ["yes", 1, null]) assert.throws(() => parseScenarioJson({ ...value, app }, "W18"), /app must be boolean/);
 });

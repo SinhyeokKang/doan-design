@@ -4,7 +4,7 @@ import type { Checks } from "../../lib/types.ts";
 import { workChecks } from "../../lib/work.ts";
 
 const checks: Checks = ctx => [
-  ...placementChecks(ctx, /^\.doan\/ds\/[^/]+\.html$/),
+  ...placementChecks(ctx, { where: /^\.doan\/ds\/[^/]+\.html$/, folders: [], tokenCss: ".doan/assets/tokens.css" }),
   ...workChecks(ctx),
   noOpen(ctx),
 ];
