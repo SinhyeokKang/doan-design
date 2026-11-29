@@ -50,3 +50,4 @@
 - 링크 시작 점검: lead 브리프와 chain 파일을 읽었다. 다른 컨덕터는 없다.
 - Run `run_fedc1559b59c`. 284d5aff6에서 BA `ctx_bde7cfbaffdd`(worktree `board-context-menu-ba`, Task 1 = T3 스키마만), BB `ctx_4a526679a412`(`board-context-menu-bb`, Task 1 = 렌더 경로와 앱 메뉴 IPC), BC `ctx_f42b1973b31d`(`board-context-menu-bc`, Task 1 = 메뉴, Export 두 항목 동작은 미룸)를 띄웠다. 셋 다 Opus 5.5 high로 떴다. 브리프는 `.scratch/board-context-menu/briefs/`.
 - 관찰: 워커 상태줄의 Claude 주간 사용량이 73%(리셋 12-05 13:00 KST)다. 컨덕터 판단 — BD(eval)와 모든 리뷰를 Codex에 둬서 Claude 사용을 구현 배치 셋과 컨덕터로 줄인다. 근거: Claude 한도에 걸리면 컨덕터와 워커가 함께 멈추고, Codex는 44%라 여유가 있다.
+- BA Task 1 끝(worker_done). v10 스키마(`op`: start/status/read), fixtures 110개, Go·TS 검증. verify 통과(569 파일/19,071). 컨덕터 판단 — BA가 확인을 청한 두 가지를 받아들였다: 시작 경로가 `.doan/ds/`도 받음(지금 `doan export`와 같은 경로 규칙, design 'CLI와 형식'), `canvas_not_found` 코드 추가(소켓 경로는 목록에 있는 캔버스만 읽는다, v6와 같음). 통합했다(bf0223749, b8fb7bec2). BA Task 2(T4 Go, T6, T8 가이드)를 보냈다(`ctx_5f28996e1e99`), 시작 확인. BB에는 Task 1이 끝나면 소켓 Task로 알린다.
