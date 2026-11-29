@@ -7410,6 +7410,106 @@ describe("frame labels", () => {
     });
   });
 
+  describe("a press held across a reload", () => {
+    const zero = (frames: Record<string, unknown>[]) => frames.map(frame => ({ ...frame, x: 0, y: 0, width: 0, height: 0 }));
+    // The file changed: main's list moves on and the canvas reloads by itself, with no transition of the person's.
+    const autoReload = (h: H, rev: number) => h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: rev, canvases: [h.row, h.other] }]);
+
+    it("is dropped when the reload's first layout comes from another listed canvas, whose unmeasured layout shows no old label", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        click(h, 0);
+        labelled(h, { href: h.other.url, document: "d2", frames: zero(FRAMES) });
+        expect(h.state().open?.canvas).toBe(h.other.path);
+        expect(shown(h)).toEqual([]);
+        labelled(h, { href: h.other.url, document: "d2" });
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in the Picker is dropped too when another canvas answers the reload", () => {
+      const h = harness();
+      try {
+        const picked = vi.fn();
+        h.controller.onPicked(picked);
+        h.controller.pick();
+        h.controller.command("reload");
+        click(h, 0);
+        labelled(h, { href: h.other.url, document: "d2" });
+        expect(picked).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "picked" }));
+      } finally { h.controller.dispose(); }
+    });
+
+    it("waits out an unmeasured layout that replaced ids: the kept labels show, but act only on what the measured layout still has", () => {
+      const h = harness();
+      try {
+        const picked = vi.fn();
+        h.controller.onPicked(picked);
+        h.controller.pick();
+        h.controller.command("reload");
+        const replaced = [{ ...FRAMES[0], id: "fresh" }, ...FRAMES.slice(1)];
+        labelled(h, { frames: zero(replaced) });
+        expect(shown(h)).toEqual([0, 1, 2, 3, 4]);
+        expect(fire(hit(h, 0), "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } }).defaultPrevented).toBe(true);
+        click(h, 0);
+        expect(picked).not.toHaveBeenCalled();
+        labelled(h, { frames: replaced });
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in Select acts once measured on a frame the layout still has at that place", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        labelled(h, { frames: zero(FRAMES) });
+        click(h, 2);
+        expect(picks(h)).toEqual([]);
+        labelled(h);
+        expect(picks(h)).toEqual([expect.objectContaining({ index: 3, id: "dup" })]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("is dropped when its reload fails, so the next automatic reload does not take it", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        autoReload(h, 1);
+        click(h, 0);
+        vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+        expect(h.state().status).toBe("failed");
+        autoReload(h, 2);
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in Select is dropped once the Picker started meanwhile", () => {
+      const h = harness();
+      try {
+        autoReload(h, 1);
+        click(h, 0);
+        h.controller.pick();
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("is dropped when the frames sharing its id changed in number, so the other one does not take it", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        // The first "dup" (index 2) goes; the second moves to its place.
+        click(h, 1);
+        labelled(h, { frames: FRAMES.filter((_frame, index) => index !== 2) });
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
   it("drops the old canvas's labels when a link adopts another listed canvas whose first layout is not measured", () => {
     const h = harness();
     try {
@@ -7502,6 +7602,35 @@ describe("frame labels", () => {
   describe("hover", () => {
     const hoverMark = (h: H) => h.markOf("hover")!;
     const canvasHover = (h: H, rect: Record<string, number> | null, over: Record<string, unknown> = {}) => h.receive({ type: "hover", seq: hoverSeq(h), rect, ...over });
+
+    // Chromium sends the app no pointerleave when the pointer goes from a label straight into the out-of-process canvas.
+    it("ends when the canvas hovers another target and main's cursor reading is over the canvas", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => h.current();
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await vi.waitFor(() => expect(classes(h, 1)).not.toContain("hover"));
+        expect(classes(h, 0)).toContain("hover");
+        expect(hoverMark(h).style.top).toBe(`${h.controller.currentView().y + 100}px`);
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x}px`);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("stays while the cursor is still on the label, whatever late canvas hover comes", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => hit(h, 1);
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(classes(h, 1)).toContain("hover");
+        expect(classes(h, 0)).not.toContain("hover");
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x + 250}px`);
+      } finally { h.controller.dispose(); }
+    });
 
     it("asks the canvas for the frame's visible box and draws its hover mark there; a late canvas hover does not replace it", () => {
       const h = harness();
@@ -7602,7 +7731,7 @@ describe("frame labels", () => {
       return { get types() { return [...data.keys()]; }, setData: vi.fn((type: string, value: string) => { data.set(type, value); }), setDragImage: vi.fn(), effectAllowed: "", values: data };
     }
 
-    it("carries the frame's chip past 4 px with only Doan's marker on the transfer, leaving the selection and the board", () => {
+    it("carries the frame's chip once the native drag starts, with only Doan's marker on the transfer, leaving the selection and the board", () => {
       const h = harness();
       try {
         const transform = h.board.style.transform;
