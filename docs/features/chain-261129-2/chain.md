@@ -51,7 +51,7 @@
 
 | 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
 |---|---|---|---|---|
-| canvas-folders | Claude `term_93b1a22e` · `canvas-folders-orch` | 2026-11-29, `origin/develop` 76e1441a5 | — | 진행 중 |
+| canvas-folders | Claude `term_93b1a22e` · `canvas-folders-orch`(정리함) | 2026-11-29, `origin/develop` 76e1441a5 | #445 · e292c80ce | 머지됨 |
 | canvas-sort | — | — | — | 대기 |
 | board-context-menu | — | — | — | 대기 |
 
@@ -63,3 +63,4 @@
 - 2026-11-29 lead: 사용자가 체인 진행을 지시했다(시작 승인). 시작 점검에 남은 결정은 없다. 사용자가 "체인 자체는 웬만하면 나한테 질문 없이 진행해"라고 해서 `상시 권한`에 적었다. 링크 1(canvas-folders) 컨덕터를 `canvas-folders-orch`에서 `feat/canvas-folders`로 시작했다.
 - 2026-11-29 lead: chain-261129-1의 미검증 항목을 확인하다 뷰어 결함 두 개가 나왔다(라벨을 캔버스 위에서 놓으면 다음 클릭이 먹힘, 텍스트 드래그 중 오른쪽 버튼을 누른 채 왼쪽을 놓으면 드래그가 끝나지 않음). 사용자 지시대로 `/deliver` 컨덕터(`fix/viewer-pointer-release`, worktree `viewer-pointer-release`)로 고친다. 그 수정은 `cli/internal/export/viewer/shell.js`와 `CanvasController.ts`를 바꿀 수 있어 링크 3과 파일이 겹친다. 링크 3은 그 PR이 머지된 뒤에 시작하고, 브리프에 그 PR을 가리킨다.
 - 2026-11-29 lead: 뷰어 포인터 수정이 PR #444로 머지됐다(3615743b9). 링크 3의 이 대기 조건이 찼다. 그 PR은 `shell.js`(이름표 누르기 끝내기, 드래그 중 `contextmenu` 막기), `inspectSelection.js`, `CanvasController.ts` `layerMove`(버튼 2 이동에서 Hand 드래그 끝내기)를 바꿨으므로 링크 3 브리프에 그 PR 본문을 가리킨다.
+- 2026-11-29 lead: 링크 1(canvas-folders)이 PR #445로 머지됐다(e292c80ce). CI shard 1에서 `exportViewer.test.ts`의 'a text range's rects lie on the canvas text they cover'가 한 번 실패했고(rect가 null), 다시 돌려 통과했다. 머지 뒤 가이드 크기는 21,830 B다. 링크 2가 알아야 할 것은 #445 본문 'For the next link'에 있다: 정렬은 `canvasOrder.ts`의 `sortedCanvases` 한 곳, 트리는 `sidebarGroups.ts`의 `folderTree`/`sidebarGroups`, 폴더 열림 상태는 ui-state `shellProjects.<key>.folders`(폴더별 정렬도 같은 규칙으로 그 옆에 둔다). GitHub #424는 develop 머지로 닫히지 않아 열린 채다.
