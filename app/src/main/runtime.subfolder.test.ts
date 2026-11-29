@@ -39,10 +39,12 @@ test("two sessions on the same subfolder canvas see each other as others", async
   expect(await send(state, { action: "start", path: ".doan/ds/bo-button.html", session: "c", provider: "claude" })).toEqual({ v: 3, ok: true });
 });
 
-test("a work path the listing leaves out is refused at any depth, and nothing is applied", async () => {
+// A hidden file at the top was a valid v3 path before subfolders; it is not a listed canvas, so an older CLI's signal for it
+// is refused now (reported there as delivered: false).
+test("a work path the listing leaves out is refused at any depth, a hidden file at the top included, and nothing is applied", async () => {
   const state = service();
   const work = vi.spyOn(state, "work");
-  for (const bad of [".doan/ds/.drafts/a.html", ".doan/ds/inputs/.a.html", ".doan/ds/inputs//a.html", ".doan/ds/inputs/a.HTML", ".doan/ds/inputs/../a.html"]) {
+  for (const bad of [".doan/canvases/.draft.html", ".doan/ds/.drafts/a.html", ".doan/ds/inputs/.a.html", ".doan/ds/inputs//a.html", ".doan/ds/inputs/a.HTML", ".doan/ds/inputs/../a.html"]) {
     expect(await send(state, { action: "start", path: bad }), bad).toMatchObject({ v: 3, ok: false, error: { code: "bad_request" } });
   }
   expect(work).not.toHaveBeenCalled();

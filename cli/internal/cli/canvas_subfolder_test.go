@@ -23,7 +23,7 @@ func TestCanvasPathRuleMatchesListing(t *testing.T) {
 		".doan/canvases/web/a.html", ".doan/ds/inputs/bo-button.html", ".doan/ds/web/forms/inputs/select.html",
 		".doan/canvases/a/b/c/d/e.html", ".doan/canvases/inputs.html", ".doan/canvases/inputs/inputs.html",
 		".doan/canvases/my folder/한글 canvas.html",
-		".doan/canvases/.drafts/a.html", ".doan/canvases/x/.cache/y/a.html", ".doan/ds/inputs/.a.html",
+		".doan/canvases/.draft.html", ".doan/canvases/.drafts/a.html", ".doan/canvases/x/.cache/y/a.html", ".doan/ds/inputs/.a.html",
 		".doan/ds/inputs/a.HTML", ".doan/ds/inputs/a.Html", ".doan/canvases/inputs/a.htm", ".doan/canvases/inputs/a.html.tmp",
 		".doan/assets/a.html",
 	}
@@ -235,7 +235,9 @@ func versionSteps(t *testing.T, name string, failure *Error) {
 		t.Errorf("%s: %v", name, failure)
 		return
 	}
-	if steps := strings.Join(failure.NextSteps, "\n"); !strings.Contains(steps, "subfolder") || !strings.Contains(steps, "matching versions") {
+	// The CLI cannot tell the app's version, so the guidance names the check and the condition, not a cause.
+	steps := strings.Join(failure.NextSteps, "\n")
+	if !strings.Contains(steps, "matching versions") || !strings.Contains(steps, "before subfolder support") || strings.Contains(steps, "older than this doan CLI") {
 		t.Errorf("%s: steps %q", name, failure.NextSteps)
 	}
 }
@@ -333,5 +335,92 @@ func TestMessageSubfolderCanvas(t *testing.T) {
 			}
 		}
 		app.silent(t)
+	}
+}
+
+// Join and Clean would turn an empty, `.` or `..` segment typed below a canvas directory into a path the socket and
+// links refuse in that spelling; the CLI refuses it as typed. Segments above the canvas directory stay normalised.
+func TestWorkTargetRefusesSegmentsTypedBelowTheCanvasDirectory(t *testing.T) {
+	root := subfolderProject(t)
+	for _, path := range []string{
+		".doan/ds/inputs//bo-button.html", ".doan/ds/inputs/./bo-button.html", ".doan/ds/inputs/../inputs/bo-button.html",
+		".doan/ds/inputs/x/../bo-button.html", ".doan/canvases//web/checkout/cart.html", ".doan/ds/./inputs/bo-button.html",
+		".doan/canvases/../ds/inputs/bo-button.html", "./.doan/ds/inputs//bo-button.html",
+	} {
+		for _, input := range []string{path, filepath.Join(root, ".") + "/" + path} {
+			got, err := workTarget(root, input)
+			if err == nil {
+				t.Errorf("accepted %q as %q", input, got)
+				continue
+			}
+			if !strings.Contains(err.Error(), "or a subfolder of either") {
+				t.Errorf("%q: message %q", input, err)
+			}
+		}
+	}
+	for _, input := range []string{"./.doan/ds/inputs/bo-button.html", "src/../.doan/ds/inputs/bo-button.html", filepath.Join(root, ".doan/ds/inputs/bo-button.html")} {
+		if got, err := workTarget(root, input); err != nil || got != ".doan/ds/inputs/bo-button.html" {
+			t.Errorf("%q: %q %v", input, got, err)
+		}
+	}
+}
+
+// The same refusal at each command's entry: nothing reaches the app.
+func TestCommandsRefuseSegmentsTypedBelowTheCanvasDirectory(t *testing.T) {
+	root := subfolderProject(t)
+	const typed = ".doan/ds/inputs//bo-button.html"
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":3,"ok":true}`)}
+	ctx := activeContext(t, root, app.dial(t))
+	for _, action := range []string{"start", "update"} {
+		if _, e := Work(ctx, Flags{Repo: root}, []string{action, typed}); e == nil || e.Code != "usage_error" {
+			t.Errorf("work %s: %v", action, e)
+		}
+	}
+	h := newLaunchHarness(t)
+	opened := openedApp(t, h.dir, "none")
+	if _, failure := h.open(root, []string{typed}); failure == nil || failure.Code != "usage_error" {
+		t.Errorf("open: %v", failure)
+	}
+	if _, failure := h.openPrototype(root, []string{".doan/ds/web/forms/inputs/./select.html"}, "card"); failure == nil || failure.Code != "usage_error" {
+		t.Errorf("open --prototype: %v", failure)
+	}
+	if len(opened.received()) != 0 || len(app.requests) != 0 {
+		t.Fatal("asked the app")
+	}
+	t.Setenv("DOAN_HANDOFF", testHandoffKey)
+	for _, command := range []string{"handoff", "send"} {
+		messages := startAppAnswering(t, 5)
+		v, exit := runMessage(t, command, root, ".doan/canvases/web//checkout/cart.html")
+		if e, _ := v["error"].(map[string]any); exit != 2 || e["code"] != "usage_error" {
+			t.Errorf("%s: %d %v", command, exit, v)
+		}
+		messages.silent(t)
+	}
+}
+
+// handoff and send take only .doan/canvases/, so a path refused by its spelling names that directory alone; a link that
+// leaves the repository keeps its own cause.
+func TestMessagePathRefusalNamesOnlyCanvases(t *testing.T) {
+	root := subfolderProject(t)
+	outside := filepath.Join(t.TempDir(), "a.html")
+	putFile(t, filepath.Dir(outside), "a.html", validCanvas)
+	if err := os.Symlink(outside, filepath.Join(root, ".doan/canvases/web/out.html")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOAN_HANDOFF", testHandoffKey)
+	for _, command := range []string{"handoff", "send"} {
+		for _, path := range []string{".doan/canvases/web/main.HTML", ".doan/canvases/.drafts/a.html", ".doan/canvases/web//main.html", ".doan/ds/inputs/bo-button.html", "src/a.html"} {
+			v, exit := runMessage(t, command, root, path)
+			e, _ := v["error"].(map[string]any)
+			message, _ := e["message"].(string)
+			said := strings.TrimSuffix(message, path)
+			if exit != 2 || e["code"] != "usage_error" || !strings.Contains(said, ".doan/canvases/") || strings.Contains(said, ".doan/ds/") {
+				t.Errorf("%s %s: %d %q", command, path, exit, message)
+			}
+		}
+		v, _ := runMessage(t, command, root, ".doan/canvases/web/out.html")
+		if e, _ := v["error"].(map[string]any); e == nil || !strings.Contains(e["message"].(string), "cannot be resolved inside the repository") {
+			t.Errorf("%s link: %v", command, v)
+		}
 	}
 }
