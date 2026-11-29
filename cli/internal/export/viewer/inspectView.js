@@ -369,6 +369,9 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     event.preventDefault(); event.stopPropagation();
   });
   const endDrag = () => { dragging = false; point = null; edgePoint = null; screenOffset = null; rangeBounds = null; rangePress = null; };
+  // Ends the drag, keeping its range (the app's text-release): the reported press only, so an earlier press's end never
+  // reaches a later one, or whatever press the canvas holds when the page has heard of none.
+  function release() { command("inspect-release", dragging && rangePress !== null ? { press: rangePress } : {}); }
   // The board's box in the canvas's viewport, its last px included as clampToArea's, which cuts every text drag point
   // (inspectSelection.js extend).
   function syncArea() {
@@ -380,7 +383,14 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     areaKey = key;
     command("inspect-area", area);
   }
-  window.addEventListener("pointerup", endDrag, true);
+  // Select's drag holds the pointer in the canvas, so the page hears one only once the primary button is up (or another
+  // is still held); the canvas's own release normally comes first.
+  const primaryUp = event => {
+    if ((event.buttons & 1) === 0 && dragging && !handDrag) release();
+    endDrag();
+  };
+  window.addEventListener("pointerup", primaryUp, true);
+  window.addEventListener("pointermove", event => { if ((event.buttons & 1) === 0 && dragging) primaryUp(event); }, true);
   window.addEventListener("blur", endDrag);
   document.addEventListener("focusin", event => { if (event.target !== canvas) endDrag(); });
   document.addEventListener("pointerdown", event => {
@@ -533,9 +543,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     },
     // The edge pan's end for the reported press (Select's or Hand's).
     edgeAt(x, y) { if (dragging && rangePress !== null) command("inspect-edge", { ...framePoint(x, y), press: rangePress }); },
-    // Ends the drag, keeping its range (the app's text-release): the reported press only, so an earlier press's end never
-    // reaches a later one, or whatever press the canvas holds when the page has heard of none.
-    release() { command("inspect-release", dragging && rangePress !== null ? { press: rangePress } : {}); },
+    release,
     // The size bubble's Show inspector does what the header's does.
     reveal() { if (bounds) { wanted = true; mode(true); } },
     // What the size bubble's Show inspector follows (bubbleItems.ts): the saved preference and the room.

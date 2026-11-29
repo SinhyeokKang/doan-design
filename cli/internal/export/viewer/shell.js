@@ -618,6 +618,11 @@ board.addEventListener("pointermove", (event) => {
     return;
   }
   if (event.pointerId !== drag.pointerId) return;
+  // The primary button let go while another stays held: no pointerup comes until the last one is up.
+  if ((event.buttons & 1) === 0) {
+    finishDrag();
+    return;
+  }
   const dx = event.clientX - drag.x;
   const dy = event.clientY - drag.y;
   drag.x = event.clientX;
