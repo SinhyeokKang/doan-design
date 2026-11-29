@@ -27,7 +27,7 @@
 | FC 가이드·eval | T6 | `cli/internal/cli/skill.md`·`skill_test.go`, `eval/`(새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | `/agent-eval`만 FA(deferred) | Claude Opus medium — 예산 안에서 문장 줄이기와 시나리오 판정 설계, 구현량은 적다 | `go test ./...`, `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval` | 통합 끝(fbf7cb127..d9f8c541b, 6a7efde18..524aa3f7d). `/agent-eval` 18/18 통과 |
 | 리뷰 FA | — | 보고만 | FA | Codex `gpt-6.2-astra` high — 신뢰 경계라 다른 계열의 독립 판단 | `/code-review` | 끝: 1차 🔴0 🟡4 ⚪1, 재확인 🟡1 남음(한계로 둠) |
 | 리뷰 FB | — | 보고만 | FB | Codex `gpt-6.2-astra` medium — UI 상태와 접근성, 다른 계열의 독립 판단 | `/code-review` | 1차 끝: 🔴2 🟡4 ⚪1 |
-| 리뷰 FC | — | 보고만 | FC | Codex `gpt-6.2-astra` medium — 가이드를 읽는 다른 계열 에이전트의 눈으로 문장과 온보딩 줄이기를 판단(계획의 Sonnet에서 바꿈) | `/code-review` | 1차 🔴0 🟡6 ⚪2, 재확인 🔴0 🟡3 ⚪2 → 수정 2차 |
+| 리뷰 FC | — | 보고만 | FC | Codex `gpt-6.2-astra` medium — 가이드를 읽는 다른 계열 에이전트의 눈으로 문장과 온보딩 줄이기를 판단(계획의 Sonnet에서 바꿈) | `/code-review` | 끝: 1차 🔴0 🟡6 ⚪2, 재확인 🔴0 🟡3 ⚪2 → 수정 2차로 해소 |
 | T7 승격 | T7 | PRODUCT, ARCHITECTURE, BACKLOG, `docs/features/canvas-folders/` | 모든 배치 통합 | 컨덕터 | 문서 대상 검사 | 대기 |
 
 ### tasks 항목 → 배치
@@ -66,3 +66,6 @@
 - FB deferred 실기 통과(spinner 56행 드래프트와 같음, `others`, `open --frame/--prototype`, 폴더 안 대화 목록과 폴더 이름 변경 뒤 id 추적).
 - FB 수정 1차 끝(95b203d2a, 72aebba70, 8d5b6f453). 🔴 둘 다 고침(모든 등록 worktree를 성공적으로 읽었을 때만 정리, 읽기 전 조작을 경로별로 적용), 합집합 규칙, 선형 트리, `aria-owns`, 필수 `setFolders`. `app/src/main/view.ts`에 `unreadable_folder`로 빠진 목록 표시 필드가 더해졌다.
 - Hide sidebar 포커스 관찰: 앱 하나일 때는 기준·브랜치 모두 3/3 정상. 격리 앱이 둘 떠 있을 때 기준 0/1, a21bcd0af 2/4, HEAD 4/5로 옮겨졌다. 표본이 적어 브랜치만의 퇴행을 배제하지 못해 기준과 HEAD를 6회씩 더 재도록 FB에 보냈다. 리뷰 FB 재확인도 보냈다.
+- FC 수정 2차 끝(59da9cbe9, 6786ae7ba, 86607f2b4, f7c0aa65d), 통합했다. 리뷰 1차에 🔴가 없었고 수정 2차는 작은 판정·기록 수정이라 FC 리뷰 라운드는 여기서 끝낸다. FC 워커는 남은 일이 없다.
+- 리뷰 FB 재확인: 1차 🟡4 ⚪1 해소, 🔴2는 처음 경로가 고쳐졌으나 두 경우가 남음 — (1) 재시작 직후 이번 실행에서 소속을 아직 모르는 자동 등록 worktree의 첫 읽기가 실패하면 그 worktree에만 있는 열린 폴더가 지워진다, (2) 앱이 꺼진 동안 프로젝트 키가 바뀌고(예: `git init`) 첫 읽기 전에 폴더를 닫으면 그 폴더가 합집합으로 다시 열린다.
+- 컨덕터 판단 — 위 두 경우는 고치지 않고 한계로 둔다. 근거: 둘 다 드문 우연이 겹쳐야 나고(재시작 + 자동 등록 + 그 worktree에만 있는 폴더 + 첫 읽기 실패 / 앱이 꺼진 동안 키 변경 + 첫 읽기 전 조작), 결과는 기억한 열림 상태 하나가 기본값(닫힘)으로 돌아가거나 폴더 하나가 다시 열리는 것뿐이다. ARCHITECTURE §7 ui-state에 한계로 적는다. FB 리뷰 라운드는 여기서 끝낸다.
