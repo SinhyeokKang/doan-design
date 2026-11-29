@@ -89,6 +89,8 @@ export function drawerLabel(view: Pick<PrototypeView, "canvas">): string {
 
 // The CLI reads the file, not the run, so a failed start can still export.
 export type ExportAvailability = { available: true } | { available: false; reason: string | null };
+// Also the board menu's Export prototype… for a marked frame that cannot play.
+export const EXPORT_UNPLAYABLE = "Export isn’t available while this prototype can’t play.";
 
 export function exportAvailability(view: Pick<PrototypeView, "phase"> | null, exporting: boolean): ExportAvailability {
   if (view === null) return { available: false, reason: null };
@@ -97,7 +99,7 @@ export function exportAvailability(view: Pick<PrototypeView, "phase"> | null, ex
     case "read-failed": return { available: false, reason: "Can’t read this canvas." };
     // "prototype", not "frame": a prototype-unavailable frame is still there.
     case "frame-unavailable":
-    case "prototype-unavailable": return { available: false, reason: "Export isn’t available while this prototype can’t play." };
+    case "prototype-unavailable": return { available: false, reason: EXPORT_UNPLAYABLE };
     default: return { available: true };
   }
 }

@@ -185,8 +185,11 @@ export interface ElementTreeMessage { type: "element-tree"; href: string; docume
 export interface PressMessage { type: "press" }
 // At most once a second.
 export interface ActivityMessage { type: "activity" }
+// A right-click's request to open the board menu for the selection at `seq`. It names no item and no point: the app
+// takes both from its own state and the OS cursor, so a forged one opens the menu only with the cursor over the canvas.
+export interface ContextMessage { type: "context"; href: string; seq: number; viewport: number }
 
-export type CanvasMessage = LayoutMessage | WheelMessage | SelectionMessage | AnchorsMessage | PickedMessage | PickStartedMessage | PressMessage | ActivityMessage | TextRangeMessage | TextHitMessage | ElementTreeMessage;
+export type CanvasMessage = LayoutMessage | WheelMessage | SelectionMessage | AnchorsMessage | PickedMessage | PickStartedMessage | PressMessage | ActivityMessage | ContextMessage | TextRangeMessage | TextHitMessage | ElementTreeMessage;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -243,6 +246,11 @@ export function parseCanvasMessage(data: unknown): CanvasMessage | null {
   if (data.type === "wheel") return parseWheel(data);
   if (data.type === "press") return { type: "press" };
   if (data.type === "activity") return { type: "activity" };
+  if (data.type === "context") {
+    const { href, seq, viewport } = data;
+    if (!within(href, MAX_HREF) || !seqValue(seq) || !nonNegative(viewport)) return null;
+    return { type: "context", href, seq, viewport };
+  }
   if (data.type === "text-range") return parseTextRange(data);
   if (data.type === "text-hit") {
     const { document, probe, hit } = data;

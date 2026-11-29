@@ -81,6 +81,9 @@ import { ListedGrace, listedTitle } from "./canvasCardText";
 import { bubbleAddAvailability, PICKER_UNAVAILABLE, pickerAvailability, targetAnchor, type CanvasLoad, type Rect } from "./canvasPicker";
 import { bubbleItems } from "./bubbleItems";
 import { BubbleAdd } from "./BubbleAdd";
+import { BoardContextMenu, boardMenuLabel } from "./BoardContextMenu";
+import { boardMenuItems, type BoardMenuItemId } from "./boardMenu";
+import type { MenuPoint } from "./contextMenu";
 import type { DockedFieldLink } from "./DockedComposer";
 import type { LocateOutcome } from "./ConversationThread";
 import type { PrototypeReveal } from "../main/prototype/ipc";
@@ -365,6 +368,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The size bubble's Add to message: the controller's host it renders into (once the bubble is built), its button,
   // the toolbar's Picker that focus goes to when the bubble goes, and the chip waiting for a folded panel to unfold.
   const [bubbleHost, setBubbleHost] = useState<HTMLElement | null>(null);
+  // Where the controller opened the board menu; null while closed.
+  const [boardMenuAt, setBoardMenuAt] = useState<MenuPoint | null>(null);
   const bubbleAddButton = useRef<HTMLButtonElement | null>(null);
   const bubbleInspectButton = useRef<HTMLButtonElement | null>(null);
   const pickerButton = useRef<HTMLButtonElement | null>(null);
@@ -708,6 +713,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       // The bubble went while Add to message had focus: the toolbar's Picker is the visible control that adds a chip.
       onFocusLost: () => toolbarHandOff(() => pickerButton.current?.isConnected ? pickerButton.current : viewport.current),
     };
+    instance.boardMenu = { open: at => setBoardMenuAt(at), close: () => setBoardMenuAt(null) };
     instance.bubbleInspect = {
       onInspect: () => live.current.showBubbleInspector(),
       button: () => bubbleInspectButton.current,
@@ -2316,6 +2322,14 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   } };
   // V, H and Space switch tools only on the canvas page itself.
   const toolPage = screen === "workspace" && shownOverview === null && !modal && !overlaid;
+  // The board menu's items run what the size bubble and ⇧2 run. Add to message waits for the menu's close, so the
+  // composer's focus is the last move.
+  const chooseBoardItem = (id: BoardMenuItemId): (() => void) | undefined => {
+    if (id === "add") return () => addToMessage();
+    if (id === "zoom") controller.current?.command("zoomSelection");
+    else if (id === "play") sendPlay(playNext.current);
+    return undefined;
+  };
   useEffect(() => { controller.current?.setCanvasPage(toolPage); }, [toolPage]);
   // No key, Esc included, reaches the canvas under a problem's overlay (ARCHITECTURE §7 'Problem overlay').
   useLayoutEffect(() => { controller.current?.setCovered(overlaid); }, [overlaid]);
@@ -2936,6 +2950,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} button={bubbleAddButton}
       items={bubbleItems({ play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
       inspectButton={bubbleInspectButton} focused={node => { inspectorShowFocused.current = node; }} onEscape={event => controller.current?.toolbarEscape(event)} />}
+    <BoardContextMenu open={boardMenuAt !== null && state.selection !== null} at={boardMenuAt} locked={!toolPage} label={state.selection ? boardMenuLabel(state.selection) : ""}
+      items={state.selection ? boardMenuItems(state.selection, { ...state, add: bubbleAddView, exporting: { webp: false, prototype: false } }) : []}
+      setOpen={open => { if (open) return; setBoardMenuAt(null); controller.current?.boardMenuClosed(); }} returnFocus={() => viewport.current} choose={chooseBoardItem} />
     {overview && <ProjectOverview key={overview.path} run={overviewRun.current!} support={support.current!} root={overview.path} project={projectLabel(overview.path)} entry={overview}
       worktrees={card?.rows ?? [overview]} homeDirectory={homeDirectory} notice={overviewNotice?.root === overview.path ? overviewNotice.text : null}
       unavailable={null}

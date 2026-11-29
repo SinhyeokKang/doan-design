@@ -185,6 +185,13 @@ export function frameStep<T>(frames: readonly T[], entered: readonly T[]): T | n
   return shared < frames.length ? frames[shared] ?? null : null;
 }
 
+// The board menu's target: a right-click inside the selection keeps it; anywhere else selects as a left click with the
+// same ⌘ would (`choose`), including a clear on empty space.
+export function contextStep<T extends { parentElement: T | null }>(selected: T | null, target: T, direct: boolean): { keep: true } | { keep: false; direct: boolean } {
+  for (let node: T | null = target; node !== null; node = node.parentElement) if (node === selected) return { keep: true };
+  return { keep: false, direct };
+}
+
 // Esc's step back: an element goes to its own frame, a frame to the frame around it; null clears.
 export function escapeTarget<T>(entered: readonly T[], selectedIsFrame: boolean): T | null {
   return entered[entered.length - (selectedIsFrame ? 2 : 1)] ?? null;
@@ -289,6 +296,7 @@ interface CanvasLib {
   textQuote: typeof textQuote;
   chipAnchors: typeof chipAnchors;
   frameStep: typeof frameStep;
+  contextStep: typeof contextStep;
   escapeTarget: typeof escapeTarget;
   textDragState: typeof textDragState;
   textBoundary: typeof textBoundary;
@@ -1530,6 +1538,25 @@ export function canvasScript(lib: CanvasLib): void {
     addEventListener(type, (event: PointerEvent) => { if (event.pointerId === textDrag?.pointerId) endTextDrag(true, null); }, { capture: true });
   }
   addEventListener("blur", () => { endTextDrag(true, null); });
+  // The board menu: the app opens it at the OS cursor once the selection this right-click (or Ctrl-click) leaves has
+  // applied, so `context` names that selection's seq. No menu while a pick or a held primary drag owns the pointer, and
+  // ⌥ passes through as an ⌥-click does.
+  addEventListener(
+    "contextmenu",
+    (event: MouseEvent) => {
+      if (!event.isTrusted || (event.altKey && picking === null)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (picking !== null || textDrag !== null || (event.buttons & 1) !== 0 || spaceHeld) return;
+      const target = event.target;
+      if (!isElement(target) || !target.isConnected) return;
+      const step = lib.contextStep(current(), target, event.metaKey);
+      if (!step.keep) choose(target, step.direct);
+      if (current() === null) return;
+      post({ type: "context", href: location.href, seq, viewport: innerHeight });
+    },
+    { capture: true },
+  );
   // Focus is in this canvas after an ⌥-click into it, and then ⌘C and Edit > Copy fire here, not in the app.
   addEventListener(
     "copy",
@@ -1548,7 +1575,7 @@ export function canvasScript(lib: CanvasLib): void {
 }
 
 export function canvasScriptSource(): string {
-  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree };
+  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree };
   return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}); void 0;`;
 }
 
