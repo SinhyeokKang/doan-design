@@ -2782,6 +2782,15 @@ describe("canvasScript context menu", () => {
     expect(contexts(canvas)).toEqual([]);
   });
 
+  // macOS Chromium fires a Ctrl-click's contextmenu while its own primary press is still down.
+  test("a native Ctrl-click, its primary button still down at the contextmenu, selects and asks for the menu", () => {
+    const { canvas, button } = nestedCanvas();
+    const event = context(canvas, button, { button: 0, buttons: 1, ctrlKey: true });
+    expect([event.prevented, event.stopped]).toEqual([true, true]);
+    expect(lastSelection(canvas)).toBe("a");
+    expect(contexts(canvas)).toEqual([{ type: "context", href: HREF, document: documentOf(canvas), seq: lastSeq(canvas), viewport: 150 }]);
+  });
+
   test("a right press while the primary button is held selects nothing and asks for no menu", () => {
     const { canvas, button } = nestedCanvas();
     const event = context(canvas, button, { buttons: 3 });
@@ -3330,6 +3339,34 @@ describe("canvasScript text drag", () => {
     move(t, 110, 5, { buttons: 2, altKey: true });
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
     expect(t.captured.size).toBe(0);
+  });
+
+  // A Ctrl press is the menu's own press, not a drag: it starts no range, and its held button does not hold the menu.
+  test("a Ctrl press on text starts no drag, and its contextmenu with the button still down asks for the menu", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5, { ctrlKey: true, buttons: 1 });
+    move(t, 110, 5, { ctrlKey: true });
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 0, buttons: 1, ctrlKey: true, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect(menu.prevented).toBe(true);
+    expect(t.ranges()).toEqual([]);
+    expect(t.captured.size).toBe(0);
+    expect(ofType(t.canvas, "select")).toHaveLength(1);
+    expect(ofType(t.canvas, "context")).toHaveLength(1);
+  });
+
+  // A Ctrl-click's contextmenu during a drag is a held primary drag's, like a right press's.
+  test("a contextmenu with the primary button down during a drag asks for no menu, Ctrl included", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 0, buttons: 1, ctrlKey: true, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect(menu.prevented).toBe(true);
+    expect(ofType(t.canvas, "context")).toEqual([]);
+    expect(ofType(t.canvas, "select")).toEqual([]);
   });
 
   // The board menu waits for no drag: a right press mid-drag opens nothing and the primary release still ends it.
