@@ -152,6 +152,10 @@ func TestSkillInitRequiresHumanRequestAndTokenPath(t *testing.T) {
 // A request to set up a repository goes through onboarding, which registers it in the app; init is only the fallback
 // when Doan cannot be reached, so unattended runs do not stop.
 func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
+	// A sign-in reply carries no secret, so the agent never asks the person for a code or reports one.
+	if !strings.Contains(skillBody, "On `awaiting_user`, the user approves in the browser Doan opened. It never returns codes, tokens, emails or names.") {
+		t.Error("sign-in step does not say what its reply never carries")
+	}
 	var first, step1 string
 	for _, l := range strings.Split(skillBody, "\n") {
 		if strings.HasPrefix(l, "Use these commands when the user asks you to set up Doan") {
@@ -835,7 +839,7 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		"Omit order to read.",
 		"`{order, own}`",
 		// own is this folder's explicit setting; an agent read it as "applies only here" and as "subfolders have none" (U-052).
-		"Returns `{order, own}`; `own` false: inherited from the nearest ancestor or default. Subfolders inherit unless set, so read each.",
+		"Returns `{order, own}`; `own` false: inherited. Subfolders inherit unless set; read each.",
 		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
 		"Needs Doan running. Never starts it. Follow `nextSteps`",
 		"(`folder_not_found`, exit 2; `not_ready`)",
