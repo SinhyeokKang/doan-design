@@ -49,3 +49,4 @@
 - 통합 HEAD `047cc28dc`(B1·B2·B3)에서 `/verify`(플래그 없음) PASS: 11단계 모두. 로그 `.scratch/verify/2026-11-29T09-33-15-289Z-35403`.
 - B3 리뷰 라운드 1(`.scratch/review-B3.md`): 🔴2 🟡4 ⚪4. 수정으로 보냄: 🔴 같은 변을 따라 움직이면 Select 팬이 멎음, 🔴 보드보다 좁은 캔버스에서 범위 끝이 iframe 밖으로 잘려 늘지 않음(앱에도 같은 틈이 있는지 워커가 확인), 🟡 Hand 기본 버튼 해제 뒤 팬 계속, Select 휠 팬의 이전 영역 자르기, 스크롤된 iframe의 확대 오차, Hand 휠이 끝점을 갱신하지 않음, ⚪ blur 테스트가 셸 경로를 거치지 않음. 한계로 둠: 포커스 게이트의 순서 경합, 한 프레임 안의 Select↔Hand 새 드래그.
 - B3 수정 라운드 1 완료(커밋 7개 → fast-forward 통합 …`dea87644e`): 🔴2·🟡4·⚪3/4 수정. `inspect-pointer`에 화면 좌표, `inspect-extend`에 zoom·shift. 워커가 앱에도 R2와 같은 틈(`canvasScript.ts` `extendText`가 iframe 뷰포트와 겹치게 자르지 않음)을 코드로 찾았다. B2 워커가 끝났으므로 컨덕터 판단으로 B3 워커에 `canvasScript.ts`(+test) 수정을 맡겼다. 새 한계: Select 화면→페이지 offset은 드래그 첫 보고로 정함, 변 판정에 장치 px 하나의 여유.
+- 앱 R2 수정(`8a8a63cc8`·`89ab17b36`, fast-forward 통합): `extendText`가 `text-area`와 iframe 뷰포트가 겹치는 곳으로 자른다. B3 재리뷰를 같은 리뷰 워커에 follow-up으로 보냈다(`9165913a1..89ab17b36`).
