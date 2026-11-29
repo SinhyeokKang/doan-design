@@ -493,3 +493,35 @@ test("a sort request for a root the renderer's list does not have yet is left un
   sortRequest({ root: "/w/z", order: "name" });
   expect(doan.answerSortRequest).not.toHaveBeenCalled();
 });
+
+// Requests can arrive before App renders again: each answer is judged from the orders its own save sees.
+const sortRequestNoRender = (request: Record<string, unknown>) => listeners.sortRequest!({ id: "1", root: "/w/a", path: ".doan/ds", expires: Date.now() + 1000, ...request } as never);
+
+test("a read right after a change, with no render between, answers the changed order", async () => {
+  await start();
+  sortRequestNoRender({ id: "1", order: "name" });
+  sortRequestNoRender({ id: "2" });
+  render();
+  expect(sortAnswers()).toStrictEqual([{ id: "1", kind: "sorted", order: "name", own: true }, { id: "2", kind: "sorted", order: "name", own: true }]);
+});
+
+test("a child choosing its parent's new order, with no render between, owns nothing", async () => {
+  await start();
+  const key = sortMenu().cards[0]!.key;
+  sortRequestNoRender({ id: "1", order: "name" });
+  sortRequestNoRender({ id: "2", path: ".doan/ds/inputs", order: "name" });
+  render();
+  expect(sortAnswers()).toStrictEqual([{ id: "1", kind: "sorted", order: "name", own: true }, { id: "2", kind: "sorted", order: "name", own: false }]);
+  expect(sortMenu().projects[key]?.sort).toEqual({ ".doan/ds": "name" });
+});
+
+test("a read right after the startup merge, before App renders it, answers the read orders", async () => {
+  render();
+  folders([{ path: "/w/a", kind: "list", servedRev: 0, canvases: [ds, screen] }]);
+  const key = sortMenu().cards[0]!.key;
+  readUiState({ screen: "home", expanded: {}, lastByRoot: {}, shellProjects: { [key]: { roots: ["/w/a"], expanded: true, sort: { ".doan/ds": "name" } } } });
+  await Promise.resolve(); await Promise.resolve();
+  sortRequestNoRender({ id: "1" });
+  render();
+  expect(sortAnswers()).toStrictEqual([{ id: "1", kind: "sorted", order: "name", own: true }]);
+});

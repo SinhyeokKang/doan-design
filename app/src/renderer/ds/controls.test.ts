@@ -286,10 +286,10 @@ test("a focusable option row fills like a highlighted menu row while focused, or
 // opaque popover fill.
 test("the sidebar project menu is opaque while every other dropdown keeps the glass", () => {
   const styles = read("../styles.css");
-  expect(rule(styles, ".shell-side-menu.doan-floating")).toBe("background: var(--surface-popover); backdrop-filter: none;");
-  // Every sidebar menu opens through the shared context menu, whose surface carries the opaque class.
-  expect(read("../ShellSidebar.tsx")).toContain('className: "shell-project-menu"');
-  expect(read("../contextMenu.tsx")).toContain("className={`menu doan-floating doan-menu ${props.className} shell-side-menu`}");
+  expect(rule(styles, ":is(.context-menu, .shell-side-menu).doan-floating")).toBe("background: var(--surface-popover); backdrop-filter: none;");
+  // The shared context menu carries the opaque surface; only the sidebar's callers add its focus-ownership class.
+  expect(read("../ShellSidebar.tsx")).toContain('className: "shell-project-menu shell-side-menu"');
+  expect(read("../contextMenu.tsx")).toContain("className={`menu doan-floating doan-menu context-menu ${props.className}`}");
   // The Home and Overview worktree menus open over the opaque panel, where the glass works.
   for (const file of ["../HomeComposerView.tsx", "../ProjectOverview.tsx"]) expect(read(file)).not.toContain("shell-side-menu");
   expect(read("./surfaces.css")).toContain(".doan-floating { background: var(--surface-elevated-glass); backdrop-filter: blur(var(--blur-sm)); }");

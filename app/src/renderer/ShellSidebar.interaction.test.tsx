@@ -562,7 +562,7 @@ it("on close, focus returns to the button unless a dialog the menu opened or ano
     tree.open();
     (tree.canvasRow().ref as (node: unknown) => void)({ contains: () => false });
     const content = tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu") && !String(item.className).includes("sort-menu"))!;
-    expect(content.className).toBe("menu doan-floating doan-menu shell-canvas-menu shell-side-menu");
+    expect(content.className).toBe("menu doan-floating doan-menu context-menu shell-canvas-menu shell-side-menu");
     const inMenu = Object.assign(new (globalThis.HTMLElement as unknown as new () => object)(), { closest: (selector: string) => selector.includes(".shell-canvas-menu") ? {} : null });
     const close = (dialog: boolean) => {
       vi.stubGlobal("document", { activeElement: inMenu, body: {}, querySelector: () => dialog ? {} : null });

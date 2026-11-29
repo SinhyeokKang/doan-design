@@ -32,8 +32,8 @@ export function drawnDocument(nodes: readonly Drawn[]) {
 // Outermost first. Radix popover content is role="dialog" unless the app sets another role.
 export const OPEN_SURFACES: [string, Drawn[]][] = [
   ["the inspector's element menu", [{ className: "doan-floating doan-menu doan-insp-menu" }, { role: "tree" }, { role: "treeitem" }]],
-  ["a sidebar canvas row menu", [{ className: "menu doan-floating doan-menu shell-canvas-menu shell-side-menu", role: "menu" }, { role: "menuitem" }]],
-  ["a sidebar project row menu", [{ className: "menu doan-floating doan-menu shell-project-menu shell-side-menu", role: "menu" }, { role: "menuitem" }]],
+  ["a sidebar canvas row menu", [{ className: "menu doan-floating doan-menu context-menu shell-canvas-menu shell-side-menu", role: "menu" }, { role: "menuitem" }]],
+  ["a sidebar project row menu", [{ className: "menu doan-floating doan-menu context-menu shell-project-menu shell-side-menu", role: "menu" }, { role: "menuitem" }]],
   ["the zoom menu", [{ className: "doan-floating doan-menu doan-zoom-menu", role: "menu" }, { role: "menuitem" }]],
   ["the frame drawer", [{ className: "doan-floating doan-menu doan-frame-list" }, { role: "listbox" }, { role: "option" }]],
   ["the conversation menu", [{ className: "doan-floating doan-menu conv-menu", role: "menu" }, { role: "menuitem" }]],

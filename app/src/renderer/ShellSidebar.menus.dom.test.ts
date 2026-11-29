@@ -129,8 +129,16 @@ test("a right-click or Ctrl-click on a row never acts as its press: no canvas op
   for (const row of ["a-type", "Design system", "inputs", "demo"]) {
     await treeitem(frame, row).click({ button: "right", position: { x: 24, y: 12 } });
     await frame.page().keyboard.press("Escape");
+    // A Ctrl-click opens the row's own menu at the pointer, as a right-click does.
+    const at = await treeitem(frame, row).evaluate(node => { const r = node.getBoundingClientRect(); return { x: Math.round(r.left + 24), y: Math.round(r.top + 12) }; });
     await treeitem(frame, row).click({ modifiers: ["Control"], position: { x: 24, y: 12 } });
+    const menu = frame.getByRole("menu", { name: `${row} menu`, exact: true });
+    await menu.waitFor();
+    const placed = await box(frame, '[role="menu"]');
+    expect([Math.abs(placed.x - at.x), Math.abs(placed.y - at.y)].every(gap => gap <= 1), JSON.stringify({ row, placed, at })).toBe(true);
     await frame.page().keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    await expect.poll(() => focusedLabel(frame)).toBe(`${row} menu`);
   }
   const body = frame.locator("body");
   expect([await body.getAttribute("data-opened"), await body.getAttribute("data-group-toggled"), await body.getAttribute("data-folders-set"), await body.getAttribute("data-toggled")]).toEqual([null, null, null, null]);

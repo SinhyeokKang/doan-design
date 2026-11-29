@@ -40,8 +40,8 @@ beforeAll(async () => {
           return <TooltipProvider>
             <div id="target" tabIndex={0} style={{ position: "absolute", left: 300, top: 200, width: 200, height: 100 }}
               onContextMenu={event => { event.preventDefault(); if (!locked) setPlain({ open: true, at: { x: event.clientX, y: event.clientY } }); }}>Target</div>
-            {contextMenu({ open: plain.open, at: plain.at, setOpen: open => setPlain({ open, at: null }), locked, className: "shell-canvas-menu", compact: true,
-              returnFocus: () => document.getElementById("target"), children: items })}
+            {contextMenu({ open: plain.open, at: plain.at, setOpen: open => setPlain(previous => ({ open, at: open ? previous.at : null })), locked, className: "shell-canvas-menu", compact: true,
+              label: "Target menu", returnFocus: () => document.getElementById("target"), children: items })}
             <div id="row" style={{ position: "absolute", left: 20, top: 20, width: 220, height: 32, display: "flex", alignItems: "center" }}
               onContextMenu={event => { event.preventDefault(); if (!locked) setRow({ open: true, at: { x: event.clientX, y: event.clientY } }); }}>
               <span style={{ flex: 1 }}>Row</span>
@@ -75,13 +75,18 @@ const focused = (frame: Frame) => frame.evaluate(() => document.activeElement?.g
 test("an element without a button opens the menu at the right-clicked point and gets focus back when it closes", { timeout: 60_000 }, async () => {
   const frame = await probe();
   await frame.locator("#target").click({ button: "right", position: { x: 40, y: 30 } });
-  const menu = frame.getByRole("menu");
+  // Named by the caller: there is no button to name it.
+  const menu = frame.getByRole("menu", { name: "Target menu", exact: true });
   await menu.waitFor();
   // Its top-left corner is the point, within a pixel of rounding.
   const at = await box(frame, '[role="menu"]');
   expect(Math.abs(at.x - 340), JSON.stringify(at)).toBeLessThanOrEqual(1);
   expect(Math.abs(at.y - 230), JSON.stringify(at)).toBeLessThanOrEqual(1);
-  expect(await menu.getAttribute("class")).toBe("menu doan-floating doan-menu shell-canvas-menu shell-side-menu");
+  // The opaque surface only: the sidebar's ownership class would make ⌘B move focus to Show sidebar.
+  expect(await menu.getAttribute("class")).toBe("menu doan-floating doan-menu context-menu shell-canvas-menu");
+  await frame.getByRole("menuitem", { name: "Alpha" }).focus();
+  expect(await frame.evaluate(() => document.activeElement?.closest(".shell-side, .doan-sidebar-handle, .shell-side-menu") ?? null)).toBeNull();
+  expect(await menu.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).backdropFilter])).toEqual(["rgb(255, 255, 255)", "none"]);
   expect(await menu.getAttribute("data-ui-size")).toBe("compact");
   expect(await frame.getByRole("menuitem").allTextContents()).toEqual(["Alpha", "Beta"]);
   await frame.page().keyboard.press("Escape");
@@ -139,4 +144,17 @@ test("while locked neither the point nor the button opens anything, and the butt
   expect(await button.getAttribute("tabindex")).not.toBe("-1");
   // aria-disabled, never the native disabled that would drop it from the focus order.
   expect(await button.evaluate(node => (node as HTMLButtonElement).disabled)).toBe(false);
+});
+
+test("a lock that closes an open menu tells its caller, so unlocking does not reopen it at the old point", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await frame.locator("#target").click({ button: "right", position: { x: 40, y: 30 } });
+  await frame.getByRole("menu").waitFor();
+  const lock = (value: boolean) => frame.evaluate(value => (window as unknown as { lock(value: boolean): void }).lock(value), value);
+  await lock(true);
+  await frame.getByRole("menu").waitFor({ state: "detached" });
+  await lock(false);
+  // Give a reopen the frames it would need, then check it stayed closed.
+  await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await frame.getByRole("menu").count()).toBe(0);
 });
