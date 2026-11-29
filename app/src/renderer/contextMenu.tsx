@@ -11,11 +11,14 @@ export interface ContextMenuProps {
   at: MenuPoint | null;
   // Radix's open and close; a right-click sets `open` and `at` itself.
   setOpen(open: boolean): void;
-  // Opens nothing, from the trigger or a point; the trigger stays in the focus order, aria-disabled.
+  // Opens nothing, from the trigger or a point; the trigger stays in the focus order, aria-disabled. A lock that comes
+  // while it is open closes it through `setOpen(false)`, so an unlock never reopens it.
   locked?: boolean;
   // The `…` button, its tooltip and the description it carries while locked. Without one an unseen anchor stands in.
   trigger?: { button: ReactElement; tooltip: ReactNode; describedBy?: string | undefined };
-  // Classes after the shared surface's; `compact` is the shared compact size.
+  // The menu's accessible name; without it the trigger names the menu, which an unseen anchor cannot.
+  label?: string;
+  // Classes after the shared opaque surface's (`context-menu`); `compact` is the shared compact size.
   className: string;
   compact?: boolean;
   // Replaces the default close focus (returnFocus, else the trigger, scrolled only as far as it takes).
@@ -48,7 +51,11 @@ export function contextMenu(props: ContextMenuProps): ReactElement {
   const { open, at, locked = false, trigger } = props;
   const shown = open && !locked;
   let triggerNode: HTMLElement | null = null;
-  const ref = (node: HTMLElement | null) => { if (node) triggerNode = node; anchorAt(node, shown ? at : null); };
+  const ref = (node: HTMLElement | null) => {
+    if (node) triggerNode = node;
+    anchorAt(node, shown ? at : null);
+    if (node && open && locked) props.setOpen(false);
+  };
   const placement = menuPlacement(at);
   return <DropdownMenu.Root open={shown} onOpenChange={value => { if (!value || !locked) props.setOpen(value); }}>
     {/* The unavailable state sits on Radix's trigger, the tooltip trigger's direct child, so the tooltip keeps the reason
@@ -57,7 +64,8 @@ export function contextMenu(props: ContextMenuProps): ReactElement {
       ? <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild ref={ref} aria-disabled={locked || undefined} aria-describedby={trigger.describedBy}>{trigger.button}</DropdownMenu.Trigger></TooltipTrigger>
         <TooltipContent>{trigger.tooltip}</TooltipContent></Tooltip>
       : <DropdownMenu.Trigger asChild ref={ref}><span className="context-anchor" aria-hidden="true" /></DropdownMenu.Trigger>}
-    <DropdownMenu.Portal><DropdownMenu.Content className={`menu doan-floating doan-menu ${props.className} shell-side-menu`} {...(props.compact ? { "data-ui-size": "compact" } : {})}
+    <DropdownMenu.Portal><DropdownMenu.Content className={`menu doan-floating doan-menu context-menu ${props.className}`} {...(props.compact ? { "data-ui-size": "compact" } : {})}
+      {...(props.label === undefined ? {} : { "aria-label": props.label, "aria-labelledby": undefined })}
       side={placement.side} align={placement.align} sideOffset={placement.sideOffset} collisionPadding={8} onClick={event => event.stopPropagation()}
       // The portal is in the opener's React tree: a right-click inside must not reach the row and reopen the menu there.
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}

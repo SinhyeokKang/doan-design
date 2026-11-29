@@ -223,7 +223,7 @@ function canvasRowMenu(args: RowMenu): ReactElement {
       const current = args.current();
       if (current && act(current) === false) event.preventDefault();
     }}><Icon aria-hidden="true" />{reason ? <span className="shell-menu-text"><span>{label}</span><small id={id} className="shell-menu-reason">{reason}</small></span> : label}</DropdownMenu.Item>;
-  return contextMenu({ open: args.open, at: args.at, setOpen: args.setOpen, locked, className: "shell-canvas-menu", compact: true,
+  return contextMenu({ open: args.open, at: args.at, setOpen: args.setOpen, locked, className: "shell-canvas-menu shell-side-menu", compact: true,
     trigger: { button: <button className="doan-icon-button shell-more" aria-label={`${args.name} menu`} tabIndex={args.tabIndex} draggable={false} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button>,
       tooltip: locked && args.lock ? args.lock.reason : "Canvas menu", describedBy: locked && args.lock ? args.lock.id : undefined },
     onCloseAutoFocus: event => {
@@ -262,7 +262,7 @@ interface SortMenu {
 const SORT_ITEMS: readonly { order: SortOrder; label: string }[] = [{ order: "edited", label: "Last edited" }, { order: "name", label: "Name" }];
 function sortMenu(args: SortMenu): ReactElement {
   const { locked } = args;
-  return contextMenu({ open: args.open, at: args.at, setOpen: args.setOpen, locked, className: "shell-canvas-menu sort-menu", compact: true,
+  return contextMenu({ open: args.open, at: args.at, setOpen: args.setOpen, locked, className: "shell-canvas-menu sort-menu shell-side-menu", compact: true,
     trigger: { button: <button className="doan-icon-button shell-more" aria-label={`${args.name} menu`} tabIndex={args.tabIndex} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button>,
       tooltip: locked && args.lock ? args.lock.reason : args.tooltip, describedBy: locked && args.lock ? args.lock.id : undefined },
     onCloseAutoFocus: event => {
@@ -621,7 +621,7 @@ export function ShellSidebar(props: Props) {
               tabIndex={active === card.key ? 0 : -1} onWorktree={props.worktree} recovery={{ action: props.action, projectSettings: props.projectSettings }} />}
             <RowSlotMark slot={layout.mark} />
             {layout.state && <span id={stateId} className="sr-only">{layout.state.label}</span>}
-            {contextMenu({ open: projectMenu, at: projectMenu ? menu.at ?? null : null, className: "shell-project-menu",
+            {contextMenu({ open: projectMenu, at: projectMenu ? menu.at ?? null : null, className: "shell-project-menu shell-side-menu",
               setOpen: open => { setMenu(open ? { kind: "project", key: card.key } : null); if (open) openingProject(); },
               trigger: { button: <button className="doan-icon-button shell-more" aria-label={`${card.name} menu`} tabIndex={active === card.key ? 0 : -1} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button>, tooltip: "Project menu" },
               onCloseAutoFocus: event => {
