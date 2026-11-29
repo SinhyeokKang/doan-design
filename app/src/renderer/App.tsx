@@ -109,7 +109,7 @@ import { QuickOpen } from "./QuickOpenDialog";
 import { missingCanvasMessage, openLinkRefusal, removedCanvasMessage, sameShownConversation, unavailableCanvasMessage, type ConversationLists, type SearchResult, type ShownConversation } from "./quickOpen";
 import { blockedLinkMessage, blockedReason, decideOpen, type OpenPage } from "./openDecision";
 import { restorePlan, RESTORE_LOADING_WAIT_MS } from "../restore/restorePlan";
-import { conversationCanvasKey, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders, type HomeMemory, type UiState, type ShellProject } from "../restore/uiState";
+import { conversationCanvasKey, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders, withoutVanishedSort, type HomeMemory, type SortOrders, type UiState, type ShellProject } from "../restore/uiState";
 import { emptyComposer, forgetHomeStarts } from "./HomeComposerView";
 import { attachmentLimit, defaultProject, type AttachmentDraft } from "./homeComposer";
 import { OverviewRun } from "./overviewRun";
@@ -204,11 +204,13 @@ export function mergeCanvasMemory(saved: Readonly<Record<string, Readonly<Record
 
 // What the person folded, unfolded or opened and closed in the sidebar before ui-state was read, by project key.
 // `folders`: by project, each folder's last open (true) or close before the read, the shown canvas's automatic opens included.
-export interface ShellTouched { fold: ReadonlySet<string>; groups: ReadonlyMap<string, ReadonlySet<GroupId>>; folders: ReadonlyMap<string, ReadonlyMap<string, boolean>> }
+// `sort`: by project, the sort keys (group directories or folders) the person set or cleared before the read.
+export interface ShellTouched { fold: ReadonlySet<string>; groups: ReadonlyMap<string, ReadonlySet<GroupId>>; folders: ReadonlyMap<string, ReadonlyMap<string, boolean>>; sort: ReadonlyMap<string, ReadonlySet<string>> }
 
 // The read sidebar projects under the run's: a project the run holds keeps its roots and selection; its fold and each
 // group are the person's where they changed them before the read, else the read's; its folders are the read's with each
-// folder changed before the read set as it was last set.
+// folder changed before the read set as it was last set; its sort orders are the read's with each key changed before the read
+// taken from the run, a missing one cleared.
 export function mergeShellProjects(saved: Readonly<Record<string, ShellProject>>, current: Readonly<Record<string, ShellProject>>, touched: ShellTouched): Record<string, ShellProject> {
   const merged = { ...saved };
   for (const [key, project] of Object.entries(current)) {
@@ -221,11 +223,17 @@ export function mergeShellProjects(saved: Readonly<Record<string, ShellProject>>
     const closed = (["ds", "canvases"] as const).filter(id => (changed?.has(id) ? project.groups : read.groups)?.[id] === false);
     let folders = read.folders;
     for (const [path, open] of touched.folders.get(key) ?? []) folders = withFolders(folders, [path], open);
+    const sort: SortOrders = { ...read.sort };
+    for (const path of touched.sort.get(key) ?? []) {
+      const value = project.sort?.[path];
+      if (value === undefined) delete sort[path]; else sort[path] = value;
+    }
     merged[key] = {
       roots: project.roots, ...selection,
       expanded: folded ? project.expanded : read.expanded, ...(folded && project.collapsed ? { collapsed: true } : {}),
       ...(closed.length ? { groups: Object.fromEntries(closed.map(id => [id, false])) as NonNullable<ShellProject["groups"]> } : {}),
       ...(folders?.length ? { folders } : {}),
+      ...(Object.keys(sort).length ? { sort } : {}),
     };
   }
   return merged;
@@ -447,7 +455,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const conversationByCanvas = useRef<Record<string, Record<string, string>>>({});
   // Roots removed before that read: the read's memory for them is dropped by the merge.
   const canvasMemoryRemoved = useRef(new Set<string>());
-  const shellTouched = useRef({ fold: new Set<string>(), groups: new Map<string, Set<GroupId>>(), folders: new Map<string, Map<string, boolean>>() });
+  const shellTouched = useRef({ fold: new Set<string>(), groups: new Map<string, Set<GroupId>>(), folders: new Map<string, Map<string, boolean>>(), sort: new Map<string, Set<string>>() });
   const touchFolders = (key: string, paths: readonly string[], open: boolean) => {
     if (memoryRead.current) return;
     const changes = shellTouched.current.folders.get(key) ?? new Map<string, boolean>();
@@ -908,7 +916,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const group = groups.find(group => group.rows.some(row => row.path === root));
     const selected = group && shellRef.current[group.key]?.selectedRoot;
     if (selected && selected !== root && entriesRef.current.find(entry => entry.path === root)?.autoRegistered) beforeAuto.current.set(root, selected);
-    if (group) setShellProjects(previous => { const { collapsed, groups, folders } = previous[group.key] ?? {}; return { ...previous, [group.key]: { roots: group.rows.map(row => row.path), expanded: previous[group.key]?.expanded ?? false, selectedRoot: root, selectedAt: Date.now(), ...(collapsed ? { collapsed } : {}), ...(groups ? { groups } : {}), ...(folders ? { folders } : {}) } }; });
+    if (group) setShellProjects(previous => { const { collapsed, groups, folders, sort } = previous[group.key] ?? {}; return { ...previous, [group.key]: { roots: group.rows.map(row => row.path), expanded: previous[group.key]?.expanded ?? false, selectedRoot: root, selectedAt: Date.now(), ...(collapsed ? { collapsed } : {}), ...(groups ? { groups } : {}), ...(folders ? { folders } : {}), ...(sort ? { sort } : {}) } }; });
   };
   const enter = (root: string) => {
     if (locked()) return;
@@ -1063,16 +1071,19 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       for (const [key, project] of Object.entries(next)) if (project.collapsed && !(loadedRoot && project.roots.includes(loadedRoot))) { const { collapsed: _, ...rest } = project; next[key] = rest; }
       if (loadedRoot && card && next[card.key]?.selectedRoot !== loadedRoot) {
         const project = next[card.key]!;
-        next[card.key] = { roots: project.roots, expanded: project.expanded, selectedRoot: loadedRoot, ...(project.collapsed ? { collapsed: true } : {}), ...(project.groups ? { groups: project.groups } : {}), ...(project.folders ? { folders: project.folders } : {}) };
+        next[card.key] = { roots: project.roots, expanded: project.expanded, selectedRoot: loadedRoot, ...(project.collapsed ? { collapsed: true } : {}), ...(project.groups ? { groups: project.groups } : {}), ...(project.folders ? { folders: project.folders } : {}), ...(project.sort ? { sort: project.sort } : {}) };
       }
-      // A folder no worktree has any more is forgotten only from a complete view: every registered worktree of the project,
-      // hidden ones included, listed in full. Membership not settled yet forgets nothing.
+      // A folder no worktree has any more is forgotten, its open state and its sort order, only from a complete view: every
+      // registered worktree of the project, hidden ones included, listed in full. Membership not settled yet forgets nothing.
       for (const item of cards) {
         const project = next[item.key];
-        const roots = project?.folders && groupRoots(allEntries, [...item.rows.map(row => row.path), ...previous[item.key]?.roots ?? []]);
+        const roots = (project?.folders || project?.sort) && groupRoots(allEntries, [...item.rows.map(row => row.path), ...previous[item.key]?.roots ?? []]);
         if (!project || !roots) continue;
-        const kept = withoutVanishedFolders(project.folders, roots.map(root => { const entry = allEntries.find(row => row.path === root); return !entry ? [] : entry.kind === "list" && !entry.unreadableFolder ? entry.canvases : null; }));
-        if (kept !== project.folders) next[item.key] = withOpenFolders(project, () => kept);
+        const listings = roots.map(root => { const entry = allEntries.find(row => row.path === root); return !entry ? [] : entry.kind === "list" && !entry.unreadableFolder ? entry.canvases : null; });
+        const kept = withoutVanishedFolders(project.folders, listings), sorted = withoutVanishedSort(project.sort, listings);
+        if (kept === project.folders && sorted === project.sort) continue;
+        const { sort: _, ...rest } = withOpenFolders(project, () => kept);
+        next[item.key] = sorted ? { ...rest, sort: sorted } : rest;
       }
       return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
     });
