@@ -19,8 +19,8 @@ export type RenderArea =
 export const WEBP_SIDE_LIMIT = 8191;
 // A larger single capture can come back partly empty with no error (tile memory); 1,000 CSS px bands stitch whole.
 export const BAND_HEIGHT = 1000;
-// "x y width height outlineWidth outlineOffset scale", a newline, then the computed box-shadow. The canvas script
-// refuses a longer shadow before answering (renderWindow.ts prepareScript); main checks the whole answer again.
+// Twelve numbers, a newline, then the computed box-shadow. The canvas script refuses a longer shadow or answer before
+// answering (renderWindow.ts prepareScript); main checks the whole answer again.
 export const MAX_MEASURE_LENGTH = 2048;
 export const MAX_SHADOW_LENGTH = 1792;
 // "height", a newline, then the root's computed color-scheme.
@@ -46,21 +46,42 @@ export function shadowOutsets(boxShadow: string): Outsets {
   return out;
 }
 
-// The canvas can forge this answer; a measurement only bounds what main captures from its own window. `scale` is 1 for
-// an untransformed target; otherwise the box is the transformed one, so every side gets the largest outset at that scale.
+// The canvas can forge this answer; a measurement only bounds what main captures from its own window. The answer is
+// "x y width height outlineWidth outlineOffset a b c d localWidth localHeight": the box on screen, the outline, the
+// accumulated linear transform from the target's own box to the screen and that own box's size. The own box with its
+// shadow and outline is projected through the transform; when the transform does not account for the box on screen,
+// every side gets the largest outset at the transform's largest stretch.
 export function parseMeasure(answer: unknown): Measured | null {
   if (typeof answer !== "string" || answer.length > MAX_MEASURE_LENGTH) return null;
   const cut = answer.indexOf("\n");
   if (cut < 0) return null;
   const fields = answer.slice(0, cut).split(" ");
-  if (fields.length !== 7 || fields.includes("")) return null;
-  const [x = 0, y = 0, width = 0, height = 0, outlineWidth = 0, outlineOffset = 0, scale = 0] = fields.map(Number);
-  if (![x, y, width, height, outlineWidth, outlineOffset, scale].every(Number.isFinite) || width < 0 || height < 0 || outlineWidth < 0 || scale <= 0) return null;
+  if (fields.length !== 12 || fields.includes("")) return null;
+  const values = fields.map(Number);
+  if (!values.every(Number.isFinite)) return null;
+  const [x = 0, y = 0, width = 0, height = 0, outlineWidth = 0, outlineOffset = 0, a = 0, b = 0, c = 0, d = 0, localWidth = 0, localHeight = 0] = values;
+  if (width < 0 || height < 0 || outlineWidth < 0 || localWidth < 0 || localHeight < 0 || Math.abs(a * d - b * c) < 1e-9) return null;
   const outline = outlineWidth > 0 ? Math.max(0, outlineWidth + outlineOffset) : 0;
   const own = widest(shadowOutsets(answer.slice(cut + 1)), { top: outline, right: outline, bottom: outline, left: outline });
-  if (scale === 1) return { x, y, width, height, outsets: own };
-  const pad = Math.max(own.top, own.right, own.bottom, own.left) * scale;
-  return { x, y, width, height, outsets: { top: pad, right: pad, bottom: pad, left: pad } };
+  if (a === 1 && b === 0 && c === 0 && d === 1) return { x, y, width, height, outsets: own };
+  const bounds = (left: number, top: number, right: number, bottom: number) => {
+    const xs = [a * left + c * top, a * right + c * top, a * right + c * bottom, a * left + c * bottom];
+    const ys = [b * left + d * top, b * right + d * top, b * right + d * bottom, b * left + d * bottom];
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  };
+  const box = bounds(0, 0, localWidth, localHeight);
+  const tolerance = Math.max(1, 0.02 * Math.max(width, height));
+  if (Math.abs(box.maxX - box.minX - width) > tolerance || Math.abs(box.maxY - box.minY - height) > tolerance) {
+    const sum = a * a + b * b + c * c + d * d, det = a * d - b * c;
+    const stretch = Math.sqrt((sum + Math.sqrt(Math.max(0, sum * sum - 4 * det * det))) / 2);
+    const pad = Math.max(own.top, own.right, own.bottom, own.left) * stretch;
+    return { x, y, width, height, outsets: { top: pad, right: pad, bottom: pad, left: pad } };
+  }
+  const ink = bounds(-own.left, -own.top, localWidth + own.right, localHeight + own.bottom);
+  return {
+    x, y, width, height,
+    outsets: { left: Math.max(0, box.minX - ink.minX), top: Math.max(0, box.minY - ink.minY), right: Math.max(0, ink.maxX - box.minX - width), bottom: Math.max(0, ink.maxY - box.minY - height) },
+  };
 }
 
 // The canvas document's height for the render iframe, capped as the board caps its own, and its root's color-scheme for

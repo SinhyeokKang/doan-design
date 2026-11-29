@@ -1,7 +1,7 @@
 import { BrowserWindow, webFrameMain, type FrameCreatedDetails, type WebContents, type WebFrameMain } from "electron";
 import { canvasKind } from "../formats/canvasPath";
 import type { AnchorRequest } from "../renderer/selection";
-import { MAX_SHADOW_LENGTH, parseDocument, parseMeasure, renderRect, WEBP_SIDE_LIMIT } from "./renderRect";
+import { MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, renderRect, WEBP_SIDE_LIMIT } from "./renderRect";
 import type { FolderEntry } from "./view";
 
 // A frame or element of a freshly loaded canvas as a 2× lossless WebP with transparency, for Export as WebP… and
@@ -70,12 +70,14 @@ export const READ_DOCUMENT = `(async () => { try { const scheme = getComputedSty
 // alone.
 export const WAIT_FRAMES = `(async () => { try { ${TWO_FRAMES} return "painted"; } catch { return null; } })()`;
 
-// Finds the target ("none" when there is none), hides everything outside its subtree and answers its border box in the
-// iframe's viewport px, its outline, its transform scale (1 when nothing transforms it) and its computed box-shadow, or
-// null for a shadow past MAX_SHADOW_LENGTH. A CLI id must name one element; an anchor resolves as a reload re-finds the
-// selection (canvasScript.ts `resolve`).
+// Finds the target ("none" when there is none), hides everything outside its subtree and answers twelve numbers (its box
+// on screen, its outline, the accumulated linear transform from its own box to the screen, that own box's size) and its
+// computed box-shadow (parseMeasure), or null for a shadow past MAX_SHADOW_LENGTH or an answer past MAX_MEASURE_LENGTH.
+// A CLI id must name one element; an anchor resolves as a reload re-finds the selection (canvasScript.ts `resolve`).
 // Hiding must beat the canvas's own rules: inline !important beats every stylesheet, opacity hides a non-ancestor's
 // pseudo-elements and children too, and the pseudo-elements of ancestors take a rule whose :is() carries ID specificity.
+// SVG resources never draw by themselves, and what a <use> in the target copies is drawn by that copy, so neither is
+// touched; an original a <use> copies still hides through its hidden ancestors.
 export function prepareScript(target: RenderTarget): string {
   const want = "anchor" in target ? { anchor: target.anchor } : "frame" in target ? { frame: target.frame } : { element: target.element };
   const outside = ":is(#doan-render-outside,[data-doan-render-outside])".repeat(8);
@@ -93,9 +95,26 @@ export function prepareScript(target: RenderTarget): string {
     if (target === null && anchor.frame !== undefined) target = named("data-doan-frame", anchor.frame)[0] || null;
   }
   if (target === null) return "none";
+  const SVG = "http://www.w3.org/2000/svg";
+  const resources = new Set(["defs", "symbol", "clipPath", "mask", "pattern", "marker", "linearGradient", "radialGradient", "filter"]);
+  const resource = (el) => { for (let node = el; node !== null; node = node.parentElement) if (node.namespaceURI === SVG && resources.has(node.localName)) return true; return false; };
+  const copied = new Set();
+  const follow = (root) => {
+    const uses = Array.from(root.querySelectorAll("use"));
+    if (root.localName === "use") uses.push(root);
+    for (const use of uses) {
+      const href = use.getAttribute("href") || use.getAttributeNS("http://www.w3.org/1999/xlink", "href") || "";
+      const source = href.startsWith("#") ? document.getElementById(href.slice(1)) : null;
+      if (source === null || copied.has(source)) continue;
+      copied.add(source);
+      for (const el of source.querySelectorAll("*")) copied.add(el);
+      follow(source);
+    }
+  };
+  follow(target);
   const visible = getComputedStyle(target).visibility === "visible";
   for (const el of document.querySelectorAll("*")) {
-    if (target.contains(el)) continue;
+    if (target.contains(el) || copied.has(el) || resource(el)) continue;
     el.setAttribute("data-doan-render-outside", "");
     const style = el.style;
     if (!style) continue;
@@ -111,26 +130,42 @@ export function prepareScript(target: RenderTarget): string {
   ${TWO_FRAMES}
   const r = target.getBoundingClientRect(), style = getComputedStyle(target), shadow = style.boxShadow;
   if (typeof shadow !== "string" || shadow.length > ${MAX_SHADOW_LENGTH}) return null;
+  // Whatever the page returns, only primitive finite numbers reach the answer.
+  const num = (value) => { const n = +value; return n === n && n !== 1 / 0 && n !== -1 / 0 ? n : 0; };
   const outline = style.outlineStyle === "none" ? 0 : +parseFloat(style.outlineWidth) || 0;
-  let transformed = false;
-  for (let el = target; el !== null && !transformed; el = el.parentElement) {
-    const own = getComputedStyle(el);
-    transformed = own.transform !== "none" || own.scale !== "none" || own.rotate !== "none" || own.translate !== "none";
+  let m = new DOMMatrix(), own = null;
+  if (target.namespaceURI === SVG && target.ownerSVGElement && typeof target.getScreenCTM === "function" && typeof target.getBBox === "function") {
+    const ctm = target.getScreenCTM(), box = target.getBBox();
+    if (ctm && box) { m = new DOMMatrix([ctm.a, ctm.b, ctm.c, ctm.d, 0, 0]); own = [box.width, box.height]; }
   }
-  let scale = 1;
-  if (transformed) {
-    const width = target.offsetWidth, height = target.offsetHeight;
-    scale = typeof width === "number" && typeof height === "number" && width > 0 && height > 0 ? Math.max(+r.width / width, +r.height / height) : 1;
-    // A transformed target is padded on every side, even when its box keeps its size (a quarter turn).
-    if (!(scale > 0) || !Number.isFinite(scale) || scale === 1) scale = 1.000001;
+  if (own === null) {
+    // translate, rotate, scale, then transform, as CSS applies them; zoom scales the box itself.
+    for (let el = target; el !== null; el = el.parentElement) {
+      const css = getComputedStyle(el);
+      let step = new DOMMatrix();
+      try {
+        if (css.rotate && css.rotate !== "none") step = step.multiply(new DOMMatrix("rotate(" + css.rotate + ")"));
+        if (css.scale && css.scale !== "none") step = step.multiply(new DOMMatrix("scale(" + css.scale.split(" ").slice(0, 2).join(",") + ")"));
+        if (css.transform && css.transform !== "none") step = step.multiply(new DOMMatrix(css.transform));
+      } catch {}
+      const zoom = +css.zoom;
+      if (zoom > 0 && zoom !== 1) step = step.scale(zoom);
+      m = step.multiply(m);
+    }
+    const identity = num(m.a) === 1 && num(m.b) === 0 && num(m.c) === 0 && num(m.d) === 1;
+    own = identity ? [r.width, r.height] : typeof target.offsetWidth === "number" ? [target.offsetWidth, target.offsetHeight] : [parseFloat(style.width), parseFloat(style.height)];
   }
-  return +r.x + " " + +r.y + " " + +r.width + " " + +r.height + " " + outline + " " + (+parseFloat(style.outlineOffset) || 0) + " " + scale + "\\n" + shadow;
+  const values = [r.x, r.y, r.width, r.height, outline, parseFloat(style.outlineOffset), m.a, m.b, m.c, m.d, own[0], own[1]];
+  let answer = "";
+  for (let i = 0; i < 12; i++) answer += (i === 0 ? "" : " ") + num(values[i]);
+  answer += "\\n" + shadow;
+  return answer.length > ${MAX_MEASURE_LENGTH} ? null : answer;
 } catch { return null; } })()`;
 }
 
 // Host scripts: the stitched image lives in the host document, never in the canvas, which could change it.
 // The iframe takes the canvas root's color-scheme: when the two differ, Chromium paints an opaque backdrop behind the
-// iframe. A matching scheme also gives the canvas that scheme as its preferred one.
+// iframe.
 const sizeScript = (height: number, colorScheme: string) => `(async () => { const frame = document.querySelector("iframe");
   frame.style.height = "${height}px";${colorScheme === "normal" ? "" : ` frame.style.colorScheme = ${JSON.stringify(colorScheme)};`} ${TWO_FRAMES} return true; })()`;
 const imageScript = (width: number, height: number) => `globalThis.doanImage = new OffscreenCanvas(${width}, ${height}); true`;

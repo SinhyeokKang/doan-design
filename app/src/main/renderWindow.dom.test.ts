@@ -134,7 +134,7 @@ test.each<[string, string, number[]]>([
 test("every number the canvas fakes is coerced, and an answer that would end up too long is null", { timeout: 60_000 }, async () => {
   // A shadow just under its own limit, and every number as long as JavaScript writes one: only the finished answer is
   // over MAX_MEASURE_LENGTH.
-  const shadow = Array.from({ length: 55 }, (_, i) => `rgb(0, 0, 0) ${i % 9}px 1px 0px 0px`).join(", ");
+  const shadow = Array.from({ length: 59 }, (_, i) => `rgb(0, 0, 0) ${i % 9}px 1px 0px 0px`).join(", ");
   const frame = await dom.load(`<!doctype html><div data-doan-id="t" style="width: 10px; height: 10px; box-shadow: ${shadow}"></div><script>
 const long = -1.2345678901234567e-300;
 Element.prototype.getBoundingClientRect = function () { return { x: { valueOf: () => long }, y: long, width: -long, height: -long }; };

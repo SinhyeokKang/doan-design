@@ -60,8 +60,9 @@ export function renderRequests(host: RenderRequestsHost, keepMs = RENDER_RESULT_
     // runtime.ts checked the root is registered; its list may still be read.
     if (entry === undefined) return refusal("project_not_open");
     if (entry.kind === "loading") return refusal("busy", LOADING);
-    if (entry.kind !== "list" || canvasKind(request.path) === null || !(entry.canvases ?? []).some(row => row.path === request.path)) return refusal("canvas_not_found");
+    // The schema's order: the render lock before the canvas list.
     if (host.busy()) return refusal("busy");
+    if (entry.kind !== "list" || canvasKind(request.path) === null || !(entry.canvases ?? []).some(row => row.path === request.path)) return refusal("canvas_not_found");
     const id = randomUUID();
     kept.set(id, { state: "pending" });
     const target: RenderTarget = request.frame !== undefined ? { frame: request.frame } : { element: request.element };
