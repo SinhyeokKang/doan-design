@@ -335,3 +335,21 @@ test("a sort order chosen or cleared before the read keeps the person's value fo
   // Every key cleared: no field.
   expect(mergeShellProjects({ p: { roots: ["/w/a"], expanded: true, sort: { ".doan/ds": "name" } } }, { p: { roots: ["/w/a"], expanded: true } }, { ...untouched, sort: new Map([["p", new Set([".doan/ds"])]]) }).p).not.toHaveProperty("sort");
 });
+
+test("a project split off keeps the remaining project's folder state when the split-off worktree is listed first", async () => {
+  render();
+  const a = (): FolderEntry => ({ ...worktreeA(), canvases: [ds, screen, inputsCanvas] });
+  folders([a(), worktreeB([])]);
+  readUiState({ screen: "home", expanded: {}, lastByRoot: {}, shellProjects: { "/w/a/.git": { roots: ["/w/a", "/w/b"], expanded: true, sort: SORT, folders: [".doan/ds/inputs"] } } });
+  await Promise.resolve(); await Promise.resolve(); render();
+  // B becomes its own repository with no canvases and comes first in the registry.
+  const split: FolderEntry = { path: "/w/b", kind: "list", servedRev: 1, canvases: [], git: { common: "/w/b/.git", main: "/w/b", worktrees: ["/w/b"], branch: "main" } } as FolderEntry;
+  folders([split, a()]);
+  const project = sidebar().projects["/w/a/.git"] as { sort?: unknown; folders?: string[]; roots?: string[] };
+  expect(project.roots).toEqual(["/w/a"]);
+  expect(project.folders).toEqual([".doan/ds/inputs"]);
+  expect(project.sort).toEqual(SORT);
+  const stored = saved()?.shellProjects?.["/w/a/.git"] as { sort?: unknown; folders?: string[] } | undefined;
+  expect(stored?.sort).toEqual(SORT);
+  expect(stored?.folders).toEqual([".doan/ds/inputs"]);
+});

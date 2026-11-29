@@ -44,6 +44,12 @@ it("orders numbered names by their numbers in name order", () => {
 it("ignores case in name order", () => {
   expect(nameOrder([row(".doan/ds/Beta.html", 9), row(".doan/ds/alpha.html", 1), row(".doan/ds/Gamma.html", 5)])).toEqual([".doan/ds/alpha.html", ".doan/ds/Beta.html", ".doan/ds/Gamma.html"]);
 });
+it("treats names differing only in case as equal, then orders them by path", () => {
+  expect(nameOrder([row(".doan/ds/a.html", 1), row(".doan/ds/A.html", 2)])).toEqual([".doan/ds/A.html", ".doan/ds/a.html"]);
+  expect(nameOrder([row(".doan/ds/A.html", 2), row(".doan/ds/a.html", 1)])).toEqual([".doan/ds/A.html", ".doan/ds/a.html"]);
+  // Case-sensitive, `a` would sort before `B`; ignoring case, `B` sorts between them.
+  expect(nameOrder([row(".doan/ds/b.html"), row(".doan/ds/a.html"), row(".doan/ds/B.html"), row(".doan/ds/A.html")])).toEqual([".doan/ds/A.html", ".doan/ds/a.html", ".doan/ds/B.html", ".doan/ds/b.html"]);
+});
 it("puts a name before a longer name it prefixes, for canvases and folders", () => {
   expect(nameOrder([row(".doan/ds/foo-bar.html", 9), row(".doan/ds/foo.html", 1)])).toEqual([".doan/ds/foo.html", ".doan/ds/foo-bar.html"]);
   expect(nameOrder([row(".doan/ds/foo-bar.html", 9), dir(".doan/ds/foo", 1)])).toEqual([".doan/ds/foo", ".doan/ds/foo-bar.html"]);
