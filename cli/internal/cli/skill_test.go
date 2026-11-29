@@ -713,10 +713,13 @@ func TestSkillGuideSortCommand(t *testing.T) {
 	}
 	for _, required := range []string{
 		"- `doan sort <.doan/ds, .doan/canvases or a folder in either> [name|edited] --json`",
-		"only when the person asks to change the sidebar sort",
+		"Only when asked to change sidebar sort.",
+		// Without an order the command reads; an agent asked only for the current order must not set one.
+		"Omit order to read.",
 		"`{order, own}`",
 		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
-		"Needs Doan running, never starts it; on failure follow `nextSteps`",
+		"Needs Doan running. Never starts it. Follow `nextSteps`",
+		"(`folder_not_found`, exit 2)",
 	} {
 		if !strings.Contains(command[0], required) {
 			t.Errorf("doan sort guidance is missing: %s", required)
