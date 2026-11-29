@@ -47,3 +47,4 @@
 - B3 완료(라운드 1, 커밋 4개 → fast-forward 통합 `7287dd4f5`..`9165913a1`): viewer 메시지 `inspect-pointer`·`inspect-area`·`inspect-edge`·`inspect-release`, `inspect-text`에 `press`·`bounds`. gate 6개 통과(워커 보고). CDP가 보드 마지막 px 열과 보드 밖의 Select 이동을 OOPIF로 전달하지 않아 그 경우는 캔버스 보고를 대신 넣어 테스트했다 — T5에서 실제 Chromium·Safari로 본다. 기존 결함 수정: viewer 휠의 `inspect-extend`가 스크롤된 캔버스에서 어긋나던 것.
 - B3 리뷰 시작: dispatch `ctx_f12ad0110065`, Codex gpt-6.2-astra high, worktree `cte-pan-b3r`.
 - 통합 HEAD `047cc28dc`(B1·B2·B3)에서 `/verify`(플래그 없음) PASS: 11단계 모두. 로그 `.scratch/verify/2026-11-29T09-33-15-289Z-35403`.
+- B3 리뷰 라운드 1(`.scratch/review-B3.md`): 🔴2 🟡4 ⚪4. 수정으로 보냄: 🔴 같은 변을 따라 움직이면 Select 팬이 멎음, 🔴 보드보다 좁은 캔버스에서 범위 끝이 iframe 밖으로 잘려 늘지 않음(앱에도 같은 틈이 있는지 워커가 확인), 🟡 Hand 기본 버튼 해제 뒤 팬 계속, Select 휠 팬의 이전 영역 자르기, 스크롤된 iframe의 확대 오차, Hand 휠이 끝점을 갱신하지 않음, ⚪ blur 테스트가 셸 경로를 거치지 않음. 한계로 둠: 포커스 게이트의 순서 경합, 한 프레임 안의 Select↔Hand 새 드래그.
