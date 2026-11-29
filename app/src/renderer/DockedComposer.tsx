@@ -1,9 +1,15 @@
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from "react";
 import { Clock, Crosshair, FileText, Folder, Frame, Gauge, Info, MessageSquareDashed, Plus, Shield, X } from "lucide-react";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { ClaudeRunMode, PermissionModeId } from "../main/conversation/permissionMode";
 import type { Anchor, SkillSummary } from "../main/conversation/types";
+import type { AgentQueueRow } from "../main/conversation/summary";
+import { fileName } from "./canvasCardText";
+import type { CanvasRow } from "../main/view";
+import { refreshCanvasAnchor } from "../main/conversation/canvasAnchors";
+import { CANVAS_CHIP_SENDING, chipFieldTakes, refreshCanvasSegments } from "./canvasChip";
+import { useCanvasChipDrop, type ChipComposerPlace } from "./canvasChipDrag";
 import { fieldSkillRuns } from "./skillWords";
 import { classifyFirstWord, commandCard, commandLists, planSend, PRESET_NOTICE, queuedCommand, STALE_MODE_CARD, type CommandCard, type CommandLists } from "./commandView";
 import { PROVIDER_NAMES } from "./agentAuthView";
@@ -26,7 +32,7 @@ import { slashKey, pasteAction } from "./HomeComposerView";
 import { CLIPBOARD_TYPE, type ChipInsert } from "./chipField";
 import type { SentFile } from "./threadItems";
 import { ANCHOR_LIMIT_TEXT } from "./canvasPicker";
-import { LOCATE_MISSING_TEXT, useLocateNote, type LocateOutcome } from "./ConversationThread";
+import { pressChip, useLocateNote, type CanvasChipPress, type LocateOutcome } from "./ConversationThread";
 import {
   pasteAsAttachment, pastedTextMeta, pastedTextLabel, MAX_ATTACHMENTS, MAX_PASTED_BYTES, attachRefusal, composeRequest, followDrawerHighlight, type PresetRow, attachmentChipView, chipRemoval, markRefused, presetListView, queueAttachmentSummary, providerLogo, slashQuery, takesSuggestion, type AttachmentDraft, type ModelPickerView,
   type PresetListReply, type PresetSummary,
@@ -74,6 +80,11 @@ export interface DockedComposerProps {
   suggestion?: string | null | undefined;
   // The canvas whose chips the field takes (the canvas panel's); none in Overview, where a pasted chip reads as text.
   chipScope?: string | null;
+  // The root whose canvas chips the composer takes from a sidebar row, the place it registers as with App, and that
+  // root's canvas rows, by whose ids the chips' paths stay current before send. Absent: it takes none.
+  canvasChips?: { place: ChipComposerPlace; root: string; canvases: readonly CanvasRow[] };
+  // A canvas capture runs (the canvas panel's): chips wait for it, as the size bubble's Add to message does.
+  capturing?: boolean;
   // Drafts by draftKey(mode), kept by the host so a switch between conversations, or leaving the screen, keeps each.
   drafts: ReadonlyMap<string, DockedDraft>;
   onDrafts(update: (drafts: ReadonlyMap<string, DockedDraft>) => ReadonlyMap<string, DockedDraft>): void;
@@ -132,6 +143,8 @@ export interface DockedComposerProps {
   // A message Send now has in flight is not among them: it shows in the thread. message: the request, whose attachments
   // a row with a folder names.
   queued: readonly QueuedRow[];
+  // The summary's agentQueue: other conversations' agents' messages, after the person's rows.
+  agentQueue?: readonly AgentQueueRow[];
   // The rows offer Send now: the conversation's stored provider takes a message into a running turn and the turn runs
   // or waits for a permission answer (steerSupport sendNowShown, decided as if no row were sending).
   sendNow?: boolean;
@@ -150,6 +163,9 @@ export interface DockedComposerProps {
   // The canvas page's press signal: a press in the canvas closes the preset lists, as one outside them in the app does.
   canvasPress?: CanvasPress | undefined;
   onLocate?(anchor: Anchor): Promise<LocateOutcome>;
+  // A canvas chip's press, as a sent one's (ConversationThread onCanvasChip); fitCanvasId: the canvas whose chip Fits.
+  onCanvasChip?: CanvasChipPress | undefined;
+  fitCanvasId?: string | null;
   // The shown conversation's last recorded context value (contextRing); null or absent: no ring, and the tray is as
   // without it.
   context?: ContextUsage | null;
@@ -207,9 +223,9 @@ export function DockedComposer(props: DockedComposerProps) {
   // The 32-place line, for the draft it was refused on; the next edit drops it.
   const [limitAt, setLimitAt] = useState<string | null>(null);
   const [missing, showMissing] = useLocateNote(() => field.current?.element() ?? null);
-  // "No longer in the canvas" by the composer chip that was not found: an overlay placed
-  // under the chip, outside the field's DOM, and the chip described by it like a thread chip.
-  const [missingAt, setMissingAt] = useState<{ chip: HTMLElement; left: number; top: number } | null>(null);
+  // The note by the composer chip that was not found: an overlay placed under the chip, outside the field's DOM, and the
+  // chip described by it like a thread chip.
+  const [missingAt, setMissingAt] = useState<{ chip: HTMLElement; left: number; top: number; text: string } | null>(null);
   // Draws again when a reset passes, so the status line and the Queue tooltip follow the clock.
   const [resetTick, setResetPassed] = useState(0);
   // A draft already pointing at the limit's number of places takes no more from the canvas, so the canvas panel's
@@ -409,12 +425,12 @@ export function DockedComposer(props: DockedComposerProps) {
     link.current = mine;
     return () => { if (link.current === mine) link.current = null; };
   }, [props.link]);
-  const locate = (anchor: Anchor, chip: HTMLElement) => {
-    void props.onLocate?.(anchor).then(outcome => {
+  const press = (anchor: Anchor, chip: HTMLElement) => {
+    void pressChip(anchor, props.project, { onLocate: props.onLocate, onCanvasChip: props.onCanvasChip })?.then(text => {
       const box = root.current?.getBoundingClientRect();
-      if (outcome !== "missing" || !box || !chip.isConnected) return;
+      if (text === null || !box || !chip.isConnected) return;
       const at = chip.getBoundingClientRect();
-      setMissingAt({ chip, left: at.left - box.left, top: at.bottom - box.top });
+      setMissingAt({ chip, left: at.left - box.left, top: at.bottom - box.top, text });
       showMissing();
     });
   };
@@ -546,6 +562,22 @@ export function DockedComposer(props: DockedComposerProps) {
     setAnnouncement(`${card.title}. ${card.body}`);
   }, [props.card]);
 
+  const canvasChips = props.canvasChips ?? null;
+  const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, field, onLimit: () => setLimitAt(shownKey.current),
+    // A chip taken while sending would stay in the field after the send settles, as dropped files and pastes would.
+    takes: anchor => chipFieldTakes({ blocked: props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
+      picking: !!props.pick?.pressed, composing: field.current?.composing() ?? false, segments: draft.segments, ...(reserved ? { reserved } : {}) }, anchor) });
+  // A canvas renamed or moved since its chip went in: the chip follows it by id, in the field first so its caret and undo
+  // history stay (a new value would rebuild it). While an IME composes the field refuses, and the commit's change comes
+  // back here. Only while the draft is still the one read.
+  const canvases = canvasChips?.canvases, onDrafts = props.onDrafts;
+  useEffect(() => {
+    if (!canvases) return;
+    const segments = draft.segments, next = refreshCanvasSegments(segments, canvases);
+    if (next === segments || field.current?.refreshChips(anchor => refreshCanvasAnchor(anchor, canvases)) === false) return;
+    onDrafts(drafts => { const current = drafts.get(key); return current?.segments === segments ? new Map(drafts).set(key, { ...current, segments: next }) : drafts; });
+  }, [key, draft.segments, canvases, onDrafts]);
+
   if (props.canvasGone || refusal?.kind === "gone") return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{canvasGoneText(props.project)}</span></div>;
   const reason = availability.reason;
   // Once the usage limit's state shows, the Queue tooltip says what an earlier usage-limit refusal said.
@@ -554,9 +586,11 @@ export function DockedComposer(props: DockedComposerProps) {
   // A locked field takes no message, so the frame it would send no longer describes it.
   const playingShown = playing !== null && !locked;
   const describedBy = [reason && !reason.tipOnly ? reasonId : null, placeholder.suggestion !== null ? hintId : null, playingShown ? playingId : null].filter(Boolean).join(" ") || undefined;
-  return <div className="docked" data-shape={shape} ref={root} {...drop.handlers}>
+  // A canvas row drag is never a file drag, so each set leaves the other's events alone.
+  const dragHandlers = Object.fromEntries((["onDragEnter", "onDragOver", "onDragLeave", "onDrop"] as const).map(name => [name, (event: DragEvent<HTMLDivElement>) => { drop.handlers[name](event); chipDrop.handlers[name](event); }]));
+  return <div className="docked" data-shape={shape} ref={root} data-chip-refused={chipDrop.refusal !== null ? "" : undefined} {...dragHandlers}>
     <QueueRows key={key} handle={queueRows} items={commandProvider ? props.queued.map(item => queuedCommand(commandProvider, queuedRequest(item), props.passthrough ?? []) ? { ...item, command: true } : item) : props.queued} homeDirectory={props.homeDirectory} sendNow={sendNowShown} blocked={sendNowBlocked} onSendNow={id => props.onSendQueuedNow?.(id) ?? Promise.resolve({ error: "not_running" })}
-      onRemove={props.onRemoveQueued} focusInput={() => field.current?.focus()}
+      {...(props.agentQueue ? { agents: props.agentQueue } : {})} onRemove={props.onRemoveQueued} focusInput={() => field.current?.focus()}
       // The same refusal again changes the region's text by a no-break space, so it is read again.
       announce={text => setAnnouncement(current => current === text ? `${text}\u00a0` : text)} />
     {/* Always drawn, empty when nothing waits for a reset, so the live region is registered before it speaks. */}
@@ -564,7 +598,7 @@ export function DockedComposer(props: DockedComposerProps) {
     <ComposerCard readonly={isSending}>
       {/* The docked buddy's floor on the card's top edge; the buddy reads its reasons from these attributes. */}
       <div className="docked-buddy-slot" ref={dockedBuddy.dockSlot} aria-hidden="true" data-accepts={locked ? "false" : undefined}
-        data-queue={props.queued.length > 0 ? "" : undefined}
+        data-queue={props.queued.length > 0 || !!props.agentQueue?.length ? "" : undefined}
         data-waiting={props.stepAside?.waiting ? "" : undefined} data-notice={props.stepAside?.notice ? "" : undefined} data-popover={slashOpen ? "" : undefined} />
       {presetHeld && <div className="composer-chips command-notice"><Info aria-hidden="true" /><span>{PRESET_NOTICE}</span></div>}
       <ComposerChips lead={playing && <Tooltip><TooltipTrigger asChild><span className="anchor-chip pw-playing" data-kind="frame"><span className="sr-only">Frame </span><Frame aria-hidden="true" /><span>{playing.name}</span></span></TooltipTrigger>
@@ -572,7 +606,8 @@ export function DockedComposer(props: DockedComposerProps) {
         attachments={draft.attachments} preset={presetHeld ? null : draft.preset} thumbnails={props.thumbnails} homeDirectory={props.homeDirectory} disabled={isSending || locked} removeButtons={removeButtons} onRemove={index => removeChip(index, "button")} />
       {/* One field element in both shapes, at the same place and key: remounting it would drop focus and IME composition. */}
       <ComposerField skillNames={skillNames} commandNames={commandNames} key="field" ref={field} draftKey={key} value={draft.segments} onChange={segments => edit({ segments })} readOnly={isSending || locked}
-        placeholder={placeholder.text} describedBy={describedBy} chipScope={props.chipScope ?? null} {...(reserved ? { reserved } : {})} onAnnounce={setAnnouncement} onChipClick={props.onLocate ? locate : undefined}
+        placeholder={placeholder.text} describedBy={describedBy} chipScope={props.chipScope ?? null} chipRoot={canvasChips?.root ?? null} chipDrag={chipDrop.fieldDrag} {...(reserved ? { reserved } : {})} onAnnounce={setAnnouncement} onChipClick={props.onLocate || props.onCanvasChip ? press : undefined}
+        canvasOpen={props.onCanvasChip ? { id: props.fitCanvasId ?? null } : undefined}
         combobox={slashOpen ? { listId: `${listId}-slash`, activeId: slashRows[highlight] ? `${listId}-s-${highlight}` : undefined } : null}
         onKey={keyDown} onSteerKey={() => void steerAll()} sendNow={canSendNow} onSubmit={() => void send()} onPaste={paste} />
       <ComposerTools>
@@ -605,6 +640,7 @@ export function DockedComposer(props: DockedComposerProps) {
       {props.context && <ContextRing key={mode.kind === "existing" ? mode.conversationId : ""} context={props.context} provider={mode.kind === "existing" ? mode.provider : null}
         usage={props.usage} canvasPress={props.canvasPress} onLost={() => field.current?.focus()} />}
     </div>
+    {chipDrop.refusal !== null && <div className="composer-reason docked-reason chip-drag-reason" role="status"><span>{chipDrop.refusal}</span></div>}
     {notice && (notice.startNew
       ? <div className="composer-reason docked-reason reason-stack" role="status"><span>{notice.text}</span>
         <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" onClick={() => { clearRefusal(key); props.onStartNew?.(); focus({ kind: "restored" }); }}>Start a new conversation</button></div>
@@ -616,7 +652,7 @@ export function DockedComposer(props: DockedComposerProps) {
       : <div className="composer-reason docked-reason" role="status" id={reasonId}><span>{reason.text}</span>
         {reason.action && <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" onClick={() => props.onSettings(reason.action!.target)}>{reason.action.label}</button>}</div>)}
     {(limitAt === key || full) && <div className="composer-reason docked-reason" role="status"><span>{ANCHOR_LIMIT_TEXT}</span></div>}
-    {noteShown && <span className="chip-missing chip-note" id={noteId} role="status" style={{ left: missingAt.left, top: missingAt.top }}>{LOCATE_MISSING_TEXT}</span>}
+    {noteShown && <span className="chip-missing chip-note" id={noteId} role="status" style={{ left: missingAt.left, top: missingAt.top }}>{missingAt.text}</span>}
     {placeholder.suggestion !== null && <span className="sr-only" id={hintId}>{SUGGESTION_HINT}</span>}
     {playingShown && <span className="sr-only" id={playingId}>{playing.description}</span>}
     <div className="sr-only" role="status">{announcement}</div>
@@ -629,6 +665,8 @@ const PLAYING_TITLE = "Sent with each message";
 
 export const SEND_NOW_TIP = "Add to the current turn without stopping it";
 export const SEND_NOW_REFUSED_TEXT = "Couldn’t send now. It stays queued.";
+export const AGENT_HELD_TEXT = "Sends after your next message here ends";
+const NO_AGENTS: readonly AgentQueueRow[] = [];
 const SEND_NOW_REFUSED_MS = 4000;
 type QueueButton = "sendNow" | "remove";
 
@@ -647,6 +685,9 @@ function queuedRequest(item: QueuedRow): string {
 export interface QueueRowsProps {
   handle?: MutableRefObject<QueueRowsHandle | null>;
   items: readonly QueuedRow[];
+  // Messages other conversations' agents sent, drawn in send order among the person's rows (queueOrder): × only, never
+  // sent from here.
+  agents?: readonly AgentQueueRow[];
   // Shortens the attachment paths a row lists to ~.
   homeDirectory?: string | null;
   sendNow: boolean;
@@ -680,9 +721,10 @@ export function QueueRows(props: QueueRowsProps) {
   }, [refused]);
   // Main can send the queue with the window in the background, so these hand-offs are made again on activation.
   const handFocus = useActivationFocus();
+  const agents = props.agents ?? NO_AGENTS;
   useLayoutEffect(() => {
     const wanted = pending.current;
-    if (wanted && !props.items.some(item => item.id === wanted.leaving)) {
+    if (wanted && !props.items.some(item => item.id === wanted.leaving) && !agents.some(row => row.itemId === wanted.leaving)) {
       pending.current = null; lost.current = false;
       const { target } = wanted;
       const button = () => target.kind === "input" ? undefined : buttons.current.get(`${target.kind}:${target.itemId}`) ?? buttons.current.get(`remove:${target.itemId}`);
@@ -694,13 +736,14 @@ export function QueueRows(props: QueueRowsProps) {
 
   // Place focus only while it is still on the leaving row (or was dropped with it): an agent may read the message long after
   // the press, and focus the person moved meanwhile stays.
-  const focusAfter = (id: string, asked: QueueRowsProps["items"]) => {
+  const focusAfter = (id: string, asked: { items: QueueRowsProps["items"]; agents: readonly AgentQueueRow[] }) => {
     const active = document.activeElement;
     if (active && active !== document.body && ![`sendNow:${id}`, `remove:${id}`].some(name => buttons.current.get(name) === active)) return;
-    const now = latest.current;
-    const list = now.items.some(item => item.id === id) ? now.items : asked;
-    const rows = list.map(item => ({ itemId: item.id, sendNow: now.sendNow && !item.command }));
-    pending.current = { leaving: id, target: queueFocusAfter(rows, list.findIndex(item => item.id === id)) };
+    const now = latest.current, nowAgents = now.agents ?? NO_AGENTS;
+    const held = now.items.some(item => item.id === id) || nowAgents.some(row => row.itemId === id);
+    const list = queueOrder(held ? now.items : asked.items, held ? nowAgents : asked.agents)
+      .map(row => row.kind === "person" ? { itemId: row.item.id, sendNow: now.sendNow && !row.item.command } : { itemId: row.row.itemId, sendNow: false });
+    pending.current = { leaving: id, target: queueFocusAfter(list, list.findIndex(item => item.itemId === id)) };
   };
   // The row leaves at the press (the message moves into the thread), so focus is placed for it now.
   const sendNow = async (id: string) => {
@@ -708,7 +751,7 @@ export function QueueRows(props: QueueRowsProps) {
     if (flying.current.has(id) || latest.current.blocked) return;
     flying.current.add(id);
     setRefused(current => { if (!current.has(id)) return current; const next = new Set(current); next.delete(id); return next; });
-    focusAfter(id, props.items);
+    focusAfter(id, { items: props.items, agents });
     const reply = await props.onSendNow(id).catch((): { error: string; turnRuns?: boolean } => ({ error: "unknown" }));
     flying.current.delete(id);
     if (!reply || !("error" in reply)) return;
@@ -726,15 +769,21 @@ export function QueueRows(props: QueueRowsProps) {
     sendNow,
   }));
   const remove = async (id: string) => {
-    const asked = props.items;
+    const asked = { items: props.items, agents };
     if (await props.onRemove(id).catch(() => false)) focusAfter(id, asked);
   };
   const keep = (kind: QueueButton, id: string) => (node: HTMLButtonElement | null) => {
     if (node) buttons.current.set(`${kind}:${id}`, node); else buttons.current.delete(`${kind}:${id}`);
   };
 
-  if (props.items.length === 0) return null;
-  return <div className="queue" role="list" aria-label="Queued messages">{props.items.map((item, index) => {
+  if (props.items.length === 0 && agents.length === 0) return null;
+  const removeButton = (id: string, describedBy: string) => <QueueButtonLife onLost={() => { lost.current = true; }}>{life =>
+    <Tooltip><TooltipTrigger asChild><button type="button" ref={node => { life(node); keep("remove", id)(node); }} className="chip-remove doan-icon-button" data-ui-size="xs"
+      aria-label="Remove queued message" aria-describedby={describedBy} onClick={() => void remove(id)}><X aria-hidden="true" /></button></TooltipTrigger>
+    <TooltipContent>Remove queued message</TooltipContent></Tooltip>}</QueueButtonLife>;
+  return <div className="queue" role="list" aria-label="Queued messages">{queueOrder(props.items, agents).map(entry => {
+    if (entry.kind === "agent") return agentRow(entry.row, entry.index);
+    const { item, index } = entry;
     const textId = `${idBase}-${index}`, summaryId = `${textId}-attachments`;
     const summary = queueAttachmentSummary(item.message?.attachments ?? [], props.homeDirectory ?? null);
     // Both buttons are told apart by the row's attachments and text, so the full list reaches them too.
@@ -754,14 +803,33 @@ export function QueueRows(props: QueueRowsProps) {
               {...(props.blocked ? { "aria-disabled": true, "data-disabled": "" } : {})} aria-describedby={props.blocked ? `${blockedId} ${describedBy}` : describedBy} onClick={() => void sendNow(item.id)}>Send now</button>
           </TooltipTrigger><TooltipContent>{props.blocked ?? SEND_NOW_TIP}</TooltipContent></Tooltip>}</QueueButtonLife>}
         {props.sendNow && !item.command && props.blocked && <span className="sr-only" id={blockedId}>{props.blocked}</span>}
-        <QueueButtonLife onLost={() => { lost.current = true; }}>{life =>
-          <Tooltip><TooltipTrigger asChild><button type="button" ref={node => { life(node); keep("remove", item.id)(node); }} className="chip-remove doan-icon-button" data-ui-size="xs"
-            aria-label="Remove queued message" aria-describedby={describedBy} onClick={() => void remove(item.id)}><X aria-hidden="true" /></button></TooltipTrigger>
-          <TooltipContent>Remove queued message</TooltipContent></Tooltip>}</QueueButtonLife>
+        {removeButton(item.id, describedBy)}
       </div>
       <div className="queue-status" role="status">{refused.has(item.id) && <><AlertIcon /><span>{SEND_NOW_REFUSED_TEXT}</span></>}</div>
     </div>;
   })}</div>;
+  function agentRow(row: AgentQueueRow, index: number) {
+    // The source is named to assistive technology only; the line is hidden from it so the row reads once.
+    const nameId = `${idBase}-agent-${index}`, text = <span className="queue-text" aria-hidden={true}>{row.line}</span>;
+    const source = row.source.canvas ? fileName(row.source.canvas.path) : "Overview";
+    return <div key={row.itemId} className="queue-entry" role="listitem">
+      <div className={row.held ? "queue-item held" : "queue-item"}>
+        {row.provider ? <img className="logo" src={providerLogo(row.provider)} alt="" /> : <MessageSquareDashed aria-hidden="true" />}
+        {row.held ? <Tooltip><TooltipTrigger asChild>{text}</TooltipTrigger><TooltipContent>{AGENT_HELD_TEXT}</TooltipContent></Tooltip> : text}
+        <span className="sr-only" id={nameId}>{`Message from ${source}: ${row.held ? `${row.line.replace(/\.$/, "")}. ${AGENT_HELD_TEXT}.` : row.line}`}</span>
+        {removeButton(row.itemId, nameId)}
+      </div>
+    </div>;
+  }
+}
+
+// The rows in send order: an agent row right after the person's row its `after` names, before every person's row
+// without one or when that row is no longer here (rows leave from the front). index: the row's place in its own list.
+export function queueOrder(items: readonly QueuedRow[], agents: readonly AgentQueueRow[]):
+  ({ kind: "person"; item: QueuedRow; index: number } | { kind: "agent"; row: AgentQueueRow; index: number })[] {
+  const ids = new Set(items.map(item => item.id));
+  const agentsAfter = (id: string | null) => agents.flatMap((row, index) => (row.after !== undefined && ids.has(row.after) ? row.after : null) === id ? [{ kind: "agent" as const, row, index }] : []);
+  return [...agentsAfter(null), ...items.flatMap((item, index) => [{ kind: "person" as const, item, index }, ...agentsAfter(item.id)])];
 }
 
 // Tells its row when the button it draws leaves while focused: its layout cleanup runs before React removes the node,

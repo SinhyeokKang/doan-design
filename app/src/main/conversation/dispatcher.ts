@@ -3,6 +3,8 @@ import { codexPermission, codexQuestionReply, endTransport, initialTransport, no
 import { questionAnswer } from "./questionAnswer";
 import type { Question, QuestionAnswerInput } from "./question";
 import type { BoundaryKind } from "./commandRecords";
+import { codexTaskFrame, dropOpenTasks, initialTasks, liveTasks, stopOpenTasks, type TaskStep } from "./tasks";
+import type { TaskReport } from "./service";
 import type { EventPayload, PendingPermission, TurnStage } from "./types";
 // The server's own error answer to a pending request; timeouts, write failures and exit reject with a plain Error.
 // code: the JSON-RPC error code, which tells an unknown method (-32601) apart whatever the server's wording.
@@ -18,10 +20,15 @@ export class CodexDispatcher {
   private questions = new Map<string, Question[]>();
   private next = 1;
   private closed = false;
+  // Main-thread subagents, open at most to their turn's end. local: Doan's turn id, for records; started() puts the
+  // server's in the context.
+  private tasks = initialTasks();
+  private local = "";
   // consumed: a steered message the server echoed, called in line with emit. stage: the turn's stage after a notification,
-  // called after its events. boundary: the turn's compaction completed, called in line with emit.
-  constructor(private write: (value: unknown) => void, private emit: (value: EventPayload) => void, private cleanup: () => void, private consumed: (messageId: string) => void = () => {}, private stage: (stage: TurnStage) => void = () => {}, private boundary: (kind: BoundaryKind) => void = () => {}) {}
-  begin(context: CodexContext): void { this.expire(); this.context = context; this.state = initialTransport(); }
+  // called after its events. boundary: the turn's compaction completed, called in line with emit. reportTasks: the live
+  // subagents after a change, and the records of those that ended.
+  constructor(private write: (value: unknown) => void, private emit: (value: EventPayload) => void, private cleanup: () => void, private consumed: (messageId: string) => void = () => {}, private stage: (stage: TurnStage) => void = () => {}, private boundary: (kind: BoundaryKind) => void = () => {}, private reportTasks: (report: TaskReport) => void = () => {}) {}
+  begin(context: CodexContext): void { this.expire(); this.context = context; this.local = context.turnId; this.state = initialTransport(); }
   started(turnId: string): void { this.context = { ...this.context, turnId }; }
   end(): void {
     if (this.closed) return;
@@ -56,6 +63,11 @@ export class CodexDispatcher {
     if ("id" in raw && (typeof raw.id !== "string" && (typeof raw.id !== "number" || !Number.isSafeInteger(raw.id)))) { this.fail(); return; }
     if ("method" in raw) {
       if (typeof raw.method !== "string" || !object(raw.params) || "result" in raw) { this.fail(); return; }
+      // Only the running native turn's items: a late frame of an ended or earlier turn would open a row no end follows.
+      if (!this.state.terminal && raw.params.turnId === this.context.turnId) {
+        const task = codexTaskFrame(this.tasks, raw, { turnId: this.local, now: Date.now(), sessionId: this.context.sessionId });
+        if (task) this.taskStep(task);
+      }
       const result = normalizeCodex(this.state, raw, this.context);
       if (result.request) {
         const { id, disposition } = result.request;
@@ -113,20 +125,29 @@ export class CodexDispatcher {
   // The leader has exited. Its bounded output drain now decides which requests received no reply.
   clearDeadlines(): void { for (const entry of this.pending.values()) clearTimeout(entry.timer); }
   close(): void {
-    if (this.closed) return; this.closed = true; this.expire();
+    if (this.closed) return; this.closed = true; this.expire(); this.endTasks();
     // A protocol failure closes before the transport ends and end() then returns early, so the cache goes here.
     this.state = { ...this.state, fileSummaries: {} };
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error("process_exited")); }
     this.pending.clear();
   }
   private apply(result: SteerResult & { boundary?: BoundaryKind }): void {
+    const ending = result.state.terminal && !this.state.terminal;
     this.state = result.state;
     for (const id of result.consumed ?? []) this.consumed(id);
     for (const event of result.events) this.emit(event);
     if (result.boundary) this.boundary(result.boundary);
     if (result.stage) this.stage(result.stage);
     if (result.state.terminal) this.expire();
+    if (ending) this.endTasks();
   }
+  private taskStep(step: TaskStep): void {
+    this.tasks = step.state;
+    if (step.changed || step.done.length) this.reportTasks({ tasks: liveTasks(step.state), done: step.done, changed: step.changed });
+  }
+  // Rows still open at the turn's end or the server's: stopped only when Doan stopped the turn, otherwise dropped, since
+  // nothing says how they ended.
+  private endTasks(): void { this.taskStep(this.state.stop === "user" ? stopOpenTasks(this.tasks) : dropOpenTasks(this.tasks)); }
   private reject(id: string | number): boolean {
     try { this.write({ id, error: { code: -32601, message: "Unsupported request or unavailable owner." } }); return true; }
     catch { this.fail(); return false; }

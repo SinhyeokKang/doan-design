@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { ConversationSummary } from "../../main/conversation/summary";
 import type { Canvas } from "../../main/conversation/types";
 import { prototypeConversationScope, prototypeListElsewhere, prototypeListRows, type PlayingCanvas, type ScopedConversation } from "../../main/prototype/conversationScope";
@@ -51,7 +51,7 @@ beforeEach(() => {
     conversations: () => all.map(c => ({ conversationId: c.conversationId, root: ROOT, ...(c.canvas ? { canvas: c.canvas } : {}) })),
   });
   const calls = {
-    onConversationEvent: on, onConversationStage: on, onConversationBoundary: on, onWorkChanged: on, onTargetEntry: on, onComposerSettings: on, 
+    onConversationEvent: on, onConversationStage: on, onConversationTasks: on, onConversationBoundary: on, onWorkChanged: on, onTargetEntry: on, onComposerSettings: on, 
     onConversationListChanged: (listener: typeof listChanged) => { listChanged = listener; return () => {}; },
     listConversations: (payload: unknown) => {
       const reply = list(payload);
@@ -142,4 +142,104 @@ test("the open panel's conversation stays reported to main after A, B, A reached
   await flush();
   expect(run.run.view()).toMatchObject({ kind: "conversation", conversationId: "ca" });
   expect(showing.shown()).toBe("ca");
+});
+
+// main sends this window only the playing canvas's events and task sets, and reads only its conversations
+// (prototypeConversationScope "read"), so a conversation is read again once its canvas plays again.
+describe("a conversation whose canvas plays again", () => {
+  const at = "2026-11-01T12:00:00.000Z";
+  const started = { v: 1, conversationId: "ca", seq: 1, type: "turn.started", turnId: "t1", at };
+  const ended = { v: 1, conversationId: "ca", seq: 2, type: "task.done", turnId: "t1", at, taskId: "k1", kind: "command", description: "", status: "completed" };
+  const running = { taskId: "k1", description: "", kind: "command", startedAt: 0, backgrounded: true, turnId: "t1" };
+  let history: unknown[];
+  let set: { conversationId: string; rev: number; tasks: unknown[] };
+  let reads: string[];
+  beforeEach(() => {
+    history = [started]; set = { conversationId: "ca", rev: 1, tasks: [running] }; reads = [];
+    // The window's calls are fixed at construction, so the read is swapped on the same object.
+    (run as unknown as { calls: { readConversation: (payload: { conversationId: string }) => Promise<unknown> } }).calls.readConversation = async payload => {
+      reads.push(payload.conversationId);
+      const indexed: ScopedConversation[] = all.map(c => ({ conversationId: c.conversationId, root: ROOT, ...(c.canvas ? { canvas: c.canvas } : {}) }));
+      if (!prototypeConversationScope("read", payload, playing, indexed, ENTRIES)) return { error: "bad_request" };
+      return { events: history, lastSeq: (history.at(-1) as { seq: number }).seq, tasks: set };
+    };
+    all = [summary("ca", A), summary("cb", B)];
+  });
+  const shownRead = async () => { run.setView(view(A, generation)); await deliver(replies.length - 1); await flush(); };
+
+  test("A, B, A: it reads again on the way back, never while B plays, and the refused read leaves nothing in error", async () => {
+    await shownRead();
+    expect(run.store.tasksOf("ca")).toHaveLength(1);
+    play(B);
+    run.setView(view(B, generation));
+    await deliver(replies.length - 1);
+    await flush();
+    expect(reads.filter(id => id === "ca")).toHaveLength(1);
+    // The task ended while B played; main sent this window nothing of it.
+    history = [started, ended]; set = { conversationId: "ca", rev: 2, tasks: [] };
+    play(A);
+    await shownRead();
+    expect(run.store.thread("ca")?.read).toBe("ready");
+    expect(run.store.thread("ca")?.events.map(e => e.seq)).toEqual([1, 2]);
+    expect(run.store.tasksOf("ca")).toEqual([]);
+  });
+
+  test("A, B, A reaching the window as one view of A (same canvas, new play) reads again too", async () => {
+    await shownRead();
+    play(B);
+    history = [started, ended]; set = { conversationId: "ca", rev: 2, tasks: [] };
+    play(A);
+    run.setView(view(A, generation));
+    await flush();
+    expect(run.store.thread("ca")?.events.map(e => e.seq)).toEqual([1, 2]);
+    expect(run.store.tasksOf("ca")).toEqual([]);
+  });
+
+  test("a first read still out when the canvas plays again is followed by this play's read, so its late answer is not the last word", async () => {
+    // The first read's answer is the snapshot main had when asked, delivered only when the test says.
+    const calls = (run as unknown as { calls: { readConversation: (payload: { conversationId: string }) => Promise<unknown> } }).calls;
+    const answer = calls.readConversation;
+    let release!: () => void;
+    let first = true;
+    calls.readConversation = async payload => {
+      const reply = await answer(payload);
+      if (!first) return reply;
+      first = false;
+      return new Promise(resolve => { release = () => resolve(reply); });
+    };
+    await shownRead();
+    expect(run.store.thread("ca")?.read).toBe("loading");
+    play(B);
+    run.setView(view(B, generation));
+    await deliver(replies.length - 1);
+    // The task ended while B played; main sent this window nothing of it.
+    history = [started, ended]; set = { conversationId: "ca", rev: 2, tasks: [] };
+    play(A);
+    await shownRead();
+    release();
+    await flush();
+    await flush();
+    expect(run.store.thread("ca")?.read).toBe("ready");
+    expect(run.store.thread("ca")?.events.map(e => e.seq)).toEqual([1, 2]);
+    expect(run.store.tasksOf("ca")).toEqual([]);
+  });
+
+  test("a read again that main refuses because it moved on keeps what the window had, and the next play reads", async () => {
+    await shownRead();
+    // main already plays B while the window's view is a new play of A.
+    play(B);
+    play(A);
+    const gen = generation;
+    play(B);
+    run.setView(view(A, gen));
+    await flush();
+    expect(run.store.thread("ca")?.read).toBe("ready");
+    expect(run.store.tasksOf("ca")).toHaveLength(1);
+    history = [started, ended]; set = { conversationId: "ca", rev: 2, tasks: [] };
+    play(A);
+    run.setView(view(A, generation));
+    await flush();
+    expect(run.store.thread("ca")?.read).toBe("ready");
+    expect(run.store.tasksOf("ca")).toEqual([]);
+  });
 });

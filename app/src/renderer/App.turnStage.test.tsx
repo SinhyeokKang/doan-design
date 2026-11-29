@@ -2,7 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ConversationSummary } from "../main/conversation/summary";
-import type { ConversationEvent, StageSignal } from "../main/conversation/types";
+import type { ConversationEvent, StageSignal, TasksSignal } from "../main/conversation/types";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { PreferencesSnapshot } from "../main/preferences";
 import type { ProjectOverviewProps } from "./ProjectOverview";
@@ -89,7 +89,7 @@ function reset() {
   harness.toast.show.mockClear(); harness.signIn.windowFocused.mockClear();
   const on = (name: string) => vi.fn((listener: (...args: never[]) => void) => { listeners[name] = listener; return () => {}; });
   doan = {
-    onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), readConversation: vi.fn(async () => ({ error: "not_found" })), onOpenAddProjects: on("openAddProjects"),
+    onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), readConversation: vi.fn(async () => ({ error: "not_found" })), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
     onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
@@ -153,4 +153,21 @@ test("a pushed stage reaches the Overview thread's turn indicator through App", 
   (listeners.stage as (signal: StageSignal) => void)(thinking); render();
   expect(run.store.stageOf(A)).toBe(thinking);
   expect(overviewHtml()).toContain('<span class="ti-text ti-shimmer">Claude Code is thinking</span>');
+});
+
+test("a pushed task set reaches the Overview thread's task indicators through App", async () => {
+  doan.listConversations = vi.fn(async () => [summary]);
+  doan.readConversation = vi.fn(async () => ({ events: [at(1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(2, { type: "turn.started" })], lastSeq: 2, turn: "running" }));
+  render(); folders([listed("/w/a")]);
+  find<{ worktree(root: string): void }>(ShellSidebar)[0]!.props.worktree("/w/a"); render();
+  await flushAll();
+  const { run } = find<ProjectOverviewProps>(ProjectOverview)[0]!.props;
+  run.select("/w/a", A); render();
+  run.store.track(A);
+  await flushAll();
+  expect(doan.onConversationTasks).toHaveBeenCalledOnce();
+  const signal: TasksSignal = { conversationId: A, rev: 1, tasks: [{ taskId: "k1", description: "Explore the checkout", kind: "agent", startedAt: Date.now(), backgrounded: false, turnId: "t1" }] };
+  (listeners.tasks as (signal: TasksSignal) => void)(signal); render();
+  expect(run.store.tasksOf(A)).toBe(signal.tasks);
+  expect(overviewHtml()).toContain('<span class="tk-desc ti-shimmer">Explore the checkout</span>');
 });

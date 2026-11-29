@@ -13,7 +13,8 @@ import { judgeConnection } from "../agentAuth/connection";
 import { CLAUDE_REGISTRY_FLOOR, CODEX_ROLLOUT_FLOOR, MINIMUM_VERSIONS, storedVersionAtLeast } from "./sessions";
 import { conversationHandler } from "./ipc";
 import { processStart } from "./io";
-import { ConversationService } from "./service";
+import { ConversationService, type OpenRunner } from "./service";
+import type { EventPayload } from "./types";
 import { ConversationStore } from "./store";
 import { DOCK, TERMINAL } from "../launchEnv.fixture";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
@@ -85,6 +86,50 @@ it("names a linked Claude session that a live terminal process holds, and still 
   const handler = conversationHandler(service, routed, () => [{ path: root, kind: "list", canvases: [canvas] }]);
   expect(await handler(true, "resumeTarget", { root, canvas })).toEqual({ available: false, reason: "session_in_use", runtime: "claude", session: sessionId });
   expect(await handler(true, "start", { root, canvas, mode: "resume", text: "hello" })).toEqual({ error: "session_in_use" });
+});
+
+// A send into the conversation's own open Claude process (background work runs): that process's live registry record
+// holds the session, and is no other occupant.
+it("lets a send go into the conversation's own open Claude process, whose live registry record holds its session", async () => {
+  const root = temp(); const config = join(root, "profile");
+  mkdirSync(join(config, "sessions"), { recursive: true }); mkdirSync(join(config, "projects", "repo"), { recursive: true }); writeFileSync(join(root, "claude"), "fake", { mode: 0o700 });
+  mocks.probe.mockResolvedValue({ ok: true, path: root, claudeConfigDir: config }); mocks.run.mockResolvedValue({ exitCode: 0, stdout: "2.1.312 (Claude Code)" });
+  const sessionId = "5f0c2a9e-claude-session";
+  let emit: ((event: EventPayload) => void) | undefined;
+  const runner = { sessionId, send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}), endAfterTurn: vi.fn(() => "term" as const), inputOpen: () => true, holdInput: vi.fn(() => true), releaseInput: vi.fn() };
+  const open = vi.fn<OpenRunner>(async (_input, events) => { emit = events; return runner; });
+  const routed = routePrepare(createPrepare(root, join(root, "runtime.json"), { HOME: root }), () => Promise.reject(new Error("not_logged_in")));
+  const service = new ConversationService(new ConversationStore(root), routed, open, () => {});
+  // A terminal session the conversation resumes on the external profile.
+  const canvas = { id: "a", path: ".doan/canvases/a.html" };
+  writeFileSync(join(root, "sessions.jsonl"), JSON.stringify({ v: 1, at: "2026-11-01T00:00:00.000Z", root, canvas, hash: "sha256:" + "a".repeat(64), runtime: "claude", sessionId, configDir: config, cwd: root }) + "\n");
+  writeFileSync(join(config, "projects", "repo", `${sessionId}.jsonl`), "{}\n");
+  const { conversationId } = await service.start({ root, mode: "resume", canvas, text: "hello", anchors: [] });
+  writeFileSync(join(config, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId, procStart: await processStart(process.pid), cwd: root, version: "2.1.312", kind: "sdk-ts" }));
+  emit!({ type: "turn.done" });
+  await service.send(conversationId, "meanwhile", []);
+  await vi.waitFor(() => expect(runner.send).toHaveBeenCalledTimes(2));
+  expect(open).toHaveBeenCalledOnce();
+  expect(runner.endAfterTurn).not.toHaveBeenCalled();
+});
+
+it("lets a Doan Claude send reuse its own open process, whose live registry record holds the session, and refuses any other", async () => {
+  const profile = temp(), root = temp();
+  mkdirSync(join(profile, "projects", "repo"), { recursive: true }); mkdirSync(join(profile, "sessions"), { recursive: true });
+  const sessionId = "4f0c8c1e-6a43-4c8e-9a39-6c1f5b7a2d10";
+  writeFileSync(join(profile, "projects", "repo", `${sessionId}.jsonl`), "{}\n");
+  writeFileSync(join(profile, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId, procStart: await processStart(process.pid), cwd: root, version: "2.1.312", kind: "sdk-ts" }));
+  const connection: AccountConnection = { provider: "claude", connectionId: "conn-1", profile: "claude", account: { id: "acct-1", workspace: "org-1" } };
+  const state: AuthState = { ...initialAuthState("claude", connection), verified: true, generation: 1 };
+  mocks.run.mockResolvedValue({ exitCode: 0, timedOut: false, stdout: "2.1.312 (Claude Code)" });
+  const stored = {
+    conversationId: "c1", root, canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "doan" as const, provider: "claude" as const, connectionId: "conn-1", accountId: "acct-1", workspaceId: "org-1", profile: "claude" },
+    session: { runtime: "claude" as const, origin: "new" as const, sessionId, configDir: realpathSync(profile), cwd: root },
+  };
+  const acquire = vi.fn(async (): Promise<Lease> => ({ command: "/bin/claude", env: { PATH: "/shell/bin" }, profileDir: profile, release: async () => {} }));
+  const prepare = createAccountPrepare({ state: () => state, check: vi.fn(), checked: vi.fn(async () => {}), confirm: vi.fn(), acquire }, "/Applications/doan.app/Contents/Resources/bin/doan");
+  await expect(prepare({ root, mode: "resume", text: "x", anchors: [] }, stored)).rejects.toThrow("session_in_use");
+  await expect(prepare({ root, mode: "resume", text: "x", anchors: [] }, stored, "run", true)).resolves.toMatchObject({ sessionId });
 });
 
 // A Codex session still open in a terminal is refused up front, like Claude, instead of failing at thread/resume.

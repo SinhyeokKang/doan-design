@@ -1,0 +1,599 @@
+{
+  "spawn-and-wait": [
+    {
+      "id": 1,
+      "result": {
+        "thread": {
+          "id": "00000000-0000-4000-8000-000000000179",
+          "cwd": "/repo",
+          "cliVersion": "0.172.0",
+          "status": {
+            "type": "idle"
+          }
+        },
+        "model": "gpt-6.2-sol"
+      }
+    },
+    {
+      "request": {
+        "id": 2,
+        "method": "turn/start",
+        "params": {
+          "threadId": "00000000-0000-4000-8000-000000000179",
+          "effort": "low",
+          "input": [
+            {
+              "type": "text",
+              "text": "<prompt>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "status": {
+          "type": "active",
+          "activeFlags": []
+        }
+      },
+      "emittedAtMs": 1795876601603
+    },
+    {
+      "method": "turn/started",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turn": {
+          "id": "00000000-0000-4000-8000-000000000180",
+          "rootTurnId": "00000000-0000-4000-8000-000000000180",
+          "items": [],
+          "itemsView": "notLoaded",
+          "status": "inProgress",
+          "error": null,
+          "startedAt": 1795876601,
+          "completedAt": null,
+          "durationMs": null
+        }
+      },
+      "emittedAtMs": 1795876601603
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "userMessage",
+          "id": "00000000-0000-4000-8000-000000000181",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "<prompt>",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1795876604237,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "startedAtMs": 1795876604237
+      },
+      "emittedAtMs": 1795876604237
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "userMessage",
+          "id": "00000000-0000-4000-8000-000000000181",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "<prompt>",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1795876604237,
+          "completedAtMs": 1795876604237
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "contentTokenCount": null,
+        "completedAtMs": 1795876604237
+      },
+      "emittedAtMs": 1795876604239
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_000182",
+          "text": "<text>",
+          "phase": "commentary",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795876605387,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "startedAtMs": 1795876605387
+      },
+      "emittedAtMs": 1795876605387
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_000182",
+          "text": "<text>",
+          "phase": "commentary",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795876605387,
+          "completedAtMs": 1795876606177
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "contentTokenCount": 22,
+        "completedAtMs": 1795876606177
+      },
+      "emittedAtMs": 1795876606178
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "subAgentActivity",
+          "model": "gpt-6.2-sol",
+          "reasoningEffort": "low",
+          "id": "call_000183",
+          "kind": "started",
+          "agentThreadId": "00000000-0000-4000-8000-000000000184",
+          "agentPath": "/root/colors",
+          "startedAtMs": 1795876606642,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "startedAtMs": 1795876606642
+      },
+      "emittedAtMs": 1795876606643
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "subAgentActivity",
+          "model": "gpt-6.2-sol",
+          "reasoningEffort": "low",
+          "id": "call_000183",
+          "kind": "started",
+          "agentThreadId": "00000000-0000-4000-8000-000000000184",
+          "agentPath": "/root/colors",
+          "startedAtMs": 1795876606642,
+          "completedAtMs": 1795876606642
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "contentTokenCount": null,
+        "completedAtMs": 1795876606642
+      },
+      "emittedAtMs": 1795876606643
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "status": {
+          "type": "idle"
+        }
+      },
+      "emittedAtMs": 1795876606646
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "status": {
+          "type": "active",
+          "activeFlags": []
+        }
+      },
+      "emittedAtMs": 1795876606646
+    },
+    {
+      "method": "turn/started",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "turn": {
+          "id": "00000000-0000-4000-8000-000000000185",
+          "rootTurnId": "00000000-0000-4000-8000-000000000180",
+          "items": [],
+          "itemsView": "notLoaded",
+          "status": "inProgress",
+          "error": null,
+          "startedAt": 1795876606,
+          "completedAt": null,
+          "durationMs": null
+        }
+      },
+      "emittedAtMs": 1795876606646
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "collabAgentToolCall",
+          "id": "call_000186",
+          "tool": "wait",
+          "status": "inProgress",
+          "senderThreadId": "00000000-0000-4000-8000-000000000179",
+          "receiverThreadIds": [],
+          "prompt": null,
+          "model": null,
+          "reasoningEffort": null,
+          "agentsStates": {},
+          "startedAtMs": 1795876608126,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "startedAtMs": 1795876608126
+      },
+      "emittedAtMs": 1795876608127
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_000187",
+          "text": "<text>",
+          "phase": "commentary",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795876609900,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "turnId": "00000000-0000-4000-8000-000000000185",
+        "startedAtMs": 1795876609900
+      },
+      "emittedAtMs": 1795876609900
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_000187",
+          "text": "<text>",
+          "phase": "commentary",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795876609900,
+          "completedAtMs": 1795876610429
+        },
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "turnId": "00000000-0000-4000-8000-000000000185",
+        "contentTokenCount": 13,
+        "completedAtMs": 1795876610429
+      },
+      "emittedAtMs": 1795876610431
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "commandExecution",
+          "id": "exec-00000000-0000-4000-8000-000000000188",
+          "pluginId": null,
+          "scriptPath": null,
+          "command": "/bin/zsh -lc 'cat colors.txt'",
+          "cwd": "/repo",
+          "processId": "1000",
+          "source": "unifiedExecStartup",
+          "status": "inProgress",
+          "commandActions": [
+            {
+              "type": "read",
+              "command": "cat colors.txt",
+              "name": "colors.txt",
+              "path": "/repo/colors.txt"
+            }
+          ],
+          "aggregatedOutput": null,
+          "exitCode": null,
+          "durationMs": null,
+          "startedAtMs": 1795876610736,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "turnId": "00000000-0000-4000-8000-000000000185",
+        "startedAtMs": 1795876610736
+      },
+      "emittedAtMs": 1795876610738
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "commandExecution",
+          "id": "exec-00000000-0000-4000-8000-000000000188",
+          "pluginId": null,
+          "scriptPath": null,
+          "command": "/bin/zsh -lc 'cat colors.txt'",
+          "cwd": "/repo",
+          "processId": "1000",
+          "source": "unifiedExecStartup",
+          "status": "completed",
+          "commandActions": [
+            {
+              "type": "read",
+              "command": "cat colors.txt",
+              "name": "colors.txt",
+              "path": "/repo/colors.txt"
+            }
+          ],
+          "aggregatedOutput": "red\n",
+          "exitCode": 0,
+          "durationMs": 0,
+          "startedAtMs": 1795876610736,
+          "completedAtMs": 1795876610736
+        },
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "turnId": "00000000-0000-4000-8000-000000000185",
+        "contentTokenCount": null,
+        "completedAtMs": 1795876610736
+      },
+      "emittedAtMs": 1795876610739
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_000189",
+          "text": "<text>",
+          "phase": "final_answer",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795876612245,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "turnId": "00000000-0000-4000-8000-000000000185",
+        "startedAtMs": 1795876612245
+      },
+      "emittedAtMs": 1795876612245
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_000189",
+          "text": "<text>",
+          "phase": "final_answer",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795876612245,
+          "completedAtMs": 1795876612437
+        },
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "turnId": "00000000-0000-4000-8000-000000000185",
+        "contentTokenCount": 9,
+        "completedAtMs": 1795876612437
+      },
+      "emittedAtMs": 1795876612438
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "subAgentActivity",
+          "model": null,
+          "reasoningEffort": null,
+          "id": "subagent-completed-00000000-0000-4000-8000-000000000185",
+          "kind": "completed",
+          "agentThreadId": "00000000-0000-4000-8000-000000000184",
+          "agentPath": "/root/colors",
+          "startedAtMs": 1795876612478,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "startedAtMs": 1795876612478
+      },
+      "emittedAtMs": 1795876612479
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "status": {
+          "type": "idle"
+        }
+      },
+      "emittedAtMs": 1795876612479
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000184",
+        "turn": {
+          "id": "00000000-0000-4000-8000-000000000185",
+          "rootTurnId": "00000000-0000-4000-8000-000000000180",
+          "items": [
+            {
+              "type": "agentMessage",
+              "moderation": null,
+              "id": "msg_000189",
+              "text": "<text>",
+              "phase": "final_answer",
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null,
+              "startedAtMs": 1795876612245,
+              "completedAtMs": 1795876612437
+            }
+          ],
+          "itemsView": "summary",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1795876606,
+          "completedAt": 1795876612,
+          "durationMs": 5834
+        }
+      },
+      "emittedAtMs": 1795876612479
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "subAgentActivity",
+          "model": null,
+          "reasoningEffort": null,
+          "id": "subagent-completed-00000000-0000-4000-8000-000000000185",
+          "kind": "completed",
+          "agentThreadId": "00000000-0000-4000-8000-000000000184",
+          "agentPath": "/root/colors",
+          "startedAtMs": 1795876612478,
+          "completedAtMs": 1795876612478
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "contentTokenCount": null,
+        "completedAtMs": 1795876612478
+      },
+      "emittedAtMs": 1795876612479
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "collabAgentToolCall",
+          "id": "call_000186",
+          "tool": "wait",
+          "status": "completed",
+          "senderThreadId": "00000000-0000-4000-8000-000000000179",
+          "receiverThreadIds": [],
+          "prompt": null,
+          "model": null,
+          "reasoningEffort": null,
+          "agentsStates": {},
+          "startedAtMs": 1795876608126,
+          "completedAtMs": 1795876612480
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "contentTokenCount": null,
+        "completedAtMs": 1795876612480
+      },
+      "emittedAtMs": 1795876612481
+    },
+    {
+      "method": "item/started",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_000190",
+          "text": "<text>",
+          "phase": "final_answer",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795876614027,
+          "completedAtMs": null
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "startedAtMs": 1795876614027
+      },
+      "emittedAtMs": 1795876614028
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_000190",
+          "text": "<text>",
+          "phase": "final_answer",
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795876614027,
+          "completedAtMs": 1795876614311
+        },
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turnId": "00000000-0000-4000-8000-000000000180",
+        "contentTokenCount": 17,
+        "completedAtMs": 1795876614311
+      },
+      "emittedAtMs": 1795876614314
+    },
+    {
+      "method": "thread/status/changed",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "status": {
+          "type": "idle"
+        }
+      },
+      "emittedAtMs": 1795876614359
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "00000000-0000-4000-8000-000000000179",
+        "turn": {
+          "id": "00000000-0000-4000-8000-000000000180",
+          "rootTurnId": "00000000-0000-4000-8000-000000000180",
+          "items": [
+            {
+              "type": "agentMessage",
+              "moderation": null,
+              "id": "msg_000190",
+              "text": "<text>",
+              "phase": "final_answer",
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null,
+              "startedAtMs": 1795876614027,
+              "completedAtMs": 1795876614311
+            }
+          ],
+          "itemsView": "summary",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1795876601,
+          "completedAt": 1795876614,
+          "durationMs": 12825
+        }
+      },
+      "emittedAtMs": 1795876614359
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { forwardRef, Fragment, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type PointerEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { DropdownMenu, Popover } from "radix-ui";
-import { ArrowUp, ArrowUpRight, Check, ChevronDown, Compass, Eye, FilePenLine, FileText, Folder, Gauge, Info, Paintbrush, PencilSparkles, Plus, ScanEye, Search, Settings, Shapes, Shield, ShieldAlert, SquareSlash, Square, Terminal, TextAlignStart, TriangleAlert, X, Zap } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Check, ChevronDown, Compass, Eye, FilePenLine, FileText, Folder, Gauge, Info, LibraryBig, Paintbrush, PencilSparkles, Plus, ScanEye, Search, Settings, Shapes, Shield, ShieldAlert, SquareSlash, Square, Terminal, TextAlignStart, TriangleAlert, X, Zap } from "lucide-react";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { PermissionModeId } from "../main/conversation/permissionMode";
@@ -9,7 +9,7 @@ import type { Anchor, SkillSummary } from "../main/conversation/types";
 import { pickerAction, pickerFooter, providerShortStatus } from "./agentAuthView";
 import { useActivationFocus } from "./activationFocus";
 import { AlertIcon } from "./AlertIcon";
-import type { FieldSegment } from "./anchorField";
+import { canvasChipTip, type FieldSegment } from "./anchorField";
 import { ChipField, moveFocus, type ChipInsert } from "./chipField";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipEscape } from "./components/ui/tooltip";
 import type { ComposerAction } from "./composerRules";
@@ -26,7 +26,7 @@ import type { CommandCard, CommandCardTarget } from "./commandView";
 
 // Each primitive keeps Home's markup, so Home's computed styles and DOM order stay.
 
-const GROUP_ICONS: Record<string, typeof Compass> = { "square-slash": SquareSlash, compass: Compass, "scan-eye": ScanEye, paintbrush: Paintbrush, "text-align-start": TextAlignStart, shapes: Shapes, "pencil-sparkles": PencilSparkles, terminal: Terminal };
+const GROUP_ICONS: Record<string, typeof Compass> = { "square-slash": SquareSlash, compass: Compass, "scan-eye": ScanEye, paintbrush: Paintbrush, "text-align-start": TextAlignStart, shapes: Shapes, "pencil-sparkles": PencilSparkles, terminal: Terminal, "library-big": LibraryBig };
 // A suggested prompt's sentence with its project and canvas names highlighted; the text itself is unchanged, so the
 // button's accessible name stays the whole sentence.
 export function SuggestionLabel({ parts }: { parts: readonly SuggestionPart[] }) {
@@ -124,6 +124,8 @@ export interface ComposerFieldHandle {
   // The caret stands at the very start with nothing selected (chipRemoval's Backspace).
   caretAtStart(): boolean;
   insertChip(anchor: Anchor): ChipInsert;
+  // Chips for a renamed or moved canvas, in place (chipField refreshChips); false while an IME composes.
+  refreshChips(update: (anchor: Anchor) => Anchor): boolean;
   insertText(text: string): void;
   insertSkill(name: string, fromSlash?: boolean): void;
   // Tab (1) or Shift+Tab (-1) on a list item; false when nothing moved and the key should move focus.
@@ -141,6 +143,9 @@ export const ComposerField = forwardRef<ComposerFieldHandle, {
   commandNames?: ReadonlySet<string>;
   // The canvas the field's chips belong to (its canvas panel sets it); null, the default, takes no chips.
   chipScope?: string | null;
+  // The root whose canvas chips the field takes, and its answer for a drag over the text (chipField chipDrag).
+  chipRoot?: string | null;
+  chipDrag?: (data: DataTransfer) => Anchor | "refused" | null;
   // Chips sent with every message from outside the field, counted against its place limit.
   reserved?: readonly FieldSegment[];
   // The `/` preset list while it is open: the field is its combobox.
@@ -151,6 +156,9 @@ export const ComposerField = forwardRef<ComposerFieldHandle, {
   onPaste(event: ClipboardEvent<HTMLDivElement>): void; onInput?(): void; onAnnounce?(text: string): void;
   // A click on a chip in the field (the caret is already right after it).
   onChipClick?: ((anchor: Anchor, chip: HTMLElement) => void) | undefined;
+  // Canvas chips open their canvas on a press, so their tooltip says so, except the open canvas's (`id`), which fits.
+  // Absent: canvas chips are not pressed and show their path.
+  canvasOpen?: { id: string | null } | undefined;
   // The reason line under the docked card also describes the field.
   describedBy?: string | undefined;
 }>(function ComposerField(props, ref) {
@@ -167,6 +175,8 @@ export const ComposerField = forwardRef<ComposerFieldHandle, {
       onInput: () => latest.current.onInput?.(),
       onAnnounce: text => latest.current.onAnnounce?.(text),
       scope: () => latest.current.chipScope ?? null,
+      root: () => latest.current.chipRoot ?? null,
+      chipDrag: data => latest.current.chipDrag?.(data) ?? null,
       reserved: () => latest.current.reserved ?? [],
       skillNames: () => latest.current.skillNames ?? new Set(),
       commandNames: () => latest.current.commandNames ?? new Set(),
@@ -180,6 +190,7 @@ export const ComposerField = forwardRef<ComposerFieldHandle, {
     focus: caret => field.current?.focus(caret === "end"),
     caretAtStart: () => field.current?.caretAtStart() ?? true,
     insertChip: anchor => field.current?.insertChip(anchor) ?? "refused",
+    refreshChips: update => field.current?.refreshChips(update) ?? true,
     insertText: text => field.current?.insertText(text),
     insertSkill: (name, fromSlash) => field.current?.insertSkill(name, fromSlash),
     indent: dir => field.current?.indent(dir) ?? false,
@@ -202,7 +213,7 @@ export const ComposerField = forwardRef<ComposerFieldHandle, {
       if (isSubmitKey({ key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing, keyCode: event.keyCode })) { event.preventDefault(); props.onSubmit(); }
     }}
     onPaste={event => { props.onPaste(event); if (!event.defaultPrevented) field.current?.paste(event.nativeEvent); }} />
-    <FieldChipTip field={node} /></>;
+    <FieldChipTip field={node} canvasOpen={props.canvasOpen} /></>;
 });
 
 // Ctrl+Tab and Ctrl+Shift+Tab always move focus, as in a macOS text view; Chromium moves focus only on a Tab without Ctrl,
@@ -215,8 +226,9 @@ export function fieldTabKey(event: { key: string; ctrlKey: boolean; metaKey: boo
 // The chips are DOM the field draws, so the tooltip anchors to a fixed box portalled to the body over the chip. It waits
 // the provider's first-open delay itself; Radix's skip window does not reach it.
 const CHIP_TIP_DELAY_MS = 700;
-function FieldChipTip({ field }: { field: RefObject<HTMLDivElement | null> }) {
-  const [tip, setTip] = useState<{ text: string; box: DOMRect } | null>(null);
+function FieldChipTip({ field, canvasOpen }: { field: RefObject<HTMLDivElement | null>; canvasOpen: { id: string | null } | undefined }) {
+  const [tip, setTip] = useState<{ lines: string[]; box: DOMRect } | null>(null);
+  const open = useRef(canvasOpen); open.current = canvasOpen;
   const over = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const element = field.current;
@@ -227,10 +239,10 @@ function FieldChipTip({ field }: { field: RefObject<HTMLDivElement | null> }) {
       const chip = event.target instanceof Element ? event.target.closest<HTMLElement>(".anchor-chip") : null;
       if (!chip || !element.contains(chip) || chip === over.current) return;
       close();
-      const text = chip.dataset.tip;
+      const text = chip.dataset.tip, id = chip.dataset.canvas;
       if (!text) return;
       over.current = chip;
-      timer = setTimeout(() => setTip({ text, box: chip.getBoundingClientRect() }), CHIP_TIP_DELAY_MS);
+      timer = setTimeout(() => setTip({ lines: id === undefined ? [text] : canvasChipTip({ path: text, id }, { open: open.current?.id ?? null, pressable: open.current !== undefined }), box: chip.getBoundingClientRect() }), CHIP_TIP_DELAY_MS);
     };
     const leave = (event: Event) => {
       const to = event instanceof MouseEvent ? event.relatedTarget : null;
@@ -251,7 +263,7 @@ function FieldChipTip({ field }: { field: RefObject<HTMLDivElement | null> }) {
   const { left, top, width, height } = tip.box;
   return createPortal(<Tooltip open onOpenChange={open => { if (!open) { over.current = null; setTip(null); } }}>
     <TooltipTrigger asChild><span aria-hidden="true" style={{ position: "fixed", left, top, width, height, pointerEvents: "none" }} /></TooltipTrigger>
-    <TooltipContent>{tip.text}</TooltipContent></Tooltip>, document.body);
+    <TooltipContent>{tip.lines.length > 1 ? tip.lines.map((line, i) => <span key={i} className="tip-line">{line}</span>) : tip.lines[0]}</TooltipContent></Tooltip>, document.body);
 }
 
 export function ComposerTools({ children }: { children: ReactNode }) {
@@ -280,7 +292,8 @@ function pointerFocus(event: PointerEvent<HTMLElement>) {
   if (active !== row && row.closest('[role="listbox"]')?.contains(active)) row.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
 }
 function PresetOption({ row, index, slash, options }: { row: PresetRow; index: number; slash: boolean; options: PresetBodyOptions & { rows: number } }) {
-  const focusRow = (at: number) => document.getElementById(`${options.listId}-p-${at}`)?.focus();
+  // focus() would centre a row partly under a stuck head; nearest stops at the list's scroll padding.
+  const focusRow = (at: number) => { const next = document.getElementById(`${options.listId}-p-${at}`); next?.focus({ preventScroll: true }); next?.scrollIntoView({ block: "nearest" }); };
   // The preset's whole description and scope are information only the tooltip carries: shown on every hover.
   return <Tooltip><TooltipTrigger asChild><div id={`${options.listId}-${slash ? "s" : "p"}-${index}`} className="doan-menu-item preset-item" role="option" aria-selected={slash ? index === options.highlight : false}
     tabIndex={slash ? undefined : -1} data-highlighted={slash && index === options.highlight ? "" : undefined}
@@ -311,7 +324,7 @@ export function presetBody(view: PresetView, slash: boolean, options: PresetBody
   return <>
     {view.notice && presetBody(view.notice, slash, options)}
     {view.emptyText && <div className="popover-state" role="status">{view.emptyText}</div>}
-    {view.tabs.length > 0 && <div className="group-tabs shell-modes" role="tablist" aria-label="Preset groups">{view.tabs.map(item => <button key={item.key} type="button" role="tab" data-group={item.key} className={item.selected ? "current" : ""} aria-selected={item.selected} tabIndex={item.selected ? 0 : -1}
+    {view.tabs.length > 0 && <div className="group-tabs shell-modes" role="tablist" aria-label="Categories">{view.tabs.map(item => <button key={item.key} type="button" role="tab" data-group={item.key} className={item.selected ? "current" : ""} aria-selected={item.selected} tabIndex={item.selected ? 0 : -1}
       onClick={() => options.onTab?.(item.key)} onKeyDown={event => {
         const next = tabKey(view.tabs.map(t => t.key), item.key, event.key);
         if (!next) return;
@@ -320,14 +333,19 @@ export function presetBody(view: PresetView, slash: boolean, options: PresetBody
         const list = event.currentTarget.parentElement;
         requestAnimationFrame(() => list?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
       }}>
-      <GroupIcon name={item.icon} />{item.label}</button>)}</div>}
-    <div className="popover-list doan-scroll" role="listbox" id={slash ? `${options.listId}-slash` : undefined} aria-label={view.summary ?? view.sections[0]?.title ?? "Design presets"}>
-      {view.sections.map(section => <Fragment key={section.title ?? "results"}>{section.title && !slash && <div className="doan-menu-head">{section.title}</div>}{section.rows.map(row => <PresetOption key={row.key} row={row} index={index++} slash={slash} options={{ ...options, rows }} />)}</Fragment>)}
+      <GroupIcon name={item.icon} /><span className="tab-label">{item.label}</span></button>)}</div>}
+    <div className="popover-list doan-scroll" role="listbox" id={slash ? `${options.listId}-slash` : undefined} aria-label={view.summary ?? view.label ?? view.sections[0]?.title ?? "Design presets"}>
+      {view.sections.map((section, at) => {
+        const drawn = section.rows.map(row => <PresetOption key={row.key} row={row} index={index++} slash={slash} options={{ ...options, rows }} />);
+        if (section.icon === undefined || slash) return <Fragment key={section.title ?? "results"}>{section.title && !slash && <div className="doan-menu-head">{section.title}</div>}{drawn}</Fragment>;
+        const headId = `${options.listId}-g-${at}`;
+        return <div key={section.key ?? at} className="preset-section" role="group" aria-labelledby={headId}><div className="doan-menu-head preset-section-head" id={headId}><GroupIcon name={section.icon} />{section.title}</div>{drawn}</div>;
+      })}
     </div>
   </>;
 }
 function SearchField({ value, slash, listId, onChange, label = "Search presets" }: { label?: string; value: string; slash: boolean; listId: string; onChange?(value: string): void }) {
-  return <label className="popover-search"><Search aria-hidden="true" /><input className="doan-input" data-ui-size="sm" placeholder={label} aria-label={label} value={value}
+  return <label className="popover-search"><Search aria-hidden="true" /><input className="doan-input" data-ui-size={slash ? "sm" : undefined} placeholder={label} aria-label={label} value={value}
     readOnly={slash} tabIndex={slash ? -1 : undefined} aria-hidden={slash || undefined}
     onChange={slash ? undefined : event => onChange?.(event.target.value)}
     onKeyDown={slash ? undefined : event => { if (event.key === "ArrowDown") { event.preventDefault(); document.getElementById(`${listId}-p-0`)?.focus(); } }} /></label>;
@@ -365,17 +383,24 @@ export function PresetsButton(props: {
     return canvasPress(() => { pressed.current = true; flushSync(() => setOpen(false)); });
   }, [open, canvasPress]);
   const view = presetListView(props.reply, { project: props.project, suggested: props.suggested, query, tab, skills: props.skills ?? [] });
-  const selected = view.kind === "list" ? view.tabs.find(item => item.selected)?.key : undefined;
+  // Without a tab row the list is the Doan presets tab.
+  const selected = view.kind === "list" ? view.tabs.find(item => item.selected)?.key ?? (view.label !== undefined ? "presets" : undefined) : undefined;
+  const tabRow = view.kind === "list" && view.tabs.length > 0;
+  // A new tab reuses the list element, so its scroll is reset wherever the choice changes.
+  const toTop = () => { const list = content.current?.querySelector<HTMLElement>('[role="listbox"]'); if (list) list.scrollTop = 0; };
+  // A re-read can take the chosen tab, or the whole tab row with the focused tab, away.
   useLayoutEffect(() => {
-    if (open && tab !== null && query === "" && selected && selected !== tab) {
-      setTab(selected);
-      const active = document.activeElement;
-      const lost = lastFocused.current;
-      const restore = lost && !lost.isConnected && active === document.body;
-      const inList = active instanceof HTMLElement && content.current?.contains(active) && !!active.closest('[role="listbox"]');
-      if (restore || inList) content.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-    }
-  }, [open, tab, query, selected]);
+    if (!open) return;
+    const moved = tab !== null && query === "" && selected !== undefined && selected !== tab;
+    if (moved) { toTop(); setTab(selected); }
+    const lost = lastFocused.current;
+    if (!moved && (!lost || lost.isConnected)) return;
+    const active = document.activeElement;
+    const restore = lost && !lost.isConnected && active === document.body;
+    const inList = moved && active instanceof HTMLElement && content.current?.contains(active) && !!active.closest('[role="listbox"]');
+    if (restore || inList) (content.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? content.current?.querySelector<HTMLElement>("input"))?.focus();
+  }, [open, tab, query, selected, tabRow]);
+  const chooseTab = (key: string) => { if (key !== selected) toTop(); setTab(key); };
   const choose = (id: string, kind: PresetRow["kind"]) => { picked.current = true; setOpen(false); props.onChoose(id, kind); };
   // A read that answers with the list takes the line and its Retry away; focus that was on the Retry goes to the search
   // box, the popover's first control, instead of falling to <body>.
@@ -385,13 +410,13 @@ export function PresetsButton(props: {
   }), pressed);
   return <Popover.Root open={open} onOpenChange={next => { setOpen(next); if (next) { pressed.current = false; setQuery(""); props.onOpen(); } }}>
     <IconTip label="Design presets"><Popover.Trigger asChild><button type="button" className="doan-icon-button composer-presets" aria-label="Design presets" disabled={props.disabled}><PencilSparkles aria-hidden="true" /></button></Popover.Trigger></IconTip>
-    <TooltipEscape value={() => setOpen(false)}><Popover.Portal><Popover.Content ref={content} onFocusCapture={event => { const target = event.target as HTMLElement; lastFocused.current = target.closest('[role="tab"], [role="listbox"]') ? target : null; }} className={`doan-floating preset-popover${(props.skills ?? []).some(r => r.kind !== "command") ? " has-skills" : ""}${(props.skills ?? []).some(r => r.kind === "command") ? " has-commands" : ""}`} aria-label="Design presets" side="top" align="start" sideOffset={8} collisionPadding={8}
+    <TooltipEscape value={() => setOpen(false)}><Popover.Portal><Popover.Content ref={content} onFocusCapture={event => { const target = event.target as HTMLElement; lastFocused.current = target.closest('[role="tab"], [role="listbox"]') ? target : null; }} className="doan-floating preset-popover" aria-label="Design presets" side="top" align="start" sideOffset={8} collisionPadding={8}
       onCloseAutoFocus={event => {
         if (picked.current) { picked.current = false; event.preventDefault(); props.onPicked(); }
         else if (pressed.current) { pressed.current = false; event.preventDefault(); }
       }}>
       <SearchField label={drawerSearchLabel(props.skills ?? [])} value={query} slash={false} listId={props.listId} onChange={setQuery} />
-      {presetBody(view, false, { listId: props.listId, highlight: 0, onChoose: choose, retry: props.retry, onRetry: readAgain, onTab: setTab })}
+      {presetBody(view, false, { listId: props.listId, highlight: 0, onChoose: choose, retry: props.retry, onRetry: readAgain, onTab: chooseTab })}
     </Popover.Content></Popover.Portal></TooltipEscape>
   </Popover.Root>;
 }

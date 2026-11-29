@@ -32,7 +32,7 @@ import { LIST_FAILED_TEXT, listFailedNotice, listRetryItem } from "./ListRetryBu
 import { ConversationHead } from "./ConversationLine";
 import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 import type { ReplaceDraftConfirm } from "./homeConversations";
-import { ConversationLoading, ConversationThread, openReplyLink, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
+import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import { dropAttachment, steerPhaseOf, type ConversationStore, type ListView, type QueuedMessage } from "./conversationStore";
 import type { PanelArrival } from "./rightPanelOpen";
 import { copyText } from "./copyText";
@@ -96,11 +96,17 @@ export interface CanvasConversationProps {
   onLocate(anchor: Anchor): Promise<LocateOutcome>;
   // A chip in an agent's reply: the host locates it on this canvas or opens another canvas.
   onReplyChip?(link: ReplyAnchor): Promise<LocateOutcome | null>;
+  // A canvas chip's press, sent or in the composer: the host fits this canvas or opens another. canvasChipFits false:
+  // every press opens in another window (the prototype window), so this canvas's chip does not Fit in place either.
+  onCanvasChip?: CanvasChipPress;
+  canvasChipFits?: boolean;
   // The person chose what the panel shows (a conversation, New).
   onChoose?(): void;
   // The composer's Pick from canvas, and the page's way into its field (pick results); a host without a board has neither.
   pick?: DockedPicker;
   composerLink?: MutableRefObject<DockedFieldLink | null>;
+  // A canvas capture runs: the composer takes no canvas chip until it ends.
+  capturing?: boolean;
   // Sign in and the composer's settings actions.
   onSettings(target: SettingsTarget): void;
   onNotice(text: string): void;
@@ -111,6 +117,8 @@ export interface CanvasConversationProps {
   // Whether a conversation of this root still exists, for a handoff card from the Overview; without it the source counts
   // as there (the prototype window lists only the canvas's conversations), as it does while the list is read or failed.
   conversationListed?(conversationId: string): boolean;
+  // A conversation of this root's title, for a send card and a received send; null while unknown.
+  conversationTitle?(conversationId: string): string | null;
   // The canvases terminal sessions work on: the terminal session choice waits while its session is among them.
   work: readonly WorkItem[];
   // The page's canvas press signal, for the composer's preset lists (the app's document never sees a canvas press).
@@ -236,6 +244,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const { calls, run, support, target, project, list } = props;
   const store = run.store;
   const root = target.root;
+  const fitCanvasId = props.canvasChipFits === false ? null : target.canvas.id ?? null;
   // Edit and resend's "Replace your draft?" while it asks, for the conversation it was pressed in.
   const [replacing, setReplacing] = useState<{ conversationId: string; confirm: ReplaceDraftConfirm } | null>(null);
   const listed = Array.isArray(list) ? list : null;
@@ -335,7 +344,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   // The thread, and an entry's request, which opens the answer popover.
   const handle = useRef<ConversationThreadHandle | null>(null);
   const commands = conversationId && provider && thread ? threadCommands(provider, thread.events, store.boundaries(conversationId)) : null;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined), conversationId ? store.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? store.taskStarts(conversationId) : undefined), conversationId ? store.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
   const lastTurn = thread ? turnOf(thread.events, live) : null;
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
@@ -537,8 +546,8 @@ export function CanvasConversation(props: CanvasConversationProps) {
   return <div className="doan-conv-content" ref={body}>
     <div className={`cp-scroll${conversationId ? "" : " end"}`}>
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={calls}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId)) : null}
-        card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId), store.tasksOf(conversationId)) : null}
+        tasks={store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => calls.interruptConversation(request)).then(failed => { if (failed) props.onNotice(failed); return failed === null; })} canvasListed={canvas => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row))}
         onAnswer={(requestId, optionId) => calls.answerConversationPermission({ conversationId, requestId, optionId })}
         onAnswerQuestion={(requestId, answer) => calls.answerConversationQuestion({ conversationId, requestId, ...answer })}
@@ -554,11 +563,11 @@ export function CanvasConversation(props: CanvasConversationProps) {
         limitResets={liveReset(summary?.limitResetsAt, props.now, localClock())} resendHidden={store.resendHidden(conversationId)}
         onRetry={() => store.retryThread(conversationId)} retry={thread ? { running: thread.read === "retrying", failures: thread.failures ?? 0 } : undefined}
         onOpenCanvas={() => {}} {...(props.onOpenHandoff ? { onOpenHandoff: props.onOpenHandoff } : {})} {...(props.onOpenOverview ? { onOpenOverview: props.onOpenOverview } : {})}
-        {...(props.conversationListed ? { conversationListed: props.conversationListed } : {})}
+        {...(props.conversationListed ? { conversationListed: props.conversationListed } : {})} {...(props.conversationTitle ? { conversationTitle: props.conversationTitle } : {})}
         onOpenLink={url => void openReplyLink(target => calls.openLink(target), url, props.onNotice)}
-        onCopy={text => Promise.resolve(copyText(text))}
+        onCopy={async text => { const ok = copyText(text); if (ok) props.onNotice("Copied code"); return ok; }}
         onLocate={props.onLocate} locateDisabled={props.locateDisabled} frames={props.frames}
-        {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} openCanvasId={target.canvas.id ?? null} openCanvasPath={target.canvas.path} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
+        {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} fitCanvasId={fitCanvasId} openCanvasId={target.canvas.id ?? null} openCanvasPath={target.canvas.path} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
         now={props.now} {...(props.thumbnailHub ? { thumbnails: { hub: props.thumbnailHub, root } } : {})}
         localSends={store.localSends(conversationId)} onSpendSends={marks => store.spendSends(conversationId, marks)} stopping={summary?.stopping === true} />
         : view.kind === "wait" || conversationId ? <ConversationLoading /> : <>
@@ -573,7 +582,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
     </div>
     <div className="cp-foot">
       <DockedComposer skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={null} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined} chipScope={canvasScope(target)}
-        {...(props.pick ? { pick: props.pick } : {})} {...(props.composerLink ? { link: props.composerLink } : {})} onLocate={props.onLocate} canvasPress={props.canvasPress}
+        {...(props.pick ? { pick: props.pick } : {})} capturing={!!props.capturing} canvasChips={{ place: "canvas", root: target.root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS }} {...(props.composerLink ? { link: props.composerLink } : {})} onLocate={props.onLocate} onCanvasChip={props.onCanvasChip} fitCanvasId={fitCanvasId} canvasPress={props.canvasPress}
         drafts={store.drafts} onDrafts={update => store.setDrafts(update)}
         auth={auth} picker={picker} provider={chosen} effort={effort}
         onPickerOpen={() => { if (healthy && !fixed) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
@@ -592,6 +601,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         stepAside={{ waiting: asking, notice: !conversationId && view.kind !== "wait" && !!resume }}
         refuse={refuse} onStartNew={startNewAfterRefusal}
         queued={conversationId ? store.queue(conversationId) : []}
+        agentQueue={summary?.agentQueue}
         // Rows waiting for the usage limit's reset have no Send now: nothing runs to take them.
         limitResetsAt={summary?.limitResetsAt ?? null} scheduledFor={summary?.scheduledAt ?? null}
         sendNow={!!conversationId && !!provider && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}

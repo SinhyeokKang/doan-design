@@ -4,7 +4,7 @@ import { conversationCanvasKey, type UiState } from "../../restore/uiState";
 import type { AuthSnapshot } from "../agentAuth/ipc";
 import type { ConversationHandoffNotice } from "../conversation/handoff";
 import type { Preferences } from "../preferences";
-import type { BoundarySignal, Canvas, ConversationEvent, StageSignal } from "../conversation/types";
+import type { BoundarySignal, Canvas, ConversationEvent, StageSignal, TasksSignal } from "../conversation/types";
 import type { FolderEntry } from "../view";
 import type { WorkItem } from "../workState";
 import type { PrototypeComposerSettings, PrototypeReveal, RevealPayload } from "./ipc";
@@ -109,6 +109,7 @@ export type ConversationBroadcast =
   | { channel: "conversation:event"; value: ConversationEvent }
   | { channel: "conversation:stage"; value: StageSignal }
   | { channel: "conversation:boundary"; value: BoundarySignal }
+  | { channel: "conversation:tasks"; value: TasksSignal }
   | { channel: "conversation:listChanged"; value: { root: string } }
   | { channel: "conversation:handoff"; value: ConversationHandoffNotice };
 
@@ -119,14 +120,15 @@ function onPlayingKey(canvas: Canvas | undefined, root: string, playing: Playing
   return "id" in playing.canvas ? canvas.id === playing.canvas.id : canvas.id === undefined && canvas.path === playing.canvas.path;
 }
 
-// Whether main also sends this to the prototype window: the playing canvas's conversations' events and stages, the
-// playing root's list changes, and a handoff from or to the playing canvas.
+// Whether main also sends this to the prototype window: the playing canvas's conversations' events, stages and live
+// tasks, the playing root's list changes, and a handoff from or to the playing canvas.
 export function prototypeReceives(message: ConversationBroadcast, playing: PlayingCanvas | null, conversations: readonly ScopedConversation[]): boolean {
   if (playing === null) return false;
   switch (message.channel) {
     case "conversation:event":
     case "conversation:stage":
-    case "conversation:boundary": {
+    case "conversation:boundary":
+    case "conversation:tasks": {
       const id = message.value.conversationId;
       const conversation = conversations.find(candidate => candidate.conversationId === id);
       return conversation !== undefined && onPlayingKey(conversation.canvas, conversation.root, playing);
@@ -153,6 +155,7 @@ export function prototypeRevealRequest(payload: RevealPayload, playing: PlayingC
       const conversation = conversationInScope(payload.conversationId, playing, row, conversations, entries);
       return conversation?.canvas === undefined ? null : { kind: "chip", root: playing.root, canvas: conversation.canvas, conversationId: conversation.conversationId, anchor: payload.anchor };
     }
+    case "canvas": return { kind: "canvas", root: playing.root, canvas: payload.canvas };
     case "reply":
       return conversationInScope(payload.conversationId, playing, row, conversations, entries) === null ? null
         : { kind: "reply", root: playing.root, conversationId: payload.conversationId, link: payload.link };

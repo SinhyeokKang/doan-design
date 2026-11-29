@@ -60,6 +60,8 @@ code, kbd { font-family: var(--type-family); }
 .drag-layer[data-grabbing] { cursor: grabbing; }
 /* Hand over canvas text and through its text drag (the canvas answers text-at). */
 .drag-layer[data-text] { cursor: text; }
+/* Over the board for a sidebar canvas row drag: it takes no drop, so neither the board nor the canvas gets one. */
+.board-shield { position: absolute; inset: 0; z-index: 0; }
 /* Same layer as the drag layer, so the canvas chrome stays clickable. The controller toggles it and the marquee with
    `hidden`, so neither rule sets display. */
 .capture-layer { position: absolute; inset: 0; z-index: 0; cursor: crosshair; }
@@ -679,6 +681,12 @@ body:has(.shell-top) { background: transparent; }
 .anchor-chip span:not(.sr-only) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The kind prefix is unselectable, so Electron's selectionText (the Look Up menu item) holds only the visible name. */
 .anchor-chip .sr-only { user-select: none; }
+/* Where a dragged canvas chip will land. It takes no width: text it pushed aside would move the drop place under the
+   pointer on the next dragover. */
+.drop-caret { display: inline-block; width: var(--space-half); height: var(--type-label-line-height); margin: 0 calc(var(--space-half) / -2); border-radius: var(--radius-pill); background: var(--text-accent); vertical-align: bottom; }
+/* The sidebar row's drag image: drawn off screen for setDragImage, padded so the shadow is inside the snapshot. */
+.chip-drag-image { position: fixed; top: 0; left: -10000px; padding: var(--space-3); pointer-events: none; font-family: var(--type-family); font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
+.chip-drag-image .anchor-chip { margin: 0; box-shadow: var(--shadow-floating); }
 .composer-card.readonly .composer-input { color: var(--text-subtle); }
 .composer-count { align-self: flex-end; font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-metadata); }
 .composer-count.over { color: var(--text-danger); }
@@ -780,6 +788,22 @@ body:has(.shell-top) { background: transparent; }
 .group-tabs.shell-modes { position: static; transform: none; display: flex; width: max-content; max-width: 100%; margin: var(--space-1) var(--space-1) var(--space-2); }
 .group-tabs.shell-modes button { gap: var(--space-1h); padding: 0 var(--space-3); }
 .group-tabs.shell-modes svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+/* The drawer stays 500 whatever its tabs (the `/` list keeps 600); a short window caps it at Radix's room. */
+.preset-popover:not(.slash-popover) { display: flex; flex-direction: column; width: 500px; max-height: var(--radix-popover-content-available-height); }
+/* Only the list gives up height: a notice or the search field that shrank would clip its own text. */
+.preset-popover:not(.slash-popover) > :not([role="listbox"]) { flex-shrink: 0; }
+/* The scroll padding is a section head's 28 visible px, so a row focused from the keyboard lands just under a stuck head. */
+.preset-popover:not(.slash-popover) .popover-list { min-height: 0; max-height: 336px; scroll-padding-block-start: calc(var(--space-2) + var(--type-caption-line-height) + var(--space-1)); }
+/* Opaque, as the 90% glass would show the rows under it. It sticks 1px above the list's edge with that pixel added on
+   top, so at a fractional zoom or offset no row rounds into a gap above it. */
+.preset-section-head { position: sticky; top: -1px; z-index: 1; display: flex; align-items: center; gap: var(--space-1h); padding-top: calc(var(--space-2) + 1px); background: var(--surface-popover); }
+.preset-section-head svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+/* Tabs grow from their own width to fill the row; when it is too narrow, labels ellipsize and icons stay. Quick Open
+   shares .group-tabs.shell-modes, so these stay under .preset-popover. */
+.preset-popover .group-tabs.shell-modes { width: auto; }
+.preset-popover .group-tabs.shell-modes button { flex: 1 1 auto; justify-content: center; min-width: 0; }
+.preset-popover .group-tabs .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-popover .group-tabs.shell-modes svg { flex: none; }
 .preset-item { gap: var(--space-3); }
 .preset-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-half); }
 .preset-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--type-weight-medium); }
@@ -865,6 +889,8 @@ body:has(.shell-top) { background: transparent; }
 @container (max-width: 383px) { .docked .composer-effort .label { display: none; } }
 .composer-stop svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .composer-reason.docked-reason { justify-content: flex-start; margin-top: var(--space-2); padding-inline: var(--space-4); }
+/* A canvas row drag this composer refuses: a neutral edge, never the accent, with the reason under the card. */
+.docked[data-chip-refused] .composer-card, .home-composer .composer[data-chip-refused] .composer-card { outline: 1px dashed var(--border-prominent); outline-offset: -1px; }
 .queue { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
 /* Larger than a chip so queued messages read easily; the inset-shadow border keeps the row's height and padding. */
 .queue-item { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-pill); background: var(--surface-panel); box-shadow: inset 0 0 0 1px var(--border-standard); font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
@@ -872,6 +898,11 @@ body:has(.shell-top) { background: transparent; }
 @media (forced-colors: active) { .queue-item { outline: 1px solid CanvasText; outline-offset: -1px; } }
 .queue-item > svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-metadata); }
 .queue-item .queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An agent's row: the sender's logo at the icon's size; held (nothing sends it until a turn the person starts here ends),
+   its text and logo dimmed while × keeps its ink. */
+.queue-item > .logo { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.queue-item.held .queue-text { color: var(--text-disabled); }
+.queue-item.held > .logo { opacity: 0.5; }
 /* The row's text gives way; Send now never shrinks. */
 .queue-item .queue-send:not([data-disabled]) { color: var(--text-standard); }
 .queue-entry { display: flex; flex-direction: column; min-width: 0; }
@@ -1152,8 +1183,7 @@ body:has(.shell-top) { background: transparent; }
 .conversation-thread .marker svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .conversation-thread .marker .doan-button { color: var(--text-standard); }
 .conversation-thread .marker .doan-button:disabled { color: var(--text-disabled); }
-/* Canvas and handoff cards share these rules; one-card rules stay on .canvas-cards and .handoff-card. .card-layout
-   answers the card's width, because a container cannot restyle itself. */
+/* Canvas cards' rules. .card-layout answers the card's width, because a container cannot restyle itself. */
 .conversation-thread .canvas-cards { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .conversation-thread .card-surface { display: flex; flex-direction: column; width: 100%; align-self: stretch; min-width: 0; border: 1px solid var(--border-standard); border-radius: var(--radius-row); background: var(--surface-panel); overflow: hidden; container-type: inline-size; }
 .conversation-thread .card-layout { display: flex; flex-direction: column; min-width: 0; }
@@ -1184,16 +1214,39 @@ body:has(.shell-top) { background: transparent; }
 .conversation-thread .card-head .cc-meta .sep { color: var(--text-disabled); }
 .conversation-thread .card-head .cc-meta .cc-folder { flex: 1 1 0; min-width: 1em; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
 .conversation-thread .card-head .cc-meta > span:has(> time) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.conversation-thread .card-head .cc-open { flex: none; color: var(--text-standard); }
-.conversation-thread .handoff-card:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
-.conversation-thread .handoff-card .handoff-body { padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--border-standard); }
-.conversation-thread .handoff-card .card-layout > :is(.chip-missing, .copy-failed) { margin: 0 var(--space-4) var(--space-4); }
+.conversation-thread .card-head .cc-open { flex: none; }
+.conversation-thread .bubble.from-agent { max-width: 100%; white-space: normal; gap: var(--space-2); }
+.conversation-thread .bubble.from-agent :not(pre) > code { background: var(--surface-panel); }
+/* Its smaller gap already is the space a paragraph keeps above a list. */
+.conversation-thread .bubble.from-agent > p:has(+ :is(ul, ol)) { margin-bottom: 0; }
+/* One line, so the bubble's height holds as the time's words change. */
+.conversation-thread .ho-meta { display: flex; align-items: center; gap: var(--space-1h); min-width: 0; padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-standard); white-space: nowrap; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); user-select: none; }
+.conversation-thread .ho-meta > :is(svg, .logo) { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.conversation-thread .ho-meta :is(svg, .sep, time, .doan-button) { flex: none; }
+.conversation-thread .ho-meta .sep { color: var(--text-disabled); }
+/* The far larger shrink cuts the name first, down to 3em, before the reason. The hidden whole name keeps the line's
+   widest size (MetaName). */
+.conversation-thread .ho-meta .ho-name { display: grid; flex: 0 1000 auto; min-width: 3em; overflow: hidden; color: var(--text-standard); font-weight: var(--type-weight-medium); }
+.conversation-thread .ho-name > span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; }
+.conversation-thread .ho-name > .ho-full { visibility: hidden; user-select: none; }
+.conversation-thread .ho-meta .ho-gone { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.conversation-thread .ho-meta .doan-button { margin-left: auto; }
+/* Named: the received handoff's group is a nearer container, so the time asks the thread by name. */
+.conversation-thread .thread { container: doan-thread / inline-size; }
+@container doan-thread (max-width: 275px) { .conversation-thread .ho-meta :is(time, .sep:has(+ time)) { display: none; } }
+/* The group spans the bubble's widest width while the bubble keeps its content width, so a canvas chip in its body caps
+   at that width less the bubble's padding and its chips' icon margin (cqw), as a reply's chip does at .msg-agent's. */
+.conversation-thread .msg-user:has(> .from-agent) { width: 100%; container-type: inline-size; }
+.conversation-thread .from-agent .anchor-chip span.chip-canvas { max-width: calc(100cqw - 2 * var(--space-4) - 2 * var(--space-1h) - var(--size-icon-sm) - 2 * var(--space-1) - 1em); }
+.conversation-thread .msg-user[role="group"]:focus-visible { outline: none; }
+.conversation-thread .msg-user[role="group"]:focus-visible > .bubble { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .conversation-thread .thread-loading { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 160px; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 /* Above the docked buddy's slot (z-index 2) in the same stacking context. */
 .conversation-thread .jump-latest { position: absolute; left: 50%; bottom: calc(var(--ap-inset, 0px) + var(--space-3)); transform: translateX(-50%); box-shadow: var(--shadow-sm); z-index: 3; }
 /* Forced colours paint fills as Canvas and drop shadows, so fill-only shapes need a real edge. */
 @media (forced-colors: active) {
   .conversation-thread :is(.bubble, .md-code, .md blockquote, .md-table, .msg-files .attach-chip) { border: 1px solid CanvasText; }
+  .conversation-thread .ho-meta { border-bottom-color: CanvasText; }
   .conversation-thread .jump-latest { border: 1px solid ButtonText; }
   .conversation-thread .ap { border: 1px solid CanvasText; }
 }
@@ -1216,11 +1269,77 @@ body:has(.shell-top) { background: transparent; }
 .conversation-thread .bg-line .bg-stop { grid-column: 2; justify-self: start; color: var(--text-standard); }
 .conversation-thread .bg-line .bg-stop[data-disabled] { color: var(--text-disabled); }
 
+/* Task indicators (running subagents and background commands) and ended task rows. Every line keeps one height: facts
+   drop by the thread column's width (current tool, then type), each with its own separator, and the description cuts.
+   The tree line drops from under the parent's logo or icon (--tk-x) into the child's icon, which starts where the
+   parent's text starts (--tk-indent); --tk-lh is the line height of the type in use. */
+:root { --tk-lh: var(--type-label-line-height); --tk-x: calc(var(--size-icon) / 2); --tk-indent: calc(var(--size-icon) + var(--space-2)); --tk-top: 0px; }
+@container doan-thread (max-width: 420px) { .conversation-thread .t-item.t-tool { display: none; } }
+@container doan-thread (max-width: 330px) { .conversation-thread .t-item.t-type { display: none; } }
+.conversation-thread .task-stack { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.conversation-thread .task-head .t-lead { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); }
+.conversation-thread .task-head :is(.t-lead, .t-state).t-failed { color: var(--text-danger); }
+.conversation-thread .task-head .t-desc { flex: 0 1 auto; min-width: 0; }
+.conversation-thread :is(.task-head span.t-meta, .tk .tk-meta) { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; margin-left: calc(-1 * var(--space-1)); overflow: visible; color: var(--text-metadata); font-variant-numeric: tabular-nums; }
+.conversation-thread .t-item { display: inline-flex; align-items: center; gap: var(--space-1); }
+.conversation-thread .t-sep { flex: none; color: var(--text-metadata); }
+.conversation-thread .task-head .t-meta span { overflow: visible; }
+.conversation-thread .task-head .chev { flex: none; }
+.conversation-thread .task-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); padding-left: var(--space-6); color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+.conversation-thread .task-facts dt { color: var(--text-metadata); }
+.conversation-thread .task-facts dd { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.conversation-thread .report-mark { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.conversation-thread .report-mark svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.conversation-thread .report-mark span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-thread .ti-area { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.conversation-thread .tk-list { --tk-top: calc(var(--space-1) + (var(--tk-lh) - var(--size-icon)) / 2); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.conversation-thread .tk-list > div { position: relative; min-width: 0; padding-left: var(--tk-indent); }
+.conversation-thread .tk-list > div::before { content: ""; position: absolute; left: calc(var(--tk-x) - 1px); top: calc(-1 * var(--space-1)); width: calc(var(--tk-indent) - var(--tk-x) - var(--space-1)); height: calc(var(--space-1) + var(--tk-lh) / 2); border-left: 1px solid var(--border-prominent); border-bottom: 1px solid var(--border-prominent); border-bottom-left-radius: var(--radius-inline); }
+.conversation-thread .tk-list > div:first-child::before { top: calc(-1 * var(--tk-top)); height: calc(var(--tk-top) + var(--tk-lh) / 2); }
+.conversation-thread .tk-list > div:not(:last-child)::after { content: ""; position: absolute; left: calc(var(--tk-x) - 1px); top: calc(var(--tk-lh) / 2); bottom: calc(-1 * var(--space-1)); border-left: 1px solid var(--border-prominent); }
+/* Under the background line the tree starts at its Terminal icon: the list spans both columns, and a stem runs from the
+   icon down past the (possibly wrapped) sentence. */
+.conversation-thread .bg-line .bg-lead { position: relative; align-self: stretch; display: flex; }
+.conversation-thread .bg-line .tk-list { grid-column: 1 / -1; --tk-x: calc(var(--size-icon-sm) / 2); --tk-indent: calc(var(--size-icon-sm) + var(--space-2)); --tk-top: 0px; }
+.conversation-thread .bg-line.has-tasks .bg-lead::after { content: ""; position: absolute; left: calc(var(--size-icon-sm) / 2 - 1px); top: calc((var(--tk-lh) + var(--size-icon-sm)) / 2); bottom: calc(-1 * var(--space-2)); border-left: 1px solid var(--border-prominent); }
+.conversation-thread .tk { display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-subtle); white-space: nowrap; font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
+.conversation-thread .tk .tk-icon { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); }
+.conversation-thread .tk .tk-desc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The Overview's ended rows take the label type of its turn indicator and background line. */
+.ov-main .conversation-thread .task-head { font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
+/* The canvas panel and the prototype window take the panel's smaller type, as their turn indicator does. */
+.doan-conv-panel .conversation-thread :is(.ti-area, .bg-line) { --tk-lh: var(--type-body-sm-line-height); }
+.doan-conv-panel .conversation-thread .tk { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+
 /* The thread scrolls to the panel's edge while its column stays 720px; no mascot or gradient, which are Home's. */
 .workspace > .ov.ov-main { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 /* Tabular figures widen every "1", so these surfaces drop them; portalled menus are listed too. */
 .ov-main, .right.ov-right, .conv-menu, .wt-menu, .doan-insp-menu, .doan-insp-tip { font-variant-numeric: normal; }
 .ov-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--size-chrome); padding: var(--space-2) var(--space-4); }
+.panel-fade-head { position: relative; z-index: 1; flex: none; }
+.panel-fade-head::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--surface-panel) 90%, transparent) 0 calc(100% - var(--space-4)),
+    transparent 100%
+  );
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .panel-fade-head::before { background: var(--surface-panel); }
+}
+.ov-right.doan-scroll > .panel-fade-head { position: sticky; inset-block-start: 0; }
+:is(.ov-right.doan-scroll, .doan-insp-body, .thread-scroll) { scroll-padding-block-start: var(--size-chrome); }
+/* Extend the scroller alone so the answer popover still measures and sits in the original thread area.
+   Reserve the same space inside the scroller to keep the first item and scroll extent in place. */
+:is(.ov-head + .ov-scroll, .doan-conv-panel) .thread-scroll { margin-block-start: calc(-1 * var(--size-chrome)); }
+:is(.ov-head + .ov-scroll, .doan-conv-panel) .thread-scroll > .thread { margin-block-start: var(--size-chrome); }
+.ov-notice + .ov-scroll .thread-scroll { scroll-padding-block-start: 0; }
+.thread-scroll :is(.thread-item, :focus) { scroll-margin-block-start: var(--space-1); }
 /* A long folder name stops at 40% of the header, so New conversation stays in. */
 .ov-project { display: inline-flex; align-items: center; gap: var(--space-2); flex: 0 1 auto; max-width: 40%; min-width: 0; padding-left: var(--space-2); font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); }
 .ov-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--type-weight-medium); }
@@ -1301,7 +1420,7 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 /* Hidden too for a keyboard-focused row: next to its inset ring a hairline would read as a second edge. */
 .cv-item:has(> .cv-row:focus-visible)::before, .cv-item:has(> .cv-row:focus-visible) + .cv-item::before { display: none; }
 /* No minimum height: a canvas row's thumbnail makes it 72px, a project row is as tall as its text. */
-.cv-row { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; padding: var(--space-3) var(--space-2); border-radius: var(--radius-row); text-align: start; }
+.cv-row { display: flex; align-items: flex-start; gap: var(--space-3); width: 100%; padding: var(--space-3) var(--space-2); border-radius: var(--radius-row); text-align: start; }
 .cv-row:not([aria-disabled="true"]):hover { background: var(--affordance-backdrop-hover); }
 .cv-row:focus-visible { outline-offset: -2px; }
 .cv-row[aria-disabled="true"] { cursor: default; align-items: center; }
@@ -1327,7 +1446,7 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 /* The current row's fill stays under the pointer and beside its Delete's hover, with no hairline beside it. */
 .cv-row[aria-current="true"], .cv-row[aria-current="true"]:not([aria-disabled="true"]):hover, .cv-item:has(> .cv-delete:hover) > .cv-row[aria-current="true"] { background: var(--affordance-backdrop-pressed); }
 .cv-item:has(> .cv-row[aria-current="true"])::before, .cv-item:has(> .cv-row[aria-current="true"]) + .cv-item::before { display: none; }
-.cv-thumb { position: relative; flex: none; width: 72px; height: var(--space-12); overflow: hidden; border-radius: var(--radius-toolbar-icon); box-shadow: inset 0 0 0 1px var(--border-standard); }
+.cv-thumb { position: relative; flex: none; width: var(--space-12); height: var(--space-12); overflow: hidden; border-radius: var(--radius-toolbar-icon); box-shadow: inset 0 0 0 1px var(--border-standard); }
 /* Captures are 480px wide; the cell shows their top. */
 .cv-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .cv-thumb.empty { background: var(--surface-inset); }
@@ -1460,6 +1579,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-insp-head:has(.doan-insp-pick) { padding-left: 0; }
 .doan-insp-title { flex: 1; min-width: 0; font: var(--type-weight-medium) var(--type-label-sm-size) / var(--type-label-sm-line-height) var(--type-family); letter-spacing: var(--type-label-sm-letter-spacing); }
 .doan-insp-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-2) var(--space-2) var(--space-6); }
+.doan-insp-body:has(.doan-insp-row) { margin-block-start: calc(-1 * var(--size-chrome)); }
+.doan-insp-body > .doan-insp-groups { margin-block-start: var(--size-chrome); }
 .doan-insp-groups { display: flex; flex-direction: column; gap: var(--space-3); }
 .doan-insp-group-title { margin: 0; padding: var(--space-3) var(--space-2) var(--space-1); color: var(--text-standard); font: var(--type-weight-medium) var(--type-label-sm-size) / var(--type-label-sm-line-height) var(--type-family); letter-spacing: var(--type-label-sm-letter-spacing); }
 /* Chip radius: the row radius would turn a 32px row into a capsule. */
@@ -1535,15 +1656,16 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .mark.jump-highlight.jump-point { border-radius: 50%; }
 /* .moving enables the slide only for 220ms after the working frame changes, as screen-px pan and zoom must not lag.
    4.8s is two periods of the 2.4s glow. .still: the conversation waits for an answer. */
-.mark.jump-highlight.working { z-index: -1; animation: doan-work-glow 2.4s var(--ease-state) infinite; }
-.mark.jump-highlight.working::before { background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; animation: doan-work-travel 4.8s linear infinite; }
+.mark.jump-highlight.working { border-width: 4px; margin: -4px; box-shadow: 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 45%, transparent); z-index: -1; animation: doan-work-glow 2.4s var(--ease-state) infinite; }
+.mark.jump-highlight.working::before { inset: -4px; padding: 4px; background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; animation: doan-work-travel 4.8s linear infinite; }
 /* Under no-preference only: a reduced-motion override would need the slide's own specificity to win. */
 @media (prefers-reduced-motion: no-preference) { .mark.jump-highlight.working.moving { transition: left var(--time-settle) var(--ease-settle), top var(--time-settle) var(--ease-settle), width var(--time-settle) var(--ease-settle), height var(--time-settle) var(--ease-settle); } }
 .mark.jump-highlight.working.still, .mark.jump-highlight.working.still::before { animation: none; }
 @keyframes doan-work-travel { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
-@keyframes doan-work-glow { 0%, 100% { box-shadow: 0 0 0 1px var(--surface-panel), 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 45%, transparent); } 50% { box-shadow: 0 0 0 1px var(--surface-panel), 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 25%, transparent); } }
+@keyframes doan-work-glow { 0%, 100% { box-shadow: 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 45%, transparent); } 50% { box-shadow: 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .mark.jump-highlight.working, .mark.jump-highlight.working::before { animation: none; } }
-@media (prefers-reduced-transparency: reduce) { .mark.jump-highlight.working { animation: none; box-shadow: 0 0 0 1px var(--surface-panel); } }
+@media (prefers-reduced-transparency: reduce) { .mark.jump-highlight.working { animation: none; box-shadow: none; } }
+@media (forced-colors: active) { .mark.jump-highlight.working { border-width: 3px; margin: -3px; box-shadow: none; } }
 /* The note sits over the card without entering the field's DOM. */
 .chip-note { position: absolute; z-index: 2; margin-top: var(--space-1); padding: var(--space-half) var(--space-1h); border-radius: var(--radius-chip); background: var(--surface-panel); box-shadow: var(--shadow-sm); white-space: nowrap; pointer-events: none; }
 .docked .composer-tray :is(.composer-attach, .composer-pick) { color: var(--text-subtle); }
@@ -1788,8 +1910,6 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .skill-word { padding: 0 var(--space-1h); border-radius: var(--radius-word); background: var(--surface-accent-subtle); color: var(--text-accent-subtle); font-weight: var(--type-weight-medium); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .bubble .skill-word { background: var(--surface-panel); }
 
-.preset-popover.has-skills:not(.slash-popover) { width: 691px; }
-.preset-popover.has-commands:not(.slash-popover) { width: 809px; }
 .preset-item .suggestion-icon svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-accent); }
 .preset-item .suggestion-icon.project-skill-icon { background: var(--affordance-backdrop-hover); }
 .preset-item .suggestion-icon.project-skill-icon svg { color: var(--text-standard); }

@@ -101,7 +101,7 @@ beforeEach(() => {
     readComposerSettings: vi.fn(async () => null), readTargetEntry: vi.fn(async () => null), rememberedConversation: vi.fn(async () => null), conversationListed: vi.fn(async () => null), getWork: vi.fn(async () => []), listConversations: vi.fn(() => new Promise(() => {})),
     conversationResumeTarget: vi.fn(() => new Promise(() => {})),
     getThumbnail: vi.fn(async () => ({ kind: "pending" })), setThumbnailVisibility: vi.fn(async () => {}), onThumbnailChanged: vi.fn(() => () => {}),
-    ...Object.fromEntries(["onComposerSettings", "onTargetEntry", "onWorkChanged", "onConversationEvent", "onConversationStage", "onConversationBoundary", "onConversationListChanged", "onConversationHandoff", "onAgentAuth"].map(name => [name, vi.fn(() => () => {})])),
+    ...Object.fromEntries(["onComposerSettings", "onTargetEntry", "onWorkChanged", "onConversationEvent", "onConversationStage", "onConversationTasks", "onConversationBoundary", "onConversationListChanged", "onConversationHandoff", "onAgentAuth"].map(name => [name, vi.fn(() => () => {})])),
   };
   keydowns = [];
   const keys = {
@@ -682,6 +682,23 @@ describe("Export", () => {
     answer({ kind: "exported", external: 0, reveal: "id-1" });
     expect((await settle()).exporting).toBe(false);
   });
+
+  for (const phase of ["progress", "action"] as const) {
+    test(`the conversation's copy notice replaces an export ${phase} toast`, async () => {
+      show(view({ phase: "ready", panel: { open: true, width: 280 } }));
+      const answer = pending();
+      shell.onExport();
+      running(target);
+      if (phase === "progress") { vi.advanceTimersByTime(1_000); render(); }
+      else { answer({ kind: "exported", external: 0, reveal: "id-1" }); await settle(); }
+      expect(toastParts()).not.toBeNull();
+      const panel = shell.conversation!.body as ReactElement<{ onNotice(text: string): void }>;
+      panel.props.onNotice("Copied code");
+      render();
+      expect(toastParts()).toMatchObject({ text: "Copied code", action: null });
+      expect((shell.toast as ReactElement<{ role: string }>).props.role).toBe("status");
+    });
+  }
 
   test("a running event for another export changes nothing", () => {
     show(view({ phase: "ready" }));

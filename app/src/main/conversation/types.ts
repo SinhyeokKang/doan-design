@@ -16,6 +16,8 @@ export interface Anchor {
   // anchor always has one, and validAnchor rejects one without.
   element?: { doanId?: string; selector?: string; text?: string; tag?: string };
   point?: { frameId?: string; dx: number; dy: number };
+  // Another canvas, alone: never with frame, element or point. path is repo-relative.
+  canvas?: { path: string; id: string };
 }
 // model_unavailable: the provider has no such model for this account, so the turn ended before it did any work.
 // The store reads a turn end only with one of these values (store.ts payload).
@@ -34,12 +36,19 @@ export interface QuestionResolved { type: "question.resolved"; requestId: string
 // A file or folder the person attached by local path; doan sends the path, not the bytes. A folder has no size: main
 // never walks it to count one.
 export type AttachmentRecord = ({ name: string; size: number; kind: "image" | "file"; path: string } | { name: string; kind: "directory"; path: string }) & { lines?: number; excerpt?: string };
-// A handoff-started conversation's first message: the earlier conversation and its canvas (absent for a project one).
-// Its text is that agent's handoff, never read for {{n}} markers. An earlier build reads only an origin with a canvas.
-export interface HandoffOrigin { kind: "handoff"; conversationId: string; canvas?: Canvas }
+// handoff: a new conversation takes the work over; send: a message to the canvas's latest conversation.
+export type HandoffVia = "handoff" | "send";
+// A message another conversation's agent sent: the sending conversation and its canvas (absent for a project one). Its
+// text is that agent's, never read for {{n}} markers. via, chain, provider: absent in an earlier build's record, which
+// reads as a handoff whose chain is its sender alone (handoff.ts originLink). chain: 1 to 5 conversation ids from the
+// step-0 conversation to the sender, so its length is the receiving turn's step. provider: the sender's, for its logo.
+// An earlier build reads only an origin with a canvas.
+export interface HandoffOrigin { kind: "handoff"; conversationId: string; canvas?: Canvas; via?: HandoffVia; chain?: string[]; provider?: import("../agentAuth/types").Provider }
 // reason: a judgement's reason (handoff.ts HandoffReason) or the refused start's code. target sits in its own object
-// because the event's envelope already has a conversationId, the history's own.
-export type HandoffResolution = { outcome: "started"; target: { conversationId: string; canvas: Canvas } } | { outcome: "refused"; reason: string } | { outcome: "cancelled" };
+// because the event's envelope already has a conversationId, the history's own. sent: a send reached target, at once or
+// queued behind its turn; target.title: that conversation's title at delivery (absent when it had none), which names it
+// after a deletion. An earlier build cannot read a history that holds a sent line.
+export type HandoffResolution = { outcome: "started"; target: { conversationId: string; canvas: Canvas } } | { outcome: "sent"; target: { conversationId: string; canvas: Canvas; title?: string }; queued: boolean } | { outcome: "refused"; reason: string } | { outcome: "cancelled" };
 // A row of the conversation "skills" method: a project skill or a built-in command Doan runs (providerCommands.ts).
 // Type-only here, since the renderer imports it; the parsers live in skills.ts.
 export interface SkillSummary { kind: "skill" | "command"; name: string; description: string }
@@ -47,12 +56,19 @@ export interface EditLines { added: number; removed: number }
 export const FAST_UNUSED_REASONS = ["plan", "extra_usage", "model", "policy", "cooldown"] as const;
 export type FastUnusedReason = (typeof FAST_UNUSED_REASONS)[number];
 export const INTERRUPT_REASONS = ["user", "appQuit", "crashed"] as const;
+export const TASK_STATUSES = ["completed", "failed", "stopped"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+// agent: a subagent (Claude's Agent tool, a Codex subagent); command: a background shell command.
+export type TaskKind = "agent" | "command";
 export type EventPayload =
   | { type: "user.message"; text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; origin?: HandoffOrigin }
-  | { type: "turn.started" }
+  // report: only on a turn the agent's CLI opened by itself when top-level background work ended, with no person's
+  // message; taskIds name the tasks whose ends opened it (their task.done records). An older build ignores the key.
+  | { type: "turn.started"; report?: { taskIds: string[] } }
   | { type: "message.delta"; messageId: string; text: string }
   | { type: "message.done"; messageId: string; text: string }
-  // callId: edits only; the key of their activity.result (ARCHITECTURE §7 'Edit line counts').
+  // callId: an edit's, the key of its activity.result (ARCHITECTURE §7 'Edit line counts'); Claude's Agent call's, the
+  // tool_use_id its task.done names.
   | { type: "activity"; kind: "edit" | "read" | "command" | "other"; path?: string; insideDesign?: boolean; summary: string; callId?: string }
   // An older Doan cannot read a history that holds one.
   | { type: "activity.result"; callId: string; path?: string; lines: EditLines }
@@ -75,16 +91,21 @@ export type EventPayload =
   | { type: "conversation.restored" }
   // The turn asked for a handoff (in that turn); its resolution comes once the turn ended and was judged, with the
   // requesting turn's id. A request a restart finds unresolved reads as cancelled.
-  | { type: "handoff.requested"; canvas: { path: string }; text: string }
+  // via: absent on a line an earlier build wrote, a handoff.
+  | { type: "handoff.requested"; canvas: { path: string }; text: string; via?: HandoffVia }
   // canvas: the path of the request it resolves, since a turn may ask for several. A line written before that has none
   // and resolves the turn's only request.
-  | ({ type: "handoff.resolved"; canvas?: { path: string } } & HandoffResolution)
+  | ({ type: "handoff.resolved"; canvas?: { path: string }; via?: HandoffVia } & HandoffResolution)
   // A new canvas the guided turn edited and asked no handoff for, with the turn's id; Doan starts nothing on it. The ID
   // tells later whether that canvas is gone or was renamed.
   | { type: "handoff.missed"; canvas: Canvas }
   // A new canvas the turn drew (any turn: project, canvas or legacy external), written once it is listed, with the turn's
   // id; the canvas's card is built from it.
-  | { type: "canvas.drawn"; canvas: Canvas };
+  | { type: "canvas.drawn"; canvas: Canvas }
+  // A subagent or background command that ended, written once with the turn that started it (tasks.ts). description: the
+  // agent's, a Codex subagent's name, or empty for a command, whose text is never kept. toolUses, durationMs: only as the
+  // provider reported them. An older Doan cannot read a history that holds one.
+  | { type: "task.done"; taskId: string; toolUseId?: string; description: string; kind: TaskKind; subagentType?: string; status: TaskStatus; toolUses?: number; durationMs?: number };
 export type ConversationEvent = EventPayload & { v: 1; conversationId: string; seq: number; turnId: string; at: string };
 // waitingPermission: waiting for the person's answer, to a permission request or a question.
 export type TurnState = "idle" | "starting" | "streaming" | "waitingPermission" | "failed" | "interrupted";
@@ -125,6 +146,11 @@ export interface TransportState {
   // The turn's tool calls still running, in the order they started; absent when none runs. A tool's end reports general
   // only once this is empty, so a sibling's end never hides a tool still running. Every path that ends the turn clears it.
   running?: string[];
+  // Calls among running that only wait on subagents: Claude's Agent calls, Codex's main-thread wait.
+  waits?: string[];
+  // Codex only: main-thread items in progress, of any type but subAgentActivity (a notice about a subagent), whether or
+  // not they make activity; the wait is the turn's only work only while it is the only one here.
+  codexItems?: string[];
 }
 export type FastUnused = Extract<EventPayload, { type: "fast.unused" }>;
 // What a live turn is doing now, read from provider frames beside the events and never stored. A tool stage follows the
@@ -132,10 +158,24 @@ export type FastUnused = Extract<EventPayload, { type: "fast.unused" }>;
 export type TurnStage =
   | { kind: "thinking" }
   | { kind: "tool"; activity: "read" | "edit" | "command" | "other"; path?: string; summary: string }
+  // Every call the turn runs only waits on subagents; the count is the renderer's, from the turn's live agent tasks.
+  | { kind: "subagents" }
   | { kind: "general" };
 // A stage as main sends it to the renderer. seq: the conversation's last written event seq when it was sent, which
 // orders it against events; rev: a per-live-turn counter, which orders stages that share a seq.
 export interface StageSignal { conversationId: string; turnId: string; seq: number; rev: number; stage: TurnStage }
+export type TaskDone = Extract<EventPayload, { type: "task.done" }>;
+// A subagent or background command still running, as main pushes it beside the events and never stores it (tasks.ts
+// liveTasks). description: as task.done's. toolUses: absent while unknown, which is not 0. tool: the tool it runs now, by
+// name. startedAt: main's Date.now() when the task first showed. turnId: the turn that started it, which a later turn
+// does not change.
+export interface LiveTask {
+  taskId: string; toolUseId?: string; description: string; kind: TaskKind; subagentType?: string; toolUses?: number; tool?: string;
+  startedAt: number; backgrounded: boolean; turnId: string;
+}
+// A conversation's whole set of live tasks in start order, empty once none runs. rev grows with every set main sends, in
+// any turn or run, so keep the highest: this push and a readConversation reply's tasks are unordered.
+export interface TasksSignal { conversationId: string; rev: number; tasks: LiveTask[] }
 // A command turn's boundary as the provider reported it in this run (conversation:boundary), never stored: after a
 // restart the thread rebuilds it from the record (service read, commandTurns.ts).
 export interface BoundarySignal { conversationId: string; turnId: string; kind: import("./commandRecords").BoundaryKind }

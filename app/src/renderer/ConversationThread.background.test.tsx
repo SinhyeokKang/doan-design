@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ConversationThreadProps } from "./ConversationThread";
+import type { LiveTask } from "../main/conversation/types";
 import type { ThreadItem } from "./threadItems";
 import type { ThreadTurn } from "./turnStatus";
 
@@ -39,9 +40,10 @@ vi.mock("react", async original => {
     useId: () => hooks.mocked ? "k" : actual.useId(),
   };
 });
-const { ConversationThread, ThreadEntry } = await import("./ConversationThread");
+const { ConversationThread, TaskIndicators, ThreadEntry } = await import("./ConversationThread");
 
-const SENTENCE = "Background work is still running. It stops when you send your next message or press Stop.";
+const SENTENCE = "Background work is still running. Claude Code reports when it finishes.";
+const task = (taskId: string, description: string): LiveTask => ({ taskId, toolUseId: `tool-${taskId}`, description, kind: "agent", subagentType: "Explore", startedAt: 0, backgrounded: true, turnId: "t1" });
 const user = (key: string, text: string): ThreadItem => ({ kind: "user", key, seq: 1, anchors: [], preset: null, parts: [{ text }], attachments: [] });
 const reply: ThreadItem = { kind: "agent", key: "a3", messageId: "m1", text: "The dev server is running at `localhost:5173`.", streaming: false };
 const done: ThreadTurn = { turnId: "t1", status: { kind: "none" }, at: "2026-11-13T10:00:00.000Z" };
@@ -54,9 +56,11 @@ let stopBackground: ReturnType<typeof vi.fn<(turnId: string) => Promise<boolean>
 let answer: { resolve(ok: boolean): void };
 let tree: ReactElement<Record<string, unknown>>[];
 let props: ConversationThreadProps;
+// What the scroller finds for a selector (a task row's disclosure for the focus test); nothing by default.
+let select: (selector: string) => unknown = () => null;
 
 beforeEach(() => {
-  hooks.slots = []; hooks.layout = []; hooks.mocked = true;
+  hooks.slots = []; hooks.layout = []; hooks.mocked = true; select = () => null;
   active = body; composer = vi.fn<() => void>();
   stopBackground = vi.fn((_turnId: string) => new Promise<boolean>(resolve => { answer = { resolve }; }));
   vi.stubGlobal("document", { get activeElement() { return active; }, body, hasFocus: () => true });
@@ -86,7 +90,7 @@ function draw(patch: Partial<ConversationThreadProps> = {}, commit?: () => void)
   const scroller = tree.find(element => element.props.className === "thread-scroll doan-scroll")!.props.ref as { current: unknown };
   scroller.current = {
     scrollHeight: 100, scrollTop: 0, clientHeight: 100, contains: (node: unknown) => typeof node === "object" && node !== null && "item" in node,
-    querySelector: () => null,
+    querySelector: (selector: string) => select(selector),
   };
   // Focus is found within the whole thread, the answer popover included.
   (tree.find(element => element.props.className === "conversation-thread")!.props.ref as { current: unknown }).current = scroller.current;
@@ -97,7 +101,7 @@ const line = () => tree.find(element => element.props["data-item"] === "backgrou
 const stop = () => tree.find(element => element.type === "button" && String(element.props.className).includes("bg-stop"));
 const text = (element: ReactElement<Record<string, unknown>> | undefined): string => element ? all(element.props.children as ReactNode).length === 0 && typeof element.props.children === "string"
   ? element.props.children : [element.props.children].flat().map(child => typeof child === "string" ? child : isValidElement(child) ? text(child as ReactElement<Record<string, unknown>>) : "").join("") : "";
-const status = () => text(tree.find(element => element.props.className === "sr-only"));
+const status = () => text(tree.find(element => element.props.role === "status"));
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 // Focus on the line's Stop, as the thread reads it: inside the scroller, in the item keyed "background".
 const onStop = { item: "background", closest: () => ({ getAttribute: () => "background" }) };
@@ -113,11 +117,11 @@ test("the line sits under the done turn's reply, in the indicator's place, with 
   expect(stop()!.props.tabIndex).toBeUndefined();
   // Not a live region; the thread's status says it once, in the render it appears.
   expect(line()!.props.role).toBeUndefined();
-  expect(status()).toBe("Background work is still running");
+  expect(status()).toBe("Background work is still running.");
   hooks.mocked = false;
   const out = renderToStaticMarkup(<ConversationThread {...props} />);
   expect(out.indexOf("The dev server is running")).toBeLessThan(out.indexOf(SENTENCE));
-  expect(out).toContain('<div class="thread-item" data-item="background"><div class="bg-line">');
+  expect(out).toContain('<div class="thread-item" data-item="background"><div class="bg-line"><span class="bg-lead">');
   expect(out).toContain('<button type="button" class="doan-button bg-stop" data-ui-size="xs" data-ui-variant="subtle" aria-label="Stop background work">');
   expect(out).not.toContain("ti-reply");
 });
@@ -150,7 +154,7 @@ test("Stop asks once for that turn, then shows Stopping with a spinner and canno
   (stop()!.props.onClick as () => void)();
   expect(stopBackground).toHaveBeenCalledOnce();
   // The screen reader's status does not change with Stopping, so the line is not announced again.
-  expect(status()).toBe("Background work is still running");
+  expect(status()).toBe("Background work is still running.");
   answer.resolve(true);
   await settle();
   draw();
@@ -217,4 +221,40 @@ test("the line goes in the first render whose turn is a later one, before that t
   draw();
   draw({ items: [...ITEMS, user("u9", "Now make the total row sticky")], turn: { turnId: "t2", status: { kind: "none" }, at: "2026-11-13T10:01:00.000Z" } });
   expect(line()).toBeUndefined();
+});
+
+test("the sentence counts the task indicators under it and is read once as the line appears; the indicators stay while Stopping", () => {
+  draw({ tasks: [task("k1", "Explore the settings screens"), task("k2", "Run the header tests")] });
+  expect(text(line())).toContain("2 background tasks are still running. Claude Code reports when they finish.");
+  expect(status()).toBe("2 background tasks are still running.");
+  const list = () => tree.find(element => element.type === TaskIndicators);
+  expect((list()!.props.tasks as LiveTask[]).map(t => t.taskId)).toEqual(["k1", "k2"]);
+  // A task ends: the count follows on screen, the screen reader hears the end rather than the line again.
+  draw({ tasks: [task("k2", "Run the header tests")], items: [...ITEMS, { kind: "task", key: "Tt1:k1", seq: 9, task: { taskId: "k1", kind: "agent", description: "Explore the settings screens", status: "completed" } }] });
+  expect(text(line())).toContain("1 background task is still running. Claude Code reports when it finishes.");
+  expect(status()).toBe("Explore the settings screens finished.");
+  (stop()!.props.onClick as () => void)();
+  draw();
+  expect(text(stop())).toBe("Stopping");
+  expect(list()).toBeDefined();
+});
+
+test("a line with no task indicator left reads without a count", () => {
+  draw({ tasks: [] });
+  expect(text(line())).toContain(SENTENCE);
+  expect(status()).toBe("Background work is still running.");
+  expect(tree.some(element => element.type === TaskIndicators)).toBe(false);
+});
+
+test("when parallel tasks end in reverse order, focus on the first ended row's disclosure comes back to it", () => {
+  const ended = (taskId: string, seq: number): ThreadItem => ({ kind: "task", key: `Tt1:${taskId}`, seq, task: { taskId, kind: "agent", description: taskId, status: "completed" } });
+  const button = { focus: vi.fn() };
+  select = selector => selector.includes("Tt1:kB") && selector.includes("task-head") ? button : null;
+  draw({ items: [...ITEMS, ended("kB", 8)], background: null });
+  // Focus on B's disclosure, inside its row's item.
+  active = { item: "Tt1:kB", closest: () => ({ getAttribute: () => "Tt1:kB" }) };
+  // A ends: its row joins B's stack ahead of it, and React's move takes focus to the page.
+  draw({ items: [...ITEMS, ended("kA", 9), ended("kB", 8)] }, () => { active = body; });
+  expect(button.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(composer).not.toHaveBeenCalled();
 });

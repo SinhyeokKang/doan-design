@@ -15,7 +15,7 @@ import { requestTitleText } from "../main/conversation/requestLines";
 import { messageLine } from "../main/conversation/messageText";
 import { useProjectSkills } from "./useProjectSkills";
 import { AlertIcon } from "./AlertIcon";
-import { plainText, textSegments } from "./anchorField";
+import { textSegments } from "./anchorField";
 import { queuedMessage, startNewConversation, steerPhaseOf } from "./CanvasConversationPanel";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipEscape } from "./components/ui/tooltip";
 import { focusFieldEnd } from "./chipField";
@@ -27,7 +27,7 @@ import { announcedAgain, LIST_RETRY_IDLE, type ListRetry } from "./listRetry";
 import { LIST_FAILED_TEXT, listFailedNotice, listRetryItem } from "./ListRetryButton";
 import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
 import type { ReplaceDraftConfirm } from "./homeConversations";
-import { ConversationLoading, ConversationThread, openReplyLink, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
+import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import type { ReplyAnchor } from "../main/conversation/replyAnchor";
 import { copyText } from "./copyText";
 import { contextRing } from "./contextWindow";
@@ -56,6 +56,7 @@ import type { ComposerChoice } from "./rememberChoice";
 import { defaultPermission, permissionChoices, permissionPickerView } from "./permissionPicker";
 import { dropAttachment } from "./conversationStore";
 import { NameTip } from "./NameTip";
+import { ListedGrace, listedTitle } from "./canvasCardText";
 
 // The project conversation screen. OverviewRun decides which conversation shows; this component draws it and makes the calls to
 // main the thread and composer ask for.
@@ -89,6 +90,8 @@ export interface ProjectOverviewProps {
   composerLink?: MutableRefObject<DockedFieldLink | null>;
   // A chip in an agent's reply: the host opens its canvas and moves to its target.
   onReplyChip?(link: ReplyAnchor): Promise<LocateOutcome | null>;
+  // A canvas chip's press, sent or in the composer: the host opens its canvas.
+  onCanvasChip?: CanvasChipPress;
   // The window's thumbnails, for the thread's canvas cards; the Overview's list shares them.
   thumbnailHub?: ThumbnailHub;
   onRetryList(): void;
@@ -121,6 +124,8 @@ const focusField = () => queueMicrotask(() => focusFieldEnd(document.querySelect
 
 export function ProjectOverview(props: ProjectOverviewProps) {
   const { run, support, root, project, list } = props;
+  const listedGrace = useRef<ListedGrace | null>(null);
+  listedGrace.current ??= new ListedGrace();
   const listRetry = props.listRetry ?? LIST_RETRY_IDLE;
   // Edit and resend's "Replace your draft?" while it asks, for the conversation it was pressed in.
   const [replacing, setReplacing] = useState<{ conversationId: string; confirm: ReplaceDraftConfirm } | null>(null);
@@ -202,7 +207,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
 
   const handle = useRef<ConversationThreadHandle | null>(null);
   const commands = conversationId && provider && thread ? threadCommands(provider, thread.events, run.store.boundaries(conversationId)) : null;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? run.store.taskStarts(conversationId) : undefined), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
   const lastTurn = thread ? turnOf(thread.events, live) : null;
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
@@ -305,12 +310,12 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     if (mode.kind === "new") {
       if (!chosen) return { error: "no_agent" };
       const start: StartInput = {
-        root, mode: "newDesign", runtime: chosen, text: request.text,
+        root, mode: "newDesign", runtime: chosen, text: request.text, ...(request.anchors.length ? { anchors: [...request.anchors] } : {}),
         ...(model ? { model } : {}), ...(model && effort ? { effort } : {}), ...(picker.effort?.fast?.on ? { fast: true } : {}), ...(permissionMode && permissionMode !== "default" ? { permissionMode } : {}), ...(request.attachments.length ? { attachments: request.attachments } : {}),
       };
       // A command remembers only its text, as Home's does: its preset and attachments stay in this draft.
-      const last: LastRequest = request.command ? { root, text: request.text, preset: null, attachments: [], provider: chosen, model, effort }
-        : { root, text: plainText(draft.segments), preset: draft.preset, attachments: [...draft.attachments], provider: chosen, model, effort };
+      const last: LastRequest = request.command ? { root, segments: textSegments(request.text), preset: null, attachments: [], provider: chosen, model, effort }
+        : { root, segments: draft.segments, preset: draft.preset, attachments: [...draft.attachments], provider: chosen, model, effort };
       const revision = run.revision(root);
       const outcome = await props.onStart(start, last);
       if ("ok" in outcome && outcome.conversationId) {
@@ -383,7 +388,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   const placeholder = mode.kind === "new" ? NEW_PLACEHOLDER : REPLY_PLACEHOLDER;
 
   return <section className="ov ov-main" role="region" aria-label="Overview">
-    <header className="ov-head">
+    <header className="ov-head panel-fade-head">
       <span className="ov-project">
         <span className={`shell-thumbnail hue-${projectHue(project)}`} aria-hidden="true">{projectInitial(project)}</span>
         <NameTip text={project}><span className="ov-project-name">{project}</span></NameTip>
@@ -428,9 +433,10 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     {props.notice && <div className="doan-notice ov-notice" role="status"><AlertIcon /><span className="grow-text selectable">{props.notice}</span></div>}
     <div className="ov-scroll">
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={window.doan} homeDirectory={props.homeDirectory}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId)) : null}
-        card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId), run.store.tasksOf(conversationId)) : null}
+        tasks={run.store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => window.doan.interruptConversation(request)).then(failed => { if (failed) props.onNotice?.(failed); return failed === null; })} canvasListed={canvasListed}
+        conversationListed={id => listedGrace.current!.listed(root, props.list, id, run.listReads(root))} conversationTitle={id => listedTitle(props.list, id)}
         onAnswer={(requestId, optionId) => window.doan.answerConversationPermission({ conversationId, requestId, optionId })}
         onAnswerQuestion={(requestId, answer) => window.doan.answerConversationQuestion({ conversationId, requestId, ...answer })}
         questionDraft={requestId => run.store.questionDraft(conversationId, requestId)} onQuestionDraft={(requestId, action) => run.store.editQuestion(conversationId, requestId, action)}
@@ -443,8 +449,8 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         onRetry={() => run.retryThread(conversationId)} retry={thread ? { running: thread.read === "retrying", failures: thread.failures ?? 0 } : undefined}
         onOpenCanvas={canvas => props.onOpenCanvas(canvas, conversationId)} onOpenHandoff={(canvas, id) => props.onOpenCanvas(canvas, id)}
         onOpenLink={url => void openReplyLink(target => window.doan.openLink(target), url, text => props.onNotice?.(text))}
-        onCopy={text => Promise.resolve(copyText(text))}
-        {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} openCanvasId={null} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
+        onCopy={async text => { const ok = copyText(text); if (ok) props.onNotice?.("Copied code"); return ok; }}
+        {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} openCanvasId={null} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
         now={props.now} {...(props.thumbnailHub ? { thumbnails: { hub: props.thumbnailHub, root } } : {})}
         localSends={run.store.localSends(conversationId)} onSpendSends={marks => run.store.spendSends(conversationId, marks)} stopping={summary?.stopping === true} />
         : waiting || conversationId ? <ConversationLoading /> : <div className="ov-col ov-new">
@@ -456,7 +462,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     </div>
     <div className="ov-foot"><div className="ov-col">
       <DockedComposer {...(props.composerLink ? { link: props.composerLink } : {})} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => run.store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={props.homeDirectory} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined}
-        drafts={run.drafts} onDrafts={update => run.setDrafts(update)}
+        drafts={run.drafts} onDrafts={update => run.setDrafts(update)} canvasChips={{ place: "overview", root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS }} onCanvasChip={props.onCanvasChip}
         auth={auth} picker={picker} provider={chosen} effort={effort}
         onPickerOpen={() => { if (healthy) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
         onPickModel={(picked, value) => support.pick(key, { ...(mode.kind === "new" ? { provider: picked } : {}), ...(picked !== chosen ? { permissionMode: undefined, fast: undefined } : {}),
@@ -472,6 +478,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} unavailable={props.unavailable} context={thread ? contextRing(thread.events, commands?.usageStale) : null} usage={ringUsage}
         stepAside={{ waiting: asking, notice: false }}
         queued={conversationId ? run.queue(conversationId) : []}
+        agentQueue={summary?.agentQueue}
         // Rows waiting for the usage limit's reset have no Send now: nothing runs to take them.
         limitResetsAt={summary?.limitResetsAt ?? null} scheduledFor={summary?.scheduledAt ?? null}
         sendNow={!!conversationId && !!provider && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}

@@ -391,6 +391,21 @@ describe("conversation list, seen marker and send extras", () => {
       expect(h.send.mock.calls[0]!.slice(0, 4)).toEqual([id, "y", [], { model: "sonnet", effort: "high" }]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+  // The open Claude process cannot take the send (background work runs): it waits in the queue for that process to end.
+  it("queues a send the open process deferred, with its files and picks, and answers it as a queued message", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
+    try {
+      const h = sendFixture(dir);
+      const id = (await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x" }) as { conversationId: string }).conversationId;
+      h.send.mockRejectedValueOnce(new Error("deferred"));
+      const reply = await h.handle(true, "send", { conversationId: id, text: "y", attachments: [{ id: "a" }], permissionMode: "acceptEdits" }) as { scheduled: { itemId: string } };
+      expect(reply.scheduled.itemId).toEqual(expect.any(String));
+      expect(h.service.list("/repo").find(s => s.conversationId === id)).toMatchObject({ queued: 1, working: true });
+      expect(h.store.list().find(m => m.conversationId === id)?.permissionMode).toBe("acceptEdits");
+      expect(h.attachments.markSent).toHaveBeenCalled();
+      expect(h.attachments.consume).toHaveBeenCalled();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
   it("passes a send's attachments with their recheck, marks them sent before consuming them, and names missing ones", async () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
     try {

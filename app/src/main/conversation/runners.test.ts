@@ -496,7 +496,9 @@ it("forwards the modes Claude reports in its own ids, init only on a turn sent w
     const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, modeReported, ...(permissionMode ? { permissionMode } : {}) }, e => events.push(e), () => {}, () => {});
     await runner.send("hello", "turn"); await runner.close();
     expect(events).toContainEqual({ type: "turn.done" });
-    return modeReported.mock.calls;
+    // Each report names the turn it is for, last.
+    expect(modeReported.mock.calls.every(call => call.at(-1) === "turn")).toBe(true);
+    return modeReported.mock.calls.map(call => call.slice(0, -1));
   };
   try {
     // A Plan turn's approval and anything else it reports reach the service as Claude's own id.
@@ -1672,7 +1674,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       await runner.send("hello", "turn-1");
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
       expect(events).toContainEqual({ type: "turn.done" });
-      expect(suggested.mock.calls).toEqual([["Run the tests"]]);
+      expect(suggested.mock.calls).toEqual([["Run the tests", "turn-1"]]);
       const init = seen(root).find(line => (line.request as { subtype?: string } | undefined)?.subtype === "initialize");
       expect((init!.request as Record<string, unknown>).promptSuggestions).toBe(true);
     });

@@ -39,7 +39,7 @@ beforeEach(() => {
   const on = (name: string, keep?: (listener: never) => void) => vi.fn((listener: never) => { order.push(`on:${name}`); keep?.(listener); return () => {}; });
   calls = {
     onConversationEvent: on("event", listener => { event = listener; }),
-    onConversationStage: on("stage"), onConversationBoundary: on("boundary"),
+    onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"),
     onConversationListChanged: on("listChanged", listener => { listChanged = listener; }),
     onWorkChanged: on("work"), onTargetEntry: on("entry"), onComposerSettings: on("settings"), onAgentAuth: on("auth"), onWindowVisible: on("visible"),
     listConversations: vi.fn(({ root }: { root: string }) => { order.push(`list:${root}`); return new Promise(resolve => lists.set(root, resolve)); }),
@@ -80,7 +80,7 @@ describe("subscribe first, then read", () => {
     run.setView(view());
     const first = order.indexOf(`list:${ROOT}`);
     expect(first).toBeGreaterThan(-1);
-    for (const name of ["on:event", "on:stage", "on:listChanged", "on:work", "on:entry", "on:settings"]) expect(order.indexOf(name), name).toBeLessThan(first);
+    for (const name of ["on:event", "on:stage", "on:tasks", "on:listChanged", "on:work", "on:entry", "on:settings"]) { expect(order.indexOf(name), name).toBeGreaterThan(-1); expect(order.indexOf(name), name).toBeLessThan(first); }
     expect(order.indexOf("on:work")).toBeLessThan(order.indexOf("getWork"));
     expect(order.indexOf("on:entry")).toBeLessThan(order.indexOf("entry"));
   });
@@ -718,5 +718,30 @@ describe("the source of a handoff card from the Overview", () => {
     await answerListed("c0", false, ROOT);
     expect(run.conversationListed("c0")).toBe(true);
     expect(calls.conversationListed).toHaveBeenLastCalledWith({ root: TWIN, conversationId: "c0" });
+  });
+});
+
+describe("a canvas played again", () => {
+  const at = "2026-11-01T12:00:00.000Z";
+  const started = { v: 1, conversationId: "c1", seq: 1, type: "turn.started", turnId: "t1", at };
+  const ended = { v: 1, conversationId: "c1", seq: 2, type: "task.done", turnId: "t1", at, taskId: "k1", kind: "agent", description: "Explore", status: "completed" };
+  const running = { taskId: "k1", description: "Explore", kind: "agent", startedAt: 0, backgrounded: true, turnId: "t1" };
+
+  // main sends this window only the playing canvas's conversations, so a task that ended while another canvas played
+  // reaches it by no push.
+  test("reads its conversation again, taking the task's end and the newer empty task set main sent meanwhile", async () => {
+    calls.readConversation!.mockImplementation(async () => ({ events: [started], lastSeq: 1, tasks: { conversationId: "c1", rev: 3, tasks: [running] } }));
+    await playing();
+    await flush();
+    expect(run.store.tasksOf("c1")).toHaveLength(1);
+    const { canvasId: _none, ...plain } = view({ path: PLAIN.path, frame: "x", frames: [] });
+    run.setView(plain);
+    await answer(ROOT, []);
+    calls.readConversation!.mockImplementation(async () => ({ events: [started, ended], lastSeq: 2, tasks: { conversationId: "c1", rev: 4, tasks: [] } }));
+    run.setView(view());
+    await answer(ROOT, [summary({})]);
+    await flush();
+    expect(run.store.thread("c1")?.events.map(e => e.seq)).toEqual([1, 2]);
+    expect(run.store.tasksOf("c1")).toEqual([]);
   });
 });

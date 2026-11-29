@@ -202,6 +202,13 @@ describe("prototypeReceives", () => {
     for (const id of ["c-proto-wt", "c-other", "c-project", "missing"]) expect(receives(boundary(id)), id).toBe(false);
   });
 
+  test("live tasks go as the conversation's stages do", () => {
+    const tasks = (conversationId: string) => ({ channel: "conversation:tasks" as const, value: { conversationId, rev: 1, tasks: [] } });
+    expect(receives(tasks("c-proto"))).toBe(true);
+    for (const id of ["c-proto-wt", "c-other", "c-project", "missing"]) expect(receives(tasks(id)), id).toBe(false);
+    expect(receives(tasks("c-proto"), null)).toBe(false);
+  });
+
   test("a list change goes for the playing root only", () => {
     expect(receives({ channel: "conversation:listChanged", value: { root: "/r" } })).toBe(true);
     expect(receives({ channel: "conversation:listChanged", value: { root: "/r-wt" } })).toBe(false);
@@ -226,6 +233,17 @@ describe("prototypeReceives", () => {
     const multi = { root: "/r", source: { conversationId: "c-project" }, targets: [{ conversationId: "a", canvas: { id: "x", path: ".doan/canvases/x.html" } }, { conversationId: "b", canvas: { id: "proto", path: PROTO } }] };
     expect(receives({ channel: "conversation:handoff", value: multi })).toBe(true);
     expect(receives({ channel: "conversation:handoff", value: { ...multi, targets: [multi.targets[0]!] } })).toBe(false);
+  });
+
+  // A send, or a handoff of a turn at step 1 or later, moves no screen; the prototype window gets it by the same rule.
+  test("a send notice goes when it starts from or reaches the playing canvas in the playing root", () => {
+    const message = (root: string, from: string, to: string) => ({ kind: "message" as const, root, source: { conversationId: "s", canvas: { id: from, path: `.doan/canvases/${from}.html` } },
+      targets: [{ conversationId: "t", canvas: { id: to, path: `.doan/canvases/${to}.html` }, via: "send" as const }] });
+    expect(receives({ channel: "conversation:handoff", value: message("/r", "proto", "other") })).toBe(true);
+    expect(receives({ channel: "conversation:handoff", value: message("/r", "other", "proto") })).toBe(true);
+    expect(receives({ channel: "conversation:handoff", value: message("/r", "other", "x") })).toBe(false);
+    expect(receives({ channel: "conversation:handoff", value: message("/r-wt", "proto", "other") })).toBe(false);
+    expect(receives({ channel: "conversation:handoff", value: { ...message("/r", "other", "x"), source: { conversationId: "c-project" } } })).toBe(false);
   });
 
   test("nothing goes while nothing plays", () => {
@@ -270,6 +288,13 @@ describe("prototypeRevealRequest", () => {
   test("a person's chip goes to its conversation's canvas", () => {
     expect(reveal({ kind: "chip", conversationId: "c-proto", anchor: { frame: { id: "checkout", title: "Checkout" } } }))
       .toEqual({ kind: "chip", root: "/r", canvas: { id: "proto", path: PROTO }, conversationId: "c-proto", anchor: { frame: { id: "checkout", title: "Checkout" } } });
+  });
+
+  test("a canvas chip goes to the playing root, with or without a shown conversation", () => {
+    const canvas = { path: ".doan/canvases/checkout.html", id: "checkout" };
+    expect(reveal({ kind: "canvas", canvas })).toEqual({ kind: "canvas", root: "/r", canvas });
+    expect(reveal({ kind: "canvas", canvas }, null)).toBeNull();
+    expect(reveal({ kind: "canvas", canvas }, PLAYING, [list("/r", [row(LOOSE)])])).toBeNull();
   });
 
   test("an answer's chip keeps its link", () => {

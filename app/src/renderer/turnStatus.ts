@@ -1,4 +1,4 @@
-import type { ConversationEvent, StageSignal, TurnStage } from "../main/conversation/types";
+import type { ConversationEvent, LiveTask, StageSignal, TasksSignal, TurnStage } from "../main/conversation/types";
 import { countHead, rootRelative, runningHead, sameItem, waitsForPerson, type ActivityStep, type ThreadItem } from "./threadItems";
 
 // threadItems already folds streaming, waiting cards, ends and crashes, so none of it is decided again here.
@@ -8,7 +8,9 @@ export interface TurnInfo { turnId: string; at: string; lastSeq: number; live: b
 // `step`: the activity step the event rule took the tool from; absent when main's stage named it.
 export type TurnStatus =
   | { kind: "none" } | { kind: "waiting" } | { kind: "reply" } | { kind: "general" } | { kind: "thinking" }
-  | { kind: "tool"; activity: "read" | "edit" | "command" | "other"; text: string; step?: string };
+  | { kind: "tool"; activity: "read" | "edit" | "command" | "other"; text: string; step?: string }
+  // The main agent only waits on subagents it started this turn; count: the turn's running subagents.
+  | { kind: "subagents"; count: number };
 
 // main pushes a turn's user.message and its turn.started separately, so a render can hold the message alone; the
 // message opens its turn, or the indicator would miss that render. A steered message opens nothing.
@@ -23,7 +25,7 @@ export function turnOf(events: readonly ConversationEvent[], live: boolean): Tur
   for (const event of events) {
     if (event.turnId !== started.turnId) continue;
     // These events can land while another tool runs and are not the agent acting, so they age no stage.
-    if (event.type !== "canvas.drawn" && event.type !== "activity.result") lastSeq = Math.max(lastSeq, event.seq);
+    if (event.type !== "canvas.drawn" && event.type !== "activity.result" && event.type !== "task.done") lastSeq = Math.max(lastSeq, event.seq);
     if (event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") ended = true;
   }
   return { turnId: started.turnId, at: started.at, lastSeq, live, ended };
@@ -36,23 +38,28 @@ function stageTool(stage: Extract<TurnStage, { kind: "tool" }>, root: string): T
 }
 const eventTool = (step: ActivityStep): TurnStatus => ({ kind: "tool", activity: step.kind, text: runningHead(step), step: step.key });
 
-// Send now's messages in flight and a turn's canvas cards sit at the thread's end, so the status and the last row are
-// judged above both.
+// Send now's messages in flight, a turn's canvas cards and ended task rows (a task's end, not the main agent acting) sit
+// at the thread's end, so the status and the last row are judged above them.
 function ownEnd(items: readonly ThreadItem[]): number {
   let end = items.length;
-  while (end > 0) { const item = items[end - 1]!; if (item.kind !== "canvasCard" && (item.kind !== "user" || !item.sending)) break; end--; }
+  while (end > 0) { const item = items[end - 1]!; if (item.kind !== "canvasCard" && item.kind !== "task" && (item.kind !== "user" || !item.sending)) break; end--; }
   return end;
 }
 
+// The running subagents the turn started, which main's subagents stage counts by.
+export const subagentCount = (turnId: string, tasks: readonly LiveTask[]) => tasks.filter(task => task.kind === "agent" && task.turnId === turnId).length;
+
 // A stage counts only for this turn and only while no event of it came after. stopping: the indicator goes at once,
 // although main may hold the turn's end while it reads the transcript for steered messages.
-export function turnStatus(all: readonly ThreadItem[], turn: TurnInfo | null, stage: StageSignal | null, root: string, stopping = false): TurnStatus {
+// subagents: subagentCount; main's subagents stage with none running reads as general.
+export function turnStatus(all: readonly ThreadItem[], turn: TurnInfo | null, stage: StageSignal | null, root: string, stopping = false, subagents = 0): TurnStatus {
   if (!turn || !turn.live || turn.ended || stopping) return { kind: "none" };
   const items = all.slice(0, ownEnd(all));
   if (items.some(waitsForPerson)) return { kind: "waiting" };
   const last = items.at(-1);
   if (last?.kind === "agent" && last.streaming) return { kind: "reply" };
   if (stage && stage.turnId === turn.turnId && stage.seq >= turn.lastSeq) {
+    if (stage.stage.kind === "subagents") return subagents > 0 ? { kind: "subagents", count: subagents } : { kind: "general" };
     return stage.stage.kind === "tool" ? stageTool(stage.stage, root) : { kind: stage.stage.kind };
   }
   const allowed = last?.kind === "permission" && last.status === "answered" && (last.answer?.kind === "allow" || last.answer?.kind === "allowAlways");
@@ -90,11 +97,11 @@ export function drawingCards(items: readonly ThreadItem[], status: TurnStatus): 
 
 // The id lets the thread drop the settle state of an earlier turn. label: a command turn's own running words.
 export interface ThreadTurn { turnId: string; status: TurnStatus; at: string; label?: string }
-export function threadTurn(events: readonly ConversationEvent[], items: readonly ThreadItem[], live: boolean, stage: StageSignal | null, root: string, stopping = false, labelOf?: (turnId: string) => string | null): ThreadTurn | null {
+export function threadTurn(events: readonly ConversationEvent[], items: readonly ThreadItem[], live: boolean, stage: StageSignal | null, root: string, stopping = false, labelOf?: (turnId: string) => string | null, tasks: readonly LiveTask[] = []): ThreadTurn | null {
   const turn = turnOf(events, live);
   if (!turn) return null;
   const label = labelOf?.(turn.turnId);
-  return { turnId: turn.turnId, status: turnStatus(items, turn, stage, root, stopping), at: turn.at, ...(label ? { label } : {}) };
+  return { turnId: turn.turnId, status: turnStatus(items, turn, stage, root, stopping, subagentCount(turn.turnId, tasks)), at: turn.at, ...(label ? { label } : {}) };
 }
 
 // A read's reply and a push sent after it may arrive in either order, so within a turn the higher rev wins. `current`
@@ -105,12 +112,17 @@ export function newerStage(held: StageSignal | null, incoming: StageSignal, curr
   return incoming;
 }
 
+// Unlike a stage, a task set outlives its turn, so only its rev orders a push against a read's snapshot.
+export function newerTasks(held: TasksSignal | null, incoming: TasksSignal): TasksSignal {
+  return held && held.rev >= incoming.rev ? held : incoming;
+}
+
 // A new stage shows after holding this long, so short tools do not flicker. Replying, waiting and none show at once,
 // as does the first stage after none or waiting.
 export const SETTLE_MS = 300;
 export interface Settled { shown: TurnStatus; pending: TurnStatus | null; since: number }
 const hidden = (status: TurnStatus) => status.kind === "none" || status.kind === "waiting";
-export const statusKey = (status: TurnStatus) => status.kind === "tool" ? `tool:${status.activity}:${status.text}` : status.kind;
+export const statusKey = (status: TurnStatus) => status.kind === "tool" ? `tool:${status.activity}:${status.text}` : status.kind === "subagents" ? `subagents:${status.count}` : status.kind;
 // Nothing changed gives `previous` itself, so the thread can keep the result as state derived while it renders.
 const laterStep = (shown: TurnStatus, next: TurnStatus) => shown.kind === "tool" && next.kind === "tool" && shown.step !== undefined && next.step !== undefined && shown.step !== next.step;
 export function settle(previous: Settled | null, next: TurnStatus, now: number): Settled {
@@ -136,6 +148,7 @@ export function turnText(status: TurnStatus, provider: string): string {
     case "tool": return status.text;
     case "thinking": return `${provider} is thinking`;
     case "reply": return `${provider} is replying`;
+    case "subagents": return `${provider} is waiting on ${status.count} subagent${status.count === 1 ? "" : "s"}`;
     default: return `${provider} is working`;
   }
 }
@@ -143,11 +156,23 @@ export function turnText(status: TurnStatus, provider: string): string {
 const TOOL_ANNOUNCEMENT = { read: "is reading files", edit: "is editing files", command: "is running a command", other: "is using a tool" } as const;
 export function turnAnnouncement(status: TurnStatus, provider: string): string {
   if (hidden(status)) return "";
+  if (status.kind === "subagents") return `${provider} is waiting on subagents`;
   return status.kind === "tool" ? `${provider} ${TOOL_ANNOUNCEMENT[status.activity]}` : turnText(status, provider);
 }
 
-// sending: the next send stops the group first, so the line goes in that same render rather than when main's list
-// catches up. stopping: this window's Stop; main's own `stopping` covers a press in the other host.
+// The thread's status region: `key` names the phase (the background line's stays the same while its count changes, so
+// the line is read once). A phase change wins over the task ends of the same render; otherwise the ends are read.
+// id: what was announced (the phase's key, or the ended rows' keys), so two ends with the same sentence are each read.
+// ends: the rows that ended since the last commit as one sentence, null when none did.
+export interface Announcement { key: string; text: string; id: string }
+export function nextAnnouncement(previous: Announcement | null, phase: { key: string; text: string }, ends: { id: string; text: string } | null): Announcement {
+  // A phase without words (the line went and nothing took its place) has nothing to win over an end with.
+  if (!previous || previous.key !== phase.key) return ends && phase.text === "" ? { key: phase.key, text: ends.text, id: ends.id } : { ...phase, id: `phase:${phase.key}` };
+  return ends && ends.id !== previous.id ? { key: phase.key, text: ends.text, id: ends.id } : previous;
+}
+
+// sending: a later turn (the person's next message, or a report turn) takes the line's place in the render it enters,
+// before main's list catches up. stopping: this window's Stop; main's own `stopping` covers a press in the other host.
 export function backgroundLine(input: { background: { turnId: string; stopping?: true } | null | undefined; sending: boolean; stopping: boolean }): { turnId: string; stopping: boolean } | null {
   const { background } = input;
   if (!background || input.sending) return null;

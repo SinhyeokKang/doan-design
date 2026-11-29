@@ -75,7 +75,7 @@ beforeEach(() => {
   listed = [summary()];
   const off = () => vi.fn(() => () => {});
   calls = {
-    onConversationEvent: off(), onConversationStage: off(), onConversationBoundary: off(), onConversationListChanged: off(), onWorkChanged: off(), onTargetEntry: off(), onComposerSettings: off(), onAgentAuth: off(), onAgentUsage: off(), readAgentUsage: vi.fn(async () => []), onWindowVisible: off(),
+    onConversationEvent: off(), onConversationStage: off(), onConversationTasks: off(), onConversationBoundary: off(), onConversationListChanged: off(), onWorkChanged: off(), onTargetEntry: off(), onComposerSettings: off(), onAgentAuth: off(), onAgentUsage: off(), readAgentUsage: vi.fn(async () => []), onWindowVisible: off(),
     listConversations: vi.fn(async () => listed), getWork: vi.fn(async () => []), rememberedConversation: vi.fn(async () => null), conversationListed: vi.fn(async () => null), readTargetEntry: vi.fn(async () => ({ path: ROOT, kind: "list", servedRev: 0, canvases: [{ ...CHECKOUT, url: "u" }] })),
     readComposerSettings: vi.fn(async () => ({ home: null, newConversation: null, buddy: "doany" })),
     getThumbnail: vi.fn(async () => ({ kind: "pending" })), setThumbnailVisibility: vi.fn(async () => {}), onThumbnailChanged: off(),
@@ -192,6 +192,16 @@ describe("main-window-only buttons go to main as reveals", () => {
       { kind: "handoff", canvas: CHECKOUT },
       { kind: "conversation", conversationId: "p1" },
     ]);
+  });
+
+  // Every canvas chip press here moves the main window, the playing canvas's chip too, so none Fits in place: its tooltip
+  // says Open like any other canvas chip's.
+  test("a canvas chip, the playing canvas's included, goes to main as a canvas reveal and never Fits in place", async () => {
+    await playing();
+    const panel = props(render());
+    await expect(panel.onCanvasChip!(CHECKOUT as never)).resolves.toBeNull();
+    expect(calls.reveal).toHaveBeenCalledExactlyOnceWith({ kind: "canvas", canvas: CHECKOUT });
+    expect(panel.canvasChipFits).toBe(false);
   });
 
   // "Sign in to an agent" and "Manage agents" name no provider: Settings > Agents opens at its top.

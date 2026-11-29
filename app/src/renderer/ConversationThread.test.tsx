@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { PanelsTopLeft, SwatchBook } from "lucide-react";
 import type { Anchor } from "../main/conversation/types";
 import type { CanvasRow } from "../main/view";
 import { sameCanvas } from "./canvasConversationRows";
-import { answerReached, CanvasCard, ConversationThread, endView, HandoffCard, httpsUrl, openReplyLink, SentChip, Steps, type CardContext, type ConversationThreadProps } from "./ConversationThread";
+import { answerReached, CanvasCard, ConversationThread, endView, HandoffBubble, httpsUrl, metaNameKeep, openReplyLink, pressChip, SentChip, Steps, type CardContext, type ConversationThreadProps } from "./ConversationThread";
 import type { ThumbnailState } from "./thumbnails";
 import { threadItems, type ThreadItem } from "./threadItems";
+import { threadCommands } from "./commandView";
 import type { ConversationEvent } from "../main/conversation/types";
 import { TooltipProvider } from "./components/ui/tooltip";
 
@@ -432,6 +434,108 @@ describe("sent message chips", () => {
   });
 });
 
+// A canvas chip in a sent message: named by its canvas's row now, pressed through onCanvasChip (decision: open, fit, note).
+describe("sent canvas chips", () => {
+  const rows: CanvasRow[] = [
+    { path: ".doan/canvases/flows/pay-step.html", url: "u-c", id: "checkout" },
+    { path: ".doan/canvases/drafts.html", url: "u-d", id: "drafts" },
+    { path: ".doan/ds/buttons.html", url: "u-b", id: "buttons" },
+  ];
+  const moved: Anchor = { canvas: { path: ".doan/canvases/checkout.html", id: "checkout" } };
+  const own: Anchor = { canvas: { path: ".doan/canvases/drafts.html", id: "drafts" } };
+  const ds: Anchor = { canvas: { path: ".doan/ds/buttons.html", id: "buttons" } };
+  const gone: Anchor = { canvas: { path: ".doan/canvases/gone.html", id: "gone" } };
+  const frame: Anchor = { frame: { id: "payment", title: "Payment" } };
+  const user = (anchors: readonly Anchor[]): ThreadItem => ({
+    kind: "user", key: "u1", seq: 1, preset: null, attachments: [], anchors,
+    parts: anchors.flatMap((_, i) => [{ text: " and " }, { anchor: i + 1 }]),
+  });
+  const press = async () => null;
+  const base = { marker: 1, frames: undefined, disabled: false, onLocate: undefined, rows, fitCanvasId: "drafts", project: "doan-web" };
+  type Chip = ReactElement<{ onClick(): void; "aria-label"?: string; children: ReactNode }>;
+  const tip = (args: Parameters<typeof SentChip>[0]) => renderToStaticMarkup(<>{(SentChip(args) as ReactElement<{ detail: ReactNode }>).props.detail}</>);
+
+  test("the button is named Open and its canvas's name now, by id, the open canvas's chip too", () => {
+    const out = html([user([moved, own, gone])], { onCanvasChip: press, canvasRows: rows, openCanvasId: "drafts", fitCanvasId: "drafts" });
+    expect(out).toMatch(/<button type="button" class="anchor-chip" data-kind="canvas" aria-label="Open pay-step"[^>]*><svg[^>]*>.*?<\/svg><span>pay-step<\/span><\/button>/);
+    expect(out).toContain('aria-label="Open drafts"');
+    // A canvas the list no longer has keeps the name it was sent with.
+    expect(out).toContain('aria-label="Open gone"');
+  });
+
+  test("the tooltip says where the press goes, then the path; on the open canvas's chip the path alone", () => {
+    expect(tip({ ...base, anchor: moved, onCanvasChip: press })).toBe('<span class="tip-line">Open pay-step</span><span class="tip-line">.doan/canvases/flows/pay-step.html</span>');
+    expect(tip({ ...base, anchor: own, onCanvasChip: press })).toBe(".doan/canvases/drafts.html");
+    // Not pressable: the path alone.
+    expect(tip({ ...base, anchor: moved })).toBe(".doan/canvases/flows/pay-step.html");
+    // No canvas Fits in place (the prototype window): the playing canvas's chip says Open too.
+    expect(tip({ ...base, fitCanvasId: null, anchor: own, onCanvasChip: press })).toBe('<span class="tip-line">Open drafts</span><span class="tip-line">.doan/canvases/drafts.html</span>');
+  });
+
+  // openCanvasId names reply chips and markers; only fitCanvasId decides a canvas chip's tooltip.
+  test("a chip of a canvas that does not Fit in place takes the Open tooltip", () => {
+    const own1 = (fit: string | null) => tip({ ...base, fitCanvasId: fit, anchor: own, onCanvasChip: press });
+    expect(own1(null)).toContain("Open drafts");
+    expect(own1("drafts")).toBe(".doan/canvases/drafts.html");
+  });
+
+  test("a design-system canvas takes the sidebar's design-system icon, any other the canvas icon", () => {
+    // The button's children are one fragment: the icon, then the name.
+    const icon = (anchor: Anchor) => ((sentChip({ ...base, anchor, onCanvasChip: press }) as unknown as Chip).props.children as ReactElement<{ children: ReactElement[] }>).props.children[0]!.type;
+    expect(icon(ds)).toBe(SwatchBook);
+    expect(icon(moved)).toBe(PanelsTopLeft);
+  });
+
+  test("a press hands the canvas, at its path now, to onCanvasChip and never locates; missing shows the project note", async () => {
+    const asked: unknown[] = [], located: unknown[] = [], shown: [string, string][] = [];
+    const chip = sentChip({ ...base, anchor: moved, onLocate: async anchor => { located.push(anchor); return "shown"; },
+      onCanvasChip: async canvas => { asked.push(canvas); return "missing"; }, missing: { key: "m-0", shownFor: null, show: (key, text) => shown.push([key, text]) } });
+    chip.props.onClick();
+    await Promise.resolve(); await Promise.resolve();
+    expect(asked).toEqual([{ path: ".doan/canvases/flows/pay-step.html", id: "checkout" }]);
+    expect(located).toEqual([]);
+    expect(shown).toEqual([["m-0", "No longer in doan-web"]]);
+  });
+
+  test("a press that opened, fitted or toasted shows no note; a canvas that cannot locate still presses", async () => {
+    const shown: unknown[] = [];
+    const chip = sentChip({ ...base, anchor: moved, disabled: true, onCanvasChip: async () => null, missing: { key: "m-0", shownFor: null, show: key => shown.push(key) } });
+    chip.props.onClick();
+    await Promise.resolve(); await Promise.resolve();
+    expect(shown).toEqual([]);
+  });
+
+  test("a frame chip's note keeps the canvas's words", async () => {
+    const shown: [string, string][] = [];
+    const chip = sentChip({ ...base, anchor: frame, onLocate: async () => "missing", missing: { key: "m-0", shownFor: null, show: (key, text) => shown.push([key, text]) } });
+    chip.props.onClick();
+    await Promise.resolve(); await Promise.resolve();
+    expect(shown).toEqual([["m-0", "No longer in the canvas"]]);
+  });
+
+  // The composer's chip press (DockedComposer) is the same function as the sent chip's.
+  test("pressChip: a canvas chip asks onCanvasChip, any other onLocate; null when its kind has no handler", async () => {
+    const located: unknown[] = [], asked: unknown[] = [];
+    const hosts = { onLocate: async (anchor: Anchor) => { located.push(anchor); return "missing" as const; }, onCanvasChip: async (canvas: unknown) => { asked.push(canvas); return "missing" as const; } };
+    await expect(pressChip(moved, "doan-web", hosts)).resolves.toBe("No longer in doan-web");
+    await expect(pressChip(frame, "doan-web", hosts)).resolves.toBe("No longer in the canvas");
+    expect(asked).toEqual([moved.canvas]);
+    expect(located).toEqual([frame]);
+    expect(pressChip(moved, "doan-web", { onLocate: hosts.onLocate })).toBeNull();
+    expect(pressChip(frame, "doan-web", { onCanvasChip: hosts.onCanvasChip })).toBeNull();
+    await expect(pressChip(moved, "doan-web", { onCanvasChip: async () => null })).resolves.toBeNull();
+    await expect(pressChip(frame, "doan-web", { onLocate: async () => "shown" })).resolves.toBeNull();
+  });
+
+  // The Overview has no canvas to locate in: its frame chips stay plain while its canvas chips open.
+  test("without onCanvasChip a canvas chip is plain; with it and without onLocate only canvas chips are buttons", () => {
+    expect(html([user([moved])], { onLocate: async () => "shown", canvasRows: rows })).toContain('<span class="anchor-chip" data-kind="canvas"');
+    const overview = html([user([moved, frame])], { onCanvasChip: press, canvasRows: rows, openCanvasId: null });
+    expect(overview).toContain('<button type="button" class="anchor-chip" data-kind="canvas" aria-label="Open pay-step"');
+    expect(overview).toContain('<span class="anchor-chip" data-kind="frame"');
+  });
+});
+
 // `doan:` links in a reply are chips, named from the app's own lists.
 describe("reply chips", () => {
   const rows: CanvasRow[] = [
@@ -585,8 +689,8 @@ describe("a message Send now has in flight", () => {
   });
 });
 
-// Canvas cards and the receiving conversation's handoff card: one surface and one head row for both.
-describe("canvas cards and the handoff card", () => {
+// Canvas cards, and the receiving conversation's handoff, which is a bubble in the person's turn instead.
+describe("canvas cards and the received handoff", () => {
   const CHECKOUT = { path: ".doan/canvases/checkout-flow.html", id: "checkout" }, DRAFTS = { path: ".doan/canvases/drafts.html", id: "drafts" };
   type Card = Extract<ThreadItem, { kind: "canvasCard" }>;
   type Handoff = Extract<ThreadItem, { kind: "handoffCard" }>;
@@ -601,10 +705,9 @@ describe("canvas cards and the handoff card", () => {
   const context = (states: [string, ThumbnailState][] = [], rows = ROWS): CardContext => ({ rows, thumbnails: new Map(states), now: NOW, root: "/w/doan-design" });
   const drawn = (element: ReactElement) => renderToStaticMarkup(<TooltipProvider>{element}</TooltipProvider>);
   const canvasCard = (entry: Card, ctx: CardContext, listed = true) => drawn(<CanvasCard entry={entry} context={ctx} project="doan-design" provider="claude" canvasListed={() => listed} onOpen={() => {}} />);
-  const handoffCard = (entry: Handoff, ctx: CardContext, listed = true) => drawn(<HandoffCard entry={entry} context={ctx} project="doan-design" canvasListed={() => listed} onOpen={() => {}} />);
   const running = { turn: { turnId: "t1", status: { kind: "general" as const }, at: "2026-11-16T00:00:00.000Z" } };
   // A card's Open names the canvas it opens; several cards would otherwise read as the same "Open".
-  const OPEN = (label: string) => `<button type="button" class="doan-button cc-open" data-ui-size="sm" data-ui-variant="trigger" aria-label="${label}">Open</button>`;
+  const OPEN = (label: string) => `<button type="button" class="doan-button cc-open" data-ui-size="sm" data-ui-variant="subtle" aria-label="${label}">Open</button>`;
   const svg = (icon: string) => `<svg[^>]*lucide-${icon}[^>]*aria-hidden="true"[^>]*>.*?</svg>`;
   // The banner is decorative: hidden from screen readers, with the sidebar's canvas icon until an image shows.
   const EMPTY_BANNER = `<div class="cc-banner empty"[^>]*aria-hidden="true"[^>]*><svg[^>]*lucide-panels-top-left[^>]*>.*?</svg></div>`;
@@ -643,6 +746,17 @@ describe("canvas cards and the handoff card", () => {
       .toMatch(cardMarkup("drafts.html", "Didn’t hand off. It’s this conversation’s own canvas.", svg("ban")));
     expect(html([card({ handoff: { outcome: "cancelled" } })])).toMatch(cardMarkup("checkout-flow.html", "Didn’t hand off. The turn didn’t finish.", svg("ban"), OPEN("Open checkout-flow.html")));
     expect(html([card({ handoff: { outcome: "missed" } })])).toMatch(cardMarkup("checkout-flow.html", "Didn’t hand off. The agent didn’t ask to.", svg("ban"), OPEN("Open checkout-flow.html")));
+  });
+
+  test("a send's states: the send icon, the receiving conversation's title from the host, Open to it unless it was deleted", () => {
+    const sent = (queued: boolean) => card({ drawn: false, handoff: { outcome: "sent", target: { conversationId: "c2", canvas: CHECKOUT }, queued, via: "send" } });
+    const titles = (id: string) => id === "c2" ? "Payment states" : null;
+    expect(html([card({ drawn: false, handoff: { outcome: "pending", via: "send" } })])).toMatch(cardMarkup("checkout-flow.html", "Sends when this turn ends", svg("send"), OPEN("Open checkout-flow.html")));
+    expect(html([sent(false)], { conversationTitle: titles })).toMatch(cardMarkup("checkout-flow.html", "Sent to “Payment states”", svg("send"), OPEN("Open “Payment states” on checkout-flow.html")));
+    expect(html([sent(true)], { conversationTitle: titles })).toMatch(cardMarkup("checkout-flow.html", "Queued in “Payment states”", svg("send"), OPEN("Open “Payment states” on checkout-flow.html")));
+    expect(html([sent(false)], { conversationListed: () => false })).toMatch(cardMarkup("checkout-flow.html", "Sent to a conversation · Conversation deleted", svg("send")));
+    expect(html([card({ drawn: false, handoff: { outcome: "refused", reason: "chain_return", via: "send" } })]))
+      .toMatch(cardMarkup("checkout-flow.html", "Didn’t send. That conversation is earlier in this chain.", svg("send"), OPEN("Open checkout-flow.html")));
   });
 
   test("a canvas gone since: the status gains the tail, Open goes, and neither a cached image nor meta shows", () => {
@@ -772,52 +886,188 @@ describe("canvas cards and the handoff card", () => {
     expect(html([agent("Working."), stopped, ...drawing.map(item => ({ ...item, drawing: false }))], stopping)).toContain('<div class="sr-only" role="status">Stopped. 2 new canvases</div>');
   });
 
-  // The receiving card: the canvas card's surface and head row, naming the source in bold, then the earlier agent's text.
-  const handoffMarkup = (name: string, status: string, open: string, meta: string, banner: string, kind = "panels-top-left") =>
-    new RegExp(`<div class="card-surface handoff-card" role="group" aria-label="${name}, ${status}" tabindex="-1"><div class="card-layout">${banner}${head(name, status, svg("forward"), open, meta, kind)}<div class="handoff-body md selectable">`);
+  // The received handoff: the person's bubble fill and width, a meta line naming the source, then the earlier agent's
+  // text as Markdown. A labelled group that takes focus after a move; its time is the group's description, hidden on screen.
+  const bubble = (entry: Handoff, listed = true, patch: Partial<Parameters<typeof HandoffBubble>[0]> = {}) =>
+    drawn(<HandoffBubble entry={entry} project="doan-design" now={NOW} timeId="t" canvasListed={() => listed} onOpen={() => {}} {...patch} />);
+  const PANEL_OPEN = (label: string) => `<button type="button" class="doan-button" data-ui-size="xs" data-ui-variant="panel" aria-label="${label}">Open</button>`;
+  const NAME = (name: string) => `<span class="ho-name"[^>]*><span class="ho-cut">${name}</span><span class="ho-full" aria-hidden="true">${name}</span></span>`;
+  const TIME = (at: Date, text: string) => `<time dateTime="${at.toISOString()}" aria-hidden="true"[^>]*>${text}</time>`;
+  const GONE = (reason: string) => `<span class="ho-gone">${reason}</span>`;
+  const group = (label: string, described: boolean) => `<div class="msg-user" role="group" aria-label="${label}"${described ? ' aria-describedby="t"' : ""} tabindex="-1" data-entry="">`;
+  const meta = (name: string, after: string, open = "", kind = "panels-top-left") =>
+    `<div class="bubble md from-agent"><div class="ho-meta">${svg("forward")}<svg[^>]*lucide-${kind}[^>]*aria-hidden="true"[^>]*>.*?</svg>${NAME(name)}${SEP}${after}${open}</div>`;
 
-  test("the handoff card: a labelled focusable group, the source's banner and head row, its meta and the text as agent Markdown, a {{1}} kept as typed", () => {
-    const out = html([handoff({ text: "Pick up **Payment**.\n\nThe person wrote “{{1}}”." })], { canvasRows: ROWS });
-    const meta = `<span class="cc-meta"><span>3 frames</span>${SEP}${time("Handed off", at(-1), "5m ago")}</span>`;
-    // The handoff's time stands in for the modified time.
-    expect(out).toMatch(handoffMarkup("drafts.html", "Handed off to this conversation", OPEN("Open drafts.html"), meta, EMPTY_BANNER));
-    const banner = `<div class="cc-banner" data-path="${DRAFTS.path}" aria-hidden="true"><img src="blob:2" alt=""/></div>`;
-    expect(handoffCard(handoff(), context([[DRAFTS.path, { kind: "ready", url: "blob:2" }]]))).toMatch(handoffMarkup("drafts.html", "Handed off to this conversation", OPEN("Open drafts.html"), meta, banner));
-    expect(out).toMatch(/<div class="handoff-body md selectable"><p>Pick up <strong>Payment<\/strong>.<\/p>\s*<p>The person wrote “\{\{1\}\}”.<\/p><\/div><\/div><\/div><\/div>/);
-    expect(out).not.toContain("bubble");
-    expect(out).not.toContain("Edited");
+  test("the received handoff: a labelled focusable group, the meta line, then the text as agent Markdown, a {{1}} kept as typed", () => {
+    const out = html([handoff({ text: "Pick up **Payment**.\n\nThe person wrote “{{1}}”." })], { canvasRows: ROWS, now: NOW });
+    expect(out).toMatch(new RegExp(`${group("Handoff from drafts.html", true).replace('"t"', '"[^"]+"')}${meta("drafts.html", TIME(at(-1), "5m ago"), PANEL_OPEN("Open drafts.html"))}<p>Pick up <strong>Payment</strong>.</p>\\s*<p>The person wrote “\\{\\{1\\}\\}”.</p></div><span id="[^"]+" hidden="">5 minutes ago</span></div>`));
+    // No card, no image, no frame count, no "From" or direction words.
+    for (const gone of ["card-surface", "cc-banner", "frames", "From", "Handed off"]) expect(out).not.toContain(gone);
   });
 
-  test("the handoff card's source gone: the tail, no Open, the faint icon and no frame count; the handoff's time stays", () => {
-    const out = handoffCard(handoff(), context([[DRAFTS.path, { kind: "ready", url: "blob:2" }]]), false);
-    expect(out).toMatch(handoffMarkup("drafts.html", "Handed off to this conversation · No longer in doan-design", "",
-      `<span class="cc-meta">${time("Handed off", at(-1), "5m ago")}</span>`, EMPTY_BANNER));
-    expect(out).not.toContain("blob:2");
+  // The measured text width rounds up and the box width down, so a box exactly as wide as the name must still keep it whole.
+  test("a meta name that fits by a fraction of a pixel is not cut; a narrower box cuts it in the middle", () => {
+    const measure = (text: string) => Math.ceil(text.length * 5.7934);
+    expect(metaNameKeep("drafts.html", 63.7265625, 63.7265625, measure)).toBeNull();
+    expect(metaNameKeep("drafts.html", 80, 63.7265625, measure)).toBeNull();
+    expect(metaNameKeep("drafts.html", 52.5, 63.7265625, measure)).toBe(7);
   });
 
-  test("Open on a handed-off card opens the target conversation, on any other the canvas alone, on the handoff card the source conversation", () => {
+  test("the same time element from just now to 1m ago, so only its words change", () => {
+    const just = bubble(handoff({ at: new Date(NOW - 20_000).toISOString() }));
+    const later = bubble(handoff({ at: new Date(NOW - 20_000).toISOString() }), true, { now: NOW + 60_000 });
+    expect(just).toContain(">just now</time>");
+    expect(later).toContain(">1m ago</time>");
+    expect(later.replace(/>1m ago</, ">just now<").replace(/>1 minute ago</, ">Just now<")).toBe(just);
+  });
+
+  test("the source canvas gone: its reason in place of the time and Open, and no description", () => {
+    const out = bubble(handoff(), false);
+    expect(out).toMatch(new RegExp(`^${group("Handoff from drafts.html · No longer in doan-design", false)}${meta("drafts.html", GONE("No longer in doan-design"))}`));
+    expect(out).not.toMatch(/<time|<button|hidden=""/);
+  });
+
+  // A project conversation's handoff: the source is the root's Overview, and Open shows the source conversation there.
+  test("from the Overview: its icon and name, Open shows the source conversation; a deleted one shows its reason; unknown reads as there", () => {
+    const fromOverview = handoff({ origin: { kind: "handoff", conversationId: "c0" } });
+    expect(bubble(fromOverview, false, { conversationListed: () => true, onOpenOverview: () => {} }))
+      .toMatch(new RegExp(`^${group("Handoff from Overview", true)}${meta("Overview", TIME(at(-1), "5m ago"), PANEL_OPEN("Open the source conversation in the Overview"), "layout-grid")}`));
+    expect(bubble(fromOverview, true, { conversationListed: () => false, onOpenOverview: () => {} }))
+      .toMatch(new RegExp(`^${group("Handoff from Overview · Conversation deleted", false)}${meta("Overview", GONE("Conversation deleted"), "", "layout-grid")}`));
+    // Without the host's answer (the prototype window before main replies) the source counts as there.
+    expect(bubble(fromOverview, false, { onOpenOverview: () => {} })).toContain(PANEL_OPEN("Open the source conversation in the Overview"));
+    // Without the host's Open the line has none.
+    expect(bubble(fromOverview, false, { conversationListed: () => true })).not.toContain("<button");
+  });
+
+  test("Open on a handed-off card opens the target conversation, on any other the canvas alone, on the received handoff the source conversation", () => {
     const opened: unknown[] = [];
     const onOpen = (canvas: unknown, id?: string) => opened.push([canvas, id]);
     const cardOf = (entry: Card) => CanvasCard({ entry, context: NO_CONTEXT, project: "p", provider: "claude", canvasListed: () => true, onOpen });
-    const handoffEl = HandoffCard({ entry: handoff({ text: "x" }), context: NO_CONTEXT, project: "p", canvasListed: () => true, onOpen });
+    const handoffEl = HandoffBubble({ entry: handoff({ text: "x" }), project: "p", now: NOW, timeId: "t", canvasListed: () => true, onOpen });
     for (const element of [cardOf(card({ handoff: { outcome: "started", target: { conversationId: "c2", canvas: CHECKOUT } } })), cardOf(card({ handoff: { outcome: "missed" } })), cardOf(card()), handoffEl]) {
       (findButton(element)!.props as { onClick(): void }).onClick();
     }
     expect(opened).toEqual([[CHECKOUT, "c2"], [CHECKOUT, undefined], [CHECKOUT, undefined], [DRAFTS, "c0"]]);
+    const shown: string[] = [];
+    const overviewEl = HandoffBubble({ entry: handoff({ origin: { kind: "handoff", conversationId: "c0" } }), project: "p", now: NOW, timeId: "t", canvasListed: () => false, conversationListed: () => true, onOpenOverview: id => shown.push(id) });
+    (findButton(overviewEl)!.props as { onClick(): void }).onClick();
+    expect(shown).toEqual(["c0"]);
   });
-  // A project conversation's handoff: the source is the root's Overview, and Open shows the source conversation there.
-  test("a handoff card from the Overview names the Overview with its icon and no banner; Open shows the source conversation there; a deleted source has no Open", () => {
-    const fromOverview = handoff({ origin: { kind: "handoff", conversationId: "c0" } });
-    const opened: string[] = [];
-    const listed = (id: string) => id === "c0";
-    const meta = `<span class="cc-meta">${time("Handed off", at(-1), "5m ago")}</span>`;
-    expect(html([fromOverview], { conversationListed: listed, onOpenOverview: id => opened.push(id) }))
-      .toMatch(handoffMarkup("Overview", "Handed off to this conversation", OPEN("Open the source conversation in the Overview"), meta, "", "layout-grid"));
-    expect(html([fromOverview], { conversationListed: () => false, onOpenOverview: id => opened.push(id) }))
-      .toMatch(handoffMarkup("Overview", "Handed off to this conversation · Conversation deleted", "", meta, "", "layout-grid"));
-    const element = HandoffCard({ entry: fromOverview, context: NO_CONTEXT, project: "p", canvasListed: () => false, conversationListed: listed, onOpenOverview: id => opened.push(id) });
-    (findButton(element)!.props as { onClick(): void }).onClick();
-    expect(opened).toEqual(["c0"]);
+
+  // A message another conversation's agent sent (via send): the same bubble, with the sender's provider logo first in the
+  // meta, "Message from" as its name, and the sending conversation's title in its description and Open.
+  describe("a received send", () => {
+    const sent = (patch: Partial<Handoff["origin"]> = {}) => handoff({ origin: { kind: "handoff", conversationId: "c0", canvas: DRAFTS, via: "send", chain: ["c0"], provider: "codex", ...patch } });
+    const titles = (id: string) => id === "c0" ? "Checkout flow on drafts" : null;
+    const LOGO = '<img class="logo" src="provider-logos/[^"]+" alt=""/>';
+    const sendMeta = (after: string, open = "", first = LOGO) =>
+      `<div class="bubble md from-agent"><div class="ho-meta">${first}<svg[^>]*lucide-panels-top-left[^>]*aria-hidden="true"[^>]*>.*?</svg>${NAME("drafts.html")}${SEP}${after}${open}</div>`;
+
+    test("mid-conversation: the provider logo, Message from, the sending conversation's title in the description and Open", () => {
+      const user: ThreadItem = { kind: "user", key: "u0", seq: 0, anchors: [], preset: null, parts: [{ text: "Draw the declined card" }], attachments: [] };
+      const out = html([user, agent("Drew it."), sent()], { canvasRows: ROWS, now: NOW, conversationTitle: titles });
+      expect(out).toMatch(new RegExp(`${group("Message from drafts.html", true).replace('"t"', '"([^"]+)"')}${sendMeta(TIME(at(-1), "5m ago"), PANEL_OPEN("Open “Checkout flow on drafts” on drafts.html"))}`));
+      expect(out).toMatch(/<span id="[^"]+" hidden="">Sent from “Checkout flow on drafts” · 5 minutes ago<\/span>/);
+      expect(out).toContain('src="provider-logos/codex');
+    });
+
+    test("the title not known yet: the time alone describes it and Open names the canvas", () => {
+      const out = bubble(sent());
+      expect(out).toMatch(new RegExp(`${group("Message from drafts.html", true)}${sendMeta(TIME(at(-1), "5m ago"), PANEL_OPEN("Open drafts.html"))}`));
+      expect(out).toContain('<span id="t" hidden="">5 minutes ago</span>');
+    });
+
+    test("an earlier record without the sender's provider keeps the forward icon", () => {
+      expect(bubble(handoff({ origin: { kind: "handoff", conversationId: "c0", canvas: DRAFTS, via: "send", chain: ["c0"] } }), true, { conversationTitle: titles })).toMatch(new RegExp(`${group("Message from drafts.html", true)}${sendMeta(TIME(at(-1), "5m ago"), PANEL_OPEN("Open “Checkout flow on drafts” on drafts.html"), svg("forward"))}`));
+    });
+
+    test("the sending conversation deleted: its reason in place of the time and Open", () => {
+      const out = bubble(sent(), true, { conversationListed: () => false, conversationTitle: () => null });
+      expect(out).toMatch(new RegExp(`${group("Message from drafts.html · Conversation deleted", false)}${sendMeta(GONE("Conversation deleted"))}`));
+      expect(out).not.toMatch(/<time|<button|hidden=""/);
+      // The sending canvas gone says that first, as for a handoff.
+      expect(bubble(sent(), false, { conversationListed: () => false })).toContain(GONE("No longer in doan-design"));
+    });
+
+    test("Open goes to the sending conversation on its canvas", () => {
+      const opened: unknown[] = [];
+      const element = HandoffBubble({ entry: sent(), project: "p", now: NOW, timeId: "t", canvasListed: () => true, conversationTitle: titles, onOpen: (canvas, id) => opened.push([canvas, id]) });
+      (findButton(element)!.props as { onClick(): void }).onClick();
+      expect(opened).toEqual([[DRAFTS, "c0"]]);
+    });
+
+    test("its turn failing or stopped offers no Edit and resend", () => {
+      for (const end of [{ kind: "failed", code: "process_exited" }, { kind: "interrupted", reason: "user" }] as const) {
+        const out = html([agent("Drew it."), sent(), { kind: "end", key: "e3", seq: 3, end }]);
+        expect(out).toContain("thread-notice");
+        expect(out).not.toContain("Edit and resend");
+      }
+    });
+
+    test("a send whose text starts with a command name is no command turn", () => {
+      const ev = (seq: number, turnId: string, payload: Record<string, unknown>) => ({ v: 1, conversationId: "c1", seq, turnId, at: at(-1).toISOString(), ...payload }) as ConversationEvent;
+      const origin = { kind: "handoff", conversationId: "c0", canvas: DRAFTS, via: "send", chain: ["c0"], provider: "claude" };
+      const events = [ev(1, "t1", { type: "user.message", text: "Draw", anchors: [] }), ev(2, "t1", { type: "turn.started" }), ev(3, "t1", { type: "turn.done" }),
+        ev(4, "t2", { type: "user.message", text: "/compact the layout", anchors: [], origin }), ev(5, "t2", { type: "turn.started" }), ev(6, "t2", { type: "turn.done" })];
+      const commands = threadCommands("claude", events, new Map([["t2", "compacted" as const]]));
+      expect(commands.turns.has("t2")).toBe(false);
+      const out = html(threadItems(events, "/w", false, commands), { now: NOW });
+      expect(out).not.toContain("context-boundary");
+      expect(out).toContain("/compact the layout");
+    });
+  });
+
+  test("a person's message after it is a plain bubble: only the meta line tells them apart", () => {
+    const user: ThreadItem = { kind: "user", key: "u5", seq: 5, anchors: [], preset: null, parts: [{ text: "Add the declined-card state" }], attachments: [] };
+    const out = html([handoff(), user], { now: NOW });
+    expect(out).toContain('<div class="msg-user"><div class="bubble">Add the declined-card state</div></div>');
+    expect(out.match(/class="ho-meta"/g)).toHaveLength(1);
+  });
+});
+
+// The received handoff bubble's CSS: jsdom lays nothing out, so the rules are pinned.
+describe("the received handoff bubble's rules", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ");
+  const body = (selector: string) => {
+    const at = css.indexOf(` ${selector} {`);
+    expect(at, selector).toBeGreaterThanOrEqual(0);
+    return css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at));
+  };
+  test("the bubble's Markdown wraps as Markdown, not as the person's pre-wrap text", () => {
+    expect(body(".conversation-thread .bubble.from-agent")).toContain("white-space: normal;");
+  });
+  test("the meta line never wraps, so the bubble keeps its height as the time's words change", () => {
+    expect(body(".conversation-thread .ho-meta")).toContain("white-space: nowrap;");
+    expect(body(".conversation-thread .ho-meta")).toContain("border-bottom: 1px solid var(--border-standard);");
+  });
+  // A far larger shrink factor cuts the name first, down to 3em; only then the reason; Open never cuts.
+  test("the name cuts first down to 3em, then the gone source's reason; Open and the time never cut", () => {
+    expect(body(".conversation-thread .ho-meta .ho-name")).toMatch(/flex: 0 1000 auto; min-width: 3em;/);
+    expect(body(".conversation-thread .ho-meta .ho-gone")).toMatch(/flex: 0 1 auto; min-width: 0;/);
+    expect(body(".conversation-thread .ho-meta :is(svg, .sep, time, .doan-button)")).toContain("flex: none;");
+  });
+  test("a thread 275px wide or less hides the time and its dot", () => {
+    expect(css).toContain(" .conversation-thread .thread { container: doan-thread / inline-size; }");
+    expect(css).toContain("@container doan-thread (max-width: 275px) { .conversation-thread .ho-meta :is(time, .sep:has(+ time)) { display: none; } }");
+  });
+  // Without its own container a body chip's 100cqw read the thread, wider than the bubble, and the chip overflowed it.
+  test("a canvas chip in the bubble's body caps at the group's width less the bubble's padding and icon margin; replies and cards keep theirs", () => {
+    expect(body(".conversation-thread .msg-user:has(> .from-agent)")).toBe(" width: 100%; container-type: inline-size; ");
+    expect(body(".conversation-thread .from-agent .anchor-chip span.chip-canvas"))
+      .toBe(" max-width: calc(100cqw - 2 * var(--space-4) - 2 * var(--space-1h) - var(--size-icon-sm) - 2 * var(--space-1) - 1em); ");
+    // A bubble's chip icon keeps a margin a reply's has not.
+    expect(body(".bubble .anchor-chip svg")).toContain("margin-right: var(--space-1);");
+    // The bubble's own padding is what the group's width holds beyond the bubble's content.
+    expect(body(".conversation-thread .bubble")).toContain("padding: var(--space-2) var(--space-4);");
+    // A reply's and a card's chips keep their own nearer containers.
+    expect(css).toContain(" .conversation-thread .msg-agent { container-type: inline-size; }");
+    expect(body(".conversation-thread .card-surface")).toContain("container-type: inline-size;");
+    expect(css).toContain(" .anchor-chip span.chip-canvas { white-space: pre; margin-left: calc(-1 * var(--space-1)); max-width: calc(100cqw - 2 * var(--space-1h) - var(--size-icon-sm) - var(--space-1) - 1em); }");
+  });
+  test("focus on the group rings its bubble", () => {
+    expect(body(".conversation-thread .msg-user[role=\"group\"]:focus-visible")).toContain("outline: none;");
+    expect(body(".conversation-thread .msg-user[role=\"group\"]:focus-visible > .bubble")).toContain("outline: 2px solid var(--border-focus);");
   });
 });
 function findButton(node: unknown): ReactElement | null {

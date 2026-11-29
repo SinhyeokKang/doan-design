@@ -16,7 +16,7 @@ import type { ConversationSummary } from "../main/conversation/summary";
 import type { ConversationHandoffNotice } from "../main/conversation/handoff";
 import type { AttachmentMeta, PastedTextMeta, AttachmentResult, RecheckResult } from "../main/attachments";
 import type { DesignSkillList, DesignSkillReply } from "../main/designSkills";
-import type { Anchor, BoundarySignal, Canvas, ConversationEvent, Runtime, SkillSummary, StageSignal, UnavailableReason } from "../main/conversation/types";
+import type { Anchor, BoundarySignal, Canvas, ConversationEvent, Runtime, SkillSummary, StageSignal, TasksSignal, UnavailableReason } from "../main/conversation/types";
 import type {
   OnboardingCancelRequest, OnboardingCompleteRequest, OnboardingProjectCloneRequest,
   OnboardingProjectInspectRequest, OnboardingProjectSelectRequest, OnboardingResponse, OnboardingState, OnboardingStatusRequest,
@@ -217,6 +217,13 @@ const api = {
     const receive = (_event: Electron.IpcRendererEvent, signal: StageSignal) => listener(signal);
     ipcRenderer.on("conversation:stage", receive);
     return () => ipcRenderer.removeListener("conversation:stage", receive);
+  },
+  // A conversation's live subagents and background commands, the whole set each time, never stored. Keep the highest rev
+  // per conversation: this event and a readConversation reply's tasks are unordered.
+  onConversationTasks(listener: (signal: TasksSignal) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, signal: TasksSignal) => listener(signal);
+    ipcRenderer.on("conversation:tasks", receive);
+    return () => ipcRenderer.removeListener("conversation:tasks", receive);
   },
   // A command turn's boundary as its provider reported it in this run, never stored. readConversation's commands carry
   // the same boundaries once read (rebuilt from the record after a restart), so a boundary may arrive by both.
