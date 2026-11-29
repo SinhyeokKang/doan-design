@@ -1313,7 +1313,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (text !== undefined) message.text = text;
     if (dragging && textDrag !== null) {
       const box = textDrag.boundary.getBoundingClientRect();
-      message.bounds = { x: box.left, y: box.top, width: box.width, height: box.height };
+      message.bounds = { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height };
     }
     post(message);
   };
