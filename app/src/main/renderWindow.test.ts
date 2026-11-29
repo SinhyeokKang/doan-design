@@ -120,7 +120,7 @@ describe("a render", () => {
     const result = await createWindowRenderer().render(URL_A, 1440, FRAME);
     expect(result).toEqual({ ok: true, webp: mocks.webp(), width: 200, height: 100 });
     const window = only();
-    expect(window.options).toEqual({ show: false, title: RENDER_WINDOW_TITLE, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    expect(window.options).toEqual({ show: false, title: RENDER_WINDOW_TITLE, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, offscreen: { deviceScaleFactor: 2 } } });
     expect(window.loadURL).toHaveBeenCalledWith(hostPage());
     expect(window.webContents.executeJavaScript).toHaveBeenCalledWith(frameScript(URL_A, 1440, 800));
     expect(gone()).toBe(true);

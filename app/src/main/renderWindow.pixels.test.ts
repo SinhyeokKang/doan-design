@@ -66,7 +66,9 @@ beforeAll(async () => {
   await writeFile(join(dir, "main.cjs"), MAIN);
   // The binary `require("electron")` names; a test never downloads it.
   const executablePath = createRequire(import.meta.url)("electron") as unknown as string;
-  app = await _electron.launch({ executablePath, args: [join(dir, "main.cjs"), `--user-data-dir=${join(dir, "user-data")}`, "--use-mock-keychain"], timeout: 30_000 });
+  // A 1× display, as on CI and many external monitors: the image must not depend on the display's scale.
+  const args = [join(dir, "main.cjs"), `--user-data-dir=${join(dir, "user-data")}`, "--use-mock-keychain", "--force-device-scale-factor=1"];
+  app = await _electron.launch({ executablePath, args, timeout: 30_000 });
   for (const started = Date.now(); await app.evaluate(() => typeof (globalThis as { doanRender?: unknown }).doanRender) !== "function";) {
     if (Date.now() - started > 30_000) throw new Error("the render harness did not start");
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -85,6 +87,16 @@ const opaque = (rendered: Rendered, index: number, channel: 0 | 1 | 2) => {
   const pixel = rendered.ok ? rendered.pixels[index]! : [0, 0, 0, 0];
   return pixel[3] === 255 && pixel[channel]! > 180 && [0, 1, 2].filter(other => other !== channel).every(other => pixel[other]! < 120);
 };
+
+// A half CSS px line is one image column at 2×; a canvas drawn at the display's 1× and scaled up smears it over four.
+test("a target is drawn at 2× on a 1× display, not scaled up from it", { timeout: 60_000 }, async () => {
+  const style = `#t { width: 20px; height: 20px; background: rgb(0, 0, 255); } #t i { display: block; margin-left: 10px; width: .5px; height: 20px; background: rgb(0, 255, 0); }`;
+  const rendered = await render(page(style, `<div id="t" data-doan-id="t"><i></i></div>`), 300, { element: "t" }, [[19, 10], [20, 10], [21, 10]]);
+  expect(rendered).toMatchObject({ ok: true, width: 40, height: 40 });
+  expect(opaque(rendered, 0, 2)).toBe(true);
+  expect(opaque(rendered, 1, 1)).toBe(true);
+  expect(opaque(rendered, 2, 2)).toBe(true);
+});
 
 test("a target partly outside the canvas keeps its whole size; what lies outside is transparent", { timeout: 60_000 }, async () => {
   const rendered = await render(page("#t { position: absolute; left: 250px; top: 10px; width: 100px; height: 20px; background: rgb(255, 0, 0); }", `<div id="t" data-doan-id="t"></div>`), 300, { element: "t" }, [[20, 20], [180, 20]]);
