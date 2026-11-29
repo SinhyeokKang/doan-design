@@ -275,7 +275,7 @@ function sortMenu(args: SortMenu): ReactElement {
       <DropdownMenu.Label className="doan-menu-head">Sort by</DropdownMenu.Label>
       <DropdownMenu.RadioGroup value={args.order} aria-label="Sort by">
         {SORT_ITEMS.map(item => <DropdownMenu.RadioItem key={item.order} value={item.order} className="doan-menu-item sort-item" onSelect={() => args.choose(item.order)}>
-          <span className="sort-name">{item.label}</span><span className="check-slot">{item.order === args.order && <Check aria-hidden="true" />}</span>
+          <span className="sort-name">{item.label}</span><span className="check-slot">{item.order === args.order && <Check className="check" aria-hidden="true" />}</span>
         </DropdownMenu.RadioItem>)}
       </DropdownMenu.RadioGroup>
     </> });
