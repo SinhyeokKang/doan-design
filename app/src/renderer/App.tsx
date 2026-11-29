@@ -1188,12 +1188,28 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     touchFolders(key, paths, open);
     setShellProjects(previous => ({ ...previous, [key]: withOpenFolders({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, folders => withFolders(folders, paths, open)) }));
   };
-  // The one save path of the Sort by menu and `doan sort`.
-  const setShellSort = (key: string, path: string, order: SortOrder) => {
+  // The one path of the Sort by menu and `doan sort` (no order: a read). The choice and its result come from the orders
+  // the same update sees, so a request that arrives before App renders again is judged after the ones before it.
+  const applySort = (key: string, path: string, order: SortOrder | undefined, done?: (result: { order: SortOrder; own: boolean }) => void) => {
     const group = cards.find(card => card.key === key); if (!group) return;
-    if (!memoryRead.current) shellTouched.current.sort.set(key, new Set(shellTouched.current.sort.get(key)).add(path));
-    setShellProjects(previous => ({ ...previous, [key]: withSort({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, sort => chooseOrder(sort, path, order)) }));
+    if (order !== undefined && !memoryRead.current) shellTouched.current.sort.set(key, new Set(shellTouched.current.sort.get(key)).add(path));
+    setShellProjects(previous => {
+      const saved = previous[key]?.sort, next = order === undefined ? saved : chooseOrder(saved, path, order);
+      done?.({ order: effectiveOrder(path, next), own: next !== undefined && Object.hasOwn(next, path) });
+      return order === undefined ? previous : { ...previous, [key]: withSort({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, () => next) };
+    });
   };
+  const setShellSort = (key: string, path: string, order: SortOrder) => applySort(key, path, order);
+  // `doan sort` answers whose update has run, oldest first; the rest wait for the render that runs theirs.
+  const sortAnswers = useRef<{ id: string; result: SortResult | null }[]>([]);
+  const [, setSortTick] = useState(0);
+  const answerSorts = () => {
+    for (let next = sortAnswers.current[0]; next?.result; next = sortAnswers.current[0]) {
+      sortAnswers.current.shift();
+      void window.doan.answerSortRequest({ id: next.id, ...next.result }).catch(console.error);
+    }
+  };
+  useEffect(() => answerSorts());
   // Whatever opened it, a newly shown canvas opens its group and the folders above it; one closed while it stays shown stays closed.
   const lastShown = useRef<ShownCanvas | null>(null);
   useEffect(() => {
@@ -1988,10 +2004,12 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // Main checked the root against its own list; one this list does not have yet gets no answer, and main's wait ends busy.
     const card = cards.find(item => item.rows.some(row => row.path === request.root));
     if (!card) return;
-    const saved = shellProjects[card.key]?.sort;
-    const next = request.order === undefined ? saved : chooseOrder(saved, request.path, request.order);
-    if (request.order !== undefined) setShellSort(card.key, request.path, request.order);
-    answer({ kind: "sorted", order: effectiveOrder(request.path, next), own: next !== undefined && Object.hasOwn(next, request.path) });
+    const pending: { id: string; result: SortResult | null } = { id: request.id, result: null };
+    sortAnswers.current.push(pending);
+    applySort(card.key, request.path, request.order, result => { pending.result = { kind: "sorted", ...result }; });
+    // A render always follows, so an update React runs there is answered from the effect.
+    setSortTick(tick => tick + 1);
+    answerSorts();
   }
   // A target the list does not name yet waits for that read up to HANDOFF_WAIT_MS; any choice of the person's meanwhile
   // turns the move into the toast (POSTMORTEM 2026-10-25, 2026-10-26). It never closes a dialog: the person did not ask for it.
