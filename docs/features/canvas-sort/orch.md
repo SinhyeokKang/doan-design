@@ -59,3 +59,5 @@
 - 컨덕터 판단 — SB를 리뷰가 끝나기 전에 통합했다(ff5c60680..cc7f3c916). 근거: SC·SD가 SB의 IPC와 v9를 쓰는데 SB 리뷰(Codex high)를 기다리면 가장 긴 배치인 SC가 그만큼 늦는다. 리뷰 수정은 SB가 뒤 커밋으로 내고 통합 브랜치에 더 얹으며, 계약(IPC 형태)이 바뀌면 SC에 알린다. PR은 lead 리뷰를 거치므로 리뷰 안 된 코드가 develop에 바로 가지 않는다.
 - `origin/develop`(#446 포함)을 `feat/canvas-sort`에 merge했다(cfb9c634d). SC의 실기 확인이 `showMain`을 쓰기 때문이다.
 - SC `ctx_6df16d3c29dc`(worktree `canvas-sort-sc`, Opus high), SD `ctx_75167fd96ce7`(`canvas-sort-sd`, Opus medium)를 cfb9c634d에서 띄웠다. SD의 실제 `/agent-eval` 회차는 SB 리뷰 수정이 들어온 뒤 후속 Task로 보낸다(가이드가 바뀔 수 있다).
+- 리뷰 SB 1차: 🔴0 🟡5(만료 뒤 답을 타이머가 남아 있으면 받음, CLI 경로 정리가 거부할 표기를 지나보냄, `.html`로 끝나는 폴더를 CLI로 정렬 못 함, 규칙 E 테스트가 '링크를 요청할 때'를 고정하지 않음, `doan sort` 줄이 `doan open`의 실패를 끌어옴) ⚪2. 결정 1건.
+- 컨덕터 판단(리뷰 SB 결정) — `.html`로 끝나는 폴더는 CLI로 정렬할 수 없는 한계로 두고 ARCHITECTURE에 적는다. 근거: 그런 이름의 폴더는 드물고, 사이드바 메뉴로는 정렬할 수 있으며, tasks T2b가 캔버스 파일 경로를 공유 스키마에서 거부하라고 정했다. 나머지 🟡4·⚪2를 SB 수정 1차로 보냈다(`ctx_6631faa49e35`).
