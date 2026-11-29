@@ -1,0 +1,3 @@
+[
+  ["check", ".doan/ds/inputs/text-field.html", "--repo", "{{repo}}", "--json"]
+]

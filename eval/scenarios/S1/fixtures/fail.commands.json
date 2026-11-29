@@ -1,0 +1,3 @@
+[
+  ["sort", ".doan/canvases", "name", "--repo", "{{repo}}", "--json"]
+]
