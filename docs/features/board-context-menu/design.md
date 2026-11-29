@@ -86,7 +86,9 @@
 - 결과 전달: 시작·상태·조각 읽기의 조각 크기(64 KiB 줄 상한 안), 몇 MB 결과의 전체 시간, 멈춘 캔버스 뒤 다음 렌더가 정상인지.
 - 결과(고른 방법, 측정값)를 이 문서 'PoC 결과'에 적는다.
 
-## 드래프트에서 정한 것 (사용자 확인 전)
+## 드래프트에서 정한 것 (사용자)
+
+드래프트 `.doan/canvases/board-context-menu.html`(프레임 `menu`, `export`)을 사용자가 앱에서 확정했다(8b9a17406). tasks T2는 끝났다.
 
 - 메뉴 순서: Add to message, Zoom to selection | Play prototype(표시된 프레임) | Export as WebP…, Export prototype…(표시된 프레임). 아이콘: Add to message는 보드의 size bubble과 같은 Crosshair, Zoom to selection은 Focus, Export as WebP…는 ImageDown, Export prototype…은 Download.
 - 키보드로 열면 선택의 시작 쪽 가장자리, size bubble 4px 아래에 연다. 선택의 아래쪽이 영역 밖이면 영역 아래쪽에 연다(모든 메뉴처럼 collision padding 8).
