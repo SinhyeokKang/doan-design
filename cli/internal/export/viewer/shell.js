@@ -700,8 +700,8 @@ function startEdgePan() {
   edgeFrame = requestAnimationFrame((time) => edgeTick(run, time));
 }
 
-// Select's pointer comes from a screen point rounded to the device pixel grid, so one device pixel short of the
-// board's first or last px still touches that edge.
+// While the board moves, Select's pointer comes from a screen point rounded to the device pixel grid, so one device
+// pixel short of the board's first or last px still touches that edge.
 function onEdge(pointer, area) {
   const slack = 1 / (devicePixelRatio || 1);
   const snap = (at, start, end) => (at >= start + 1 && at < start + 1 + slack ? start : at < end - 1 && at >= end - 1 - slack ? end - 1 : at);

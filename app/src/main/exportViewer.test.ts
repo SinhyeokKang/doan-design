@@ -1899,13 +1899,13 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
   // browser's capture does), so once the canvas has reported a real move, the report it would send for the edge stands in
   // for that move, with the next sequence number the page expects.
   const selectToEdge = async (frame: Frame) => {
-    type Last = Window & { last?: { epoch: number; seq: number }; pointer?: { x: number; y: number; sx: number; sy: number } };
+    type Last = Window & { last?: { epoch: number; seq: number }; pointer?: { x: number; y: number; sx: number; sy: number; id: number } };
     await frame.evaluate(() => {
       const canvas = document.getElementById("canvas") as HTMLIFrameElement;
       addEventListener("message", event => {
         if (event.source !== canvas.contentWindow || !Number.isSafeInteger(event.data?.seq)) return;
         (window as Last).last = { epoch: event.data.epoch, seq: event.data.seq };
-        if (event.data.type === "inspect-pointer") (window as Last).pointer = { x: event.data.x, y: event.data.y, sx: event.data.sx, sy: event.data.sy };
+        if (event.data.type === "inspect-pointer") (window as Last).pointer = { x: event.data.x, y: event.data.y, sx: event.data.sx, sy: event.data.sy, id: event.data.id };
       });
     });
     const span = frame.frameLocator("#canvas").locator("span");
@@ -1928,7 +1928,7 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     const real = (await frame.evaluate(() => (window as Last).pointer))!;
     // 29 px further right, on the screen as in the canvas (at 100 %).
     await canvasFrame.evaluate(message => { parent.postMessage(message, "*"); },
-      { type: "inspect-pointer", epoch: last.epoch, seq: last.seq + 1, x: real.x + 29, y: real.y, sx: real.sx + 29, sy: real.sy });
+      { type: "inspect-pointer", epoch: last.epoch, seq: last.seq + 1, x: real.x + 29, y: real.y, sx: real.sx + 29, sy: real.sy, id: real.id });
     return { area, mouse };
   };
 
@@ -2966,13 +2966,16 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       const board = document.getElementById("board")!;
       const keys = [["h", "KeyH"], ["v", "KeyV"], [" ", "Space"]] as const;
       const handled = () => keys.map(([key, code]) => !board.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, code }))).join(",");
+      // The drag's own pointer: another pointer's pointerup is not its release.
+      let pointerId = 0;
       // Registered after the page's own listener, so the page has taken this message's drag before the keys are tried.
       window.addEventListener("message", e => {
+        if (e.data?.type === "inspect-pointer") pointerId = e.data.id;
         if (e.data?.type !== "inspect-text" || !e.data.dragging || board.hasAttribute("data-keys")) return;
         // The keys the drag holds go unhandled; a page that never entered the drag would handle them here as after the end.
         board.dataset.held = handled();
         if (end === "focus") board.focus();
-        if (end === "pointerup") window.dispatchEvent(new PointerEvent("pointerup"));
+        if (end === "pointerup") window.dispatchEvent(new PointerEvent("pointerup", { pointerId }));
         if (end === "blur") window.dispatchEvent(new Event("blur"));
         board.dataset.keys = handled();
       });
@@ -5966,12 +5969,12 @@ describe("inspector message boundary", () => {
   });
 
   // A forged pointer can only move the board, as a forged wheel already can; the shape is still checked.
-  test("a text drag's pointer carries four finite numbers and counts only from a focused canvas", () => {
-    const pointer = { type: "inspect-pointer", epoch: 3, seq: 2, x: 12.5, y: -40, sx: 900.5, sy: 120 };
+  test("a text drag's pointer carries four finite numbers and its pointer id, and counts only from a focused canvas", () => {
+    const pointer = { type: "inspect-pointer", epoch: 3, seq: 2, x: 12.5, y: -40, sx: 900.5, sy: 120, id: 1 };
     expect(parse(pointer)).toEqual(pointer);
     expect(parse({ ...pointer, rects: [], extra: 1 })).toEqual(pointer);
     expect(parse(pointer, sender, "null", false)).toBeNull();
-    for (const bad of [{ x: "1" }, { x: Number.NaN }, { y: Number.POSITIVE_INFINITY }, { y: undefined }, { x: null }, { sx: undefined }, { sy: "2" }]) {
+    for (const bad of [{ x: "1" }, { x: Number.NaN }, { y: Number.POSITIVE_INFINITY }, { y: undefined }, { x: null }, { sx: undefined }, { sy: "2" }, { id: 1.5 }, { id: undefined }]) {
       expect(parse({ ...pointer, ...bad }), JSON.stringify(bad)).toBeNull();
     }
   });

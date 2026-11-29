@@ -83,10 +83,16 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   // frame is still there. `phase`: sent, reloaded (that load came), resent.
   let pendingPick = null, pickRequest = 0;
   let text = "", dragging = false, copyAttempt = 0, rowTimer = 0, point = null;
-  // The dragging range's pointer (page px), boundary (canvas px) and press, for the edge pan (shell.js). A drag's first
-  // pointer report, which comes before the board can pan for it, fixes `screenOffset` (screen px less page px); later
-  // ones are placed from their screen point, since the canvas point is relative to where the board had put it then.
-  let edgePoint = null, screenOffset = null, rangeBounds = null, rangePress = null, areaKey = "";
+  // The dragging range's pointer (page px), boundary (canvas px) and press, for the edge pan (shell.js). A pointer report
+  // from a still board is placed by its canvas point and becomes `anchor`; one that arrives while the board moves may
+  // be relative to where the board had put the canvas, so it is placed by its screen distance from the anchor, in page
+  // px at `screenRatio` screen px per page px (a browser page zoom), learnt from two still reports. `selectPointer` is
+  // the pointer of Select's press, whose release the page may hear first.
+  let edgePoint = null, anchor = null, screenRatio = 1, boardMovedAt = -Infinity, selectPointer = null;
+  let rangeBounds = null, rangePress = null, areaKey = "";
+  // Longer than a pointer report takes to arrive.
+  const STILL_MS = 100;
+  board.addEventListener("scroll", () => { boardMovedAt = performance.now(); });
   // Hand's text drag and cursor (shell.js): probes count for both; `handDrag` while the page drives a press, whose
   // dragging range is the person's although the canvas has no focus.
   let handProbe = 0, pressProbe = 0, atProbe = 0, handDrag = false, onPressHit = null, onAtHit = null;
@@ -133,7 +139,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     closeMenu(false);
     clearTip();
     nodes = []; selection = 0; text = ""; dragging = false; point = null; copyAttempt++;
-    edgePoint = null; screenOffset = null; rangeBounds = null; rangePress = null;
+    edgePoint = null; anchor = null; selectPointer = null; rangeBounds = null; rangePress = null;
     status.replaceChildren(); tree.replaceChildren(); body.replaceChildren();
     $("inspect-range").replaceChildren();
     if (!retain) nearest = null;
@@ -368,7 +374,13 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     else if (event.key !== "Tab") return;
     event.preventDefault(); event.stopPropagation();
   });
-  const endDrag = () => { dragging = false; point = null; edgePoint = null; screenOffset = null; rangeBounds = null; rangePress = null; };
+  const endDrag = () => { dragging = false; point = null; edgePoint = null; anchor = null; selectPointer = null; rangeBounds = null; rangePress = null; };
+  // Over a move of a few page px the screen px are too coarse to tell the ratio.
+  function learnRatio(from, at, message) {
+    const dx = at.x - from.x, dy = at.y - from.y;
+    const [page, screen] = Math.abs(dx) >= Math.abs(dy) ? [dx, message.sx - from.sx] : [dy, message.sy - from.sy];
+    if (Math.abs(page) >= 8 && screen / page > 0) screenRatio = screen / page;
+  }
   // Ends the drag, keeping its range (the app's text-release): the reported press only, so an earlier press's end never
   // reaches a later one, or whatever press the canvas holds when the page has heard of none.
   function release() { command("inspect-release", dragging && rangePress !== null ? { press: rangePress } : {}); }
@@ -383,14 +395,15 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     areaKey = key;
     command("inspect-area", area);
   }
-  // Select's drag holds the pointer in the canvas, so the page hears one only once the primary button is up (or another
-  // is still held); the canvas's own release normally comes first.
+  // Select's drag holds its pointer in the canvas, so the page hears that pointer only once its primary button is up (or
+  // another is still held); the canvas's own release normally comes first. Hand's drag ends on the board (shell.js).
   const primaryUp = event => {
-    if ((event.buttons & 1) === 0 && dragging && !handDrag) release();
+    if (!dragging || handDrag || event.pointerId !== selectPointer || (event.buttons & 1) !== 0) return;
+    release();
     endDrag();
   };
   window.addEventListener("pointerup", primaryUp, true);
-  window.addEventListener("pointermove", event => { if ((event.buttons & 1) === 0 && dragging) primaryUp(event); }, true);
+  window.addEventListener("pointermove", primaryUp, true);
   window.addEventListener("blur", endDrag);
   document.addEventListener("focusin", event => { if (event.target !== canvas) endDrag(); });
   document.addEventListener("pointerdown", event => {
@@ -464,14 +477,15 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
         }
         done?.(message.hit);
       } else if (message.type === "inspect-pointer") {
-        if (screenOffset === null) {
-          // The page's screen origin sits on the device pixel grid, but a screen point is rounded to it: off the grid,
-          // the offset would put a pointer on the board's last px half a pixel inside.
-          const box = canvas.getBoundingClientRect(), grid = devicePixelRatio || 1;
-          const snap = value => Math.round(value * grid) / grid;
-          screenOffset = { x: snap(message.sx - (box.left + message.x * scale)), y: snap(message.sy - (box.top + message.y * scale)) };
-        }
-        edgePoint = { x: message.sx - screenOffset.x, y: message.sy - screenOffset.y };
+        selectPointer = message.id;
+        const box = canvas.getBoundingClientRect();
+        const at = { x: box.left + message.x * scale, y: box.top + message.y * scale };
+        const still = performance.now() - boardMovedAt > STILL_MS;
+        if (still || anchor === null) {
+          if (still && anchor?.still) learnRatio(anchor, at, message);
+          anchor = { ...at, sx: message.sx, sy: message.sy, still };
+          edgePoint = at;
+        } else edgePoint = { x: anchor.x + (message.sx - anchor.sx) / screenRatio, y: anchor.y + (message.sy - anchor.sy) / screenRatio };
       } else if (message.type === "inspect-press") {
         closeMenu(false);
         if (drawerPopup.isOpen()) drawerPopup.hide("none");
@@ -482,7 +496,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
         dragging = message.dragging; text = message.text;
         rangeBounds = dragging ? message.bounds ?? null : null;
         rangePress = dragging ? message.press ?? null : null;
-        if (!dragging) { edgePoint = null; screenOffset = null; }
+        if (!dragging) { edgePoint = null; anchor = null; }
         else startEdgePan();
         if (dragging && !document.getSelection()?.isCollapsed) document.getSelection()?.removeAllRanges();
         $("inspect-range").replaceChildren(...message.rects.map(box => { const el = element("i", "text-rect"); setBox(el, box); return el; }));

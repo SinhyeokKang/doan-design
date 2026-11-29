@@ -258,7 +258,7 @@ function canvasInspection(post) {
           }
           // Apart from the range: off the document the caret is not found and extend posts nothing. The screen point
           // places it where it was, though the board may have moved the canvas before the page reads it.
-          emit("inspect-pointer", { x: event.clientX, y: event.clientY, sx: event.screenX, sy: event.screenY });
+          emit("inspect-pointer", { x: event.clientX, y: event.clientY, sx: event.screenX, sy: event.screenY, id: event.pointerId });
           extend(event.clientX, event.clientY);
         }
       }

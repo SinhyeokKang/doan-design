@@ -63,8 +63,8 @@ const inspectorMessages = (() => {
       // A Select text drag's pointer in the canvas's viewport and on the screen. Forged, it can only move the board, as a
       // forged wheel can.
       case "inspect-pointer":
-        if (!canvasFocused || ![data.x, data.y, data.sx, data.sy].every(isFiniteNumber)) return null;
-        return { ...message, x: data.x, y: data.y, sx: data.sx, sy: data.sy };
+        if (!canvasFocused || ![data.x, data.y, data.sx, data.sy].every(isFiniteNumber) || !Number.isSafeInteger(data.id)) return null;
+        return { ...message, x: data.x, y: data.y, sx: data.sx, sy: data.sy, id: data.id };
       case "inspect-press":
         return canvasFocused ? message : null;
       // The answer to the page's own inspect-pick-frame (a frame label's press).
