@@ -73,6 +73,12 @@ canvas.style.width = meta.width + "px";
 canvas.style.height = viewer.height + "px";
 
 const viewport = () => ({ width: board.clientWidth, height: board.clientHeight });
+// The board's client box in page px, scrollbars left out: the text drag's edge (edgeTick).
+const boardEdges = () => {
+  const box = board.getBoundingClientRect();
+  const left = box.left + board.clientLeft, top = box.top + board.clientTop;
+  return { left, top, right: left + board.clientWidth, bottom: top + board.clientHeight };
+};
 
 // ── Board geometry and view ───────────────────────────────────────────────────
 
@@ -317,6 +323,7 @@ function refresh() {
   zoomButton.setAttribute("aria-label", zoom.triggerLabel);
   if (!zoom.enabled && zoomPopup.isOpen()) zoomPopup.hide("none");
   drawSelection();
+  if (mounted) inspector.syncArea();
 }
 
 // ── The canvas ────────────────────────────────────────────────────────────────
@@ -641,8 +648,10 @@ board.addEventListener("pointerup", endDrag);
 board.addEventListener("pointercancel", endDrag);
 board.addEventListener("lostpointercapture", endDrag);
 
+// Select's text drag lives in the canvas, which can keep its capture through ⌘Tab.
 const releaseInput = () => {
   spaceHeld = false;
+  inspector.release();
   finishDrag();
 };
 // The window's blur also fires when focus moves into the canvas iframe; only the page losing focus
@@ -654,6 +663,56 @@ canvas.addEventListener("load", () => {
   panTold = false;
 });
 canvas.addEventListener("load", releaseInput);
+
+// ── Text drag edge pan (the app's CanvasController edge pan) ──────────────────
+// While a text drag rests on or past the board's edge, the board moves at a fixed speed and the range's end follows the
+// pointer cut to the board. Select's pointer comes from the canvas (inspect-pointer), Hand's from the board's capture.
+
+let edgeFrame = 0;
+let edgeRun = 0;
+let edgeHand = false;
+let edgeTime = null;
+const edgeRest = { restX: 0, restY: 0 };
+
+function startEdgePan() {
+  if (edgeFrame !== 0) return;
+  const run = ++edgeRun;
+  edgeHand = drag?.mode === "text";
+  edgeTime = null;
+  edgeRest.restX = 0;
+  edgeRest.restY = 0;
+  edgeFrame = requestAnimationFrame((time) => edgeTick(run, time));
+}
+
+// Every end is checked here, once a tick (POSTMORTEM 2026-11-26).
+function edgeTick(run, time) {
+  if (run !== edgeRun) return;
+  edgeFrame = 0;
+  const hand = drag?.mode === "text" ? drag : null;
+  const text = inspector.textDrag();
+  const focused = document.hasFocus();
+  if (text === null || !focused || edgeHand !== (hand !== null) || !boardDrawn() || inspector.menuOpen() || drawerPopup.isOpen() || zoomPopup.isOpen() || playPopup.isOpen()) {
+    // ⌘Tab leaves Select's drag in the canvas, which keeps its capture.
+    if (text !== null && hand === null && !focused) inspector.release();
+    edgeRun++;
+    return;
+  }
+  edgeFrame = requestAnimationFrame((next) => edgeTick(run, next));
+  const pointer = hand === null ? text.pointer : { x: hand.x, y: hand.y };
+  const area = boardEdges();
+  const frame = inspector.boundsOnPage();
+  const step = viewerApp.stepToFrame(viewerApp.edgePanStep(viewerApp.edgePanVelocity(pointer, area, frame), edgeTime === null ? 0 : time - edgeTime), area, frame);
+  edgeTime = time;
+  if (pointer === null || (step.dx === 0 && step.dy === 0)) return;
+  const left = board.scrollLeft, top = board.scrollTop;
+  panBoard(hand ?? edgeRest, step.dx, step.dy);
+  // At the scroll end, or a step Safari's whole px rounded away (kept in the rest), the board did not move.
+  if (board.scrollLeft === left && board.scrollTop === top) return;
+  inspector.syncArea();
+  const at = viewerApp.clampToArea(pointer, area);
+  if (hand === null) inspector.extendAt(at.x, at.y);
+  else inspector.handMove(at.x, at.y);
+}
 
 // ── Toolbar: buttons, ←/→ and the tooltip ─────────────────────────────────────
 

@@ -35,6 +35,7 @@ const entries = [
     "renderer/viewport": "selectionView",
     "renderer/frameLabels": "topFrames, labelParts, labelText, labelPlacement, labelsMeasured, labelPress, labelState, labelDragging",
     "renderer/toastState": "TOAST_MS, initialToastState, toastState",
+    "renderer/edgePan": "edgePanVelocity, clampToArea, edgePanStep, stepToFrame",
   }],
 ];
 

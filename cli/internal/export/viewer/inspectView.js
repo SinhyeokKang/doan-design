@@ -83,6 +83,9 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   // frame is still there. `phase`: sent, reloaded (that load came), resent.
   let pendingPick = null, pickRequest = 0;
   let text = "", dragging = false, copyAttempt = 0, rowTimer = 0, point = null;
+  // The dragging range's pointer (page px, converted on arrival since the board moves under it), boundary (canvas px)
+  // and press, for the edge pan (shell.js).
+  let edgePoint = null, rangeBounds = null, rangePress = null, areaKey = "";
   // Hand's text drag and cursor (shell.js): probes count for both; `handDrag` while the page drives a press, whose
   // dragging range is the person's although the canvas has no focus.
   let handProbe = 0, pressProbe = 0, atProbe = 0, handDrag = false, onPressHit = null, onAtHit = null;
@@ -129,6 +132,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     closeMenu(false);
     clearTip();
     nodes = []; selection = 0; text = ""; dragging = false; point = null; copyAttempt++;
+    edgePoint = null; rangeBounds = null; rangePress = null;
     status.replaceChildren(); tree.replaceChildren(); body.replaceChildren();
     $("inspect-range").replaceChildren();
     if (!retain) nearest = null;
@@ -186,6 +190,8 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
       else pendingPick = null;
     }
     command("inspect-mode", { open: true, styles: open, retain, input: inputMarker?.name ?? null });
+    areaKey = "";
+    syncArea();
     if (labelFrame !== null) command("inspect-label-hover", { frame: labelFrame });
     if (focus || focusMoved) (open ? hide : show).focus({ preventScroll: true });
   }
@@ -361,7 +367,18 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     else if (event.key !== "Tab") return;
     event.preventDefault(); event.stopPropagation();
   });
-  const endDrag = () => { dragging = false; point = null; };
+  const endDrag = () => { dragging = false; point = null; edgePoint = null; rangeBounds = null; rangePress = null; };
+  // The board's box in the canvas's viewport, its last px included as clampToArea's, which cuts every text drag point
+  // (inspectSelection.js extend).
+  function syncArea() {
+    const box = canvas.getBoundingClientRect(), edges = boardEdges();
+    const area = { x: (edges.left - box.left) / scale, y: (edges.top - box.top) / scale,
+      width: Math.max(0, edges.right - edges.left - 1) / scale, height: Math.max(0, edges.bottom - edges.top - 1) / scale };
+    const key = JSON.stringify(area);
+    if (key === areaKey) return;
+    areaKey = key;
+    command("inspect-area", area);
+  }
   window.addEventListener("pointerup", endDrag, true);
   window.addEventListener("blur", endDrag);
   document.addEventListener("focusin", event => { if (event.target !== canvas) endDrag(); });
@@ -432,6 +449,9 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
           if (!message.hit) handDrag = false;
         }
         done?.(message.hit);
+      } else if (message.type === "inspect-pointer") {
+        const box = canvas.getBoundingClientRect();
+        edgePoint = { x: box.left + message.x * scale, y: box.top + message.y * scale };
       } else if (message.type === "inspect-press") {
         closeMenu(false);
         if (drawerPopup.isOpen()) drawerPopup.hide("none");
@@ -440,6 +460,10 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
       } else {
         if (dragging && !message.dragging && document.activeElement === canvas) board.focus({ preventScroll: true });
         dragging = message.dragging; text = message.text;
+        rangeBounds = dragging ? message.bounds ?? null : null;
+        rangePress = dragging ? message.press ?? null : null;
+        if (!dragging) edgePoint = null;
+        else startEdgePan();
         if (dragging && !document.getSelection()?.isCollapsed) document.getSelection()?.removeAllRanges();
         $("inspect-range").replaceChildren(...message.rects.map(box => { const el = element("i", "text-rect"); setBox(el, box); return el; }));
       }
@@ -491,6 +515,19 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
       command("inspect-hand-at", { ...framePoint(x, y), probe: atProbe });
     },
     syncOverlay() { command("inspect-overlay", { open: !menu.hidden || popupOpenNow() }); },
+    syncArea,
+    // The text drag the canvas reports, with Select's last pointer (page px), or null.
+    textDrag() { return dragging ? { pointer: edgePoint } : null; },
+    // The dragging range's boundary in page px, or null.
+    boundsOnPage() {
+      if (!dragging || rangeBounds === null) return null;
+      const box = canvas.getBoundingClientRect(), b = rangeBounds;
+      return { left: box.left + b.x * scale, top: box.top + b.y * scale, right: box.left + (b.x + b.width) * scale, bottom: box.top + (b.y + b.height) * scale };
+    },
+    extendAt(x, y) { command("inspect-edge", framePoint(x, y)); },
+    // Ends the drag, keeping its range (the app's text-release): the reported press only, so an earlier press's end never
+    // reaches a later one, or whatever press the canvas holds when the page has heard of none.
+    release() { command("inspect-release", dragging && rangePress !== null ? { press: rangePress } : {}); },
     // The size bubble's Show inspector does what the header's does.
     reveal() { if (bounds) { wanted = true; mode(true); } },
     // What the size bubble's Show inspector follows (bubbleItems.ts): the saved preference and the room.

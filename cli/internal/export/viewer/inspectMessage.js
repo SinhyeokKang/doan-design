@@ -56,7 +56,14 @@ const inspectorMessages = (() => {
       case "inspect-text":
         if (data.dragging === true && !canvasFocused) return null;
         if (!list(data.rects, 2000, rect) || !string(data.text, 100000) || typeof data.dragging !== "boolean") return null;
-        return { ...message, rects: Array.from(data.rects, copyRect), text: data.text, dragging: data.dragging };
+        // A forged boundary only moves where the edge pan stops; a forged press only names what a release ends.
+        if ((data.bounds !== undefined && !rect(data.bounds)) || (data.press !== undefined && !Number.isSafeInteger(data.press))) return null;
+        return { ...message, rects: Array.from(data.rects, copyRect), text: data.text, dragging: data.dragging,
+          ...(data.bounds === undefined ? {} : { bounds: copyRect(data.bounds) }), ...(data.press === undefined ? {} : { press: data.press }) };
+      // A Select text drag's pointer in the canvas's viewport. Forged, it can only move the board, as a forged wheel can.
+      case "inspect-pointer":
+        if (!canvasFocused || !isFiniteNumber(data.x) || !isFiniteNumber(data.y)) return null;
+        return { ...message, x: data.x, y: data.y };
       case "inspect-press":
         return canvasFocused ? message : null;
       // The answer to the page's own inspect-pick-frame (a frame label's press).
