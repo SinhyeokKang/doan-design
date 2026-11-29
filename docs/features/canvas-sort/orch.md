@@ -66,3 +66,6 @@
 - SB 수정 2차 끝(873d31365). 리뷰어 문구를 그대로 쓰고 문장마다 테스트에 묶었다(지우면 실패함을 손으로 확인). 가이드 21,821 B(번들 안내 포함 21,987 B). 리뷰어가 낸 문구라 재확인은 생략했다. SB 수정 커밋 셋을 통합했다(d3b2a69b8..df6fe4137). `go test ./cli/...` 통과.
 - SD 끝(worker_done). 가짜 앱 v9(스키마→token→root→폴더 순서, 앱과 같은 상속), `ctx.sort()`, 새 시나리오 S1(요청 시 `doan sort .doan/ds name --json`)·S2(정렬 이야기 없는 편집에서 실행 안 함), `EVAL_ALSO_ALLOWED`에만 `sort`. self-test S1,S2 PASS, eval 단위 603 통과, typecheck·lint·verify `--eval` 통과. 회차 후보: S1, S2, W3b, W4, H5, W6b, W12, R2, O1(가이드에서 바뀐 문장마다 그 문장이 기대 결과를 정하는 시나리오).
 - Codex 주간 사용량 75%(링크 시작 67%). 컨덕터 판단 — 리뷰 SD는 Claude Opus medium으로 띄웠다(`ctx_23800a1df65a`). 근거: 남은 Codex를 이 링크의 `/agent-eval`과 링크 3의 전체 회차에 남긴다. eval 러너는 신뢰 경계가 아니라 같은 계열 리뷰로 충분하다.
+- 리뷰 SD: 🔴0 🟡1(가짜 앱의 폴더 표시 판정이 `doan ls` 대신 `readdir`로 다시 구현됨, postmortem 2026-10의 v4와 같은 패턴) ⚪3. 리뷰어의 범위 밖 가이드 지적은 SB 수정 1·2차로 이미 고쳐졌다.
+- 컨덕터 판단 — `/agent-eval` 시나리오는 S1, S2, W3b, W4, H5, O1로 한다. 근거: 가이드에서 뜻이 바뀐 문장(`doan sort` 줄, 규칙 E, sort와 open 실패의 관계, 규칙 7과 config 줄, 온보딩 1·5·8단계)이 기대 결과를 정하는 시나리오다. 문구만 줄인 규칙 9–12·A와 `doan active` 머리는 링크 3의 전체 회차가 돌므로, SD 제안의 W6b·W12·R2·W1은 빼서 Codex를 아낀다.
+- SD에 수정 1차와 실제 회차를 한 Task로 보냈다(`ctx_dd65a0bbfb4a`): 수정 → `feat/canvas-sort` merge(SB 최종 가이드) → package → `/agent-eval`.
