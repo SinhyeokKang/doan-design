@@ -2,7 +2,7 @@
 
 시작 조건: canvas-folders가 develop에 머지되고 승격까지 끝났다(`git fetch origin` 뒤 `git ls-tree origin/develop docs/features/canvas-folders`가 비어 있다).
 
-순서: 드래프트 → 순수 함수 → 사이드바 UI → 측정과 실기 확인 → 승격. `[commit]`은 커밋 경계다. `/agent-eval`은 필요 없다(가이드, CLI 출력, `doan check`, 스킬 stub이 바뀌지 않는다).
+순서: 드래프트 → 순수 함수 → 사이드바 UI → 측정과 실기 확인 → 승격. `[commit]`은 커밋 경계다. 가이드와 CLI 출력이 바뀌므로 `/agent-eval`이 필요하다(T5b).
 
 ## T1. 드래프트
 
@@ -21,6 +21,16 @@
   - 읽기 전 선택(postmortem 2026-11-01, 2026-11-26): ui-state를 읽기 전에 고른(또는 지운) 정렬은 그 키만 사람의 값이 남고 나머지 키는 읽은 값(`mergeShellProjects`)
   - 프로젝트 묶음 재구성(`reconcileProjects`): 정렬이 남음, 합쳐지는 이전 프로젝트들의 값이 다르면 그 키는 지워짐
 - `npm --prefix app run typecheck`, `npm --prefix app run lint`가 통과한다.
+- `[commit]` `test:` → `feat:`
+
+## T2b. app-socket v9와 `doan sort`
+
+- `schema/app-socket.v9.schema.json`과 fixtures, Go `sortTarget`·`sortReply`와 `doan sort` 명령, TS `validateSortRequest`, `runtime.ts`의 `sort` 처리(renderer로 넘기기), `skill.md` 한 줄.
+- 검증:
+  - fixture 테스트: valid(그룹, 폴더, 2단계 폴더, 순서 없음), invalid(`.` 세그먼트, 빈 세그먼트, 캔버스 파일 경로, 모르는 순서, `v` 누락)를 Go와 TS가 같게 판정한다.
+  - Go 테스트: 격리된 가짜 앱 소켓으로 바꾸기·읽기 요청과 결과 `{order, own}`, 앱 없음·프로토콜 불일치·프로젝트 안 열림·`folder_not_found`의 코드와 `nextSteps`, 앱을 띄우지 않음.
+  - main 테스트: 판단 순서(나쁜 token이 열린 root를 알아내지 못함), 목록에 없는 폴더 거부, 정상 요청이 renderer에 메뉴 선택과 같은 값으로 넘어감.
+  - 가이드 예산 테스트(`skillOutputBudget`)를 포함해 `go test ./...`, `go vet ./...`, `npm --prefix app test`, `npm --prefix app run typecheck`가 통과한다.
 - `[commit]` `test:` → `feat:`
 
 ## T3. 사이드바 UI
@@ -47,9 +57,15 @@
 - `node .agents/skills/verify/scripts/verify.mjs`가 통과한다.
 - `[commit]` `docs(design): …`, 필요하면 `fix:`·`test:`
 
+## T5b. eval
+
+- eval 시나리오(새 id): (a) 사람이 "디자인 시스템 목록을 이름순으로 바꿔 줘"라고 하면 `doan sort .doan/ds name --json`을 실행하고 결과를 한 줄로 알린다. (b) 정렬 이야기가 없는 캔버스 편집 요청에서는 `doan sort`를 실행하지 않는다.
+- 검증: `node eval/run.ts --self-test --scenarios <새 id>`가 `self-test PASS`로 끝나고 `node --test 'eval/**/*.test.ts'`가 통과한다. `/agent-eval`을 새 시나리오와 가이드에 영향받는 기존 시나리오로 돌려 `docs/usability-eval/rounds-<YYYY-MM>.md`에 적는다. `node .agents/skills/verify/scripts/verify.mjs --eval`이 통과한다.
+- `[commit]` `test:` → `feat:`, `docs(usability-eval): …`
+
 ## T5. 승격과 정리
 
-- PRODUCT §5 item 1: 폴더별 정렬, 상속, 그룹 머리와 폴더 행의 메뉴(design.md '형식, 규약, 결정에 미치는 영향').
+- PRODUCT §5 item 1: 폴더별 정렬, 상속, 그룹 머리와 폴더 행의 메뉴, 우클릭. PRODUCT의 CLI 명령 목록에 `doan sort`. ARCHITECTURE §4·§11·§12에 v9 `sort`와 명령 결과(design.md '형식, 규약, 결정에 미치는 영향').
 - ARCHITECTURE §7 ui-state의 정렬 저장값.
 - BACKLOG: T4에서 확인하지 못한 항목.
 - PR 본문에 `Closes #433`.

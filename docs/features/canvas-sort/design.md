@@ -2,7 +2,11 @@
 
 ## 영향 범위
 
-- **앱(renderer)만** 바뀐다. CLI, 스킬, 가이드, app-socket 형식은 바뀌지 않는다. `doan ls`의 순서(경로순)도 그대로다.
+- 앱(renderer, main), CLI, 가이드, app-socket 형식이 바뀐다. `doan ls`의 순서(경로순)는 그대로다.
+- **CLI `doan sort <path> [name|edited] [--repo] --json`**(사용자 결정: 사람이 요청하면 에이전트가 바꾼다). `<path>`는 `.doan/ds`, `.doan/canvases` 또는 그 아래 폴더의 저장소 상대 경로(절대 경로는 `work`처럼 root 기준으로 바꾼다). 순서를 주면 바꾸고, 없으면 읽는다. 결과는 `{order, own}`(`own`: 그 경로가 직접 정한 값인지). 앱 연결과 실패 코드(`app_not_running`, `app_protocol_mismatch`, `project_not_open`, `busy`)와 `nextSteps`는 `doan open`(`open_rules.go` `openFailure`)을 따른다. 앱을 띄우지 않는다(정렬은 보기 설정이라 앱이 없으면 바꿀 대상이 없다). 새 실패: `folder_not_found`(목록에 그 폴더가 없음).
+- **app-socket v9 `sort`**(새 명령은 새 `v`, ARCHITECTURE §4 '`update` stays in v3'의 규칙): 요청 `{v: 9, token, root, path, order?}`, 응답 `{v: 9, ok, order, own}` 또는 오류. 스키마 `schema/app-socket.v9.schema.json`과 fixtures `schema/fixtures/app-socket-v9/`(Go와 TS가 같이 읽는다). `path`는 canvas-folders가 정한 경로 규칙의 디렉터리판(`.` 세그먼트, 빈 세그먼트 거부).
+- **main**(`runtime.ts`): 스키마, token, 프로젝트 소속(열린 root인지) 순서로 판단하고, 그 root의 프로젝트 목록에 그 폴더가 있는지 본 뒤, 메인 창 renderer에 넘겨 메뉴 선택과 같은 경로(`chooseOrder`, `shellProjects` 저장)로 적용한다. ui-state를 main이 직접 고치지 않는다(renderer가 `shellProjects`를 저장할 때 덮어쓰므로). 메인 창이 응답하지 않으면 `busy`.
+- **가이드**(`cli/internal/cli/skill.md`): 명령 목록에 `doan sort` 한 줄, 그리고 "사람이 사이드바 정렬을 바꿔 달라고 할 때만 쓴다"를 넣는다. 가이드 출력 예산(`skillOutputBudget`) 안에서.
 - `app/src/renderer/canvasOrder.ts` `sortedCanvases`: 정렬 기준을 인자로 받는 한 곳으로 만든다. canvas-folders가 이 함수를 폴더와 캔버스를 섞는 최근 수정순으로 넓혀 두므로, 같은 함수에 정렬 기준 인자를 더하고 이름순을 두 번째 기준으로 넣는다. 인자가 없으면 최근 수정순이어서 지금 호출(`ShellSidebar.tsx`의 `sidebarGroups(sortedCanvases(...))` 자리)과 기존 테스트가 그대로 통과한다. `effectiveOrder`, `chooseOrder`도 이 파일에 둔다.
 - canvas-folders의 `folderTree`(`sidebarGroups.ts`)가 폴더마다 적용할 정렬을 받아 `sortedCanvases`에 넘긴다.
 - `app/src/renderer/ShellSidebar.tsx`: 그룹 머리와 폴더 행의 메뉴 버튼. 그리고 메뉴 버튼이 있는 모든 행(프로젝트 행, 캔버스 행, 그룹 머리, 폴더 행)의 `contextmenu`(우클릭, Ctrl-클릭)가 그 행의 메뉴를 포인터 자리에 연다(사용자 결정). 같은 메뉴 내용과 같은 열림 상태를 쓰고, 위치만 포인터를 기준으로 한다(Radix `DropdownMenu`에 가상 기준점을 주거나 `ContextMenu`로 같은 항목을 그리는 방식 중 하나; 포커스 복귀와 `aria-expanded`가 버튼으로 연 경우와 같아야 한다). 메뉴 버튼은 우클릭으로 연 동안에도 열린 모습이다. 잠금 중에는 열리지 않는다. 캔버스 행의 우클릭은 행을 열지 않고(press가 아니다), 끌기 시작과 겹치지 않는다.
@@ -30,6 +34,9 @@
 
 - 공통 컨텍스트 메뉴의 순수 부분: 열 위치 계산(`menuAnchor(point | triggerRect)`)과 열 수 있는지 판정(잠금, 메뉴 없음). 메뉴를 그리는 React 부품 자체는 DOM 테스트 대상이다.
 
+- Go `sortTarget(root, path)`: 그룹 또는 폴더 경로 판정과 정규화(절대 경로, 끝의 `/`, `.` 세그먼트 거부). `sortReply`: v9 응답 한 줄을 명령 결과나 실패로.
+- TS `validateSortRequest`(스키마)와 main의 판단 순서(스키마 → token → 열린 root → 폴더 존재).
+
 ## postmortem에서 가져온 주의점
 
 - 2026-11-29 "The preset drawer clipped its notice and hid the focused row under a sticky header": 정렬을 바꾼 뒤 포커스된 행이 보이는 자리에 있는지 확인한다.
@@ -43,7 +50,7 @@
 - PRODUCT §5 item 1: "listed newest-modified first within each group" 문장(canvas-folders가 폴더 규칙으로 바꾼 뒤의 문장)을 폴더별 정렬 규칙으로 바꾸고, 그룹 머리와 폴더 행의 메뉴를 더한다.
 - ARCHITECTURE §7 ui-state의 사이드바 저장값(폴더 열림 상태 옆)에 정렬을 더한다.
 - `docs/design/shell.md` 'Sidebar groups': 지금 "Hover and keyboard focus keep it (no menu takes its place)"라고 적힌 그룹 머리 슬롯 문장을 메뉴 버튼 규칙으로 바꾼다(T4 `/design-sync`).
-- JSON Schema, app-socket, CLI, `doan check`, 가이드는 바뀌지 않는다. `/agent-eval`은 필요 없다.
+- 새 app-socket v9(`sort`), 새 CLI 명령 `doan sort`, 가이드 한 줄. ARCHITECTURE §4(소켓 명령), §11(fixtures), §12(명령과 결과), PRODUCT §5의 CLI 명령 목록에 더한다. `doan check`는 바뀌지 않는다. 가이드와 CLI 출력이 바뀌므로 `/agent-eval`이 필요하다.
 
 ## 읽은 design preset
 
