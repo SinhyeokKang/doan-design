@@ -83,9 +83,10 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   // frame is still there. `phase`: sent, reloaded (that load came), resent.
   let pendingPick = null, pickRequest = 0;
   let text = "", dragging = false, copyAttempt = 0, rowTimer = 0, point = null;
-  // The dragging range's pointer (page px, converted on arrival since the board moves under it), boundary (canvas px)
-  // and press, for the edge pan (shell.js).
-  let edgePoint = null, rangeBounds = null, rangePress = null, areaKey = "";
+  // The dragging range's pointer (page px), boundary (canvas px) and press, for the edge pan (shell.js). A drag's first
+  // pointer report, which comes before the board can pan for it, fixes `screenOffset` (screen px less page px); later
+  // ones are placed from their screen point, since the canvas point is relative to where the board had put it then.
+  let edgePoint = null, screenOffset = null, rangeBounds = null, rangePress = null, areaKey = "";
   // Hand's text drag and cursor (shell.js): probes count for both; `handDrag` while the page drives a press, whose
   // dragging range is the person's although the canvas has no focus.
   let handProbe = 0, pressProbe = 0, atProbe = 0, handDrag = false, onPressHit = null, onAtHit = null;
@@ -132,7 +133,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     closeMenu(false);
     clearTip();
     nodes = []; selection = 0; text = ""; dragging = false; point = null; copyAttempt++;
-    edgePoint = null; rangeBounds = null; rangePress = null;
+    edgePoint = null; screenOffset = null; rangeBounds = null; rangePress = null;
     status.replaceChildren(); tree.replaceChildren(); body.replaceChildren();
     $("inspect-range").replaceChildren();
     if (!retain) nearest = null;
@@ -367,7 +368,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     else if (event.key !== "Tab") return;
     event.preventDefault(); event.stopPropagation();
   });
-  const endDrag = () => { dragging = false; point = null; edgePoint = null; rangeBounds = null; rangePress = null; };
+  const endDrag = () => { dragging = false; point = null; edgePoint = null; screenOffset = null; rangeBounds = null; rangePress = null; };
   // The board's box in the canvas's viewport, its last px included as clampToArea's, which cuts every text drag point
   // (inspectSelection.js extend).
   function syncArea() {
@@ -450,8 +451,14 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
         }
         done?.(message.hit);
       } else if (message.type === "inspect-pointer") {
-        const box = canvas.getBoundingClientRect();
-        edgePoint = { x: box.left + message.x * scale, y: box.top + message.y * scale };
+        if (screenOffset === null) {
+          // The page's screen origin sits on the device pixel grid, but a screen point is rounded to it: off the grid,
+          // the offset would put a pointer on the board's last px half a pixel inside.
+          const box = canvas.getBoundingClientRect(), grid = devicePixelRatio || 1;
+          const snap = value => Math.round(value * grid) / grid;
+          screenOffset = { x: snap(message.sx - (box.left + message.x * scale)), y: snap(message.sy - (box.top + message.y * scale)) };
+        }
+        edgePoint = { x: message.sx - screenOffset.x, y: message.sy - screenOffset.y };
       } else if (message.type === "inspect-press") {
         closeMenu(false);
         if (drawerPopup.isOpen()) drawerPopup.hide("none");
@@ -462,7 +469,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
         dragging = message.dragging; text = message.text;
         rangeBounds = dragging ? message.bounds ?? null : null;
         rangePress = dragging ? message.press ?? null : null;
-        if (!dragging) edgePoint = null;
+        if (!dragging) { edgePoint = null; screenOffset = null; }
         else startEdgePan();
         if (dragging && !document.getSelection()?.isCollapsed) document.getSelection()?.removeAllRanges();
         $("inspect-range").replaceChildren(...message.rects.map(box => { const el = element("i", "text-rect"); setBox(el, box); return el; }));

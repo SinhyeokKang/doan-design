@@ -1899,13 +1899,13 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
   // browser's capture does), so once the canvas has reported a real move, the report it would send for the edge stands in
   // for that move, with the next sequence number the page expects.
   const selectToEdge = async (frame: Frame) => {
-    type Last = Window & { last?: { epoch: number; seq: number }; pointer?: { x: number; y: number } };
+    type Last = Window & { last?: { epoch: number; seq: number }; pointer?: { x: number; y: number; sx: number; sy: number } };
     await frame.evaluate(() => {
       const canvas = document.getElementById("canvas") as HTMLIFrameElement;
       addEventListener("message", event => {
         if (event.source !== canvas.contentWindow || !Number.isSafeInteger(event.data?.seq)) return;
         (window as Last).last = { epoch: event.data.epoch, seq: event.data.seq };
-        if (event.data.type === "inspect-pointer") (window as Last).pointer = { x: event.data.x, y: event.data.y };
+        if (event.data.type === "inspect-pointer") (window as Last).pointer = { x: event.data.x, y: event.data.y, sx: event.data.sx, sy: event.data.sy };
       });
     });
     const span = frame.frameLocator("#canvas").locator("span");
@@ -1925,8 +1925,10 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     }).toBe(true);
     const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
     const last = (await frame.evaluate(() => (window as Last).last))!;
+    const real = (await frame.evaluate(() => (window as Last).pointer))!;
+    // 29 px further right, on the screen as in the canvas (at 100 %).
     await canvasFrame.evaluate(message => { parent.postMessage(message, "*"); },
-      { type: "inspect-pointer", epoch: last.epoch, seq: last.seq + 1, x: area.right - 1 - iframe.x, y: y - iframe.y });
+      { type: "inspect-pointer", epoch: last.epoch, seq: last.seq + 1, x: real.x + 29, y: real.y, sx: real.sx + 29, sy: real.sy });
     return { area, mouse };
   };
 
@@ -5831,12 +5833,14 @@ describe("inspector message boundary", () => {
   });
 
   // A forged pointer can only move the board, as a forged wheel already can; the shape is still checked.
-  test("a text drag's pointer carries two finite numbers and counts only from a focused canvas", () => {
-    const pointer = { type: "inspect-pointer", epoch: 3, seq: 2, x: 12.5, y: -40 };
+  test("a text drag's pointer carries four finite numbers and counts only from a focused canvas", () => {
+    const pointer = { type: "inspect-pointer", epoch: 3, seq: 2, x: 12.5, y: -40, sx: 900.5, sy: 120 };
     expect(parse(pointer)).toEqual(pointer);
     expect(parse({ ...pointer, rects: [], extra: 1 })).toEqual(pointer);
     expect(parse(pointer, sender, "null", false)).toBeNull();
-    for (const bad of [{ x: "1" }, { x: Number.NaN }, { y: Number.POSITIVE_INFINITY }, { y: undefined }, { x: null }]) expect(parse({ ...pointer, ...bad }), JSON.stringify(bad)).toBeNull();
+    for (const bad of [{ x: "1" }, { x: Number.NaN }, { y: Number.POSITIVE_INFINITY }, { y: undefined }, { x: null }, { sx: undefined }, { sy: "2" }]) {
+      expect(parse({ ...pointer, ...bad }), JSON.stringify(bad)).toBeNull();
+    }
   });
 
   test("a range may carry its boundary's rect, copied as a fresh object; a malformed one drops the range", () => {

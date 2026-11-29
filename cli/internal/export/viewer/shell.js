@@ -684,6 +684,14 @@ function startEdgePan() {
   edgeFrame = requestAnimationFrame((time) => edgeTick(run, time));
 }
 
+// Select's pointer comes from a screen point rounded to the device pixel grid, so one device pixel short of the
+// board's first or last px still touches that edge.
+function onEdge(pointer, area) {
+  const slack = 1 / (devicePixelRatio || 1);
+  const snap = (at, start, end) => (at >= start + 1 && at < start + 1 + slack ? start : at < end - 1 && at >= end - 1 - slack ? end - 1 : at);
+  return { x: snap(pointer.x, area.left, area.right), y: snap(pointer.y, area.top, area.bottom) };
+}
+
 // Every end is checked here, once a tick (POSTMORTEM 2026-11-26).
 function edgeTick(run, time) {
   if (run !== edgeRun) return;
@@ -698,8 +706,8 @@ function edgeTick(run, time) {
     return;
   }
   edgeFrame = requestAnimationFrame((next) => edgeTick(run, next));
-  const pointer = hand === null ? text.pointer : { x: hand.x, y: hand.y };
   const area = boardEdges();
+  const pointer = hand === null ? (text.pointer && onEdge(text.pointer, area)) : { x: hand.x, y: hand.y };
   const frame = inspector.boundsOnPage();
   const step = viewerApp.stepToFrame(viewerApp.edgePanStep(viewerApp.edgePanVelocity(pointer, area, frame), edgeTime === null ? 0 : time - edgeTime), area, frame);
   edgeTime = time;
