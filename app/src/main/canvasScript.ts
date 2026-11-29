@@ -1552,10 +1552,12 @@ export function canvasScript(lib: CanvasLib): void {
   addEventListener("blur", () => { endTextDrag(true, null); });
   // A right (or Ctrl) press tells a pointer's contextmenu from a keyboard's, which a canvas field focused by an ⌥-click
   // may get; only a pointer's targets a node.
-  let contextPress = false;
-  addEventListener("pointerdown", (event: PointerEvent) => { if (event.isTrusted) contextPress = event.button === 2 || (event.button === 0 && event.ctrlKey); }, { capture: true });
-  addEventListener("pointercancel", () => { contextPress = false; }, { capture: true });
-  addEventListener("blur", () => { contextPress = false; });
+  let contextPress: "right" | "ctrl" | null = null;
+  addEventListener("pointerdown", (event: PointerEvent) => {
+    if (event.isTrusted) contextPress = event.button === 2 ? "right" : event.button === 0 && event.ctrlKey ? "ctrl" : null;
+  }, { capture: true });
+  addEventListener("pointercancel", () => { contextPress = null; }, { capture: true });
+  addEventListener("blur", () => { contextPress = null; });
   // The board menu: the app opens it at the OS cursor once the selection this right-click (or Ctrl-click) leaves has
   // applied, so `context` names that selection's seq and this document. A held primary drag owns the event, ⌥ included;
   // otherwise ⌥ passes through as an ⌥-click does. Nothing while a pick runs or a reload's anchor is still being found.
@@ -1564,9 +1566,10 @@ export function canvasScript(lib: CanvasLib): void {
     (event: MouseEvent) => {
       if (!event.isTrusted) return;
       const pointer = contextPress;
-      contextPress = false;
-      const held = textDrag !== null || (event.buttons & 1) !== 0 || spaceHeld;
-      if (!held && (!pointer || (event.altKey && picking === null))) return;
+      contextPress = null;
+      // macOS fires a Ctrl-click's contextmenu with its own primary press still down; that press holds no drag.
+      const held = textDrag !== null || ((event.buttons & 1) !== 0 && pointer !== "ctrl") || spaceHeld;
+      if (!held && (pointer === null || (event.altKey && picking === null))) return;
       event.preventDefault();
       event.stopPropagation();
       if (held || picking !== null || pending !== null) return;
