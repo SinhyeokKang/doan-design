@@ -4,7 +4,7 @@ import type { CanvasRow, FolderEntry } from "../main/view";
 import { canvasChipTarget, type CanvasChipComposer } from "./canvasChip";
 import {
   beginCanvasDrag, CANVAS_DRAG_TYPE, canvasDragging, canvasDragOf, canvasDropDecision, chipComposer, endCanvasDrag, onCanvasChips, registerChipComposer,
-  type CanvasDrag, type ChipComposer,
+  type CanvasRowDrag, type ChipComposer,
 } from "./canvasChipDrag";
 
 // A DataTransfer as Chromium shows it during dragover: the types only, getData empty.
@@ -28,8 +28,8 @@ const entries: FolderEntry[] = [
   { path: WEB, kind: "list", servedRev: 0, canvases: [checkout] },
   { path: SHOP, kind: "list", servedRev: 0, canvases: [] },
 ];
-const drag = (root = WEB): CanvasDrag => ({ root, path: checkout.path, id: "checkout", judge: composer => canvasChipTarget({ root, canvas: checkout, entries }, "canvas", composer) });
-const composer = (root: string, reason: string | null = null): ChipComposer => ({ root, canTake: () => reason, insert: vi.fn(() => "inserted" as const), focus: vi.fn() });
+const drag = (root = WEB): CanvasRowDrag => ({ root, path: checkout.path, id: "checkout", judge: composer => canvasChipTarget({ root, canvas: checkout, entries }, "canvas", composer) });
+const composer = (root: string, reason: string | null = null, canvas: string | null = null): ChipComposer => ({ root, canvas, canTake: () => reason, insert: vi.fn(() => "inserted" as const), focus: vi.fn() });
 
 afterEach(() => endCanvasDrag());
 
@@ -149,5 +149,45 @@ describe("composer registration", () => {
   it("judges a drag against the composer it is asked for", () => {
     const into: CanvasChipComposer = { root: SHOP, canTake: () => null };
     expect(drag().judge(into)).toBe("Only canvases in checkout-app can go in this message.");
+  });
+});
+
+// A board frame label dragged toward the composer: the frame chip goes only into its own canvas's conversation panel.
+describe("a frame label drag", () => {
+  const FRAME: Anchor = { frame: { id: "plans", title: "Plans" } };
+  const frameDrag = (path = checkout.path) => ({ root: WEB, path, frame: FRAME });
+  const over = () => asTransfer(transfer([CANVAS_DRAG_TYPE]));
+
+  it("puts only Doan's marker on the transfer: no root, path, id or title", () => {
+    const data = transfer();
+    beginCanvasDrag(frameDrag(), asTransfer(data));
+    expect(data.types).toEqual([CANVAS_DRAG_TYPE]);
+    expect(data.effectAllowed).toBe("copy");
+    for (const secret of [WEB, checkout.path, "plans", "Plans"]) expect(JSON.stringify([...data.values])).not.toContain(secret);
+  });
+
+  it("gives the frame chip to its canvas's conversation panel composer", () => {
+    beginCanvasDrag(frameDrag(), asTransfer(transfer()));
+    expect(canvasDropDecision(over(), composer(WEB, null, checkout.path), "canvas")).toEqual({ anchor: FRAME });
+  });
+
+  it("refuses without a line another canvas's composer, another root's, the Overview's, Home's and no composer", () => {
+    beginCanvasDrag(frameDrag(), asTransfer(transfer()));
+    expect(canvasDropDecision(over(), composer(WEB, null, ".doan/canvases/other.html"), "canvas")).toEqual({ refused: null });
+    expect(canvasDropDecision(over(), composer(SHOP, null, checkout.path), "canvas")).toEqual({ refused: null });
+    expect(canvasDropDecision(over(), composer(WEB, null, null), "overview")).toEqual({ refused: null });
+    expect(canvasDropDecision(over(), composer(WEB, null, null), "home")).toEqual({ refused: null });
+    expect(canvasDropDecision(over(), null, "canvas")).toEqual({ refused: null });
+  });
+
+  it("gives the composer's own reason in its canvas: an IME, read-only, a pick, a send, the place limit", () => {
+    beginCanvasDrag(frameDrag(), asTransfer(transfer()));
+    expect(canvasDropDecision(over(), composer(WEB, "Finish typing first.", checkout.path), "canvas")).toEqual({ refused: "Finish typing first." });
+  });
+
+  it("leaves the sidebar row drag judged as before", () => {
+    beginCanvasDrag(drag(), asTransfer(transfer()));
+    expect(canvasDropDecision(over(), composer(WEB), "canvas")).toEqual({ anchor: { canvas: { path: checkout.path, id: "checkout" } } });
+    expect(canvasDropDecision(over(), composer(WEB), "overview")).toEqual({ anchor: { canvas: { path: checkout.path, id: "checkout" } } });
   });
 });

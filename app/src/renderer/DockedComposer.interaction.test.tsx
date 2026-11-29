@@ -1646,4 +1646,89 @@ describe("a canvas row dragged onto the composer", () => {
       expect(store.current.get("conversation:a")?.segments, String(composing)).toEqual(composing ? segments : [{ kind: "text", text: "Follow " }, { kind: "chip", anchor: { canvas: { path: moved.path, id: "checkout" } } }]);
     }
   });
+
+  // A board frame label dragged in (CanvasController): only this canvas's conversation panel takes its chip, with the
+  // same drop place and reason line as a canvas row.
+  const FRAME = { frame: { id: "plans", title: "Plans" } };
+  const FRAME_CHIPS = { ...CHIPS, canvas: checkout.path };
+  const startFrame = (path = checkout.path) => beginCanvasDrag({ root: WEB, path, frame: FRAME }, { setData: () => {}, setDragImage: () => {}, effectAllowed: "" } as unknown as DataTransfer);
+
+  test("a frame label dropped on its canvas's composer goes in at the caret, focused, with no reason line", () => {
+    const { draw, render } = setup({ canvasChips: FRAME_CHIPS }, [["conversation:a", draft("Make the cart look like")]]);
+    startFrame();
+    draw();
+    const field = handle();
+    hooks.refs[2]!.current = field;
+    const over = dragEvent(outside);
+    fire(draw(), "onDragEnter", over);
+    fire(draw(), "onDragOver", over);
+    expect(over.preventDefault).toHaveBeenCalled();
+    expect(over.dataTransfer.dropEffect).toBe("copy");
+    expect(reasonLine(render())).toBeUndefined();
+    expect((input(render()).chipDrag as (data: unknown) => unknown)({ types: [CANVAS_DRAG_TYPE] })).toEqual(FRAME);
+    const drop = dragEvent(outside);
+    fire(draw(), "onDrop", drop);
+    expect(drop.preventDefault).toHaveBeenCalled();
+    expect(field.insertChip).toHaveBeenCalledWith(FRAME);
+    expect(field.focus).toHaveBeenCalled();
+  });
+
+  test("a frame label is refused with the composer's reason line: an IME, read-only, a pick, the place limit, a send", () => {
+    const unlisted = "This canvas isn’t listed in doan-web, so its conversation can’t continue.";
+    const full = Array.from({ length: 32 }, (_, i) => ({ kind: "chip" as const, anchor: { frame: { id: `f${i}` } } }));
+    const cases: [string, Partial<DockedComposerProps>, DockedDraft, boolean, string][] = [
+      ["IME", {}, draft("Make the cart look like"), true, CANVAS_CHIP_COMPOSING],
+      ["read-only", { unavailable: unlisted, locked: true }, draft("Make the cart look like"), false, unlisted],
+      ["pick", { pick: { pressed: true, enabled: true, reason: null, onToggle: () => {} } }, draft("Make the cart look like"), false, CANVAS_CHIP_PICKING],
+      ["limit", {}, { ...EMPTY_DRAFT, segments: full, shape: "box" }, false, ANCHOR_LIMIT_TEXT],
+    ];
+    for (const [name, patch, initial, composing, reason] of cases) {
+      hooks.states = []; hooks.refs = [];
+      const { draw, render } = setup({ canvasChips: FRAME_CHIPS, ...patch }, [["conversation:a", initial]]);
+      startFrame();
+      draw();
+      const field = handle(composing);
+      hooks.refs[2]!.current = field;
+      const over = dragEvent(outside);
+      fire(draw(), "onDragEnter", over);
+      fire(draw(), "onDragOver", over);
+      expect(over.dataTransfer.dropEffect, name).toBe("none");
+      expect(lineText(render()), name).toBe(reason);
+      fire(draw(), "onDrop", dragEvent(outside));
+      expect(field.insertChip, name).not.toHaveBeenCalled();
+      endCanvasDrag();
+    }
+    hooks.states = []; hooks.refs = [];
+    const sending = setup({ canvasChips: FRAME_CHIPS, onSend: vi.fn(() => new Promise<DockedOutcome>(() => {})) }, [["conversation:a", draft("Make the cart look like")]]);
+    sending.render();
+    const box = handle();
+    hooks.refs[2]!.current = box;
+    (field(sending.render()).onKeyDown as (event: unknown) => void)(enter());
+    startFrame();
+    const over = dragEvent(outside);
+    fire(sending.draw(), "onDragEnter", over);
+    fire(sending.draw(), "onDragOver", over);
+    expect(lineText(sending.render())).toBe(CANVAS_CHIP_SENDING);
+    fire(sending.draw(), "onDrop", dragEvent(outside));
+    expect(box.insertChip).not.toHaveBeenCalled();
+  });
+
+  test("another canvas's composer and a composer that writes no canvas refuse a frame label without a line", () => {
+    for (const chips of [{ ...CHIPS, canvas: ".doan/canvases/other.html" }, CHIPS, { ...CHIPS, place: "overview" as const }]) {
+      hooks.states = []; hooks.refs = [];
+      const { draw, render } = setup({ canvasChips: chips }, [["conversation:a", draft("Make the cart look like")]]);
+      startFrame();
+      draw();
+      const field = handle();
+      hooks.refs[2]!.current = field;
+      const over = dragEvent(outside);
+      fire(draw(), "onDragEnter", over);
+      fire(draw(), "onDragOver", over);
+      expect(over.dataTransfer.dropEffect).toBe("none");
+      expect(lineText(render())).toBeNull();
+      fire(draw(), "onDrop", dragEvent(outside));
+      expect(field.insertChip).not.toHaveBeenCalled();
+      endCanvasDrag();
+    }
+  });
 });
