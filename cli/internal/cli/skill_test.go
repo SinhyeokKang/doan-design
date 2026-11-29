@@ -834,6 +834,8 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		// Without an order the command reads; an agent asked only for the current order must not set one.
 		"Omit order to read.",
 		"`{order, own}`",
+		// own is this folder's explicit setting; an agent read it as "applies only here" and as "subfolders have none" (U-052).
+		"Returns `{order, own}`; `own` false: inherited from the nearest ancestor or default. Subfolders inherit unless set, so read each.",
 		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
 		"Needs Doan running. Never starts it. Follow `nextSteps`",
 		"(`folder_not_found`, exit 2; `not_ready`)",
