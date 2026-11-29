@@ -976,7 +976,7 @@ export class CanvasController {
     if (this.frame === null) return;
     const message = acceptCanvasMessage(event, this.frame.contentWindow);
     if (message === null) return;
-    if (message.type === "wheel") { this.wheel(message, boardToScreen(this.view, message)); return; }
+    if (message.type === "wheel") { this.wheelAt(message, boardToScreen(this.view, message), "text-point"); return; }
     if (message.type === "layout") { this.onLayout(message); return; }
     if (message.type === "anchors") { this.onAnchors(message); return; }
     if (message.type === "picked") { this.receivePicked(message); return; }
@@ -2053,7 +2053,11 @@ export class CanvasController {
     this.wheel({ dx: event.deltaX, dy: event.deltaY, ctrl: event.ctrlKey, meta: event.metaKey, deltaMode: event.deltaMode }, { x: event.clientX - rect.left, y: event.clientY - rect.top });
   };
 
-  wheel(input: WheelInput, point: Point): void {
+  // `point` is on the screen, so a drag's end goes as a board (iframe viewport) point.
+  wheel(input: WheelInput, point: Point): void { this.wheelAt(input, point, "text-edge"); }
+
+  // The canvas's own wheel gives a document point, and its end goes back as one (text-point): ARCHITECTURE §3.
+  private wheelAt(input: WheelInput, point: Point, end: "text-point" | "text-edge"): void {
     // The element under the cursor changes without a pointermove. An Option measurement keeps its target, a board rect
     // that applyView redraws where the board moved it.
     if (!this.altHeld) this.hoverRect = null;
@@ -2062,7 +2066,9 @@ export class CanvasController {
     this.applyView();
     // The canvas never hears the board moving under a resting pointer, so the drag's end follows the board point now
     // under it.
-    if (this.textDragging) { const at = screenToBoard(this.view, point); this.post({ type: "text-point", epoch: this.textEpoch, x: at.x, y: at.y }); }
+    if (!this.textDragging) return;
+    const at = screenToBoard(this.view, point);
+    this.post(end === "text-point" ? { type: end, epoch: this.textEpoch, x: at.x, y: at.y } : this.textEdge(at));
   }
 
   // The view is relative to the area's top-left, so a sidebar fold or resize would carry the board along; taking the
@@ -2334,7 +2340,12 @@ export class CanvasController {
     // A board point from the screen is an iframe viewport point, not text-point's document point (ARCHITECTURE §3).
     const at = clampToArea(pointer, area);
     const board = screenToBoard(this.view, { x: at.x - area.left, y: at.y - area.top });
-    this.post({ type: "text-edge", epoch: this.textEpoch, x: board.x, y: board.y });
+    this.post(this.textEdge(board));
+  }
+
+  // Named by the press, so a late one cannot move the next drag's end.
+  private textEdge(at: Point): { type: "text-edge"; epoch: number; press?: number; x: number; y: number } {
+    return this.textPress === undefined ? { type: "text-edge", epoch: this.textEpoch, x: at.x, y: at.y } : { type: "text-edge", epoch: this.textEpoch, press: this.textPress, x: at.x, y: at.y };
   }
 
   private readEdgePointer(run: number): void {

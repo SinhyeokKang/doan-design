@@ -8278,10 +8278,12 @@ describe("text drag edge pan", () => {
       await selectDrag(h, { x: 900, y: 300 }, { bounds: { x, y: -100_000, width, height: 200_000 } });
       const viewChanged = vi.fn();
       h.controller.viewChanged = viewChanged;
+      // The setup's wheel pan sent its own end.
+      const edges = ofType(h, "text-edge").length;
       await h.frames(3);
       expect(view(h)).toEqual(at);
       expect(viewChanged).not.toHaveBeenCalled();
-      expect(ofType(h, "text-edge")).toEqual([]);
+      expect(ofType(h, "text-edge")).toHaveLength(edges);
     } finally { h.controller.dispose(); }
   });
 

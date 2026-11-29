@@ -1401,9 +1401,10 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-  // Hand's text drag: the app's drag layer takes every press, so the app asks here whether a press at a document point
-  // would start one (`text-at`, `text-press`), then drives it with `text-move` (the app's px) and `text-release`.
-  const handText = (x: number, y: number) => textAt(x - scrollX, y - scrollY, document.elementFromPoint(x - scrollX, y - scrollY));
+  // Hand's text drag: the app's drag layer takes every press, so the app asks here whether a press at a point would start
+  // one (`text-at`, `text-press`), then drives it with `text-move` (the app's px) and `text-release`. The app takes these
+  // points from the screen over the board, which draws the viewport, so they are viewport px.
+  const handText = (x: number, y: number) => textAt(x, y, document.elementFromPoint(x, y));
 
   const textCommand = (data: Record<string, unknown>) => {
     const { type, epoch, x, y, probe } = data;
@@ -1444,12 +1445,15 @@ export function canvasScript(lib: CanvasLib): void {
     if (type === "text-release") {
       const { press } = data;
       if (press !== undefined && (typeof press !== "number" || press !== textDrag?.press)) return;
-      if (textDrag !== null) endTextDrag(true, textDrag.remote && finite(x) && finite(y) ? { x: x - scrollX, y: y - scrollY } : null);
+      if (textDrag !== null) endTextDrag(true, textDrag.remote && finite(x) && finite(y) ? { x, y } : null);
       return;
     }
     if (!finite(x) || !finite(y)) return;
-    // The app's edge pan: the pointer's point over the board, which draws the viewport, so in viewport px.
+    // A point the app took from the screen (its edge pan, a wheel over its own layer): viewport px. A `press` other than
+    // the held one is a late edge step of an earlier drag.
     if (type === "text-edge") {
+      const { press } = data;
+      if (press !== undefined && press !== textDrag?.press) return;
       if (textDrag?.state === "drag") extendText(x, y);
       return;
     }
@@ -1461,11 +1465,11 @@ export function canvasScript(lib: CanvasLib): void {
       drag.state = lib.textDragState(was, drag.screen, { x: sx, y: sy }, TEXT_DRAG_PX);
       if (drag.state !== "drag") return;
       if (was !== "drag") postHover();
-      extendText(x - scrollX, y - scrollY);
+      extendText(x, y);
       return;
     }
-    // The board moved under a resting pointer (a wheel pan or pinch): the app sends where the pointer is now, in the
-    // canvas's document coordinates, as the wheel message gives them.
+    // The board moved under a resting pointer after this canvas's own wheel: the app sends where the pointer is now, in
+    // the canvas's document coordinates, as the wheel message gives them.
     if (textDrag?.state !== "drag") return;
     extendText(x - scrollX, y - scrollY);
   };
