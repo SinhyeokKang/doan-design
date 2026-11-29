@@ -1,1 +1,1 @@
-{"v": 9, "ok": false, "error": {"code": "busy", "message": "Doan is still loading a project. Try again shortly."}}
+{"v": 9, "ok": false, "error": {"code": "busy", "message": "A dialog is open in Doan. Close it, then try again."}}
