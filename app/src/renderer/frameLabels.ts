@@ -1,0 +1,93 @@
+// The board's frame labels. DOM-free: the exported viewer bundles this module too.
+import { playableFrames } from "../main/prototype/playability";
+import type { Anchor } from "../main/conversation/types";
+import type { CanvasChipComposer, CanvasChipScreen } from "./canvasChip";
+import { clip, type CanvasFrameRect } from "./canvasMessage";
+import { targetAnchor } from "./canvasPicker";
+import { frameLabel } from "./canvasTree";
+import type { SelectionView } from "./selection";
+import { boardRectToScreen, type Point, type Rect, type View } from "./viewport";
+
+// Screen px, the same at every zoom.
+export const LABEL_GAP = 6;
+export const LABEL_HEIGHT = 16;
+export const LABEL_MIN_WIDTH = 56;
+const DRAG_PX = 4;
+
+export interface FrameLabel {
+  // The frame's place in the layout's frames, which is also its drawer number less one.
+  index: number;
+  frame: CanvasFrameRect;
+  // The frame drawer's Play mark.
+  playable: boolean;
+}
+
+export function topFrames(frames: readonly CanvasFrameRect[]): FrameLabel[] {
+  const playable = playableFrames(frames);
+  const labels: FrameLabel[] = [];
+  frames.forEach((frame, index) => { if (frame.parent === undefined) labels.push({ index, frame, playable: playable[index]! }); });
+  return labels;
+}
+
+// The drawer row's words; the number comes first so an ellipsis at the end keeps it.
+export function labelText(label: FrameLabel): string {
+  const { number, name } = frameLabel(label.frame, label.index);
+  return `${number}. ${name}`;
+}
+
+// null: no label, the frame is narrower on screen than a label can be.
+export function labelPlacement(rect: Rect, view: View): { x: number; y: number; maxWidth: number } | null {
+  const screen = boardRectToScreen(view, rect);
+  if (screen.width < LABEL_MIN_WIDTH) return null;
+  return { x: screen.x, y: screen.y - LABEL_GAP - LABEL_HEIGHT, maxWidth: screen.width };
+}
+
+// A layout whose frames are all 0 × 0 has not been measured yet, so the last labels stay; one without frames has none.
+export function labelsMeasured(frames: readonly CanvasFrameRect[]): boolean {
+  return frames.length === 0 || frames.some(frame => frame.width > 0 || frame.height > 0);
+}
+
+// The chip the frame pick reply makes; a frame without an id makes none.
+function labelAnchor(label: FrameLabel): Anchor | null {
+  const { id, title } = label.frame;
+  return targetAnchor({ tag: "", path: [], frame: { id: clip(id).text, ...(title === undefined ? {} : { title: clip(title).text }) } });
+}
+
+// Select picks the frame by index and id together, so a shared or cut id still names its own frame.
+export function labelPress(label: FrameLabel, mode: "select" | "pick"): { kind: "pick-frame"; index: number; id: string } | { kind: "chip"; anchor: Anchor } | null {
+  if (mode === "select") return { kind: "pick-frame", index: label.index, id: label.frame.id };
+  const anchor = labelAnchor(label);
+  return anchor === null ? null : { kind: "chip", anchor };
+}
+
+export interface LabelInputs {
+  selection: SelectionView | null;
+  // The frame the pointer is on, from its label or from inside it.
+  hovered: number | null;
+  // Frames carrying the working-frame marker or a jump highlight.
+  marked: readonly number[];
+}
+
+export function labelState(label: FrameLabel, input: LabelInputs): { selected: boolean; hover: boolean; marked: boolean } {
+  const { selection } = input;
+  return {
+    selected: selection !== null && selection.element === undefined && selection.frameIndex === label.index && selection.frame?.id === label.frame.id,
+    hover: input.hovered === label.index,
+    marked: input.marked.includes(label.index),
+  };
+}
+
+export function labelDragging(from: Point, to: Point): boolean {
+  return Math.hypot(to.x - from.x, to.y - from.y) > DRAG_PX;
+}
+
+// canvas: the canvas path whose conversation the composer writes, null when it writes none (Overview, Home).
+export interface FrameChipComposer extends CanvasChipComposer { canvas: string | null }
+
+// A frame chip goes only into its own canvas's conversation panel. Elsewhere nothing takes it, so there is no reason
+// line; the composer's own state gives the canvas chip's reasons.
+export function frameDrop(drag: { root: string; path: string; anchor: Anchor | null }, screen: CanvasChipScreen, composer: FrameChipComposer | null): { take: Anchor } | { refused: string | null } {
+  if (drag.anchor === null || screen !== "canvas" || composer === null || composer.root !== drag.root || composer.canvas !== drag.path) return { refused: null };
+  const reason = composer.canTake(drag.anchor);
+  return reason === null ? { take: drag.anchor } : { refused: reason };
+}

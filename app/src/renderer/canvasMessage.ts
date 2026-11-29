@@ -196,7 +196,7 @@ function nonNegative(value: unknown): value is number {
   return finite(value) && value >= 0;
 }
 
-function clip(text: string): { text: string; cut: boolean } {
+export function clip(text: string): { text: string; cut: boolean } {
   if (text.length <= MAX_STRING) return { text, cut: false };
   let end = MAX_STRING;
   // Do not leave half of a surrogate pair at the cut.
