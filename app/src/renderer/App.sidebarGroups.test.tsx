@@ -85,7 +85,7 @@ function reset() {
   doan = {
     onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
-    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
@@ -372,4 +372,124 @@ test("a worktree whose first listing fails on a cold start keeps the project's f
   kept();
   folders([worktreeB(), a(2)]);
   kept();
+});
+
+// The Sort by menu and `doan sort` (canvas-sort): both save through the same choice.
+type SortMenu = { projects: Record<string, { sort?: Record<string, string> }>; sort(key: string, path: string, order: "name" | "edited"): void; cards: { key: string }[] };
+const sortMenu = () => sidebar() as unknown as SortMenu;
+const storedSort = (key: string) => (saved()?.shellProjects?.[key] as { sort?: unknown } | undefined)?.sort;
+const sortRequest = (request: Record<string, unknown>) => { listeners.sortRequest!({ id: "1", root: "/w/a", path: ".doan/ds", expires: Date.now() + 1000, ...request } as never); render(); };
+const sortAnswers = () => doan.answerSortRequest!.mock.calls.map(call => call[0] as unknown);
+
+test("choosing an order in a group or folder menu saves only what differs from what it inherits", async () => {
+  await start();
+  const key = sortMenu().cards[0]!.key;
+  sortMenu().sort(key, ".doan/ds", "name"); render();
+  expect(sortMenu().projects[key]?.sort).toEqual({ ".doan/ds": "name" });
+  expect(storedSort(key)).toEqual({ ".doan/ds": "name" });
+  // A folder choosing what its group already gives saves nothing of its own.
+  sortMenu().sort(key, ".doan/ds/inputs", "name"); render();
+  expect(sortMenu().projects[key]?.sort).toEqual({ ".doan/ds": "name" });
+  sortMenu().sort(key, ".doan/ds/inputs", "edited"); render();
+  expect(sortMenu().projects[key]?.sort).toEqual({ ".doan/ds": "name", ".doan/ds/inputs": "edited" });
+  sortMenu().sort(key, ".doan/ds", "edited"); sortMenu().sort(key, ".doan/ds/inputs", "edited"); render();
+  expect(sortMenu().projects[key]).not.toHaveProperty("sort");
+  expect(storedSort(key)).toBeUndefined();
+});
+
+test("an order chosen before ui-state was read survives the read for that key; the read's other keys come in", async () => {
+  render();
+  folders([{ path: "/w/a", kind: "list", servedRev: 0, canvases: [ds, screen] }]);
+  const key = sortMenu().cards[0]!.key;
+  sortMenu().sort(key, ".doan/ds", "name"); render();
+  readUiState({ screen: "home", expanded: {}, lastByRoot: {}, shellProjects: { [key]: { roots: ["/w/a"], expanded: true, sort: { ".doan/ds": "edited", ".doan/canvases": "name" } } } });
+  await Promise.resolve(); await Promise.resolve(); render();
+  expect(sortMenu().projects[key]?.sort).toEqual({ ".doan/ds": "name", ".doan/canvases": "name" });
+  expect(storedSort(key)).toEqual({ ".doan/ds": "name", ".doan/canvases": "name" });
+});
+
+test("a sort request applies the menu's choice, answers the order and whether the folder owns it, and a read changes nothing", async () => {
+  await start();
+  const key = sortMenu().cards[0]!.key;
+  sortRequest({ order: "name" });
+  expect(sortMenu().projects[key]?.sort).toEqual({ ".doan/ds": "name" });
+  expect(storedSort(key)).toEqual({ ".doan/ds": "name" });
+  sortRequest({ id: "2", path: ".doan/ds/inputs" });
+  sortRequest({ id: "3", path: ".doan/ds/inputs", order: "name" });
+  sortRequest({ id: "4", path: ".doan/ds/inputs", order: "edited" });
+  sortRequest({ id: "5", path: ".doan/ds/inputs" });
+  expect(sortAnswers()).toStrictEqual([
+    { id: "1", kind: "sorted", order: "name", own: true },
+    { id: "2", kind: "sorted", order: "name", own: false },
+    { id: "3", kind: "sorted", order: "name", own: false },
+    { id: "4", kind: "sorted", order: "edited", own: true },
+    { id: "5", kind: "sorted", order: "edited", own: true },
+  ]);
+  expect(sortMenu().projects[key]?.sort).toEqual({ ".doan/ds": "name", ".doan/ds/inputs": "edited" });
+  // It is a view setting: nothing moves, and no other window call is made.
+  expect(harness.controller!.openCanvas).not.toHaveBeenCalled();
+  expect(doan.showCanvas).not.toHaveBeenCalled();
+});
+
+test("a sort request for a worktree other than the shown one changes the project's orders", async () => {
+  render();
+  folders([worktreeA(), worktreeB()]);
+  readUiState({ screen: "home", expanded: {}, lastByRoot: {}, shellProjects: { "/w/a/.git": { roots: ["/w/a", "/w/b"], selectedRoot: "/w/a", expanded: true } } });
+  await Promise.resolve(); await Promise.resolve(); render();
+  sortRequest({ root: "/w/b", path: ".doan/ds/inputs", order: "name" });
+  expect(sortAnswers()).toStrictEqual([{ id: "1", kind: "sorted", order: "name", own: true }]);
+  expect(sortMenu().projects["/w/a/.git"]?.sort).toEqual({ ".doan/ds/inputs": "name" });
+  expect((sortMenu().projects["/w/a/.git"] as { selectedRoot?: string }).selectedRoot).toBe("/w/a");
+});
+
+test("before ui-state was read, a cancelled startup restore included, a sort request answers starting and changes nothing", async () => {
+  render();
+  folders([{ path: "/w/a", kind: "list", servedRev: 0, canvases: [ds, screen] }]);
+  const key = sortMenu().cards[0]!.key;
+  // A navigation cancels the startup restore; the read is still pending.
+  harness.setState!({ ...initialCanvasState(), open: { folder: "/w/a", canvas: screen.path, row: screen }, shown: screen.path }); render();
+  sortRequest({ order: "name" });
+  sortRequest({ id: "2" });
+  expect(sortAnswers()).toStrictEqual([{ id: "1", kind: "busy", reason: "starting" }, { id: "2", kind: "busy", reason: "starting" }]);
+  readUiState({ screen: "home", expanded: {}, lastByRoot: {}, shellProjects: { [key]: { roots: ["/w/a"], expanded: true, sort: { ".doan/canvases": "name" } } } });
+  await Promise.resolve(); await Promise.resolve(); render();
+  expect(sortMenu().projects[key]?.sort).toEqual({ ".doan/canvases": "name" });
+});
+
+test("an expired sort request changes nothing and is not answered", async () => {
+  await start();
+  const key = sortMenu().cards[0]!.key;
+  sortRequest({ order: "name", expires: Date.now() - 1 });
+  expect(sortMenu().projects[key]).not.toHaveProperty("sort");
+  expect(doan.answerSortRequest).not.toHaveBeenCalled();
+});
+
+test("a sort request while a dialog is open answers busy and leaves the dialog alone", async () => {
+  await start();
+  const key = sortMenu().cards[0]!.key;
+  const dialog = { dispatchEvent: vi.fn() };
+  const stubbed = document as unknown as { querySelectorAll(selector: string): unknown[] };
+  const before = stubbed.querySelectorAll;
+  stubbed.querySelectorAll = (selector: string) => selector === "dialog[open]" ? [dialog] : [];
+  try {
+    sortRequest({ order: "name" });
+  } finally { stubbed.querySelectorAll = before; }
+  expect(dialog.dispatchEvent).not.toHaveBeenCalled();
+  expect(sortAnswers()).toStrictEqual([{ id: "1", kind: "busy", reason: "dialog" }]);
+  expect(sortMenu().projects[key]).not.toHaveProperty("sort");
+});
+
+test("during first run a sort request answers busy and changes nothing", async () => {
+  doan.startOnboardingSession!.mockResolvedValue({ ok: true, result: { sessionId: "s", completed: false } });
+  await start();
+  for (let i = 0; i < 5; i++) { await Promise.resolve(); render(); }
+  sortRequest({ order: "name" });
+  expect(sortAnswers()).toStrictEqual([{ id: "1", kind: "busy", reason: "first_run" }]);
+  expect(Object.values((saved()?.shellProjects ?? {}) as Record<string, object>).some(project => "sort" in project)).toBe(false);
+});
+
+test("a sort request for a root the renderer's list does not have yet is left unanswered", async () => {
+  await start();
+  sortRequest({ root: "/w/z", order: "name" });
+  expect(doan.answerSortRequest).not.toHaveBeenCalled();
 });

@@ -449,7 +449,8 @@ function canvasMenuFixture(menu: Partial<CanvasMenu> = {}, extra: Record<string,
   render();
   const canvasRow = () => rendered.find(item => item["data-key"] === CANVAS_KEY)!;
   const button = () => rendered.find(item => item["aria-label"] === "a menu")!;
-  const canvasRoot = () => rendered.filter(item => typeof item.onOpenChange === "function")[1]!;
+  // Group heads have menus too, so the canvas row's is found by its button's name.
+  const canvasRoot = () => rendered.filter(item => typeof item.onOpenChange === "function").find(item => elements(item.children as ReactNode).some(child => child["aria-label"] === "a menu"))!;
   const items = () => rendered.filter(item => typeof item.onSelect === "function").slice(-2);
   const open = () => { (canvasRoot().onOpenChange as (open: boolean) => void)(true); render(); };
   return { props: all, canvasMenu, render, canvasRow, button, canvasRoot, items, open, rendered: () => rendered };
@@ -836,6 +837,16 @@ describe("the viewed canvas's conversation list", () => {
     return { setList(next: unknown) { list = next; }, list: () => list as never, shown: "c1", seen: new Set<string>(), now: Date.parse("2026-11-14T12:00:00.000Z"), folded: false, bare: new Map(), fold: vi.fn(), open: vi.fn(), remove: vi.fn(), ...patch };
   }
   const tree = (props: ReturnType<typeof conversations>, canvas = CHECKOUT) => groupsFixture(undefined, ["canvases/checkout", "canvases/pricing"], { canvas, conversations: props });
+
+  it("the Home row and conversation rows take no right-click, so nothing opens and the native default stays", () => {
+    const t = tree(conversations());
+    hooks.cursor = 0;
+    const home = elements(ShellSidebar({ ...t.props, canvas: CHECKOUT, conversations: conversations(), goHome: vi.fn() } as never)).find(item => item.className === "shell-home-row row")!;
+    expect(home.onContextMenu).toBeUndefined();
+    expect(t.row("Title c1").onContextMenu).toBeUndefined();
+    // The rows that have a menu button take it.
+    for (const name of ["demo", "Design system", "Canvases", "checkout"]) expect(typeof t.row(name).onContextMenu, name).toBe("function");
+  });
 
   it("puts the conversation rows after their canvas row in the keyboard order", () => {
     const t = tree(conversations());
@@ -1366,3 +1377,4 @@ describe("folder rows", () => {
     expect(tree.moves.slice(-2)).toEqual([{ name: "checkout", focus: { preventScroll: true }, scroll: { block: "nearest" } }, { name: "Canvases", focus: { preventScroll: true }, scroll: { block: "nearest" } }]);
   });
 });
+

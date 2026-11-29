@@ -1,0 +1,238 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { Frame } from "playwright";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { build, type Rolldown } from "vite";
+import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
+
+// The sidebar's row menus in Chromium with styles.css: right-click and Ctrl-click on the rows that have a menu button,
+// the Sort by menu of group heads and folder rows, focus after a sort, and the button's place over the status slot.
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const css = [readFileSync(here("./tokens.css"), "utf8"), readFileSync(here("./ds/controls.css"), "utf8"), readFileSync(here("./ds/surfaces.css"), "utf8"), readFileSync(here("./styles.css"), "utf8")].join("\n");
+
+let dom: ElectronDom;
+let script: string;
+
+beforeAll(async () => {
+  const entry = fileURLToPath(new URL("./sidebar-menus-probe.tsx", import.meta.url));
+  const result = await build({ configFile: false, logLevel: "silent", define: { __DOAN_BUILD_YEAR__: JSON.stringify(new Date().getFullYear()), "process.env.NODE_ENV": JSON.stringify("development") }, plugins: [{
+    name: "sidebar-menus-probe",
+    resolveId(id) { if (id === entry) return entry; },
+    load(id) {
+      if (id !== entry) return;
+      return `
+        import { useState } from "react";
+        import { createRoot } from "react-dom/client";
+        import { ShellSidebar } from "./ShellSidebar";
+        import { TooltipProvider } from "./components/ui/tooltip";
+        import { chooseOrder } from "./canvasOrder";
+        const row = (path, mtimeMs) => ({ path, url: "u-" + path, id: path, mtimeMs });
+        // Last edited: inputs (its z-select is newest), b-color, a-type; inside inputs z-select, a-button.
+        window.CANVASES = [row(".doan/ds/b-color.html", 30), row(".doan/ds/a-type.html", 10), row(".doan/ds/inputs/z-select.html", 50), row(".doan/ds/inputs/a-button.html", 20)];
+        const count = name => { document.body.dataset[name] = String(Number(document.body.dataset[name] ?? 0) + 1); };
+        function Probe() {
+          const [state, setState] = useState({ canvases: window.CANVASES, sort: undefined, locked: false, folders: [".doan/ds/inputs"], groups: undefined, slots: undefined, height: 640 });
+          window.set = patch => setState(previous => ({ ...previous, ...patch }));
+          const card = { key: "p", name: "demo", rows: [{ path: "/w/a", kind: "list", servedRev: 0, canvases: state.canvases }] };
+          const project = { roots: ["/w/a"], selectedRoot: "/w/a", expanded: true, folders: state.folders, ...(state.groups ? { groups: state.groups } : {}), ...(state.sort ? { sort: state.sort } : {}) };
+          return <TooltipProvider><div style={{ display: "grid", width: 220, height: state.height }}>
+            <ShellSidebar cards={[card]} projects={{ p: project }} loaded="/w/a" canvas=".doan/ds/inputs/a-button.html" homeDirectory={null}
+              search={() => {}} toggle={() => count("toggled")} disclose={() => {}} toggleGroup={() => count("groupToggled")} setFolders={() => count("foldersSet")}
+              worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
+              canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, trash: () => {} }} goHome={() => count("home")}
+              slots={state.slots} locked={state.locked} lockReason={state.locked ? "Settings is in the middle of a change." : null}
+              sort={(key, path, order) => { document.body.dataset.sorted = key + " " + path + " " + order; setState(previous => ({ ...previous, sort: chooseOrder(previous.sort, path, order) })); }} />
+          </div></TooltipProvider>;
+        }
+        createRoot(document.querySelector("main")).render(<Probe />);
+      `;
+    },
+  }], build: { write: false, lib: { entry, formats: ["iife"], name: "Probe" } } });
+  script = ((Array.isArray(result) ? result[0] : result) as Rolldown.RolldownOutput).output[0].code;
+  dom = await launchElectronDom();
+}, 60_000);
+afterAll(async () => { await dom?.close(); }, 30_000);
+
+type Patch = Record<string, unknown>;
+async function probe(patch: Patch = {}): Promise<Frame> {
+  const frame = await dom.load(`<!doctype html><meta charset="utf-8"><style>${css} body { margin: 0; }</style><main></main>`);
+  frame.page().setDefaultTimeout(4_000);
+  await frame.addScriptTag({ content: script });
+  await frame.getByRole("treeitem", { name: "demo" }).waitFor();
+  if (Object.keys(patch).length) await set(frame, patch);
+  return frame;
+}
+const set = (frame: Frame, patch: Patch) => frame.evaluate(patch => (window as unknown as { set(patch: Patch): void }).set(patch), patch);
+const treeitem = (frame: Frame, name: string) => frame.getByRole("treeitem", { name, exact: true });
+const visibleRows = (frame: Frame) => frame.evaluate(() => [...document.querySelectorAll('[role="treeitem"]')].map(row => row.getAttribute("aria-label")));
+const focusedLabel = (frame: Frame) => frame.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName);
+const box = (frame: Frame, selector: string) => frame.locator(selector).evaluate(node => { const r = node.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; });
+// A right-click event as the engine sends it, so its default can be read back.
+const contextDefaultPrevented = (frame: Frame, name: string) => frame.evaluate(name => {
+  const row = [...document.querySelectorAll('[role="treeitem"], .shell-home-row')].find(item => (item.getAttribute("aria-label") ?? item.textContent) === name)!;
+  const r = row.getBoundingClientRect();
+  return !row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10, button: 2 }));
+}, name);
+const radios = (frame: Frame) => frame.getByRole("menuitemradio").evaluateAll(items => items.map(item => [item.textContent, item.getAttribute("aria-checked")]));
+
+test("group heads, the empty group's head included, and folder rows have a Sort by menu that checks the order in effect", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  for (const name of ["Design system menu", "Canvases menu", "inputs menu"]) expect(await frame.getByRole("button", { name, exact: true }).count(), name).toBe(1);
+  await treeitem(frame, "Design system").hover();
+  await frame.getByRole("button", { name: "Design system menu" }).click();
+  const menu = frame.getByRole("menu", { name: "Design system menu" });
+  await menu.waitFor();
+  expect(await menu.getByRole("group", { name: "Sort by" }).count()).toBe(1);
+  expect(await radios(frame)).toEqual([["Last edited", "true"], ["Name", "false"]]);
+  await frame.getByRole("menuitemradio", { name: "Name" }).click();
+  await menu.waitFor({ state: "hidden" });
+  expect(await frame.locator("body").getAttribute("data-sorted")).toBe("p .doan/ds name");
+  // Under Name the group lists its folder and canvases by name.
+  expect(await visibleRows(frame)).toEqual(["demo", "Design system", "a-type", "b-color", "inputs", "z-select", "a-button", "Canvases"]);
+  // inputs has no order of its own, so its menu checks the inherited Name, unmarked.
+  await treeitem(frame, "inputs").hover();
+  await frame.getByRole("button", { name: "inputs menu" }).click();
+  await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
+  expect(await radios(frame)).toEqual([["Last edited", "false"], ["Name", "true"]]);
+});
+
+test.each([
+  ["demo", "demo menu"], ["a-type", "a-type menu"], ["Design system", "Design system menu"], ["inputs", "inputs menu"],
+])("right-clicking the %s row opens its own menu at the pointer and focus returns to its button on close", { timeout: 60_000 }, async (row, menuName) => {
+  const frame = await probe();
+  expect(await contextDefaultPrevented(frame, row)).toBe(true);
+  await frame.page().keyboard.press("Escape");
+  const target = treeitem(frame, row), at = await target.boundingBox();
+  await target.click({ button: "right", position: { x: 24, y: 12 } });
+  const menu = frame.getByRole("menu", { name: menuName });
+  await menu.waitFor();
+  const placed = await box(frame, '[role="menu"]');
+  expect(Math.abs(placed.x - Math.round(at!.x + 24))).toBeLessThanOrEqual(1);
+  expect(Math.abs(placed.y - Math.round(at!.y + 12))).toBeLessThanOrEqual(1);
+  // The row's button reads open while the menu shows, as when the button opened it.
+  expect(await frame.getByRole("button", { name: menuName }).getAttribute("aria-expanded")).toBe("true");
+  await frame.page().keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  await expect.poll(() => focusedLabel(frame)).toBe(menuName);
+});
+
+test("a right-click or Ctrl-click on a row never acts as its press: no canvas opens, no group or folder toggles", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  for (const row of ["a-type", "Design system", "inputs", "demo"]) {
+    await treeitem(frame, row).click({ button: "right", position: { x: 24, y: 12 } });
+    await frame.page().keyboard.press("Escape");
+    await treeitem(frame, row).click({ modifiers: ["Control"], position: { x: 24, y: 12 } });
+    await frame.page().keyboard.press("Escape");
+  }
+  const body = frame.locator("body");
+  expect([await body.getAttribute("data-opened"), await body.getAttribute("data-group-toggled"), await body.getAttribute("data-folders-set"), await body.getAttribute("data-toggled")]).toEqual([null, null, null, null]);
+});
+
+test("the Home row has no menu: a right-click opens nothing and keeps its native default", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  expect(await contextDefaultPrevented(frame, "Home")).toBe(false);
+  await frame.locator(".shell-home-row").click({ button: "right" });
+  expect(await frame.getByRole("menu").count()).toBe(0);
+});
+
+test("while the page is locked a right-click opens what the row's button would: the project menu, and no canvas, group or folder menu", { timeout: 60_000 }, async () => {
+  const frame = await probe({ locked: true });
+  for (const row of ["a-type", "Design system", "inputs"]) {
+    await treeitem(frame, row).click({ button: "right", position: { x: 24, y: 12 } });
+    expect(await frame.getByRole("menu").count(), row).toBe(0);
+    expect(await frame.getByRole("button", { name: `${row} menu` }).getAttribute("aria-disabled"), row).toBe("true");
+  }
+  await treeitem(frame, "demo").click({ button: "right", position: { x: 24, y: 12 } });
+  await frame.getByRole("menu", { name: "demo menu" }).waitFor();
+});
+
+test("Tab moves from a group head to its menu button, Enter and Space open it, Esc closes it back onto the button", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  const head = treeitem(frame, "Design system"), button = frame.getByRole("button", { name: "Design system menu" });
+  await head.focus();
+  await frame.page().keyboard.press("Tab");
+  await expect.poll(() => focusedLabel(frame)).toBe("Design system menu");
+  // Keyboard focus on the button shows it in the row.
+  expect(await button.evaluate(node => getComputedStyle(node).clipPath)).toBe("none");
+  for (const key of ["Enter", " "]) {
+    await frame.page().keyboard.press(key);
+    await frame.getByRole("menu", { name: "Design system menu" }).waitFor();
+    await frame.page().keyboard.press("Escape");
+    await frame.getByRole("menu").waitFor({ state: "hidden" });
+    await expect.poll(() => focusedLabel(frame)).toBe("Design system menu");
+  }
+  expect(await frame.locator("body").getAttribute("data-group-toggled")).toBeNull();
+});
+
+test("while locked the head's button stays in the focus order but opens nothing", { timeout: 60_000 }, async () => {
+  const frame = await probe({ locked: true });
+  await treeitem(frame, "inputs").focus();
+  await frame.page().keyboard.press("Tab");
+  await expect.poll(() => focusedLabel(frame)).toBe("inputs menu");
+  await frame.page().keyboard.press("Enter");
+  await frame.page().keyboard.press(" ");
+  expect(await frame.getByRole("menu").count()).toBe(0);
+});
+
+test("at rest the button is hidden visually only; shown, it takes the closed head's count and status mark places, which stay named", { timeout: 60_000 }, async () => {
+  const frame = await probe({ groups: { ds: false } });
+  // Slots are a Map, set from inside the page.
+  await frame.evaluate(() => (window as unknown as { set(patch: Record<string, unknown>): void }).set({ slots: new Map([["/w/a\n.doan/ds/a-type.html", { kind: "working", label: "Codex is working" }]]) }));
+  const head = treeitem(frame, "Design system"), button = frame.getByRole("button", { name: "Design system menu" });
+  const styles = () => head.evaluate(row => {
+    const of = (selector: string) => getComputedStyle(row.querySelector(selector)!);
+    return { button: [of(".shell-more").display, of(".shell-more").clipPath], count: of(".shell-group-count").clipPath, slot: of(".row-slot").clipPath, label: Math.round(row.querySelector(".shell-group-label")!.getBoundingClientRect().width) };
+  });
+  const rest = await styles();
+  expect(rest.button[0]).not.toBe("none");
+  expect(rest.button[1]).toBe("inset(50%)");
+  expect([rest.count, rest.slot]).toEqual(["none", "none"]);
+  await head.hover();
+  const shown = await styles();
+  expect([shown.button[1], shown.count, shown.slot]).toEqual(["none", "inset(50%)", "inset(50%)"]);
+  // The label keeps (at least) its width at rest: the button never pushes it narrower.
+  expect(shown.label).toBeGreaterThanOrEqual(rest.label);
+  expect(await frame.getByRole("img", { name: "Codex is working" }).count()).toBe(1);
+  const row = await box(frame, '[role="treeitem"][aria-label="Design system"]'), more = await button.boundingBox();
+  expect(Math.round(more!.x + more!.width)).toBe(row.x + row.w);
+});
+
+test("choosing an order keeps focus on the row's button, the current canvas and open folders, and moves only the rows below", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "inputs").focus();
+  await frame.page().keyboard.press("Tab");
+  await frame.page().keyboard.press("Enter");
+  await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
+  await frame.getByRole("menuitemradio", { name: "Name" }).focus();
+  await frame.page().keyboard.press("Enter");
+  await frame.getByRole("menu").waitFor({ state: "hidden" });
+  expect(await visibleRows(frame)).toEqual(["demo", "Design system", "inputs", "a-button", "z-select", "b-color", "a-type", "Canvases"]);
+  await expect.poll(() => focusedLabel(frame)).toBe("inputs menu");
+  expect(await treeitem(frame, "inputs").getAttribute("aria-expanded")).toBe("true");
+  expect(await treeitem(frame, "a-button").getAttribute("aria-current")).toBe("location");
+});
+
+test("a sort that moves the focused row keeps its focus and scrolls it back into the list's view", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 200 });
+  const row = treeitem(frame, "a-type");
+  await row.focus();
+  await set(frame, { sort: { ".doan/ds": "name" } });
+  await expect.poll(() => visibleRows(frame)).toEqual(["demo", "Design system", "a-type", "b-color", "inputs", "z-select", "a-button", "Canvases"]);
+  await expect.poll(() => focusedLabel(frame)).toBe("a-type");
+  const shown = await frame.evaluate(() => {
+    const list = document.querySelector(".shell-projects")!.getBoundingClientRect(), item = document.activeElement!.getBoundingClientRect();
+    return item.top >= list.top - 0.5 && item.bottom <= list.bottom + 0.5;
+  });
+  expect(shown).toBe(true);
+});
+
+test("a folder that vanishes while its menu is open closes the menu and hands focus to the row before it", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "inputs").focus();
+  await frame.page().keyboard.press("Tab");
+  await frame.page().keyboard.press("Enter");
+  await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
+  await frame.evaluate(() => { const w = window as unknown as { CANVASES: { path: string }[]; set(patch: Record<string, unknown>): void }; w.set({ canvases: w.CANVASES.filter(row => !row.path.includes("/inputs/")) }); });
+  await frame.getByRole("menu").waitFor({ state: "hidden" });
+  await expect.poll(() => focusedLabel(frame)).toBe("Design system");
+});
