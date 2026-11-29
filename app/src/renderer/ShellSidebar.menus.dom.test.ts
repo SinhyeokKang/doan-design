@@ -89,6 +89,8 @@ test("group heads, the empty group's head included, and folder rows have a Sort 
   await menu.waitFor();
   expect(await menu.getByRole("group", { name: "Sort by" }).count()).toBe(1);
   expect(await radios(frame)).toEqual([["Last edited", "true"], ["Name", "false"]]);
+  // The model picker's check: 12 wide in its 16px slot, not the menu's 16px icon size.
+  expect(await menu.locator(".check-slot > svg").evaluate(node => [getComputedStyle(node).width, getComputedStyle(node).height])).toEqual(["12px", "16px"]);
   await frame.getByRole("menuitemradio", { name: "Name" }).click();
   await menu.waitFor({ state: "hidden" });
   expect(await frame.locator("body").getAttribute("data-sorted")).toBe("p .doan/ds name");
