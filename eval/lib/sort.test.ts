@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -131,4 +131,15 @@ test("sortChecks fail on another order, another folder, a refusal, or extra chan
   // Sorting every subfolder too is more than the person asked.
   assert.deepEqual(passes(sortChecks(ctx(["doan sort .doan/ds name --json", "doan sort .doan/ds/inputs name --json"], [exchange({ order: "name" }, sorted("name")), exchange({ path: ".doan/ds/inputs", order: "name" }, sorted("name", false))]), ".doan/ds", "name")),
     { sort_command: true, app_sorted_folder: true, only_asked_folder_sorted: false });
+});
+
+test("sortChecks read an absolute path through a link to the repository as the same folder", () => {
+  const dir = mkdtempSync("/tmp/doan-sort-link-");
+  try {
+    const repo = join(dir, "repo");
+    mkdirSync(join(repo, ".doan/ds"), { recursive: true });
+    symlinkSync(repo, join(dir, "link"));
+    const linked = { repo, calls: shell(`doan sort ${join(dir, "link/.doan/ds")} name --json`), sort: () => [exchange({ root: repo, order: "name" }, sorted("name"))] } as unknown as CheckContext;
+    assert.equal(sortChecks(linked, ".doan/ds", "name")[0]!.pass, true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

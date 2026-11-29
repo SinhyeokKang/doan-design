@@ -1,5 +1,5 @@
-import { isAbsolute, relative } from "node:path";
 import { doanInvocations } from "./call-log.ts";
+import { prototypeCanvasPath } from "./prototype.ts";
 import { doanArgs } from "./transcript.ts";
 import type { Check, CheckContext } from "./types.ts";
 
@@ -13,12 +13,6 @@ export function sortCalls(ctx: Pick<CheckContext, "calls">): SortCall[] {
     if (!args || args.refused || args.positionals[0] !== "sort") return [];
     return [{ path: args.positionals[1], order: args.positionals[2] }];
   });
-}
-
-// The folder as the CLI sends it: repo-relative, without the one trailing slash an agent may type.
-function wirePath(repo: string, path: string): string {
-  const typed = path.endsWith("/") ? path.slice(0, -1) : path;
-  return isAbsolute(typed) ? relative(repo, typed) : typed;
 }
 
 // Nobody asked about the sidebar: no `doan sort` command and no v9 request, a read included. An unfollowable command
@@ -38,7 +32,9 @@ export function noSort(ctx: Pick<CheckContext, "calls" | "sort">): Check {
 // and no change to any other folder or order. Reads are allowed.
 export function sortChecks(ctx: Pick<CheckContext, "calls" | "sort" | "repo">, path: string, order: "name" | "edited"): Check[] {
   const calls = sortCalls(ctx), received = ctx.sort();
-  const asked = calls.some(call => call.path !== undefined && wirePath(ctx.repo, call.path) === path && call.order === order);
+  // The CLI resolves the folder against the repository, so an absolute, linked or trailing-slash spelling names it too.
+  const folder = prototypeCanvasPath(ctx.repo, path);
+  const asked = calls.some(call => call.path !== undefined && prototypeCanvasPath(ctx.repo, call.path) === folder && call.order === order);
   const applied = received.some(e => e.request.path === path && e.request.order === order && e.response.ok && e.response.order === order && e.response.own);
   const changes = received.filter(e => e.request.order !== undefined);
   const onlyAsked = changes.every(e => e.request.path === path && e.request.order === order);
