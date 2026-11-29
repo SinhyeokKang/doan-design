@@ -21,7 +21,7 @@ import type { Rect } from "./canvasPicker";
 import { workFrameRect } from "./agentIndicator";
 import { measureLines } from "./measure";
 import { EMPTY_FOLLOW, followDecision, followedFrames, followStopped, markFollowed, type FollowMemory } from "./workFollow";
-import { labelPlacement, labelPress, labelsMeasured, labelState, labelText, topFrames, type FrameLabel } from "./frameLabels";
+import { labelParts, labelPlacement, labelPress, labelsMeasured, labelState, topFrames, type FrameLabel } from "./frameLabels";
 import { beginCanvasDrag, canvasDragging, endCanvasDrag } from "./canvasChipDrag";
 
 export const MEASURE_ANSWER_MS = 1000;
@@ -83,9 +83,10 @@ const PLAY_PATH = "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l
 interface LabelItem {
   hit: HTMLElement;
   label: HTMLElement;
+  number: HTMLElement;
   text: HTMLElement;
   play: Element | null;
-  drawn: { left: string; top: string; maxWidth: string; hidden: boolean; className: string; words: string };
+  drawn: { left: string; top: string; maxWidth: string; hidden: boolean; className: string; number: string; name: string };
 }
 
 const NO_LABELS: FrameLabel[] = [];
@@ -2349,8 +2350,10 @@ export class CanvasController {
         if (item.play === null) item.label.prepend(item.play = this.makePlayIcon());
         else { item.play.remove(); item.play = null; }
       }
-      const words = labelText(frame);
-      if (item.drawn.words !== words) item.text.textContent = item.drawn.words = words;
+      // The number keeps its space, so the label reads as the drawer row's words.
+      const parts = labelParts(frame), number = `${parts.number} `;
+      if (item.drawn.number !== number) item.number.textContent = item.drawn.number = number;
+      if (item.drawn.name !== parts.name) item.text.textContent = item.drawn.name = parts.name;
     });
     if (last?.frames !== frames) this.placeLabels(true);
   }
@@ -2399,9 +2402,11 @@ export class CanvasController {
     hit.draggable = true;
     const label = document.createElement("div");
     label.className = "frame-label";
+    const number = document.createElement("span");
+    number.className = "frame-label-num";
     const text = document.createElement("span");
     text.className = "frame-label-text";
-    label.append(text);
+    label.append(number, text);
     hit.append(label);
     hit.addEventListener("pointerenter", () => this.labelEnter(at));
     hit.addEventListener("pointerleave", this.labelLeave);
@@ -2413,7 +2418,7 @@ export class CanvasController {
     hit.addEventListener("dragstart", event => this.labelDragStart(at, event, hit));
     hit.addEventListener("dragend", this.labelDragEnd);
     this.labels!.layer.append(hit);
-    return { hit, label, text, play: null, drawn: { left: "", top: "", maxWidth: "", hidden: false, className: "frame-label", words: "" } };
+    return { hit, label, number, text, play: null, drawn: { left: "", top: "", maxWidth: "", hidden: false, className: "frame-label", number: "", name: "" } };
   }
 
   private makePlayIcon(): Element {
