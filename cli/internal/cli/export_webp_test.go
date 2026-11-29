@@ -138,6 +138,30 @@ func TestRenderReply(t *testing.T) {
 		{name: "too large keeps the app's size", op: "status", line: `{"v":10,"ok":false,"error":{"code":"target_too_large","message":"The element is 9000 x 400 CSS px."}}`, code: "target_too_large", inMessage: "9000 x 400"},
 		{name: "render failed keeps the app's reason", op: "status", line: `{"v":10,"ok":false,"error":{"code":"render_failed","message":"The canvas did not finish loading in time."}}`, code: "render_failed", inMessage: "did not finish loading"},
 		{name: "expired", op: "read", line: `{"v":10,"ok":false,"error":{"code":"result_expired","message":"m"}}`, code: "result_expired"},
+		{name: "expired at status", op: "status", line: `{"v":10,"ok":false,"error":{"code":"result_expired","message":"m"}}`, code: "result_expired"},
+		{name: "stale token at read", op: "read", line: `{"v":10,"ok":false,"error":{"code":"bad_token","message":"m"}}`, code: "app_not_running"},
+		{name: "malformed status", op: "status", line: `{"v":10,"ok":false,"error":{"code":"bad_request","message":"m"}}`, code: "internal_error", inMessage: "malformed"},
+		{name: "malformed read", op: "read", line: `{"v":10,"ok":false,"error":{"code":"bad_request","message":"m"}}`, code: "internal_error", inMessage: "malformed"},
+		// A refusal only another op can get is outside the protocol.
+		{name: "busy at read", op: "read", line: `{"v":10,"ok":false,"error":{"code":"busy","message":"m"}}`, code: "internal_error", inMessage: "read request"},
+		{name: "busy at status", op: "status", line: `{"v":10,"ok":false,"error":{"code":"busy","message":"m"}}`, code: "internal_error", inMessage: "status request"},
+		{name: "unregistered root at status", op: "status", line: `{"v":10,"ok":false,"error":{"code":"project_not_open","message":"m"}}`, code: "internal_error"},
+		{name: "canvas not found at read", op: "read", line: `{"v":10,"ok":false,"error":{"code":"canvas_not_found","message":"m"}}`, code: "internal_error"},
+		{name: "empty target at start", op: "start", line: `{"v":10,"ok":false,"error":{"code":"target_empty","message":"m"}}`, code: "internal_error"},
+		{name: "render failed at read", op: "read", line: `{"v":10,"ok":false,"error":{"code":"render_failed","message":"m"}}`, code: "internal_error"},
+		{name: "expired at start", op: "start", line: `{"v":10,"ok":false,"error":{"code":"result_expired","message":"m"}}`, code: "internal_error"},
+		// Any integer spelling the schema takes reads exactly; a fraction, an out-of-range value or another offset does not.
+		{name: "bytes 40.0", op: "status", line: `{"v":10,"ok":true,"state":"done","bytes":40.0}`, answer: renderAnswer{done: true, bytes: 40}},
+		{name: "bytes 4e1", op: "status", line: `{"v":10,"ok":true,"state":"done","bytes":4e1}`, answer: renderAnswer{done: true, bytes: 40}},
+		{name: "bytes 400E-1", op: "status", line: `{"v":10,"ok":true,"state":"done","bytes":400E-1}`, answer: renderAnswer{done: true, bytes: 40}},
+		{name: "bytes at int64's top", op: "status", line: `{"v":10,"ok":true,"state":"done","bytes":9223372036854775807}`, answer: renderAnswer{done: true, bytes: 9223372036854775807}},
+		{name: "bytes past int64", op: "status", line: `{"v":10,"ok":true,"state":"done","bytes":9223372036854775808}`, code: "internal_error"},
+		{name: "bytes 1e19", op: "status", line: `{"v":10,"ok":true,"state":"done","bytes":1e19}`, code: "internal_error"},
+		{name: "bytes 2^53 plus one", op: "status", line: `{"v":10,"ok":true,"state":"done","bytes":9007199254740993.0}`, answer: renderAnswer{done: true, bytes: 9007199254740993}},
+		{name: "bytes 40.5", op: "status", line: `{"v":10,"ok":true,"state":"done","bytes":40.5}`, code: "internal_error"},
+		{name: "offset 0e0", op: "read", offset: 0, line: `{"v":10,"ok":true,"offset":0e0,"data":"` + chunk + `"}`, answer: renderAnswer{data: []byte("RIFFabcd")}},
+		{name: "offset 4.608e4", op: "read", offset: 46080, line: `{"v":10,"ok":true,"offset":4.608e4,"data":"` + chunk + `"}`, answer: renderAnswer{data: []byte("RIFFabcd")}},
+		{name: "offset 4.608e4 for 0", op: "read", offset: 0, line: `{"v":10,"ok":true,"offset":4.608e4,"data":"` + chunk + `"}`, code: "internal_error"},
 		// Another protocol.
 		{name: "older app, v1 bad_request", op: "start", line: `{"v":1,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v1 request."}}`, code: "app_protocol_mismatch"},
 		{name: "a v9 answer", op: "start", line: `{"v":9,"ok":true,"order":"name","own":true}`, code: "app_protocol_mismatch"},
@@ -174,11 +198,22 @@ func TestRenderReply(t *testing.T) {
 	}
 }
 
+// exportUnreachable is the whole app_not_running recovery for export: never launched, and no Codex rule to lean on
+// (Doan's Codex rule does not allow `doan export`).
+var exportUnreachable = []string{
+	"Ask the user to open Doan, then run `doan export` again",
+	"If Doan is open, a sandbox may block this shell from its socket: get approval to run `doan export` outside the sandbox in the current permission mode, or ask the user to run the same command in their terminal",
+	"If it still fails with Doan open, ask the user to open Doan from Applications and check Settings… > About",
+}
+
 func TestRenderFailureSteps(t *testing.T) {
 	steps := func(code string) string { return strings.Join(renderFailure(code, "m").NextSteps, "\n") }
-	// Never launched: the person opens Doan.
-	if s := steps("app_not_running"); !strings.Contains(s, "Ask the user to open Doan, then run `doan export` again") {
-		t.Errorf("app_not_running: %q", s)
+	if got := renderFailure("app_not_running", "m").NextSteps; !reflect.DeepEqual(got, exportUnreachable) {
+		t.Errorf("app_not_running: %q", got)
+	}
+	// A failed render asks before any edit and looks only at the requested canvas.
+	if got := renderFailure("render_failed", "m").NextSteps; !reflect.DeepEqual(got, []string{"Run `doan check` on the requested canvas. Report any errors and ask before editing. Retry the export once. If it still fails, report Doan's message"}) {
+		t.Errorf("render_failed: %q", got)
 	}
 	if s := steps("target_too_large"); !strings.Contains(s, "8,191 CSS px") {
 		t.Errorf("target_too_large: %q", s)
@@ -254,21 +289,60 @@ func TestAwaitRender(t *testing.T) {
 	sleep := func(d time.Duration) { clock = clock.Add(d) }
 	answers := []renderAnswer{{}, {}, {done: true, bytes: 99}}
 	asked := 0
-	total, failure := awaitRender(now, sleep, func() (renderAnswer, *Error) { asked++; return answers[asked-1], nil })
+	total, failure := awaitRender(now, sleep, func(time.Time) (renderAnswer, *Error) { asked++; return answers[asked-1], nil })
 	if failure != nil || total != 99 || asked != 3 {
 		t.Fatal(total, failure, asked)
 	}
 	// A refusal from status ends the wait.
 	failed := renderFailure("target_empty", "m")
-	if _, failure := awaitRender(now, sleep, func() (renderAnswer, *Error) { return renderAnswer{}, failed }); failure != failed {
+	if _, failure := awaitRender(now, sleep, func(time.Time) (renderAnswer, *Error) { return renderAnswer{}, failed }); failure != failed {
 		t.Fatal(failure)
 	}
 	// The app's job limit is 30 s; the CLI stops a little after it, never waiting on a silent pending.
 	start := clock
 	asked = 0
-	_, failure = awaitRender(now, sleep, func() (renderAnswer, *Error) { asked++; return renderAnswer{}, nil })
-	if failure == nil || failure.Code != "render_failed" || clock.Sub(start) < 30*time.Second || clock.Sub(start) > renderWait+renderPoll || asked < 2 {
+	_, failure = awaitRender(now, sleep, func(time.Time) (renderAnswer, *Error) { asked++; return renderAnswer{}, nil })
+	if failure == nil || failure.Code != "render_failed" || clock.Sub(start) < 30*time.Second || clock.Sub(start) > renderWait || asked < 2 {
 		t.Fatal(failure, clock.Sub(start), asked)
+	}
+}
+
+// renderWait is a deadline: every sleep and every exchange ends by it, even when each exchange takes most of its 2 s.
+func TestAwaitRenderDeadline(t *testing.T) {
+	clock := time.Unix(0, 0)
+	start := clock
+	now := func() time.Time { return clock }
+	sleep := func(d time.Duration) {
+		if clock.Add(d).After(start.Add(renderWait)) {
+			t.Errorf("sleeps past the deadline: %v", clock.Add(d).Sub(start))
+		}
+		clock = clock.Add(d)
+	}
+	var latest time.Time
+	// An app that takes 1.95 s per status answer and would say done at 37.15 s.
+	_, failure := awaitRender(now, sleep, func(deadline time.Time) (renderAnswer, *Error) {
+		if deadline.After(start.Add(renderWait)) || deadline.After(clock.Add(activeTimeout)) {
+			t.Errorf("exchange deadline %v past the wait or the exchange limit", deadline.Sub(start))
+		}
+		if deadline.After(latest) {
+			latest = deadline
+		}
+		answered := clock.Add(1950 * time.Millisecond)
+		if answered.After(deadline) {
+			clock = deadline
+			return renderAnswer{}, appError("app_not_running", "Doan did not answer")
+		}
+		clock = answered
+		if clock.Sub(start) >= 37*time.Second {
+			return renderAnswer{done: true, bytes: 8}, nil
+		}
+		return renderAnswer{}, nil
+	})
+	if failure == nil || failure.Code != "render_failed" || clock.Sub(start) > renderWait {
+		t.Fatal(failure, clock.Sub(start))
+	}
+	if latest != start.Add(renderWait) {
+		t.Errorf("last exchange deadline %v; want the wait's end", latest.Sub(start))
 	}
 }
 
@@ -495,4 +569,28 @@ func TestRenderCodesExitByKind(t *testing.T) {
 			t.Errorf("%s exits %d; want %d", code, got, exit)
 		}
 	}
+}
+
+// Every way of not reaching the app ends with the same export recovery: no runtime file, no answer, a closed connection.
+func TestExportWebPUnreachableSteps(t *testing.T) {
+	root, out := webpProject(t)
+	args := []string{".doan/canvases/web/home.html", "--frame", "hero", "--webp", "-o", out}
+	check := func(name string) {
+		t.Helper()
+		v, exit := runExport(t, root, args...)
+		failure := v["error"].(map[string]any)
+		if exit != 3 || failure["code"] != "app_not_running" || !reflect.DeepEqual(stringsOf(failure["nextSteps"]), exportUnreachable) {
+			t.Errorf("%s: %d %v", name, exit, v)
+		}
+	}
+	t.Setenv("DOAN_RUNTIME", filepath.Join(t.TempDir(), "runtime.json"))
+	check("no runtime file")
+	app := startRemoveApp(t)
+	app.replies <- ""
+	check("closed after the request")
+	app.request(t)
+	// No answer within the exchange's 2 s.
+	check("read timeout")
+	app.request(t)
+	app.replies <- ""
 }

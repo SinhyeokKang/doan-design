@@ -272,6 +272,15 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 			}
 		}
 	}
+	// The line's conditions besides the lists: what exit 0 and 4 mean, what a glob matches, and where to read next.
+	for _, required := range []string{"0 success (warnings too)", "4 check errors (`ok:true`)", "Globs match `error.code`. Read `error.nextSteps`."} {
+		if !strings.Contains(exits, required) {
+			t.Errorf("exit code line misses %q", required)
+		}
+	}
+	if !strings.Contains(skillBody, "- `doan skill`: read this guide; check its end marker for truncation.") {
+		t.Error("the skill line does not say to check the end marker")
+	}
 	// The codes an agent meets from export are named by the list of their exit.
 	for _, code := range []string{"export_refused", "export_too_large", "destination_exists", "frame_not_found", "element_not_found", "canvas_not_found",
 		"target_not_found", "target_empty", "target_too_large", "render_failed", "result_expired", "busy", "app_not_running", "app_protocol_mismatch", "project_not_open"} {
@@ -367,17 +376,36 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 // cannot detect. The budget is 5,500 tokens (22,000 B), leaving room for denser tokenization, a longer bundle path and a release version.
 const skillOutputBudget = 22000
 
+// Measured as an agent reads it: the serialized output of each form, with a release version and the bundle note of each
+// supported install location (ARCHITECTURE §9), under a home folder longer than most.
 func TestSkillGuideFitsToolOutputCap(t *testing.T) {
-	note := len(bundleNote("/Applications/Doan.app"))
-	root := t.TempDir()
-	for _, args := range [][]string{{"skill"}, {"skill", "--json"}} {
-		var out, errout bytes.Buffer
-		if code := Run(append(args, "--repo", root), strings.NewReader(""), &out, &errout); code != 0 {
-			t.Fatalf("%v: %d %s", args, code, &errout)
+	saved := Version
+	t.Cleanup(func() { Version = saved })
+	for _, version := range []string{"dev", "0.1.33", "10.10.100"} {
+		Version = version
+		for _, bundle := range []string{"", "/Applications/Doan.app", "/Users/sinhyeok/Applications/Doan.app", "/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app"} {
+			o, failure := skillGuide(bundle)
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			for _, jsonMode := range []bool{false, true} {
+				var out, errout bytes.Buffer
+				if code := emit(o, nil, jsonMode, &out, &errout); code != 0 {
+					t.Fatalf("%s %q: exit %d %s", version, bundle, code, &errout)
+				}
+				if out.Len() > skillOutputBudget {
+					t.Errorf("version %s, bundle %q, json %v: %d bytes, budget %d", version, bundle, jsonMode, out.Len(), skillOutputBudget)
+				}
+			}
 		}
-		if size := out.Len() + note; size > skillOutputBudget {
-			t.Errorf("%v: %d bytes with the bundle note, budget %d", args, size, skillOutputBudget)
-		}
+	}
+}
+
+// The note names the bundle's CLI once, shell-quoted, on its own line before the end marker.
+func TestSkillBundleNote(t *testing.T) {
+	cli := "/Users/me/My Apps/Doan.app/Contents/Resources/bin/doan"
+	if got := bundleNote("/Users/me/My Apps/Doan.app"); got != "\nThis guide's CLI starts onboarding with `'"+cli+"' onboarding start --json`.\n" {
+		t.Fatalf("%q", got)
 	}
 }
 
@@ -509,7 +537,8 @@ func TestSkillGuideExportCommand(t *testing.T) {
 		"- `doan export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o PATH --json`",
 		"only if asked",
 		"PATH theirs, not in `.doan/`",
-		"Say `external` needs internet, `links` break",
+		// The result fields of an HTML export; a WebP result has neither.
+		"HTML: say `external` needs internet, `links` break.",
 		// The prototype file carries the whole canvas, notes included; the person must know before sending it.
 		"`--prototype`: holds the whole canvas, other frames and notes too; say so.",
 		// The image comes from the running app, which export never starts.

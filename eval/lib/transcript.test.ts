@@ -596,6 +596,12 @@ test("the reader refuses the argument shapes the CLI refuses as usage errors", (
     ["export", ".doan/canvases/a.html", "-o", "out.webp", "--element", "a\tb", "--webp"],
     ["export", ".doan/canvases/a.html", "-o", "out.webp", "--element", "e".repeat(201), "--webp"],
     ["export", ".doan/canvases/a.html", "-o", "out.webp", "--frame", "main", "-webp=false"],
+    // A Unicode line or paragraph separator is no control character: both spellings of the flag take it.
+    ["export", ".doan/canvases/a.html", "-o", "out.webp", "--element=a\u2028b", "--webp"],
+    ["export", ".doan/canvases/a.html", "-o", "out.webp", "--element", "a\u2028b", "--webp"],
+    ["export", ".doan/canvases/a.html", "-o", "out.webp", "--frame=a\u2029b", "--webp"],
+    ["export", ".doan/canvases/a.html", "-o", "out.webp", "--frame", "a\u2029b", "--webp"],
+    ["open", ".doan/canvases/a.html", "--frame=a\u2028b"],
     ["design-skill", "clarify"],
     ["design-skill", "clarify", "quieter"],
     ["design-skill"],
