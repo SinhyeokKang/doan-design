@@ -48,12 +48,16 @@ export async function menu(app: ElectronApplication, page: Page, label: string):
 
 // Observe the production native visibility channel; document.hidden alone does
 // not prove that AppKit hid the application.
-export async function hideMain(app: ElectronApplication, page: Page, kind: "close" | "hide"): Promise<void> {
-  await page.evaluate(() => {
+function observeVisibility(page: Page): Promise<void> {
+  return page.evaluate(() => {
     Reflect.get(window, "nativeVisibilityStop")?.();
     Reflect.set(window, "nativeVisible", undefined);
     Reflect.set(window, "nativeVisibilityStop", window.doan.onWindowVisible(visible => Reflect.set(window, "nativeVisible", visible)));
   });
+}
+
+export async function hideMain(app: ElectronApplication, page: Page, kind: "close" | "hide"): Promise<void> {
+  await observeVisibility(page);
   await page.waitForFunction(() => Reflect.get(window, "nativeVisible") === true);
   if (kind === "close") await menu(app, page, "Close Window");
   else await app.evaluate(({ app }) => app.hide());
@@ -66,6 +70,7 @@ export async function hideMain(app: ElectronApplication, page: Page, kind: "clos
 // Main's `activate` shows the window only while Doan is active, and a probe cannot activate Doan while another app
 // is in front (app.focus({ steal: true }) does not), so this goes through a second launch, which shows it either way.
 export async function showMain(app: ElectronApplication, page: Page): Promise<void> {
+  await observeVisibility(page);
   await app.evaluate(({ app }, window) => { app.show(); app.emit("second-instance"); window.focus(); }, await appWindow(app, page));
   await page.waitForFunction(() => Reflect.get(window, "nativeVisible") === true);
 }

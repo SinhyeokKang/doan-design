@@ -3129,6 +3129,23 @@ describe("canvasScript text drag", () => {
     expect(ofType(t.canvas, "select")).toHaveLength(1);
   });
 
+  // With another button still held, the primary release comes as a move, not a pointerup; past the area's edge the app
+  // hears nothing until the pointer moves again, so the canvas's own end is what stops the edge pan.
+  test("a drag ends at a move with the primary button up while another button is held", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    move(t, 110, 5, { buttons: 3 });
+    move(t, 110, 5, { buttons: 2 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.captured.size).toBe(0);
+    const before = t.ranges().length;
+    move(t, 20, 5, { buttons: 2 });
+    t.canvas.runFrame();
+    expect(t.ranges()).toHaveLength(before);
+  });
+
   test("the click ending a drag during which a pick started picks nothing; the next click picks", () => {
     const t = textCanvas();
     t.canvas.fromParent({ type: "measure" });
