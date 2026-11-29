@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { posix } from "node:path";
 import type { CliRun } from "./folderState";
 import { trashRequest, trashTarget } from "./canvasTrash";
+import type { AnchorRequest } from "../renderer/selection";
 import type { ExportTarget } from "./prototype/ipc";
 import type { WindowKind } from "./senderAllowed";
 import type { FolderEntry } from "./view";
@@ -21,6 +22,34 @@ export type ExportReply =
 export type ExportOutcome = Exclude<ExportReply, { kind: "cancelled" | "refused" | "exported" }> | { kind: "exported"; external: number; linkedFrames?: number };
 
 export const EXPORT_REFUSED: ExportReply = { kind: "refused", reason: "notListed" };
+
+// The board context menu's exports, main window only. Show in Finder for their `exported` replies is canvas:revealExport.
+export const BOARD_EXPORT_CHANNELS = {
+  webp: "board:exportWebp",
+  prototype: "board:exportPrototype",
+  // To the main window once the person chose a file and the render or CLI run starts (BoardExportRunning).
+  running: "board:exportRunning",
+} as const;
+
+// A side of a WebP holds at most 16,383 px, so at 2× a target's side holds at most this many CSS px.
+export const WEBP_SIDE_LIMIT = 8191;
+
+// Export as WebP…: the selection's anchor as the renderer sends it to re-find the selection after a reload. Main finds
+// the target in a freshly loaded canvas in the same order: a unique data-doan-id, the selector, the frame id. `tag`
+// (the element's tag name) only names the file when the anchor has no frame or data-doan-id.
+export interface WebpExportRequest { root: string; path: string; anchor: AnchorRequest; tag?: string }
+export type WebpExportReply =
+  | { kind: "cancelled" }
+  | { kind: "exported"; reveal: string }
+  // notFound: no target in the freshly loaded canvas; empty: zero width or height; tooLarge: a side over WEBP_SIDE_LIMIT;
+  // renderFailed: load failure, time-out or no measurement; busy: another WebP render runs; failed: the file write.
+  | { kind: "failed"; reason: "notFound" | "empty" | "tooLarge" | "renderFailed" | "busy" | "insideDoan" | "failed" }
+  | { kind: "refused"; reason: "notListed" | "exporting" };
+
+// Export prototype… on the board: the prototype window's CLI run for a frame of the shown canvas. Replies as ExportReply.
+export interface BoardPrototypeRequest { root: string; path: string; frame: string }
+
+export interface BoardExportRunning { root: string; path: string; kind: "webp" | "prototype" }
 
 // The save panel's suggested name: the file stem, never the canvas `<title>` (the viewer and sidebar use the stem).
 export function exportName(path: string): string {

@@ -34,6 +34,8 @@ const mainOnly = [
   "pointer:get",
   // Move to Trash and Export from the sidebar's canvas row menu.
   "canvas:trashPlan", "canvas:trash", "canvas:export", "canvas:revealExport",
+  // Export as WebP… and Export prototype… from the board context menu.
+  "board:exportWebp", "board:exportPrototype",
   // The existing-user buddy screen.
   "buddy-intro:read", "buddy-intro:close",
 ];
@@ -224,4 +226,12 @@ test("allows pasted text only from composer windows", () => {
   expect(senderAllowed("attachments:add-pasted-text", "main")).toBe(true);
   expect(senderAllowed("attachments:add-pasted-text", "prototype")).toBe(true);
   for (const kind of ["settings", "canvas", null, undefined]) expect(senderAllowed("attachments:add-pasted-text", kind)).toBe(false);
+});
+
+test("the board exports take the main window only, and their running event is not a request", () => {
+  for (const channel of ["board:exportWebp", "board:exportPrototype"]) {
+    expect(senderAllowed(channel, "main")).toBe(true);
+    for (const kind of ["prototype", "settings", undefined, null, ""]) expect(senderAllowed(channel, kind)).toBe(false);
+  }
+  for (const kind of ["main", "prototype"]) expect(senderAllowed("board:exportRunning", kind)).toBe(false);
 });
