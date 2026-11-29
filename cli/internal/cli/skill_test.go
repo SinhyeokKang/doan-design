@@ -258,7 +258,7 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"New canvases go directly there;",
+		"New canvases go at the top;",
 		"use a subfolder only if the human asks or a classification is needed",
 		"(your call: one level, e.g. `.doan/ds/inputs/` or per service; deeper only if asked)",
 		"and the matching one where subfolders exist.",
