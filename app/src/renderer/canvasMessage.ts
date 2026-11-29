@@ -171,8 +171,8 @@ export interface PickStartedMessage { type: "pick-started"; href: string; docume
 // A range from a replaced document or sent before a clear (`epoch`) is dropped. Empty `rects` is no range; `text`
 // comes once the drag ends.
 // `bounds`: while dragging, the box of the element the range is held in (its frame), where the edge pan stops; in
-// document px, as the layout's frames.
-export interface TextRangeMessage { type: "text-range"; document: string; epoch: number; dragging: boolean; rects: CanvasRect[]; text?: string; bounds?: CanvasRect }
+// document px, as the layout's frames. `press` names the press the range came from.
+export interface TextRangeMessage { type: "text-range"; document: string; epoch: number; dragging: boolean; rects: CanvasRect[]; text?: string; bounds?: CanvasRect; press?: number }
 export interface TextHitMessage { type: "text-hit"; document: string; probe: number; hit: boolean }
 
 // The tree has its own seq channel and a `document` token, so an answer from a replaced document or to an older
@@ -298,6 +298,10 @@ function parseTextRange(data: Record<string, unknown>): TextRangeMessage | null 
     kept.push(rect);
   }
   const message: TextRangeMessage = { type: "text-range", document, epoch, dragging, rects: kept };
+  if (data.press !== undefined) {
+    if (!seqValue(data.press)) return null;
+    message.press = data.press;
+  }
   if (data.bounds !== undefined) {
     const bounds = parseRect(data.bounds);
     if (bounds === null) return null;

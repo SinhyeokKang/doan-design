@@ -273,9 +273,11 @@ export class CanvasController {
   private textTrust: "none" | "dragging" | "held" = "none";
   private textCheck: { tag: number; asked: number; message: TextRangeMessage } | null = null;
   private textTag = 0;
-  // A drag the app ended itself (blur, a release): the canvas's dragging ranges posted before it heard the release are
-  // dropped until its release report arrives.
+  // A drag the app ended itself (blur, a release): that press's dragging ranges, posted before the canvas heard the
+  // release, are dropped until a range says otherwise. `textPress`: the press of the drag the app knows.
   private textReleased = false;
+  private releasedPress: number | undefined;
+  private textPress: number | undefined;
   // The dragging range's frame box, in board px.
   private textBounds: CanvasRect | null = null;
   // The text drag's edge pan. `edgeRun` drops a stopped run's frame and cursor reading; Hand reads the layer's pointer,
@@ -1539,10 +1541,11 @@ export class CanvasController {
   private releaseInput(): void {
     this.spaceHeld = false;
     this.stopCaptureDrag();
-    if (this.drag?.mode === "asking" || this.drag?.mode === "text" || this.selectTextDragging()) {
-      this.post({ type: "text-release", epoch: this.textEpoch });
-      this.textReleasedHere();
-    }
+    const hand = this.drag?.mode === "asking" || this.drag?.mode === "text";
+    if (hand) this.post({ type: "text-release", epoch: this.textEpoch });
+    // Without a press it ends whatever the canvas holds, as a Select press it has not reported yet.
+    else if (this.drag === null) this.post(this.selectTextDragging() ? this.selectRelease() : { type: "text-release", epoch: this.textEpoch });
+    if (hand || this.selectTextDragging()) this.textReleasedHere();
     this.finishDrag();
   }
 
@@ -1551,9 +1554,19 @@ export class CanvasController {
     return this.drag === null && (this.textDragging || this.textCheck?.message.dragging === true);
   }
 
+  private selectRelease(): { type: "text-release"; epoch: number; press?: number } {
+    const press = this.knownPress();
+    return press === undefined ? { type: "text-release", epoch: this.textEpoch } : { type: "text-release", epoch: this.textEpoch, press };
+  }
+
+  private knownPress(): number | undefined {
+    return this.textCheck?.message.dragging === true ? this.textCheck.message.press : this.textPress;
+  }
+
   private textReleasedHere(): void {
     this.stopEdgePan();
     if (!this.textDragging && this.textCheck?.message.dragging !== true) return;
+    this.releasedPress = this.knownPress();
     this.textReleased = true;
     this.textDragging = false;
     this.textBounds = null;
@@ -1564,7 +1577,7 @@ export class CanvasController {
     // The canvas holds the pointer through a Select drag, so the app hears one only once the button is up; the canvas's
     // own pointerup normally reports that first.
     if ((event.buttons & 1) === 0 && this.selectTextDragging()) {
-      this.post({ type: "text-release", epoch: this.textEpoch });
+      this.post(this.selectRelease());
       this.textReleasedHere();
     }
     this.altHeld = event.altKey;
@@ -2250,8 +2263,9 @@ export class CanvasController {
   }
 
   private applyText(message: TextRangeMessage): void {
-    if (message.dragging && this.textReleased) return;
+    if (message.dragging && this.textReleased && message.press === this.releasedPress) return;
     this.textReleased = false;
+    this.textPress = message.press;
     const ended = !message.dragging && this.textTrust === "dragging";
     this.textRects = message.rects;
     this.textDragging = message.dragging;

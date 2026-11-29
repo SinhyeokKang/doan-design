@@ -2843,7 +2843,7 @@ describe("canvasScript text drag", () => {
     expect(dragging.every(m => m.dragging === true && !("text" in m))).toBe(true);
     expect(dragging.at(-1)).toMatchObject({ document: expect.any(String), epoch: 0, rects: [{ x: 60, y: 0, width: 50, height: 18 }] });
     up(t, 110, 5);
-    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: dragging[0]!.document, epoch: 0, dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
+    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: dragging[0]!.document, epoch: 0, press: dragging[0]!.press, dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
   });
 
   test("a still press stays a click that selects, and takes no pointer capture", () => {
@@ -3222,7 +3222,7 @@ describe("canvasScript text drag", () => {
     move(t, 110, 5);
     t.canvas.runFrame();
     t.canvas.fromParent({ type: "text-release", epoch: 0 });
-    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: expect.any(String), epoch: 0, dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
+    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: expect.any(String), epoch: 0, press: expect.any(Number), dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
     expect(t.captured.size).toBe(0);
     const count = t.ranges().length;
     move(t, 20, 5);

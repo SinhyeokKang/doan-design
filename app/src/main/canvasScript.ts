@@ -1209,7 +1209,8 @@ export function canvasScript(lib: CanvasLib): void {
 
   // The press never reaches the canvas: the script posts its own Range's Text line rects for the app's overlay and reads
   // the text through the canvas's Selection within one task, so nothing is painted. `remote`: Hand's drag (pointerId -1).
-  type TextDrag = { pointerId: number; node: Text; offset: number; screen: { x: number; y: number }; boundary: Element; state: TextDragState; remote: boolean };
+  // `press` names it in range reports, so an end the app sent for an earlier press cannot end it.
+  type TextDrag = { pointerId: number; node: Text; offset: number; screen: { x: number; y: number }; boundary: Element; state: TextDragState; remote: boolean; press: number };
   let textDrag: TextDrag | null = null;
   let textRange: Range | null = null;
   let textCopy: string | null = null;
@@ -1217,6 +1218,9 @@ export function canvasScript(lib: CanvasLib): void {
   let textEpoch = 0;
   // The app's visible canvas area in document px, edges included: a range never ends on text the app hides.
   let textArea: { x: number; y: number; width: number; height: number } | null = null;
+  let pressCount = 0;
+  // The press the current range came from.
+  let rangePress = 0;
   let textQueued = false;
   let ibeam: CSSStyleSheet | null = null;
   // The click that follows a released text drag; any next press forgets it.
@@ -1252,7 +1256,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (boundary === undefined) return null;
     return { node: text, offset: caret.offset, boundary };
   };
-  const textStart = (event: PointerEvent): Omit<TextDrag, "state" | "remote"> | null => {
+  const textStart = (event: PointerEvent): Omit<TextDrag, "state" | "remote" | "press"> | null => {
     const start = textAt(event.clientX, event.clientY, event.target);
     return start === null ? null : { ...start, pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY } };
   };
@@ -1311,7 +1315,7 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   const postText = (dragging: boolean, text?: string) => {
-    const message: Record<string, unknown> = { type: "text-range", document: documentToken, epoch: textEpoch, dragging, rects: textRange === null || textRange.collapsed ? [] : textRects(textRange) };
+    const message: Record<string, unknown> = { type: "text-range", document: documentToken, epoch: textEpoch, press: rangePress, dragging, rects: textRange === null || textRange.collapsed ? [] : textRects(textRange) };
     if (text !== undefined) message.text = text;
     if (dragging && textDrag !== null) {
       const box = textDrag.boundary.getBoundingClientRect();
@@ -1427,14 +1431,18 @@ export function canvasScript(lib: CanvasLib): void {
       if (start !== null) {
         dropText();
         dragClick = false;
-        textDrag = { ...start, pointerId: -1, screen: { x: sx, y: sy }, state: "press", remote: true };
+        rangePress = ++pressCount;
+        textDrag = { ...start, pointerId: -1, screen: { x: sx, y: sy }, state: "press", remote: true, press: rangePress };
       }
       post({ type: "text-hit", document: documentToken, probe, hit: start !== null });
       return;
     }
     if (epoch !== textEpoch) return;
-    // Also a Select drag's end: the app's blur, since the canvas hears none on ⌘Tab and keeps its capture.
+    // Also a Select drag's end: the app's blur, since the canvas hears none on ⌘Tab and keeps its capture. Without a
+    // `press` it ends whatever is held: the app may not have heard of the press yet.
     if (type === "text-release") {
+      const { press } = data;
+      if (press !== undefined && (typeof press !== "number" || press !== textDrag?.press)) return;
       if (textDrag !== null) endTextDrag(true, textDrag.remote && finite(x) && finite(y) ? { x: x - scrollX, y: y - scrollY } : null);
       return;
     }
@@ -1468,7 +1476,10 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
       const start = textStart(event);
-      if (start !== null) textDrag = { ...start, state: "press", remote: false };
+      if (start !== null) {
+        rangePress = ++pressCount;
+        textDrag = { ...start, state: "press", remote: false, press: rangePress };
+      }
     },
     { capture: true },
   );
