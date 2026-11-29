@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://doan.design/schema/app-socket.v10.schema.json",
+  "$comment": "Render requests (`doan export --webp`) on the app's local socket, beside app-socket.v1 to v9, which are unchanged. A separate v: an earlier app answers v10 with its v1 bad_request, which the CLI reads as app_protocol_mismatch. The reader dispatches on numeric v before validating. Use the $defs; the root constrains nothing. A render outlasts one exchange's deadline and its result outgrows one line, so it is three requests: start returns a requestId, status reports pending, done with the byte total or the render's refusal, and read returns one chunk at an offset. The app keeps a done result until its last chunk is read or 60 s pass, and a refusal until status reports it; after that the requestId answers result_expired. The app writes no file: the CLI writes the bytes it read. The reply says what the app decided, not what the CLI prints: the CLI builds its own messages and next steps from the code.",
+  "$defs": {
+    "token": {
+      "type": "string",
+      "$comment": "Not pattern-checked so a wrong token reaches the app's bad_token answer instead of bad_request. A conversation token is accepted, like the person's."
+    },
+    "absolutePath": {
+      "type": "string",
+      "pattern": "^/",
+      "$comment": "Absolute POSIX path; the app is macOS-only. Registration is checked by the app."
+    },
+    "requestId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+      "$comment": "Chosen by the app at start; unguessable, so only the caller that started a render reads it."
+    },
+    "targetId": {
+      "$ref": "https://doan.design/schema/app-socket.v4.schema.json#/$defs/frameId",
+      "$comment": "A frame id or a data-doan-id, with a deep link's frame bounds. The CLI has already found it exactly once in the file; the app looks for it again in the freshly loaded canvas (target_not_found)."
+    },
+    "startRequest": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 10
+        },
+        "token": {
+          "$ref": "#/$defs/token"
+        },
+        "op": {
+          "const": "start"
+        },
+        "root": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^\\.doan/(canvases|ds)/([^/.][^/]*/)*[^/.][^/]*\\.html$",
+          "$comment": "Repo-relative, '/'-separated canvas path at any depth, the same pattern as v4 and v6; the app checks the pattern again and then the canvas list."
+        },
+        "frame": {
+          "$ref": "#/$defs/targetId"
+        },
+        "element": {
+          "$ref": "#/$defs/targetId"
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "op",
+        "root",
+        "path"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "frame"
+          ]
+        },
+        {
+          "required": [
+            "element"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "statusRequest": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 10
+        },
+        "token": {
+          "$ref": "#/$defs/token"
+        },
+        "op": {
+          "const": "status"
+        },
+        "requestId": {
+          "$ref": "#/$defs/requestId"
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "op",
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
+    "readRequest": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 10
+        },
+        "token": {
+          "$ref": "#/$defs/token"
+        },
+        "op": {
+          "const": "read"
+        },
+        "requestId": {
+          "$ref": "#/$defs/requestId"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "$comment": "Byte offset into the result. The app refuses one at or past the byte total, or before the result is done, as bad_request."
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "op",
+        "requestId",
+        "offset"
+      ],
+      "additionalProperties": false
+    },
+    "request": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/startRequest"
+        },
+        {
+          "$ref": "#/$defs/statusRequest"
+        },
+        {
+          "$ref": "#/$defs/readRequest"
+        }
+      ]
+    },
+    "errorCode": {
+      "enum": [
+        "bad_request",
+        "bad_token",
+        "project_not_open",
+        "busy",
+        "canvas_not_found",
+        "target_not_found",
+        "target_empty",
+        "target_too_large",
+        "render_failed",
+        "result_expired"
+      ],
+      "$comment": "In the app's check order after the schema and token. start: project_not_open (the root is not registered), busy (the app is not ready, or another render is running), canvas_not_found (not in the root's canvas list). status, from the render: target_not_found (no single frame or data-doan-id of that id in the freshly loaded canvas), target_empty (zero width or height), target_too_large (a side over 8,191 CSS px), render_failed (load failure or time-out). status and read: result_expired (unknown requestId, read to the end, refusal already reported, or 60 s passed)."
+    },
+    "startedResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 10
+        },
+        "ok": {
+          "const": true
+        },
+        "requestId": {
+          "$ref": "#/$defs/requestId"
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
+    "pendingResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 10
+        },
+        "ok": {
+          "const": true
+        },
+        "state": {
+          "const": "pending"
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "doneResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 10
+        },
+        "ok": {
+          "const": true
+        },
+        "state": {
+          "const": "done"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "$comment": "The result's size in bytes; no upper bound, as the 8,191 CSS px side limit already bounds it."
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "state",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "chunkResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 10
+        },
+        "ok": {
+          "const": true
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "$comment": "The requested offset, echoed."
+        },
+        "data": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 61440,
+          "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+          "$comment": "Standard padded base64 of the bytes from offset, at most maxLength / 4 * 3 = 46,080 of them, so a reply line stays under the 64 KiB line limit. Every chunk but the last is full."
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "offset",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "errorResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 10
+        },
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/errorCode"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$comment": "Any reply validates here; the CLI also checks the reply's shape is one its request can get (started for start, pending, done or a refusal for status, a chunk at its offset for read).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/startedResponse"
+        },
+        {
+          "$ref": "#/$defs/pendingResponse"
+        },
+        {
+          "$ref": "#/$defs/doneResponse"
+        },
+        {
+          "$ref": "#/$defs/chunkResponse"
+        },
+        {
+          "$ref": "#/$defs/errorResponse"
+        }
+      ]
+    }
+  }
+}

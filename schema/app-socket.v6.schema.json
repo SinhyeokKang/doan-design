@@ -26,7 +26,7 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^\\.doan/(canvases|ds)/[^/]+\\.html$",
+          "pattern": "^\\.doan/(canvases|ds)/([^/.][^/]*/)*[^/.][^/]*\\.html$",
           "$comment": "Repo-relative, '/'-separated canvas path, the same pattern as v4; the app checks the pattern again and then the canvas list."
         },
         "frame": {

@@ -1,7 +1,7 @@
 import type { BrowserWindow } from "electron";
 import type { ElectronApplication, JSHandle, Page } from "playwright";
 
-// The thumbnail capture window is a BrowserWindow too, so steps
+// The thumbnail capture and WebP render windows are BrowserWindows too, so steps
 // reach the app window through its page, never `BrowserWindow.getAllWindows()[0]`.
 export function appWindow(app: ElectronApplication, page: Page): Promise<JSHandle<BrowserWindow>> {
   return app.browserWindow(page);
@@ -10,11 +10,13 @@ export function appWindow(app: ElectronApplication, page: Page): Promise<JSHandl
 // `CAPTURE_WINDOW_TITLE` in src/main/thumbnailWindow.ts, which imports electron
 // and so cannot be loaded here; thumbnailWindow.test.ts compares the two.
 export const CAPTURE_WINDOW_TITLE = "Doan thumbnails";
+// `RENDER_WINDOW_TITLE` in src/main/renderWindow.ts, compared there the same way.
+export const RENDER_WINDOW_TITLE = "Doan render";
 
-// Windows other than the capture window. Told apart by its title, which it has
-// from creation: its URL stays empty until the host page loads.
+// Windows other than the capture and render windows. Told apart by their titles, which they have from creation: their
+// URLs stay empty until the host page loads.
 export function appWindowCount(app: ElectronApplication): Promise<number> {
-  return app.evaluate(({ BrowserWindow }, title) => BrowserWindow.getAllWindows().filter((window) => window.getTitle() !== title).length, CAPTURE_WINDOW_TITLE);
+  return app.evaluate(({ BrowserWindow }, titles) => BrowserWindow.getAllWindows().filter((window) => !titles.includes(window.getTitle())).length, [CAPTURE_WINDOW_TITLE, RENDER_WINDOW_TITLE]);
 }
 
 // Serialized by Playwright, so this callback must stay self-contained.
@@ -48,12 +50,16 @@ export async function menu(app: ElectronApplication, page: Page, label: string):
 
 // Observe the production native visibility channel; document.hidden alone does
 // not prove that AppKit hid the application.
-export async function hideMain(app: ElectronApplication, page: Page, kind: "close" | "hide"): Promise<void> {
-  await page.evaluate(() => {
+function observeVisibility(page: Page): Promise<void> {
+  return page.evaluate(() => {
     Reflect.get(window, "nativeVisibilityStop")?.();
     Reflect.set(window, "nativeVisible", undefined);
     Reflect.set(window, "nativeVisibilityStop", window.doan.onWindowVisible(visible => Reflect.set(window, "nativeVisible", visible)));
   });
+}
+
+export async function hideMain(app: ElectronApplication, page: Page, kind: "close" | "hide"): Promise<void> {
+  await observeVisibility(page);
   await page.waitForFunction(() => Reflect.get(window, "nativeVisible") === true);
   if (kind === "close") await menu(app, page, "Close Window");
   else await app.evaluate(({ app }) => app.hide());
@@ -66,6 +72,7 @@ export async function hideMain(app: ElectronApplication, page: Page, kind: "clos
 // Main's `activate` shows the window only while Doan is active, and a probe cannot activate Doan while another app
 // is in front (app.focus({ steal: true }) does not), so this goes through a second launch, which shows it either way.
 export async function showMain(app: ElectronApplication, page: Page): Promise<void> {
+  await observeVisibility(page);
   await app.evaluate(({ app }, window) => { app.show(); app.emit("second-instance"); window.focus(); }, await appWindow(app, page));
   await page.waitForFunction(() => Reflect.get(window, "nativeVisible") === true);
 }

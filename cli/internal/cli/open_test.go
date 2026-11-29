@@ -92,7 +92,7 @@ func TestOpenRequest(t *testing.T) {
 	if e := formats.ValidateOpenRequest(probe); e != nil {
 		t.Fatal(e)
 	}
-	for _, bad := range []string{"", "src/a.html", ".doan/assets/a.html", ".doan/canvases/a.txt", ".doan/canvases/nested/a.html", "../.doan/canvases/a.html", ".doan/canvases/../../a.html", "/Users/me/repo/.doan/canvases/a.html", `.doan\canvases\a.html`} {
+	for _, bad := range []string{"", "src/a.html", ".doan/assets/a.html", ".doan/canvases/a.txt", ".doan/canvases/.nested/a.html", "../.doan/canvases/a.html", ".doan/canvases/../../a.html", "/Users/me/repo/.doan/canvases/a.html", `.doan\canvases\a.html`} {
 		if request, failure := openRequest(root, bad, nil); failure == nil || failure.Code != "usage_error" {
 			t.Errorf("accepted %q: %v", bad, request)
 		}
@@ -1102,7 +1102,7 @@ func TestHelpListsPrototypeFlags(t *testing.T) {
 	if code := Run([]string{"help"}, strings.NewReader(""), &out, &errout); code != 0 {
 		t.Fatal(code)
 	}
-	for _, line := range []string{"  open <canvas path> [--frame <id> [--prototype]]\n", "  export <canvas path> [--frame <id> --prototype] -o <file> [--force]\n"} {
+	for _, line := range []string{"  open <canvas path> [--frame <id> [--prototype]]\n", "  export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]\n"} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("help lacks %q", line)
 		}

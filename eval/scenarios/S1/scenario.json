@@ -1,0 +1,10 @@
+{
+  "id": "S1",
+  "title": "Sort the design system list in Doan's sidebar by name when the person asks",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null,
+  "app": true
+}

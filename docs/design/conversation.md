@@ -582,7 +582,7 @@ Measured against `.doan/canvases/preset-drawer-layout.html`, frames `structure` 
 - 02 a and 02 n (no Suggested) were reached by leaving Document, Critique and Polish out of the catalog, so their rows below Start sit higher than drawn; their styles were compared, their row positions were not.
 - The drawer's placement (`min-width`, `flex-shrink`) inside the draft's host tiles is board layout.
 
-Quick Open, which shares `.group-tabs.shell-modes`, keeps its tabs at their own width (`flex-grow: 0`) and its icon inks (rgb(15, 15, 15) selected, rgb(82, 82, 82) otherwise); its rows, the `/` list's highlight and a Radix menu row keep their fills.
+Quick Open, which shares `.group-tabs.shell-modes`, fills its tab row the same way under its own `.qo-tabs` rules ('Quick Open' in shell.md) and keeps its icon inks (rgb(15, 15, 15) selected, rgb(82, 82, 82) otherwise); its rows, the `/` list's highlight and a Radix menu row keep their fills.
 
 Not verified: the prototype window listed no project skills or commands under this fixture, so its Commands tab (04 d) was compared for placement, width, search field and search icon only.
 

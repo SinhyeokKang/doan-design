@@ -10,6 +10,8 @@ import { ADD_TO_MESSAGE_OUTSIDE_FRAMES, bubbleAddAvailability, targetAnchor } fr
 import { CanvasTools } from "./CanvasTools";
 import { TooltipContent } from "./components/ui/tooltip";
 import { drawnDocument, NOTHING_OPEN, OPEN_SURFACES } from "./drawnTarget.test-support";
+import { CANVAS_DRAG_TYPE, canvasDragging, canvasDragOf, endCanvasDrag } from "./canvasChipDrag";
+import { EDGE_PAN_SPEED } from "./edgePan";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -96,7 +98,9 @@ function loadedController() {
   const host = Object.assign(new EventTarget(), { getSelection: (): Selection | null => null });
   vi.stubGlobal("window", host);
   const frame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, setAttribute: vi.fn(), remove: vi.fn(), replaceWith: vi.fn() });
-  vi.stubGlobal("document", { createElement: () => frame });
+  // Marks and frame labels are plain elements.
+  const element = () => Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, append: vi.fn(), prepend: vi.fn(), before: vi.fn(), remove: vi.fn(), setAttribute: vi.fn() });
+  vi.stubGlobal("document", { createElement: (tag: string) => tag === "iframe" ? frame : element(), createElementNS: element });
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
   const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
   const changed = vi.fn();
@@ -152,6 +156,11 @@ interface FakeMark {
   readonly isConnected: boolean;
   // The pointers a fake element holds (the capture layer's drag).
   captured?: Set<number>;
+  // Frame labels: the layer puts later marks before itself, and a label drags natively.
+  before?(...nodes: FakeMark[]): void;
+  draggable?: boolean;
+  getAttribute?(key: string): string | null;
+  dispatchEvent?(event: Event): boolean;
 }
 
 // Each load gets its own iframe (and window) so messages can be sent from the
@@ -162,6 +171,8 @@ function selectionHarness() {
   // Node has no animation frames; the queue runs only when a test asks for the next frame.
   const animationFrames: FrameRequestCallback[] = [];
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => animationFrames.push(callback));
+  // A cancelled frame still runs here; the code under test drops a stale one itself.
+  vi.stubGlobal("cancelAnimationFrame", () => {});
   const nextFrame = () => { for (const callback of animationFrames.splice(0)) callback(0); };
   const frames: (EventTarget & { contentWindow: { postMessage: ReturnType<typeof vi.fn> }; style: Record<string, string> })[] = [];
   const marks: FakeMark[] = [];
@@ -186,6 +197,7 @@ function selectionHarness() {
     // The app's document: an event dispatched on it bubbles to the window, as in the browser.
     dispatchEvent: (event: Event) => { if (event.bubbles) host.dispatchEvent(event); return !event.defaultPrevented; },
     documentElement: { setAttribute: (name: string, value: string) => { rootAttributes.set(name, value); }, removeAttribute: (name: string) => { rootAttributes.delete(name); }, hasAttribute: (name: string) => rootAttributes.has(name) },
+    createElementNS: (_namespace: string, tag: string): unknown => doc.createElement(tag),
     createElement: (tag: string) => {
       if (tag !== "iframe") {
         const captured = new Set<number>();
@@ -200,6 +212,8 @@ function selectionHarness() {
             return selector === "[data-bubble-action]" && attributes.has("data-bubble-action") ? mark : null;
           },
           remove: vi.fn(() => { detach(mark); removed.add(mark); }), focus: vi.fn(() => { doc.activeElement = mark; }),
+          // The frame label layer sits in the overlay; marks it puts before itself reach the overlay too.
+          before: vi.fn((...nodes: FakeMark[]) => { overlay.append(...nodes); }), draggable: false,
           captured, setPointerCapture: (id: number) => { captured.add(id); }, releasePointerCapture: (id: number) => { captured.delete(id); }, hasPointerCapture: (id: number) => captured.has(id) });
 
         // Removed marks are out of the page until put back; top-level marks sit in the overlay.
@@ -234,7 +248,8 @@ function selectionHarness() {
   const target = { rect: { x: 10, y: 20, width: 60, height: 18 }, tag: "span", frame: { id: "hero" }, frameIndex: 1, element: { doanId: "cta", selector: '[data-doan-id="cta"]', html: "<span>x</span>" }, path: [{ label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" }] };
   const select = (seq: number, over: Record<string, unknown> = {}) => receive({ type: "select", seq, target, ...over });
   const key = (name: string) => host.dispatchEvent(Object.assign(new Event("keydown"), { key: name }));
-  const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind));
+  // Frame labels share the hover and selected class names; they have their own helpers.
+  const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind) && !mark.className.startsWith("frame-label"));
   const state = () => changed.mock.lastCall?.[0];
   layout();
   return { controller, changed, send, frames, current, receive, layout, select, key, markOf, state, row, other, target, overlay, host, viewport, board, layer, doc, cursor, pointer, marks, nextFrame };
@@ -1594,7 +1609,8 @@ describe("independent pending selection and hover commands", () => {
 // location.reload(), href="" or a link to its own file: a new document token at the same href starts both channels at 0.
 describe("a canvas replacing its own document at the same URL", () => {
   afterEach(() => vi.unstubAllGlobals());
-  const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
+  // The selection and hover channels; the visible area (text-area) goes to every new document.
+  const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>).filter(m => m.type !== "text-area");
   const altTap = (h: ReturnType<typeof selectionHarness>) => { h.key("Alt"); h.host.dispatchEvent(Object.assign(new Event("keyup"), { key: "Alt" })); };
 
   it("reanchors the selection from seq 1, and the new document's click selects and its hover shows", () => {
@@ -1693,7 +1709,8 @@ describe("anchors channel", () => {
       h.receive(reply(q));
       expect(settled).toHaveBeenCalledExactlyOnceWith("shown");
       expect(h.markOf("jump-highlight")?.hidden).toBe(false);
-      expect(h.current().contentWindow.postMessage).not.toHaveBeenCalled();
+      // Only the moved view's visible area (text-area) reaches the canvas.
+      expect(h.current().contentWindow.postMessage.mock.calls.map(call => (call[0] as { type: string }).type).filter(type => type !== "text-area")).toEqual([]);
       expect(h.send).not.toHaveBeenCalled();
       expect(h.state().selection).toEqual(selected);
     } finally { h.controller.dispose(); }
@@ -3691,7 +3708,7 @@ describe("hand tool", () => {
   const press = (h: H, code: string, over?: Record<string, unknown>) => { const event = keyEvent("keydown", code, over); h.host.dispatchEvent(event); return event; };
   const release = (h: H, code: string, over?: Record<string, unknown>) => { const event = keyEvent("keyup", code, over); h.host.dispatchEvent(event); return event; };
   const pointer = (h: H, type: string, over: Record<string, unknown> = {}) => {
-    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, pointerId: 1, clientX: 0, clientY: 0, ...over });
+    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over });
     h.layer.dispatchEvent(event);
     return event;
   };
@@ -4586,18 +4603,20 @@ it("styles the drag layer between the board and the canvas chrome, and drops the
   expect(controls).toMatch(/\.doan-kbd\[data-ui-size="sm"\] \{[^}]*padding: 0 var\(--space-1h\);[^}]*font-size: var\(--type-caption-size\);/);
 });
 
-// The ring is drawn by a masked ::before so the 12px point keeps its circle;
-// each media fallback keeps a visible edge.
-it("styles the jump highlight as an accent gradient line with a ring and a glow, and its fallbacks", async () => {
+// The jump highlight takes the working-frame marker's look (a masked ::before, so the 12px point keeps its circle) and
+// keeps its own fade; each media fallback keeps a visible edge.
+it("styles the jump highlight as the working-frame marker's travelling line and breathing glow, without a ring, and its fallbacks", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-  expect(css).toMatch(/\.mark\.jump-highlight \{[^}]*border: 3px solid transparent;[^}]*box-shadow: 0 0 0 1px var\(--surface-panel\), 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 45%, transparent\);[^}]*animation: frame-jump-fade 1\.2s linear forwards;/);
-  expect(css).toMatch(/\.mark\.jump-highlight::before \{[^}]*content: "";[^}]*position: absolute;[^}]*inset: -3px;[^}]*padding: 3px;[^}]*border-radius: inherit;[^}]*background: linear-gradient\(135deg, var\(--affordance-accent\), var\(--indigo-600\)\);[^}]*mask: linear-gradient\(#000 0 0\) content-box, linear-gradient\(#000 0 0\);[^}]*mask-composite: exclude;/);
+  expect(css).toMatch(/\.mark\.jump-highlight \{[^}]*border: 4px solid transparent;[^}]*border-radius: 1px;[^}]*box-shadow: 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 45%, transparent\);[^}]*animation: frame-jump-fade 1\.2s linear forwards, doan-work-glow 2\.4s var\(--ease-state\) infinite;/);
+  expect(css).toMatch(/\.mark\.jump-highlight::before \{[^}]*content: "";[^}]*position: absolute;[^}]*inset: -4px;[^}]*padding: 4px;[^}]*border-radius: inherit;[^}]*background: linear-gradient\(135deg, var\(--affordance-accent\) 0%, var\(--indigo-600\) 25%, var\(--affordance-accent\) 50%, var\(--indigo-600\) 75%, var\(--affordance-accent\) 100%\);[^}]*background-size: 200% 200%;[^}]*mask: linear-gradient\(#000 0 0\) content-box, linear-gradient\(#000 0 0\);[^}]*mask-composite: exclude;[^}]*animation: doan-work-travel 4\.8s linear infinite;/);
+  expect(css).toContain(".mark.jump-highlight:not(.jump-point) { margin: -4px; }");
   expect(css).toMatch(/@keyframes frame-jump-fade \{ 0%, 66\.6667% \{ opacity: 1; \} 100% \{ opacity: 0; \} \}/);
-  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mark\.jump-highlight \{ animation: none; \} \}/);
-  expect(css).toMatch(/@media \(prefers-reduced-transparency: reduce\) \{ \.mark\.jump-highlight \{ box-shadow: 0 0 0 1px var\(--surface-panel\); \} \}/);
-  expect(css).toMatch(/@media \(forced-colors: active\) \{ \.mark\.jump-highlight \{ border-color: Highlight; box-shadow: none; \} \.mark\.jump-highlight::before \{ display: none; \} \}/);
+  expect(css).toContain("@media (prefers-reduced-motion: reduce) { .mark.jump-highlight, .mark.jump-highlight::before { animation: none; } }");
+  expect(css).toContain("@media (prefers-reduced-transparency: reduce) { .mark.jump-highlight { box-shadow: none; } .mark.jump-highlight:not(.working) { animation-name: frame-jump-fade; } }");
+  expect(css).toContain("@media (forced-colors: active) { .mark.jump-highlight { border-width: 3px; border-color: Highlight; box-shadow: none; } .mark.jump-highlight:not(.jump-point) { margin: -3px; } .mark.jump-highlight::before { display: none; } }");
   expect(css).toMatch(/\.mark\.jump-highlight\.jump-point \{ border-radius: 50%; \}/);
+  expect(css).not.toMatch(/\.mark\.jump-highlight[^{]*\{[^}]*0 0 0 1px var\(--surface-panel\)/);
   expect(css).not.toMatch(/\.mark\.jump-highlight \{[^}]*--affordance-backdrop-pressed/);
 });
 
@@ -5528,16 +5547,14 @@ describe("working-frame marker", () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.mark\.jump-highlight\.working \{[^}]*z-index: -1; animation: doan-work-glow 2\.4s var\(--ease-state\) infinite;/);
-    expect(css).toMatch(/\.mark\.jump-highlight\.working::before \{[^}]*animation: doan-work-travel 4\.8s linear infinite;/);
     expect(css).toMatch(/\.mark\.jump-highlight\.working\.moving \{ transition: left var\(--time-settle\) var\(--ease-settle\), top var\(--time-settle\) var\(--ease-settle\), width var\(--time-settle\) var\(--ease-settle\), height var\(--time-settle\) var\(--ease-settle\); \}/);
     expect(css).not.toMatch(/\.mark\.jump-highlight\.working \{[^}]*transition/);
     expect(css).toContain(".mark.jump-highlight.working.still, .mark.jump-highlight.working.still::before { animation: none; }");
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.mark\.jump-highlight\.working, \.mark\.jump-highlight\.working::before \{ animation: none; \} \}/);
-    expect(css).toMatch(/\.mark\.jump-highlight\.working \{[^}]*border-width: 4px;[^}]*margin: -4px;[^}]*box-shadow: 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 45%, transparent\);/);
-    expect(css).toMatch(/\.mark\.jump-highlight\.working::before \{[^}]*inset: -4px;[^}]*padding: 4px;/);
     expect(css).toMatch(/@keyframes doan-work-glow \{ 0%, 100% \{ box-shadow: 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 45%, transparent\); \} 50% \{ box-shadow: 0 0 16px 2px color-mix\(in srgb, var\(--affordance-accent\) 25%, transparent\); \} \}/);
     expect(css).toMatch(/@media \(prefers-reduced-transparency: reduce\) \{ \.mark\.jump-highlight\.working \{ animation: none; box-shadow: none; \} \}/);
-    expect(css).toMatch(/@media \(forced-colors: active\) \{ \.mark\.jump-highlight\.working \{ border-width: 3px; margin: -3px; box-shadow: none; \} \}/);
+    // The line, the travel and the fallbacks are the jump highlight's own (one look).
+    expect(css).not.toMatch(/\.mark\.jump-highlight\.working(::before)? \{[^}]*(border-width|inset|background):/);
   });
 });
 
@@ -5677,7 +5694,7 @@ describe("following the working frame", () => {
     ["the zoom menu", h => h.controller.zoomTo(0.5)],
     ["a Hand drag", h => {
       h.controller.setTool("hand");
-      const pointer = (type: string, over: Record<string, unknown> = {}) => h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, pointerId: 1, clientX: 0, clientY: 0, ...over }));
+      const pointer = (type: string, over: Record<string, unknown> = {}) => h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over }));
       pointer("pointerdown", { clientX: 10, clientY: 10 }); pointer("pointermove", { clientX: 30, clientY: 40 }); pointer("pointerup");
       h.controller.setTool("select");
     }],
@@ -6574,17 +6591,24 @@ describe("canvas text", () => {
       } finally { h.controller.dispose(); }
     });
 
+    // A point the app takes from the screen is a board (iframe viewport) point, sent as text-edge; the canvas's own
+    // wheel reports a document point, which goes back as text-point.
     it("a wheel pan or pinch sends the pointer's new canvas point; outside a drag it sends none", async () => {
       const h = harness();
+      const ends = () => posted(h).filter(m => m.type === "text-point" || m.type === "text-edge");
       try {
         h.controller.wheel({ dx: 10, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point")).toEqual([]);
-        await startDrag(h);
+        expect(ends()).toEqual([]);
+        await startDrag(h, { press: 2 });
         h.controller.wheel({ dx: 0, dy: 40, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
         const point = screenToBoard(h.controller.currentView(), { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point").at(-1)).toEqual({ type: "text-point", epoch: 0, x: point.x, y: point.y });
+        expect(ends().at(-1)).toEqual({ type: "text-edge", epoch: 0, press: 2, x: point.x, y: point.y });
         h.controller.wheel({ dx: 0, dy: -3, ctrl: true, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point")).toHaveLength(2);
+        expect(ends()).toHaveLength(2);
+        expect(ends().at(-1)?.type).toBe("text-edge");
+        // The canvas's own wheel at a document point.
+        h.receive({ type: "wheel", dx: 0, dy: 30, ctrl: false, meta: false, deltaMode: 0, x: 120, y: 90 });
+        expect(ends().at(-1)).toEqual({ type: "text-point", epoch: 0, x: 120, y: 90 + 30 / h.controller.currentView().scale });
       } finally { h.controller.dispose(); }
     });
 
@@ -6961,6 +6985,56 @@ describe("hand text drag", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // With another button still held, letting go of the primary one comes as a move, not a pointerup.
+  it("a move that lets go of the primary button while another stays held ends the text drag and the pan there", () => {
+    const h = harness();
+    try {
+      hand(h);
+      pointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+      hit(h, lastProbe(h, "text-press"), true);
+      pointer(h, "pointermove", { clientX: 160, clientY: 100, buttons: 3 });
+      const epoch = ofType(h, "text-press")[0]!.epoch;
+      const moves = ofType(h, "text-move").length;
+      pointer(h, "pointermove", { clientX: 170, clientY: 100, buttons: 2 });
+      expect(ofType(h, "text-release").at(-1)).toEqual({ type: "text-release", epoch, ...boardPoint(h, 170, 100) });
+      expect(ofType(h, "text-move")).toHaveLength(moves);
+      expect(h.layer.captured.has(1)).toBe(false);
+      pointer(h, "pointermove", { clientX: 220, clientY: 100, buttons: 2 });
+      expect(ofType(h, "text-move")).toHaveLength(moves);
+
+      pointer(h, "pointerdown", { clientX: 100, clientY: 300 });
+      hit(h, lastProbe(h, "text-press"), false);
+      pointer(h, "pointermove", { clientX: 120, clientY: 300, buttons: 3 });
+      const panned = translate(h);
+      pointer(h, "pointermove", { clientX: 160, clientY: 300, buttons: 2 });
+      expect(translate(h)).toEqual(panned);
+      expect("grabbing" in h.layer.dataset).toBe(false);
+      expect(h.layer.captured.has(1)).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  // The board menu waits for no drag: a right press over a Space drag opens nothing and the primary release still ends it.
+  it("a right press during a Space drag over a selection opens no board menu, and the primary-up move still ends the drag", async () => {
+    const h = harness();
+    const menu = { open: vi.fn(), close: vi.fn() };
+    h.controller.boardMenu = menu;
+    try {
+      h.select(1);
+      key(h, "keydown", "Space");
+      pointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+      pointer(h, "pointermove", { clientX: 120, clientY: 100, buttons: 3 });
+      h.viewport.dispatchEvent(new Event("contextmenu", { cancelable: true }));
+      h.receive({ type: "context", seq: 1 });
+      await flush();
+      expect(menu.open).not.toHaveBeenCalled();
+      const panned = translate(h);
+      pointer(h, "pointermove", { clientX: 160, clientY: 100, buttons: 2 });
+      expect(translate(h)).toEqual(panned);
+      expect(h.layer.captured.has(1)).toBe(false);
+      expect(h.state().selection).not.toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
   it("a cancelled or lost pointer releases the canvas's drag with no point", () => {
     for (const end of ["pointercancel", "lostpointercapture"]) {
       const h = harness();
@@ -7061,7 +7135,7 @@ describe("hand text drag", () => {
       expect(painted(h)).toHaveLength(1);
       (h.doc as { hasFocus: () => boolean }).hasFocus = () => true;
       h.controller.wheel({ dx: 10, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-      expect(ofType(h, "text-point")).toEqual([]);
+      expect([...ofType(h, "text-point"), ...ofType(h, "text-edge")]).toEqual([]);
       key(h, "keydown", "KeyV");
       expect(h.state().tool).toBe("select");
     } finally { h.controller.dispose(); }
@@ -7169,5 +7243,1783 @@ describe("hand text drag", () => {
       expect(ofType(h, "text-at")).toHaveLength(probes);
       expect("text" in h.layer.dataset).toBe(false);
     } finally { h.controller.dispose(); }
+  });
+});
+
+// The board's frame labels: a name over each top-level frame's top-left corner, in the overlay, that selects its frame.
+describe("frame labels", () => {
+  afterEach(() => { endCanvasDrag(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  type H = ReturnType<typeof selectionHarness>;
+  const PLAY = "390x844";
+  const CUT = "c".repeat(200);
+  // Board px. The harness's view is scale 1 at (100, 80), so each top-level frame but `narrow` is over 56 screen px.
+  const FRAMES = [
+    { id: "plans", title: "Plans", prototype: PLAY, x: 0, y: 100, width: 200, height: 120 },
+    { id: "summary", title: "Summary", parent: 0, x: 10, y: 110, width: 100, height: 50 },
+    { id: "dup", x: 250, y: 100, width: 200, height: 120 },
+    { id: "dup", x: 0, y: 300, width: 200, height: 120 },
+    { id: CUT, cut: true, x: 250, y: 300, width: 200, height: 120 },
+    { id: "", x: 0, y: 500, width: 200, height: 120 },
+    { id: "narrow", x: 250, y: 500, width: 40, height: 40 },
+  ];
+  // The harness's 150 px iframe, so its selection and hover messages still match.
+  const labelled = (h: H, over: Record<string, unknown> = {}) => h.layout({ document: "d1", frames: FRAMES, ...over });
+  const harness = () => { const h = selectionHarness(); labelled(h); return h; };
+  const layer = (h: H) => h.marks.find(mark => mark.className === "frame-labels");
+  const hits = (h: H) => layer(h)?.children ?? [];
+  const hit = (h: H, at: number) => hits(h)[at]!;
+  const label = (h: H, at: number) => hit(h, at).children[0]!;
+  const part = (h: H, at: number, name: string) => label(h, at).children.find(child => child.className === name)?.textContent ?? "";
+  // The number (with its space) and the name, as the label reads.
+  const text = (h: H, at: number) => part(h, at, "frame-label-num") + part(h, at, "frame-label-text");
+  const classes = (h: H, at: number) => label(h, at).className.split(" ");
+  const shown = (h: H) => hits(h).flatMap((item, at) => item.hidden ? [] : [at]);
+  const fire = (target: FakeMark, type: string, init: Record<string, unknown> = {}) => {
+    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, clientX: 0, clientY: 0, metaKey: false, shiftKey: false, altKey: false, ctrlKey: false, ...init });
+    target.dispatchEvent!(event);
+    return event;
+  };
+  const click = (h: H, at: number, init: Record<string, unknown> = {}) => fire(hit(h, at), "click", init);
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+  const picks = (h: H) => posted(h).filter(message => message.type === "pick-frame");
+  // The layout's index for each label, in order: plans, dup, dup, cut, (no id), narrow.
+  const TOP = [0, 2, 3, 4, 5, 6];
+  // A label asks the canvas for its frame's visible box (hover-frame); the canvas answers on the hover channel.
+  const asked = (h: H) => posted(h).filter(message => message.type === "hover-frame").at(-1)!;
+  const answer = (h: H, rect: Record<string, number> | null, over: Record<string, unknown> = {}) => {
+    const question = asked(h);
+    h.receive({ type: "hover", seq: question.seq, rect, frame: { index: question.index, id: question.id }, ...over });
+  };
+  const hoverSeq = (h: H) => Math.max(0, ...posted(h).filter(message => String(message.type).startsWith("hover")).map(message => message.seq as number));
+  const frameTarget = (id: string, frameIndex: number, rect: Record<string, number>) => ({ target: { rect, tag: "section", frame: { id }, frameIndex, path: [] } });
+
+  it("names each top-level frame as the frame drawer does, none for a nested frame, with Play only on a playable one", () => {
+    const h = harness();
+    try {
+      expect(hits(h)).toHaveLength(TOP.length);
+      expect(TOP.map((_index, at) => text(h, at))).toEqual(["1. Plans", "3. dup", "4. dup", `5. ${CUT}`, "6. (no id)", "7. narrow"]);
+      expect(TOP.map((_index, at) => label(h, at).children.some(child => child.getAttribute?.("class") === "frame-label-play"))).toEqual([true, false, false, false, false, false]);
+      expect(classes(h, 0)).toContain("playable");
+      expect(classes(h, 1)).not.toContain("playable");
+    } finally { h.controller.dispose(); }
+  });
+
+  // As the exported viewer's label: an ellipsis cuts only the name, so the number and Play always show.
+  it("puts Play, the number and the name in parts of their own", () => {
+    const h = harness();
+    try {
+      const parts = (at: number) => label(h, at).children.map(child => child.getAttribute?.("class") || child.className);
+      expect(parts(0)).toEqual(["frame-label-play", "frame-label-num", "frame-label-text"]);
+      expect([part(h, 0, "frame-label-num"), part(h, 0, "frame-label-text")]).toEqual(["1. ", "Plans"]);
+      expect(parts(1)).toEqual(["frame-label-num", "frame-label-text"]);
+      expect([part(h, 4, "frame-label-num"), part(h, 4, "frame-label-text")]).toEqual(["6. ", "(no id)"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("sits just above the frame's top-left corner in screen px, as wide as the frame at most, hidden under 56 px", () => {
+    const h = harness();
+    try {
+      const { x, y, scale } = h.controller.currentView();
+      expect(hit(h, 0).style).toMatchObject({ left: `${x}px`, top: `${y + 100 * scale - 22}px`, maxWidth: `${200 * scale}px` });
+      expect(shown(h)).toEqual([0, 1, 2, 3, 4]);
+      h.controller.zoomTo(2);
+      expect(shown(h)).toEqual([0, 1, 2, 3, 4, 5]);
+      const view = h.controller.currentView();
+      expect(hit(h, 5).style).toMatchObject({ left: `${view.x + 250 * view.scale}px`, top: `${view.y + 500 * view.scale - 22}px`, maxWidth: `${40 * view.scale}px` });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("is pointer only: the layer is hidden from screen readers and no label is in the Tab order", () => {
+    const h = harness();
+    try {
+      expect(layer(h)?.getAttribute?.("aria-hidden")).toBe("true");
+      for (const item of hits(h)) {
+        expect(item.getAttribute?.("tabindex") ?? null).toBeNull();
+        expect((item as unknown as { tabIndex?: number }).tabIndex).toBeUndefined();
+      }
+    } finally { h.controller.dispose(); }
+  });
+
+  it("draws over the selection, hover and jump marks: they go in before the label layer", () => {
+    const h = harness();
+    try {
+      h.select(1);
+      expect(layer(h)?.before).toHaveBeenCalledWith(h.markOf("hover"), h.markOf("selected"));
+      h.controller.jump(0);
+      labelled(h);
+      expect(layer(h)?.before).toHaveBeenCalledWith(h.markOf("jump-highlight"));
+    } finally { h.controller.dispose(); }
+  });
+
+  it("moves with a pan and a zoom without making an element or a React render, over 1,000 top-level frames", () => {
+    const h = selectionHarness();
+    try {
+      const frames = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, x: (i % 10) * 300, y: Math.floor(i / 10) * 300, width: 200, height: 120 }));
+      h.layout({ frames });
+      expect(hits(h)).toHaveLength(1000);
+      const made = h.marks.length;
+      // A publish that changes only the view goes to the header's store, not to an App render (routeCanvasPublish).
+      let last = h.state();
+      const viewOnly = () => { for (const call of h.changed.mock.calls) { expect(viewOnlyChange(last, call[0])).toBe(true); last = call[0]; } h.changed.mockClear(); };
+      h.changed.mockClear();
+      // A pan moves the layer as one: no label's own place is written.
+      const placed = hits(h).map(item => ({ left: item.style.left, top: item.style.top }));
+      const writes: string[] = [];
+      for (const item of hits(h)) item.style = new Proxy(item.style, { set: (target, key, next: string) => { writes.push(String(key)); target[key as string] = next; return true; } });
+      h.controller.wheel({ dx: 30, dy: 40, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 200 });
+      expect(writes).toEqual([]);
+      expect(hits(h).map(item => ({ left: item.style.left, top: item.style.top }))).toEqual(placed);
+      expect(layer(h)?.style.transform).toBe("translate(-30px, -40px)");
+      viewOnly();
+      h.controller.zoomTo(0.5);
+      viewOnly();
+      const view = h.controller.currentView();
+      expect(hit(h, 11).style).toMatchObject({ left: `${view.x + 300 * view.scale}px`, top: `${view.y + 300 * view.scale - 22}px`, maxWidth: "100px" });
+      expect(layer(h)?.style.transform ?? "").toBe("");
+      expect(h.marks.length).toBe(made);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("selects its own frame by index and id without moving the view: the second of a shared id and a cut id too", () => {
+    const h = harness();
+    try {
+      const view = h.controller.currentView();
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 2);
+      expect(picks(h)).toEqual([{ type: "pick-frame", index: 3, id: "dup", seq: 1 }]);
+      click(h, 3);
+      expect(picks(h).at(-1)).toEqual({ type: "pick-frame", index: 4, id: CUT, seq: 2 });
+      expect(posted(h).some(message => message.type === "measure")).toBe(false);
+      expect(h.controller.currentView()).toEqual(view);
+      h.select(2, { target: { ...h.target, rect: { x: 250, y: 300, width: 200, height: 120 }, element: undefined, frame: { id: CUT }, frameIndex: 4 } });
+      expect(h.state().selection).toMatchObject({ frameIndex: 4, frame: { id: CUT } });
+      expect(classes(h, 3)).toContain("selected");
+      expect(classes(h, 2)).not.toContain("selected");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("waits during a reload and selects its frame from the new layout; one gone from it changes nothing and says nothing", () => {
+    const h = harness();
+    try {
+      h.controller.command("reload");
+      click(h, 2);
+      expect(picks(h)).toEqual([]);
+      labelled(h);
+      expect(picks(h)).toEqual([expect.objectContaining({ index: 3, id: "dup" })]);
+      h.controller.command("reload");
+      click(h, 0);
+      labelled(h, { frames: [FRAMES[2]] });
+      expect(picks(h)).toEqual([]);
+      expect(h.state().selection).toBeNull();
+      expect(h.state().notice).toBe("");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("keeps the selection when a reload drops the frame a waiting press named, though another frame shares its id", () => {
+    const h = harness();
+    try {
+      h.select(1, frameTarget("plans", 0, { x: 0, y: 100, width: 200, height: 120 }));
+      h.controller.command("reload");
+      click(h, 2);
+      // The second "dup" (index 3) is gone; the first is still there.
+      labelled(h, { frames: FRAMES.filter((_frame, index) => index !== 3) });
+      expect(picks(h)).toEqual([]);
+      expect(h.state().selection).toMatchObject({ frame: { id: "plans" } });
+      expect(h.state().notice).toBe("");
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("the Picker during a reload", () => {
+    const begin = () => {
+      const h = harness();
+      const picked = vi.fn();
+      h.controller.onPicked(picked);
+      h.controller.pick();
+      h.controller.command("reload");
+      click(h, 0);
+      return { h, picked };
+    };
+
+    it("waits for the new layout and takes the chip from it, with its new title", () => {
+      const { h, picked } = begin();
+      try {
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+        labelled(h, { frames: [{ ...FRAMES[0], title: "Pricing" }, ...FRAMES.slice(1)] });
+        expect(picked).toHaveBeenCalledWith({ kind: "picked", anchor: { frame: { id: "plans", title: "Pricing" } }, frames: expect.any(Array) });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("drops the press when the new layout no longer has the frame", () => {
+      const { h, picked } = begin();
+      try {
+        labelled(h, { frames: [FRAMES[2], FRAMES[3]] });
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("drops the press when the pick ended or started again meanwhile", () => {
+      const { h, picked } = begin();
+      try {
+        h.controller.cancelPick();
+        picked.mockClear();
+        h.controller.pick();
+        labelled(h);
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("a press held across a reload", () => {
+    const zero = (frames: Record<string, unknown>[]) => frames.map(frame => ({ ...frame, x: 0, y: 0, width: 0, height: 0 }));
+    // The file changed: main's list moves on and the canvas reloads by itself, with no transition of the person's.
+    const autoReload = (h: H, rev: number) => h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: rev, canvases: [h.row, h.other] }]);
+
+    it("is dropped when the reload's first layout comes from another listed canvas, whose unmeasured layout shows no old label", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        click(h, 0);
+        labelled(h, { href: h.other.url, document: "d2", frames: zero(FRAMES) });
+        expect(h.state().open?.canvas).toBe(h.other.path);
+        expect(shown(h)).toEqual([]);
+        labelled(h, { href: h.other.url, document: "d2" });
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in the Picker is dropped too when another canvas answers the reload", () => {
+      const h = harness();
+      try {
+        const picked = vi.fn();
+        h.controller.onPicked(picked);
+        h.controller.pick();
+        h.controller.command("reload");
+        click(h, 0);
+        labelled(h, { href: h.other.url, document: "d2" });
+        expect(picked).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "picked" }));
+      } finally { h.controller.dispose(); }
+    });
+
+    it("waits out an unmeasured layout that replaced ids: the kept labels show, but act only on what the measured layout still has", () => {
+      const h = harness();
+      try {
+        const picked = vi.fn();
+        h.controller.onPicked(picked);
+        h.controller.pick();
+        h.controller.command("reload");
+        const replaced = [{ ...FRAMES[0], id: "fresh" }, ...FRAMES.slice(1)];
+        labelled(h, { frames: zero(replaced) });
+        expect(shown(h)).toEqual([0, 1, 2, 3, 4]);
+        expect(fire(hit(h, 0), "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } }).defaultPrevented).toBe(true);
+        click(h, 0);
+        expect(picked).not.toHaveBeenCalled();
+        labelled(h, { frames: replaced });
+        expect(picked).not.toHaveBeenCalled();
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in Select acts once measured on a frame the layout still has at that place", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        labelled(h, { frames: zero(FRAMES) });
+        click(h, 2);
+        expect(picks(h)).toEqual([]);
+        labelled(h);
+        expect(picks(h)).toEqual([expect.objectContaining({ index: 3, id: "dup" })]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("is dropped when its reload fails, so the next automatic reload does not take it", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        autoReload(h, 1);
+        click(h, 0);
+        vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+        expect(h.state().status).toBe("failed");
+        autoReload(h, 2);
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it.each([
+      ["the Picker", (h: H) => { h.controller.pick(); h.controller.cancelPick(); }],
+      ["Capture area", (h: H) => { h.controller.startCapture(); h.controller.cancelCapture(); }],
+    ])("in Select is dropped once %s was entered meanwhile, even when it ended before the layout", (_name, enter) => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        click(h, 0);
+        enter(h);
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("in Select is dropped once the Picker started meanwhile", () => {
+      const h = harness();
+      try {
+        autoReload(h, 1);
+        click(h, 0);
+        h.controller.pick();
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+        expect(h.state().picking).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("is dropped when the frames sharing its id changed in number, so the other one does not take it", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        // The first "dup" (index 2) goes; the second moves to its place.
+        click(h, 1);
+        labelled(h, { frames: FRAMES.filter((_frame, index) => index !== 2) });
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  it("drops the old canvas's labels when a link adopts another listed canvas whose first layout is not measured", () => {
+    const h = harness();
+    try {
+      labelled(h, { href: h.other.url, document: "d2", frames: FRAMES.map(frame => ({ ...frame, x: 0, y: 0, width: 0, height: 0 })) });
+      expect(h.state().open?.canvas).toBe(h.other.path);
+      expect(shown(h)).toEqual([]);
+      expect(fire(hit(h, 0), "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } }).defaultPrevented).toBe(true);
+      expect(canvasDragging()).toBe(false);
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 0);
+      expect(picks(h)).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("puts keyboard focus on the canvas area in Select; in the Picker focus stays and the frame chip goes in", () => {
+    const h = harness();
+    try {
+      click(h, 0);
+      expect(h.viewport.focus).toHaveBeenCalledWith({ preventScroll: true, focusVisible: false });
+      h.viewport.focus.mockClear();
+      const picked = vi.fn();
+      h.controller.onPicked(picked);
+      h.controller.pick();
+      expect(fire(hit(h, 0), "mousedown").defaultPrevented).toBe(true);
+      // A frame without an id makes no chip, so the pick goes on.
+      click(h, 4);
+      expect(picked).not.toHaveBeenCalled();
+      expect(h.state().picking).toBe(true);
+      click(h, 0);
+      expect(picked).toHaveBeenCalledWith({ kind: "picked", anchor: { frame: { id: "plans", title: "Plans" } }, frames: expect.any(Array) });
+      expect(h.state().picking).toBe(false);
+      expect(h.viewport.focus).not.toHaveBeenCalled();
+      expect(picks(h)).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("presses with ⌘ or Shift as a plain press; Option, the right button and Ctrl select nothing", () => {
+    const h = harness();
+    try {
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 0, { metaKey: true });
+      click(h, 0, { shiftKey: true });
+      expect(picks(h)).toHaveLength(2);
+      click(h, 0, { altKey: true });
+      click(h, 0, { button: 2 });
+      click(h, 0, { ctrlKey: true });
+      fire(hit(h, 0), "auxclick", { button: 2 });
+      expect(picks(h)).toHaveLength(2);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("takes one Esc to deselect the frame it selected", () => {
+    const h = harness();
+    try {
+      click(h, 0);
+      const seq = picks(h).at(-1)!.seq as number;
+      h.select(seq, { target: { ...h.target, rect: { x: 0, y: 100, width: 200, height: 120 }, element: undefined, frame: { id: "plans", title: "Plans" }, frameIndex: 0 } });
+      expect(h.state().selection).not.toBeNull();
+      h.key("Escape");
+      stepAnswer(h);
+      expect(h.state().selection).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("measures from the selection to the frame while Option rests on its label", () => {
+    const h = harness();
+    try {
+      h.select(1);
+      h.host.dispatchEvent(Object.assign(new Event("keydown"), { key: "Alt" }));
+      fire(hit(h, 1), "pointerenter");
+      // The frame's right part is clipped: the measurement goes to what shows.
+      answer(h, { x: 250, y: 100, width: 150, height: 120 });
+      expect(h.marks.find(mark => mark.className.split(" ").includes("measure"))?.hidden).toBe(false);
+      expect(h.markOf("hover")).toMatchObject({ className: "mark hover measuring", style: { width: "150px" } });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("clears the canvas text range and closes the preset lists, as a canvas press does", () => {
+    const h = harness();
+    try {
+      const listener = vi.fn();
+      h.controller.canvasPress(listener);
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 0);
+      expect(listener).toHaveBeenCalledOnce();
+      expect(posted(h)).toContainEqual(expect.objectContaining({ type: "clear-text" }));
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("hover", () => {
+    const hoverMark = (h: H) => h.markOf("hover")!;
+    const canvasHover = (h: H, rect: Record<string, number> | null, over: Record<string, unknown> = {}) => h.receive({ type: "hover", seq: hoverSeq(h), rect, ...over });
+
+    // Chromium sends the app no pointerleave when the pointer goes from a label straight into the out-of-process canvas.
+    it("ends when the canvas hovers another target and main's cursor reading is over the canvas", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => h.current();
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await vi.waitFor(() => expect(classes(h, 1)).not.toContain("hover"));
+        expect(classes(h, 0)).toContain("hover");
+        expect(hoverMark(h).style.top).toBe(`${h.controller.currentView().y + 100}px`);
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x}px`);
+      } finally { h.controller.dispose(); }
+    });
+
+    // Coming back from the canvas onto the same label, Chromium sends it moves but no new pointerenter.
+    it("comes back on a move over the label after the canvas took the hover, without a new pointerenter", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => h.current();
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await vi.waitFor(() => expect(classes(h, 1)).not.toContain("hover"));
+        const asks = posted(h).filter(message => message.type === "hover-frame").length;
+        fire(hit(h, 1), "pointermove");
+        expect(posted(h).filter(message => message.type === "hover-frame")).toHaveLength(asks + 1);
+        expect(asked(h)).toMatchObject({ index: 2, id: "dup" });
+        expect(classes(h, 1)).toContain("hover");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x + 250}px`);
+        // Further moves over the same label ask nothing more.
+        fire(hit(h, 1), "pointermove");
+        expect(posted(h).filter(message => message.type === "hover-frame")).toHaveLength(asks + 1);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("stays while the cursor is still on the label, whatever late canvas hover comes", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => hit(h, 1);
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(classes(h, 1)).toContain("hover");
+        expect(classes(h, 0)).not.toContain("hover");
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x + 250}px`);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("asks the canvas for the frame's visible box and draws its hover mark there; a late canvas hover does not replace it", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        expect(asked(h)).toMatchObject({ type: "hover-frame", index: 2, id: "dup" });
+        expect(classes(h, 1)).toContain("hover");
+        // A clipping ancestor hides the frame's right part (POSTMORTEM 2026-11-19).
+        answer(h, { x: 250, y: 100, width: 150, height: 120 });
+        const { x, y } = h.controller.currentView();
+        expect(hoverMark(h)).toMatchObject({ hidden: false, style: { left: `${x + 250}px`, top: `${y + 100}px`, width: "150px", height: "120px" } });
+        canvasHover(h, { x: 0, y: 300, width: 10, height: 10 });
+        expect(hoverMark(h).style.left).toBe(`${x + 250}px`);
+        // An answer for another frame is not this label's.
+        answer(h, { x: 0, y: 300, width: 200, height: 120 }, { frame: { index: 3, id: "dup" } });
+        expect(hoverMark(h).style.top).toBe(`${y + 100}px`);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("keeps the label's hover through the app's own pointer moves over it", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        h.host.dispatchEvent(Object.assign(new Event("pointermove"), { altKey: false, metaKey: false }));
+        expect(hoverMark(h).hidden).toBe(false);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("gives the canvas its hover back once the pointer leaves the label", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        fire(hit(h, 1), "pointerleave");
+        expect(posted(h).at(-1)).toMatchObject({ type: "hover-leave" });
+        expect(hoverMark(h).hidden).toBe(true);
+        expect(classes(h, 1)).not.toContain("hover");
+        canvasHover(h, { x: 0, y: 300, width: 10, height: 10 });
+        expect(hoverMark(h)).toMatchObject({ hidden: false, style: { top: `${h.controller.currentView().y + 300}px` } });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("draws no hover mark for a frame already selected", () => {
+      const h = harness();
+      try {
+        h.select(1, frameTarget("plans", 0, { x: 0, y: 100, width: 200, height: 120 }));
+        fire(hit(h, 0), "pointerenter");
+        answer(h, null);
+        expect(hoverMark(h).hidden).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("lights the label only for a hover the canvas names as that frame, whatever its box", () => {
+      const h = harness();
+      try {
+        // A nested frame or element filling the frame has its rect but is not the frame.
+        canvasHover(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(classes(h, 1)).not.toContain("hover");
+        // The frame itself, clipped.
+        canvasHover(h, { x: 250, y: 100, width: 120, height: 120 }, { frame: { index: 2, id: "dup" } });
+        expect(classes(h, 1)).toContain("hover");
+        canvasHover(h, { x: 250, y: 100, width: 120, height: 120 }, { frame: { index: 2, id: "other" } });
+        expect(classes(h, 1)).not.toContain("hover");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("lets go of the label once its frame's index names another frame", () => {
+      const h = harness();
+      try {
+        canvasHover(h, { x: 250, y: 100, width: 200, height: 120 }, { frame: { index: 2, id: "dup" } });
+        expect(classes(h, 1)).toContain("hover");
+        labelled(h, { frames: [FRAMES[0], FRAMES[1], { ...FRAMES[2], id: "moved" }, ...FRAMES.slice(3)] });
+        expect(classes(h, 1)).not.toContain("hover");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("ends with a reload and when its frame leaves the layout", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        h.controller.command("reload");
+        expect(hoverMark(h).hidden).toBe(true);
+        expect(classes(h, 1)).not.toContain("hover");
+        labelled(h);
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        labelled(h, { frames: [FRAMES[0]] });
+        expect(hoverMark(h).hidden).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("drag", () => {
+    function transfer() {
+      const data = new Map<string, string>();
+      return { get types() { return [...data.keys()]; }, setData: vi.fn((type: string, value: string) => { data.set(type, value); }), setDragImage: vi.fn(), effectAllowed: "", values: data };
+    }
+
+    it("carries the frame's chip once the native drag starts, with only Doan's marker on the transfer, leaving the selection and the board", () => {
+      const h = harness();
+      try {
+        const transform = h.board.style.transform;
+        h.current().contentWindow.postMessage.mockClear();
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        const data = transfer();
+        const start = fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: data });
+        expect(start.defaultPrevented).toBe(false);
+        expect(canvasDragging()).toBe(true);
+        expect(canvasDragOf({ types: data.types })).toEqual({ root: "/repo", path: h.row.path, frame: { frame: { id: "plans", title: "Plans" } } });
+        expect(data.types).toEqual([CANVAS_DRAG_TYPE]);
+        for (const secret of ["/repo", h.row.path, "plans", "Plans"]) expect(JSON.stringify([...data.values])).not.toContain(secret);
+        expect(picks(h)).toEqual([]);
+        expect(h.board.style.transform).toBe(transform);
+        expect(h.state().selection).toBeNull();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("presses on a release that no native drag took, however far it moved; a drag takes no press", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        click(h, 0, { clientX: 13, clientY: 13 });
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        click(h, 0, { clientX: 30, clientY: 10 });
+        expect(picks(h)).toHaveLength(2);
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: transfer() });
+        click(h, 0, { clientX: 30, clientY: 10 });
+        expect(picks(h)).toHaveLength(2);
+      } finally { h.controller.dispose(); }
+    });
+
+    describe("ends without touching an existing selection", () => {
+      const selected = () => {
+        const h = harness();
+        h.select(1);
+        h.current().contentWindow.postMessage.mockClear();
+        return h;
+      };
+      const unchanged = (h: H, view: unknown) => {
+        expect(h.state().selection).toMatchObject({ element: { doanId: "cta" } });
+        expect(posted(h).filter(message => message.type === "clear" || message.type === "select-parent" || message.type === "pick-frame")).toEqual([]);
+        expect(h.controller.currentView()).toEqual(view);
+      };
+
+      it("on a release over the empty board margin", () => {
+        const h = selected();
+        try {
+          const view = h.controller.currentView();
+          fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+          h.viewport.dispatchEvent(Object.assign(new Event("click", { bubbles: true }), { button: 0, ctrlKey: false, altKey: false }));
+          unchanged(h, view);
+          // The next press on the margin is its own and clears as before.
+          h.host.dispatchEvent(new Event("pointerdown"));
+          h.viewport.dispatchEvent(Object.assign(new Event("click", { bubbles: true }), { button: 0, ctrlKey: false, altKey: false }));
+          expect(posted(h)).toContainEqual(expect.objectContaining({ type: "clear" }));
+        } finally { h.controller.dispose(); }
+      });
+
+      it("on a release outside the board, and the board shield goes", () => {
+        const h = selected();
+        try {
+          const view = h.controller.currentView();
+          fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+          fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: transfer() });
+          h.host.dispatchEvent(new Event("dragend"));
+          fire(hit(h, 0), "dragend");
+          expect(canvasDragging()).toBe(false);
+          unchanged(h, view);
+        } finally { h.controller.dispose(); }
+      });
+
+      it("on Esc during the drag", () => {
+        const h = selected();
+        try {
+          const view = h.controller.currentView();
+          fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+          fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: transfer() });
+          const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" });
+          h.host.dispatchEvent(esc);
+          expect(esc.defaultPrevented).toBe(true);
+          fire(hit(h, 0), "dragend");
+          expect(canvasDragging()).toBe(false);
+          unchanged(h, view);
+          // After the drag, Esc steps the selection back again.
+          h.key("Escape");
+          expect(posted(h)).toContainEqual(expect.objectContaining({ type: "select-parent" }));
+        } finally { h.controller.dispose(); }
+      });
+    });
+
+    it("does not drag a frame without an id, nor during a pick", () => {
+      const h = harness();
+      try {
+        expect(fire(hit(h, 4), "dragstart", { dataTransfer: transfer() }).defaultPrevented).toBe(true);
+        h.controller.pick();
+        expect(fire(hit(h, 0), "dragstart", { dataTransfer: transfer() }).defaultPrevented).toBe(true);
+        expect(canvasDragging()).toBe(false);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  it.each([
+    ["Hand", (h: H) => h.controller.setTool("hand")],
+    ["a held Space", (h: H) => { h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "Space", key: " " })); }],
+    ["Capture area", (h: H) => { h.controller.startCapture(); }],
+  ])("takes no press, hover or drag under %s", (_name, enter) => {
+    const h = harness();
+    try {
+      enter(h);
+      h.current().contentWindow.postMessage.mockClear();
+      click(h, 0);
+      fire(hit(h, 0), "pointerenter");
+      expect(picks(h)).toEqual([]);
+      expect(h.markOf("hover")?.hidden ?? true).toBe(true);
+      expect(fire(hit(h, 0), "dragstart", { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } }).defaultPrevented).toBe(true);
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("across reloads and documents", () => {
+    // Counts writes to the properties a blink would come from.
+    function watch(h: H) {
+      const writes: string[] = [];
+      for (const element of [layer(h)!, ...hits(h), ...hits(h).flatMap(item => [item.children[0]!, ...item.children[0]!.children])]) {
+        for (const key of ["hidden", "className"]) {
+          let value = (element as unknown as Record<string, unknown>)[key];
+          Object.defineProperty(element, key, { configurable: true, get: () => value, set: (next: unknown) => { writes.push(key); value = next; } });
+        }
+        const style = element.style;
+        element.style = new Proxy(style, { set: (target, key, next: string) => { if (key === "display") writes.push("display"); target[key as string] = next; return true; } });
+      }
+      return writes;
+    }
+
+    it("stays as it was through repeated reloads, unmeasured layouts included, with no hidden, display or class writes", () => {
+      const h = harness();
+      try {
+        const writes = watch(h);
+        const placed = hits(h).map(item => ({ ...item.style }));
+        for (let i = 0; i < 3; i++) {
+          h.controller.command("reload");
+          labelled(h, { frames: FRAMES.map(frame => ({ ...frame, x: 0, y: 0, width: 0, height: 0 })) });
+          expect(hits(h).map(item => ({ ...item.style }))).toEqual(placed);
+          labelled(h);
+        }
+        expect(writes).toEqual([]);
+        expect(hits(h).map(item => ({ ...item.style }))).toEqual(placed);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("keeps the text up to date and the selection when only a title changes", () => {
+      const h = harness();
+      try {
+        click(h, 0);
+        h.select(picks(h).at(-1)!.seq as number, { target: { ...h.target, rect: { x: 0, y: 100, width: 200, height: 120 }, element: undefined, frame: { id: "plans", title: "Plans" }, frameIndex: 0 } });
+        labelled(h, { frames: [{ ...FRAMES[0], title: "Pricing" }, ...FRAMES.slice(1)] });
+        expect(text(h, 0)).toBe("1. Pricing");
+        expect(h.state().selection).not.toBeNull();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("clears on a layout without frames", () => {
+      const h = harness();
+      try {
+        labelled(h, { frames: [] });
+        expect(shown(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("presses and hovers again once the canvas replaces its own document at the same address", () => {
+      const h = harness();
+      try {
+        labelled(h, { document: "d2" });
+        h.current().contentWindow.postMessage.mockClear();
+        click(h, 0);
+        expect(picks(h)).toEqual([{ type: "pick-frame", index: 0, id: "plans", seq: 1 }]);
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(h.markOf("hover")?.hidden).toBe(false);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("goes with the canvas when another canvas opens, and draws nothing for an unlisted page or a failed load", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        h.controller.openCanvas("/repo", h.other);
+        expect(shown(h)).toEqual([]);
+        labelled(h, { href: h.other.url, frames: [FRAMES[2]] });
+        expect(shown(h)).toEqual([0]);
+        labelled(h, { href: "http://localhost/t/k/f/elsewhere.html" });
+        expect(h.state().unlisted).toBe(true);
+        expect(shown(h)).toEqual([]);
+        h.controller.command("reload");
+        vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+        expect(h.state().status).toBe("failed");
+        expect(shown(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("marked", () => {
+    const work = (frame: string, waiting = false) => ({ source: "terminal:claude:s1", key: "terminal:t1", frame, waiting });
+
+    it("takes the marker's look while its frame carries the working-frame marker, holding still while the conversation waits", () => {
+      const h = harness();
+      try {
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: work("plans"), keys: ["terminal:t1"] });
+        expect(classes(h, 0)).toContain("marked");
+        expect(classes(h, 0)).not.toContain("still");
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: work("plans", true), keys: ["terminal:t1"] });
+        expect(classes(h, 0)).toEqual(expect.arrayContaining(["marked", "still"]));
+        // A nested frame's marker marks no label.
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: work("summary"), keys: ["terminal:t1"] });
+        expect(hits(h).some((_item, at) => classes(h, at).includes("marked"))).toBe(false);
+        h.controller.setWork(null);
+        expect(classes(h, 0)).not.toContain("marked");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("lets go of a jump's mark once the frame's index names another frame", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        h.controller.selectFrame(2, "dup");
+        labelled(h);
+        expect(classes(h, 1)).toContain("marked");
+        labelled(h, { frames: [FRAMES[0], FRAMES[1], FRAMES[4], FRAMES[3], FRAMES[2], FRAMES[5], FRAMES[6]] });
+        expect(hits(h).some((_item, at) => classes(h, at).includes("marked"))).toBe(false);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("takes it for a located frame chip only when the frame is top-level, whatever its box", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        const locate = (id: string, rect: Record<string, number>) => {
+          h.controller.locate({ frame: { id } }, vi.fn());
+          const query = posted(h).filter(message => message.type === "anchors-query").at(-1) as { generation: number; request: number; targets: { id: string }[] };
+          h.receive({ type: "anchors", document: "d1", generation: query.generation, request: query.request, revision: 1, width: 600, selectionSeq: 0, selected: null,
+            results: [{ id: query.targets[0]!.id, candidates: { frame: ["n1"] } }], rects: [{ node: "n1", ...rect }] });
+        };
+        // The nested frame fills its parent's box: still not the parent.
+        locate("summary", { x: 0, y: 100, width: 200, height: 120 });
+        expect(h.markOf("jump-highlight")?.hidden).toBe(false);
+        expect(classes(h, 0)).not.toContain("marked");
+        // A clipped top-level frame.
+        locate("plans", { x: 0, y: 100, width: 120, height: 120 });
+        expect(classes(h, 0)).toContain("marked");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("takes it for the jump highlight's 1.2 seconds, and keeps the selected look apart", () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        h.controller.selectFrame(2, "dup");
+        labelled(h);
+        expect(classes(h, 1)).toContain("marked");
+        vi.advanceTimersByTime(1200);
+        expect(classes(h, 1)).not.toContain("marked");
+      } finally { h.controller.dispose(); }
+    });
+  });
+});
+
+it("styles the frame label as the draft: caption-sm on the inset fill, accent hover, accent fill selected, the marker's gradient marked", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).toContain(".frame-labels { position: absolute; inset: 0; pointer-events: none; }");
+  expect(css).toMatch(/\.frame-label \{[^}]*display: flex;[^}]*align-items: center;[^}]*height: var\(--type-caption-sm-line-height\);[^}]*padding: 0 var\(--space-1\);[^}]*border-radius: var\(--radius-inline\);[^}]*background: var\(--surface-inset\);[^}]*color: var\(--text-subtle\);[^}]*font: var\(--type-weight-regular\) var\(--type-caption-sm-size\)\/var\(--type-caption-sm-line-height\) var\(--type-family\);[^}]*letter-spacing: var\(--type-caption-sm-letter-spacing\);[^}]*white-space: nowrap;/);
+  expect(css).toMatch(/\.frame-label-hit \{[^}]*position: absolute;[^}]*padding-bottom: var\(--space-1h\);[^}]*pointer-events: auto;/);
+  expect(css).toContain(".frame-label.hover { color: var(--text-accent); }");
+  expect(css).toContain(".frame-label.hover:not(.selected):not(.marked) { box-shadow: inset 0 0 0 1px var(--text-accent); }");
+  expect(css).toContain(".frame-label.selected { background: var(--affordance-accent); color: var(--text-on-accent); }");
+  // The viewer's parts (shell.css): only the name takes the ellipsis.
+  expect(css).toContain(".frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }");
+  expect(css).toContain(".frame-label-num { flex: none; white-space: pre; }");
+  expect(css).toContain(".frame-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
+  expect(css).not.toContain(".frame-label.playable {");
+  expect(css).toMatch(/\.frame-label\.marked \{ background: linear-gradient\(135deg, var\(--affordance-accent\) 0%, var\(--indigo-600\) 25%, var\(--affordance-accent\) 50%, var\(--indigo-600\) 75%, var\(--affordance-accent\) 100%\); background-size: 200% 200%; color: var\(--text-on-prominent\); box-shadow: none; animation: doan-work-travel 4\.8s linear infinite; \}/);
+  expect(css).toContain(".frame-label.marked.still { animation: none; }");
+  expect(css).toContain("@media (prefers-reduced-motion: reduce) { .frame-label.marked { animation: none; } }");
+  // The size bubble over the labels, the Option measurement over the bubble.
+  expect(css).toContain(".overlay .dims { z-index: 1; }");
+  expect(css).toMatch(/\.measure \{[^}]*z-index: 1;/);
+  // The Picker keeps its crosshair over a label.
+  expect(css).toContain(".area[data-picking] .frame-label-hit { cursor: crosshair; }");
+});
+
+describe("text drag edge pan", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  type H = Awaited<ReturnType<typeof harness>>;
+  const RECT = { x: 10, y: 20, width: 50, height: 18 };
+  // Far larger than the board at every zoom, so no end of it stops a pan unless a test says so.
+  const WIDE = { x: -100_000, y: -100_000, width: 200_000, height: 200_000 };
+  const STEP = EDGE_PAN_SPEED * 0.016;
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  // Animation frames with their time, which the edge pan's steps read; the viewport spans 0,0 to 800,600.
+  const harness = () => {
+    const h = selectionHarness();
+    const queued = new Map<number, FrameRequestCallback>();
+    let id = 0, now = 1000;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { queued.set(++id, callback); return id; });
+    vi.stubGlobal("cancelAnimationFrame", (handle: number) => { queued.delete(handle); });
+    h.layout({ document: "doc" });
+    const frame = async (ms = 16) => {
+      now += ms;
+      const due = [...queued.values()];
+      queued.clear();
+      for (const callback of due) callback(now);
+      await flush();
+    };
+    const frames = async (count: number, ms = 16) => { for (let i = 0; i < count; i++) await frame(ms); };
+    return { ...h, frame, frames };
+  };
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+  const ofType = (h: H, type: string) => posted(h).filter(m => m.type === type);
+  const view = (h: H) => h.controller.currentView();
+  const range = async (h: H, over: Record<string, unknown> = {}) => { h.receive({ type: "text-range", document: "doc", epoch: 0, dragging: false, rects: [RECT], text: "Copy me", ...over }); await flush(); };
+  const dragging = (h: H, over: Record<string, unknown> = {}) => range(h, { dragging: true, text: undefined, bounds: WIDE, ...over });
+  const painted = (h: H) => {
+    const layer = h.markOf("text-range");
+    return layer === undefined || layer.hidden ? [] : layer.children.filter(child => !child.hidden);
+  };
+  const copied = (h: H) => {
+    const setData = vi.fn();
+    h.host.dispatchEvent(Object.assign(new Event("copy", { bubbles: true, cancelable: true }), { clipboardData: { setData } }));
+    return setData.mock.calls.at(-1)?.[1] ?? null;
+  };
+  const keydown = (h: H, code: string) => {
+    const key = code === "Space" ? " " : code === "Escape" ? "Escape" : code.slice(3).toLowerCase();
+    h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code, key }));
+  };
+  const layerPointer = (h: H, type: string, over: Record<string, unknown> = {}) => {
+    h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over }));
+  };
+  // A Select text drag past the 4 px and the trust check, with the pointer then resting at `at`, read once.
+  const selectDrag = async (h: H, at: { x: number; y: number } | null, over: Record<string, unknown> = {}) => {
+    await dragging(h, over);
+    h.cursor.at = at;
+    await h.frame();
+  };
+  // A Hand text drag that has reached the canvas's 4 px, with the pointer then at `at`.
+  const handDrag = async (h: H, at: { x: number; y: number }) => {
+    h.controller.setTool("hand");
+    layerPointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+    h.receive({ type: "text-hit", document: "doc", probe: ofType(h, "text-press").at(-1)?.probe, hit: true });
+    layerPointer(h, "pointermove", { clientX: 160, clientY: 100 });
+    await dragging(h);
+    layerPointer(h, "pointermove", { clientX: at.x, clientY: at.y });
+    await h.frame();
+  };
+  const clamped = (h: H, x: number, y: number) => { const at = screenToBoard(view(h), { x, y }); return { type: "text-edge", epoch: 0, x: at.x, y: at.y }; };
+
+  it("a pointer resting past an edge keeps panning the board and sends the area-clamped point after each step", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const before = view(h);
+      const points = ofType(h, "text-edge").length;
+      await h.frames(3);
+      expect(view(h).x).toBeCloseTo(before.x - 3 * STEP);
+      expect(view(h).y).toBe(before.y);
+      expect(ofType(h, "text-edge")).toHaveLength(points + 3);
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 799, 300));
+    } finally { h.controller.dispose(); }
+  });
+
+  it.each([
+    ["the left edge's last px", { x: 0, y: 300 }, [1, 0], { x: 0, y: 300 }],
+    ["the top edge's last px", { x: 400, y: 0 }, [0, 1], { x: 400, y: 0 }],
+    ["the bottom edge's last px", { x: 400, y: 599 }, [0, -1], { x: 400, y: 599 }],
+    ["the top-left corner outside the window", { x: -100, y: -50 }, [1, 1], { x: 0, y: 0 }],
+    ["the bottom-right corner past the area", { x: 900, y: 700 }, [-1, -1], { x: 799, y: 599 }],
+  ])("%s pans toward that side", async (_name, at, [sx, sy], end) => {
+    const h = harness();
+    try {
+      await selectDrag(h, at);
+      const before = view(h);
+      await h.frames(2);
+      expect(view(h).x).toBeCloseTo(before.x + sx! * 2 * STEP);
+      expect(view(h).y).toBeCloseTo(before.y + sy! * 2 * STEP);
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, end.x, end.y));
+    } finally { h.controller.dispose(); }
+  });
+
+  it("stops at once when the pointer comes back inside the area", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      await h.frames(2);
+      h.cursor.at = { x: 400, y: 300 };
+      await h.frame();
+      const before = view(h);
+      const points = ofType(h, "text-edge").length;
+      await h.frames(3);
+      expect(view(h)).toEqual(before);
+      expect(ofType(h, "text-edge")).toHaveLength(points);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("stops on an axis once the end of the range's frame on that side is inside the area", async () => {
+    const h = harness();
+    try {
+      await dragging(h);
+      const start = view(h);
+      // The frame's right end at screen x 820: two steps of 9.6 px, then the 0.8 px left, so it lands on the area's edge.
+      const right = (820 - start.x) / start.scale;
+      await selectDrag(h, { x: 900, y: 650 }, { bounds: { x: -100_000, y: -100_000, width: 100_000 + right, height: 200_000 } });
+      await h.frames(6);
+      expect(view(h).x).toBeCloseTo(start.x - 20);
+      expect(view(h).y).toBeCloseTo(start.y - 6 * STEP);
+    } finally { h.controller.dispose(); }
+  });
+
+  // The board draws the iframe's viewport, so a board point from the screen is a viewport point; text-point is a
+  // document point (ARCHITECTURE §3 'Ordering'), which the app cannot make without the canvas's scroll.
+  it("sends the edge point as text-edge, in board px (the iframe's viewport px), and never as text-point", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      await h.frame();
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 799, 300));
+      expect(ofType(h, "text-point")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("tells the canvas its visible area in board px, edges included, once per document and on each view change", async () => {
+    const h = harness();
+    try {
+      const area = () => {
+        const at = screenToBoard(view(h), { x: 0, y: 0 });
+        return { type: "text-area", x: at.x, y: at.y, width: 799 / view(h).scale, height: 599 / view(h).scale };
+      };
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      const sent = ofType(h, "text-area").length;
+      h.controller.wheel({ dx: 30, dy: 10, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      expect(ofType(h, "text-area")).toHaveLength(sent + 1);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      h.controller.zoomTo(2);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      // The same view again tells nothing new.
+      const zoomed = ofType(h, "text-area").length;
+      h.controller.wheel({ dx: 0, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      expect(ofType(h, "text-area")).toHaveLength(zoomed);
+      // The canvas replacing its own document starts without one.
+      h.layout({ document: "doc2" });
+      expect(ofType(h, "text-area")).toHaveLength(zoomed + 1);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      // The edge pan's point is on that area's edge.
+      await selectDrag(h, { x: 900, y: 650 }, { document: "doc2" });
+      await h.frame();
+      const point = ofType(h, "text-edge").at(-1)!;
+      const last = ofType(h, "text-area").at(-1)!;
+      expect(point.x).toBeCloseTo((last.x as number) + (last.width as number));
+      expect(point.y).toBeCloseTo((last.y as number) + (last.height as number));
+    } finally { h.controller.dispose(); }
+  });
+
+  // The OS cursor point reaches the canvas only on a tick that visibly pans the board, so a canvas that forged its drag
+  // learns no more than while the board moves (ARCHITECTURE §3 'Untrusted messages').
+  it("sends no text-edge on a tick without a pan step: the pointer inside the area, or the axis at its stop place", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 400, y: 300 });
+      await h.frames(4);
+      expect(ofType(h, "text-edge")).toEqual([]);
+      const at = view(h);
+      // The frame's right end already inside the area, with the pointer past the right edge.
+      await dragging(h, { bounds: { x: -100_000, y: -100_000, width: 100_000 + (700 - at.x) / at.scale, height: 200_000 } });
+      h.cursor.at = { x: 900, y: 300 };
+      await h.frames(4);
+      expect(view(h)).toEqual(at);
+      expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // At a fractional zoom the frame end can land a hair past the area's side (800.0000000000001), leaving a step too small
+  // to move the view; such a tick is no step.
+  it("a step that leaves the view as it was moves nothing: no redraw, no view change and no point", async () => {
+    const h = harness();
+    try {
+      await dragging(h);
+      h.controller.zoomTo(0.67);
+      h.controller.wheel({ dx: 3000, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      const at = view(h);
+      // A frame from screen x 100 whose right end sits just past the area's right side, by less than the view's x can
+      // carry; computed as the controller does (boardRectToScreen).
+      const x = (100 - at.x) / at.scale;
+      const right = (w: number) => (x * at.scale + at.x) + w * at.scale;
+      const stuck = (w: number) => right(w) > 800 && at.x - (right(w) - 800) === at.x;
+      let width = (800 - (x * at.scale + at.x)) / at.scale;
+      for (let i = 0; i < 400 && !stuck(width); i++) width += 2 ** (Math.floor(Math.log2(width)) - 52);
+      expect(stuck(width)).toBe(true);
+      await selectDrag(h, { x: 900, y: 300 }, { bounds: { x, y: -100_000, width, height: 200_000 } });
+      const viewChanged = vi.fn();
+      h.controller.viewChanged = viewChanged;
+      // The setup's wheel pan sent its own end.
+      const edges = ofType(h, "text-edge").length;
+      await h.frames(3);
+      expect(view(h)).toEqual(at);
+      expect(viewChanged).not.toHaveBeenCalled();
+      expect(ofType(h, "text-edge")).toHaveLength(edges);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the edge point names the drag's press", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 }, { press: 5 });
+      await h.frame();
+      expect(ofType(h, "text-edge").at(-1)).toEqual({ ...clamped(h, 799, 300), press: 5 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("is the same screen speed at every zoom", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const deltas: number[] = [];
+      for (const scale of [0.25, 1, 4]) {
+        h.controller.zoomTo(scale);
+        const before = view(h).x;
+        await h.frame();
+        deltas.push(before - view(h).x);
+      }
+      expect(deltas.map(d => d.toFixed(6))).toEqual([STEP, STEP, STEP].map(d => d.toFixed(6)));
+    } finally { h.controller.dispose(); }
+  });
+
+  it("does not render React per step while the current frame stays", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const current = h.state()?.currentFrame;
+      h.changed.mockClear();
+      await h.frames(3);
+      expect(h.state()?.currentFrame ?? current).toBe(current);
+      expect(h.changed).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a wheel pan during the edge pan adds to it", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const before = view(h);
+      h.controller.wheel({ dx: 0, dy: 40, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      await h.frames(2);
+      expect(view(h).x).toBeCloseTo(before.x - 2 * STEP);
+      expect(view(h).y).toBeCloseTo(before.y - 40);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("asks main for the cursor once a frame with one reading in flight, and a missing or failed reading moves nothing", async () => {
+    const h = harness();
+    try {
+      await dragging(h);
+      const asked = h.pointer.mock.calls.length;
+      h.pointer.mockImplementation(() => new Promise(() => {}));
+      await h.frames(5);
+      expect(h.pointer.mock.calls.length).toBe(asked + 1);
+    } finally { h.controller.dispose(); }
+    for (const reading of ["null", "reject"] as const) {
+      const g = harness();
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await dragging(g);
+        const before = view(g);
+        if (reading === "null") g.cursor.at = null;
+        else g.pointer.mockImplementation(async () => { throw new Error("no cursor"); });
+        await g.frames(6);
+        expect([reading, view(g)]).toEqual([reading, before]);
+        expect(logged.mock.calls.length).toBeLessThanOrEqual(1);
+      } finally { g.controller.dispose(); }
+    }
+  });
+
+  it("steps only on a fresh cursor reading: while the next reply is on its way the board stays, and that reply decides", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const replies: ((point: { x: number; y: number } | null) => void)[] = [];
+      h.pointer.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
+      // Takes the reading from the right edge, once.
+      await h.frame();
+      const before = view(h);
+      await h.frames(5);
+      expect(view(h)).toEqual(before);
+      expect(replies).toHaveLength(1);
+      replies[0]!({ x: 400, y: 300 });
+      await flush();
+      await h.frames(2);
+      expect(view(h)).toEqual(before);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a completed missing or failed reading is a tick at rest, so the next good reading steps one frame, not the cap", async () => {
+    for (const reading of ["null", "reject"] as const) {
+      const h = harness();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await dragging(h);
+        if (reading === "null") h.cursor.at = null;
+        else h.pointer.mockImplementation(async () => { throw new Error("no cursor"); });
+        await h.frames(7);
+        h.cursor.at = { x: 900, y: 300 };
+        h.pointer.mockImplementation(async () => h.cursor.at);
+        // Takes the last missing reading and asks for the one at the edge.
+        await h.frame();
+        const before = view(h);
+        await h.frame();
+        expect([reading, view(h).x]).toEqual([reading, expect.closeTo(before.x - STEP, 6)]);
+      } finally { h.controller.dispose(); }
+    }
+  });
+
+  it("does not move before the trust check lets the range in", async () => {
+    const h = harness();
+    try {
+      h.pointer.mockImplementation(() => new Promise(() => {}));
+      const before = view(h);
+      await dragging(h);
+      await h.frames(4);
+      expect(view(h)).toEqual(before);
+      expect(h.pointer).toHaveBeenCalledOnce();
+      expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("Hand takes the layer's pointer, outside the window too, and never asks main", async () => {
+    const h = harness();
+    try {
+      await handDrag(h, { x: -100, y: 300 });
+      const asked = h.pointer.mock.calls.length;
+      const before = view(h);
+      await h.frames(3);
+      expect(view(h).x).toBeCloseTo(before.x + 3 * STEP);
+      expect(view(h).y).toBe(before.y);
+      expect(h.pointer.mock.calls.length).toBe(asked);
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 0, 300));
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("stops", () => {
+    const cases: [string, (h: H) => void | Promise<void>][] = [
+      ["the release", h => range(h)],
+      ["Esc", h => { keydown(h, "Escape"); }],
+      ["a reload", h => { h.controller.command("reload"); }],
+      ["the canvas replacing its own document", h => { h.layout({ document: "doc2" }); }],
+      ["switching to another canvas", h => { h.controller.openCanvas("/repo", h.other); }],
+      ["closing the canvas", h => { h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [h.other] }]); }],
+      ["the picker", h => { h.controller.pick(); }],
+      ["Capture area", h => { h.controller.startCapture(); }],
+      ["a modal (leaving the canvas page)", h => { h.controller.setCanvasPage(false); }],
+      ["leaving the workspace", h => { h.controller.setWorkspaceActive(false); }],
+      ["a menu opening", h => { h.controller.overlayOpen = () => true; }],
+      ["the app's document hearing the button up", h => { h.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0 })); }],
+      ["the app losing focus (⌘Tab)", h => { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); }],
+      ["dispose", h => { h.controller.dispose(); }],
+    ];
+    // Each end comes after the loop has moved the board and the range's end, with a cursor reading still on its way that
+    // lands after the end and starts nothing.
+    it.each(cases)("%s", async (_name, act) => {
+      const h = harness();
+      try {
+        await selectDrag(h, { x: 900, y: 300 });
+        const start = view(h);
+        const startPoints = ofType(h, "text-edge").length;
+        const replies: ((point: { x: number; y: number } | null) => void)[] = [];
+        h.pointer.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
+        await h.frame();
+        expect(view(h).x).toBeLessThan(start.x);
+        expect(ofType(h, "text-edge").length).toBeGreaterThan(startPoints);
+        expect(replies.length).toBeGreaterThan(0);
+        await act(h);
+        const before = view(h);
+        const points = ofType(h, "text-edge").length;
+        for (const reply of replies) reply({ x: 900, y: 300 });
+        await flush();
+        await h.frames(3);
+        expect(view(h)).toEqual(before);
+        expect(ofType(h, "text-edge")).toHaveLength(points);
+      } finally { h.controller.dispose(); }
+    });
+
+    it.each([
+      ["the release", (h: H) => { layerPointer(h, "pointerup", { clientX: -100, clientY: 300 }); }],
+      ["the app losing focus (⌘Tab)", (h: H) => { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); }],
+    ])("a Hand drag on %s", async (_name, act) => {
+      const h = harness();
+      try {
+        await handDrag(h, { x: -100, y: 300 });
+        const start = view(h);
+        const startPoints = ofType(h, "text-edge").length;
+        await h.frame();
+        expect(view(h).x).toBeGreaterThan(start.x);
+        expect(ofType(h, "text-edge").length).toBeGreaterThan(startPoints);
+        act(h);
+        const before = view(h);
+        const points = ofType(h, "text-edge").length;
+        await h.frames(3);
+        expect(view(h)).toEqual(before);
+        expect(ofType(h, "text-edge")).toHaveLength(points);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  it("the app losing focus ends a Select drag as a release: the canvas is told, the range stays, and the drag's late ranges are not taken", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      h.doc.hasFocus = () => false;
+      h.host.dispatchEvent(new Event("blur"));
+      expect(ofType(h, "text-release")).toEqual([{ type: "text-release", epoch: 0 }]);
+      expect(painted(h)).toHaveLength(1);
+      // A range the canvas posted before the release reached it.
+      await dragging(h, { rects: [RECT, { ...RECT, y: 40 }] });
+      expect(painted(h)).toHaveLength(1);
+      h.doc.hasFocus = () => true;
+      await h.frames(3);
+      expect(ofType(h, "text-edge")).toEqual([]);
+      // The canvas answers the release with the range it ended on.
+      await range(h);
+      expect(painted(h)).toHaveLength(1);
+      expect(copied(h)).toBe("Copy me");
+      keydown(h, "KeyH");
+      expect(h.state().tool).toBe("hand");
+      keydown(h, "KeyV");
+      // The next drag is the canvas's again, pressed inside the area.
+      h.cursor.at = { x: 400, y: 300 };
+      await dragging(h, { rects: [RECT, { ...RECT, y: 40 }] });
+      expect(painted(h)).toHaveLength(2);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the app losing focus before the canvas reported its Select press still tells the canvas to end whatever it holds", () => {
+    const h = harness();
+    try {
+      h.doc.hasFocus = () => false;
+      h.host.dispatchEvent(new Event("blur"));
+      expect(ofType(h, "text-release")).toEqual([{ type: "text-release", epoch: 0 }]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("an end the app sends names the press it was for, and only that press's late ranges are dropped", async () => {
+    for (const end of ["blur", "buttons"] as const) {
+      const h = harness();
+      try {
+        await selectDrag(h, { x: 400, y: 300 }, { press: 3 });
+        if (end === "blur") { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); h.doc.hasFocus = () => true; }
+        else h.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0 }));
+        expect([end, ofType(h, "text-release")]).toEqual([end, [{ type: "text-release", epoch: 0, press: 3 }]]);
+        await dragging(h, { press: 3, rects: [RECT, { ...RECT, y: 40 }] });
+        expect(painted(h)).toHaveLength(1);
+        // The next press, before the canvas's report for the one that ended.
+        await dragging(h, { press: 4, rects: [RECT, { ...RECT, y: 40 }] });
+        expect(painted(h)).toHaveLength(2);
+      } finally { h.controller.dispose(); }
+    }
+  });
+
+  it("a new press after the app ended a drag goes through its own cursor check; the ended press's final report is still taken", async () => {
+    const blur = (h: H) => { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); h.doc.hasFocus = () => true; };
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 400, y: 300 }, { press: 3 });
+      blur(h);
+      // The cursor is outside the area now, so only a range already believed may paint.
+      h.cursor.at = { x: 900, y: 300 };
+      const asked = h.pointer.mock.calls.length;
+      await dragging(h, { press: 4, rects: [RECT, { ...RECT, y: 40 }] });
+      expect(h.pointer.mock.calls.length).toBe(asked + 1);
+      expect(painted(h)).toEqual([]);
+      expect(ofType(h, "clear-text")).toHaveLength(1);
+      await h.frames(3);
+      expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+    const g = harness();
+    try {
+      await selectDrag(g, { x: 400, y: 300 }, { press: 3 });
+      blur(g);
+      g.cursor.at = { x: 900, y: 300 };
+      await range(g, { press: 3 });
+      expect(painted(g)).toHaveLength(1);
+      expect(copied(g)).toBe("Copy me");
+    } finally { g.controller.dispose(); }
+  });
+
+  describe("does not run outside a text drag, with the button held at an edge", () => {
+    it.each([
+      ["a Select press the canvas reports no range for (off text, or under 4 px)", async (h: H) => { h.cursor.at = { x: 900, y: 300 }; }],
+      ["a Hand pan", async (h: H) => {
+        h.controller.setTool("hand");
+        layerPointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+        h.receive({ type: "text-hit", document: "doc", probe: ofType(h, "text-press").at(-1)?.probe, hit: false });
+        layerPointer(h, "pointermove", { clientX: -100, clientY: 300 });
+      }],
+      ["a Hand press still waiting for the canvas's answer", async (h: H) => {
+        h.controller.setTool("hand");
+        layerPointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+        layerPointer(h, "pointermove", { clientX: -100, clientY: 300 });
+      }],
+      ["a Space drag", async (h: H) => {
+        keydown(h, "Space");
+        layerPointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+        layerPointer(h, "pointermove", { clientX: -100, clientY: 300 });
+      }],
+      ["Capture area, even with a range the canvas posts", async (h: H) => {
+        h.controller.startCapture();
+        h.cursor.at = { x: 900, y: 300 };
+        await dragging(h);
+      }],
+    ])("%s", async (_name, act) => {
+      const h = harness();
+      try {
+        await act(h);
+        const asked = h.pointer.mock.calls.length;
+        const before = view(h);
+        await h.frames(4);
+        expect(view(h)).toEqual(before);
+        expect(ofType(h, "text-edge")).toEqual([]);
+        expect(h.pointer.mock.calls.length).toBe(asked);
+      } finally { h.controller.dispose(); }
+    });
+  });
+});
+
+// The board menu: the controller decides when it opens and where; App renders it (BoardContextMenu).
+describe("board menu", () => {
+  afterEach(() => { endCanvasDrag(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  type H = ReturnType<typeof selectionHarness>;
+  const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+  // The canvas names its document in each layout and in each context request.
+  const harness = () => {
+    const h = selectionHarness();
+    h.layout({ document: "d1" });
+    const menu = { open: vi.fn(), close: vi.fn() };
+    h.controller.boardMenu = menu;
+    return { ...h, menu };
+  };
+  const context = (h: H, seq: number, document = "d1") => h.receive({ type: "context", seq, document });
+  const fire = (target: EventTarget, type: string, init: Record<string, unknown> = {}) => {
+    const event = Object.assign(new Event(type, { cancelable: true, bubbles: true }), { button: 0, buttons: 0, clientX: 0, clientY: 0, metaKey: false, shiftKey: false, altKey: false, ctrlKey: false, ...init });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+
+  describe("from a canvas right-click", () => {
+    it("opens at main's cursor point once the selection the right-click made applies", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        context(h, 1);
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: 400, y: 300 });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("a forged request opens nothing while main puts the cursor outside the canvas area, cannot read it, or answers late", async () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        h.select(1);
+        for (const at of [{ x: 900, y: 300 }, { x: 400, y: -1 }, { x: 800, y: 300 }, null]) {
+          h.cursor.at = at;
+          context(h, 1);
+          await flush();
+        }
+        h.cursor.at = { x: 400, y: 300 };
+        let answer: (point: { x: number; y: number }) => void = () => {};
+        h.pointer.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+        context(h, 1);
+        vi.advanceTimersByTime(501);
+        answer({ x: 400, y: 300 });
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens nothing for a request at an older seq or without a selection", async () => {
+      const h = harness();
+      try {
+        h.select(2);
+        context(h, 1);
+        h.receive({ type: "clear", seq: 3 });
+        context(h, 3);
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+        // A command the renderer sent after the right-click's selection makes the request stale, even once main answers.
+        h.select(4);
+        context(h, 4);
+        h.controller.selectFrame(0, "intro");
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens nothing for a request racing a command not answered yet, nor for one from a document since replaced at the same address", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        h.controller.selectFrame(0, "intro");
+        context(h, 1);
+        context(h, 2);
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+        h.select(2, { target: { rect: { x: 0, y: 0, width: 10, height: 10 }, tag: "section", frame: { id: "intro" }, frameIndex: 0, path: [] } });
+        // The canvas replaced its own document at the same address: seqs start again and the selection is found again.
+        h.layout({ document: "d2" });
+        const reanchor = posted(h).filter(message => message.type === "select-anchor").at(-1)!;
+        h.select(reanchor.seq as number, { answer: "select-anchor" });
+        context(h, reanchor.seq as number, "d1");
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+        context(h, reanchor.seq as number, "d2");
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("gives up when focus moves elsewhere while main reads the cursor, but not for the right-click's own move to the canvas area", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        await flush();
+        const held = () => { let answer!: (point: { x: number; y: number }) => void; h.pointer.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; })); return (point: { x: number; y: number }) => answer(point); };
+        let answer = held();
+        context(h, 1);
+        h.doc.activeElement = { name: "composer" };
+        answer({ x: 400, y: 300 });
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+        answer = held();
+        context(h, 1);
+        h.doc.activeElement = h.viewport;
+        answer({ x: 400, y: 300 });
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
+
+    it.each<[string, (h: H) => void]>([
+      ["a pick", h => { h.controller.pick(); }],
+      ["Capture area", h => { h.controller.startCapture(); }],
+      ["a reload finding the selection again", h => { h.controller.command("reload"); }],
+      ["a modal or a page over the canvas", h => { h.controller.setCanvasPage(false); }],
+    ])("opens nothing during %s", async (_name, act) => {
+      const h = harness();
+      try {
+        h.select(1);
+        act(h);
+        context(h, 1);
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("closes", () => {
+    it("when a reload loses the selection or another canvas opens, and only while it is open", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        h.receive({ type: "clear", seq: 2 });
+        expect(h.menu.close).not.toHaveBeenCalled();
+        h.select(3);
+        context(h, 3);
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledOnce();
+        h.controller.command("reload");
+        h.layout({ document: "d2" });
+        expect(h.menu.close).not.toHaveBeenCalled();
+        h.select(1, { target: null, answer: "select-anchor" });
+        expect(h.state().notice).toBe(SELECTION_LOST);
+        expect(h.menu.close).toHaveBeenCalledOnce();
+        h.select(2);
+        context(h, 2, "d2");
+        await flush();
+        h.controller.openCanvas("/repo", h.other);
+        expect(h.menu.close).toHaveBeenCalledTimes(2);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("not again once App says it closed", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        context(h, 1);
+        await flush();
+        h.controller.boardMenuClosed();
+        h.receive({ type: "clear", seq: 2 });
+        expect(h.menu.close).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("from a frame label", () => {
+    const FRAMES = [{ id: "plans", title: "Plans", prototype: "390x844", x: 0, y: 100, width: 200, height: 120 }, { id: "notes", x: 250, y: 100, width: 200, height: 120 }];
+    const labelled = () => { const h = harness(); h.layout({ document: "d1", frames: FRAMES }); return h; };
+    const hit = (h: H, at: number) => h.marks.find(mark => mark.className === "frame-labels")!.children[at]! as unknown as EventTarget;
+    const picks = (h: H) => posted(h).filter(message => message.type === "pick-frame");
+    const frameAnswer = (h: H, index: number) => { const pick = picks(h).at(-1)!; h.receive({ type: "select", seq: pick.seq, target: { rect: { x: 0, y: 100, width: 200, height: 120 }, tag: "section", frame: { id: FRAMES[index]!.id }, frameIndex: index, path: [] } }); };
+
+    it("a right-click or Ctrl-click selects the frame, then opens its menu at the pointer without asking main", async () => {
+      const h = labelled();
+      try {
+        // The event is the app document's own, so main's cursor reading plays no part.
+        h.cursor.at = null;
+        const event = fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        expect(event.defaultPrevented).toBe(true);
+        expect(picks(h)).toEqual([expect.objectContaining({ index: 1, id: "notes" })]);
+        expect(h.menu.open).not.toHaveBeenCalled();
+        frameAnswer(h, 1);
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: 300, y: 170 });
+        h.controller.boardMenuClosed();
+        // Already selected: it opens at once. Ctrl-click arrives as the same event, with the primary button.
+        fire(hit(h, 1), "contextmenu", { button: 0, ctrlKey: true, clientX: 310, clientY: 172 });
+        expect(picks(h)).toHaveLength(1);
+        expect(h.menu.open).toHaveBeenLastCalledWith({ x: 310, y: 172 });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("an already selected label still closes the open lists first, so the menu opens over a closed popover", () => {
+      const h = labelled();
+      try {
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        frameAnswer(h, 1);
+        h.controller.boardMenuClosed();
+        let popover = true;
+        h.controller.overlayOpen = () => popover;
+        h.controller.canvasPress(() => { popover = false; });
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 310, clientY: 172 });
+        expect(h.menu.open).toHaveBeenLastCalledWith({ x: 310, y: 172 });
+        expect(h.menu.open).toHaveBeenCalledTimes(2);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens only for the reply that selects that label's frame in that document", () => {
+      const h = labelled();
+      try {
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        const pick = picks(h).at(-1)!;
+        // A click's selection can take the same seq as the command before its reply arrives.
+        h.select(pick.seq as number);
+        frameAnswer(h, 1);
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    it.each<[string, (h: H) => void]>([
+      ["a press elsewhere in the app", h => { h.host.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0 })); }],
+      ["a key", h => { h.host.dispatchEvent(Object.assign(new Event("keydown"), { key: "a", code: "KeyA" })); }],
+      ["focus moving", h => { h.host.dispatchEvent(new Event("focus")); }],
+      ["a second passing", () => { vi.advanceTimersByTime(1001); }],
+    ])("a late reply after %s opens nothing and takes no focus", (_name, act) => {
+      vi.useFakeTimers();
+      const h = labelled();
+      try {
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        act(h);
+        frameAnswer(h, 1);
+        expect(h.state().selection?.frame?.id).toBe("notes");
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    // The label's frame left the canvas before the command arrived: the canvas ends the command with the selection kept.
+    it("a frame gone before its command arrives opens no menu for it, and the kept selection's next right-click opens", async () => {
+      const h = labelled();
+      try {
+        h.select(1);
+        await flush();
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        const pick = picks(h).at(-1)!;
+        h.select(pick.seq as number, { answer: "kept" });
+        expect(h.menu.open).not.toHaveBeenCalled();
+        expect(h.state().selection?.element?.doanId).toBe("cta");
+        context(h, pick.seq as number);
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: 400, y: 300 });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("changes nothing while a reload finds the selection again", () => {
+      const h = labelled();
+      try {
+        h.select(1);
+        h.controller.command("reload");
+        h.layout({ document: "d2", frames: FRAMES });
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        expect(picks(h)).toEqual([]);
+        expect(h.menu.open).not.toHaveBeenCalled();
+        expect(h.state().selection?.element?.doanId).toBe("cta");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens nothing during a pick or a label drag; a left click on the label still selects", async () => {
+      const h = labelled();
+      try {
+        h.controller.pick();
+        fire(hit(h, 0), "contextmenu", { button: 2 });
+        h.controller.cancelPick();
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } });
+        fire(hit(h, 0), "contextmenu", { button: 2, buttons: 3 });
+        expect(picks(h)).toEqual([]);
+        expect(h.menu.open).not.toHaveBeenCalled();
+        endCanvasDrag();
+        fire(hit(h, 0), "dragend");
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        fire(hit(h, 0), "click", { clientX: 10, clientY: 10 });
+        expect(picks(h)).toEqual([expect.objectContaining({ index: 0, id: "plans" })]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("from the keyboard", () => {
+    // The selected rect's screen box: the board's view puts board (x, y) at view.x + x * scale.
+    const screenBox = (h: H) => { const v = h.controller.currentView(); return { left: v.x + 10 * v.scale, bottom: v.y + 38 * v.scale }; };
+
+    it("a contextmenu event on the focused canvas area opens the selection's menu below it; with nothing selected, nothing", () => {
+      const h = harness();
+      try {
+        h.select(1);
+        // Not focused: a contextmenu event that is no right-click's opens nothing.
+        expect(fire(h.viewport, "contextmenu").defaultPrevented).toBe(false);
+        expect(h.menu.open).not.toHaveBeenCalled();
+        h.doc.activeElement = h.viewport;
+        const event = fire(h.viewport, "contextmenu");
+        expect(event.defaultPrevented).toBe(true);
+        const box = screenBox(h);
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: box.left, y: box.bottom + 4 });
+        h.controller.boardMenuClosed();
+        h.receive({ type: "clear", seq: 2 });
+        expect(fire(h.viewport, "contextmenu").defaultPrevented).toBe(false);
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("Shift+F10 with focus on the canvas area does the same, and nothing with focus elsewhere", () => {
+      const h = harness();
+      try {
+        h.select(1);
+        h.doc.activeElement = {};
+        h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "F10", code: "F10", shiftKey: true }));
+        expect(h.menu.open).not.toHaveBeenCalled();
+        h.doc.activeElement = h.viewport;
+        const key = Object.assign(new Event("keydown", { cancelable: true }), { key: "F10", code: "F10", shiftKey: true });
+        h.host.dispatchEvent(key);
+        expect(key.defaultPrevented).toBe(true);
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens at the area's edge for a selection that reaches past its bottom or right", () => {
+      const h = harness();
+      try {
+        h.doc.activeElement = h.viewport;
+        const shiftF10 = () => h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "F10", code: "F10", shiftKey: true }));
+        const v = h.controller.currentView();
+        h.select(1, { target: { ...h.target, rect: { x: 10, y: 5000, width: 60, height: 18 } } });
+        shiftF10();
+        expect(h.menu.open).toHaveBeenLastCalledWith({ x: v.x + 10 * v.scale, y: 600 });
+        h.controller.boardMenuClosed();
+        h.select(2, { target: { ...h.target, rect: { x: 5000, y: 20, width: 60, height: 18 } } });
+        shiftF10();
+        expect(h.menu.open).toHaveBeenLastCalledWith({ x: 800, y: v.y + 38 * v.scale + 4 });
+        expect(h.menu.open).toHaveBeenCalledTimes(2);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("a right-click on the board margin clears the selection as a click there does and opens nothing", () => {
+      const h = harness();
+      try {
+        h.select(1);
+        h.doc.activeElement = h.viewport;
+        // The window hears the press first; a right press elsewhere in the app leaves the area's next event the keyboard's.
+        const press = (target: unknown) => { const event = Object.assign(new Event("pointerdown"), { button: 2, ctrlKey: false }); Object.defineProperty(event, "target", { value: target }); h.host.dispatchEvent(event); };
+        press({});
+        fire(h.viewport, "contextmenu");
+        expect(h.menu.open).toHaveBeenCalledOnce();
+        h.controller.boardMenuClosed();
+        press(h.viewport);
+        fire(h.viewport, "contextmenu", { button: 2 });
+        expect(h.state().selection).toBeNull();
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
   });
 });

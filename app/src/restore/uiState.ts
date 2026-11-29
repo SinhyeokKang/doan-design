@@ -4,6 +4,7 @@
 import { validProvider, type Provider } from "../main/agentAuth/types";
 import { readPermissionMode, type PermissionModeId } from "../main/conversation/permissionMode";
 import { parseSettingsSection, type SettingsSection } from "../renderer/settingsSections";
+import { CANVAS_DIRS, canvasDir } from "../formats/canvasPath";
 
 export interface UiView {
   scale: number;
@@ -20,7 +21,15 @@ export interface ShellProject {
   collapsed?: boolean;
   // The sidebar groups the person closed, by fixed id; a missing one is open.
   groups?: { ds?: false; canvases?: false };
+  // The sidebar folders the person opened, as repo-relative paths below a canvas directory; a missing one is closed.
+  folders?: string[];
+  // Sidebar sort orders, keyed by a canvas directory or a repo-relative folder below one. When the person chooses an order
+  // for a key, it is stored only if it differs from what that key inherits; a missing one follows its parent (a group: last edited).
+  sort?: SortOrders;
 }
+
+export type SortOrder = "name" | "edited";
+export type SortOrders = Record<string, SortOrder>;
 
 export interface HomeModel {
   model: string;
@@ -126,6 +135,10 @@ export function parseUiState(text: string, savedRoots: readonly string[], spelli
       }
       const groups = parseGroups(item.groups);
       if (groups) project.groups = groups;
+      const folders = parseFolders(item.folders);
+      if (folders) project.folders = folders;
+      const sort = parseSort(item.sort);
+      if (sort) project.sort = sort;
       projects.push([key, project]);
     }
     state.shellProjects = Object.fromEntries(projects);
@@ -201,6 +214,47 @@ function parseGroups(value: unknown): ShellProject["groups"] {
   if (value["ds"] === false) groups.ds = false;
   if (value["canvases"] === false) groups.canvases = false;
   return Object.keys(groups).length ? groups : undefined;
+}
+
+// A folder below a canvas directory, by the listing's segment rule (`canvasKind`).
+function isFolderPath(path: unknown): path is string {
+  const kind = typeof path === "string" ? canvasDir(path) : null;
+  return kind !== null && (path as string).length > CANVAS_DIRS[kind].length && (path as string).slice(CANVAS_DIRS[kind].length + 1).split("/").every(segment => segment !== "" && !segment.startsWith("."));
+}
+
+// Anything but a folder is dropped.
+function parseFolders(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const folders = [...new Set(value.filter(isFolderPath))];
+  return folders.length ? folders : undefined;
+}
+
+const isGroupDir = (path: string) => Object.values(CANVAS_DIRS).includes(path);
+
+// A known order under a canvas directory or a folder below one; anything else drops alone.
+function parseSort(value: unknown): SortOrders | undefined {
+  if (!isRecord(value)) return undefined;
+  const kept = Object.entries(value).filter((entry): entry is [string, SortOrder] => (entry[1] === "name" || entry[1] === "edited") && (isGroupDir(entry[0]) || isFolderPath(entry[0])));
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+// Open folders without those that left the project. Only when every worktree was read (none `null`) and none has a canvas
+// below the folder, so a folder on another branch keeps its state while a different worktree is selected.
+export function withoutVanishedFolders(open: string[] | undefined, worktrees: readonly (readonly { path: string }[] | null)[]): string[] | undefined {
+  const read = worktrees.filter(listing => listing !== null);
+  if (!open || read.length < worktrees.length) return open;
+  const kept = open.filter(folder => read.some(listing => listing.some(row => row.path.startsWith(`${folder}/`))));
+  return kept.length === open.length ? open : kept.length ? kept : undefined;
+}
+
+// Sort orders without the folders that left the project, by withoutVanishedFolders' rule; a group's order always stays.
+export function withoutVanishedSort(sort: SortOrders | undefined, worktrees: readonly (readonly { path: string }[] | null)[]): SortOrders | undefined {
+  const folders = Object.keys(sort ?? {}).filter(path => !isGroupDir(path));
+  if (!sort || !folders.length) return sort;
+  const kept = withoutVanishedFolders(folders, worktrees);
+  if (kept === folders) return sort;
+  const next = Object.fromEntries(Object.entries(sort).filter(([path]) => isGroupDir(path) || kept?.includes(path)));
+  return Object.keys(next).length ? next : undefined;
 }
 
 function parseHome(value: Record<string, unknown>, saved: ReadonlySet<string>): HomeMemory {

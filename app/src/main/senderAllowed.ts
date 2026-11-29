@@ -1,3 +1,4 @@
+import { BOARD_EXPORT_CHANNELS } from "./canvasExport";
 import { PROTOTYPE_CHANNELS, PROTOTYPE_WINDOW_REQUESTS } from "./prototype/ipc";
 
 // `prototype` reaches the main window's state only through the composer channels below, conversation requests main
@@ -5,7 +6,7 @@ import { PROTOTYPE_CHANNELS, PROTOTYPE_WINDOW_REQUESTS } from "./prototype/ipc";
 export type WindowKind = "main" | "prototype";
 
 const mainOnly = new Set([
-  "app:home", "work:get", "deep-link:ready", "doan-open:answer",
+  "app:home", "work:get", "deep-link:ready", "doan-open:answer", "doan-sort:answer",
   // An app conversation's work content; conversation-work:changed is an event main sends, not a request.
   "conversation-work:get",
   "project:choose-token-css", "project:init",
@@ -57,6 +58,8 @@ const mainOnly = new Set([
   "config:read", "config:write", "config:choose",
   // The sidebar's canvas row menu; Show in Finder takes only an id main gave for a file it wrote.
   "canvas:trashPlan", "canvas:trash", "canvas:export", "canvas:revealExport",
+  // The board context menu's exports; board:exportRunning is an event main sends, not a request.
+  BOARD_EXPORT_CHANNELS.webp, BOARD_EXPORT_CHANNELS.prototype,
   // The existing-user buddy screen.
   "buddy-intro:read", "buddy-intro:close",
   // Play prototype from the toolbar and the size bubble; prototype:changed is an event main sends the prototype window.

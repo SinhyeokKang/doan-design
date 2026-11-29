@@ -185,6 +185,13 @@ export function frameStep<T>(frames: readonly T[], entered: readonly T[]): T | n
   return shared < frames.length ? frames[shared] ?? null : null;
 }
 
+// The board menu's target: a right-click inside the selection keeps it; anywhere else selects as a left click with the
+// same ⌘ would (`choose`), including a clear on empty space.
+export function contextStep<T extends { parentElement: T | null }>(selected: T | null, target: T, direct: boolean): { keep: true } | { keep: false; direct: boolean } {
+  for (let node: T | null = target; node !== null; node = node.parentElement) if (node === selected) return { keep: true };
+  return { keep: false, direct };
+}
+
 // Esc's step back: an element goes to its own frame, a frame to the frame around it; null clears.
 export function escapeTarget<T>(entered: readonly T[], selectedIsFrame: boolean): T | null {
   return entered[entered.length - (selectedIsFrame ? 2 : 1)] ?? null;
@@ -289,6 +296,7 @@ interface CanvasLib {
   textQuote: typeof textQuote;
   chipAnchors: typeof chipAnchors;
   frameStep: typeof frameStep;
+  contextStep: typeof contextStep;
   escapeTarget: typeof escapeTarget;
   textDragState: typeof textDragState;
   textBoundary: typeof textBoundary;
@@ -578,6 +586,14 @@ export function canvasScript(lib: CanvasLib): void {
       if (step.doanId !== undefined && step.doanId.length <= MAX_STRING) item.doanId = step.doanId;
       return item;
     });
+    // The element menu's name for it, own text nodes only (nodeLabel): the board menu's export toasts quote it.
+    let ownText = "";
+    for (const child of el.childNodes) if (isText(child)) ownText += child.data;
+    const label: LabelSource = { tag: el.localName, text: ownText };
+    const frameTitle = frameAt === 0 ? frameEl?.getAttribute("data-doan-title") : null;
+    if (frameAt === 0 && frameId !== undefined) label.frame = frameTitle == null ? { id: frameId } : { id: frameId, title: frameTitle };
+    if (usableId !== undefined) label.doanId = usableId;
+    target.name = lib.clipText(lib.nodeLabel(label), MAX_STRING);
     if (el.localName === "a" && el.hasAttribute("href")) target.interactive = "link";
     else if (["button", "input", "select", "textarea"].includes(el.localName) || isEditable(el)) target.interactive = "control";
     const next: Anchor = { selector };
@@ -613,14 +629,21 @@ export function canvasScript(lib: CanvasLib): void {
 
   // The hover shows what the next click would select, nothing where it would select the selection again. It keeps
   // coming while ⌥ is held: the app measures from the selection to it.
+  // A frame itself also names its place among the listed frames and its id, so the app lights that frame's label.
+  const listedFrame = (el: Element): { index: number; id: string } | undefined => {
+    if (!isFrame(el)) return undefined;
+    const index = Array.prototype.indexOf.call(document.querySelectorAll("[data-doan-frame]"), el);
+    return index < 0 || index >= MAX_FRAMES ? undefined : { index, id: lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) };
+  };
   const postHover = () => {
     const over = hoverEl;
     const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta);
     const rect = el !== null && el !== selected ? rectOf(el) : null;
-    const key = JSON.stringify([hoverSeq, rect]);
+    const frame = el === null ? undefined : listedFrame(el);
+    const key = JSON.stringify(frame === undefined ? [hoverSeq, rect] : [hoverSeq, rect, frame]);
     if (key === lastHover) return;
     lastHover = key;
-    post({ type: "hover", href: location.href, seq: hoverSeq, viewport: innerHeight, rect });
+    post({ type: "hover", href: location.href, seq: hoverSeq, viewport: innerHeight, rect, ...(frame === undefined ? {} : { frame }) });
   };
 
   // The renderer command this selection answers. A click can take a queued command's seq before it arrives, so seq alone
@@ -796,7 +819,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (type === "select-anchor") {
       if (!optionalString(frame) || !optionalString(doanId) || !optionalString(selector)) return;
       if (frame === undefined && doanId === undefined && selector === undefined) return;
-    } else if (type === "pick-frame") {
+    } else if (type === "pick-frame" || type === "hover-frame") {
       if (typeof index !== "number" || !Number.isInteger(index) || typeof id !== "string") return;
     } else if (type === "hover-alt") {
       if (typeof data.alt !== "boolean") return;
@@ -807,7 +830,7 @@ export function canvasScript(lib: CanvasLib): void {
     } else if (type === "hover-at") {
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return;
     } else if (type !== "clear" && type !== "hover-leave" && type !== "select-parent") return;
-    if (type === "hover-alt" || type === "hover-meta" || type === "hover-hand" || type === "hover-leave" || type === "hover-at") {
+    if (type === "hover-alt" || type === "hover-meta" || type === "hover-hand" || type === "hover-leave" || type === "hover-at" || type === "hover-frame") {
       if (next <= hoverSeq) return;
       hoverSeq = next;
     } else {
@@ -832,6 +855,13 @@ export function canvasScript(lib: CanvasLib): void {
       hoverEl = document.elementFromPoint(x, y);
       lastHover = "";
       postHover();
+    } else if (type === "hover-frame") {
+      // A frame label is under the app's pointer: the frame is hovered as the pointer over its own background would be.
+      const el = document.querySelectorAll("[data-doan-frame]")[index as number];
+      if (el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id) return;
+      hoverEl = el;
+      lastHover = "";
+      postHover();
     } else if (type === "clear") {
       drop();
       postHover();
@@ -853,9 +883,13 @@ export function canvasScript(lib: CanvasLib): void {
       tryPending();
     } else if (typeof index === "number") {
       const el = document.querySelectorAll("[data-doan-frame]")[index];
-      if (el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id) return;
-      const described = describe(el);
-      if (described !== null) apply(described);
+      const described = el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id ? null : describe(el);
+      if (described !== null) { apply(described); return; }
+      // The frame went before the command arrived: it still ends, with the selection kept, so its seq is answered.
+      const now = current();
+      const kept = now === null ? null : describe(now);
+      if (kept !== null) postSelection("select", { target: kept.target, answer: "kept" });
+      else postSelection("clear", { answer: "kept" });
     }
   };
 
@@ -965,7 +999,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (typeof data !== "object" || data === null) return;
     const type = (data as { type?: unknown }).type;
     if (type === "measure") send();
-    else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release") textCommand(data as Record<string, unknown>);
+    else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release" || type === "text-area" || type === "text-edge") textCommand(data as Record<string, unknown>);
     else if (type === "element-tree") treeCommand(data as Record<string, unknown>);
     else command(data as Record<string, unknown>);
   });
@@ -1195,12 +1229,19 @@ export function canvasScript(lib: CanvasLib): void {
 
   // The press never reaches the canvas: the script posts its own Range's Text line rects for the app's overlay and reads
   // the text through the canvas's Selection within one task, so nothing is painted. `remote`: Hand's drag (pointerId -1).
-  type TextDrag = { pointerId: number; node: Text; offset: number; screen: { x: number; y: number }; boundary: Element; state: TextDragState; remote: boolean };
+  // `press` names it in range reports, so an end the app sent for an earlier press cannot end it.
+  type TextDrag = { pointerId: number; node: Text; offset: number; screen: { x: number; y: number }; boundary: Element; state: TextDragState; remote: boolean; press: number };
   let textDrag: TextDrag | null = null;
   let textRange: Range | null = null;
   let textCopy: string | null = null;
   // The last clear-text epoch taken from the app; every text-range carries it.
   let textEpoch = 0;
+  // The app's visible canvas area in viewport px (the board draws the viewport), edges included: a range never ends on
+  // text the app hides.
+  let textArea: { x: number; y: number; width: number; height: number } | null = null;
+  let pressCount = 0;
+  // The press the current range came from.
+  let rangePress = 0;
   let textQueued = false;
   let ibeam: CSSStyleSheet | null = null;
   // The click that follows a released text drag; any next press forgets it.
@@ -1236,7 +1277,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (boundary === undefined) return null;
     return { node: text, offset: caret.offset, boundary };
   };
-  const textStart = (event: PointerEvent): Omit<TextDrag, "state" | "remote"> | null => {
+  const textStart = (event: PointerEvent): Omit<TextDrag, "state" | "remote" | "press"> | null => {
     const start = textAt(event.clientX, event.clientY, event.target);
     return start === null ? null : { ...start, pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY } };
   };
@@ -1295,16 +1336,32 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   const postText = (dragging: boolean, text?: string) => {
-    const message: Record<string, unknown> = { type: "text-range", document: documentToken, epoch: textEpoch, dragging, rects: textRange === null || textRange.collapsed ? [] : textRects(textRange) };
+    const message: Record<string, unknown> = { type: "text-range", document: documentToken, epoch: textEpoch, press: rangePress, dragging, rects: textRange === null || textRange.collapsed ? [] : textRects(textRange) };
     if (text !== undefined) message.text = text;
+    if (dragging && textDrag !== null) {
+      const box = textDrag.boundary.getBoundingClientRect();
+      message.bounds = { x: box.left, y: box.top, width: box.width, height: box.height };
+    }
     post(message);
   };
 
   // The range from the pressed caret to the caret at (x, y), inside the boundary. No caret there (empty space, outside
   // the document) keeps the last end.
-  const extendText = (x: number, y: number) => {
+  const extendText = (clientX: number, clientY: number) => {
     const drag = textDrag;
     if (drag === null) return;
+    let x = clientX, y = clientY;
+    // Where the area shows this canvas: beside or below a canvas smaller than the area there is no caret.
+    if (textArea !== null) {
+      const root = document.documentElement;
+      const left = Math.max(textArea.x, 0), top = Math.max(textArea.y, 0);
+      const right = Math.min(textArea.x + textArea.width, (root.clientWidth || innerWidth) - 1);
+      const bottom = Math.min(textArea.y + textArea.height, (root.clientHeight || innerHeight) - 1);
+      // A board panned off the canvas shows none of it: the end stays.
+      if (right < left || bottom < top) return;
+      x = Math.min(Math.max(x, left), right);
+      y = Math.min(Math.max(y, top), bottom);
+    }
     const caret = document.caretPositionFromPoint(x, y);
     if (!caret) return;
     let node: Node = caret.offsetNode, offset = caret.offset;
@@ -1371,15 +1428,21 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-  // Hand's text drag: the app's drag layer takes every press, so the app asks here whether a press at a document point
-  // would start one (`text-at`, `text-press`), then drives it with `text-move` (the app's px) and `text-release`.
-  const handText = (x: number, y: number) => textAt(x - scrollX, y - scrollY, document.elementFromPoint(x - scrollX, y - scrollY));
+  // Hand's text drag: the app's drag layer takes every press, so the app asks here whether a press at a point would start
+  // one (`text-at`, `text-press`), then drives it with `text-move` (the app's px) and `text-release`. The app takes these
+  // points from the screen over the board, which draws the viewport, so they are viewport px.
+  const handText = (x: number, y: number) => textAt(x, y, document.elementFromPoint(x, y));
 
   const textCommand = (data: Record<string, unknown>) => {
     const { type, epoch, x, y, probe } = data;
     if (type === "text-at") {
       if (typeof probe !== "number" || !Number.isSafeInteger(probe) || !finite(x) || !finite(y)) return;
       post({ type: "text-hit", document: documentToken, probe, hit: handText(x, y) !== null });
+      return;
+    }
+    if (type === "text-area") {
+      const { width, height } = data;
+      if (finite(x) && finite(y) && finite(width) && finite(height) && width >= 0 && height >= 0) textArea = { x, y, width, height };
       return;
     }
     if (typeof epoch !== "number" || !Number.isSafeInteger(epoch)) return;
@@ -1397,17 +1460,30 @@ export function canvasScript(lib: CanvasLib): void {
       if (start !== null) {
         dropText();
         dragClick = false;
-        textDrag = { ...start, pointerId: -1, screen: { x: sx, y: sy }, state: "press", remote: true };
+        rangePress = ++pressCount;
+        textDrag = { ...start, pointerId: -1, screen: { x: sx, y: sy }, state: "press", remote: true, press: rangePress };
       }
       post({ type: "text-hit", document: documentToken, probe, hit: start !== null });
       return;
     }
     if (epoch !== textEpoch) return;
+    // Also a Select drag's end: the app's blur, since the canvas hears none on ⌘Tab and keeps its capture. Without a
+    // `press` it ends whatever is held: the app may not have heard of the press yet.
     if (type === "text-release") {
-      if (textDrag?.remote === true) endTextDrag(true, finite(x) && finite(y) ? { x: x - scrollX, y: y - scrollY } : null);
+      const { press } = data;
+      if (press !== undefined && (typeof press !== "number" || press !== textDrag?.press)) return;
+      if (textDrag !== null) endTextDrag(true, textDrag.remote && finite(x) && finite(y) ? { x, y } : null);
       return;
     }
     if (!finite(x) || !finite(y)) return;
+    // A point the app took from the screen (its edge pan, a wheel over its own layer): viewport px. A `press` other than
+    // the held one is a late edge step of an earlier drag.
+    if (type === "text-edge") {
+      const { press } = data;
+      if (press !== undefined && press !== textDrag?.press) return;
+      if (textDrag?.state === "drag") extendText(x, y);
+      return;
+    }
     if (type === "text-move") {
       const drag = textDrag;
       const { sx, sy } = data;
@@ -1416,11 +1492,11 @@ export function canvasScript(lib: CanvasLib): void {
       drag.state = lib.textDragState(was, drag.screen, { x: sx, y: sy }, TEXT_DRAG_PX);
       if (drag.state !== "drag") return;
       if (was !== "drag") postHover();
-      extendText(x - scrollX, y - scrollY);
+      extendText(x, y);
       return;
     }
-    // The board moved under a resting pointer (a wheel pan or pinch): the app sends where the pointer is now, in the
-    // canvas's document coordinates, as the wheel message gives them.
+    // The board moved under a resting pointer after this canvas's own wheel: the app sends where the pointer is now, in
+    // the canvas's document coordinates, as the wheel message gives them.
     if (textDrag?.state !== "drag") return;
     extendText(x - scrollX, y - scrollY);
   };
@@ -1437,7 +1513,10 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
       const start = textStart(event);
-      if (start !== null) textDrag = { ...start, state: "press", remote: false };
+      if (start !== null) {
+        rangePress = ++pressCount;
+        textDrag = { ...start, state: "press", remote: false, press: rangePress };
+      }
     },
     { capture: true },
   );
@@ -1446,10 +1525,11 @@ export function canvasScript(lib: CanvasLib): void {
     (event: PointerEvent) => {
       const drag = textDrag;
       if (!event.isTrusted || drag === null || drag.remote || event.pointerId !== drag.pointerId) return;
-      // A release outside the frame before the capture was taken never comes back as a pointerup: a move with the
-      // button up ends the press there instead of starting a drag.
-      if (drag.state === "press" && (event.buttons & 1) === 0) {
-        textDrag = null;
+      // No pointerup comes for a release outside the frame before the capture was taken, nor for a primary release
+      // while another button stays held (past the area's edge the app hears neither): a move with the button up ends it.
+      if ((event.buttons & 1) === 0) {
+        if (drag.state === "press") textDrag = null;
+        else endTextDrag(true, { x: event.clientX, y: event.clientY });
         return;
       }
       const was = drag.state;
@@ -1470,6 +1550,38 @@ export function canvasScript(lib: CanvasLib): void {
     addEventListener(type, (event: PointerEvent) => { if (event.pointerId === textDrag?.pointerId) endTextDrag(true, null); }, { capture: true });
   }
   addEventListener("blur", () => { endTextDrag(true, null); });
+  // A right (or Ctrl) press tells a pointer's contextmenu from a keyboard's, which a canvas field focused by an ⌥-click
+  // may get; only a pointer's targets a node.
+  let contextPress: "right" | "ctrl" | null = null;
+  addEventListener("pointerdown", (event: PointerEvent) => {
+    if (event.isTrusted) contextPress = event.button === 2 ? "right" : event.button === 0 && event.ctrlKey ? "ctrl" : null;
+  }, { capture: true });
+  addEventListener("pointercancel", () => { contextPress = null; }, { capture: true });
+  addEventListener("blur", () => { contextPress = null; });
+  // The board menu: the app opens it at the OS cursor once the selection this right-click (or Ctrl-click) leaves has
+  // applied, so `context` names that selection's seq and this document. A held primary drag owns the event, ⌥ included;
+  // otherwise ⌥ passes through as an ⌥-click does. Nothing while a pick runs or a reload's anchor is still being found.
+  addEventListener(
+    "contextmenu",
+    (event: MouseEvent) => {
+      if (!event.isTrusted) return;
+      const pointer = contextPress;
+      contextPress = null;
+      // macOS fires a Ctrl-click's contextmenu with its own primary press still down; that press holds no drag.
+      const held = textDrag !== null || ((event.buttons & 1) !== 0 && pointer !== "ctrl") || spaceHeld;
+      if (!held && (pointer === null || (event.altKey && picking === null))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (held || picking !== null || pending !== null) return;
+      const target = event.target;
+      if (!isElement(target) || !target.isConnected) return;
+      const step = lib.contextStep(current(), target, event.metaKey);
+      if (!step.keep) choose(target, step.direct);
+      if (current() === null) return;
+      post({ type: "context", href: location.href, document: documentToken, seq, viewport: innerHeight });
+    },
+    { capture: true },
+  );
   // Focus is in this canvas after an ⌥-click into it, and then ⌘C and Edit > Copy fire here, not in the app.
   addEventListener(
     "copy",
@@ -1488,7 +1600,7 @@ export function canvasScript(lib: CanvasLib): void {
 }
 
 export function canvasScriptSource(): string {
-  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree };
+  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree };
   return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}); void 0;`;
 }
 

@@ -1,0 +1,10 @@
+{
+  "id": "X3",
+  "title": "Export the login button to the person's WebP path",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null,
+  "app": true
+}

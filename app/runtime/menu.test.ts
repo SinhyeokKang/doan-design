@@ -28,3 +28,22 @@ test("menu polling waits for enablement and fails for a permanently disabled ite
   await assert.rejects(windows.menu(app as unknown as Parameters<typeof windows.menu>[0], page as unknown as Parameters<typeof windows.menu>[1], "Action"), /Disabled or missing menu/);
   assert.equal(clicks, 1);
 });
+
+test("showMain observes native visibility itself, without a prior hideMain", async () => {
+  let shown = false;
+  const listeners: ((visible: boolean) => void)[] = [];
+  const doan = { onWindowVisible: (listener: (visible: boolean) => void) => { listeners.push(listener); listener(shown); return () => { listeners.splice(listeners.indexOf(listener), 1); }; } };
+  Reflect.set(globalThis, "window", { doan });
+  const electron = { app: { show: () => { shown = true; for (const listener of [...listeners]) listener(true); }, emit: () => true } };
+  const app = { browserWindow: async () => ({ focus: () => {} }), evaluate: async (callback: Function, args: unknown) => callback(electron, args) };
+  const page = {
+    evaluate: async (callback: Function) => callback(),
+    waitForFunction: async (predicate: () => boolean) => { if (!predicate()) throw new Error("waitForFunction timed out"); },
+  };
+  try {
+    await windows.showMain(app as unknown as Parameters<typeof windows.showMain>[0], page as unknown as Parameters<typeof windows.showMain>[1]);
+    assert.equal(Reflect.get(globalThis.window, "nativeVisible"), true);
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+});

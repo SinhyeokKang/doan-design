@@ -27,7 +27,11 @@ const socketLineLimit = 64 << 10
 const handoffLineMax = socketLineLimit - 1024
 
 // v5 and v8 are narrower than v4: a message goes to a canvas's conversation, and .doan/ds/ pages are not canvases.
-var handoffCanvasPath = regexp.MustCompile(`^\.doan/canvases/[^/]+\.html$`)
+var handoffCanvasPath = canvasPathRule(`canvases`)
+
+func handoffPathError(path string) string {
+	return "Expected a lower-case .html canvas in .doan/canvases/ or a subfolder of it, with no file or folder name starting with a dot: " + path
+}
 
 var handoffKeyPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -70,7 +74,7 @@ func handoffRequest(root, path, key, text string) (map[string]any, *Error) {
 // not bound the line.
 func messageRequest(version int, root, path, key, text string) (map[string]any, *Error) {
 	if !handoffCanvasPath.MatchString(path) {
-		return nil, usageError("Expected .doan/canvases/*.html: " + path)
+		return nil, usageError(handoffPathError(path))
 	}
 	request := map[string]any{"v": version, "root": root, "handoff": key, "path": path, "text": text}
 	encoded, err := json.Marshal(request)
@@ -158,7 +162,7 @@ func messageReply(version int, validate func(any) error, fail func(code, message
 		// The runtime file outlived the app that wrote it; a new app has another token.
 		return nil, fail("app_not_running", "Doan rejected the token in its runtime file")
 	case "bad_request":
-		return nil, internal(errors.New("Doan rejected the " + noun + " request as malformed"))
+		return nil, malformedReply(noun+" request", path)
 	default:
 		return nil, fail(code, map[string]string{
 			"project_not_open":        notOpenMessage(root),
@@ -218,11 +222,14 @@ func (c messageCommand) run(ctx Context, f Flags, args []string) (Outcome, *Erro
 		return Outcome{}, failure
 	}
 	resolved, err := workTarget(r.Root, args[0])
-	if err != nil {
+	var refusal pathRefusal
+	if errors.As(err, &refusal) {
+		return Outcome{}, usageError(handoffPathError(refusal.path))
+	} else if err != nil {
 		return Outcome{}, usageError(err.Error())
 	}
 	if !handoffCanvasPath.MatchString(resolved) {
-		return Outcome{}, usageError("Expected .doan/canvases/*.html: " + resolved)
+		return Outcome{}, usageError(handoffPathError(resolved))
 	}
 	// workTarget accepts a canvas that does not exist yet; the agent addresses only a canvas that is written.
 	if _, err := os.Stat(filepath.Join(r.Root, filepath.FromSlash(resolved))); os.IsNotExist(err) {

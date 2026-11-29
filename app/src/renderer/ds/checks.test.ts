@@ -65,11 +65,15 @@ const violetAllowed = [
   // The unread ending's dot on the conversation's open buttons; the sidebar toggle keeps the bubble.
   ':is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge="unseen"]::after',
   ".badge-bubble",
+  // The jump highlight and the working-frame marker share one look.
   ".mark.jump-highlight",
   ".mark.jump-highlight::before",
-  ".mark.jump-highlight.working",
-  ".mark.jump-highlight.working::before",
   "@keyframes doan-work-glow",
+  // The board's frame labels: hover ink and line, the selected fill, the marker's gradient.
+  ".frame-label.hover",
+  ".frame-label.hover:not(.selected):not(.marked)",
+  ".frame-label.selected",
+  ".frame-label.marked",
   ".text-range > .text-rect",
   ".mark",
   ".dims",

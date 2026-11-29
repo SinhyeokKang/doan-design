@@ -50,7 +50,7 @@ import { editMenuInput, editMenuTemplate } from "./editMenu";
 import { canvasScriptSource } from "./canvasScript";
 import { createAddFlow, type AddFlow } from "./addProjects";
 import { cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
-import { createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
+import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
 import { createConfigBridge, storageWrite, type ConfigBridge } from "./configBridge";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
@@ -97,10 +97,13 @@ import { refusesRemoteDebugging } from "./remoteDebugging";
 import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
 import { createWindowCapturer } from "./thumbnailWindow";
+import { createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
+import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
 import { openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
+import { sortRequests } from "./sortRequests";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
 import { applyConversationWork, endConversationWork, type ConversationWork } from "./conversationWork";
 import { othersOnCanvas } from "./workOthers";
@@ -236,6 +239,16 @@ const openCanvasRequests = openRequests({
     showWindow(win);
   },
 });
+// `doan sort`: the renderer applies it on the sidebar menu's path; the window does not come forward (sortRequests.ts).
+const sortFolderRequests = sortRequests({
+  ready: openLinksReady,
+  entries: () => shell?.entries() ?? [],
+  ask(request) {
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return false;
+    win.webContents.send("doan-sort:request", request);
+    return true;
+  },
+});
 // Electron 45 delivers a launch URL before ready; restoring the renderer must finish before it is consumed.
 app.on("open-url", (event, url) => { event.preventDefault(); openLinks.receive(url); });
 // Every way Doan becomes the frontmost app (Dock, ⌘Tab, Spotlight, Mission Control) ends here; ⌘Tab emits no
@@ -281,6 +294,7 @@ let uiState: UiStateStore | undefined;
 let canvasSeen: LocalSeen | undefined;
 let readState: ReadState | undefined;
 let thumbnails: Thumbnails | undefined;
+let renderer: Renderer | undefined;
 // The app always starts on Home.
 const HOME: MenuInputs = { screen: "home", modal: false };
 let menuInputs: MenuInputs = HOME;
@@ -666,8 +680,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
     void window.loadURL(url.toString());
   } else void window.loadFile(fileURLToPath(new URL("../renderer/index.html", import.meta.url)), { query: { buddy } });
   injectCanvasScript(window);
-  // Main window only: the thumbnail capture window shows no text a person can reach. Nothing in the app handles DOM
-  // `contextmenu`; a preventDefault there would stop Chromium from asking for this menu.
+  // Main window only: the thumbnail capture window shows no text a person can reach. Sidebar rows with a menu prevent
+  // the DOM `contextmenu`, so this event never comes from them; a preventDefault elsewhere would stop this menu.
   window.webContents.on("context-menu", (_event, params) => {
     const template = editMenuTemplate(editMenuInput(params), window.webContents);
     // No `frame`: Electron uses it to add OS items such as Writing Tools, and the menu holds only Doan's items.
@@ -940,6 +954,7 @@ async function start(): Promise<void> {
     readyOpenLinks();
   });
   handle("doan-open:answer", undefined, (_event, value: unknown) => { openCanvasRequests.answer(value); });
+  handle("doan-sort:answer", undefined, (_event, value: unknown) => { sortFolderRequests.answer(value); });
   // The main window names a frame of a listed canvas; main builds the URL itself. Each window request is checked again
   // for the prototype role inside the controller.
   handle(PROTOTYPE_CHANNELS.play, undefined, (_event, value: unknown, kind) => { prototype.controller.play(kind, value); });
@@ -1004,7 +1019,6 @@ async function start(): Promise<void> {
     reveal: path => electronShell.showItemInFolder(path),
   });
   handle("canvas:export", EXPORT_REFUSED, (_event, value: unknown) => canvasExport.export(value));
-  handle("canvas:revealExport", undefined, (_event, value: unknown) => { canvasExport.reveal(value); });
   // The prototype window's Export: its own lock (one export per window) and Show in Finder ids, and its own save panel.
   const prototypeExport = createPrototypeExport({
     target: (kind, value) => prototype.controller.exportTarget(kind, value),
@@ -1019,6 +1033,30 @@ async function start(): Promise<void> {
     reveal: path => electronShell.showItemInFolder(path),
   });
   handle(PROTOTYPE_CHANNELS.export, EXPORT_REFUSED, (_event, value: unknown, kind) => prototypeExport.export(kind, value));
+  // The board context menu's exports. The render window opens per render, like the capture window outside the app
+  // window's lifecycle; the app writes only the file chosen in its own panel.
+  // One renderer for the board menu and app-socket v10: one render at a time whoever asked.
+  const webpRenderer = createWindowRenderer();
+  renderer = webpRenderer;
+  const renderTarget = createRenderTarget(() => ready.entries(), webpRenderer);
+  const socketRenders = renderRequests({ ready: openLinksReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
+  const boardExport = createBoardExport({
+    entries: () => ready.entries(),
+    async choose(name, kind) {
+      if (!win || win.isDestroyed()) return null;
+      const filters = kind === "webp" ? [{ name: "WebP Image", extensions: ["webp"] }] : [{ name: "HTML", extensions: ["html"] }];
+      const picked = await dialog.showSaveDialog(win, { defaultPath: name, filters });
+      return picked.canceled || !picked.filePath ? null : picked.filePath;
+    },
+    running: running => send(BOARD_EXPORT_CHANNELS.running, running),
+    render: renderTarget,
+    run: (root, path, frame, output) => runExport(cli, root, path, output, { frame }),
+    reveal: path => electronShell.showItemInFolder(path),
+  });
+  handle(BOARD_EXPORT_CHANNELS.webp, EXPORT_REFUSED, (_event, value: unknown) => boardExport.webp(value));
+  handle(BOARD_EXPORT_CHANNELS.prototype, EXPORT_REFUSED, (_event, value: unknown) => boardExport.prototype(value));
+  // Show in Finder ids are random, so one channel serves the row menu's and the board's exports.
+  handle("canvas:revealExport", undefined, (_event, value: unknown) => { canvasExport.reveal(value); boardExport.reveal(value); });
   handle(PROTOTYPE_CHANNELS.revealExport, undefined, (_event, value: unknown) => { prototypeExport.reveal(value); });
   // `doan active` is an extra; the app works without it, and the CLI then
   // reports that the app is not running.
@@ -1036,6 +1074,8 @@ async function start(): Promise<void> {
     // The shell publishes the list synchronously, so the work state holds the root before the start's work applies.
     adopt(root, view) { ready.adopt(root, view); },
     open: request => openCanvasRequests.open(request),
+    sort: request => sortFolderRequests.sort(request),
+    render: request => socketRenders.answer(request),
     // Before the conversation service exists no conversation holds a key.
     handoff: request => conversations ? conversations.requestHandoff(request) : "not_app_conversation",
     send: request => conversations ? conversations.requestSend(request) : "not_app_conversation",
@@ -1832,6 +1872,10 @@ app.on("before-quit", (event) => {
       console.error("doan: final cleanup failed during quit", error);
     }
     try { prototype.destroyForQuit(); cancelPendingHide(); thumbnails?.dispose(); } catch (error) {
+      console.error("doan: final cleanup failed during quit", error);
+    }
+    // Apart from the steps above: a render window opened after quit began would keep the app from quitting.
+    try { renderer?.close(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
     // Restart to Update installs only here, after the save and the flush; quitting is set, so the windows the install

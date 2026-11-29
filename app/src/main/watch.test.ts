@@ -18,25 +18,57 @@ import { classifyDesignChange } from "./designChange";
 import { createRefresher, watchFolder, type Change, type FolderWatch } from "./watch";
 
 // Pass-through spy: shows which paths got a watcher of their own, counts raw events so a test can wait until they
-// stop, and can drop events to stand in for one FSEvents never delivered.
-const raw = vi.hoisted(() => ({ events: 0, drop: undefined as ((path: string, filename: string | null) => boolean) | undefined }));
+// stop, and can drop events to stand in for one FSEvents never delivered. `replay` paths are reported again to the open
+// watchers on every watcher open or close, as libuv's recreated FSEvents stream can.
+const raw = vi.hoisted(() => ({
+  events: 0,
+  drop: undefined as ((path: string, filename: string | null) => boolean) | undefined,
+  replay: undefined as string[] | undefined,
+}));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
-  const watch = (path: string, options: { recursive: boolean }, listener: (event: string, filename: string | null) => void) =>
-    fs.watch(path, options, (event, filename) => {
+  const listening = new Set<{ path: string; recursive: boolean; deliver: (filename: string) => void }>();
+  const replay = () => {
+    for (const target of listening) {
+      for (const entry of raw.replay ?? []) {
+        // As libuv names them: the watched path itself by its basename, anything below it relative to it.
+        const name = entry === target.path ? entry.slice(entry.lastIndexOf("/") + 1)
+          : entry.startsWith(target.path + "/") ? entry.slice(target.path.length + 1) : undefined;
+        if (name === undefined || (!target.recursive && name.includes("/"))) continue;
+        setImmediate(() => listening.has(target) && target.deliver(name));
+      }
+    }
+  };
+  const watch = (path: string, options: { recursive: boolean }, listener: (event: string, filename: string | null) => void) => {
+    const pass = (event: string, filename: string | null) => {
       if (raw.drop?.(path, filename)) return;
       raw.events++;
       listener(event, filename);
-    });
+    };
+    const watcher = fs.watch(path, options, pass);
+    const target = { path, recursive: options.recursive, deliver: (name: string) => pass("rename", name) };
+    listening.add(target);
+    replay();
+    const close = watcher.close.bind(watcher);
+    watcher.close = () => {
+      close();
+      if (listening.delete(target)) replay();
+    };
+    return watcher;
+  };
   return { ...fs, watch: vi.fn(watch) };
 });
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doan-watch-")));
 let count = 0;
 let open: FolderWatch | undefined;
+let recording: FSWatcher | undefined;
 
 afterEach(() => {
   raw.drop = undefined;
+  raw.replay = undefined;
+  recording?.close();
+  recording = undefined;
   open?.close();
   open = undefined;
 });
@@ -69,9 +101,13 @@ async function within(ms: number, done: () => boolean): Promise<boolean> {
   return done();
 }
 
-function repo(parts: { design?: boolean; ds?: boolean; doan?: boolean } = {}): string {
-  const root = join(tmp, `r${count++}`);
-  mkdirSync(root);
+// Built in a staging directory (`build` adds the test's files) and renamed into place, so no setup event has a path under
+// the root that a recreated stream could report again; the root sits below the renamed directory, away from its event.
+function repo(parts: { design?: boolean; ds?: boolean; doan?: boolean } = {}, build?: (root: string) => void): string {
+  const stage = join(tmp, `s${count}`);
+  const moved = join(tmp, `r${count++}`);
+  const root = join(stage, "repo");
+  mkdirSync(root, { recursive: true });
   if (parts.design ?? true) {
     mkdirSync(join(root, ".doan/canvases"), { recursive: true });
     writeFileSync(join(root, ".doan/canvases", "a.html"), "<!doctype html>");
@@ -84,7 +120,9 @@ function repo(parts: { design?: boolean; ds?: boolean; doan?: boolean } = {}): s
     mkdirSync(join(root, ".doan"), { recursive: true });
     writeFileSync(join(root, ".doan", "config.json"), '{"v":1}');
   }
-  return root;
+  build?.(root);
+  renameSync(stage, moved);
+  return join(moved, "repo");
 }
 
 // Starts watching, waits out the startup events, then counts re-reads.
@@ -278,6 +316,24 @@ async function drainSetup(root: string, calls: () => number, reset: () => void):
   // Kept for the rest of the test, so a retried marker's late event never reaches it.
   await settle(calls);
   reset();
+}
+
+// Records every path FSEvents reports under the temporary directory from now on, for `raw.replay`. Waits for a marker
+// so the recording's stream has started before the test writes anything.
+async function recordEvents(): Promise<string[]> {
+  const recorded: string[] = [];
+  const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+  recording = fs.watch(tmp, { recursive: true }, (_event, filename) => {
+    if (filename !== null) recorded.push(join(tmp, filename));
+  });
+  const marker = join(tmp, `.record-${count++}-`);
+  const started = () => recorded.some((path) => path.startsWith(marker));
+  for (let i = 0; i < 6 && !started(); i++) {
+    writeFileSync(`${marker}${i}`, "");
+    await within(500, started);
+  }
+  expect(started()).toBe(true);
+  return recorded;
 }
 
 async function expectQuiet(w: Recorder, change: () => void): Promise<void> {
@@ -501,10 +557,16 @@ describe("watchFolder classifies changes", () => {
     }, BOTH);
   });
 
+  // Closing the deleted directory's watcher recreates the stream, which can report the setup's events again; replaying
+  // every recorded event on each open and close makes that happen every run.
   test("a nested served directory deleted and created again is watched again", async () => {
-    const root = repo();
-    mkdirSync(join(root, "web", "dist"), { recursive: true });
-    writeFileSync(join(root, "web", "dist", "a.css"), "a{}");
+    const recorded = await recordEvents();
+    const root = repo({}, (dir) => {
+      mkdirSync(join(dir, "web", "dist"), { recursive: true });
+      writeFileSync(join(dir, "web", "dist", "a.css"), "a{}");
+    });
+    await vi.waitFor(() => expect(recorded.some((path) => path.endsWith("/web/dist/a.css"))).toBe(true), { timeout: 5_000, interval: 20 });
+    raw.replay = recorded;
     const w = await watchScope(root, [".doan/canvases", "web/dist"]);
     await expectChange(w, () => rmSync(join(root, "web", "dist"), { recursive: true }), SERVED);
     await expectChange(w, () => {

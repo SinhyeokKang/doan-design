@@ -16,6 +16,16 @@ func Skill(ctx Context, args []string) (Outcome, *Error) {
 	if len(args) != 0 {
 		return Outcome{}, usageError("skill takes no positional arguments")
 	}
+	// Only a CLI inside the app knows the install location; a standalone one keeps the generic example.
+	bundle := ""
+	if own, ok := ownBundle(ctx.Executable); ok {
+		bundle = own
+	}
+	return skillGuide(bundle)
+}
+
+// skillGuide is the guide with the note for the CLI in bundle, none when bundle is "".
+func skillGuide(bundle string) (Outcome, *Error) {
 	c, e := loadCatalog()
 	if e != nil {
 		return Outcome{}, internal(e)
@@ -26,8 +36,7 @@ func Skill(ctx Context, args []string) (Outcome, *Error) {
 		ids = append(ids, p.ID)
 	}
 	body := strings.Replace(skillBody, presetListSlot+"\n", "Preset ids: "+strings.Join(ids, ", ")+".\n", 1)
-	// Only a CLI inside the app knows the install location; a standalone one keeps the generic example.
-	if bundle, ok := ownBundle(ctx.Executable); ok {
+	if bundle != "" {
 		body += bundleNote(bundle)
 	}
 	return Outcome{Result: map[string]any{"version": Version, "body": body + "\n[doan:skill] end of guide v" + Version + "\n"}}, nil
@@ -35,5 +44,5 @@ func Skill(ctx Context, args []string) (Outcome, *Error) {
 
 func bundleNote(bundle string) string {
 	cli := filepath.Join(bundle, "Contents", "Resources", "bin", "doan")
-	return "\nThis guide came from the doan CLI inside " + bundle + ". Start onboarding with `" + shellQuote(cli) + " onboarding start --json`.\n"
+	return "\nThis guide's CLI starts onboarding with `" + shellQuote(cli) + " onboarding start --json`.\n"
 }

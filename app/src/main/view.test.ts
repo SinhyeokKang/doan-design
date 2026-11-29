@@ -164,6 +164,11 @@ describe("servingUrl", () => {
 });
 
 describe("folderEntry", () => {
+  test("marks a list that left out a folder ls could not read, so the renderer never treats it as complete", () => {
+    const unreadable = { path: ".doan/ds/inputs", frames: [], error: { code: "unreadable_folder", message: "Cannot read .doan/ds/inputs: permission denied" } };
+    expect(folderEntry("/repo", { kind: "list", root: "/repo", scope: [], canvases: [{ path: ".doan/ds/a.html" }, unreadable] }, base, 0)).toMatchObject({ kind: "list", unreadableFolder: true });
+    expect(folderEntry("/repo", { kind: "list", root: "/repo", scope: [], canvases: [{ path: ".doan/ds/a.html", error: { code: "read_failed", message: "x" } }] }, base, 0)).not.toHaveProperty("unreadableFolder");
+  });
   test("narrows a list into rows and carries the served revision", () => {
     const entry = folderEntry("/repo", { kind: "list", root: "/repo", scope: [".doan/canvases"], canvases: [{ path: ".doan/canvases/a.html" }] }, base, 3);
     expect(entry).toEqual({ path: "/repo", kind: "list", servedRev: 3, canvases: [{ path: ".doan/canvases/a.html", url: `${base}.doan/canvases/a.html` }] });

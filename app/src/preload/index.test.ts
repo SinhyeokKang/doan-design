@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { beforeEach, expect, expectTypeOf, test, vi } from "vitest";
 import { ADD_PAGE_CHANNELS } from "../main/addPage";
 import { AUTH_CHANNELS } from "../main/agentAuth/ipc";
+import { BOARD_EXPORT_CHANNELS, type ExportReply, type WebpExportReply } from "../main/canvasExport";
 import { USAGE_CHANNELS } from "../main/agentAuth/usageIpc";
 import { conversationMethods, type ConversationMethod } from "../main/conversation/ipc";
 import type { ConversationBroadcast } from "../main/prototype/conversationScope";
@@ -691,6 +692,20 @@ test("doan open requests arrive on their own event and are answered by id throug
   expect(emitter.listenerCount("doan-open:request")).toBe(0);
 });
 
+// The renderer's sort handler answers each `doan sort` request by its id; the answer carries no free text.
+test("doan sort requests arrive on their own event and are answered by id through one invoke", async () => {
+  const requests = vi.fn(), stop = api.onSortRequest(requests);
+  const request = { id: "1", root: "/repo", path: ".doan/ds/inputs", order: "name" as const, expires: 1000 };
+  emitter.emit("doan-sort:request", {}, request);
+  expect(requests).toHaveBeenCalledWith(request);
+  await api.answerSortRequest({ id: "1", kind: "sorted", order: "name", own: true });
+  expect(mocks.invoke).toHaveBeenLastCalledWith("doan-sort:answer", { id: "1", kind: "sorted", order: "name", own: true });
+  await api.answerSortRequest({ id: "2", kind: "busy", reason: "starting" });
+  expect(mocks.invoke).toHaveBeenLastCalledWith("doan-sort:answer", { id: "2", kind: "busy", reason: "starting" });
+  stop();
+  expect(emitter.listenerCount("doan-sort:request")).toBe(0);
+});
+
 test("canvas trash and export use fixed channels and send only the row's root and path", async () => {
   await api.planCanvasTrash(ROOT, ".doan/canvases/a.html");
   expect(mocks.invoke).toHaveBeenLastCalledWith("canvas:trashPlan", { root: ROOT, path: ".doan/canvases/a.html" });
@@ -711,6 +726,28 @@ test("onExportRunning passes the running export's root and path and unsubscribes
   emitter.emit("canvas:exportRunning", {}, { root: ROOT, path: ".doan/canvases/a.html" });
   expect(listener).toHaveBeenCalledOnce();
   expect(emitter.listenerCount("canvas:exportRunning")).toBe(0);
+});
+
+test("the board exports use fixed channels and pass the request as given", async () => {
+  const webp = { root: ROOT, path: ".doan/canvases/a.html", anchor: { doanId: "login", selector: "#login" }, tag: "button" };
+  await api.exportWebp(webp);
+  expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.webp, webp);
+  await api.exportBoardPrototype({ root: ROOT, path: ".doan/canvases/a.html", frame: "home" });
+  expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.prototype, { root: ROOT, path: ".doan/canvases/a.html", frame: "home" });
+  expectTypeOf(api.exportWebp).returns.resolves.toEqualTypeOf<WebpExportReply>();
+  expectTypeOf(api.exportBoardPrototype).returns.resolves.toEqualTypeOf<ExportReply>();
+});
+
+test("onBoardExportRunning passes the running export and unsubscribes", () => {
+  const listener = vi.fn();
+  const stop = api.onBoardExportRunning(listener);
+  const running = { root: ROOT, path: ".doan/canvases/a.html", kind: "webp" };
+  emitter.emit(BOARD_EXPORT_CHANNELS.running, {}, running);
+  expect(listener).toHaveBeenCalledExactlyOnceWith(running);
+  stop();
+  emitter.emit(BOARD_EXPORT_CHANNELS.running, {}, running);
+  expect(listener).toHaveBeenCalledOnce();
+  expect(emitter.listenerCount(BOARD_EXPORT_CHANNELS.running)).toBe(0);
 });
 
 // Settings > MCP Connectors names a provider and a server, never a URL to open.

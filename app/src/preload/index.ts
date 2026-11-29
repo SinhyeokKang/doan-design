@@ -1,6 +1,7 @@
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
+import type { SortAnswer, SortAsk } from "../main/sortRequests";
 import type { AuthCheckReply, AuthPromptEvent, AuthReply, AuthSnapshot, AuthStartReply } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { UsageEntry } from "../main/agentAuth/usageTypes";
@@ -37,7 +38,7 @@ import type { InstallGate, UpdateSnapshot } from "../main/update/types";
 import type { InspectRefused, InspectReply, InspectRequest } from "../main/inspector";
 import type { FolderEntry, ReadStateProblem } from "../main/view";
 import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
-import type { ExportReply } from "../main/canvasExport";
+import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
 import type { ThumbnailReply, ThumbnailTarget } from "../main/thumbnails";
 import type { UiState } from "../restore/uiState";
 import type { AddPageResponse, AddPageState } from "../main/addPage";
@@ -45,6 +46,7 @@ import type { PlayRequest, PrototypePlaying, PrototypeReveal } from "../main/pro
 import type { ComposerChoice } from "../renderer/rememberChoice";
 
 export type { AddPageResponse, AddPageState, WorkItem, OpenLinkResult, TrashPlanReply, TrashReply, ExportReply };
+export type { BoardExportRunning, BoardPrototypeRequest, WebpExportReply, WebpExportRequest };
 export type { McpAddReply, McpReply, McpSnapshot };
 export type { InstallGate, UpdateSnapshot };
 export type {
@@ -114,6 +116,13 @@ const api = {
     return () => ipcRenderer.removeListener("doan-open:request", receive);
   },
   answerOpenRequest: (answer: OpenAnswer): Promise<void> => ipcRenderer.invoke("doan-open:answer", answer),
+  // `doan sort` requests; answer each by its id with answerSortRequest before `expires`, and change nothing after it.
+  onSortRequest(listener: (request: SortAsk) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, request: SortAsk) => listener(request);
+    ipcRenderer.on("doan-sort:request", receive);
+    return () => ipcRenderer.removeListener("doan-sort:request", receive);
+  },
+  answerSortRequest: (answer: SortAnswer): Promise<void> => ipcRenderer.invoke("doan-sort:answer", answer),
   conversationResumeTarget: (request: { root: string; canvas: Canvas }): Promise<{ available: true; runtime: Runtime; lastCheckAt: string; session?: string } | { available: false; reason: "no_record" | UnavailableReason; runtime?: Runtime; session?: string } | ConversationError> => ipcRenderer.invoke("conversation:resumeTarget", request),
   // newDesign takes `text`. model and effort only from this run's listConversationModels for that root and runtime; resume
   // takes no model, effort, fast, mode or attachments. A moved or deleted attachment: attachment_missing, ids in `missing`.
@@ -401,8 +410,18 @@ const api = {
     ipcRenderer.on("canvas:exportRunning", receive);
     return () => ipcRenderer.removeListener("canvas:exportRunning", receive);
   },
-  // Show in Finder for an `exported` reply's `reveal` id.
+  // Show in Finder for an `exported` reply's `reveal` id, the board's exports' included.
   revealExport: (reveal: string): Promise<void> => ipcRenderer.invoke("canvas:revealExport", reveal),
+  // The board context menu's Export as WebP… and Export prototype…: main opens the save panel and resolves once the file
+  // is written or the export failed or was cancelled. The request names a listed canvas; main checks it against its list.
+  exportWebp: (request: WebpExportRequest): Promise<WebpExportReply> => ipcRenderer.invoke("board:exportWebp", request),
+  exportBoardPrototype: (request: BoardPrototypeRequest): Promise<ExportReply> => ipcRenderer.invoke("board:exportPrototype", request),
+  // A board export passed the save panel and its render or CLI run starts now; the reply follows when it ends.
+  onBoardExportRunning(listener: (running: BoardExportRunning) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, running: BoardExportRunning) => listener(running);
+    ipcRenderer.on("board:exportRunning", receive);
+    return () => ipcRenderer.removeListener("board:exportRunning", receive);
+  },
   // `pending` is followed by onThumbnailChanged for the same canvas; ask again then.
   // `visible` puts the canvas ahead of cards off screen.
   getThumbnail: (root: string, path: string, visible: boolean): Promise<ThumbnailReply> => ipcRenderer.invoke("thumbnails:get", { root, path, visible }),

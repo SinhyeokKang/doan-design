@@ -85,7 +85,7 @@ describe("icon-only buttons", () => {
   const row: CanvasRow = { path: ".doan/canvases/onboarding-welcome-variants.html", url: "u", width: 1280 };
   const entry: Extract<FolderEntry, { kind: "list" }> = { path: "/repo", kind: "list", servedRev: 0, canvases: [row], git: { common: "/repo/.git", branch: "main", worktrees: [] } };
   const sidebar = (lockReason: string | null) => html(<ShellSidebar cards={[{ key: "common", name: "doan-design", rows: [entry] }]} projects={{ common: { roots: ["/repo"], selectedRoot: "/repo", expanded: true } }}
-    loaded="/repo" canvas={row.path} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()}
+    loaded="/repo" canvas={row.path} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()}
     remove={async () => {}} projectSettings={vi.fn()} canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: noop, trash: noop }} locked={lockReason !== null} lockReason={lockReason} />);
 
   test("the sidebar's project and canvas menu buttons", () => {

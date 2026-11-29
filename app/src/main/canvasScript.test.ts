@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MAX_COPY_TEXT, MAX_FRAMES, MAX_GOTOS, MAX_HTML, MAX_SELECTOR, MAX_STRING, MAX_TEXT, MAX_TEXT_RECTS, MAX_TREE_NODES, MAX_VALUE, parseCanvasMessage, type ElementTreeMessage } from "../renderer/canvasMessage";
 import { MAX_PROTOTYPE_MARK } from "./prototype/mark";
 import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
-import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, documentHeight, elementSelector, elementTree, escapeTarget, frameBottom, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
+import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, contextStep, documentHeight, elementSelector, elementTree, escapeTarget, frameBottom, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
 
 describe("nextHeight", () => {
   test("sends the first measurement as is", () => {
@@ -525,6 +525,7 @@ interface FakeNode {
   outerHTML: string;
   isContentEditable: boolean;
   blurred: number;
+  childNodes: { nodeType: number; data?: string }[];
   readonly previousElementSibling: FakeNode | null;
   getAttribute(name: string): string | null;
   hasAttribute(name: string): boolean;
@@ -550,6 +551,8 @@ function node(localName: string, attrs: Record<string, string> = {}, children: F
     outerHTML: `<${localName}>`,
     isContentEditable: false,
     blurred: 0,
+    // Text nodes are a separate stand-in (FakeText); an element of these tests has none of its own unless a test adds them.
+    childNodes: [],
     get previousElementSibling() {
       const siblings = self.parentElement?.children ?? [];
       return siblings[siblings.indexOf(self) - 1] ?? null;
@@ -1079,6 +1082,8 @@ describe("canvasScript selection input", () => {
           frame: { id: "hero", title: "Hero", implements: "app/src/renderer/App.tsx" },
           frameIndex: 1,
           element: { selector: '[data-doan-id="cta"] > span:nth-of-type(1)', html: "<span>Sign in</span>", text: "Sign in" },
+          // The fake span's text is not a child text node, so its own-text name is its tag.
+          name: "span",
           path: [
             { label: "hero", selector: '[data-doan-frame="hero"]' },
             { label: "form", selector: '[data-doan-frame="hero"] > form:nth-of-type(1)' },
@@ -1583,7 +1588,8 @@ describe("canvasScript hover-at", () => {
     (canvas.document as Record<string, unknown>).elementFromPoint = (x: number, y: number) => { points.push([x, y]); return span; };
     canvas.fromParent({ type: "hover-at", x: 15, y: 25.5, seq: 1 });
     expect(points).toEqual([[15, 25.5]]);
-    expect(ofType(canvas, "hover")).toEqual([{ type: "hover", href: HREF, seq: 1, viewport: 150, rect: { x: 1, y: 2, width: 30, height: 40 } }]);
+    // The next click there selects the hero frame itself, so the hover names it.
+    expect(ofType(canvas, "hover")).toEqual([{ type: "hover", href: HREF, seq: 1, viewport: 150, rect: { x: 1, y: 2, width: 30, height: 40 }, frame: { index: 1, id: "hero" } }]);
   });
 
   test("sends the same rect again after a leave, and nothing under the point is no target", () => {
@@ -1609,6 +1615,39 @@ describe("canvasScript hover-at", () => {
     expect(ofType(canvas, "hover").map(m => m.seq)).toEqual([5]);
     click(canvas, button, { metaKey: true });
     expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 1 });
+  });
+});
+
+// A frame label asks for its frame's visible box; a hover on a frame itself names it, so the app lights that label alone.
+describe("canvasScript frame hover", () => {
+  const move = (canvas: ReturnType<typeof fakeCanvas>, target: unknown) => canvas.fireWindow("pointermove", input({ target }));
+
+  test("a hover whose target is a frame itself names its place and id; a ⌘ hover on a node inside it does not", () => {
+    const { canvas, hero, span } = heroCanvas();
+    move(canvas, hero); canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: { x: 1, y: 2, width: 30, height: 40 }, frame: { index: 1, id: "hero" } });
+    // Inside the frame the next click still selects the frame.
+    move(canvas, span); canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ frame: { index: 1, id: "hero" } });
+    canvas.fireWindow("pointermove", input({ target: span, metaKey: true })); canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).not.toHaveProperty("frame");
+  });
+
+  test("hover-frame posts the frame's visible box at that hover seq, named; a wrong id or place posts nothing", () => {
+    const { canvas } = heroCanvas();
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "hero", seq: 1 });
+    expect(ofType(canvas, "hover")).toEqual([{ type: "hover", href: HREF, seq: 1, viewport: 150, rect: { x: 1, y: 2, width: 30, height: 40 }, frame: { index: 1, id: "hero" } }]);
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "intro", seq: 2 });
+    canvas.fromParent({ type: "hover-frame", index: 7, id: "hero", seq: 3 });
+    canvas.fromParent({ type: "hover-frame", index: "1", id: "hero", seq: 4 });
+    expect(ofType(canvas, "hover")).toHaveLength(1);
+  });
+
+  test("hover-frame on the selected frame posts no box, as a hover there would", () => {
+    const { canvas } = heroCanvas();
+    canvas.fromParent({ type: "select-anchor", seq: 1, frame: "hero" });
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "hero", seq: 2 });
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 2, rect: null, frame: { index: 1, id: "hero" } });
   });
 });
 
@@ -1779,11 +1818,22 @@ describe("canvasScript messages from the renderer", () => {
     canvas.fromParent({ type: "pick-frame", seq: 1, index: 1, id: "intro" });
     canvas.fromParent({ type: "pick-frame", seq: 2, index: 7, id: "hero" });
     expect(ofType(canvas, "select")).toEqual([]);
+    // Each command still ends: nothing was selected, and nothing is.
+    expect(ofType(canvas, "clear")).toEqual([{ type: "clear", href: HREF, seq: 1, viewport: 150, answer: "kept" }, { type: "clear", href: HREF, seq: 2, viewport: 150, answer: "kept" }]);
     canvas.fireWindow("pointermove", input({ target: hero }));
     canvas.runFrame();
     expect(ofType(canvas, "hover")[0]).toMatchObject({ seq: 0 });
     canvas.fromParent({ type: "pick-frame", seq: 3, index: 1, id: "hero" });
     expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 3, target: { frame: { id: "hero" }, frameIndex: 1 } });
+  });
+
+  // A frame gone before the command arrived: the command ends with the selection kept, so the renderer's seq for it is
+  // answered and later requests at it are not stale.
+  test("pick-frame for a frame no longer there answers with the selection kept", () => {
+    const { canvas, span } = heroCanvas();
+    click(canvas, span, { metaKey: true });
+    canvas.fromParent({ type: "pick-frame", seq: 5, index: 0, id: "gone" });
+    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 5, answer: "kept", target: { tag: "span", frame: { id: "hero" } } });
   });
 
   test("clear from the renderer drops the selection from later layouts", () => {
@@ -2600,6 +2650,170 @@ describe("canvasScript nested iframe in a frame", () => {
   });
 });
 
+// The board menu's target: inside the selection keeps it, anywhere else selects as a left click would.
+describe("contextStep", () => {
+  type N = { name: string; parentElement: N | null };
+  const at = (name: string, parentElement: N | null = null): N => ({ name, parentElement });
+  const frame = at("frame");
+  const button = at("button", frame);
+  const label = at("label", button);
+  const other = at("other", frame);
+  test.each<[string, N | null, N, boolean, ReturnType<typeof contextStep>]>([
+    ["the selected node itself keeps the selection", button, button, false, { keep: true }],
+    ["a node inside the selection keeps it", button, label, false, { keep: true }],
+    ["⌘ inside the selection still keeps it", button, label, true, { keep: true }],
+    ["a sibling outside the selection selects as a click", button, other, false, { keep: false, direct: false }],
+    ["the frame around the selection is outside it", button, frame, false, { keep: false, direct: false }],
+    ["⌘ outside the selection selects as a ⌘-click", button, other, true, { keep: false, direct: true }],
+    ["nothing selected selects as a click", null, label, false, { keep: false, direct: false }],
+  ])("%s", (_name, selected, target, direct, expected) => {
+    expect(contextStep(selected, target, direct)).toEqual(expected);
+  });
+});
+
+describe("canvasScript context menu", () => {
+  // A pointer's menu follows its own right (or Ctrl) press; a keyboard's has none before it.
+  const context = (canvas: ReturnType<typeof fakeCanvas>, target: unknown, fields: Partial<FakeEvent> = {}, pressed = true) => {
+    if (pressed) canvas.fireWindow("pointerdown", input({ target, button: 2, type: "pointerdown", ...fields }));
+    const event = input({ target, button: 2, ...fields });
+    canvas.fireWindow("contextmenu", event);
+    return event;
+  };
+  const documentOf = (canvas: ReturnType<typeof fakeCanvas>) => { canvas.fromParent({ type: "measure" }); return (ofType(canvas, "layout").at(-1) as { document: string }).document; };
+  const contexts = (canvas: ReturnType<typeof fakeCanvas>) => ofType(canvas, "context");
+  const lastSeq = (canvas: ReturnType<typeof fakeCanvas>) => messages(canvas).filter(m => m.type === "select" || m.type === "clear").at(-1)?.seq;
+
+  test("inside the selection it keeps the selection and asks for the menu at the selection's seq", () => {
+    const { canvas, button } = nestedCanvas();
+    click(canvas, button); click(canvas, button); click(canvas, button);
+    expect(lastSelection(canvas)).toBe("b>button");
+    const selects = ofType(canvas, "select").length;
+    const event = context(canvas, button);
+    expect([event.prevented, event.stopped]).toEqual([true, true]);
+    expect(ofType(canvas, "select")).toHaveLength(selects);
+    expect(contexts(canvas)).toEqual([{ type: "context", href: HREF, document: documentOf(canvas), seq: lastSeq(canvas), viewport: 150 }]);
+  });
+
+  test("outside the selection it selects by the left-click rule first, frame first, then asks at the new seq", () => {
+    const { canvas, button, p } = nestedCanvas();
+    click(canvas, button); click(canvas, button); click(canvas, button);
+    context(canvas, p);
+    expect(lastSelection(canvas)).toBe("c");
+    const last = messages(canvas).at(-1);
+    expect(last).toMatchObject({ type: "context", seq: lastSeq(canvas) });
+    // With nothing selected, a right-click in a nested frame selects the outermost frame, as a click does.
+    const fresh = nestedCanvas();
+    context(fresh.canvas, fresh.button);
+    expect(lastSelection(fresh.canvas)).toBe("a");
+    expect(contexts(fresh.canvas)).toHaveLength(1);
+  });
+
+  test("⌘ selects the node under it, as a ⌘-click does", () => {
+    const { canvas, button } = nestedCanvas();
+    context(canvas, button, { metaKey: true });
+    expect(lastSelection(canvas)).toBe("b>button");
+    expect(contexts(canvas)).toHaveLength(1);
+  });
+
+  test("empty space clears the selection as a click does and asks for no menu", () => {
+    const { canvas, button } = nestedCanvas();
+    click(canvas, button);
+    const event = context(canvas, canvas.body);
+    expect(event.prevented).toBe(true);
+    expect(lastSelection(canvas)).toBe("clear");
+    expect(contexts(canvas)).toEqual([]);
+  });
+
+  test("while picking it neither selects nor asks; untrusted or ⌥ input is left to the canvas", () => {
+    const { canvas, button } = nestedCanvas();
+    canvas.fromParent({ type: "measure" });
+    const document = (ofType(canvas, "layout").at(-1) as { document: string }).document;
+    canvas.fromParent({ type: "pick-start", seq: 1, document });
+    expect(context(canvas, button).prevented).toBe(true);
+    canvas.fromParent({ type: "pick-cancel", seq: 2, document });
+    const forged = context(canvas, button, { isTrusted: false });
+    const option = context(canvas, button, { altKey: true });
+    expect([forged.prevented, option.prevented, option.stopped]).toEqual([false, false, false]);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+  });
+
+  // A reload's anchor not found yet: a right-click must not take its place.
+  test("while a reload's selection is still being found it neither selects nor asks", () => {
+    const { canvas, button, p } = nestedCanvas();
+    canvas.fromParent({ type: "select-anchor", seq: 1, doanId: "not-drawn-yet" });
+    const event = context(canvas, p);
+    expect(event.prevented).toBe(true);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+    // Once the anchor is answered, a right-click works again.
+    canvas.fromParent({ type: "select-anchor", seq: 2, doanId: "ok" });
+    context(canvas, button);
+    expect(contexts(canvas)).toHaveLength(1);
+  });
+
+  // A keyboard's menu key in a canvas field focused by an ⌥-click is the canvas's own, not a pointer at a target.
+  test("a contextmenu with no right or Ctrl press before it selects nothing and asks for no menu", () => {
+    const { canvas, button } = nestedCanvas();
+    const event = context(canvas, button, { button: 0 }, false);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+    expect(event.prevented).toBe(false);
+    // A primary press in between is not a right press either.
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown" }));
+    context(canvas, button, {}, false);
+    expect(contexts(canvas)).toEqual([]);
+    // Ctrl-click is a pointer's.
+    context(canvas, button, { button: 0, ctrlKey: true });
+    expect(contexts(canvas)).toHaveLength(1);
+  });
+
+  test("a right press cancelled, or focus leaving, leaves the next keyboard contextmenu the keyboard's", () => {
+    const { canvas, button } = nestedCanvas();
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("pointercancel", input({ target: button, type: "pointercancel", button: 2 }));
+    context(canvas, button, {}, false);
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("blur", {});
+    canvas.advance(0);
+    context(canvas, button, {}, false);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+  });
+
+  // macOS Chromium fires a Ctrl-click's contextmenu while its own primary press is still down.
+  test("a native Ctrl-click, its primary button still down at the contextmenu, selects and asks for the menu", () => {
+    const { canvas, button } = nestedCanvas();
+    const event = context(canvas, button, { button: 0, buttons: 1, ctrlKey: true });
+    expect([event.prevented, event.stopped]).toEqual([true, true]);
+    expect(lastSelection(canvas)).toBe("a");
+    expect(contexts(canvas)).toEqual([{ type: "context", href: HREF, document: documentOf(canvas), seq: lastSeq(canvas), viewport: 150 }]);
+  });
+
+  test("a right press while the primary button is held selects nothing and asks for no menu", () => {
+    const { canvas, button } = nestedCanvas();
+    const event = context(canvas, button, { buttons: 3 });
+    expect(event.prevented).toBe(true);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+  });
+});
+
+// The selection's name as the element menu gives it, own text nodes only: the board menu's export toasts use it.
+describe("canvasScript selection name", () => {
+  test("a frame by its title, an element by its data-doan-id, else its tag and its own text, not a child's", () => {
+    const pay = Object.assign(node("button", {}, [], { rect: { left: 30, top: 30, width: 40, height: 20 } }), { childNodes: [{ nodeType: 3, data: " Pay " }] });
+    const wrapper = node("div", {}, [pay], { rect: { left: 20, top: 20, width: 80, height: 40 } });
+    const named = node("p", { "data-doan-id": "note" }, [], { rect: { left: 20, top: 80, width: 80, height: 20 } });
+    const frame = node("section", { "data-doan-frame": "cart", "data-doan-title": "Cart" }, [wrapper, named], { rect: { left: 10, top: 10, width: 200, height: 200 } });
+    const canvas = fakeCanvas({ readyState: "complete", body: node("body", {}, [frame]) });
+    const names: unknown[] = [];
+    for (const target of [frame, wrapper, pay, named]) { click(canvas, target, { metaKey: true }); names.push((ofType(canvas, "select").at(-1)?.target as { name?: string }).name); }
+    expect(names).toEqual(["Cart", "div", "button “Pay”", "note"]);
+  });
+});
+
 describe("canvasScript hover across a pick", () => {
   test("starting and ending a pick recomputes the hover with the pointer resting", () => {
     const { canvas, button } = nestedCanvas();
@@ -2695,6 +2909,8 @@ function textCanvas() {
   const nested = node("iframe");
   const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [header, row, note, field, editable, nested]) });
   canvas.posted.length = 0;
+  // A real window always has a width; the drag's end is also cut to the viewport.
+  canvas.context.innerWidth = 800;
   const texts: FakeText[] = [];
   const text = (parent: FakeNode, data: string, left: number, top: number): FakeText => {
     const t: FakeText = { nodeType: 3, data, parentElement: parent, parentNode: parent, box: { left, top, width: data.length * 10, height: 18 }, get isConnected() { return parent.isConnected; } };
@@ -2809,7 +3025,7 @@ describe("canvasScript text drag", () => {
     expect(dragging.every(m => m.dragging === true && !("text" in m))).toBe(true);
     expect(dragging.at(-1)).toMatchObject({ document: expect.any(String), epoch: 0, rects: [{ x: 60, y: 0, width: 50, height: 18 }] });
     up(t, 110, 5);
-    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: dragging[0]!.document, epoch: 0, dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
+    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: dragging[0]!.document, epoch: 0, press: dragging[0]!.press, dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
   });
 
   test("a still press stays a click that selects, and takes no pointer capture", () => {
@@ -3093,6 +3309,82 @@ describe("canvasScript text drag", () => {
     expect(ofType(t.canvas, "select")).toHaveLength(1);
   });
 
+  // With another button still held, the primary release comes as a move, not a pointerup; past the area's edge the app
+  // hears nothing until the pointer moves again, so the canvas's own end is what stops the edge pan.
+  test("a drag ends at a move with the primary button up while another button is held", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    move(t, 110, 5, { buttons: 3 });
+    move(t, 110, 5, { buttons: 2 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.captured.size).toBe(0);
+    const before = t.ranges().length;
+    move(t, 20, 5, { buttons: 2 });
+    t.canvas.runFrame();
+    expect(t.ranges()).toHaveLength(before);
+  });
+
+  // ⌥ passes through only outside a drag: one pressed late during a Select drag is still the drag's.
+  test("an ⌥ right press during a drag is held from the canvas too, and the drag still ends at the primary-up move", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 2, buttons: 3, altKey: true, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect([menu.prevented, menu.stopped]).toEqual([true, true]);
+    expect(ofType(t.canvas, "context")).toEqual([]);
+    move(t, 110, 5, { buttons: 2, altKey: true });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.captured.size).toBe(0);
+  });
+
+  // A Ctrl press is the menu's own press, not a drag: it starts no range, and its held button does not hold the menu.
+  test("a Ctrl press on text starts no drag, and its contextmenu with the button still down asks for the menu", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5, { ctrlKey: true, buttons: 1 });
+    move(t, 110, 5, { ctrlKey: true });
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 0, buttons: 1, ctrlKey: true, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect(menu.prevented).toBe(true);
+    expect(t.ranges()).toEqual([]);
+    expect(t.captured.size).toBe(0);
+    expect(ofType(t.canvas, "select")).toHaveLength(1);
+    expect(ofType(t.canvas, "context")).toHaveLength(1);
+  });
+
+  // A Ctrl-click's contextmenu during a drag is a held primary drag's, like a right press's.
+  test("a contextmenu with the primary button down during a drag asks for no menu, Ctrl included", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 0, buttons: 1, ctrlKey: true, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect(menu.prevented).toBe(true);
+    expect(ofType(t.canvas, "context")).toEqual([]);
+    expect(ofType(t.canvas, "select")).toEqual([]);
+  });
+
+  // The board menu waits for no drag: a right press mid-drag opens nothing and the primary release still ends it.
+  test("a right press during a drag selects nothing, asks for no menu, and the drag still ends at the primary-up move", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 2, buttons: 3, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect(menu.prevented).toBe(true);
+    expect(ofType(t.canvas, "context")).toEqual([]);
+    expect(ofType(t.canvas, "select")).toEqual([]);
+    move(t, 110, 5, { buttons: 2 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.captured.size).toBe(0);
+  });
+
   test("the click ending a drag during which a pick started picks nothing; the next click picks", () => {
     const t = textCanvas();
     t.canvas.fromParent({ type: "measure" });
@@ -3130,17 +3422,229 @@ describe("canvasScript text drag", () => {
     t.canvas.runFrame();
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, rects: [] });
   });
+
+  // The app's visible canvas area in iframe viewport px, edges included: "Hello world" shows up to x 80.
+  const area = (t: T, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-area", x: 0, y: 0, width: 80, height: 500, ...over });
+
+  test("a drag's own moves end at the app's visible area, so a release past it copies only the text shown", () => {
+    const t = textCanvas();
+    area(t);
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    move(t, 110, 5);
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("text-point ends at the visible area too", () => {
+    const t = textCanvas();
+    area(t);
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 110, y: 45 });
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("the visible area is in viewport px: its bottom just under the second line keeps a drag onto that line (scrollY is 40)", () => {
+    const t = textCanvas();
+    area(t, { width: 500, height: 35 });
+    down(t, t.one, 60, 5);
+    move(t, 40, 33);
+    up(t, 40, 33);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world\nSeco" });
+  });
+
+  // The app's board point for a spot on screen: the board draws the viewport, so it is the viewport point there.
+  test("the real wheel path and the edge pan both end the range on the line shown under the pointer (scrollY is 40)", () => {
+    for (const path of ["wheel", "edge"] as const) {
+      const t = textCanvas();
+      down(t, t.one, 60, 5);
+      move(t, 80, 5);
+      t.canvas.runFrame();
+      // Over the second line as the board draws it: its text box is at viewport y 30.
+      const line = { x: 40, y: 30 + 5 };
+      if (path === "wheel") {
+        t.canvas.fireWindow("wheel", wheelEvent({ target: t.two, clientX: line.x, clientY: line.y, deltaY: 10 }));
+        const wheel = ofType(t.canvas, "wheel").at(-1)!;
+        // The app answers a wheel pan with the wheel's own point, as CanvasController.wheel does.
+        t.canvas.fromParent({ type: "text-point", epoch: 0, x: wheel.x, y: wheel.y });
+      } else t.canvas.fromParent({ type: "text-edge", epoch: 0, ...line });
+      t.canvas.fromParent({ type: "text-release", epoch: 0 });
+      expect([path, t.ranges().at(-1)?.text]).toEqual([path, "world\nSeco"]);
+    }
+  });
+
+  test("text-edge ends at the visible area, and does nothing outside a drag, with another epoch or with a bad point", () => {
+    const t = textCanvas();
+    area(t);
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5 });
+    expect(t.ranges()).toEqual([]);
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    for (const bad of [{ epoch: 1 }, { x: Number.NaN }, { y: "5" }]) t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 20, y: 5, ...bad });
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 10, height: 18 }] });
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5 });
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("a text-edge naming an earlier press leaves the next drag's end alone", () => {
+    const t = textCanvas();
+    dragWorld(t);
+    const first = t.ranges().at(-1)?.press;
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5, press: first });
+    up(t, 80, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  // A canvas smaller than the app's area: beside or below it there is no caret, so the end is the nearest point the canvas
+  // shows. The viewport is 95 × 40 px here, so the second line ("Second line", y 30) shows up to x 94.
+  test("beside a canvas narrower and shorter than the visible area, own moves and text-edge end on the last text it shows", () => {
+    for (const path of ["move", "edge"] as const) {
+      const t = textCanvas();
+      t.canvas.context.innerWidth = 95;
+      t.canvas.context.innerHeight = 40;
+      area(t, { width: 500, height: 500 });
+      down(t, t.one, 60, 5);
+      move(t, 80, 5);
+      if (path === "move") move(t, 300, 499);
+      else t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 300, y: 499 });
+      t.canvas.fromParent({ type: "text-release", epoch: 0 });
+      expect([path, t.ranges().at(-1)?.text]).toEqual([path, "world\nSecond li"]);
+    }
+  });
+
+  // The board can pan a canvas wholly out of the app's area: then no point the area shows is on the canvas.
+  test("a text-edge while the visible area misses the canvas's viewport keeps the range's end", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    // Left of the viewport: cut to it, the end would be the caret at x 0.
+    area(t, { x: -1100, width: 799 });
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: -301, y: 5 });
+    move(t, 30, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("a malformed text-area is ignored, and the last good one stays", () => {
+    const t = textCanvas();
+    area(t);
+    for (const over of [{ x: Number.NaN }, { width: -1 }, { height: "5" }, { y: Number.POSITIVE_INFINITY }]) area(t, { width: 200, ...over });
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ text: "wo" });
+  });
+
+  // The board draws the iframe's viewport, so what the app compares with the screen is in viewport px, as the range's
+  // rects are; text-point and the wheel's point are document px (scrollY is 40).
+  test("a dragging range carries its boundary's box in viewport px, as its rects, where the app's edge pan stops; the released range does not", () => {
+    const t = textCanvas();
+    t.hero.rect = { left: 0, top: -10, width: 400, height: 120 };
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 50, height: 18 }], bounds: { x: 0, y: -10, width: 400, height: 120 } });
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.ranges().at(-1)).not.toHaveProperty("bounds");
+  });
+
+  // The app's ⌘Tab: the canvas hears no blur and keeps its capture, so only the app can end the drag.
+  test("text-release with no point ends a Select drag as a release: the range and its text stay, and later moves extend nothing", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: expect.any(String), epoch: 0, press: expect.any(Number), dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
+    expect(t.captured.size).toBe(0);
+    const count = t.ranges().length;
+    move(t, 20, 5);
+    t.canvas.runFrame();
+    up(t, 20, 5);
+    expect(t.ranges()).toHaveLength(count);
+  });
+
+  test("each press's range reports carry its own press id", () => {
+    const t = textCanvas();
+    dragWorld(t);
+    const first = t.ranges().at(-1)?.press;
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    const second = t.ranges().at(-1)?.press;
+    expect([typeof first, typeof second]).toEqual(["number", "number"]);
+    expect(second).not.toBe(first);
+    expect(t.ranges().filter(m => m.dragging === true).every(m => m.press === second)).toBe(true);
+  });
+
+  // The app heard the button up (buttons=0) before the canvas's last report and sent an end for the drag it knew.
+  test("a text-release naming an earlier press leaves the next press alone", () => {
+    const t = textCanvas();
+    dragWorld(t);
+    const first = t.ranges().at(-1)?.press;
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0, press: first });
+    move(t, 80, 5);
+    up(t, 80, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("a text-release naming the held press ends it; one with a malformed press does nothing", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    const press = t.ranges().at(-1)?.press as number;
+    for (const bad of [-1, 1.5, "1", null]) t.canvas.fromParent({ type: "text-release", epoch: 0, press: bad });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true });
+    t.canvas.fromParent({ type: "text-release", epoch: 0, press });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("text-release ends a Select press still under 4 px, so the moves after it start no drag", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 61, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    up(t, 110, 5);
+    expect(t.ranges()).toEqual([]);
+  });
+
+  test("a text-release from before the canvas's last clear leaves a Select drag alone", () => {
+    const t = textCanvas();
+    t.canvas.fromParent({ type: "clear-text", epoch: 1 });
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 20, height: 18 }] });
+  });
 });
 
 // Hand's text drag: the app's drag layer takes the press, asks the canvas whether it is on text, then drives the drag.
-// Points are canvas document coordinates (scrollY is 40); `sx`/`sy` are the app's own px, in which the 4 px count.
+// Points are the app's board px, the iframe's viewport px, as the app sends them (scrollY is 40); `sx`/`sy` are the app's
+// own px, in which the 4 px count.
 describe("canvasScript Hand text drag", () => {
   type T = ReturnType<typeof textCanvas>;
   const hits = (t: T) => ofType(t.canvas, "text-hit");
-  const textAt = (t: T, x: number, y: number, probe = 1) => t.canvas.fromParent({ type: "text-at", x, y: y + 40, probe });
-  const press = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-press", epoch: 0, x, y: y + 40, sx: x + 500, sy: y + 500, probe: 1, ...over });
-  const moveTo = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-move", epoch: 0, x, y: y + 40, sx: x + 500, sy: y + 500, ...over });
-  const releaseAt = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-release", epoch: 0, x, y: y + 40, ...over });
+  const textAt = (t: T, x: number, y: number, probe = 1) => t.canvas.fromParent({ type: "text-at", x, y, probe });
+  const press = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-press", epoch: 0, x, y, sx: x + 500, sy: y + 500, probe: 1, ...over });
+  const moveTo = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-move", epoch: 0, x, y, sx: x + 500, sy: y + 500, ...over });
+  const releaseAt = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-release", epoch: 0, x, y, ...over });
+  const lastLineTop = (t: T) => (t.ranges().at(-1)?.rects as { y: number }[]).at(-1)?.y;
   const copyText = (t: T) => {
     const data = new Map<string, string>();
     const event = Object.assign(input({ target: null }), { clipboardData: { setData: (type: string, value: string) => data.set(type, value) }, stopImmediatePropagation() {} });
@@ -3226,13 +3730,44 @@ describe("canvasScript Hand text drag", () => {
     expect(t.ranges().at(-1)).toMatchObject({ epoch: 2, text: "world" });
   });
 
-  test("text-point carries a Hand drag's end when the board moves under the pointer", () => {
+  test("text-edge carries a Hand drag's end when the board moves under the pointer", () => {
     const t = textCanvas();
     press(t, 60, 5);
     moveTo(t, 80, 5);
-    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 40, y: 75 });
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 40, y: 35 });
     releaseAt(t, 40, 35);
     expect(t.ranges().at(-1)).toMatchObject({ text: "Hello world\nSecond line".slice(6, 16) });
+  });
+
+  // One Hand drag whose end comes by turns from the edge pan, a layer move and a wheel over the layer: every point is
+  // the app's, so all keep to the line under the pointer (the second, at viewport y 30).
+  test("one Hand drag keeps its end on the same line across an edge step, a move, a layer wheel and the release", () => {
+    const t = textCanvas();
+    press(t, 60, 5);
+    moveTo(t, 80, 5);
+    const lines: (number | undefined)[] = [];
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 40, y: 35 });
+    t.canvas.runFrame();
+    lines.push(lastLineTop(t));
+    moveTo(t, 39, 35);
+    t.canvas.runFrame();
+    lines.push(lastLineTop(t));
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 38, y: 35 });
+    t.canvas.runFrame();
+    lines.push(lastLineTop(t));
+    releaseAt(t, 38, 35);
+    lines.push(lastLineTop(t));
+    expect(lines).toEqual([30, 30, 30, 30]);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world\nSeco" });
+  });
+
+  test("a Hand drag's text-move ends at the app's visible area", () => {
+    const t = textCanvas();
+    t.canvas.fromParent({ type: "text-area", x: 0, y: 0, width: 80, height: 500 });
+    press(t, 60, 5);
+    moveTo(t, 110, 5);
+    releaseAt(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
   });
 
   test("clear-text ends a Hand drag; a later text-move or text-release makes no range", () => {

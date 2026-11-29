@@ -30,8 +30,12 @@ func ExitCode(code string) int {
 	case "usage_error", "repo_not_found", "invalid_config", "unsupported_version", "canvas_not_found",
 		"invalid_url", "path_unavailable", "not_candidate", "initialize_required", "request_conflict", "operation_not_found", "inspection_stale", "destination_exists",
 		"export_refused", "export_too_large", "not_app_conversation", "conversation_refused", "root_mismatch", "git_init_failed",
+		// A sort target the app's sidebar does not show.
+		"folder_not_found",
 		// The static frame judgment of open --prototype and export --prototype, and open --prototype's canvas read.
-		"frame_not_found", "not_prototype", "canvas_unreadable":
+		"frame_not_found", "not_prototype", "canvas_unreadable",
+		// export --webp: the element judged in the file, and the app's judgment of the target it loaded.
+		"element_not_found", "target_not_found", "target_empty", "target_too_large":
 		return 2
 	case "app_not_running", "app_protocol_mismatch", "project_not_open", "app_launch_failed", "session_stale":
 		return 3
@@ -42,7 +46,11 @@ func ExitCode(code string) int {
 		// Handoff refusals the conversation's state decides.
 		"not_running", "not_canvas_conversation", "plan_mode", "handoff_turn", "already_requested", "same_canvas", "chain_one", "chain_limit",
 		// A remove refusal the app's conversations decide.
-		"conversation_running":
+		"conversation_running",
+		// An export --webp render that failed or whose image the app dropped; running it again may succeed.
+		"render_failed", "result_expired",
+		// Only sort returns not_ready: open turns its own into busy (stillOpening).
+		"not_ready":
 		return 5
 	default:
 		return 1

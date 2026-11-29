@@ -1,4 +1,4 @@
-import type { AnchorsMessage, PinGeometry, TargetCandidates, CanvasFrameRect, PickedMessage, PickStartedMessage, TextRangeMessage, TextHitMessage, ElementTreeAnchor, ElementTreeMessage } from "./canvasMessage";
+import type { AnchorsMessage, PinGeometry, TargetCandidates, CanvasFrameRect, ContextMessage, PickedMessage, PickStartedMessage, TextRangeMessage, TextHitMessage, ElementTreeAnchor, ElementTreeMessage } from "./canvasMessage";
 import type { Anchor } from "../main/conversation/types";
 import type { Selection } from "../formats/types";
 import type { ViewCommand } from "../main/index";
@@ -10,6 +10,7 @@ import { bubbleAction, type BubbleAction } from "./bubbleItems";
 import { sizeBubblePlay } from "./prototypePlay";
 import { focusThroughActivation } from "./activationFocus";
 import { acceptSelectionMessage, anchorRequest, canvasPx, editableTarget, mainSelection, SELECTION_LOST, selectedFromLayout, selectionAfter, shouldGuardEscape, sizeLabel, type AnchorRequest, type SelectionTrigger, type SelectionView } from "./selection";
+import { clampToArea, edgePanStep, edgePanVelocity, stepToFrame, type Edges } from "./edgePan";
 import { boardRectToScreen, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
 import { scaleFactor } from "./zoomControl";
 import { currentFrame } from "./currentFrame";
@@ -21,11 +22,17 @@ import type { Rect } from "./canvasPicker";
 import { workFrameRect } from "./agentIndicator";
 import { measureLines } from "./measure";
 import { EMPTY_FOLLOW, followDecision, followedFrames, followStopped, markFollowed, type FollowMemory } from "./workFollow";
+import { labelParts, labelPlacement, labelPress, labelsMeasured, labelState, topFrames, type FrameLabel } from "./frameLabels";
+import { beginCanvasDrag, canvasDragging, endCanvasDrag } from "./canvasChipDrag";
+import { contextAllowed, contextOpens, keyboardMenuAt, type ContextOpenState } from "./boardMenu";
+import type { MenuPoint } from "./contextMenu";
 
 export const MEASURE_ANSWER_MS = 1000;
 const REMEASURE_MS = 50;
 // A later cursor reading may no longer be where the click was.
 const CLICK_CURSOR_MS = 500;
+// A label's selection reply comes within milliseconds; a later one is no longer the right-click's.
+const LABEL_CONTEXT_MS = 1000;
 // Without focusVisible: false the Canvas region draws its keyboard ring: the app never sees a click inside the
 // iframe, so Chromium counts the focus as keyboard focus.
 const CLICK_FOCUS: FocusOptions = { preventScroll: true, focusVisible: false };
@@ -73,6 +80,23 @@ const canvasKey = (root: string, path: string) => `${root}\0${path}`;
 
 const POINT_RING = 12;
 const LOCATE_ID = "locate";
+const SVG = "http://www.w3.org/2000/svg";
+// lucide's Play, as the frame drawer draws it.
+const PLAY_PATH = "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z";
+
+// One frame label's elements and what was last written to them, so a redraw that changes nothing writes nothing.
+interface LabelItem {
+  hit: HTMLElement;
+  label: HTMLElement;
+  number: HTMLElement;
+  text: HTMLElement;
+  play: Element | null;
+  drawn: { left: string; top: string; maxWidth: string; hidden: boolean; className: string; number: string; name: string };
+}
+
+const NO_LABELS: FrameLabel[] = [];
+// A frame named by its place in the layout's frames and its id: a place alone may name another frame after a reload.
+type FrameKey = { index: number; id: string };
 
 export function initialCanvasState(): CanvasState {
   return { hasFrame: false, open: null, shown: null, layout: null, selection: null, currentFrame: null, notice: "", status: "empty", message: "Pick a canvas from the list", error: "", unlisted: false, zoom: 100, scale: 1, tool: "select", picking: false, capturing: false };
@@ -141,6 +165,8 @@ export class CanvasController {
   // layout takes it. A missing target ends silently.
   private pendingLocate: { folder: string; path: string; anchor: Anchor; located?: (result: LocateResult) => void } | null = null;
   private jumpRect: CanvasRect | null = null;
+  // The frame the jump highlight is on, for its label.
+  private jumpFrame: FrameKey | null = null;
   private jumpKind: "rect" | "point" = "rect";
   private jumpMark: HTMLElement | null = null;
   private viewResize: ResizeObserver | null = null;
@@ -201,6 +227,12 @@ export class CanvasController {
   private pickFrameCommand: { seq: number; id: string } | null = null;
   // A drawer pick made while the canvas loads, sent at its first layout unless the person acted since (intent).
   private pickAfterLoad: { id: string; intent: number } | null = null;
+  // A frame label press made while the labels are not the current layout's (a reload, an unmeasured layout), taken at
+  // the next measured layout of the same document (`href`) only if the same place holds a top-level frame with that id
+  // and as many frames share the id (`count`), and only in the state it was made in: Select with no pick since, or the
+  // same pick (`pick`). A reload that fails or is replaced drops it.
+  private pendingLabel: (FrameKey & { href: string; count: number; mode: "select" | "pick"; intent: number; pick: number }) | null = null;
+  private pickRun = 0;
   private locating: { anchor: Anchor; generation: number; request: number; settled: (result: LocateResult) => void; timer: ReturnType<typeof setTimeout> } | null = null;
   // The controller outlives the Overview and empty states, which rebuild `state`. A tool chosen mid-drag waits for its
   // end: lowering the layer first would drop the pointerup on the iframe, which selects.
@@ -245,7 +277,60 @@ export class CanvasController {
   private textTrust: "none" | "dragging" | "held" = "none";
   private textCheck: { tag: number; asked: number; message: TextRangeMessage } | null = null;
   private textTag = 0;
+  // A drag the app ended itself (blur, a release): that press's dragging ranges, posted before the canvas heard the
+  // release, are dropped until a range says otherwise. `textPress`: the press of the drag the app knows.
+  private textReleased = false;
+  private releasedPress: number | undefined;
+  private textPress: number | undefined;
+  // The dragging range's frame box, in board px (the iframe's viewport px).
+  private textBounds: CanvasRect | null = null;
+  // The text drag's edge pan. `edgeRun` drops a stopped run's frame and cursor reading; Hand reads the layer's pointer,
+  // Select main's cursor, one reading in flight at a time.
+  private edgeRun = 0;
+  private edgeFrame: number | null = null;
+  private edgeTime: number | null = null;
+  private edgeHand = false;
+  // A cursor reading not yet used; `point: null` when main could not tell or the call failed.
+  private edgeReading: { point: Point | null } | null = null;
+  private edgeAsking = false;
+  private edgeLogged = false;
+  // The visible area last told to the current document (`text-area`); a range from its own moves or ours ends inside it.
+  private textArea: string | null = null;
   private textLayer: { layer: HTMLElement; rects: HTMLElement[] } | null = null;
+  // The top-level frames of the last measured layout: a reload's unmeasured layouts keep the labels where they were
+  // (POSTMORTEM 2026-11-11).
+  private labelFrames: FrameLabel[] = [];
+  // The measured layout the labels were taken from: its document and frames.
+  private labelsHref: string | null = null;
+  private labelSource: readonly CanvasFrameRect[] = [];
+  // The canvas's latest hover for another target while a label is hovered, kept until main's cursor reading says where
+  // the pointer is: no pointerleave reaches the app when it goes from a label straight into the canvas.
+  private labelReply: { rect: CanvasRect | null; frame: FrameKey | null } | null = null;
+  private labelChecking = false;
+  private labels: { layer: HTMLElement; items: LabelItem[]; transform: string } | null = null;
+  // What the labels were last drawn from; a redraw from the same inputs does nothing.
+  private labelInputs: { frames: FrameLabel[]; selection: SelectionView | null; hovered: number | null; marked: string; still: number } | null = null;
+  // The view the labels' own places were written for: a pan from it moves the layer as one.
+  private labelOrigin: View | null = null;
+  // The layout index of the frame whose label the pointer is on; only the canvas's answer for that frame (hover-frame)
+  // is its hover meanwhile.
+  private labelHover: number | null = null;
+  // The frame the last canvas hover named, when its target was a frame itself.
+  private hoverFrame: FrameKey | null = null;
+  // From a press on a label to its release: a release no native drag took is the label's press, wherever it lands.
+  private labelGesture: { dragged: boolean } | null = null;
+  // A native label drag runs: its Esc is the drag's.
+  private labelDrag = false;
+  // The board menu App renders: open while App has not reported it closed.
+  private menuOpen = false;
+  private contextTag = 0;
+  // The seq of the selection message last applied; `seq` runs ahead of it while a command waits for its reply.
+  private selectionSeq = 0;
+  // A label right-click's menu, opened once that label's frame is selected by that command's reply in that document.
+  private contextAfter: { seq: number; at: MenuPoint; document: string | null; index: number; id: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  // The app's last press was a right or Ctrl press on the board margin, so the area's next `contextmenu` is that press's,
+  // not the keyboard's.
+  private secondaryPress = false;
 
   // A workspace open waiting for its folder's read goes ahead only while it is still the latest.
   private transitionIntent = 0;
@@ -328,7 +413,7 @@ export class CanvasController {
       this.showJump(spot, "point");
     } else {
       this.view = locating.anchor.element ? elementView(target.rect, size, FIT_INSET, this.view) : fitFrame(target.rect, size, FIT_INSET, this.view);
-      this.showJump(target.rect);
+      this.showJump(target.rect, "rect", locating.anchor.element ? null : this.topFrameNamed(locating.anchor.frame?.id));
     }
     this.applyView();
     locating.settled("shown");
@@ -354,6 +439,7 @@ export class CanvasController {
     window.addEventListener("keydown", this.keydown);
     window.addEventListener("keyup", this.keyup);
     window.addEventListener("pointermove", this.pointerOnApp, { capture: true });
+    window.addEventListener("pointerdown", this.pressOnApp, { capture: true });
     window.addEventListener("blur", this.appBlur);
     // `focus` in the capture phase reaches the window for every element, as focusin would.
     window.addEventListener("focus", this.focusMoved, true);
@@ -363,6 +449,7 @@ export class CanvasController {
     // selectionchange does not bubble from the document; the capture phase still passes the window.
     window.addEventListener("selectionchange", this.appSelection, { capture: true });
     viewport.addEventListener("click", this.clickOnMargin);
+    viewport.addEventListener("contextmenu", this.contextOnArea);
     viewport.addEventListener("wheel", this.wheelOnMargin, { passive: false });
     layer.hidden = true;
     layer.addEventListener("pointerdown", this.layerDown);
@@ -392,12 +479,14 @@ export class CanvasController {
     window.removeEventListener("keydown", this.keydown);
     window.removeEventListener("keyup", this.keyup);
     window.removeEventListener("pointermove", this.pointerOnApp, { capture: true });
+    window.removeEventListener("pointerdown", this.pressOnApp, { capture: true });
     window.removeEventListener("blur", this.appBlur);
     window.removeEventListener("focus", this.focusMoved, true);
     window.removeEventListener("input", this.typed, { capture: true });
     window.removeEventListener("copy", this.copy);
     window.removeEventListener("selectionchange", this.appSelection, { capture: true });
     this.viewport.removeEventListener("click", this.clickOnMargin);
+    this.viewport.removeEventListener("contextmenu", this.contextOnArea);
     this.viewport.removeEventListener("wheel", this.wheelOnMargin);
     this.layer.removeEventListener("pointerdown", this.layerDown);
     this.layer.removeEventListener("pointermove", this.layerMove);
@@ -412,6 +501,7 @@ export class CanvasController {
       this.captureLayer.removeEventListener("pointercancel", this.captureDropped);
       this.captureLayer.removeEventListener("lostpointercapture", this.captureDropped);
     }
+    this.stopEdgePan();
     for (const frame of this.snapshotFrames) cancelAnimationFrame(frame);
     this.snapshotFrames.clear();
     if (this.snapshots > 0) document.documentElement.removeAttribute("data-capture-snapshot");
@@ -479,7 +569,7 @@ export class CanvasController {
     switch (update.kind) {
       case "reload":
         // Another canvas id at this path is another canvas: like opening one, it ends the pick and capture mode.
-        if (update.idChanged) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); }
+        if (update.idChanged) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); this.dropLabels(); }
         this.state.error = "";
         this.state.open = { ...open, row: update.canvas };
         this.load(update.canvas, false);
@@ -546,6 +636,10 @@ export class CanvasController {
   // tooltip. `onAdd` fires on any press while the bubble shows (App checks availability).
   bubbleAdd: { host(element: HTMLElement): void; onAdd(): void; button(): HTMLElement | null; onFocusLost(): void } | null = null;
   bubbleInspect: { onInspect(): void; button(): HTMLElement | null; onFocusLost(): void; restoreFocus(): void } | null = null;
+  // App renders the board menu at a window point (BoardContextMenu); the controller judges when (contextOpens) and
+  // closes it when the selection goes. App reports its own close through boardMenuClosed.
+  boardMenu: { open(at: MenuPoint): void; close(): void } | null = null;
+  boardMenuClosed(): void { this.menuOpen = false; }
   // The host stays after the label as Play comes and goes, so its focused button stays mounted.
   private bubble: { play: HTMLButtonElement | null; label: HTMLElement; host: HTMLElement; playShown: boolean } | null = null;
   // Focus comes back to the same button once the selection is found again, unless focus left the holder meanwhile
@@ -815,9 +909,15 @@ export class CanvasController {
     this.jumpTo = null;
     this.seq = 0;
     this.pickFrameCommand = null;
+    // Seqs start again, so a request or a label's wait from the old document must not match the new one's.
+    this.dropContextWait();
+    this.contextTag++;
+    this.selectionSeq = 0;
     this.hoverSeq = 0;
     this.refindSeq = null;
     this.hoverRect = null;
+    this.labelHover = null;
+    this.pendingLabel = null;
     this.treeHover = null;
     this.treeAsked = null;
     this.drawMarks();
@@ -834,6 +934,7 @@ export class CanvasController {
       this.pendingFrame?.found?.(false);
       this.pendingFrame = null;
       this.pickAfterLoad = null;
+      this.pendingLabel = null;
       this.pendingLocate = null;
       this.applySelectionEffect({ kind: "loadFailed" });
       this.endPick({ kind: "cancelled" });
@@ -843,6 +944,8 @@ export class CanvasController {
   }
 
   private dropFrame(): void {
+    // First, so nothing below draws the old canvas's labels again.
+    this.dropLabels();
     clearTimeout(this.followTimer);
     this.stopDrag();
     this.spaceHeld = false;
@@ -864,6 +967,7 @@ export class CanvasController {
     this.loading = false;
     this.jumpTo = null;
     this.hoverRect = null;
+    this.labelHover = null;
     this.treeHover = null;
     this.treeAsked = null;
     this.clearSelection(false);
@@ -896,13 +1000,14 @@ export class CanvasController {
     if (this.frame === null) return;
     const message = acceptCanvasMessage(event, this.frame.contentWindow);
     if (message === null) return;
-    if (message.type === "wheel") { this.wheel(message, boardToScreen(this.view, message)); return; }
+    if (message.type === "wheel") { this.wheelAt(message, boardToScreen(this.view, message), "text-point"); return; }
     if (message.type === "layout") { this.onLayout(message); return; }
     if (message.type === "anchors") { this.onAnchors(message); return; }
     if (message.type === "picked") { this.receivePicked(message); return; }
     if (message.type === "pick-started") { this.receivePickStarted(message); return; }
     if (message.type === "press") { this.pressed(); return; }
     if (message.type === "activity") { this.personActive(false); return; }
+    if (message.type === "context") { this.onContext(message); return; }
     if (message.type === "text-range") { this.onTextRange(message); return; }
     if (message.type === "text-hit") { this.onTextHit(message); return; }
     if (message.type === "element-tree") { this.receiveElementTree(message); return; }
@@ -942,13 +1047,24 @@ export class CanvasController {
       // The answer to the app's own hover-at is not the person moving; later hovers at that seq are.
       const asked = message.seq === this.refindSeq;
       this.refindSeq = null;
-      this.hoverSeq = message.seq; this.hoverRect = message.rect; this.drawMarks();
+      // Over a frame label only the canvas's answer for that label's frame counts; a late iframe hover does not.
+      this.hoverSeq = message.seq;
+      const own = this.labelHover === null ? undefined : this.labelFrames.find(label => label.index === this.labelHover);
+      if (this.labelHover === null || (own !== undefined && message.frame?.index === own.index && message.frame.id === own.frame.id)) {
+        this.hoverRect = message.rect;
+        this.hoverFrame = message.frame ?? null;
+      } else {
+        this.labelReply = { rect: message.rect, frame: message.frame ?? null };
+        this.checkLabelHover();
+      }
+      this.drawMarks();
       if (!asked) this.personActive(false);
       return;
     }
     // A click's selection, not a command's answer: the person's, which stops following in a work turn.
     if (!this.commandReply(message)) { this.focusOnClick(); this.personActive(true); }
     this.seq = message.seq;
+    this.selectionSeq = message.seq;
     if (message.type === "clear") { this.clearSelection(false); this.publish(); return; }
     if (message.target === null) { this.applySelectionEffect({ kind: "anchorLost" }); this.publish(); return; }
     const { rect, ...view } = message.target;
@@ -959,6 +1075,9 @@ export class CanvasController {
     this.state.notice = "";
     this.drawMarks();
     this.publish();
+    const after = this.contextAfter;
+    this.dropContextWait();
+    if (after !== null && after.seq === message.seq && after.document === this.pickDocument && view.element === undefined && view.frameIndex === after.index && view.frame?.id === after.id) this.openBoardMenu(after.at, 0);
   }
 
   // A click takes a seq at least the renderer's, so it can take the seq of a command still on its way. A pick-frame
@@ -983,6 +1102,9 @@ export class CanvasController {
 
   // Does not publish: callers publish once with their other changes.
   private clearSelection(notice: boolean): void {
+    this.dropContextWait();
+    // The menu's target is gone; Radix returns focus to the canvas area as it closes.
+    if (this.menuOpen) { this.menuOpen = false; this.boardMenu?.close(); }
     this.state.selection = null;
     this.selectedRect = null;
     this.reanchor = null;
@@ -1089,7 +1211,9 @@ export class CanvasController {
     // Capture mode already cleared it, and its layer kept every press from the canvas since.
     if (!this.state.capturing) this.clearText(true);
     this.endCapture();
+    this.dropHeldSelect();
     this.state.picking = true;
+    this.pickRun++;
     this.armPick();
     this.syncFrameInput();
     this.publish();
@@ -1109,6 +1233,7 @@ export class CanvasController {
     // The capture image shows no highlight. A pick in progress already cleared it.
     if (!this.state.picking) this.clearText(true);
     this.endPick({ kind: "cancelled" });
+    this.dropHeldSelect();
     this.makeCaptureLayer();
     this.state.capturing = true;
     this.publish();
@@ -1309,6 +1434,7 @@ export class CanvasController {
   }
 
   private keydown = (event: KeyboardEvent): void => {
+    this.dropContextWait();
     if (!this.workspaceActive || this.covered) return;
     if (event.key === "Alt") {
       // Focus may move into the canvas before keyup; fence off earlier snapshots.
@@ -1322,6 +1448,10 @@ export class CanvasController {
       if (!event.repeat) this.setMeta(true);
       return;
     }
+    if (event.key === "F10" && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && Object.is(document.activeElement, this.viewport)) {
+      if (this.openFromKeyboard()) event.preventDefault();
+      return;
+    }
     const shortcut = toolShortcut(event, { canvasPage: this.canvasPage });
     if (shortcut !== null) { if (this.shortcut(shortcut, false)) event.preventDefault(); return; }
     // A held Space's repeats keep its default (scrolling, pressing) off too.
@@ -1329,6 +1459,8 @@ export class CanvasController {
     const tooltipOnly = this.tooltipEscape?.event === event && !this.tooltipEscape.handledAfter;
     this.tooltipEscape = null;
     if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || (event.defaultPrevented && !tooltipOnly)) return;
+    // It cancels the native label drag; the selection is left as it was.
+    if (this.labelDrag && canvasDragging()) { event.preventDefault(); return; }
     // Esc while picking cancels only the pick, wherever focus is. Menus and the `/` list handle their Esc first.
     const step = this.escape(editableTarget(event.target), event.repeat);
     if (step === "cancelPick" || step === "cancelCapture" || step === "selectTool" || step === "clearText") event.preventDefault();
@@ -1440,6 +1572,7 @@ export class CanvasController {
 
   // Focus moving is the only sign here that a menu or popover opened or closed.
   private focusMoved = (): void => {
+    this.dropContextWait();
     if (this.altHeld) this.drawMarks();
   };
 
@@ -1447,26 +1580,69 @@ export class CanvasController {
   private releaseInput(): void {
     this.spaceHeld = false;
     this.stopCaptureDrag();
-    if (this.drag?.mode === "asking" || this.drag?.mode === "text") this.post({ type: "text-release", epoch: this.textEpoch });
+    const hand = this.drag?.mode === "asking" || this.drag?.mode === "text";
+    if (hand) this.post({ type: "text-release", epoch: this.textEpoch });
+    // Without a press it ends whatever the canvas holds, as a Select press it has not reported yet.
+    else if (this.drag === null) this.post(this.selectTextDragging() ? this.selectRelease() : { type: "text-release", epoch: this.textEpoch });
+    if (hand || this.selectTextDragging()) this.textReleasedHere();
     this.finishDrag();
   }
 
+  // Select's drag lives in the canvas, which keeps its capture through ⌘Tab.
+  private selectTextDragging(): boolean {
+    return this.drag === null && (this.textDragging || this.textCheck?.message.dragging === true);
+  }
+
+  private selectRelease(): { type: "text-release"; epoch: number; press?: number } {
+    const press = this.knownPress();
+    return press === undefined ? { type: "text-release", epoch: this.textEpoch } : { type: "text-release", epoch: this.textEpoch, press };
+  }
+
+  private knownPress(): number | undefined {
+    return this.textCheck?.message.dragging === true ? this.textCheck.message.press : this.textPress;
+  }
+
+  private textReleasedHere(): void {
+    this.stopEdgePan();
+    if (!this.textDragging && this.textCheck?.message.dragging !== true) return;
+    this.releasedPress = this.knownPress();
+    this.textReleased = true;
+    this.textDragging = false;
+    this.textBounds = null;
+    this.drawMarks();
+  }
+
   private pointerOnApp = (event: PointerEvent): void => {
+    // The canvas holds the pointer through a Select drag, so the app hears one only once the button is up; the canvas's
+    // own pointerup normally reports that first.
+    if ((event.buttons & 1) === 0 && this.selectTextDragging()) {
+      this.post(this.selectRelease());
+      this.textReleasedHere();
+    }
     this.altHeld = event.altKey;
     // ⌘ released inside a focused canvas never reaches the app as a keyup; a stale one would be resent to every reload.
     this.metaHeld = event.metaKey;
     // Over the canvas itself the move arrives as its hover message.
     if (Object.is(event.target, this.viewport) || Object.is(event.target, this.layer)) this.personActive(false);
-    // OOPIFs do not reliably receive pointerout when the pointer enters the app.
-    if (event.target !== this.frame && this.hoverRect !== null) {
+    // OOPIFs do not reliably receive pointerout when the pointer enters the app. Over a label the hover is the label's.
+    if (event.target !== this.frame && this.hoverRect !== null && this.labelHover === null) {
       this.hoverRect = null;
       this.sendHoverCommand({ type: "hover-leave" });
     }
     this.drawMarks();
   };
 
+  // A press that began on a label and ends past it is the label gesture's, never a margin click.
+  private pressOnApp = (event: PointerEvent): void => {
+    this.dropContextWait();
+    this.labelGesture = null;
+    this.labelDrag = false;
+    this.secondaryPress = (event.button === 2 || (event.button === 0 && event.ctrlKey)) && (Object.is(event.target, this.viewport) || Object.is(event.target, this.board));
+  };
+
   private clickOnMargin = (event: MouseEvent): void => {
     if (!Object.is(event.target, this.viewport) && !Object.is(event.target, this.board)) return;
+    if (this.labelGesture !== null) { this.labelGesture = null; return; }
     if (event.button !== 0 || event.ctrlKey || event.altKey) return;
     // The board margin is outside every frame: picking goes on and the selection stays.
     if (this.state.picking) return;
@@ -1497,6 +1673,74 @@ export class CanvasController {
       if (point.x >= area.left && point.x < area.right && point.y >= area.top && point.y < area.bottom) this.viewport.focus(CLICK_FOCUS);
     }, (error: unknown) => { console.error("pointer:get failed", error); });
   }
+
+  // A canvas can forge `context`, so the menu opens only at main's OS cursor read inside the canvas area within 500 ms,
+  // as a click's focus check (ARCHITECTURE §3 'Untrusted messages'), and only for the selection the renderer holds now.
+  // It must name this document and the selection last applied, with no command waiting for its reply; focus moved
+  // elsewhere meanwhile cancels it, as for a click's focus, except the right-click's own move to the canvas area.
+  private onContext(message: ContextMessage): void {
+    const current = () => message.document === this.pickDocument && message.seq === this.selectionSeq && this.seq === this.selectionSeq && this.state.selection !== null;
+    if (this.lastHref === null || !sameDocument(this.lastHref, message.href) || !current()) return;
+    const tag = ++this.contextTag;
+    const asked = Date.now();
+    const focused = document.activeElement;
+    this.pointer().then(point => {
+      if (tag !== this.contextTag || !current()) return;
+      const now = document.activeElement;
+      if (now !== focused && !Object.is(now, this.viewport)) return;
+      this.openBoardMenu(point, Date.now() - asked);
+    }, (error: unknown) => { console.error("pointer:get failed", error); });
+  }
+
+  private dropContextWait(): void {
+    if (this.contextAfter !== null) clearTimeout(this.contextAfter.timer);
+    this.contextAfter = null;
+  }
+
+  private contextState(): ContextOpenState {
+    return {
+      page: this.onCanvasPage() && !this.covered && this.boardShown(), overlay: this.overlayOpen(), selected: this.state.selection !== null,
+      refinding: this.reanchor !== null || this.markHidden, tool: this.tool, spaceHeld: this.spaceHeld, picking: this.state.picking, capturing: this.captureHeld(),
+      textDragging: this.textDragging || this.selectTextDragging() || this.drag !== null, labelDragging: this.labelDrag,
+    };
+  }
+
+  // `age`: how old main's reading is; 0 for a point the app's own event gave.
+  private openBoardMenu(point: MenuPoint | null, age: number): boolean {
+    const area = this.viewport.getBoundingClientRect();
+    if (point === null || !contextOpens(this.contextState(), { point, age, area })) return false;
+    this.menuOpen = true;
+    this.boardMenu?.open(point);
+    return true;
+  }
+
+  // The keyboard's menu (Shift+F10, VoiceOver's VO+Shift+M) for the selection, at its start edge below its size bubble.
+  private openFromKeyboard(): boolean {
+    if (this.selectedRect === null || this.markHidden) return false;
+    const area = this.viewport.getBoundingClientRect();
+    const box = boardRectToScreen(this.view, this.selectedRect);
+    const left = area.left + box.x, top = area.top + box.y;
+    const size = this.marks?.size;
+    const bubble = size && !this.marks!.selected.hidden && typeof size.getBoundingClientRect === "function" ? size.getBoundingClientRect().bottom : null;
+    // The anchor may sit on the area's bottom or right edge, which a cursor reading would fail; nothing was read here.
+    if (!contextAllowed(this.contextState())) return false;
+    this.menuOpen = true;
+    this.boardMenu?.open(keyboardMenuAt({ left, top, right: left + box.width, bottom: top + box.height }, bubble, area));
+    return true;
+  }
+
+  // On the area itself: a right-click on the board margin clears as a click there does; with no press before it, the
+  // event is the keyboard's. Other targets (notices, the bubble) keep their own menus.
+  private contextOnArea = (event: MouseEvent): void => {
+    const pointer = this.secondaryPress;
+    this.secondaryPress = false;
+    if (!Object.is(event.target, this.viewport) && !Object.is(event.target, this.board)) return;
+    if (pointer) {
+      if (!this.state.picking) this.clearOnEscape();
+      return;
+    }
+    if (Object.is(event.target, this.viewport) && Object.is(document.activeElement, this.viewport) && this.openFromKeyboard()) event.preventDefault();
+  };
 
   // False under the capture layer, or in Hand the drag layer and the capture layer would both be up.
   private boardDrawn(): boolean {
@@ -1532,6 +1776,7 @@ export class CanvasController {
     if ((show && !this.layerShown) || (capture && !this.captureShown)) {
       // The iframe gets no pointermove under the layer, and an OOPIF's pointerout cannot be trusted.
       this.hoverRect = null;
+      this.labelHover = null;
       this.sendHoverCommand({ type: "hover-leave" });
     }
     this.layerShown = show;
@@ -1627,6 +1872,8 @@ export class CanvasController {
       return;
     }
     if (event.pointerId !== drag.pointerId) return;
+    // With another button still held, the primary release comes as a move, not a pointerup.
+    if ((event.buttons & 1) === 0) { this.layerUp(event); return; }
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     drag.x = event.clientX;
     drag.y = event.clientY;
@@ -1642,7 +1889,8 @@ export class CanvasController {
     if (drag === null || event.pointerId !== drag.pointerId) return;
     // A cancel or a lost capture ends it where it was.
     if (drag.mode === "asking" || drag.mode === "text") {
-      this.post(event.type === "pointerup" ? { type: "text-release", epoch: this.textEpoch, ...this.boardPointAt(event.clientX, event.clientY) } : { type: "text-release", epoch: this.textEpoch });
+      this.post(event.type === "pointerup" || event.type === "pointermove" ? { type: "text-release", epoch: this.textEpoch, ...this.boardPointAt(event.clientX, event.clientY) } : { type: "text-release", epoch: this.textEpoch });
+      this.textReleasedHere();
     }
     this.finishDrag();
   };
@@ -1657,9 +1905,10 @@ export class CanvasController {
     if (message.document !== undefined && message.document !== this.pickDocument) {
       this.pickDocument = message.document;
       this.resetPickChannel();
-      // The new document counts its clears from 0.
+      // The new document counts its clears from 0 and knows no area yet.
       this.textEpoch = 0;
       this.resetText();
+      this.textArea = null;
       // A held Space and a drag end with the document, even one the canvas replaced itself in the same iframe. Not on the
       // anchor document's change: the iframe's load event forgets that one while the document stays.
       if (this.spaceHeld || this.drag !== null) { this.spaceHeld = false; this.finishDrag(); }
@@ -1694,6 +1943,8 @@ export class CanvasController {
     this.lastHref = message.href;
     clearTimeout(this.answerTimer);
     if (newDocument) {
+      // Another canvas (a link): the old labels' last places are not this canvas's.
+      this.dropLabels();
       this.clearJump();
       this.jumpTo = null;
       this.resetChannels();
@@ -1713,13 +1964,16 @@ export class CanvasController {
     }
     // After the seq reset above and once loading is over, so the new document hears it from seq 1.
     if (this.hoverResend || first) this.resendHover();
+    this.sendTextArea();
     // A reloaded document hears no pointer move until the pointer moves.
     if (first && this.refindOnLoad) { this.refindOnLoad = false; this.refindHover(); }
     this.state.layout = message;
+    this.takeLabels(message);
     const linked = this.markShown(message.href);
     if (linked && this.state.open) this.linkedCanvas?.(this.state.open.folder);
     if (this.state.unlisted) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); }
     else if (this.state.picking && this.activePick === null) this.armPick();
+    this.drawLabels();
     if (this.pendingFrame !== null) {
       const target = this.pendingFrame;
       const index = target.index !== undefined && message.frames[target.index]?.id === target.id ? target.index : message.frames.findIndex(frame => frame.id === target.id);
@@ -1733,11 +1987,12 @@ export class CanvasController {
       const index = message.frames.findIndex(frame => frame.id === id);
       if (intent === this.transitionIntent && index >= 0) this.pickFrame(index, id);
     }
+    if (this.pendingLabel !== null && labelsMeasured(message.frames)) this.takePendingLabel(message);
     if (this.jumpTo !== null) {
       const target = message.frames[this.jumpTo];
       if (target !== undefined) {
         this.view = fitFrame(target, this.viewportSize(), FIT_INSET, this.view);
-        this.showJump(target);
+        this.showJump(target, "rect", { index: this.jumpTo, id: target.id });
         this.applyView();
       }
       this.jumpTo = null;
@@ -1756,6 +2011,9 @@ export class CanvasController {
   private resetChannels(): void {
     this.seq = 0;
     this.pickFrameCommand = null;
+    this.dropContextWait();
+    this.contextTag++;
+    this.selectionSeq = 0;
     this.hoverSeq = 0;
     this.refindSeq = null;
     this.hoverRect = null;
@@ -1768,6 +2026,8 @@ export class CanvasController {
     if (this.layerShown) this.sendHoverCommand({ type: "hover-hand", hand: true });
     if (this.altHeld) this.sendHoverCommand({ type: "hover-alt", alt: true });
     if (this.metaHeld) this.sendHoverCommand({ type: "hover-meta", meta: true });
+    const label = this.labelFrames.find(each => each.index === this.labelHover);
+    if (label !== undefined) this.sendHoverCommand({ type: "hover-frame", index: label.index, id: label.frame.id });
   }
 
   private markShown(href: string): boolean {
@@ -1822,10 +2082,13 @@ export class CanvasController {
   private clearJump(): void {
     clearTimeout(this.jumpTimer);
     this.jumpRect = null;
+    this.jumpFrame = null;
     if (this.jumpMark) this.jumpMark.hidden = true;
+    this.drawLabels();
   }
 
-  private showJump(rect: CanvasRect, kind: "rect" | "point" = "rect"): void {
+  // frame: the frame it is on, whose label is marked meanwhile.
+  private showJump(rect: CanvasRect, kind: "rect" | "point" = "rect", frame: FrameKey | null = null): void {
     this.clearJump();
     this.jumpRect = rect;
     this.jumpKind = kind;
@@ -1833,7 +2096,9 @@ export class CanvasController {
     this.jumpMark?.remove();
     this.jumpMark = document.createElement("div");
     this.jumpMark.className = kind === "point" ? "mark jump-highlight jump-point" : "mark jump-highlight";
-    this.overlay.append(this.jumpMark);
+    this.underLabels(this.jumpMark);
+    this.jumpFrame = frame;
+    this.drawLabels();
     this.jumpTimer = setTimeout(() => this.clearJump(), 1200);
   }
 
@@ -1901,7 +2166,11 @@ export class CanvasController {
     this.wheel({ dx: event.deltaX, dy: event.deltaY, ctrl: event.ctrlKey, meta: event.metaKey, deltaMode: event.deltaMode }, { x: event.clientX - rect.left, y: event.clientY - rect.top });
   };
 
-  wheel(input: WheelInput, point: Point): void {
+  // `point` is on the screen, so a drag's end goes as a board (iframe viewport) point.
+  wheel(input: WheelInput, point: Point): void { this.wheelAt(input, point, "text-edge"); }
+
+  // The canvas's own wheel gives a document point, and its end goes back as one (text-point): ARCHITECTURE §3.
+  private wheelAt(input: WheelInput, point: Point, end: "text-point" | "text-edge"): void {
     // The element under the cursor changes without a pointermove. An Option measurement keeps its target, a board rect
     // that applyView redraws where the board moved it.
     if (!this.altHeld) this.hoverRect = null;
@@ -1910,7 +2179,9 @@ export class CanvasController {
     this.applyView();
     // The canvas never hears the board moving under a resting pointer, so the drag's end follows the board point now
     // under it.
-    if (this.textDragging) { const at = screenToBoard(this.view, point); this.post({ type: "text-point", epoch: this.textEpoch, x: at.x, y: at.y }); }
+    if (!this.textDragging) return;
+    const at = screenToBoard(this.view, point);
+    this.post(end === "text-point" ? { type: end, epoch: this.textEpoch, x: at.x, y: at.y } : this.textEdge(at));
   }
 
   // The view is relative to the area's top-left, so a sidebar fold or resize would carry the board along; taking the
@@ -1934,9 +2205,11 @@ export class CanvasController {
     if (origin === "person") this.personActive(true);
     this.board.style.transform = `translate(${this.view.x}px, ${this.view.y}px) scale(${this.view.scale})`;
     this.drawMarks();
+    this.placeLabels();
     this.placeText();
     this.drawJump();
     this.drawWork();
+    this.sendTextArea();
     const current = this.state.unlisted ? null : currentFrame(this.state.layout?.frames ?? [], this.view, this.viewportSize());
     const changedCurrent = current !== this.state.currentFrame;
     this.state.currentFrame = current;
@@ -2034,6 +2307,11 @@ export class CanvasController {
   // A reload keeps a shown marker on the previous rect until the new layout places it: every agent write reloads the
   // canvas, and hiding it in between restarted its animations each time. It slides only when the working frame changes.
   private drawWork(slide = false): void {
+    this.placeWork(slide);
+    this.drawLabels();
+  }
+
+  private placeWork(slide: boolean): void {
     clearTimeout(this.workSlideTimer);
     const work = this.state.status !== null || (this.loading && this.workMarkFrame === null) ? null : this.openWork();
     const rect = work ? workFrameRect(this.state.layout, work.frame) : null;
@@ -2048,7 +2326,7 @@ export class CanvasController {
     }
     if (this.workMark === null) {
       this.workMark = document.createElement("div");
-      this.overlay.append(this.workMark);
+      this.underLabels(this.workMark);
     }
     const mark = this.workMark;
     const look = work.waiting ? "mark jump-highlight working still" : "mark jump-highlight working";
@@ -2070,10 +2348,12 @@ export class CanvasController {
     if (this.state.picking || this.state.capturing) return;
     if (this.tool === "hand" && this.drag?.mode !== "text" && this.textTrust === "none" && this.textCheck === null) return;
     this.personActive(false);
-    if (this.textTrust === "dragging") { this.applyText(message); return; }
+    // What the cursor check believed was one press; another, such as one after a drag the app ended, needs its own.
+    const samePress = message.press === this.textPress;
+    if (this.textTrust === "dragging" && samePress) { this.applyText(message); return; }
     // The canvas cleared it (its next press, or a drag back to its start).
     if (!message.dragging && message.rects.length === 0) { this.resetText(); return; }
-    if (this.textTrust === "held" && !message.dragging && message.text === undefined) { this.applyText(message); return; }
+    if (this.textTrust === "held" && samePress && !message.dragging && message.text === undefined) { this.applyText(message); return; }
     this.checkText(message);
   }
 
@@ -2105,15 +2385,114 @@ export class CanvasController {
   }
 
   private applyText(message: TextRangeMessage): void {
+    if (message.dragging && this.textReleased && message.press === this.releasedPress) return;
+    this.textReleased = false;
+    this.textPress = message.press;
     const ended = !message.dragging && this.textTrust === "dragging";
     this.textRects = message.rects;
     this.textDragging = message.dragging;
     this.textTrust = message.dragging ? "dragging" : message.rects.length > 0 ? "held" : "none";
     this.canvasText = message.dragging || message.rects.length === 0 ? null : message.text ?? this.canvasText;
+    this.textBounds = message.dragging ? message.bounds ?? null : null;
     // Keys after the release go to the canvas area, as after a click.
     if (ended) this.focusOnClick();
     this.drawText();
     this.drawMarks();
+    if (message.dragging) this.startEdgePan();
+    else this.stopEdgePan();
+  }
+
+  private startEdgePan(): void {
+    if (this.edgeFrame !== null) return;
+    const run = ++this.edgeRun;
+    this.edgeHand = this.drag?.mode === "text";
+    this.edgeTime = null;
+    this.edgeReading = null;
+    this.edgeLogged = false;
+    this.edgeFrame = requestAnimationFrame(time => this.edgeTick(run, time));
+  }
+
+  private stopEdgePan(): void {
+    if (this.edgeFrame === null) return;
+    cancelAnimationFrame(this.edgeFrame);
+    this.edgeFrame = null;
+    this.edgeRun++;
+  }
+
+  // Every end is checked here, once a tick (POSTMORTEM 2026-11-26); the other paths only stop it sooner.
+  private edgeTick(run: number, time: number): void {
+    if (run !== this.edgeRun) return;
+    this.edgeFrame = null;
+    const hand = this.drag?.mode === "text" ? this.drag : null;
+    if (!this.textDragging || !document.hasFocus() || this.edgeHand !== (hand !== null) || !this.boardDrawn() || !this.onCanvasPage() || this.covered || this.overlayOpen()) {
+      this.edgeRun++;
+      return;
+    }
+    this.edgeFrame = requestAnimationFrame(next => this.edgeTick(run, next));
+    // A cursor reading moves the board once; until the next arrives the board stays, and the step after covers the gap.
+    // A reading without a point is a tick at rest.
+    const reading = hand === null ? this.edgeReading : { point: { x: hand.x, y: hand.y } };
+    if (hand === null) {
+      this.edgeReading = null;
+      this.readEdgePointer(run);
+    }
+    if (reading === null && this.edgeTime !== null) return;
+    const pointer = reading?.point ?? null;
+    const elapsed = this.edgeTime === null ? 0 : time - this.edgeTime;
+    this.edgeTime = time;
+    const area = this.viewport.getBoundingClientRect();
+    const frame = this.textBoundsOnScreen(area);
+    const step = stepToFrame(edgePanStep(edgePanVelocity(pointer, area, frame), elapsed), area, frame);
+    if (pointer === null) return;
+    // A step below the view's float precision (a frame end a hair past the side at a fractional zoom) is none.
+    const next = panBy(this.view, step.dx, step.dy);
+    if (next.x === this.view.x && next.y === this.view.y) return;
+    this.view = next;
+    this.applyView();
+    // As for a wheel pan: the canvas never hears the board move under the pointer. Clamped, so hidden text stays out.
+    // A board point from the screen is an iframe viewport point, not text-point's document point (ARCHITECTURE §3).
+    const at = clampToArea(pointer, area);
+    const board = screenToBoard(this.view, { x: at.x - area.left, y: at.y - area.top });
+    this.post(this.textEdge(board));
+  }
+
+  // Named by the press, so a late one cannot move the next drag's end.
+  private textEdge(at: Point): { type: "text-edge"; epoch: number; press?: number; x: number; y: number } {
+    return this.textPress === undefined ? { type: "text-edge", epoch: this.textEpoch, x: at.x, y: at.y } : { type: "text-edge", epoch: this.textEpoch, press: this.textPress, x: at.x, y: at.y };
+  }
+
+  private readEdgePointer(run: number): void {
+    if (this.edgeAsking) return;
+    this.edgeAsking = true;
+    this.pointer().then(point => {
+      this.edgeAsking = false;
+      if (run === this.edgeRun) this.edgeReading = { point };
+    }, (error: unknown) => {
+      this.edgeAsking = false;
+      if (run !== this.edgeRun) return;
+      this.edgeReading = { point: null };
+      if (!this.edgeLogged) console.error("pointer:get failed", error);
+      this.edgeLogged = true;
+    });
+  }
+
+  // In board px (the iframe's viewport px), from the area's top-left to its last px, as clampToArea ends a point.
+  private sendTextArea(): void {
+    if (this.frame === null || this.loading || this.pickDocument === null) return;
+    const rect = this.viewport.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const at = screenToBoard(this.view, { x: 0, y: 0 });
+    const area = { x: at.x, y: at.y, width: (rect.width - 1) / this.view.scale, height: (rect.height - 1) / this.view.scale };
+    const key = JSON.stringify(area);
+    if (key === this.textArea) return;
+    this.textArea = key;
+    this.post({ type: "text-area", ...area });
+  }
+
+  private textBoundsOnScreen(area: Edges): Edges | null {
+    if (this.textBounds === null) return null;
+    const box = boardRectToScreen(this.view, this.textBounds);
+    return { left: area.left + box.x, top: area.top + box.y, right: area.left + box.x + box.width, bottom: area.top + box.y + box.height };
   }
 
   // `always`: also when nothing is shown yet, since a range the canvas posted may still be on its way.
@@ -2131,6 +2510,9 @@ export class CanvasController {
     this.textCheck = null;
     this.textTag += 1;
     this.textTrust = "none";
+    this.textReleased = false;
+    this.textBounds = null;
+    this.stopEdgePan();
     if (!this.hasText() && this.canvasText === null) return;
     this.textRects = [];
     this.canvasText = null;
@@ -2190,6 +2572,316 @@ export class CanvasController {
     this.textLayer.layer.style.transform = `translate(${this.view.x}px, ${this.view.y}px) scale(${this.view.scale})`;
   }
 
+  // The selection, hover and marker marks go under the label layer; the Option measurement goes over it.
+  private underLabels(...marks: HTMLElement[]): void {
+    if (this.labels === null) this.overlay.append(...marks);
+    else this.labels.layer.before(...marks);
+  }
+
+  private dropLabels(): void {
+    this.labelFrames = [];
+    this.labelsHref = null;
+    this.labelSource = [];
+    this.labelHover = null;
+    this.labelReply = null;
+    this.labelGesture = null;
+    this.pendingLabel = null;
+  }
+
+  // The labels act on frames only while they are the current layout's.
+  private labelsCurrent(): boolean {
+    return !this.loading && this.state.layout !== null && this.state.layout.frames === this.labelSource;
+  }
+
+  // Over the canvas the hover is the canvas's again; over the label (or anywhere else in the app) the label keeps it.
+  private checkLabelHover(): void {
+    if (this.labelChecking) return;
+    this.labelChecking = true;
+    const frame = this.frame, hovered = this.labelHover, reply = this.labelReply;
+    const done = (over: boolean) => {
+      this.labelChecking = false;
+      if (frame !== this.frame || hovered !== this.labelHover || this.labelHover === null || this.labelReply === null) return;
+      if (!over) { if (this.labelReply !== reply) this.checkLabelHover(); return; }
+      const latest = this.labelReply;
+      this.labelReply = null;
+      this.labelHover = null;
+      this.hoverRect = latest.rect;
+      this.hoverFrame = latest.frame;
+      this.drawMarks();
+    };
+    this.pointer().then(point => done(point !== null && frame !== null && document.elementFromPoint(point.x, point.y) === frame), (error: unknown) => {
+      console.error("pointer:get failed", error);
+      done(false);
+    });
+  }
+
+  // The layout index of the top-level frame with this id; a locate resolves a frame id only when it is unique.
+  private topFrameNamed(id: string | undefined): FrameKey | null {
+    const label = id === undefined ? undefined : this.labelFrames.find(each => each.frame.id === id);
+    return label === undefined ? null : { index: label.index, id: label.frame.id };
+  }
+
+  private labelFor(key: FrameKey | null): FrameLabel | undefined {
+    return key === null ? undefined : this.labelFrames.find(label => label.index === key.index && label.frame.id === key.id);
+  }
+
+  // A layout whose frames are all 0 × 0 keeps the same document's labels on show; another document's (a link, a reload
+  // answered by another canvas) go first. The hover ends with its frame.
+  private takeLabels(message: LayoutMessage): void {
+    if (this.labelsHref !== null && !sameDocument(this.labelsHref, message.href)) { this.dropLabels(); this.hoverRect = null; }
+    if (!labelsMeasured(message.frames)) return;
+    const hovered = this.labelFrames.find(label => label.index === this.labelHover)?.frame.id;
+    this.labelFrames = topFrames(message.frames);
+    this.labelsHref = message.href;
+    this.labelSource = message.frames;
+    if (this.labelHover === null || this.labelFor({ index: this.labelHover, id: hovered ?? "" }) !== undefined) return;
+    this.labelHover = null;
+    this.hoverRect = null;
+    this.drawMarks();
+  }
+
+  // A held press against the measured layout that followed it.
+  private takePendingLabel(message: LayoutMessage): void {
+    const pending = this.pendingLabel!;
+    this.pendingLabel = null;
+    const { frames } = message, frame = frames[pending.index];
+    if (!sameDocument(pending.href, message.href) || frame === undefined || frame.parent !== undefined || frame.id !== pending.id) return;
+    if (frames.filter(each => each.id === pending.id).length !== pending.count) return;
+    if (pending.mode === "select") {
+      if (pending.intent === this.transitionIntent && !this.state.picking && !this.state.capturing && this.tool === "select") this.pickFrame(pending.index, pending.id);
+      return;
+    }
+    if (this.state.picking && pending.pick === this.pickRun) this.pickLabel({ index: pending.index, frame, playable: false }, frames);
+  }
+
+  // A Select press held from before a pick or capture mode is not the person's latest intent.
+  private dropHeldSelect(): void {
+    if (this.pendingLabel?.mode === "select") this.pendingLabel = null;
+  }
+
+  private holdLabel(key: FrameKey, mode: "select" | "pick"): void {
+    this.pendingLabel = { ...key, href: this.labelsHref ?? "", count: this.labelSource.filter(frame => frame.id === key.id).length, mode, intent: this.transitionIntent, pick: this.pickRun };
+  }
+
+  // Names and states: only what changed is written, as a reload's redraws must not touch hidden or className
+  // (POSTMORTEM 2026-11-11). Places are placeLabels'.
+  private drawLabels(): void {
+    const frames = this.boardShown() && this.state.layout !== null ? this.labelFrames : NO_LABELS;
+    if (this.labels === null) {
+      if (frames.length === 0) return;
+      const layer = document.createElement("div");
+      layer.className = "frame-labels";
+      layer.setAttribute("aria-hidden", "true");
+      this.overlay.append(layer);
+      this.labels = { layer, items: [], transform: "" };
+    }
+    const labels = this.labels;
+    const work = this.workMarkFrame === null ? -1 : this.state.layout?.frames.findIndex(frame => frame.id === this.workMarkFrame) ?? -1;
+    const jump = this.labelFor(this.jumpFrame)?.index;
+    const marked = [...(jump === undefined ? [] : [jump]), ...(work < 0 ? [] : [work])];
+    const still = this.openWork()?.waiting === true && work !== jump ? work : -1;
+    const hovered = this.labelHover ?? (this.hoverRect === null ? null : this.labelFor(this.hoverFrame)?.index ?? null);
+    const inputs = { frames, selection: this.state.selection, hovered, marked: marked.join(" "), still };
+    const last = this.labelInputs;
+    if (last !== null && last.frames === frames && last.selection === inputs.selection && last.hovered === hovered && last.marked === inputs.marked && last.still === still) return;
+    this.labelInputs = inputs;
+    const states = { selection: inputs.selection, hovered, marked };
+    frames.forEach((frame, at) => {
+      const item = labels.items[at] ?? (labels.items[at] = this.makeLabel(at));
+      const state = labelState(frame, states);
+      const className = ["frame-label", frame.playable && "playable", state.hover && "hover", state.selected && "selected", state.marked && "marked", state.marked && still === frame.index && "still"].filter(Boolean).join(" ");
+      if (item.drawn.className !== className) item.label.className = item.drawn.className = className;
+      if (frame.playable !== (item.play !== null)) {
+        if (item.play === null) item.label.prepend(item.play = this.makePlayIcon());
+        else { item.play.remove(); item.play = null; }
+      }
+      // The number keeps its space, so the label reads as the drawer row's words.
+      const parts = labelParts(frame), number = `${parts.number} `;
+      if (item.drawn.number !== number) item.number.textContent = item.drawn.number = number;
+      if (item.drawn.name !== parts.name) item.text.textContent = item.drawn.name = parts.name;
+    });
+    if (last?.frames !== frames) this.placeLabels(true);
+  }
+
+  // Each label's place is written for one view; a pan from that view moves the layer as one, and a zoom or new labels
+  // write the places again (the 56px hiding depends on the scale only).
+  private placeLabels(full = false): void {
+    const labels = this.labels;
+    if (labels === null) return;
+    const origin = this.labelOrigin;
+    if (!full && origin !== null && origin.scale === this.view.scale) {
+      const dx = this.view.x - origin.x, dy = this.view.y - origin.y;
+      this.moveLabels(dx === 0 && dy === 0 ? "" : `translate(${dx}px, ${dy}px)`);
+      return;
+    }
+    this.labelOrigin = { ...this.view };
+    this.moveLabels("");
+    const frames = this.labelInputs?.frames ?? NO_LABELS;
+    frames.forEach((frame, at) => {
+      const item = labels.items[at]!;
+      const place = labelPlacement(frame.frame, this.view);
+      this.showLabel(item, place !== null);
+      if (place === null) return;
+      const left = `${place.x}px`, top = `${place.y}px`, maxWidth = `${place.maxWidth}px`;
+      if (item.drawn.left !== left) item.hit.style.left = item.drawn.left = left;
+      if (item.drawn.top !== top) item.hit.style.top = item.drawn.top = top;
+      if (item.drawn.maxWidth !== maxWidth) item.hit.style.maxWidth = item.drawn.maxWidth = maxWidth;
+    });
+    for (const item of labels.items.slice(frames.length)) this.showLabel(item, false);
+  }
+
+  private moveLabels(transform: string): void {
+    if (this.labels === null || this.labels.transform === transform) return;
+    this.labels.layer.style.transform = this.labels.transform = transform;
+  }
+
+  private showLabel(item: LabelItem, shown: boolean): void {
+    if (item.drawn.hidden !== shown) return;
+    item.hit.hidden = item.drawn.hidden = !shown;
+  }
+
+  // `at` is the label's place among the top-level frames; its frame is read at the event.
+  private makeLabel(at: number): LabelItem {
+    const hit = document.createElement("div");
+    hit.className = "frame-label-hit";
+    hit.draggable = true;
+    const label = document.createElement("div");
+    label.className = "frame-label";
+    const number = document.createElement("span");
+    number.className = "frame-label-num";
+    const text = document.createElement("span");
+    text.className = "frame-label-text";
+    label.append(number, text);
+    hit.append(label);
+    hit.addEventListener("pointerenter", () => this.labelEnter(at));
+    // Back from the canvas onto the same label, Chromium sends moves but no new pointerenter.
+    hit.addEventListener("pointermove", () => { if (this.labelHover !== this.labelFrames[at]?.index) this.labelEnter(at); });
+    hit.addEventListener("pointerleave", this.labelLeave);
+    // After the window's pressOnApp, which ends any earlier gesture.
+    hit.addEventListener("pointerdown", () => { this.labelGesture = { dragged: false }; });
+    // In a pick focus stays in the composer.
+    hit.addEventListener("mousedown", event => { if (this.state.picking) event.preventDefault(); });
+    hit.addEventListener("click", event => this.labelClick(at, event));
+    hit.addEventListener("contextmenu", event => this.labelContext(at, event));
+    hit.addEventListener("dragstart", event => this.labelDragStart(at, event, hit));
+    hit.addEventListener("dragend", this.labelDragEnd);
+    this.labels!.layer.append(hit);
+    return { hit, label, number, text, play: null, drawn: { left: "", top: "", maxWidth: "", hidden: false, className: "frame-label", number: "", name: "" } };
+  }
+
+  private makePlayIcon(): Element {
+    const icon = document.createElementNS(SVG, "svg");
+    for (const [name, value] of Object.entries({ class: "frame-label-play", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) icon.setAttribute(name, value);
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", PLAY_PATH);
+    icon.append(path);
+    return icon;
+  }
+
+  // Hand, a held Space and capture mode put their layer over the labels; this also holds when that layer is not hit.
+  private labelTakes(): boolean {
+    return this.boardShown() && !this.layerShown && !this.captureShown;
+  }
+
+  // The canvas measures the frame's visible box (POSTMORTEM 2026-11-19) and answers on the hover channel.
+  private labelEnter(at: number): void {
+    const label = this.labelFrames[at];
+    if (label === undefined || !this.labelTakes()) return;
+    this.labelHover = label.index;
+    this.labelReply = null;
+    this.hoverRect = null;
+    this.hoverFrame = null;
+    this.sendHoverCommand({ type: "hover-frame", index: label.index, id: label.frame.id });
+    this.drawMarks();
+  }
+
+  private labelLeave = (): void => {
+    if (this.labelHover === null) return;
+    this.labelHover = null;
+    this.labelReply = null;
+    this.hoverRect = null;
+    this.sendHoverCommand({ type: "hover-leave" });
+    this.drawMarks();
+  };
+
+  // On release, as a canvas click: Select picks the frame by index and id without moving the view, the Picker takes its
+  // chip. ⌘ and Shift press as usual; Option, Ctrl and other buttons do nothing, nor does a release a native drag took.
+  private labelClick(at: number, event: MouseEvent): void {
+    const label = this.labelFrames[at];
+    const gesture = this.labelGesture;
+    this.labelGesture = null;
+    if (label === undefined || !this.labelTakes() || event.button !== 0 || event.ctrlKey || event.altKey || gesture?.dragged === true) return;
+    const key = { index: label.index, id: label.frame.id };
+    // A reload may drop, rename or replace the frame, so a press on labels kept from before waits for the new layout.
+    const held = !this.labelsCurrent();
+    if (this.state.picking) {
+      if (held) this.holdLabel(key, "pick");
+      else this.pickLabel(label, this.labelSource);
+      return;
+    }
+    // The canvas never sees this press, so its side effects are the app's: the pick-frame reply is a command's.
+    this.pressed();
+    this.clearText(true);
+    this.viewport.focus(CLICK_FOCUS);
+    this.transition(() => {
+      this.personActive(true);
+      // sendCommand drops a command while the canvas reloads (POSTMORTEM 2026-11-13).
+      if (held) { this.holdLabel(key, "select"); return; }
+      this.pickFrame(key.index, key.id);
+    });
+  }
+
+  // Right-click or Ctrl-click: the label's frame is selected as a press selects it, then its menu opens at the pointer.
+  // The event is the app document's own, so no cursor reading is needed. Not during a pick, a native drag or a reload.
+  private labelContext(at: number, event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.secondaryPress = false;
+    this.labelGesture = null;
+    const label = this.labelFrames[at];
+    if (label === undefined || !this.labelTakes() || !this.labelsCurrent() || this.state.picking || this.labelDrag) return;
+    // A reload still finding the selection keeps it: the press neither selects nor opens.
+    if (this.reanchor !== null || this.markHidden) return;
+    this.pressed();
+    const point = { x: event.clientX, y: event.clientY };
+    const selection = this.state.selection;
+    if (selection !== null && selection.element === undefined && selection.frameIndex === label.index && selection.frame?.id === label.frame.id) {
+      this.openBoardMenu(point, 0);
+      return;
+    }
+    this.transition(() => {
+      this.personActive(true);
+      this.pickFrame(label.index, label.frame.id);
+      this.dropContextWait();
+      const timer = setTimeout(() => this.dropContextWait(), LABEL_CONTEXT_MS);
+      this.contextAfter = { seq: this.seq, at: point, document: this.pickDocument, index: label.index, id: label.frame.id, timer };
+    });
+  }
+
+  private pickLabel(label: FrameLabel, frames: readonly CanvasFrameRect[]): void {
+    const press = labelPress(label, "pick");
+    if (press?.kind !== "chip") return;
+    this.endPick({ kind: "picked", anchor: press.anchor, frames });
+    this.publish();
+  }
+
+  // The drag carries the frame chip toward this canvas's conversation panel; the selection and the board stay.
+  private labelDragStart(at: number, event: DragEvent, hit: HTMLElement): void {
+    const label = this.labelFrames[at], open = this.state.open, data = event.dataTransfer;
+    const chip = label === undefined ? null : labelPress(label, "pick");
+    if (open === null || data === null || !this.labelTakes() || !this.labelsCurrent() || this.state.picking || chip?.kind !== "chip") { event.preventDefault(); return; }
+    this.labelGesture = { dragged: true };
+    this.labelDrag = true;
+    this.labelLeave();
+    beginCanvasDrag({ root: open.folder, path: open.canvas, frame: chip.anchor }, data, hit.ownerDocument);
+  }
+
+  private labelDragEnd = (): void => {
+    this.labelDrag = false;
+    this.labelGesture = null;
+    endCanvasDrag();
+  };
+
   // Outside the iframe so the canvas DOM, its MutationObserver and the anchors stay untouched; screen px so lines stay
   // 1px at any scale, while the size label reads canvas px.
   private drawMarks(): void {
@@ -2197,7 +2889,7 @@ export class CanvasController {
     const hover = measured === null && (this.markHidden || this.altHeld || this.layerShown || this.captureShown || this.textDragging) ? null : this.treeHover ?? this.hoverRect;
     const selected = this.markHidden ? null : this.selectedRect;
     if (this.marks === null) {
-      if (hover === null && selected === null) return;
+      if (hover === null && selected === null) { this.drawLabels(); return; }
       const node = (className: string) => {
         const element = document.createElement("div");
         element.className = className;
@@ -2205,7 +2897,7 @@ export class CanvasController {
       };
       this.marks = { hover: node("mark hover"), selected: node("mark selected"), size: node("dims") };
       this.marks.selected.append(this.marks.size);
-      this.overlay.append(this.marks.hover, this.marks.selected);
+      this.underLabels(this.marks.hover, this.marks.selected);
       this.bubble = this.makeBubble(this.marks.size);
     }
     const place = (element: HTMLElement, rect: CanvasRect | null) => {
@@ -2225,6 +2917,7 @@ export class CanvasController {
     this.marks.selected.className = measured === null ? "mark selected" : "mark selected measuring";
     this.placeSize(this.marks.size, selected, active);
     this.drawMeasure(measured);
+    this.drawLabels();
   }
 
   // altHeld stays the one source of Option's state. Nothing measures over a pick, the drag or capture layer, a text

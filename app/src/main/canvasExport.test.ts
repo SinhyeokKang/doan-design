@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
-import { createCanvasExport, createPrototypeExport, exportName, interpretExport, prototypeExportName, type ExportTarget } from "./canvasExport";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
+import { createBoardExport, createCanvasExport, createPrototypeExport, exportName, interpretExport, prototypeExportName, webpExportName, type ExportTarget } from "./canvasExport";
+import type { RenderFailure, RenderResult, RenderTarget } from "./renderWindow";
 import type { CliRun } from "./folderState";
 import type { WindowKind } from "./senderAllowed";
 import type { CanvasRow, FolderEntry } from "./view";
@@ -32,6 +33,28 @@ describe("prototypeExportName", () => {
 
   test("a file named only .html gives the frame id alone", () => {
     expect(prototypeExportName(".doan/canvases/.html", "checkout")).toBe("checkout.html");
+  });
+});
+
+describe("webpExportName", () => {
+  test("names the frame id, else the data-doan-id, else the tag after the canvas stem", () => {
+    expect(webpExportName(".doan/canvases/login.html", { frame: "home", doanId: "x", tag: "section" })).toBe("login-home.webp");
+    expect(webpExportName(".doan/canvases/login.html", { doanId: "submit", tag: "button" })).toBe("login-submit.webp");
+    expect(webpExportName(".doan/canvases/sub/Pricing Page.HTML", { tag: "button" })).toBe("Pricing Page-button.webp");
+  });
+
+  test("an empty id falls through to the next name, and with none the stem stands alone", () => {
+    expect(webpExportName(".doan/canvases/a.html", { frame: "", doanId: "", tag: "div" })).toBe("a-div.webp");
+    expect(webpExportName(".doan/canvases/a.html", { frame: "", tag: "" })).toBe("a.webp");
+    expect(webpExportName(".doan/canvases/a.html", {})).toBe("a.webp");
+  });
+
+  test("a slash, a colon or a control character becomes a hyphen", () => {
+    expect(webpExportName(".doan/canvases/a.html", { doanId: "step/1:a\u0000b\u001fc\u007fd" })).toBe("a-step-1-a-b-c-d.webp");
+  });
+
+  test("a file named only .html gives the name alone", () => {
+    expect(webpExportName(".doan/canvases/.html", { frame: "checkout" })).toBe("checkout.webp");
   });
 });
 
@@ -336,5 +359,190 @@ describe("createPrototypeExport", () => {
     expect(h.reveal).not.toHaveBeenCalled();
     h.exporter.reveal(reply.reveal);
     expect(h.reveal).toHaveBeenCalledExactlyOnceWith(OUT);
+  });
+});
+
+describe("createBoardExport", () => {
+  const ROOT = "/repo", PATH = ".doan/canvases/login.html";
+  const bytes = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBP");
+  const row = (path: string): CanvasRow => ({ path, url: `http://127.0.0.1:1/t/tok/k/${path}`, width: 1440 });
+  const webp = { root: ROOT, path: PATH, anchor: { doanId: "submit", selector: "#submit" }, tag: "button" };
+  // A real folder: the app writes the chosen file itself.
+  function harness() {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-board-export-")));
+    onTestFinished(() => { chmodSync(dir, 0o755); rmSync(dir, { recursive: true, force: true }); rmSync(`${dir}-moved`, { recursive: true, force: true }); });
+    const out = join(dir, "login-submit.webp");
+    const entries = vi.fn((): FolderEntry[] => [{ path: ROOT, kind: "list", servedRev: 1, canvases: [row(PATH)] }]);
+    const choose = vi.fn(async (_name: string, _kind: "webp" | "prototype"): Promise<string | null> => out);
+    const running = vi.fn();
+    const render = vi.fn(async (_root: string, _path: string, _target: RenderTarget): Promise<RenderResult> => ({ ok: true, webp: bytes, width: 2, height: 2 }));
+    const run = vi.fn(async (_root: string, _path: string, _frame: string, _output: string): Promise<CliRun> => ok(result({ prototype: true, linkedFrames: 2 })));
+    const reveal = vi.fn();
+    return { dir, out, entries, choose, running, render, run, reveal, exporter: createBoardExport({ entries, choose, running, render, run, reveal }) };
+  }
+  const leftovers = (dir: string) => readdirSync(dir).filter(name => name.includes(".doan-"));
+
+  test("Export as WebP… asks for the default name, renders the anchor in main's listed canvas and writes the chosen file", async () => {
+    const h = harness();
+    const reply = await h.exporter.webp(webp);
+    expect(reply).toEqual({ kind: "exported", reveal: expect.any(String) });
+    expect(h.choose).toHaveBeenCalledExactlyOnceWith("login-submit.webp", "webp");
+    expect(h.running).toHaveBeenCalledExactlyOnceWith({ root: ROOT, path: PATH, kind: "webp" });
+    expect(h.render).toHaveBeenCalledExactlyOnceWith(ROOT, PATH, { anchor: { doanId: "submit", selector: "#submit" } });
+    expect(readFileSync(h.out)).toEqual(bytes);
+    expect(leftovers(h.dir)).toEqual([]);
+    expect(h.running.mock.invocationCallOrder[0]!).toBeGreaterThan(h.choose.mock.invocationCallOrder[0]!);
+    expect(h.running.mock.invocationCallOrder[0]!).toBeLessThan(h.render.mock.invocationCallOrder[0]!);
+    h.exporter.reveal(h.out);
+    expect(h.reveal).not.toHaveBeenCalled();
+    h.exporter.reveal((reply as { reveal: string }).reveal);
+    expect(h.reveal).toHaveBeenCalledExactlyOnceWith(h.out);
+  });
+
+  test("an existing file is replaced whole", async () => {
+    const h = harness();
+    writeFileSync(h.out, "an older, longer export");
+    expect(await h.exporter.webp(webp)).toMatchObject({ kind: "exported" });
+    expect(readFileSync(h.out)).toEqual(bytes);
+  });
+
+  test("a link at the chosen name is replaced by the file; what it pointed to is untouched", async () => {
+    const h = harness();
+    const other = join(h.dir, "other.webp");
+    writeFileSync(other, "someone else's file");
+    symlinkSync(other, h.out);
+    expect(await h.exporter.webp(webp)).toMatchObject({ kind: "exported" });
+    expect(lstatSync(h.out).isSymbolicLink()).toBe(false);
+    expect(readFileSync(h.out)).toEqual(bytes);
+    expect(readFileSync(other, "utf8")).toBe("someone else's file");
+  });
+
+  test("a folder replaced at the chosen path during the render gets nothing, and the checked folder keeps its file", async () => {
+    const h = harness();
+    writeFileSync(h.out, "old");
+    h.render.mockImplementationOnce(async () => {
+      renameSync(h.dir, `${h.dir}-moved`);
+      mkdirSync(h.dir);
+      return { ok: true, webp: bytes, width: 2, height: 2 };
+    });
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "failed" });
+    expect(readdirSync(h.dir)).toEqual([]);
+    expect(readFileSync(join(`${h.dir}-moved`, "login-submit.webp"), "utf8")).toBe("old");
+    expect(leftovers(`${h.dir}-moved`)).toEqual([]);
+  });
+
+  test("a write that fails keeps the old file and leaves no temporary file", async () => {
+    const h = harness();
+    writeFileSync(h.out, "old");
+    h.render.mockImplementationOnce(async () => { chmodSync(h.dir, 0o555); return { ok: true, webp: bytes, width: 2, height: 2 }; });
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "failed" });
+    chmodSync(h.dir, 0o755);
+    expect(readFileSync(h.out, "utf8")).toBe("old");
+    expect(leftovers(h.dir)).toEqual([]);
+  });
+
+  test("a chosen name that is a folder fails and changes nothing", async () => {
+    const h = harness();
+    mkdirSync(h.out);
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "failed" });
+    expect(lstatSync(h.out).isDirectory()).toBe(true);
+  });
+
+  test("the default name follows the anchor's frame id, else data-doan-id, else the tag", async () => {
+    const h = harness();
+    await h.exporter.webp({ root: ROOT, path: PATH, anchor: { frame: "home", selector: "section" }, tag: "section" });
+    await h.exporter.webp({ root: ROOT, path: PATH, anchor: { selector: "main > button" }, tag: "button" });
+    await h.exporter.webp({ root: ROOT, path: PATH, anchor: { selector: "main > button" } });
+    expect(h.choose.mock.calls.map(([name]) => name)).toEqual(["login-home.webp", "login-button.webp", "login.webp"]);
+  });
+
+  test.each<[string, RenderFailure, string]>([
+    ["no target", "target_not_found", "notFound"],
+    ["a zero-size target", "target_empty", "empty"],
+    ["a target over the limit", "target_too_large", "tooLarge"],
+    ["a failed render", "render_failed", "renderFailed"],
+    ["another render running", "busy", "busy"],
+    ["a canvas gone since the check", "canvas_not_found", "failed"],
+  ])("%s fails with its reason and writes nothing", async (_name, code, reason) => {
+    const h = harness();
+    h.render.mockResolvedValueOnce({ ok: false, code });
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason });
+    expect(readdirSync(h.dir)).toEqual([]);
+  });
+
+  test("a file chosen inside .doan is refused before any render, and nothing is said to be running", async () => {
+    const h = harness();
+    h.choose.mockResolvedValueOnce("/repo/.doan/canvases/x.webp");
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "insideDoan" });
+    expect(h.render).not.toHaveBeenCalled();
+    expect(h.running).not.toHaveBeenCalled();
+  });
+
+  test("a cancelled panel renders nothing and says nothing is running", async () => {
+    const h = harness();
+    h.choose.mockResolvedValueOnce(null);
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "cancelled" });
+    expect(h.running).not.toHaveBeenCalled();
+    expect(h.render).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["an unlisted root", { ...webp, root: "/other" }],
+    ["an unlisted path", { ...webp, path: ".doan/canvases/b.html" }],
+    ["no anchor", { root: ROOT, path: PATH }],
+    ["an empty anchor", { ...webp, anchor: {} }],
+    ["an anchor field that is not a string", { ...webp, anchor: { doanId: 3 } }],
+    ["an anchor field over the cap", { ...webp, anchor: { selector: "a".repeat(5000) } }],
+    ["a tag that is not a tag name", { ...webp, tag: "../x" }],
+    ["not an object", "x"],
+  ])("refuses %s before any panel", async (_name, value) => {
+    const h = harness();
+    expect(await h.exporter.webp(value)).toEqual({ kind: "refused", reason: "notListed" });
+    expect(h.choose).not.toHaveBeenCalled();
+  });
+
+  test("Export prototype… runs the CLI on the frame with the prototype window's default name", async () => {
+    const h = harness();
+    h.choose.mockResolvedValueOnce(OUT);
+    const reply = await h.exporter.prototype({ root: ROOT, path: PATH, frame: "home" });
+    expect(reply).toEqual({ kind: "exported", external: 0, linkedFrames: 2, reveal: expect.any(String) });
+    expect(h.choose).toHaveBeenCalledExactlyOnceWith("login-home.html", "prototype");
+    expect(h.running).toHaveBeenCalledExactlyOnceWith({ root: ROOT, path: PATH, kind: "prototype" });
+    expect(h.run).toHaveBeenCalledExactlyOnceWith(ROOT, PATH, "home", OUT);
+    h.exporter.reveal((reply as { reveal: string }).reveal);
+    expect(h.reveal).toHaveBeenCalledExactlyOnceWith(OUT);
+  });
+
+  test("Export prototype… reads the CLI's failures as the prototype window does", async () => {
+    const h = harness();
+    h.run.mockResolvedValueOnce(fail("frame_not_found", "no frame")).mockResolvedValueOnce(fail("not_prototype", "not marked"));
+    expect(await h.exporter.prototype({ root: ROOT, path: PATH, frame: "home" })).toEqual({ kind: "failed", reason: "notFound" });
+    expect(await h.exporter.prototype({ root: ROOT, path: PATH, frame: "home" })).toEqual({ kind: "failed", reason: "notMarked" });
+  });
+
+  test.each([
+    ["an unlisted root", { root: "/other", path: PATH, frame: "home" }],
+    ["an empty frame", { root: ROOT, path: PATH, frame: "" }],
+    ["no frame", { root: ROOT, path: PATH }],
+    ["a frame over the cap", { root: ROOT, path: PATH, frame: "f".repeat(5000) }],
+  ])("Export prototype… refuses %s before any panel", async (_name, value) => {
+    const h = harness();
+    expect(await h.exporter.prototype(value)).toEqual({ kind: "refused", reason: "notListed" });
+    expect(h.choose).not.toHaveBeenCalled();
+  });
+
+  test("one board export per canvas at a time, WebP and prototype alike; another canvas goes ahead", async () => {
+    const h = harness();
+    h.entries.mockReturnValue([{ path: ROOT, kind: "list", servedRev: 1, canvases: [row(PATH), row(".doan/canvases/b.html")] }]);
+    let finish!: (result: RenderResult) => void;
+    h.render.mockImplementationOnce(() => new Promise<RenderResult>(resolve => { finish = resolve; }));
+    const first = h.exporter.webp(webp);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "refused", reason: "exporting" });
+    expect(await h.exporter.prototype({ root: ROOT, path: PATH, frame: "home" })).toEqual({ kind: "refused", reason: "exporting" });
+    expect(await h.exporter.prototype({ root: ROOT, path: ".doan/canvases/b.html", frame: "home" })).toMatchObject({ kind: "exported" });
+    finish({ ok: true, webp: bytes, width: 2, height: 2 });
+    expect(await first).toMatchObject({ kind: "exported" });
+    expect(await h.exporter.webp(webp)).toMatchObject({ kind: "exported" });
   });
 });

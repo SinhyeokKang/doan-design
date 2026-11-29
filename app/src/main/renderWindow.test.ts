@@ -1,0 +1,385 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { FolderEntry } from "./view";
+
+const mocks = await vi.hoisted(async () => {
+  const { EventEmitter } = await import("node:events");
+  interface Frame {
+    frameTreeNodeId: number; processId: number; routingId: number; parent: Frame | null; frames: Frame[];
+    executeJavaScript: ReturnType<typeof vi.fn<(script: string) => Promise<unknown>>>;
+  }
+  const frames = new Map<string, Frame>();
+  let nextId = 1;
+  // What the canvas answers a script main runs in its frame.
+  let canvas: (script: string, frame: Frame) => Promise<unknown> = async () => null;
+  function frame(parent: Frame | null): Frame {
+    const id = nextId++;
+    const result: Frame = {
+      frameTreeNodeId: id, processId: 10, routingId: id, parent, frames: [],
+      executeJavaScript: vi.fn((script: string) => canvas(script, result)),
+    };
+    parent?.frames.push(result);
+    frames.set(`10:${id}`, result);
+    return result;
+  }
+  const setCanvas = (answer: typeof canvas) => { canvas = answer; };
+  const webFrameMain = { fromId: (process: number, routing: number) => frames.get(`${process}:${routing}`) };
+  // A lossless WebP header; the bytes after it do not matter to main.
+  const webp = (body = 8) => {
+    const out = Buffer.alloc(16 + body);
+    out.write("RIFF", 0, "ascii");
+    out.writeUInt32LE(out.length - 8, 4);
+    out.write("WEBPVP8L", 8, "ascii");
+    return out;
+  };
+  class Window extends EventEmitter {
+    static instances: Window[] = [];
+    // What the host's frame script resolves to, run when the iframe is made; a function runs at call time.
+    static frame: (window: Window) => Promise<unknown> = async () => true;
+    // The host's encoded image, as base64.
+    static encoded: () => Promise<unknown> = async () => webp().toString("base64");
+    // The CDP answers; a capture is a PNG for the host to draw.
+    static cdp: (method: string, params: unknown) => Promise<unknown> = async (method) => (method === "Page.captureScreenshot" ? { data: "cG5n" } : {});
+    static attach: () => void = () => {};
+    destroyed = false;
+    outer: Frame | undefined;
+    mainFrame = frame(null);
+    calls: string[] = [];
+    hostScripts: string[] = [];
+    debugger = {
+      attach: vi.fn((_version: string) => { this.calls.push("attach"); Window.attach(); }),
+      sendCommand: vi.fn((method: string, params: unknown) => { this.calls.push(method); return Window.cdp(method, params); }),
+    };
+    webContents = Object.assign(new EventEmitter(), {
+      mainFrame: this.mainFrame,
+      debugger: this.debugger,
+      executeJavaScript: vi.fn((script: string): Promise<unknown> => {
+        if (script.includes("createElement(\"iframe\")")) {
+          this.calls.push("frame");
+          this.mainFrame.frames.length = 0;
+          this.outer = frame(this.mainFrame);
+          this.webContents.emit("frame-created", {}, { frame: this.outer });
+          return Window.frame(this);
+        }
+        if (script.includes("convertToBlob")) { this.calls.push("encode"); return Window.encoded(); }
+        this.hostScripts.push(script);
+        if (script.includes("drawImage")) this.calls.push("draw");
+        else if (script.includes("requestAnimationFrame")) this.calls.push("host-wait");
+        return Promise.resolve(true);
+      }),
+    });
+    loadURL = vi.fn(async (_url: string) => {});
+    destroy = vi.fn(() => {
+      if (this.destroyed) return;
+      this.destroyed = true;
+      this.emit("closed");
+    });
+    isDestroyed = () => this.destroyed;
+    constructor(readonly options: unknown) {
+      super();
+      Window.instances.push(this);
+    }
+  }
+  return { Window, frame, setCanvas, webFrameMain, webp };
+});
+vi.mock("electron", () => ({ BrowserWindow: mocks.Window, webFrameMain: mocks.webFrameMain }));
+
+const { createRenderTarget, createWindowRenderer, frameScript, hostPage, isWebp, prepareScript, READ_DOCUMENT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
+const URL_A = "http://127.0.0.1:1/t/tok/k/.doan/canvases/a.html";
+const FRAME = { frame: "home" } as const;
+type Window = InstanceType<typeof mocks.Window>;
+
+// The canvas: its height, the target's measurement, and two painted frames.
+function canvas(measure: unknown = "10 20 100 50 0 0 1 0 0 1 100 50\nnone", document: unknown = "2000\nnormal") {
+  mocks.setCanvas(async (script) => {
+    if (script === READ_DOCUMENT) return document;
+    if (script === WAIT_FRAMES) return "painted";
+    return measure;
+  });
+}
+
+beforeEach(() => {
+  mocks.Window.instances.length = 0;
+  mocks.Window.frame = async () => true;
+  mocks.Window.encoded = async () => mocks.webp().toString("base64");
+  mocks.Window.cdp = async (method) => (method === "Page.captureScreenshot" ? { data: "cG5n" } : {});
+  mocks.Window.attach = () => {};
+  canvas();
+});
+afterEach(() => vi.useRealTimers());
+
+function only(): Window {
+  const window = mocks.Window.instances.at(-1);
+  if (!window) throw new Error("no window");
+  return window;
+}
+const cdpCalls = (window: Window, method: string) => window.debugger.sendCommand.mock.calls.filter(([name]) => name === method).map(([, params]) => params);
+const gone = () => mocks.Window.instances.every(window => window.destroyed);
+
+describe("a render", () => {
+  test("renders the target at 2× in a hidden, isolated window and closes it", async () => {
+    const result = await createWindowRenderer().render(URL_A, 1440, FRAME);
+    expect(result).toEqual({ ok: true, webp: mocks.webp(), width: 200, height: 100 });
+    const window = only();
+    expect(window.options).toEqual({ show: false, title: RENDER_WINDOW_TITLE, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, offscreen: { deviceScaleFactor: 2 } } });
+    expect(window.loadURL).toHaveBeenCalledWith(hostPage());
+    expect(window.webContents.executeJavaScript).toHaveBeenCalledWith(frameScript(URL_A, 1440, 800));
+    expect(gone()).toBe(true);
+  });
+
+  test("forces 2× and a transparent default background before the canvas loads", async () => {
+    await createWindowRenderer().render(URL_A, 1440, FRAME);
+    const window = only();
+    expect(window.calls.slice(0, 4)).toEqual(["attach", "Emulation.setDeviceMetricsOverride", "Emulation.setDefaultBackgroundColorOverride", "frame"]);
+    expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride")[0]).toEqual({ width: 800, height: 800, deviceScaleFactor: 2, mobile: false });
+    expect(cdpCalls(window, "Emulation.setDefaultBackgroundColorOverride")).toEqual([{ color: { r: 0, g: 0, b: 0, a: 0 } }]);
+  });
+
+  test("captures PNG at the measured rectangle, after painted frames in the host and the canvas, and encodes in the host", async () => {
+    await createWindowRenderer().render(URL_A, 1440, FRAME);
+    const window = only();
+    expect(cdpCalls(window, "Page.captureScreenshot")).toEqual([{ format: "png", clip: { x: 0, y: 0, width: 100, height: 50, scale: 1 }, fromSurface: true }]);
+    expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride").at(-1)).toEqual({ width: 100, height: 50, deviceScaleFactor: 2, mobile: false });
+    const capture = window.calls.indexOf("Page.captureScreenshot");
+    expect(window.calls.slice(capture - 2, capture)).toEqual(["Emulation.setDeviceMetricsOverride", "host-wait"]);
+    expect(window.calls.slice(capture + 1)).toEqual(["draw", "encode"]);
+    expect(window.outer?.executeJavaScript.mock.calls.map(([script]) => script)).toEqual([READ_DOCUMENT, prepareScript(FRAME), WAIT_FRAMES]);
+  });
+
+  test("a target taller than a band is captured band by band, each after painted frames on both sides", async () => {
+    canvas("0 100 390 2500 0 0 1 0 0 1 390 2500\nnone", "5000\nnormal");
+    const result = await createWindowRenderer().render(URL_A, 390, { element: "long" });
+    expect(result).toMatchObject({ ok: true, width: 780, height: 5000 });
+    const window = only();
+    expect(cdpCalls(window, "Page.captureScreenshot").map(params => (params as { clip: { y: number; height: number } }).clip)).toEqual([
+      { x: 0, y: 0, width: 390, height: 1000, scale: 1 }, { x: 0, y: 0, width: 390, height: 1000, scale: 1 }, { x: 0, y: 0, width: 390, height: 500, scale: 1 },
+    ]);
+    expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride").slice(1)).toEqual([1000, 1000, 500].map(height => ({ width: 390, height, deviceScaleFactor: 2, mobile: false })));
+    expect(window.outer?.executeJavaScript.mock.calls.filter(([script]) => script === WAIT_FRAMES)).toHaveLength(3);
+    expect(window.calls.filter(call => call === "draw")).toHaveLength(3);
+  });
+
+  test.each([["the left", "10 20 100 50 0 0 1 0 0 1 100 50\nnone", "-10px"], ["the right", "19890 20 100 50 0 0 1 0 0 1 100 50\nnone", "-19890px"]])("a small target at %s end of a very wide board asks CDP only for a viewport around it", async (_end, measure, shift) => {
+    canvas(measure);
+    expect(await createWindowRenderer().render(URL_A, 20_000, FRAME)).toMatchObject({ ok: true, width: 200, height: 100 });
+    const window = only();
+    expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride").map(params => (params as { width: number }).width)).toEqual([800, 100]);
+    // The iframe keeps the board's own width; the host moves it across instead.
+    expect(window.webContents.executeJavaScript).toHaveBeenCalledWith(frameScript(URL_A, 20_000, 800));
+    expect(window.hostScripts.some(script => script.includes(`marginLeft = "${shift}"`))).toBe(true);
+  });
+
+  test("the host iframe takes the canvas root's color-scheme before the target is measured, so no opaque backdrop is drawn", async () => {
+    canvas(undefined, "2000\ndark");
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toMatchObject({ ok: true });
+    const window = only();
+    const scheme = window.hostScripts.findIndex(script => script.includes('colorScheme = "dark"'));
+    expect(scheme).toBeGreaterThan(-1);
+    const host = window.webContents.executeJavaScript.mock.invocationCallOrder[window.webContents.executeJavaScript.mock.calls.findIndex(([script]) => script.includes('colorScheme = "dark"'))]!;
+    const prepare = window.outer!.executeJavaScript.mock.invocationCallOrder[window.outer!.executeJavaScript.mock.calls.findIndex(([script]) => script === prepareScript(FRAME))]!;
+    expect(host).toBeLessThan(prepare);
+  });
+
+  test("a canvas root with no color-scheme leaves the host iframe's alone", async () => {
+    await createWindowRenderer().render(URL_A, 1440, FRAME);
+    expect(only().hostScripts.some(script => script.includes("colorScheme"))).toBe(false);
+  });
+
+  test("each job gets a new window, closed when it ends", async () => {
+    const renderer = createWindowRenderer();
+    await renderer.render(URL_A, 1440, FRAME);
+    await renderer.render(URL_A, 1440, { element: "submit" });
+    expect(mocks.Window.instances).toHaveLength(2);
+    expect(gone()).toBe(true);
+  });
+
+  test("no script runs in a nested frame", async () => {
+    mocks.Window.frame = async (window) => { mocks.frame(window.outer!); return true; };
+    await createWindowRenderer().render(URL_A, 1440, FRAME);
+    expect(only().outer?.frames[0]?.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  test("the window keeps its own title", async () => {
+    await createWindowRenderer().render(URL_A, 1440, FRAME);
+    const event = { preventDefault: vi.fn() };
+    only().emit("page-title-updated", event, "Other", true);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  });
+});
+
+describe("every failure ends the job, answers and leaves no window", () => {
+  test.each([
+    ["no target in the freshly loaded canvas", "none", "target_not_found"],
+    ["a zero-size target", "10 20 0 50 0 0 1 0 0 1 0 50\nnone", "target_empty"],
+    ["a side over 8,191 CSS px", "0 0 100 9000 0 0 1 0 0 1 100 9000\nnone", "target_too_large"],
+    ["a forged measurement", "10 20 100 50 0 0 1 0 0 1 100 50", "render_failed"],
+    ["a measurement that is not a string", { then: () => {} }, "render_failed"],
+  ])("%s", async (_name, measure, code) => {
+    canvas(measure, "20000\nnormal");
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code });
+    expect(gone()).toBe(true);
+    expect(cdpCalls(only(), "Page.captureScreenshot")).toEqual([]);
+  });
+
+  test.each([
+    ["the canvas frame fails to load", (window: Window) => window.webContents.emit("did-fail-load", {}, -105, "ERR", URL_A, false, window.outer!.processId, window.outer!.routingId)],
+    ["the canvas frame answers 404", (window: Window) => window.webContents.emit("did-frame-navigate", {}, URL_A, 404, "Not Found", false, window.outer!.processId, window.outer!.routingId)],
+  ])("%s", async (_name, fail) => {
+    mocks.Window.frame = async (window) => { fail(window); return true; };
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(gone()).toBe(true);
+    expect(only().outer?.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  test("a load that never ends still renders when the canvas answers", async () => {
+    mocks.Window.frame = async () => false;
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toMatchObject({ ok: true });
+  });
+
+  test.each([
+    ["its height", READ_DOCUMENT],
+    ["its measurement", "prepare"],
+    ["its painted frames", WAIT_FRAMES],
+  ])("a canvas that never answers %s fails at the answer limit", async (_name, silent) => {
+    vi.useFakeTimers();
+    mocks.setCanvas(async (script) => {
+      if (script === silent || (silent === "prepare" && script !== READ_DOCUMENT && script !== WAIT_FRAMES)) return new Promise(() => {});
+      return script === READ_DOCUMENT ? "2000\nnormal" : script === WAIT_FRAMES ? "painted" : "10 20 100 50 0 0 1 0 0 1 100 50\nnone";
+    });
+    const result = createWindowRenderer().render(URL_A, 1440, FRAME);
+    await vi.advanceTimersByTimeAsync(RENDER_ANSWER_LIMIT_MS);
+    expect(await result).toEqual({ ok: false, code: "render_failed" });
+    expect(gone()).toBe(true);
+  });
+
+  test.each([null, true, "Painted", "painted "])("a band whose frames answer %j instead of painted is not captured", async painted => {
+    mocks.setCanvas(async (script) => (script === READ_DOCUMENT ? "2000\nnormal" : script === WAIT_FRAMES ? painted : "10 20 100 50 0 0 1 0 0 1 100 50\nnone"));
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(cdpCalls(only(), "Page.captureScreenshot")).toEqual([]);
+    expect(gone()).toBe(true);
+  });
+
+  test("a job past its whole limit fails and its window closes", async () => {
+    vi.useFakeTimers();
+    mocks.Window.cdp = async (method) => (method === "Page.captureScreenshot" ? new Promise(() => {}) : {});
+    const result = createWindowRenderer().render(URL_A, 1440, FRAME);
+    await vi.advanceTimersByTimeAsync(RENDER_JOB_LIMIT_MS - 1);
+    expect(only().destroyed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toEqual({ ok: false, code: "render_failed" });
+    expect(gone()).toBe(true);
+  });
+
+  test("a window closed during the job ends it at once, and nothing more is sent", async () => {
+    mocks.Window.frame = (window) => { window.destroy(); return new Promise(() => {}); };
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(only().outer?.executeJavaScript).not.toHaveBeenCalled();
+    expect(cdpCalls(only(), "Page.captureScreenshot")).toEqual([]);
+  });
+
+  test("a renderer process gone during the job ends it", async () => {
+    mocks.Window.frame = (window) => { window.webContents.emit("render-process-gone", {}, { reason: "crashed" }); return new Promise(() => {}); };
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(gone()).toBe(true);
+  });
+
+  test("a debugger that cannot attach or a failed CDP command fails the job", async () => {
+    const renderer = createWindowRenderer();
+    mocks.Window.cdp = async () => { throw new Error("detached"); };
+    expect(await renderer.render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    mocks.Window.cdp = async (method) => (method === "Page.captureScreenshot" ? { data: "cG5n" } : {});
+    mocks.Window.attach = () => { throw new Error("taken"); };
+    expect(await renderer.render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(gone()).toBe(true);
+  });
+
+  test("bytes that are not a WebP are a failure", async () => {
+    mocks.Window.encoded = async () => Buffer.from("not a webp at all").toString("base64");
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    mocks.Window.encoded = async () => 42;
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(gone()).toBe(true);
+  });
+
+  test("a second request during a render is busy, and the first still finishes", async () => {
+    let release = () => {};
+    mocks.Window.frame = () => new Promise(resolve => { release = () => resolve(true); });
+    const renderer = createWindowRenderer();
+    const first = renderer.render(URL_A, 1440, FRAME);
+    await vi.waitFor(() => expect(only().outer).toBeDefined());
+    expect(renderer.busy()).toBe(true);
+    expect(await renderer.render(URL_A, 1440, { element: "submit" })).toEqual({ ok: false, code: "busy" });
+    expect(mocks.Window.instances).toHaveLength(1);
+    release();
+    expect(await first).toMatchObject({ ok: true });
+    expect(renderer.busy()).toBe(false);
+    mocks.Window.frame = async () => true;
+    expect(await renderer.render(URL_A, 1440, FRAME)).toMatchObject({ ok: true });
+    expect(gone()).toBe(true);
+  });
+
+  test("close ends a running job, and later renders fail without opening a window", async () => {
+    mocks.Window.frame = () => new Promise(() => {});
+    const renderer = createWindowRenderer();
+    const running = renderer.render(URL_A, 1440, FRAME);
+    await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
+    renderer.close();
+    expect(await running).toEqual({ ok: false, code: "render_failed" });
+    expect(await renderer.render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(mocks.Window.instances).toHaveLength(1);
+    expect(gone()).toBe(true);
+  });
+});
+
+describe("createRenderTarget", () => {
+  const ROOT = "/repo";
+  const entries = (row: object): FolderEntry[] => [{ kind: "list", path: ROOT, canvases: [{ path: ".doan/canvases/a.html", url: URL_A, ...row }] } as unknown as FolderEntry];
+
+  test("renders a listed canvas from its own URL and width", async () => {
+    const render = vi.fn(async () => ({ ok: true as const, webp: mocks.webp(), width: 2, height: 2 }));
+    const target = createRenderTarget(() => entries({ width: 1440 }), { render, busy: () => false, close: () => {} });
+    expect(await target(ROOT, ".doan/canvases/a.html", { anchor: { doanId: "x" } })).toMatchObject({ ok: true });
+    expect(render).toHaveBeenCalledWith(URL_A, 1440, { anchor: { doanId: "x" } });
+  });
+
+  test("a canvas main does not list is canvas_not_found, one without a width render_failed, both without a render", async () => {
+    const render = vi.fn();
+    expect(await createRenderTarget(() => entries({ width: 1440 }), { render, busy: () => false, close: () => {} })("/other", ".doan/canvases/a.html", FRAME)).toEqual({ ok: false, code: "canvas_not_found" });
+    expect(await createRenderTarget(() => entries({ width: 1440 }), { render, busy: () => false, close: () => {} })(ROOT, ".doan/canvases/b.html", FRAME)).toEqual({ ok: false, code: "canvas_not_found" });
+    expect(await createRenderTarget(() => entries({}), { render, busy: () => false, close: () => {} })(ROOT, ".doan/canvases/a.html", FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(render).not.toHaveBeenCalled();
+  });
+});
+
+test("isWebp checks the RIFF…WEBP signature and the RIFF size", () => {
+  expect(isWebp(mocks.webp())).toBe(true);
+  expect(isWebp(Buffer.from("RIFF\u0000\u0000\u0000\u0000WEBP"))).toBe(false);
+  const wrongSize = mocks.webp();
+  wrongSize.writeUInt32LE(3, 4);
+  expect(isWebp(wrongSize)).toBe(false);
+  expect(isWebp(Buffer.from("RIFF....WAVEfmt "))).toBe(false);
+  expect(isWebp(Buffer.alloc(0))).toBe(false);
+  // Bytes whose low seven bits spell the tags, which an ASCII decode would accept.
+  for (const index of [0, 3, 8, 11]) {
+    const flipped = mocks.webp();
+    flipped[index] = flipped[index]! | 0x80;
+    expect(isWebp(flipped), String(index)).toBe(false);
+  }
+});
+
+test("the host is a data: page whose CSP allows only local frames and inline style, with a transparent background", () => {
+  const url = hostPage();
+  const html = decodeURIComponent(url.slice("data:text/html;charset=utf-8,".length));
+  expect(url.startsWith("data:text/html;charset=utf-8,")).toBe(true);
+  expect(html).toContain(`content="default-src 'none'; frame-src http://127.0.0.1:*; style-src 'unsafe-inline'"`);
+  expect(html).toContain("background:transparent");
+  expect(html).not.toContain("<script");
+});
+
+test("the runtime probes count neither the render window nor the capture window as an app window", async () => {
+  const runtime = await import("../../runtime/windows");
+  expect(runtime.RENDER_WINDOW_TITLE).toBe(RENDER_WINDOW_TITLE);
+  const titles = ["Doan", runtime.CAPTURE_WINDOW_TITLE, RENDER_WINDOW_TITLE, "Prototype"];
+  const app = { evaluate: (callback: (electron: unknown, arg: unknown) => unknown, arg: unknown) =>
+    Promise.resolve(callback({ BrowserWindow: { getAllWindows: () => titles.map(title => ({ getTitle: () => title })) } }, arg)) };
+  expect(await runtime.appWindowCount(app as unknown as Parameters<typeof runtime.appWindowCount>[0])).toBe(2);
+});

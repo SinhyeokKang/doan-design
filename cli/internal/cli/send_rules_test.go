@@ -89,7 +89,7 @@ func TestSendRequest(t *testing.T) {
 	if err := formats.ValidateSendRequest(probe); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"", ".doan/ds/brand.html", "src/a.html", ".doan/canvases/a.txt", ".doan/canvases/nested/a.html", "../.doan/canvases/a.html", "/Users/me/repo/.doan/canvases/a.html"} {
+	for _, bad := range []string{"", ".doan/ds/brand.html", "src/a.html", ".doan/canvases/a.txt", ".doan/canvases/.nested/a.html", "../.doan/canvases/a.html", "/Users/me/repo/.doan/canvases/a.html"} {
 		if request, failure := sendRequest(root, bad, testHandoffKey, "Pass it on"); failure == nil || failure.Code != "usage_error" {
 			t.Errorf("accepted %q: %v", bad, request)
 		}

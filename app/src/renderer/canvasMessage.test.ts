@@ -279,6 +279,32 @@ describe("parseCanvasMessage: press", () => {
   });
 });
 
+// A request to open the board menu for the selection at `seq`; the items come from app state, never from the message.
+// A selection command that found nothing to change ends with the selection kept, so its seq is answered.
+describe("parseCanvasMessage: kept answers and the selection name", () => {
+  test("select and clear take the kept answer; select keeps the target's name", () => {
+    const target = { rect: { x: 0, y: 0, width: 1, height: 1 }, tag: "div", path: [], name: "div" };
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target, answer: "kept" })).toMatchObject({ answer: "kept", target: { name: "div" } });
+    expect(parseCanvasMessage({ type: "clear", href: "x", seq: 2, viewport: 1, answer: "kept" })).toEqual({ type: "clear", href: "x", seq: 2, viewport: 1, answer: "kept" });
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target: { ...target, name: "n".repeat(MAX_STRING + 1) } })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target: { ...target, name: 3 } })).toBeNull();
+  });
+});
+
+describe("parseCanvasMessage: context", () => {
+  test("keeps href, document, seq and viewport and drops anything else", () => {
+    expect(parseCanvasMessage({ type: "context", href: "x", document: "d", seq: 3, viewport: 150, items: ["Export"], x: 10 })).toEqual({ type: "context", href: "x", document: "d", seq: 3, viewport: 150 });
+  });
+
+  test("refuses a malformed one", () => {
+    const ok = { href: "x", document: "d" };
+    for (const bad of [{ ...ok, seq: -1, viewport: 1 }, { ...ok, seq: 1.5, viewport: 1 }, { ...ok, href: 1, seq: 1, viewport: 1 }, { ...ok, seq: 1, viewport: -1 }, { ...ok, href: "x".repeat(MAX_HREF + 1), seq: 1, viewport: 1 }, { ...ok, viewport: 1 },
+      { href: "x", seq: 1, viewport: 1 }, { ...ok, document: "", seq: 1, viewport: 1 }, { ...ok, document: "d".repeat(MAX_STRING + 1), seq: 1, viewport: 1 }]) {
+      expect(parseCanvasMessage({ type: "context", ...bad }), JSON.stringify(bad).slice(0, 60)).toBeNull();
+    }
+  });
+});
+
 describe("parseCanvasMessage: wheel", () => {
   test("accepts a well-formed wheel message", () => {
     expect(parseCanvasMessage(wheel())).toEqual({
@@ -348,6 +374,19 @@ describe("parseCanvasMessage: text-range", () => {
     expect(parseCanvasMessage(textRange({ dragging: true, text: undefined, extra: 1 }))).toEqual({ type: "text-range", document: "doc-1", epoch: 0, dragging: true, rects: [rect] });
     // An empty rect list is no range.
     expect(parseCanvasMessage(textRange({ rects: [], text: undefined }))).toEqual({ type: "text-range", document: "doc-1", epoch: 0, dragging: false, rects: [] });
+  });
+
+  test("keeps a dragging range's boundary box and rejects a malformed one", () => {
+    const bounds = { x: -5, y: 0, width: 400, height: 120 };
+    expect(parseCanvasMessage(textRange({ dragging: true, text: undefined, bounds }))).toEqual({ type: "text-range", document: "doc-1", epoch: 0, dragging: true, rects: [rect], bounds });
+    for (const bad of [null, "x", { ...bounds, width: -1 }, { ...bounds, x: Number.POSITIVE_INFINITY }]) {
+      expect(parseCanvasMessage(textRange({ dragging: true, text: undefined, bounds: bad }))).toBeNull();
+    }
+  });
+
+  test("keeps the range's press id and rejects a malformed one", () => {
+    expect(parseCanvasMessage(textRange({ press: 3 }))).toMatchObject({ press: 3 });
+    for (const press of [-1, 1.5, "3", null]) expect(parseCanvasMessage(textRange({ press }))).toBeNull();
   });
 
   test("keeps line breaks and tabs in the text as they are", () => {
@@ -453,6 +492,16 @@ describe("parseCanvasMessage: hover", () => {
   test("rejects a rect with a non-finite coordinate or a negative size, and a missing rect", () => {
     for (const bad of [{ ...rect, x: Number.NaN }, { ...rect, width: -1 }, { ...rect, height: Number.POSITIVE_INFINITY }, undefined, "r"]) {
       expect(parseCanvasMessage({ type: "hover", href: HREF, seq: 0, viewport: 150, rect: bad })).toBeNull();
+    }
+  });
+
+  // The hovered node is a listed frame itself: its place in the layout's frames and its (clipped) id, for its label.
+  test("keeps a frame identity and rejects a malformed one", () => {
+    const frame = { index: 3, id: "dup" };
+    expect(parseCanvasMessage({ type: "hover", href: HREF, seq: 0, viewport: 150, rect, frame: { ...frame, extra: 1 } })).toEqual({ type: "hover", href: HREF, seq: 0, viewport: 150, rect, frame });
+    expect(parseCanvasMessage({ type: "hover", href: HREF, seq: 0, viewport: 150, rect: null, frame: { index: 0, id: "" } })).toMatchObject({ frame: { index: 0, id: "" } });
+    for (const bad of [{ index: -1, id: "a" }, { index: 1.5, id: "a" }, { index: 1000, id: "a" }, { index: 1, id: 2 }, { index: 1, id: "x".repeat(201) }, "f", null]) {
+      expect(parseCanvasMessage({ type: "hover", href: HREF, seq: 0, viewport: 150, rect, frame: bad }), JSON.stringify(bad)).toBeNull();
     }
   });
 

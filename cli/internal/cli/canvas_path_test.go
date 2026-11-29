@@ -22,27 +22,35 @@ func TestCanvasPathPatternsMatchSchemas(t *testing.T) {
 		{5, handoffCanvasPath},
 		{6, workCanvasPath},
 		{8, handoffCanvasPath},
+		{10, workCanvasPath},
 	} {
 		t.Run(fmt.Sprintf("v%d", tt.version), func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", fmt.Sprintf("app-socket.v%d.schema.json", tt.version)))
 			if err != nil {
 				t.Fatal(err)
 			}
+			type pathRequest struct {
+				Properties struct {
+					Path struct {
+						Pattern string `json:"pattern"`
+					} `json:"path"`
+				} `json:"properties"`
+			}
 			var schema struct {
 				Defs struct {
-					Request struct {
-						Properties struct {
-							Path struct {
-								Pattern string `json:"pattern"`
-							} `json:"path"`
-						} `json:"properties"`
-					} `json:"request"`
+					Request pathRequest `json:"request"`
+					Start   pathRequest `json:"startRequest"`
 				} `json:"$defs"`
 			}
 			if err := json.Unmarshal(data, &schema); err != nil {
 				t.Fatal(err)
 			}
-			if got := schema.Defs.Request.Properties.Path.Pattern; got == "" || got != tt.pattern.String() {
+			// v10's request is a choice of ops; only start carries a path.
+			got := schema.Defs.Request.Properties.Path.Pattern
+			if got == "" {
+				got = schema.Defs.Start.Properties.Path.Pattern
+			}
+			if got == "" || got != tt.pattern.String() {
 				t.Fatalf("schema path pattern %q, CLI pattern %q", got, tt.pattern.String())
 			}
 			seen := 0

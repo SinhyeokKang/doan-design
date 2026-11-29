@@ -1,8 +1,6 @@
 import { expect, test, vi } from "vitest";
 import cases from "../../../schema/fixtures/open-link/cases.json";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { CANVAS_PATH, parseOpenLink, openLinkQueue, resolveOpenLink, resolveOpenTarget } from "./deepLinks";
+import { parseOpenLink, openLinkQueue, resolveOpenLink, resolveOpenTarget } from "./deepLinks";
 import { groupProjects } from "../renderer/homeCards";
 import type { FolderEntry } from "./view";
 
@@ -66,20 +64,24 @@ test("a link to a root being read again is still refused as unlisted, as before 
   expect(resolveOpenLink(url, [{ path: root, kind: "loading" }])).toEqual({ kind: "canvas-not-listed", project: "repo" });
 });
 
-// The app's one canvas path pattern (doan:// links and the v3 work request's second check) is the v3, v4 and v6
-// schema's: a change to either must change both.
-const schemaDir = join(__dirname, "../../../schema");
-for (const v of [3, 4, 6]) test(`the canvas path pattern is app-socket v${v}'s, and agrees with its path fixtures`, () => {
-  const schema = JSON.parse(readFileSync(join(schemaDir, `app-socket.v${v}.schema.json`), "utf8")) as { $defs: { request: { properties: { path: { pattern: string } } } } };
-  expect(CANVAS_PATH.source).toBe(new RegExp(schema.$defs.request.properties.path.pattern).source);
-  expect(CANVAS_PATH.flags).toBe("");
-  const fixtures = join(schemaDir, "fixtures", `app-socket-v${v}`, "request");
-  let seen = 0;
-  for (const kind of ["valid", "invalid"] as const) for (const name of readdirSync(join(fixtures, kind))) {
-    const path: unknown = Reflect.get(JSON.parse(readFileSync(join(fixtures, kind, name), "utf8")) as object, "path");
-    if (typeof path !== "string" || (kind === "invalid" && !name.startsWith("path-"))) continue;
-    expect(CANVAS_PATH.test(path), `${kind}/${name}`).toBe(kind === "valid");
-    seen++;
+// Links take a canvas in a subfolder like one at the top, by the listing rule (canvasKind), and keep their own refusals.
+test("a link to a canvas in a subfolder is read, at any depth", () => {
+  for (const canvas of [".doan/ds/inputs/bo-button.html", ".doan/canvases/web/checkout/cart.html", ".doan/ds/web/forms/inputs/select.html"]) {
+    const url = `doan://open?root=%2Frepo&canvas=${encodeURIComponent(canvas)}&frame=card`;
+    expect(parseOpenLink(url), canvas).toEqual({ root: "/repo", canvas, frame: "card" });
   }
-  expect(seen).toBeGreaterThan(5);
+});
+test("a link to a subfolder path the listing leaves out, or with a control character or backslash, is malformed", () => {
+  for (const canvas of [".doan/ds/.drafts/a.html", ".doan/ds/inputs/.a.html", ".doan/ds/inputs//a.html", ".doan/ds/inputs/a.HTML", ".doan/ds/inputs/../a.html",
+    ".doan/ds/inputs/a\\b.html", ".doan/ds/in\u0001puts/a.html", ".doan/ds/in\u007fputs/a.html"]) {
+    expect(parseOpenLink(`doan://open?root=%2Frepo&canvas=${encodeURIComponent(canvas)}`), JSON.stringify(canvas)).toBeNull();
+  }
+});
+test("a subfolder canvas opens only when the root lists it", () => {
+  const root = "/repo", canvas = ".doan/ds/inputs/bo-button.html", url = `doan://open?root=%2Frepo&canvas=${encodeURIComponent(canvas)}`;
+  expect(resolveOpenLink(url, [{ path: root, kind: "list", canvases: [{ path: canvas }] }])).toEqual({ kind: "navigate", root, canvas });
+  expect(resolveOpenLink(url, [{ path: root, kind: "list", canvases: [{ path: ".doan/ds/bo-button.html" }, { path: ".doan/ds/forms/bo-button.html" }] }]))
+    .toEqual({ kind: "canvas-not-listed", project: "repo" });
+  expect(resolveOpenTarget({ root, canvas: ".doan/ds/forms/bo-button.html" }, [{ path: root, kind: "list", canvases: [{ path: canvas }] }]))
+    .toEqual({ kind: "canvas-not-listed", project: "repo" });
 });

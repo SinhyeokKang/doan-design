@@ -35,6 +35,7 @@ export interface Workspace {
   openLog: string;
   handoffLog: string;
   prototypeLog: string;
+  sortLog: string;
   // Requests the fake app failed to answer (socket.ts fakeAppErrors); absent until one.
   appErrorLog: string;
   // Files the fake app wrote into `repo` with their content; absent until it writes one.
@@ -128,11 +129,11 @@ export async function prepareWorkspace(o: { scenario: LoadedScenario; agent: Age
     }
     // A worktree scenario stands for an instruction copied from the running app, so the app is up even without a
     // selection; `doan active` from the second worktree then gets project_not_open.
-    const app = o.scenario.selectionValue || o.scenario.worktree || o.scenario.onboardingValue || handoff || o.scenario.workOthers
+    const app = o.scenario.selectionValue || o.scenario.worktree || o.scenario.onboardingValue || handoff || o.scenario.workOthers || o.scenario.app
       ? await startFakeApp({ dir: join(base, "rt"), root: repo, cli: o.cli, selection: o.scenario.selectionValue ? { root: repo, ...o.scenario.selectionValue } : null, onboarding: o.scenario.onboardingValue, workOthers: o.scenario.workOthers, handoff })
       : null;
     return {
-      base, codexHome, repo, cwd, env, doanLog, seedCommit, gitDir, app, onboardingLog: join(base, "rt/onboarding.jsonl"), workLog: join(base, "rt/work.jsonl"), openLog: join(base, "rt/open.jsonl"), handoffLog: join(base, "rt/handoff.jsonl"), prototypeLog: join(base, "rt/prototype.jsonl"), appErrorLog: join(base, "rt/app-errors.jsonl"), appWrites: join(base, "rt", APP_WRITES), canvasLog,
+      base, codexHome, repo, cwd, env, doanLog, seedCommit, gitDir, app, onboardingLog: join(base, "rt/onboarding.jsonl"), workLog: join(base, "rt/work.jsonl"), openLog: join(base, "rt/open.jsonl"), handoffLog: join(base, "rt/handoff.jsonl"), prototypeLog: join(base, "rt/prototype.jsonl"), sortLog: join(base, "rt/sort.jsonl"), appErrorLog: join(base, "rt/app-errors.jsonl"), appWrites: join(base, "rt", APP_WRITES), canvasLog,
       stopCanvasWatch: () => watch.stop(),
       // Each removal runs even when an earlier step throws: the Codex home links the user's sign-in.
       async dispose() {
@@ -155,7 +156,7 @@ export async function prepareWorkspace(o: { scenario: LoadedScenario; agent: Age
 
 // dispose deletes rt/, and the log is what onboarding checks were scored on.
 // It holds no token (eval/lib/socket.ts strips it).
-export function keepOnboardingLog(ws: Pick<Workspace, "onboardingLog"> & Partial<Pick<Workspace, "doanLog" | "workLog" | "openLog" | "handoffLog" | "prototypeLog" | "canvasLog" | "appErrorLog">>, dir: string): void {
+export function keepOnboardingLog(ws: Pick<Workspace, "onboardingLog"> & Partial<Pick<Workspace, "doanLog" | "workLog" | "openLog" | "handoffLog" | "prototypeLog" | "sortLog" | "canvasLog" | "appErrorLog">>, dir: string): void {
   const keep = (path: string | undefined, name: string) => {
     if (path && existsSync(path)) writeFileSync(join(dir, name), readArtifact(path, LOG_BYTES), { mode: 0o600 });
   };
@@ -164,6 +165,7 @@ export function keepOnboardingLog(ws: Pick<Workspace, "onboardingLog"> & Partial
   keep(ws.workLog, "work.jsonl");
   keep(ws.openLog, "open.jsonl");
   keep(ws.prototypeLog, "prototype.jsonl");
+  keep(ws.sortLog, "sort.jsonl");
   keep(ws.handoffLog, "handoff.jsonl");
   keep(ws.canvasLog, "canvas-names.jsonl");
   keep(ws.appErrorLog, "app-errors.jsonl");

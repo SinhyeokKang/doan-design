@@ -1,0 +1,1 @@
+Sorted .doan/canvases by name in Doan's sidebar.

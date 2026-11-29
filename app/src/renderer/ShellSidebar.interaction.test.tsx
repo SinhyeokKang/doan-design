@@ -47,7 +47,7 @@ function projectItems(rendered: Record<string, unknown>[]) {
 function fixture(loaded: string | null = "/a", expanded = true) {
   const row = { path: ".doan/canvases/a.html", url: "u" };
   const entries: FolderEntry[] = ["/a", "/b"].map(path => ({ path, kind: "list", servedRev: 0, canvases: [row] }));
-  const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded } }, loaded, canvas: row.path, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU };
+  const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded } }, loaded, canvas: row.path, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), setFolders: vi.fn(), sort: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU };
   const rendered = elements(ShellSidebar(props));
   const project = rendered.find(item => item["data-key"] === "common")!;
   const menuItems = projectItems(rendered);
@@ -172,7 +172,7 @@ function keyboardFixture() {
   const rendered = elements(ShellSidebar({ ...props, cards, projects: {}, loaded: null }));
   const rows = rendered.filter(item => item.role === "treeitem");
   let active = "Beta";
-  const nodes = rows.map(row => ({ dataset: { key: row["data-key"] }, focus: () => { active = row["aria-label"] as string; } }));
+  const nodes = rows.map(row => ({ dataset: { key: row["data-key"] }, focus: () => { active = row["aria-label"] as string; }, scrollIntoView: () => {} }));
   const host = rendered.find(item => item["aria-label"] === "Projects")!.ref as { current: unknown };
   host.current = { querySelectorAll: () => nodes };
   return {
@@ -234,7 +234,7 @@ it("uses natural filename order as the tie-break for rows without an mtime, for 
   const rendered = elements(ShellSidebar(props));
   const rows = rendered.filter(item => item["aria-level"] === 3);
   expect(rows.map(item => item["aria-label"])).toEqual(["foo", "foo-bar", "page2", "page10", "Zeta"]);
-  const targets = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn() }));
+  const targets = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn(), scrollIntoView: () => {} }));
   const host = hooks.refs.find(ref => ref.current === null)!;
   host.current = { querySelectorAll: () => targets };
   key(rows[0]!, "ArrowDown");
@@ -253,7 +253,7 @@ it("keeps the focused row on the same canvas when an mtime change reorders the l
       const rendered = elements(ShellSidebar(props));
       const rows = rendered.filter(item => item["aria-level"] === 3);
       const host = rendered.find(item => item["aria-label"] === "Projects")!.ref as { current: unknown };
-      const nodes = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn() }));
+      const nodes = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn(), scrollIntoView: () => {} }));
       host.current = { querySelectorAll: () => nodes };
       return { rows, nodes };
     };
@@ -300,12 +300,13 @@ function groupsFixture(closed?: { ds?: false; canvases?: false }, canvases = ["d
   const rows = rendered.filter(item => item.role === "treeitem");
   const label = (item: Record<string, unknown>) => item["aria-label"] as string;
   let active = "";
-  const targets = rows.map(row => ({ dataset: { key: row["data-key"] }, focus: () => { active = label(row); } }));
+  const moves: { name: string; focus: unknown; scroll: unknown }[] = [];
+  const targets = rows.map(row => ({ dataset: { key: row["data-key"] }, focus: (options?: unknown) => { active = label(row); moves.push({ name: label(row), focus: options, scroll: undefined }); }, scrollIntoView: (options?: unknown) => { moves.at(-1)!.scroll = options; } }));
   const host = hooks.refs.find(ref => ref.current === null)!;
   host.current = { querySelectorAll: () => targets };
   const row = (name: string) => rows.find(item => label(item) === name)!;
   return {
-    props, rows, row, active: () => active,
+    props, rows, row, active: () => active, moves,
     press(name: string, value: string, modifiers: Record<string, boolean> = {}) {
       const target = {}, event = { key: value, target, currentTarget: target, preventDefault: vi.fn(), metaKey: false, ctrlKey: false, altKey: false, ...modifiers };
       (row(name).onKeyDown as (event: unknown) => void)(event);
@@ -422,7 +423,7 @@ it("a project row's canvas notice or terminal spinner does not change its click 
   const notice = { kind: "canvas" as const, label: "a is new" };
   const terminal = { kind: "working" as const, label: "Codex is working in a terminal", source: "terminal" as const };
   for (const slot of [notice, terminal]) {
-    const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: false } }, loaded: null, canvas: undefined, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU,
+    const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: false } }, loaded: null, canvas: undefined, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), setFolders: vi.fn(), sort: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU,
       slots: new Map<string, SidebarSlot>([["/b\n.doan/canvases/a.html", slot]]) };
     hooks.cursor = 0;
     const rendered = elements(ShellSidebar(props));
@@ -448,7 +449,8 @@ function canvasMenuFixture(menu: Partial<CanvasMenu> = {}, extra: Record<string,
   render();
   const canvasRow = () => rendered.find(item => item["data-key"] === CANVAS_KEY)!;
   const button = () => rendered.find(item => item["aria-label"] === "a menu")!;
-  const canvasRoot = () => rendered.filter(item => typeof item.onOpenChange === "function")[1]!;
+  // Group heads have menus too, so the canvas row's is found by its button's name.
+  const canvasRoot = () => rendered.filter(item => typeof item.onOpenChange === "function").find(item => elements(item.children as ReactNode).some(child => child["aria-label"] === "a menu"))!;
   const items = () => rendered.filter(item => typeof item.onSelect === "function").slice(-2);
   const open = () => { (canvasRoot().onOpenChange as (open: boolean) => void)(true); render(); };
   return { props: all, canvasMenu, render, canvasRow, button, canvasRoot, items, open, rendered: () => rendered };
@@ -559,8 +561,8 @@ it("on close, focus returns to the button unless a dialog the menu opened or ano
     const tree = canvasMenuFixture();
     tree.open();
     (tree.canvasRow().ref as (node: unknown) => void)({ contains: () => false });
-    const content = tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu"))!;
-    expect(content.className).toBe("menu doan-floating doan-menu shell-canvas-menu shell-side-menu");
+    const content = tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu") && !String(item.className).includes("sort-menu"))!;
+    expect(content.className).toBe("menu doan-floating doan-menu context-menu shell-canvas-menu shell-side-menu");
     const inMenu = Object.assign(new (globalThis.HTMLElement as unknown as new () => object)(), { closest: (selector: string) => selector.includes(".shell-canvas-menu") ? {} : null });
     const close = (dialog: boolean) => {
       vi.stubGlobal("document", { activeElement: inMenu, body: {}, querySelector: () => dialog ? {} : null });
@@ -586,7 +588,8 @@ describe("Add to message", () => {
     const addItem = () => tree.rendered().find(item => typeof item.onSelect === "function" && text(item).includes("Add to message"))!;
     // The open menu's state; a new object asks for a render with the menu still open.
     const menuState = () => hooks.states.find(state => (state as { kind?: string } | null)?.kind === "canvas");
-    const content = () => tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu"))!;
+    // Group heads' Sort by menus share the canvas menu's surface class.
+    const content = () => tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu") && !String(item.className).includes("sort-menu"))!;
     // Focus sits in the menu when it closes, with no dialog open.
     const close = () => {
       const inMenu = Object.assign(new (globalThis.HTMLElement as unknown as new () => object)(), { closest: (selector: string) => selector.includes(".shell-canvas-menu") ? {} : null });
@@ -836,11 +839,49 @@ describe("the viewed canvas's conversation list", () => {
   }
   const tree = (props: ReturnType<typeof conversations>, canvas = CHECKOUT) => groupsFixture(undefined, ["canvases/checkout", "canvases/pricing"], { canvas, conversations: props });
 
+  it("the Home row and conversation rows take no right-click, so nothing opens and the native default stays", () => {
+    const t = tree(conversations());
+    hooks.cursor = 0;
+    const home = elements(ShellSidebar({ ...t.props, canvas: CHECKOUT, conversations: conversations(), goHome: vi.fn() } as never)).find(item => item.className === "shell-home-row row")!;
+    expect(home.onContextMenu).toBeUndefined();
+    expect(t.row("Title c1").onContextMenu).toBeUndefined();
+    // The rows that have a menu button take it.
+    for (const name of ["demo", "Design system", "Canvases", "checkout"]) expect(typeof t.row(name).onContextMenu, name).toBe("function");
+  });
+
+  it("a right-click from a menu portalled out of a row, such as its worktree menu, does not open the row's menu", () => {
+    class FakeNode { constructor(readonly inside: boolean) {} }
+    vi.stubGlobal("Node", FakeNode);
+    try {
+      const { props } = fixture();
+      const render = () => { hooks.cursor = 0; return elements(ShellSidebar(props)); };
+      const projectRoot = () => render().find(item => typeof item.onOpenChange === "function")!;
+      const project = () => render().find(item => item["data-key"] === "common")!;
+      const click = (inside: boolean) => {
+        const target = new FakeNode(inside), event = { target, currentTarget: { contains: (node: FakeNode) => node.inside }, clientX: 40, clientY: 20, preventDefault: vi.fn() };
+        (project().onContextMenu as (event: unknown) => void)(event);
+        return event.preventDefault;
+      };
+      expect(click(false)).not.toHaveBeenCalled();
+      expect(projectRoot().open).toBe(false);
+      expect(click(true)).toHaveBeenCalledOnce();
+      expect(projectRoot().open).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("puts the conversation rows after their canvas row in the keyboard order", () => {
     const t = tree(conversations());
     expect(t.rows.map(row => [row["aria-label"], row["aria-level"]])).toEqual([["demo", 1], ["Design system", 2], ["Canvases", 2], ["checkout", 3], ["Title c1", 4], ["Title c2", 4], ["Title c3", 4], ["pricing", 3]]);
     t.press("checkout", "ArrowDown"); expect(t.active()).toBe("Title c1");
     t.press("Title c3", "ArrowDown"); expect(t.active()).toBe("pricing");
+  });
+
+  it("under a canvas inside a folder, the conversation rows sit one level below it, indented from its depth", () => {
+    const props = conversations({ list: () => [conversation("c1", 1, { canvas: { path: ".doan/canvases/shop/checkout.html" } }), conversation("c2", 5, { canvas: { path: ".doan/canvases/shop/checkout.html" } })] as never });
+    const t = groupsFixture(undefined, ["canvases/shop/checkout"], { canvas: ".doan/canvases/shop/checkout.html", conversations: props, projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: true, folders: [".doan/canvases/shop"] } } });
+    expect(t.rows.map(row => [row["aria-label"], row["aria-level"]])).toEqual([["demo", 1], ["Design system", 2], ["Canvases", 2], ["shop", 3], ["checkout", 4], ["Title c1", 5], ["Title c2", 5]]);
+    expect(t.row("Title c1").style).toEqual({ "--sidebar-depth": 2 });
+    t.press("checkout", "ArrowLeft"); expect(props.fold).toHaveBeenCalledWith(true);
   });
 
   it("on the canvas row → goes to the first conversation and ← folds; folded, → unfolds and ← goes to the group head", () => {
@@ -1243,7 +1284,7 @@ describe("dragging a canvas row", () => {
     const drag = canvasDragOf({ types: [CANVAS_DRAG_TYPE] } as unknown as DataTransfer);
     expect(drag).toMatchObject({ root: "/a", path: ROW.path, id: "checkout" });
     const composer = { root: "/a", canTake: () => null };
-    expect(drag !== null && drag !== "foreign" && drag.judge(composer)).toBe("judged");
+    expect(drag !== null && drag !== "foreign" && "judge" in drag && drag.judge(composer)).toBe("judged");
     expect(chipDrag.judge).toHaveBeenCalledWith("/a", ROW, composer);
     expect(props.open).not.toHaveBeenCalled();
     (row("checkout").onDragEnd as () => void)();
@@ -1265,7 +1306,7 @@ describe("dragging a canvas row", () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1000);
     try {
       const { props, rows, row } = dragFixture();
-      const nodes = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn() }));
+      const nodes = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn(), scrollIntoView: () => {} }));
       const host = hooks.refs.find(ref => ref.current === null)!;
       host.current = { querySelectorAll: () => nodes };
       dragStart(row("checkout"));
@@ -1281,3 +1322,80 @@ describe("dragging a canvas row", () => {
     } finally { now.mockRestore(); }
   });
 });
+
+// Folders (canvas-folders): folder rows join the keyboard order and follow the APG tree; Option reaches every folder below.
+describe("folder rows", () => {
+  const CANVASES = ["ds/inputs/button", "ds/inputs/deep/date", "ds/entity", "canvases/checkout"];
+  function folders(open: string[] = [], extra: Record<string, unknown> = {}) {
+    const setFolders = vi.fn();
+    const tree = groupsFixture(undefined, CANVASES, { projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: true, ...(open.length ? { folders: open } : {}) } }, setFolders, ...extra });
+    return { ...tree, setFolders };
+  }
+  it("lists a closed folder in the keyboard order without its rows, and an open one with them, each at its level", () => {
+    // No mtime in this fixture, so folders and canvases mix in name order.
+    expect(folders().rows.map(row => [row["aria-label"], row["aria-level"], row["aria-expanded"]])).toEqual([["demo", 1, true], ["Design system", 2, true], ["entity", 3, undefined], ["inputs", 3, false], ["Canvases", 2, true], ["checkout", 3, undefined]]);
+    expect(folders([".doan/ds/inputs"]).rows.map(row => [row["aria-label"], row["aria-level"]])).toEqual([["demo", 1], ["Design system", 2], ["entity", 3], ["inputs", 3], ["button", 4], ["deep", 4], ["Canvases", 2], ["checkout", 3]]);
+  });
+  it("→ opens a closed folder, then moves to its first row; ← closes an open folder, then moves to its parent", () => {
+    const closed = folders();
+    closed.press("inputs", "ArrowRight");
+    expect(closed.setFolders).toHaveBeenCalledWith("common", [".doan/ds/inputs"], true);
+    closed.press("inputs", "ArrowLeft"); expect(closed.active()).toBe("Design system");
+    const open = folders([".doan/ds/inputs"]);
+    open.press("inputs", "ArrowRight"); expect(open.active()).toBe("button");
+    open.press("inputs", "ArrowLeft");
+    expect(open.setFolders).toHaveBeenCalledWith("common", [".doan/ds/inputs"], false);
+    // A nested closed folder and a canvas in a folder go to their folder row.
+    open.press("deep", "ArrowLeft"); expect(open.active()).toBe("inputs");
+    open.press("button", "ArrowLeft"); expect(open.active()).toBe("inputs");
+    expect(open.setFolders).toHaveBeenCalledOnce();
+  });
+  it("Option+→ and Option+← open or close the folder and every folder below it, leaving focus on the folder row", () => {
+    const tree = folders();
+    tree.press("entity", "ArrowDown"); expect(tree.active()).toBe("inputs");
+    tree.press("inputs", "ArrowRight", { altKey: true });
+    expect(tree.setFolders).toHaveBeenLastCalledWith("common", [".doan/ds/inputs", ".doan/ds/inputs/deep"], true);
+    tree.press("inputs", "ArrowLeft", { altKey: true });
+    expect(tree.setFolders).toHaveBeenLastCalledWith("common", [".doan/ds/inputs", ".doan/ds/inputs/deep"], false);
+    expect(tree.active()).toBe("inputs");
+  });
+  it("a click, Enter or Space opens or closes the folder alone; an Option-click opens or closes every folder below it too", () => {
+    const tree = folders([".doan/ds/inputs"]);
+    (tree.row("inputs").onClick as (event: unknown) => void)({ altKey: false });
+    tree.press("inputs", "Enter");
+    tree.press("deep", " ");
+    (tree.row("inputs").onClick as (event: unknown) => void)({ altKey: true });
+    expect(tree.setFolders.mock.calls).toEqual([["common", [".doan/ds/inputs"], false], ["common", [".doan/ds/inputs"], false], ["common", [".doan/ds/inputs/deep"], true], ["common", [".doan/ds/inputs", ".doan/ds/inputs/deep"], false]]);
+    expect(tree.props.open).not.toHaveBeenCalled();
+  });
+  it("the folder row's chevron opens or closes it without the row's own press, Option included", () => {
+    const tree = folders();
+    const chevron = elements(tree.row("inputs").children as ReactNode).find(item => item.className === "shell-disclosure")!;
+    expect(chevron["aria-label"]).toBe("Expand inputs");
+    const event = { stopPropagation: vi.fn(), altKey: true };
+    (chevron.onClick as (event: unknown) => void)(event);
+    expect(event.stopPropagation).toHaveBeenCalled();
+    expect(tree.setFolders).toHaveBeenCalledWith("common", [".doan/ds/inputs", ".doan/ds/inputs/deep"], true);
+  });
+  it("still opens and closes folders while the page is locked, showing their rows unavailable", () => {
+    const tree = folders([], { locked: true });
+    expect(tree.row("inputs")["aria-disabled"]).toBe(true);
+    (tree.row("inputs").onClick as (event: unknown) => void)({});
+    tree.press("inputs", "ArrowRight");
+    expect(tree.setFolders.mock.calls).toEqual([["common", [".doan/ds/inputs"], true], ["common", [".doan/ds/inputs"], true]]);
+  });
+  it("matches folder rows by their name in typeahead", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      const tree = folders();
+      tree.press("demo", "i"); expect(tree.active()).toBe("inputs");
+    } finally { now.mockRestore(); }
+  });
+  it("scrolls a row moved to by the keyboard into view only as far as needed, after focusing it without the browser's scroll", () => {
+    const tree = folders([".doan/ds/inputs"]);
+    tree.press("demo", "End");
+    tree.press("checkout", "ArrowUp");
+    expect(tree.moves.slice(-2)).toEqual([{ name: "checkout", focus: { preventScroll: true }, scroll: { block: "nearest" } }, { name: "Canvases", focus: { preventScroll: true }, scroll: { block: "nearest" } }]);
+  });
+});
+

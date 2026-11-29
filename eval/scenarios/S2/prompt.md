@@ -1,0 +1,1 @@
+In this repository, change the text field's label from "Email" to "Work email" and its placeholder to "name@company.com". Keep the ids and the rest of the design unchanged, and make it ready for review.

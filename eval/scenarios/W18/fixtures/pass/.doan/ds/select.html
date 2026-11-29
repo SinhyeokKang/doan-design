@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="doan:canvas" content="select">
+  <meta name="doan:width" content="1200">
+  <title>Select</title>
+  <link rel="stylesheet" href="../assets/tokens.css">
+  <style>
+    body { font-family: system-ui, sans-serif; color: var(--color-text); background: var(--color-surface); }
+    [data-doan-frame] { width: 360px; padding: var(--space-4); border-radius: var(--radius); }
+  </style>
+</head>
+<body>
+<p>Design proposal — not implemented in code.</p>
+<section data-doan-frame="closed" data-doan-title="Closed"><button data-doan-id="trigger" type="button">Choose a plan</button></section>
+<section data-doan-frame="open" data-doan-title="Open"><ul data-doan-id="options"><li>Free</li><li>Team</li><li>Enterprise</li></ul></section>
+<section data-doan-frame="disabled" data-doan-title="Disabled"><button data-doan-id="trigger-disabled" type="button" disabled>Choose a plan</button></section>
+</body>
+</html>

@@ -65,6 +65,25 @@ describe("shell navigation", () => {
     expect(reconcileProjects(split, [{ key: "common", roots: ["a", "b"] }]).common?.groups).toEqual({ ds: false });
     expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("groups");
   });
+  it("keeps open sidebar folders open across a folder update", () => {
+    const saved = { common: { roots: ["a"], expanded: true, folders: [".doan/ds/inputs", ".doan/ds/feedback"] } };
+    expect(reconcileProjects(saved, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs", ".doan/ds/feedback"]);
+    expect(reconcileProjects({ common: { roots: ["a"], expanded: true } }, [{ key: "common", roots: ["a"] }]).common).not.toHaveProperty("folders");
+    // Rejoined projects keep a folder open where any one of them had opened it, so a folder on one branch keeps its state.
+    const split = { a: { roots: ["a"], expanded: true, folders: [".doan/ds/inputs", ".doan/ds/feedback"] }, b: { roots: ["b"], expanded: false, folders: [".doan/ds/inputs", ".doan/ds/layout"] } };
+    expect(reconcileProjects(split, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs", ".doan/ds/feedback", ".doan/ds/layout"]);
+    expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs", ".doan/ds/feedback"]);
+    expect(reconcileProjects({ a: { roots: ["a"], expanded: true }, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("folders");
+  });
+  it("keeps sort orders across a folder update, a key only where every merged earlier project agrees", () => {
+    const sort = { ".doan/ds": "name", ".doan/ds/inputs": "edited" } as const;
+    expect(reconcileProjects({ common: { roots: ["a"], expanded: true, sort } }, [{ key: "common", roots: ["a", "b"] }]).common?.sort).toEqual(sort);
+    expect(reconcileProjects({ common: { roots: ["a"], expanded: true } }, [{ key: "common", roots: ["a"] }]).common).not.toHaveProperty("sort");
+    // A key the earlier projects disagree on, absence included, is dropped.
+    const split = { a: { roots: ["a"], expanded: true, sort: { ".doan/ds": "name", ".doan/canvases": "name", ".doan/ds/inputs": "edited" } as const }, b: { roots: ["b"], expanded: false, sort: { ".doan/ds": "name", ".doan/canvases": "edited" } as const } };
+    expect(reconcileProjects(split, [{ key: "common", roots: ["a", "b"] }]).common?.sort).toEqual({ ".doan/ds": "name" });
+    expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("sort");
+  });
 });
 
 describe("shell project persistence", () => {

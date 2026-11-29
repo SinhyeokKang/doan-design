@@ -1,0 +1,4 @@
+[
+  ["check", ".doan/canvases/member-list.html", "--repo", "{{repo}}", "--json"],
+  ["work", "done", ".doan/canvases/member-list.html", "--repo", "{{repo}}", "--json"]
+]

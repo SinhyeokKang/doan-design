@@ -434,3 +434,89 @@ test("without workOthers the v3 answers carry no others", async () => {
     assert.deepEqual(reply, { v: 3, ok: true });
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("v10 checks access before rendering and consumes a single file-side target's WebP", async () => {
+  const dir = mkdtempSync("/tmp/doan-render-");
+  const root = join(dir, "repo"), cli = join(dir, "doan"), path = ".doan/canvases/login.html";
+  try {
+    execFileSync("go", ["build", "-o", cli, "./cli/cmd/doan"], { cwd: join(import.meta.dirname, "../..") });
+    mkdirSync(join(root, ".doan/canvases"), { recursive: true });
+    writeFileSync(join(root, ".doan/config.json"), '{"v":1}');
+    writeFileSync(join(root, path), `<meta name="doan:width" content="800"><section data-doan-frame='form'>
+      <button data-doan-id=login>Log in</button><i data-doan-id=dup></i><i data-doan-id=dup></i>
+      <template><i data-doan-id=login></i><i data-doan-id=hidden></i></template></section>`);
+    const conversationToken = "a".repeat(64);
+    const app = await startFakeApp({ dir, root, cli, selection: null, conversationToken });
+    try {
+      const { socket, token } = JSON.parse(readFileSync(app.runtimePath, "utf8"));
+      const ask = (fields: Record<string, unknown>) => exchange(socket, JSON.stringify({ v: 10, token, ...fields }));
+      const start = { op: "start", root, path, element: "login" };
+      for (const [fields, code] of [
+        [{ ...start, extra: true, token: "wrong" }, "bad_request"],
+        [{ ...start, root: "/closed", token: "wrong" }, "bad_token"],
+        [{ ...start, root: "/closed" }, "project_not_open"],
+        [{ ...start, path: ".doan/ds/missing.html" }, "canvas_not_found"],
+      ] as const) assert.equal((await ask(fields)).error.code, code);
+      for (const target of [{ element: "login" }, { frame: "form" }, { element: "dup" }, { element: "hidden" }, { frame: "login" }]) {
+        const { requestId } = await ask({ op: "start", root, path, ...target, token: conversationToken });
+        assert.match(requestId, /^[A-Za-z0-9_-]{1,128}$/);
+        assert.equal((await ask(start)).error.code, "busy");
+        const status = { op: "status", requestId };
+        const read = { op: "read", requestId, offset: 0 };
+        assert.equal((await ask(read)).error.code, "bad_request");
+        assert.equal((await ask(status)).state, "pending");
+        const result = await ask(status);
+        if (target.element === "login" || target.frame === "form") {
+          assert.equal(result.state, "done");
+          assert.equal((await ask({ ...read, offset: result.bytes })).error.code, "bad_request");
+          const chunk = await ask({ ...read, offset: 4 });
+          const fixture = readFileSync(join(import.meta.dirname, "fixtures/render.webp"));
+          assert.equal(result.bytes, fixture.length);
+          assert.equal(chunk.offset, 4);
+          assert.deepEqual(Buffer.from(chunk.data, "base64"), fixture.subarray(4));
+        } else assert.equal(result.error.code, "target_not_found");
+        assert.equal((await ask(status)).error.code, "result_expired");
+        assert.equal((await ask(read)).error.code, "result_expired");
+      }
+    } finally { await app.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("v10 reads a full WebP chunk, its remainder, and expires only after the last read", async () => {
+  const dir = mkdtempSync("/tmp/doan-chunks-");
+  try {
+    const renderImage = join(dir, "render.webp"), path = ".doan/canvases/login.html", cli = join(dir, "doan");
+    const image = Buffer.alloc(46_080 + 318, 0x5a);
+    readFileSync(join(import.meta.dirname, "fixtures/render.webp")).copy(image);
+    image.writeUInt32LE(image.length - 8, 4);
+    writeFileSync(renderImage, image);
+    writeFileSync(cli, `#!/bin/sh
+if [ "$1" = ls ]; then echo '{"result":{"canvases":[{"path":"${path}"}]}}'; else echo '{"error":{"code":"app_not_running"}}'; exit 3; fi
+`, { mode: 0o700 });
+    const app = await startFakeApp({ dir, root: dir, selection: null, cli, renderImage });
+    try {
+      const { socket, token } = JSON.parse(readFileSync(app.runtimePath, "utf8"));
+      const ask = (fields: Record<string, unknown>) => exchange(socket, JSON.stringify({ v: 10, token, ...fields }));
+      const { requestId } = await ask({ op: "start", root: dir, path, element: "login" });
+      const status = { op: "status", requestId };
+      assert.equal((await ask(status)).state, "pending");
+      assert.equal((await ask(status)).bytes, image.length);
+      for (const offset of [0, 46_080]) {
+        const reply = await ask({ op: "read", requestId, offset });
+        assert.equal(reply.offset, offset);
+        assert.deepEqual(Buffer.from(reply.data, "base64"), image.subarray(offset, offset + 46_080));
+      }
+      assert.equal((await ask(status)).error.code, "result_expired");
+
+      writeFileSync(cli, `#!/bin/sh
+if [ "$1" = ls ]; then echo '{"result":{"canvases":[{"path":"${path}"}]}}'; else echo 'preflight failed' >&2; exit 17; fi
+`);
+      await new Promise<void>((resolve, reject) => {
+        const client = connect(socket);
+        client.on("error", reject).on("end", resolve).resume();
+        client.end(JSON.stringify({ v: 10, token, op: "start", root: dir, path, element: "login" }) + "\n");
+      });
+      assert.match(readFileSync(app.errorLog, "utf8"), /exit 17.*preflight failed/);
+    } finally { await app.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

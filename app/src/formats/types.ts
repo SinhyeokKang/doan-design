@@ -191,3 +191,31 @@ export type RemoveResponse = { v: 7; ok: true; removed: true; project: string; r
 export type SendRequest = { v: 8; token: string; root: string; handoff: string; path: string; text: string };
 export type SendErrorCode = HandoffErrorCode;
 export type SendResponse = { v: 8; ok: true; requested: true } | { v: 8; ok: false; error: { code: SendErrorCode; message: string } };
+
+export type SortOrder = "name" | "edited";
+export type SortRequest = { v: 9; token: string; root: string; path: string; order?: SortOrder };
+export type SortErrorCode = "bad_request" | "bad_token" | "project_not_open" | "not_ready" | "busy" | "folder_not_found";
+export type SortResponse = { v: 9; ok: true; order: SortOrder; own: boolean } | { v: 9; ok: false; error: { code: SortErrorCode; message: string } };
+
+type RenderTarget = { frame: string; element?: never } | { element: string; frame?: never };
+export type RenderStartRequest = { v: 10; token: string; op: "start"; root: string; path: string } & RenderTarget;
+export type RenderStatusRequest = { v: 10; token: string; op: "status"; requestId: string };
+export type RenderReadRequest = { v: 10; token: string; op: "read"; requestId: string; offset: number };
+export type RenderRequest = RenderStartRequest | RenderStatusRequest | RenderReadRequest;
+export type RenderErrorCode =
+  | "bad_request"
+  | "bad_token"
+  | "project_not_open"
+  | "busy"
+  | "canvas_not_found"
+  | "target_not_found"
+  | "target_empty"
+  | "target_too_large"
+  | "render_failed"
+  | "result_expired";
+export type RenderResponse =
+  | { v: 10; ok: true; requestId: string }
+  | { v: 10; ok: true; state: "pending" }
+  | { v: 10; ok: true; state: "done"; bytes: number }
+  | { v: 10; ok: true; offset: number; data: string }
+  | { v: 10; ok: false; error: { code: RenderErrorCode; message: string } };
