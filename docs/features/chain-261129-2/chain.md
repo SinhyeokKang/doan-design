@@ -34,6 +34,7 @@
 
 - lead는 각 링크의 PR을 리뷰와 gate 통과 뒤 링크 순서대로 develop에 머지하고, 다음 링크의 시작 조건이 차면 사용자에게 다시 묻지 않고 시작한다.
 - 컨덕터 runtime은 Claude Code다(lead와 같은 계열).
+- 사용자에게 묻지 않고 진행한다(사용자: "체인 자체는 웬만하면 나한테 질문 없이 진행해"). lead와 컨덕터는 feature 문서, PRODUCT, ARCHITECTURE를 따라 스스로 정하고, 판단한 내용은 PR 본문에 적는다. 실제 사용자 상태를 건드리는 단계나, 정해진 제품 규칙을 바꿔야 하는데 기본값이 없는 경우만 묻는다.
 - 모델 계열 넘기(사용자 허락, 범위: 세 링크 모두): 컨덕터는 워커와 리뷰 워커에 Codex 모델을 쓸 수 있다(effort 상한 `high`, `/orchestrate` §0). 컨덕터는 링크 시작과 배치를 나눌 때 Codex의 남은 사용량을 확인하고, 각 링크의 `orch.md`에 실제로 쓴 범위를 적는다.
 
 ## 진행 규칙
@@ -50,7 +51,7 @@
 
 | 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
 |---|---|---|---|---|
-| canvas-folders | — | — | — | 대기 |
+| canvas-folders | Claude `term_93b1a22e` · `canvas-folders-orch` | 2026-11-29, `origin/develop` 76e1441a5 | — | 진행 중 |
 | canvas-sort | — | — | — | 대기 |
 | board-context-menu | — | — | — | 대기 |
 
@@ -59,3 +60,4 @@
 - 2026-11-29 lead: chain 파일을 미리 썼다. 사용자가 "체인 문서만 미리 써놓자. Codex 허가"라고 해서, 세 링크 모두 Codex 워커 사용을 허락으로 적었다. 시작은 사용자가 지시할 때다.
 - 2026-11-29 lead: 사용자가 `/agent-eval` 범위를 정했다("링크 1, 2는 agent eval 필요한 것만. 3에서 전체 한바퀴"). '시작 점검'에 적었다.
 - 2026-11-29 lead: chain-261129-1의 링크 2(canvas-text-edge-pan)가 PR #443으로 머지됐다(3aea09326). 링크 3(board-context-menu)의 이 체인 밖 시작 조건이 찼다. 그 PR은 `CanvasController.ts`의 텍스트 드래그 경로와 캔버스 메시지(`text-area`, `text-edge`, `bounds`, `text-release`의 `press`)를 바꿨으므로, 링크 3 브리프에 그 PR 본문을 가리킨다. board-context-menu T1 PoC는 미리 끝났다(86fc34807).
+- 2026-11-29 lead: 사용자가 체인 진행을 지시했다(시작 승인). 시작 점검에 남은 결정은 없다. 사용자가 "체인 자체는 웬만하면 나한테 질문 없이 진행해"라고 해서 `상시 권한`에 적었다. 링크 1(canvas-folders) 컨덕터를 `canvas-folders-orch`에서 `feat/canvas-folders`로 시작했다.
