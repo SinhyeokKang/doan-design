@@ -11,6 +11,8 @@
 - 열린 결정 없음: chain '시작 점검'대로 문서에 '확인 필요' 항목이 없다. 일상 판단은 컨덕터가 내린다.
 - 컨덕터 판단 — frame 끌기의 받기 판정은 순수 함수로 `frameLabels.ts`에 두고(B1), `canvasChipDrag.ts`의 `CanvasDrag` 확장과 연결은 B2가 맡는다. 근거: design '순수 함수'와 '영향 범위'의 파일 분담, 병렬 배치의 파일 겹침을 피한다.
 - 컨덕터 판단 — 새 토큰은 필요 없다. `--size-icon-2xs`(10 px)와 `--type-caption-sm-size`(11 px)가 이미 `tokens.css`에 있다. viewer `shell.css`는 토큰 값을 복사해 쓰므로 B3가 필요한 줄을 복사한다.
+- 컨덕터 판단 — B1 리뷰와 B3 리뷰가 함께 지적한 '56 px에서 네 자리 번호와 Play가 말줄임에 잘림'은 spec('말줄임은 이름 쪽에서 하고 번호는 남긴다')을 어긴다. `frameLabels.ts`에 번호·이름 조각 함수를 더하고(`labelText`는 그 합) 이름에만 말줄임을 건다. B1이 끝나 `frameLabels.ts` 소유를 B3로 옮기고, B2는 고치기 라운드에서 같은 함수를 쓴다.
+- 컨덕터 판단 — B3 리뷰 🟡2(layout에서 빠진 항목 때문에 index가 밀려 id가 같은 다른 프레임이 골라짐)는 고치지 않는다. 앱의 기존 `pick-frame`과 같은 한계이고, 고치려면 layout 형식을 바꿔야 하는데 design은 형식을 바꾸지 않는다. 승격 때 한계로 적는다.
 - 모델 계열 넘기: chain '상시 권한'이 두 링크에 Codex 워커·리뷰 워커를 허락했다(effort 상한 high). 링크 시작 때 Codex 주간 사용량(`window_minutes: 10080`) 34% 사용(2026-11-29, pro). 실제로 쓴 범위는 아래 '모델 계열 넘기 사용'에 적는다.
 
 ## 배치
@@ -35,9 +37,12 @@
 
 ## 모델 계열 넘기 사용
 
-- R-B1: Codex `gpt-6.2-astra` medium, 리포트만(`models_cache.json`에서 gpt-6.2-astra가 최신 Astra라 골랐다).
+- R-B1: Codex `gpt-6.2-astra` medium. R-B3·R-B2: Codex `gpt-6.2-astra` high. 모두 리포트만(`models_cache.json`에서 gpt-6.2-astra가 최신 Astra라 골랐다).
 
 ## 진행 기록
 
 - B1(Opus medium, dispatch ctx_35a975cb1d33): 41개 표 테스트, gate 통과. 계획과 다른 점 — `labelPlayable`을 `topFrames`에 합침(재생 판정이 전체 프레임 목록을 본다), `labelPlacement`는 상수 사용, `frameDrop`은 같은 캔버스 composer 밖을 이유 줄 없이 거절(`refused: null`)하고 B2가 `CanvasDrag.judge`를 넓힌다. `canvasMessage.clip`을 export했다.
 - B1을 통합하고 B2(ctx_4409cd9f7880)·B3(ctx_987ef6de2daa)를 병렬로 시작했다. B1 리뷰(R-B1)는 동시에 돈다. 리뷰에서 `frameLabels.ts` 수정이 나오면 B1 워커에 보내고, B2·B3에 바뀐 점을 알린다.
+- B1 후속(0.05배 배치 테스트) e1114c606 통합. B1 워커 해제, `cfl-b1` worktree 삭제(브랜치 `SinhyeokKang/cfl-b1` 6a0f7974f 유지).
+- B3 완료(23f25a3da·d348ff80b). R-B3: 🔴2(이름표 끌기 뒤 선택 해제·Esc 되돌림, reload 중 누르기 유실) 🟡3. 고치기 라운드 1을 B3에 보냈다(🔴1·🔴2·🟡1 보이는 rect로 hover·🟡3 번호 보존).
+- B2 완료(87a418362·864c864e2, 앱 테스트 17573 통과). R-B2 진행 중. 리뷰 brief에 B3에서 나온 같은 종류의 결함 확인을 넣었다.
