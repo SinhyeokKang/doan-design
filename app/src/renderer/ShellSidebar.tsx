@@ -346,8 +346,10 @@ export function ShellSidebar(props: Props) {
     focus(next?.key);
   };
   // A right-click (or Ctrl-click) on a row with a menu button opens that menu at the pointer; it opens nothing where the
-  // button would open nothing (`locked`), and the native menu never shows on such a row.
-  const openAt = (event: MouseEvent, kind: OpenMenu["kind"], key: string, locked: boolean, before?: () => void) => {
+  // button would open nothing (`locked`), and the native menu never shows on such a row. One from a menu portalled out
+  // of the row (its worktree menu) reaches it through React's tree only, and is not the row's.
+  const openAt = (event: MouseEvent<HTMLElement>, kind: OpenMenu["kind"], key: string, locked: boolean, before?: () => void) => {
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     event.preventDefault();
     if (locked) return;
     before?.();
@@ -494,13 +496,15 @@ export function ShellSidebar(props: Props) {
   });
   // Moving a focused row in the DOM drops its focus to the page; after a sort it goes back, and the row is scrolled only
   // as far as it takes to show (POSTMORTEM 2026-11-29).
-  const sortKey = JSON.stringify(cards.map(card => projects[card.key]?.sort ?? null));
+  const sortKey = JSON.stringify(cards.flatMap(card => { const sort = projects[card.key]?.sort; return sort ? [[card.key, sort]] : []; }));
+  // Read before the commit moves rows, so a focus that was already elsewhere is never pulled back.
+  const heldFocus = typeof document !== "undefined" && lastFocus.current !== null && document.activeElement === lastFocus.current;
   useLayoutEffect(() => {
     const changed = drawnSort.current !== null && drawnSort.current !== sortKey;
     drawnSort.current = sortKey;
     if (!changed) return;
     const was = lastFocus.current;
-    if (was?.isConnected && (document.activeElement === null || document.activeElement === document.body)) was.focus({ preventScroll: true });
+    if (heldFocus && was?.isConnected && (document.activeElement === null || document.activeElement === document.body)) was.focus({ preventScroll: true });
     const now = document.activeElement;
     if (now instanceof HTMLElement && host.current?.contains(now)) (now.closest<HTMLElement>('[role="treeitem"]') ?? now).scrollIntoView({ block: "nearest" });
   });
