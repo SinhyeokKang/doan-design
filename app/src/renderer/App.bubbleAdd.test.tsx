@@ -71,6 +71,7 @@ const { ConversationPanel } = await import("./ConversationPanel");
 const { CanvasConversation } = await import("./CanvasConversationPanel");
 const { initialCanvasState } = await import("./CanvasController");
 const { BubbleAdd } = await import("./BubbleAdd");
+const { BoardContextMenu } = await import("./BoardContextMenu");
 const { ADD_TO_MESSAGE_CAPTURING, ADD_TO_MESSAGE_OUTSIDE_FRAMES, ADD_TO_MESSAGE_UNAVAILABLE, ANCHOR_LIMIT_TEXT } = await import("./canvasPicker");
 
 const rowA: CanvasRow = { path: ".doan/canvases/a.html", id: "a", url: "u-a" };
@@ -426,4 +427,73 @@ test("a waiting chip is dropped when the panel's conversation changes on the sam
   expect(run.composerKey()).not.toBe(before);
   expect(link.insert).not.toHaveBeenCalled();
   expect(link.focus).not.toHaveBeenCalled();
+});
+
+// The board menu the controller opens (BoardContextMenu): App's items for the selection, each through the existing path.
+type BoardMenuHook = { open(at: { x: number; y: number }): void; close(): void };
+type BoardMenuProps = { open: boolean; at: unknown; label: string; locked: boolean; items: { id: string; label: string; reason: string | null }[][]; setOpen(open: boolean): void; returnFocus(): unknown; choose(id: string): (() => void) | undefined };
+const boardMenuHook = () => (harness.controller as unknown as { boardMenu: BoardMenuHook }).boardMenu;
+const boardMenu = () => find<BoardMenuProps>(BoardContextMenu)[0]?.props;
+const labels = () => boardMenu()!.items.map(group => group.map(item => item.reason === null ? item.label : `${item.label} (${item.reason})`));
+
+test("the board menu opens where the controller says, named and filled for the selection", async () => {
+  await bubbleWithComposer();
+  expect(boardMenu()).toMatchObject({ open: false });
+  boardMenuHook().open({ x: 300, y: 200 }); render();
+  expect(boardMenu()).toMatchObject({ open: true, at: { x: 300, y: 200 }, label: "pay menu", locked: false });
+  expect(labels()).toEqual([["Add to message", "Zoom to selection"], ["Export as WebP…"]]);
+  boardMenuHook().close(); render();
+  expect(boardMenu()?.open).toBe(false);
+});
+
+test("closing it tells the controller and gives focus back to the canvas area", async () => {
+  await bubbleWithComposer();
+  harness.controller!.boardMenuClosed = vi.fn();
+  boardMenuHook().open({ x: 300, y: 200 }); render();
+  boardMenu()!.setOpen(false); render();
+  expect(boardMenu()?.open).toBe(false);
+  expect(harness.controller!.boardMenuClosed).toHaveBeenCalledOnce();
+  const area = pane() as unknown as { viewport: { current: unknown } };
+  expect(boardMenu()!.returnFocus()).toBe(area.viewport.current);
+});
+
+test("Add to message waits for the menu to close, then takes the size bubble's path: focus first, then the chip", async () => {
+  const { link } = await bubbleWithComposer();
+  boardMenuHook().open({ x: 300, y: 200 }); render();
+  const after = boardMenu()!.choose("add");
+  expect(link.insert).not.toHaveBeenCalled();
+  after!(); render();
+  expect(link.insert).toHaveBeenCalledExactlyOnceWith(ANCHOR);
+  expect(link.focus.mock.invocationCallOrder[0]).toBeLessThan(link.insert.mock.invocationCallOrder[0]!);
+});
+
+test("Add to message gives the bubble's reason and an anchor at the limit's", async () => {
+  await bubbleWithComposer();
+  canvas({ capturing: true });
+  boardMenuHook().open({ x: 300, y: 200 }); render();
+  expect(labels()[0]).toEqual([`Add to message (${ADD_TO_MESSAGE_CAPTURING})`, "Zoom to selection"]);
+  canvas({ selection: NOTE });
+  expect(labels()[0]).toEqual([`Add to message (${ADD_TO_MESSAGE_OUTSIDE_FRAMES})`, "Zoom to selection"]);
+});
+
+test("Zoom to selection runs the ⇧2 command, and Play prototype the size bubble's play", async () => {
+  await bubbleWithComposer();
+  doan.playPrototype = vi.fn();
+  const marked = { ...LAYOUT, frames: [{ id: "cart", x: 0, y: 0, width: 10, height: 10, prototype: "390x844" }] };
+  canvas({ layout: marked, selection: { tag: "section", frame: { id: "cart", title: "Cart" }, frameIndex: 0, path: [] } });
+  boardMenuHook().open({ x: 300, y: 200 }); render();
+  expect(labels()).toEqual([["Add to message", "Zoom to selection"], ["Play prototype"], ["Export as WebP…", "Export prototype…"]]);
+  clearController();
+  expect(boardMenu()!.choose("zoom")).toBeUndefined();
+  expect(harness.controller!.command).toHaveBeenCalledExactlyOnceWith("zoomSelection");
+  expect(boardMenu()!.choose("play")).toBeUndefined();
+  expect(doan.playPrototype).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", path: rowA.path, frame: "cart", mark: "390x844" });
+});
+
+test("a modal or another page over the canvas locks it", async () => {
+  await bubbleWithComposer();
+  boardMenuHook().open({ x: 300, y: 200 }); render();
+  expect(boardMenu()?.locked).toBe(false);
+  listeners.openSettingsPage!({} as never); render();
+  expect(boardMenu()?.locked).toBe(true);
 });

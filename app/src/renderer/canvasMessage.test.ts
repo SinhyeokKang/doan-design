@@ -279,6 +279,19 @@ describe("parseCanvasMessage: press", () => {
   });
 });
 
+// A request to open the board menu for the selection at `seq`; the items come from app state, never from the message.
+describe("parseCanvasMessage: context", () => {
+  test("keeps href, seq and viewport and drops anything else", () => {
+    expect(parseCanvasMessage({ type: "context", href: "x", seq: 3, viewport: 150, items: ["Export"], x: 10 })).toEqual({ type: "context", href: "x", seq: 3, viewport: 150 });
+  });
+
+  test("refuses a malformed one", () => {
+    for (const bad of [{ href: "x", seq: -1, viewport: 1 }, { href: "x", seq: 1.5, viewport: 1 }, { href: 1, seq: 1, viewport: 1 }, { href: "x", seq: 1, viewport: -1 }, { href: "x".repeat(MAX_HREF + 1), seq: 1, viewport: 1 }, { href: "x", viewport: 1 }]) {
+      expect(parseCanvasMessage({ type: "context", ...bad }), JSON.stringify(bad).slice(0, 60)).toBeNull();
+    }
+  });
+});
+
 describe("parseCanvasMessage: wheel", () => {
   test("accepts a well-formed wheel message", () => {
     expect(parseCanvasMessage(wheel())).toEqual({
