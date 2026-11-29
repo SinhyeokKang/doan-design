@@ -8250,6 +8250,25 @@ describe("text drag edge pan", () => {
     }
   });
 
+  it("steps only on a fresh cursor reading: while the next reply is on its way the board stays, and that reply decides", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const replies: ((point: { x: number; y: number } | null) => void)[] = [];
+      h.pointer.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
+      // Takes the reading from the right edge, once.
+      await h.frame();
+      const before = view(h);
+      await h.frames(5);
+      expect(view(h)).toEqual(before);
+      expect(replies).toHaveLength(1);
+      replies[0]!({ x: 400, y: 300 });
+      await flush();
+      await h.frames(2);
+      expect(view(h)).toEqual(before);
+    } finally { h.controller.dispose(); }
+  });
+
   it("does not move before the trust check lets the range in", async () => {
     const h = harness();
     try {
