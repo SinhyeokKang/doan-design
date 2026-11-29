@@ -1990,20 +1990,20 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       if (tool === "hand") {
         await frame.locator('[data-tool="hand"]').click();
         await mouse.move(box.x + 2, box.y + box.height / 2);
-        await expect.poll(() => frame.locator("#board").getAttribute("data-text"), tool).toBe("");
+        await expect.poll(() => frame.locator("#board").getAttribute("data-text"), { message: tool }).toBe("");
       } else await pointAt(span, { x: 2, y: box.height / 2 });
       await mouse.down();
       try {
         await mouse.move(box.x + 160, box.y + box.height / 2, { steps: 6 });
         await frame.locator(".text-rect").first().waitFor();
         await mouse.down({ button: "right" });
-        await expect.poll(() => menus(frame, canvas), tool).not.toEqual([]);
+        await expect.poll(() => menus(frame, canvas), { message: tool }).not.toEqual([]);
         expect(await menus(frame, canvas), tool).not.toContain(false);
       } finally {
         await mouse.up();
         await mouse.up({ button: "right" });
       }
-      await expect.poll(() => copiedText(frame), tool).not.toBe("");
+      await expect.poll(() => copiedText(frame), { message: tool }).not.toBe("");
     }
   });
 
@@ -3635,9 +3635,9 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(await frame.locator("#selection-box").isHidden()).toBe(true);
   });
 
-  // In a browser that puts the canvas in its own process (Chrome) the iframe takes the pointer under a label drag, so the
-  // page never hears that release. The test browser hands it to the page, so the press and the drag are made up here,
-  // with the real mouse's pointer id, and the release never comes.
+  // In Chrome and WebKit the canvas iframe takes a label drag's release over it, so the page never hears it. The test
+  // browser hands it to the page, so the press and the drag are made up here, with the real mouse's pointer id, and the
+  // release never comes.
   test("a label drag let go over the canvas leaves the next click on the page working", async () => {
     const frame = await openCanvas(twoFrames, 320);
     const mouse = frame.page().mouse;

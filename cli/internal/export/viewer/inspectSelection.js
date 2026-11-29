@@ -266,6 +266,8 @@ function canvasInspection(post) {
       }
       queueMarks();
     });
+    // A context menu would take the primary release (shell.js).
+    on("contextmenu", event => { if (press) event.preventDefault(); });
     on("pointerout", event => { if (!event.relatedTarget) { hovered = null; marks(); } });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) on(type, event => {
       if (downId === event.pointerId) {

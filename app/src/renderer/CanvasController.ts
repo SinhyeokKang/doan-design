@@ -1764,6 +1764,8 @@ export class CanvasController {
       return;
     }
     if (event.pointerId !== drag.pointerId) return;
+    // With another button still held, the primary release comes as a move, not a pointerup.
+    if ((event.buttons & 1) === 0) { this.layerUp(event); return; }
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     drag.x = event.clientX;
     drag.y = event.clientY;
@@ -1779,7 +1781,7 @@ export class CanvasController {
     if (drag === null || event.pointerId !== drag.pointerId) return;
     // A cancel or a lost capture ends it where it was.
     if (drag.mode === "asking" || drag.mode === "text") {
-      this.post(event.type === "pointerup" ? { type: "text-release", epoch: this.textEpoch, ...this.boardPointAt(event.clientX, event.clientY) } : { type: "text-release", epoch: this.textEpoch });
+      this.post(event.type === "pointerup" || event.type === "pointermove" ? { type: "text-release", epoch: this.textEpoch, ...this.boardPointAt(event.clientX, event.clientY) } : { type: "text-release", epoch: this.textEpoch });
       this.textReleasedHere();
     }
     this.finishDrag();

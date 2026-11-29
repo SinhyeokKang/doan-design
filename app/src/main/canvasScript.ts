@@ -1511,6 +1511,11 @@ export function canvasScript(lib: CanvasLib): void {
         textDrag = null;
         return;
       }
+      // With another button still held, the primary release comes as a move, not a pointerup.
+      if ((event.buttons & 1) === 0) {
+        endTextDrag(true, { x: event.clientX, y: event.clientY });
+        return;
+      }
       const was = drag.state;
       drag.state = lib.textDragState(was, drag.screen, { x: event.screenX, y: event.screenY }, TEXT_DRAG_PX);
       if (drag.state !== "drag") return;
