@@ -42,6 +42,7 @@ import { initialToastState, TOAST_MS, toastState as appToastState } from "../ren
 import { prototypeScriptSource as appPrototypeScriptSource } from "./prototypeScript";
 import { exportProgress as appExportProgress } from "../renderer/canvasRowMessages";
 import { prototypeExportName as appPrototypeExportName } from "./canvasExport";
+import { labelDragging as appLabelDragging, labelPlacement as appLabelPlacement, labelPress as appLabelPress, labelsMeasured as appLabelsMeasured, labelState as appLabelState, labelText as appLabelText, topFrames as appTopFrames } from "../renderer/frameLabels";
 
 // The viewer files `doan export` embeds (cli/internal/export/viewer/). They are plain browser
 // scripts, not app code, so this file is where they are held to the app's behaviour.
@@ -2739,6 +2740,192 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     }));
     expect(atLoad).toEqual({ mark: false, box: false });
   });
+
+  // Frame labels: the app's frameLabels.ts (viewerApp.js) over the top-level frames, in the board's unscaled layer.
+  const frameLabelOf = (frame: Frame, text: string) => frame.locator("#frame-labels .frame-label", { hasText: text });
+  const shownLabels = (frame: Frame) => frame.locator("#frame-labels .frame-label:not([hidden])").evaluateAll(nodes => nodes.map(node => [node.textContent, node.classList.contains("playable")]));
+  const labelClass = (frame: Frame, text: string) => frameLabelOf(frame, text).evaluate(el => [...el.classList].filter(name => name === "selected" || name === "hover").join(" "));
+  const scrollOf = (frame: Frame) => frame.locator("#board").evaluate(board => [board.scrollLeft, board.scrollTop]);
+
+  test("each top-level frame has its drawer row's words in a label just above its top-left corner, and a press selects that frame", async () => {
+    const frame = await openCanvas(`${playBoard}<section data-doan-frame="narrow" style="width:40px;height:40px"></section>`, 320);
+    // Nested Row and Card have none but keep their numbers; Cart and Payment carry the drawer's Play mark; a frame narrower than 56 px on screen has none.
+    expect(await shownLabels(frame)).toEqual([["1. Cart", true], ["3. Payment", true], ["4. Bad", false], ["5. Screen", false], ["7. Plain", false]]);
+    expect(await frameLabelOf(frame, "8. narrow").isHidden()).toBe(true);
+    expect(await frame.locator("#frame-labels").getAttribute("aria-hidden")).toBe("true");
+    expect(await frame.locator("#frame-labels [tabindex]").count()).toBe(0);
+    // Cart is at the canvas's top left, Payment 200 canvas px below it. Read in the page: a box Playwright reads inside the
+    // scaled canvas iframe leaves the scale out.
+    const placed = async () => {
+      const boxes = await frame.evaluate(() => {
+        const canvas = document.getElementById("canvas")!.getBoundingClientRect();
+        const scale = canvas.width / document.getElementById("canvas")!.offsetWidth;
+        const tags = [...document.querySelectorAll("#frame-labels .frame-label")].slice(0, 2).map(el => el.getBoundingClientRect());
+        return { canvas: { left: canvas.left, top: canvas.top }, scale, tags: tags.map(tag => ({ left: tag.left, bottom: tag.bottom, height: tag.height })) };
+      });
+      for (const [index, y] of [[0, 0], [1, 200]] as const) {
+        expect(boxes.tags[index]!.left).toBeCloseTo(boxes.canvas.left, 1);
+        expect(boxes.tags[index]!.bottom).toBeCloseTo(boxes.canvas.top + y * boxes.scale - 6, 1);
+        expect(boxes.tags[index]!.height).toBe(16);
+      }
+    };
+    await placed();
+    // A zoom keeps the label's size and moves it with its frame.
+    await frame.locator("#zoom-out").click();
+    await expect.poll(() => frame.locator("#zoom-value").textContent()).not.toBe("100%");
+    await placed();
+    await frame.locator("#board").press("Shift+Digit0");
+    const view = await scrollOf(frame);
+    await frameLabelOf(frame, "3. Payment").click();
+    await expect.poll(() => reason(frame)).toBe("Play “Payment”");
+    expect(await frame.locator("#size-label").textContent()).toBe("320 × 200");
+    // The pointer is still on it, so it shows the hover too.
+    await expect.poll(() => labelClass(frame, "3. Payment")).toBe("selected hover");
+    expect(await frame.evaluate(() => document.activeElement?.id)).toBe("board");
+    expect(await scrollOf(frame)).toEqual(view);
+    // Esc once leaves a top-level frame.
+    await frame.page().keyboard.press("Escape");
+    await frame.locator("#selection-box").waitFor({ state: "hidden" });
+    expect(await labelClass(frame, "3. Payment")).toBe("hover");
+    // ⌘ and Shift press as a plain press does; an element inside a frame does not select its label.
+    await frameLabelOf(frame, "1. Cart").click({ modifiers: ["Meta"] });
+    await expect.poll(() => labelClass(frame, "1. Cart")).toBe("selected hover");
+    await frameLabelOf(frame, "4. Bad").click({ modifiers: ["Shift"] });
+    await expect.poll(() => labelClass(frame, "4. Bad")).toBe("selected hover");
+    await selectDirect(frame, '[data-doan-id="buy"]');
+    await expect.poll(() => frame.locator("#size-label").textContent()).toBe("120 × 40");
+    expect(await frame.locator("#frame-labels .frame-label.selected").count()).toBe(0);
+  });
+
+  test("the labels of a frame that shares its id and of one whose id is cut select their own frames", async () => {
+    const cut = "c".repeat(250);
+    const frame = await openCanvas(`<section data-doan-frame="dup" data-doan-title="A" style="height:100px"></section><section data-doan-frame="dup" data-doan-title="B" style="height:150px"></section><section data-doan-frame="${cut}" style="height:170px"></section>`, 320);
+    await frameLabelOf(frame, "2. B").click();
+    await expect.poll(() => frame.locator("#size-label").textContent()).toBe("320 × 150");
+    await expect.poll(() => frame.locator("#frame-labels .frame-label").evaluateAll(nodes => nodes.map(node => node.classList.contains("selected")))).toEqual([false, true, false]);
+    const cutLabel = frame.locator("#frame-labels .frame-label").nth(2);
+    expect(await cutLabel.textContent()).toBe(`3. ${"c".repeat(200)}`);
+    // The cut name ends in an ellipsis inside the frame's width.
+    expect(await cutLabel.evaluate(el => el.getBoundingClientRect().width)).toBeLessThanOrEqual(320);
+    await cutLabel.click();
+    await expect.poll(() => frame.locator("#size-label").textContent()).toBe("320 × 170");
+    await expect.poll(() => frame.locator("#frame-labels .frame-label").evaluateAll(nodes => nodes.map(node => node.classList.contains("selected")))).toEqual([false, false, true]);
+  });
+
+  test("in Hand a label takes no press: a drag over it pans the board and a click selects nothing", async () => {
+    const frame = await openCanvas('<section data-doan-frame="cart" data-doan-title="Cart" style="height:200px"></section><section data-doan-frame="pay" data-doan-title="Payment" style="height:900px"></section>', 320);
+    await frame.locator("#board").evaluate(board => { board.scrollTop = 0; });
+    await frame.locator('[data-tool="hand"]').click();
+    const tag = frameLabelOf(frame, "2. Payment");
+    expect(await tag.evaluate(el => getComputedStyle(el).pointerEvents)).toBe("none");
+    const box = (await tag.boundingBox())!;
+    const before = await scrollOf(frame);
+    const mouse = frame.page().mouse;
+    await mouse.move(box.x + 10, box.y + 8);
+    await mouse.down();
+    await mouse.move(box.x + 10, box.y - 92, { steps: 4 });
+    await mouse.up();
+    await expect.poll(() => scrollOf(frame)).not.toEqual(before);
+    const after = (await tag.boundingBox())!;
+    await mouse.click(after.x + 10, after.y + 8);
+    // The inspector's next opening answers after any selection the click asked for.
+    await showInspector(frame);
+    expect(await frame.locator("#inspect-empty").isVisible()).toBe(true);
+  });
+
+  test("a right, Ctrl or Option press and a drag on a label select nothing", async () => {
+    const frame = await openCanvas(twoFrames, 320);
+    const tag = frameLabelOf(frame, "2. Payment");
+    await tag.click({ button: "right" });
+    await tag.click({ modifiers: ["Control"] });
+    await tag.click({ modifiers: ["Alt"] });
+    const box = (await tag.boundingBox())!;
+    const before = await scrollOf(frame);
+    const mouse = frame.page().mouse;
+    await mouse.move(box.x + 10, box.y + 8);
+    await mouse.down();
+    await mouse.move(box.x + 40, box.y + 8, { steps: 4 });
+    await mouse.move(box.x + 10, box.y + 8, { steps: 4 });
+    await mouse.up();
+    expect(await scrollOf(frame)).toEqual(before);
+    await showInspector(frame);
+    expect(await frame.locator("#inspect-empty").isVisible()).toBe(true);
+    expect(await frame.locator("#selection-box").isHidden()).toBe(true);
+  });
+
+  test("the label of a frame on the canvas's top edge lies above the canvas, outside the overlay's clip, and takes the press", async () => {
+    const frame = await openCanvas(compactCart, 320);
+    const geometry = await frame.evaluate(() => {
+      const box = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      };
+      const tag = document.querySelector("#frame-labels .frame-label")!;
+      const rect = tag.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return { tag: box(tag), canvas: box(document.getElementById("canvas")!), clip: box(document.getElementById("inspect-marks")!), board: box(document.getElementById("board")!),
+        inOverlay: tag.closest(".vw-overlay") !== null, hit: hit !== null && tag.contains(hit) };
+    });
+    expect(geometry.tag.bottom).toBeCloseTo(geometry.canvas.top - 6, 1);
+    expect(geometry.tag.top).toBeLessThan(geometry.clip.top);
+    expect(geometry.tag.top).toBeGreaterThanOrEqual(geometry.board.top);
+    expect(geometry.inOverlay).toBe(false);
+    expect(geometry.hit).toBe(true);
+    await frameLabelOf(frame, "1. Cart").click();
+    await expect.poll(() => labelClass(frame, "1. Cart")).toBe("selected hover");
+  });
+
+  test("hover goes both ways: a label shows its frame's hover mark, and the pointer on a frame marks its label", async () => {
+    const frame = await openCanvas(twoFrames, 320);
+    const mark = frame.locator("#hover-mark");
+    await frameLabelOf(frame, "2. Payment").hover();
+    await expect.poll(() => mark.isVisible()).toBe(true);
+    expect(await mark.evaluate(el => [(el as HTMLElement).style.top, (el as HTMLElement).style.width, (el as HTMLElement).style.height])).toEqual(["600px", "320px", "600px"]);
+    expect(await labelClass(frame, "2. Payment")).toBe("hover");
+    await pointAt(canvasOf(frame).locator('[data-doan-frame="cart"]'), { x: 40, y: 40 });
+    await expect.poll(() => labelClass(frame, "1. Cart")).toBe("hover");
+    expect(await labelClass(frame, "2. Payment")).toBe("");
+    // A selected frame's label shows no hover mark.
+    await frameLabelOf(frame, "1. Cart").click();
+    await expect.poll(() => labelClass(frame, "1. Cart")).toContain("selected");
+    await frameLabelOf(frame, "1. Cart").hover({ position: { x: 4, y: 4 } });
+    await expect.poll(() => mark.isHidden()).toBe(true);
+  });
+
+  test("Option over a label measures from the selection to its frame", async () => {
+    const frame = await openCanvas(playBoard, 320);
+    await selectDirect(frame, '[data-doan-id="buy"]');
+    await frame.locator("#selection-box").waitFor();
+    await frame.page().keyboard.down("Alt");
+    try {
+      await frameLabelOf(frame, "3. Payment").hover();
+      await frame.locator("#measure").waitFor();
+      const lines = appMeasureLines({ x: 20, y: 20, width: 120, height: 40 }, { x: 0, y: 200, width: 320, height: 200 }).filter(line => !line.dashed);
+      expect(await frame.locator("#measure .measure-label:not([hidden])").allTextContents()).toEqual(lines.map(line => String(line.to - line.from)));
+      expect(await frame.locator("#hover-mark").getAttribute("class")).toContain("measuring");
+    } finally { await frame.page().keyboard.up("Alt"); }
+    await frame.locator("#measure").waitFor({ state: "hidden" });
+  });
+
+  test("the size bubble lies over a label it covers", async () => {
+    const frame = await openCanvas('<section data-doan-frame="a" data-doan-title="A" style="height:120px"></section><section data-doan-frame="b" data-doan-title="Billing address and payment method" style="height:120px;margin-top:20px"></section>', 320);
+    await frameLabelOf(frame, "1. A").click();
+    await frame.locator("#selection-box").waitFor();
+    // Paint order: the bubble's own box passes presses through (only its buttons take them), so it is hit-tested as if it took them.
+    const order = await frame.evaluate(() => {
+      const bubble = document.getElementById("size-bubble")!;
+      bubble.style.pointerEvents = "auto";
+      const one = bubble.getBoundingClientRect();
+      const two = document.querySelectorAll("#frame-labels .frame-label")[1]!.getBoundingClientRect();
+      // The middle of the overlap, clear of the bubble's rounded corners.
+      const left = Math.max(one.left, two.left), right = Math.min(one.right, two.right), top = Math.max(one.top, two.top), bottom = Math.min(one.bottom, two.bottom);
+      const overlaps = left < right && top < bottom;
+      const x = (left + right) / 2, y = (top + bottom) / 2;
+      const hit = document.elementFromPoint(x, y);
+      return { overlaps, bubble: hit !== null && bubble.contains(hit) };
+    });
+    expect(order).toEqual({ overlaps: true, bubble: true });
+  });
 });
 
 // viewerApp.js is viewerInspect.mjs's bundle of the app's own TypeScript, never a copy. These pin what it exports
@@ -2758,6 +2945,69 @@ const boardState = (frames: PlayInput["frames"], selection: { kind: "frame" | "e
   selection: selection === null ? null : { frame: { id: selection.id }, ...(selection.kind === "element" ? { element: {} } : {}), ...(selection.index === undefined ? {} : { frameIndex: selection.index }) },
   layout: shown ? { frames, gotos } : null,
 } as unknown as PlayState);
+
+// The frame labels are the app's frameLabels.ts through viewerApp.js, drawn on the board only.
+describe("frame labels in the exported viewer", () => {
+  test("viewerApp.js answers as the app's frameLabels.ts", () => {
+    const app = generated();
+    const frames = [
+      { id: "a", title: "A", prototype: "320x200", x: 0, y: 0, width: 320, height: 200 },
+      { id: "b", title: "  ", x: 0, y: 10, width: 100, height: 50, parent: 0 },
+      { id: "", x: 0, y: 300, width: 40, height: 40 },
+      { id: "c".repeat(200), cut: true, prototype: "10x10", x: 0, y: 400, width: 320, height: 100 },
+      { id: "a", title: "Again", x: 400, y: 0, width: 200, height: 100 },
+    ];
+    const labels = appTopFrames(frames as never);
+    expect(app.topFrames(frames)).toEqual(labels);
+    expect(labels.map(label => label.index)).toEqual([0, 2, 3, 4]);
+    for (const label of labels) {
+      expect(app.labelText(label)).toBe(appLabelText(label));
+      for (const view of [{ x: 0, y: 0, scale: 1 }, { x: 240, y: 80, scale: 0.25 }, { x: -10, y: 5, scale: 2 }, { x: 32, y: 80, scale: 0.05 }]) {
+        expect(app.labelPlacement(label.frame, view), JSON.stringify(view)).toEqual(appLabelPlacement(label.frame, view));
+      }
+      expect(app.labelPress(label, "select")).toEqual(appLabelPress(label, "select"));
+      for (const selection of [null, { frame: { id: label.frame.id }, frameIndex: label.index }, { frame: { id: label.frame.id }, frameIndex: label.index, element: {} }, { frame: { id: "other" }, frameIndex: label.index }]) {
+        for (const hovered of [null, label.index, label.index + 1]) {
+          const input = { selection, hovered, marked: [] };
+          expect(app.labelState(label, input)).toEqual(appLabelState(label, input as never));
+        }
+      }
+    }
+    for (const list of [[], frames, frames.map(frame => ({ ...frame, width: 0, height: 0 }))]) expect(app.labelsMeasured(list)).toBe(appLabelsMeasured(list as never));
+    for (const to of [{ x: 4, y: 0 }, { x: 3, y: 3 }, { x: 0, y: 5 }]) expect(app.labelDragging({ x: 0, y: 0 }, to)).toBe(appLabelDragging({ x: 0, y: 0 }, to));
+  });
+
+  test("the page code copies none of them by hand", () => {
+    for (const name of ["topFrames", "labelText", "labelPlacement", "labelsMeasured", "labelPress", "labelState", "labelDragging"]) {
+      expect(shellJs + lib + shellInspectScripts.replace(viewerAppJs, ""), name).not.toMatch(new RegExp(`function ${name}\\b|const ${name} =`));
+    }
+  });
+
+  test("the prototype file, the player and the player window's markup draw none", () => {
+    const template = /<template id="player">[\s\S]*?<\/template>/.exec(shellHtml)?.[0] ?? "";
+    expect(template).not.toBe("");
+    for (const [name, source] of Object.entries({ "prototype.html": protoHtml, "prototype.css": protoCss, "prototype.js": protoJs, "player.js": playerJs, "player template": template })) {
+      expect(source, name).not.toBe("");
+      expect(source, name).not.toMatch(/frame-label|topFrames|labelText|labelPlacement/);
+    }
+  });
+
+  test("forced colours keep the system colours, a CanvasText outline for hover and Highlight for the selected label", () => {
+    expect(forcedColours(shellCss, ".frame-label.hover:not(.selected)")).toEqual(["outline: 1px solid CanvasText", "outline-offset: -1px"]);
+    expect(forcedColours(shellCss, ".frame-label.selected")).toEqual(["forced-color-adjust: none", "background: Highlight", "color: HighlightText"]);
+  });
+
+  test("the labels' layer is unscaled, before the size bubble and the measurement, and Hand's board takes their press", () => {
+    const spacer = /<div class="spacer" id="spacer">[\s\S]*?<\/main>/.exec(shellHtml)![0];
+    const at = (needle: string) => spacer.indexOf(needle);
+    expect(at('id="frame-labels"')).toBeGreaterThan(at('id="inspect-marks"'));
+    expect(at('id="frame-labels"')).toBeLessThan(at('id="selection-box"'));
+    expect(at('id="frame-labels"')).toBeLessThan(at('id="measure"'));
+    // Outside the scaled stage: the stage closes right before the layer.
+    expect(spacer.slice(0, at('id="frame-labels"'))).toMatch(/<\/div><\/div><div class="vw-labels" $/);
+    expect(declarations(shellCss, ".board[data-pan] .frame-label")).toEqual(["pointer-events: none"]);
+  });
+});
 
 describe("viewerApp.js: the app's judgments, generated", () => {
   test("it exists, loads with no globals and exports exactly the judgments the viewer uses", () => {
@@ -4846,6 +5096,15 @@ describe("inspector message boundary", () => {
     expect(parse(marks)).toEqual(marks);
     expect(parse({ ...marks, alt: undefined })).toBeNull();
     expect(parse({ ...marks, alt: 1 })).toBeNull();
+  });
+
+  test("the marks name the frame the pointer is on only by its bounded place and id", () => {
+    const marks = { type: "inspect-marks", epoch: 3, seq: 2, selected: null, hover: { x: 0, y: 0, width: 10, height: 20 }, alt: false, hoverFrame: { index: 2, id: "pay" } };
+    expect(parse(marks)).toEqual(marks);
+    for (const hoverFrame of [null, 2, { index: -1, id: "a" }, { index: 1.5, id: "a" }, { index: MAX_FRAMES, id: "a" }, { index: 0 }, { index: 0, id: "a".repeat(MAX_STRING + 1) }]) {
+      expect(parse({ ...marks, hoverFrame }), JSON.stringify(hoverFrame)).toBeNull();
+    }
+    expect(parse({ ...marks, hoverFrame: { index: 0, id: "a", extra: 1 } })?.hoverFrame).toEqual({ index: 0, id: "a" });
   });
 
   test("rejects malformed rows, oversized arrays, nested values and non-finite marks", () => {
