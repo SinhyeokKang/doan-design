@@ -109,3 +109,4 @@
 - R-B 3회차: 🔴 4(queue_limit로 거절된 send가 앞 행의 권한 모드를 바꿈, Queue로 넣은 첨부 행의 Send now가 보고 턴에 steer, 첫 행을 지우면 뒤 행이 멈춤, 보류된 에이전트 행 순서 역전). B 수정 3회차 진행. 한계로 둔 것: prepare가 겹치는 경합 2건(다른 창의 send가 열어 둘 프로세스에 endAfterTurn을 부름, 오래된 보류 행이 있을 때 첫 send의 순서), 에이전트가 띄운 작업의 보고 턴 프레임을 버림, 새 프로세스를 기다리는 표시는 메모리에만 있음(재시작하면 큐는 기존 규칙대로 초안).
 - B 수정 3회차: 통합 `68e4658f4`·`e95978c43`·`7442448c1`·`47d5ada34`. R-B 3회차 🔴 4를 고쳤고, B가 덧붙여 `queueAfterEnd`가 열린 프로세스를 끝내던 경로(백그라운드 작업을 SIGTERM)도 고쳤다. R-B 4회차(이 커밋들만) 진행. 통합 HEAD에서 `/verify` 진행.
 - `/verify`(HEAD `96f8a1d56`): PASS — verify-tests, runtime-support, buddy-golden, docked-buddy-golden, viewer-inspect, go-test, go-vet, typecheck, lint, app-test, build. `--eval`은 eval runner를 바꾸지 않아 쓰지 않았다.
+- R-B 4회차: 3회차 🔴 4와 첫 prepare 경합은 해소. 새 🔴 1: 보고 대기 상한 중에 들어온 행의 처리가 경로마다 다름. 컨덕터 판단: 상한만으로는 새 프로세스가 필요하지 않다. 프로세스에 맞는 행은 표시 없이 큐에서 기다리고, 보고 턴이 열리면 그 턴 중의 send와 같다(뒤에 나감, Send now는 steer). 맞지 않는 행만 새 프로세스 표시를 단다. PRODUCT·ARCHITECTURE를 그에 맞게 고쳤다. B-4 진행.
