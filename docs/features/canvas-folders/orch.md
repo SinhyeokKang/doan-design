@@ -16,18 +16,18 @@
 
 - 허락: chain 파일 '상시 권한'(세 링크 모두, effort 상한 `high`).
 - 링크 시작 때 Codex 주간 사용량: 57% 사용(window 10080, 리셋 2026-12-05). 리뷰 워커에 Codex를 쓴다.
-- 실제로 쓴 범위: (진행하며 적는다)
+- 실제로 쓴 범위: 리뷰 FA — Codex `gpt-6.2-astra` high. 리뷰 FC — Codex `gpt-6.2-astra` medium.
 
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| FA 경로·CLI·main | T2, T3 | `cli/internal/cli/*_rules.go`와 테스트(가이드 `skill.md`·`skill_test.go` 제외), `cli/internal/repo/`, `schema/app-socket.v3/v4/v5/v6/v8` 스키마와 `schema/fixtures/app-socket-v*`, `app/src/main/deepLinks.ts`·`runtime.ts`·`workState.ts`와 테스트, `app/src/formats/canvasPath.ts` | 없음 | Claude Opus high — 신뢰 경계(경로 규칙)와 Go·스키마·TS 세 곳의 일치, 예전 앱 호환 | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck, lint, verify | 대기 |
+| FA 경로·CLI·main | T2, T3 | `cli/internal/cli/*_rules.go`와 테스트(가이드 `skill.md`·`skill_test.go` 제외), `cli/internal/repo/`, `schema/app-socket.v3/v4/v5/v6/v8` 스키마와 `schema/fixtures/app-socket-v*`, `app/src/main/deepLinks.ts`·`runtime.ts`·`workState.ts`와 테스트, `app/src/formats/canvasPath.ts` | 없음 | Claude Opus high — 신뢰 경계(경로 규칙)와 Go·스키마·TS 세 곳의 일치, 예전 앱 호환 | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck, lint, verify | 구현 끝(77114a95d, 4b287e8e7, 8d3395ba5), 리뷰 중 |
 | FB 사이드바 | T4, T5 | `app/src/renderer/sidebarGroups.ts`·`canvasOrder.ts`·`ShellSidebar.tsx`·`App.tsx`·`styles.css`와 테스트, `app/src/restore/uiState.ts`와 테스트, `docs/design/shell.md` | 실기 일부만 FA(deferred) | Claude Opus high — 트리·키보드·포커스·슬롯·ui-state 정리, design-sync와 실기 확인 | `npm --prefix app test`, typecheck, lint, verify, `/design-sync`, `/runtime-test` | 대기 |
-| FC 가이드·eval | T6 | `cli/internal/cli/skill.md`·`skill_test.go`, `eval/`(새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | `/agent-eval`만 FA(deferred) | Claude Opus medium — 예산 안에서 문장 줄이기와 시나리오 판정 설계, 구현량은 적다 | `go test ./...`, `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval` | 대기 |
-| 리뷰 FA | — | 보고만 | FA | Codex `gpt-6.2-astra` high — 신뢰 경계라 다른 계열의 독립 판단 | `/code-review` | 대기 |
+| FC 가이드·eval | T6 | `cli/internal/cli/skill.md`·`skill_test.go`, `eval/`(새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | `/agent-eval`만 FA(deferred) | Claude Opus medium — 예산 안에서 문장 줄이기와 시나리오 판정 설계, 구현량은 적다 | `go test ./...`, `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval` | 구현 끝(3a9e2d9f8, fd52dc2f2, 99b24dfc8, 9a6d0a739), 리뷰 중. deferred: eval 경로 패턴, W17/W19 self-test, `/agent-eval` |
+| 리뷰 FA | — | 보고만 | FA | Codex `gpt-6.2-astra` high — 신뢰 경계라 다른 계열의 독립 판단 | `/code-review` | 1차 끝: 🔴0 🟡4 ⚪1 |
 | 리뷰 FB | — | 보고만 | FB | Codex `gpt-6.2-astra` medium — UI 상태와 접근성, 다른 계열의 독립 판단 | `/code-review` | 대기 |
-| 리뷰 FC | — | 보고만 | FC | Claude Sonnet medium — 문장·시나리오 검토 | `/code-review` | 대기 |
+| 리뷰 FC | — | 보고만 | FC | Codex `gpt-6.2-astra` medium — 가이드를 읽는 다른 계열 에이전트의 눈으로 문장과 온보딩 줄이기를 판단(계획의 Sonnet에서 바꿈) | `/code-review` | 1차 끝: 🔴0 🟡6 ⚪2 |
 | T7 승격 | T7 | PRODUCT, ARCHITECTURE, BACKLOG, `docs/features/canvas-folders/` | 모든 배치 통합 | 컨덕터 | 문서 대상 검사 | 대기 |
 
 ### tasks 항목 → 배치
@@ -42,4 +42,12 @@
 
 ## 진행 기록
 
-(진행하며 적는다)
+- Run `run_41c90b5e3653`. FA `ctx_89f097306beb`(worktree `canvas-folders-fa`, 브랜치 `SinhyeokKang/canvas-folders-fa`), FB `ctx_0c0b44c0acf9`(`canvas-folders-fb`), FC `ctx_35fab432ead8`(`canvas-folders-fc`). 셋 다 `8d0de743a`에서 시작했고 Opus 5.5로 떴다.
+- 컨덕터 판단(FC 질문) — `eval/lib/work.ts` `CANVAS_PATH`(v3 pattern에 묶인 테스트)는 FC가 FA 통합 뒤 넓힌다. 하위 폴더 시나리오 (a)(c)의 self-test도 그때 돌린다. `skill_test.go`의 하위 폴더 거부 단언은 FC가 지운다. FA에는 그 두 테스트가 FA 브랜치에서 red인 것이 예상된 것임을 알렸다. 근거: 파일 소유를 지키고, 통합 HEAD에서 함께 green이 된다.
+- FA 끝(worker_done). 예상된 red 두 개(`skill_test.go`, `eval/lib/work.test.ts`) 말고는 gate 통과(handoff). FA가 알려 준 나머지 한 단계 경로 규칙(eval `HANDOFF_CANVAS`, R10/R12/R13/W9 checks, `skill.md:59`)을 FC에 넘겼다. 리뷰 FA는 Codex `gpt-6.2-astra` high로 띄웠다.
+- FC 끝(worker_done). 가이드 21,830 → 21,825 B(온보딩 1·7단계 중복 문장을 줄임). 새 시나리오 W17/W18/W19. verify `--eval`은 W17/W19 self-test(FA 필요)와 `keychain:provider-items` real-state 변화(다른 세션 추정, 미확인)로 실패했다. deferred 작업에서 다시 돌린다.
+- 리뷰 FA 1차: 🔴0 🟡4(CLI가 경로를 정리한 뒤 검사, 숨김 파일 호환성 문안, handoff·send 오류가 `.doan/ds/`를 안내, 예전 앱 안내가 단정적) ⚪1(T7 문안의 테스트 보장 범위). 수정 1차를 FA에 보냈다(`ctx_21f4b19f9670`).
+- 컨덕터 판단(리뷰 FA의 사용자 판단 항목) — 맨 위 숨김 파일(`.doan/canvases/.draft.html`)은 예전 패턴에서 받았지만 새 패턴에서 거부된다. `v`를 올리지 않고 명시적 예외로 ARCHITECTURE에 적는다. 근거: spec 완료 조건 2가 거부 규칙을 `doan ls` 목록 규칙(`.` 세그먼트 거부)과 같게 정했고, 목록에 없는 파일이라 앱에서 그 캔버스를 쓸 일이 없다.
+- 리뷰 FC 1차: 🔴0 🟡6(경로 없는 `work done` 통과, W18 선택이 정답 옆, 표시 이름 고정, 토큰 링크 미확인, 규칙 1 문구 모호, 기존 시나리오 선택이 좁음) ⚪2. 온보딩 1·7단계 줄이기는 규칙 손실 없음으로 판정됐다. 수정 1차를 FC에 보냈다.
+- 컨덕터 판단(리뷰 FC 🟡6) — `/agent-eval` 기존 시나리오는 FC 선택(W1, D10g, D13, W3b, W4, W8)을 유지한다. 근거: chain의 '직접 걸리는' 범위를 바뀐 문장이 기대 결과를 정하는 시나리오로 읽었다. 나머지 캔버스 생성·handoff·send 시나리오는 링크 3의 전체 회차가 돌고, 잘못된 경로 문구는 FA의 음성 테스트가 맡는다.
+- FC 수정 1차 끝(2e6fca595, e0ce69dac). 가이드 21,830 B. 규칙 1을 기본·기존 하위 폴더·에이전트가 만드는 폴더 한 단계로 나눴고, 배치 검사를 강화했다(새 캔버스 정확히 하나, 최종 폴더 목록, 마지막 `work done` 경로, 토큰 CSS 링크). 시나리오가 선택 없이 fake app을 띄우는 `scenario.json` 플래그를 더했다. 리뷰 재확인은 deferred 작업 뒤 한 번에 한다.
