@@ -979,7 +979,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (typeof data !== "object" || data === null) return;
     const type = (data as { type?: unknown }).type;
     if (type === "measure") send();
-    else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release") textCommand(data as Record<string, unknown>);
+    else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release" || type === "text-area" || type === "text-edge") textCommand(data as Record<string, unknown>);
     else if (type === "element-tree") treeCommand(data as Record<string, unknown>);
     else command(data as Record<string, unknown>);
   });
@@ -1209,12 +1209,19 @@ export function canvasScript(lib: CanvasLib): void {
 
   // The press never reaches the canvas: the script posts its own Range's Text line rects for the app's overlay and reads
   // the text through the canvas's Selection within one task, so nothing is painted. `remote`: Hand's drag (pointerId -1).
-  type TextDrag = { pointerId: number; node: Text; offset: number; screen: { x: number; y: number }; boundary: Element; state: TextDragState; remote: boolean };
+  // `press` names it in range reports, so an end the app sent for an earlier press cannot end it.
+  type TextDrag = { pointerId: number; node: Text; offset: number; screen: { x: number; y: number }; boundary: Element; state: TextDragState; remote: boolean; press: number };
   let textDrag: TextDrag | null = null;
   let textRange: Range | null = null;
   let textCopy: string | null = null;
   // The last clear-text epoch taken from the app; every text-range carries it.
   let textEpoch = 0;
+  // The app's visible canvas area in viewport px (the board draws the viewport), edges included: a range never ends on
+  // text the app hides.
+  let textArea: { x: number; y: number; width: number; height: number } | null = null;
+  let pressCount = 0;
+  // The press the current range came from.
+  let rangePress = 0;
   let textQueued = false;
   let ibeam: CSSStyleSheet | null = null;
   // The click that follows a released text drag; any next press forgets it.
@@ -1250,7 +1257,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (boundary === undefined) return null;
     return { node: text, offset: caret.offset, boundary };
   };
-  const textStart = (event: PointerEvent): Omit<TextDrag, "state" | "remote"> | null => {
+  const textStart = (event: PointerEvent): Omit<TextDrag, "state" | "remote" | "press"> | null => {
     const start = textAt(event.clientX, event.clientY, event.target);
     return start === null ? null : { ...start, pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY } };
   };
@@ -1309,16 +1316,32 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   const postText = (dragging: boolean, text?: string) => {
-    const message: Record<string, unknown> = { type: "text-range", document: documentToken, epoch: textEpoch, dragging, rects: textRange === null || textRange.collapsed ? [] : textRects(textRange) };
+    const message: Record<string, unknown> = { type: "text-range", document: documentToken, epoch: textEpoch, press: rangePress, dragging, rects: textRange === null || textRange.collapsed ? [] : textRects(textRange) };
     if (text !== undefined) message.text = text;
+    if (dragging && textDrag !== null) {
+      const box = textDrag.boundary.getBoundingClientRect();
+      message.bounds = { x: box.left, y: box.top, width: box.width, height: box.height };
+    }
     post(message);
   };
 
   // The range from the pressed caret to the caret at (x, y), inside the boundary. No caret there (empty space, outside
   // the document) keeps the last end.
-  const extendText = (x: number, y: number) => {
+  const extendText = (clientX: number, clientY: number) => {
     const drag = textDrag;
     if (drag === null) return;
+    let x = clientX, y = clientY;
+    // Where the area shows this canvas: beside or below a canvas smaller than the area there is no caret.
+    if (textArea !== null) {
+      const root = document.documentElement;
+      const left = Math.max(textArea.x, 0), top = Math.max(textArea.y, 0);
+      const right = Math.min(textArea.x + textArea.width, (root.clientWidth || innerWidth) - 1);
+      const bottom = Math.min(textArea.y + textArea.height, (root.clientHeight || innerHeight) - 1);
+      // A board panned off the canvas shows none of it: the end stays.
+      if (right < left || bottom < top) return;
+      x = Math.min(Math.max(x, left), right);
+      y = Math.min(Math.max(y, top), bottom);
+    }
     const caret = document.caretPositionFromPoint(x, y);
     if (!caret) return;
     let node: Node = caret.offsetNode, offset = caret.offset;
@@ -1385,15 +1408,21 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-  // Hand's text drag: the app's drag layer takes every press, so the app asks here whether a press at a document point
-  // would start one (`text-at`, `text-press`), then drives it with `text-move` (the app's px) and `text-release`.
-  const handText = (x: number, y: number) => textAt(x - scrollX, y - scrollY, document.elementFromPoint(x - scrollX, y - scrollY));
+  // Hand's text drag: the app's drag layer takes every press, so the app asks here whether a press at a point would start
+  // one (`text-at`, `text-press`), then drives it with `text-move` (the app's px) and `text-release`. The app takes these
+  // points from the screen over the board, which draws the viewport, so they are viewport px.
+  const handText = (x: number, y: number) => textAt(x, y, document.elementFromPoint(x, y));
 
   const textCommand = (data: Record<string, unknown>) => {
     const { type, epoch, x, y, probe } = data;
     if (type === "text-at") {
       if (typeof probe !== "number" || !Number.isSafeInteger(probe) || !finite(x) || !finite(y)) return;
       post({ type: "text-hit", document: documentToken, probe, hit: handText(x, y) !== null });
+      return;
+    }
+    if (type === "text-area") {
+      const { width, height } = data;
+      if (finite(x) && finite(y) && finite(width) && finite(height) && width >= 0 && height >= 0) textArea = { x, y, width, height };
       return;
     }
     if (typeof epoch !== "number" || !Number.isSafeInteger(epoch)) return;
@@ -1411,17 +1440,30 @@ export function canvasScript(lib: CanvasLib): void {
       if (start !== null) {
         dropText();
         dragClick = false;
-        textDrag = { ...start, pointerId: -1, screen: { x: sx, y: sy }, state: "press", remote: true };
+        rangePress = ++pressCount;
+        textDrag = { ...start, pointerId: -1, screen: { x: sx, y: sy }, state: "press", remote: true, press: rangePress };
       }
       post({ type: "text-hit", document: documentToken, probe, hit: start !== null });
       return;
     }
     if (epoch !== textEpoch) return;
+    // Also a Select drag's end: the app's blur, since the canvas hears none on ⌘Tab and keeps its capture. Without a
+    // `press` it ends whatever is held: the app may not have heard of the press yet.
     if (type === "text-release") {
-      if (textDrag?.remote === true) endTextDrag(true, finite(x) && finite(y) ? { x: x - scrollX, y: y - scrollY } : null);
+      const { press } = data;
+      if (press !== undefined && (typeof press !== "number" || press !== textDrag?.press)) return;
+      if (textDrag !== null) endTextDrag(true, textDrag.remote && finite(x) && finite(y) ? { x, y } : null);
       return;
     }
     if (!finite(x) || !finite(y)) return;
+    // A point the app took from the screen (its edge pan, a wheel over its own layer): viewport px. A `press` other than
+    // the held one is a late edge step of an earlier drag.
+    if (type === "text-edge") {
+      const { press } = data;
+      if (press !== undefined && press !== textDrag?.press) return;
+      if (textDrag?.state === "drag") extendText(x, y);
+      return;
+    }
     if (type === "text-move") {
       const drag = textDrag;
       const { sx, sy } = data;
@@ -1430,11 +1472,11 @@ export function canvasScript(lib: CanvasLib): void {
       drag.state = lib.textDragState(was, drag.screen, { x: sx, y: sy }, TEXT_DRAG_PX);
       if (drag.state !== "drag") return;
       if (was !== "drag") postHover();
-      extendText(x - scrollX, y - scrollY);
+      extendText(x, y);
       return;
     }
-    // The board moved under a resting pointer (a wheel pan or pinch): the app sends where the pointer is now, in the
-    // canvas's document coordinates, as the wheel message gives them.
+    // The board moved under a resting pointer after this canvas's own wheel: the app sends where the pointer is now, in
+    // the canvas's document coordinates, as the wheel message gives them.
     if (textDrag?.state !== "drag") return;
     extendText(x - scrollX, y - scrollY);
   };
@@ -1451,7 +1493,10 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
       const start = textStart(event);
-      if (start !== null) textDrag = { ...start, state: "press", remote: false };
+      if (start !== null) {
+        rangePress = ++pressCount;
+        textDrag = { ...start, state: "press", remote: false, press: rangePress };
+      }
     },
     { capture: true },
   );

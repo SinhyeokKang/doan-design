@@ -11,6 +11,7 @@ import { CanvasTools } from "./CanvasTools";
 import { TooltipContent } from "./components/ui/tooltip";
 import { drawnDocument, NOTHING_OPEN, OPEN_SURFACES } from "./drawnTarget.test-support";
 import { CANVAS_DRAG_TYPE, canvasDragging, canvasDragOf, endCanvasDrag } from "./canvasChipDrag";
+import { EDGE_PAN_SPEED } from "./edgePan";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -170,6 +171,8 @@ function selectionHarness() {
   // Node has no animation frames; the queue runs only when a test asks for the next frame.
   const animationFrames: FrameRequestCallback[] = [];
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => animationFrames.push(callback));
+  // A cancelled frame still runs here; the code under test drops a stale one itself.
+  vi.stubGlobal("cancelAnimationFrame", () => {});
   const nextFrame = () => { for (const callback of animationFrames.splice(0)) callback(0); };
   const frames: (EventTarget & { contentWindow: { postMessage: ReturnType<typeof vi.fn> }; style: Record<string, string> })[] = [];
   const marks: FakeMark[] = [];
@@ -1606,7 +1609,8 @@ describe("independent pending selection and hover commands", () => {
 // location.reload(), href="" or a link to its own file: a new document token at the same href starts both channels at 0.
 describe("a canvas replacing its own document at the same URL", () => {
   afterEach(() => vi.unstubAllGlobals());
-  const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
+  // The selection and hover channels; the visible area (text-area) goes to every new document.
+  const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>).filter(m => m.type !== "text-area");
   const altTap = (h: ReturnType<typeof selectionHarness>) => { h.key("Alt"); h.host.dispatchEvent(Object.assign(new Event("keyup"), { key: "Alt" })); };
 
   it("reanchors the selection from seq 1, and the new document's click selects and its hover shows", () => {
@@ -1705,7 +1709,8 @@ describe("anchors channel", () => {
       h.receive(reply(q));
       expect(settled).toHaveBeenCalledExactlyOnceWith("shown");
       expect(h.markOf("jump-highlight")?.hidden).toBe(false);
-      expect(h.current().contentWindow.postMessage).not.toHaveBeenCalled();
+      // Only the moved view's visible area (text-area) reaches the canvas.
+      expect(h.current().contentWindow.postMessage.mock.calls.map(call => (call[0] as { type: string }).type).filter(type => type !== "text-area")).toEqual([]);
       expect(h.send).not.toHaveBeenCalled();
       expect(h.state().selection).toEqual(selected);
     } finally { h.controller.dispose(); }
@@ -6586,17 +6591,24 @@ describe("canvas text", () => {
       } finally { h.controller.dispose(); }
     });
 
+    // A point the app takes from the screen is a board (iframe viewport) point, sent as text-edge; the canvas's own
+    // wheel reports a document point, which goes back as text-point.
     it("a wheel pan or pinch sends the pointer's new canvas point; outside a drag it sends none", async () => {
       const h = harness();
+      const ends = () => posted(h).filter(m => m.type === "text-point" || m.type === "text-edge");
       try {
         h.controller.wheel({ dx: 10, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point")).toEqual([]);
-        await startDrag(h);
+        expect(ends()).toEqual([]);
+        await startDrag(h, { press: 2 });
         h.controller.wheel({ dx: 0, dy: 40, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
         const point = screenToBoard(h.controller.currentView(), { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point").at(-1)).toEqual({ type: "text-point", epoch: 0, x: point.x, y: point.y });
+        expect(ends().at(-1)).toEqual({ type: "text-edge", epoch: 0, press: 2, x: point.x, y: point.y });
         h.controller.wheel({ dx: 0, dy: -3, ctrl: true, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point")).toHaveLength(2);
+        expect(ends()).toHaveLength(2);
+        expect(ends().at(-1)?.type).toBe("text-edge");
+        // The canvas's own wheel at a document point.
+        h.receive({ type: "wheel", dx: 0, dy: 30, ctrl: false, meta: false, deltaMode: 0, x: 120, y: 90 });
+        expect(ends().at(-1)).toEqual({ type: "text-point", epoch: 0, x: 120, y: 90 + 30 / h.controller.currentView().scale });
       } finally { h.controller.dispose(); }
     });
 
@@ -7073,7 +7085,7 @@ describe("hand text drag", () => {
       expect(painted(h)).toHaveLength(1);
       (h.doc as { hasFocus: () => boolean }).hasFocus = () => true;
       h.controller.wheel({ dx: 10, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-      expect(ofType(h, "text-point")).toEqual([]);
+      expect([...ofType(h, "text-point"), ...ofType(h, "text-edge")]).toEqual([]);
       key(h, "keydown", "KeyV");
       expect(h.state().tool).toBe("select");
     } finally { h.controller.dispose(); }
@@ -8056,4 +8068,543 @@ it("styles the frame label as the draft: caption-sm on the inset fill, accent ho
   expect(css).toMatch(/\.measure \{[^}]*z-index: 1;/);
   // The Picker keeps its crosshair over a label.
   expect(css).toContain(".area[data-picking] .frame-label-hit { cursor: crosshair; }");
+});
+
+describe("text drag edge pan", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  type H = Awaited<ReturnType<typeof harness>>;
+  const RECT = { x: 10, y: 20, width: 50, height: 18 };
+  // Far larger than the board at every zoom, so no end of it stops a pan unless a test says so.
+  const WIDE = { x: -100_000, y: -100_000, width: 200_000, height: 200_000 };
+  const STEP = EDGE_PAN_SPEED * 0.016;
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  // Animation frames with their time, which the edge pan's steps read; the viewport spans 0,0 to 800,600.
+  const harness = () => {
+    const h = selectionHarness();
+    const queued = new Map<number, FrameRequestCallback>();
+    let id = 0, now = 1000;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { queued.set(++id, callback); return id; });
+    vi.stubGlobal("cancelAnimationFrame", (handle: number) => { queued.delete(handle); });
+    h.layout({ document: "doc" });
+    const frame = async (ms = 16) => {
+      now += ms;
+      const due = [...queued.values()];
+      queued.clear();
+      for (const callback of due) callback(now);
+      await flush();
+    };
+    const frames = async (count: number, ms = 16) => { for (let i = 0; i < count; i++) await frame(ms); };
+    return { ...h, frame, frames };
+  };
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+  const ofType = (h: H, type: string) => posted(h).filter(m => m.type === type);
+  const view = (h: H) => h.controller.currentView();
+  const range = async (h: H, over: Record<string, unknown> = {}) => { h.receive({ type: "text-range", document: "doc", epoch: 0, dragging: false, rects: [RECT], text: "Copy me", ...over }); await flush(); };
+  const dragging = (h: H, over: Record<string, unknown> = {}) => range(h, { dragging: true, text: undefined, bounds: WIDE, ...over });
+  const painted = (h: H) => {
+    const layer = h.markOf("text-range");
+    return layer === undefined || layer.hidden ? [] : layer.children.filter(child => !child.hidden);
+  };
+  const copied = (h: H) => {
+    const setData = vi.fn();
+    h.host.dispatchEvent(Object.assign(new Event("copy", { bubbles: true, cancelable: true }), { clipboardData: { setData } }));
+    return setData.mock.calls.at(-1)?.[1] ?? null;
+  };
+  const keydown = (h: H, code: string) => {
+    const key = code === "Space" ? " " : code === "Escape" ? "Escape" : code.slice(3).toLowerCase();
+    h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code, key }));
+  };
+  const layerPointer = (h: H, type: string, over: Record<string, unknown> = {}) => {
+    h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over }));
+  };
+  // A Select text drag past the 4 px and the trust check, with the pointer then resting at `at`, read once.
+  const selectDrag = async (h: H, at: { x: number; y: number } | null, over: Record<string, unknown> = {}) => {
+    await dragging(h, over);
+    h.cursor.at = at;
+    await h.frame();
+  };
+  // A Hand text drag that has reached the canvas's 4 px, with the pointer then at `at`.
+  const handDrag = async (h: H, at: { x: number; y: number }) => {
+    h.controller.setTool("hand");
+    layerPointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+    h.receive({ type: "text-hit", document: "doc", probe: ofType(h, "text-press").at(-1)?.probe, hit: true });
+    layerPointer(h, "pointermove", { clientX: 160, clientY: 100 });
+    await dragging(h);
+    layerPointer(h, "pointermove", { clientX: at.x, clientY: at.y });
+    await h.frame();
+  };
+  const clamped = (h: H, x: number, y: number) => { const at = screenToBoard(view(h), { x, y }); return { type: "text-edge", epoch: 0, x: at.x, y: at.y }; };
+
+  it("a pointer resting past an edge keeps panning the board and sends the area-clamped point after each step", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const before = view(h);
+      const points = ofType(h, "text-edge").length;
+      await h.frames(3);
+      expect(view(h).x).toBeCloseTo(before.x - 3 * STEP);
+      expect(view(h).y).toBe(before.y);
+      expect(ofType(h, "text-edge")).toHaveLength(points + 3);
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 799, 300));
+    } finally { h.controller.dispose(); }
+  });
+
+  it.each([
+    ["the left edge's last px", { x: 0, y: 300 }, [1, 0], { x: 0, y: 300 }],
+    ["the top edge's last px", { x: 400, y: 0 }, [0, 1], { x: 400, y: 0 }],
+    ["the bottom edge's last px", { x: 400, y: 599 }, [0, -1], { x: 400, y: 599 }],
+    ["the top-left corner outside the window", { x: -100, y: -50 }, [1, 1], { x: 0, y: 0 }],
+    ["the bottom-right corner past the area", { x: 900, y: 700 }, [-1, -1], { x: 799, y: 599 }],
+  ])("%s pans toward that side", async (_name, at, [sx, sy], end) => {
+    const h = harness();
+    try {
+      await selectDrag(h, at);
+      const before = view(h);
+      await h.frames(2);
+      expect(view(h).x).toBeCloseTo(before.x + sx! * 2 * STEP);
+      expect(view(h).y).toBeCloseTo(before.y + sy! * 2 * STEP);
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, end.x, end.y));
+    } finally { h.controller.dispose(); }
+  });
+
+  it("stops at once when the pointer comes back inside the area", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      await h.frames(2);
+      h.cursor.at = { x: 400, y: 300 };
+      await h.frame();
+      const before = view(h);
+      const points = ofType(h, "text-edge").length;
+      await h.frames(3);
+      expect(view(h)).toEqual(before);
+      expect(ofType(h, "text-edge")).toHaveLength(points);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("stops on an axis once the end of the range's frame on that side is inside the area", async () => {
+    const h = harness();
+    try {
+      await dragging(h);
+      const start = view(h);
+      // The frame's right end at screen x 820: two steps of 9.6 px, then the 0.8 px left, so it lands on the area's edge.
+      const right = (820 - start.x) / start.scale;
+      await selectDrag(h, { x: 900, y: 650 }, { bounds: { x: -100_000, y: -100_000, width: 100_000 + right, height: 200_000 } });
+      await h.frames(6);
+      expect(view(h).x).toBeCloseTo(start.x - 20);
+      expect(view(h).y).toBeCloseTo(start.y - 6 * STEP);
+    } finally { h.controller.dispose(); }
+  });
+
+  // The board draws the iframe's viewport, so a board point from the screen is a viewport point; text-point is a
+  // document point (ARCHITECTURE §3 'Ordering'), which the app cannot make without the canvas's scroll.
+  it("sends the edge point as text-edge, in board px (the iframe's viewport px), and never as text-point", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      await h.frame();
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 799, 300));
+      expect(ofType(h, "text-point")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("tells the canvas its visible area in board px, edges included, once per document and on each view change", async () => {
+    const h = harness();
+    try {
+      const area = () => {
+        const at = screenToBoard(view(h), { x: 0, y: 0 });
+        return { type: "text-area", x: at.x, y: at.y, width: 799 / view(h).scale, height: 599 / view(h).scale };
+      };
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      const sent = ofType(h, "text-area").length;
+      h.controller.wheel({ dx: 30, dy: 10, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      expect(ofType(h, "text-area")).toHaveLength(sent + 1);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      h.controller.zoomTo(2);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      // The same view again tells nothing new.
+      const zoomed = ofType(h, "text-area").length;
+      h.controller.wheel({ dx: 0, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      expect(ofType(h, "text-area")).toHaveLength(zoomed);
+      // The canvas replacing its own document starts without one.
+      h.layout({ document: "doc2" });
+      expect(ofType(h, "text-area")).toHaveLength(zoomed + 1);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      // The edge pan's point is on that area's edge.
+      await selectDrag(h, { x: 900, y: 650 }, { document: "doc2" });
+      await h.frame();
+      const point = ofType(h, "text-edge").at(-1)!;
+      const last = ofType(h, "text-area").at(-1)!;
+      expect(point.x).toBeCloseTo((last.x as number) + (last.width as number));
+      expect(point.y).toBeCloseTo((last.y as number) + (last.height as number));
+    } finally { h.controller.dispose(); }
+  });
+
+  // The OS cursor point reaches the canvas only on a tick that visibly pans the board, so a canvas that forged its drag
+  // learns no more than while the board moves (ARCHITECTURE §3 'Untrusted messages').
+  it("sends no text-edge on a tick without a pan step: the pointer inside the area, or the axis at its stop place", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 400, y: 300 });
+      await h.frames(4);
+      expect(ofType(h, "text-edge")).toEqual([]);
+      const at = view(h);
+      // The frame's right end already inside the area, with the pointer past the right edge.
+      await dragging(h, { bounds: { x: -100_000, y: -100_000, width: 100_000 + (700 - at.x) / at.scale, height: 200_000 } });
+      h.cursor.at = { x: 900, y: 300 };
+      await h.frames(4);
+      expect(view(h)).toEqual(at);
+      expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // At a fractional zoom the frame end can land a hair past the area's side (800.0000000000001), leaving a step too small
+  // to move the view; such a tick is no step.
+  it("a step that leaves the view as it was moves nothing: no redraw, no view change and no point", async () => {
+    const h = harness();
+    try {
+      await dragging(h);
+      h.controller.zoomTo(0.67);
+      h.controller.wheel({ dx: 3000, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      const at = view(h);
+      // A frame from screen x 100 whose right end sits just past the area's right side, by less than the view's x can
+      // carry; computed as the controller does (boardRectToScreen).
+      const x = (100 - at.x) / at.scale;
+      const right = (w: number) => (x * at.scale + at.x) + w * at.scale;
+      const stuck = (w: number) => right(w) > 800 && at.x - (right(w) - 800) === at.x;
+      let width = (800 - (x * at.scale + at.x)) / at.scale;
+      for (let i = 0; i < 400 && !stuck(width); i++) width += 2 ** (Math.floor(Math.log2(width)) - 52);
+      expect(stuck(width)).toBe(true);
+      await selectDrag(h, { x: 900, y: 300 }, { bounds: { x, y: -100_000, width, height: 200_000 } });
+      const viewChanged = vi.fn();
+      h.controller.viewChanged = viewChanged;
+      // The setup's wheel pan sent its own end.
+      const edges = ofType(h, "text-edge").length;
+      await h.frames(3);
+      expect(view(h)).toEqual(at);
+      expect(viewChanged).not.toHaveBeenCalled();
+      expect(ofType(h, "text-edge")).toHaveLength(edges);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the edge point names the drag's press", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 }, { press: 5 });
+      await h.frame();
+      expect(ofType(h, "text-edge").at(-1)).toEqual({ ...clamped(h, 799, 300), press: 5 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("is the same screen speed at every zoom", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const deltas: number[] = [];
+      for (const scale of [0.25, 1, 4]) {
+        h.controller.zoomTo(scale);
+        const before = view(h).x;
+        await h.frame();
+        deltas.push(before - view(h).x);
+      }
+      expect(deltas.map(d => d.toFixed(6))).toEqual([STEP, STEP, STEP].map(d => d.toFixed(6)));
+    } finally { h.controller.dispose(); }
+  });
+
+  it("does not render React per step while the current frame stays", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const current = h.state()?.currentFrame;
+      h.changed.mockClear();
+      await h.frames(3);
+      expect(h.state()?.currentFrame ?? current).toBe(current);
+      expect(h.changed).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a wheel pan during the edge pan adds to it", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const before = view(h);
+      h.controller.wheel({ dx: 0, dy: 40, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      await h.frames(2);
+      expect(view(h).x).toBeCloseTo(before.x - 2 * STEP);
+      expect(view(h).y).toBeCloseTo(before.y - 40);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("asks main for the cursor once a frame with one reading in flight, and a missing or failed reading moves nothing", async () => {
+    const h = harness();
+    try {
+      await dragging(h);
+      const asked = h.pointer.mock.calls.length;
+      h.pointer.mockImplementation(() => new Promise(() => {}));
+      await h.frames(5);
+      expect(h.pointer.mock.calls.length).toBe(asked + 1);
+    } finally { h.controller.dispose(); }
+    for (const reading of ["null", "reject"] as const) {
+      const g = harness();
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await dragging(g);
+        const before = view(g);
+        if (reading === "null") g.cursor.at = null;
+        else g.pointer.mockImplementation(async () => { throw new Error("no cursor"); });
+        await g.frames(6);
+        expect([reading, view(g)]).toEqual([reading, before]);
+        expect(logged.mock.calls.length).toBeLessThanOrEqual(1);
+      } finally { g.controller.dispose(); }
+    }
+  });
+
+  it("steps only on a fresh cursor reading: while the next reply is on its way the board stays, and that reply decides", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      const replies: ((point: { x: number; y: number } | null) => void)[] = [];
+      h.pointer.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
+      // Takes the reading from the right edge, once.
+      await h.frame();
+      const before = view(h);
+      await h.frames(5);
+      expect(view(h)).toEqual(before);
+      expect(replies).toHaveLength(1);
+      replies[0]!({ x: 400, y: 300 });
+      await flush();
+      await h.frames(2);
+      expect(view(h)).toEqual(before);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a completed missing or failed reading is a tick at rest, so the next good reading steps one frame, not the cap", async () => {
+    for (const reading of ["null", "reject"] as const) {
+      const h = harness();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await dragging(h);
+        if (reading === "null") h.cursor.at = null;
+        else h.pointer.mockImplementation(async () => { throw new Error("no cursor"); });
+        await h.frames(7);
+        h.cursor.at = { x: 900, y: 300 };
+        h.pointer.mockImplementation(async () => h.cursor.at);
+        // Takes the last missing reading and asks for the one at the edge.
+        await h.frame();
+        const before = view(h);
+        await h.frame();
+        expect([reading, view(h).x]).toEqual([reading, expect.closeTo(before.x - STEP, 6)]);
+      } finally { h.controller.dispose(); }
+    }
+  });
+
+  it("does not move before the trust check lets the range in", async () => {
+    const h = harness();
+    try {
+      h.pointer.mockImplementation(() => new Promise(() => {}));
+      const before = view(h);
+      await dragging(h);
+      await h.frames(4);
+      expect(view(h)).toEqual(before);
+      expect(h.pointer).toHaveBeenCalledOnce();
+      expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("Hand takes the layer's pointer, outside the window too, and never asks main", async () => {
+    const h = harness();
+    try {
+      await handDrag(h, { x: -100, y: 300 });
+      const asked = h.pointer.mock.calls.length;
+      const before = view(h);
+      await h.frames(3);
+      expect(view(h).x).toBeCloseTo(before.x + 3 * STEP);
+      expect(view(h).y).toBe(before.y);
+      expect(h.pointer.mock.calls.length).toBe(asked);
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 0, 300));
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("stops", () => {
+    const cases: [string, (h: H) => void | Promise<void>][] = [
+      ["the release", h => range(h)],
+      ["Esc", h => { keydown(h, "Escape"); }],
+      ["a reload", h => { h.controller.command("reload"); }],
+      ["the canvas replacing its own document", h => { h.layout({ document: "doc2" }); }],
+      ["switching to another canvas", h => { h.controller.openCanvas("/repo", h.other); }],
+      ["closing the canvas", h => { h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [h.other] }]); }],
+      ["the picker", h => { h.controller.pick(); }],
+      ["Capture area", h => { h.controller.startCapture(); }],
+      ["a modal (leaving the canvas page)", h => { h.controller.setCanvasPage(false); }],
+      ["leaving the workspace", h => { h.controller.setWorkspaceActive(false); }],
+      ["a menu opening", h => { h.controller.overlayOpen = () => true; }],
+      ["the app's document hearing the button up", h => { h.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0 })); }],
+      ["the app losing focus (⌘Tab)", h => { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); }],
+      ["dispose", h => { h.controller.dispose(); }],
+    ];
+    // Each end comes after the loop has moved the board and the range's end, with a cursor reading still on its way that
+    // lands after the end and starts nothing.
+    it.each(cases)("%s", async (_name, act) => {
+      const h = harness();
+      try {
+        await selectDrag(h, { x: 900, y: 300 });
+        const start = view(h);
+        const startPoints = ofType(h, "text-edge").length;
+        const replies: ((point: { x: number; y: number } | null) => void)[] = [];
+        h.pointer.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
+        await h.frame();
+        expect(view(h).x).toBeLessThan(start.x);
+        expect(ofType(h, "text-edge").length).toBeGreaterThan(startPoints);
+        expect(replies.length).toBeGreaterThan(0);
+        await act(h);
+        const before = view(h);
+        const points = ofType(h, "text-edge").length;
+        for (const reply of replies) reply({ x: 900, y: 300 });
+        await flush();
+        await h.frames(3);
+        expect(view(h)).toEqual(before);
+        expect(ofType(h, "text-edge")).toHaveLength(points);
+      } finally { h.controller.dispose(); }
+    });
+
+    it.each([
+      ["the release", (h: H) => { layerPointer(h, "pointerup", { clientX: -100, clientY: 300 }); }],
+      ["the app losing focus (⌘Tab)", (h: H) => { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); }],
+    ])("a Hand drag on %s", async (_name, act) => {
+      const h = harness();
+      try {
+        await handDrag(h, { x: -100, y: 300 });
+        const start = view(h);
+        const startPoints = ofType(h, "text-edge").length;
+        await h.frame();
+        expect(view(h).x).toBeGreaterThan(start.x);
+        expect(ofType(h, "text-edge").length).toBeGreaterThan(startPoints);
+        act(h);
+        const before = view(h);
+        const points = ofType(h, "text-edge").length;
+        await h.frames(3);
+        expect(view(h)).toEqual(before);
+        expect(ofType(h, "text-edge")).toHaveLength(points);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  it("the app losing focus ends a Select drag as a release: the canvas is told, the range stays, and the drag's late ranges are not taken", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      h.doc.hasFocus = () => false;
+      h.host.dispatchEvent(new Event("blur"));
+      expect(ofType(h, "text-release")).toEqual([{ type: "text-release", epoch: 0 }]);
+      expect(painted(h)).toHaveLength(1);
+      // A range the canvas posted before the release reached it.
+      await dragging(h, { rects: [RECT, { ...RECT, y: 40 }] });
+      expect(painted(h)).toHaveLength(1);
+      h.doc.hasFocus = () => true;
+      await h.frames(3);
+      expect(ofType(h, "text-edge")).toEqual([]);
+      // The canvas answers the release with the range it ended on.
+      await range(h);
+      expect(painted(h)).toHaveLength(1);
+      expect(copied(h)).toBe("Copy me");
+      keydown(h, "KeyH");
+      expect(h.state().tool).toBe("hand");
+      keydown(h, "KeyV");
+      // The next drag is the canvas's again, pressed inside the area.
+      h.cursor.at = { x: 400, y: 300 };
+      await dragging(h, { rects: [RECT, { ...RECT, y: 40 }] });
+      expect(painted(h)).toHaveLength(2);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the app losing focus before the canvas reported its Select press still tells the canvas to end whatever it holds", () => {
+    const h = harness();
+    try {
+      h.doc.hasFocus = () => false;
+      h.host.dispatchEvent(new Event("blur"));
+      expect(ofType(h, "text-release")).toEqual([{ type: "text-release", epoch: 0 }]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("an end the app sends names the press it was for, and only that press's late ranges are dropped", async () => {
+    for (const end of ["blur", "buttons"] as const) {
+      const h = harness();
+      try {
+        await selectDrag(h, { x: 400, y: 300 }, { press: 3 });
+        if (end === "blur") { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); h.doc.hasFocus = () => true; }
+        else h.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0 }));
+        expect([end, ofType(h, "text-release")]).toEqual([end, [{ type: "text-release", epoch: 0, press: 3 }]]);
+        await dragging(h, { press: 3, rects: [RECT, { ...RECT, y: 40 }] });
+        expect(painted(h)).toHaveLength(1);
+        // The next press, before the canvas's report for the one that ended.
+        await dragging(h, { press: 4, rects: [RECT, { ...RECT, y: 40 }] });
+        expect(painted(h)).toHaveLength(2);
+      } finally { h.controller.dispose(); }
+    }
+  });
+
+  it("a new press after the app ended a drag goes through its own cursor check; the ended press's final report is still taken", async () => {
+    const blur = (h: H) => { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); h.doc.hasFocus = () => true; };
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 400, y: 300 }, { press: 3 });
+      blur(h);
+      // The cursor is outside the area now, so only a range already believed may paint.
+      h.cursor.at = { x: 900, y: 300 };
+      const asked = h.pointer.mock.calls.length;
+      await dragging(h, { press: 4, rects: [RECT, { ...RECT, y: 40 }] });
+      expect(h.pointer.mock.calls.length).toBe(asked + 1);
+      expect(painted(h)).toEqual([]);
+      expect(ofType(h, "clear-text")).toHaveLength(1);
+      await h.frames(3);
+      expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+    const g = harness();
+    try {
+      await selectDrag(g, { x: 400, y: 300 }, { press: 3 });
+      blur(g);
+      g.cursor.at = { x: 900, y: 300 };
+      await range(g, { press: 3 });
+      expect(painted(g)).toHaveLength(1);
+      expect(copied(g)).toBe("Copy me");
+    } finally { g.controller.dispose(); }
+  });
+
+  describe("does not run outside a text drag, with the button held at an edge", () => {
+    it.each([
+      ["a Select press the canvas reports no range for (off text, or under 4 px)", async (h: H) => { h.cursor.at = { x: 900, y: 300 }; }],
+      ["a Hand pan", async (h: H) => {
+        h.controller.setTool("hand");
+        layerPointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+        h.receive({ type: "text-hit", document: "doc", probe: ofType(h, "text-press").at(-1)?.probe, hit: false });
+        layerPointer(h, "pointermove", { clientX: -100, clientY: 300 });
+      }],
+      ["a Hand press still waiting for the canvas's answer", async (h: H) => {
+        h.controller.setTool("hand");
+        layerPointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+        layerPointer(h, "pointermove", { clientX: -100, clientY: 300 });
+      }],
+      ["a Space drag", async (h: H) => {
+        keydown(h, "Space");
+        layerPointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+        layerPointer(h, "pointermove", { clientX: -100, clientY: 300 });
+      }],
+      ["Capture area, even with a range the canvas posts", async (h: H) => {
+        h.controller.startCapture();
+        h.cursor.at = { x: 900, y: 300 };
+        await dragging(h);
+      }],
+    ])("%s", async (_name, act) => {
+      const h = harness();
+      try {
+        await act(h);
+        const asked = h.pointer.mock.calls.length;
+        const before = view(h);
+        await h.frames(4);
+        expect(view(h)).toEqual(before);
+        expect(ofType(h, "text-edge")).toEqual([]);
+        expect(h.pointer.mock.calls.length).toBe(asked);
+      } finally { h.controller.dispose(); }
+    });
+  });
 });

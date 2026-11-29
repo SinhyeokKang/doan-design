@@ -73,6 +73,12 @@ canvas.style.width = meta.width + "px";
 canvas.style.height = viewer.height + "px";
 
 const viewport = () => ({ width: board.clientWidth, height: board.clientHeight });
+// The board's client box in page px, scrollbars left out: the text drag's edge (edgeTick).
+const boardEdges = () => {
+  const box = board.getBoundingClientRect();
+  const left = box.left + board.clientLeft, top = box.top + board.clientTop;
+  return { left, top, right: left + board.clientWidth, bottom: top + board.clientHeight };
+};
 
 // ── Board geometry and view ───────────────────────────────────────────────────
 
@@ -94,6 +100,7 @@ const setView = (view) => {
   const to = scrollFor(view, layoutBoard());
   board.scrollLeft = to.left;
   board.scrollTop = to.top;
+  if (mounted) inspector.boardMoved();
   refresh();
 };
 
@@ -317,6 +324,7 @@ function refresh() {
   zoomButton.setAttribute("aria-label", zoom.triggerLabel);
   if (!zoom.enabled && zoomPopup.isOpen()) zoomPopup.hide("none");
   drawSelection();
+  if (mounted) inspector.syncArea();
 }
 
 // ── The canvas ────────────────────────────────────────────────────────────────
@@ -376,6 +384,7 @@ window.addEventListener("message", (event) => {
   } else {
     board.scrollLeft -= action.pan.dx;
     board.scrollTop -= action.pan.dy;
+    inspector.boardMoved();
   }
 });
 
@@ -400,6 +409,7 @@ board.addEventListener("scroll", () => {
   requestAnimationFrame(() => {
     scrolling = false;
     refresh();
+    handTextFollows();
   });
 });
 
@@ -562,6 +572,7 @@ board.addEventListener("pointerdown", (event) => {
   const asks = handPress && !event.metaKey && !event.altKey && !event.shiftKey;
   const own = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, restX: 0, restY: 0, mode: asks ? "asking" : "pan", heldX: 0, heldY: 0 };
   drag = own;
+  edgeSent = null;
   if (asks) inspector.handPress(event.clientX, event.clientY, (hit) => handHit(own, hit));
   syncSurface();
 });
@@ -611,6 +622,11 @@ board.addEventListener("pointermove", (event) => {
     return;
   }
   if (event.pointerId !== drag.pointerId) return;
+  // The primary button let go while another stays held: no pointerup comes until the last one is up.
+  if ((event.buttons & 1) === 0) {
+    finishDrag();
+    return;
+  }
   const dx = event.clientX - drag.x;
   const dy = event.clientY - drag.y;
   drag.x = event.clientX;
@@ -641,8 +657,10 @@ board.addEventListener("pointerup", endDrag);
 board.addEventListener("pointercancel", endDrag);
 board.addEventListener("lostpointercapture", endDrag);
 
+// Select's text drag lives in the canvas, which can keep its capture through ⌘Tab.
 const releaseInput = () => {
   spaceHeld = false;
+  inspector.release();
   finishDrag();
 };
 // The window's blur also fires when focus moves into the canvas iframe; only the page losing focus
@@ -654,6 +672,75 @@ canvas.addEventListener("load", () => {
   panTold = false;
 });
 canvas.addEventListener("load", releaseInput);
+
+// ── Text drag edge pan (the app's CanvasController edge pan) ──────────────────
+// While a text drag rests on or past the board's edge, the board moves at a fixed speed and the range's end follows the
+// pointer cut to the board. Select's pointer comes from the canvas (inspect-pointer), Hand's from the board's capture.
+
+let edgeFrame = 0;
+let edgeRun = 0;
+let edgeHand = false;
+let edgeTime = null;
+const edgeRest = { restX: 0, restY: 0 };
+// The board's scroll the last edge point was sent for.
+let edgeSent = null;
+
+// A wheel pan during a Hand text drag scrolls the board natively; the range's end follows as for an edge step.
+function handTextFollows() {
+  if (drag?.mode !== "text" || (edgeSent?.left === board.scrollLeft && edgeSent?.top === board.scrollTop)) return;
+  const at = viewerApp.clampToArea({ x: drag.x, y: drag.y }, boardEdges());
+  edgeSent = { left: board.scrollLeft, top: board.scrollTop };
+  inspector.edgeAt(at.x, at.y);
+}
+
+function startEdgePan() {
+  if (edgeFrame !== 0) return;
+  const run = ++edgeRun;
+  edgeHand = drag?.mode === "text";
+  edgeTime = null;
+  edgeRest.restX = 0;
+  edgeRest.restY = 0;
+  edgeFrame = requestAnimationFrame((time) => edgeTick(run, time));
+}
+
+// While the board moves, Select's pointer comes from a screen point rounded to the device pixel grid, so one device
+// pixel short of the board's first or last px still touches that edge.
+function onEdge(pointer, area) {
+  const slack = 1 / (devicePixelRatio || 1);
+  const snap = (at, start, end) => (at >= start + 1 && at < start + 1 + slack ? start : at < end - 1 && at >= end - 1 - slack ? end - 1 : at);
+  return { x: snap(pointer.x, area.left, area.right), y: snap(pointer.y, area.top, area.bottom) };
+}
+
+// Every end is checked here, once a tick (POSTMORTEM 2026-11-26).
+function edgeTick(run, time) {
+  if (run !== edgeRun) return;
+  edgeFrame = 0;
+  const hand = drag?.mode === "text" ? drag : null;
+  const text = inspector.textDrag();
+  const focused = document.hasFocus();
+  if (text === null || !focused || edgeHand !== (hand !== null) || !boardDrawn() || inspector.menuOpen() || drawerPopup.isOpen() || zoomPopup.isOpen() || playPopup.isOpen()) {
+    // ⌘Tab leaves Select's drag in the canvas, which keeps its capture.
+    if (text !== null && hand === null && !focused) inspector.release();
+    edgeRun++;
+    return;
+  }
+  edgeFrame = requestAnimationFrame((next) => edgeTick(run, next));
+  const area = boardEdges();
+  const pointer = hand === null ? (text.pointer && onEdge(text.pointer, area)) : { x: hand.x, y: hand.y };
+  const frame = inspector.boundsOnPage();
+  const step = viewerApp.stepToFrame(viewerApp.edgePanStep(viewerApp.edgePanVelocity(pointer, area, frame), edgeTime === null ? 0 : time - edgeTime), area, frame);
+  edgeTime = time;
+  if (pointer === null || (step.dx === 0 && step.dy === 0)) return;
+  const left = board.scrollLeft, top = board.scrollTop;
+  panBoard(hand ?? edgeRest, step.dx, step.dy);
+  // At the scroll end, or a step Safari's whole px rounded away (kept in the rest), the board did not move.
+  if (board.scrollLeft === left && board.scrollTop === top) return;
+  inspector.boardMoved();
+  inspector.syncArea();
+  const at = viewerApp.clampToArea(pointer, area);
+  edgeSent = { left: board.scrollLeft, top: board.scrollTop };
+  inspector.edgeAt(at.x, at.y);
+}
 
 // ── Toolbar: buttons, ←/→ and the tooltip ─────────────────────────────────────
 

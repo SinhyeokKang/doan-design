@@ -2729,6 +2729,8 @@ function textCanvas() {
   const nested = node("iframe");
   const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [header, row, note, field, editable, nested]) });
   canvas.posted.length = 0;
+  // A real window always has a width; the drag's end is also cut to the viewport.
+  canvas.context.innerWidth = 800;
   const texts: FakeText[] = [];
   const text = (parent: FakeNode, data: string, left: number, top: number): FakeText => {
     const t: FakeText = { nodeType: 3, data, parentElement: parent, parentNode: parent, box: { left, top, width: data.length * 10, height: 18 }, get isConnected() { return parent.isConnected; } };
@@ -2843,7 +2845,7 @@ describe("canvasScript text drag", () => {
     expect(dragging.every(m => m.dragging === true && !("text" in m))).toBe(true);
     expect(dragging.at(-1)).toMatchObject({ document: expect.any(String), epoch: 0, rects: [{ x: 60, y: 0, width: 50, height: 18 }] });
     up(t, 110, 5);
-    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: dragging[0]!.document, epoch: 0, dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
+    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: dragging[0]!.document, epoch: 0, press: dragging[0]!.press, dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
   });
 
   test("a still press stays a click that selects, and takes no pointer capture", () => {
@@ -3164,17 +3166,229 @@ describe("canvasScript text drag", () => {
     t.canvas.runFrame();
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, rects: [] });
   });
+
+  // The app's visible canvas area in iframe viewport px, edges included: "Hello world" shows up to x 80.
+  const area = (t: T, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-area", x: 0, y: 0, width: 80, height: 500, ...over });
+
+  test("a drag's own moves end at the app's visible area, so a release past it copies only the text shown", () => {
+    const t = textCanvas();
+    area(t);
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    move(t, 110, 5);
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("text-point ends at the visible area too", () => {
+    const t = textCanvas();
+    area(t);
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 110, y: 45 });
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("the visible area is in viewport px: its bottom just under the second line keeps a drag onto that line (scrollY is 40)", () => {
+    const t = textCanvas();
+    area(t, { width: 500, height: 35 });
+    down(t, t.one, 60, 5);
+    move(t, 40, 33);
+    up(t, 40, 33);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world\nSeco" });
+  });
+
+  // The app's board point for a spot on screen: the board draws the viewport, so it is the viewport point there.
+  test("the real wheel path and the edge pan both end the range on the line shown under the pointer (scrollY is 40)", () => {
+    for (const path of ["wheel", "edge"] as const) {
+      const t = textCanvas();
+      down(t, t.one, 60, 5);
+      move(t, 80, 5);
+      t.canvas.runFrame();
+      // Over the second line as the board draws it: its text box is at viewport y 30.
+      const line = { x: 40, y: 30 + 5 };
+      if (path === "wheel") {
+        t.canvas.fireWindow("wheel", wheelEvent({ target: t.two, clientX: line.x, clientY: line.y, deltaY: 10 }));
+        const wheel = ofType(t.canvas, "wheel").at(-1)!;
+        // The app answers a wheel pan with the wheel's own point, as CanvasController.wheel does.
+        t.canvas.fromParent({ type: "text-point", epoch: 0, x: wheel.x, y: wheel.y });
+      } else t.canvas.fromParent({ type: "text-edge", epoch: 0, ...line });
+      t.canvas.fromParent({ type: "text-release", epoch: 0 });
+      expect([path, t.ranges().at(-1)?.text]).toEqual([path, "world\nSeco"]);
+    }
+  });
+
+  test("text-edge ends at the visible area, and does nothing outside a drag, with another epoch or with a bad point", () => {
+    const t = textCanvas();
+    area(t);
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5 });
+    expect(t.ranges()).toEqual([]);
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    for (const bad of [{ epoch: 1 }, { x: Number.NaN }, { y: "5" }]) t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 20, y: 5, ...bad });
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 10, height: 18 }] });
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5 });
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("a text-edge naming an earlier press leaves the next drag's end alone", () => {
+    const t = textCanvas();
+    dragWorld(t);
+    const first = t.ranges().at(-1)?.press;
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5, press: first });
+    up(t, 80, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  // A canvas smaller than the app's area: beside or below it there is no caret, so the end is the nearest point the canvas
+  // shows. The viewport is 95 × 40 px here, so the second line ("Second line", y 30) shows up to x 94.
+  test("beside a canvas narrower and shorter than the visible area, own moves and text-edge end on the last text it shows", () => {
+    for (const path of ["move", "edge"] as const) {
+      const t = textCanvas();
+      t.canvas.context.innerWidth = 95;
+      t.canvas.context.innerHeight = 40;
+      area(t, { width: 500, height: 500 });
+      down(t, t.one, 60, 5);
+      move(t, 80, 5);
+      if (path === "move") move(t, 300, 499);
+      else t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 300, y: 499 });
+      t.canvas.fromParent({ type: "text-release", epoch: 0 });
+      expect([path, t.ranges().at(-1)?.text]).toEqual([path, "world\nSecond li"]);
+    }
+  });
+
+  // The board can pan a canvas wholly out of the app's area: then no point the area shows is on the canvas.
+  test("a text-edge while the visible area misses the canvas's viewport keeps the range's end", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    // Left of the viewport: cut to it, the end would be the caret at x 0.
+    area(t, { x: -1100, width: 799 });
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: -301, y: 5 });
+    move(t, 30, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("a malformed text-area is ignored, and the last good one stays", () => {
+    const t = textCanvas();
+    area(t);
+    for (const over of [{ x: Number.NaN }, { width: -1 }, { height: "5" }, { y: Number.POSITIVE_INFINITY }]) area(t, { width: 200, ...over });
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ text: "wo" });
+  });
+
+  // The board draws the iframe's viewport, so what the app compares with the screen is in viewport px, as the range's
+  // rects are; text-point and the wheel's point are document px (scrollY is 40).
+  test("a dragging range carries its boundary's box in viewport px, as its rects, where the app's edge pan stops; the released range does not", () => {
+    const t = textCanvas();
+    t.hero.rect = { left: 0, top: -10, width: 400, height: 120 };
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 50, height: 18 }], bounds: { x: 0, y: -10, width: 400, height: 120 } });
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.ranges().at(-1)).not.toHaveProperty("bounds");
+  });
+
+  // The app's ⌘Tab: the canvas hears no blur and keeps its capture, so only the app can end the drag.
+  test("text-release with no point ends a Select drag as a release: the range and its text stay, and later moves extend nothing", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: expect.any(String), epoch: 0, press: expect.any(Number), dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
+    expect(t.captured.size).toBe(0);
+    const count = t.ranges().length;
+    move(t, 20, 5);
+    t.canvas.runFrame();
+    up(t, 20, 5);
+    expect(t.ranges()).toHaveLength(count);
+  });
+
+  test("each press's range reports carry its own press id", () => {
+    const t = textCanvas();
+    dragWorld(t);
+    const first = t.ranges().at(-1)?.press;
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    const second = t.ranges().at(-1)?.press;
+    expect([typeof first, typeof second]).toEqual(["number", "number"]);
+    expect(second).not.toBe(first);
+    expect(t.ranges().filter(m => m.dragging === true).every(m => m.press === second)).toBe(true);
+  });
+
+  // The app heard the button up (buttons=0) before the canvas's last report and sent an end for the drag it knew.
+  test("a text-release naming an earlier press leaves the next press alone", () => {
+    const t = textCanvas();
+    dragWorld(t);
+    const first = t.ranges().at(-1)?.press;
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0, press: first });
+    move(t, 80, 5);
+    up(t, 80, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("a text-release naming the held press ends it; one with a malformed press does nothing", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    const press = t.ranges().at(-1)?.press as number;
+    for (const bad of [-1, 1.5, "1", null]) t.canvas.fromParent({ type: "text-release", epoch: 0, press: bad });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true });
+    t.canvas.fromParent({ type: "text-release", epoch: 0, press });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("text-release ends a Select press still under 4 px, so the moves after it start no drag", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 61, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    up(t, 110, 5);
+    expect(t.ranges()).toEqual([]);
+  });
+
+  test("a text-release from before the canvas's last clear leaves a Select drag alone", () => {
+    const t = textCanvas();
+    t.canvas.fromParent({ type: "clear-text", epoch: 1 });
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 20, height: 18 }] });
+  });
 });
 
 // Hand's text drag: the app's drag layer takes the press, asks the canvas whether it is on text, then drives the drag.
-// Points are canvas document coordinates (scrollY is 40); `sx`/`sy` are the app's own px, in which the 4 px count.
+// Points are the app's board px, the iframe's viewport px, as the app sends them (scrollY is 40); `sx`/`sy` are the app's
+// own px, in which the 4 px count.
 describe("canvasScript Hand text drag", () => {
   type T = ReturnType<typeof textCanvas>;
   const hits = (t: T) => ofType(t.canvas, "text-hit");
-  const textAt = (t: T, x: number, y: number, probe = 1) => t.canvas.fromParent({ type: "text-at", x, y: y + 40, probe });
-  const press = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-press", epoch: 0, x, y: y + 40, sx: x + 500, sy: y + 500, probe: 1, ...over });
-  const moveTo = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-move", epoch: 0, x, y: y + 40, sx: x + 500, sy: y + 500, ...over });
-  const releaseAt = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-release", epoch: 0, x, y: y + 40, ...over });
+  const textAt = (t: T, x: number, y: number, probe = 1) => t.canvas.fromParent({ type: "text-at", x, y, probe });
+  const press = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-press", epoch: 0, x, y, sx: x + 500, sy: y + 500, probe: 1, ...over });
+  const moveTo = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-move", epoch: 0, x, y, sx: x + 500, sy: y + 500, ...over });
+  const releaseAt = (t: T, x: number, y: number, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-release", epoch: 0, x, y, ...over });
+  const lastLineTop = (t: T) => (t.ranges().at(-1)?.rects as { y: number }[]).at(-1)?.y;
   const copyText = (t: T) => {
     const data = new Map<string, string>();
     const event = Object.assign(input({ target: null }), { clipboardData: { setData: (type: string, value: string) => data.set(type, value) }, stopImmediatePropagation() {} });
@@ -3260,13 +3474,44 @@ describe("canvasScript Hand text drag", () => {
     expect(t.ranges().at(-1)).toMatchObject({ epoch: 2, text: "world" });
   });
 
-  test("text-point carries a Hand drag's end when the board moves under the pointer", () => {
+  test("text-edge carries a Hand drag's end when the board moves under the pointer", () => {
     const t = textCanvas();
     press(t, 60, 5);
     moveTo(t, 80, 5);
-    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 40, y: 75 });
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 40, y: 35 });
     releaseAt(t, 40, 35);
     expect(t.ranges().at(-1)).toMatchObject({ text: "Hello world\nSecond line".slice(6, 16) });
+  });
+
+  // One Hand drag whose end comes by turns from the edge pan, a layer move and a wheel over the layer: every point is
+  // the app's, so all keep to the line under the pointer (the second, at viewport y 30).
+  test("one Hand drag keeps its end on the same line across an edge step, a move, a layer wheel and the release", () => {
+    const t = textCanvas();
+    press(t, 60, 5);
+    moveTo(t, 80, 5);
+    const lines: (number | undefined)[] = [];
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 40, y: 35 });
+    t.canvas.runFrame();
+    lines.push(lastLineTop(t));
+    moveTo(t, 39, 35);
+    t.canvas.runFrame();
+    lines.push(lastLineTop(t));
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 38, y: 35 });
+    t.canvas.runFrame();
+    lines.push(lastLineTop(t));
+    releaseAt(t, 38, 35);
+    lines.push(lastLineTop(t));
+    expect(lines).toEqual([30, 30, 30, 30]);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world\nSeco" });
+  });
+
+  test("a Hand drag's text-move ends at the app's visible area", () => {
+    const t = textCanvas();
+    t.canvas.fromParent({ type: "text-area", x: 0, y: 0, width: 80, height: 500 });
+    press(t, 60, 5);
+    moveTo(t, 110, 5);
+    releaseAt(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
   });
 
   test("clear-text ends a Hand drag; a later text-move or text-release makes no range", () => {

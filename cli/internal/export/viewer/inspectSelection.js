@@ -9,6 +9,9 @@ function canvasInspection(post) {
   let labelFrame = null;
   let alt = false, meta = false, pan = false, overlay = false;
   let press = null, range = null, copied = "", dragged = false, cursor = null;
+  // The board's box in this viewport, last px included, from the page: every text drag point is cut to it so hidden
+  // text stays out. `presses` numbers each press so a release from the page ends only the one it names.
+  let area = null, presses = 0;
   let lastMarks = "", marksFrame = 0;
   // The shell has one direct frame (this canvas) and adds a second only while Select can claim
   // input. A command names its particular sibling so late delivery cannot claim a newer press.
@@ -134,8 +137,17 @@ function canvasInspection(post) {
     selectionSeq = seq;
     marks();
   }
+  // A dragging range names its press and its boundary's box, where the page's edge pan stops.
   function sendText(dragging) {
-    emit("inspect-text", { dragging, rects: range && !range.collapsed ? inspectCanvas.textRects(range) : [], text: copied });
+    const fields = { dragging, rects: range && !range.collapsed ? inspectCanvas.textRects(range) : [], text: copied };
+    if (dragging && press) {
+      fields.press = press.id;
+      if (press.boundary.isConnected) {
+        const box = press.boundary.getBoundingClientRect();
+        fields.bounds = { x: box.x, y: box.y, width: box.width, height: box.height };
+      }
+    }
+    emit("inspect-text", fields);
   }
   function finishDrag() {
     if (!press) return;
@@ -160,6 +172,17 @@ function canvasInspection(post) {
   }
   function extend(x, y) {
     if (press?.state !== "drag") return;
+    // Where the board shows this canvas: beside or below a canvas smaller than the board there is no caret.
+    if (area) {
+      const root = document.documentElement;
+      const left = Math.max(area.x, 0), top = Math.max(area.y, 0);
+      const right = Math.min(area.x + area.width, (root.clientWidth || innerWidth) - 1);
+      const bottom = Math.min(area.y + area.height, (root.clientHeight || innerHeight) - 1);
+      // A board panned off the canvas shows none of it: the end stays.
+      if (right < left || bottom < top) return;
+      x = Math.min(Math.max(x, left), right);
+      y = Math.min(Math.max(y, top), bottom);
+    }
     const caret = document.caretPositionFromPoint(x, y);
     if (!caret || !press.node.isConnected) return;
     let node = caret.offsetNode, offset = caret.offset;
@@ -211,7 +234,7 @@ function canvasInspection(post) {
         window.focus();
         if (event.button === 0 && !event.ctrlKey && !meta && !event.shiftKey) {
           const start = inspectCanvas.textStart(event);
-          if (start) press = { ...start, state: "press" };
+          if (start) press = { ...start, state: "press", id: ++presses };
         }
       } else if (type === "click" && !dragged && (!event.detail || pressWindow === owner)) {
         // A close and reopen may both be in flight. Step from the selection for this opening,
@@ -235,6 +258,9 @@ function canvasInspection(post) {
               document.adoptedStyleSheets = [...document.adoptedStyleSheets, cursor];
             }
           }
+          // Apart from the range: off the document the caret is not found and extend posts nothing. The screen point
+          // places it where it was, though the board may have moved the canvas before the page reads it.
+          emit("inspect-pointer", { x: event.clientX, y: event.clientY, sx: event.screenX, sy: event.screenY, id: event.pointerId });
           extend(event.clientX, event.clientY);
         }
       }
@@ -327,7 +353,12 @@ function canvasInspection(post) {
       } else if (data.type === "inspect-overlay") { overlay = data.open; preview = null; marks(); }
       else if (data.type === "inspect-modifiers") { meta = data.meta; alt = data.alt; marks(); }
       else if (data.type === "inspect-clear-text") clearText();
-      else if (data.type === "inspect-extend") extend(data.x, data.y);
+      // The wheel's end is a document point (measure.js wheel); the edge pan's is a viewport point, as the area, for the
+      // press it names only.
+      else if (data.type === "inspect-extend" && finite(data.x, data.y, data.zoom, data.shiftX, data.shiftY)) {
+        extend((data.x - scrollX) * data.zoom + data.shiftX, (data.y - scrollY) * data.zoom + data.shiftY);
+      }
+      else if (data.type === "inspect-edge" && finite(data.x, data.y) && press?.id === data.press) extend(data.x, data.y);
       else if (data.type === "inspect-hand-at" && finite(data.x, data.y) && Number.isSafeInteger(data.probe)) {
         emit("inspect-hand-hit", { probe: data.probe, hit: handStart(data.x, data.y) !== null });
       } else if (data.type === "inspect-hand-press" && finite(data.x, data.y, data.sx, data.sy) && Number.isSafeInteger(data.probe)) {
@@ -335,7 +366,7 @@ function canvasInspection(post) {
         if (start) {
           clearText();
           dragged = false;
-          press = { ...start, pointerId: -1, screen: { x: data.sx, y: data.sy }, state: "press", remote: true };
+          press = { ...start, pointerId: -1, screen: { x: data.sx, y: data.sy }, state: "press", remote: true, id: ++presses };
         }
         emit("inspect-hand-hit", { probe: data.probe, hit: start !== null });
       } else if (data.type === "inspect-hand-move" && press?.remote && finite(data.x, data.y, data.sx, data.sy)) {
@@ -343,6 +374,11 @@ function canvasInspection(post) {
         if (press.state === "press") { press.state = "drag"; marks(); }
         extend(data.x, data.y);
       } else if (data.type === "inspect-hand-release" && press?.remote) finishDrag();
+      // Without `press` it ends whatever press is held (the page lost focus before it heard of one).
+      else if (data.type === "inspect-release" && (data.press === undefined || press?.id === data.press)) finishDrag();
+      else if (data.type === "inspect-area" && finite(data.x, data.y, data.width, data.height) && data.width >= 0 && data.height >= 0) {
+        area = { x: data.x, y: data.y, width: data.width, height: data.height };
+      }
     },
     pan(on) {
       pan = on;

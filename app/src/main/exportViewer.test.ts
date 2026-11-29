@@ -22,6 +22,7 @@ import { OPEN_OVERLAY, toolShortcut as appToolShortcut, type ShortcutEvent } fro
 import { drawn, NOTHING_OPEN, OPEN_SURFACES } from "../renderer/drawnTarget.test-support";
 import { editableTarget as appEditableTarget } from "../renderer/selection";
 import { panBy as appPanBy } from "../renderer/viewport";
+import { clampToArea as appClampToArea, edgePanStep as appEdgePanStep, edgePanVelocity as appEdgePanVelocity, stepToFrame as appStepToFrame } from "../renderer/edgePan";
 import { PLAY_REASONS, playability as appPlayability, playableFrames as appPlayableFrames, type PlayInput } from "./prototype/playability";
 import { linkGroups as appLinkGroups } from "./prototype/links";
 import { MAX_PROTOTYPE_MARK as APP_MAX_PROTOTYPE_MARK } from "./prototype/mark";
@@ -1858,6 +1859,747 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(await copiedText(frame)).toBe("Drag these words");
   });
 
+  // The text drag's edge pan: the board area is the edge, and the board moves while the pointer rests on or past it.
+  const edgeWords = Array.from({ length: 20 }, (_, i) => "w" + String(i + 1).padStart(2, "0")).join(" ");
+  // One line wider than the board at 100%, inside a frame as wide as the canvas: the board scrolls right, not down.
+  const edgeText = `<section data-doan-frame="f" style="height:250px;padding:12px"><span style="font:32px/40px sans-serif;white-space:nowrap">${edgeWords}</span></section>`;
+  // The range's boundary (the element its text starts in, outside every frame) is wider than the canvas.
+  const edgeWide = `<style>html,body{overflow:hidden}</style><div style="width:2400px;margin:12px;font:32px/40px sans-serif;white-space:nowrap">${edgeWords}</div>`;
+  // The board's client box in the test page's coordinates.
+  const boardArea = async (frame: Frame) => {
+    const outer = (await frame.locator("#board").boundingBox())!;
+    const box = await frame.locator("#board").evaluate(el => ({ left: el.clientLeft, top: el.clientTop, width: el.clientWidth, height: el.clientHeight }));
+    const left = outer.x + box.left, top = outer.y + box.top;
+    return { left, top, right: left + box.width, bottom: top + box.height };
+  };
+  const scrollLeft = (frame: Frame) => frame.locator("#board").evaluate(el => el.scrollLeft);
+  // ⇧0 zooms around the board's centre, which leaves the canvas's left part out of view: start from its left end.
+  const openEdge = async (body: string, width = 1600) => {
+    const frame = await openCanvas(body, width);
+    await frame.locator("#board").evaluate(el => new Promise<void>(resolve => {
+      el.scrollLeft = 0;
+      el.scrollTop = 0;
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    return frame;
+  };
+  const maxLeft = (frame: Frame) => frame.locator("#board").evaluate(el => el.scrollWidth - el.clientWidth);
+  // Whether the board's scroll stays put over six frames (100 ms at 60 Hz, 60 px at the pan's speed).
+  const settled = (frame: Frame) => frame.locator("#board").evaluate(el => new Promise<boolean>(resolve => {
+    const start = [el.scrollLeft, el.scrollTop];
+    let left = 6;
+    const tick = () => {
+      if (--left > 0) { requestAnimationFrame(tick); return; }
+      resolve(el.scrollLeft === start[0] && el.scrollTop === start[1]);
+    };
+    requestAnimationFrame(tick);
+  }));
+  // A Select text drag from the first word to 30 px short of the board's right edge, then the canvas's pointer report for
+  // the edge's last px. Under CDP input a move onto the board's last px column never reaches the captured canvas (a real
+  // browser's capture does), so once the canvas has reported a real move, the report it would send for the edge stands in
+  // for that move, with the next sequence number the page expects.
+  const selectToEdge = async (frame: Frame) => {
+    type Last = Window & { last?: { epoch: number; seq: number }; pointer?: { x: number; y: number; sx: number; sy: number; id: number } };
+    await frame.evaluate(() => {
+      const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+      addEventListener("message", event => {
+        if (event.source !== canvas.contentWindow || !Number.isSafeInteger(event.data?.seq)) return;
+        (window as Last).last = { epoch: event.data.epoch, seq: event.data.seq };
+        if (event.data.type === "inspect-pointer") (window as Last).pointer = { x: event.data.x, y: event.data.y, sx: event.data.sx, sy: event.data.sy, id: event.data.id };
+      });
+    });
+    const span = frame.frameLocator("#canvas").locator("span");
+    const box = (await span.boundingBox())!;
+    const area = await boardArea(frame);
+    const mouse = frame.page().mouse;
+    const y = box.y + box.height / 2;
+    await pointAt(span, { x: 2, y: box.height / 2 });
+    await mouse.down();
+    await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+    await mouse.move(area.right - 30, y, { steps: 8 });
+    await frame.locator(".text-rect").first().waitFor();
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    await expect.poll(async () => {
+      const pointer = await frame.evaluate(() => (window as Last).pointer);
+      return pointer !== undefined && Math.abs(pointer.x - (area.right - 30 - iframe.x)) < 0.5 && Math.abs(pointer.y - (y - iframe.y)) < 0.5;
+    }).toBe(true);
+    const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    const last = (await frame.evaluate(() => (window as Last).last))!;
+    const real = (await frame.evaluate(() => (window as Last).pointer))!;
+    // 29 px further right, on the screen as in the canvas (at 100 %).
+    await canvasFrame.evaluate(message => { parent.postMessage(message, "*"); },
+      { type: "inspect-pointer", epoch: last.epoch, seq: last.seq + 1, x: real.x + 29, y: real.y, sx: real.sx + 29, sy: real.sy, id: real.id });
+    return { area, mouse };
+  };
+
+  test("a Select text drag resting on the board's edge pans the board and extends the range until its frame's end is in", async () => {
+    const frame = await openEdge(edgeText);
+    const start = await scrollLeft(frame);
+    const { area, mouse } = await selectToEdge(frame);
+    try {
+      await expect.poll(() => scrollLeft(frame)).toBeGreaterThan(start + 200);
+      await expect.poll(() => settled(frame), { timeout: 5_000 }).toBe(true);
+      // The last step ends where the frame's right end meets the area's edge, before the scroll's end.
+      const end = (await frame.frameLocator("#canvas").locator("section").boundingBox())!;
+      expect(Math.abs(end.x + end.width - area.right)).toBeLessThan(1.5);
+      expect(await scrollLeft(frame)).toBeLessThan(await maxLeft(frame));
+    } finally { await mouse.up(); }
+    await expect.poll(() => copiedText(frame)).toBe(edgeWords);
+  });
+
+  test("a Hand text drag resting on the board's edge pans the board and stops at the scroll end", async () => {
+    const frame = await openEdge(edgeWide);
+    await frame.locator('[data-tool="hand"]').click();
+    const text = frame.frameLocator("#canvas").locator("div");
+    const box = (await text.boundingBox())!;
+    const area = await boardArea(frame);
+    const board = frame.locator("#board");
+    const mouse = frame.page().mouse;
+    await mouse.move(box.x + 4, box.y + 20);
+    await expect.poll(() => board.getAttribute("data-text")).toBe("");
+    const start = await scrollLeft(frame);
+    await mouse.down();
+    try {
+      await mouse.move(area.right - 1, box.y + 20, { steps: 8 });
+      await frame.locator(".text-rect").first().waitFor();
+      await expect.poll(() => scrollLeft(frame)).toBeGreaterThan(start + 200);
+      const max = await maxLeft(frame);
+      await expect.poll(() => scrollLeft(frame), { timeout: 5_000 }).toBe(max);
+      expect(await settled(frame)).toBe(true);
+    } finally { await mouse.up(); }
+    expect(await frame.locator(".text-rect").count()).toBeGreaterThan(0);
+  });
+
+  test("a press off the text resting on the board's edge moves nothing, in Select and in Hand", async () => {
+    const frame = await openEdge(edgeText);
+    const span = frame.frameLocator("#canvas").locator("span");
+    const box = (await span.boundingBox())!;
+    const area = await boardArea(frame);
+    const mouse = frame.page().mouse;
+    // The frame's own background, well below its text.
+    const blank = { x: box.x + 20, y: box.y + 150 };
+    for (const tool of ["select", "hand"]) {
+      await frame.locator(`[data-tool="${tool}"]`).click();
+      await mouse.move(blank.x, blank.y);
+      await mouse.down();
+      try {
+        await mouse.move(area.right - 1, blank.y, { steps: 8 });
+        const at = await scrollLeft(frame);
+        expect(await settled(frame), tool).toBe(true);
+        expect(await scrollLeft(frame), tool).toBe(at);
+      } finally { await mouse.up(); }
+      expect(await frame.locator(".text-rect").count(), tool).toBe(0);
+    }
+  });
+
+  test("Esc during a Select edge pan clears the range and stops the board", async () => {
+    const frame = await openEdge(edgeText);
+    const start = await scrollLeft(frame);
+    const { mouse } = await selectToEdge(frame);
+    try {
+      await expect.poll(() => scrollLeft(frame)).toBeGreaterThan(start + 40);
+      await frame.page().keyboard.press("Escape");
+      await frame.locator(".text-rect").first().waitFor({ state: "detached" });
+      await expect.poll(() => settled(frame)).toBe(true);
+    } finally { await mouse.up(); }
+    expect(await copiedText(frame)).toBe("");
+  });
+
+  // Many lines, taller than the board, in a document wider than the canvas so it can be scrolled sideways.
+  const edgeLines = `<style>html{overflow:hidden}</style><section data-doan-frame="f" style="width:1000px;padding:12px;font:32px/40px sans-serif;white-space:nowrap">${
+    Array.from({ length: 30 }, (_, i) => `<div>L${i + 1} ${edgeWords}</div>`).join("")}</section>`;
+  // The range's rects in the test page's coordinates.
+  const rangeRects = async (frame: Frame) => Promise.all((await frame.locator(".text-rect").all()).map(async rect => {
+    const box = (await rect.boundingBox())!;
+    return { x: box.x, y: box.y, right: box.x + box.width, bottom: box.y + box.height };
+  }));
+
+  // Scrolls the canvas document sideways once the press is down: Playwright's hover before it would scroll the pressed
+  // line back into view.
+  const scrollSideways = async (frame: Frame, left: number) => {
+    const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    await canvasFrame.evaluate(left => new Promise<void>(resolve => {
+      document.scrollingElement!.scrollLeft = left;
+      requestAnimationFrame(() => resolve());
+    }), left);
+    return () => canvasFrame.evaluate(() => scrollX);
+  };
+
+  // The range never takes text the board does not show, however fast the release follows the move: the page tells the
+  // canvas the board's box in the canvas's own viewport (which the canvas's scroll offsets from its document), and the
+  // canvas cuts every point to it. A release over the header does not reach the canvas under CDP input, so a smaller box
+  // stands in for the board's edge.
+  test("the canvas cuts a text drag's points to the box the page gives, in a canvas document scrolled sideways", async () => {
+    const frame = await openEdge(edgeLines, 320);
+    const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    type Box = { epoch: number; x: number; y: number; width: number; height: number };
+    await canvasFrame.evaluate(() => {
+      addEventListener("message", event => { if (event.data?.type === "inspect-area") (window as Window & { area?: unknown }).area = event.data; });
+    });
+    await frame.locator("#board").evaluate(el => new Promise<void>(resolve => {
+      el.scrollTop = 300;
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const area = await boardArea(frame);
+    const told = () => canvasFrame.evaluate(() => (window as Window & { area?: unknown }).area as Box | undefined);
+    // At 100%, the board's box with its last px included (the app's text-area).
+    await expect.poll(async () => {
+      const box = await told();
+      return box && [box.x, box.y, box.width, box.height].map(value => Math.round(value));
+    }).toEqual([area.left - iframe.x, area.top - iframe.y, area.right - area.left - 1, area.bottom - area.top - 1].map(value => Math.round(value)));
+    const { epoch, ...board } = (await told())!;
+    const cut = { ...board, y: board.y + 200, height: board.height - 200 };
+    await frame.evaluate(message => {
+      document.querySelector<HTMLIFrameElement>("#canvas")!.contentWindow!.postMessage(message, "*");
+    }, { type: "inspect-area", epoch, ...cut });
+    await expect.poll(async () => (await told())?.y).toBe(cut.y);
+    const line = frame.frameLocator("#canvas").locator("section > div").nth(12);
+    const box = (await line.boundingBox())!;
+    expect(box.y).toBeGreaterThan(iframe.y + cut.y + 40);
+    const x = iframe.x + 150;
+    const mouse = frame.page().mouse;
+    await pointAt(line, { x: x - box.x, y: box.height / 2 });
+    await mouse.down();
+    try {
+      await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+      const sideways = await scrollSideways(frame, 60);
+      await mouse.move(x, area.top + 40, { steps: 8 });
+      expect(await sideways()).toBe(60);
+    } finally { await mouse.up(); }
+    await expect.poll(() => copiedText(frame)).not.toBe("");
+    const top = (await rangeRects(frame)).reduce((a, b) => (b.y < a.y ? b : a));
+    expect(top.bottom).toBeGreaterThan(iframe.y + cut.y);
+    expect(top.y).toBeLessThanOrEqual(iframe.y + cut.y);
+    expect(Math.abs(top.x - x)).toBeLessThan(16);
+  });
+
+  // The canvas's wheel point (a document point) goes back as the range's end once the board moved, and the canvas takes
+  // its own scroll off it once.
+  test("a wheel during a Select drag in a canvas document scrolled sideways ends the range under the pointer", async () => {
+    const frame = await openEdge(edgeLines, 320);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const line = frame.frameLocator("#canvas").locator("section > div").nth(4);
+    const box = (await line.boundingBox())!;
+    const x = iframe.x + 150;
+    const mouse = frame.page().mouse;
+    await pointAt(line, { x: x - box.x, y: box.height / 2 });
+    await mouse.down();
+    try {
+      await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+      const sideways = await scrollSideways(frame, 60);
+      await mouse.move(x, box.y + 60, { steps: 6 });
+      await frame.locator(".text-rect").first().waitFor();
+      const top = await frame.locator("#board").evaluate(el => el.scrollTop);
+      await mouse.wheel(0, 120);
+      expect(await sideways()).toBe(60);
+      await expect.poll(() => frame.locator("#board").evaluate(el => el.scrollTop)).toBeGreaterThan(top + 60);
+      await expect.poll(async () => {
+        const last = (await rangeRects(frame)).reduce((a, b) => (b.y > a.y ? b : a));
+        return last.y <= box.y + 60 && last.bottom > box.y + 60 && Math.abs(last.right - x) < 16;
+      }).toBe(true);
+    } finally { await mouse.up(); }
+  });
+
+  // Taller than the board. At 700 px wide it is narrower than the board, so the board has no horizontal scrollbar and the
+  // bottom edge's last row lies over the canvas: CDP input reaches the captured canvas there.
+  const edgeTall = `<section data-doan-frame="f" style="padding:12px;font:32px/40px sans-serif;white-space:nowrap">${
+    Array.from({ length: 60 }, (_, i) => `<div>L${i + 1} ${edgeWords}</div>`).join("")}</section>`;
+  // A canvas narrower than the board, many lines long.
+  const edgeNarrow = `<section data-doan-frame="f" style="padding:12px;font:32px/40px sans-serif;white-space:nowrap">${
+    Array.from({ length: 80 }, (_, i) => `<div>L${i + 1} w01</div>`).join("")}</section>`;
+  const scrollTop = (frame: Frame) => frame.locator("#board").evaluate(el => el.scrollTop);
+  const lastRect = async (frame: Frame) => (await rangeRects(frame)).reduce((a, b) => (b.y > a.y || (b.y === a.y && b.right > a.right) ? b : a));
+  // A Select text drag from the second line, `dx` px into it, to (x, y) in the test page.
+  const selectFrom = async (frame: Frame, dx: number, to: { x: number; y: number }) => {
+    const line = frame.frameLocator("#canvas").locator("section > div").nth(1);
+    const box = (await line.boundingBox())!;
+    const mouse = frame.page().mouse;
+    await pointAt(line, { x: dx, y: box.height / 2 });
+    await mouse.down();
+    await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+    await mouse.move(to.x, to.y, { steps: 8 });
+    await frame.locator(".text-rect").first().waitFor();
+    return mouse;
+  };
+
+  // The pointer report is placed by where the pointer was on the screen, not where the moving board has put the canvas
+  // by the time the page reads it.
+  test("a Select edge pan keeps going after a move along the same edge", async () => {
+    const frame = await openEdge(edgeTall, 700);
+    type Report = { type: string; epoch: number; seq: number; x: number; y: number; sx?: number; sy?: number };
+    type Seen = Window & { report?: Report; seq?: number };
+    await frame.evaluate(() => {
+      const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+      addEventListener("message", event => {
+        if (event.source !== canvas.contentWindow || !Number.isSafeInteger(event.data?.seq)) return;
+        (window as Seen).seq = event.data.seq;
+        if (event.data.type === "inspect-pointer") (window as Seen).report = event.data;
+      });
+    });
+    const area = await boardArea(frame);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const x = iframe.x + 60;
+    const mouse = await selectFrom(frame, 60, { x, y: area.bottom - 1 });
+    try {
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(40);
+      for (const dx of [120, 0, 120]) {
+        await mouse.move(x + dx, area.bottom - 1, { steps: 6 });
+        const after = await scrollTop(frame);
+        await expect.poll(() => scrollTop(frame)).toBeGreaterThan(after + 60);
+      }
+      // The same report read three 10 px steps late: its canvas point is where the edge was before the board moved on.
+      // Its sequence number is far ahead, so the canvas's own reports (Chromium moves the pointer again after a scroll)
+      // cannot correct it.
+      const { report, seq } = await frame.evaluate(() => ({ report: (window as Seen).report!, seq: (window as Seen).seq! }));
+      const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+      await canvasFrame.evaluate(message => { parent.postMessage(message, "*"); }, { ...report, seq: seq + 1e6, y: report.y - 30 });
+      const after = await scrollTop(frame);
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(after + 60);
+      // A late report whose screen point left the edge (its canvas point still on it) stops the pan: the page took it,
+      // and placed it by the screen.
+      await canvasFrame.evaluate(message => { parent.postMessage(message, "*"); }, { ...report, seq: seq + 1e6 + 1, sy: (report.sy ?? 0) - 40 });
+      await expect.poll(() => settled(frame)).toBe(true);
+    } finally { await mouse.up(); }
+  });
+
+  // The first pan step moves the board before its scroll event: a report arriving in between is a moving board's.
+  test("a Select drag that reaches the bottom edge and moves along it at once keeps panning", async () => {
+    const frame = await openEdge(edgeTall, 700);
+    const area = await boardArea(frame);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const x = iframe.x + 60;
+    const mouse = await selectFrom(frame, 60, { x, y: area.bottom - 1 });
+    try {
+      await mouse.move(x + 70, area.bottom - 1, { steps: 7 });
+      const after = await scrollTop(frame);
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(after + 100);
+    } finally { await mouse.up(); }
+  });
+
+  // The same, with the board's scroll events held back so every report arrives before them, and a report placed by the
+  // canvas a step late.
+  test("a late Select report while the board's scroll events have not come keeps the pan going", async () => {
+    const frame = await openEdge(edgeTall, 700);
+    type Report = { type: string; epoch: number; seq: number; x: number; y: number; sx: number; sy: number; id: number };
+    type Seen = Window & { report?: Report; seq?: number };
+    await frame.evaluate(() => {
+      const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+      addEventListener("message", event => {
+        if (event.source !== canvas.contentWindow || !Number.isSafeInteger(event.data?.seq)) return;
+        (window as Seen).seq = event.data.seq;
+        if (event.data.type === "inspect-pointer") (window as Seen).report = event.data;
+      });
+      // A scroll event passes the window's capture phase on its way to the board.
+      addEventListener("scroll", event => { if (event.target === document.getElementById("board")) event.stopImmediatePropagation(); }, true);
+    });
+    const area = await boardArea(frame);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const mouse = await selectFrom(frame, 60, { x: iframe.x + 60, y: area.bottom - 1 });
+    try {
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(30);
+      const { report, seq } = await frame.evaluate(() => ({ report: (window as Seen).report!, seq: (window as Seen).seq! }));
+      const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+      await canvasFrame.evaluate(message => { parent.postMessage(message, "*"); }, { ...report, seq: seq + 1e6, y: report.y - 30 });
+      const after = await scrollTop(frame);
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(after + 60);
+    } finally { await mouse.up(); }
+  });
+
+  // At a browser page zoom one screen px is not one page px. The harness cannot zoom the page, so the canvas's reports
+  // for a 150 % page stand in: their screen point moves 1.5 times their page point. A report from a still board is placed
+  // by its canvas point; while the board moves, by the screen distance from the last still report, in page px.
+  test("at a 150 % page zoom a Select drag pans only at the edge and follows the pointer along it in page px", async () => {
+    const frame = await openEdge(edgeTall, 700);
+    type Report = { type: string; epoch: number; seq: number; x: number; y: number; sx: number; sy: number; id: number };
+    type Seen = Window & { report?: Report; seq?: number };
+    await frame.evaluate(() => {
+      const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+      addEventListener("message", event => {
+        if (event.source !== canvas.contentWindow || !Number.isSafeInteger(event.data?.seq)) return;
+        (window as Seen).seq = event.data.seq;
+        if (event.data.type === "inspect-pointer") (window as Seen).report = event.data;
+      });
+    });
+    const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    type Edges = Window & { edge?: { x: number; y: number } };
+    await canvasFrame.evaluate(() => { addEventListener("message", event => { if (event.data?.type === "inspect-edge") (window as Edges).edge = event.data; }); });
+    const area = await boardArea(frame);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const mouse = await selectFrom(frame, 60, { x: iframe.x + 60, y: area.bottom - 120 });
+    try {
+      const { report, seq } = await frame.evaluate(() => ({ report: (window as Seen).report!, seq: (window as Seen).seq! }));
+      // Each report's sequence number is far ahead, so the canvas's own reports cannot follow it.
+      const send = (n: number, fields: Partial<Report>) => canvasFrame.evaluate(message => { parent.postMessage(message, "*"); }, { ...report, ...fields, seq: seq + 1e6 + n });
+      // The board has stood still longer than a report can be late.
+      await frame.waitForTimeout(150);
+      const start = await scrollTop(frame);
+      // 116 page px down in 4 px moves, too short each to tell the ratio, to 3 px inside the edge: 174 screen px.
+      for (let n = 1; n <= 29; n++) await send(n, { y: report.y + 4 * n, sy: report.sy + 6 * n });
+      await frame.waitForTimeout(150);
+      expect(await settled(frame)).toBe(true);
+      expect(await scrollTop(frame)).toBe(start);
+      // The edge's last px, 3 page px further.
+      await send(30, { y: report.y + 119, sy: report.sy + 178.5 });
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(start + 40);
+      // Along the edge while the board moves: 60 screen px is 40 page px; the canvas point is stale.
+      await send(31, { sx: report.sx + 60, sy: report.sy + 178.5 });
+      await expect.poll(async () => Math.round((await canvasFrame.evaluate(() => (window as Edges).edge))?.x ?? 0)).toBe(Math.round(report.x + 40));
+    } finally { await mouse.up(); }
+  });
+
+  // Beside a narrow canvas the board shows no text: the end is the nearest point the canvas shows.
+  test("a Hand edge pan beside a canvas narrower than the board extends the range to the last row it shows", async () => {
+    const frame = await openEdge(edgeNarrow, 320);
+    await frame.locator('[data-tool="hand"]').click();
+    const board = frame.locator("#board");
+    const line = frame.frameLocator("#canvas").locator("section > div").first();
+    const box = (await line.boundingBox())!;
+    const area = await boardArea(frame);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const mouse = frame.page().mouse;
+    await mouse.move(box.x + 4, box.y + 20);
+    await expect.poll(() => board.getAttribute("data-text")).toBe("");
+    await mouse.down();
+    try {
+      await mouse.move(iframe.x + iframe.width + 100, area.bottom - 1, { steps: 8 });
+      await expect.poll(() => scrollTop(frame), { timeout: 5_000 }).toBeGreaterThan(400);
+    } finally { await mouse.up(); }
+    await expect.poll(() => copiedText(frame)).not.toBe("");
+    expect((await lastRect(frame)).bottom).toBeGreaterThan(area.bottom - 80);
+  });
+
+  // Chromium sends a pointermove with the primary button up while another stays held; there is no pointerup yet.
+  test("releasing the primary button while another is held ends a Hand edge drag and keeps the range", async () => {
+    const frame = await openEdge(edgeTall, 1000);
+    await frame.locator('[data-tool="hand"]').click();
+    const board = frame.locator("#board");
+    const line = frame.frameLocator("#canvas").locator("section > div").nth(1);
+    const box = (await line.boundingBox())!;
+    const area = await boardArea(frame);
+    const mouse = frame.page().mouse;
+    await mouse.move(box.x + 4, box.y + 20);
+    await expect.poll(() => board.getAttribute("data-text")).toBe("");
+    await mouse.down();
+    try {
+      await mouse.move(box.x + 60, area.bottom - 1, { steps: 8 });
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(40);
+      await mouse.down({ button: "right" });
+      await mouse.up();
+      await expect.poll(() => copiedText(frame)).toMatch(/^1 w01|^L2/);
+      await expect.poll(() => settled(frame)).toBe(true);
+    } finally {
+      await mouse.up({ button: "right" });
+    }
+    expect(await frame.locator(".text-rect").count()).toBeGreaterThan(0);
+  });
+
+  test("the page hearing the primary button up ends a Select drag and keeps the range", async () => {
+    const frame = await openEdge(edgeTall, 1000);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    type Seen = Window & { pointer?: number };
+    await frame.evaluate(() => {
+      const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+      addEventListener("message", event => { if (event.source === canvas.contentWindow && event.data?.type === "inspect-pointer") (window as Seen).pointer = event.data.id; });
+    });
+    const mouse = await selectFrom(frame, 60, { x: iframe.x + 300, y: iframe.y + 200 });
+    try {
+      expect(await copiedText(frame)).toBe("");
+      const id = (await frame.evaluate(() => (window as Seen).pointer))!;
+      expect(Number.isSafeInteger(id)).toBe(true);
+      // Another pointer (a pen hovering) with no button down is not this drag's release.
+      await frame.evaluate(id => { window.dispatchEvent(new PointerEvent("pointermove", { pointerId: id + 1, buttons: 0, bubbles: true })); }, id);
+      await frame.evaluate(id => { window.dispatchEvent(new PointerEvent("pointerup", { pointerId: id + 1, buttons: 0, bubbles: true })); }, id);
+      await frame.waitForTimeout(100);
+      expect(await copiedText(frame)).toBe("");
+      await frame.evaluate(id => { window.dispatchEvent(new PointerEvent("pointermove", { pointerId: id, buttons: 0, bubbles: true })); }, id);
+      await expect.poll(() => copiedText(frame)).toMatch(/w0/);
+    } finally { await mouse.up(); }
+  });
+
+  test("another pointer's move with no button down leaves a Hand edge drag going", async () => {
+    const frame = await openEdge(edgeTall, 1000);
+    await frame.locator('[data-tool="hand"]').click();
+    const board = frame.locator("#board");
+    const line = frame.frameLocator("#canvas").locator("section > div").nth(1);
+    const box = (await line.boundingBox())!;
+    const area = await boardArea(frame);
+    const mouse = frame.page().mouse;
+    await mouse.move(box.x + 4, box.y + 20);
+    await expect.poll(() => board.getAttribute("data-text")).toBe("");
+    await mouse.down();
+    try {
+      await mouse.move(box.x + 60, area.bottom - 1, { steps: 8 });
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(40);
+      await board.evaluate(el => { el.dispatchEvent(new PointerEvent("pointermove", { pointerId: 99, buttons: 0, bubbles: true })); });
+      const after = await scrollTop(frame);
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(after + 60);
+    } finally { await mouse.up(); }
+  });
+
+  // The end goes to the canvas after the box of the board position the wheel applied, so it is not cut to the old one.
+  test("a wheel pan during a Select drag larger than the gap to the edge ends the range under the pointer", async () => {
+    const frame = await openEdge(edgeTall, 1000);
+    const area = await boardArea(frame);
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const at = { x: iframe.x + 200, y: area.bottom - 30 };
+    const mouse = await selectFrom(frame, 60, at);
+    try {
+      const top = await scrollTop(frame);
+      await mouse.wheel(0, 240);
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(top + 200);
+      await expect.poll(async () => {
+        const last = await lastRect(frame);
+        return last.y <= at.y && last.bottom > at.y;
+      }).toBe(true);
+    } finally { await mouse.up(); }
+  });
+
+  // The wheel's document point is turned into the canvas's viewport before the zoom, so its scroll is not scaled. The
+  // point the canvas reads for the wheel's end is checked itself: Chromium's own move after the zoom would extend the
+  // range to the pointer again and hide a wrong end.
+  test("a zoom during a Select drag in a canvas document scrolled sideways ends the range under the pointer", async () => {
+    const frame = await openEdge(edgeLines, 320);
+    const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    type Ends = Window & { lastCaret?: { x: number; y: number }; wheelEnd?: { x: number; y: number } };
+    await canvasFrame.evaluate(() => {
+      const view = window as Ends;
+      const read = document.caretPositionFromPoint.bind(document);
+      document.caretPositionFromPoint = ((x: number, y: number) => { view.lastCaret = { x, y }; return read(x, y); }) as typeof document.caretPositionFromPoint;
+      // After the canvas's own handler, which extends the range synchronously.
+      addEventListener("message", event => { if (event.data?.type === "inspect-extend" && view.lastCaret) view.wheelEnd = view.lastCaret; });
+    });
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const at = { x: iframe.x + 180, y: iframe.y + 220 };
+    const line = frame.frameLocator("#canvas").locator("section > div").nth(1);
+    const box = (await line.boundingBox())!;
+    const mouse = frame.page().mouse;
+    await pointAt(line, { x: 40, y: box.height / 2 });
+    await mouse.down();
+    const stage = frame.locator("#stage");
+    try {
+      await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+      const sideways = await scrollSideways(frame, 180);
+      await mouse.move(at.x, at.y, { steps: 8 });
+      await frame.locator(".text-rect").first().waitFor();
+      expect(await sideways()).toBe(180);
+      await frame.page().keyboard.down("Control");
+      await mouse.wheel(0, -60);
+      await frame.page().keyboard.up("Control");
+      await expect.poll(() => stage.evaluate(el => el.style.transform)).toBe("scale(1.25)");
+      await expect.poll(() => canvasFrame.evaluate(() => (window as Ends).wheelEnd)).toBeDefined();
+      const zoomed = (await frame.locator("#canvas").boundingBox())!;
+      const end = (await canvasFrame.evaluate(() => (window as Ends).wheelEnd))!;
+      expect(Math.abs(end.x - (at.x - zoomed.x) / 1.25)).toBeLessThan(1);
+      expect(Math.abs(end.y - (at.y - zoomed.y) / 1.25)).toBeLessThan(1);
+    } finally { await mouse.up(); }
+  });
+
+  // A wheel pan during the drag combines with the edge pan: the end follows the board the wheel moved.
+  test("a wheel pan during a Hand text drag ends the range under the pointer", async () => {
+    const frame = await openEdge(edgeTall, 1000);
+    await frame.locator('[data-tool="hand"]').click();
+    const board = frame.locator("#board");
+    const line = frame.frameLocator("#canvas").locator("section > div").nth(1);
+    const box = (await line.boundingBox())!;
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const at = { x: iframe.x + 200, y: iframe.y + 260 };
+    const mouse = frame.page().mouse;
+    await mouse.move(box.x + 4, box.y + 20);
+    await expect.poll(() => board.getAttribute("data-text")).toBe("");
+    await mouse.down();
+    try {
+      await mouse.move(at.x, at.y, { steps: 8 });
+      await frame.locator(".text-rect").first().waitFor();
+      const top = await scrollTop(frame);
+      await mouse.wheel(0, 200);
+      await expect.poll(() => scrollTop(frame)).toBeGreaterThan(top + 150);
+      await expect.poll(async () => {
+        const last = await lastRect(frame);
+        return last.y <= at.y && last.bottom > at.y;
+      }).toBe(true);
+    } finally { await mouse.up(); }
+  });
+
+  // The scroll an end was last sent at belongs to its press: a second drag wheeled to the same scroll still moves its end.
+  test("a second Hand drag wheeled to the scroll the first one reached ends its range under the pointer", async () => {
+    const frame = await openEdge(edgeTall, 1000);
+    await frame.locator('[data-tool="hand"]').click();
+    const board = frame.locator("#board");
+    const line = frame.frameLocator("#canvas").locator("section > div").nth(1);
+    const box = (await line.boundingBox())!;
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const at = { x: iframe.x + 200, y: iframe.y + 260 };
+    const mouse = frame.page().mouse;
+    for (const round of [1, 2]) {
+      await board.evaluate(el => new Promise<void>(resolve => { el.scrollTop = 0; requestAnimationFrame(() => requestAnimationFrame(() => resolve())); }));
+      await mouse.move(box.x + 4, box.y + 20);
+      await expect.poll(() => board.getAttribute("data-text")).toBe("");
+      await mouse.down();
+      try {
+        await mouse.move(at.x, at.y, { steps: 8 });
+        await frame.locator(".text-rect").first().waitFor();
+        await mouse.wheel(0, 200);
+        await expect.poll(() => scrollTop(frame)).toBe(200);
+        await expect.poll(async () => {
+          const last = await lastRect(frame);
+          return last.y <= at.y && last.bottom > at.y;
+        }, { message: "round " + round }).toBe(true);
+      } finally { await mouse.up(); }
+    }
+  });
+
+  // An area that misses the canvas's viewport altogether (the board panned it off) leaves the range's end where it was.
+  test("a text drag point while the visible box misses the canvas altogether keeps the range's end", async () => {
+    const frame = await openEdge(edgeTall, 700);
+    type Seen = Window & { epoch?: number };
+    await frame.evaluate(() => {
+      const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+      addEventListener("message", event => { if (event.source === canvas.contentWindow && Number.isSafeInteger(event.data?.epoch)) (window as Seen).epoch = event.data.epoch; });
+    });
+    const iframe = (await frame.locator("#canvas").boundingBox())!;
+    const mouse = await selectFrom(frame, 60, { x: iframe.x + 300, y: iframe.y + 200 });
+    try {
+      const before = await lastRect(frame);
+      const epoch = (await frame.evaluate(() => (window as Seen).epoch))!;
+      // Left of the canvas's viewport: cut to it, the end would be the caret at its left edge.
+      await frame.evaluate(message => {
+        document.querySelector<HTMLIFrameElement>("#canvas")!.contentWindow!.postMessage(message, "*");
+      }, { type: "inspect-area", epoch, x: -1100, y: 0, width: 799, height: 400 });
+      await mouse.move(iframe.x + 500, iframe.y + 300, { steps: 4 });
+      // Answered after anything the moves made the canvas post.
+      await frame.evaluate(epoch => new Promise<void>(resolve => {
+        addEventListener("message", function hit(event) { if (event.data?.type === "inspect-hand-hit") { removeEventListener("message", hit); resolve(); } });
+        document.querySelector<HTMLIFrameElement>("#canvas")!.contentWindow!.postMessage({ type: "inspect-hand-at", epoch, x: 0, y: 0, probe: 97 }, "*");
+      }), epoch);
+      expect(await lastRect(frame)).toEqual(before);
+    } finally { await mouse.up(); }
+  });
+
+  // The page losing focus while the canvas keeps its own (as ⌘Tab can leave it): the page ends the press it has not
+  // heard of yet.
+  test("the page losing focus ends a press before its first range, and the drag never starts", async () => {
+    const frame = await openEdge(edgeText);
+    const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    const span = frame.frameLocator("#canvas").locator("span");
+    const box = (await span.boundingBox())!;
+    const mouse = frame.page().mouse;
+    await pointAt(span, { x: 2, y: box.height / 2 });
+    await mouse.down();
+    try {
+      await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+      await frame.evaluate(() => {
+        document.hasFocus = () => false;
+        window.dispatchEvent(new Event("blur"));
+      });
+      await mouse.move(box.x + 300, box.y + box.height / 2, { steps: 6 });
+      await canvasFrame.evaluate(() => new Promise<void>(resolve => {
+        let left = 6;
+        const tick = () => { if (--left > 0) requestAnimationFrame(tick); else resolve(); };
+        requestAnimationFrame(tick);
+      }));
+      expect(await frame.locator(".text-rect").count()).toBe(0);
+    } finally {
+      await frame.evaluate(() => { delete (document as { hasFocus?: unknown }).hasFocus; });
+      await mouse.up();
+    }
+  });
+
+  // A release the page sends for one press must not end a later one, which may already be held when it arrives.
+  test("a release names its press: one for an earlier press leaves the current drag going", async () => {
+    const frame = await openEdge(edgeText);
+    await frame.evaluate(() => {
+      const view = window as Window & { probe?: { press: unknown; epoch: unknown; drags: number } };
+      view.probe = { press: null, epoch: null, drags: 0 };
+      addEventListener("message", event => {
+        if (event.data?.type !== "inspect-text" || event.data.dragging !== true) return;
+        view.probe = { press: event.data.press, epoch: event.data.epoch, drags: view.probe!.drags + 1 };
+      });
+    });
+    const probe = () => frame.evaluate(() => (window as Window & { probe?: { press: number; epoch: number; drags: number } }).probe!);
+    const release = (press: number, epoch: number) => frame.evaluate(([press, epoch]) => {
+      document.querySelector<HTMLIFrameElement>("#canvas")!.contentWindow!.postMessage({ type: "inspect-release", epoch, press }, "*");
+    }, [press, epoch] as const);
+    const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    const span = frame.frameLocator("#canvas").locator("span");
+    const box = (await span.boundingBox())!;
+    const mouse = frame.page().mouse;
+    const y = box.y + box.height / 2;
+    const drag = async (to: number) => {
+      await pointAt(span, { x: 2, y: box.height / 2 });
+      await mouse.down();
+      await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+      await mouse.move(box.x + to, y, { steps: 6 });
+      await frame.locator(".text-rect").first().waitFor();
+    };
+    await drag(200);
+    await mouse.up();
+    await expect.poll(() => copiedText(frame)).not.toBe("");
+    const earlier = await probe();
+    expect(Number.isSafeInteger(earlier.press)).toBe(true);
+    await drag(150);
+    try {
+      await expect.poll(async () => (await probe()).press).not.toBe(earlier.press);
+      const current = await probe();
+      await release(earlier.press, current.epoch);
+      await mouse.move(box.x + 300, y, { steps: 4 });
+      await expect.poll(async () => (await probe()).drags).toBeGreaterThan(current.drags);
+      expect(await copiedText(frame)).toBe("");
+      // An edge point names its press too: one for another press moves nothing, the current one's moves the end.
+      const iframe = (await frame.locator("#canvas").boundingBox())!;
+      const edge = (press: number, x: number) => frame.evaluate(([press, epoch, x, y]) => {
+        const canvas = document.querySelector<HTMLIFrameElement>("#canvas")!.contentWindow!;
+        canvas.postMessage({ type: "inspect-edge", epoch, press, x, y }, "*");
+        // Answered after anything the edge point made the canvas post.
+        canvas.postMessage({ type: "inspect-hand-at", epoch, x, y, probe: 99 }, "*");
+      }, [press, current.epoch, x, y - iframe.y] as const);
+      const answered = () => frame.evaluate(() => new Promise<void>(resolve => {
+        addEventListener("message", function hit(event) { if (event.data?.type === "inspect-hand-hit") { removeEventListener("message", hit); resolve(); } });
+      }));
+      const moved = (await probe()).drags;
+      let answer = answered();
+      await edge(earlier.press, box.x + 500 - iframe.x);
+      await answer;
+      expect((await probe()).drags).toBe(moved);
+      answer = answered();
+      await edge(current.press, box.x + 500 - iframe.x);
+      await answer;
+      expect((await probe()).drags).toBe(moved + 1);
+      await release(current.press, current.epoch);
+      // The drag ends with the button still held, and the range stays.
+      await expect.poll(() => copiedText(frame)).toMatch(/^w01/);
+      expect(await frame.locator(".text-rect").count()).toBeGreaterThan(0);
+      // A dragging range of the press the page ended, arriving late, is not taken: the end gave the board focus, and a
+      // dragging range counts only from a focused canvas, which only the next real press brings back (drag 2 above).
+      const late = (press: number) => canvasFrame.evaluate(([press, epoch, seq]) => {
+        parent.postMessage({ type: "inspect-text", epoch, seq, press, dragging: true, rects: [{ x: 0, y: 0, width: 80, height: 20 }], text: "" }, "*");
+      }, [press, current.epoch, 1e9 + press] as const);
+      await late(current.press);
+      await canvasFrame.evaluate(epoch => { parent.postMessage({ type: "inspect-marks", epoch, seq: 2e9, selected: { x: 0, y: 0, width: 40, height: 40 }, hover: null, alt: false }, "*"); }, current.epoch);
+      await frame.locator("#selected-mark").waitFor();
+      expect(await copiedText(frame)).toMatch(/^w01/);
+    } finally { await mouse.up(); }
+  });
+
+  // ⌘Tab, as the app's Select drag: the canvas keeps its capture, so the page ends the drag and the range stays.
+  test("the page losing focus during a Select edge pan ends the drag, keeps the range and stops the board", async () => {
+    const frame = await openEdge(edgeText);
+    const start = await scrollLeft(frame);
+    const { mouse } = await selectToEdge(frame);
+    try {
+      await expect.poll(() => scrollLeft(frame)).toBeGreaterThan(start + 40);
+      expect(await copiedText(frame)).toBe("");
+      await frame.evaluate(() => { document.hasFocus = () => false; });
+      // The page holds the range's text only once the canvas reports the drag's end.
+      await expect.poll(() => copiedText(frame)).toMatch(/w\d/);
+      await expect.poll(() => settled(frame)).toBe(true);
+      expect(await frame.locator(".text-rect").count()).toBeGreaterThan(0);
+    } finally {
+      await frame.evaluate(() => { delete (document as { hasFocus?: unknown }).hasFocus; });
+      await mouse.up();
+    }
+  });
+
   test("switching to Hand while the inspector yields clears the retained frame", async () => {
     const frame = await openCanvas(compactCart, 320);
     await showInspector(frame);
@@ -2267,13 +3009,16 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       const board = document.getElementById("board")!;
       const keys = [["h", "KeyH"], ["v", "KeyV"], [" ", "Space"]] as const;
       const handled = () => keys.map(([key, code]) => !board.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, code }))).join(",");
+      // The drag's own pointer: another pointer's pointerup is not its release.
+      let pointerId = 0;
       // Registered after the page's own listener, so the page has taken this message's drag before the keys are tried.
       window.addEventListener("message", e => {
+        if (e.data?.type === "inspect-pointer") pointerId = e.data.id;
         if (e.data?.type !== "inspect-text" || !e.data.dragging || board.hasAttribute("data-keys")) return;
         // The keys the drag holds go unhandled; a page that never entered the drag would handle them here as after the end.
         board.dataset.held = handled();
         if (end === "focus") board.focus();
-        if (end === "pointerup") window.dispatchEvent(new PointerEvent("pointerup"));
+        if (end === "pointerup") window.dispatchEvent(new PointerEvent("pointerup", { pointerId }));
         if (end === "blur") window.dispatchEvent(new Event("blur"));
         board.dataset.keys = handled();
       });
@@ -3228,7 +3973,8 @@ describe("viewerApp.js: the app's judgments, generated", () => {
     for (const name of ["PLAY_REASONS", "playability", "playableFrames", "linkGroups", "recordEntry", "stepHistory", "canStep", "EMPTY_HISTORY",
       "prototypeViewportBox", "prototypeHeaderRows", "groupDrawer", "drawerOrder", "drawerKey", "focusedRowAfter", "bubbleItems", "measureLines", "canvasPlayability", "playTooltip", "sizeBubblePlay", "playDrawer", "drawerPlayRequest", "playRequest", "sizeLabel",
       "closedFocusTarget", "prototypeScriptSource", "parseRunReport", "parseFramesReport", "parsePrototypeMark", "PROTOTYPE_LOAD_TIMEOUT_MS", "LOADING_LABEL", "RETRY", "CLOSE",
-      "windowTitle", "modeTooltip", "drawerGroups", "drawerLabel", "exportAvailability", "linkMove", "TOAST_MS", "initialToastState", "toastState"]) {
+      "windowTitle", "modeTooltip", "drawerGroups", "drawerLabel", "exportAvailability", "linkMove", "TOAST_MS", "initialToastState", "toastState",
+      "edgePanVelocity", "clampToArea", "edgePanStep", "stepToFrame"]) {
       expect(app[name], name).toBeDefined();
     }
   });
@@ -3244,7 +3990,8 @@ describe("viewerApp.js: the app's judgments, generated", () => {
 
   test("the page code copies none of them by hand", () => {
     for (const name of ["playability", "playableFrames", "linkGroups", "groupDrawer", "drawerKey", "bubbleItems", "measureLines", "playTooltip", "sizeBubblePlay", "playDrawer",
-      "recordEntry", "stepHistory", "canStep", "prototypeViewportBox", "parseRunReport", "parseFramesReport", "parsePrototypeMark", "drawerGroups", "linkMove", "toastState", "closedFocusTarget", "prototypeScript"]) {
+      "recordEntry", "stepHistory", "canStep", "prototypeViewportBox", "parseRunReport", "parseFramesReport", "parsePrototypeMark", "drawerGroups", "linkMove", "toastState", "closedFocusTarget", "prototypeScript",
+      "edgePanVelocity", "clampToArea", "edgePanStep", "stepToFrame"]) {
       expect(shellJs + playerJs + lib + shellInspectScripts.replace(viewerAppJs, ""), name).not.toMatch(new RegExp(`function ${name}\\b|const ${name} =`));
     }
   });
@@ -3319,6 +4066,22 @@ describe("viewerApp.js: the app's judgments, generated", () => {
       expect(app.bubbleItems({ play, inspectorOpen, inspectorFits })).toEqual(appBubbleItems({ play, inspectorOpen, inspectorFits }));
     }
     for (const rect of [{ x: 0, y: 0, width: 390, height: 520 }, { x: 1, y: 2, width: 10.125, height: 3.333 }]) expect(app.sizeLabel(rect)).toBe(appSizeLabel(rect));
+  });
+
+  test("the text drag's edge pan velocity, clamp, step and stop answer as the app's", () => {
+    const app = generated();
+    const area = { left: 40, top: 100, right: 840, bottom: 500 };
+    const pointers = [null, { x: 400, y: 300 }, { x: 839.5, y: 300 }, { x: 40, y: 100 }, { x: 20, y: 600 }, { x: -100, y: -50 }, { x: 900.25, y: 499 }];
+    const frames = [null, { left: 0, top: 0, right: 900, bottom: 600 }, { left: 60, top: 120, right: 800, bottom: 480 }];
+    for (const pointer of pointers) for (const frame of frames) {
+      expect(app.edgePanVelocity(pointer, area, frame)).toEqual(appEdgePanVelocity(pointer, area, frame));
+      if (pointer !== null) expect(app.clampToArea(pointer, area)).toEqual(appClampToArea(pointer, area));
+    }
+    expect(app.edgePanVelocity({ x: 0, y: 0 }, { left: 10, top: 10, right: 10, bottom: 50 }, null)).toEqual(appEdgePanVelocity({ x: 0, y: 0 }, { left: 10, top: 10, right: 10, bottom: 50 }, null));
+    for (const elapsed of [0, 8, 16, 33, 200]) expect(app.edgePanStep({ dx: 400, dy: -400 }, elapsed)).toEqual(appEdgePanStep({ dx: 400, dy: -400 }, elapsed));
+    for (const step of [{ dx: 6.4, dy: -6.4 }, { dx: -20, dy: 20 }, { dx: 0, dy: 0 }]) for (const frame of frames) {
+      expect(app.stepToFrame(step, area, frame)).toEqual(appStepToFrame(step, area, frame));
+    }
   });
 
   test("the Option measurement's lines answer as the app's", () => {
@@ -5246,6 +6009,30 @@ describe("inspector message boundary", () => {
       expect(parse(message, sender, "null", false)).toBeNull();
     }
     expect(parse({ ...drag, dragging: false }, sender, "null", false)).not.toBeNull();
+  });
+
+  // A forged pointer can only move the board, as a forged wheel already can; the shape is still checked.
+  test("a text drag's pointer carries four finite numbers and its pointer id, and counts only from a focused canvas", () => {
+    const pointer = { type: "inspect-pointer", epoch: 3, seq: 2, x: 12.5, y: -40, sx: 900.5, sy: 120, id: 1 };
+    expect(parse(pointer)).toEqual(pointer);
+    expect(parse({ ...pointer, rects: [], extra: 1 })).toEqual(pointer);
+    expect(parse(pointer, sender, "null", false)).toBeNull();
+    for (const bad of [{ x: "1" }, { x: Number.NaN }, { y: Number.POSITIVE_INFINITY }, { y: undefined }, { x: null }, { sx: undefined }, { sy: "2" }, { id: 1.5 }, { id: undefined }]) {
+      expect(parse({ ...pointer, ...bad }), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  test("a range may carry its boundary's rect, copied as a fresh object; a malformed one drops the range", () => {
+    const range = { type: "inspect-text", epoch: 3, seq: 2, dragging: true, rects: [], text: "", bounds: { x: -10, y: 0, width: 1600, height: 250, extra: 1 } };
+    const parsed = parse(range);
+    expect(parsed?.bounds).toEqual({ x: -10, y: 0, width: 1600, height: 250 });
+    expect(parsed?.bounds).not.toBe(range.bounds);
+    const { bounds: _bounds, ...plain } = range;
+    expect(parse(plain)).toEqual(plain);
+    expect(parse(plain)).not.toHaveProperty("bounds");
+    for (const bad of [5, "box", { x: "1", y: 0, width: 1, height: 1 }, { x: 0, y: 0, width: -1, height: 1 }, { x: 0, y: Number.NaN, width: 1, height: 1 }]) {
+      expect(parse({ ...range, bounds: bad }), JSON.stringify(bad)).toBeNull();
+    }
   });
 
   test("every bounded payload accepts the producer limit and rejects one more", () => {
