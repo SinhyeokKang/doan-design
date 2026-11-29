@@ -4,7 +4,7 @@ import { ANCHOR_LIMIT_TEXT } from "./canvasPicker";
 import { CANVAS_CHIP_COMPOSING, CANVAS_CHIP_PICKING, CANVAS_CHIP_SENDING, chipFieldTakes, type CanvasChipScreen, type ChipFieldState } from "./canvasChip";
 import { MAX_FRAMES, MAX_STRING, type CanvasFrameRect } from "./canvasMessage";
 import { frameDrawerView } from "./frameDrawer";
-import { frameDrop, labelDragging, labelPlacement, labelPress, labelsMeasured, labelState, labelText, LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH, topFrames, type FrameChipComposer } from "./frameLabels";
+import { frameDrop, labelDragging, labelPlacement, labelPress, labelsMeasured, labelParts, labelState, labelText, LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH, topFrames, type FrameChipComposer } from "./frameLabels";
 import type { SelectionView } from "./selection";
 
 const frame = (id: string, extra: Partial<CanvasFrameRect> = {}): CanvasFrameRect => ({ id, x: 0, y: 0, width: 390, height: 844, ...extra });
@@ -74,6 +74,14 @@ describe("labelText", () => {
   it("starts with the number, so an ellipsis at the end keeps it", () => {
     const long = "A very long frame name that will not fit on a narrow frame";
     expect(labelText(topFrames([frame("f"), frame("g", { title: long })])[1]!)).toMatch(/^2\. A very/);
+  });
+});
+
+describe("labelParts", () => {
+  it("splits the drawer words into the number, which an ellipsis never cuts, and the name", () => {
+    const frames = [frame("cart", { title: "Cart" }), frame("list", { parent: 0 }), frame("", { title: "  " }), frame("x".repeat(MAX_STRING), { cut: true })];
+    expect(topFrames(frames).map(labelParts)).toEqual([{ number: "1.", name: "Cart" }, { number: "3.", name: "(no id)" }, { number: "4.", name: "x".repeat(MAX_STRING) }]);
+    for (const label of topFrames(frames)) expect(labelText(label)).toBe(`${labelParts(label).number} ${labelParts(label).name}`);
   });
 });
 

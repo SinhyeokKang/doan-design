@@ -42,7 +42,7 @@ import { initialToastState, TOAST_MS, toastState as appToastState } from "../ren
 import { prototypeScriptSource as appPrototypeScriptSource } from "./prototypeScript";
 import { exportProgress as appExportProgress } from "../renderer/canvasRowMessages";
 import { prototypeExportName as appPrototypeExportName } from "./canvasExport";
-import { labelDragging as appLabelDragging, labelPlacement as appLabelPlacement, labelPress as appLabelPress, labelsMeasured as appLabelsMeasured, labelState as appLabelState, labelText as appLabelText, topFrames as appTopFrames } from "../renderer/frameLabels";
+import { labelDragging as appLabelDragging, labelPlacement as appLabelPlacement, labelPress as appLabelPress, labelsMeasured as appLabelsMeasured, labelState as appLabelState, labelParts as appLabelParts, labelText as appLabelText, topFrames as appTopFrames } from "../renderer/frameLabels";
 
 // The viewer files `doan export` embeds (cli/internal/export/viewer/). They are plain browser
 // scripts, not app code, so this file is where they are held to the app's behaviour.
@@ -2907,6 +2907,100 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await frame.locator("#measure").waitFor({ state: "hidden" });
   });
 
+  test("a label drag dropped on the empty board, or ended with Esc, keeps the selection and the view", async () => {
+    const frame = await openCanvas('<section data-doan-frame="a" data-doan-title="A" style="height:120px"></section><section data-doan-frame="b" data-doan-title="B" style="height:120px"></section>', 320);
+    await frameLabelOf(frame, "1. A").click();
+    await expect.poll(() => labelClass(frame, "1. A")).toContain("selected");
+    const mouse = frame.page().mouse;
+    const drag = async (escape: boolean) => {
+      const before = await scrollOf(frame);
+      const box = (await frameLabelOf(frame, "2. B").boundingBox())!;
+      await mouse.move(box.x + 4, box.y + 8);
+      await mouse.down();
+      // Off the canvas, onto the empty board left of it.
+      await mouse.move(box.x - 100, box.y + 8, { steps: 5 });
+      if (escape) await frame.page().keyboard.press("Escape");
+      await mouse.up();
+      expect(await scrollOf(frame)).toEqual(before);
+    };
+    await drag(false);
+    expect(await frame.locator("#selection-box").isVisible()).toBe(true);
+    await drag(true);
+    // The inspector's next opening answers after any step the Esc asked for.
+    await showInspector(frame);
+    expect(await frame.locator("#selection-box").isVisible()).toBe(true);
+    expect(await labelClass(frame, "1. A")).toBe("selected");
+    expect(await labelClass(frame, "2. B")).not.toContain("selected");
+  });
+
+  // The new document announces itself before its parent hears its load, then holds that load a moment, so the press lands
+  // while the labels still show the old geometry and before the inspector has told the new document its epoch.
+  const announceReload = () => {
+    parent.postMessage({ type: "doan-test-started" }, "*");
+    const end = Date.now() + 200;
+    while (Date.now() < end) { /* hold the load */ }
+  };
+  const pressDuringReload = (frame: Frame, srcdoc: (old: string) => string) => frame.evaluate((source) => {
+    const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+    window.addEventListener("message", (event) => {
+      if ((event.data as { type?: string } | null)?.type !== "doan-test-started") return;
+      const label = document.querySelectorAll("#frame-labels .frame-label")[1]!;
+      label.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 }));
+      label.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    }, { once: true });
+    canvas.srcdoc = (0, eval)(source)(canvas.getAttribute("srcdoc")!);
+  }, srcdoc.toString());
+
+  test("a label pressed while the same canvas loads again selects its frame once the new document has it", async () => {
+    const frame = await openCanvas(twoFrames, 320, undefined, announceReload);
+    await pressDuringReload(frame, (old) => old);
+    await expect.poll(() => labelClass(frame, "2. Payment")).toBe("selected");
+    expect(await frame.locator("#size-label").textContent()).toBe("320 × 600");
+  });
+
+  test("a label pressed while the canvas loads again changes nothing when the new document lacks its frame", async () => {
+    const frame = await openCanvas(twoFrames, 320, undefined, announceReload);
+    await pressDuringReload(frame, (old) => old.replace('data-doan-frame="pay" data-doan-title="Payment"', 'data-doan-frame="other" data-doan-title="Other"'));
+    await frameLabelOf(frame, "2. Other").waitFor();
+    await showInspector(frame);
+    expect(await frame.locator("#inspect-empty").isVisible()).toBe(true);
+    expect(await frame.locator("#frame-labels .frame-label.selected").count()).toBe(0);
+  });
+
+  test("a label's hover mark is the frame's visible box, as a hover inside the canvas draws it", async () => {
+    const frame = await openCanvas('<div style="width:120px;overflow:hidden"><section data-doan-frame="wide" data-doan-title="Wide" style="width:320px;height:100px"></section></div><section data-doan-frame="next" data-doan-title="Next" style="height:200px"></section>', 320);
+    const mark = frame.locator("#hover-mark");
+    const box = () => mark.evaluate(el => [(el as HTMLElement).style.left, (el as HTMLElement).style.top, (el as HTMLElement).style.width, (el as HTMLElement).style.height]);
+    await pointAt(canvasOf(frame).locator('[data-doan-frame="wide"]'), { x: 20, y: 20 });
+    await expect.poll(() => mark.isVisible()).toBe(true);
+    const inside = await box();
+    expect(inside[2]).toBe("120px");
+    await frameLabelOf(frame, "1. Wide").hover();
+    await expect.poll(() => labelClass(frame, "1. Wide")).toBe("hover");
+    await expect.poll(box).toEqual(inside);
+  });
+
+  test("at 56 px a four-digit number and the Play icon stay whole; only the name is cut", async () => {
+    const nested = Array.from({ length: 998 }, (_, i) => `<i data-doan-frame="n${i}" style="display:block;height:0"></i>`).join("");
+    const frame = await openCanvas(`<section data-doan-frame="host" style="height:40px">${nested}</section><section data-doan-frame="last" data-doan-title="A long frame name" data-doan-prototype="56x40" style="width:56px;height:40px"></section>`, 320);
+    const tag = frameLabelOf(frame, "1000. A long frame name");
+    await tag.waitFor();
+    const parts = await tag.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const part = (selector: string) => {
+        const node = el.querySelector(selector) as HTMLElement | null;
+        if (node === null) return null;
+        const rect = node.getBoundingClientRect();
+        return { text: node.textContent, cut: node.scrollWidth > node.clientWidth, inside: rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5 };
+      };
+      return { width: box.width, play: part(".frame-label-play"), number: part(".frame-label-num"), name: part(".frame-label-text") };
+    });
+    expect(parts.width).toBeCloseTo(56, 1);
+    expect(parts.play?.inside).toBe(true);
+    expect(parts.number).toEqual({ text: "1000. ", cut: false, inside: true });
+    expect(parts.name).toMatchObject({ text: "A long frame name", cut: true, inside: true });
+  });
+
   test("the size bubble lies over a label it covers", async () => {
     const frame = await openCanvas('<section data-doan-frame="a" data-doan-title="A" style="height:120px"></section><section data-doan-frame="b" data-doan-title="Billing address and payment method" style="height:120px;margin-top:20px"></section>', 320);
     await frameLabelOf(frame, "1. A").click();
@@ -2962,6 +3056,7 @@ describe("frame labels in the exported viewer", () => {
     expect(labels.map(label => label.index)).toEqual([0, 2, 3, 4]);
     for (const label of labels) {
       expect(app.labelText(label)).toBe(appLabelText(label));
+      expect(app.labelParts(label)).toEqual(appLabelParts(label));
       for (const view of [{ x: 0, y: 0, scale: 1 }, { x: 240, y: 80, scale: 0.25 }, { x: -10, y: 5, scale: 2 }, { x: 32, y: 80, scale: 0.05 }]) {
         expect(app.labelPlacement(label.frame, view), JSON.stringify(view)).toEqual(appLabelPlacement(label.frame, view));
       }
@@ -2978,7 +3073,7 @@ describe("frame labels in the exported viewer", () => {
   });
 
   test("the page code copies none of them by hand", () => {
-    for (const name of ["topFrames", "labelText", "labelPlacement", "labelsMeasured", "labelPress", "labelState", "labelDragging"]) {
+    for (const name of ["topFrames", "labelParts", "labelText", "labelPlacement", "labelsMeasured", "labelPress", "labelState", "labelDragging"]) {
       expect(shellJs + lib + shellInspectScripts.replace(viewerAppJs, ""), name).not.toMatch(new RegExp(`function ${name}\\b|const ${name} =`));
     }
   });
