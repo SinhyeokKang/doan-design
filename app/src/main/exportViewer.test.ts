@@ -2940,28 +2940,120 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     const end = Date.now() + 200;
     while (Date.now() < end) { /* hold the load */ }
   };
-  const pressDuringReload = (frame: Frame, srcdoc: (old: string) => string) => frame.evaluate((source) => {
-    const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+  type TestWindow = Window & { doanPressed?: number; doanHeld?: number; doanHold?: MessageEvent[] | null; doanOnHold?: ((event: MessageEvent) => void) | undefined };
+  // Runs before shell.js, so its listener comes first: while `doanHold` is a list, the canvas's answers wait in it.
+  const holdAnswers = () => {
+    const view = window as TestWindow;
     window.addEventListener("message", (event) => {
-      if ((event.data as { type?: string } | null)?.type !== "doan-test-started") return;
-      const label = document.querySelectorAll("#frame-labels .frame-label")[1]!;
-      label.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 }));
-      label.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
-    }, { once: true });
-    canvas.srcdoc = (0, eval)(source)(canvas.getAttribute("srcdoc")!);
-  }, srcdoc.toString());
+      const type = (event.data as { type?: string } | null)?.type;
+      if (!view.doanHold || (type !== "inspection" && type !== "inspect-pick-done" && type !== "inspect-marks")) return;
+      event.stopImmediatePropagation();
+      view.doanHold.push(event);
+      view.doanOnHold?.(event);
+    });
+  };
+  // A whole press of a label, as a pointer makes it: down, up on the label, click.
+  const pressLabel = (label: Element) => {
+    label.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1 }));
+    label.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 1 }));
+    label.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+  };
+  // Loads the canvas again with `srcdoc(old)` and presses the second label once the new document has started. With
+  // `hold` (the page opened with holdAnswers), it first presses the first label, starts the load once the old document
+  // has answered, and holds that answer until after the second press.
+  const pressDuringReload = (frame: Frame, srcdoc: (old: string) => string, hold = false) => frame.evaluate(([source, holding, pressSource]) => {
+    const view = window as TestWindow;
+    const press = (0, eval)(pressSource) as (label: Element) => void;
+    const canvas = document.getElementById("canvas") as HTMLIFrameElement;
+    const labels = document.querySelectorAll("#frame-labels .frame-label");
+    const reload = () => { canvas.srcdoc = (0, eval)(source)(canvas.getAttribute("srcdoc")!); };
+    view.doanPressed = 0;
+    view.doanHeld = 0;
+    const started = (event: MessageEvent) => {
+      if ((event.data as { type?: string } | null)?.type !== "doan-test-started" || event.source !== canvas.contentWindow) return;
+      window.removeEventListener("message", started);
+      press(labels[1]!);
+      view.doanPressed!++;
+      const held = view.doanHold ?? [];
+      view.doanHold = null;
+      view.doanHeld = held.length;
+      for (const event of held) window.dispatchEvent(new MessageEvent("message", { data: event.data, origin: event.origin, source: event.source }));
+    };
+    window.addEventListener("message", started);
+    if (!holding) {
+      reload();
+      return;
+    }
+    view.doanOnHold = (event) => {
+      if ((event.data as { type?: string } | null)?.type !== "inspection") return;
+      view.doanOnHold = undefined;
+      reload();
+    };
+    view.doanHold = [];
+    press(labels[0]!);
+  }, [srcdoc.toString(), hold, pressLabel.toString()] as const);
+  const pressed = (frame: Frame) => frame.evaluate(() => [(window as TestWindow).doanPressed, (window as TestWindow).doanHeld]);
 
   test("a label pressed while the same canvas loads again selects its frame once the new document has it", async () => {
     const frame = await openCanvas(twoFrames, 320, undefined, announceReload);
     await pressDuringReload(frame, (old) => old);
+    await expect.poll(() => pressed(frame)).toEqual([1, 0]);
     await expect.poll(() => labelClass(frame, "2. Payment")).toBe("selected");
     expect(await frame.locator("#size-label").textContent()).toBe("320 × 600");
+  });
+
+  test("an answer to an earlier press that arrives after a label pressed during a reload leaves that press waiting", async () => {
+    const frame = await openCanvas(twoFrames, 320, holdAnswers, announceReload);
+    await pressDuringReload(frame, (old) => old, true);
+    await expect.poll(() => pressed(frame)).toEqual([1, expect.any(Number)]);
+    // The old document answered the first press, and that answer reached the page only after the second press.
+    expect((await pressed(frame))[1]).toBeGreaterThan(0);
+    await expect.poll(() => labelClass(frame, "2. Payment")).toBe("selected");
   });
 
   test("a label pressed while the canvas loads again changes nothing when the new document lacks its frame", async () => {
     const frame = await openCanvas(twoFrames, 320, undefined, announceReload);
     await pressDuringReload(frame, (old) => old.replace('data-doan-frame="pay" data-doan-title="Payment"', 'data-doan-frame="other" data-doan-title="Other"'));
+    await expect.poll(() => pressed(frame)).toEqual([1, 0]);
     await frameLabelOf(frame, "2. Other").waitFor();
+    await showInspector(frame);
+    expect(await frame.locator("#inspect-empty").isVisible()).toBe(true);
+    expect(await frame.locator("#frame-labels .frame-label.selected").count()).toBe(0);
+  });
+
+  test("a press whose frame is gone ends there: a later, separate load with that frame again selects nothing", async () => {
+    const frame = await openCanvas(twoFrames, 320);
+    const canvas = frame.childFrames()[0]!;
+    // The canvas renames Payment and tells the page at once, before its next layout reaches the page.
+    await frame.evaluate((pressSource) => {
+      const press = (0, eval)(pressSource) as (label: Element) => void;
+      window.addEventListener("message", function renamed(event) {
+        if ((event.data as { type?: string } | null)?.type !== "doan-test-renamed") return;
+        window.removeEventListener("message", renamed);
+        press(document.querySelectorAll("#frame-labels .frame-label")[1]!);
+        (window as TestWindow).doanPressed = 1;
+      });
+    }, pressLabel.toString());
+    await canvas.evaluate(() => {
+      const view = window as Window & { doanPicks?: number };
+      view.doanPicks = 0;
+      addEventListener("message", (event) => { if ((event.data as { type?: string } | null)?.type === "inspect-pick-frame") view.doanPicks!++; });
+      const pay = document.querySelector('[data-doan-frame="pay"]')!;
+      pay.setAttribute("data-doan-frame", "renamed");
+      pay.setAttribute("data-doan-title", "Renamed");
+      parent.postMessage({ type: "doan-test-renamed" }, "*");
+    });
+    await expect.poll(() => canvas.evaluate(() => (window as Window & { doanPicks?: number }).doanPicks)).toBe(1);
+    // The renaming layout came, and the press still has no frame.
+    await frameLabelOf(frame, "2. Renamed").waitFor();
+    expect(await frame.locator("#frame-labels .frame-label.selected").count()).toBe(0);
+    // A separate load of the original document, where the second frame is "pay" again.
+    await frame.evaluate(() => {
+      const element = document.getElementById("canvas") as HTMLIFrameElement;
+      element.srcdoc = element.getAttribute("srcdoc")!;
+    });
+    await frameLabelOf(frame, "2. Payment").waitFor();
+    // The inspector's next opening answers after anything the new layout sent.
     await showInspector(frame);
     expect(await frame.locator("#inspect-empty").isVisible()).toBe(true);
     expect(await frame.locator("#frame-labels .frame-label.selected").count()).toBe(0);
@@ -2970,14 +3062,39 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
   test("a label's hover mark is the frame's visible box, as a hover inside the canvas draws it", async () => {
     const frame = await openCanvas('<div style="width:120px;overflow:hidden"><section data-doan-frame="wide" data-doan-title="Wide" style="width:320px;height:100px"></section></div><section data-doan-frame="next" data-doan-title="Next" style="height:200px"></section>', 320);
     const mark = frame.locator("#hover-mark");
-    const box = () => mark.evaluate(el => [(el as HTMLElement).style.left, (el as HTMLElement).style.top, (el as HTMLElement).style.width, (el as HTMLElement).style.height]);
-    await pointAt(canvasOf(frame).locator('[data-doan-frame="wide"]'), { x: 20, y: 20 });
-    await expect.poll(() => mark.isVisible()).toBe(true);
-    const inside = await box();
-    expect(inside[2]).toBe("120px");
+    const box = () => mark.evaluate(el => (el as HTMLElement).hidden ? null : [(el as HTMLElement).style.left, (el as HTMLElement).style.top, (el as HTMLElement).style.width, (el as HTMLElement).style.height]);
+    // First another frame's mark, so the label's mark below is a fresh one.
+    await pointAt(canvasOf(frame).locator('[data-doan-frame="next"]'), { x: 20, y: 20 });
+    await expect.poll(box).toEqual(["0px", "100px", "320px", "200px"]);
     await frameLabelOf(frame, "1. Wide").hover();
     await expect.poll(() => labelClass(frame, "1. Wide")).toBe("hover");
-    await expect.poll(box).toEqual(inside);
+    await expect.poll(box).toEqual(["0px", "0px", "120px", "100px"]);
+    // The same box as a hover inside the canvas.
+    await pointAt(canvasOf(frame).locator('[data-doan-frame="wide"]'), { x: 20, y: 20 });
+    await expect.poll(box).toEqual(["0px", "0px", "120px", "100px"]);
+  });
+
+  test("a press that leaves its label by a few px and lets go on the board ends there: Esc and the next tool press still work", async () => {
+    const frame = await openCanvas('<section data-doan-frame="a" data-doan-title="A" style="height:120px"></section><section data-doan-frame="b" data-doan-title="B" style="height:120px"></section>', 320);
+    await frameLabelOf(frame, "2. B").click();
+    await expect.poll(() => labelClass(frame, "2. B")).toContain("selected");
+    // A's label is on the canvas's top edge, so 3 px above it is the empty board.
+    const box = (await frameLabelOf(frame, "1. A").boundingBox())!;
+    const mouse = frame.page().mouse;
+    await mouse.move(box.x + 6, box.y + 1);
+    await mouse.down();
+    await mouse.move(box.x + 6, box.y - 2);
+    await mouse.up();
+    // Neither a press of A nor a press of the board.
+    expect(await frame.locator("#selection-box").isVisible()).toBe(true);
+    expect(await labelClass(frame, "1. A")).not.toContain("selected");
+    // The pointer moves on with no button held; nothing is left to call it a drag.
+    await mouse.move(box.x + 60, box.y - 40, { steps: 4 });
+    await frame.locator("#board").focus();
+    await frame.page().keyboard.press("Escape");
+    await frame.locator("#selection-box").waitFor({ state: "hidden" });
+    await frame.locator('[data-tool="hand"]').click();
+    expect(await frame.locator('[data-tool="hand"]').getAttribute("aria-pressed")).toBe("true");
   });
 
   test("at 56 px a four-digit number and the Play icon stay whole; only the name is cut", async () => {
