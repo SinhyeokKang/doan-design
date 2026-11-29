@@ -259,8 +259,21 @@ export function conversationHandler(service: ConversationService, prepare: Prepa
           // The turn runs with Fast only when it is chosen and this run's list says the turn's model takes it now; the
           // choice itself stays stored either way (a model without Fast and back keeps it).
           const fastTurn = target.owner === "doan" && (extras.fast ?? target.fast === true) && !!home.models?.fast(target.root, target.provider, model);
-          await service.send(raw.conversationId, input.text, input.anchors, { ...(extras.model !== undefined ? { model: extras.model } : {}), ...(extras.effort !== undefined ? { effort: extras.effort } : {}), ...(extras.fast !== undefined ? { fast: extras.fast } : {}), ...(extras.permissionMode !== undefined ? { permissionMode: extras.permissionMode } : {}), ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(fastTurn ? { fastTurn: true as const } : {}) },
-            store && extras.ids.length ? attachedHooks(store, extras.ids) : undefined);
+          const picks = { ...(extras.model !== undefined ? { model: extras.model } : {}), ...(extras.effort !== undefined ? { effort: extras.effort } : {}), ...(extras.fast !== undefined ? { fast: extras.fast } : {}), ...(extras.permissionMode !== undefined ? { permissionMode: extras.permissionMode } : {}) };
+          try {
+            await service.send(raw.conversationId, input.text, input.anchors, { ...picks, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(fastTurn ? { fastTurn: true as const } : {}) },
+              store && extras.ids.length ? attachedHooks(store, extras.ids) : undefined);
+          } catch (error) {
+            // The conversation's open Claude process cannot take it (background work runs): it waits in the queue, for that
+            // process to end (deferred) or behind its report turn (behind), and the renderer shows it as a queued message.
+            if (!(error instanceof Error && (error.message === "deferred" || error.message === "behind"))) throw error;
+            const ids = extras.ids.map(item => (item as { id: string }).id);
+            if (store && ids.length) store.markSent(extras.ids);
+            const { itemId } = service.queueBehind(raw.conversationId, { ...input, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}) }, picks,
+              { fresh: error.message === "deferred", first: (error as { first?: boolean }).first === true });
+            if (store && ids.length) store.consume(extras.ids);
+            return { scheduled: { itemId, at: new Date().toISOString() } } satisfies ScheduledSend;
+          }
           store?.consume(extras.ids);
           return undefined;
         }

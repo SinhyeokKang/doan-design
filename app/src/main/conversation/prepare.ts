@@ -17,9 +17,10 @@ import { externalConversation, type ConversationMetadata, type ExternalSession }
 // The pinned @anthropic-ai/claude-agent-sdk in app/package.json. It ships with the app, so a test pins it rather
 // than a check at run time.
 export const BUNDLED_CLAUDE_SDK = "0.3.312";
-// reusing: the send goes to this conversation's live Codex server, which already holds the thread.
+// reusing: the send goes to this conversation's live Codex server or open Claude process, which already holds the session.
 export type ExternalPrepare = (request: StartRequest, stored?: ExternalSession, reusing?: boolean) => Promise<Prepared>;
-// reusing: the send goes to this conversation's live Codex server, which keeps the fence it started with.
+// reusing: the send goes to this conversation's live Codex server or open Claude process, which keeps the fence it started
+// with and holds the session itself.
 export type AccountPrepare = (request: StartRequest, stored?: ConversationMetadata & { owner: { kind: "doan" } }, use?: "run" | "listing", reusing?: boolean) => Promise<Prepared>;
 // New conversations run on the doan account; a resumed external association and legacy entries keep the external
 // profile. Neither path falls back to the other.
@@ -51,7 +52,8 @@ export function createPrepare(userData: string, appRuntime: string, inherited: N
     } catch { throw new Error("session_unavailable"); }
     if (!insideRoot(root, cwd)) throw new Error("outside_root");
     if (session && runtime === "claude") {
-      const occupancy = await claudeOccupancy(configDir, session.sessionId);
+      // A reused process is that session's live registry record; Doan's reservation keeps every other runner off it.
+      const occupancy = reusing ? "free" : await claudeOccupancy(configDir, session.sessionId);
       // The resume target still names a session a terminal process holds, so the panel can show it waiting.
       if (occupancy === "occupied") throw Object.assign(new Error("session_in_use"), { runtime, sessionId: session.sessionId });
       // A live registry record Doan cannot read may hold it: still refused, but the resume target says why (ipc.ts).
@@ -225,7 +227,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
         const exists = provider === "claude" ? claudeSessionExists(configDir, id) : provider === "codex" ? codexSessionExists(configDir, id, cwd) : acpSessionExists(configDir, adapter.acp!.sessions, id);
         // Codex admits a writer at thread/resume and ACP servers at session/load. Codex's writer lock is not read here:
         // only doan runs in the dedicated profile, and doan's reservations keep one runner per session.
-        const occupancy = provider === "claude" ? await claudeOccupancy(configDir, id) : "free";
+        const occupancy = provider === "claude" && !reusing ? await claudeOccupancy(configDir, id) : "free";
         recheck();
         const current = auth.state(provider);
         // An unchecked Copilot connection runs as verified; recheck() already refused any check or write-back failure.

@@ -2,9 +2,9 @@ import { createContext, forwardRef, Fragment, memo, useContext, useEffect, useId
 import { flushSync } from "react-dom";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowDown, ArrowUpRight, Ban, Check, ChevronDown, CircleStop, Copy, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
-import type { Anchor, Canvas, EditLines } from "../main/conversation/types";
+import type { Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
 import { editHeadName, editLinesLabel } from "./editLinesLabel";
 import type { QuestionAnswerInput } from "../main/conversation/question";
 import { refreshCanvasAnchor } from "../main/conversation/canvasAnchors";
@@ -36,7 +36,8 @@ import type { VisibleCalls } from "./visibleClock";
 import { anchorParts, pendingAsks, questionLines, sameItem, scrollFollow, waitsForPerson, type ActivityStep, type MessagePart, type ThreadItem, type TurnEnd } from "./threadItems";
 import { entering, FOLLOW_START, followBand, followResize, followStep, judgedBehind, nextFollow, revealBoundary, revealStep, timeMs, WHEEL_HOLD_MS, type FollowEvent, type FollowState, type LocalSend, type RevealPhase } from "./threadMotion";
 import { bubbleBlocks, type BubbleList } from "./composerLists";
-import { activityRun, backgroundLine, drawingCards, elapsedText, settle, SETTLE_MS, turnAnnouncement, turnText, type Settled, type ThreadTurn, type TurnStatus } from "./turnStatus";
+import { activityRun, backgroundLine, drawingCards, elapsedText, nextAnnouncement, settle, SETTLE_MS, turnAnnouncement, turnText, type Announcement, type Settled, type ThreadTurn, type TurnStatus } from "./turnStatus";
+import { backgroundAnnouncement, backgroundText, endedFacts, expandedFacts, liveFacts, reportText, taskEndAnnouncement, taskName, type TaskFacts } from "./taskView";
 
 // The host reads the history, merges live events and passes threadItems' result; links, copying and every action go back
 // through callbacks, so the thread never reaches main itself.
@@ -128,6 +129,9 @@ export interface ConversationThreadProps {
   // once main stopped that work, false when it could not (the host says so in a toast).
   background?: { turnId: string; stopping?: true } | null;
   onStopBackground?(turnId: string): Promise<boolean>;
+  // The conversation's running subagents and background commands (the store's task set), drawn under the turn indicator
+  // or the background line; none while neither shows.
+  tasks?: readonly LiveTask[];
   // The card of a built-in command Doan does not run, sent from this conversation's composer, at the thread's end for this run.
   card?: CommandCard | null;
   onCardAction?(target: CommandCardTarget): void;
@@ -847,13 +851,14 @@ export function watchBanners(field: HTMLElement, report: (paths: readonly string
 }
 
 // The last turn's end, which offers the end actions. resend: that turn began with the person's message; a turn the
-// received handoff began did not (the earlier agent wrote it), so its text never becomes the person's draft.
+// received handoff began, or a report turn, did not, so no earlier text becomes the person's draft.
 function lastEnd(items: readonly ThreadItem[]): { key: string; resend: boolean } | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
     // A message Send now has in flight is not in the history yet, so it starts no turn after the end.
     if (item.kind === "user" && !item.sending) return null;
     if (item.kind === "end") {
+      if (item.report) return { key: item.key, resend: false };
       let j = i - 1;
       while (j >= 0 && items[j]!.kind !== "user" && items[j]!.kind !== "handoffCard") j--;
       return { key: item.key, resend: items[j]?.kind !== "handoffCard" };
@@ -861,52 +866,82 @@ function lastEnd(items: readonly ThreadItem[]): { key: string; resend: boolean }
   }
   return null;
 }
-// Changes only with the settled stage kind. It alone announces the background line (the line has no live region), Stopping included.
-// `ended`: history's cards, since a Stop ends their spinners before the turn's end arrives, and the count waits for it.
-function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: Provider, shown: TurnStatus, background: boolean): string {
+// Changes only with the settled stage kind. It alone announces the background line (the line has no live region), once
+// as it appears: its key stays while its count or Stopping changes. `ended`: history's cards, since a Stop ends their
+// spinners before the turn's end arrives, and the count waits for it. background: the line's task count, null without it.
+function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: Provider, shown: TurnStatus, background: number | null): { key: string; text: string } {
   const p = PROVIDER_NAMES[provider];
-  if (items.some(waitsForPerson)) return `${p} needs your answer`;
+  const say = (text: string) => ({ key: text, text });
+  if (items.some(waitsForPerson)) return say(`${p} needs your answer`);
   const stage = turnAnnouncement(shown, p);
-  if (stage) return stage;
-  if (background) return "Background work is still running";
+  if (stage) return say(stage);
+  if (background !== null) return { key: BACKGROUND_KEY, text: backgroundAnnouncement(background) };
   const last = items[trailingCards(items).start - 1], title = last?.kind === "end" ? endView(last.end, provider).title : "", cards = newCanvasesText(ended);
-  if (!cards) return title;
-  return title ? `${title}${title.endsWith(".") ? "" : "."} ${cards}` : cards;
+  if (!cards) return say(title);
+  return say(title ? `${title}${title.endsWith(".") ? "" : "."} ${cards}` : cards);
 }
 
-// The turn indicator has no live region or focus. Its own timer redraws only this line each second, so the thread's items do not run every
-// second; it stops while hidden and counts again from `at` (POSTMORTEM 2026-10-25: document visibility is not native visibility).
-export function TurnIndicator({ text, at, provider, visibility }: { text: string; at: string; provider: Provider; visibility: VisibleCalls }) {
+// A timer that redraws only its own component each second, so the thread's items do not run every second; it stops while
+// hidden and counts again from the starts (POSTMORTEM 2026-10-25: document visibility is not native visibility).
+// starts: epoch ms, joined so the effect restarts only when one changes.
+function useSecondClock(starts: readonly number[], visibility: VisibleCalls): void {
   const [, tick] = useState(0);
+  const key = starts.join(",");
   useEffect(() => {
+    const from = key.split(",").map(Number);
     let timer: ReturnType<typeof setTimeout> | null = null;
     let nativeVisible = true;
     const stop = () => { if (timer !== null) clearTimeout(timer); timer = null; };
-    // Wakes on the next whole second of the turn's time, so the shown second never lags behind it.
+    // Wakes on the next whole second of any start, so no shown second lags behind its time.
     const schedule = () => {
       stop();
       if (document.hidden || !nativeVisible) return;
-      const since = Date.now() - Date.parse(at);
-      timer = setTimeout(() => { tick(n => n + 1); schedule(); }, Number.isFinite(since) && since > 0 ? 1000 - since % 1000 : 1000);
+      const now = Date.now();
+      const wait = Math.min(...from.map(start => { const since = now - start; return Number.isFinite(since) && since > 0 ? 1000 - since % 1000 : 1000; }));
+      timer = setTimeout(() => { tick(n => n + 1); schedule(); }, wait);
     };
     const shown = () => { if (document.hidden || !nativeVisible) stop(); else { tick(n => n + 1); schedule(); } };
     schedule();
     document.addEventListener("visibilitychange", shown);
     const off = visibility.onWindowVisible(visible => { nativeVisible = visible; shown(); });
     return () => { stop(); off(); document.removeEventListener("visibilitychange", shown); };
-  }, [at, visibility]);
+  }, [key, visibility]);
+}
+
+// The turn indicator has no live region or focus.
+export function TurnIndicator({ text, at, provider, visibility }: { text: string; at: string; provider: Provider; visibility: VisibleCalls }) {
+  useSecondClock([Date.parse(at)], visibility);
   return <div className="ti ti-reply"><img className="logo" src={providerLogo(provider)} alt="" />
     <span className="ti-text ti-shimmer">{text}</span><span className="ti-time" aria-hidden="true">{elapsedText(Date.now() - Date.parse(at))}</span></div>;
 }
+
+// A task line's facts after its description, each with its own separator, so a hidden one takes its separator along.
+const FACTS = ["state", "type", "count", "time", "tool"] as const;
+const factItems = (facts: TaskFacts) => FACTS.map(name => facts[name] === undefined ? null
+  : <span key={name} className={name === "state" && facts.state === "Failed" ? "t-item t-state t-failed" : `t-item t-${name}`}><span className="t-sep" aria-hidden="true">·</span>{facts[name]}</span>);
+// Running tasks under the turn indicator or the background line: no live region, no focus, no disclosure. Its own clock
+// counts each task's time (useSecondClock).
+export function TaskIndicators({ tasks, visibility }: { tasks: readonly LiveTask[]; visibility: VisibleCalls }) {
+  useSecondClock(tasks.map(task => task.startedAt), visibility);
+  const now = Date.now();
+  return <div className="tk-list" role="list" aria-label="Running tasks">{tasks.map(task => {
+    const Icon = task.kind === "command" ? Terminal : Bot;
+    return <div key={task.taskId} role="listitem"><div className="tk"><Icon className="tk-icon" aria-hidden="true" /><span className="tk-desc ti-shimmer">{taskName(task)}</span>
+      <span className="tk-meta">{factItems(liveFacts(task, now))}</span></div></div>;
+  })}</div>;
+}
+const TASK_LEADS = { completed: Check, failed: CircleAlert, stopped: CircleStop } as const;
 const NO_TURN: TurnStatus = { kind: "none" };
+const NO_TASKS: readonly LiveTask[] = [];
 const NO_IMAGES: ReadonlyMap<string, ThumbnailState> = new Map();
 const NO_ROWS: readonly CanvasRow[] = [];
-// The thread's items with each run of canvas cards together; every other item alone.
+// The thread's items with each run of canvas cards, and of ended task rows, together; every other item alone.
+const stacked = (item: ThreadItem | undefined) => item?.kind === "canvasCard" || item?.kind === "task";
 function stacks(items: readonly ThreadItem[]): ThreadItem[][] {
   const runs: ThreadItem[][] = [];
   for (const item of items) {
     const run = runs.at(-1);
-    if (item.kind === "canvasCard" && run?.[0]?.kind === "canvasCard") run.push(item); else runs.push([item]);
+    if (stacked(item) && run?.[0]?.kind === item.kind) run.push(item); else runs.push([item]);
   }
   return runs;
 }
@@ -1140,6 +1175,11 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     sending: props.turn?.turnId !== props.background?.turnId || props.turn?.status.kind !== "none" || items.some(item => item.kind === "user" && item.sending === true),
     stopping: stoppingTurn !== null && stoppingTurn === props.background?.turnId,
   }) : null;
+  const tasks = props.tasks ?? NO_TASKS;
+  // The status region's last committed announcement; each render compares against it, so a render React repeats before
+  // committing decides the same (the render's result is kept in `announcing` until its commit).
+  const announced = useRef<Announcement | null>(null), announcing = useRef<Announcement | null>(null);
+  useLayoutEffect(() => { if (announcing.current) announced.current = announcing.current; });
   const stopLine = (turnId: string, stopping: boolean) => {
     const stopBackground = latest.current.onStopBackground;
     if (stopping || !stopBackground) return;
@@ -1342,12 +1382,14 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     const key = target.kind === "option" ? asks.find(ask => ask.requestId === target.requestId)!.key : null;
     handFocus(() => { if (key !== null) focusIn(key); else props.onFocusComposer?.(); });
   }, [items]);
-  // React moves the card stack past a request that folds, and moving a focused control's ancestor drops its focus to the page.
-  // Focus goes back to the same card's Open, unless the person moved it or the card is gone.
-  const cardFocused = focusedKey !== null && Array.isArray(items) && items.some(item => item.kind === "canvasCard" && item.key === focusedKey) ? focusedKey : null;
+  // React moves the card stack past a request that folds, and a task row's stack takes a new key when an earlier task's
+  // row joins it; moving or remounting a focused control's ancestor drops its focus to the page. Focus goes back to the
+  // same card's Open or row's disclosure, unless the person moved it or the item is gone.
+  const stackFocused = focusedKey !== null && Array.isArray(items) ? items.find(item => (item.kind === "canvasCard" || item.kind === "task") && item.key === focusedKey) : undefined;
+  const refocus = stackFocused ? { key: stackFocused.key, control: stackFocused.kind === "task" ? ".task-head" : ".cc-open" } : null;
   useLayoutEffect(() => {
-    if (cardFocused === null || (document.activeElement && document.activeElement !== document.body)) return;
-    handFocus(() => scroller.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(cardFocused)}"] .cc-open`)?.focus({ preventScroll: true }));
+    if (refocus === null || (document.activeElement && document.activeElement !== document.body)) return;
+    handFocus(() => scroller.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(refocus.key)}"] ${refocus.control}`)?.focus({ preventScroll: true }));
   });
   useLayoutEffect(() => {
     shown.current = Array.isArray(items) ? pendingAsks(items).map(ask => ({ ...ask, unsent: Object.values(draftOf(ask.requestId).choices).some(choice => choice.text.trim() !== "") })) : [];
@@ -1500,9 +1542,16 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
           send ? props.conversationListed?.(id) ?? null : null, send ? props.conversationTitle?.(id) ?? null : null];
       }
       case "marker": return [props.project, props.canvasListed(entry.canvas), openCanvasId, props.openCanvasPath];
+      case "task": return [expanded.has(entry.key), provider];
       default: return [];
     }
   };
+  // The status region reads the phase, or the task ends that arrived while the thread was open (rows the last render did
+  // not draw), unless the phase changed in the same render. A body drawn afresh (a switch back) reads none.
+  const fresh = prevItems.current.length === 0 ? [] : items.filter((item): item is Extract<ThreadItem, { kind: "task" }> => item.kind === "task" && item.seq > props.liveAfter && !prevItems.current.some(prev => prev.key === item.key));
+  const ends = fresh.length ? { id: `ends:${fresh.map(item => item.key).join(" ")}`, text: taskEndAnnouncement(fresh.map(item => item.task)) } : null;
+  const announcement = nextAnnouncement(announced.current, phaseText(drawn, items, provider, settled.shown, line ? tasks.length : null), ends);
+  announcing.current = announcement;
   const flushes = (entry: ThreadItem) => flushesReply(entry, drawn, { stopping: props.stopping === true, notice: !!props.card });
   const toggle = (key: string) => setExpanded(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const item = (entry: ThreadItem): ReactNode => {
@@ -1549,6 +1598,18 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       case "handoffCard": return <HandoffBubble entry={entry} project={props.project} now={minute} timeId={`${base}-${entry.key}-time`} canvasListed={listed}
         conversationListed={props.conversationListed && conversationListed} conversationTitle={conversationTitle} onOpen={props.onOpenHandoff && openHandoff} onOpenOverview={props.onOpenOverview && openOverview} />;
       case "boundary": return <div className="context-boundary" role="separator" aria-label={entry.label}><span>{entry.label}</span></div>;
+      case "report": return <div className="report-mark"><CornerDownRight aria-hidden="true" /><span>{reportText(entry.task)}</span></div>;
+      // The same disclosure as an activity row. Done is the icon alone on screen; the description is whole in the text,
+      // which CSS cuts.
+      case "task": {
+        const open = expanded.has(entry.key), id = `${base}-${entry.key}`, task = entry.task, Lead = TASK_LEADS[task.status];
+        return <div className="activity task" data-kind={provider === "codex" ? "codex" : task.kind}>
+          <button type="button" className="activity-head task-head" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => toggle(entry.key)}>
+            <Lead className={task.status === "failed" ? "t-lead t-failed" : "t-lead"} aria-hidden="true" /><span className="t-desc">{taskName(task)}</span>
+            {task.status === "completed" && <span className="sr-only">Done</span>}<span className="t-meta">{factItems(endedFacts(task))}</span><ChevronDown className="chev" aria-hidden="true" /></button>
+          {open && <dl className="task-facts selectable" id={id}>{expandedFacts(task, provider).map(fact => <Fragment key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></Fragment>)}</dl>}
+        </div>;
+      }
       case "marker": {
         const canvas = entry.canvas, listed = props.canvasListed(canvas), name = canvasStem(canvas.path);
         // On the panel of the canvas it moved to, "Moved to" and Open would point at the screen already shown.
@@ -1562,15 +1623,17 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   return <Actions.Provider value={context}><ReplyCanvasContext.Provider value={replyCanvas}><CopyFailed.Provider value={copyFailed}><Motion.Provider value={motion}><div className="conversation-thread" ref={root}>
     {props.thumbnails && <CardThumbnails hub={props.thumbnails.hub} root={props.thumbnails.root} banners={cardBanners(drawn, rows, props.canvasListed, card => canvasCardText(card, { project: props.project, provider, listed: props.canvasListed }).icon === "spinner")} scroller={scroller} onImages={setImages} />}
     <div className="thread-scroll doan-scroll" ref={scroller} onScroll={onScroll}>
-      <div className="thread">{stacks(drawn.filter(entry => !waitsForPerson(entry))).map(run => run.length === 1 && run[0]!.kind !== "canvasCard"
+      <div className="thread">{stacks(drawn.filter(entry => !waitsForPerson(entry))).map(run => !stacked(run[0])
         ? <ThreadEntry key={run[0]!.key} entry={run[0]!} deps={depsOf(run[0]!)} draw={item} />
-        // A run of cards stacks closer than thread items do; each card stays its own item.
-        : <div key={`stack:${run[0]!.key}`} className="thread-item"><div className="canvas-cards">{run.map(card => <ThreadEntry key={card.key} entry={card} deps={depsOf(card)} draw={item} />)}</div></div>)}
+        // A run of cards, or of ended task rows, stacks closer than thread items do; each stays its own item.
+        : <div key={`stack:${run[0]!.key}`} className="thread-item"><div className={run[0]!.kind === "task" ? "task-stack" : "canvas-cards"}>{run.map(card => <ThreadEntry key={card.key} entry={card} deps={depsOf(card)} draw={item} />)}</div></div>)}
         {props.turn && settled.shown.kind !== "none" && settled.shown.kind !== "waiting" &&
-          <div className="thread-item"><TurnIndicator text={props.turn.label ?? turnText(settled.shown, p)} at={props.turn.at} provider={provider} visibility={props.visibility} /></div>}
+          <div className="thread-item"><div className="ti-area"><TurnIndicator text={props.turn.label ?? turnText(settled.shown, p)} at={props.turn.at} provider={provider} visibility={props.visibility} />
+            {tasks.length > 0 && <TaskIndicators tasks={tasks} visibility={props.visibility} />}</div></div>}
         {props.card && <div className="thread-item"><CommandCardNotice card={props.card} onAction={target => latest.current.onCardAction?.(target)} onDismiss={() => latest.current.onCardDismiss?.()} /></div>}
-        {line && <div className="thread-item" data-item={BACKGROUND_KEY}><div className="bg-line">
-          <Terminal className="bg-icon" aria-hidden="true" /><span className="bg-text">Background work is still running. It stops when you send your next message or press Stop.</span>
+        {line && <div className="thread-item" data-item={BACKGROUND_KEY}><div className={tasks.length > 0 ? "bg-line has-tasks" : "bg-line"}>
+          <span className="bg-lead"><Terminal className="bg-icon" aria-hidden="true" /></span><span className="bg-text">{backgroundText(tasks.length, p)}</span>
+          {tasks.length > 0 && <TaskIndicators tasks={tasks} visibility={props.visibility} />}
           {/* aria-disabled rather than disabled while stopping, so a keyboard press keeps focus on it. */}
           <button type="button" className="doan-button bg-stop" data-ui-size="xs" data-ui-variant="subtle" aria-label={line.stopping ? "Stopping background work" : "Stop background work"}
             aria-disabled={line.stopping || undefined} data-disabled={line.stopping ? "" : undefined} onClick={() => stopLine(line.turnId, line.stopping)}>
@@ -1585,7 +1648,8 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       onNext={() => { if (ask.kind === "question") moveStep(ask, { type: "next", questions: ask.questions }); }} onBack={() => { if (ask.kind === "question") moveStep(ask, { type: "back" }); }}
       onSend={() => { if (ask.kind === "question") sendQuestion(ask, "answer"); }} onSkip={() => { if (ask.kind === "question") sendQuestion(ask, "skip"); }} onStop={() => stop(ask.requestId)}
       onCollapse={() => collapse("bar")} onExpand={() => expand(ask.key)} onEscape={() => collapse("composer")} />}
-    <div className="sr-only" role="status">{phaseText(drawn, items, provider, settled.shown, line !== null)}</div>
+    {/* Task ends go in a node of their own, so another end with the same sentence is still a change to read. */}
+    <div className="sr-only" role="status">{announcement.id.startsWith("ends:") ? <span key={announcement.id}>{announcement.text}</span> : announcement.text}</div>
   </div></Motion.Provider></CopyFailed.Provider></ReplyCanvasContext.Provider></Actions.Provider>;
 };
 

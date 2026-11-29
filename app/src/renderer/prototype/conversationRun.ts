@@ -17,7 +17,7 @@ import { conversationButton, playingFrameChip, prototypeHeadTitle, prototypeShow
 // window does reaches the main window's selection, panel or drafts. main answers only the playing canvas's rows.
 
 export type PrototypeConversationCalls = ConversationCalls & StoreCalls & DockedSupportCalls & ResumeCalls & VisibleCalls & ThumbnailCalls
-  & Pick<DoanApi, "deleteConversation" | "markConversationSeen" | "onConversationEvent" | "onConversationStage" | "onConversationBoundary" | "onConversationListChanged" | "getWork" | "onWorkChanged">
+  & Pick<DoanApi, "deleteConversation" | "markConversationSeen" | "onConversationEvent" | "onConversationStage" | "onConversationTasks" | "onConversationBoundary" | "onConversationListChanged" | "getWork" | "onWorkChanged">
   & Pick<PrototypeWindowApi, "listConversations" | "setShowing" | "reveal" | "rememberChoice" | "readComposerSettings" | "onComposerSettings" | "readTargetEntry" | "onTargetEntry" | "rememberedConversation" | "conversationListed">;
 
 export interface PrototypeRunHost {
@@ -54,6 +54,9 @@ export class PrototypeConversationRun {
   // The next available view reads again, even of this same canvas (A, B, A coalesced into one view of A).
   private missed = false;
   private reads = 0;
+  // The play (canvas and main's generation) whose conversations were last read again: main sends this window nothing of a
+  // canvas that is not playing, and reads only the playing canvas's conversations.
+  private synced: string | null = null;
   private applied = 0;
   private last: PlayingFrameChip | null = null;
   private entryValue: FolderEntry | null = null;
@@ -105,6 +108,7 @@ export class PrototypeConversationRun {
     const offs = [
       this.calls.onConversationEvent(event => this.store.event(event)),
       this.calls.onConversationStage(signal => this.store.stage(signal)),
+      this.calls.onConversationTasks(signal => this.store.tasks(signal)),
       this.calls.onConversationBoundary(signal => this.store.boundary(signal)),
       this.calls.onConversationListChanged(({ root }) => {
         if (this.view?.root !== root) return;
@@ -140,6 +144,7 @@ export class PrototypeConversationRun {
       this.readRemembered();
     }
     this.last = playingFrameChip(view, this.last);
+    this.resync();
     // List changes during a folder reload were dropped, so the list is read again.
     const back = before !== null && before.canvasRow !== "present";
     if (view.canvasRow === "present" && (((this.listView === "loading" || back) && this.reading?.epoch !== this.epoch) || this.missed)) this.read();
@@ -254,7 +259,7 @@ export class PrototypeConversationRun {
     void this.calls.listConversations({ root: target.root, canvas: target.canvas }).catch(() => ({ error: "unknown" })).then(reply => {
       if (this.reading === reading) this.reading = null;
       if (this.epoch !== epoch) return;
-      if (Array.isArray(reply)) this.apply(reply, n);
+      if (Array.isArray(reply)) { this.apply(reply, n); this.resync(); }
       // Not a failure: the view of what main plays reads again, or, when it came while this read was out, a read now does.
       else if (reply.error === "not_playing") { if (reading.views !== this.views) reading.again = true; else this.missed = true; }
       // A failed read after a good one keeps the list it had; only a canvas never read shows the failure.
@@ -263,6 +268,17 @@ export class PrototypeConversationRun {
       else this.retrying = false;
       this.sync();
     });
+  }
+
+  // Once per play, when its canvas's list is known: the threads this window holds of that canvas read again, so a task
+  // that ended or events written while another canvas played show. A reply after a newer play is dropped.
+  private resync(): void {
+    const view = this.view, list = this.listView;
+    if (!view || this.key === null || !Array.isArray(list)) return;
+    const play = `${this.key}\n${view.gen}`;
+    if (this.synced === play) return;
+    this.synced = play;
+    for (const c of list) if (this.store.thread(c.conversationId)) this.store.reread(c.conversationId, () => this.synced === play);
   }
 
   private apply(list: readonly ConversationSummary[], n: number): void {

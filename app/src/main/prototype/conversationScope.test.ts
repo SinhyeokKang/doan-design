@@ -202,6 +202,13 @@ describe("prototypeReceives", () => {
     for (const id of ["c-proto-wt", "c-other", "c-project", "missing"]) expect(receives(boundary(id)), id).toBe(false);
   });
 
+  test("live tasks go as the conversation's stages do", () => {
+    const tasks = (conversationId: string) => ({ channel: "conversation:tasks" as const, value: { conversationId, rev: 1, tasks: [] } });
+    expect(receives(tasks("c-proto"))).toBe(true);
+    for (const id of ["c-proto-wt", "c-other", "c-project", "missing"]) expect(receives(tasks(id)), id).toBe(false);
+    expect(receives(tasks("c-proto"), null)).toBe(false);
+  });
+
   test("a list change goes for the playing root only", () => {
     expect(receives({ channel: "conversation:listChanged", value: { root: "/r" } })).toBe(true);
     expect(receives({ channel: "conversation:listChanged", value: { root: "/r-wt" } })).toBe(false);

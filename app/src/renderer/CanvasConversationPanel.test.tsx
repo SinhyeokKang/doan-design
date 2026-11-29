@@ -421,7 +421,7 @@ test("a taken Stop hides the indicator at once; a done turn's background work sh
   expect(await shown([summary("now", { phase: "running", working: true, stopping: true })])).not.toContain("ti-reply");
   const ended = (run: CanvasRun) => void flush().then(() => run.store.event(at(3, { type: "turn.done" })));
   const out = await shown([summary("now", { background: { turnId: "t1" } })], ended);
-  expect(out).toContain("Background work is still running. It stops when you send your next message or press Stop.");
+  expect(out).toContain("Background work is still running. Claude Code reports when it finishes.");
   expect(out).toContain('aria-label="Stop background work"');
   const next = (run: CanvasRun) => void flush().then(() => { run.store.event(at(3, { type: "turn.done" })); run.store.event(at(4, { type: "user.message", text: "Next", anchors: [] }, "t2")); });
   expect(await shown([summary("now", { background: { turnId: "t1" } })], next)).not.toContain("Background work is still running");
@@ -436,4 +436,25 @@ test("the New conversation menu row uses the header's SquarePen", async () => {
     expect(source, file).toContain('textValue="New conversation"><SquarePen aria-hidden="true" /><span>New conversation</span>');
     expect(source, file).not.toContain('<Plus aria-hidden="true" /><span>New conversation</span>');
   }
+});
+
+// The same task indicators, ended rows and clock as the Overview's (ProjectOverview.context.test.tsx); the prototype window
+// draws this same panel.
+test("the thread shows the store's running tasks under the indicator and recorded ones as ended rows", async () => {
+  vi.useFakeTimers({ now: Date.parse("2026-11-01T00:01:00Z"), toFake: ["Date"] });
+  try {
+    const doan = (window as unknown as { doan: Record<string, ReturnType<typeof vi.fn>> }).doan;
+    const at = (seq: number, payload: Record<string, unknown>) => ({ v: 1, conversationId: "now", seq, turnId: "t1", at: "2026-11-01T00:00:00Z", ...payload }) as ConversationEvent;
+    doan.readConversation!.mockResolvedValue({ events: [at(1, { type: "user.message", text: "hi", anchors: [] }), at(2, { type: "turn.started" }),
+      at(3, { type: "activity", kind: "other", summary: "Run the header tests", callId: "tool-2" }),
+      at(4, { type: "task.done", taskId: "k2", toolUseId: "tool-2", kind: "agent", description: "Run the header tests", status: "failed", toolUses: 5, durationMs: 64_000 })], lastSeq: 4, turn: "running" });
+    const out = await panel([summary("now", { phase: "running", working: true })], run => {
+      run.store.track("now");
+      run.store.tasks({ conversationId: "now", rev: 1, tasks: [{ taskId: "k1", toolUseId: "tool-1", description: "Explore the settings screens", kind: "agent", subagentType: "Explore", toolUses: 3, startedAt: Date.now() - 24_000, backgrounded: true, turnId: "t1" }] });
+    });
+    expect(out).toContain('<span class="tk-desc ti-shimmer">Explore the settings screens</span>');
+    expect(out).toContain('<span class="t-item t-time"><span class="t-sep" aria-hidden="true">·</span>24s</span>');
+    expect(out).toContain('<span class="t-desc">Run the header tests</span>');
+    expect(out).toContain('<span class="t-item t-time"><span class="t-sep" aria-hidden="true">·</span>1m 4s</span>');
+  } finally { vi.useRealTimers(); }
 });

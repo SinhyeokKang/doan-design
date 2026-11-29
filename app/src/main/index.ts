@@ -1302,7 +1302,7 @@ async function start(): Promise<void> {
     send(message.channel, message.value);
     if (message.channel === "conversation:listChanged") known = null;
     if (prototype.window() === undefined) return;
-    const list = message.channel === "conversation:event" || message.channel === "conversation:stage" || message.channel === "conversation:boundary" ? knownFor(message.value.conversationId) : known ?? [];
+    const list = message.channel === "conversation:event" || message.channel === "conversation:stage" || message.channel === "conversation:boundary" || message.channel === "conversation:tasks" ? knownFor(message.value.conversationId) : known ?? [];
     if (prototypeReceives(message, prototype.controller.playing(), list)) prototype.send(message.channel, message.value);
   };
   const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas) => {
@@ -1321,7 +1321,7 @@ async function start(): Promise<void> {
   // A stage is a live signal beside the events, never one of them: its own channel, sent to the same windows as events.
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
   // A command turn's boundary, as a stage: its own channel to the same windows as events, never written to the history.
-  signal => broadcast({ channel: "conversation:boundary", value: signal }));
+  signal => broadcast({ channel: "conversation:boundary", value: signal }), signal => broadcast({ channel: "conversation:tasks", value: signal }));
   conversations = conversationService;
   attachments.cleanup();
   modelCatalog = new ModelCatalog((root, runtime) => conversationService.prepareListing(root, runtime), input => conversationService.readListing(input, listModels));

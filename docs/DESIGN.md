@@ -288,6 +288,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Conversation finished bubble | [design/conversation.md](design/conversation.md) |
 | Read-state failure dot and Retry toast | [design/conversation.md](design/conversation.md) |
 | Background work line and unread prompt | [design/conversation.md](design/conversation.md) |
+| Subagent progress | [design/conversation.md](design/conversation.md) |
 | GitHub star card | [design/shell.md](design/shell.md) |
 | Prototype links | [design/prototype.md](design/prototype.md) |
 | Frame prototype | [design/prototype.md](design/prototype.md) |

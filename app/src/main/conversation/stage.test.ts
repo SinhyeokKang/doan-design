@@ -82,7 +82,7 @@ describe("Claude stages", () => {
     const fixtures = [claudeThinking.thinking, claudeThinking.task, claudeFixture, claudeContext.tool, claudeContext.compact, [askFixture.toolUse]];
     for (const frames of fixtures) expect(stagesOf(claudeSteps(frames).steps).filter(stage => stage.kind === "tool")).toEqual([]);
   });
-  it("reports nothing for a subagent's frames, nor after the Agent activity until the top-level tool result", () => {
+  it("reports nothing for a subagent's frames, nor after the Agent call's subagents stage until the top-level tool result", () => {
     const frames = claudeThinking.task as Record<string, any>[], { steps } = claudeSteps(frames);
     const nested = frames.flatMap((frame, i) => frame.parent_tool_use_id ? [i] : []);
     expect(nested.length).toBeGreaterThan(0);
@@ -98,8 +98,10 @@ describe("Claude stages", () => {
     expect(steps[toolStop]).toEqual({ events: [] });
     expect(steps.slice(agent + 1, result).filter(step => step.stage)).toEqual([]);
     expect(steps[result]!.stage).toEqual(GENERAL);
-    // requesting before the call, the Agent result, requesting after it; the system/task_* frames report nothing.
-    expect(stagesOf(steps)).toEqual([GENERAL, GENERAL, GENERAL]);
+    // requesting before the call, the Agent call alone waiting on its subagent, the Agent result, requesting after it;
+    // the system/task_* frames report nothing.
+    expect(steps[agent]!.stage).toEqual({ kind: "subagents" });
+    expect(stagesOf(steps)).toEqual([GENERAL, { kind: "subagents" }, GENERAL, GENERAL]);
     expectNoStageAfterTerminal(steps);
   });
   it("ignores a nested thinking block and a nested tool result", () => {

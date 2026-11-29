@@ -644,6 +644,18 @@ test("a conversation stage has its own event with its own cleanup, apart from co
   stopEvents();
 });
 
+test("live tasks have their own event with their own cleanup, apart from stages", () => {
+  const tasks = vi.fn(), stages = vi.fn();
+  const stop = api.onConversationTasks(tasks), stopStages = api.onConversationStage(stages);
+  const signal = { conversationId: "c", rev: 3, tasks: [{ taskId: "a", description: "Read notes", kind: "agent" as const, startedAt: 1, backgrounded: true, turnId: "t" }] };
+  emitter.emit("conversation:tasks", {}, signal);
+  expect(tasks).toHaveBeenCalledWith(signal); expect(stages).not.toHaveBeenCalled();
+  stop(); stop(); emitter.emit("conversation:tasks", {}, signal);
+  expect(tasks).toHaveBeenCalledOnce();
+  expect(emitter.listenerCount("conversation:tasks")).toBe(0); expect(emitter.listenerCount("conversation:stage")).toBe(1);
+  stopStages();
+});
+
 test("a command turn's boundary has its own event with its own cleanup", () => {
   const boundaries = vi.fn();
   const stop = api.onConversationBoundary(boundaries);
@@ -860,7 +872,7 @@ test("every event is subscribed on the channel main's constant names", () => {
   const broadcasts: Record<ConversationBroadcast["channel"], Listen> = {
     "conversation:event": a => a.onConversationEvent(() => {}), "conversation:stage": a => a.onConversationStage(() => {}),
     "conversation:boundary": a => a.onConversationBoundary(() => {}), "conversation:listChanged": a => a.onConversationListChanged(() => {}),
-    "conversation:handoff": a => a.onConversationHandoff(() => {}),
+    "conversation:handoff": a => a.onConversationHandoff(() => {}), "conversation:tasks": a => a.onConversationTasks(() => {}),
   };
   const table: [string, Listen][] = [
     [AUTH_CHANNELS.changed, a => a.onAgentAuth(() => {})], [AUTH_CHANNELS.prompt, a => a.onAgentSignInPrompt(() => {})],

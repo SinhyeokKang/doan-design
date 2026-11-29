@@ -1,0 +1,2522 @@
+{
+  "foreground": [
+    {
+      "sent": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<prompt>"
+        },
+        "parent_tool_use_id": null,
+        "session_id": "session-1",
+        "uuid": "00000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000003",
+      "state": "queued",
+      "uuid": "00000000-0000-4000-8000-000000000004",
+      "session_id": "session-1"
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000003",
+      "state": "started",
+      "uuid": "00000000-0000-4000-8000-000000000005",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000006",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000003"
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000007",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_000008",
+            "name": "Agent",
+            "input": {
+              "subagent_type": "general-purpose",
+              "run_in_background": false,
+              "description": "Read a.txt and b.txt",
+              "prompt": "<prompt>"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000009",
+      "timestamp": "2026-11-28T14:36:59.988Z",
+      "request_id": "req_000010",
+      "wire_tool_inputs": {
+        "toolu_000008": {
+          "subagent_type": "general-purpose",
+          "run_in_background": false,
+          "description": "Read a.txt and b.txt",
+          "prompt": "<prompt>"
+        }
+      },
+      "user_message_uuid": "00000000-0000-4000-8000-000000000003",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000003"
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "task_started",
+      "task_id": "atask0001",
+      "run_id": "run-0002",
+      "tool_use_id": "toolu_000008",
+      "description": "Read a.txt and b.txt",
+      "subagent_type": "general-purpose",
+      "is_backgrounded": false,
+      "spawn_depth": 1,
+      "task_type": "local_agent",
+      "prompt": "<prompt>",
+      "uuid": "00000000-0000-4000-8000-000000000011",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_progress",
+      "task_id": "atask0001",
+      "run_id": "run-0002",
+      "tool_use_id": "toolu_000008",
+      "description": "Reading a.txt",
+      "subagent_type": "general-purpose",
+      "usage": {
+        "total_tokens": 18963,
+        "tool_uses": 1,
+        "duration_ms": 955
+      },
+      "last_tool_name": "Read",
+      "uuid": "00000000-0000-4000-8000-000000000012",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_progress",
+      "task_id": "atask0001",
+      "run_id": "run-0002",
+      "tool_use_id": "toolu_000008",
+      "description": "Reading b.txt",
+      "subagent_type": "general-purpose",
+      "usage": {
+        "total_tokens": 18963,
+        "tool_uses": 2,
+        "duration_ms": 1118
+      },
+      "last_tool_name": "Read",
+      "uuid": "00000000-0000-4000-8000-000000000013",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_updated",
+      "task_id": "atask0001",
+      "run_id": "run-0002",
+      "patch": {
+        "status": "completed",
+        "end_time": 1795876622448
+      },
+      "uuid": "00000000-0000-4000-8000-000000000014",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_notification",
+      "task_id": "atask0001",
+      "run_id": "run-0002",
+      "tool_use_id": "toolu_000008",
+      "status": "completed",
+      "output_file": "/tmp/claude/-repo/session-1/tasks/atask0001.output",
+      "summary": "<report>",
+      "usage": {
+        "total_tokens": 25387,
+        "tool_uses": 2,
+        "duration_ms": 2447
+      },
+      "uuid": "00000000-0000-4000-8000-000000000015",
+      "session_id": "session-1"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_000008",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "<tool result>"
+              }
+            ]
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000016",
+      "timestamp": "2026-11-28T14:37:02.456Z",
+      "tool_use_result": {
+        "status": "completed",
+        "prompt": "<redacted>",
+        "agentId": "atask0001",
+        "agentType": "<redacted>",
+        "toolsUsed": [
+          "<redacted>"
+        ],
+        "harnessNoteCount": 1,
+        "harnessTailCount": 0,
+        "harnessSectionHash": "<redacted>",
+        "content": [
+          {
+            "type": "<redacted>",
+            "text": "<redacted>"
+          },
+          {
+            "type": "<redacted>",
+            "text": "<redacted>"
+          }
+        ],
+        "resolvedModel": "claude-haiku-5-5",
+        "totalDurationMs": 2450,
+        "totalTokens": 25387,
+        "totalToolUseCount": 2,
+        "usage": {
+          "output_tokens_details": {
+            "thinking_tokens": 111
+          },
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 6254,
+          "cache_read_input_tokens": 18956,
+          "output_tokens": 175,
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "<redacted>",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 0,
+            "ephemeral_5m_input_tokens": 6254
+          },
+          "inference_geo": "<redacted>",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 175,
+              "cache_read_input_tokens": 18956,
+              "cache_creation_input_tokens": 6254,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 6254,
+                "ephemeral_1h_input_tokens": 0
+              },
+              "type": "<redacted>"
+            }
+          ],
+          "speed": "<redacted>",
+          "fallback_credit": null
+        },
+        "toolStats": {
+          "readCount": 2,
+          "searchCount": 0,
+          "bashCount": 0,
+          "editFileCount": 0,
+          "linesAdded": 0,
+          "linesRemoved": 0,
+          "otherToolCount": 0
+        },
+        "canContinueAgent": true
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_000008",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "config"
+          }
+        }
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000017",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000018",
+      "timestamp": "2026-11-28T14:37:03.542Z",
+      "request_id": "req_000019"
+    },
+    {
+      "duration_api_ms": 6311,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 1,
+        "requested": {
+          "background": 0,
+          "foreground": 1,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 1,
+        "spawned_by_subagents": 0,
+        "completed": 1,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {
+          "general-purpose": 1
+        }
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 2480,
+      "type": "result",
+      "duration_ms": 6047,
+      "uuid": "00000000-0000-4000-8000-000000000020",
+      "begun_message_ids": [
+        "msg_01000007",
+        "msg_01000017"
+      ],
+      "ttft_stream_ms": 1947,
+      "time_to_request_ms": 253,
+      "first_content_frame_ms": 1947,
+      "user_message_uuid": "00000000-0000-4000-8000-000000000003",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "request_sent_wall_ms": 1795876617762,
+      "queued_turn_count": 0,
+      "result_index": 0
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000003",
+      "state": "completed",
+      "uuid": "00000000-0000-4000-8000-000000000021",
+      "session_id": "session-1"
+    },
+    {
+      "inputClosed": true
+    }
+  ],
+  "background-agent": [
+    {
+      "sent": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<prompt>"
+        },
+        "parent_tool_use_id": null,
+        "session_id": "session-1",
+        "uuid": "00000000-0000-4000-8000-000000000026"
+      }
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000026",
+      "state": "queued",
+      "uuid": "00000000-0000-4000-8000-000000000027",
+      "session_id": "session-1"
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000026",
+      "state": "started",
+      "uuid": "00000000-0000-4000-8000-000000000028",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000029",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000026"
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000030",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_000031",
+            "name": "Agent",
+            "input": {
+              "subagent_type": "general-purpose",
+              "description": "Read a.txt and sleep",
+              "prompt": "<prompt>"
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000032",
+      "timestamp": "2026-11-28T14:37:18.814Z",
+      "request_id": "req_000033",
+      "wire_tool_inputs": {
+        "toolu_000031": {
+          "subagent_type": "general-purpose",
+          "description": "Read a.txt and sleep",
+          "prompt": "<prompt>"
+        }
+      },
+      "user_message_uuid": "00000000-0000-4000-8000-000000000026",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000026"
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [
+        {
+          "task_id": "atask0022",
+          "run_id": "run-0024",
+          "task_type": "local_agent",
+          "subagent_type": "general-purpose",
+          "description": "Read a.txt and sleep"
+        }
+      ],
+      "uuid": "00000000-0000-4000-8000-000000000034",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_started",
+      "task_id": "atask0022",
+      "run_id": "run-0024",
+      "tool_use_id": "toolu_000031",
+      "description": "Read a.txt and sleep",
+      "subagent_type": "general-purpose",
+      "is_backgrounded": true,
+      "spawn_depth": 1,
+      "task_type": "local_agent",
+      "prompt": "<prompt>",
+      "uuid": "00000000-0000-4000-8000-000000000035",
+      "session_id": "session-1"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_000031",
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "text",
+                "text": "<tool result>"
+              }
+            ]
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000036",
+      "timestamp": "2026-11-28T14:37:18.860Z",
+      "tool_use_result": {
+        "isAsync": true,
+        "status": "async_launched",
+        "agentId": "atask0022",
+        "description": "<redacted>",
+        "resolvedModel": "claude-haiku-5-5",
+        "prompt": "<redacted>",
+        "outputFile": "<redacted>",
+        "canReadOutputFile": true,
+        "canContinueAgent": true
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_000031",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "config"
+          }
+        }
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "task_progress",
+      "task_id": "atask0022",
+      "run_id": "run-0024",
+      "tool_use_id": "toolu_000031",
+      "description": "Reading a.txt",
+      "subagent_type": "general-purpose",
+      "usage": {
+        "total_tokens": 12271,
+        "tool_uses": 1,
+        "duration_ms": 917
+      },
+      "last_tool_name": "Read",
+      "uuid": "00000000-0000-4000-8000-000000000037",
+      "session_id": "session-1"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000038",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000039",
+      "timestamp": "2026-11-28T14:37:19.787Z",
+      "request_id": "req_000040"
+    },
+    {
+      "duration_api_ms": 2987,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 1,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 1
+        },
+        "started_in_background": 1,
+        "max_depth": 1,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {
+          "general-purpose": 1
+        }
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 1597,
+      "type": "result",
+      "duration_ms": 2582,
+      "uuid": "00000000-0000-4000-8000-000000000041",
+      "begun_message_ids": [
+        "msg_01000030",
+        "msg_01000038"
+      ],
+      "ttft_stream_ms": 1003,
+      "time_to_request_ms": 258,
+      "first_content_frame_ms": 1004,
+      "user_message_uuid": "00000000-0000-4000-8000-000000000026",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000026"
+      ],
+      "request_sent_wall_ms": 1795876637476,
+      "queued_turn_count": 0,
+      "result_index": 0
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000026",
+      "state": "completed",
+      "uuid": "00000000-0000-4000-8000-000000000042",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_progress",
+      "task_id": "atask0022",
+      "run_id": "run-0024",
+      "tool_use_id": "toolu_000031",
+      "description": "Running Pause for 5 seconds",
+      "subagent_type": "general-purpose",
+      "usage": {
+        "total_tokens": 12271,
+        "tool_uses": 2,
+        "duration_ms": 1100
+      },
+      "last_tool_name": "Bash",
+      "uuid": "00000000-0000-4000-8000-000000000043",
+      "session_id": "session-1"
+    },
+    {
+      "type": "prompt_suggestion",
+      "suggestion": "<suggestion>",
+      "uuid": "00000000-0000-4000-8000-000000000044",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_started",
+      "task_id": "btask0023",
+      "run_id": "run-0025",
+      "owned_by_subagent": true,
+      "tool_use_id": "toolu_000045",
+      "description": "Pause for 5 seconds",
+      "is_backgrounded": false,
+      "parent_task_id": "atask0022",
+      "task_type": "local_bash",
+      "uuid": "00000000-0000-4000-8000-000000000046",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_notification",
+      "task_id": "btask0023",
+      "run_id": "run-0025",
+      "owned_by_subagent": true,
+      "tool_use_id": "toolu_000045",
+      "status": "completed",
+      "output_file": "",
+      "summary": "Pause for 5 seconds",
+      "uuid": "00000000-0000-4000-8000-000000000047",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_updated",
+      "task_id": "atask0022",
+      "run_id": "run-0024",
+      "patch": {
+        "status": "completed",
+        "end_time": 1795876647395
+      },
+      "uuid": "00000000-0000-4000-8000-000000000048",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_notification",
+      "task_id": "atask0022",
+      "run_id": "run-0024",
+      "tool_use_id": "toolu_000031",
+      "status": "completed",
+      "output_file": "/tmp/claude/-repo/session-1/tasks/atask0022.output",
+      "summary": "<report>",
+      "summary_is_report": true,
+      "usage": {
+        "total_tokens": 24341,
+        "tool_uses": 2,
+        "duration_ms": 8566
+      },
+      "uuid": "00000000-0000-4000-8000-000000000049",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [],
+      "uuid": "00000000-0000-4000-8000-000000000050",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000051"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000052",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000053",
+      "timestamp": "2026-11-28T14:37:29.062Z",
+      "request_id": "req_000054"
+    },
+    {
+      "duration_api_ms": 8991,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "run-0024"
+      },
+      "subagent_stats": {
+        "spawned": 1,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 1
+        },
+        "started_in_background": 1,
+        "max_depth": 1,
+        "spawned_by_subagents": 0,
+        "completed": 1,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {
+          "general-purpose": 1
+        }
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 1340,
+      "type": "result",
+      "duration_ms": 1680,
+      "uuid": "00000000-0000-4000-8000-000000000055",
+      "begun_message_ids": [
+        "msg_01000052"
+      ],
+      "ttft_stream_ms": 608,
+      "time_to_request_ms": 34,
+      "first_content_frame_ms": 608,
+      "queued_turn_count": 0,
+      "result_index": 1
+    },
+    {
+      "inputClosed": true
+    }
+  ],
+  "background-command": [
+    {
+      "sent": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<prompt>"
+        },
+        "parent_tool_use_id": null,
+        "session_id": "session-1",
+        "uuid": "00000000-0000-4000-8000-000000000058"
+      }
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000058",
+      "state": "queued",
+      "uuid": "00000000-0000-4000-8000-000000000059",
+      "session_id": "session-1"
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000058",
+      "state": "started",
+      "uuid": "00000000-0000-4000-8000-000000000060",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000061",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000058"
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000062",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_000063",
+            "name": "Bash",
+            "input": {
+              "command": "sleep 6 && echo done",
+              "description": "Sleep 6 seconds then echo done",
+              "run_in_background": true
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000064",
+      "timestamp": "2026-11-28T14:37:44.448Z",
+      "request_id": "req_000065",
+      "wire_tool_inputs": {
+        "toolu_000063": {
+          "command": "sleep 6 && echo done",
+          "run_in_background": true,
+          "description": "Sleep 6 seconds then echo done"
+        }
+      },
+      "user_message_uuid": "00000000-0000-4000-8000-000000000058",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000058"
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [
+        {
+          "task_id": "btask0056",
+          "run_id": "run-0057",
+          "task_type": "local_bash",
+          "description": "Sleep 6 seconds then echo done"
+        }
+      ],
+      "uuid": "00000000-0000-4000-8000-000000000066",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_started",
+      "task_id": "btask0056",
+      "run_id": "run-0057",
+      "tool_use_id": "toolu_000063",
+      "description": "Sleep 6 seconds then echo done",
+      "is_backgrounded": true,
+      "task_type": "local_bash",
+      "uuid": "00000000-0000-4000-8000-000000000067",
+      "session_id": "session-1"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_000063",
+            "type": "tool_result",
+            "content": "<tool result>",
+            "is_error": false
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000068",
+      "timestamp": "2026-11-28T14:37:44.624Z",
+      "tool_use_result": {
+        "stdout": "<redacted>",
+        "stderr": "<redacted>",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false,
+        "backgroundTaskId": "btask0056"
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_000063",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "config",
+            "reason_type": "subcommandResults"
+          }
+        }
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000069",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000070",
+      "timestamp": "2026-11-28T14:37:45.714Z",
+      "request_id": "req_000071"
+    },
+    {
+      "duration_api_ms": 2985,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 1361,
+      "type": "result",
+      "duration_ms": 2650,
+      "uuid": "00000000-0000-4000-8000-000000000072",
+      "begun_message_ids": [
+        "msg_01000062",
+        "msg_01000069"
+      ],
+      "ttft_stream_ms": 1104,
+      "time_to_request_ms": 199,
+      "first_content_frame_ms": 1105,
+      "user_message_uuid": "00000000-0000-4000-8000-000000000058",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000058"
+      ],
+      "request_sent_wall_ms": 1795876663287,
+      "queued_turn_count": 0,
+      "result_index": 0
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000058",
+      "state": "completed",
+      "uuid": "00000000-0000-4000-8000-000000000073",
+      "session_id": "session-1"
+    },
+    {
+      "type": "prompt_suggestion",
+      "suggestion": "<suggestion>",
+      "uuid": "00000000-0000-4000-8000-000000000074",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_updated",
+      "task_id": "btask0056",
+      "run_id": "run-0057",
+      "patch": {
+        "status": "completed",
+        "end_time": 1795876670602
+      },
+      "uuid": "00000000-0000-4000-8000-000000000075",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_notification",
+      "task_id": "btask0056",
+      "run_id": "run-0057",
+      "tool_use_id": "toolu_000063",
+      "status": "completed",
+      "output_file": "/tmp/claude/-repo/session-1/tasks/btask0056.output",
+      "summary": "Background command \"Sleep 6 seconds then echo done\" completed (exit code 0)",
+      "uuid": "00000000-0000-4000-8000-000000000076",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [],
+      "uuid": "00000000-0000-4000-8000-000000000077",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000078"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000079",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000080",
+      "timestamp": "2026-11-28T14:37:51.834Z",
+      "request_id": "req_000081"
+    },
+    {
+      "duration_api_ms": 5278,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "run-0057"
+      },
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 1150,
+      "type": "result",
+      "duration_ms": 1231,
+      "uuid": "00000000-0000-4000-8000-000000000082",
+      "begun_message_ids": [
+        "msg_01000079"
+      ],
+      "ttft_stream_ms": 576,
+      "time_to_request_ms": 30,
+      "first_content_frame_ms": 577,
+      "queued_turn_count": 0,
+      "result_index": 1
+    },
+    {
+      "inputClosed": true
+    }
+  ],
+  "parallel-background": [
+    {
+      "sent": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<prompt>"
+        },
+        "parent_tool_use_id": null,
+        "session_id": "session-1",
+        "uuid": "00000000-0000-4000-8000-000000000087"
+      }
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000087",
+      "state": "queued",
+      "uuid": "00000000-0000-4000-8000-000000000088",
+      "session_id": "session-1"
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000087",
+      "state": "started",
+      "uuid": "00000000-0000-4000-8000-000000000089",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000090",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000087"
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000091",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_000092",
+            "name": "Bash",
+            "input": {
+              "command": "sleep 12 && echo first",
+              "run_in_background": true
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000093",
+      "timestamp": "2026-11-28T14:38:06.646Z",
+      "request_id": "req_000094",
+      "wire_tool_inputs": {
+        "toolu_000092": {
+          "command": "sleep 12 && echo first",
+          "run_in_background": true
+        }
+      },
+      "user_message_uuid": "00000000-0000-4000-8000-000000000087",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000087"
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [
+        {
+          "task_id": "btask0083",
+          "run_id": "run-0085",
+          "task_type": "local_bash",
+          "description": "sleep 12 && echo first"
+        }
+      ],
+      "uuid": "00000000-0000-4000-8000-000000000095",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_started",
+      "task_id": "btask0083",
+      "run_id": "run-0085",
+      "tool_use_id": "toolu_000092",
+      "description": "sleep 12 && echo first",
+      "is_backgrounded": true,
+      "task_type": "local_bash",
+      "uuid": "00000000-0000-4000-8000-000000000096",
+      "session_id": "session-1"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_000092",
+            "type": "tool_result",
+            "content": "<tool result>",
+            "is_error": false
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000097",
+      "timestamp": "2026-11-28T14:38:06.754Z",
+      "tool_use_result": {
+        "stdout": "<redacted>",
+        "stderr": "<redacted>",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false,
+        "backgroundTaskId": "btask0083"
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_000092",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "config",
+            "reason_type": "subcommandResults"
+          }
+        }
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000091",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_000098",
+            "name": "Bash",
+            "input": {
+              "command": "sleep 4 && echo second",
+              "run_in_background": true
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000099",
+      "timestamp": "2026-11-28T14:38:06.800Z",
+      "request_id": "req_000094",
+      "wire_tool_inputs": {
+        "toolu_000098": {
+          "command": "sleep 4 && echo second",
+          "run_in_background": true
+        }
+      }
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [
+        {
+          "task_id": "btask0083",
+          "run_id": "run-0085",
+          "task_type": "local_bash",
+          "description": "sleep 12 && echo first"
+        },
+        {
+          "task_id": "btask0084",
+          "run_id": "run-0086",
+          "task_type": "local_bash",
+          "description": "sleep 4 && echo second"
+        }
+      ],
+      "uuid": "00000000-0000-4000-8000-000000000100",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_started",
+      "task_id": "btask0084",
+      "run_id": "run-0086",
+      "tool_use_id": "toolu_000098",
+      "description": "sleep 4 && echo second",
+      "is_backgrounded": true,
+      "task_type": "local_bash",
+      "uuid": "00000000-0000-4000-8000-000000000101",
+      "session_id": "session-1"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_000098",
+            "type": "tool_result",
+            "content": "<tool result>",
+            "is_error": false
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000102",
+      "timestamp": "2026-11-28T14:38:06.843Z",
+      "tool_use_result": {
+        "stdout": "<redacted>",
+        "stderr": "<redacted>",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false,
+        "backgroundTaskId": "btask0084"
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_000098",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "config",
+            "reason_type": "subcommandResults"
+          }
+        }
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000103",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000104",
+      "timestamp": "2026-11-28T14:38:07.588Z",
+      "request_id": "req_000105"
+    },
+    {
+      "duration_api_ms": 2644,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 3,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 1357,
+      "type": "result",
+      "duration_ms": 2308,
+      "uuid": "00000000-0000-4000-8000-000000000106",
+      "begun_message_ids": [
+        "msg_01000091",
+        "msg_01000103"
+      ],
+      "ttft_stream_ms": 1227,
+      "time_to_request_ms": 257,
+      "first_content_frame_ms": 1228,
+      "user_message_uuid": "00000000-0000-4000-8000-000000000087",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000087"
+      ],
+      "request_sent_wall_ms": 1795876685548,
+      "queued_turn_count": 0,
+      "result_index": 0
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000087",
+      "state": "completed",
+      "uuid": "00000000-0000-4000-8000-000000000107",
+      "session_id": "session-1"
+    },
+    {
+      "type": "prompt_suggestion",
+      "suggestion": "<suggestion>",
+      "uuid": "00000000-0000-4000-8000-000000000108",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_updated",
+      "task_id": "btask0084",
+      "run_id": "run-0086",
+      "patch": {
+        "status": "completed",
+        "end_time": 1795876690858
+      },
+      "uuid": "00000000-0000-4000-8000-000000000109",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_notification",
+      "task_id": "btask0084",
+      "run_id": "run-0086",
+      "tool_use_id": "toolu_000098",
+      "status": "completed",
+      "output_file": "/tmp/claude/-repo/session-1/tasks/btask0084.output",
+      "summary": "Background command \"sleep 4 && echo second\" completed (exit code 0)",
+      "uuid": "00000000-0000-4000-8000-000000000110",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [
+        {
+          "task_id": "btask0083",
+          "run_id": "run-0085",
+          "task_type": "local_bash",
+          "description": "sleep 12 && echo first"
+        }
+      ],
+      "uuid": "00000000-0000-4000-8000-000000000111",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000112"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000113",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000114",
+      "timestamp": "2026-11-28T14:38:12.282Z",
+      "request_id": "req_000115"
+    },
+    {
+      "duration_api_ms": 5031,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "run-0086"
+      },
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 1186,
+      "type": "result",
+      "duration_ms": 1384,
+      "uuid": "00000000-0000-4000-8000-000000000116",
+      "begun_message_ids": [
+        "msg_01000113"
+      ],
+      "ttft_stream_ms": 619,
+      "time_to_request_ms": 78,
+      "first_content_frame_ms": 619,
+      "queued_turn_count": 0,
+      "result_index": 1
+    },
+    {
+      "type": "system",
+      "subtype": "task_updated",
+      "task_id": "btask0083",
+      "run_id": "run-0085",
+      "patch": {
+        "status": "completed",
+        "end_time": 1795876698778
+      },
+      "uuid": "00000000-0000-4000-8000-000000000117",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_notification",
+      "task_id": "btask0083",
+      "run_id": "run-0085",
+      "tool_use_id": "toolu_000092",
+      "status": "completed",
+      "output_file": "/tmp/claude/-repo/session-1/tasks/btask0083.output",
+      "summary": "Background command \"sleep 12 && echo first\" completed (exit code 0)",
+      "uuid": "00000000-0000-4000-8000-000000000118",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [],
+      "uuid": "00000000-0000-4000-8000-000000000119",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000120"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000121",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000122",
+      "timestamp": "2026-11-28T14:38:19.472Z",
+      "request_id": "req_000123"
+    },
+    {
+      "duration_api_ms": 5691,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "run-0085"
+      },
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 676,
+      "type": "result",
+      "duration_ms": 691,
+      "uuid": "00000000-0000-4000-8000-000000000124",
+      "begun_message_ids": [
+        "msg_01000121"
+      ],
+      "ttft_stream_ms": 599,
+      "time_to_request_ms": 29,
+      "first_content_frame_ms": 599,
+      "queued_turn_count": 0,
+      "result_index": 2
+    },
+    {
+      "inputClosed": true
+    }
+  ],
+  "send-while-background": [
+    {
+      "sent": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<prompt>"
+        },
+        "parent_tool_use_id": null,
+        "session_id": "session-1",
+        "uuid": "00000000-0000-4000-8000-000000000127"
+      }
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000127",
+      "state": "queued",
+      "uuid": "00000000-0000-4000-8000-000000000128",
+      "session_id": "session-1"
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000127",
+      "state": "started",
+      "uuid": "00000000-0000-4000-8000-000000000129",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000130",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000127"
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000131",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_000132",
+            "name": "Bash",
+            "input": {
+              "command": "sleep 15 && echo bg",
+              "description": "Run delayed echo in background",
+              "run_in_background": true
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000133",
+      "timestamp": "2026-11-28T14:38:34.300Z",
+      "request_id": "req_000134",
+      "wire_tool_inputs": {
+        "toolu_000132": {
+          "command": "sleep 15 && echo bg",
+          "run_in_background": true,
+          "description": "Run delayed echo in background"
+        }
+      },
+      "user_message_uuid": "00000000-0000-4000-8000-000000000127",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000127"
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [
+        {
+          "task_id": "btask0125",
+          "run_id": "run-0126",
+          "task_type": "local_bash",
+          "description": "Run delayed echo in background"
+        }
+      ],
+      "uuid": "00000000-0000-4000-8000-000000000135",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_started",
+      "task_id": "btask0125",
+      "run_id": "run-0126",
+      "tool_use_id": "toolu_000132",
+      "description": "Run delayed echo in background",
+      "is_backgrounded": true,
+      "task_type": "local_bash",
+      "uuid": "00000000-0000-4000-8000-000000000136",
+      "session_id": "session-1"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_000132",
+            "type": "tool_result",
+            "content": "<tool result>",
+            "is_error": false
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000137",
+      "timestamp": "2026-11-28T14:38:34.405Z",
+      "tool_use_result": {
+        "stdout": "<redacted>",
+        "stderr": "<redacted>",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false,
+        "backgroundTaskId": "btask0125"
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_000132",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "config",
+            "reason_type": "subcommandResults"
+          }
+        }
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000138",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000139",
+      "timestamp": "2026-11-28T14:38:35.281Z",
+      "request_id": "req_000140"
+    },
+    {
+      "duration_api_ms": 2569,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 1290,
+      "type": "result",
+      "duration_ms": 2292,
+      "uuid": "00000000-0000-4000-8000-000000000141",
+      "begun_message_ids": [
+        "msg_01000131",
+        "msg_01000138"
+      ],
+      "ttft_stream_ms": 1007,
+      "time_to_request_ms": 192,
+      "first_content_frame_ms": 1008,
+      "user_message_uuid": "00000000-0000-4000-8000-000000000127",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000127"
+      ],
+      "request_sent_wall_ms": 1795876713202,
+      "queued_turn_count": 0,
+      "result_index": 0
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000127",
+      "state": "completed",
+      "uuid": "00000000-0000-4000-8000-000000000142",
+      "session_id": "session-1"
+    },
+    {
+      "type": "prompt_suggestion",
+      "suggestion": "<suggestion>",
+      "uuid": "00000000-0000-4000-8000-000000000143",
+      "session_id": "session-1"
+    },
+    {
+      "sent": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<prompt>"
+        },
+        "parent_tool_use_id": null,
+        "session_id": "session-1",
+        "uuid": "00000000-0000-4000-8000-000000000144"
+      }
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000144",
+      "state": "queued",
+      "uuid": "00000000-0000-4000-8000-000000000145",
+      "session_id": "session-1"
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000144",
+      "state": "started",
+      "uuid": "00000000-0000-4000-8000-000000000146",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000147",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000144"
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000148",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000149",
+      "timestamp": "2026-11-28T14:38:37.564Z",
+      "request_id": "req_000150",
+      "user_message_uuid": "00000000-0000-4000-8000-000000000144",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000144"
+      ]
+    },
+    {
+      "duration_api_ms": 4272,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 718,
+      "type": "result",
+      "duration_ms": 730,
+      "uuid": "00000000-0000-4000-8000-000000000151",
+      "begun_message_ids": [
+        "msg_01000148"
+      ],
+      "ttft_stream_ms": 715,
+      "time_to_request_ms": 62,
+      "first_content_frame_ms": 716,
+      "user_message_uuid": "00000000-0000-4000-8000-000000000144",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000144"
+      ],
+      "request_sent_wall_ms": 1795876716909,
+      "queued_turn_count": 0,
+      "result_index": 1
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000144",
+      "state": "completed",
+      "uuid": "00000000-0000-4000-8000-000000000152",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_updated",
+      "task_id": "btask0125",
+      "run_id": "run-0126",
+      "patch": {
+        "status": "completed",
+        "end_time": 1795876729405
+      },
+      "uuid": "00000000-0000-4000-8000-000000000153",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_notification",
+      "task_id": "btask0125",
+      "run_id": "run-0126",
+      "tool_use_id": "toolu_000132",
+      "status": "completed",
+      "output_file": "/tmp/claude/-repo/session-1/tasks/btask0125.output",
+      "summary": "Background command \"Run delayed echo in background\" completed (exit code 0)",
+      "uuid": "00000000-0000-4000-8000-000000000154",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "background_tasks_changed",
+      "tasks": [],
+      "uuid": "00000000-0000-4000-8000-000000000155",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000156"
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000157",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": {
+          "cache_miss_reason": {
+            "type": "unavailable"
+          }
+        }
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000158",
+      "timestamp": "2026-11-28T14:38:50.105Z",
+      "request_id": "req_000159"
+    },
+    {
+      "duration_api_ms": 4964,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "origin": {
+        "kind": "task-notification",
+        "producer": "session-task",
+        "runId": "run-0126"
+      },
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 696,
+      "type": "result",
+      "duration_ms": 711,
+      "uuid": "00000000-0000-4000-8000-000000000160",
+      "begun_message_ids": [
+        "msg_01000157"
+      ],
+      "ttft_stream_ms": 607,
+      "time_to_request_ms": 16,
+      "first_content_frame_ms": 607,
+      "queued_turn_count": 0,
+      "result_index": 2
+    },
+    {
+      "inputClosed": true
+    }
+  ],
+  "foreground-command": [
+    {
+      "sent": {
+        "type": "user",
+        "message": {
+          "role": "user",
+          "content": "<prompt>"
+        },
+        "parent_tool_use_id": null,
+        "session_id": "session-1",
+        "uuid": "00000000-0000-4000-8000-000000000163"
+      }
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000163",
+      "state": "queued",
+      "uuid": "00000000-0000-4000-8000-000000000164",
+      "session_id": "session-1"
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000163",
+      "state": "started",
+      "uuid": "00000000-0000-4000-8000-000000000165",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "init",
+      "cwd": "/repo",
+      "session_id": "session-1",
+      "model": "claude-haiku-5-5",
+      "permissionMode": "default",
+      "claude_code_version": "2.1.332",
+      "uuid": "00000000-0000-4000-8000-000000000166",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000163"
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000167",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "toolu_000168",
+            "name": "Bash",
+            "input": {
+              "command": "sleep 5 && echo fg",
+              "description": "Sleep 5 seconds then echo fg",
+              "run_in_background": false
+            },
+            "caller": {
+              "type": "direct"
+            }
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000169",
+      "timestamp": "2026-11-28T14:39:05.437Z",
+      "request_id": "req_000170",
+      "wire_tool_inputs": {
+        "toolu_000168": {
+          "command": "sleep 5 && echo fg",
+          "description": "Sleep 5 seconds then echo fg",
+          "run_in_background": false
+        }
+      },
+      "user_message_uuid": "00000000-0000-4000-8000-000000000163",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000163"
+      ]
+    },
+    {
+      "type": "system",
+      "subtype": "task_started",
+      "task_id": "btask0161",
+      "run_id": "run-0162",
+      "tool_use_id": "toolu_000168",
+      "description": "Sleep 5 seconds then echo fg",
+      "is_backgrounded": false,
+      "task_type": "local_bash",
+      "uuid": "00000000-0000-4000-8000-000000000171",
+      "session_id": "session-1"
+    },
+    {
+      "type": "system",
+      "subtype": "task_notification",
+      "task_id": "btask0161",
+      "run_id": "run-0162",
+      "tool_use_id": "toolu_000168",
+      "status": "completed",
+      "output_file": "",
+      "summary": "Sleep 5 seconds then echo fg",
+      "uuid": "00000000-0000-4000-8000-000000000172",
+      "session_id": "session-1"
+    },
+    {
+      "type": "user",
+      "message": {
+        "role": "user",
+        "content": [
+          {
+            "tool_use_id": "toolu_000168",
+            "type": "tool_result",
+            "content": "<tool result>",
+            "is_error": false
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000173",
+      "timestamp": "2026-11-28T14:39:10.634Z",
+      "tool_use_result": {
+        "stdout": "<redacted>",
+        "stderr": "<redacted>",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "tool_result_meta": [
+        {
+          "id": "toolu_000168",
+          "permission_decision": {
+            "decision": "accept",
+            "source": "config",
+            "reason_type": "subcommandResults"
+          }
+        }
+      ]
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "model": "claude-haiku-5-5",
+        "id": "msg_01000174",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "<text>"
+          }
+        ],
+        "stop_reason": null,
+        "stop_sequence": null,
+        "stop_details": null,
+        "input_transformations": [],
+        "diagnostics": null
+      },
+      "parent_tool_use_id": null,
+      "session_id": "session-1",
+      "uuid": "00000000-0000-4000-8000-000000000175",
+      "timestamp": "2026-11-28T14:39:11.581Z",
+      "request_id": "req_000176"
+    },
+    {
+      "duration_api_ms": 2711,
+      "stop_reason": "end_turn",
+      "session_id": "session-1",
+      "permission_denials": [],
+      "terminal_reason": "completed",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": false,
+      "num_turns": 2,
+      "subtype": "success",
+      "api_error_status": null,
+      "result": "<result>",
+      "ttft_ms": 1081,
+      "type": "result",
+      "duration_ms": 7244,
+      "uuid": "00000000-0000-4000-8000-000000000177",
+      "begun_message_ids": [
+        "msg_01000167",
+        "msg_01000174"
+      ],
+      "ttft_stream_ms": 780,
+      "time_to_request_ms": 115,
+      "first_content_frame_ms": 781,
+      "user_message_uuid": "00000000-0000-4000-8000-000000000163",
+      "user_message_uuids": [
+        "00000000-0000-4000-8000-000000000163"
+      ],
+      "request_sent_wall_ms": 1795876744471,
+      "queued_turn_count": 0,
+      "result_index": 0
+    },
+    {
+      "type": "command_lifecycle",
+      "command_uuid": "00000000-0000-4000-8000-000000000163",
+      "state": "completed",
+      "uuid": "00000000-0000-4000-8000-000000000178",
+      "session_id": "session-1"
+    },
+    {
+      "inputClosed": true
+    }
+  ]
+}

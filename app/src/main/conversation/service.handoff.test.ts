@@ -1307,6 +1307,43 @@ describe("a send", () => {
     const s = await h.start();
     return { h, x, s };
   }
+  // Claude Code's report turns and the open input are for work a person's message (or a report turn after one) started.
+  it("tells a Claude run that a turn the agent's message started takes no report turn", async () => {
+    const { h, x, s } = await pair({ provider: "claude" });
+    const own = h.turnOf(x);
+    // x's finished process is gone, so the message opens a new one.
+    h.open.mock.calls[0]![2]();
+    h.send(h.key(1), b.path);
+    h.service.receive(s, { type: "turn.done" });
+    await vi.waitFor(() => expect(userMessages(h, x)).toHaveLength(2));
+    const received = h.turnOf(x), runner = h.open.mock.calls.at(-1)![0];
+    expect(runner.reportable!(received)).toBe(false);
+    expect(h.open.mock.calls[0]![0].reportable!(own)).toBe(true);
+  });
+  it("forgets a received turn with the process it ran in", async () => {
+    const { h, x, s } = await pair({ provider: "claude" });
+    h.open.mock.calls[0]![2]();
+    h.send(h.key(1), b.path);
+    h.service.receive(s, { type: "turn.done" });
+    await vi.waitFor(() => expect(userMessages(h, x)).toHaveLength(2));
+    const received = h.turnOf(x), hooks = h.open.mock.calls.at(-1)!;
+    expect(hooks[0].reportable!(received)).toBe(false);
+    h.service.receive(x, { type: "turn.done" }); hooks[2]();
+    expect(hooks[0].reportable!(received)).toBe(true);
+  });
+  // The receiving conversation's open Claude process cannot take the message now: it waits as an agent row for that
+  // process to end, with its origin, and goes then.
+  it("queues a send behind a receiving conversation's open process instead of refusing it", async () => {
+    const { h, x, s } = await pair({ provider: "claude" });
+    Object.assign(h.runners[0]!, { inputOpen: () => true, holdInput: () => false });
+    h.send(h.key(1), b.path);
+    h.service.receive(s, { type: "turn.done" });
+    await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(1));
+    expect(h.last(s)).toMatchObject({ type: "handoff.resolved", outcome: "sent", queued: true });
+    expect(agentRows(h, x)).toMatchObject([{ text: "Use the new price on the summary.", origin: { conversationId: s, via: "send" } }]);
+    h.open.mock.calls[0]![2]();
+    await vi.waitFor(() => expect(userMessages(h, x).at(-1)).toMatchObject({ text: "Use the new price on the summary.", origin: { conversationId: s } }));
+  });
   it("is taken as a request with its via, and counts with handoffs for the same canvas", async () => {
     const { h, s } = await pair();
     expect(h.send(h.key(1), b.path)).toBeNull();
