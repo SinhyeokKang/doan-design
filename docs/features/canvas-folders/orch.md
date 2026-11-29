@@ -63,3 +63,6 @@
 - FC deferred 끝: eval 경로 패턴을 v3·v5 스키마로 넓혔고(a6d270f41, 2e8e681d9), W17–W19 self-test와 verify `--eval`이 통과했다. 실제 회차 `20261129-canvas-folders`(W17, W18, W19, W1, D10g, D13, W3b, W4, W8 × Claude·Codex) 18/18 통과, 퇴행과 새 이슈 없음(acd04390a). 러너 exit 1은 회차 중 Orca Claude 프로필의 Claude Code 자격 증명 Keychain 항목이 갱신된 `keychain:provider-items` real-state 변화 때문이다(Doan 앱은 떠 있지 않았다). FB도 같은 종류(Codex MCP 자격 증명)를 봤다. 이 링크 밖의 real-state 오탐 후보로 PR에 적는다. 세 커밋을 통합했다(HEAD 524aa3f7d).
 - 리뷰 FC 재확인을 보냈다(`ctx_0f9f3a7ba9c3`). Codex 주간 남은 양 33%.
 - 리뷰 FC 재확인: 1차 지적은 해결. 새 🟡3(CSS `@import` 판정 오판 두 가지, 회차 기록의 Keychain 원인 단정, ego-lite 미리보기 실패 미기록) ⚪2. 가이드는 dev 빌드 21,830 B. 패키지 바이너리를 긴 번들 경로에서 직접 돌리면 22,138 B인데, 이것은 출력에 경로와 버전 문자열이 들어가는 기존 성질이라 이 링크의 상한 판단은 dev 빌드 기준(chain의 develop 측정과 같은 방식)으로 한다. 수정 2차를 FC에 보냈다.
+- FB deferred 실기 통과(spinner 56행 드래프트와 같음, `others`, `open --frame/--prototype`, 폴더 안 대화 목록과 폴더 이름 변경 뒤 id 추적).
+- FB 수정 1차 끝(95b203d2a, 72aebba70, 8d5b6f453). 🔴 둘 다 고침(모든 등록 worktree를 성공적으로 읽었을 때만 정리, 읽기 전 조작을 경로별로 적용), 합집합 규칙, 선형 트리, `aria-owns`, 필수 `setFolders`. `app/src/main/view.ts`에 `unreadable_folder`로 빠진 목록 표시 필드가 더해졌다.
+- Hide sidebar 포커스 관찰: 앱 하나일 때는 기준·브랜치 모두 3/3 정상. 격리 앱이 둘 떠 있을 때 기준 0/1, a21bcd0af 2/4, HEAD 4/5로 옮겨졌다. 표본이 적어 브랜치만의 퇴행을 배제하지 못해 기준과 HEAD를 6회씩 더 재도록 FB에 보냈다. 리뷰 FB 재확인도 보냈다.
