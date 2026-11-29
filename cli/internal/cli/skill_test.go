@@ -719,7 +719,7 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		"`{order, own}`",
 		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
 		"Needs Doan running. Never starts it. Follow `nextSteps`",
-		"(`not_ready`; `folder_not_found`, exit 2)",
+		"(`folder_not_found`, exit 2; `not_ready`)",
 	} {
 		if !strings.Contains(command[0], required) {
 			t.Errorf("doan sort guidance is missing: %s", required)
