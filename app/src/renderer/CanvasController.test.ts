@@ -8232,6 +8232,24 @@ describe("text drag edge pan", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // The OS cursor point reaches the canvas only on a tick that visibly pans the board, so a canvas that forged its drag
+  // learns no more than while the board moves (ARCHITECTURE §3 'Untrusted messages').
+  it("sends no text-point on a tick without a pan step: the pointer inside the area, or the axis at its stop place", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 400, y: 300 });
+      await h.frames(4);
+      expect(ofType(h, "text-point")).toEqual([]);
+      const at = view(h);
+      // The frame's right end already inside the area, with the pointer past the right edge.
+      await dragging(h, { bounds: { x: -100_000, y: -100_000, width: 100_000 + (700 - at.x) / at.scale, height: 200_000 } });
+      h.cursor.at = { x: 900, y: 300 };
+      await h.frames(4);
+      expect(view(h)).toEqual(at);
+      expect(ofType(h, "text-point")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
   it("is the same screen speed at every zoom", async () => {
     const h = harness();
     try {
@@ -8358,14 +8376,25 @@ describe("text drag edge pan", () => {
       ["the app losing focus (⌘Tab)", h => { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); }],
       ["dispose", h => { h.controller.dispose(); }],
     ];
+    // Each end comes after the loop has moved the board and the range's end, with a cursor reading still on its way that
+    // lands after the end and starts nothing.
     it.each(cases)("%s", async (_name, act) => {
       const h = harness();
       try {
         await selectDrag(h, { x: 900, y: 300 });
+        const start = view(h);
+        const startPoints = ofType(h, "text-point").length;
+        const replies: ((point: { x: number; y: number } | null) => void)[] = [];
+        h.pointer.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
         await h.frame();
+        expect(view(h).x).toBeLessThan(start.x);
+        expect(ofType(h, "text-point").length).toBeGreaterThan(startPoints);
+        expect(replies.length).toBeGreaterThan(0);
         await act(h);
         const before = view(h);
         const points = ofType(h, "text-point").length;
+        for (const reply of replies) reply({ x: 900, y: 300 });
+        await flush();
         await h.frames(3);
         expect(view(h)).toEqual(before);
         expect(ofType(h, "text-point")).toHaveLength(points);
@@ -8379,11 +8408,17 @@ describe("text drag edge pan", () => {
       const h = harness();
       try {
         await handDrag(h, { x: -100, y: 300 });
+        const start = view(h);
+        const startPoints = ofType(h, "text-point").length;
         await h.frame();
+        expect(view(h).x).toBeGreaterThan(start.x);
+        expect(ofType(h, "text-point").length).toBeGreaterThan(startPoints);
         act(h);
         const before = view(h);
+        const points = ofType(h, "text-point").length;
         await h.frames(3);
         expect(view(h)).toEqual(before);
+        expect(ofType(h, "text-point")).toHaveLength(points);
       } finally { h.controller.dispose(); }
     });
   });
