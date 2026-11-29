@@ -38,3 +38,5 @@
 - B2 수정 라운드 1 완료(커밋 11개 → 통합 `f5bf892c7`..`08783c012`): 🟡6·⚪1 수정, 🔴 잔여 위험 테스트 추가. 새 메시지 `text-area`(앱→캔버스, 보이는 영역), `text-range.press`·`text-release.press`(누르기 id). gate 4개 통과(워커 보고). 근처에서 본 기존 문제: 스크롤된 캔버스에서 범위 하이라이트(client px)가 scroll만큼 어긋난다 — 승격 때 BACKLOG에 있는지 확인한다.
 - B2 재리뷰 시작: dispatch `ctx_dc0864614175`, Codex gpt-6.2-astra high, diff `d86852dd1..08783c012`. B3에는 통합된 HEAD로 rebase하고 `stepToFrame`과 최종 메시지 형태를 따르라고 보냈다.
 - B2 재리뷰(`.scratch/review-B2-r2.md`): 🔴2 🟡4. 수정으로 보냄: 🔴 새 누르기가 끝난 드래그의 신뢰를 이어받음, 🔴 소수 줌에서 view가 그대로인데 매 tick 좌표 전송, 🟡 스크롤된 iframe 좌표(워커가 실제 휠 경로 테스트로 판정), 🟡 늦은 커서 응답(작은 수정일 때만). 컨덕터 판단으로 한계로 적음: 드래그 중 보이는 영역이 줄고 움직이지 않은 채 놓기, blur 직전 누르기·포커스 복귀 뒤 도착한 id 없는 종료의 순서 경합(드문 순서, 승격 때 ARCHITECTURE에 한 문장씩). viewer 규칙은 B3에 알렸다.
+- B2 수정 라운드 2 완료(커밋 8개 → 통합 …`4ce1f5033`): 🔴2·🟡Y1·Y4 수정. 가장자리 끝점은 새 메시지 `text-edge`(iframe 뷰포트 px), `text-area`·`bounds`도 뷰포트 px, `text-point`는 휠 경로의 문서 점으로 남김(ARCHITECTURE §3 'Ordering' 근거). gate 4개 통과(워커 보고). 근처의 기존 문제(고치지 않음, 승격 때 BACKLOG): 스크롤된 캔버스에서 Hand 텍스트 점과 프레임 이름표·현재 프레임이 scroll만큼 어긋난다. Y4 남은 한계: 여러 프레임 늦은 응답은 도착 때 한 번 최대 30 px.
+- B2 재리뷰 라운드 2: 같은 리뷰 워커에 follow-up(`ctx_7b805c6b165b`). B3에는 rebase와 좌표 규칙을 보냈다.
