@@ -90,7 +90,7 @@ describe("a report turn after a done turn's background work", () => {
     await run(fixture("background-command"), async ({ runner, events, reports, reported, exited, root }) => {
       const sending = runner.send("start a build", "turn-1").then(() => "resolved", (e: unknown) => e);
       await vi.waitFor(() => expect(reported).toEqual([["btask0056"]]), { timeout: 3000 });
-      expect(done(reports)).toEqual([{ turnId: "turn-1", event: expect.objectContaining({ taskId: "btask0056", kind: "command", status: "completed", description: "" }) }]);
+      expect(done(reports)).toEqual([{ turnId: "turn-1", event: expect.objectContaining({ taskId: "btask0056", kind: "command", status: "completed", description: "", durationMs: expect.any(Number) }) }]);
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
       expect(await sending).toBe("resolved");
       // Two turns, the second the report turn's, which writes its own reply.
@@ -162,6 +162,8 @@ describe("ends without a notification", () => {
       await runner.stop(); await sending;
       await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 3000 });
       expect(done(reports)).toEqual([{ turnId: "turn-1", event: expect.objectContaining({ taskId: "btask0056", status: "stopped" }) }]);
+      // Measured by main to the stop, so the time stays after a restart.
+      expect(done(reports)[0]!.event.durationMs).toEqual(expect.any(Number));
       expect(reports.at(-1)!.tasks).toEqual([]);
       expect(reported).toEqual([]);
     });

@@ -450,3 +450,30 @@ describe("top-level work by the turn that started it", () => {
     expect(monitor.finished).toEqual([{ taskId: "m1", turnId: "person" }]);
   });
 });
+
+// A Claude task's time stays in its record: the provider's when it gives one, otherwise main's own from the row's start
+// to its end. A Codex row records no time (counted on screen only).
+describe("a recorded task's time", () => {
+  const bg = { is_backgrounded: true, task_type: "local_bash" };
+  it("is measured from the row's start to its notification when the provider gives none (a command)", () => {
+    const state = claudeTaskFrame(initialTasks(), started("c", bg), { turnId: "t1", now: 1000 })!.state;
+    const step = claudeTaskFrame(state, notified("c", "completed", { usage: undefined }), { turnId: "t1", now: 7400 })!;
+    expect(step.done[0]!.event).toMatchObject({ taskId: "c", kind: "command", durationMs: 6400 });
+  });
+  it("is the provider's when it gives one", () => {
+    const state = claudeTaskFrame(initialTasks(), started("a"), { turnId: "t1", now: 1000 })!.state;
+    const step = claudeTaskFrame(state, notified("a", "completed"), { turnId: "t1", now: 99_000 })!;
+    expect(step.done[0]!.event.durationMs).toBe(4200);
+  });
+  it("is measured to Doan's stop for an open row", () => {
+    const state = claudeTaskFrame(initialTasks(), started("a", { is_backgrounded: true }), { turnId: "t1", now: 1000 })!.state;
+    expect(stopOpenTasks(state, 3500).done[0]!.event).toMatchObject({ taskId: "a", status: "stopped", durationMs: 2500 });
+  });
+  it("is never recorded for a Codex row", () => {
+    const at = { turnId: "t1", sessionId: "thread", now: 1000 };
+    const item = (kind: string) => ({ method: kind === "started" ? "item/started" : "item/completed", params: { threadId: "thread", turnId: "n", item: { type: "subAgentActivity", kind, agentThreadId: "sub", agentPath: "/root/colors" } } });
+    const state = codexTaskFrame(initialTasks(), item("started"), at)!.state;
+    expect(codexTaskFrame(state, item("completed"), { ...at, now: 5000 })!.done[0]!.event).not.toHaveProperty("durationMs");
+    expect(stopOpenTasks(state, 5000).done[0]!.event).not.toHaveProperty("durationMs");
+  });
+});
