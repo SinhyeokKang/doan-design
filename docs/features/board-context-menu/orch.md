@@ -81,3 +81,4 @@
 - 리뷰 BA 재확인: 🔴0 🟡0 ⚪1(35 s 마감 직후 상태 조회를 한 번 더 하거나 늦게 처리한 성공을 받는 경우). 컨덕터 판단 — 고치지 않고 한계로 둔다(마감 경계의 한 번, 결과는 정상 파일). BA 리뷰 끝.
 - BD 리뷰 수정(🟡1·🟡2·⚪3) 통합(4aeab9e15, b6061efa9). BD는 merge 뒤 package와 회차로 간다.
 - BD 린트 한 줄 통합(2f744e952).
+- BC Task 4 끝(worker_done). `/design-sync`: 5,061행 중 4,883행 같음, 178행 문서화된 차이, 설명 안 된 차이 0. 코드 수정 없음, 표면·행 높이·분리선 inset을 DOM 테스트로 고정, `docs/design/canvas.md` 'Board context menu' 절. 우클릭 메뉴는 포인터 자리 1px 안, 키보드 메뉴는 size bubble 4.05px 아래. 다크 모드는 앱이 light 전용이라 메뉴가 밝은 그대로, forced colors에서 공용 분리선이 드래프트와 앱 모두 안 보임(BACKLOG 후보). verify 통과(575 파일/19,269). design-sync 스킬의 독립 리뷰 단계는 워커가 돌리지 않음 — 컨덕터가 BC 마지막 재확인 리뷰에 넣는다. DESIGN.md 색인 행은 T10에서 컨덕터가 쓴다. 통합했다(c09814abd, f216f6098). BC Task 5(리뷰 BC-2 수정)를 보냈다, 시작 확인(직후 escalation은 오탐).
