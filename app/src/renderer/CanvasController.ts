@@ -1158,6 +1158,7 @@ export class CanvasController {
     // Capture mode already cleared it, and its layer kept every press from the canvas since.
     if (!this.state.capturing) this.clearText(true);
     this.endCapture();
+    this.dropHeldSelect();
     this.state.picking = true;
     this.pickRun++;
     this.armPick();
@@ -1179,6 +1180,7 @@ export class CanvasController {
     // The capture image shows no highlight. A pick in progress already cleared it.
     if (!this.state.picking) this.clearText(true);
     this.endPick({ kind: "cancelled" });
+    this.dropHeldSelect();
     this.makeCaptureLayer();
     this.state.capturing = true;
     this.publish();
@@ -2370,6 +2372,11 @@ export class CanvasController {
     if (this.state.picking && pending.pick === this.pickRun) this.pickLabel({ index: pending.index, frame, playable: false }, frames);
   }
 
+  // A Select press held from before a pick or capture mode is not the person's latest intent.
+  private dropHeldSelect(): void {
+    if (this.pendingLabel?.mode === "select") this.pendingLabel = null;
+  }
+
   private holdLabel(key: FrameKey, mode: "select" | "pick"): void {
     this.pendingLabel = { ...key, href: this.labelsHref ?? "", count: this.labelSource.filter(frame => frame.id === key.id).length, mode, intent: this.transitionIntent, pick: this.pickRun };
   }
@@ -2465,6 +2472,8 @@ export class CanvasController {
     label.append(number, text);
     hit.append(label);
     hit.addEventListener("pointerenter", () => this.labelEnter(at));
+    // Back from the canvas onto the same label, Chromium sends moves but no new pointerenter.
+    hit.addEventListener("pointermove", () => { if (this.labelHover !== this.labelFrames[at]?.index) this.labelEnter(at); });
     hit.addEventListener("pointerleave", this.labelLeave);
     // After the window's pressOnApp, which ends any earlier gesture.
     hit.addEventListener("pointerdown", () => { this.labelGesture = { dragged: false }; });
