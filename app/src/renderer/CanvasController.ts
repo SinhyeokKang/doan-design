@@ -286,7 +286,8 @@ export class CanvasController {
   private edgeFrame: number | null = null;
   private edgeTime: number | null = null;
   private edgeHand = false;
-  private edgePointer: Point | null = null;
+  // A cursor reading not yet used; `point: null` when main could not tell or the call failed.
+  private edgeReading: { point: Point | null } | null = null;
   private edgeAsking = false;
   private edgeLogged = false;
   // The visible area last told to the current document (`text-area`); a range from its own moves or ours ends inside it.
@@ -2287,7 +2288,7 @@ export class CanvasController {
     const run = ++this.edgeRun;
     this.edgeHand = this.drag?.mode === "text";
     this.edgeTime = null;
-    this.edgePointer = null;
+    this.edgeReading = null;
     this.edgeLogged = false;
     this.edgeFrame = requestAnimationFrame(time => this.edgeTick(run, time));
   }
@@ -2310,12 +2311,14 @@ export class CanvasController {
     }
     this.edgeFrame = requestAnimationFrame(next => this.edgeTick(run, next));
     // A cursor reading moves the board once; until the next arrives the board stays, and the step after covers the gap.
-    const pointer = hand === null ? this.edgePointer : { x: hand.x, y: hand.y };
+    // A reading without a point is a tick at rest.
+    const reading = hand === null ? this.edgeReading : { point: { x: hand.x, y: hand.y } };
     if (hand === null) {
-      this.edgePointer = null;
+      this.edgeReading = null;
       this.readEdgePointer(run);
     }
-    if (pointer === null && this.edgeTime !== null) return;
+    if (reading === null && this.edgeTime !== null) return;
+    const pointer = reading?.point ?? null;
     const elapsed = this.edgeTime === null ? 0 : time - this.edgeTime;
     this.edgeTime = time;
     const area = this.viewport.getBoundingClientRect();
@@ -2339,11 +2342,11 @@ export class CanvasController {
     this.edgeAsking = true;
     this.pointer().then(point => {
       this.edgeAsking = false;
-      if (run === this.edgeRun) this.edgePointer = point;
+      if (run === this.edgeRun) this.edgeReading = { point };
     }, (error: unknown) => {
       this.edgeAsking = false;
       if (run !== this.edgeRun) return;
-      this.edgePointer = null;
+      this.edgeReading = { point: null };
       if (!this.edgeLogged) console.error("pointer:get failed", error);
       this.edgeLogged = true;
     });
