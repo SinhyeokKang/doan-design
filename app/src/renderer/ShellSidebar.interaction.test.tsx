@@ -849,6 +849,26 @@ describe("the viewed canvas's conversation list", () => {
     for (const name of ["demo", "Design system", "Canvases", "checkout"]) expect(typeof t.row(name).onContextMenu, name).toBe("function");
   });
 
+  it("a right-click from a menu portalled out of a row, such as its worktree menu, does not open the row's menu", () => {
+    class FakeNode { constructor(readonly inside: boolean) {} }
+    vi.stubGlobal("Node", FakeNode);
+    try {
+      const { props } = fixture();
+      const render = () => { hooks.cursor = 0; return elements(ShellSidebar(props)); };
+      const projectRoot = () => render().find(item => typeof item.onOpenChange === "function")!;
+      const project = () => render().find(item => item["data-key"] === "common")!;
+      const click = (inside: boolean) => {
+        const target = new FakeNode(inside), event = { target, currentTarget: { contains: (node: FakeNode) => node.inside }, clientX: 40, clientY: 20, preventDefault: vi.fn() };
+        (project().onContextMenu as (event: unknown) => void)(event);
+        return event.preventDefault;
+      };
+      expect(click(false)).not.toHaveBeenCalled();
+      expect(projectRoot().open).toBe(false);
+      expect(click(true)).toHaveBeenCalledOnce();
+      expect(projectRoot().open).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("puts the conversation rows after their canvas row in the keyboard order", () => {
     const t = tree(conversations());
     expect(t.rows.map(row => [row["aria-label"], row["aria-level"]])).toEqual([["demo", 1], ["Design system", 2], ["Canvases", 2], ["checkout", 3], ["Title c1", 4], ["Title c2", 4], ["Title c3", 4], ["pricing", 3]]);

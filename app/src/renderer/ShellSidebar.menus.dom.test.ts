@@ -247,3 +247,12 @@ test("a folder that vanishes while its menu is open closes the menu and hands fo
   await frame.getByRole("menu").waitFor({ state: "hidden" });
   await expect.poll(() => focusedLabel(frame)).toBe("Design system");
 });
+
+test("a sort leaves focus where it is when it was not on a sidebar row: a page focused elsewhere is not pulled back", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "a-type").focus();
+  await frame.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await set(frame, { sort: { ".doan/ds": "name" } });
+  await expect.poll(() => visibleRows(frame)).toEqual(["demo", "Design system", "a-type", "b-color", "inputs", "a-button", "z-select", "Canvases"]);
+  expect(await frame.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
