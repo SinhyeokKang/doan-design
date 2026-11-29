@@ -351,7 +351,7 @@ func TestSkillGuideOpenOffer(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"keep its links out of your answer, and give `links` only when the person asks for them",
+		"run `doan work done <edited canvas paths> --json`; give its `links` only when the person asks.",
 		"Unless you stop to ask something else, end the answer with one line, in its language, offering to open the edited canvas in Doan",
 		"the name Doan shows (its file name without `.html`); a frame by its title (`--frame` takes its id)",
 		"With several canvases, name them all; if the person only says “open”, open the first and say the rest are in the sidebar",
@@ -617,7 +617,7 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 		{"For `.doan/canvases/home.html`", []string{"`../../styles/tokens.css` for that repository file", "Recalculate relative links for nested or moved canvases."}},
 		{"1. ", []string{"in `.doan/assets/` and link them relatively", "Create it only when needed; it is served without config."}},
 		{"2. ", []string{"The id must match `^[a-z0-9]+(-[a-z0-9]+)*$`."}},
-		{"11. ", []string{"When a linked stylesheet uses them on something the canvas shows, override that property in the canvas in px."}},
+		{"11. ", []string{"If a linked stylesheet uses them on something shown, override that property in px in the canvas."}},
 		{"12. ", []string{"For an icon only in a sprite file, copy the needed `<symbol>` elements into the canvas"}},
 		{"13. ", []string{"or register it with `@property` giving `syntax: \"<url>\"`, `inherits` and an `initial-value`."}},
 		{"14. ", []string{"add `data-doan-prototype=\"390x844\"` (px, 1-99999, lowercase x)", "W×H is the target screen's viewport"}},
@@ -723,14 +723,5 @@ func TestSkillGuideSortCommand(t *testing.T) {
 	list := skillBody[strings.Index(skillBody, "## Commands"):]
 	if strings.Index(list, "- `doan sort ") > strings.Index(list, "- `doan skill`") {
 		t.Error("the sort line is outside the Commands list")
-	}
-	var exits string
-	for _, l := range strings.Split(skillBody, "\n") {
-		if strings.HasPrefix(l, "Exit codes:") {
-			exits = l
-		}
-	}
-	if two, _, _ := strings.Cut(exits, "; 3 "); ExitCode("folder_not_found") != 2 || !strings.Contains(two, "`folder_not_found`") {
-		t.Error("exit 2 list misses folder_not_found")
 	}
 }

@@ -3529,7 +3529,8 @@ describe("background onboarding launch and start", () => {
   // window forward (a sort is a view setting the person did not ask to see).
   test("doan sort asks the renderer on doan-sort:request, takes doan-sort:answer, and leaves the window where it is", async () => {
     await launch({ background: true, active: false });
-    mocks.shell.entries.mockReturnValue([{ path: "/repo", kind: "list", canvases: [{ path: ".doan/ds/inputs/a.html" }] }]);
+    const inputs = [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/ds/inputs/a.html" }] }];
+    mocks.shell.entries.mockReturnValue(inputs);
     await invoke("deep-link:ready", window().webContents, null);
     const state = mocks.startRuntime.mock.calls[0]?.[1];
     if (typeof state !== "object" || state === null || !("sort" in state) || typeof state.sort !== "function") throw new Error("no sort receiver");

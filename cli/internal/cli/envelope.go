@@ -30,6 +30,8 @@ func ExitCode(code string) int {
 	case "usage_error", "repo_not_found", "invalid_config", "unsupported_version", "canvas_not_found",
 		"invalid_url", "path_unavailable", "not_candidate", "initialize_required", "request_conflict", "operation_not_found", "inspection_stale", "destination_exists",
 		"export_refused", "export_too_large", "not_app_conversation", "conversation_refused", "root_mismatch", "git_init_failed",
+		// A sort target the app's sidebar does not show.
+		"folder_not_found",
 		// The static frame judgment of open --prototype and export --prototype, and open --prototype's canvas read.
 		"frame_not_found", "not_prototype", "canvas_unreadable":
 		return 2

@@ -74,6 +74,23 @@ test("a throwing sort handler answers a v9 bad request without its error, and v9
   for (const other of [service.work, service.onboarding, service.open, service.remove, service.handoff, service.send, service.playPrototype, service.selection]) expect(other).not.toHaveBeenCalled();
 });
 
+test("v1 to v8 never reach the sort handler and keep their own replies; an unknown version keeps the v1 refusal", async () => {
+  const handoff = "a".repeat(64), canvas = ".doan/canvases/a.html";
+  const others = [
+    { v: 1, token, root }, { v: 2, token, op: "start" }, { v: 3, token, root, action: "start", path: canvas }, { v: 4, token, root, path: canvas },
+    { v: 5, token, root, handoff, path: canvas, text: "Go on." }, { v: 6, token, root, path: canvas, frame: "f", mark: "390x844" },
+    { v: 7, token, root }, { v: 8, token, root, handoff, path: canvas, text: "Go on." },
+  ];
+  for (const value of others) {
+    const service = state();
+    expect(await answerLine(JSON.stringify(value), token, service), `v${value.v}`).toMatchObject({ v: value.v });
+    expect(service.sort, `v${value.v}`).not.toHaveBeenCalled();
+  }
+  const service = state();
+  expect(await answerLine(JSON.stringify({ ...request, v: 10 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(service.sort).not.toHaveBeenCalled();
+});
+
 // sortRequests: the host is everything it can touch. It reads readiness and the folder list and sends the renderer a
 // request; it cannot write ui-state, bring the window forward or show anything.
 const entries = [

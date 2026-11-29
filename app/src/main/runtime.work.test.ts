@@ -128,7 +128,7 @@ describe("others", () => {
   });
 });
 test("non-numeric or unknown versions keep the v1 refusal", async () => {
-  for (const v of ["3", 9, null]) expect(await answerLine(JSON.stringify({ ...request, v }), token, state())).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  for (const v of ["3", 10, null]) expect(await answerLine(JSON.stringify({ ...request, v }), token, state())).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
 });
 
 // ARCHITECTURE §4 'Auto-registration': a `start` from an unregistered worktree of a saved repository registers it.
