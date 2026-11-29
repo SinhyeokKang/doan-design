@@ -1612,6 +1612,36 @@ describe("canvasScript hover-at", () => {
   });
 });
 
+// A frame label asks for its frame's visible box; a hover on a frame itself names it, so the app lights that label alone.
+describe("canvasScript frame hover", () => {
+  const move = (canvas: ReturnType<typeof fakeCanvas>, target: unknown) => canvas.fireWindow("pointermove", input({ target }));
+
+  test("a hover on a frame itself names its place and id; a hover inside it does not", () => {
+    const { canvas, hero, span } = heroCanvas();
+    move(canvas, hero); canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: { x: 1, y: 2, width: 30, height: 40 }, frame: { index: 1, id: "hero" } });
+    move(canvas, span); canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).not.toHaveProperty("frame");
+  });
+
+  test("hover-frame posts the frame's visible box at that hover seq, named; a wrong id or place posts nothing", () => {
+    const { canvas } = heroCanvas();
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "hero", seq: 1 });
+    expect(ofType(canvas, "hover")).toEqual([{ type: "hover", href: HREF, seq: 1, viewport: 150, rect: { x: 1, y: 2, width: 30, height: 40 }, frame: { index: 1, id: "hero" } }]);
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "intro", seq: 2 });
+    canvas.fromParent({ type: "hover-frame", index: 7, id: "hero", seq: 3 });
+    canvas.fromParent({ type: "hover-frame", index: "1", id: "hero", seq: 4 });
+    expect(ofType(canvas, "hover")).toHaveLength(1);
+  });
+
+  test("hover-frame on the selected frame posts no box, as a hover there would", () => {
+    const { canvas } = heroCanvas();
+    canvas.fromParent({ type: "select-anchor", seq: 1, frame: "hero" });
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "hero", seq: 2 });
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 2, rect: null, frame: { index: 1, id: "hero" } });
+  });
+});
+
 describe("canvasScript independent command channels", () => {
   test("hover commands cannot supersede selection commands, and stale commands stay rejected in each channel", () => {
     const { canvas, span, button } = heroCanvas();
