@@ -10,6 +10,7 @@ import { bubbleAction, type BubbleAction } from "./bubbleItems";
 import { sizeBubblePlay } from "./prototypePlay";
 import { focusThroughActivation } from "./activationFocus";
 import { acceptSelectionMessage, anchorRequest, canvasPx, editableTarget, mainSelection, SELECTION_LOST, selectedFromLayout, selectionAfter, shouldGuardEscape, sizeLabel, type AnchorRequest, type SelectionTrigger, type SelectionView } from "./selection";
+import { clampToArea, edgePanStep, edgePanVelocity, type Edges } from "./edgePan";
 import { boardRectToScreen, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
 import { scaleFactor } from "./zoomControl";
 import { currentFrame } from "./currentFrame";
@@ -272,6 +273,20 @@ export class CanvasController {
   private textTrust: "none" | "dragging" | "held" = "none";
   private textCheck: { tag: number; asked: number; message: TextRangeMessage } | null = null;
   private textTag = 0;
+  // A drag the app ended itself (blur, a release): the canvas's dragging ranges posted before it heard the release are
+  // dropped until its release report arrives.
+  private textReleased = false;
+  // The dragging range's frame box, in board px.
+  private textBounds: CanvasRect | null = null;
+  // The text drag's edge pan. `edgeRun` drops a stopped run's frame and cursor reading; Hand reads the layer's pointer,
+  // Select main's cursor, one reading in flight at a time.
+  private edgeRun = 0;
+  private edgeFrame: number | null = null;
+  private edgeTime: number | null = null;
+  private edgeHand = false;
+  private edgePointer: Point | null = null;
+  private edgeAsking = false;
+  private edgeLogged = false;
   private textLayer: { layer: HTMLElement; rects: HTMLElement[] } | null = null;
   // The top-level frames of the last measured layout: a reload's unmeasured layouts keep the labels where they were
   // (POSTMORTEM 2026-11-11).
@@ -465,6 +480,7 @@ export class CanvasController {
       this.captureLayer.removeEventListener("pointercancel", this.captureDropped);
       this.captureLayer.removeEventListener("lostpointercapture", this.captureDropped);
     }
+    this.stopEdgePan();
     for (const frame of this.snapshotFrames) cancelAnimationFrame(frame);
     this.snapshotFrames.clear();
     if (this.snapshots > 0) document.documentElement.removeAttribute("data-capture-snapshot");
@@ -1521,11 +1537,34 @@ export class CanvasController {
   private releaseInput(): void {
     this.spaceHeld = false;
     this.stopCaptureDrag();
-    if (this.drag?.mode === "asking" || this.drag?.mode === "text") this.post({ type: "text-release", epoch: this.textEpoch });
+    if (this.drag?.mode === "asking" || this.drag?.mode === "text" || this.selectTextDragging()) {
+      this.post({ type: "text-release", epoch: this.textEpoch });
+      this.textReleasedHere();
+    }
     this.finishDrag();
   }
 
+  // Select's drag lives in the canvas, which keeps its capture through ⌘Tab.
+  private selectTextDragging(): boolean {
+    return this.drag === null && (this.textDragging || this.textCheck?.message.dragging === true);
+  }
+
+  private textReleasedHere(): void {
+    this.stopEdgePan();
+    if (!this.textDragging && this.textCheck?.message.dragging !== true) return;
+    this.textReleased = true;
+    this.textDragging = false;
+    this.textBounds = null;
+    this.drawMarks();
+  }
+
   private pointerOnApp = (event: PointerEvent): void => {
+    // The canvas holds the pointer through a Select drag, so the app hears one only once the button is up; the canvas's
+    // own pointerup normally reports that first.
+    if ((event.buttons & 1) === 0 && this.selectTextDragging()) {
+      this.post({ type: "text-release", epoch: this.textEpoch });
+      this.textReleasedHere();
+    }
     this.altHeld = event.altKey;
     // ⌘ released inside a focused canvas never reaches the app as a keyup; a stale one would be resent to every reload.
     this.metaHeld = event.metaKey;
@@ -1725,6 +1764,7 @@ export class CanvasController {
     // A cancel or a lost capture ends it where it was.
     if (drag.mode === "asking" || drag.mode === "text") {
       this.post(event.type === "pointerup" ? { type: "text-release", epoch: this.textEpoch, ...this.boardPointAt(event.clientX, event.clientY) } : { type: "text-release", epoch: this.textEpoch });
+      this.textReleasedHere();
     }
     this.finishDrag();
   };
@@ -2205,15 +2245,82 @@ export class CanvasController {
   }
 
   private applyText(message: TextRangeMessage): void {
+    if (message.dragging && this.textReleased) return;
+    this.textReleased = false;
     const ended = !message.dragging && this.textTrust === "dragging";
     this.textRects = message.rects;
     this.textDragging = message.dragging;
     this.textTrust = message.dragging ? "dragging" : message.rects.length > 0 ? "held" : "none";
     this.canvasText = message.dragging || message.rects.length === 0 ? null : message.text ?? this.canvasText;
+    this.textBounds = message.dragging ? message.bounds ?? null : null;
     // Keys after the release go to the canvas area, as after a click.
     if (ended) this.focusOnClick();
     this.drawText();
     this.drawMarks();
+    if (message.dragging) this.startEdgePan();
+    else this.stopEdgePan();
+  }
+
+  private startEdgePan(): void {
+    if (this.edgeFrame !== null) return;
+    const run = ++this.edgeRun;
+    this.edgeHand = this.drag?.mode === "text";
+    this.edgeTime = null;
+    this.edgePointer = null;
+    this.edgeLogged = false;
+    this.edgeFrame = requestAnimationFrame(time => this.edgeTick(run, time));
+  }
+
+  private stopEdgePan(): void {
+    if (this.edgeFrame === null) return;
+    cancelAnimationFrame(this.edgeFrame);
+    this.edgeFrame = null;
+    this.edgeRun++;
+  }
+
+  // Every end is checked here, once a tick (POSTMORTEM 2026-11-26); the other paths only stop it sooner.
+  private edgeTick(run: number, time: number): void {
+    if (run !== this.edgeRun) return;
+    this.edgeFrame = null;
+    const hand = this.drag?.mode === "text" ? this.drag : null;
+    if (!this.textDragging || !document.hasFocus() || this.edgeHand !== (hand !== null) || !this.boardDrawn() || !this.onCanvasPage() || this.covered || this.overlayOpen()) {
+      this.edgeRun++;
+      return;
+    }
+    this.edgeFrame = requestAnimationFrame(next => this.edgeTick(run, next));
+    const pointer = hand === null ? this.edgePointer : { x: hand.x, y: hand.y };
+    if (hand === null) this.readEdgePointer(run);
+    const area = this.viewport.getBoundingClientRect();
+    const step = edgePanStep(edgePanVelocity(pointer, area, this.textBoundsOnScreen(area)), this.edgeTime === null ? 0 : time - this.edgeTime);
+    this.edgeTime = time;
+    if (pointer === null || (step.dx === 0 && step.dy === 0)) return;
+    this.view = panBy(this.view, step.dx, step.dy);
+    this.applyView();
+    // As for a wheel pan: the canvas never hears the board move under the pointer. Clamped, so hidden text stays out.
+    const at = clampToArea(pointer, area);
+    const board = screenToBoard(this.view, { x: at.x - area.left, y: at.y - area.top });
+    this.post({ type: "text-point", epoch: this.textEpoch, x: board.x, y: board.y });
+  }
+
+  private readEdgePointer(run: number): void {
+    if (this.edgeAsking) return;
+    this.edgeAsking = true;
+    this.pointer().then(point => {
+      this.edgeAsking = false;
+      if (run === this.edgeRun) this.edgePointer = point;
+    }, (error: unknown) => {
+      this.edgeAsking = false;
+      if (run !== this.edgeRun) return;
+      this.edgePointer = null;
+      if (!this.edgeLogged) console.error("pointer:get failed", error);
+      this.edgeLogged = true;
+    });
+  }
+
+  private textBoundsOnScreen(area: Edges): Edges | null {
+    if (this.textBounds === null) return null;
+    const box = boardRectToScreen(this.view, this.textBounds);
+    return { left: area.left + box.x, top: area.top + box.y, right: area.left + box.x + box.width, bottom: area.top + box.y + box.height };
   }
 
   // `always`: also when nothing is shown yet, since a range the canvas posted may still be on its way.
@@ -2231,6 +2338,9 @@ export class CanvasController {
     this.textCheck = null;
     this.textTag += 1;
     this.textTrust = "none";
+    this.textReleased = false;
+    this.textBounds = null;
+    this.stopEdgePan();
     if (!this.hasText() && this.canvasText === null) return;
     this.textRects = [];
     this.canvasText = null;

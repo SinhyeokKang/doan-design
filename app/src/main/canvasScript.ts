@@ -1311,6 +1311,10 @@ export function canvasScript(lib: CanvasLib): void {
   const postText = (dragging: boolean, text?: string) => {
     const message: Record<string, unknown> = { type: "text-range", document: documentToken, epoch: textEpoch, dragging, rects: textRange === null || textRange.collapsed ? [] : textRects(textRange) };
     if (text !== undefined) message.text = text;
+    if (dragging && textDrag !== null) {
+      const box = textDrag.boundary.getBoundingClientRect();
+      message.bounds = { x: box.left, y: box.top, width: box.width, height: box.height };
+    }
     post(message);
   };
 
@@ -1417,8 +1421,9 @@ export function canvasScript(lib: CanvasLib): void {
       return;
     }
     if (epoch !== textEpoch) return;
+    // Also a Select drag's end: the app's blur, since the canvas hears none on ⌘Tab and keeps its capture.
     if (type === "text-release") {
-      if (textDrag?.remote === true) endTextDrag(true, finite(x) && finite(y) ? { x: x - scrollX, y: y - scrollY } : null);
+      if (textDrag !== null) endTextDrag(true, textDrag.remote && finite(x) && finite(y) ? { x: x - scrollX, y: y - scrollY } : null);
       return;
     }
     if (!finite(x) || !finite(y)) return;
