@@ -1,0 +1,122 @@
+import { describe, expect, test } from "vitest";
+import { BAND_HEIGHT, parseDocumentHeight, parseMeasure, renderRect, shadowOutsets, type Measured } from "./renderRect";
+import { MAX_FRAME_BOTTOM } from "./thumbnailRect";
+
+const none = { top: 0, right: 0, bottom: 0, left: 0 };
+const box = (x: number, y: number, width: number, height: number, outsets = none): Measured => ({ x, y, width, height, outsets });
+const BOUNDS = { width: 1440, height: 100_000 };
+
+describe("renderRect", () => {
+  test("captures the border box at 2× in one band", () => {
+    expect(renderRect(box(40, 60, 251 / 2, 75), 2, 8191, BOUNDS)).toEqual({
+      kind: "area", clip: { x: 40, y: 60, width: 125.5, height: 75 }, width: 251, height: 150,
+      bands: [{ shift: 60, viewportHeight: 75, clipY: 0, height: 75, drawY: 0 }],
+    });
+  });
+
+  test("widens the rectangle by the target's own outsets", () => {
+    const area = renderRect(box(50, 50, 100, 50, { top: 8, right: 12, bottom: 16, left: 12 }), 2, 8191, BOUNDS);
+    expect(area).toMatchObject({ kind: "area", clip: { x: 38, y: 42, width: 124, height: 74 }, width: 248, height: 148 });
+  });
+
+  test("snaps the edges outward to device pixels", () => {
+    const area = renderRect(box(10.3, 20.2, 100, 30), 2, 8191, BOUNDS);
+    expect(area).toMatchObject({ kind: "area", clip: { x: 10, y: 20, width: 100.5, height: 30.5 }, width: 201, height: 61 });
+  });
+
+  test("a zero width or height is target_empty, a shadow notwithstanding", () => {
+    const shadow = { top: 10, right: 10, bottom: 10, left: 10 };
+    expect(renderRect(box(10, 10, 0, 40, shadow), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+    expect(renderRect(box(10, 10, 40, 0, shadow), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+  });
+
+  test("a side over the limit is target_too_large, the outsets included; the limit itself passes", () => {
+    const wide = { width: 10_000, height: 100_000 };
+    expect(renderRect(box(0, 0, 8192, 10), 2, 8191, wide)).toEqual({ kind: "target_too_large" });
+    expect(renderRect(box(0, 0, 10, 8192), 2, 8191, wide)).toEqual({ kind: "target_too_large" });
+    expect(renderRect(box(20, 0, 8190, 10, { top: 0, right: 1, bottom: 0, left: 1 }), 2, 8191, wide)).toEqual({ kind: "target_too_large" });
+    expect(renderRect(box(0, 0, 8191, 8191), 2, 8191, wide)).toMatchObject({ kind: "area", width: 16_382, height: 16_382 });
+  });
+
+  test("cuts the rectangle to the canvas, and a target wholly outside it is target_empty", () => {
+    expect(renderRect(box(-20, -5, 100, 50, { top: 0, right: 0, bottom: 0, left: 0 }), 2, 8191, BOUNDS)).toMatchObject({ clip: { x: 0, y: 0, width: 80, height: 45 } });
+    expect(renderRect(box(1400, 10, 100, 50), 2, 8191, BOUNDS)).toMatchObject({ clip: { x: 1400, y: 10, width: 40, height: 50 } });
+    expect(renderRect(box(1500, 10, 100, 50), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+    expect(renderRect(box(-200, 10, 100, 50), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+    expect(renderRect(box(10, 100_010, 100, 50), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+  });
+
+  test("a target taller than a band is captured in bands drawn one under the other", () => {
+    const area = renderRect(box(0, 100.5, 390, 2500), 2, 8191, BOUNDS);
+    if (area.kind !== "area") throw new Error(area.kind);
+    expect(BAND_HEIGHT).toBe(1000);
+    expect(area.bands).toEqual([
+      { shift: 100, viewportHeight: 1001, clipY: 0.5, height: 1000, drawY: 0 },
+      { shift: 1100, viewportHeight: 1001, clipY: 0.5, height: 1000, drawY: 2000 },
+      { shift: 2100, viewportHeight: 501, clipY: 0.5, height: 500, drawY: 4000 },
+    ]);
+  });
+
+  test("a forged non-finite rectangle is target_empty, never an area", () => {
+    expect(renderRect(box(Number.NaN, 0, 10, 10), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+    expect(renderRect(box(0, 0, Number.POSITIVE_INFINITY, 10), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+    expect(renderRect(box(0, 0, 10, 10, { ...none, left: Number.NaN }), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+  });
+});
+
+describe("shadowOutsets", () => {
+  test("blur plus spread, moved by the offsets, as Chrome computes the value", () => {
+    expect(shadowOutsets("rgba(0, 0, 0, 0.2) 0px 4px 12px 0px")).toEqual({ top: 8, right: 12, bottom: 16, left: 12 });
+  });
+
+  test("the largest side of several shadows; an inset shadow and none add nothing", () => {
+    expect(shadowOutsets("rgb(0, 0, 0) 2px 0px 0px 3px, rgba(0, 0, 0, 0.5) 0px 0px 0px 10px inset")).toEqual({ top: 3, right: 5, bottom: 3, left: 1 });
+    expect(shadowOutsets("none")).toEqual(none);
+    expect(shadowOutsets("")).toEqual(none);
+  });
+
+  test("a negative spread or an offset past the blur never shrinks a side below zero", () => {
+    expect(shadowOutsets("rgb(0, 0, 0) 20px 0px 4px -2px")).toEqual({ top: 2, right: 22, bottom: 2, left: 0 });
+  });
+
+  test("the colour may come last or use a color() function with spaces", () => {
+    expect(shadowOutsets("0px 4px 12px 0px rgba(0, 0, 0, 0.2)")).toEqual({ top: 8, right: 12, bottom: 16, left: 12 });
+    expect(shadowOutsets("color(srgb 0 0 0 / 0.2) 0px 4px 12px 0px")).toEqual({ top: 8, right: 12, bottom: 16, left: 12 });
+  });
+});
+
+describe("parseMeasure", () => {
+  test("reads the border box, the outline and the shadow", () => {
+    expect(parseMeasure("10 20 100 50 2 3\nrgba(0, 0, 0, 0.2) 0px 4px 12px 0px")).toEqual({
+      x: 10, y: 20, width: 100, height: 50, outsets: { top: 8, right: 12, bottom: 16, left: 12 },
+    });
+    expect(parseMeasure("10 20 100 50 2 3\nnone")).toEqual({ x: 10, y: 20, width: 100, height: 50, outsets: { top: 5, right: 5, bottom: 5, left: 5 } });
+  });
+
+  test("no outline, or one whose offset pulls it inside, adds nothing", () => {
+    expect(parseMeasure("0 0 10 10 0 6\nnone")?.outsets).toEqual(none);
+    expect(parseMeasure("0 0 10 10 2 -5\nnone")?.outsets).toEqual(none);
+  });
+
+  test("a size of zero still parses, for target_empty", () => {
+    expect(parseMeasure("0 0 0 10 0 0\nnone")).toMatchObject({ width: 0 });
+  });
+
+  test("anything else the canvas answers is no measurement", () => {
+    for (const answer of [null, undefined, 12, { then: () => {} }, "", "1 2 3 4 5\nnone", "1 2 3 4 5 6", "a 2 3 4 5 6\nnone",
+      "1 2 -3 4 0 0\nnone", "1 2 3 4 -1 0\nnone", "NaN 2 3 4 0 0\nnone", "1  2 3 4 0 0\nnone", `1 2 3 4 0 0\n${"x".repeat(5000)}`]) {
+      expect(parseMeasure(answer), String(answer).slice(0, 40)).toBeNull();
+    }
+  });
+});
+
+describe("parseDocumentHeight", () => {
+  test("reads a positive height, capped at the board's own limit", () => {
+    expect(parseDocumentHeight("1234")).toBe(1234);
+    expect(parseDocumentHeight(String(MAX_FRAME_BOTTOM * 3))).toBe(MAX_FRAME_BOTTOM);
+  });
+
+  test("anything else is no answer", () => {
+    for (const answer of [null, 5, "", "0", "-1", "NaN", "Infinity", "12px", { then: () => {} }]) expect(parseDocumentHeight(answer)).toBeNull();
+  });
+});

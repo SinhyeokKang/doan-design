@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import { createCanvasExport, createPrototypeExport, exportName, interpretExport, prototypeExportName, type ExportTarget } from "./canvasExport";
+import { createCanvasExport, createPrototypeExport, exportName, interpretExport, prototypeExportName, webpExportName, type ExportTarget } from "./canvasExport";
 import type { CliRun } from "./folderState";
 import type { WindowKind } from "./senderAllowed";
 import type { CanvasRow, FolderEntry } from "./view";
@@ -32,6 +32,28 @@ describe("prototypeExportName", () => {
 
   test("a file named only .html gives the frame id alone", () => {
     expect(prototypeExportName(".doan/canvases/.html", "checkout")).toBe("checkout.html");
+  });
+});
+
+describe("webpExportName", () => {
+  test("names the frame id, else the data-doan-id, else the tag after the canvas stem", () => {
+    expect(webpExportName(".doan/canvases/login.html", { frame: "home", doanId: "x", tag: "section" })).toBe("login-home.webp");
+    expect(webpExportName(".doan/canvases/login.html", { doanId: "submit", tag: "button" })).toBe("login-submit.webp");
+    expect(webpExportName(".doan/canvases/sub/Pricing Page.HTML", { tag: "button" })).toBe("Pricing Page-button.webp");
+  });
+
+  test("an empty id falls through to the next name, and with none the stem stands alone", () => {
+    expect(webpExportName(".doan/canvases/a.html", { frame: "", doanId: "", tag: "div" })).toBe("a-div.webp");
+    expect(webpExportName(".doan/canvases/a.html", { frame: "", tag: "" })).toBe("a.webp");
+    expect(webpExportName(".doan/canvases/a.html", {})).toBe("a.webp");
+  });
+
+  test("a slash, a colon or a control character becomes a hyphen", () => {
+    expect(webpExportName(".doan/canvases/a.html", { doanId: "step/1:a\u0000b\u001fc\u007fd" })).toBe("a-step-1-a-b-c-d.webp");
+  });
+
+  test("a file named only .html gives the name alone", () => {
+    expect(webpExportName(".doan/canvases/.html", { frame: "checkout" })).toBe("checkout.webp");
   });
 });
 
