@@ -2321,8 +2321,11 @@ export class CanvasController {
     const area = this.viewport.getBoundingClientRect();
     const frame = this.textBoundsOnScreen(area);
     const step = stepToFrame(edgePanStep(edgePanVelocity(pointer, area, frame), elapsed), area, frame);
-    if (pointer === null || (step.dx === 0 && step.dy === 0)) return;
-    this.view = panBy(this.view, step.dx, step.dy);
+    if (pointer === null) return;
+    // A step below the view's float precision (a frame end a hair past the side at a fractional zoom) is none.
+    const next = panBy(this.view, step.dx, step.dy);
+    if (next.x === this.view.x && next.y === this.view.y) return;
+    this.view = next;
     this.applyView();
     // As for a wheel pan: the canvas never hears the board move under the pointer. Clamped, so hidden text stays out.
     // A board point from the screen is an iframe viewport point, not text-point's document point (ARCHITECTURE §3).
