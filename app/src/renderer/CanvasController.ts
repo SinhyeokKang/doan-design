@@ -2288,12 +2288,18 @@ export class CanvasController {
       return;
     }
     this.edgeFrame = requestAnimationFrame(next => this.edgeTick(run, next));
+    // A cursor reading moves the board once; until the next arrives the board stays, and the step after covers the gap.
     const pointer = hand === null ? this.edgePointer : { x: hand.x, y: hand.y };
-    if (hand === null) this.readEdgePointer(run);
+    if (hand === null) {
+      this.edgePointer = null;
+      this.readEdgePointer(run);
+    }
+    if (pointer === null && this.edgeTime !== null) return;
+    const elapsed = this.edgeTime === null ? 0 : time - this.edgeTime;
+    this.edgeTime = time;
     const area = this.viewport.getBoundingClientRect();
     const frame = this.textBoundsOnScreen(area);
-    const step = stepToFrame(edgePanStep(edgePanVelocity(pointer, area, frame), this.edgeTime === null ? 0 : time - this.edgeTime), area, frame);
-    this.edgeTime = time;
+    const step = stepToFrame(edgePanStep(edgePanVelocity(pointer, area, frame), elapsed), area, frame);
     if (pointer === null || (step.dx === 0 && step.dy === 0)) return;
     this.view = panBy(this.view, step.dx, step.dy);
     this.applyView();
