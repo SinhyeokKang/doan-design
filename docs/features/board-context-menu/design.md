@@ -86,6 +86,13 @@
 - 결과 전달: 시작·상태·조각 읽기의 조각 크기(64 KiB 줄 상한 안), 몇 MB 결과의 전체 시간, 멈춘 캔버스 뒤 다음 렌더가 정상인지.
 - 결과(고른 방법, 측정값)를 이 문서 'PoC 결과'에 적는다.
 
+## 드래프트에서 정한 것 (사용자 확인 전)
+
+- 메뉴 순서: Add to message, Zoom to selection | Play prototype(표시된 프레임) | Export as WebP…, Export prototype…(표시된 프레임). 아이콘: Add to message는 보드의 size bubble과 같은 Crosshair, Zoom to selection은 Focus, Export as WebP…는 ImageDown, Export prototype…은 Download.
+- 키보드로 열면 선택의 시작 쪽 가장자리, size bubble 4px 아래에 연다. 선택의 아래쪽이 영역 밖이면 영역 아래쪽에 연다(모든 메뉴처럼 collision padding 8).
+- 추출이 진행 중이면 Export as WebP…는 "Exporting" 이유로 사용할 수 없다(canvas row 메뉴의 Export…와 같다).
+- toast의 대상 이름은 인스펙터 이름 규칙(프레임은 제목, 없으면 id; 요소는 `data-doan-id`, 없으면 태그와 자기 글자 24자). 새로 연 상태에서 없거나 크기 0인 대상의 실패 문구는 그 이유와 다음 행동(프레임을 추출하거나 에이전트에게 클릭 없이 보이게 해 달라고 하기)을 말한다.
+
 ## 드래프트
 
 `/design-draft board-context-menu`로 새 드래프트 `.doan/canvases/board-context-menu.html`(캔버스 id `board-context-menu`)을 canvas-sort 드래프트의 메뉴 표면 위에 그린다. 프레임:
