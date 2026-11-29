@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { BAND_HEIGHT, parseDocumentHeight, parseMeasure, renderRect, shadowOutsets, type Measured } from "./renderRect";
+import { BAND_HEIGHT, MAX_MEASURE_LENGTH, parseDocument, parseMeasure, renderRect, shadowOutsets, type Measured } from "./renderRect";
 import { MAX_FRAME_BOTTOM } from "./thumbnailRect";
 
 const none = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -7,9 +7,10 @@ const box = (x: number, y: number, width: number, height: number, outsets = none
 const BOUNDS = { width: 1440, height: 100_000 };
 
 describe("renderRect", () => {
-  test("captures the border box at 2× in one band", () => {
+  test("captures the border box at 2× in one band, with the host viewport around the target only", () => {
     expect(renderRect(box(40, 60, 251 / 2, 75), 2, 8191, BOUNDS)).toEqual({
-      kind: "area", clip: { x: 40, y: 60, width: 125.5, height: 75 }, width: 251, height: 150,
+      kind: "area", width: 251, height: 150, clip: { x: 40, y: 60, width: 125.5, height: 75 },
+      shiftX: 40, clipX: 0, viewportWidth: 126, drawX: 0,
       bands: [{ shift: 60, viewportHeight: 75, clipY: 0, height: 75, drawY: 0 }],
     });
   });
@@ -30,20 +31,36 @@ describe("renderRect", () => {
     expect(renderRect(box(10, 10, 40, 0, shadow), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
   });
 
-  test("a side over the limit is target_too_large, the outsets included; the limit itself passes", () => {
+  test("the limit applies to the target's whole rectangle with its outsets, before any cut or snap", () => {
     const wide = { width: 10_000, height: 100_000 };
     expect(renderRect(box(0, 0, 8192, 10), 2, 8191, wide)).toEqual({ kind: "target_too_large" });
     expect(renderRect(box(0, 0, 10, 8192), 2, 8191, wide)).toEqual({ kind: "target_too_large" });
     expect(renderRect(box(20, 0, 8190, 10, { top: 0, right: 1, bottom: 0, left: 1 }), 2, 8191, wide)).toEqual({ kind: "target_too_large" });
+    // Mostly outside a 300 px canvas: still its own size.
+    expect(renderRect(box(0, 0, 9000, 3), 2, 8191, { width: 300, height: 1000 })).toEqual({ kind: "target_too_large" });
     expect(renderRect(box(0, 0, 8191, 8191), 2, 8191, wide)).toMatchObject({ kind: "area", width: 16_382, height: 16_382 });
+    expect(renderRect(box(0.25, 0.25, 8191, 10), 2, 8191, wide)).toMatchObject({ kind: "area", width: 16_383 });
   });
 
-  test("cuts the rectangle to the canvas, and a target wholly outside it is target_empty", () => {
-    expect(renderRect(box(-20, -5, 100, 50, { top: 0, right: 0, bottom: 0, left: 0 }), 2, 8191, BOUNDS)).toMatchObject({ clip: { x: 0, y: 0, width: 80, height: 45 } });
-    expect(renderRect(box(1400, 10, 100, 50), 2, 8191, BOUNDS)).toMatchObject({ clip: { x: 1400, y: 10, width: 40, height: 50 } });
+  test("a target partly outside the canvas keeps its whole size; only the part inside is captured and drawn in place", () => {
+    expect(renderRect(box(-20, -5, 100, 50), 2, 8191, BOUNDS)).toMatchObject({
+      width: 200, height: 100, clip: { x: 0, y: 0, width: 80, height: 45 }, drawX: 40, bands: [{ drawY: 10, height: 45 }],
+    });
+    expect(renderRect(box(1400, 10, 100, 50), 2, 8191, BOUNDS)).toMatchObject({ width: 200, height: 100, clip: { x: 1400, y: 10, width: 40, height: 50 }, drawX: 0 });
+  });
+
+  test("a target wholly outside the canvas is target_empty", () => {
     expect(renderRect(box(1500, 10, 100, 50), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
     expect(renderRect(box(-200, 10, 100, 50), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
     expect(renderRect(box(10, 100_010, 100, 50), 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+  });
+
+  test("the host viewport moves across a wide board like the bands move down it", () => {
+    const wide = { width: 20_000, height: 1000 };
+    expect(renderRect(box(10, 10, 100, 20), 2, 8191, wide)).toMatchObject({ shiftX: 10, clipX: 0, viewportWidth: 100, drawX: 0 });
+    expect(renderRect(box(19_900.5, 10, 100, 20), 2, 8191, wide)).toMatchObject({
+      width: 200, clip: { x: 19_900.5, width: 99.5 }, shiftX: 19_900, clipX: 0.5, viewportWidth: 100, drawX: 0,
+    });
   });
 
   test("a target taller than a band is captured in bands drawn one under the other", () => {
@@ -87,36 +104,49 @@ describe("shadowOutsets", () => {
 
 describe("parseMeasure", () => {
   test("reads the border box, the outline and the shadow", () => {
-    expect(parseMeasure("10 20 100 50 2 3\nrgba(0, 0, 0, 0.2) 0px 4px 12px 0px")).toEqual({
+    expect(parseMeasure("10 20 100 50 2 3 1\nrgba(0, 0, 0, 0.2) 0px 4px 12px 0px")).toEqual({
       x: 10, y: 20, width: 100, height: 50, outsets: { top: 8, right: 12, bottom: 16, left: 12 },
     });
-    expect(parseMeasure("10 20 100 50 2 3\nnone")).toEqual({ x: 10, y: 20, width: 100, height: 50, outsets: { top: 5, right: 5, bottom: 5, left: 5 } });
+    expect(parseMeasure("10 20 100 50 2 3 1\nnone")).toEqual({ x: 10, y: 20, width: 100, height: 50, outsets: { top: 5, right: 5, bottom: 5, left: 5 } });
+  });
+
+  test("a transformed target pads every side by its largest outset at its scale, in the box's own coordinates", () => {
+    expect(parseMeasure("10 20 40 40 0 0 2\nrgb(0, 0, 255) 10px 0px 0px 0px")?.outsets).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+    expect(parseMeasure("10 20 40 40 3 2 0.5\nnone")?.outsets).toEqual({ top: 2.5, right: 2.5, bottom: 2.5, left: 2.5 });
   });
 
   test("no outline, or one whose offset pulls it inside, adds nothing", () => {
-    expect(parseMeasure("0 0 10 10 0 6\nnone")?.outsets).toEqual(none);
-    expect(parseMeasure("0 0 10 10 2 -5\nnone")?.outsets).toEqual(none);
+    expect(parseMeasure("0 0 10 10 0 6 1\nnone")?.outsets).toEqual(none);
+    expect(parseMeasure("0 0 10 10 2 -5 1\nnone")?.outsets).toEqual(none);
   });
 
   test("a size of zero still parses, for target_empty", () => {
-    expect(parseMeasure("0 0 0 10 0 0\nnone")).toMatchObject({ width: 0 });
+    expect(parseMeasure("0 0 0 10 0 0 1\nnone")).toMatchObject({ width: 0 });
   });
 
   test("anything else the canvas answers is no measurement", () => {
-    for (const answer of [null, undefined, 12, { then: () => {} }, "", "1 2 3 4 5\nnone", "1 2 3 4 5 6", "a 2 3 4 5 6\nnone",
-      "1 2 -3 4 0 0\nnone", "1 2 3 4 -1 0\nnone", "NaN 2 3 4 0 0\nnone", "1  2 3 4 0 0\nnone", `1 2 3 4 0 0\n${"x".repeat(5000)}`]) {
+    for (const answer of [null, undefined, 12, { then: () => {} }, "", "1 2 3 4 5 6\nnone", "1 2 3 4 5 6 1", "a 2 3 4 5 6 1\nnone",
+      "1 2 -3 4 0 0 1\nnone", "1 2 3 4 -1 0 1\nnone", "1 2 3 4 0 0 0\nnone", "1 2 3 4 0 0 -1\nnone", "NaN 2 3 4 0 0 1\nnone", "1  2 3 4 0 0 1\nnone",
+      `1 2 3 4 0 0 1\n${"x".repeat(MAX_MEASURE_LENGTH)}`]) {
       expect(parseMeasure(answer), String(answer).slice(0, 40)).toBeNull();
     }
   });
 });
 
-describe("parseDocumentHeight", () => {
-  test("reads a positive height, capped at the board's own limit", () => {
-    expect(parseDocumentHeight("1234")).toBe(1234);
-    expect(parseDocumentHeight(String(MAX_FRAME_BOTTOM * 3))).toBe(MAX_FRAME_BOTTOM);
+describe("parseDocument", () => {
+  test("reads a positive height, capped at the board's own limit, and the root's color-scheme", () => {
+    expect(parseDocument("1234\nnormal")).toEqual({ height: 1234, colorScheme: "normal" });
+    expect(parseDocument(`${MAX_FRAME_BOTTOM * 3}\ndark`)).toEqual({ height: MAX_FRAME_BOTTOM, colorScheme: "dark" });
+    expect(parseDocument("10\nlight dark")).toEqual({ height: 10, colorScheme: "light dark" });
+    expect(parseDocument("10\nonly dark")).toEqual({ height: 10, colorScheme: "only dark" });
+  });
+
+  test("a color-scheme of anything but its keywords is normal, so it never reaches the host's style", () => {
+    for (const scheme of ["dark; background: red", "dark !important", "", "inherit", "light light light light light", "x".repeat(100)])
+      expect(parseDocument(`10\n${scheme}`), scheme).toEqual({ height: 10, colorScheme: "normal" });
   });
 
   test("anything else is no answer", () => {
-    for (const answer of [null, 5, "", "0", "-1", "NaN", "Infinity", "12px", { then: () => {} }]) expect(parseDocumentHeight(answer)).toBeNull();
+    for (const answer of [null, 5, "", "0\nnormal", "-1\nnormal", "NaN\nnormal", "Infinity\nnormal", "12px\nnormal", "12", { then: () => {} }]) expect(parseDocument(answer)).toBeNull();
   });
 });

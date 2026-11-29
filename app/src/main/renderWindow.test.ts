@@ -44,6 +44,7 @@ const mocks = await vi.hoisted(async () => {
     outer: Frame | undefined;
     mainFrame = frame(null);
     calls: string[] = [];
+    hostScripts: string[] = [];
     debugger = {
       attach: vi.fn((_version: string) => { this.calls.push("attach"); Window.attach(); }),
       sendCommand: vi.fn((method: string, params: unknown) => { this.calls.push(method); return Window.cdp(method, params); }),
@@ -60,6 +61,7 @@ const mocks = await vi.hoisted(async () => {
           return Window.frame(this);
         }
         if (script.includes("convertToBlob")) { this.calls.push("encode"); return Window.encoded(); }
+        this.hostScripts.push(script);
         if (script.includes("drawImage")) this.calls.push("draw");
         else if (script.includes("requestAnimationFrame")) this.calls.push("host-wait");
         return Promise.resolve(true);
@@ -81,16 +83,16 @@ const mocks = await vi.hoisted(async () => {
 });
 vi.mock("electron", () => ({ BrowserWindow: mocks.Window, webFrameMain: mocks.webFrameMain }));
 
-const { createRenderTarget, createWindowRenderer, frameScript, hostPage, isWebp, prepareScript, READ_HEIGHT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
+const { createRenderTarget, createWindowRenderer, frameScript, hostPage, isWebp, prepareScript, READ_DOCUMENT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
 const URL_A = "http://127.0.0.1:1/t/tok/k/.doan/canvases/a.html";
 const FRAME = { frame: "home" } as const;
 type Window = InstanceType<typeof mocks.Window>;
 
 // The canvas: its height, the target's measurement, and two painted frames.
-function canvas(measure: unknown = "10 20 100 50 0 0\nnone", height: unknown = "2000") {
+function canvas(measure: unknown = "10 20 100 50 0 0 1\nnone", document: unknown = "2000\nnormal") {
   mocks.setCanvas(async (script) => {
-    if (script === READ_HEIGHT) return height;
-    if (script === WAIT_FRAMES) return true;
+    if (script === READ_DOCUMENT) return document;
+    if (script === WAIT_FRAMES) return "painted";
     return measure;
   });
 }
@@ -128,22 +130,23 @@ describe("a render", () => {
     await createWindowRenderer().render(URL_A, 1440, FRAME);
     const window = only();
     expect(window.calls.slice(0, 4)).toEqual(["attach", "Emulation.setDeviceMetricsOverride", "Emulation.setDefaultBackgroundColorOverride", "frame"]);
-    expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride")[0]).toEqual({ width: 1440, height: 800, deviceScaleFactor: 2, mobile: false });
+    expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride")[0]).toEqual({ width: 800, height: 800, deviceScaleFactor: 2, mobile: false });
     expect(cdpCalls(window, "Emulation.setDefaultBackgroundColorOverride")).toEqual([{ color: { r: 0, g: 0, b: 0, a: 0 } }]);
   });
 
   test("captures PNG at the measured rectangle, after painted frames in the host and the canvas, and encodes in the host", async () => {
     await createWindowRenderer().render(URL_A, 1440, FRAME);
     const window = only();
-    expect(cdpCalls(window, "Page.captureScreenshot")).toEqual([{ format: "png", clip: { x: 10, y: 0, width: 100, height: 50, scale: 1 }, fromSurface: true }]);
+    expect(cdpCalls(window, "Page.captureScreenshot")).toEqual([{ format: "png", clip: { x: 0, y: 0, width: 100, height: 50, scale: 1 }, fromSurface: true }]);
+    expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride").at(-1)).toEqual({ width: 100, height: 50, deviceScaleFactor: 2, mobile: false });
     const capture = window.calls.indexOf("Page.captureScreenshot");
     expect(window.calls.slice(capture - 2, capture)).toEqual(["Emulation.setDeviceMetricsOverride", "host-wait"]);
     expect(window.calls.slice(capture + 1)).toEqual(["draw", "encode"]);
-    expect(window.outer?.executeJavaScript.mock.calls.map(([script]) => script)).toEqual([READ_HEIGHT, prepareScript(FRAME), WAIT_FRAMES]);
+    expect(window.outer?.executeJavaScript.mock.calls.map(([script]) => script)).toEqual([READ_DOCUMENT, prepareScript(FRAME), WAIT_FRAMES]);
   });
 
   test("a target taller than a band is captured band by band, each after painted frames on both sides", async () => {
-    canvas("0 100 390 2500 0 0\nnone", "5000");
+    canvas("0 100 390 2500 0 0 1\nnone", "5000\nnormal");
     const result = await createWindowRenderer().render(URL_A, 390, { element: "long" });
     expect(result).toMatchObject({ ok: true, width: 780, height: 5000 });
     const window = only();
@@ -153,6 +156,32 @@ describe("a render", () => {
     expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride").slice(1)).toEqual([1000, 1000, 500].map(height => ({ width: 390, height, deviceScaleFactor: 2, mobile: false })));
     expect(window.outer?.executeJavaScript.mock.calls.filter(([script]) => script === WAIT_FRAMES)).toHaveLength(3);
     expect(window.calls.filter(call => call === "draw")).toHaveLength(3);
+  });
+
+  test.each([["the left", "10 20 100 50 0 0 1\nnone", "-10px"], ["the right", "19890 20 100 50 0 0 1\nnone", "-19890px"]])("a small target at %s end of a very wide board asks CDP only for a viewport around it", async (_end, measure, shift) => {
+    canvas(measure);
+    expect(await createWindowRenderer().render(URL_A, 20_000, FRAME)).toMatchObject({ ok: true, width: 200, height: 100 });
+    const window = only();
+    expect(cdpCalls(window, "Emulation.setDeviceMetricsOverride").map(params => (params as { width: number }).width)).toEqual([800, 100]);
+    // The iframe keeps the board's own width; the host moves it across instead.
+    expect(window.webContents.executeJavaScript).toHaveBeenCalledWith(frameScript(URL_A, 20_000, 800));
+    expect(window.hostScripts.some(script => script.includes(`marginLeft = "${shift}"`))).toBe(true);
+  });
+
+  test("the host iframe takes the canvas root's color-scheme before the target is measured, so no opaque backdrop is drawn", async () => {
+    canvas(undefined, "2000\ndark");
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toMatchObject({ ok: true });
+    const window = only();
+    const scheme = window.hostScripts.findIndex(script => script.includes('colorScheme = "dark"'));
+    expect(scheme).toBeGreaterThan(-1);
+    const host = window.webContents.executeJavaScript.mock.invocationCallOrder[window.webContents.executeJavaScript.mock.calls.findIndex(([script]) => script.includes('colorScheme = "dark"'))]!;
+    const prepare = window.outer!.executeJavaScript.mock.invocationCallOrder[window.outer!.executeJavaScript.mock.calls.findIndex(([script]) => script === prepareScript(FRAME))]!;
+    expect(host).toBeLessThan(prepare);
+  });
+
+  test("a canvas root with no color-scheme leaves the host iframe's alone", async () => {
+    await createWindowRenderer().render(URL_A, 1440, FRAME);
+    expect(only().hostScripts.some(script => script.includes("colorScheme"))).toBe(false);
   });
 
   test("each job gets a new window, closed when it ends", async () => {
@@ -180,12 +209,12 @@ describe("a render", () => {
 describe("every failure ends the job, answers and leaves no window", () => {
   test.each([
     ["no target in the freshly loaded canvas", "none", "target_not_found"],
-    ["a zero-size target", "10 20 0 50 0 0\nnone", "target_empty"],
-    ["a side over 8,191 CSS px", "0 0 100 9000 0 0\nnone", "target_too_large"],
-    ["a forged measurement", "10 20 100 50 0 0", "render_failed"],
+    ["a zero-size target", "10 20 0 50 0 0 1\nnone", "target_empty"],
+    ["a side over 8,191 CSS px", "0 0 100 9000 0 0 1\nnone", "target_too_large"],
+    ["a forged measurement", "10 20 100 50 0 0 1", "render_failed"],
     ["a measurement that is not a string", { then: () => {} }, "render_failed"],
   ])("%s", async (_name, measure, code) => {
-    canvas(measure, "20000");
+    canvas(measure, "20000\nnormal");
     expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code });
     expect(gone()).toBe(true);
     expect(cdpCalls(only(), "Page.captureScreenshot")).toEqual([]);
@@ -207,18 +236,25 @@ describe("every failure ends the job, answers and leaves no window", () => {
   });
 
   test.each([
-    ["its height", READ_HEIGHT],
+    ["its height", READ_DOCUMENT],
     ["its measurement", "prepare"],
     ["its painted frames", WAIT_FRAMES],
   ])("a canvas that never answers %s fails at the answer limit", async (_name, silent) => {
     vi.useFakeTimers();
     mocks.setCanvas(async (script) => {
-      if (script === silent || (silent === "prepare" && script !== READ_HEIGHT && script !== WAIT_FRAMES)) return new Promise(() => {});
-      return script === READ_HEIGHT ? "2000" : script === WAIT_FRAMES ? true : "10 20 100 50 0 0\nnone";
+      if (script === silent || (silent === "prepare" && script !== READ_DOCUMENT && script !== WAIT_FRAMES)) return new Promise(() => {});
+      return script === READ_DOCUMENT ? "2000\nnormal" : script === WAIT_FRAMES ? "painted" : "10 20 100 50 0 0 1\nnone";
     });
     const result = createWindowRenderer().render(URL_A, 1440, FRAME);
     await vi.advanceTimersByTimeAsync(RENDER_ANSWER_LIMIT_MS);
     expect(await result).toEqual({ ok: false, code: "render_failed" });
+    expect(gone()).toBe(true);
+  });
+
+  test.each([null, true, "Painted", "painted "])("a band whose frames answer %j instead of painted is not captured", async painted => {
+    mocks.setCanvas(async (script) => (script === READ_DOCUMENT ? "2000\nnormal" : script === WAIT_FRAMES ? painted : "10 20 100 50 0 0 1\nnone"));
+    expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(cdpCalls(only(), "Page.captureScreenshot")).toEqual([]);
     expect(gone()).toBe(true);
   });
 
@@ -322,6 +358,12 @@ test("isWebp checks the RIFF…WEBP signature and the RIFF size", () => {
   expect(isWebp(wrongSize)).toBe(false);
   expect(isWebp(Buffer.from("RIFF....WAVEfmt "))).toBe(false);
   expect(isWebp(Buffer.alloc(0))).toBe(false);
+  // Bytes whose low seven bits spell the tags, which an ASCII decode would accept.
+  for (const index of [0, 3, 8, 11]) {
+    const flipped = mocks.webp();
+    flipped[index] = flipped[index]! | 0x80;
+    expect(isWebp(flipped), String(index)).toBe(false);
+  }
 });
 
 test("the host is a data: page whose CSP allows only local frames and inline style, with a transparent background", () => {

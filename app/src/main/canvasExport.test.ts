@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { createBoardExport, createCanvasExport, createPrototypeExport, exportName, interpretExport, prototypeExportName, webpExportName, type ExportTarget } from "./canvasExport";
 import type { RenderFailure, RenderResult, RenderTarget } from "./renderWindow";
 import type { CliRun } from "./folderState";
@@ -363,20 +363,24 @@ describe("createPrototypeExport", () => {
 });
 
 describe("createBoardExport", () => {
-  const ROOT = "/repo", PATH = ".doan/canvases/login.html", WEBP_OUT = "/Users/me/Desktop/login-submit.webp";
+  const ROOT = "/repo", PATH = ".doan/canvases/login.html";
   const bytes = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBP");
   const row = (path: string): CanvasRow => ({ path, url: `http://127.0.0.1:1/t/tok/k/${path}`, width: 1440 });
   const webp = { root: ROOT, path: PATH, anchor: { doanId: "submit", selector: "#submit" }, tag: "button" };
+  // A real folder: the app writes the chosen file itself.
   function harness() {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-board-export-")));
+    onTestFinished(() => { chmodSync(dir, 0o755); rmSync(dir, { recursive: true, force: true }); rmSync(`${dir}-moved`, { recursive: true, force: true }); });
+    const out = join(dir, "login-submit.webp");
     const entries = vi.fn((): FolderEntry[] => [{ path: ROOT, kind: "list", servedRev: 1, canvases: [row(PATH)] }]);
-    const choose = vi.fn(async (_name: string, _kind: "webp" | "prototype"): Promise<string | null> => WEBP_OUT);
+    const choose = vi.fn(async (_name: string, _kind: "webp" | "prototype"): Promise<string | null> => out);
     const running = vi.fn();
     const render = vi.fn(async (_root: string, _path: string, _target: RenderTarget): Promise<RenderResult> => ({ ok: true, webp: bytes, width: 2, height: 2 }));
-    const write = vi.fn(async (_path: string, _bytes: Buffer) => {});
     const run = vi.fn(async (_root: string, _path: string, _frame: string, _output: string): Promise<CliRun> => ok(result({ prototype: true, linkedFrames: 2 })));
     const reveal = vi.fn();
-    return { entries, choose, running, render, write, run, reveal, exporter: createBoardExport({ entries, choose, running, render, write, run, reveal }) };
+    return { dir, out, entries, choose, running, render, run, reveal, exporter: createBoardExport({ entries, choose, running, render, run, reveal }) };
   }
+  const leftovers = (dir: string) => readdirSync(dir).filter(name => name.includes(".doan-"));
 
   test("Export as WebP… asks for the default name, renders the anchor in main's listed canvas and writes the chosen file", async () => {
     const h = harness();
@@ -385,13 +389,63 @@ describe("createBoardExport", () => {
     expect(h.choose).toHaveBeenCalledExactlyOnceWith("login-submit.webp", "webp");
     expect(h.running).toHaveBeenCalledExactlyOnceWith({ root: ROOT, path: PATH, kind: "webp" });
     expect(h.render).toHaveBeenCalledExactlyOnceWith(ROOT, PATH, { anchor: { doanId: "submit", selector: "#submit" } });
-    expect(h.write).toHaveBeenCalledExactlyOnceWith(WEBP_OUT, bytes);
+    expect(readFileSync(h.out)).toEqual(bytes);
+    expect(leftovers(h.dir)).toEqual([]);
     expect(h.running.mock.invocationCallOrder[0]!).toBeGreaterThan(h.choose.mock.invocationCallOrder[0]!);
     expect(h.running.mock.invocationCallOrder[0]!).toBeLessThan(h.render.mock.invocationCallOrder[0]!);
-    h.exporter.reveal(WEBP_OUT);
+    h.exporter.reveal(h.out);
     expect(h.reveal).not.toHaveBeenCalled();
     h.exporter.reveal((reply as { reveal: string }).reveal);
-    expect(h.reveal).toHaveBeenCalledExactlyOnceWith(WEBP_OUT);
+    expect(h.reveal).toHaveBeenCalledExactlyOnceWith(h.out);
+  });
+
+  test("an existing file is replaced whole", async () => {
+    const h = harness();
+    writeFileSync(h.out, "an older, longer export");
+    expect(await h.exporter.webp(webp)).toMatchObject({ kind: "exported" });
+    expect(readFileSync(h.out)).toEqual(bytes);
+  });
+
+  test("a link at the chosen name is replaced by the file; what it pointed to is untouched", async () => {
+    const h = harness();
+    const other = join(h.dir, "other.webp");
+    writeFileSync(other, "someone else's file");
+    symlinkSync(other, h.out);
+    expect(await h.exporter.webp(webp)).toMatchObject({ kind: "exported" });
+    expect(lstatSync(h.out).isSymbolicLink()).toBe(false);
+    expect(readFileSync(h.out)).toEqual(bytes);
+    expect(readFileSync(other, "utf8")).toBe("someone else's file");
+  });
+
+  test("a folder replaced at the chosen path during the render gets nothing, and the checked folder keeps its file", async () => {
+    const h = harness();
+    writeFileSync(h.out, "old");
+    h.render.mockImplementationOnce(async () => {
+      renameSync(h.dir, `${h.dir}-moved`);
+      mkdirSync(h.dir);
+      return { ok: true, webp: bytes, width: 2, height: 2 };
+    });
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "failed" });
+    expect(readdirSync(h.dir)).toEqual([]);
+    expect(readFileSync(join(`${h.dir}-moved`, "login-submit.webp"), "utf8")).toBe("old");
+    expect(leftovers(`${h.dir}-moved`)).toEqual([]);
+  });
+
+  test("a write that fails keeps the old file and leaves no temporary file", async () => {
+    const h = harness();
+    writeFileSync(h.out, "old");
+    h.render.mockImplementationOnce(async () => { chmodSync(h.dir, 0o555); return { ok: true, webp: bytes, width: 2, height: 2 }; });
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "failed" });
+    chmodSync(h.dir, 0o755);
+    expect(readFileSync(h.out, "utf8")).toBe("old");
+    expect(leftovers(h.dir)).toEqual([]);
+  });
+
+  test("a chosen name that is a folder fails and changes nothing", async () => {
+    const h = harness();
+    mkdirSync(h.out);
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "failed" });
+    expect(lstatSync(h.out).isDirectory()).toBe(true);
   });
 
   test("the default name follows the anchor's frame id, else data-doan-id, else the tag", async () => {
@@ -413,16 +467,15 @@ describe("createBoardExport", () => {
     const h = harness();
     h.render.mockResolvedValueOnce({ ok: false, code });
     expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason });
-    expect(h.write).not.toHaveBeenCalled();
+    expect(readdirSync(h.dir)).toEqual([]);
   });
 
-  test("a file chosen inside .doan is refused before any render; a failed write is failed", async () => {
+  test("a file chosen inside .doan is refused before any render, and nothing is said to be running", async () => {
     const h = harness();
     h.choose.mockResolvedValueOnce("/repo/.doan/canvases/x.webp");
     expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "insideDoan" });
     expect(h.render).not.toHaveBeenCalled();
-    h.write.mockRejectedValueOnce(new Error("EACCES"));
-    expect(await h.exporter.webp(webp)).toEqual({ kind: "failed", reason: "failed" });
+    expect(h.running).not.toHaveBeenCalled();
   });
 
   test("a cancelled panel renders nothing and says nothing is running", async () => {

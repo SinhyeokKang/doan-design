@@ -217,6 +217,8 @@ vi.mock("./canvasSeen", async (importOriginal) => {
   } };
 });
 vi.mock("./thumbnails", () => ({ createThumbnails: mocks.createThumbnails }));
+const webpRenderer = vi.hoisted(() => ({ render: vi.fn(), busy: vi.fn(() => false), close: vi.fn() }));
+vi.mock("./renderWindow", async (original) => ({ ...await original<typeof import("./renderWindow")>(), createWindowRenderer: () => webpRenderer }));
 vi.mock("./prototypeWindow", async (importOriginal) => {
   const original = await importOriginal<typeof import("./prototypeWindow")>();
   return { ...original, createPrototypeWindow: (deps: Parameters<typeof original.createPrototypeWindow>[0]) => {
@@ -2536,6 +2538,21 @@ test("a failed final state flush is logged and still quits", async () => {
   const resumed = { preventDefault: vi.fn() };
   mocks.app.emit("before-quit", resumed);
   expect(resumed.preventDefault).not.toHaveBeenCalled();
+});
+
+test("the WebP renderer closes at quit even when an earlier teardown step throws", async () => {
+  const failure = new Error("capture window gone");
+  mocks.thumbnails.dispose.mockImplementationOnce(() => { throw failure; });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => { log.mockRestore(); });
+  webpRenderer.close.mockClear();
+
+  mocks.app.emit("before-quit", { preventDefault: vi.fn() });
+  await new Promise<void>(resolve => setImmediate(resolve));
+
+  expect(log).toHaveBeenCalledWith("doan: final cleanup failed during quit", failure);
+  expect(webpRenderer.close).toHaveBeenCalledOnce();
+  expect(mocks.app.quit).toHaveBeenCalledOnce();
 });
 
 test("repeated quit requests before deferred teardown schedule only one quit", async () => {

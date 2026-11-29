@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { OnboardingResponse, RenderRequest, RenderResponse } from "../formats/types";
 import { validateRenderResponse } from "../formats/validate";
 import { createBoardExport } from "./canvasExport";
@@ -199,10 +200,11 @@ test("a canvas listed without doan:width reports render_failed", async () => {
 
 test("one render at a time: a socket start while the board menu renders is busy, and the reverse", async () => {
   const h = harness();
-  const written = vi.fn(async () => {});
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-render-busy-")));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const board = createBoardExport({
-    entries: () => listed(), choose: async () => "/Users/me/Desktop/a.webp", running: () => {},
-    render: createRenderTarget(() => listed(), h.renderer), write: written, run: vi.fn(), reveal: () => {},
+    entries: () => listed(), choose: async () => join(dir, "a.webp"), running: () => {},
+    render: createRenderTarget(() => listed(), h.renderer), run: vi.fn(), reveal: () => {},
   });
   const menu = board.webp({ root, path, anchor: { doanId: "submit" } });
   await vi.waitFor(() => expect(h.renderer.busy()).toBe(true));
@@ -214,7 +216,34 @@ test("one render at a time: a socket start while the board menu renders is busy,
   expect(await board.webp({ root, path, anchor: { doanId: "submit" } })).toEqual({ kind: "failed", reason: "busy" });
   h.renderer.finish({ ok: true, webp: webp(64), width: 1, height: 1 });
   await vi.waitFor(async () => expect(await h.ask(status(id))).toMatchObject({ state: "done", bytes: 64 }));
-  expect(written).toHaveBeenCalledOnce();
+  expect(readdirSync(dir)).toEqual(["a.webp"]);
+});
+
+// A stale runtime file is the CLI's reading of bad_token, so a conversation agent needs every op, not only start.
+test("the conversation credential reads status and chunks too", async () => {
+  const h = harness();
+  const id = idOf(await h.ask(start({ token: conversation })));
+  h.renderer.finish({ ok: true, webp: webp(10), width: 1, height: 1 });
+  await vi.waitFor(async () => expect(await h.ask({ ...status(id), token: conversation })).toMatchObject({ state: "done", bytes: 10 }));
+  expect(await h.ask({ ...read(id, 0), token: conversation })).toMatchObject({ ok: true, offset: 0 });
+});
+
+test("every reply line stays under 64 KiB, a failure's long diagnostic included", async () => {
+  const diagnostic = "\u0001\"".repeat(40_000);
+  const h = harness({ busy: () => false, render: () => Promise.reject(new Error(diagnostic)) });
+  const line = async (value: unknown) => Buffer.byteLength(`${JSON.stringify(await h.ask(value))}\n`);
+  const id = idOf(await h.ask(start()));
+  expect(await line(status(id))).toBeLessThan(65_536);
+  const throwing = harness({ ready: () => { throw new Error(diagnostic); } });
+  const reply = await throwing.ask(start());
+  expect(reply).toMatchObject({ ok: false });
+  expect(JSON.stringify(reply)).not.toContain("\\u0001");
+  expect(Buffer.byteLength(`${JSON.stringify(reply)}\n`)).toBeLessThan(65_536);
+  const done = harness();
+  const big = idOf(await done.ask(start()));
+  done.renderer.finish({ ok: true, webp: webp(RENDER_CHUNK_BYTES * 2), width: 1, height: 1 });
+  await vi.waitFor(async () => expect(await done.ask(status(big))).toMatchObject({ state: "done" }));
+  expect(await (async () => Buffer.byteLength(`${JSON.stringify(await done.ask(read(big, 0)))}\n`))()).toBeLessThan(65_536);
 });
 
 test("the conversation credential and the full token both start a render", async () => {
