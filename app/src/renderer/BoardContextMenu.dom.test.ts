@@ -81,6 +81,10 @@ test("opens at the point with the items in groups, the board menu's surface and 
   expect(await frame.getByRole("menuitem").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label") ?? node.textContent))).toEqual(["Add to message", "Zoom to selection", "Play prototype", "Export as WebP…", "Export prototype…"]);
   expect(await frame.getByRole("separator").count()).toBe(2);
   expect(await frame.locator("[role=menuitem] svg").count()).toBe(5);
+  // As drawn: the compact 204px surface, 32px rows, and separators kept to the rows' 8px inset (`.board-menu`).
+  expect(await menu.evaluate(node => { const s = getComputedStyle(node); return [s.width, s.paddingTop, s.borderTopLeftRadius, s.backgroundColor]; })).toEqual(["204px", "2px", "16px", "rgb(255, 255, 255)"]);
+  expect(await frame.getByRole("menuitem").first().evaluate(node => getComputedStyle(node).height)).toBe("32px");
+  expect(await frame.getByRole("separator").first().evaluate(node => { const s = getComputedStyle(node); return [s.height, s.marginTop, s.marginRight, s.marginBottom, s.marginLeft]; })).toEqual(["1px", "4px", "8px", "4px", "8px"]);
 });
 
 test("an unavailable item keeps its place, reads its reason and does nothing when chosen", { timeout: 60_000 }, async () => {
