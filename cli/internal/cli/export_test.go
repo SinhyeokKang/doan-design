@@ -591,7 +591,7 @@ func TestExportExitCodesAndUsage(t *testing.T) {
 		}
 	}
 	usage := result(t, t.TempDir(), 0, "help")["usage"].(string)
-	if !strings.Contains(usage, "export <canvas path> [--frame <id> --prototype] -o <file> [--force]") {
+	if !strings.Contains(usage, "export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]") {
 		t.Fatal(usage)
 	}
 	if result(t, t.TempDir(), 0, "export", "--help")["usage"] == nil {

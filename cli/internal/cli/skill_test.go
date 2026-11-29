@@ -2,6 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -83,10 +86,27 @@ func TestSkillGuideActive(t *testing.T) {
 		{"`selection`", "ask the user"},
 		{"`project_not_open`", "follow `error.nextSteps`", "another checkout or worktree", "not the path in the message"},
 		{"frame", "`doan ls`", "script"},
-		{"3", "`app_not_running`", "`app_protocol_mismatch`", "`project_not_open`"},
 	} {
 		if !hasLine(parts...) {
 			t.Errorf("missing line with %q", parts)
+		}
+	}
+	// The exit code line gives these three exit 3, by name or by a glob such as `app_*`.
+	var exits string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "Exit codes:") {
+			exits = l
+		}
+	}
+	for _, code := range []string{"app_not_running", "app_protocol_mismatch", "project_not_open"} {
+		covered := false
+		for _, name := range skillExitLists(t, exits)[3] {
+			if ok, _ := path.Match(name, code); ok {
+				covered = true
+			}
+		}
+		if !covered {
+			t.Errorf("the exit 3 list does not name %s", code)
 		}
 	}
 }
@@ -233,12 +253,78 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 			exits = l
 		}
 	}
-	two, _, _ := strings.Cut(exits, "; 3 ")
-	for _, code := range []string{"export_refused", "export_too_large", "destination_exists"} {
-		if ExitCode(code) != 2 || !strings.Contains(two, "`"+code+"`") {
-			t.Errorf("exit 2 list misses %s", code)
+	listed := skillExitLists(t, exits)
+	codes := exitSwitchCodes(t)
+	// A listed name is a code or a glob; every switch code a glob matches has that exit, and a glob matches one at least.
+	for exit, names := range listed {
+		for _, name := range names {
+			matched := 0
+			for _, code := range codes {
+				if ok, _ := path.Match(name, code); ok {
+					matched++
+					if ExitCode(code) != exit {
+						t.Errorf("exit %d list has %s, but %s exits %d", exit, name, code, ExitCode(code))
+					}
+				}
+			}
+			if matched == 0 {
+				t.Errorf("exit %d list names %s, which ExitCode does not have", exit, name)
+			}
 		}
 	}
+	// The codes an agent meets from export are named by the list of their exit.
+	for _, code := range []string{"export_refused", "export_too_large", "destination_exists", "frame_not_found", "element_not_found", "canvas_not_found",
+		"target_not_found", "target_empty", "target_too_large", "render_failed", "result_expired", "busy", "app_not_running", "app_protocol_mismatch", "project_not_open"} {
+		covered := false
+		for _, name := range listed[ExitCode(code)] {
+			if ok, _ := path.Match(name, code); ok {
+				covered = true
+			}
+		}
+		if !covered {
+			t.Errorf("the exit %d list does not name %s", ExitCode(code), code)
+		}
+	}
+}
+
+// skillExitLists reads the backticked codes and globs after each exit number of the guide's exit code line.
+func skillExitLists(t *testing.T, line string) map[int][]string {
+	t.Helper()
+	lists := map[int][]string{}
+	parts := regexp.MustCompile(`(?:^|; )([0-9]) `).FindAllStringSubmatchIndex(line, -1)
+	for i, m := range parts {
+		end := len(line)
+		if i+1 < len(parts) {
+			end = parts[i+1][0]
+		}
+		exit := int(line[m[2]] - '0')
+		for _, code := range regexp.MustCompile("`([a-z_*]+)`").FindAllStringSubmatch(line[m[1]:end], -1) {
+			lists[exit] = append(lists[exit], code[1])
+		}
+	}
+	if len(lists[2]) == 0 || len(lists[3]) == 0 || len(lists[5]) == 0 {
+		t.Fatalf("exit code line not read: %q", line)
+	}
+	return lists
+}
+
+// exitSwitchCodes is every code ExitCode names, read from its source.
+func exitSwitchCodes(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile("envelope.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	body := source[strings.Index(source, "func ExitCode("):]
+	var codes []string
+	for _, m := range regexp.MustCompile(`"([a-z_]+)"`).FindAllStringSubmatch(body, -1) {
+		codes = append(codes, m[1])
+	}
+	if len(codes) < 40 {
+		t.Fatalf("read %d codes from ExitCode", len(codes))
+	}
+	return codes
 }
 
 // Subfolder canvases take work and open like any other; the guide says when an agent makes or uses a subfolder.
@@ -420,12 +506,14 @@ func TestSkillGuideExportCommand(t *testing.T) {
 		t.Fatalf("want one doan export line, got %d", len(command))
 	}
 	for _, required := range []string{
-		"- `doan export <canvas path> [--frame <id> --prototype] -o PATH --json`",
+		"- `doan export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o PATH --json`",
 		"only if asked",
 		"PATH theirs, not in `.doan/`",
 		"Say `external` needs internet, `links` break",
 		// The prototype file carries the whole canvas, notes included; the person must know before sending it.
 		"`--prototype`: holds the whole canvas, other frames and notes too; say so.",
+		// The image comes from the running app, which export never starts.
+		"`--webp` needs Doan open.",
 	} {
 		if !strings.Contains(command[0], required) {
 			t.Errorf("doan export guidance is missing: %s", required)
