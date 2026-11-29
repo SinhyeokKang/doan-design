@@ -172,9 +172,14 @@ function canvasInspection(post) {
   }
   function extend(x, y) {
     if (press?.state !== "drag") return;
+    // Where the board shows this canvas: beside or below a canvas smaller than the board there is no caret.
     if (area) {
-      x = Math.min(Math.max(x, area.x), area.x + area.width);
-      y = Math.min(Math.max(y, area.y), area.y + area.height);
+      const root = document.documentElement;
+      const left = Math.max(area.x, 0), top = Math.max(area.y, 0);
+      const right = Math.max(left, Math.min(area.x + area.width, (root.clientWidth || innerWidth) - 1));
+      const bottom = Math.max(top, Math.min(area.y + area.height, (root.clientHeight || innerHeight) - 1));
+      x = Math.min(Math.max(x, left), right);
+      y = Math.min(Math.max(y, top), bottom);
     }
     const caret = document.caretPositionFromPoint(x, y);
     if (!caret || !press.node.isConnected) return;
