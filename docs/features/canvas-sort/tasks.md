@@ -17,7 +17,7 @@
   - 이름순: #433의 숫자 접두사 이름(`000-010-signin` < `010-050a-members` < `020-010b-products-detail`), `2` < `10`, 대소문자 무시, 다른 이름의 접두사인 이름(`foo.html` < `foo-bar.html`, 폴더 `foo/`와 캔버스 `foo-bar.html`), 같은 이름의 폴더와 캔버스(`inputs/`가 `inputs.html`보다 먼저), 공백과 한글 이름, 시각이 없는 행도 이름 자리, 입력 순서를 섞어도 같은 결과, 파일 수정 시각이 바뀌어도 순서 그대로
   - 최근 수정순: canvas-folders의 기본 규칙 그대로(기존 테스트가 그대로 통과)
   - 상속: 그룹만 이름순 → 모든 폴더 이름순, 중간 폴더만 최근 수정순 → 그 아래만 최근 수정순, 부모와 같은 선택 → 저장값 지워짐, 바뀐 폴더 아래 저장값은 그대로
-  - ui-state: 모르는 값, 그룹 밖 경로, `.` 세그먼트와 빈 세그먼트를 버림, 사라진 폴더 정리, 저장값이 없으면 필드도 없음
+  - ui-state: 모르는 값, 그룹 밖 경로, `.` 세그먼트와 빈 세그먼트를 버림, 사라진 폴더 정리(모든 worktree에 없을 때만), 저장값이 없으면 필드도 없음
   - 읽기 전 선택(postmortem 2026-11-01, 2026-11-26): ui-state를 읽기 전에 고른(또는 지운) 정렬은 그 키만 사람의 값이 남고 나머지 키는 읽은 값(`mergeShellProjects`)
   - 프로젝트 묶음 재구성(`reconcileProjects`): 정렬이 남음, 합쳐지는 이전 프로젝트들의 값이 다르면 그 키는 지워짐
 - `npm --prefix app run typecheck`, `npm --prefix app run lint`가 통과한다.
@@ -25,7 +25,7 @@
 
 ## T3. 사이드바 UI
 
-- 그룹 머리와 폴더 행의 메뉴 버튼과 우클릭 메뉴, "Sort by" 항목, 저장 경로(`App.tsx`), `styles.css`.
+- 그룹 머리와 폴더 행의 메뉴 버튼, "Sort by" 항목, 저장 경로(`App.tsx`), `styles.css`.
 - 검증:
   - DOM 테스트: 메뉴 버튼의 접근성 이름(`<그룹 이름> menu`, `<폴더 이름> menu`), 적용 중 radio 항목의 checked, 빈 그룹 머리의 메뉴, 상태 슬롯 자리 차지와 슬롯 이름 유지, Tab·Enter·Space·Esc, 잠금 중 동작(포커스 순서에 남고 열리지 않음), 정렬을 바꾼 뒤 포커스가 고른 행의 메뉴 버튼에 있고 현재 캔버스와 열림 상태가 그대로이며 포커스된 행이 보이는 자리에 있음, 메뉴가 열린 동안 폴더가 사라지면 메뉴가 닫히고 포커스가 바로 앞 행으로 감, worktree를 바꾸거나 목록이 다시 읽혀도(`App.tsx`의 `selectedRoot` 갱신 두 곳) 정렬이 남음.
   - `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint`가 통과한다.
