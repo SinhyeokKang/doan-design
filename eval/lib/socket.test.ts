@@ -481,3 +481,42 @@ test("v10 checks access before rendering and consumes a single file-side target'
     } finally { await app.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("v10 reads a full WebP chunk, its remainder, and expires only after the last read", async () => {
+  const dir = mkdtempSync("/tmp/doan-chunks-");
+  try {
+    const renderImage = join(dir, "render.webp"), path = ".doan/canvases/login.html", cli = join(dir, "doan");
+    const image = Buffer.alloc(46_080 + 318, 0x5a);
+    readFileSync(join(import.meta.dirname, "fixtures/render.webp")).copy(image);
+    image.writeUInt32LE(image.length - 8, 4);
+    writeFileSync(renderImage, image);
+    writeFileSync(cli, `#!/bin/sh
+if [ "$1" = ls ]; then echo '{"result":{"canvases":[{"path":"${path}"}]}}'; else echo '{"error":{"code":"app_not_running"}}'; exit 3; fi
+`, { mode: 0o700 });
+    const app = await startFakeApp({ dir, root: dir, selection: null, cli, renderImage });
+    try {
+      const { socket, token } = JSON.parse(readFileSync(app.runtimePath, "utf8"));
+      const ask = (fields: Record<string, unknown>) => exchange(socket, JSON.stringify({ v: 10, token, ...fields }));
+      const { requestId } = await ask({ op: "start", root: dir, path, element: "login" });
+      const status = { op: "status", requestId };
+      assert.equal((await ask(status)).state, "pending");
+      assert.equal((await ask(status)).bytes, image.length);
+      for (const offset of [0, 46_080]) {
+        const reply = await ask({ op: "read", requestId, offset });
+        assert.equal(reply.offset, offset);
+        assert.deepEqual(Buffer.from(reply.data, "base64"), image.subarray(offset, offset + 46_080));
+      }
+      assert.equal((await ask(status)).error.code, "result_expired");
+
+      writeFileSync(cli, `#!/bin/sh
+if [ "$1" = ls ]; then echo '{"result":{"canvases":[{"path":"${path}"}]}}'; else echo 'preflight failed' >&2; exit 17; fi
+`);
+      await new Promise<void>((resolve, reject) => {
+        const client = connect(socket);
+        client.on("error", reject).on("end", resolve).resume();
+        client.end(JSON.stringify({ v: 10, token, op: "start", root: dir, path, element: "login" }) + "\n");
+      });
+      assert.match(readFileSync(app.errorLog, "utf8"), /exit 17.*preflight failed/);
+    } finally { await app.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

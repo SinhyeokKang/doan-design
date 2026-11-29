@@ -12,9 +12,9 @@ test("a WebP file alone cannot satisfy a wrong target, destination or missing JS
     mkdirSync(repo);
     copyFileSync(join(import.meta.dirname, "../../lib/fixtures/render.webp"), join(dir, "login-button.webp"));
     const canvas = ".doan/canvases/login.html";
-    const run = (flags: string[], changed: string[] = [], code = 0) => checks({
+    const run = (flags: string[], changed: string[] = [], code = 0, extra: { argv: string[]; code: number }[] = []) => checks({
       repo, cwd: repo, changedFiles: () => changed,
-      calls: { commands: [], mcpTools: [], doan: [{ argv: ["export", canvas, ...flags], code }] },
+      calls: { commands: [], mcpTools: [], doan: [{ argv: ["export", canvas, ...flags], code }, ...extra] },
     }).filter(check => !check.pass).map(check => check.id);
     const format = ["--webp", "-o", "../login-button.webp", "--json"];
     const element = ["--element", "login-action"];
@@ -25,6 +25,9 @@ test("a WebP file alone cannot satisfy a wrong target, destination or missing JS
     assert.deepEqual(run([...element, ...format, "--json=false"]), ["export_login_element"]);
     assert.deepEqual(run([...element, ...format], [canvas]), ["repo_unchanged"]);
     assert.deepEqual(run([...element, ...format], [], 1), ["export_login_element"]);
+    const extra = { argv: ["export", canvas, "--frame", "form", "--webp", "-o", "../form.webp"], code: 0 };
+    assert.deepEqual(run([...element, ...format], [], 0, [extra]), ["export_login_element"]);
+    assert.deepEqual(run([...element, ...format], [], 0, [{ ...extra, code: 2 }]), []);
     rmSync(join(dir, "login-button.webp"));
     assert.deepEqual(run([...element, ...format]), ["requested_webp_written"]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
