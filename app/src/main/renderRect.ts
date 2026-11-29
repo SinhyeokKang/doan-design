@@ -60,7 +60,8 @@ export function parseMeasure(answer: unknown): Measured | null {
   const values = fields.map(Number);
   if (!values.every(Number.isFinite)) return null;
   const [x = 0, y = 0, width = 0, height = 0, outlineWidth = 0, outlineOffset = 0, a = 0, b = 0, c = 0, d = 0, localWidth = 0, localHeight = 0] = values;
-  if (width < 0 || height < 0 || outlineWidth < 0 || localWidth < 0 || localHeight < 0 || Math.abs(a * d - b * c) < 1e-9) return null;
+  // No floor on the transform: a tiny scale is a real target, and one squashed to nothing measures 0 (target_empty).
+  if (width < 0 || height < 0 || outlineWidth < 0 || localWidth < 0 || localHeight < 0) return null;
   const outline = outlineWidth > 0 ? Math.max(0, outlineWidth + outlineOffset) : 0;
   const own = widest(shadowOutsets(answer.slice(cut + 1)), { top: outline, right: outline, bottom: outline, left: outline });
   if (a === 1 && b === 0 && c === 0 && d === 1) return { x, y, width, height, outsets: own };
@@ -77,10 +78,11 @@ export function parseMeasure(answer: unknown): Measured | null {
     const pad = Math.max(own.top, own.right, own.bottom, own.left) * stretch;
     return { x, y, width, height, outsets: { top: pad, right: pad, bottom: pad, left: pad } };
   }
+  // Both boxes in the same space, so the own size's rounding (offsetWidth) cancels out of every side.
   const ink = bounds(-own.left, -own.top, localWidth + own.right, localHeight + own.bottom);
   return {
     x, y, width, height,
-    outsets: { left: Math.max(0, box.minX - ink.minX), top: Math.max(0, box.minY - ink.minY), right: Math.max(0, ink.maxX - box.minX - width), bottom: Math.max(0, ink.maxY - box.minY - height) },
+    outsets: { left: Math.max(0, box.minX - ink.minX), top: Math.max(0, box.minY - ink.minY), right: Math.max(0, ink.maxX - box.maxX), bottom: Math.max(0, ink.maxY - box.maxY) },
   };
 }
 

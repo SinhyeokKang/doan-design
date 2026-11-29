@@ -77,7 +77,8 @@ export const WAIT_FRAMES = `(async () => { try { ${TWO_FRAMES} return "painted";
 // Hiding must beat the canvas's own rules: inline !important beats every stylesheet, opacity hides a non-ancestor's
 // pseudo-elements and children too, and the pseudo-elements of ancestors take a rule whose :is() carries ID specificity.
 // SVG resources never draw by themselves, and what a <use> in the target copies is drawn by that copy, so neither is
-// touched; an original a <use> copies still hides through its hidden ancestors.
+// touched; an original a <use> copies that draws by itself moves into a new <defs> where it is, so it keeps its id for the
+// copy and draws nothing.
 export function prepareScript(target: RenderTarget): string {
   const want = "anchor" in target ? { anchor: target.anchor } : "frame" in target ? { frame: target.frame } : { element: target.element };
   const outside = ":is(#doan-render-outside,[data-doan-render-outside])".repeat(8);
@@ -99,6 +100,12 @@ export function prepareScript(target: RenderTarget): string {
   const resources = new Set(["defs", "symbol", "clipPath", "mask", "pattern", "marker", "linearGradient", "radialGradient", "filter"]);
   const resource = (el) => { for (let node = el; node !== null; node = node.parentElement) if (node.namespaceURI === SVG && resources.has(node.localName)) return true; return false; };
   const copied = new Set();
+  const keep = (source) => {
+    if (resource(source) || source.contains(target) || !source.parentNode) return;
+    const defs = document.createElementNS(SVG, "defs");
+    source.parentNode.insertBefore(defs, source);
+    defs.append(source);
+  };
   const follow = (root) => {
     const uses = Array.from(root.querySelectorAll("use"));
     if (root.localName === "use") uses.push(root);
@@ -106,6 +113,7 @@ export function prepareScript(target: RenderTarget): string {
       const href = use.getAttribute("href") || use.getAttributeNS("http://www.w3.org/1999/xlink", "href") || "";
       const source = href.startsWith("#") ? document.getElementById(href.slice(1)) : null;
       if (source === null || copied.has(source)) continue;
+      keep(source);
       copied.add(source);
       for (const el of source.querySelectorAll("*")) copied.add(el);
       follow(source);
