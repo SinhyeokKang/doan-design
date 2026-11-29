@@ -478,3 +478,84 @@ describe("held agent rows ahead of a person's row", () => {
     expect(h.texts(id)).toEqual(["hello", "mine", "from another canvas"]);
   });
 });
+
+// Third review: a person's message and its settings stay right around rows that wait for a new process.
+describe("rows around a waiting row", () => {
+  const agentOrigin = { kind: "handoff" as const, conversationId: "other", via: "send" as const, chain: ["other"] };
+  it("a send refused by the queue's limit changes no queued row's settings", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    opened(h);
+    h.service.queueBehind(id, { text: "plan it", anchors: [] }, { permissionMode: "plan" }, { fresh: true });
+    vi.spyOn(h.drafts, "add").mockImplementationOnce(() => { throw new Error("queue_limit"); });
+    expect(() => h.service.queueBehind(id, { text: "full access", anchors: [] }, { permissionMode: "bypass" }, { fresh: true })).toThrow("queue_limit");
+    expect(h.store.list().find(m => m.conversationId === id)?.permissionMode).toBe("plan");
+    expect(h.rows(id)).toEqual(["plan it"]);
+  });
+  it("judges a row queued while only background work runs as a send: one with files waits for a new process, and its Send now stops the work", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h); Object.assign(runner, { steer: vi.fn(async () => {}) });
+    h.service.queueBehind(id, { text: "plan it", anchors: [] }, { permissionMode: "plan" }, { fresh: true });
+    const { itemId } = h.service.queue(id, { text: "with a file", anchors: [], attachments: [record] });
+    h.runs[0]!.input.reportTurn!(["t1"]);
+    const now = h.service.sendNow(id, itemId).catch(failure);
+    await tick();
+    expect(runner.stop).toHaveBeenCalled();
+    expect(runner.steer).not.toHaveBeenCalled();
+    h.runs[0]!.exited(); await now; await settle();
+    expect(h.rows(id)).toEqual([]);
+    expect(h.open).toHaveBeenCalledTimes(2);
+  });
+  it("keeps Send now a steer for a row queued while a report turn already runs", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h); Object.assign(runner, { steer: vi.fn(async () => {}) });
+    h.runs[0]!.input.reportTurn!(["t1"]);
+    const { itemId } = h.service.queue(id, { text: "also this", anchors: [] });
+    void h.service.sendNow(id, itemId).catch(() => {});
+    await tick();
+    expect(runner.steer).toHaveBeenCalled();
+    expect(runner.stop).not.toHaveBeenCalled();
+  });
+  it("sends the rows behind a removed waiting row into the process when they fit it", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = opened(h);
+    const { itemId } = h.service.queueBehind(id, { text: "with a file", anchors: [], attachments: [record] }, {}, { fresh: true });
+    h.service.queue(id, { text: "plain", anchors: [] });
+    h.service.removeQueued(id, itemId); await settle();
+    expect(h.texts(id)).toEqual(["hello", "plain"]);
+    expect(runner.send).toHaveBeenCalledTimes(2);
+  });
+  it("keeps the conversation working while a row behind a removed one still waits, and sends it once the line's Stop ends the process", async () => {
+    const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
+    h.runs[0]!.emit({ type: "turn.done" }); h.runs[0]!.input.backgroundChanged!(true, turn);
+    const runner = opened(h);
+    const { itemId } = h.service.queueBehind(id, { text: "first file", anchors: [], attachments: [record] }, {}, { fresh: true });
+    h.service.queue(id, { text: "second file", anchors: [], attachments: [record] });
+    h.service.removeQueued(id, itemId); await settle();
+    expect(h.summary(id).working).toBe(true);
+    expect(await h.service.send(id, "later", []).then(() => "sent", failure)).toMatchObject({ message: "deferred" });
+    await h.service.interrupt(id, turn);
+    expect(runner.stop).toHaveBeenCalled();
+    h.runs[0]!.exited(); await settle();
+    expect(h.texts(id)).toEqual(["hello", "second file"]);
+  });
+  it("lets a person's row past a held agent row start the person's turn before a later agent row, then sends the agent rows in arrival order", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    opened(h);
+    h.drafts.add(id, { itemId: "agent-a", text: "agent A", anchors: [], attachments: [], origin: agentOrigin });
+    h.runs[0]!.input.reportTurn!(["t1"]);
+    h.drafts.add(id, { itemId: "agent-b", text: "agent B", anchors: [], attachments: [], origin: agentOrigin });
+    (h.service as unknown as { armedAgents: Map<string, string> }).armedAgents.set("agent-b", id);
+    h.service.queue(id, { text: "mine", anchors: [] });
+    h.runs[0]!.emit({ type: "turn.done" }); await settle();
+    expect(h.texts(id)).toEqual(["hello", "mine"]);
+    expect(h.rows(id)).toEqual(["agent A", "agent B"]);
+    h.runs[0]!.emit({ type: "turn.done" }); await settle();
+    h.runs[0]!.emit({ type: "turn.done" }); await settle();
+    expect(h.texts(id)).toEqual(["hello", "mine", "agent A", "agent B"]);
+  });
+});
