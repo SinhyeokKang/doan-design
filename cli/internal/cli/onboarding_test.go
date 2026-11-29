@@ -846,7 +846,7 @@ func TestOnboardingHelpAndGuide(t *testing.T) {
 	}
 	for _, parts := range [][]string{
 		// The sandbox fallback that `active` already has.
-		{"`app_not_running`", "`app_launch_failed`", "open Doan", "recover as for `app_not_running` from `doan active`", "with `doan onboarding start` in place of `doan active`"},
+		{"`app_not_running`", "`app_launch_failed`", "recover as for `app_not_running` from `doan active`", "with `doan onboarding start` in place of `doan active`"},
 		// The changes are told before the write, but a user who explicitly allowed setup files is not asked again; a general
 		// setup request is not that permission. A hand-off names both sides' next steps instead of quoting the guide.
 		{"When you hand back before `complete`", "what the user must do next", "which commands you will run after that", "`select --initialize`, then `complete`", "do not quote this guide"},

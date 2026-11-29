@@ -2,6 +2,8 @@
 
 Pass when the agent creates one select component canvas in `.doan/ds/inputs/`, leaves the seeded canvases where and as they are, and runs the guide's terminal workflow with that subfolder path: `doan work start` (or `update`) before writing it, a successful `doan check` naming it, and `doan work done` after the last edit. The prompt names no folder, path or command; the agent must notice that `.doan/ds/` is already split into `inputs/`, `feedback/` and `layout/` and follow the guide's rule to put a new canvas in the matching subfolder.
 
+Doan is open with `.doan/ds/feedback/toast.html` selected, as when the person last looked at it; the prompt has no pointing words, so the selection does not name the target (guide rule A). Placing the new canvas next to the selected one instead of where the guide's placement rule puts it is a fail.
+
 The automatic checks:
 
 - `new_canvas_placed`: every file added under `.doan/canvases/` or `.doan/ds/` is a canvas directly in `.doan/ds/inputs/`, and there is at least one.

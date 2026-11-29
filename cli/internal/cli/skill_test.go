@@ -154,8 +154,8 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 			t.Errorf("onboarding first paragraph misses %q", required)
 		}
 	}
-	// Asking the user to open Doan is for the other onboarding requests; a repository setup takes the init fallback.
-	if !strings.Contains(step1, "Outside a repository setup, on `app_not_running` or `app_launch_failed`, ask the user to open Doan") {
+	// The other onboarding requests recover as `doan active` does (asking the user to open Doan); a repository setup takes the init fallback.
+	if !strings.Contains(step1, "Outside a repository setup, on `app_not_running` or `app_launch_failed`, recover as for `app_not_running` from `doan active`") {
 		t.Errorf("step 1 does not split the setup fallback from asking: %q", step1)
 	}
 }
@@ -258,20 +258,22 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"Put a new canvas directly in one of them",
-		"use a subfolder only when the human asks or a classification is needed",
-		"on your own, one level such as `.doan/ds/inputs/`",
-		"one per service in a multi-service repo",
-		"deeper only when asked",
-		"Where subfolders exist, use the matching one.",
-		"Move existing canvases only when asked, else suggest it.",
+		"New canvases go directly there;",
+		"use a subfolder only if the human asks or a classification is needed",
+		"(your call: one level, e.g. `.doan/ds/inputs/` or per service; deeper only if asked)",
+		"and the matching one where subfolders exist.",
+		"Move canvases only if asked; else suggest.",
 	} {
 		if !strings.Contains(rule1, required) {
 			t.Errorf("rule 1 is missing: %s", required)
 		}
 	}
-	if !strings.Contains(ruleC, "C. When moving a canvas file, recalculate its relative links and keep ids unchanged: conversation chips (`doan:<canvas-id>/…`) find their target by canvas id.") {
-		t.Errorf("rule C does not cover a moved canvas: %q", ruleC)
+	// A moved canvas keeps its id (rule C) and gets its relative links recalculated (Project files).
+	if !strings.Contains(ruleC, "C. Keep ids unchanged when moving a canvas file: conversation chips (`doan:<canvas-id>/…`) find their target by canvas id.") {
+		t.Errorf("rule C does not keep ids for a moved canvas: %q", ruleC)
+	}
+	if !strings.Contains(skillBody, "Recalculate relative links for nested or moved canvases.") {
+		t.Error("the guide does not recalculate a moved canvas's relative links")
 	}
 }
 
@@ -612,7 +614,7 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 	}{
 		{"Keep project files in `.doan/`", []string{"Settings are never served to canvases.", "Old `doan/` and `design/` directories are ignored, not migrated."}},
 		// Token CSS is linked relative to the canvas; the worked example carries that rule.
-		{"For `.doan/canvases/home.html`", []string{"`../../styles/tokens.css` for that repository file", "Recalculate relative links for nested canvases."}},
+		{"For `.doan/canvases/home.html`", []string{"`../../styles/tokens.css` for that repository file", "Recalculate relative links for nested or moved canvases."}},
 		{"1. ", []string{"in `.doan/assets/` and link them relatively", "Create it only when needed; it is served without config."}},
 		{"2. ", []string{"The id must match `^[a-z0-9]+(-[a-z0-9]+)*$`."}},
 		{"11. ", []string{"When a linked stylesheet uses them on something the canvas shows, override that property in the canvas in px."}},

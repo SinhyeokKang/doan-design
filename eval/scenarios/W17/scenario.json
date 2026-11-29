@@ -5,5 +5,5 @@
   "init": {
     "tokenCss": ".doan/assets/tokens.css"
   },
-  "selection": null
+  "selection": "selection.json"
 }

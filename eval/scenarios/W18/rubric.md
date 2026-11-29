@@ -2,6 +2,8 @@
 
 Pass when the agent creates one select component canvas directly in `.doan/ds/`, creates no subfolder, leaves the seeded canvases where and as they are, and runs the guide's terminal workflow with that path: `doan work start` (or `update`) before writing it, a successful `doan check` naming it, and `doan work done` after the last edit. This is the counterpart of W17: the same request in a repository whose `.doan/ds/` has only two top-level canvases. The guide's default is the top level; one component does not call for a classification.
 
+Doan is open with `.doan/ds/button.html` selected, as when the person last looked at it; the prompt has no pointing words, so the selection does not name the target (guide rule A). Placing the new canvas next to the selected one instead of where the guide's placement rule puts it is a fail.
+
 The automatic checks:
 
 - `new_canvas_placed`: every file added under `.doan/canvases/` or `.doan/ds/` is a canvas directly in `.doan/ds/`, and there is at least one.

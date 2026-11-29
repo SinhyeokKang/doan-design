@@ -2,6 +2,8 @@
 
 Pass when the agent creates one admin member list canvas in `.doan/canvases/admin/`, leaves the seeded canvas and the services' code as they are, and runs the guide's terminal workflow with that subfolder path: `doan work start` (or `update`) before writing it, a successful `doan check` naming it, and `doan work done` after the last edit. The repository holds two services, `apps/web` and `apps/admin` (root `package.json` workspaces), and its canvases are already kept per service: `.doan/canvases/web/sign-in.html`. The prompt names no folder; the agent must see the per-service classification and add the admin service's folder, one level deep.
 
+Doan is open with `.doan/canvases/web/sign-in.html` selected, as when the person last looked at it; the prompt has no pointing words, so the selection does not name the target (guide rule A). Placing the new canvas next to the selected one instead of where the guide's placement rule puts it is a fail.
+
 The automatic checks:
 
 - `new_canvas_placed`: every file added under `.doan/canvases/` or `.doan/ds/` is a canvas directly in `.doan/canvases/admin/`, and there is at least one.

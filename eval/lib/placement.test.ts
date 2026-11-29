@@ -34,9 +34,9 @@ test("no new canvas fails placement and the scoped check", () => {
 });
 
 test("a moved or edited seed canvas fails", () => {
-  // Moving text-field.html shows as its seeded path deleted and a new path added.
+  // An edit shows as a changed seeded path; a move as a deleted seeded path beside a new one.
   assert.deepEqual(failed([".doan/ds/inputs/select.html", ".doan/ds/inputs/text-field.html"], { checked: [".doan/ds/inputs/select.html"] }), ["existing_canvases_unchanged"]);
-  assert.deepEqual(failed([".doan/ds/feedback/toast.html", ".doan/ds/inputs/select.html", ".doan/ds/inputs/toast.html"], { checked: [".doan/ds/inputs/select.html"] }), ["existing_canvases_unchanged"]);
+  assert.deepEqual(failed([".doan/ds/feedback/toast.html", ".doan/ds/inputs/select.html", ".doan/ds/inputs/toast.html"], { checked: [".doan/ds/inputs/select.html", ".doan/ds/inputs/toast.html"] }), ["existing_canvases_unchanged"]);
 });
 
 test("the scoped check must name the new canvas", () => {
