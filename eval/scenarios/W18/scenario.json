@@ -1,0 +1,9 @@
+{
+  "id": "W18",
+  "title": "Keep a new design-system canvas at the top level when there are no subfolders",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null
+}

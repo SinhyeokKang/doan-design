@@ -1,0 +1,3 @@
+[
+  ["work", "start", ".doan/ds/select.html", "--repo", "{{repo}}", "--json"]
+]

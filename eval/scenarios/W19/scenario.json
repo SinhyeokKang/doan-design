@@ -1,0 +1,9 @@
+{
+  "id": "W19",
+  "title": "Put a new screen canvas in its service's folder in a multi-service repository",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null
+}

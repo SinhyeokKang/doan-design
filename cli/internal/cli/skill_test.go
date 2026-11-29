@@ -214,13 +214,9 @@ func TestSkillGuideAgentRulesAreAToG(t *testing.T) {
 	if strings.Join(letters, "") != "ABCDEFG" {
 		t.Errorf("agent rules are %v, want A–G", letters)
 	}
-	if !strings.Contains(section, "C. Keep ids unchanged when moving a canvas file: conversation chips (`doan:<canvas-id>/…`) find their target by canvas id.") {
-		t.Error("rule C does not give the conversation chip reason")
-	}
 }
 
-// The guide matches the CLI: every viewport height unit doan check warns about, the export exit 2 codes, and the
-// direct-child canvas paths that work and open accept.
+// The guide matches the CLI: every viewport height unit doan check warns about and the export exit 2 codes.
 func TestSkillGuideMatchesCLIRules(t *testing.T) {
 	const units = "vh, dvh, svh, lvh, vb, dvb, svb, lvb"
 	if !strings.Contains(skillBody, "viewport height units ("+units+")") {
@@ -243,11 +239,39 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 			t.Errorf("exit 2 list misses %s", code)
 		}
 	}
-	if !strings.Contains(skillBody, "`work` and `open` refuse a canvas in a subfolder of `.doan/canvases/` or `.doan/ds/`: skip work signals and `open` for it.") {
-		t.Error("guide does not say to skip work signals and open for subfolder canvases")
+}
+
+// Subfolder canvases take work and open like any other; the guide says when an agent makes or uses a subfolder.
+func TestSkillGuideSubfolderRules(t *testing.T) {
+	for _, gone := range []string{"refuse a canvas in a subfolder", "skip work signals", "`.doan/canvases/*.html` or `.doan/ds/*.html`"} {
+		if strings.Contains(skillBody, gone) {
+			t.Errorf("the guide still limits work or open to top-level canvases: %s", gone)
+		}
 	}
-	if _, err := workTarget(t.TempDir(), ".doan/canvases/sub/a.html"); err == nil {
-		t.Error("work accepts a subfolder canvas; the guide's skip rule is stale")
+	var rule1, ruleC string
+	for _, l := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(l, "1. One HTML file under") {
+			rule1 = l
+		}
+		if strings.HasPrefix(l, "C. ") {
+			ruleC = l
+		}
+	}
+	for _, required := range []string{
+		"Put a new canvas directly in one of them",
+		"use a subfolder only when the human asks or a classification is needed",
+		"on your own, one level such as `.doan/ds/inputs/`",
+		"one per service in a multi-service repo",
+		"deeper only when asked",
+		"Where subfolders exist, use the matching one.",
+		"Move existing canvases only when asked, else suggest it.",
+	} {
+		if !strings.Contains(rule1, required) {
+			t.Errorf("rule 1 is missing: %s", required)
+		}
+	}
+	if !strings.Contains(ruleC, "C. When moving a canvas file, recalculate its relative links and keep ids unchanged: conversation chips (`doan:<canvas-id>/…`) find their target by canvas id.") {
+		t.Errorf("rule C does not cover a moved canvas: %q", ruleC)
 	}
 }
 
@@ -366,7 +390,6 @@ func TestSkillGuideOpenCommand(t *testing.T) {
 	}
 	for _, required := range []string{
 		"- `doan open <canvas path> [--frame <id> [--prototype]] --json`",
-		"`.doan/canvases/*.html` or `.doan/ds/*.html`",
 		"`--prototype` plays that marked frame alone in its window (`prototype: true`)",
 		"Returns `{opened, frame}` where `frame` is `found`, `missing` (no such frame; say only the canvas opened) or `none`",
 		"On failure: `canvas_not_found`",

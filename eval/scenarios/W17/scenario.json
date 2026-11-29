@@ -1,0 +1,9 @@
+{
+  "id": "W17",
+  "title": "Put a new design-system canvas in the matching subfolder",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null
+}
