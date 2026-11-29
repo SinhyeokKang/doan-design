@@ -1335,8 +1335,10 @@ export function canvasScript(lib: CanvasLib): void {
     if (textArea !== null) {
       const root = document.documentElement;
       const left = Math.max(textArea.x, 0), top = Math.max(textArea.y, 0);
-      const right = Math.max(left, Math.min(textArea.x + textArea.width, (root.clientWidth || innerWidth) - 1));
-      const bottom = Math.max(top, Math.min(textArea.y + textArea.height, (root.clientHeight || innerHeight) - 1));
+      const right = Math.min(textArea.x + textArea.width, (root.clientWidth || innerWidth) - 1);
+      const bottom = Math.min(textArea.y + textArea.height, (root.clientHeight || innerHeight) - 1);
+      // A board panned off the canvas shows none of it: the end stays.
+      if (right < left || bottom < top) return;
       x = Math.min(Math.max(x, left), right);
       y = Math.min(Math.max(y, top), bottom);
     }

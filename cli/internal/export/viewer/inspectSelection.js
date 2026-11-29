@@ -176,8 +176,10 @@ function canvasInspection(post) {
     if (area) {
       const root = document.documentElement;
       const left = Math.max(area.x, 0), top = Math.max(area.y, 0);
-      const right = Math.max(left, Math.min(area.x + area.width, (root.clientWidth || innerWidth) - 1));
-      const bottom = Math.max(top, Math.min(area.y + area.height, (root.clientHeight || innerHeight) - 1));
+      const right = Math.min(area.x + area.width, (root.clientWidth || innerWidth) - 1);
+      const bottom = Math.min(area.y + area.height, (root.clientHeight || innerHeight) - 1);
+      // A board panned off the canvas shows none of it: the end stays.
+      if (right < left || bottom < top) return;
       x = Math.min(Math.max(x, left), right);
       y = Math.min(Math.max(y, top), bottom);
     }
