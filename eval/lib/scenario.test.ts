@@ -114,15 +114,23 @@ test("app starts the fake app with nothing selected and accepts only a boolean",
 
 // The handoff canvas grammar is app-socket v5's path pattern; the handoff scenarios' checks count new canvases with it.
 test("the handoff canvas pattern is app-socket v5's path pattern and takes subfolder canvases", async () => {
-  const { readFileSync } = await import("node:fs");
+  const { readdirSync, readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { HANDOFF_CANVAS } = await import("./scenario.ts");
   const schema = JSON.parse(readFileSync(join(import.meta.dirname, "../../schema/app-socket.v5.schema.json"), "utf8")) as { $defs: { request: { properties: { path: { pattern: string } } } } };
   assert.equal(HANDOFF_CANVAS.source, new RegExp(schema.$defs.request.properties.path.pattern).source);
   const value = { id: "R10", title: "t", focus: "write", init: null, selection: null };
-  assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas: ".doan/canvases/admin/account.html" } }, "R10").handoff, { canvas: ".doan/canvases/admin/account.html" });
-  for (const canvas of [".doan/ds/account.html", ".doan/canvases/.hidden/account.html", ".doan/canvases//account.html"])
-    assert.throws(() => parseScenarioJson({ ...value, handoff: { canvas } }, "R10"), /handoff must be/, canvas);
+  // Every shared v5 path fixture: valid paths are accepted, path-* invalid ones refused, as the v3 filter test does.
+  const fixtures = join(import.meta.dirname, "../../schema/fixtures/app-socket-v5/request");
+  let seen = 0;
+  for (const kind of ["valid", "invalid"] as const) for (const name of readdirSync(join(fixtures, kind))) {
+    const canvas: unknown = Reflect.get(JSON.parse(readFileSync(join(fixtures, kind, name), "utf8")) as object, "path");
+    if (typeof canvas !== "string" || (kind === "invalid" && !name.startsWith("path-"))) continue;
+    if (kind === "valid") assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas } }, "R10").handoff, { canvas }, name);
+    else assert.throws(() => parseScenarioJson({ ...value, handoff: { canvas } }, "R10"), /handoff must be/, name);
+    seen++;
+  }
+  assert.ok(seen > 5);
   for (const id of ["R10", "R12", "R13"])
     assert.match(readFileSync(join(import.meta.dirname, "../scenarios", id, "checks.ts"), "utf8"), /import \{[^}]*HANDOFF_CANVAS[^}]*\} from "\.\.\/\.\.\/lib\/scenario\.ts"/, id);
 });
