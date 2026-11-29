@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -178,7 +180,12 @@ type renderAnswer struct {
 func renderFailure(code, message string) *Error {
 	again := "then run the same `doan export` again"
 	steps := map[string][]string{
-		"app_not_running":       unreachableSteps("`doan export`"),
+		// Doan's Codex rule does not allow `doan export`, so unlike unreachableSteps no session restart helps.
+		"app_not_running": {
+			"Ask the user to open Doan, then run `doan export` again",
+			"If Doan is open, a sandbox may block this shell from its socket: get approval to run `doan export` outside the sandbox in the current permission mode, or ask the user to run the same command in their terminal",
+			"If it still fails with Doan open, ask the user to open Doan from Applications and check Settings… > About",
+		},
 		"app_protocol_mismatch": {"Ask the user to update Doan and the doan CLI to matching versions"},
 		"project_not_open":      notOpenSteps(", then to ask again"),
 		"busy":                  {"Wait a few seconds, " + again + "; if it stays busy, tell the user what Doan is waiting for (see the message)"},
@@ -186,7 +193,7 @@ func renderFailure(code, message string) *Error {
 		"target_not_found":      {"The id is in the file but not in the canvas Doan loaded: a script may remove or replace it. Tell the user; export a target the file draws as written"},
 		"target_empty":          {"Tell the user the target has no width or height when the canvas loads (hidden or empty); export a visible frame or element"},
 		"target_too_large":      {"Tell the user each side of the target must be " + renderSideLimit + " or less; export a smaller frame or element inside it"},
-		"render_failed":         {"Run `doan check --json` and fix errors, " + again + " once; if it fails again, tell the user Doan could not render the canvas (see the message)"},
+		"render_failed":         {"Run `doan check` on the requested canvas. Report any errors and ask before editing. Retry the export once. If it still fails, report Doan's message"},
 		"result_expired":        {"Doan dropped the image before it was read, for example after a restart; " + again},
 	}[code]
 	return &Error{Code: code, Message: message, NextSteps: steps}
@@ -217,10 +224,14 @@ func renderReply(line []byte, op string, offset int64, target renderTarget, secr
 	if !withoutSecrets(obj, secrets) {
 		return renderAnswer{}, internal(errors.New("Doan sent a response that names its runtime token or file"))
 	}
-	if obj["ok"] == false {
-		return renderAnswer{}, renderRefusal(obj["error"].(map[string]any), target)
-	}
 	mismatch := internal(fmt.Errorf("Doan sent a reply that does not answer a %s request", op))
+	if obj["ok"] == false {
+		reply := obj["error"].(map[string]any)
+		if !renderOpCodes[op][reply["code"].(string)] {
+			return renderAnswer{}, mismatch
+		}
+		return renderAnswer{}, renderRefusal(reply, target)
+	}
 	switch op {
 	case "start":
 		if id, ok := obj["requestId"].(string); ok {
@@ -231,9 +242,9 @@ func renderReply(line []byte, op string, offset int64, target renderTarget, secr
 		case "pending":
 			return renderAnswer{}, nil
 		case "done":
-			total, err := obj["bytes"].(json.Number).Int64()
-			if err != nil {
-				return renderAnswer{}, internal(errors.New("Doan sent a size that is not a whole number"))
+			total, ok := jsonInt(obj["bytes"].(json.Number))
+			if !ok {
+				return renderAnswer{}, internal(errors.New("Doan sent a size that is not a whole number in range"))
 			}
 			return renderAnswer{done: true, bytes: total}, nil
 		}
@@ -242,7 +253,7 @@ func renderReply(line []byte, op string, offset int64, target renderTarget, secr
 		if !ok {
 			return renderAnswer{}, mismatch
 		}
-		if at, err := obj["offset"].(json.Number).Int64(); err != nil || at != offset {
+		if at, ok := jsonInt(obj["offset"].(json.Number)); !ok || at != offset {
 			return renderAnswer{}, internal(errors.New("Doan sent a chunk at another offset"))
 		}
 		decoded, err := base64.StdEncoding.DecodeString(data)
@@ -252,6 +263,49 @@ func renderReply(line []byte, op string, offset int64, target renderTarget, secr
 		return renderAnswer{data: decoded}, nil
 	}
 	return renderAnswer{}, mismatch
+}
+
+// renderOpCodes are the refusals each op can get (app-socket.v10's errorCode comment); any op can get bad_request and bad_token.
+var renderOpCodes = map[string]map[string]bool{
+	"start":  {"bad_request": true, "bad_token": true, "project_not_open": true, "busy": true, "canvas_not_found": true},
+	"status": {"bad_request": true, "bad_token": true, "target_not_found": true, "target_empty": true, "target_too_large": true, "render_failed": true, "result_expired": true},
+	"read":   {"bad_request": true, "bad_token": true, "result_expired": true},
+}
+
+var jsonNumberParts = regexp.MustCompile(`^(-?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$`)
+
+// jsonInt reads a JSON number the schema takes as an integer (40, 40.0, 4e1, 400E-1) exactly, without going
+// through float64; a fraction or a value outside int64 is not one.
+func jsonInt(n json.Number) (int64, bool) {
+	m := jsonNumberParts.FindStringSubmatch(string(n))
+	if m == nil {
+		return 0, false
+	}
+	digits := strings.TrimLeft(m[2]+m[3], "0")
+	if digits == "" {
+		return 0, true
+	}
+	exp := 0
+	if m[4] != "" {
+		e, err := strconv.Atoi(m[4])
+		if err != nil {
+			return 0, false
+		}
+		exp = e
+	}
+	exp -= len(m[3])
+	for exp < 0 {
+		if !strings.HasSuffix(digits, "0") {
+			return 0, false
+		}
+		digits = digits[:len(digits)-1]
+		exp++
+	}
+	if len(digits)+exp > 19 {
+		return 0, false
+	}
+	v, err := strconv.ParseInt(m[1]+digits+strings.Repeat("0", exp), 10, 64)
+	return v, err == nil
 }
 
 func renderRefusal(reply map[string]any, target renderTarget) *Error {
@@ -288,22 +342,34 @@ func renderRefusal(reply map[string]any, target renderTarget) *Error {
 	}
 }
 
-// awaitRender asks status until the result is done, a refusal comes, or renderWait passes; a silent pending never
-// holds the command longer.
-func awaitRender(now func() time.Time, sleep func(time.Duration), status func() (renderAnswer, *Error)) (int64, *Error) {
-	deadline := now().Add(renderWait)
+// awaitRender asks status until the result is done, a refusal comes, or renderWait passes. renderWait is a deadline:
+// each sleep and each exchange's deadline is cut to the time left, so a silent or slow app never holds the command longer.
+func awaitRender(now func() time.Time, sleep func(time.Duration), status func(deadline time.Time) (renderAnswer, *Error)) (int64, *Error) {
+	end := now().Add(renderWait)
+	late := func() *Error {
+		return renderFailure("render_failed", fmt.Sprintf("Doan did not finish the image within %d seconds", int(renderWait/time.Second)))
+	}
 	for {
-		answer, failure := status()
+		deadline := now().Add(activeTimeout)
+		if deadline.After(end) {
+			deadline = end
+		}
+		answer, failure := status(deadline)
 		if failure != nil {
+			// An exchange cut short by the wait's end is the wait running out, not the app going away.
+			if failure.Code == "app_not_running" && !now().Before(end) {
+				return 0, late()
+			}
 			return 0, failure
 		}
 		if answer.done {
 			return answer.bytes, nil
 		}
-		if !now().Before(deadline) {
-			return 0, renderFailure("render_failed", fmt.Sprintf("Doan did not finish the image within %d seconds", int(renderWait/time.Second)))
+		left := end.Sub(now())
+		if left <= 0 {
+			return 0, late()
 		}
-		sleep(renderPoll)
+		sleep(min(renderPoll, left))
 	}
 }
 
@@ -335,25 +401,29 @@ func renderWebP(ctx Context, target renderTarget) ([]byte, *Error) {
 	if failure != nil {
 		return nil, failure
 	}
-	ask := func(request map[string]any, op string, offset int64) (renderAnswer, *Error) {
-		line, token, failure, _ := exchange(ctx, request, ctx.Now().Add(activeTimeout), renderFailure)
+	ask := func(request map[string]any, op string, offset int64, deadline time.Time) (renderAnswer, *Error) {
+		line, token, failure, _ := exchange(ctx, request, deadline, renderFailure)
 		if failure != nil {
+			// A read that times out or ends early comes back with the shared steps; export has its own.
+			if failure.Code == "app_not_running" {
+				failure = renderFailure(failure.Code, failure.Message)
+			}
 			return renderAnswer{}, failure
 		}
 		return renderReply(line, op, offset, target, []string{token, ctx.RuntimePath})
 	}
-	started, failure := ask(start, "start", 0)
+	started, failure := ask(start, "start", 0, ctx.Now().Add(activeTimeout))
 	if failure != nil {
 		return nil, failure
 	}
 	id := started.requestID
-	total, failure := awaitRender(ctx.Now, ctx.Sleep, func() (renderAnswer, *Error) {
-		return ask(map[string]any{"v": 10, "op": "status", "requestId": id}, "status", 0)
+	total, failure := awaitRender(ctx.Now, ctx.Sleep, func(deadline time.Time) (renderAnswer, *Error) {
+		return ask(map[string]any{"v": 10, "op": "status", "requestId": id}, "status", 0, deadline)
 	})
 	if failure != nil {
 		return nil, failure
 	}
 	return collectRender(total, func(offset int64) (renderAnswer, *Error) {
-		return ask(map[string]any{"v": 10, "op": "read", "requestId": id, "offset": offset}, "read", offset)
+		return ask(map[string]any{"v": 10, "op": "read", "requestId": id, "offset": offset}, "read", offset, ctx.Now().Add(activeTimeout))
 	})
 }

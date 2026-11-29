@@ -71,7 +71,8 @@ function readDoanArgs(words: string[]): { args: DoanArgs; ambiguous: boolean } |
     const word = words[i]!;
     if (word === "--") { positionals.push(...words.slice(i + 1)); break; }
     if (!word.startsWith("-") || word === "-") { positionals.push(word); continue; }
-    const match = word.match(/^--?([^=]+)(?:=(.*))?$/);
+    // Dot-all: a value may hold U+2028 or U+2029, which the CLI takes as any other character.
+    const match = word.match(/^--?([^=]+)(?:=(.*))?$/s);
     if (!match) { refused = true; continue; }
     const name = match[1]!, inline = match[2];
     if (DOAN_VALUE_FLAGS.includes(name)) {
