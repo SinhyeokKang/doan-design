@@ -13,7 +13,7 @@ const row = { path: ".doan/canvases/folder/canvas.html", url: "u", frames: [{ id
 const entry: Extract<FolderEntry, { kind: "list" }> = { path: "/repo", kind: "list", servedRev: 0, canvases: [row], git: { common: "/repo/.git", branch: "main", worktrees: [] } };
 function render(loaded: string | null, selected = "/repo", expanded = false, problem = false, unlisted = false) {
   const first: FolderEntry = problem ? { ...entry, canvases: [{ ...row, error: { code: "bad", message: "Unreadable" } }] } : entry;
-  return renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [first, { ...entry, path: "/other", canvases: [] }] }]} projects={{ common: { roots: ["/repo", "/other"], selectedRoot: selected, expanded, folders: [".doan/canvases/folder"] } }} loaded={loaded} unlisted={unlisted} canvas={loaded ? row.path : undefined} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} />);
+  return renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [first, { ...entry, path: "/other", canvases: [] }] }]} projects={{ common: { roots: ["/repo", "/other"], selectedRoot: selected, expanded, folders: [".doan/canvases/folder"] } }} loaded={loaded} unlisted={unlisted} canvas={loaded ? row.path : undefined} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} />);
 }
 it("renders project to canvas IA, locks current expansion, and makes the branch a worktree menu", () => {
   const html = render("/repo");
@@ -104,7 +104,7 @@ test("on Home no row is current; the slot shows a permission hand, a spinner or 
   const Sidebar = ShellSidebar;
   const canvas = { path: ".doan/canvases/a.html", url: "u" };
   const entries: FolderEntry[] = [{ path: "/a", kind: "list", servedRev: 0, canvases: [canvas] }, { path: "/b", kind: "list", servedRev: 0, canvases: [] }];
-  const props = { cards: [{ key: "a", name: "alpha", rows: [entries[0]!] }, { key: "b", name: "beta", rows: [entries[1]!] }], projects: { a: { roots: ["/a"], expanded: true } }, loaded: "/a", canvas: canvas.path, homeDirectory: null, search: () => {}, toggle: () => {}, disclose: () => {}, toggleGroup: () => {}, setFolders: () => {}, worktree: () => {}, open: () => {}, overview: () => {}, action: () => {}, remove: async () => {}, projectSettings: () => {}, canvasMenu: NO_CANVAS_MENU };
+  const props = { cards: [{ key: "a", name: "alpha", rows: [entries[0]!] }, { key: "b", name: "beta", rows: [entries[1]!] }], projects: { a: { roots: ["/a"], expanded: true } }, loaded: "/a", canvas: canvas.path, homeDirectory: null, search: () => {}, toggle: () => {}, disclose: () => {}, toggleGroup: () => {}, setFolders: () => {}, sort: () => {}, worktree: () => {}, open: () => {}, overview: () => {}, action: () => {}, remove: async () => {}, projectSettings: () => {}, canvasMenu: NO_CANVAS_MENU };
   const slots = new Map([["/a\n.doan/canvases/a.html", { kind: "working" as const, label: "Claude Code is working" }], ["/b", { kind: "permission" as const, label: "Codex needs your answer" }]]);
   const home = renderToStaticMarkup(<Sidebar {...props} home homeCurrent slots={slots} highlight={["/b"]} />);
   // Only the Home row is current on Home; no project or canvas row is.
@@ -133,7 +133,7 @@ function groups(canvases: string[], closed?: { ds?: false; canvases?: false }, e
   const listed: FolderEntry = extra.entry ?? { path: "/a", kind: "list", servedRev: 0, canvases: canvases.map(name => ({ path: `.doan/${name}.html`, url: name })) };
   const rows = [listed, ...(extra.others ?? [])];
   return renderToStaticMarkup(<TooltipProvider><ShellSidebar cards={[{ key: "common", name: "demo", rows }]} projects={{ common: { roots: rows.map(row => row.path), selectedRoot: "/a", expanded: extra.expanded ?? true, ...(closed ? { groups: closed } : {}), ...(extra.folders ? { folders: extra.folders } : {}) } }} loaded={null} canvas={undefined} homeDirectory={null} {...(extra.slots ? { slots: extra.slots } : {})} {...(extra.locked ? { locked: true } : {})}
-    search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} /></TooltipProvider>);
+    search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} /></TooltipProvider>);
 }
 const heads = (html: string) => [...html.matchAll(/<div class="shell-group-head row"[^>]*>.*?<\/div>/g)].map(match => match[0]);
 
@@ -235,7 +235,7 @@ describe("what wins the slot of a project in a problem state", () => {
   test("a permission request wins, whichever worktree holds it, and the row keeps its problem description", () => {
     for (const key of ["/a\n.doan/canvases/x.html", "/b\n.doan/canvases/x.html"]) {
       const row = projectRow(renderToStaticMarkup(<TooltipProvider><ShellSidebar cards={[{ key: "common", name: "demo", rows: [entry, { ...entry, path: "/b", kind: "list", servedRev: 0, canvases: [] } as FolderEntry] }]} projects={{ common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: true } }} loaded={null} canvas={undefined} homeDirectory={null} slots={slotsOf(key, { kind: "permission", label: "Codex needs your answer" })}
-        search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} /></TooltipProvider>));
+        search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} /></TooltipProvider>));
       expect(row).toContain('<span class="row-slot permission" role="img" aria-label="Codex needs your answer">');
       expect(row).not.toContain("row-slot problem");
       expect(row).toContain("demo is missing</span>");
@@ -269,7 +269,8 @@ test("a closed head's slot sits last, after the count badge, inside the head's t
   const slots = new Map([["/a\n.doan/canvases/checkout.html", { kind: "working" as const, label: "Codex is working" }]]);
   const head = heads(groups(["ds/button", "canvases/checkout"], { canvases: false }, { slots }))[1]!;
   expect(head).toMatch(/^<div class="shell-group-head row" role="treeitem"/);
-  expect(head).toMatch(/<span class="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">1<\/span><span class="row-slot working" role="img" aria-label="Codex is working"><span class="doan-spinner" aria-hidden="true"><\/span><\/span><span id="[^"]+" class="sr-only">1 canvas<\/span><\/div>$/);
+  // Then the head's menu button, hidden visually at rest, which takes the count's and slot's places when shown.
+  expect(head).toMatch(/<span class="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">1<\/span><span class="row-slot working" role="img" aria-label="Codex is working"><span class="doan-spinner" aria-hidden="true"><\/span><\/span><button class="doan-icon-button shell-more" aria-label="Canvases menu"[^>]*>.*?<\/button><span id="[^"]+" class="sr-only">1 canvas<\/span><\/div>$/);
 });
 
 test.each([
@@ -338,25 +339,27 @@ it("CSS: the group head's chevron rules reach only the chevron, never the slot's
   expect(css).not.toMatch(/\.shell-group-head(\[[^\]]*\])? svg \{[^}]*\b(transform|color):/);
   expect(css).not.toMatch(/\.shell-group-head\[aria-disabled="true"\] :is\([^)]*\bsvg\b/);
   expect(css).toMatch(/\.shell-group-head\[aria-expanded="false"\] > svg \{ transform: rotate\(-90deg\); \}/);
-  // Nothing hides a head's slot on hover or focus (a head has no menu to take its place).
-  expect(css).not.toMatch(/\.shell-group-head[^{]*\.row-slot[^{]*\{[^}]*(clip-path|display: none|visibility: hidden)/);
+  // A head's and folder row's shown menu button takes the slot's and count's places, which are hidden visually only.
+  const shown = css.match(/\.shell-side :is\(\.shell-group-head, \.shell-folder-row\):is\([^)]*\)[^{]*> :is\(\.row-slot, \.shell-group-count\) \{([^}]*)\}/)?.[1];
+  expect(shown).toContain("clip-path: inset(50%)");
+  expect(shown).not.toMatch(/display: none|visibility: hidden/);
 });
 
 it("puts a Home row above the projects, current only on Home", () => {
   const html = render("/repo");
   expect(html).toMatch(/<button[^>]*class="shell-home-row row"[^>]*>.*Home<\/span><\/button>.*shell-projects-heading/s);
   expect(html).not.toMatch(/class="shell-home-row row"[^>]*aria-current/);
-  const onHome = renderToStaticMarkup(<ShellSidebar cards={[]} projects={{}} loaded={null} canvas={undefined} homeDirectory={null} home homeCurrent search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={vi.fn()} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} goHome={vi.fn()} />);
+  const onHome = renderToStaticMarkup(<ShellSidebar cards={[]} projects={{}} loaded={null} canvas={undefined} homeDirectory={null} home homeCurrent search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={vi.fn()} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} goHome={vi.fn()} />);
   expect(onHome).toMatch(/class="shell-home-row row"[^>]*aria-current="page"/);
   // A page shows Home's sidebar (no current project or canvas) without being Home.
-  const onPage = renderToStaticMarkup(<ShellSidebar cards={[]} projects={{}} loaded={null} canvas={undefined} homeDirectory={null} home search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={vi.fn()} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} goHome={vi.fn()} />);
+  const onPage = renderToStaticMarkup(<ShellSidebar cards={[]} projects={{}} loaded={null} canvas={undefined} homeDirectory={null} home search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={vi.fn()} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} goHome={vi.fn()} />);
   expect(onPage).not.toContain("aria-current");
 });
 
 // Both sidebar views take the shared thin `.doan-scroll`, as the panels do.
 it("scrolls the project list and the Settings categories with the shared thin scrollbar", () => {
   expect(render("/repo")).toContain('<div class="shell-projects doan-scroll">');
-  const settings = renderToStaticMarkup(<ShellSidebar cards={[]} projects={{}} loaded={null} canvas={undefined} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={vi.fn()} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} settings={{ section: "agents", select: vi.fn() }} />);
+  const settings = renderToStaticMarkup(<ShellSidebar cards={[]} projects={{}} loaded={null} canvas={undefined} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={vi.fn()} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} settings={{ section: "agents", select: vi.fn() }} />);
   expect(settings).toContain('<div class="shell-projects doan-scroll">');
 });
 
@@ -445,7 +448,7 @@ test("CSS: the sidebar column is the resizable width and its handle sits in the 
 function canvasMarkup(extra: Record<string, unknown> = {}, slot?: Slot) {
   const slots = slot ? { slots: new Map([[`/repo\n${row.path}`, slot]]) } : {};
   return renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [entry] }]} projects={{ common: { roots: ["/repo"], expanded: true, folders: [".doan/canvases/folder"] } }} loaded={null} canvas={undefined} homeDirectory={null}
-    search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} {...slots} {...extra} />);
+    search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} {...slots} {...extra} />);
 }
 it("gives a canvas row, in a subdirectory too, the project row's menu button after its status spot", () => {
   const html = canvasMarkup({}, { kind: "working", label: "Codex is working" });
@@ -553,7 +556,7 @@ it("gives a locked canvas row button no hover or pressed fill, outweighing the s
 test("a scheduled conversation's slot is the clock with its label", () => {
   const canvas = { path: ".doan/canvases/a.html", url: "u" };
   const entries: FolderEntry[] = [{ path: "/a", kind: "list", servedRev: 0, canvases: [canvas] }];
-  const props = { cards: [{ key: "a", name: "alpha", rows: [entries[0]!] }], projects: { a: { roots: ["/a"], expanded: true } }, loaded: "/a", canvas: canvas.path, homeDirectory: null, search: () => {}, toggle: () => {}, disclose: () => {}, toggleGroup: () => {}, setFolders: () => {}, worktree: () => {}, open: () => {}, overview: () => {}, action: () => {}, remove: async () => {}, projectSettings: () => {}, canvasMenu: NO_CANVAS_MENU };
+  const props = { cards: [{ key: "a", name: "alpha", rows: [entries[0]!] }], projects: { a: { roots: ["/a"], expanded: true } }, loaded: "/a", canvas: canvas.path, homeDirectory: null, search: () => {}, toggle: () => {}, disclose: () => {}, toggleGroup: () => {}, setFolders: () => {}, sort: () => {}, worktree: () => {}, open: () => {}, overview: () => {}, action: () => {}, remove: async () => {}, projectSettings: () => {}, canvasMenu: NO_CANVAS_MENU };
   const label = "Queued — sends when the limit resets at 3:00\u202fPM";
   const out = renderToStaticMarkup(<ShellSidebar {...props} home slots={new Map([["/a\n.doan/canvases/a.html", { kind: "scheduled" as const, label }]])} />);
   expect(out).toMatch(new RegExp(`<span data-state="closed" data-slot="tooltip-trigger">a</span><span class="row-slot scheduled" role="img" aria-label="${label}"><svg[^>]*lucide-clock`));
@@ -569,7 +572,7 @@ describe("the viewed canvas's conversation list", () => {
   type Options = { list?: unknown; shown?: string | null; folded?: boolean; canvas?: string; home?: boolean; locked?: boolean; slots?: Map<string, Slot>; bare?: Map<string, Slot>; closed?: { ds?: false; canvases?: false } };
   function markup({ list = [conversation("c1", { lastActivityAt: "2026-11-14T11:59:00.000Z" }), conversation("c2", { phase: "running", working: true })], shown = "c1", folded = false, canvas = A.path, home = false, locked = false, slots, bare = new Map(), closed }: Options = {}) {
     return renderToStaticMarkup(<TooltipProvider><ShellSidebar cards={[{ key: "w", name: "demo", rows: [listedEntry] }]} projects={{ w: { roots: ["/w"], selectedRoot: "/w", expanded: true, ...(closed ? { groups: closed } : {}) } }} loaded="/w" canvas={canvas} home={home} locked={locked}
-      homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU}
+      homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU}
       {...(slots ? { slots } : {})}
       conversations={{ list: () => list as never, shown, seen: new Set(), now: NOW, folded, bare, fold: vi.fn(), open: vi.fn(), remove: vi.fn() }} /></TooltipProvider>);
   }

@@ -60,14 +60,17 @@ beforeAll(async () => {
 afterAll(async () => { await dom?.close(); }, 30_000);
 
 async function probe(): Promise<Frame> {
-  const frame = await dom.load(`<!doctype html><meta charset="utf-8"><style>${css} body { margin: 0; width: 800px; height: 600px; }</style><main></main>`);
+  const frame = await dom.load(`<!doctype html><meta charset="utf-8"><style>${css} body { margin: 0; }</style><main></main>`);
   frame.page().setDefaultTimeout(4_000);
+  // The srcdoc frame is 300×150 by default; the menus need room to open where they are asked.
+  await (await frame.frameElement()).evaluate(node => { (node as HTMLElement).style.cssText = "width: 780px; height: 560px; border: 0"; });
   await frame.addScriptTag({ content: script });
   await frame.locator("#target").waitFor();
   return frame;
 }
-const box = async (frame: Frame, selector: string) => frame.locator(selector).evaluate(node => { const r = node.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; });
-const focused = (frame: Frame) => frame.evaluate(() => document.activeElement?.id || document.activeElement?.getAttribute("aria-label") || document.activeElement?.tagName);
+// After the menu's entry animation, which scales it from its origin.
+const box = async (frame: Frame, selector: string) => frame.locator(selector).evaluate(async node => { await Promise.all(node.getAnimations({ subtree: true }).filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished)); const r = node.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; });
+const focused = (frame: Frame) => frame.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.id || document.activeElement?.tagName);
 
 test("an element without a button opens the menu at the right-clicked point and gets focus back when it closes", { timeout: 60_000 }, async () => {
   const frame = await probe();
@@ -76,8 +79,8 @@ test("an element without a button opens the menu at the right-clicked point and 
   await menu.waitFor();
   // Its top-left corner is the point, within a pixel of rounding.
   const at = await box(frame, '[role="menu"]');
-  expect(Math.abs(at.x - 340)).toBeLessThanOrEqual(1);
-  expect(Math.abs(at.y - 230)).toBeLessThanOrEqual(1);
+  expect(Math.abs(at.x - 340), JSON.stringify(at)).toBeLessThanOrEqual(1);
+  expect(Math.abs(at.y - 230), JSON.stringify(at)).toBeLessThanOrEqual(1);
   expect(await menu.getAttribute("class")).toBe("menu doan-floating doan-menu shell-canvas-menu shell-side-menu");
   expect(await menu.getAttribute("data-ui-size")).toBe("compact");
   expect(await frame.getByRole("menuitem").allTextContents()).toEqual(["Alpha", "Beta"]);
@@ -88,24 +91,25 @@ test("an element without a button opens the menu at the right-clicked point and 
 
 test("a point near the window's edge keeps the menu inside the window", { timeout: 60_000 }, async () => {
   const frame = await probe();
-  await frame.evaluate(() => { const target = document.getElementById("target")!; target.style.left = "640px"; target.style.top = "520px"; });
+  await frame.evaluate(() => { const target = document.getElementById("target")!; target.style.left = "560px"; target.style.top = "440px"; });
   await frame.locator("#target").click({ button: "right", position: { x: 150, y: 70 } });
   await frame.getByRole("menu").waitFor();
   const at = await box(frame, '[role="menu"]');
-  expect(at.x + at.w).toBeLessThanOrEqual(800);
-  expect(at.y + at.h).toBeLessThanOrEqual(600);
+  expect(at.x + at.w).toBeLessThanOrEqual(780);
+  expect(at.y + at.h).toBeLessThanOrEqual(560);
 });
 
 test("a row's right-click opens its button's menu at the point, the button reads open, and focus returns to the button", { timeout: 60_000 }, async () => {
   const frame = await probe();
-  const button = frame.getByRole("button", { name: "Row menu" });
+  // The open modal menu hides the rest of the page from roles, so the button is found by its name attribute.
+  const button = frame.locator('button[aria-label="Row menu"]');
   await frame.locator("#row").click({ button: "right", position: { x: 30, y: 16 } });
   const menu = frame.getByRole("menu", { name: "Row menu" });
   await menu.waitFor();
   expect(await button.getAttribute("aria-expanded")).toBe("true");
   const at = await box(frame, '[role="menu"]');
-  expect(Math.abs(at.x - 50)).toBeLessThanOrEqual(1);
-  expect(Math.abs(at.y - 36)).toBeLessThanOrEqual(1);
+  expect(Math.abs(at.x - 50), JSON.stringify(at)).toBeLessThanOrEqual(1);
+  expect(Math.abs(at.y - 36), JSON.stringify(at)).toBeLessThanOrEqual(1);
   await frame.getByRole("menuitem", { name: "Beta" }).click();
   await menu.waitFor({ state: "hidden" });
   expect(await frame.locator("body").getAttribute("data-chose")).toBe("beta");
@@ -133,5 +137,6 @@ test("while locked neither the point nor the button opens anything, and the butt
   await button.press("ArrowDown");
   expect(await frame.getByRole("menu").count()).toBe(0);
   expect(await button.getAttribute("tabindex")).not.toBe("-1");
-  expect(await button.isDisabled()).toBe(false);
+  // aria-disabled, never the native disabled that would drop it from the focus order.
+  expect(await button.evaluate(node => (node as HTMLButtonElement).disabled)).toBe(false);
 });

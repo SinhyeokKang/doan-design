@@ -55,7 +55,7 @@ export function mountRecovery(root: Root, host: "overview" | "sidebar", kind: "c
   if (host === "sidebar") {
     root.render(<TooltipProvider><ShellSidebar cards={[{ key: common, name: "demo", rows }]}
       projects={{ [common]: { roots: [main, next], expanded: false } }} loaded={main} canvas={undefined} homeDirectory="/code"
-      search={noop} toggle={noop} disclose={noop} toggleGroup={noop} setFolders={noop} worktree={noop} open={noop} overview={noop}
+      search={noop} toggle={noop} disclose={noop} toggleGroup={noop} setFolders={noop} sort={noop} worktree={noop} open={noop} overview={noop}
       action={action} remove={async () => {}} projectSettings={noop}
       canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: noop, trash: noop }} /></TooltipProvider>);
     return;
