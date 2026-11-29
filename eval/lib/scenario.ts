@@ -40,7 +40,7 @@ export interface LoadedScenario extends Scenario {
 const FOCUS = ["write", "active", "implement", "understand", "onboarding", "preset"];
 const KEYS = ["id", "title", "focus", "init", "selection", "timeoutSec", "shellCli", "git", "worktree", "onboarding", "handoff", "workOthers", "app"];
 // The v5 schema's path pattern.
-const HANDOFF_CANVAS = /^\.doan\/canvases\/[^/]+\.html$/;
+export const HANDOFF_CANVAS = /^\.doan\/canvases\/([^/.][^/]*\/)*[^/.][^/]*\.html$/;
 // The first worktree is on main (init.defaultBranch in workspace.ts).
 const BRANCH = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -84,7 +84,7 @@ export function parseScenarioJson(value: unknown, dirName: string): Scenario {
   if (handoff !== null) {
     const keys = typeof handoff === "object" && !Array.isArray(handoff) ? Object.keys(handoff) : [];
     const { canvas, received } = handoff as { canvas?: unknown; received?: unknown };
-    if (!keys.includes("canvas") || keys.some(key => key !== "canvas" && key !== "received") || (canvas !== null && (typeof canvas !== "string" || !HANDOFF_CANVAS.test(canvas)))) fail(dirName, "handoff must be null or { canvas: \".doan/canvases/<name>.html\" | null, received?: { chain: [<conversation id>, ...] } }");
+    if (!keys.includes("canvas") || keys.some(key => key !== "canvas" && key !== "received") || (canvas !== null && (typeof canvas !== "string" || !HANDOFF_CANVAS.test(canvas)))) fail(dirName, "handoff must be null or { canvas: \".doan/canvases/<path>.html\" | null, received?: { chain: [<conversation id>, ...] } }");
     if (received !== undefined) {
       // A project conversation never receives a message, so it has no chain.
       if (canvas === null) fail(dirName, "handoff.received is for a conversation on a canvas, not a project conversation");
