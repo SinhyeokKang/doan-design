@@ -18,8 +18,8 @@
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
 | B1 | T2 순수 함수 | `app/src/renderer/frameLabels.ts`(새)·`frameLabels.test.ts`(새), 번호·Play 규칙 공유를 위한 `frameDrawer.ts`·`prototypePlay.ts`의 export 정리와 그 테스트 | 없음 | Claude Opus medium — 경우가 많지만 순수 함수이고 표 테스트로 고정된다 | red 확인 → `npm --prefix app test`, typecheck, lint | 대기 |
-| B2 | T3 앱 overlay·누르기·끌기·jump highlight 통일 | `CanvasController.ts`·`CanvasController.test.ts`, `styles.css`, `canvasChipDrag.ts`·테스트, `canvasChip.ts`, `App.tsx`의 canvasChipTarget 연결, `DockedComposer*`의 drop 연결, `forcedColors.test.ts` | B1 | Claude Opus high — 입력 경로·reload 대기·hover 덮어쓰기·drag 판정이 겹쳐 회귀 위험이 크다 | `npm --prefix app test`, typecheck, lint | 대기 |
-| B3 | T4 내보낸 viewer | `cli/internal/export/viewer/`(`shell.html`·`shell.css`·`shell.js`·`inspectSelection.js`·`inspectView.js`, 생성 파일 `viewerApp.js`·`inspect.js`·`inspectPanel.js`는 스크립트로만), `app/scripts/viewerInspect.mjs`, `app/src/main/exportViewer.test.ts`, 필요하면 `cli/internal/export/*_test.go` | B1 | Claude Opus high — 배율 없는 층의 자리 계산, epoch 명령, Hand 규칙을 앱과 다른 구조에서 맞춰야 한다 | `node app/scripts/viewerInspect.mjs --check`, `npm --prefix app test`, `go test ./...` | 대기 |
+| B2 | T3 앱 overlay·누르기·끌기·jump highlight 통일 | `CanvasController.ts`·`CanvasController.test.ts`, `styles.css`, `canvasChipDrag.ts`·테스트, `canvasChip.ts`, `App.tsx`의 canvasChipTarget 연결, `DockedComposer*`의 drop 연결, `forcedColors.test.ts` | B1 | Claude Opus high — 입력 경로·reload 대기·hover 덮어쓰기·drag 판정이 겹쳐 회귀 위험이 크다 | `npm --prefix app test`, typecheck, lint | 진행 중(cfl-b2) |
+| B3 | T4 내보낸 viewer | `cli/internal/export/viewer/`(`shell.html`·`shell.css`·`shell.js`·`inspectSelection.js`·`inspectView.js`, 생성 파일 `viewerApp.js`·`inspect.js`·`inspectPanel.js`는 스크립트로만), `app/scripts/viewerInspect.mjs`, `app/src/main/exportViewer.test.ts`, 필요하면 `cli/internal/export/*_test.go` | B1 | Claude Opus high — 배율 없는 층의 자리 계산, epoch 명령, Hand 규칙을 앱과 다른 구조에서 맞춰야 한다 | `node app/scripts/viewerInspect.mjs --check`, `npm --prefix app test`, `go test ./...` | 진행 중(cfl-b3) |
 | B4 | T5 `/design-sync`·`/runtime-test` | `docs/design/canvas.md`, 측정으로 생기는 `styles.css`·`shell.css` 수정과 회귀 테스트, `.scratch/` probe | B2·B3 통합 | Claude Opus high — 실제 앱 측정과 격리 probe, 드래프트와의 차이 판단 | 측정 기록, probe 항목별 기대·관측·스크린샷 | 대기 |
 | R | 배치마다 독립 `/code-review` | 리포트만 | 각 배치 완료 | Codex gpt-6-astra high(B2·B3), medium(B1·B4) — 다른 계열의 읽기 | 🔴 0 | 대기 |
 | C | 통합, `/verify --eval`, T6 승격과 정리 | `orch.md`, PRODUCT·ARCHITECTURE·BACKLOG, `docs/features/canvas-frame-label/` 삭제 | B1–B4 | 컨덕터 | `verify.mjs --eval`, `rg -n "canvas-frame-label" app cli` 비어 있음 | 대기 |
@@ -35,8 +35,9 @@
 
 ## 모델 계열 넘기 사용
 
-- (진행하며 적는다)
+- R-B1: Codex `gpt-6.2-astra` medium, 리포트만(`models_cache.json`에서 gpt-6.2-astra가 최신 Astra라 골랐다).
 
 ## 진행 기록
 
-- (진행하며 적는다)
+- B1(Opus medium, dispatch ctx_35a975cb1d33): 41개 표 테스트, gate 통과. 계획과 다른 점 — `labelPlayable`을 `topFrames`에 합침(재생 판정이 전체 프레임 목록을 본다), `labelPlacement`는 상수 사용, `frameDrop`은 같은 캔버스 composer 밖을 이유 줄 없이 거절(`refused: null`)하고 B2가 `CanvasDrag.judge`를 넓힌다. `canvasMessage.clip`을 export했다.
+- B1을 통합하고 B2(ctx_4409cd9f7880)·B3(ctx_987ef6de2daa)를 병렬로 시작했다. B1 리뷰(R-B1)는 동시에 돈다. 리뷰에서 `frameLabels.ts` 수정이 나오면 B1 워커에 보내고, B2·B3에 바뀐 점을 알린다.
