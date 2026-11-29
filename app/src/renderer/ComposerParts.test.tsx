@@ -716,8 +716,8 @@ test("the drawer is 500 px whatever its tabs, with tabs filling the row; the / l
   expect(css).toContain(".preset-popover .group-tabs .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
   // A squeezed tab gives up label width only; its icon stays 14 px.
   expect(css).toContain(".preset-popover .group-tabs.shell-modes svg { flex: none; }");
-  // Quick Open shares .group-tabs.shell-modes: the drawer's tab rules stay under .preset-popover.
-  for (const line of css.split("\n").filter(text => text.includes(".tab-label") || text.includes("flex: 1 1 auto; justify-content: center"))) expect(line.startsWith(".preset-popover ")).toBe(true);
+  // Other users share .group-tabs.shell-modes: the filling rules stay scoped to the drawer and Quick Open.
+  for (const line of css.split("\n").filter(text => text.includes(".tab-label") || text.includes("flex: 1 1 auto; justify-content: center"))) expect(line.startsWith(".preset-popover ") || line.startsWith(".qo-tabs.")).toBe(true);
 });
 
 test("the Doan presets list is 336 high and keeps a focused row clear of its stuck head, which never shows rows above it", () => {

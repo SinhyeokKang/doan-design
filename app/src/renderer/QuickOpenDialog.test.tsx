@@ -277,6 +277,13 @@ test("the first row scrolls the list to its top so the first group title shows; 
   expect(activeScroll(49)).toBe("nearest");
 });
 
+test("the result-type tabs fill their row like the preset drawer's, without changing the shared tab rule", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).toMatch(/\.qo-tabs\.group-tabs\.shell-modes \{[^}]*width: auto;/);
+  expect(css).toContain(".qo-tabs.group-tabs.shell-modes button { flex: 1 1 auto; justify-content: center; min-width: 0; }");
+  expect(css).toContain(".group-tabs.shell-modes { position: static; transform: none; display: flex; width: max-content; max-width: 100%;");
+});
+
 // The list sits 4px outside its clipping box (negative inline margin) so rows meet the field's edges; clipping both axes would
 // cut 4px off the list's scrollbar.
 test("the results box clips only the block axis so the list's scrollbar is not cut", () => {
