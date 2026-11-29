@@ -407,6 +407,7 @@ board.addEventListener("scroll", () => {
   requestAnimationFrame(() => {
     scrolling = false;
     refresh();
+    handTextFollows();
   });
 });
 
@@ -678,6 +679,16 @@ let edgeRun = 0;
 let edgeHand = false;
 let edgeTime = null;
 const edgeRest = { restX: 0, restY: 0 };
+// The board's scroll the last edge point was sent for.
+let edgeSent = null;
+
+// A wheel pan during a Hand text drag scrolls the board natively; the range's end follows as for an edge step.
+function handTextFollows() {
+  if (drag?.mode !== "text" || (edgeSent?.left === board.scrollLeft && edgeSent?.top === board.scrollTop)) return;
+  const at = viewerApp.clampToArea({ x: drag.x, y: drag.y }, boardEdges());
+  edgeSent = { left: board.scrollLeft, top: board.scrollTop };
+  inspector.edgeAt(at.x, at.y);
+}
 
 function startEdgePan() {
   if (edgeFrame !== 0) return;
@@ -723,6 +734,7 @@ function edgeTick(run, time) {
   if (board.scrollLeft === left && board.scrollTop === top) return;
   inspector.syncArea();
   const at = viewerApp.clampToArea(pointer, area);
+  edgeSent = { left: board.scrollLeft, top: board.scrollTop };
   inspector.edgeAt(at.x, at.y);
 }
 
