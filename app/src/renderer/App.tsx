@@ -28,6 +28,9 @@ import { deleteAvailability, deleteDialogView, deleteRefusalText, quoted } from 
 import { focusFieldEnd } from "./chipField";
 import { draftKey, EMPTY_DRAFT, hasDraft } from "./dockedRules";
 import type { OpenAsk, OpenLinkResult, OpenResult } from "../main/deepLinks";
+import type { SortAsk, SortResult } from "../main/sortRequests";
+import { chooseOrder } from "./canvasOrder";
+import { sortRequestStep, updateLatest, withSort } from "./shellSort";
 import type { ConversationHandoffNotice, HandoffMessageNotice, HandoffMultiNotice, HandoffNotice } from "../main/conversation/handoff";
 import type { MenuCommand, ViewCommand } from "../main/index";
 import { useControlFocusRecovery } from "./canvasControlFocus";
@@ -109,7 +112,7 @@ import { QuickOpen } from "./QuickOpenDialog";
 import { missingCanvasMessage, openLinkRefusal, removedCanvasMessage, sameShownConversation, unavailableCanvasMessage, type ConversationLists, type SearchResult, type ShownConversation } from "./quickOpen";
 import { blockedLinkMessage, blockedReason, decideOpen, type OpenPage } from "./openDecision";
 import { restorePlan, RESTORE_LOADING_WAIT_MS } from "../restore/restorePlan";
-import { conversationCanvasKey, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders, type HomeMemory, type UiState, type ShellProject } from "../restore/uiState";
+import { conversationCanvasKey, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders, withoutVanishedSort, type HomeMemory, type SortOrder, type SortOrders, type UiState, type ShellProject } from "../restore/uiState";
 import { emptyComposer, forgetHomeStarts } from "./HomeComposerView";
 import { attachmentLimit, defaultProject, type AttachmentDraft } from "./homeComposer";
 import { OverviewRun } from "./overviewRun";
@@ -204,11 +207,13 @@ export function mergeCanvasMemory(saved: Readonly<Record<string, Readonly<Record
 
 // What the person folded, unfolded or opened and closed in the sidebar before ui-state was read, by project key.
 // `folders`: by project, each folder's last open (true) or close before the read, the shown canvas's automatic opens included.
-export interface ShellTouched { fold: ReadonlySet<string>; groups: ReadonlyMap<string, ReadonlySet<GroupId>>; folders: ReadonlyMap<string, ReadonlyMap<string, boolean>> }
+// `sort`: by project, the sort keys (group directories or folders) the person set or cleared before the read.
+export interface ShellTouched { fold: ReadonlySet<string>; groups: ReadonlyMap<string, ReadonlySet<GroupId>>; folders: ReadonlyMap<string, ReadonlyMap<string, boolean>>; sort: ReadonlyMap<string, ReadonlySet<string>> }
 
 // The read sidebar projects under the run's: a project the run holds keeps its roots and selection; its fold and each
 // group are the person's where they changed them before the read, else the read's; its folders are the read's with each
-// folder changed before the read set as it was last set.
+// folder changed before the read set as it was last set; its sort orders are the read's with each key changed before the read
+// taken from the run, a missing one cleared.
 export function mergeShellProjects(saved: Readonly<Record<string, ShellProject>>, current: Readonly<Record<string, ShellProject>>, touched: ShellTouched): Record<string, ShellProject> {
   const merged = { ...saved };
   for (const [key, project] of Object.entries(current)) {
@@ -221,11 +226,17 @@ export function mergeShellProjects(saved: Readonly<Record<string, ShellProject>>
     const closed = (["ds", "canvases"] as const).filter(id => (changed?.has(id) ? project.groups : read.groups)?.[id] === false);
     let folders = read.folders;
     for (const [path, open] of touched.folders.get(key) ?? []) folders = withFolders(folders, [path], open);
+    const sort: SortOrders = { ...read.sort };
+    for (const path of touched.sort.get(key) ?? []) {
+      const value = project.sort?.[path];
+      if (value === undefined) delete sort[path]; else sort[path] = value;
+    }
     merged[key] = {
       roots: project.roots, ...selection,
       expanded: folded ? project.expanded : read.expanded, ...(folded && project.collapsed ? { collapsed: true } : {}),
       ...(closed.length ? { groups: Object.fromEntries(closed.map(id => [id, false])) as NonNullable<ShellProject["groups"]> } : {}),
       ...(folders?.length ? { folders } : {}),
+      ...(Object.keys(sort).length ? { sort } : {}),
     };
   }
   return merged;
@@ -369,7 +380,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Counts Quick Open picks of a project conversation that should focus the Overview's composer field.
   const [overviewComposerFocus, setOverviewComposerFocus] = useState(0);
   const [expanded, setExpanded] = useState<Record<string, string[]>>({});
+  // Written through updateShellProjects only, so `doan sort` decides from the latest projects between renders.
   const [shellProjects, setShellProjects] = useState<Record<string, ShellProject>>({});
+  const shellLatest = useRef(shellProjects);
+  function updateShellProjects(change: (previous: Record<string, ShellProject>) => Record<string, ShellProject>) { return updateLatest(shellLatest, setShellProjects, change); }
   const [history, setHistory] = useState(emptyHistory);
   const historyRef = useRef(history); historyRef.current = history;
   const navigationIntent = useRef(0);
@@ -447,7 +461,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const conversationByCanvas = useRef<Record<string, Record<string, string>>>({});
   // Roots removed before that read: the read's memory for them is dropped by the merge.
   const canvasMemoryRemoved = useRef(new Set<string>());
-  const shellTouched = useRef({ fold: new Set<string>(), groups: new Map<string, Set<GroupId>>(), folders: new Map<string, Map<string, boolean>>() });
+  const shellTouched = useRef({ fold: new Set<string>(), groups: new Map<string, Set<GroupId>>(), folders: new Map<string, Map<string, boolean>>(), sort: new Map<string, Set<string>>() });
   const touchFolders = (key: string, paths: readonly string[], open: boolean) => {
     if (memoryRead.current) return;
     const changes = shellTouched.current.folders.get(key) ?? new Map<string, boolean>();
@@ -818,7 +832,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         // The canvas shown before the read keeps its group and folders open (PRODUCT §5 item 1), whatever the read closed.
         const shown = lastShown.current, open = foldersToOpen(null, shown);
         const shownCard = shown && groupProjects(entriesRef.current, new Map(entriesRef.current.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon]] : []))).find(card => card.rows.some(row => row.path === shown.root));
-        setShellProjects(previous => {
+        updateShellProjects(previous => {
           const merged = mergeShellProjects(read.shellProjects, previous, shellTouched.current);
           // Its folders were opened through `touchFolders`, in order with the person's own changes.
           return open && shownCard ? { ...merged, [shownCard.key]: openShown(merged[shownCard.key] ?? { roots: shownCard.rows.map(row => row.path), expanded: false }, { group: open.group, folders: [] }) } : merged;
@@ -908,7 +922,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const group = groups.find(group => group.rows.some(row => row.path === root));
     const selected = group && shellRef.current[group.key]?.selectedRoot;
     if (selected && selected !== root && entriesRef.current.find(entry => entry.path === root)?.autoRegistered) beforeAuto.current.set(root, selected);
-    if (group) setShellProjects(previous => { const { collapsed, groups, folders } = previous[group.key] ?? {}; return { ...previous, [group.key]: { roots: group.rows.map(row => row.path), expanded: previous[group.key]?.expanded ?? false, selectedRoot: root, selectedAt: Date.now(), ...(collapsed ? { collapsed } : {}), ...(groups ? { groups } : {}), ...(folders ? { folders } : {}) } }; });
+    if (group) updateShellProjects(previous => { const { collapsed, groups, folders, sort } = previous[group.key] ?? {}; return { ...previous, [group.key]: { roots: group.rows.map(row => row.path), expanded: previous[group.key]?.expanded ?? false, selectedRoot: root, selectedAt: Date.now(), ...(collapsed ? { collapsed } : {}), ...(groups ? { groups } : {}), ...(folders ? { folders } : {}), ...(sort ? { sort } : {}) } }; });
   };
   const enter = (root: string) => {
     if (locked()) return;
@@ -1057,22 +1071,30 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // Loading may not yet expose git.common; preserve membership until classification settles. A hidden auto-registered
     // worktree still loading counts too, or a restart would drop it as the group's saved selection.
     if (allEntries.some(entry => entry.kind === "loading")) return;
-    setShellProjects(previous => {
+    updateShellProjects(previous => {
       const next = reconcileProjects(previous, cards.map(card => ({ key: card.key, roots: card.rows.map(row => row.path) })));
       // A hand fold lasts only while its project stays loaded, so entering it again by any path shows it unfolded.
       for (const [key, project] of Object.entries(next)) if (project.collapsed && !(loadedRoot && project.roots.includes(loadedRoot))) { const { collapsed: _, ...rest } = project; next[key] = rest; }
       if (loadedRoot && card && next[card.key]?.selectedRoot !== loadedRoot) {
         const project = next[card.key]!;
-        next[card.key] = { roots: project.roots, expanded: project.expanded, selectedRoot: loadedRoot, ...(project.collapsed ? { collapsed: true } : {}), ...(project.groups ? { groups: project.groups } : {}), ...(project.folders ? { folders: project.folders } : {}) };
+        next[card.key] = { roots: project.roots, expanded: project.expanded, selectedRoot: loadedRoot, ...(project.collapsed ? { collapsed: true } : {}), ...(project.groups ? { groups: project.groups } : {}), ...(project.folders ? { folders: project.folders } : {}), ...(project.sort ? { sort: project.sort } : {}) };
       }
-      // A folder no worktree has any more is forgotten only from a complete view: every registered worktree of the project,
-      // hidden ones included, listed in full. Membership not settled yet forgets nothing.
+      // A folder no worktree has any more is forgotten, its open state and its sort order, only from a complete view: every
+      // registered worktree of the project, hidden ones included, listed in full. Found by the card's key: a split-off
+      // worktree that shares an earlier root is another project's.
+      const full = groupProjects(allEntries, new Map(allEntries.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon]] : [])));
       for (const item of cards) {
-        const project = next[item.key];
-        const roots = project?.folders && groupRoots(allEntries, [...item.rows.map(row => row.path), ...previous[item.key]?.roots ?? []]);
-        if (!project || !roots) continue;
-        const kept = withoutVanishedFolders(project.folders, roots.map(root => { const entry = allEntries.find(row => row.path === root); return !entry ? [] : entry.kind === "list" && !entry.unreadableFolder ? entry.canvases : null; }));
-        if (kept !== project.folders) next[item.key] = withOpenFolders(project, () => kept);
+        const project = next[item.key], rows = full.find(group => group.key === item.key)?.rows;
+        if (!project || (!project.folders && !project.sort) || !rows) continue;
+        // A member not listed yet (a failed first listing has no lastCommon, so it sits in a card of its own) could still have
+        // the folder: known from the earlier roots and from the Git worktree list.
+        const members = new Set([...previous[item.key]?.roots ?? [], ...rows.flatMap(entry => entry.kind === "list" ? entry.git?.worktrees ?? [] : [])]);
+        if (allEntries.some(entry => members.has(entry.path) && entry.kind !== "list")) continue;
+        const listings = rows.map(entry => entry.kind === "list" && !entry.unreadableFolder ? entry.canvases : null);
+        const kept = withoutVanishedFolders(project.folders, listings), sorted = withoutVanishedSort(project.sort, listings);
+        if (kept === project.folders && sorted === project.sort) continue;
+        const { sort: _, ...rest } = withOpenFolders(project, () => kept);
+        next[item.key] = sorted ? { ...rest, sort: sorted } : rest;
       }
       return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
     });
@@ -1104,7 +1126,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (locked()) {
       if (!loadedRoot || !group.rows.some(row => row.path === loadedRoot)) {
         touchFold(key);
-        setShellProjects(previous => ({ ...previous, [key]: { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path), expanded: true } }));
+        updateShellProjects(previous => ({ ...previous, [key]: { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path), expanded: true } }));
       }
       return;
     }
@@ -1112,7 +1134,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // Home and the Add Projects page show the sidebar without a current project: from Home its row opens the Overview,
     // from the page it goes back to the loaded workspace.
     if (loaded) {
-      if (shellRef.current[key]?.collapsed) { touchFold(key); setShellProjects(previous => ({ ...previous, [key]: { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path), expanded: true, collapsed: false } })); }
+      if (shellRef.current[key]?.collapsed) { touchFold(key); updateShellProjects(previous => ({ ...previous, [key]: { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path), expanded: true, collapsed: false } })); }
       const move = loadedProjectRow({ screen: currentScreen.current, overviewShown: shownOverviewRef.current === loadedRoot });
       if (move === "enter") enter(loadedRoot);
       // Over the covered Overview a changed conversation would not show: the row takes focus to the scene (PRODUCT §5 item 1).
@@ -1132,7 +1154,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // chevron does. A problem root's Overview shows under its overlay.
     controller.current?.openWorkspace(root, next => {
       touchFold(key);
-      setShellProjects(previous => ({ ...previous, [key]: { ...memory, expanded: true } }));
+      updateShellProjects(previous => ({ ...previous, [key]: { ...memory, expanded: true } }));
       askSlot(next);
       completeNavigation(next);
     }, false, undefined, true);
@@ -1141,7 +1163,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const discloseProject = (key: string) => {
     const group = cards.find(card => card.key === key); if (!group) return;
     touchFold(key);
-    setShellProjects(previous => {
+    updateShellProjects(previous => {
       const memory = { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) };
       const open = projectExpanded(memory, loadedRoot);
       // Only the loaded project needs the mark: projectExpanded opens it regardless of `expanded`.
@@ -1158,12 +1180,18 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const toggleShellGroup = (key: string, id: GroupId) => {
     const group = cards.find(card => card.key === key); if (!group) return;
     if (!memoryRead.current) shellTouched.current.groups.set(key, new Set(shellTouched.current.groups.get(key)).add(id));
-    setShellProjects(previous => ({ ...previous, [key]: withGroups({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, groups => toggleGroup(groups, id)) }));
+    updateShellProjects(previous => ({ ...previous, [key]: withGroups({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, groups => toggleGroup(groups, id)) }));
   };
   const setShellFolders = (key: string, paths: string[], open: boolean) => {
     const group = cards.find(card => card.key === key); if (!group) return;
     touchFolders(key, paths, open);
-    setShellProjects(previous => ({ ...previous, [key]: withOpenFolders({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, folders => withFolders(folders, paths, open)) }));
+    updateShellProjects(previous => ({ ...previous, [key]: withOpenFolders({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, folders => withFolders(folders, paths, open)) }));
+  };
+  // The Sort by menu's save path; `doan sort` writes the same through sortRequestStep.
+  const setShellSort = (key: string, path: string, order: SortOrder) => {
+    const group = cards.find(card => card.key === key); if (!group) return;
+    if (!memoryRead.current) shellTouched.current.sort.set(key, new Set(shellTouched.current.sort.get(key)).add(path));
+    updateShellProjects(previous => ({ ...previous, [key]: withSort({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, sort => chooseOrder(sort, path, order)) }));
   };
   // Whatever opened it, a newly shown canvas opens its group and the folders above it; one closed while it stays shown stays closed.
   const lastShown = useRef<ShownCanvas | null>(null);
@@ -1174,7 +1202,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const card = open && cards.find(item => item.rows.some(row => row.path === next!.root));
     if (!open || !card) return;
     touchFolders(card.key, open.folders, true);
-    setShellProjects(previous => {
+    updateShellProjects(previous => {
       const project = previous[card.key] ?? { roots: card.rows.map(row => row.path), expanded: false }, opened = openShown(project, open);
       return opened !== project ? { ...previous, [card.key]: opened } : previous;
     });
@@ -1202,8 +1230,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // itself is not modal (POSTMORTEM 2026-10-25).
   const toastHeld = modal || (screen === "projectSettings" && projectSettings.locked);
   useLayoutEffect(() => { toast.setModal(toastHeld); }, [toastHeld]);
-  const live = useRef({ home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
-  live.current = { home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
+  const live = useRef({ home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, sortRequest: (_request: SortAsk) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
+  live.current = { home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, sortRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
   const rememberFocus = () => { beforeModal.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
   const modalClosed = () => { focusAfterModal.current = true; };
   useEffect(() => {
@@ -1438,6 +1466,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useEffect(() => window.doan.onPrototypeLastUsed(choice => live.current.prototypeLastUsed(choice)), []);
   // `doan open` requests: main sends them only once links are ready, and each is answered by its id.
   useEffect(() => window.doan.onOpenRequest(request => live.current.openCanvasRequest(request)), []);
+  useEffect(() => window.doan.onSortRequest(request => live.current.sortRequest(request)), []);
   // A started handoff, and every later render's check of the one still waiting for its read.
   useEffect(() => window.doan.onConversationHandoff(notice => live.current.conversationHandoff(notice)), []);
   useEffect(() => window.doan.onFoldersRemoved(paths => live.current.forgetRemoved(paths)), []);
@@ -1581,7 +1610,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // first render's copy.
   function forgetRemovedState(paths: readonly string[]) {
     const none = emptyHistory();
-    setShellProjects(previous => afterRemoved({ shellProjects: previous, expanded: {}, history: none }, paths).shellProjects);
+    updateShellProjects(previous => afterRemoved({ shellProjects: previous, expanded: {}, history: none }, paths).shellProjects);
     setExpanded(previous => afterRemoved({ shellProjects: {}, expanded: previous, history: none }, paths).expanded);
     const current = historyRef.current, next = afterRemoved({ shellProjects: {}, expanded: {}, history: current }, paths).history;
     if (next !== current) { historyRef.current = next; setHistory(next); }
@@ -1944,6 +1973,27 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the openCanvas callback sets opened
     if (!opened) { answer({ kind: "canvas_not_found" }); return; }
     answer({ kind: "opened", frame: request.frame === undefined ? "none" : decision.row.frames?.some(frame => frame.id === request.frame) ? "found" : "missing" });
+  }
+  // `doan sort` applies the menu's choice to the project of `root`, whichever worktree shows. It moves nothing and closes no
+  // dialog. Before ui-state is read neither a read nor "same as the parent clears it" can be judged, so it is busy then.
+  // Decided, written and answered here from one snapshot at one moment (never in an updater React may rerun or delay).
+  function sortRequest(request: SortAsk) {
+    const now = Date.now();
+    if (now >= request.expires) return;
+    const answer = (result: SortResult) => void window.doan.answerSortRequest({ id: request.id, ...result }).catch(console.error);
+    if (!memoryRead.current) { answer({ kind: "busy", reason: "starting" }); return; }
+    const page = openPage();
+    if (page.locked) { answer({ kind: "busy", reason: page.locked }); return; }
+    if (page.firstRun) { answer({ kind: "busy", reason: "first_run" }); return; }
+    if (topDialog()) { answer({ kind: "busy", reason: "dialog" }); return; }
+    // Main checked the root against its own list; one this list does not have yet gets no answer, and main's wait ends busy.
+    const card = cards.find(item => item.rows.some(row => row.path === request.root));
+    if (!card) return;
+    const step = sortRequestStep(shellLatest.current, card.key, card.rows.map(row => row.path), request, now);
+    if (!step) return;
+    const next = step.projects;
+    if (next) updateShellProjects(() => next);
+    answer(step.result);
   }
   // A target the list does not name yet waits for that read up to HANDOFF_WAIT_MS; any choice of the person's meanwhile
   // turns the move into the toast (POSTMORTEM 2026-10-25, 2026-10-26). It never closes a dialog: the person did not ask for it.
@@ -2823,7 +2873,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (chipScreen === "canvas" && !rightPanelRef.current.open) foldPanel(true, "content");
     return () => composer.focus();
   };
-  const sidebar = (home: boolean) => sidebarHidden ? null : <ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject}
+  const sidebar = (home: boolean) => sidebarHidden ? null : <ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} sort={setShellSort} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject}
     projectSettings={root => openProjectSettings(root)}
     canvasMenu={{ blocked: trashWorking, exporting: (root, path) => exporting.has(`${root}\n${path}`), exportCanvas, trash: openTrash }}
     chipDrag={{ reason: (root, row) => chipTarget(root, row), judge: chipTarget, add: addCanvasChip }}

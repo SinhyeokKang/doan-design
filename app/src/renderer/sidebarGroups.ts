@@ -1,6 +1,7 @@
 import type { CanvasRow } from "../main/view";
 import { CANVAS_DIRS, canvasDir, type CanvasKind } from "../formats/canvasPath";
-import { sortedCanvases } from "./canvasOrder";
+import { effectiveOrder, sortedCanvases } from "./canvasOrder";
+import type { SortOrders } from "../restore/uiState";
 
 // Ids are fixed so a saved closed state survives a label or order change.
 export type GroupId = CanvasKind;
@@ -36,8 +37,9 @@ const GROUPS: readonly { id: GroupId; label: string; empty: string }[] = [
 
 const isFolder = (node: SidebarNode): node is FolderNode => "kind" in node;
 
-// A group's canvases as a tree, each level ordered by sortedCanvases. A folder is closed unless its path is in `open`.
-export function folderTree(rows: readonly CanvasRow[], open: readonly string[] = []): SidebarNode[] {
+// A group's canvases as a tree, each level ordered by sortedCanvases in its folder's effective order (the group directory
+// for the top level). A folder is closed unless its path is in `open`.
+export function folderTree(rows: readonly CanvasRow[], open: readonly string[] = [], sort?: SortOrders): SidebarNode[] {
   // One pass a level, each row pushed once, so a folder of thousands of canvases stays linear.
   const build = (base: string, items: readonly CanvasRow[]): SidebarNode[] => {
     const nodes: SidebarNode[] = [], below = new Map<string, { rows: CanvasRow[]; newest?: number }>();
@@ -53,17 +55,17 @@ export function folderTree(rows: readonly CanvasRow[], open: readonly string[] =
       const path = `${base}/${name}`;
       nodes.push({ kind: "folder", path, name, open: open.includes(path), rows: inside, children: build(path, inside), ...(newest === undefined ? {} : { mtimeMs: newest }) });
     }
-    return sortedCanvases(nodes);
+    return sortedCanvases(nodes, effectiveOrder(base, sort));
   };
   const kind = rows.map(row => canvasDir(row.path)).find(dir => dir !== null);
-  return kind ? build(CANVAS_DIRS[kind], rows) : sortedCanvases(rows);
+  return kind ? build(CANVAS_DIRS[kind], rows) : sortedCanvases(rows, effectiveOrder(CANVAS_DIRS.canvases, sort));
 }
 
 // A missing closed flag is open.
-export function sidebarGroups(rows: readonly CanvasRow[], closed?: ClosedGroups, open: readonly string[] = []): SidebarGroup[] {
+export function sidebarGroups(rows: readonly CanvasRow[], closed?: ClosedGroups, open: readonly string[] = [], sort?: SortOrders): SidebarGroup[] {
   return GROUPS.map(group => {
     const inGroup = rows.filter(row => (canvasDir(row.path) === "ds" ? "ds" : "canvases") === group.id);
-    return { ...group, open: closed?.[group.id] !== false, rows: inGroup, nodes: folderTree(inGroup, open) };
+    return { ...group, open: closed?.[group.id] !== false, rows: inGroup, nodes: folderTree(inGroup, open, sort) };
   });
 }
 

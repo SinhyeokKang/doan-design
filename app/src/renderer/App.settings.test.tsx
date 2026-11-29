@@ -100,7 +100,7 @@ function reset() {
   doan = {
     onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
-    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
@@ -675,6 +675,19 @@ test("a doan:// link leaves an unlocked page for its canvas and is dropped on a 
   (call[3] as { opened(): void }).opened(); render();
   expect(projectPage()).toBeUndefined();
   expect(topBar(workspaceHeader()).projects.props["aria-current"]).toBe("page");
+});
+
+test("a doan sort request on a locked page answers busy with that page and changes nothing, and applies once unlocked", async () => {
+  projectSettingsFromWorkspace();
+  readUiState(null); await Promise.resolve(); await Promise.resolve(); render();
+  lockPage();
+  listeners.sortRequest!({ id: "1", root: "/w/b", path: ".doan/ds", order: "name", expires: Date.now() + 1000 } as never); render();
+  expect(sidebarOf().cards.map(card => (find<{ projects: Record<string, { sort?: unknown }> }>(ShellSidebar)[0]!.props.projects[card.key])?.sort)).toEqual([undefined, undefined]);
+  expect(projectPage()).toBeDefined();
+  lockPage(false);
+  listeners.sortRequest!({ id: "2", root: "/w/b", path: ".doan/ds", order: "name", expires: Date.now() + 1000 } as never); render();
+  expect(doan.answerSortRequest!.mock.calls).toStrictEqual([[{ id: "1", kind: "busy", reason: "project_settings" }], [{ id: "2", kind: "sorted", order: "name", own: true }]]);
+  expect(projectPage()).toBeDefined();
 });
 
 test("a doan open request on a locked page answers busy with that page and moves nowhere, and opens once unlocked", () => {

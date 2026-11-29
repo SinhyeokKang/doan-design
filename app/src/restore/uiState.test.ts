@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { conversationCanvasKey, parseInspectorState, parseUiState, UI_STATE_MAX_BYTES, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders } from "./uiState";
+import { conversationCanvasKey, parseInspectorState, parseUiState, UI_STATE_MAX_BYTES, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders, withoutVanishedSort } from "./uiState";
 
 const saved = ["/repo/a", "/repo/b"];
 const view = { scale: 1, x: 10, y: -20 };
@@ -649,4 +649,39 @@ test("forgets an open folder only when every worktree of the project was read an
   // A canvas file named like a folder is not that folder.
   expect(withoutVanishedFolders([".doan/ds/inputs"], [listing(".doan/ds/inputs.html")])).toBeUndefined();
   expect(withoutVanishedFolders(undefined, [listing()])).toBeUndefined();
+});
+
+// Sort (canvas-sort): a project's per-folder sort orders, keyed by a canvas directory or a folder below one.
+const withSort = (sort: unknown) => parse({ screen: "home", shellProjects: { common: { roots: ["/repo/a"], expanded: true, sort } } })?.shellProjects?.common;
+
+test("keeps a sidebar project's sort orders for groups and folders", () => {
+  const sort = { ".doan/ds": "name", ".doan/canvases": "name", ".doan/ds/inputs": "edited", ".doan/canvases/admin/members": "name", ".doan/ds/입력 폼": "edited" };
+  expect(withSort(sort)?.sort).toEqual(sort);
+});
+
+test.each([
+  ["an unknown value", { ".doan/ds": "size", ".doan/canvases": 1, ".doan/ds/a": null }],
+  ["a path outside the canvas directories", { ".doan/assets/x": "name", "src/ds": "name", "/repo/a/.doan/ds": "name", ".doan/dsx/a": "name", "": "name" }],
+  ["a dot segment", { ".doan/ds/.hidden": "name", ".doan/ds/a/../b": "name", ".doan/ds/a/./b": "name" }],
+  ["an empty segment or a trailing slash", { ".doan/ds//a": "name", ".doan/ds/a/": "name", ".doan/ds/": "name" }],
+])("drops sort orders with %s, keeping the project and no empty field", (_, sort) => {
+  expect(withSort(sort)).toEqual({ roots: ["/repo/a"], expanded: true });
+});
+
+test("drops sort orders stored as anything but an object, and keeps the good entries beside bad ones", () => {
+  expect(withSort([".doan/ds"])).not.toHaveProperty("sort");
+  expect(withSort("name")).not.toHaveProperty("sort");
+  expect(withSort({ ".doan/ds": "name", ".doan/ds/.x": "name", ".doan/ds/a": "bogus" })?.sort).toEqual({ ".doan/ds": "name" });
+});
+
+test("forgets a folder's sort order only when every worktree of the project was read and none has it", () => {
+  const listing = (...paths: string[]) => paths.map(path => ({ path }));
+  const sort = { ".doan/ds": "name", ".doan/canvases": "name", ".doan/ds/inputs": "edited", ".doan/canvases/admin": "edited" } as const;
+  // Group keys stay even with no canvas; a folder another worktree has stays.
+  expect(withoutVanishedSort(sort, [listing(".doan/ds/inputs/a.html"), listing(".doan/canvases/admin/b.html")])).toBe(sort);
+  expect(withoutVanishedSort(sort, [listing(".doan/ds/inputs/a.html"), listing()])).toEqual({ ".doan/ds": "name", ".doan/canvases": "name", ".doan/ds/inputs": "edited" });
+  // A worktree not read yet keeps everything.
+  expect(withoutVanishedSort(sort, [listing(), null])).toBe(sort);
+  expect(withoutVanishedSort({ ".doan/ds/inputs": "name" }, [listing(".doan/ds/inputs.html")])).toBeUndefined();
+  expect(withoutVanishedSort(undefined, [listing()])).toBeUndefined();
 });

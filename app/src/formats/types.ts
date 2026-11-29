@@ -191,3 +191,8 @@ export type RemoveResponse = { v: 7; ok: true; removed: true; project: string; r
 export type SendRequest = { v: 8; token: string; root: string; handoff: string; path: string; text: string };
 export type SendErrorCode = HandoffErrorCode;
 export type SendResponse = { v: 8; ok: true; requested: true } | { v: 8; ok: false; error: { code: SendErrorCode; message: string } };
+
+export type SortOrder = "name" | "edited";
+export type SortRequest = { v: 9; token: string; root: string; path: string; order?: SortOrder };
+export type SortErrorCode = "bad_request" | "bad_token" | "project_not_open" | "busy" | "folder_not_found";
+export type SortResponse = { v: 9; ok: true; order: SortOrder; own: boolean } | { v: 9; ok: false; error: { code: SortErrorCode; message: string } };

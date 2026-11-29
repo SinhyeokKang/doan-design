@@ -30,6 +30,12 @@ export interface PrototypeExchange {
   hashes: Record<string, string | null>;
 }
 
+export interface SortExchange {
+  request: { v: 9; root: string; path: string; order?: "name" | "edited" };
+  response: { v: 9; ok: true; order: "name" | "edited"; own: boolean } | { v: 9; ok: false; error: { code: string; message: string } };
+  at: string;
+}
+
 // One exchange of the fake app's handoff log: v5 for `doan handoff`, v8 for `doan send`.
 interface RequestExchange<V extends 5 | 8> {
   request: { v: V; root: string; handoff: string; path: string; text: string };
@@ -80,6 +86,8 @@ export interface CheckContext {
   send(): SendExchange[];
   // App-socket v6 exchanges, token removed, with canvas hashes at arrival.
   prototype(): PrototypeExchange[];
+  // App-socket v9 exchanges (`doan sort`) in order, token removed; empty when there were none.
+  sort(): SortExchange[];
   // Runs in the repo with the agent's environment except PATH, which is the runner's, and stdin from /dev/null.
   run(cmd: string, args: string[]): { code: number; stdout: string; stderr: string };
   // Git in the repo (the separate Git dir if `git: false`) with hooks, fsmonitor and filters off: the agent's config

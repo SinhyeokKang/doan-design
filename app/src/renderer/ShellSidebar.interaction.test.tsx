@@ -47,7 +47,7 @@ function projectItems(rendered: Record<string, unknown>[]) {
 function fixture(loaded: string | null = "/a", expanded = true) {
   const row = { path: ".doan/canvases/a.html", url: "u" };
   const entries: FolderEntry[] = ["/a", "/b"].map(path => ({ path, kind: "list", servedRev: 0, canvases: [row] }));
-  const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded } }, loaded, canvas: row.path, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), setFolders: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU };
+  const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded } }, loaded, canvas: row.path, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), setFolders: vi.fn(), sort: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU };
   const rendered = elements(ShellSidebar(props));
   const project = rendered.find(item => item["data-key"] === "common")!;
   const menuItems = projectItems(rendered);
@@ -423,7 +423,7 @@ it("a project row's canvas notice or terminal spinner does not change its click 
   const notice = { kind: "canvas" as const, label: "a is new" };
   const terminal = { kind: "working" as const, label: "Codex is working in a terminal", source: "terminal" as const };
   for (const slot of [notice, terminal]) {
-    const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: false } }, loaded: null, canvas: undefined, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), setFolders: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU,
+    const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: false } }, loaded: null, canvas: undefined, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), setFolders: vi.fn(), sort: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU,
       slots: new Map<string, SidebarSlot>([["/b\n.doan/canvases/a.html", slot]]) };
     hooks.cursor = 0;
     const rendered = elements(ShellSidebar(props));
@@ -449,7 +449,8 @@ function canvasMenuFixture(menu: Partial<CanvasMenu> = {}, extra: Record<string,
   render();
   const canvasRow = () => rendered.find(item => item["data-key"] === CANVAS_KEY)!;
   const button = () => rendered.find(item => item["aria-label"] === "a menu")!;
-  const canvasRoot = () => rendered.filter(item => typeof item.onOpenChange === "function")[1]!;
+  // Group heads have menus too, so the canvas row's is found by its button's name.
+  const canvasRoot = () => rendered.filter(item => typeof item.onOpenChange === "function").find(item => elements(item.children as ReactNode).some(child => child["aria-label"] === "a menu"))!;
   const items = () => rendered.filter(item => typeof item.onSelect === "function").slice(-2);
   const open = () => { (canvasRoot().onOpenChange as (open: boolean) => void)(true); render(); };
   return { props: all, canvasMenu, render, canvasRow, button, canvasRoot, items, open, rendered: () => rendered };
@@ -560,8 +561,8 @@ it("on close, focus returns to the button unless a dialog the menu opened or ano
     const tree = canvasMenuFixture();
     tree.open();
     (tree.canvasRow().ref as (node: unknown) => void)({ contains: () => false });
-    const content = tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu"))!;
-    expect(content.className).toBe("menu doan-floating doan-menu shell-canvas-menu shell-side-menu");
+    const content = tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu") && !String(item.className).includes("sort-menu"))!;
+    expect(content.className).toBe("menu doan-floating doan-menu context-menu shell-canvas-menu shell-side-menu");
     const inMenu = Object.assign(new (globalThis.HTMLElement as unknown as new () => object)(), { closest: (selector: string) => selector.includes(".shell-canvas-menu") ? {} : null });
     const close = (dialog: boolean) => {
       vi.stubGlobal("document", { activeElement: inMenu, body: {}, querySelector: () => dialog ? {} : null });
@@ -587,7 +588,8 @@ describe("Add to message", () => {
     const addItem = () => tree.rendered().find(item => typeof item.onSelect === "function" && text(item).includes("Add to message"))!;
     // The open menu's state; a new object asks for a render with the menu still open.
     const menuState = () => hooks.states.find(state => (state as { kind?: string } | null)?.kind === "canvas");
-    const content = () => tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu"))!;
+    // Group heads' Sort by menus share the canvas menu's surface class.
+    const content = () => tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu") && !String(item.className).includes("sort-menu"))!;
     // Focus sits in the menu when it closes, with no dialog open.
     const close = () => {
       const inMenu = Object.assign(new (globalThis.HTMLElement as unknown as new () => object)(), { closest: (selector: string) => selector.includes(".shell-canvas-menu") ? {} : null });
@@ -836,6 +838,36 @@ describe("the viewed canvas's conversation list", () => {
     return { setList(next: unknown) { list = next; }, list: () => list as never, shown: "c1", seen: new Set<string>(), now: Date.parse("2026-11-14T12:00:00.000Z"), folded: false, bare: new Map(), fold: vi.fn(), open: vi.fn(), remove: vi.fn(), ...patch };
   }
   const tree = (props: ReturnType<typeof conversations>, canvas = CHECKOUT) => groupsFixture(undefined, ["canvases/checkout", "canvases/pricing"], { canvas, conversations: props });
+
+  it("the Home row and conversation rows take no right-click, so nothing opens and the native default stays", () => {
+    const t = tree(conversations());
+    hooks.cursor = 0;
+    const home = elements(ShellSidebar({ ...t.props, canvas: CHECKOUT, conversations: conversations(), goHome: vi.fn() } as never)).find(item => item.className === "shell-home-row row")!;
+    expect(home.onContextMenu).toBeUndefined();
+    expect(t.row("Title c1").onContextMenu).toBeUndefined();
+    // The rows that have a menu button take it.
+    for (const name of ["demo", "Design system", "Canvases", "checkout"]) expect(typeof t.row(name).onContextMenu, name).toBe("function");
+  });
+
+  it("a right-click from a menu portalled out of a row, such as its worktree menu, does not open the row's menu", () => {
+    class FakeNode { constructor(readonly inside: boolean) {} }
+    vi.stubGlobal("Node", FakeNode);
+    try {
+      const { props } = fixture();
+      const render = () => { hooks.cursor = 0; return elements(ShellSidebar(props)); };
+      const projectRoot = () => render().find(item => typeof item.onOpenChange === "function")!;
+      const project = () => render().find(item => item["data-key"] === "common")!;
+      const click = (inside: boolean) => {
+        const target = new FakeNode(inside), event = { target, currentTarget: { contains: (node: FakeNode) => node.inside }, clientX: 40, clientY: 20, preventDefault: vi.fn() };
+        (project().onContextMenu as (event: unknown) => void)(event);
+        return event.preventDefault;
+      };
+      expect(click(false)).not.toHaveBeenCalled();
+      expect(projectRoot().open).toBe(false);
+      expect(click(true)).toHaveBeenCalledOnce();
+      expect(projectRoot().open).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
 
   it("puts the conversation rows after their canvas row in the keyboard order", () => {
     const t = tree(conversations());
@@ -1366,3 +1398,4 @@ describe("folder rows", () => {
     expect(tree.moves.slice(-2)).toEqual([{ name: "checkout", focus: { preventScroll: true }, scroll: { block: "nearest" } }, { name: "Canvases", focus: { preventScroll: true }, scroll: { block: "nearest" } }]);
   });
 });
+

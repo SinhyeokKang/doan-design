@@ -75,6 +75,15 @@ describe("shell navigation", () => {
     expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs", ".doan/ds/feedback"]);
     expect(reconcileProjects({ a: { roots: ["a"], expanded: true }, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("folders");
   });
+  it("keeps sort orders across a folder update, a key only where every merged earlier project agrees", () => {
+    const sort = { ".doan/ds": "name", ".doan/ds/inputs": "edited" } as const;
+    expect(reconcileProjects({ common: { roots: ["a"], expanded: true, sort } }, [{ key: "common", roots: ["a", "b"] }]).common?.sort).toEqual(sort);
+    expect(reconcileProjects({ common: { roots: ["a"], expanded: true } }, [{ key: "common", roots: ["a"] }]).common).not.toHaveProperty("sort");
+    // A key the earlier projects disagree on, absence included, is dropped.
+    const split = { a: { roots: ["a"], expanded: true, sort: { ".doan/ds": "name", ".doan/canvases": "name", ".doan/ds/inputs": "edited" } as const }, b: { roots: ["b"], expanded: false, sort: { ".doan/ds": "name", ".doan/canvases": "edited" } as const } };
+    expect(reconcileProjects(split, [{ key: "common", roots: ["a", "b"] }]).common?.sort).toEqual({ ".doan/ds": "name" });
+    expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("sort");
+  });
 });
 
 describe("shell project persistence", () => {

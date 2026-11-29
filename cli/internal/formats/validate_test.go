@@ -68,6 +68,8 @@ func TestValidationFixtures(t *testing.T) {
 		{"app-socket-v7/response", ValidateRemoveResponse},
 		{"app-socket-v8/request", ValidateSendRequest},
 		{"app-socket-v8/response", ValidateSendResponse},
+		{"app-socket-v9/request", ValidateSortRequest},
+		{"app-socket-v9/response", ValidateSortResponse},
 	}
 	for _, group := range groups {
 		for _, validity := range []string{"valid", "invalid"} {
@@ -261,6 +263,51 @@ func TestSendSocketStaysApart(t *testing.T) {
 				t.Errorf("v8 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
 			}
 		}
+	}
+}
+
+func TestSortSocketStaysApart(t *testing.T) {
+	others := []struct {
+		kind, label, dir string
+		validate         func(any) error
+	}{
+		{"request", "v1", "app-socket/request", ValidateSocketRequest},
+		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
+		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
+		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
+		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
+		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
+		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
+		{"request", "v8", "app-socket-v8/request", ValidateSendRequest},
+		{"response", "v1", "app-socket/response", ValidateSocketResponse},
+		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
+		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
+		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
+		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
+		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
+		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
+		{"response", "v8", "app-socket-v8/response", ValidateSendResponse},
+	}
+	for _, other := range others {
+		v9 := ValidateSortRequest
+		if other.kind == "response" {
+			v9 = ValidateSortResponse
+		}
+		for _, file := range fixtureFiles(t, other.dir, "valid") {
+			if v9(readJSON(t, file)) == nil {
+				t.Errorf("%s %s %s validates as v9", other.label, other.kind, filepath.Base(file))
+			}
+		}
+		for _, file := range fixtureFiles(t, "app-socket-v9/"+other.kind, "valid") {
+			if other.validate(readJSON(t, file)) == nil {
+				t.Errorf("v9 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
+			}
+		}
+	}
+	// An earlier app answers v9 on its v1 path; no v9 reader takes that reply.
+	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v9", "response", "invalid", "v1-bad-request.json"))
+	if ValidateSortResponse(reply) == nil || ValidateSocketResponse(reply) != nil {
+		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
 	}
 }
 

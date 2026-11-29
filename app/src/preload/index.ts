@@ -1,6 +1,7 @@
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
+import type { SortAnswer, SortAsk } from "../main/sortRequests";
 import type { AuthCheckReply, AuthPromptEvent, AuthReply, AuthSnapshot, AuthStartReply } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { UsageEntry } from "../main/agentAuth/usageTypes";
@@ -114,6 +115,13 @@ const api = {
     return () => ipcRenderer.removeListener("doan-open:request", receive);
   },
   answerOpenRequest: (answer: OpenAnswer): Promise<void> => ipcRenderer.invoke("doan-open:answer", answer),
+  // `doan sort` requests; answer each by its id with answerSortRequest before `expires`, and change nothing after it.
+  onSortRequest(listener: (request: SortAsk) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, request: SortAsk) => listener(request);
+    ipcRenderer.on("doan-sort:request", receive);
+    return () => ipcRenderer.removeListener("doan-sort:request", receive);
+  },
+  answerSortRequest: (answer: SortAnswer): Promise<void> => ipcRenderer.invoke("doan-sort:answer", answer),
   conversationResumeTarget: (request: { root: string; canvas: Canvas }): Promise<{ available: true; runtime: Runtime; lastCheckAt: string; session?: string } | { available: false; reason: "no_record" | UnavailableReason; runtime?: Runtime; session?: string } | ConversationError> => ipcRenderer.invoke("conversation:resumeTarget", request),
   // newDesign takes `text`. model and effort only from this run's listConversationModels for that root and runtime; resume
   // takes no model, effort, fast, mode or attachments. A moved or deleted attachment: attachment_missing, ids in `missing`.

@@ -5,7 +5,7 @@ import { PROTOTYPE_CHANNELS, PROTOTYPE_WINDOW_REQUESTS } from "./prototype/ipc";
 export type WindowKind = "main" | "prototype";
 
 const mainOnly = new Set([
-  "app:home", "work:get", "deep-link:ready", "doan-open:answer",
+  "app:home", "work:get", "deep-link:ready", "doan-open:answer", "doan-sort:answer",
   // An app conversation's work content; conversation-work:changed is an event main sends, not a request.
   "conversation-work:get",
   "project:choose-token-css", "project:init",
