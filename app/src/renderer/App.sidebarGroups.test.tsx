@@ -353,3 +353,23 @@ test("a project split off keeps the remaining project's folder state when the sp
   expect(stored?.sort).toEqual(SORT);
   expect(stored?.folders).toEqual([".doan/ds/inputs"]);
 });
+
+test("a worktree whose first listing fails on a cold start keeps the project's folder state until it recovers", async () => {
+  render();
+  // B failed before it was ever classified, so it has no lastCommon and A's Git worktree list is the only link.
+  const failed = { path: "/w/b", kind: "error", message: "bad", config: "/w/b/.doan/config.json", autoRegistered: true } as FolderEntry;
+  const a = (servedRev: number) => ({ ...worktreeA(), servedRev }) as FolderEntry;
+  folders([failed, a(0)]);
+  readUiState({ screen: "home", expanded: {}, lastByRoot: {}, shellProjects: { "/w/a/.git": { roots: ["/w/a", "/w/b"], expanded: true, sort: SORT, folders: [".doan/ds/inputs"] } } });
+  await Promise.resolve(); await Promise.resolve(); render();
+  const kept = () => {
+    const project = sidebar().projects["/w/a/.git"] as { sort?: unknown; folders?: string[] };
+    const stored = saved()?.shellProjects?.["/w/a/.git"] as { sort?: unknown; folders?: string[] } | undefined;
+    expect([project.sort, project.folders, stored?.sort, stored?.folders]).toEqual([SORT, [".doan/ds/inputs"], SORT, [".doan/ds/inputs"]]);
+  };
+  kept();
+  folders([failed, a(1)]);
+  kept();
+  folders([worktreeB(), a(2)]);
+  kept();
+});

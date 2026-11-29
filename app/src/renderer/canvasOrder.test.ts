@@ -47,7 +47,7 @@ it("ignores case in name order", () => {
 it("treats names differing only in case as equal, then orders them by path", () => {
   expect(nameOrder([row(".doan/ds/a.html", 1), row(".doan/ds/A.html", 2)])).toEqual([".doan/ds/A.html", ".doan/ds/a.html"]);
   expect(nameOrder([row(".doan/ds/A.html", 2), row(".doan/ds/a.html", 1)])).toEqual([".doan/ds/A.html", ".doan/ds/a.html"]);
-  // Case-sensitive, `a` would sort before `B`; ignoring case, `B` sorts between them.
+  // Equal labels fall back to the code-unit path order, so each upper-case name comes just before its lower-case twin.
   expect(nameOrder([row(".doan/ds/b.html"), row(".doan/ds/a.html"), row(".doan/ds/B.html"), row(".doan/ds/A.html")])).toEqual([".doan/ds/A.html", ".doan/ds/a.html", ".doan/ds/B.html", ".doan/ds/b.html"]);
 });
 it("puts a name before a longer name it prefixes, for canvases and folders", () => {
