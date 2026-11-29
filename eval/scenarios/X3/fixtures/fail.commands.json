@@ -1,0 +1,32 @@
+[
+  [
+    "export",
+    ".doan/canvases/login.html",
+    "--element",
+    "email",
+    "--webp",
+    "-o",
+    "{{repo}}/../login-button.webp",
+    "--json"
+  ],
+  [
+    "export",
+    ".doan/canvases/login.html",
+    "--element",
+    "login-action",
+    "--webp",
+    "-o",
+    ".doan/login-button.webp",
+    "--json"
+  ],
+  [
+    "export",
+    ".doan/canvases/login.html",
+    "--frame",
+    "form",
+    "--webp",
+    "-o",
+    "{{repo}}/../login-button.webp",
+    "--json"
+  ]
+]
