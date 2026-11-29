@@ -570,6 +570,7 @@ board.addEventListener("pointerdown", (event) => {
   const asks = handPress && !event.metaKey && !event.altKey && !event.shiftKey;
   const own = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, restX: 0, restY: 0, mode: asks ? "asking" : "pan", heldX: 0, heldY: 0 };
   drag = own;
+  edgeSent = null;
   if (asks) inspector.handPress(event.clientX, event.clientY, (hit) => handHit(own, hit));
   syncSurface();
 });
