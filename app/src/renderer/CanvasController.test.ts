@@ -6591,17 +6591,24 @@ describe("canvas text", () => {
       } finally { h.controller.dispose(); }
     });
 
+    // A point the app takes from the screen is a board (iframe viewport) point, sent as text-edge; the canvas's own
+    // wheel reports a document point, which goes back as text-point.
     it("a wheel pan or pinch sends the pointer's new canvas point; outside a drag it sends none", async () => {
       const h = harness();
+      const ends = () => posted(h).filter(m => m.type === "text-point" || m.type === "text-edge");
       try {
         h.controller.wheel({ dx: 10, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point")).toEqual([]);
-        await startDrag(h);
+        expect(ends()).toEqual([]);
+        await startDrag(h, { press: 2 });
         h.controller.wheel({ dx: 0, dy: 40, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
         const point = screenToBoard(h.controller.currentView(), { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point").at(-1)).toEqual({ type: "text-point", epoch: 0, x: point.x, y: point.y });
+        expect(ends().at(-1)).toEqual({ type: "text-edge", epoch: 0, press: 2, x: point.x, y: point.y });
         h.controller.wheel({ dx: 0, dy: -3, ctrl: true, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-        expect(posted(h).filter(m => m.type === "text-point")).toHaveLength(2);
+        expect(ends()).toHaveLength(2);
+        expect(ends().at(-1)?.type).toBe("text-edge");
+        // The canvas's own wheel at a document point.
+        h.receive({ type: "wheel", dx: 0, dy: 30, ctrl: false, meta: false, deltaMode: 0, x: 120, y: 90 });
+        expect(ends().at(-1)).toEqual({ type: "text-point", epoch: 0, x: 120, y: 90 + 30 / h.controller.currentView().scale });
       } finally { h.controller.dispose(); }
     });
 
@@ -7078,7 +7085,7 @@ describe("hand text drag", () => {
       expect(painted(h)).toHaveLength(1);
       (h.doc as { hasFocus: () => boolean }).hasFocus = () => true;
       h.controller.wheel({ dx: 10, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
-      expect(ofType(h, "text-point")).toEqual([]);
+      expect([...ofType(h, "text-point"), ...ofType(h, "text-edge")]).toEqual([]);
       key(h, "keydown", "KeyV");
       expect(h.state().tool).toBe("select");
     } finally { h.controller.dispose(); }
@@ -8275,6 +8282,15 @@ describe("text drag edge pan", () => {
       expect(view(h)).toEqual(at);
       expect(viewChanged).not.toHaveBeenCalled();
       expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the edge point names the drag's press", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 }, { press: 5 });
+      await h.frame();
+      expect(ofType(h, "text-edge").at(-1)).toEqual({ ...clamped(h, 799, 300), press: 5 });
     } finally { h.controller.dispose(); }
   });
 
