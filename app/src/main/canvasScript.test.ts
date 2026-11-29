@@ -3164,6 +3164,58 @@ describe("canvasScript text drag", () => {
     t.canvas.runFrame();
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, rects: [] });
   });
+
+  test("a dragging range carries its boundary's box, where the app's edge pan stops; the released range does not", () => {
+    const t = textCanvas();
+    t.hero.rect = { left: 0, top: -10, width: 400, height: 120 };
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, bounds: { x: 0, y: -10, width: 400, height: 120 } });
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.ranges().at(-1)).not.toHaveProperty("bounds");
+  });
+
+  // The app's ⌘Tab: the canvas hears no blur and keeps its capture, so only the app can end the drag.
+  test("text-release with no point ends a Select drag as a release: the range and its text stay, and later moves extend nothing", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toEqual({ type: "text-range", document: expect.any(String), epoch: 0, dragging: false, rects: [{ x: 60, y: 0, width: 50, height: 18 }], text: "world" });
+    expect(t.captured.size).toBe(0);
+    const count = t.ranges().length;
+    move(t, 20, 5);
+    t.canvas.runFrame();
+    up(t, 20, 5);
+    expect(t.ranges()).toHaveLength(count);
+  });
+
+  test("text-release ends a Select press still under 4 px, so the moves after it start no drag", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 61, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    up(t, 110, 5);
+    expect(t.ranges()).toEqual([]);
+  });
+
+  test("a text-release from before the canvas's last clear leaves a Select drag alone", () => {
+    const t = textCanvas();
+    t.canvas.fromParent({ type: "clear-text", epoch: 1 });
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    move(t, 80, 5);
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 20, height: 18 }] });
+  });
 });
 
 // Hand's text drag: the app's drag layer takes the press, asks the canvas whether it is on text, then drives the drag.

@@ -350,6 +350,14 @@ describe("parseCanvasMessage: text-range", () => {
     expect(parseCanvasMessage(textRange({ rects: [], text: undefined }))).toEqual({ type: "text-range", document: "doc-1", epoch: 0, dragging: false, rects: [] });
   });
 
+  test("keeps a dragging range's boundary box and rejects a malformed one", () => {
+    const bounds = { x: -5, y: 0, width: 400, height: 120 };
+    expect(parseCanvasMessage(textRange({ dragging: true, text: undefined, bounds }))).toEqual({ type: "text-range", document: "doc-1", epoch: 0, dragging: true, rects: [rect], bounds });
+    for (const bad of [null, "x", { ...bounds, width: -1 }, { ...bounds, x: Number.POSITIVE_INFINITY }]) {
+      expect(parseCanvasMessage(textRange({ dragging: true, text: undefined, bounds: bad }))).toBeNull();
+    }
+  });
+
   test("keeps line breaks and tabs in the text as they are", () => {
     expect(parseCanvasMessage(textRange({ text: "a1\tb1\na2\tb2" }))).toMatchObject({ text: "a1\tb1\na2\tb2" });
   });
