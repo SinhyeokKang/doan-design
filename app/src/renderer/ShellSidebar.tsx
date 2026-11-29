@@ -1,9 +1,12 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactElement } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Bell, Bot, Check, ChevronDown, CircleMinus, Clock, Download, Ellipsis, Folder, FolderOpen, GitBranch, Hand, House, Info, LayoutGrid, MessageCircle, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow } from "../main/view";
-import type { ShellProject } from "../restore/uiState";
+import type { ShellProject, SortOrder } from "../restore/uiState";
+import { CANVAS_DIRS } from "../formats/canvasPath";
+import { effectiveOrder } from "./canvasOrder";
+import { contextMenu, returnMenuFocus, type MenuPoint } from "./contextMenu";
 import { AlertIcon } from "./AlertIcon";
 import { cardRow, ROW_ACTION_ICONS as icons, ROW_ACTION_LABELS as labels, type HomeCard, type RowAction } from "./homeCards";
 import { worktreeLabel, worktreeSwitchModel } from "./worktreeSwitchModel";
@@ -50,6 +53,8 @@ interface Props {
   toggleGroup(key: string, group: GroupId): void;
   // Opens or closes a project's folders by path, as toggleGroup does a group.
   setFolders(key: string, paths: string[], open: boolean): void;
+  // A group head's or folder row's Sort by choice; `path` is the group directory or the folder.
+  sort(key: string, path: string, order: SortOrder): void;
   worktree(root: string): void;
   // `listed`: the row's conversation list shows under it, so the row carries no conversation signal and its press must
   // act as an empty slot's. Only the sidebar knows where the list shows (it can hold it under a previous canvas).
@@ -106,18 +111,20 @@ export interface CanvasMenu {
   exportCanvas(root: string, row: CanvasRow): void;
   trash(root: string, row: CanvasRow, button: HTMLElement | null): void;
 }
-// One open menu at a time; a canvas menu's key is its row's `root\npath`.
-export type OpenMenu = { kind: "project" | "canvas"; key: string };
+// One open menu at a time, keyed by its row; `at`: the right-clicked point, absent when its button opened it.
+export type OpenMenu = { kind: "project" | "canvas" | "head" | "folder"; key: string; at?: MenuPoint };
 // `canvas` and `conversation` rows hand a lost focus to their siblings, then their parent; `folder` rows to the row before
 // them (recoveryKey).
 export interface TreeRow { key: string; parent?: string; canvas?: boolean; conversation?: boolean; folder?: boolean }
-// A menu closes when, by kind: the project menu's root left its card; the canvas menu's row left the tree or the page
-// locked (POSTMORTEM 2026-11-01). A canvas menu is never judged by the project rule, which would close it at once.
+// A menu closes when, by kind: the project menu's root left its card; any other row's menu when its row left the tree or
+// the page locked (POSTMORTEM 2026-11-01). A row menu is never judged by the project rule, which would close it at once.
 export function staleMenu(menu: OpenMenu | null, cards: readonly HomeCard[], menuRoot: string | null, rows: readonly TreeRow[], locked: boolean): boolean {
-  if (menu?.kind === "project") return !cards.some(card => card.key === menu.key && card.rows.some(row => row.path === menuRoot));
-  if (menu?.kind === "canvas") return locked || !rows.some(row => row.key === menu.key);
-  return false;
+  if (!menu) return false;
+  if (menu.kind === "project") return !cards.some(card => card.key === menu.key && card.rows.some(row => row.path === menuRoot));
+  return locked || !rows.some(row => row.key === menu.key);
 }
+// On macOS a Ctrl-click is the right-click: the row's menu opens from `contextmenu`, and its click is no press.
+const contextClick = (event: MouseEvent | undefined) => event?.ctrlKey === true;
 // When the focused row leaves the tree: a canvas row hands focus to the next row of its folder or group, else the previous,
 // else its nearest parent still shown (a folder closed over it, else the head); a conversation row does the same within its
 // list, else goes to its canvas row. A folder row goes to the row before it. Any other row: the row now at its place.
@@ -190,7 +197,7 @@ function useSlowRoots(loading: readonly string[]): ReadonlySet<string> {
   return slow;
 }
 interface RowMenu {
-  menu: CanvasMenu; root: string; row: CanvasRow; name: string; reasonId: string; open: boolean; locked: boolean; tabIndex: number;
+  menu: CanvasMenu; root: string; row: CanvasRow; name: string; reasonId: string; open: boolean; at: MenuPoint | null; locked: boolean; tabIndex: number;
   // The page lock's reason and its sr-only line, for the button's tooltip and description while locked.
   lock: { reason: string; id: string } | null;
   setOpen(open: boolean): void;
@@ -216,12 +223,10 @@ function canvasRowMenu(args: RowMenu): ReactElement {
       const current = args.current();
       if (current && act(current) === false) event.preventDefault();
     }}><Icon aria-hidden="true" />{reason ? <span className="shell-menu-text"><span>{label}</span><small id={id} className="shell-menu-reason">{reason}</small></span> : label}</DropdownMenu.Item>;
-  return <DropdownMenu.Root open={args.open} onOpenChange={open => { if (!open || !locked) args.setOpen(open); }}>
-    {/* The unavailable state sits on Radix's trigger, the tooltip trigger's direct child, so the tooltip keeps the
-        reason as the button's only description (components/ui/tooltip.tsx 'OwnDescription'). */}
-    <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild aria-disabled={locked || undefined} aria-describedby={locked && args.lock ? args.lock.id : undefined}><button className="doan-icon-button shell-more" aria-label={`${args.name} menu`} tabIndex={args.tabIndex} draggable={false} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button></DropdownMenu.Trigger></TooltipTrigger>
-      <TooltipContent>{locked && args.lock ? args.lock.reason : "Canvas menu"}</TooltipContent></Tooltip>
-    <DropdownMenu.Portal><DropdownMenu.Content className="menu doan-floating doan-menu shell-canvas-menu shell-side-menu" data-ui-size="compact" sideOffset={4} collisionPadding={8} align="end" onClick={event => event.stopPropagation()} onCloseAutoFocus={event => {
+  return contextMenu({ open: args.open, at: args.at, setOpen: args.setOpen, locked, className: "shell-canvas-menu", compact: true,
+    trigger: { button: <button className="doan-icon-button shell-more" aria-label={`${args.name} menu`} tabIndex={args.tabIndex} draggable={false} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button>,
+      tooltip: locked && args.lock ? args.lock.reason : "Canvas menu", describedBy: locked && args.lock ? args.lock.id : undefined },
+    onCloseAutoFocus: event => {
       const after = args.afterClose.current;
       args.afterClose.current = null;
       if (after) { event.preventDefault(); after(); return; }
@@ -230,7 +235,8 @@ function canvasRowMenu(args: RowMenu): ReactElement {
       const active = document.activeElement;
       if (document.querySelector('[role="dialog"], dialog[open], .ob-overlay') || (active instanceof HTMLElement && active !== document.body && !active.closest(".shell-canvas-menu, .shell-more"))) event.preventDefault();
       else if (!args.rowNode()) { event.preventDefault(); if (document.activeElement === document.body || document.activeElement?.closest(".shell-canvas-menu")) args.lostFocus(); }
-    }}>
+    },
+    children: <>
       {/* App judges the press again; a refusal keeps the menu open and draws it again with the reason now. */}
       {args.chip && item("Add to message", MessageSquarePlus, args.chip.reason, `${args.reasonId}-add`, current => {
         args.afterClose.current = args.chip?.add(current) ?? null;
@@ -240,8 +246,39 @@ function canvasRowMenu(args: RowMenu): ReactElement {
       }, true)}
       {item("Export…", Download, exportReason, `${args.reasonId}-export`, current => menu.exportCanvas(root, current))}
       {item("Move to Trash", Trash2, trashReason, `${args.reasonId}-trash`, current => menu.trash(root, current, args.rowNode()?.querySelector<HTMLElement>(".shell-more") ?? null))}
-    </DropdownMenu.Content></DropdownMenu.Portal>
-  </DropdownMenu.Root>;
+    </> });
+}
+// A group head's or folder row's menu: Sort by, the order in effect checked, inherited or not. Like the canvas row's
+// button, it is unavailable while the page is locked.
+interface SortMenu {
+  name: string; tooltip: string; order: SortOrder; open: boolean; at: MenuPoint | null; locked: boolean; tabIndex: number;
+  lock: { reason: string; id: string } | null;
+  setOpen(open: boolean): void;
+  choose(order: SortOrder): void;
+  rowNode(): HTMLElement | undefined;
+  // Focus for a menu whose row left the tree while it was open.
+  lostFocus(): void;
+}
+const SORT_ITEMS: readonly { order: SortOrder; label: string }[] = [{ order: "edited", label: "Last edited" }, { order: "name", label: "Name" }];
+function sortMenu(args: SortMenu): ReactElement {
+  const { locked } = args;
+  return contextMenu({ open: args.open, at: args.at, setOpen: args.setOpen, locked, className: "shell-canvas-menu sort-menu", compact: true,
+    trigger: { button: <button className="doan-icon-button shell-more" aria-label={`${args.name} menu`} tabIndex={args.tabIndex} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button>,
+      tooltip: locked && args.lock ? args.lock.reason : args.tooltip, describedBy: locked && args.lock ? args.lock.id : undefined },
+    onCloseAutoFocus: event => {
+      const row = args.rowNode();
+      if (row) { returnMenuFocus(event, row.querySelector<HTMLElement>(":scope > .shell-more")); return; }
+      event.preventDefault();
+      if (document.activeElement === document.body || document.activeElement?.closest(".sort-menu")) args.lostFocus();
+    },
+    children: <>
+      <DropdownMenu.Label className="doan-menu-head">Sort by</DropdownMenu.Label>
+      <DropdownMenu.RadioGroup value={args.order} aria-label="Sort by">
+        {SORT_ITEMS.map(item => <DropdownMenu.RadioItem key={item.order} value={item.order} className="doan-menu-item sort-item" onSelect={() => args.choose(item.order)}>
+          <span className="sort-name">{item.label}</span><span className="check-slot">{item.order === args.order && <Check aria-hidden="true" />}</span>
+        </DropdownMenu.RadioItem>)}
+      </DropdownMenu.RadioGroup>
+    </> });
 }
 // Canvas paths start with `.doan/`, so a head's key never equals a canvas row's; a folder's ends in `/`, which no file's does.
 const headKey = (root: string, group: GroupId) => `${root}\n#${group}`;
@@ -259,8 +296,8 @@ export function ShellSidebar(props: Props) {
   const [repairRoot, setRepairRoot] = useState<string | null>(null);
   const menuIndex = useRef(0);
   const menuRoot = useRef<string | null>(null);
-  // Where a canvas menu's focus goes when its row left the tree while it was open.
-  const canvasMenuFocus = useRef<string | undefined>(undefined);
+  // Where a row menu's focus goes when its row left the tree while it was open.
+  const rowMenuFocus = useRef<string | undefined>(undefined);
   const ownedFocus = useRef<string | null>(null);
   // Cancels the wait for the window's activation after a recovery made in the background.
   const activationFocus = useRef<() => void>(() => {});
@@ -284,6 +321,9 @@ export function ShellSidebar(props: Props) {
   const pressedRow = useRef<{ key: string; arrived: boolean } | null>(null);
   const drawn = useRef<string[] | null>(null);
   const canvasMenuAfter = useRef<(() => void) | null>(null);
+  // The element last focused in the sidebar and the orders last drawn: a sort that moves the focused row keeps its focus.
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const drawnSort = useRef<string | null>(null);
   const rows: { key: string; parent?: string; canvas?: boolean; conversation?: boolean; folder?: boolean; name: string; activate(): void; right(alt: boolean): void; left(alt: boolean): void }[] = [];
   // Each listed canvas row on screen, for the conversation list placed under one of them.
   const canvasRows = new Map<string, { root: string; row: CanvasRow; canvases: readonly CanvasRow[]; depth: number }>();
@@ -304,6 +344,14 @@ export function ShellSidebar(props: Props) {
   const fallback = () => {
     const next = live.current.cards[Math.min(menuIndex.current, live.current.cards.length - 1)];
     focus(next?.key);
+  };
+  // A right-click (or Ctrl-click) on a row with a menu button opens that menu at the pointer; it opens nothing where the
+  // button would open nothing (`locked`), and the native menu never shows on such a row.
+  const openAt = (event: MouseEvent, kind: OpenMenu["kind"], key: string, locked: boolean, before?: () => void) => {
+    event.preventDefault();
+    if (locked) return;
+    before?.();
+    setMenu({ kind, key, at: { x: event.clientX, y: event.clientY } });
   };
   useLayoutEffect(() => {
     if (menu?.kind === "project" && staleMenu(menu, cards, menuRoot.current, [], false)) {
@@ -331,7 +379,7 @@ export function ShellSidebar(props: Props) {
     const root = (card.rows.some(row => row.path === loaded) ? loaded : card.rows.some(row => row.path === project.selectedRoot) ? project.selectedRoot : undefined) ?? card.rows[0]?.path;
     const entry = card.rows.find(row => row.path === root);
     const expanded = projectExpanded(project, loaded);
-    const groups = expanded && entry?.kind === "list" ? sidebarGroups(entry.canvases, project.groups, project.folders) : [];
+    const groups = expanded && entry?.kind === "list" ? sidebarGroups(entry.canvases, project.groups, project.folders, project.sort) : [];
     const items = visibleItems(groups);
     // Every listed canvas of an expanded project is carried by its own row or its closed group's head.
     const covered = groups.flatMap(group => group.rows.map(row => slotKey(root!, row.path)));
@@ -419,8 +467,8 @@ export function ShellSidebar(props: Props) {
   }
   // Before the recovery below, which moves `previousRows` on: the place the vanished row had is read from them.
   useLayoutEffect(() => {
-    if (menu?.kind !== "canvas" || !staleMenu(menu, cards, null, rows, !!props.locked)) return;
-    canvasMenuFocus.current = rows.some(row => row.key === menu.key) ? undefined : recoveryKey(previousRows.current, rows, menu.key);
+    if (!menu || menu.kind === "project" || !staleMenu(menu, cards, null, rows, !!props.locked)) return;
+    rowMenuFocus.current = rows.some(row => row.key === menu.key) ? undefined : recoveryKey(previousRows.current, rows, menu.key);
     setMenu(null);
   });
   useLayoutEffect(() => {
@@ -443,6 +491,18 @@ export function ShellSidebar(props: Props) {
     if (lost && rows.some(row => row.key === lost)) ownedFocus.current = null;
     previousRows.current = rows.map(row => ({ key: row.key, ...(row.parent !== undefined ? { parent: row.parent } : {}), ...(row.canvas ? { canvas: true } : {}), ...(row.conversation ? { conversation: true } : {}), ...(row.folder ? { folder: true } : {}) }));
     previousProjects.current = cards.map(card => card.key);
+  });
+  // Moving a focused row in the DOM drops its focus to the page; after a sort it goes back, and the row is scrolled only
+  // as far as it takes to show (POSTMORTEM 2026-11-29).
+  const sortKey = JSON.stringify(cards.map(card => projects[card.key]?.sort ?? null));
+  useLayoutEffect(() => {
+    const changed = drawnSort.current !== null && drawnSort.current !== sortKey;
+    drawnSort.current = sortKey;
+    if (!changed) return;
+    const was = lastFocus.current;
+    if (was?.isConnected && (document.activeElement === null || document.activeElement === document.body)) was.focus({ preventScroll: true });
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && host.current?.contains(now)) (now.closest<HTMLElement>('[role="treeitem"]') ?? now).scrollIntoView({ block: "nearest" });
   });
   // The chevron sits inside its canvas row, which stays when the chevron goes, so the row recovery never sees it; with focus on it,
   // focus would fall to the page body (POSTMORTEM 2026-11-03). Checked after the commit, when nothing else took focus.
@@ -500,22 +560,32 @@ export function ShellSidebar(props: Props) {
       {reason && <span className="sr-only" id={reasonId}>{reason}</span>}
     </div>;
   };
+  // A group head's or folder row's Sort by menu, for the group directory or folder at `path`.
+  const rowSort = (kind: "head" | "folder", project: string, key: string, path: string, sort: ShellProject["sort"]) => ({
+    order: effectiveOrder(path, sort), open: menu?.kind === kind && menu.key === key, at: menu?.kind === kind && menu.key === key ? menu.at ?? null : null,
+    locked: !!locked, lock, tabIndex: active === key ? 0 : -1,
+    setOpen: (open: boolean) => setMenu(open ? { kind, key } : null),
+    choose: (order: SortOrder) => props.sort(project, path, order),
+    rowNode: () => elements.current.get(key), lostFocus: () => focus(rowMenuFocus.current),
+  });
   // A folder row: a press opens or closes it as a group head does, Option with every folder below. The chevron takes the
   // folder icon's place on hover or keyboard focus and never takes focus, so it cannot drop it to the page.
-  const folderRow = (project: string, root: string, folder: FolderNode, depth: number, countId: string, owns: string | undefined) => {
+  const folderRow = (project: string, root: string, folder: FolderNode, depth: number, countId: string, owns: string | undefined, sort: ShellProject["sort"]) => {
     const key = folderKey(root, folder.path);
     const toggle = (alt: boolean) => props.setFolders(project, folderPaths(folder, alt), !folder.open);
     return <div key={key} ref={rowRef(key)} className="shell-folder-row row" style={depthStyle(depth)} role="treeitem" data-key={key} aria-label={folder.name} aria-describedby={countId} aria-disabled={locked} aria-level={2 + depth} aria-expanded={folder.open} aria-owns={owns}
-      tabIndex={active === key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={event => toggle(event.altKey)}>
+      tabIndex={active === key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={event => { if (!contextClick(event)) toggle(event.altKey); }}
+      onContextMenu={event => openAt(event, "folder", key, !!locked)}>
       <span className="shell-lead folder-lead">{folder.open ? <FolderOpen className="folder-icon" aria-hidden="true" /> : <Folder className="folder-icon" aria-hidden="true" />}
-        <button type="button" className="shell-disclosure" aria-label={`${folder.open ? "Collapse" : "Expand"} ${folder.name}`} tabIndex={-1} onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); toggle(event.altKey); }}><ChevronDown aria-hidden="true" /></button></span>
+        <button type="button" className="shell-disclosure" aria-label={`${folder.open ? "Collapse" : "Expand"} ${folder.name}`} tabIndex={-1} onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); if (!contextClick(event)) toggle(event.altKey); }}><ChevronDown aria-hidden="true" /></button></span>
       <NameTip text={folder.name}><span className="shell-folder-name">{folder.name}</span></NameTip>
       <span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{folder.rows.length}</span>
       {props.slots && <SlotMark slot={groupSlot(props.slots, root, folder)} />}
+      {sortMenu({ ...rowSort("folder", project, key, folder.path, sort), name: folder.name, tooltip: "Folder menu" })}
       <span id={countId} className="sr-only">{countDescription(folder.rows.length)}</span>
     </div>;
   };
-  return withHandle(<aside className="side shell-side" id={props.id} ref={host} aria-label="Projects" onPointerEnter={() => setSidebarPointer(true)} onPointerLeave={() => { pressedRow.current = null; setSidebarPointer(false); }}>
+  return withHandle(<aside className="side shell-side" id={props.id} ref={host} aria-label="Projects" onFocus={event => { if (event.target instanceof HTMLElement) lastFocus.current = event.target; }} onPointerEnter={() => setSidebarPointer(true)} onPointerLeave={() => { pressedRow.current = null; setSidebarPointer(false); }}>
     <button ref={search} className="shell-search" aria-disabled={locked} onClick={props.search}><Search aria-hidden="true" />Search</button>
     <button type="button" className="shell-home-row row" aria-current={props.homeCurrent ? "page" : undefined} aria-disabled={locked} onClick={() => props.goHome?.()}><House aria-hidden="true" /><span>Home</span></button>
     {lock && <span className="sr-only" id={lock.id}>{lock.reason}</span>}
@@ -535,24 +605,27 @@ export function ShellSidebar(props: Props) {
         const menuInfo = cardRow(menuEntry, loaded, null);
         const target = () => live.current.cards.find(item => item.key === card.key)?.rows.find(row => row.path === menuEntry.path);
         const run = (action: () => void) => { if (target()) action(); };
+        const openingProject = () => { setRepairRoot(null); menuIndex.current = index; menuRoot.current = entry.path; };
         return <div className="shell-project" key={card.key}>
-          <div ref={rowRef(card.key)} className={`shell-project-row row${card.rows.some(row => props.highlight?.includes(row.path)) ? " flash" : ""}`} role="treeitem" data-key={card.key} aria-label={card.name} aria-describedby={layout.state ? stateId : undefined} aria-disabled={locked} aria-level={1} aria-expanded={listed ? expanded : undefined} aria-current={current && !canvas && !props.unlisted ? "location" : undefined} tabIndex={active === card.key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(card.key); }} onKeyDown={event => keyboard(event, card.key)} onClick={() => props.toggle(card.key)}>
+          <div ref={rowRef(card.key)} className={`shell-project-row row${card.rows.some(row => props.highlight?.includes(row.path)) ? " flash" : ""}`} role="treeitem" data-key={card.key} aria-label={card.name} aria-describedby={layout.state ? stateId : undefined} aria-disabled={locked} aria-level={1} aria-expanded={listed ? expanded : undefined} aria-current={current && !canvas && !props.unlisted ? "location" : undefined} tabIndex={active === card.key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(card.key); }} onKeyDown={event => keyboard(event, card.key)} onClick={event => { if (!contextClick(event)) props.toggle(card.key); }}
+            onContextMenu={event => openAt(event, "project", card.key, false, openingProject)}>
             {/* The chevron takes the thumbnail's place on hover and focus; tabIndex -1 because the row is the tree's stop and ←/→ fold it. */}
             <span className="shell-lead"><span className={`shell-thumbnail hue-${projectHue(card.name)}`} aria-hidden="true">{projectInitial(card.name)}</span>
-              {listed && <button type="button" className="shell-disclosure" aria-label={`${expanded ? "Collapse" : "Expand"} ${card.name}`} tabIndex={-1} onClick={event => { event.stopPropagation(); props.disclose(card.key); }}><ChevronDown aria-hidden="true" /></button>}</span>
+              {listed && <button type="button" className="shell-disclosure" aria-label={`${expanded ? "Collapse" : "Expand"} ${card.name}`} tabIndex={-1} onClick={event => { event.stopPropagation(); if (!contextClick(event)) props.disclose(card.key); }}><ChevronDown aria-hidden="true" /></button>}</span>
             <NameTip text={card.name}><span className="shell-project-name">{card.name}</span></NameTip>
             {worktrees && <WorktreeSwitch sidebar model={worktrees} reason={lock?.reason ?? null}
               tabIndex={active === card.key ? 0 : -1} onWorktree={props.worktree} recovery={{ action: props.action, projectSettings: props.projectSettings }} />}
             <RowSlotMark slot={layout.mark} />
             {layout.state && <span id={stateId} className="sr-only">{layout.state.label}</span>}
-            <DropdownMenu.Root open={projectMenu} onOpenChange={open => { setMenu(open ? { kind: "project", key: card.key } : null); if (open) { setRepairRoot(null); menuIndex.current = index; menuRoot.current = entry.path; } }}>
-              <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild><button className="doan-icon-button shell-more" aria-label={`${card.name} menu`} tabIndex={active === card.key ? 0 : -1} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button></DropdownMenu.Trigger></TooltipTrigger>
-                <TooltipContent>Project menu</TooltipContent></Tooltip>
-              <DropdownMenu.Portal><DropdownMenu.Content className="menu doan-floating doan-menu shell-project-menu shell-side-menu" sideOffset={4} collisionPadding={8} align="end" onClick={event => event.stopPropagation()} onCloseAutoFocus={event => {
+            {contextMenu({ open: projectMenu, at: projectMenu ? menu.at ?? null : null, className: "shell-project-menu",
+              setOpen: open => { setMenu(open ? { kind: "project", key: card.key } : null); if (open) openingProject(); },
+              trigger: { button: <button className="doan-icon-button shell-more" aria-label={`${card.name} menu`} tabIndex={active === card.key ? 0 : -1} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button>, tooltip: "Project menu" },
+              onCloseAutoFocus: event => {
                 const active = document.activeElement;
                 if (document.querySelector('[role="dialog"], dialog[open], .ob-overlay') || (active instanceof HTMLElement && active !== document.body && !active.closest(".shell-project-menu, .shell-more"))) event.preventDefault();
                 else if (!live.current.cards.some(item => item.key === card.key)) { event.preventDefault(); if (document.activeElement === document.body || document.activeElement?.closest(".shell-project-menu")) fallback(); }
-              }}>
+              },
+              children: <>
                 <DropdownMenu.Label className="doan-menu-head">Worktrees</DropdownMenu.Label>
                 {card.rows.map(row => <DropdownMenu.Item className="doan-menu-item shell-worktree" aria-current={row.path === menuEntry.path ? "true" : undefined} aria-disabled={locked} key={row.path} onSelect={event => {
                   const current = live.current.cards.find(item => item.key === card.key)?.rows.find(item => item.path === row.path);
@@ -572,22 +645,24 @@ export function ShellSidebar(props: Props) {
                   const current = live.current.cards.find(item => item.key === card.key);
                   if (current) void props.remove(current.rows.map(row => row.path));
                 }}><CircleMinus />Remove from Doan</DropdownMenu.Item>
-              </DropdownMenu.Content></DropdownMenu.Portal>
-            </DropdownMenu.Root>
+              </> })}
           </div>
           {expanded && listed && <div role="group">
             {layout.groups.map(group => {
               const key = headKey(entry.path, group.id), countId = `${descriptionPrefix}-${index}-${group.id}`;
               const Icon = group.id === "ds" ? SwatchBook : PanelsTopLeft;
               return <div className="shell-group" key={group.id}>
-                <div ref={rowRef(key)} className="shell-group-head row" role="treeitem" data-key={key} aria-label={group.label} aria-describedby={countId} aria-disabled={locked} aria-level={2} aria-expanded={group.open} tabIndex={active === key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={() => props.toggleGroup(card.key, group.id)}><ChevronDown aria-hidden="true" /><span className="shell-group-label">{group.label}</span><span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{group.rows.length}</span>{props.slots && <SlotMark slot={groupSlot(props.slots, entry.path, group)} />}<span id={countId} className="sr-only">{countDescription(group.rows.length)}</span></div>
+                <div ref={rowRef(key)} className="shell-group-head row" role="treeitem" data-key={key} aria-label={group.label} aria-describedby={countId} aria-disabled={locked} aria-level={2} aria-expanded={group.open} tabIndex={active === key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={event => { if (!contextClick(event)) props.toggleGroup(card.key, group.id); }}
+                  onContextMenu={event => openAt(event, "head", key, !!locked)}><ChevronDown aria-hidden="true" /><span className="shell-group-label">{group.label}</span><span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{group.rows.length}</span>{props.slots && <SlotMark slot={groupSlot(props.slots, entry.path, group)} />}
+                  {sortMenu({ ...rowSort("head", card.key, key, CANVAS_DIRS[group.id], project.sort), name: group.label, tooltip: "Group menu" })}
+                  <span id={countId} className="sr-only">{countDescription(group.rows.length)}</span></div>
                 {group.open && <div role="group">{group.nodes.length ? (() => {
                   // Ids by visible order; an open folder row owns the group of its rows (APG tree), drawn right after it.
                   const order = new Map(layout.items.filter(item => item.kind !== "head" && item.group === group).map((item, index) => [item.kind === "folder" ? folderKey(entry.path, item.folder.path) : `${entry.path}\n${item.kind === "canvas" ? item.row.path : ""}`, index]));
                   const level = (nodes: readonly SidebarNode[], depth: number): ReactElement[] => nodes.flatMap(node => {
                     if (!("kind" in node)) return [canvasItem(node, depth, `${countId}-${order.get(`${entry.path}\n${node.path}`)}`)];
                     const key = folderKey(entry.path, node.path), index = order.get(key), owned = `${countId}-${index}-rows`;
-                    return [folderRow(card.key, entry.path, node, depth, `${countId}-${index}`, node.open ? owned : undefined),
+                    return [folderRow(card.key, entry.path, node, depth, `${countId}-${index}`, node.open ? owned : undefined, project.sort),
                       ...(node.open ? [<div key={`${key}#rows`} role="group" id={owned}>{level(node.children, depth + 1)}</div>] : [])];
                   });
                   return level(group.nodes, 1);
@@ -599,15 +674,16 @@ export function ShellSidebar(props: Props) {
                   // the signals the list's rows carry. The chevron never takes focus, so it cannot drop it to the page.
                   const here = key === listAt, folded = !!conversations?.folded;
                   const slot = here && conversations ? canvasRowMark(props.slots ?? new Map(), conversations.bare, key, !folded) : props.slots?.get(slotKey(entry.path, row.path));
-                  return <Fragment key={key}><div><div ref={rowRef(key)} className="shell-canvas-row row" style={depthStyle(depth)} aria-describedby={problem ? descriptionId : undefined} aria-label={name} data-key={key} role="treeitem" aria-disabled={locked} aria-level={2 + depth} aria-current={!props.home && entry.path === loaded && row.path === canvas && !props.unlisted ? "location" : undefined} aria-expanded={here ? !folded : undefined} tabIndex={active === key ? 0 : -1} onFocus={() => setFocused(key)} onKeyDown={event => keyboard(event, key)} onClick={() => { pressedRow.current = { key, arrived: false }; openCanvasRow(entry.path, row, key); }}
+                  return <Fragment key={key}><div><div ref={rowRef(key)} className="shell-canvas-row row" style={depthStyle(depth)} aria-describedby={problem ? descriptionId : undefined} aria-label={name} data-key={key} role="treeitem" aria-disabled={locked} aria-level={2 + depth} aria-current={!props.home && entry.path === loaded && row.path === canvas && !props.unlisted ? "location" : undefined} aria-expanded={here ? !folded : undefined} tabIndex={active === key ? 0 : -1} onFocus={() => setFocused(key)} onKeyDown={event => keyboard(event, key)} onClick={event => { if (contextClick(event)) return; pressedRow.current = { key, arrived: false }; openCanvasRow(entry.path, row, key); }}
+                    onContextMenu={event => openAt(event, "canvas", key, !!locked)}
                     draggable={draggable(entry.path, row)} onDragStart={event => startDrag(event, entry.path, row)} onDragEnd={endCanvasDrag}>
                     {here ? <span className="shell-lead canvas-lead"><Icon className="canvas-icon" aria-hidden="true" /><button ref={chevronRef(key)} type="button" className="shell-disclosure" aria-label={`${folded ? "Expand" : "Collapse"} ${name}`} tabIndex={-1} draggable={false}
-                      onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); conversations?.fold(!folded); }}><ChevronDown aria-hidden="true" /></button></span> : <Icon aria-hidden="true" />}
+                      onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); if (!contextClick(event)) conversations?.fold(!folded); }}><ChevronDown aria-hidden="true" /></button></span> : <Icon aria-hidden="true" />}
                     <NameTip text={name}><span>{name}</span></NameTip><SlotMark slot={slot} />
-                    {canvasRowMenu({ menu: props.canvasMenu, root: entry.path, row, name, reasonId: descriptionId, open: menu?.kind === "canvas" && menu.key === key, locked: !!locked, lock, tabIndex: active === key ? 0 : -1,
+                    {canvasRowMenu({ menu: props.canvasMenu, root: entry.path, row, name, reasonId: descriptionId, open: menu?.kind === "canvas" && menu.key === key, at: menu?.kind === "canvas" && menu.key === key ? menu.at ?? null : null, locked: !!locked, lock, tabIndex: active === key ? 0 : -1,
                       setOpen: open => setMenu(open ? { kind: "canvas", key } : null), rowNode: () => elements.current.get(key),
                       current: () => { const listed = live.current.cards.flatMap(item => item.rows).find(item => item.path === entry.path); return listed?.kind === "list" ? listed.canvases.find(item => item.path === row.path) : undefined; },
-                      lostFocus: () => focus(canvasMenuFocus.current), afterClose: canvasMenuAfter,
+                      lostFocus: () => focus(rowMenuFocus.current), afterClose: canvasMenuAfter,
                       chip: chipDrag ? { reason: chipDrag.reason(entry.path, row), add: current => chipDrag.add(entry.path, current) } : null })}</div>{problem && <div id={descriptionId} className="shell-canvas-error" style={depthStyle(depth)}><AlertIcon /><div>{problem.sentence}<ErrorDetails detail={problem.detail}>{(button, detail) => <>{button}{detail && <pre className="selectable">{detail}</pre>}</>}</ErrorDetails></div></div>}</div>
                     {/* The list is the canvas row's sibling, so the row's own focus rules and press never reach it. */}
                     {here && listShown && <div role="group" className="shell-conv-list" aria-label="Conversations" onPointerEnter={() => setListPointer(key)} onPointerLeave={() => setListPointer(null)}

@@ -599,6 +599,13 @@ body:has(.shell-top) { background: transparent; }
 .shell-folder-row:is(:hover, :focus-visible, :has(:focus-visible)) .shell-disclosure { visibility: visible; }
 .shell-folder-row:is(:hover, :focus-visible, :has(:focus-visible)) .folder-lead > .folder-icon { visibility: hidden; }
 .shell-folder-row[aria-expanded="false"] .shell-disclosure svg { transform: rotate(-90deg); }
+/* Group head and folder row menu buttons keep the canvas row's rule: hidden visually at rest, never display: none (focus
+   returns to them). Shown, a button takes the count's and status mark's places, which stay named, so the name keeps its width. */
+.shell-side :is(.shell-group-head, .shell-folder-row) > .shell-more { margin-left: auto; }
+.shell-side :is(.shell-group-head, .shell-folder-row):not(:hover, :focus-visible, :has(:focus-visible)):not(:has(> .shell-more[aria-expanded="true"])) > .shell-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.shell-side :is(.shell-group-head, .shell-folder-row):is(:hover, :focus-visible, :has(:focus-visible), :has(> .shell-more[aria-expanded="true"])) { padding-right: 0; }
+.shell-side :is(.shell-group-head, .shell-folder-row):is(:hover, :focus-visible, :has(:focus-visible), :has(> .shell-more[aria-expanded="true"])) > :is(.row-slot, .shell-group-count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.shell-side :is(.shell-group-head, .shell-folder-row).row > .shell-more.doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
 /* :focus-visible, not :focus-within (a click would keep the chevron). The lead keeps visible overflow so the
    chevron's hit area is not clipped. */
 .shell-canvas-row > .shell-lead { overflow: visible; }
@@ -637,6 +644,9 @@ body:has(.shell-top) { background: transparent; }
 .shell-canvas-menu .doan-menu-item.shell-menu-reasoned { align-items: flex-start; white-space: normal; }
 .shell-canvas-menu .shell-menu-reasoned > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 .shell-menu-text { display: flex; flex-direction: column; gap: var(--space-half); min-width: 0; }
+.sort-name { flex: 1; min-width: 0; }
+/* The menu's stand-in trigger when no button opens it; a point menu reads its position from contextMenu.tsx. */
+.context-anchor { position: fixed; top: 0; left: 0; width: 0; height: 0; }
 .shell-menu-reason { color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 .shell-worktree[aria-current="true"] { background: var(--affordance-backdrop-pressed); }
 .shell-project-menu svg { width: 16px; height: 16px; flex: none; }
