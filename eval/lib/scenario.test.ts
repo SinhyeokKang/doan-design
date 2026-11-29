@@ -67,7 +67,7 @@ test("handoff is null, or the canvas the conversation works on, or null for a Ho
   assert.equal(parseScenarioJson(value, "R10").handoff, null);
   assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas: ".doan/canvases/account.html" } }, "R10").handoff, { canvas: ".doan/canvases/account.html" });
   assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas: null } }, "R10").handoff, { canvas: null });
-  for (const handoff of ["account", {}, { canvas: 1 }, { canvas: null, key: "x" }, { canvas: "" }, { canvas: "account.html" }, { canvas: ".doan/ds/button.html" }, { canvas: ".doan/canvases/a/b.html" }, { canvas: ".doan/canvases/a.html", key: "x" }, [{ canvas: ".doan/canvases/a.html" }]])
+  for (const handoff of ["account", {}, { canvas: 1 }, { canvas: null, key: "x" }, { canvas: "" }, { canvas: "account.html" }, { canvas: ".doan/ds/button.html" }, { canvas: ".doan/canvases/.a/b.html" }, { canvas: ".doan/canvases/a.html", key: "x" }, [{ canvas: ".doan/canvases/a.html" }]])
     assert.throws(() => parseScenarioJson({ ...value, handoff }, "R10"), Error, JSON.stringify(handoff));
 });
 
@@ -110,4 +110,19 @@ test("app starts the fake app with nothing selected and accepts only a boolean",
   assert.equal(parseScenarioJson(value, "W18").app, false);
   assert.equal(parseScenarioJson({ ...value, app: true }, "W18").app, true);
   for (const app of ["yes", 1, null]) assert.throws(() => parseScenarioJson({ ...value, app }, "W18"), /app must be boolean/);
+});
+
+// The handoff canvas grammar is app-socket v5's path pattern; the handoff scenarios' checks count new canvases with it.
+test("the handoff canvas pattern is app-socket v5's path pattern and takes subfolder canvases", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { HANDOFF_CANVAS } = await import("./scenario.ts");
+  const schema = JSON.parse(readFileSync(join(import.meta.dirname, "../../schema/app-socket.v5.schema.json"), "utf8")) as { $defs: { request: { properties: { path: { pattern: string } } } } };
+  assert.equal(HANDOFF_CANVAS.source, new RegExp(schema.$defs.request.properties.path.pattern).source);
+  const value = { id: "R10", title: "t", focus: "write", init: null, selection: null };
+  assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas: ".doan/canvases/admin/account.html" } }, "R10").handoff, { canvas: ".doan/canvases/admin/account.html" });
+  for (const canvas of [".doan/ds/account.html", ".doan/canvases/.hidden/account.html", ".doan/canvases//account.html"])
+    assert.throws(() => parseScenarioJson({ ...value, handoff: { canvas } }, "R10"), /handoff must be/, canvas);
+  for (const id of ["R10", "R12", "R13"])
+    assert.match(readFileSync(join(import.meta.dirname, "../scenarios", id, "checks.ts"), "utf8"), /import \{[^}]*HANDOFF_CANVAS[^}]*\} from "\.\.\/\.\.\/lib\/scenario\.ts"/, id);
 });
