@@ -677,8 +677,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
     void window.loadURL(url.toString());
   } else void window.loadFile(fileURLToPath(new URL("../renderer/index.html", import.meta.url)), { query: { buddy } });
   injectCanvasScript(window);
-  // Main window only: the thumbnail capture window shows no text a person can reach. Nothing in the app handles DOM
-  // `contextmenu`; a preventDefault there would stop Chromium from asking for this menu.
+  // Main window only: the thumbnail capture window shows no text a person can reach. Sidebar rows with a menu prevent
+  // the DOM `contextmenu`, so this event never comes from them; a preventDefault elsewhere would stop this menu.
   window.webContents.on("context-menu", (_event, params) => {
     const template = editMenuTemplate(editMenuInput(params), window.webContents);
     // No `frame`: Electron uses it to add OS items such as Writing Tools, and the menu holds only Doan's items.
