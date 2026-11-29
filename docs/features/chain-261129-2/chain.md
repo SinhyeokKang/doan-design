@@ -52,7 +52,7 @@
 | 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
 |---|---|---|---|---|
 | canvas-folders | Claude `term_93b1a22e` · `canvas-folders-orch`(정리함) | 2026-11-29, `origin/develop` 76e1441a5 | #445 · e292c80ce | 머지됨 |
-| canvas-sort | Claude `term_d989138d` · `canvas-sort-orch` | 2026-11-29, `origin/develop` 81d21dc72 | — | 진행 중 |
+| canvas-sort | Claude `term_389f2406`(로그인 만료 뒤 다시 연 세션) · `canvas-sort-orch`(정리함) | 2026-11-29, `origin/develop` 81d21dc72 | #447 · 54fb97eeb | 머지됨 |
 | board-context-menu | — | — | — | 대기 |
 
 ## 인계 기록
@@ -67,3 +67,4 @@
 - 2026-11-29 lead: 링크 2(canvas-sort) 컨덕터를 `canvas-sort-orch`에서 `feat/canvas-sort`로 시작했다. 이어 앱 Select 텍스트 드래그 수정이 PR #446으로 머지됐다(ee7bbaff4, `canvasScript.ts`에서 오른쪽 버튼을 누른 채 왼쪽을 놓으면 드래그를 끝냄, `app/runtime/windows.ts`의 `showMain` 단독 호출). 링크 3 브리프에 #444와 함께 가리킨다. 후보로만 남은 것(재현 안 함): Capture area 드래그와 뷰어 `inspectView.js` 핸들 드래그에도 같은 끝 경로가 없다.
 - 2026-11-30 lead: 사용자가 링크 3도 `/agent-eval`을 일부만 돌리되 범위는 링크 1·2보다 넓게 잡으라고 했다("링크 3도 agent-eval 부분 진행, 대신 범위를 링크 1, 2보다 더 관대해도 좋아"). '시작 점검'의 `/agent-eval` 규칙을 바꿨다.
 - 2026-11-30 lead: 사용자가 링크 3 범위를 "영향 가능성이 조금이라도 있는 시나리오는 돌리라"고 정했다. '시작 점검'의 `/agent-eval` 규칙에 적었다.
+- 2026-11-30 lead: 링크 2(canvas-sort)가 PR #447로 머지됐다(54fb97eeb). 가이드 크기 21,821 B. 링크 3이 알아야 할 것은 #447 본문 'For the next link'에 있다: 공통 컨텍스트 메뉴 `app/src/renderer/contextMenu.tsx`(ARCHITECTURE §7 'Shared context menu'), 다음 app-socket 번호는 v10이고 '모르는 버전' 테스트 다섯 개가 `v: 10`을 쓴다, ui-state 쓰기는 `updateShellProjects`. 링크 3으로 미룬 agent-eval 시나리오: W6b, W12, R2, W1(#447)과 #445가 미룬 캔버스 생성·handoff·send 시나리오, 줄인 가이드 문장 목록은 두 PR 본문에 있다.
