@@ -270,10 +270,12 @@ describe("every failure ends the job, answers and leaves no window", () => {
     const renderer = createWindowRenderer();
     const first = renderer.render(URL_A, 1440, FRAME);
     await vi.waitFor(() => expect(only().outer).toBeDefined());
+    expect(renderer.busy()).toBe(true);
     expect(await renderer.render(URL_A, 1440, { element: "submit" })).toEqual({ ok: false, code: "busy" });
     expect(mocks.Window.instances).toHaveLength(1);
     release();
     expect(await first).toMatchObject({ ok: true });
+    expect(renderer.busy()).toBe(false);
     mocks.Window.frame = async () => true;
     expect(await renderer.render(URL_A, 1440, FRAME)).toMatchObject({ ok: true });
     expect(gone()).toBe(true);
@@ -298,16 +300,16 @@ describe("createRenderTarget", () => {
 
   test("renders a listed canvas from its own URL and width", async () => {
     const render = vi.fn(async () => ({ ok: true as const, webp: mocks.webp(), width: 2, height: 2 }));
-    const target = createRenderTarget(() => entries({ width: 1440 }), { render, close: () => {} });
+    const target = createRenderTarget(() => entries({ width: 1440 }), { render, busy: () => false, close: () => {} });
     expect(await target(ROOT, ".doan/canvases/a.html", { anchor: { doanId: "x" } })).toMatchObject({ ok: true });
     expect(render).toHaveBeenCalledWith(URL_A, 1440, { anchor: { doanId: "x" } });
   });
 
   test("a canvas main does not list is canvas_not_found, one without a width render_failed, both without a render", async () => {
     const render = vi.fn();
-    expect(await createRenderTarget(() => entries({ width: 1440 }), { render, close: () => {} })("/other", ".doan/canvases/a.html", FRAME)).toEqual({ ok: false, code: "canvas_not_found" });
-    expect(await createRenderTarget(() => entries({ width: 1440 }), { render, close: () => {} })(ROOT, ".doan/canvases/b.html", FRAME)).toEqual({ ok: false, code: "canvas_not_found" });
-    expect(await createRenderTarget(() => entries({}), { render, close: () => {} })(ROOT, ".doan/canvases/a.html", FRAME)).toEqual({ ok: false, code: "render_failed" });
+    expect(await createRenderTarget(() => entries({ width: 1440 }), { render, busy: () => false, close: () => {} })("/other", ".doan/canvases/a.html", FRAME)).toEqual({ ok: false, code: "canvas_not_found" });
+    expect(await createRenderTarget(() => entries({ width: 1440 }), { render, busy: () => false, close: () => {} })(ROOT, ".doan/canvases/b.html", FRAME)).toEqual({ ok: false, code: "canvas_not_found" });
+    expect(await createRenderTarget(() => entries({}), { render, busy: () => false, close: () => {} })(ROOT, ".doan/canvases/a.html", FRAME)).toEqual({ ok: false, code: "render_failed" });
     expect(render).not.toHaveBeenCalled();
   });
 });
@@ -329,4 +331,13 @@ test("the host is a data: page whose CSP allows only local frames and inline sty
   expect(html).toContain(`content="default-src 'none'; frame-src http://127.0.0.1:*; style-src 'unsafe-inline'"`);
   expect(html).toContain("background:transparent");
   expect(html).not.toContain("<script");
+});
+
+test("the runtime probes count neither the render window nor the capture window as an app window", async () => {
+  const runtime = await import("../../runtime/windows");
+  expect(runtime.RENDER_WINDOW_TITLE).toBe(RENDER_WINDOW_TITLE);
+  const titles = ["Doan", runtime.CAPTURE_WINDOW_TITLE, RENDER_WINDOW_TITLE, "Prototype"];
+  const app = { evaluate: (callback: (electron: unknown, arg: unknown) => unknown, arg: unknown) =>
+    Promise.resolve(callback({ BrowserWindow: { getAllWindows: () => titles.map(title => ({ getTitle: () => title })) } }, arg)) };
+  expect(await runtime.appWindowCount(app as unknown as Parameters<typeof runtime.appWindowCount>[0])).toBe(2);
 });

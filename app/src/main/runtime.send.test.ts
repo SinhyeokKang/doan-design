@@ -16,7 +16,7 @@ const state = (send: RuntimeState["send"] = () => null) => ({
   onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: false, error: { code: "bad_request", message: "unused" } })),
   open: vi.fn(async (): Promise<OpenResponse> => ({ v: 4, ok: true, opened: true, frame: "none" })),
   handoff: vi.fn(() => null), send: vi.fn(send), playPrototype: vi.fn((): PrototypeResponse => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } })),
-  remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
+  remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
   roots: () => [root], readRoot: vi.fn(async (): Promise<FolderState> => ({ kind: "uninitialized" })), adopt: vi.fn(),
 });
 afterEach(() => { vi.restoreAllMocks(); });
