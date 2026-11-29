@@ -42,3 +42,20 @@ export function edgePanStep(velocity: Velocity, elapsed: number): Velocity {
   const seconds = Math.min(elapsed, EDGE_PAN_MAX_STEP_MS) / 1000;
   return { dx: velocity.dx * seconds, dy: velocity.dy * seconds };
 }
+
+// The last step toward the range's frame end goes only as far as that end reaching the area's side, so the pan stops on
+// the stop place instead of past it.
+export function stepToFrame(step: Velocity, area: Edges, rangeFrame: Edges | null): Velocity {
+  if (rangeFrame === null) return step;
+  return {
+    dx: limit(step.dx, area.left - rangeFrame.left, rangeFrame.right - area.right),
+    dy: limit(step.dy, area.top - rangeFrame.top, rangeFrame.bottom - area.bottom),
+  };
+}
+
+// `before`/`after`: how far the frame's end reaches past the area's start/end side.
+function limit(delta: number, before: number, after: number): number {
+  if (delta > 0) return Math.min(delta, Math.max(0, before));
+  if (delta < 0) return 0 - Math.min(-delta, Math.max(0, after));
+  return 0;
+}

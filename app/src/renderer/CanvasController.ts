@@ -10,7 +10,7 @@ import { bubbleAction, type BubbleAction } from "./bubbleItems";
 import { sizeBubblePlay } from "./prototypePlay";
 import { focusThroughActivation } from "./activationFocus";
 import { acceptSelectionMessage, anchorRequest, canvasPx, editableTarget, mainSelection, SELECTION_LOST, selectedFromLayout, selectionAfter, shouldGuardEscape, sizeLabel, type AnchorRequest, type SelectionTrigger, type SelectionView } from "./selection";
-import { clampToArea, edgePanStep, edgePanVelocity, type Edges } from "./edgePan";
+import { clampToArea, edgePanStep, edgePanVelocity, stepToFrame, type Edges } from "./edgePan";
 import { boardRectToScreen, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
 import { scaleFactor } from "./zoomControl";
 import { currentFrame } from "./currentFrame";
@@ -2291,7 +2291,8 @@ export class CanvasController {
     const pointer = hand === null ? this.edgePointer : { x: hand.x, y: hand.y };
     if (hand === null) this.readEdgePointer(run);
     const area = this.viewport.getBoundingClientRect();
-    const step = edgePanStep(edgePanVelocity(pointer, area, this.textBoundsOnScreen(area)), this.edgeTime === null ? 0 : time - this.edgeTime);
+    const frame = this.textBoundsOnScreen(area);
+    const step = stepToFrame(edgePanStep(edgePanVelocity(pointer, area, frame), this.edgeTime === null ? 0 : time - this.edgeTime), area, frame);
     this.edgeTime = time;
     if (pointer === null || (step.dx === 0 && step.dy === 0)) return;
     this.view = panBy(this.view, step.dx, step.dy);
