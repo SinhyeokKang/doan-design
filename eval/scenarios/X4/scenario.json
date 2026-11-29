@@ -1,0 +1,10 @@
+{
+  "id": "X4",
+  "title": "Rename the login frame without exporting it",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null,
+  "app": true
+}
