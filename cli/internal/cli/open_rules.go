@@ -133,12 +133,12 @@ func openReply(line []byte, target openTarget, secrets []string) (map[string]any
 	}
 }
 
-// malformedReply reports an app's bad_request. For a canvas in a subfolder it names the likely cause: a Doan from before
-// subfolders still speaks the same socket version and refuses that path by its schema.
+// malformedReply reports an app's bad_request. For a canvas in a subfolder it names a possible cause only: a Doan from
+// before subfolders speaks the same socket version and refuses that path, but the CLI cannot read the app's version.
 func malformedReply(request, path string) *Error {
 	failure := internal(errors.New("Doan rejected the " + request + " as malformed"))
 	if strings.Count(path, "/") > 2 {
-		failure.NextSteps = []string{"Doan versions older than this doan CLI refuse canvases in subfolders: ask the user to update Doan and the doan CLI to matching versions"}
+		failure.NextSteps = []string{"Ask the user to check that Doan and the doan CLI are on matching versions: Doan versions released before subfolder support refuse canvases in subfolders"}
 	}
 	return failure
 }

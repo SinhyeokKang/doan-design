@@ -30,7 +30,7 @@ const handoffLineMax = socketLineLimit - 1024
 var handoffCanvasPath = canvasPathRule(`canvases`)
 
 func handoffPathError(path string) string {
-	return "Expected a lower-case .html canvas in .doan/canvases/ or a subfolder of it (not .doan/ds/), with no file or folder name starting with a dot: " + path
+	return "Expected a lower-case .html canvas in .doan/canvases/ or a subfolder of it, with no file or folder name starting with a dot: " + path
 }
 
 var handoffKeyPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -222,7 +222,10 @@ func (c messageCommand) run(ctx Context, f Flags, args []string) (Outcome, *Erro
 		return Outcome{}, failure
 	}
 	resolved, err := workTarget(r.Root, args[0])
-	if err != nil {
+	var refusal pathRefusal
+	if errors.As(err, &refusal) {
+		return Outcome{}, usageError(handoffPathError(refusal.path))
+	} else if err != nil {
 		return Outcome{}, usageError(err.Error())
 	}
 	if !handoffCanvasPath.MatchString(resolved) {

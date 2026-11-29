@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -24,14 +23,43 @@ func canvasPathRule(dirs string) *regexp.Regexp {
 
 var workCanvasPath = canvasPathRule(`(canvases|ds)`)
 
+// pathRefusal is a path refused by its spelling, so handoff and send can name their own narrower directory instead.
+type pathRefusal struct{ path string }
+
+func (e pathRefusal) Error() string { return workPathError(e.path) }
+
 // workPathError is the refusal of a path outside workCanvasPath, for work, open and open --prototype alike.
 func workPathError(path string) string {
 	return "Expected a lower-case .html canvas in .doan/canvases/ or .doan/ds/, or a subfolder of either, with no file or folder name starting with a dot: " + path
 }
 
+// typedBelowCanvasDir is false for an empty, `.` or `..` segment typed below a canvas directory: Join would clean it into
+// a path the socket schemas and links refuse in that spelling. Segments above it (`./.doan/…`, a root alias) stay cleaned.
+func typedBelowCanvasDir(path string) bool {
+	slashed := "/" + filepath.ToSlash(path)
+	start := -1
+	for _, dir := range []string{"/.doan/canvases/", "/.doan/ds/"} {
+		if i := strings.LastIndex(slashed, dir); i >= 0 && i+len(dir) > start {
+			start = i + len(dir)
+		}
+	}
+	if start < 0 {
+		return true
+	}
+	for _, segment := range strings.Split(slashed[start:], "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
+}
+
 func workTarget(root, path string) (string, error) {
 	if path == "" {
 		return "", fmt.Errorf("expected a canvas path")
+	}
+	if !typedBelowCanvasDir(path) {
+		return "", pathRefusal{path}
 	}
 	candidate := path
 	if !filepath.IsAbs(candidate) {
@@ -52,7 +80,7 @@ func workTarget(root, path string) (string, error) {
 		return "", err
 	}
 	if !workCanvasPath.MatchString(filepath.ToSlash(relative)) {
-		return "", errors.New(workPathError(path))
+		return "", pathRefusal{path}
 	}
 	// Resolve the nearest existing ancestor before appending missing components;
 	// a dangling symlink must not be mistaken for a not-yet-created canvas.
