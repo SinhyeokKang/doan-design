@@ -18,9 +18,8 @@ import { classifyDesignChange } from "./designChange";
 import { createRefresher, watchFolder, type Change, type FolderWatch } from "./watch";
 
 // Pass-through spy: shows which paths got a watcher of their own, counts raw events so a test can wait until they
-// stop, and can drop events to stand in for one FSEvents never delivered. With `replay` set, every watcher that opens
-// or closes re-delivers those absolute paths to the open watchers they fall under: libuv recreates its one FSEvents
-// stream then, and the new stream can report events again that an earlier stream already reported.
+// stop, and can drop events to stand in for one FSEvents never delivered. `replay` paths are reported again to the open
+// watchers on every watcher open or close, as libuv's recreated FSEvents stream can.
 const raw = vi.hoisted(() => ({
   events: 0,
   drop: undefined as ((path: string, filename: string | null) => boolean) | undefined,
@@ -102,10 +101,8 @@ async function within(ms: number, done: () => boolean): Promise<boolean> {
   return done();
 }
 
-// Built under a staging directory and moved into place in one rename, with `build` adding the test's own files there:
-// FSEvents keys events by path, and a stream libuv recreates mid-test can report them again, so no setup event may
-// carry a path under the watched root. The root is one level below the moved directory, so the rename's own event
-// is not under it either.
+// Built in a staging directory (`build` adds the test's files) and renamed into place, so no setup event has a path under
+// the root that a recreated stream could report again; the root sits below the renamed directory, away from its event.
 function repo(parts: { design?: boolean; ds?: boolean; doan?: boolean } = {}, build?: (root: string) => void): string {
   const stage = join(tmp, `s${count}`);
   const moved = join(tmp, `r${count++}`);
@@ -560,8 +557,8 @@ describe("watchFolder classifies changes", () => {
     }, BOTH);
   });
 
-  // A CI run got the setup's canvas events in the first step: closing the deleted directory's watcher recreated the
-  // stream, which reported them again. Replaying every recorded event on each open and close makes that happen every run.
+  // Closing the deleted directory's watcher recreates the stream, which can report the setup's events again; replaying
+  // every recorded event on each open and close makes that happen every run.
   test("a nested served directory deleted and created again is watched again", async () => {
     const recorded = await recordEvents();
     const root = repo({}, (dir) => {
