@@ -29,7 +29,8 @@ import { focusFieldEnd } from "./chipField";
 import { draftKey, EMPTY_DRAFT, hasDraft } from "./dockedRules";
 import type { OpenAsk, OpenLinkResult, OpenResult } from "../main/deepLinks";
 import type { SortAsk, SortResult } from "../main/sortRequests";
-import { chooseOrder, effectiveOrder } from "./canvasOrder";
+import { chooseOrder } from "./canvasOrder";
+import { sortRequestStep, updateLatest, withSort } from "./shellSort";
 import type { ConversationHandoffNotice, HandoffMessageNotice, HandoffMultiNotice, HandoffNotice } from "../main/conversation/handoff";
 import type { MenuCommand, ViewCommand } from "../main/index";
 import { useControlFocusRecovery } from "./canvasControlFocus";
@@ -171,11 +172,6 @@ function withGroups(project: ShellProject, change: (groups: ShellProject["groups
 function withOpenFolders(project: ShellProject, change: (folders: ShellProject["folders"]) => ShellProject["folders"]): ShellProject {
   const { folders, ...rest } = project, next = change(folders);
   return next ? { ...rest, folders: next } : rest;
-}
-// No field when no order is saved, as ui-state stores them.
-function withSort(project: ShellProject, change: (sort: ShellProject["sort"]) => ShellProject["sort"]): ShellProject {
-  const { sort, ...rest } = project, next = change(sort);
-  return next ? { ...rest, sort: next } : rest;
 }
 // A newly shown canvas's group and the folders above it, opened in its project; the same project when nothing changes.
 function openShown(project: ShellProject, open: { group: GroupId; folders: readonly string[] }): ShellProject {
@@ -384,7 +380,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Counts Quick Open picks of a project conversation that should focus the Overview's composer field.
   const [overviewComposerFocus, setOverviewComposerFocus] = useState(0);
   const [expanded, setExpanded] = useState<Record<string, string[]>>({});
+  // Written through updateShellProjects only, so `doan sort` decides from the latest projects between renders.
   const [shellProjects, setShellProjects] = useState<Record<string, ShellProject>>({});
+  const shellLatest = useRef(shellProjects);
+  function updateShellProjects(change: (previous: Record<string, ShellProject>) => Record<string, ShellProject>) { return updateLatest(shellLatest, setShellProjects, change); }
   const [history, setHistory] = useState(emptyHistory);
   const historyRef = useRef(history); historyRef.current = history;
   const navigationIntent = useRef(0);
@@ -833,7 +832,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         // The canvas shown before the read keeps its group and folders open (PRODUCT §5 item 1), whatever the read closed.
         const shown = lastShown.current, open = foldersToOpen(null, shown);
         const shownCard = shown && groupProjects(entriesRef.current, new Map(entriesRef.current.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon]] : []))).find(card => card.rows.some(row => row.path === shown.root));
-        setShellProjects(previous => {
+        updateShellProjects(previous => {
           const merged = mergeShellProjects(read.shellProjects, previous, shellTouched.current);
           // Its folders were opened through `touchFolders`, in order with the person's own changes.
           return open && shownCard ? { ...merged, [shownCard.key]: openShown(merged[shownCard.key] ?? { roots: shownCard.rows.map(row => row.path), expanded: false }, { group: open.group, folders: [] }) } : merged;
@@ -923,7 +922,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const group = groups.find(group => group.rows.some(row => row.path === root));
     const selected = group && shellRef.current[group.key]?.selectedRoot;
     if (selected && selected !== root && entriesRef.current.find(entry => entry.path === root)?.autoRegistered) beforeAuto.current.set(root, selected);
-    if (group) setShellProjects(previous => { const { collapsed, groups, folders, sort } = previous[group.key] ?? {}; return { ...previous, [group.key]: { roots: group.rows.map(row => row.path), expanded: previous[group.key]?.expanded ?? false, selectedRoot: root, selectedAt: Date.now(), ...(collapsed ? { collapsed } : {}), ...(groups ? { groups } : {}), ...(folders ? { folders } : {}), ...(sort ? { sort } : {}) } }; });
+    if (group) updateShellProjects(previous => { const { collapsed, groups, folders, sort } = previous[group.key] ?? {}; return { ...previous, [group.key]: { roots: group.rows.map(row => row.path), expanded: previous[group.key]?.expanded ?? false, selectedRoot: root, selectedAt: Date.now(), ...(collapsed ? { collapsed } : {}), ...(groups ? { groups } : {}), ...(folders ? { folders } : {}), ...(sort ? { sort } : {}) } }; });
   };
   const enter = (root: string) => {
     if (locked()) return;
@@ -1072,7 +1071,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // Loading may not yet expose git.common; preserve membership until classification settles. A hidden auto-registered
     // worktree still loading counts too, or a restart would drop it as the group's saved selection.
     if (allEntries.some(entry => entry.kind === "loading")) return;
-    setShellProjects(previous => {
+    updateShellProjects(previous => {
       const next = reconcileProjects(previous, cards.map(card => ({ key: card.key, roots: card.rows.map(row => row.path) })));
       // A hand fold lasts only while its project stays loaded, so entering it again by any path shows it unfolded.
       for (const [key, project] of Object.entries(next)) if (project.collapsed && !(loadedRoot && project.roots.includes(loadedRoot))) { const { collapsed: _, ...rest } = project; next[key] = rest; }
@@ -1127,7 +1126,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (locked()) {
       if (!loadedRoot || !group.rows.some(row => row.path === loadedRoot)) {
         touchFold(key);
-        setShellProjects(previous => ({ ...previous, [key]: { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path), expanded: true } }));
+        updateShellProjects(previous => ({ ...previous, [key]: { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path), expanded: true } }));
       }
       return;
     }
@@ -1135,7 +1134,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // Home and the Add Projects page show the sidebar without a current project: from Home its row opens the Overview,
     // from the page it goes back to the loaded workspace.
     if (loaded) {
-      if (shellRef.current[key]?.collapsed) { touchFold(key); setShellProjects(previous => ({ ...previous, [key]: { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path), expanded: true, collapsed: false } })); }
+      if (shellRef.current[key]?.collapsed) { touchFold(key); updateShellProjects(previous => ({ ...previous, [key]: { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path), expanded: true, collapsed: false } })); }
       const move = loadedProjectRow({ screen: currentScreen.current, overviewShown: shownOverviewRef.current === loadedRoot });
       if (move === "enter") enter(loadedRoot);
       // Over the covered Overview a changed conversation would not show: the row takes focus to the scene (PRODUCT §5 item 1).
@@ -1155,7 +1154,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // chevron does. A problem root's Overview shows under its overlay.
     controller.current?.openWorkspace(root, next => {
       touchFold(key);
-      setShellProjects(previous => ({ ...previous, [key]: { ...memory, expanded: true } }));
+      updateShellProjects(previous => ({ ...previous, [key]: { ...memory, expanded: true } }));
       askSlot(next);
       completeNavigation(next);
     }, false, undefined, true);
@@ -1164,7 +1163,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const discloseProject = (key: string) => {
     const group = cards.find(card => card.key === key); if (!group) return;
     touchFold(key);
-    setShellProjects(previous => {
+    updateShellProjects(previous => {
       const memory = { ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) };
       const open = projectExpanded(memory, loadedRoot);
       // Only the loaded project needs the mark: projectExpanded opens it regardless of `expanded`.
@@ -1181,35 +1180,19 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const toggleShellGroup = (key: string, id: GroupId) => {
     const group = cards.find(card => card.key === key); if (!group) return;
     if (!memoryRead.current) shellTouched.current.groups.set(key, new Set(shellTouched.current.groups.get(key)).add(id));
-    setShellProjects(previous => ({ ...previous, [key]: withGroups({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, groups => toggleGroup(groups, id)) }));
+    updateShellProjects(previous => ({ ...previous, [key]: withGroups({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, groups => toggleGroup(groups, id)) }));
   };
   const setShellFolders = (key: string, paths: string[], open: boolean) => {
     const group = cards.find(card => card.key === key); if (!group) return;
     touchFolders(key, paths, open);
-    setShellProjects(previous => ({ ...previous, [key]: withOpenFolders({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, folders => withFolders(folders, paths, open)) }));
+    updateShellProjects(previous => ({ ...previous, [key]: withOpenFolders({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, folders => withFolders(folders, paths, open)) }));
   };
-  // The one path of the Sort by menu and `doan sort` (no order: a read). The choice and its result come from the orders
-  // the same update sees, so a request that arrives before App renders again is judged after the ones before it.
-  const applySort = (key: string, path: string, order: SortOrder | undefined, done?: (result: { order: SortOrder; own: boolean }) => void) => {
+  // The Sort by menu's save path; `doan sort` writes the same through sortRequestStep.
+  const setShellSort = (key: string, path: string, order: SortOrder) => {
     const group = cards.find(card => card.key === key); if (!group) return;
-    if (order !== undefined && !memoryRead.current) shellTouched.current.sort.set(key, new Set(shellTouched.current.sort.get(key)).add(path));
-    setShellProjects(previous => {
-      const saved = previous[key]?.sort, next = order === undefined ? saved : chooseOrder(saved, path, order);
-      done?.({ order: effectiveOrder(path, next), own: next !== undefined && Object.hasOwn(next, path) });
-      return order === undefined ? previous : { ...previous, [key]: withSort({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, () => next) };
-    });
+    if (!memoryRead.current) shellTouched.current.sort.set(key, new Set(shellTouched.current.sort.get(key)).add(path));
+    updateShellProjects(previous => ({ ...previous, [key]: withSort({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, sort => chooseOrder(sort, path, order)) }));
   };
-  const setShellSort = (key: string, path: string, order: SortOrder) => applySort(key, path, order);
-  // `doan sort` answers whose update has run, oldest first; the rest wait for the render that runs theirs.
-  const sortAnswers = useRef<{ id: string; result: SortResult | null }[]>([]);
-  const [, setSortTick] = useState(0);
-  const answerSorts = () => {
-    for (let next = sortAnswers.current[0]; next?.result; next = sortAnswers.current[0]) {
-      sortAnswers.current.shift();
-      void window.doan.answerSortRequest({ id: next.id, ...next.result }).catch(console.error);
-    }
-  };
-  useEffect(() => answerSorts());
   // Whatever opened it, a newly shown canvas opens its group and the folders above it; one closed while it stays shown stays closed.
   const lastShown = useRef<ShownCanvas | null>(null);
   useEffect(() => {
@@ -1219,7 +1202,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const card = open && cards.find(item => item.rows.some(row => row.path === next!.root));
     if (!open || !card) return;
     touchFolders(card.key, open.folders, true);
-    setShellProjects(previous => {
+    updateShellProjects(previous => {
       const project = previous[card.key] ?? { roots: card.rows.map(row => row.path), expanded: false }, opened = openShown(project, open);
       return opened !== project ? { ...previous, [card.key]: opened } : previous;
     });
@@ -1627,7 +1610,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // first render's copy.
   function forgetRemovedState(paths: readonly string[]) {
     const none = emptyHistory();
-    setShellProjects(previous => afterRemoved({ shellProjects: previous, expanded: {}, history: none }, paths).shellProjects);
+    updateShellProjects(previous => afterRemoved({ shellProjects: previous, expanded: {}, history: none }, paths).shellProjects);
     setExpanded(previous => afterRemoved({ shellProjects: {}, expanded: previous, history: none }, paths).expanded);
     const current = historyRef.current, next = afterRemoved({ shellProjects: {}, expanded: {}, history: current }, paths).history;
     if (next !== current) { historyRef.current = next; setHistory(next); }
@@ -1993,8 +1976,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }
   // `doan sort` applies the menu's choice to the project of `root`, whichever worktree shows. It moves nothing and closes no
   // dialog. Before ui-state is read neither a read nor "same as the parent clears it" can be judged, so it is busy then.
+  // Decided, written and answered here from one snapshot at one moment (never in an updater React may rerun or delay).
   function sortRequest(request: SortAsk) {
-    if (Date.now() >= request.expires) return;
+    const now = Date.now();
+    if (now >= request.expires) return;
     const answer = (result: SortResult) => void window.doan.answerSortRequest({ id: request.id, ...result }).catch(console.error);
     if (!memoryRead.current) { answer({ kind: "busy", reason: "starting" }); return; }
     const page = openPage();
@@ -2004,12 +1989,11 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // Main checked the root against its own list; one this list does not have yet gets no answer, and main's wait ends busy.
     const card = cards.find(item => item.rows.some(row => row.path === request.root));
     if (!card) return;
-    const pending: { id: string; result: SortResult | null } = { id: request.id, result: null };
-    sortAnswers.current.push(pending);
-    applySort(card.key, request.path, request.order, result => { pending.result = { kind: "sorted", ...result }; });
-    // A render always follows, so an update React runs there is answered from the effect.
-    setSortTick(tick => tick + 1);
-    answerSorts();
+    const step = sortRequestStep(shellLatest.current, card.key, card.rows.map(row => row.path), request, now);
+    if (!step) return;
+    const next = step.projects;
+    if (next) updateShellProjects(() => next);
+    answer(step.result);
   }
   // A target the list does not name yet waits for that read up to HANDOFF_WAIT_MS; any choice of the person's meanwhile
   // turns the move into the toast (POSTMORTEM 2026-10-25, 2026-10-26). It never closes a dialog: the person did not ask for it.
