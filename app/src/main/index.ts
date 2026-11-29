@@ -98,6 +98,7 @@ import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
 import { createWindowCapturer } from "./thumbnailWindow";
 import { createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
+import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
@@ -1034,8 +1035,11 @@ async function start(): Promise<void> {
   handle(PROTOTYPE_CHANNELS.export, EXPORT_REFUSED, (_event, value: unknown, kind) => prototypeExport.export(kind, value));
   // The board context menu's exports. The render window opens per render, like the capture window outside the app
   // window's lifecycle; the app writes only the file chosen in its own panel.
+  // One renderer for the board menu and app-socket v10: one render at a time whoever asked.
   const webpRenderer = createWindowRenderer();
   renderer = webpRenderer;
+  const renderTarget = createRenderTarget(() => ready.entries(), webpRenderer);
+  const socketRenders = renderRequests({ ready: openLinksReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
   const boardExport = createBoardExport({
     entries: () => ready.entries(),
     async choose(name, kind) {
@@ -1045,7 +1049,7 @@ async function start(): Promise<void> {
       return picked.canceled || !picked.filePath ? null : picked.filePath;
     },
     running: running => send(BOARD_EXPORT_CHANNELS.running, running),
-    render: createRenderTarget(() => ready.entries(), webpRenderer),
+    render: renderTarget,
     write: (path, bytes) => writeFile(path, bytes),
     run: (root, path, frame, output) => runExport(cli, root, path, output, { frame }),
     reveal: path => electronShell.showItemInFolder(path),
@@ -1072,6 +1076,7 @@ async function start(): Promise<void> {
     adopt(root, view) { ready.adopt(root, view); },
     open: request => openCanvasRequests.open(request),
     sort: request => sortFolderRequests.sort(request),
+    render: request => socketRenders.answer(request),
     // Before the conversation service exists no conversation holds a key.
     handoff: request => conversations ? conversations.requestHandoff(request) : "not_app_conversation",
     send: request => conversations ? conversations.requestSend(request) : "not_app_conversation",

@@ -15,6 +15,7 @@ export type RenderResult = { ok: true; webp: Buffer; width: number; height: numb
 export interface Renderer {
   // One render at a time: a request while one runs answers `busy`.
   render(url: string, width: number, target: RenderTarget): Promise<RenderResult>;
+  busy(): boolean;
   // For good, at quit: a running job ends and later renders fail without opening a window.
   close(): void;
 }
@@ -254,6 +255,7 @@ export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLim
         running = false;
       }
     },
+    busy: () => running,
     close() {
       closed = true;
       if (current !== undefined && !current.isDestroyed()) current.destroy();
