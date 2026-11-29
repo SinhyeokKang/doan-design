@@ -8198,6 +8198,38 @@ describe("text drag edge pan", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("tells the canvas its visible area in board px, edges included, once per document and on each view change", async () => {
+    const h = harness();
+    try {
+      const area = () => {
+        const at = screenToBoard(view(h), { x: 0, y: 0 });
+        return { type: "text-area", x: at.x, y: at.y, width: 799 / view(h).scale, height: 599 / view(h).scale };
+      };
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      const sent = ofType(h, "text-area").length;
+      h.controller.wheel({ dx: 30, dy: 10, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      expect(ofType(h, "text-area")).toHaveLength(sent + 1);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      h.controller.zoomTo(2);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      // The same view again tells nothing new.
+      const zoomed = ofType(h, "text-area").length;
+      h.controller.wheel({ dx: 0, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      expect(ofType(h, "text-area")).toHaveLength(zoomed);
+      // The canvas replacing its own document starts without one.
+      h.layout({ document: "doc2" });
+      expect(ofType(h, "text-area")).toHaveLength(zoomed + 1);
+      expect(ofType(h, "text-area").at(-1)).toEqual(area());
+      // The edge pan's point is on that area's edge.
+      await selectDrag(h, { x: 900, y: 650 }, { document: "doc2" });
+      await h.frame();
+      const point = ofType(h, "text-point").at(-1)!;
+      const last = ofType(h, "text-area").at(-1)!;
+      expect(point.x).toBeCloseTo((last.x as number) + (last.width as number));
+      expect(point.y).toBeCloseTo((last.y as number) + (last.height as number));
+    } finally { h.controller.dispose(); }
+  });
+
   it("is the same screen speed at every zoom", async () => {
     const h = harness();
     try {

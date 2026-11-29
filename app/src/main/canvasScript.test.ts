@@ -3165,6 +3165,39 @@ describe("canvasScript text drag", () => {
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, rects: [] });
   });
 
+  // The app's visible canvas area in document px, edges included (scrollY is 40): "Hello world" shows up to x 80.
+  const area = (t: T, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-area", x: 0, y: 0, width: 80, height: 500, ...over });
+
+  test("a drag's own moves end at the app's visible area, so a release past it copies only the text shown", () => {
+    const t = textCanvas();
+    area(t);
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    move(t, 110, 5);
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("text-point ends at the visible area too", () => {
+    const t = textCanvas();
+    area(t);
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 110, y: 45 });
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  test("a malformed text-area is ignored, and the last good one stays", () => {
+    const t = textCanvas();
+    area(t);
+    for (const over of [{ x: Number.NaN }, { width: -1 }, { height: "5" }, { y: Number.POSITIVE_INFINITY }]) area(t, { ...over, width: 200 });
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    up(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ text: "wo" });
+  });
+
   // Board px are the canvas's document px, as the layout's frames, the wheel's point and text-point are (scrollY is 40).
   test("a dragging range carries its boundary's box in the layout's coordinates, where the app's edge pan stops; the released range does not", () => {
     const t = textCanvas();
@@ -3323,6 +3356,15 @@ describe("canvasScript Hand text drag", () => {
     t.canvas.fromParent({ type: "text-point", epoch: 0, x: 40, y: 75 });
     releaseAt(t, 40, 35);
     expect(t.ranges().at(-1)).toMatchObject({ text: "Hello world\nSecond line".slice(6, 16) });
+  });
+
+  test("a Hand drag's text-move ends at the app's visible area", () => {
+    const t = textCanvas();
+    t.canvas.fromParent({ type: "text-area", x: 0, y: 0, width: 80, height: 500 });
+    press(t, 60, 5);
+    moveTo(t, 110, 5);
+    releaseAt(t, 110, 5);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
   });
 
   test("clear-text ends a Hand drag; a later text-move or text-release makes no range", () => {
