@@ -29,10 +29,15 @@ export function topFrames(frames: readonly CanvasFrameRect[]): FrameLabel[] {
   return labels;
 }
 
-// The drawer row's words; the number comes first so an ellipsis at the end keeps it.
-export function labelText(label: FrameLabel): string {
+// The drawer row's words in two parts: an ellipsis cuts only the name, so the number always shows.
+export function labelParts(label: FrameLabel): { number: string; name: string } {
   const { number, name } = frameLabel(label.frame, label.index);
-  return `${number}. ${name}`;
+  return { number: `${number}.`, name };
+}
+
+export function labelText(label: FrameLabel): string {
+  const { number, name } = labelParts(label);
+  return `${number} ${name}`;
 }
 
 // null: no label, the frame is narrower on screen than a label can be.
