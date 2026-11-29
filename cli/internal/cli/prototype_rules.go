@@ -17,33 +17,6 @@ type prototypeTarget struct {
 	root, path, frame string
 }
 
-// exportInput takes the positional arguments, -o and every --frame. --frame and --prototype come together: a frame alone means
-// nothing for a whole-canvas export, and refusing it keeps an agent from believing it exported one frame.
-func exportInput(args []string, output string, frames []string, prototype bool) (string, *string, *Error) {
-	if len(args) != 1 {
-		return "", nil, usageError("export takes one canvas path")
-	}
-	if output == "" {
-		return "", nil, usageError("export needs -o <file>")
-	}
-	if len(frames) > 1 {
-		return "", nil, usageError("export takes one --frame")
-	}
-	if len(frames) == 0 {
-		if prototype {
-			return "", nil, usageError("--prototype needs --frame <id>")
-		}
-		return args[0], nil, nil
-	}
-	if !prototype {
-		return "", nil, usageError("--frame needs --prototype in export; leave both out to export the whole canvas")
-	}
-	if failure := checkFrame(frames[0]); failure != nil {
-		return "", nil, failure
-	}
-	return args[0], &frames[0], nil
-}
-
 // prototypeRequest builds the v6 request, without the token, for a canvas path already resolved inside root
 // and a frame the file already showed to be marked with mark.
 func prototypeRequest(root, resolved, frame, mark string) (map[string]any, *Error) {

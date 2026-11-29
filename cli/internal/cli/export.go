@@ -21,12 +21,18 @@ import (
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
 
-// Export writes one canvas as a single HTML file that opens without Doan, the repository or a network. Checks run in
-// the documented error-code order: arguments, repository, canvas, frame (--prototype), references, size, output.
+// Export writes one canvas as a single HTML file that opens without Doan, the repository or a network, or with --webp
+// one frame or element as the running app renders it. Checks run in the documented error-code order: arguments,
+// repository, canvas, frame or element, then references and size, or the app's render; then output.
 func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
-	arg, frame, failure := exportInput(args, f.Output, f.Frames, f.Prototype)
+	spec, failure := exportArgs(args, f.Output, f.Frames, f.Elements, f.Prototype, f.WebP)
 	if failure != nil {
 		return Outcome{}, failure
+	}
+	arg := spec.arg
+	var frame *string
+	if spec.prototype {
+		frame = &spec.id
 	}
 	output := f.Output
 	if !filepath.IsAbs(output) {
@@ -69,6 +75,9 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	}
 	if !model.HasWidth || model.WidthDup || model.Width < 1 {
 		return Outcome{}, unreadableCanvas("The canvas needs exactly one `doan:width` meta in its head with a positive whole number.")
+	}
+	if spec.webp {
+		return exportWebP(ctx, f, r.Root, canvasPath, model, spec, output)
 	}
 	// The frame is judged before Inline so a wrong frame id does not cost a full inline of the canvas.
 	var played canvas.PrototypeFrame
@@ -315,6 +324,22 @@ func exportInternal(err error) *Error {
 		err = le.Err
 	}
 	return &Error{Code: "internal_error", Message: "Export failed: " + err.Error(), NextSteps: []string{"Check that the repository and the output directory are readable and writable, then export again"}}
+}
+
+// exportWebP judges the target in the file, asks the app for its image and writes it as export writes a page.
+func exportWebP(ctx Context, f Flags, root, canvasPath string, model canvas.Canvas, spec exportSpec, output string) (Outcome, *Error) {
+	if failure := webpTarget(model, spec.kind, spec.id, canvasPath); failure != nil {
+		return Outcome{}, failure
+	}
+	image, failure := renderWebP(ctx, renderTarget{root: root, path: canvasPath, kind: spec.kind, id: spec.id})
+	if failure != nil {
+		return Outcome{}, failure
+	}
+	if failure := writeExport(ctx, output, f.Force, image); failure != nil {
+		return Outcome{}, failure
+	}
+	result := map[string]any{"path": canvasPath, "output": output, "bytes": len(image), "webp": true, spec.kind: spec.id}
+	return Outcome{Result: result, Text: fmt.Sprintf("Exported %s %s %s to %s as WebP (%d bytes)", canvasPath, spec.kind, spec.id, output, len(image))}, nil
 }
 
 func exportProjectName(root string, git *repo.GitInfo) string {

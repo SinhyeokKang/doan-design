@@ -8,8 +8,8 @@ export function scriptTokens(source: string): string[] {
 }
 
 // Mirror the CLI's flag set (cli/internal/cli/run.go, compared both ways by transcript.test.ts) with its arities.
-export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "frame", "note", "message", "session", "operation", "provider", "request", "path", "url", "destination", "inspection", "o"];
-export const DOAN_BOOLEAN_FLAGS: readonly string[] = ["json", "clear-token-css", "spend-copilot-request", "initialize", "git-init", "force", "prototype"];
+export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "frame", "note", "message", "session", "operation", "provider", "request", "path", "url", "destination", "inspection", "o", "element"];
+export const DOAN_BOOLEAN_FLAGS: readonly string[] = ["json", "clear-token-css", "spend-copilot-request", "initialize", "git-init", "force", "prototype", "webp"];
 
 // The commands run.go dispatches (compared both ways by transcript.test.ts). A check that looks for a command names one
 // of these, so a renamed command fails that test instead of leaving an absence check that can never fail.
@@ -24,7 +24,7 @@ export const DOAN_COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   handoff: ["message"],
   send: ["message"],
   "work update": ["frame", "note"],
-  export: ["o", "force", "frame", "prototype"],
+  export: ["o", "force", "frame", "prototype", "element", "webp"],
   onboarding: ["session", "operation", "provider", "request", "path", "url", "destination", "inspection", "storage", "spend-copilot-request", "initialize"],
 };
 
@@ -41,7 +41,9 @@ function shapeAccepted(positionals: string[], flags: DoanArgs["flags"]): boolean
   const all = (name: string) => flags.filter(flag => flag.name === name);
   const frames = all("frame").length;
   const last = (name: string) => all(name).at(-1);
-  const prototype = last("prototype") !== undefined && (last("prototype")!.value === undefined || TRUE.test(last("prototype")!.value!));
+  const on = (name: string) => last(name) !== undefined && (last(name)!.value === undefined || TRUE.test(last(name)!.value!));
+  const prototype = on("prototype");
+  const elements = all("element").length;
   const operands = positionals.length - 1;
   switch (positionals[0]) {
     case "check": return positionals.slice(1).every(arg => {
@@ -50,7 +52,9 @@ function shapeAccepted(positionals: string[], flags: DoanArgs["flags"]): boolean
         (/\.html$/i.test(arg) || arg.endsWith(".css") || basename(arg) === "config.json");
     });
     case "open": return operands === 1 && frames <= 1 && frameAccepted(last("frame")?.value) && (frames === 1 || !prototype);
-    case "export": return operands === 1 && !!last("o")?.value && frames <= 1 && frameAccepted(last("frame")?.value) && prototype === (frames === 1);
+    // exportArgs: --webp takes exactly one of --frame and --element and no --prototype; --element needs --webp.
+    case "export": return operands === 1 && !!last("o")?.value && frames <= 1 && elements <= 1 && frameAccepted(last("frame")?.value) && frameAccepted(last("element")?.value) &&
+      (on("webp") ? !prototype && frames + elements === 1 : elements === 0 && prototype === (frames === 1));
     case "design-skill": return operands === 0 || (operands === 1 && /^[a-z]+(?:-[a-z]+)*$/.test(positionals[1]!));
     default: return true;
   }
