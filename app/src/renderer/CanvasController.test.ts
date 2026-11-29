@@ -8478,6 +8478,33 @@ describe("text drag edge pan", () => {
     }
   });
 
+  it("a new press after the app ended a drag goes through its own cursor check; the ended press's final report is still taken", async () => {
+    const blur = (h: H) => { h.doc.hasFocus = () => false; h.host.dispatchEvent(new Event("blur")); h.doc.hasFocus = () => true; };
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 400, y: 300 }, { press: 3 });
+      blur(h);
+      // The cursor is outside the area now, so only a range already believed may paint.
+      h.cursor.at = { x: 900, y: 300 };
+      const asked = h.pointer.mock.calls.length;
+      await dragging(h, { press: 4, rects: [RECT, { ...RECT, y: 40 }] });
+      expect(h.pointer.mock.calls.length).toBe(asked + 1);
+      expect(painted(h)).toEqual([]);
+      expect(ofType(h, "clear-text")).toHaveLength(1);
+      await h.frames(3);
+      expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+    const g = harness();
+    try {
+      await selectDrag(g, { x: 400, y: 300 }, { press: 3 });
+      blur(g);
+      g.cursor.at = { x: 900, y: 300 };
+      await range(g, { press: 3 });
+      expect(painted(g)).toHaveLength(1);
+      expect(copied(g)).toBe("Copy me");
+    } finally { g.controller.dispose(); }
+  });
+
   describe("does not run outside a text drag, with the button held at an edge", () => {
     it.each([
       ["a Select press the canvas reports no range for (off text, or under 4 px)", async (h: H) => { h.cursor.at = { x: 900, y: 300 }; }],
