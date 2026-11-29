@@ -3262,6 +3262,19 @@ describe("canvasScript text drag", () => {
     }
   });
 
+  // The board can pan a canvas wholly out of the app's area: then no point the area shows is on the canvas.
+  test("a text-edge while the visible area misses the canvas's viewport keeps the range's end", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    // Left of the viewport: cut to it, the end would be the caret at x 0.
+    area(t, { x: -1100, width: 799 });
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: -301, y: 5 });
+    move(t, 30, 5);
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
   test("a malformed text-area is ignored, and the last good one stays", () => {
     const t = textCanvas();
     area(t);
