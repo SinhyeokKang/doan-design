@@ -433,6 +433,8 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     requestAnimationFrame(() => {
       if (!point || !dragging) return;
       const moved = canvas.getBoundingClientRect();
+      // The box of the board the wheel moved goes first, or the end is cut to the one before it.
+      syncArea();
       command("inspect-extend", { x: (point.x - moved.left) / scale, y: (point.y - moved.top) / scale });
     });
   }
