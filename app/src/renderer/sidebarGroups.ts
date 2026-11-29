@@ -38,16 +38,20 @@ const isFolder = (node: SidebarNode): node is FolderNode => "kind" in node;
 
 // A group's canvases as a tree, each level ordered by sortedCanvases. A folder is closed unless its path is in `open`.
 export function folderTree(rows: readonly CanvasRow[], open: readonly string[] = []): SidebarNode[] {
+  // One pass a level, each row pushed once, so a folder of thousands of canvases stays linear.
   const build = (base: string, items: readonly CanvasRow[]): SidebarNode[] => {
-    const nodes: SidebarNode[] = [], below = new Map<string, CanvasRow[]>();
+    const nodes: SidebarNode[] = [], below = new Map<string, { rows: CanvasRow[]; newest?: number }>();
     for (const row of items) {
       const rest = row.path.startsWith(`${base}/`) ? row.path.slice(base.length + 1) : "", slash = rest.indexOf("/");
-      if (slash < 0) nodes.push(row);
-      else { const name = rest.slice(0, slash); below.set(name, [...below.get(name) ?? [], row]); }
+      if (slash < 0) { nodes.push(row); continue; }
+      const name = rest.slice(0, slash), folder = below.get(name) ?? { rows: [] };
+      folder.rows.push(row);
+      if (row.mtimeMs !== undefined && (folder.newest === undefined || row.mtimeMs > folder.newest)) folder.newest = row.mtimeMs;
+      below.set(name, folder);
     }
-    for (const [name, inside] of below) {
-      const path = `${base}/${name}`, times = inside.flatMap(row => row.mtimeMs === undefined ? [] : [row.mtimeMs]);
-      nodes.push({ kind: "folder", path, name, open: open.includes(path), rows: inside, children: build(path, inside), ...(times.length ? { mtimeMs: Math.max(...times) } : {}) });
+    for (const [name, { rows: inside, newest }] of below) {
+      const path = `${base}/${name}`;
+      nodes.push({ kind: "folder", path, name, open: open.includes(path), rows: inside, children: build(path, inside), ...(newest === undefined ? {} : { mtimeMs: newest }) });
     }
     return sortedCanvases(nodes);
   };

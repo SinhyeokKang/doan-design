@@ -159,6 +159,13 @@ describe("folderTree", () => {
     expect(outline(folderTree([at(".doan/ds/a.html", 1)], [".doan/ds/unread"]))).toEqual(["a"]);
   });
 
+  it("builds one folder of 200,000 canvases with its count and newest time", () => {
+    const rows = Array.from({ length: 200_000 }, (_, index) => at(`.doan/ds/big/c${index}.html`, index));
+    const [big] = folderTree(rows, []) as FolderNode[];
+    expect(big).toMatchObject({ name: "big", mtimeMs: 199_999 });
+    expect(big!.rows).toHaveLength(200_000);
+  });
+
   it("places the tree in each group through sidebarGroups, both groups alike", () => {
     const groups = sidebarGroups([at(".doan/ds/inputs/a.html", 1), at(".doan/canvases/admin/b.html", 1), at(".doan/canvases/c.html", 2)], undefined, [".doan/canvases/admin"]);
     expect(groups.map(group => outline(group.nodes))).toEqual([["inputs/ (1, closed)", "  a"], ["c", "admin/ (1, open)", "  b"]]);

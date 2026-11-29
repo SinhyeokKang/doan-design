@@ -49,7 +49,7 @@ interface Props {
   // Opens or closes a project's group; allowed while the page is locked, as project disclosure is.
   toggleGroup(key: string, group: GroupId): void;
   // Opens or closes a project's folders by path, as toggleGroup does a group.
-  setFolders?(key: string, paths: string[], open: boolean): void;
+  setFolders(key: string, paths: string[], open: boolean): void;
   worktree(root: string): void;
   // `listed`: the row's conversation list shows under it, so the row carries no conversation signal and its press must
   // act as an empty slot's. Only the sidebar knows where the list shows (it can hold it under a previous canvas).
@@ -359,13 +359,13 @@ export function ShellSidebar(props: Props) {
         const folder = item.folder, key = folderKey(root!, folder.path);
         // Option reaches every folder below; focus stays on this row either way.
         const step = (arrow: "ArrowLeft" | "ArrowRight", alt: boolean) => {
-          if (alt) { props.setFolders?.(card.key, folderPaths(folder, true), arrow === "ArrowRight"); return; }
+          if (alt) { props.setFolders(card.key, folderPaths(folder, true), arrow === "ArrowRight"); return; }
           const action = folderArrow(folder, arrow);
-          if (action === "toggle") props.setFolders?.(card.key, [folder.path], !folder.open);
+          if (action === "toggle") props.setFolders(card.key, [folder.path], !folder.open);
           else if (action === "firstChild") focus(nodeKey(root!, folder.children[0]!));
           else focus(parent);
         };
-        rows.push({ key, parent, folder: true, name: folder.name, activate: () => props.setFolders?.(card.key, [folder.path], !folder.open), right: alt => step("ArrowRight", alt), left: alt => step("ArrowLeft", alt) });
+        rows.push({ key, parent, folder: true, name: folder.name, activate: () => props.setFolders(card.key, [folder.path], !folder.open), right: alt => step("ArrowRight", alt), left: alt => step("ArrowLeft", alt) });
         continue;
       }
       const row = item.row;
@@ -502,10 +502,10 @@ export function ShellSidebar(props: Props) {
   };
   // A folder row: a press opens or closes it as a group head does, Option with every folder below. The chevron takes the
   // folder icon's place on hover or keyboard focus and never takes focus, so it cannot drop it to the page.
-  const folderRow = (project: string, root: string, folder: FolderNode, depth: number, countId: string) => {
+  const folderRow = (project: string, root: string, folder: FolderNode, depth: number, countId: string, owns: string | undefined) => {
     const key = folderKey(root, folder.path);
-    const toggle = (alt: boolean) => props.setFolders?.(project, folderPaths(folder, alt), !folder.open);
-    return <div key={key} ref={rowRef(key)} className="shell-folder-row row" style={depthStyle(depth)} role="treeitem" data-key={key} aria-label={folder.name} aria-describedby={countId} aria-disabled={locked} aria-level={2 + depth} aria-expanded={folder.open}
+    const toggle = (alt: boolean) => props.setFolders(project, folderPaths(folder, alt), !folder.open);
+    return <div key={key} ref={rowRef(key)} className="shell-folder-row row" style={depthStyle(depth)} role="treeitem" data-key={key} aria-label={folder.name} aria-describedby={countId} aria-disabled={locked} aria-level={2 + depth} aria-expanded={folder.open} aria-owns={owns}
       tabIndex={active === key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={event => toggle(event.altKey)}>
       <span className="shell-lead folder-lead">{folder.open ? <FolderOpen className="folder-icon" aria-hidden="true" /> : <Folder className="folder-icon" aria-hidden="true" />}
         <button type="button" className="shell-disclosure" aria-label={`${folder.open ? "Collapse" : "Expand"} ${folder.name}`} tabIndex={-1} onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); toggle(event.altKey); }}><ChevronDown aria-hidden="true" /></button></span>
@@ -581,10 +581,19 @@ export function ShellSidebar(props: Props) {
               const Icon = group.id === "ds" ? SwatchBook : PanelsTopLeft;
               return <div className="shell-group" key={group.id}>
                 <div ref={rowRef(key)} className="shell-group-head row" role="treeitem" data-key={key} aria-label={group.label} aria-describedby={countId} aria-disabled={locked} aria-level={2} aria-expanded={group.open} tabIndex={active === key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={() => props.toggleGroup(card.key, group.id)}><ChevronDown aria-hidden="true" /><span className="shell-group-label">{group.label}</span><span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{group.rows.length}</span>{props.slots && <SlotMark slot={groupSlot(props.slots, entry.path, group)} />}<span id={countId} className="sr-only">{countDescription(group.rows.length)}</span></div>
-                {group.open && <div role="group">{group.nodes.length ? layout.items.filter((item): item is Exclude<SidebarItem, { kind: "head" }> => item.kind !== "head" && item.group === group).map((item, canvasIndex) => {
-                  const descriptionId = `${countId}-${canvasIndex}`, depth = item.depth;
-                  if (item.kind === "folder") return folderRow(card.key, entry.path, item.folder, depth, descriptionId);
-                  const row = item.row;
+                {group.open && <div role="group">{group.nodes.length ? (() => {
+                  // Ids by visible order; an open folder row owns the group of its rows (APG tree), drawn right after it.
+                  const order = new Map(layout.items.filter(item => item.kind !== "head" && item.group === group).map((item, index) => [item.kind === "folder" ? folderKey(entry.path, item.folder.path) : `${entry.path}\n${item.kind === "canvas" ? item.row.path : ""}`, index]));
+                  const level = (nodes: readonly SidebarNode[], depth: number): ReactElement[] => nodes.flatMap(node => {
+                    if (!("kind" in node)) return [canvasItem(node, depth, `${countId}-${order.get(`${entry.path}\n${node.path}`)}`)];
+                    const key = folderKey(entry.path, node.path), index = order.get(key), owned = `${countId}-${index}-rows`;
+                    return [folderRow(card.key, entry.path, node, depth, `${countId}-${index}`, node.open ? owned : undefined),
+                      ...(node.open ? [<div key={`${key}#rows`} role="group" id={owned}>{level(node.children, depth + 1)}</div>] : [])];
+                  });
+                  return level(group.nodes, 1);
+                })() : <p className="shell-empty">{group.empty}</p>}</div>}
+              </div>;
+              function canvasItem(row: CanvasRow, depth: number, descriptionId: string): ReactElement {
                   const key = `${entry.path}\n${row.path}`, problem = rowProblem(row), name = canvasStem(row.path);
                   // The canvas row the conversation list sits under: its icon gives way to the chevron on hover or keyboard focus, and its slot drops
                   // the signals the list's rows carry. The chevron never takes focus, so it cannot drop it to the page.
@@ -604,8 +613,7 @@ export function ShellSidebar(props: Props) {
                     {here && listShown && <div role="group" className="shell-conv-list" aria-label="Conversations" onPointerEnter={() => setListPointer(key)} onPointerLeave={() => setListPointer(null)}
                       onFocus={() => setListFocus(key)} onBlur={event => { if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) setListFocus(null); }}>{listItems.map(conversationRow)}</div>}
                   </Fragment>;
-                }) : <p className="shell-empty">{group.empty}</p>}</div>}
-              </div>;
+              }
             })}
           </div>}
         </div>;
