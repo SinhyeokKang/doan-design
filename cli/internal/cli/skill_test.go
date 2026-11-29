@@ -697,3 +697,40 @@ func TestSkillGuideCheckScope(t *testing.T) {
 		}
 	}
 }
+
+// An agent changes the sidebar sort only when the person asks (PRODUCT §5 item 10); the line says so, what it returns,
+// and the one failure doan open does not have.
+func TestSkillGuideSortCommand(t *testing.T) {
+	var command []string
+	for _, l := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(l, "- `doan sort ") {
+			command = append(command, l)
+		}
+	}
+	if len(command) != 1 {
+		t.Fatalf("want one doan sort line, got %d", len(command))
+	}
+	for _, required := range []string{
+		"- `doan sort <.doan/ds, .doan/canvases or a folder in either> [name|edited] --json`",
+		"only when the person asks to change the sidebar sort",
+		"`{order, own}`",
+		"`folder_not_found`",
+	} {
+		if !strings.Contains(command[0], required) {
+			t.Errorf("doan sort guidance is missing: %s", required)
+		}
+	}
+	list := skillBody[strings.Index(skillBody, "## Commands"):]
+	if strings.Index(list, "- `doan sort ") > strings.Index(list, "- `doan skill`") {
+		t.Error("the sort line is outside the Commands list")
+	}
+	var exits string
+	for _, l := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(l, "Exit codes:") {
+			exits = l
+		}
+	}
+	if two, _, _ := strings.Cut(exits, "; 3 "); ExitCode("folder_not_found") != 2 || !strings.Contains(two, "`folder_not_found`") {
+		t.Error("exit 2 list misses folder_not_found")
+	}
+}

@@ -691,6 +691,20 @@ test("doan open requests arrive on their own event and are answered by id throug
   expect(emitter.listenerCount("doan-open:request")).toBe(0);
 });
 
+// The renderer's sort handler answers each `doan sort` request by its id; the answer carries no free text.
+test("doan sort requests arrive on their own event and are answered by id through one invoke", async () => {
+  const requests = vi.fn(), stop = api.onSortRequest(requests);
+  const request = { id: "1", root: "/repo", path: ".doan/ds/inputs", order: "name" as const, expires: 1000 };
+  emitter.emit("doan-sort:request", {}, request);
+  expect(requests).toHaveBeenCalledWith(request);
+  await api.answerSortRequest({ id: "1", kind: "sorted", order: "name", own: true });
+  expect(mocks.invoke).toHaveBeenLastCalledWith("doan-sort:answer", { id: "1", kind: "sorted", order: "name", own: true });
+  await api.answerSortRequest({ id: "2", kind: "busy", reason: "starting" });
+  expect(mocks.invoke).toHaveBeenLastCalledWith("doan-sort:answer", { id: "2", kind: "busy", reason: "starting" });
+  stop();
+  expect(emitter.listenerCount("doan-sort:request")).toBe(0);
+});
+
 test("canvas trash and export use fixed channels and send only the row's root and path", async () => {
   await api.planCanvasTrash(ROOT, ".doan/canvases/a.html");
   expect(mocks.invoke).toHaveBeenLastCalledWith("canvas:trashPlan", { root: ROOT, path: ".doan/canvases/a.html" });
