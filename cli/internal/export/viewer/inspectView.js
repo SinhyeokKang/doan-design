@@ -78,9 +78,10 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   const changed = () => onSelection({ target: nearest, ...marks });
   // The frame label under the pointer, which the canvas draws as the hover; sent again to each new epoch.
   let labelFrame = null;
-  // A frame label's press until the canvas answers it. A canvas that loads again first drops it, so it is sent again
-  // for the new document's first layout if that frame is still there.
-  let pendingPick = null;
+  // A frame label's press until the canvas answers that request (inspect-pick-done), found or not. A canvas already
+  // loading again when it was pressed drops it unanswered, so it is sent once more, for that load's first layout, if that
+  // frame is still there. `phase`: sent, reloaded (that load came), resent.
+  let pendingPick = null, pickRequest = 0;
   let text = "", dragging = false, copyAttempt = 0, rowTimer = 0, point = null;
   // Hand's text drag and cursor (shell.js): probes count for both; `handDrag` while the page drives a press, whose
   // dragging range is the person's although the canvas has no focus.
@@ -181,7 +182,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     show.setAttribute("aria-expanded", String(open));
     epoch++; seq = 0; acknowledged = false;
     if (pendingPick !== null) {
-      if (reason === "reload") pendingPick.reloaded = true;
+      if (reason === "reload" && pendingPick.phase === "sent") pendingPick.phase = "reloaded";
       else pendingPick = null;
     }
     command("inspect-mode", { open: true, styles: open, retain, input: inputMarker?.name ?? null });
@@ -387,9 +388,9 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   for (const type of ["keydown", "keyup"]) document.addEventListener(type, event => {
     if (["Meta", "Alt"].includes(event.key)) command("inspect-modifiers", { alt: event.altKey, meta: event.metaKey });
   });
-  function pickFrame(index, id) {
-    pendingPick = { index, id, reloaded: false };
-    command("inspect-pick-frame", { index, id });
+  function pickFrame(index, id, phase = "sent") {
+    pendingPick = { index, id, request: ++pickRequest, phase };
+    command("inspect-pick-frame", { index, id, request: pendingPick.request });
   }
   // Option held before the pointer reached a frame label: the canvas heard no key, so the label's own pointer tells it.
   function labelModifiers(alt, meta) {
@@ -414,7 +415,6 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
       seq = message.seq;
       if (message.type === "inspection") {
         if (!acknowledged) { acknowledged = true; command("inspect-ready"); }
-        if (pendingPick?.reloaded === false) pendingPick = null;
         render(message);
         nearest = message.target;
         changed();
@@ -422,6 +422,8 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
         marks = { selected: message.selected, hover: message.hover, alt: message.alt, hoverFrame: message.hoverFrame ?? null };
         paintMarks();
         changed();
+      } else if (message.type === "inspect-pick-done") {
+        if (pendingPick?.request === message.request) pendingPick = null;
       } else if (message.type === "inspect-hand-hit") {
         const done = message.probe === pressProbe ? onPressHit : message.probe === atProbe ? onAtHit : null;
         if (message.probe === pressProbe) {
@@ -466,9 +468,9 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     // A layout from the canvas: a press the reload dropped is applied once, to the same frame only.
     framesLaid(frames) {
       const press = pendingPick;
-      if (press?.reloaded !== true) return;
+      if (press?.phase !== "reloaded") return;
       pendingPick = null;
-      if (frames?.[press.index]?.id === press.id) pickFrame(press.index, press.id);
+      if (frames?.[press.index]?.id === press.id) pickFrame(press.index, press.id, "resent");
     },
     labelModifiers,
     handPress(x, y, done) {

@@ -62,7 +62,7 @@ let pendingTool = null;
 let spaceHeld = false;
 let drag = null;
 // The frame labels (drawLabels): the frames they were built for, their nodes, the hovered one's place in them, a press on
-// one until its release, and whether the click that release makes is the drag's, not a press of the board.
+// one until its release, and whether the click that release makes is still to come.
 let labelsFrom = null;
 let labels = [];
 let labelHovered = null;
@@ -1090,7 +1090,8 @@ function drawMeasure(left, top) {
 // ── Frame labels ──────────────────────────────────────────────────────────────
 // The app's frame labels (frameLabels.ts) over the top-level frames, in the board's scrolled content beside the size
 // bubble: native scrolling moves them, and a zoom or a layout places them again. A press (on release) selects its frame
-// through the canvas by place and id, as a press inside the frame would; Option, Ctrl and right presses select nothing.
+// through the canvas by place, id and request, as a press inside the frame would; Option, Ctrl and right presses select
+// nothing.
 // The page has no composer, so a drag does nothing. Names go in with textContent only.
 
 function buildLabels() {
@@ -1138,31 +1139,28 @@ function bindLabel(node, index) {
   node.addEventListener("pointermove", (event) => inspector.labelModifiers(event.altKey, event.metaKey));
   node.addEventListener("pointerdown", (event) => {
     const plain = event.button === 0 && !event.ctrlKey && !event.altKey && !boardPans();
-    labelPressed = plain ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY, label: labels[index].label, dragged: false } : null;
-  });
-  node.addEventListener("click", (event) => {
-    const press = labelPressed;
-    labelPressed = null;
-    if (press === null || press.dragged || event.altKey || event.ctrlKey || boardPans()) return;
-    board.focus({ preventScroll: true });
-    const pick = viewerApp.labelPress(press.label, "select");
-    inspector.pickFrame(pick.index, pick.id);
+    labelPressed = plain ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY, label: labels[index].label, node, dragged: false } : null;
   });
 }
 
-// A press that leaves its label by more than the drag distance is a drag, which does nothing here: its release, wherever
-// it lands, makes no click of the board, and an Esc during it only ends it.
+// A label's press lasts until that pointer's release, which ends it every time. It selects only when let go on the same
+// label without having moved more than the drag distance; a drag does nothing here. Either way the click that release
+// makes is the press's own, never a press of the board, and an Esc during a drag only ends the drag.
 window.addEventListener("pointermove", (event) => {
   if (labelPressed === null || event.pointerId !== labelPressed.pointerId) return;
   if (viewerApp.labelDragging(labelPressed, { x: event.clientX, y: event.clientY })) labelPressed.dragged = true;
 }, true);
 for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, (event) => {
-  if (labelPressed === null || event.pointerId !== labelPressed.pointerId) return;
-  if (!labelPressed.dragged && type === "pointerup") return;
+  const press = labelPressed;
+  if (press === null || event.pointerId !== press.pointerId) return;
   labelPressed = null;
   if (type === "pointercancel") return;
   labelClickSpent = true;
   setTimeout(() => { labelClickSpent = false; }, 0);
+  if (press.dragged || event.ctrlKey || event.altKey || boardPans() || !(event.target instanceof Node) || !press.node.contains(event.target)) return;
+  board.focus({ preventScroll: true });
+  const pick = viewerApp.labelPress(press.label, "select");
+  inspector.pickFrame(pick.index, pick.id);
 }, true);
 window.addEventListener("click", (event) => {
   if (!labelClickSpent) return;

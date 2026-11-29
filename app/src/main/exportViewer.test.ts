@@ -5310,6 +5310,13 @@ describe("inspector message boundary", () => {
     expect(parse({ ...marks, alt: 1 })).toBeNull();
   });
 
+  test("a label press's answer names its request and whether the frame was there", () => {
+    const done = { type: "inspect-pick-done", epoch: 3, seq: 2, request: 7, found: false };
+    expect(parse(done)).toEqual(done);
+    expect(parse(done, sender, "null", false)).toEqual(done);
+    for (const change of [{ request: 1.5 }, { request: "7" }, { found: 1 }, { found: undefined }]) expect(parse({ ...done, ...change }), JSON.stringify(change)).toBeNull();
+  });
+
   test("the marks name the frame the pointer is on only by its bounded place and id", () => {
     const marks = { type: "inspect-marks", epoch: 3, seq: 2, selected: null, hover: { x: 0, y: 0, width: 10, height: 20 }, alt: false, hoverFrame: { index: 2, id: "pay" } };
     expect(parse(marks)).toEqual(marks);

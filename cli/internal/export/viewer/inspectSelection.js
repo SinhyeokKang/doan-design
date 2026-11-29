@@ -316,6 +316,8 @@ function canvasInspection(post) {
       else if (data.type === "inspect-pick-frame") {
         const el = frameAt(data);
         if (el) inspect(el);
+        // The answer that ends the page's wait for this press, whether or not the frame was there.
+        if (Number.isSafeInteger(data.request)) emit("inspect-pick-done", { request: data.request, found: el !== null });
       } else if (data.type === "inspect-label-hover") { labelFrame = data.frame === null ? null : frameAt(data.frame); marks(); }
       else if (data.type === "inspect-node" && data.selection === selectionSeq) {
         const el = tree[data.index];
