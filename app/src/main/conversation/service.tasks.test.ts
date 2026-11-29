@@ -571,7 +571,7 @@ describe("a send or row during the report bound", () => {
     const h = harness(); const id = await h.start();
     h.runs[0]!.emit({ type: "turn.done" });
     const runner = bound(h);
-    const { itemId } = h.service.queueBehind(id, { text: "meanwhile", anchors: [] }, {}, { fresh: false });
+    const { itemId } = h.service.queueBehind(id, { text: "meanwhile", anchors: [] }, {}, { fresh: false }); await settle();
     h.runs[0]!.input.reportTurn!(["t1"]);
     void h.service.sendNow(id, itemId).catch(() => {});
     await tick();

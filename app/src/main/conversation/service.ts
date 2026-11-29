@@ -463,6 +463,7 @@ export class ConversationService {
     // unless its input stays open for background work: the send goes into it, or waits in the queue (deferred).
     const open = this.openInput(id, extras);
     if (open === "defer") throw Object.assign(new Error("deferred"), { first: false });
+    if (open === "behind") throw Object.assign(new Error("behind"), { first: false });
     if (open === "none") { this.endAfterTurn(id); return this.submitTurn(id, text, anchors, extras, attached, held, agent); }
     const pending = { cancelled: false, stopped: false, ...(this.live.get(id)?.provider ? { provider: this.live.get(id)!.provider! } : {}) }, holder = this.live.get(id)!.runner!;
     // The rows waiting when main took this send: one that comes back deferred goes ahead of any queued after it.
@@ -2110,12 +2111,14 @@ export class ConversationService {
   // A send to a finished turn's Claude process whose input is open for background work: it goes in (reuse) when it runs
   // as that process was opened, with its connectors and without files (a fenced process reads only its own); otherwise,
   // or while the input waits for a report turn, it waits in the queue for the process to end (defer).
-  private openInput(id: string, extras: SendExtras): "none" | "reuse" | "defer" {
+  private openInput(id: string, extras: SendExtras): "none" | "reuse" | "defer" | "behind" {
     const live = this.live.get(id), m = this.store.list().find(e => e.conversationId === id);
     if (!live?.runner || !m || m.session.runtime !== "claude" || live.busy || live.closed || live.failedPersistence || live.exited || !live.runner.inputOpen?.()) return "none";
     const chosen = { ...extras.model ? choice(extras) : choice(m), ...mode(extras.permissionMode !== undefined ? extras.permissionMode : m.permissionMode) };
     if (this.hasFresh(id) || extras.attachments?.length || !sameRun(live.run, chosen, extras) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration)) return "defer";
-    return live.runner.holdInput?.() === true ? "reuse" : "defer";
+    // The report bound alone needs no new process: a send that fits waits as a normal row, after the report turn if one
+    // opens, else in a new process once this one ends.
+    return live.runner.holdInput?.() === true ? "reuse" : "behind";
   }
   // A send let into the open process: refused as any send, and deferred to the queue once that process cannot take it.
   private checkReused(id: string, live: Live, pending: { cancelled: boolean; stopped: boolean } | undefined): void {
@@ -2149,9 +2152,10 @@ export class ConversationService {
     return queued;
   }
   private hasFresh(id: string): boolean { return this.drafts.queued(id).some(item => this.fresh.get(item.itemId) === id); }
-  // The open process ended: the queue that waited for it goes out in a new one, as after any done turn.
+  // The open process ended: the queue that waited for it (or for a report turn that never opened) goes out in a new one,
+  // as after any done turn.
   private flushDeferred(id: string): void {
-    if (!this.hasFresh(id) && !this.stopForQueue.has(id)) return;
+    if (!this.drafts.queued(id).length && !this.stopForQueue.has(id)) return;
     this.changedOf(id);
     this.queueAfterEnd(id);
   }
