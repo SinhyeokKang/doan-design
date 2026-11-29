@@ -234,13 +234,6 @@ describe("a send that cannot go into the open process", () => {
     await expect(h.service.send(id, "carefully", [], { permissionMode: "acceptEdits" })).rejects.toThrow("deferred");
     expect(runner.endAfterTurn).not.toHaveBeenCalled();
   });
-  it("is refused as deferred while the open input waits for a report turn", async () => {
-    const h = harness(); const id = await h.start();
-    h.runs[0]!.emit({ type: "turn.done" });
-    const runner = opened(h, 0, false);
-    await expect(h.service.send(id, "meanwhile", [])).rejects.toThrow("deferred");
-    expect(runner.endAfterTurn).not.toHaveBeenCalled();
-  });
   it("is refused as deferred when the MCP connectors changed since the process opened", async () => {
     const h = harness(); let generation = 1;
     h.prepare.mockImplementation(async (_request, stored) => ({ runtime: "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, mcp: { generation: () => generation, labels: () => ({}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
@@ -560,5 +553,61 @@ describe("rows around a waiting row", () => {
     h.runs[0]!.emit({ type: "turn.done" }); await settle();
     h.runs[0]!.emit({ type: "turn.done" }); await settle();
     expect(h.texts(id)).toEqual(["hello", "mine", "agent A", "agent B"]);
+  });
+});
+
+// The bound alone needs no new process: a row that fits the process and arrives while its input waits for a report
+// turn is a normal queued row.
+describe("a send or row during the report bound", () => {
+  const bound = (h: ReturnType<typeof harness>) => { const runner = opened(h, 0, false); Object.assign(runner, { steer: vi.fn(async () => {}) }); return runner; };
+  it("a direct send that fits waits as a normal row, without ending the process", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = bound(h);
+    expect(await h.service.send(id, "meanwhile", []).then(() => "sent", failure)).toMatchObject({ message: "behind" });
+    expect(runner.endAfterTurn).not.toHaveBeenCalled();
+  });
+  it("its Send now steers into the report turn that opens", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = bound(h);
+    const { itemId } = h.service.queueBehind(id, { text: "meanwhile", anchors: [] }, {}, { fresh: false });
+    h.runs[0]!.input.reportTurn!(["t1"]);
+    void h.service.sendNow(id, itemId).catch(() => {});
+    await tick();
+    expect(runner.steer).toHaveBeenCalled();
+    expect(runner.stop).not.toHaveBeenCalled();
+  });
+  it("goes into the process after the report turn that opens", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = bound(h);
+    h.service.queueBehind(id, { text: "meanwhile", anchors: [] }, {}, { fresh: false }); await settle();
+    h.runs[0]!.input.reportTurn!(["t1"]);
+    runner.holdInput.mockReturnValue(true);
+    h.runs[0]!.emit({ type: "turn.done" }); await settle();
+    expect(h.texts(id)).toEqual(["hello", "meanwhile"]);
+    expect(h.open).toHaveBeenCalledOnce();
+  });
+  it("goes in a new process when no report turn opens and the process ends", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    bound(h);
+    h.service.queueBehind(id, { text: "meanwhile", anchors: [] }, {}, { fresh: false }); await settle();
+    h.runs[0]!.exited(); await settle();
+    expect(h.open).toHaveBeenCalledTimes(2);
+    expect(h.texts(id)).toEqual(["hello", "meanwhile"]);
+  });
+  it("a Queue row that fits, behind a waiting row, keeps Send now a steer in the report turn", async () => {
+    const h = harness(); const id = await h.start();
+    h.runs[0]!.emit({ type: "turn.done" });
+    const runner = bound(h);
+    h.service.queueBehind(id, { text: "with a file", anchors: [], attachments: [record] }, {}, { fresh: true });
+    const { itemId } = h.service.queue(id, { text: "plain", anchors: [] });
+    h.runs[0]!.input.reportTurn!(["t1"]);
+    void h.service.sendNow(id, itemId).catch(() => {});
+    await tick();
+    expect(runner.steer).toHaveBeenCalled();
+    expect(runner.stop).not.toHaveBeenCalled();
   });
 });
