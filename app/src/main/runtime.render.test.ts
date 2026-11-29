@@ -121,6 +121,16 @@ test("start answers busy while Doan loads or the project is still being read, ca
   expect(h.renderer.calls).toEqual([]);
 });
 
+// The schema's order: readiness, the render lock, then the canvas list.
+test("while a render runs, a start for a canvas not in the list is busy, not canvas_not_found", async () => {
+  const h = harness();
+  expect(await h.ask(start())).toMatchObject({ ok: true });
+  expect(await h.ask(start({ path: ".doan/canvases/b.html" }))).toEqual(error("busy"));
+  h.renderer.finish({ ok: false, code: "render_failed" });
+  await vi.waitFor(() => expect(h.renderer.busy()).toBe(false));
+  expect(await h.ask(start({ path: ".doan/canvases/b.html" }))).toEqual(error("canvas_not_found"));
+});
+
 test("start answers a requestId at once; status is pending, then done with the byte count; reads stitch back the bytes", async () => {
   const h = harness();
   const id = idOf(await h.ask(start({ frame: undefined, element: "submit" })));

@@ -1,11 +1,12 @@
 import { createRequire } from "node:module";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron, type ElectronApplication } from "playwright";
 import { rolldown } from "rolldown";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { closeElectron } from "../../runtime/electronDom";
 import type { RenderTarget } from "./renderWindow";
 
 // What a render holds comes from Chromium's cascade, color scheme, transforms and compositing, which no fake
@@ -16,7 +17,7 @@ let app: ElectronApplication | undefined;
 let dir = "";
 
 const MAIN = `
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, nativeTheme } = require("electron");
 const http = require("node:http");
 const { createWindowRenderer } = require("./render.cjs");
 app.dock?.hide();
@@ -34,6 +35,7 @@ app.whenReady().then(() => {
     const base = "http://127.0.0.1:" + server.address().port;
     const renderer = createWindowRenderer();
     let next = 0;
+    globalThis.doanTheme = (source) => { nativeTheme.themeSource = source; };
     globalThis.doanRender = async (html, width, target, points) => {
       const name = "/c" + next++ + ".html";
       pages.set(name, html);
@@ -70,10 +72,8 @@ beforeAll(async () => {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
 }, 90_000);
-afterAll(async () => {
-  await app?.close();
-  await rm(dir, { recursive: true, force: true });
-}, 30_000);
+// Reaps the process and removes the folder even when Electron does not close cleanly.
+afterAll(async () => { await closeElectron(app ?? null, dir); }, 30_000);
 
 type Rendered = { ok: false; code: string } | { ok: true; width: number; height: number; edge: number; pixels: number[][] };
 const render = (html: string, width: number, target: RenderTarget, points: [number, number][] = []): Promise<Rendered> =>
@@ -115,9 +115,11 @@ test("a sibling's or an ancestor's pseudo-element over the target stays out, wha
   expect(alpha(rendered, 3)).toBe(0);
 });
 
-test.each(["light", "dark", "light dark"])("empty parts stay transparent with color-scheme: %s, and controls keep their own colors", { timeout: 60_000 }, async scheme => {
+test.each(["light", "dark"].flatMap(theme => ["light", "dark", "light dark"].map(scheme => [theme, scheme] as const)))("with the app theme %s, empty parts stay transparent for color-scheme: %s, and controls keep their own colors", { timeout: 60_000 }, async (theme, scheme) => {
+  await app!.evaluate((_electron, source) => (globalThis as unknown as { doanTheme(source: string): void }).doanTheme(source), theme);
   const html = page(`:root { color-scheme: ${scheme}; } #t { width: 120px; height: 60px; padding: 10px; box-sizing: border-box; } button { width: 60px; height: 30px; border: 0; }`, `<div id="t" data-doan-id="t"><button>Go</button></div>`);
   const rendered = await render(html, 300, { element: "t" }, [[200, 100], [40, 40]]);
+  await app!.evaluate(() => (globalThis as unknown as { doanTheme(source: string): void }).doanTheme("system"));
   expect(rendered).toMatchObject({ ok: true, width: 240, height: 120 });
   expect(alpha(rendered, 0)).toBe(0);
   expect(alpha(rendered, 1)).toBe(255);
@@ -126,22 +128,67 @@ test.each(["light", "dark", "light dark"])("empty parts stay transparent with co
   if (scheme === "dark") expect(red).toBeLessThan(128); else if (scheme === "light") expect(red).toBeGreaterThan(128);
 });
 
-// Scaled 2×: the 20 px box is 40 px and its 10 px shadow 20 px, so every side gets the largest outset at that scale,
-// 20 px: 80 × 80 CSS px, with the shadow's last column at the right edge and nothing at the left one.
-test("a scaled target's own shadow is inside the image at its scale", { timeout: 60_000 }, async () => {
+// Scaled 2×: the 20 px box is 40 px, its 10 px shadow 20 px to the right and its 5 px outline 10 px around: 70 × 60 CSS px,
+// with the shadow's last column at the right edge.
+test("a scaled target's own shadow and outline are inside the image at its scale", { timeout: 60_000 }, async () => {
   const style = `#wrap { position: absolute; left: 100px; top: 100px; transform: scale(2); transform-origin: 0 0; }
 #t { width: 20px; height: 20px; background: rgb(255, 0, 0); box-shadow: 10px 0 0 rgb(0, 0, 255); outline: 3px solid rgb(0, 255, 0); outline-offset: 2px; }`;
-  const rendered = await render(page(style, `<div id="wrap"><div id="t" data-doan-id="t"></div></div>`), 400, { element: "t" }, [[159, 80], [0, 80]]);
-  expect(rendered).toMatchObject({ ok: true, width: 160, height: 160 });
+  const rendered = await render(page(style, `<div id="wrap"><div id="t" data-doan-id="t"></div></div>`), 400, { element: "t" }, [[139, 60]]);
+  expect(rendered).toMatchObject({ ok: true, width: 140, height: 120 });
   expect(opaque(rendered, 0, 2)).toBe(true);
-  expect(alpha(rendered, 1)).toBe(0);
 });
 
-test("a rotated target's own shadow and outline are inside the image", { timeout: 60_000 }, async () => {
+// The turned box's own rectangle with its outsets, projected: 35 × 30 CSS px turned 30° is about 45.3 × 43.5.
+test("a rotated target's own shadow and outline are inside the image, which is no larger than they need", { timeout: 60_000 }, async () => {
   const style = `#wrap { position: absolute; left: 100px; top: 100px; transform: rotate(30deg); }
 #t { width: 20px; height: 20px; background: rgb(255, 0, 0); box-shadow: 10px 0 0 rgb(0, 0, 255); outline: 3px solid rgb(0, 255, 0); outline-offset: 2px; }`;
   const rendered = await render(page(style, `<div id="wrap"><div id="t" data-doan-id="t"></div></div>`), 400, { element: "t" });
   expect(rendered.ok).toBe(true);
-  // Nothing the target paints touches the image's edge, so nothing was cut.
-  expect(rendered.ok && rendered.edge).toBe(0);
+  if (!rendered.ok) return;
+  expect(rendered.width).toBeGreaterThanOrEqual(90);
+  expect(rendered.width).toBeLessThanOrEqual(93);
+  expect(rendered.height).toBeGreaterThanOrEqual(86);
+  expect(rendered.height).toBeLessThanOrEqual(89);
+});
+
+test("a thin line turned a quarter is not too large: its blur pads it, not its length", { timeout: 60_000 }, async () => {
+  const style = `#wrap { position: absolute; left: 200px; top: 200px; transform: rotate(90deg); }
+#t { width: 300px; height: 1px; background: rgb(255, 0, 0); box-shadow: 0 0 16px rgb(255, 0, 0); }`;
+  const rendered = await render(page(style, `<div id="wrap"><div id="t" data-doan-id="t"></div></div>`), 600, { element: "t" });
+  expect(rendered.ok).toBe(true);
+  if (!rendered.ok) return;
+  // 1 + 2 × 16 CSS px across and 300 + 2 × 16 along, at 2×, plus a pixel for snapping.
+  expect(rendered.width).toBeLessThanOrEqual(68);
+  expect(rendered.height).toBeLessThanOrEqual(666);
+  expect(rendered.height).toBeGreaterThanOrEqual(663);
+});
+
+test("a zoomed target's shadow is inside the image at its zoom", { timeout: 60_000 }, async () => {
+  const style = `#t { width: 20px; height: 20px; background: rgb(255, 0, 0); box-shadow: 10px 0 0 rgb(0, 0, 255); }`;
+  const rendered = await render(page(style, `<div style="zoom: 2"><div id="t" data-doan-id="t"></div></div>`), 400, { element: "t" }, [[119, 40], [100, 40]]);
+  expect(rendered).toMatchObject({ ok: true, width: 120, height: 80 });
+  expect(opaque(rendered, 0, 2)).toBe(true);
+  expect(opaque(rendered, 1, 2)).toBe(true);
+});
+
+// A <use> draws a copy of what it references, which lies outside it in the document.
+const SYMBOL = `<svg data-doan-id="svg" width="40" height="40" viewBox="0 0 10 10"><defs><symbol id="s" viewBox="0 0 10 10"><rect width="10" height="10" fill="rgb(255, 0, 0)"/></symbol></defs><use data-doan-id="use" href="#s" width="10" height="10"/></svg>`;
+const SPRITE = `<svg style="position: absolute; width: 0; height: 0"><symbol id="i" viewBox="0 0 10 10"><rect width="10" height="10" fill="rgb(255, 0, 0)"/></symbol></svg>
+<svg data-doan-id="svg" width="40" height="40"><use data-doan-id="use" href="#i" width="40" height="40"/></svg>`;
+test.each([
+  ["a symbol in its own svg", "use", SYMBOL], ["a symbol in its own svg", "svg", SYMBOL],
+  ["a symbol in a separate sprite svg", "use", SPRITE], ["a symbol in a separate sprite svg", "svg", SPRITE],
+])("an icon drawn by <use> from %s exports its pixels when the %s is selected", { timeout: 60_000 }, async (_name, selected, body) => {
+  const rendered = await render(page("", body), 300, { element: selected }, [[40, 40]]);
+  expect(rendered).toMatchObject({ ok: true, width: 80, height: 80 });
+  expect(opaque(rendered, 0, 0)).toBe(true);
+});
+
+test("a shape a <use> copies still stays out where it draws itself outside the target", { timeout: 60_000 }, async () => {
+  // The copy (red, from the <use>) lies under the original (blue), which is outside the target.
+  const body = `<svg width="60" height="20"><use data-doan-id="use" href="#r" x="5" fill="rgb(255, 0, 0)"/><g fill="rgb(0, 0, 255)"><rect id="r" width="10" height="10"/></g></svg>`;
+  const rendered = await render(page("", body), 300, { element: "use" }, [[6, 10], [16, 10]]);
+  expect(rendered).toMatchObject({ ok: true, width: 20, height: 20 });
+  expect(opaque(rendered, 0, 0)).toBe(true);
+  expect(opaque(rendered, 1, 0)).toBe(true);
 });

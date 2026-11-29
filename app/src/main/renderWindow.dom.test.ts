@@ -111,10 +111,41 @@ window.getComputedStyle = (el, pseudo) => new Proxy(real(el, pseudo), { get: (st
   }
 });
 
-test("a transformed target answers its scale; an untransformed one answers 1", { timeout: 60_000 }, async () => {
-  const frame = await dom.load(`<!doctype html><div style="transform: scale(2); transform-origin: 0 0"><div data-doan-id="s" style="width: 20px; height: 10px"></div></div><div data-doan-id="p" style="width: 20px; height: 10px"></div>`);
-  const scaleOf = (answer: unknown) => Number((answer as string).split("\n")[0]!.split(" ")[6]);
-  expect(scaleOf(await frame.evaluate(prepareScript({ element: "s" })))).toBe(2);
-  const plain = await dom.load(`<!doctype html><div data-doan-id="p" style="width: 20.5px; height: 10px"></div>`);
-  expect(scaleOf(await plain.evaluate(prepareScript({ element: "p" })))).toBe(1);
+const fields = (answer: unknown) => (answer as string).split("\n")[0]!.split(" ").map(Number);
+
+test("an untransformed target answers the identity and its own size", { timeout: 60_000 }, async () => {
+  const frame = await dom.load(`<!doctype html><div data-doan-id="p" style="width: 20.5px; height: 10px"></div>`);
+  expect(fields(await frame.evaluate(prepareScript({ element: "p" }))).slice(6)).toEqual([1, 0, 0, 1, 20.5, 10]);
+});
+
+test.each<[string, string, number[]]>([
+  ["a scale", `<div style="transform: scale(2); transform-origin: 0 0"><div data-doan-id="t" style="width: 20px; height: 10px"></div></div>`, [2, 0, 0, 2, 20, 10]],
+  ["a zoom", `<div style="zoom: 2"><div data-doan-id="t" style="width: 20px; height: 10px"></div></div>`, [2, 0, 0, 2, 20, 10]],
+  ["a quarter turn", `<div style="transform: rotate(90deg)"><div data-doan-id="t" style="width: 300px; height: 1px"></div></div>`, [0, 1, -1, 0, 300, 1]],
+  ["its own scale property and an ancestor's transform", `<div style="transform: scale(2)"><div data-doan-id="t" style="scale: 1.5; width: 20px; height: 10px"></div></div>`, [3, 0, 0, 3, 20, 10]],
+  ["an SVG viewBox", `<svg width="100" height="100" viewBox="0 0 50 50"><rect data-doan-id="t" x="5" y="5" width="10" height="10"/></svg>`, [2, 0, 0, 2, 10, 10]],
+])("a target under %s answers the accumulated transform and its own size", { timeout: 60_000 }, async (_name, body, expected) => {
+  const frame = await dom.load(`<!doctype html><style>body { margin: 0 }</style>${body}`);
+  const answer = fields(await frame.evaluate(prepareScript({ element: "t" }))).slice(6);
+  expect(answer).toHaveLength(6);
+  answer.forEach((value, i) => expect(value, String(i)).toBeCloseTo(expected[i]!, 5));
+});
+
+test("every number the canvas fakes is coerced, and an answer that would end up too long is null", { timeout: 60_000 }, async () => {
+  // A shadow just under its own limit, and every number as long as JavaScript writes one: only the finished answer is
+  // over MAX_MEASURE_LENGTH.
+  const shadow = Array.from({ length: 55 }, (_, i) => `rgb(0, 0, 0) ${i % 9}px 1px 0px 0px`).join(", ");
+  const frame = await dom.load(`<!doctype html><div data-doan-id="t" style="width: 10px; height: 10px; box-shadow: ${shadow}"></div><script>
+const long = -1.2345678901234567e-300;
+Element.prototype.getBoundingClientRect = function () { return { x: { valueOf: () => long }, y: long, width: -long, height: -long }; };
+for (const key of ["offsetWidth", "offsetHeight"]) Object.defineProperty(HTMLElement.prototype, key, { get: () => -long });
+window.DOMMatrix = class { constructor() { this.a = long; this.b = long; this.c = long; this.d = long; } multiply() { return this; } scale() { return this; } };
+const real = getComputedStyle;
+const fake = { outlineStyle: "solid", outlineWidth: (-long) + "px", outlineOffset: long + "px" };
+window.getComputedStyle = (el, pseudo) => new Proxy(real(el, pseudo), { get: (style, key) => key in fake ? fake[key] : Reflect.get(style, key) });
+</script>`);
+  const shadowLength = await frame.evaluate(() => getComputedStyle(document.querySelector("[data-doan-id]")!).boxShadow.length);
+  expect(shadowLength).toBeGreaterThan(MAX_MEASURE_LENGTH - 12 * 25);
+  expect(shadowLength).toBeLessThanOrEqual(MAX_SHADOW_LENGTH);
+  expect(await frame.evaluate(prepareScript({ element: "t" }))).toBeNull();
 });

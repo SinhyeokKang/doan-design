@@ -89,7 +89,7 @@ const FRAME = { frame: "home" } as const;
 type Window = InstanceType<typeof mocks.Window>;
 
 // The canvas: its height, the target's measurement, and two painted frames.
-function canvas(measure: unknown = "10 20 100 50 0 0 1\nnone", document: unknown = "2000\nnormal") {
+function canvas(measure: unknown = "10 20 100 50 0 0 1 0 0 1 100 50\nnone", document: unknown = "2000\nnormal") {
   mocks.setCanvas(async (script) => {
     if (script === READ_DOCUMENT) return document;
     if (script === WAIT_FRAMES) return "painted";
@@ -146,7 +146,7 @@ describe("a render", () => {
   });
 
   test("a target taller than a band is captured band by band, each after painted frames on both sides", async () => {
-    canvas("0 100 390 2500 0 0 1\nnone", "5000\nnormal");
+    canvas("0 100 390 2500 0 0 1 0 0 1 390 2500\nnone", "5000\nnormal");
     const result = await createWindowRenderer().render(URL_A, 390, { element: "long" });
     expect(result).toMatchObject({ ok: true, width: 780, height: 5000 });
     const window = only();
@@ -158,7 +158,7 @@ describe("a render", () => {
     expect(window.calls.filter(call => call === "draw")).toHaveLength(3);
   });
 
-  test.each([["the left", "10 20 100 50 0 0 1\nnone", "-10px"], ["the right", "19890 20 100 50 0 0 1\nnone", "-19890px"]])("a small target at %s end of a very wide board asks CDP only for a viewport around it", async (_end, measure, shift) => {
+  test.each([["the left", "10 20 100 50 0 0 1 0 0 1 100 50\nnone", "-10px"], ["the right", "19890 20 100 50 0 0 1 0 0 1 100 50\nnone", "-19890px"]])("a small target at %s end of a very wide board asks CDP only for a viewport around it", async (_end, measure, shift) => {
     canvas(measure);
     expect(await createWindowRenderer().render(URL_A, 20_000, FRAME)).toMatchObject({ ok: true, width: 200, height: 100 });
     const window = only();
@@ -209,9 +209,9 @@ describe("a render", () => {
 describe("every failure ends the job, answers and leaves no window", () => {
   test.each([
     ["no target in the freshly loaded canvas", "none", "target_not_found"],
-    ["a zero-size target", "10 20 0 50 0 0 1\nnone", "target_empty"],
-    ["a side over 8,191 CSS px", "0 0 100 9000 0 0 1\nnone", "target_too_large"],
-    ["a forged measurement", "10 20 100 50 0 0 1", "render_failed"],
+    ["a zero-size target", "10 20 0 50 0 0 1 0 0 1 0 50\nnone", "target_empty"],
+    ["a side over 8,191 CSS px", "0 0 100 9000 0 0 1 0 0 1 100 9000\nnone", "target_too_large"],
+    ["a forged measurement", "10 20 100 50 0 0 1 0 0 1 100 50", "render_failed"],
     ["a measurement that is not a string", { then: () => {} }, "render_failed"],
   ])("%s", async (_name, measure, code) => {
     canvas(measure, "20000\nnormal");
@@ -243,7 +243,7 @@ describe("every failure ends the job, answers and leaves no window", () => {
     vi.useFakeTimers();
     mocks.setCanvas(async (script) => {
       if (script === silent || (silent === "prepare" && script !== READ_DOCUMENT && script !== WAIT_FRAMES)) return new Promise(() => {});
-      return script === READ_DOCUMENT ? "2000\nnormal" : script === WAIT_FRAMES ? "painted" : "10 20 100 50 0 0 1\nnone";
+      return script === READ_DOCUMENT ? "2000\nnormal" : script === WAIT_FRAMES ? "painted" : "10 20 100 50 0 0 1 0 0 1 100 50\nnone";
     });
     const result = createWindowRenderer().render(URL_A, 1440, FRAME);
     await vi.advanceTimersByTimeAsync(RENDER_ANSWER_LIMIT_MS);
@@ -252,7 +252,7 @@ describe("every failure ends the job, answers and leaves no window", () => {
   });
 
   test.each([null, true, "Painted", "painted "])("a band whose frames answer %j instead of painted is not captured", async painted => {
-    mocks.setCanvas(async (script) => (script === READ_DOCUMENT ? "2000\nnormal" : script === WAIT_FRAMES ? painted : "10 20 100 50 0 0 1\nnone"));
+    mocks.setCanvas(async (script) => (script === READ_DOCUMENT ? "2000\nnormal" : script === WAIT_FRAMES ? painted : "10 20 100 50 0 0 1 0 0 1 100 50\nnone"));
     expect(await createWindowRenderer().render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "render_failed" });
     expect(cdpCalls(only(), "Page.captureScreenshot")).toEqual([]);
     expect(gone()).toBe(true);

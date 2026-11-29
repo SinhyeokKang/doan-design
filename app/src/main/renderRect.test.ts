@@ -102,32 +102,58 @@ describe("shadowOutsets", () => {
   });
 });
 
+// "x y width height outlineWidth outlineOffset a b c d localWidth localHeight": the box on screen, its outline, the
+// accumulated linear transform from the target's own box to the screen, and that own box's size.
+const plain = (x: number, y: number, w: number, h: number, outline = "0 0") => `${x} ${y} ${w} ${h} ${outline} 1 0 0 1 ${w} ${h}`;
 describe("parseMeasure", () => {
-  test("reads the border box, the outline and the shadow", () => {
-    expect(parseMeasure("10 20 100 50 2 3 1\nrgba(0, 0, 0, 0.2) 0px 4px 12px 0px")).toEqual({
+  test("reads the border box, the outline and the shadow of an untransformed target per side", () => {
+    expect(parseMeasure(`${plain(10, 20, 100, 50, "2 3")}\nrgba(0, 0, 0, 0.2) 0px 4px 12px 0px`)).toEqual({
       x: 10, y: 20, width: 100, height: 50, outsets: { top: 8, right: 12, bottom: 16, left: 12 },
     });
-    expect(parseMeasure("10 20 100 50 2 3 1\nnone")).toEqual({ x: 10, y: 20, width: 100, height: 50, outsets: { top: 5, right: 5, bottom: 5, left: 5 } });
+    expect(parseMeasure(`${plain(10, 20, 100, 50, "2 3")}\nnone`)).toEqual({ x: 10, y: 20, width: 100, height: 50, outsets: { top: 5, right: 5, bottom: 5, left: 5 } });
   });
 
-  test("a transformed target pads every side by its largest outset at its scale, in the box's own coordinates", () => {
-    expect(parseMeasure("10 20 40 40 0 0 2\nrgb(0, 0, 255) 10px 0px 0px 0px")?.outsets).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
-    expect(parseMeasure("10 20 40 40 3 2 0.5\nnone")?.outsets).toEqual({ top: 2.5, right: 2.5, bottom: 2.5, left: 2.5 });
+  test("a zoomed or scaled target's shadow is projected at its scale, side by side", () => {
+    // zoom: 2 on a 20 px box with a 10 px shadow to the right: 40 px on screen, 20 px of shadow, nothing on the left.
+    expect(parseMeasure("0 0 40 40 0 0 2 0 0 2 20 20\nrgb(0, 0, 255) 10px 0px 0px 0px")?.outsets).toEqual({ top: 0, right: 20, bottom: 0, left: 0 });
+  });
+
+  test("a thin box turned a quarter keeps its blur on every side, not its length", () => {
+    // 300 × 1 turned 90°: 1 × 300 on screen; a 16 px blur adds 16 px around it.
+    const measured = parseMeasure("349.5 50.5 1 300 0 0 0 1 -1 0 300 1\nrgb(255, 0, 0) 0px 0px 16px 0px");
+    expect(measured?.outsets.left).toBeCloseTo(16);
+    expect(measured?.outsets.right).toBeCloseTo(16);
+    expect(measured?.outsets.top).toBeCloseTo(16);
+    expect(measured?.outsets.bottom).toBeCloseTo(16);
+  });
+
+  test("a turned target's offset shadow moves with the turn", () => {
+    // A quarter turn clockwise moves a shadow offset to the right down the screen.
+    const measured = parseMeasure("0 0 20 20 0 0 0 1 -1 0 20 20\nrgb(0, 0, 255) 10px 0px 0px 0px");
+    expect(measured?.outsets.bottom).toBeCloseTo(10);
+    expect(measured?.outsets.right).toBeCloseTo(0);
+    expect(measured?.outsets.top).toBeCloseTo(0);
+    expect(measured?.outsets.left).toBeCloseTo(0);
+  });
+
+  test("a transform that does not account for the box on screen falls back to padding every side by the largest outset at its scale", () => {
+    // 20 × 20 scaled 2 should be 40 × 40 on screen; 90 × 90 means the transform read is not the whole story.
+    expect(parseMeasure("0 0 90 90 0 0 2 0 0 2 20 20\nrgb(0, 0, 255) 10px 0px 0px 0px")?.outsets).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
   });
 
   test("no outline, or one whose offset pulls it inside, adds nothing", () => {
-    expect(parseMeasure("0 0 10 10 0 6 1\nnone")?.outsets).toEqual(none);
-    expect(parseMeasure("0 0 10 10 2 -5 1\nnone")?.outsets).toEqual(none);
+    expect(parseMeasure(`${plain(0, 0, 10, 10, "0 6")}\nnone`)?.outsets).toEqual(none);
+    expect(parseMeasure(`${plain(0, 0, 10, 10, "2 -5")}\nnone`)?.outsets).toEqual(none);
   });
 
   test("a size of zero still parses, for target_empty", () => {
-    expect(parseMeasure("0 0 0 10 0 0 1\nnone")).toMatchObject({ width: 0 });
+    expect(parseMeasure(`${plain(0, 0, 0, 10)}\nnone`)).toMatchObject({ width: 0 });
   });
 
   test("anything else the canvas answers is no measurement", () => {
-    for (const answer of [null, undefined, 12, { then: () => {} }, "", "1 2 3 4 5 6\nnone", "1 2 3 4 5 6 1", "a 2 3 4 5 6 1\nnone",
-      "1 2 -3 4 0 0 1\nnone", "1 2 3 4 -1 0 1\nnone", "1 2 3 4 0 0 0\nnone", "1 2 3 4 0 0 -1\nnone", "NaN 2 3 4 0 0 1\nnone", "1  2 3 4 0 0 1\nnone",
-      `1 2 3 4 0 0 1\n${"x".repeat(MAX_MEASURE_LENGTH)}`]) {
+    for (const answer of [null, undefined, 12, { then: () => {} }, "", "1 2 3 4 5 6 1 0 0 1 3\nnone", plain(1, 2, 3, 4), "a 2 3 4 0 0 1 0 0 1 3 4\nnone",
+      "1 2 -3 4 0 0 1 0 0 1 3 4\nnone", "1 2 3 4 -1 0 1 0 0 1 3 4\nnone", "1 2 3 4 0 0 1 0 0 1 -3 4\nnone", "1 2 3 4 0 0 0 0 0 0 3 4\nnone",
+      "NaN 2 3 4 0 0 1 0 0 1 3 4\nnone", "1  2 3 4 0 0 1 0 0 1 3 4\nnone", `${plain(1, 2, 3, 4)}\n${"x".repeat(MAX_MEASURE_LENGTH)}`]) {
       expect(parseMeasure(answer), String(answer).slice(0, 40)).toBeNull();
     }
   });
