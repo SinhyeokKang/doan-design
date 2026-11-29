@@ -3708,7 +3708,7 @@ describe("hand tool", () => {
   const press = (h: H, code: string, over?: Record<string, unknown>) => { const event = keyEvent("keydown", code, over); h.host.dispatchEvent(event); return event; };
   const release = (h: H, code: string, over?: Record<string, unknown>) => { const event = keyEvent("keyup", code, over); h.host.dispatchEvent(event); return event; };
   const pointer = (h: H, type: string, over: Record<string, unknown> = {}) => {
-    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, pointerId: 1, clientX: 0, clientY: 0, ...over });
+    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over });
     h.layer.dispatchEvent(event);
     return event;
   };
@@ -5694,7 +5694,7 @@ describe("following the working frame", () => {
     ["the zoom menu", h => h.controller.zoomTo(0.5)],
     ["a Hand drag", h => {
       h.controller.setTool("hand");
-      const pointer = (type: string, over: Record<string, unknown> = {}) => h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, pointerId: 1, clientX: 0, clientY: 0, ...over }));
+      const pointer = (type: string, over: Record<string, unknown> = {}) => h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over }));
       pointer("pointerdown", { clientX: 10, clientY: 10 }); pointer("pointermove", { clientX: 30, clientY: 40 }); pointer("pointerup");
       h.controller.setTool("select");
     }],
@@ -6981,6 +6981,34 @@ describe("hand text drag", () => {
       pointer(h, "pointerup", { clientX: 160, clientY: 100 });
       expect(ofType(h, "text-release").at(-1)).toEqual({ type: "text-release", epoch, ...boardPoint(h, 160, 100) });
       expect(translate(h)).toEqual(before);
+      expect(h.layer.captured.has(1)).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  // With another button still held, letting go of the primary one comes as a move, not a pointerup.
+  it("a move that lets go of the primary button while another stays held ends the text drag and the pan there", () => {
+    const h = harness();
+    try {
+      hand(h);
+      pointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+      hit(h, lastProbe(h, "text-press"), true);
+      pointer(h, "pointermove", { clientX: 160, clientY: 100, buttons: 3 });
+      const epoch = ofType(h, "text-press")[0]!.epoch;
+      const moves = ofType(h, "text-move").length;
+      pointer(h, "pointermove", { clientX: 170, clientY: 100, buttons: 2 });
+      expect(ofType(h, "text-release").at(-1)).toEqual({ type: "text-release", epoch, ...boardPoint(h, 170, 100) });
+      expect(ofType(h, "text-move")).toHaveLength(moves);
+      expect(h.layer.captured.has(1)).toBe(false);
+      pointer(h, "pointermove", { clientX: 220, clientY: 100, buttons: 2 });
+      expect(ofType(h, "text-move")).toHaveLength(moves);
+
+      pointer(h, "pointerdown", { clientX: 100, clientY: 300 });
+      hit(h, lastProbe(h, "text-press"), false);
+      pointer(h, "pointermove", { clientX: 120, clientY: 300, buttons: 3 });
+      const panned = translate(h);
+      pointer(h, "pointermove", { clientX: 160, clientY: 300, buttons: 2 });
+      expect(translate(h)).toEqual(panned);
+      expect("grabbing" in h.layer.dataset).toBe(false);
       expect(h.layer.captured.has(1)).toBe(false);
     } finally { h.controller.dispose(); }
   });

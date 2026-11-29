@@ -656,6 +656,11 @@ const endDrag = (event) => {
 board.addEventListener("pointerup", endDrag);
 board.addEventListener("pointercancel", endDrag);
 board.addEventListener("lostpointercapture", endDrag);
+// Chrome's context menu would take every later pointer event, the primary release among them, and the drag would go
+// on with both buttons up. The canvas does the same for its own Select drag (inspectSelection.js).
+document.addEventListener("contextmenu", (event) => {
+  if (drag !== null || inspector.textDrag() !== null) event.preventDefault();
+});
 
 // Select's text drag lives in the canvas, which can keep its capture through ⌘Tab.
 const releaseInput = () => {
@@ -1233,9 +1238,15 @@ function bindLabel(node, index) {
 // A label's press lasts until that pointer's release, which ends it every time. It selects only when let go on the same
 // label without having moved more than the drag distance; a drag does nothing here. Either way the click that release
 // makes is the press's own, never a press of the board, and an Esc during a drag only ends the drag.
+// A release over the canvas iframe never reaches this page (Chrome, WebKit), so that pointer's next press or a move
+// with the primary button up ends the press without taking a click.
+window.addEventListener("pointerdown", (event) => {
+  if (labelPressed !== null && event.pointerId === labelPressed.pointerId) labelPressed = null;
+}, true);
 window.addEventListener("pointermove", (event) => {
   if (labelPressed === null || event.pointerId !== labelPressed.pointerId) return;
-  if (viewerApp.labelDragging(labelPressed, { x: event.clientX, y: event.clientY })) labelPressed.dragged = true;
+  if ((event.buttons & 1) === 0) labelPressed = null;
+  else if (viewerApp.labelDragging(labelPressed, { x: event.clientX, y: event.clientY })) labelPressed.dragged = true;
 }, true);
 for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, (event) => {
   const press = labelPressed;
