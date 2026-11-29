@@ -1074,12 +1074,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         next[card.key] = { roots: project.roots, expanded: project.expanded, selectedRoot: loadedRoot, ...(project.collapsed ? { collapsed: true } : {}), ...(project.groups ? { groups: project.groups } : {}), ...(project.folders ? { folders: project.folders } : {}), ...(project.sort ? { sort: project.sort } : {}) };
       }
       // A folder no worktree has any more is forgotten, its open state and its sort order, only from a complete view: every
-      // registered worktree of the project, hidden ones included, listed in full. Membership not settled yet forgets nothing.
+      // registered worktree of the project, hidden ones included, listed in full. Found by the card's key: a split-off
+      // worktree that shares an earlier root is another project's.
+      const full = groupProjects(allEntries, new Map(allEntries.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon]] : [])));
       for (const item of cards) {
-        const project = next[item.key];
-        const roots = (project?.folders || project?.sort) && groupRoots(allEntries, [...item.rows.map(row => row.path), ...previous[item.key]?.roots ?? []]);
-        if (!project || !roots) continue;
-        const listings = roots.map(root => { const entry = allEntries.find(row => row.path === root); return !entry ? [] : entry.kind === "list" && !entry.unreadableFolder ? entry.canvases : null; });
+        const project = next[item.key], rows = full.find(group => group.key === item.key)?.rows;
+        if (!project || (!project.folders && !project.sort) || !rows) continue;
+        const listings = rows.map(entry => entry.kind === "list" && !entry.unreadableFolder ? entry.canvases : null);
         const kept = withoutVanishedFolders(project.folders, listings), sorted = withoutVanishedSort(project.sort, listings);
         if (kept === project.folders && sorted === project.sort) continue;
         const { sort: _, ...rest } = withOpenFolders(project, () => kept);

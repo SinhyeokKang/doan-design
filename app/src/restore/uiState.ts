@@ -23,8 +23,8 @@ export interface ShellProject {
   groups?: { ds?: false; canvases?: false };
   // The sidebar folders the person opened, as repo-relative paths below a canvas directory; a missing one is closed.
   folders?: string[];
-  // Sidebar sort orders, keyed by a canvas directory or a repo-relative folder below one. Only choices that differ from
-  // what the key would inherit are stored; a missing one follows its parent (a group: last edited).
+  // Sidebar sort orders, keyed by a canvas directory or a repo-relative folder below one. When the person chooses an order
+  // for a key, it is stored only if it differs from what that key inherits; a missing one follows its parent (a group: last edited).
   sort?: SortOrders;
 }
 
