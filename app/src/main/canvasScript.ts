@@ -1506,9 +1506,11 @@ export function canvasScript(lib: CanvasLib): void {
       const drag = textDrag;
       if (!event.isTrusted || drag === null || drag.remote || event.pointerId !== drag.pointerId) return;
       // A release outside the frame before the capture was taken never comes back as a pointerup: a move with the
-      // button up ends the press there instead of starting a drag.
-      if (drag.state === "press" && (event.buttons & 1) === 0) {
-        textDrag = null;
+      // button up ends the press there instead of starting a drag. With another button still held, a drag's primary
+      // release comes as a move too, and past the area's edge the app hears nothing until the pointer moves again.
+      if ((event.buttons & 1) === 0) {
+        if (drag.state === "press") textDrag = null;
+        else endTextDrag(true, { x: event.clientX, y: event.clientY });
         return;
       }
       const was = drag.state;
