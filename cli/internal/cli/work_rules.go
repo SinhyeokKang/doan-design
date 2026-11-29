@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -15,7 +16,18 @@ import (
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
 
-var workCanvasPath = regexp.MustCompile(`^\.doan/(canvases|ds)/[^/]+\.html$`)
+// canvasPathRule is the canvas list's rule (repo.canvasWalk) as the socket schemas write it: a lower-case .html at any
+// depth below dirs, with no empty segment or one starting with a dot. A test holds both to the schemas and the list.
+func canvasPathRule(dirs string) *regexp.Regexp {
+	return regexp.MustCompile(`^\.doan/` + dirs + `/([^/.][^/]*/)*[^/.][^/]*\.html$`)
+}
+
+var workCanvasPath = canvasPathRule(`(canvases|ds)`)
+
+// workPathError is the refusal of a path outside workCanvasPath, for work, open and open --prototype alike.
+func workPathError(path string) string {
+	return "Expected a lower-case .html canvas in .doan/canvases/ or .doan/ds/, or a subfolder of either, with no file or folder name starting with a dot: " + path
+}
 
 func workTarget(root, path string) (string, error) {
 	if path == "" {
@@ -40,7 +52,7 @@ func workTarget(root, path string) (string, error) {
 		return "", err
 	}
 	if !workCanvasPath.MatchString(filepath.ToSlash(relative)) {
-		return "", fmt.Errorf("expected .doan/canvases/*.html or .doan/ds/*.html: %s", path)
+		return "", errors.New(workPathError(path))
 	}
 	// Resolve the nearest existing ancestor before appending missing components;
 	// a dangling symlink must not be mistaken for a not-yet-created canvas.

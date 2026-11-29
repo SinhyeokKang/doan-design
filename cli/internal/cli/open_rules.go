@@ -61,7 +61,7 @@ func checkFrame(frame string) *Error {
 // openRequest builds the v4 request, without the token, for a canvas path already resolved inside root.
 func openRequest(root, resolved string, frame *string) (map[string]any, *Error) {
 	if !workCanvasPath.MatchString(resolved) {
-		return nil, usageError("Expected .doan/canvases/*.html or .doan/ds/*.html: " + resolved)
+		return nil, usageError(workPathError(resolved))
 	}
 	request := map[string]any{"v": 4, "root": root, "path": resolved}
 	if frame != nil {
@@ -117,7 +117,7 @@ func openReply(line []byte, target openTarget, secrets []string) (map[string]any
 		// The runtime file outlived the app that wrote it; a new app has another token.
 		return nil, openFailure("app_not_running", "Doan rejected the token in its runtime file"), true
 	case "bad_request":
-		return nil, internal(errors.New("Doan rejected the request as malformed")), false
+		return nil, malformedReply("request", target.path), false
 	case "not_ready":
 		return nil, &Error{Code: "not_ready", Message: "Doan is still starting"}, false
 	case "project_not_open":
@@ -131,6 +131,16 @@ func openReply(line []byte, target openTarget, secrets []string) (map[string]any
 		}
 		return nil, openFailure(code, message), false
 	}
+}
+
+// malformedReply reports an app's bad_request. For a canvas in a subfolder it names the likely cause: a Doan from before
+// subfolders still speaks the same socket version and refuses that path by its schema.
+func malformedReply(request, path string) *Error {
+	failure := internal(errors.New("Doan rejected the " + request + " as malformed"))
+	if strings.Count(path, "/") > 2 {
+		failure.NextSteps = []string{"Doan versions older than this doan CLI refuse canvases in subfolders: ask the user to update Doan and the doan CLI to matching versions"}
+	}
+	return failure
 }
 
 func quoteName(s string) string { return `"` + s + `"` }

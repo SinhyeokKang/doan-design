@@ -34,7 +34,7 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^\\.doan/canvases/[^/]+\\.html$",
+          "pattern": "^\\.doan/canvases/([^/.][^/]*/)*[^/.][^/]*\\.html$",
           "$comment": "Repo-relative, '/'-separated canvas path. Narrower than v4: a message goes to a canvas's conversation, so .doan/ds/ pages are not valid targets."
         },
         "text": {

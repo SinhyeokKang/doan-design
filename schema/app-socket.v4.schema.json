@@ -33,8 +33,8 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^\\.doan/(canvases|ds)/[^/]+\\.html$",
-          "$comment": "Repo-relative, '/'-separated canvas path; the app checks the pattern again and then the canvas list."
+          "pattern": "^\\.doan/(canvases|ds)/([^/.][^/]*/)*[^/.][^/]*\\.html$",
+          "$comment": "Repo-relative, '/'-separated canvas path at any depth, by the canvas list's rule: no empty segment or one starting with a dot. The app checks the pattern again and then the canvas list."
         },
         "frame": {
           "$ref": "#/$defs/frameId",

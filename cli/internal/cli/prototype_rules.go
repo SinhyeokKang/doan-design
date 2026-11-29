@@ -48,7 +48,7 @@ func exportInput(args []string, output string, frames []string, prototype bool) 
 // and a frame the file already showed to be marked with mark.
 func prototypeRequest(root, resolved, frame, mark string) (map[string]any, *Error) {
 	if !workCanvasPath.MatchString(resolved) {
-		return nil, usageError("Expected .doan/canvases/*.html or .doan/ds/*.html: " + resolved)
+		return nil, usageError(workPathError(resolved))
 	}
 	return map[string]any{"v": 6, "root": root, "path": resolved, "frame": frame, "mark": mark}, nil
 }
@@ -115,7 +115,7 @@ func prototypeReply(line []byte, target prototypeTarget, secrets []string) (map[
 		// The runtime file outlived the app that wrote it; a new app has another token.
 		return nil, prototypeFailure("app_not_running", "Doan rejected the token in its runtime file"), true
 	case "bad_request":
-		return nil, internal(errors.New("Doan rejected the request as malformed")), false
+		return nil, malformedReply("request", target.path), false
 	case "not_ready":
 		return nil, &Error{Code: "not_ready", Message: "Doan is still starting"}, false
 	case "project_not_open":
