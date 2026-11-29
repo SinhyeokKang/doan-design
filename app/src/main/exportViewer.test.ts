@@ -1970,6 +1970,43 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(await frame.locator(".text-rect").count()).toBeGreaterThan(0);
   });
 
+  // Chrome's own context menu would take every later pointer event, the primary button's release among them, so the
+  // drag would go on with both buttons up.
+  test("a right press during a text drag opens no context menu, in Select and in Hand", async () => {
+    type Menus = Window & { menus?: boolean[] };
+    const listen = (target: Frame) => target.evaluate(() => {
+      (window as Menus).menus = [];
+      addEventListener("contextmenu", event => { (window as Menus).menus!.push(event.defaultPrevented); });
+    });
+    const menus = async (frame: Frame, canvas: Frame) => [...(await frame.evaluate(() => (window as Menus).menus!)), ...(await canvas.evaluate(() => (window as Menus).menus!))];
+    for (const tool of ["select", "hand"]) {
+      const frame = await openEdge(edgeText);
+      const canvas = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+      await listen(frame);
+      await listen(canvas);
+      const span = frame.frameLocator("#canvas").locator("span");
+      const box = (await span.boundingBox())!;
+      const mouse = frame.page().mouse;
+      if (tool === "hand") {
+        await frame.locator('[data-tool="hand"]').click();
+        await mouse.move(box.x + 2, box.y + box.height / 2);
+        await expect.poll(() => frame.locator("#board").getAttribute("data-text"), tool).toBe("");
+      } else await pointAt(span, { x: 2, y: box.height / 2 });
+      await mouse.down();
+      try {
+        await mouse.move(box.x + 160, box.y + box.height / 2, { steps: 6 });
+        await frame.locator(".text-rect").first().waitFor();
+        await mouse.down({ button: "right" });
+        await expect.poll(() => menus(frame, canvas), tool).not.toEqual([]);
+        expect(await menus(frame, canvas), tool).not.toContain(false);
+      } finally {
+        await mouse.up();
+        await mouse.up({ button: "right" });
+      }
+      await expect.poll(() => copiedText(frame), tool).not.toBe("");
+    }
+  });
+
   test("a press off the text resting on the board's edge moves nothing, in Select and in Hand", async () => {
     const frame = await openEdge(edgeText);
     const span = frame.frameLocator("#canvas").locator("span");
@@ -3596,6 +3633,31 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await showInspector(frame);
     expect(await frame.locator("#inspect-empty").isVisible()).toBe(true);
     expect(await frame.locator("#selection-box").isHidden()).toBe(true);
+  });
+
+  // In a browser that puts the canvas in its own process (Chrome) the iframe takes the pointer under a label drag, so the
+  // page never hears that release. The test browser hands it to the page, so the press and the drag are made up here,
+  // with the real mouse's pointer id, and the release never comes.
+  test("a label drag let go over the canvas leaves the next click on the page working", async () => {
+    const frame = await openCanvas(twoFrames, 320);
+    const mouse = frame.page().mouse;
+    const pointerId = frame.evaluate(() => new Promise<number>(resolve => { addEventListener("pointermove", event => resolve(event.pointerId), { once: true, capture: true }); }));
+    const zoom = (await frame.locator("#zoom-value").boundingBox())!;
+    await mouse.move(zoom.x + 2, zoom.y + 2);
+    await mouse.move(zoom.x + 4, zoom.y + 4);
+    await frame.evaluate(id => {
+      const tag = [...document.querySelectorAll("#frame-labels .frame-label")].find(el => el.textContent === "2. Payment")!;
+      const box = tag.getBoundingClientRect();
+      const canvas = document.getElementById("canvas")!.getBoundingClientRect();
+      const event = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: id, pointerType: "mouse", isPrimary: true, button: type === "pointerdown" ? 0 : -1, buttons: 1, clientX: x, clientY: y });
+      tag.dispatchEvent(event("pointerdown", box.left + 10, box.top + 8));
+      tag.dispatchEvent(event("pointermove", box.left + 10, canvas.top + 40));
+    }, await pointerId);
+    await frame.locator('[data-tool="hand"]').click();
+    await expect.poll(() => frame.locator('[data-tool="hand"]').getAttribute("aria-pressed")).toBe("true");
+    await frame.locator('[data-tool="select"]').click();
+    await showInspector(frame);
+    expect(await frame.locator("#inspect-empty").isVisible()).toBe(true);
   });
 
   test("the label of a frame on the canvas's top edge lies above the canvas, outside the overlay's clip, and takes the press", async () => {

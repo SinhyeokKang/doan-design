@@ -3129,6 +3129,21 @@ describe("canvasScript text drag", () => {
     expect(ofType(t.canvas, "select")).toHaveLength(1);
   });
 
+  // With another button still held, letting go of the primary one comes as a move, not a pointerup.
+  test("a drag ends at the move that lets go of the primary button while another stays held", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 80, 5);
+    move(t, 110, 5, { buttons: 3 });
+    move(t, 110, 5, { buttons: 2 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.captured.size).toBe(0);
+    const count = t.ranges().length;
+    move(t, 40, 75, { buttons: 2 });
+    t.canvas.runFrame();
+    expect(t.ranges()).toHaveLength(count);
+  });
+
   test("the click ending a drag during which a pick started picks nothing; the next click picks", () => {
     const t = textCanvas();
     t.canvas.fromParent({ type: "measure" });
