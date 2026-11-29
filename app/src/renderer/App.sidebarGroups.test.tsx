@@ -338,7 +338,7 @@ test("a sort order chosen or cleared before the read keeps the person's value fo
 
 test("a project split off keeps the remaining project's folder state when the split-off worktree is listed first", async () => {
   render();
-  const a = (): FolderEntry => ({ ...worktreeA(), canvases: [ds, screen, inputsCanvas] });
+  const a = () => ({ ...worktreeA(), canvases: [ds, screen, inputsCanvas] }) as FolderEntry;
   folders([a(), worktreeB([])]);
   readUiState({ screen: "home", expanded: {}, lastByRoot: {}, shellProjects: { "/w/a/.git": { roots: ["/w/a", "/w/b"], expanded: true, sort: SORT, folders: [".doan/ds/inputs"] } } });
   await Promise.resolve(); await Promise.resolve(); render();
