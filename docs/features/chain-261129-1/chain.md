@@ -43,10 +43,11 @@
 
 | 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
 |---|---|---|---|---|
-| canvas-frame-label | 컨덕터 Claude · `canvas-frame-label-orch`(`feat/canvas-frame-label`) | 2026-11-29, 376802e2d | — | 진행 |
-| canvas-text-edge-pan | — | — | — | 대기 |
+| canvas-frame-label | 컨덕터 Claude · `canvas-frame-label-orch`(`feat/canvas-frame-label`, 지움) | 2026-11-29, 376802e2d | PR #439, ca788d26d | 머지 |
+| canvas-text-edge-pan | 컨덕터 Claude · `canvas-text-edge-pan-orch`(`feat/canvas-text-edge-pan`) | 2026-11-29, ca788d26d | — | 진행 |
 
 ## 인계 기록
 
 - 2026-11-29 lead: chain 파일을 썼다. 사용자가 `/release 0.1.33` 호출에서 "공증단계 시작되고 백 머지 끝나면 두 feat 체인문서로 묶고 시작", "체인 링크 두개 모두 Codex 워커 허가"라고 했다. 이를 시작 승인과 두 링크의 Codex 사용 허락으로 기록한다.
 - 2026-11-29 lead: 사용자가 "바로 체인 시작해"라고 해서 공증 단계를 기다리지 않고 링크 1(canvas-frame-label) 컨덕터를 시작했다(376802e2d 기준).
+- 2026-11-29 lead: canvas-frame-label이 PR #439로 머지됐다(ca788d26d). 미검증 항목은 PR 본문 'Not verified'와 BACKLOG에 있다. 컨덕터가 이름표 끌기 문턱을 spec의 4 px 대신 Electron 네이티브 끌기 문턱 2 px로 정해 PRODUCT에 적었다. 링크 2가 알아야 할 것(이름표가 `applyView`의 팬 경로를 따름, viewer `shell.js`의 누르기·클릭 처리)은 PR 본문 'Decisions made during the link'에 있고 브리프에 가리켰다. 링크 2(canvas-text-edge-pan) 컨덕터를 시작했다.
