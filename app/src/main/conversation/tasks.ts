@@ -59,12 +59,15 @@ function live(row: Row, kind: TaskKind): LiveTask {
     ...(row.tool ? { tool: row.tool } : {}), startedAt: row.startedAt, backgrounded: row.backgrounded, turnId: row.turnId,
   };
 }
-function record(row: Row, kind: TaskKind, ended: TaskStatus, usage: Record<string, unknown> = {}): TaskEnded {
+// now: when it ended, for a Claude row's time when the provider gives none (a command, Doan's stop); a Codex row records
+// none, its time only counted on screen.
+function record(row: Row, kind: TaskKind, ended: TaskStatus, usage: Record<string, unknown> = {}, now?: number): TaskEnded {
   const toolUses = count(usage.tool_uses) ? usage.tool_uses : row.toolUses;
+  const durationMs = count(usage.duration_ms) ? usage.duration_ms : !row.codex && now !== undefined ? Math.max(0, now - row.startedAt) : undefined;
   return { turnId: row.turnId, event: {
     type: "task.done", taskId: row.taskId, ...(row.toolUseId ? { toolUseId: row.toolUseId } : {}), description: kind === "command" ? "" : row.description, kind,
     ...(kind === "agent" && row.subagentType ? { subagentType: row.subagentType } : {}), status: ended,
-    ...(toolUses !== undefined ? { toolUses } : {}), ...(count(usage.duration_ms) ? { durationMs: usage.duration_ms } : {}),
+    ...(toolUses !== undefined ? { toolUses } : {}), ...(durationMs !== undefined ? { durationMs } : {}),
   } };
 }
 
@@ -97,7 +100,7 @@ export function claudeTaskFrame(state: TaskState, raw: unknown, at: TaskContext)
     const after = { ...state, rows: state.rows.filter(r => r.taskId !== taskId), ended: [...state.ended, taskId] };
     const inside = state.owned.includes(taskId) || raw.owned_by_subagent === true || (typeof raw.parent_task_id === "string" && raw.parent_task_id !== "");
     const top = row && !row.codex && !row.ambient && raw.ambient !== true && !inside ? { finished: [{ taskId, turnId: row.turnId }] } : {};
-    return { ...step(state, after, row && kind && ended ? [record(row, kind, ended, object(raw.usage) ? raw.usage : {})] : []), ...top };
+    return { ...step(state, after, row && kind && ended ? [record(row, kind, ended, object(raw.usage) ? raw.usage : {}, at.now)] : []), ...top };
   }
   if (raw.subtype === "task_started") {
     const base = row ?? newRow(taskId, at), toolUseId = callIdOf(text(raw.tool_use_id));
@@ -175,10 +178,10 @@ function endAll(state: TaskState, done: TaskEnded[]): TaskStep {
   return step(state, { rows: [], level: [], owned: state.owned, ended: [...state.ended, ...state.rows.map(r => r.taskId)] }, done);
 }
 // Doan stopped the run (a turn's Stop, the background line's Stop) and the provider sent no end: every shown open task
-// is recorded as stopped, with the numbers it had. A row only a 2.1.284 level entry opened is left out: that version
+// is recorded as stopped, with the numbers it had and, given now, its time to the stop. A row only a 2.1.284 level entry opened is left out: that version
 // tells work inside a subagent only on its task_started.
-export function stopOpenTasks(state: TaskState): TaskStep {
-  return endAll(state, state.rows.flatMap(row => { const kind = (row.started || row.mainThread) && kindOf(row, state.owned); return kind ? [record(row, kind, "stopped")] : []; }));
+export function stopOpenTasks(state: TaskState, now?: number): TaskStep {
+  return endAll(state, state.rows.flatMap(row => { const kind = (row.started || row.mainThread) && kindOf(row, state.owned); return kind ? [record(row, kind, "stopped", {}, now)] : []; }));
 }
 // The run ended any other way (a crash, a sign-out, a quit, a last notification that never came): open tasks go without
 // a record, since nothing says how they ended.

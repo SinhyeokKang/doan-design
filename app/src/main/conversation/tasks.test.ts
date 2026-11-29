@@ -45,7 +45,8 @@ describe("Claude task reducer", () => {
     expect(liveTasks(run([started("a"), progress("a", 0)]).state)[0]).toMatchObject({ toolUses: 0 });
     const { done } = run([started("a"), progress("a", 2), notified("a", "failed", { usage: undefined })]);
     expect(done).toEqual([expect.objectContaining({ status: "failed", toolUses: 2 })]);
-    expect(done[0]).not.toHaveProperty("durationMs");
+    // A time the provider leaves out is main's own, start to end (the same now here).
+    expect(done[0]!.durationMs).toBe(0);
   });
 
   it("parallel starts keep their start order and each ends with its own status, out of order", () => {
@@ -178,11 +179,11 @@ describe("Claude task reducer", () => {
       expect(liveTasks(moved.state)).toEqual([expect.objectContaining({ taskId: "f", kind: "command", backgrounded: true })]);
       expect(run([notified("f", "completed")], fg.state).done).toEqual([]);
     });
-    it("a background command keeps neither its text nor its description, and has no numbers without usage", () => {
+    it("a background command keeps neither its text nor its description, and has only main's time without usage", () => {
       const open = run([level(entry("g", { task_type: "local_bash", description: "sleep 8 && echo SECRET" })), started("g", { ...bash, is_backgrounded: true })]);
       expect(liveTasks(open.state)).toEqual([{ taskId: "g", toolUseId: "tool-g", description: "", kind: "command", startedAt: 1000, backgrounded: true, turnId: "t1" }]);
       const { done } = run([notified("g", "completed", { usage: undefined, summary: 'Background command "sleep 8 && echo SECRET" completed (exit code 0)' })], open.state);
-      expect(done).toEqual([{ type: "task.done", taskId: "g", toolUseId: "tool-g", description: "", kind: "command", status: "completed" }]);
+      expect(done).toEqual([{ type: "task.done", taskId: "g", toolUseId: "tool-g", description: "", kind: "command", status: "completed", durationMs: 0 }]);
       expect(JSON.stringify(done)).not.toContain("SECRET");
     });
   });

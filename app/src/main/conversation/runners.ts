@@ -627,7 +627,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
         } finally {
           finished = true; settling = false; endSettling(); endReadWait(); endReportWait(); closeInput(); expire(); void group?.stop();
           // No end came for what is still open: Doan's Stop records it stopped, any other end drops it.
-          reportTasks(stopAsked ? stopOpenTasks(tasks) : dropOpenTasks(tasks));
+          reportTasks(stopAsked ? stopOpenTasks(tasks, Date.now()) : dropOpenTasks(tasks));
         }
       })();
       // The SDK starts consuming input as part of its initialization handshake.
