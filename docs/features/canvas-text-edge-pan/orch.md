@@ -27,3 +27,5 @@
 리뷰: B2·B3 diff마다 독립 리뷰 워커(Codex gpt-6.2-astra high, `/code-review`, 보고만).
 
 ## 진행 기록
+- B1 시작: dispatch `ctx_4a69770d1156`, worktree `cte-pan-b1`(branch `SinhyeokKang/cte-pan-b1`, `b5de91b24` 기준), Claude Opus high.
+- B1 완료(`3aa6ca3fd`, 라운드 1): design과 어긋나는 결과 없음. 앱 Select는 `pointer:get`, Hand는 `layerMove`, viewer는 frame 좌표. Select 드래그는 실제 ⌘Tab 뒤에도 캔버스에서 계속 늘어나므로 끝내는 명령이 필요하다. 네이티브 입력은 `orca computer drag`가 누른 채 멈추기를 못 해서 Swift CGEvent 도구로 했다(T5도 같은 도구). 실제 상태 점검에서 바뀐 파일 3개는 사용자의 실행 중인 Doan.app이 쓴 것이다(probe는 임시 userData만 썼다). PoC 산출물은 문서 확인용이라 별도 리뷰 없이 통합했다.
