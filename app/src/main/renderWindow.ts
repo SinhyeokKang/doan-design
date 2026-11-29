@@ -21,7 +21,8 @@ export interface Renderer {
 }
 
 export const RENDER_WINDOW_TITLE = "Doan render";
-// Fixed whatever the display's scale; forced through CDP before the canvas loads.
+// Fixed whatever the display's scale. The CDP override does not reach the out-of-process canvas frame, which would
+// rasterize at the display's scale and be scaled up, so the window is offscreen at this scale.
 export const RENDER_SCALE = 2;
 // An 8,191 CSS px square takes about 13 s.
 export const RENDER_JOB_LIMIT_MS = 30_000;
@@ -308,7 +309,7 @@ export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLim
           show: false,
           title: RENDER_WINDOW_TITLE,
           useContentSize: true,
-          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, offscreen: { deviceScaleFactor: RENDER_SCALE } },
         });
         window = created;
         current = created;

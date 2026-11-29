@@ -82,7 +82,7 @@ const render = (html: string, width: number, target: RenderTarget, points: [numb
   app!.evaluate((_electron, [html, width, target, points]) => (globalThis as unknown as { doanRender(...args: unknown[]): Promise<Rendered> }).doanRender(html, width, target, points), [html, width, target, points] as const);
 const page = (style: string, body: string) => `<!doctype html><meta charset="utf-8"><style>html, body { margin: 0; } ${style}</style>${body}`;
 const alpha = (rendered: Rendered, index: number) => (rendered.ok ? rendered.pixels[index]![3] : -1);
-// The capture is in the display's color space, so a pure color reads close to, not exactly, its sRGB value.
+// The dominant channel, not exact values, so the checks hold through antialiasing and color management.
 const opaque = (rendered: Rendered, index: number, channel: 0 | 1 | 2) => {
   const pixel = rendered.ok ? rendered.pixels[index]! : [0, 0, 0, 0];
   return pixel[3] === 255 && pixel[channel]! > 180 && [0, 1, 2].filter(other => other !== channel).every(other => pixel[other]! < 120);
