@@ -34,3 +34,4 @@
 - B2 완료(라운드 1, 커밋 4개 → 통합 `efb845aec`..`05716a2b4`): gate 4개 통과. 임시 속도 600 px/s, 멈출 자리 사각형은 스크립트가 보내는 `bounds`, Select 종료는 기존 `text-release` 재사용. 컨덕터 판단: B3가 B2의 `edgePan.ts`를 쓰므로 리뷰 전에 통합하고, 리뷰 수정은 뒤따르는 커밋으로 받는다(B3는 B2 파일을 건드리지 않는다).
 - B2 리뷰 시작: dispatch `ctx_1fbcea2af435`, Codex gpt-6.2-astra high, worktree `cte-pan-b2r`. Codex 주간 사용량은 새 기록이 없어 40% 그대로다.
 - B3 시작: dispatch `ctx_bc9082dca8d2`, worktree `cte-pan-b3`(`05716a2b4` 기준), Claude Opus high.
+- B2 리뷰 라운드 1(`.scratch/review-B2.md`): 🔴1 🟡6 ⚪1. 🟡(영역 밖 놓기의 가려진 글자, 첫 보고 전 blur, 이전 종료 명령이 다음 누르기 취소, 오래된 커서 응답, 멈출 자리 초과, 스크롤된 iframe 좌표계)와 ⚪는 B2 워커에 수정으로 보냈다. 🔴(드래그를 위조한 캔버스에 영역으로 자른 커서 좌표가 감)은 컨덕터 판단으로 재설계하지 않는다: `text-point`는 보드가 실제로 움직인 tick에만 나가므로 새는 것은 보드가 눈에 보이게 움직이는 동안의 자른 좌표뿐이고, ARCHITECTURE §3 'Untrusted messages'의 위조 한계와 같은 종류다. 이를 고정하는 테스트를 더하고 승격 때 그 절에 적는다. viewer도 같은 규칙을 따르도록 B3에 알렸다. 리뷰 워커는 해제하고 worktree를 지웠다(branch 남김).
