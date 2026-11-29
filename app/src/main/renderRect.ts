@@ -11,6 +11,8 @@ export type RenderArea =
   | { kind: "target_empty" }
   | { kind: "target_too_large" };
 
+// A side of a WebP holds at most 16,383 px, so at 2× a target's side holds at most this many CSS px.
+export const WEBP_SIDE_LIMIT = 8191;
 // A larger single capture can come back partly empty with no error (tile memory); 1,000 CSS px bands stitch whole.
 export const BAND_HEIGHT = 1000;
 // "x y width height outlineWidth outlineOffset", a newline, then the computed box-shadow.

@@ -32,8 +32,7 @@ export const BOARD_EXPORT_CHANNELS = {
   running: "board:exportRunning",
 } as const;
 
-// A side of a WebP holds at most 16,383 px, so at 2× a target's side holds at most this many CSS px.
-export const WEBP_SIDE_LIMIT = 8191;
+export { WEBP_SIDE_LIMIT } from "./renderRect";
 
 // Export as WebP…: the selection's anchor as the renderer sends it to re-find the selection after a reload. Main finds
 // the target in a freshly loaded canvas in the same order: a unique data-doan-id, the selector, the frame id. `tag`

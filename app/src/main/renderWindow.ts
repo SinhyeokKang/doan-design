@@ -1,8 +1,7 @@
 import { BrowserWindow, webFrameMain, type FrameCreatedDetails, type WebContents, type WebFrameMain } from "electron";
 import { canvasKind } from "../formats/canvasPath";
 import type { AnchorRequest } from "../renderer/selection";
-import { WEBP_SIDE_LIMIT } from "./canvasExport";
-import { parseDocumentHeight, parseMeasure, renderRect } from "./renderRect";
+import { parseDocumentHeight, parseMeasure, renderRect, WEBP_SIDE_LIMIT } from "./renderRect";
 import type { FolderEntry } from "./view";
 
 // A frame or element of a freshly loaded canvas as a 2× lossless WebP with transparency, for Export as WebP… and
@@ -64,8 +63,8 @@ const TWO_FRAMES = "await new Promise((resolve) => requestAnimationFrame(() => r
 // a short string built in an async function (an object would resolve through a page-defined `then`), which main parses
 // and range-checks (renderRect.ts).
 export const READ_HEIGHT = `(async () => { try { return "" + +document.documentElement.scrollHeight; } catch { return null; } })()`;
-// The out-of-process canvas frame paints on its own schedule: a band captured after the host's frames alone came back
-// empty once.
+// The out-of-process canvas frame paints on its own schedule, so each band also waits for its frames, not the host's
+// alone.
 export const WAIT_FRAMES = `(async () => { try { ${TWO_FRAMES} return "painted"; } catch { return null; } })()`;
 
 // Finds the target ("none" when there is none), hides everything outside its subtree and answers its border box in the

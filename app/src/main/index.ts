@@ -1034,8 +1034,8 @@ async function start(): Promise<void> {
   handle(PROTOTYPE_CHANNELS.export, EXPORT_REFUSED, (_event, value: unknown, kind) => prototypeExport.export(kind, value));
   // The board context menu's exports. The render window opens per render, like the capture window outside the app
   // window's lifecycle; the app writes only the file chosen in its own panel.
-  const render = createWindowRenderer();
-  renderer = render;
+  const webpRenderer = createWindowRenderer();
+  renderer = webpRenderer;
   const boardExport = createBoardExport({
     entries: () => ready.entries(),
     async choose(name, kind) {
@@ -1045,7 +1045,7 @@ async function start(): Promise<void> {
       return picked.canceled || !picked.filePath ? null : picked.filePath;
     },
     running: running => send(BOARD_EXPORT_CHANNELS.running, running),
-    render: createRenderTarget(() => ready.entries(), render),
+    render: createRenderTarget(() => ready.entries(), webpRenderer),
     write: (path, bytes) => writeFile(path, bytes),
     run: (root, path, frame, output) => runExport(cli, root, path, output, { frame }),
     reveal: path => electronShell.showItemInFolder(path),
