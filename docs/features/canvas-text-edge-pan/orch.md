@@ -35,3 +35,5 @@
 - B2 리뷰 시작: dispatch `ctx_1fbcea2af435`, Codex gpt-6.2-astra high, worktree `cte-pan-b2r`. Codex 주간 사용량은 새 기록이 없어 40% 그대로다.
 - B3 시작: dispatch `ctx_bc9082dca8d2`, worktree `cte-pan-b3`(`05716a2b4` 기준), Claude Opus high.
 - B2 리뷰 라운드 1(`.scratch/review-B2.md`): 🔴1 🟡6 ⚪1. 🟡(영역 밖 놓기의 가려진 글자, 첫 보고 전 blur, 이전 종료 명령이 다음 누르기 취소, 오래된 커서 응답, 멈출 자리 초과, 스크롤된 iframe 좌표계)와 ⚪는 B2 워커에 수정으로 보냈다. 🔴(드래그를 위조한 캔버스에 영역으로 자른 커서 좌표가 감)은 컨덕터 판단으로 재설계하지 않는다: `text-point`는 보드가 실제로 움직인 tick에만 나가므로 새는 것은 보드가 눈에 보이게 움직이는 동안의 자른 좌표뿐이고, ARCHITECTURE §3 'Untrusted messages'의 위조 한계와 같은 종류다. 이를 고정하는 테스트를 더하고 승격 때 그 절에 적는다. viewer도 같은 규칙을 따르도록 B3에 알렸다. 리뷰 워커는 해제하고 worktree를 지웠다(branch 남김).
+- B2 수정 라운드 1 완료(커밋 11개 → 통합 `f5bf892c7`..`08783c012`): 🟡6·⚪1 수정, 🔴 잔여 위험 테스트 추가. 새 메시지 `text-area`(앱→캔버스, 보이는 영역), `text-range.press`·`text-release.press`(누르기 id). gate 4개 통과(워커 보고). 근처에서 본 기존 문제: 스크롤된 캔버스에서 범위 하이라이트(client px)가 scroll만큼 어긋난다 — 승격 때 BACKLOG에 있는지 확인한다.
+- B2 재리뷰 시작: dispatch `ctx_dc0864614175`, Codex gpt-6.2-astra high, diff `d86852dd1..08783c012`. B3에는 통합된 HEAD로 rebase하고 `stepToFrame`과 최종 메시지 형태를 따르라고 보냈다.
