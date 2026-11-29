@@ -110,6 +110,8 @@ export interface SelectTarget {
   element?: SelectionElement;
   path: PathItem[];
   interactive?: "link" | "control";
+  // The element menu's name for it (own text nodes only), for the board menu's export toasts.
+  name?: string;
 }
 
 export interface SelectMessage extends SelectionMessageBase {
@@ -120,12 +122,13 @@ export interface SelectMessage extends SelectionMessageBase {
   answer?: SelectionAnswer;
 }
 
-// select-parent is answered by the frame around the selection or, past the outermost one, a clear.
-export type SelectionAnswer = "select-anchor" | "select-parent";
+// select-parent is answered by the frame around the selection or, past the outermost one, a clear. kept: a command
+// that found nothing to change (a pick-frame whose frame went) ends with the selection as it was.
+export type SelectionAnswer = "select-anchor" | "select-parent" | "kept";
 
 export interface ClearMessage extends SelectionMessageBase {
   type: "clear";
-  answer?: "select-parent";
+  answer?: "select-parent" | "kept";
 }
 
 // Only from a canvas that has focus after an ⌥-click.
@@ -268,7 +271,7 @@ function parseSelectionMessage(data: Record<string, unknown>): SelectionMessage 
   if (!within(href, MAX_HREF) || !seqValue(seq) || !nonNegative(viewport)) return null;
   const base = { href, seq, viewport };
   switch (type) {
-    case "clear": return data.answer === "select-parent" ? { type, ...base, answer: data.answer } : { type, ...base };
+    case "clear": return data.answer === "select-parent" || data.answer === "kept" ? { type, ...base, answer: data.answer } : { type, ...base };
     case "key":
       if (data.key === "Escape") return { type, ...base, key: "Escape" };
       if (data.key === "V" || data.key === "H" || data.key === "Shift2" || data.key === "ShiftSpace") return { type, ...base, key: data.key };
@@ -286,7 +289,7 @@ function parseSelectionMessage(data: Record<string, unknown>): SelectionMessage 
       return rect === null ? null : { type, ...base, rect, ...named };
     }
     case "select": {
-      const answer: SelectMessage["answer"] = data.answer === "select-anchor" || data.answer === "select-parent" ? data.answer : undefined;
+      const answer: SelectMessage["answer"] = data.answer === "select-anchor" || data.answer === "select-parent" || data.answer === "kept" ? data.answer : undefined;
       if (answer === undefined && data.answer !== undefined) return null;
       const marked = answer === undefined ? base : { ...base, answer };
       if (data.target === null) return { type, ...marked, target: null };
@@ -385,7 +388,7 @@ function parsePicked(data: Record<string, unknown>): PickedMessage | null {
 function parseTarget(raw: unknown): SelectTarget | null {
   if (!isRecord(raw)) return null;
   const rect = parseRect(raw.rect);
-  const { tag, frame, frameIndex, element, path, interactive } = raw;
+  const { tag, frame, frameIndex, element, path, interactive, name } = raw;
   if (rect === null || !within(tag, MAX_STRING) || !Array.isArray(path) || path.length > MAX_PATH) return null;
   const target: SelectTarget = { rect, tag, path: [] };
   for (const step of path) {
@@ -422,6 +425,10 @@ function parseTarget(raw: unknown): SelectTarget | null {
   if (interactive !== undefined) {
     if (interactive !== "link" && interactive !== "control") return null;
     target.interactive = interactive;
+  }
+  if (name !== undefined) {
+    if (!within(name, MAX_STRING)) return null;
+    target.name = name;
   }
   return target;
 }

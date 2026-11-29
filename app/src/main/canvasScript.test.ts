@@ -1082,6 +1082,8 @@ describe("canvasScript selection input", () => {
           frame: { id: "hero", title: "Hero", implements: "app/src/renderer/App.tsx" },
           frameIndex: 1,
           element: { selector: '[data-doan-id="cta"] > span:nth-of-type(1)', html: "<span>Sign in</span>", text: "Sign in" },
+          // The fake span's text is not a child text node, so its own-text name is its tag.
+          name: "span",
           path: [
             { label: "hero", selector: '[data-doan-frame="hero"]' },
             { label: "form", selector: '[data-doan-frame="hero"] > form:nth-of-type(1)' },

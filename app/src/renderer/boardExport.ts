@@ -1,6 +1,7 @@
-import type { BoardExportRunning, BoardPrototypeRequest, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
+import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
 import { nodeLabel } from "../main/canvasScript";
 import { WEBP_SIDE_LIMIT } from "../main/renderRect";
+import { exportToast } from "./canvasRowMessages";
 import { anchorRequest, type SelectionView } from "./selection";
 
 // The board menu's Export as WebP… and Export prototype…: main opens the save panel and runs them (ARCHITECTURE §7
@@ -12,8 +13,9 @@ export type BoardExportKind = BoardExportRunning["kind"];
 export const boardExportKey = (root: string, path: string, kind: BoardExportKind) => `${root}\n${path}\n${kind}`;
 
 // The toasts name the target as the inspector names it, taken at the ask: the selection can change during the export.
-// The selection carries the element's whole text, which stands in for its own text nodes.
+// The canvas names it from its own text nodes; without that name, the whole text stands in.
 export function boardTargetName(target: SelectionView): string {
+  if (target.name !== undefined) return target.name;
   const frame = target.element === undefined ? target.frame : undefined;
   const doanId = target.element?.doanId;
   return nodeLabel({ tag: target.tag, ...(frame ? { frame } : {}), ...(doanId ? { doanId } : {}), text: target.element?.text ?? "" });
@@ -43,6 +45,12 @@ const FAILED: Record<Extract<WebpExportReply, { kind: "failed" | "refused" }>["r
   failed: "Try again.",
   notListed: "Try again.",
 };
+
+// The prototype window's Export toasts, but a refusal because the canvas's other board export runs says so.
+export function boardPrototypeToast(name: string, reply: ExportReply): { text: string; reveal?: string } | null {
+  if (reply.kind === "refused" && reply.reason === "exporting") return { text: `Couldn’t export “${name}”. ${BUSY}` };
+  return exportToast(name, reply, true);
+}
 
 // null for a cancelled save panel. The progress and success sentences are the canvas Export's (canvasRowMessages.ts).
 export function webpExportToast(name: string, reply: WebpExportReply): { text: string; reveal?: string } | null {

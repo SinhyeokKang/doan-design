@@ -586,6 +586,14 @@ export function canvasScript(lib: CanvasLib): void {
       if (step.doanId !== undefined && step.doanId.length <= MAX_STRING) item.doanId = step.doanId;
       return item;
     });
+    // The element menu's name for it, own text nodes only (nodeLabel): the board menu's export toasts quote it.
+    let ownText = "";
+    for (const child of el.childNodes) if (isText(child)) ownText += child.data;
+    const label: LabelSource = { tag: el.localName, text: ownText };
+    const frameTitle = frameAt === 0 ? frameEl?.getAttribute("data-doan-title") : null;
+    if (frameAt === 0 && frameId !== undefined) label.frame = frameTitle == null ? { id: frameId } : { id: frameId, title: frameTitle };
+    if (usableId !== undefined) label.doanId = usableId;
+    target.name = lib.clipText(lib.nodeLabel(label), MAX_STRING);
     if (el.localName === "a" && el.hasAttribute("href")) target.interactive = "link";
     else if (["button", "input", "select", "textarea"].includes(el.localName) || isEditable(el)) target.interactive = "control";
     const next: Anchor = { selector };
@@ -875,9 +883,13 @@ export function canvasScript(lib: CanvasLib): void {
       tryPending();
     } else if (typeof index === "number") {
       const el = document.querySelectorAll("[data-doan-frame]")[index];
-      if (el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id) return;
-      const described = describe(el);
-      if (described !== null) apply(described);
+      const described = el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id ? null : describe(el);
+      if (described !== null) { apply(described); return; }
+      // The frame went before the command arrived: it still ends, with the selection kept, so its seq is answered.
+      const now = current();
+      const kept = now === null ? null : describe(now);
+      if (kept !== null) postSelection("select", { target: kept.target, answer: "kept" });
+      else postSelection("clear", { answer: "kept" });
     }
   };
 
@@ -1542,6 +1554,8 @@ export function canvasScript(lib: CanvasLib): void {
   // may get; only a pointer's targets a node.
   let contextPress = false;
   addEventListener("pointerdown", (event: PointerEvent) => { if (event.isTrusted) contextPress = event.button === 2 || (event.button === 0 && event.ctrlKey); }, { capture: true });
+  addEventListener("pointercancel", () => { contextPress = false; }, { capture: true });
+  addEventListener("blur", () => { contextPress = false; });
   // The board menu: the app opens it at the OS cursor once the selection this right-click (or Ctrl-click) leaves has
   // applied, so `context` names that selection's seq and this document. A held primary drag owns the event, ⌥ included;
   // otherwise ⌥ passes through as an ⌥-click does. Nothing while a pick runs or a reload's anchor is still being found.
