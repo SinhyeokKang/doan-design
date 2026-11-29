@@ -1,0 +1,50 @@
+# board-context-menu — orch
+
+- 출처: [spec](./spec.md) · [design](./design.md) · [tasks](./tasks.md). 체인: [chain-261129-2](../chain-261129-2/chain.md) 링크 3(마지막).
+- 시작 hash: `49e530671` (origin/develop, 링크 1·2 머지 뒤). 통합 브랜치: `feat/board-context-menu`(lead가 만들었다).
+- 컨덕터: Claude Code(Opus 5.5).
+
+## 결정 기록
+
+- 사용자에게 물을 결정은 없다. 라벨 우클릭·키보드 열기·새로 연 상태 추출은 design.md '리뷰 뒤 결정'에, 메뉴 목록·문구는 '드래프트에서 정한 것'에 있다. 아래는 컨덕터 판단이다.
+- 컨덕터 판단 — 배치를 넷으로 나눈다: BA 소켓·CLI(T3, T4의 Go, T6, T8의 가이드), BB 렌더 main(T4의 `renderRect`·`webpExportName`, T5), BC 보드 메뉴 UI(T4의 캔버스 스크립트·renderer 함수, T7, T9의 design-sync), BD eval(T8의 eval). 근거: BA·BB·BC는 고치는 파일이 겹치지 않아 병렬로 돈다. 서로 쓰는 계약(v10 스키마, main IPC)은 먼저 커밋하게 해서 컨덕터가 일찍 통합하고, 그 계약에 걸린 부분은 '미룬 항목'으로 둔다.
+- 컨덕터 판단 — 계약의 소유: v10 스키마·fixtures와 TS 검증(`app/src/formats/validate.ts`)은 BA가 첫 커밋으로 낸다. BB의 소켓 처리(`runtime.ts`)는 그 커밋을 통합한 뒤 시작한다. 보드 메뉴의 Export as WebP…·Export prototype…가 부르는 main IPC 채널과 preload 노출은 BB가 정하고 먼저 커밋한다. BC는 그 위에 연결한다(canvas-sort의 SB·SC 나눔과 같다).
+- 컨덕터 판단 — v10 메시지 모양(design.md가 T3에 맡김): 시작(`start`, `frame`이나 `element` 중 하나. 앱 메뉴는 IPC로 앵커를 넘기므로 소켓 요청에는 앵커가 없다), 상태(`status`, `requestId`), 조각 읽기(`read`, `requestId`, `offset`)의 세 요청. 조각은 원본 46,080 B(base64 61,440자, design 'PoC 결과' 5). 앱은 결과를 마지막 조각을 읽거나 60 s가 지나면 버린다. 세부 필드는 BA가 정하고 BB에 handoff로 알린다.
+- 컨덕터 판단 — 결과 바이트 상한은 따로 두지 않는다(design 'PoC 결과'의 '확인하지 못한 것'이 T5에 맡김). 근거: 한 변 8,191 CSS px 한도가 크기를 이미 묶고, 조각 읽기는 크기에 비례할 뿐 막히지 않는다(PoC 3.59 MB를 54 ms). 요청하지 않은 한도를 더하지 않는다. 사진이 많은 큰 대상의 결과 크기는 한계로 BACKLOG에 적는다.
+- 컨덕터 판단 — `doan export --webp`가 바꾸는 eval 테스트(`eval/lib/transcript.test.ts`의 run.go parity, `workspace.test.ts`의 허용 목록)는 BA가 함께 고친다. 근거: BA의 CLI 변경이 그 테스트를 깨므로 BA의 gate가 초록이어야 한다. BD는 BA 통합 뒤 시작하므로 파일이 겹쳐도 순서가 갈린다.
+- 컨덕터 판단 — T9: 메뉴·toast의 design-sync와 보드 실기 확인(네이티브 우클릭·Ctrl-클릭, 저장한 WebP 픽셀)은 BC가 BB 통합 뒤 후속 Task로 한다. 패키지된 `Doan.app`의 CDP 렌더와 `doan export --webp` 바이트 크기 비교는 BB가 BA 통합 뒤 후속 Task로 한다.
+- 컨덕터 판단 — 워커는 PRODUCT, ARCHITECTURE, BACKLOG, POSTMORTEM, README, DESIGN 색인을 고치지 않고 승격할 내용과 postmortem 후보를 handoff에 적는다(`docs/design/canvas.md`의 design-sync 측정은 BC가 쓴다). 근거: 배치마다 공유 문서를 고치면 cherry-pick 충돌이 난다. T10은 컨덕터가 통합 뒤 한 번에 승격한다.
+- 컨덕터 판단 — 구현은 Claude 워커, 리뷰는 Codex `gpt-6.2-astra`(models_cache의 최신)가 맡는다. 근거: Codex 주간 사용량이 44%라 리뷰와 eval 회차에 넉넉하고, 리뷰는 다른 계열의 독립 판단이 된다(링크 1·2와 같은 방식).
+
+## 모델 계열 넘기
+
+- 허락: chain 파일 '상시 권한'(세 링크 모두, effort 상한 `high`).
+- 링크 시작 때 Codex 주간 사용량: 44% 사용(window 10080, 리셋 2026-12-04 23:54 KST). lead 브리프의 '약 77%'는 링크 2 회차 때 값이고 그 뒤 창이 갱신됐다.
+- 실제로 쓴 범위: (진행하며 적는다)
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| BA 소켓·CLI | T3, T4(Go `exportArgs`·`renderReply`·조각 이어 붙이기), T6, T8(가이드) | `schema/app-socket.v10.schema.json`, `schema/fixtures/app-socket-v10/`, `schema/embed.go`, `app/src/formats/`, `cli/`(export·socket·envelope·`skill.md`·테스트), `eval/lib/transcript.test.ts`·`workspace.test.ts`의 해당 줄 | 없음 | Claude Opus high — Go·스키마·TS 일치, 실패 코드와 exit, 가이드 예산 줄이기(계약 테스트) | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck | 대기 |
+| BB 렌더 main | T4(`renderRect`, `webpExportName`), T5, T9(패키지 앱 CDP, CLI 바이트 비교) | `app/src/main/`의 새 렌더 모듈·`runtime.ts`·`canvasExport.ts`·`index.ts`의 IPC 등록, `app/src/preload/`, IPC 타입, `agentSetup/plan.test.ts`, `runtime.conversation.test.ts`, '모르는 버전' v10 테스트들 | 소켓 처리는 BA 스키마 커밋 통합 뒤 | Claude Opus high — 격리 창·CDP·큐·모든 종료 경로, 신뢰 경계(대화 token, 앱이 경로에 쓰지 않음) | `npm --prefix app test`, typecheck, lint | 대기 |
+| BC 보드 메뉴 UI | T4(`contextStep`, `boardMenuItems`, `contextOpens`), T7, T9(design-sync, 보드 실기) | `app/src/main/canvasScript.ts`, `app/src/renderer/`(`canvasMessage.ts`, `CanvasController.ts`, 새 보드 메뉴 모듈, toast 연결, 스타일), 내보낸 viewer 스크립트 재생성분, `docs/design/canvas.md` | Export 항목 연결은 BB IPC 커밋 통합 뒤 | Claude Opus high — 포인터·포커스·키보드, 위조 메시지와 커서 확인, #443·#444·#446의 드래그 끝 경로 지키기 | `npm --prefix app test`, typecheck, lint, `node app/scripts/viewerInspect.mjs --check`, `/design-sync`, `/runtime-test` | 대기 |
+| BD eval | T8(eval) | `eval/`(가짜 앱 v10 `render`, 새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | BA 통합 | Claude Opus medium — 가짜 앱과 판정 설계, 구현량은 적다. 회차 범위는 컨덕터가 정한다 | `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval`, `/agent-eval` | 대기 |
+| 리뷰 BA·BB·BC·BD | — | 보고만 | 각 배치 | Codex `gpt-6.2-astra` — BA·BB high(신뢰 경계), BC·BD medium | `/code-review` | 대기 |
+| T10 승격 | T10 | PRODUCT, ARCHITECTURE, BACKLOG, README, `docs/features/board-context-menu/` | 모든 배치 통합 | 컨덕터 | 문서 대상 검사, 최종 verify `--eval` | 대기 |
+
+### tasks 항목 → 배치
+
+- T1(PoC): 끝났다(86fc34807). T2(드래프트): 끝났다(8b9a17406).
+- T3 → BA. T4 → BA(Go), BB(`renderRect`, `webpExportName`), BC(캔버스 스크립트·renderer 함수). T5 → BB. T6 → BA. T7 → BC. T8 → BA(가이드), BD(eval). T9 → BC(design-sync, 보드 실기), BB(패키지 앱 CDP, CLI 바이트). T10 → 컨덕터.
+
+## 파일 겹침과 순서
+
+- BA, BB, BC는 병렬로 시작한다. 겹치는 파일이 없다.
+- BB의 `runtime.ts` v10 처리는 BA의 스키마·fixtures·`validate.ts` 커밋을 통합한 뒤 BB에 알려 시작한다. 그 전에 BB는 렌더 창과 앱 메뉴 경로를 만든다.
+- BC의 Export as WebP…·Export prototype… 연결은 BB의 IPC·preload 커밋을 통합한 뒤 BC에 알려 시작한다. 그 전에 BC는 메뉴, 판정, 다른 항목을 만든다.
+- BD는 BA 통합 뒤 시작한다. 실제 `/agent-eval` 회차는 가이드가 확정된 뒤(BA 리뷰 수정 뒤) 후속 Task로 보낸다.
+
+## 진행 기록
+
+- 링크 시작 점검: lead 브리프와 chain 파일을 읽었다. 다른 컨덕터는 없다.
