@@ -97,7 +97,9 @@ function loadedController() {
   const host = Object.assign(new EventTarget(), { getSelection: (): Selection | null => null });
   vi.stubGlobal("window", host);
   const frame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, setAttribute: vi.fn(), remove: vi.fn(), replaceWith: vi.fn() });
-  vi.stubGlobal("document", { createElement: () => frame });
+  // Marks and frame labels are plain elements.
+  const element = () => Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, append: vi.fn(), prepend: vi.fn(), before: vi.fn(), remove: vi.fn(), setAttribute: vi.fn() });
+  vi.stubGlobal("document", { createElement: (tag: string) => tag === "iframe" ? frame : element(), createElementNS: element });
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
   const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
   const changed = vi.fn();
@@ -4609,7 +4611,7 @@ it("styles the jump highlight as the working-frame marker's travelling line and 
   expect(css).toContain("@media (prefers-reduced-transparency: reduce) { .mark.jump-highlight { box-shadow: none; } .mark.jump-highlight:not(.working) { animation-name: frame-jump-fade; } }");
   expect(css).toContain("@media (forced-colors: active) { .mark.jump-highlight { border-width: 3px; border-color: Highlight; box-shadow: none; } .mark.jump-highlight:not(.jump-point) { margin: -3px; } .mark.jump-highlight::before { display: none; } }");
   expect(css).toMatch(/\.mark\.jump-highlight\.jump-point \{ border-radius: 50%; \}/);
-  expect(css).not.toContain("0 0 0 1px var(--surface-panel)");
+  expect(css).not.toMatch(/\.mark\.jump-highlight[^{]*\{[^}]*0 0 0 1px var\(--surface-panel\)/);
   expect(css).not.toMatch(/\.mark\.jump-highlight \{[^}]*--affordance-backdrop-pressed/);
 });
 
@@ -7198,7 +7200,8 @@ describe("frame labels", () => {
     { id: "", x: 0, y: 500, width: 200, height: 120 },
     { id: "narrow", x: 250, y: 500, width: 40, height: 40 },
   ];
-  const labelled = (h: H, over: Record<string, unknown> = {}) => h.layout({ document: "d1", height: 700, frames: FRAMES, ...over });
+  // The harness's 150 px iframe, so its selection and hover messages still match.
+  const labelled = (h: H, over: Record<string, unknown> = {}) => h.layout({ document: "d1", frames: FRAMES, ...over });
   const harness = () => { const h = selectionHarness(); labelled(h); return h; };
   const layer = (h: H) => h.marks.find(mark => mark.className === "frame-labels");
   const hits = (h: H) => layer(h)?.children ?? [];
@@ -7268,17 +7271,19 @@ describe("frame labels", () => {
     const h = selectionHarness();
     try {
       const frames = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, x: (i % 10) * 300, y: Math.floor(i / 10) * 300, width: 200, height: 120 }));
-      h.layout({ height: 30_000, frames });
+      h.layout({ frames });
       expect(hits(h)).toHaveLength(1000);
       const made = h.marks.length;
+      // A publish that changes only the view goes to the header's store, not to an App render (routeCanvasPublish).
+      let last = h.state();
+      const viewOnly = () => { for (const call of h.changed.mock.calls) { expect(viewOnlyChange(last, call[0])).toBe(true); last = call[0]; } h.changed.mockClear(); };
       h.changed.mockClear();
       h.controller.wheel({ dx: 30, dy: 40, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 200 });
       const view = h.controller.currentView();
       expect(hit(h, 11).style).toMatchObject({ left: `${view.x + 300 * view.scale}px`, top: `${view.y + 300 * view.scale - 22}px` });
-      expect(h.changed).not.toHaveBeenCalled();
-      const before = h.state();
+      viewOnly();
       h.controller.zoomTo(0.5);
-      for (const call of h.changed.mock.calls) expect(viewOnlyChange(before, call[0])).toBe(true);
+      viewOnly();
       expect(hit(h, 11).style.maxWidth).toBe("100px");
       expect(h.marks.length).toBe(made);
     } finally { h.controller.dispose(); }
@@ -7649,6 +7654,6 @@ it("styles the frame label as the draft: caption-sm on the inset fill, accent ho
   // The size bubble over the labels, the Option measurement over the bubble.
   expect(css).toContain(".overlay .dims { z-index: 1; }");
   expect(css).toMatch(/\.measure \{[^}]*z-index: 1;/);
-  // Hand, Space and Capture area: the layers that take the press are over the overlay.
-  expect(css).toMatch(/\.frame-labels\[data-picking\] \.frame-label-hit \{ cursor: crosshair; \}/);
+  // The Picker keeps its crosshair over a label.
+  expect(css).toContain(".area[data-picking] .frame-label-hit { cursor: crosshair; }");
 });

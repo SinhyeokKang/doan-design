@@ -81,8 +81,9 @@ export interface DockedComposerProps {
   // The canvas whose chips the field takes (the canvas panel's); none in Overview, where a pasted chip reads as text.
   chipScope?: string | null;
   // The root whose canvas chips the composer takes from a sidebar row, the place it registers as with App, and that
-  // root's canvas rows, by whose ids the chips' paths stay current before send. Absent: it takes none.
-  canvasChips?: { place: ChipComposerPlace; root: string; canvases: readonly CanvasRow[] };
+  // root's canvas rows, by whose ids the chips' paths stay current before send. Absent: it takes none. canvas: the canvas
+  // its conversation writes, whose board frame labels it takes.
+  canvasChips?: { place: ChipComposerPlace; root: string; canvases: readonly CanvasRow[]; canvas?: string };
   // A canvas capture runs (the canvas panel's): chips wait for it, as the size bubble's Add to message does.
   capturing?: boolean;
   // Drafts by draftKey(mode), kept by the host so a switch between conversations, or leaving the screen, keeps each.
@@ -563,7 +564,7 @@ export function DockedComposer(props: DockedComposerProps) {
   }, [props.card]);
 
   const canvasChips = props.canvasChips ?? null;
-  const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, field, onLimit: () => setLimitAt(shownKey.current),
+  const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, canvas: canvasChips?.canvas ?? null, field, onLimit: () => setLimitAt(shownKey.current),
     // A chip taken while sending would stay in the field after the send settles, as dropped files and pastes would.
     takes: anchor => chipFieldTakes({ blocked: props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
       picking: !!props.pick?.pressed, composing: field.current?.composing() ?? false, segments: draft.segments, ...(reserved ? { reserved } : {}) }, anchor) });

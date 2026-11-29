@@ -52,7 +52,7 @@ code, kbd { font-family: var(--type-family); }
 .area { position: relative; overflow: hidden; background: var(--surface-inset); }
 .board { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .board iframe { display: block; border: 0; }
-/* Keep the overlay's marks below canvas chrome. */
+/* Keep the overlay's marks below canvas chrome. Only the size bubble's buttons and the frame labels take the pointer. */
 .overlay { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 /* Above the board, iframe and marks but under the agent glow and canvas chrome, which stay clickable. A child of the
    area, so its wheel still pans the board. */
@@ -109,9 +109,11 @@ code, kbd { font-family: var(--type-family); }
 }
 /* With Play the bubble starts with a button too, so both ends take the 4px button inset. */
 .dims.playable { padding-left: var(--space-1); }
+/* Over the frame labels; .measure stays over it by coming later in the overlay. */
+.overlay .dims { z-index: 1; }
 /* Portal buttons take their places in the bubble without an extra box around them. */
 .dims .bubble-host { display: contents; }
-/* The bubble's buttons are the overlay's only pointer targets. The ring is inset so it does not cover the size text. */
+/* The ring is inset so it does not cover the size text. */
 .bubble-button { pointer-events: auto; color: var(--text-on-accent); }
 .bubble-button svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 /* (0,5,0) ties controls.css's icon-button press (hover is 0,4,0) and wins by order after ds/index.css, else an
@@ -121,6 +123,29 @@ code, kbd { font-family: var(--type-family); }
 .bubble-button:focus-visible { outline-color: var(--text-on-accent); outline-offset: -2px; }
 /* --text-disabled would vanish on some buddy accents and stand out on others, so the ink itself fades. */
 .bubble-button[aria-disabled="true"] { color: color-mix(in srgb, var(--text-on-accent) 45%, transparent); cursor: default; }
+/* Frame labels: the layer comes after the selection, hover and marker marks in the overlay (the controller puts later
+   marks before it), so labels draw over them. Each hit box reaches 6px down into the gap to its frame. */
+.frame-labels { position: absolute; inset: 0; pointer-events: none; }
+.frame-label-hit { position: absolute; display: flex; flex-direction: column; align-items: flex-start; padding-bottom: var(--space-1h); pointer-events: auto; cursor: default; user-select: none; }
+/* Its display would beat the hidden attribute. */
+.frame-label-hit[hidden] { display: none; }
+.area[data-picking] .frame-label-hit { cursor: crosshair; }
+.frame-label { box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); padding: 0 var(--space-1); border-radius: var(--radius-inline); background: var(--surface-inset); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A box-shadow takes no space, so nothing moves on hover. State precedence is this order: marked > selected > hover. */
+.frame-label.hover { color: var(--text-accent); }
+.frame-label.hover:not(.selected):not(.marked) { box-shadow: inset 0 0 0 1px var(--text-accent); }
+.frame-label.selected { background: var(--affordance-accent); color: var(--text-on-accent); }
+/* The name is cut first; the Play icon and the number stay. */
+.frame-label.playable { display: inline-flex; align-items: center; gap: var(--space-1); }
+.frame-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); }
+/* The marker's own gradient in white ink: the buddy's --text-on-accent would not read on its indigo end. */
+.frame-label.marked { background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; color: var(--text-on-prominent); box-shadow: none; animation: doan-work-travel 4.8s linear infinite; }
+.frame-label.marked.still { animation: none; }
+@media (prefers-reduced-motion: reduce) { .frame-label.marked { animation: none; } }
+@media (forced-colors: active) { .frame-label.hover:not(.selected):not(.marked) { outline: 1px solid CanvasText; outline-offset: -1px; } }
+@media (forced-colors: active) { .frame-label.selected { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
+@media (forced-colors: active) { .frame-label.marked { forced-color-adjust: none; background: Canvas; color: CanvasText; outline: 2px solid Highlight; outline-offset: -2px; } }
 .canvas-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--space-4); text-align: center; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); pointer-events: none; }
 .canvas-status button { pointer-events: auto; }
 .canvas-status b { color: var(--text-standard); font-weight: var(--type-weight-medium); }
@@ -399,17 +424,19 @@ code, kbd { font-family: var(--type-family); }
 .side .row:hover { background: var(--affordance-sidebar-hover); }
 .side .row[aria-current="location"] { color: var(--text-sidebar-selected); background: var(--surface-sidebar-selected); }
 .side .row[aria-current="location"] :is(.g, .glyph, .d, .tw) { color: var(--text-sidebar-selected); }
-/* border-image ignores border-radius, so the gradient line is a masked ::before: the 12px point stays a circle and
-   the mask spares the element's own ring and glow. */
-.mark.jump-highlight { border: 3px solid transparent; border-radius: 1px; box-shadow: 0 0 0 1px var(--surface-panel), 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 45%, transparent); animation: frame-jump-fade 1.2s linear forwards; }
-.mark.jump-highlight::before { content: ""; position: absolute; inset: -3px; padding: 3px; border-radius: inherit; background: linear-gradient(135deg, var(--affordance-accent), var(--indigo-600)); mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; }
+/* The jump highlight and the working-frame marker (.working) share one look: a 4px travelling gradient line and a
+   breathing glow; the jump keeps its own fade. border-image ignores border-radius, so the line is a masked ::before
+   and the 12px point stays a circle. 4.8s is two periods of the 2.4s glow. */
+.mark.jump-highlight { border: 4px solid transparent; border-radius: 1px; box-shadow: 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 45%, transparent); animation: frame-jump-fade 1.2s linear forwards, doan-work-glow 2.4s var(--ease-state) infinite; }
+.mark.jump-highlight::before { content: ""; position: absolute; inset: -4px; padding: 4px; border-radius: inherit; background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; animation: doan-work-travel 4.8s linear infinite; }
 /* The line lies outside the element's rect, as the selection's does. */
-.mark.jump-highlight:not(.jump-point) { margin: -3px; }
+.mark.jump-highlight:not(.jump-point) { margin: -4px; }
 @keyframes frame-jump-fade { 0%, 66.6667% { opacity: 1; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .mark.jump-highlight { animation: none; } }
-@media (prefers-reduced-transparency: reduce) { .mark.jump-highlight { box-shadow: 0 0 0 1px var(--surface-panel); } }
+@media (prefers-reduced-motion: reduce) { .mark.jump-highlight, .mark.jump-highlight::before { animation: none; } }
+/* The glow animation would bring the shadow back, so the jump keeps only its fade. */
+@media (prefers-reduced-transparency: reduce) { .mark.jump-highlight { box-shadow: none; } .mark.jump-highlight:not(.working) { animation-name: frame-jump-fade; } }
 /* Forced colours drop background images and shadows, so the system highlight border replaces the line. */
-@media (forced-colors: active) { .mark.jump-highlight { border-color: Highlight; box-shadow: none; } .mark.jump-highlight::before { display: none; } }
+@media (forced-colors: active) { .mark.jump-highlight { border-width: 3px; border-color: Highlight; box-shadow: none; } .mark.jump-highlight:not(.jump-point) { margin: -3px; } .mark.jump-highlight::before { display: none; } }
 
 /* The Overview covers the canvas panel in the same cell; the panel stays laid out beneath it. */
 .workspace > .doan-canvas-panel, .workspace > .ov { grid-column: 2; grid-row: -2; }
@@ -1655,9 +1682,8 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .conversation-thread .thread-item > .copy-failed { margin: var(--space-1h) 0 0; }
 .mark.jump-highlight.jump-point { border-radius: 50%; }
 /* .moving enables the slide only for 220ms after the working frame changes, as screen-px pan and zoom must not lag.
-   4.8s is two periods of the 2.4s glow. .still: the conversation waits for an answer. */
-.mark.jump-highlight.working { border-width: 4px; margin: -4px; box-shadow: 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 45%, transparent); z-index: -1; animation: doan-work-glow 2.4s var(--ease-state) infinite; }
-.mark.jump-highlight.working::before { inset: -4px; padding: 4px; background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; animation: doan-work-travel 4.8s linear infinite; }
+   No fade. .still: the conversation waits for an answer. */
+.mark.jump-highlight.working { z-index: -1; animation: doan-work-glow 2.4s var(--ease-state) infinite; }
 /* Under no-preference only: a reduced-motion override would need the slide's own specificity to win. */
 @media (prefers-reduced-motion: no-preference) { .mark.jump-highlight.working.moving { transition: left var(--time-settle) var(--ease-settle), top var(--time-settle) var(--ease-settle), width var(--time-settle) var(--ease-settle), height var(--time-settle) var(--ease-settle); } }
 .mark.jump-highlight.working.still, .mark.jump-highlight.working.still::before { animation: none; }
@@ -1665,7 +1691,6 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 @keyframes doan-work-glow { 0%, 100% { box-shadow: 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 45%, transparent); } 50% { box-shadow: 0 0 16px 2px color-mix(in srgb, var(--affordance-accent) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .mark.jump-highlight.working, .mark.jump-highlight.working::before { animation: none; } }
 @media (prefers-reduced-transparency: reduce) { .mark.jump-highlight.working { animation: none; box-shadow: none; } }
-@media (forced-colors: active) { .mark.jump-highlight.working { border-width: 3px; margin: -3px; box-shadow: none; } }
 /* The note sits over the card without entering the field's DOM. */
 .chip-note { position: absolute; z-index: 2; margin-top: var(--space-1); padding: var(--space-half) var(--space-1h); border-radius: var(--radius-chip); background: var(--surface-panel); box-shadow: var(--shadow-sm); white-space: nowrap; pointer-events: none; }
 .docked .composer-tray :is(.composer-attach, .composer-pick) { color: var(--text-subtle); }

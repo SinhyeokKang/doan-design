@@ -1243,7 +1243,7 @@ describe("dragging a canvas row", () => {
     const drag = canvasDragOf({ types: [CANVAS_DRAG_TYPE] } as unknown as DataTransfer);
     expect(drag).toMatchObject({ root: "/a", path: ROW.path, id: "checkout" });
     const composer = { root: "/a", canTake: () => null };
-    expect(drag !== null && drag !== "foreign" && drag.judge(composer)).toBe("judged");
+    expect(drag !== null && drag !== "foreign" && "judge" in drag && drag.judge(composer)).toBe("judged");
     expect(chipDrag.judge).toHaveBeenCalledWith("/a", ROW, composer);
     expect(props.open).not.toHaveBeenCalled();
     (row("checkout").onDragEnd as () => void)();
