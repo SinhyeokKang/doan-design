@@ -24,13 +24,15 @@ import { measureLines } from "./measure";
 import { EMPTY_FOLLOW, followDecision, followedFrames, followStopped, markFollowed, type FollowMemory } from "./workFollow";
 import { labelParts, labelPlacement, labelPress, labelsMeasured, labelState, topFrames, type FrameLabel } from "./frameLabels";
 import { beginCanvasDrag, canvasDragging, endCanvasDrag } from "./canvasChipDrag";
-import { contextOpens, keyboardMenuAt, type ContextOpenState } from "./boardMenu";
+import { contextAllowed, contextOpens, keyboardMenuAt, type ContextOpenState } from "./boardMenu";
 import type { MenuPoint } from "./contextMenu";
 
 export const MEASURE_ANSWER_MS = 1000;
 const REMEASURE_MS = 50;
 // A later cursor reading may no longer be where the click was.
 const CLICK_CURSOR_MS = 500;
+// A label's selection reply comes within milliseconds; a later one is no longer the right-click's.
+const LABEL_CONTEXT_MS = 1000;
 // Without focusVisible: false the Canvas region draws its keyboard ring: the app never sees a click inside the
 // iframe, so Chromium counts the focus as keyboard focus.
 const CLICK_FOCUS: FocusOptions = { preventScroll: true, focusVisible: false };
@@ -322,8 +324,10 @@ export class CanvasController {
   // The board menu App renders: open while App has not reported it closed.
   private menuOpen = false;
   private contextTag = 0;
-  // A label right-click's menu, opened once the frame it selects has applied at that command's seq.
-  private contextAfter: { seq: number; at: MenuPoint } | null = null;
+  // The seq of the selection message last applied; `seq` runs ahead of it while a command waits for its reply.
+  private selectionSeq = 0;
+  // A label right-click's menu, opened once that label's frame is selected by that command's reply in that document.
+  private contextAfter: { seq: number; at: MenuPoint; document: string | null; index: number; id: string; timer: ReturnType<typeof setTimeout> } | null = null;
   // The app's last press was a right or Ctrl press on the board margin, so the area's next `contextmenu` is that press's,
   // not the keyboard's.
   private secondaryPress = false;
@@ -906,8 +910,9 @@ export class CanvasController {
     this.seq = 0;
     this.pickFrameCommand = null;
     // Seqs start again, so a request or a label's wait from the old document must not match the new one's.
-    this.contextAfter = null;
+    this.dropContextWait();
     this.contextTag++;
+    this.selectionSeq = 0;
     this.hoverSeq = 0;
     this.refindSeq = null;
     this.hoverRect = null;
@@ -1059,6 +1064,7 @@ export class CanvasController {
     // A click's selection, not a command's answer: the person's, which stops following in a work turn.
     if (!this.commandReply(message)) { this.focusOnClick(); this.personActive(true); }
     this.seq = message.seq;
+    this.selectionSeq = message.seq;
     if (message.type === "clear") { this.clearSelection(false); this.publish(); return; }
     if (message.target === null) { this.applySelectionEffect({ kind: "anchorLost" }); this.publish(); return; }
     const { rect, ...view } = message.target;
@@ -1070,8 +1076,8 @@ export class CanvasController {
     this.drawMarks();
     this.publish();
     const after = this.contextAfter;
-    this.contextAfter = null;
-    if (after !== null && after.seq === message.seq) this.openBoardMenu(after.at, 0);
+    this.dropContextWait();
+    if (after !== null && after.seq === message.seq && after.document === this.pickDocument && view.element === undefined && view.frameIndex === after.index && view.frame?.id === after.id) this.openBoardMenu(after.at, 0);
   }
 
   // A click takes a seq at least the renderer's, so it can take the seq of a command still on its way. A pick-frame
@@ -1096,7 +1102,7 @@ export class CanvasController {
 
   // Does not publish: callers publish once with their other changes.
   private clearSelection(notice: boolean): void {
-    this.contextAfter = null;
+    this.dropContextWait();
     // The menu's target is gone; Radix returns focus to the canvas area as it closes.
     if (this.menuOpen) { this.menuOpen = false; this.boardMenu?.close(); }
     this.state.selection = null;
@@ -1428,6 +1434,7 @@ export class CanvasController {
   }
 
   private keydown = (event: KeyboardEvent): void => {
+    this.dropContextWait();
     if (!this.workspaceActive || this.covered) return;
     if (event.key === "Alt") {
       // Focus may move into the canvas before keyup; fence off earlier snapshots.
@@ -1565,6 +1572,7 @@ export class CanvasController {
 
   // Focus moving is the only sign here that a menu or popover opened or closed.
   private focusMoved = (): void => {
+    this.dropContextWait();
     if (this.altHeld) this.drawMarks();
   };
 
@@ -1626,6 +1634,7 @@ export class CanvasController {
 
   // A press that began on a label and ends past it is the label gesture's, never a margin click.
   private pressOnApp = (event: PointerEvent): void => {
+    this.dropContextWait();
     this.labelGesture = null;
     this.labelDrag = false;
     this.secondaryPress = (event.button === 2 || (event.button === 0 && event.ctrlKey)) && (Object.is(event.target, this.viewport) || Object.is(event.target, this.board));
@@ -1667,14 +1676,25 @@ export class CanvasController {
 
   // A canvas can forge `context`, so the menu opens only at main's OS cursor read inside the canvas area within 500 ms,
   // as a click's focus check (ARCHITECTURE §3 'Untrusted messages'), and only for the selection the renderer holds now.
+  // It must name this document and the selection last applied, with no command waiting for its reply; focus moved
+  // elsewhere meanwhile cancels it, as for a click's focus, except the right-click's own move to the canvas area.
   private onContext(message: ContextMessage): void {
-    if (this.lastHref === null || !sameDocument(this.lastHref, message.href) || message.seq !== this.seq || this.state.selection === null) return;
+    const current = () => message.document === this.pickDocument && message.seq === this.selectionSeq && this.seq === this.selectionSeq && this.state.selection !== null;
+    if (this.lastHref === null || !sameDocument(this.lastHref, message.href) || !current()) return;
     const tag = ++this.contextTag;
     const asked = Date.now();
+    const focused = document.activeElement;
     this.pointer().then(point => {
-      if (tag !== this.contextTag || message.seq !== this.seq) return;
+      if (tag !== this.contextTag || !current()) return;
+      const now = document.activeElement;
+      if (now !== focused && !Object.is(now, this.viewport)) return;
       this.openBoardMenu(point, Date.now() - asked);
     }, (error: unknown) => { console.error("pointer:get failed", error); });
+  }
+
+  private dropContextWait(): void {
+    if (this.contextAfter !== null) clearTimeout(this.contextAfter.timer);
+    this.contextAfter = null;
   }
 
   private contextState(): ContextOpenState {
@@ -1702,7 +1722,11 @@ export class CanvasController {
     const left = area.left + box.x, top = area.top + box.y;
     const size = this.marks?.size;
     const bubble = size && !this.marks!.selected.hidden && typeof size.getBoundingClientRect === "function" ? size.getBoundingClientRect().bottom : null;
-    return this.openBoardMenu(keyboardMenuAt({ left, top, right: left + box.width, bottom: top + box.height }, bubble, area), 0);
+    // The anchor may sit on the area's bottom or right edge, which a cursor reading would fail; nothing was read here.
+    if (!contextAllowed(this.contextState())) return false;
+    this.menuOpen = true;
+    this.boardMenu?.open(keyboardMenuAt({ left, top, right: left + box.width, bottom: top + box.height }, bubble, area));
+    return true;
   }
 
   // On the area itself: a right-click on the board margin clears as a click there does; with no press before it, the
@@ -1715,7 +1739,7 @@ export class CanvasController {
       if (!this.state.picking) this.clearOnEscape();
       return;
     }
-    if (Object.is(event.target, this.viewport) && this.openFromKeyboard()) event.preventDefault();
+    if (Object.is(event.target, this.viewport) && Object.is(document.activeElement, this.viewport) && this.openFromKeyboard()) event.preventDefault();
   };
 
   // False under the capture layer, or in Hand the drag layer and the capture layer would both be up.
@@ -1987,8 +2011,9 @@ export class CanvasController {
   private resetChannels(): void {
     this.seq = 0;
     this.pickFrameCommand = null;
-    this.contextAfter = null;
+    this.dropContextWait();
     this.contextTag++;
+    this.selectionSeq = 0;
     this.hoverSeq = 0;
     this.refindSeq = null;
     this.hoverRect = null;
@@ -2815,17 +2840,21 @@ export class CanvasController {
     this.labelGesture = null;
     const label = this.labelFrames[at];
     if (label === undefined || !this.labelTakes() || !this.labelsCurrent() || this.state.picking || this.labelDrag) return;
+    // A reload still finding the selection keeps it: the press neither selects nor opens.
+    if (this.reanchor !== null || this.markHidden) return;
+    this.pressed();
     const point = { x: event.clientX, y: event.clientY };
     const selection = this.state.selection;
-    if (selection !== null && selection.element === undefined && selection.frameIndex === label.index && selection.frame?.id === label.frame.id && this.reanchor === null) {
+    if (selection !== null && selection.element === undefined && selection.frameIndex === label.index && selection.frame?.id === label.frame.id) {
       this.openBoardMenu(point, 0);
       return;
     }
-    this.pressed();
     this.transition(() => {
       this.personActive(true);
       this.pickFrame(label.index, label.frame.id);
-      this.contextAfter = { seq: this.seq, at: point };
+      this.dropContextWait();
+      const timer = setTimeout(() => this.dropContextWait(), LABEL_CONTEXT_MS);
+      this.contextAfter = { seq: this.seq, at: point, document: this.pickDocument, index: label.index, id: label.frame.id, timer };
     });
   }
 

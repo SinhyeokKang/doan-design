@@ -1538,22 +1538,30 @@ export function canvasScript(lib: CanvasLib): void {
     addEventListener(type, (event: PointerEvent) => { if (event.pointerId === textDrag?.pointerId) endTextDrag(true, null); }, { capture: true });
   }
   addEventListener("blur", () => { endTextDrag(true, null); });
+  // A right (or Ctrl) press tells a pointer's contextmenu from a keyboard's, which a canvas field focused by an ⌥-click
+  // may get; only a pointer's targets a node.
+  let contextPress = false;
+  addEventListener("pointerdown", (event: PointerEvent) => { if (event.isTrusted) contextPress = event.button === 2 || (event.button === 0 && event.ctrlKey); }, { capture: true });
   // The board menu: the app opens it at the OS cursor once the selection this right-click (or Ctrl-click) leaves has
-  // applied, so `context` names that selection's seq. No menu while a pick or a held primary drag owns the pointer, and
-  // ⌥ passes through as an ⌥-click does.
+  // applied, so `context` names that selection's seq and this document. A held primary drag owns the event, ⌥ included;
+  // otherwise ⌥ passes through as an ⌥-click does. Nothing while a pick runs or a reload's anchor is still being found.
   addEventListener(
     "contextmenu",
     (event: MouseEvent) => {
-      if (!event.isTrusted || (event.altKey && picking === null)) return;
+      if (!event.isTrusted) return;
+      const pointer = contextPress;
+      contextPress = false;
+      const held = textDrag !== null || (event.buttons & 1) !== 0 || spaceHeld;
+      if (!held && (!pointer || (event.altKey && picking === null))) return;
       event.preventDefault();
       event.stopPropagation();
-      if (picking !== null || textDrag !== null || (event.buttons & 1) !== 0 || spaceHeld) return;
+      if (held || picking !== null || pending !== null) return;
       const target = event.target;
       if (!isElement(target) || !target.isConnected) return;
       const step = lib.contextStep(current(), target, event.metaKey);
       if (!step.keep) choose(target, step.direct);
       if (current() === null) return;
-      post({ type: "context", href: location.href, seq, viewport: innerHeight });
+      post({ type: "context", href: location.href, document: documentToken, seq, viewport: innerHeight });
     },
     { capture: true },
   );

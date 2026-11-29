@@ -57,10 +57,15 @@ export interface ContextOpenState {
 }
 export interface ContextCursor { point: MenuPoint | null; age: number; area: { left: number; top: number; right: number; bottom: number } }
 
+// The board allows the menu now. The keyboard's opening needs only this: its point is computed, not read.
+export function contextAllowed(state: ContextOpenState): boolean {
+  if (!state.page || state.overlay || !state.selected || state.refinding) return false;
+  return !(state.tool === "hand" || state.spaceHeld || state.picking || state.capturing || state.textDragging || state.labelDragging);
+}
+
 // A canvas can forge its request, so the menu opens only at a cursor main read inside the canvas area soon after.
 export function contextOpens(state: ContextOpenState, cursor: ContextCursor): boolean {
-  if (!state.page || state.overlay || !state.selected || state.refinding) return false;
-  if (state.tool === "hand" || state.spaceHeld || state.picking || state.capturing || state.textDragging || state.labelDragging) return false;
+  if (!contextAllowed(state)) return false;
   const { point, area } = cursor;
   if (point === null || cursor.age > CONTEXT_CURSOR_MS) return false;
   return point.x >= area.left && point.x < area.right && point.y >= area.top && point.y < area.bottom;
