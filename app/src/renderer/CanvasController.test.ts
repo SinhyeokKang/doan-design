@@ -8187,6 +8187,17 @@ describe("text drag edge pan", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("sends the edge point in the coordinates a wheel pan's point uses, the canvas's document px", async () => {
+    const h = harness();
+    try {
+      await selectDrag(h, { x: 900, y: 300 });
+      await h.frame();
+      const edge = ofType(h, "text-point").at(-1);
+      h.controller.wheel({ dx: 0, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 799, y: 300 });
+      expect(ofType(h, "text-point").at(-1)).toEqual(edge);
+    } finally { h.controller.dispose(); }
+  });
+
   it("is the same screen speed at every zoom", async () => {
     const h = harness();
     try {

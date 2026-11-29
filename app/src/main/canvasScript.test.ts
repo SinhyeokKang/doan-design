@@ -3165,13 +3165,17 @@ describe("canvasScript text drag", () => {
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, rects: [] });
   });
 
-  test("a dragging range carries its boundary's box, where the app's edge pan stops; the released range does not", () => {
+  // Board px are the canvas's document px, as the layout's frames, the wheel's point and text-point are (scrollY is 40).
+  test("a dragging range carries its boundary's box in the layout's coordinates, where the app's edge pan stops; the released range does not", () => {
     const t = textCanvas();
     t.hero.rect = { left: 0, top: -10, width: 400, height: 120 };
+    t.canvas.fromParent({ type: "measure" });
+    const hero = (ofType(t.canvas, "layout").at(-1)?.frames as { id: string; x: number; y: number; width: number; height: number }[]).find(frame => frame.id === "hero")!;
+    expect(hero).toMatchObject({ x: 0, y: 30, width: 400, height: 120 });
     down(t, t.one, 60, 5);
     move(t, 110, 5);
     t.canvas.runFrame();
-    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, bounds: { x: 0, y: -10, width: 400, height: 120 } });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, bounds: { x: hero.x, y: hero.y, width: hero.width, height: hero.height } });
     up(t, 110, 5);
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
     expect(t.ranges().at(-1)).not.toHaveProperty("bounds");
