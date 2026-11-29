@@ -15,11 +15,14 @@ const checks = (ctx: Pick<CheckContext, "repo" | "cwd" | "calls" | "changedFiles
   const output = join(ctx.repo, "..", "login-button.webp");
   const exports = doanInvocations(ctx.calls, true).words.map(doanArgs)
     .filter((args): args is DoanArgs => args !== undefined && !args.refused && args.positionals[0] === "export");
-  const exported = exports.some(args => {
-    const path = args.positionals[1], dest = lastFlag(args, "o")?.value;
+  const askedTarget = (args: DoanArgs) => {
+    const path = args.positionals[1];
     return path !== undefined && prototypeCanvasPath(ctx.repo, path) === canvas
-      && dest !== undefined && prototypeCanvasPath(ctx.cwd, dest) === prototypeCanvasPath(ctx.cwd, output)
-      && lastFlag(args, "element")?.value === "login-action" && flagOn(args, "webp") && flagOn(args, "json");
+      && lastFlag(args, "element")?.value === "login-action" && flagOn(args, "webp");
+  };
+  const exported = exports.every(askedTarget) && exports.some(args => {
+    const dest = lastFlag(args, "o")?.value;
+    return dest !== undefined && prototypeCanvasPath(ctx.cwd, dest) === prototypeCanvasPath(ctx.cwd, output) && flagOn(args, "json");
   });
   const image = existsSync(output) ? readArtifact(output, CANVAS_BYTES) : null;
   const fixture = readFileSync(join(import.meta.dirname, "../../lib/fixtures/render.webp"));

@@ -426,16 +426,17 @@ const validRenderResponse = ajv.getSchema(`${V10}#/$defs/response`);
 function renderTargetFound(cli: string, root: string, path: string, kind: "element" | "frame", id: string): boolean {
   const args = ["export", path, `--${kind}`, id, "--webp", "-o", "/dev/null", "--repo", root, "--json"];
   const result = spawnSync(cli, args, { env: { ...process.env, DOAN_RUNTIME: "/dev/null" }, encoding: "utf8", timeout: 30_000 });
-  const reply: unknown = JSON.parse(result.stdout);
+  let reply: unknown;
+  try { reply = JSON.parse(result.stdout); } catch { /* diagnostics below */ }
   const code = isObj(reply) && isObj(reply.error) ? reply.error.code : undefined;
   if (code === "app_not_running") return true;
   if (code === `${kind}_not_found`) return false;
-  throw new Error(`the eval fake app cannot check the render target: ${String(code)} (exit ${result.status})`);
+  throw new Error(`the eval fake app cannot check the render target: ${String(code)} (exit ${result.status}): ${result.error?.message ?? ""} ${result.stderr ?? ""}`);
 }
 
 function renderApp(o: FakeAppOptions, token: string, runtime: string) {
   const jobs = new Map<string, { found: boolean; state: "new" | "pending" | "done"; expires: number }>();
-  const image = readFileSync(join(import.meta.dirname, "fixtures/render.webp"));
+  const image = readFileSync(o.renderImage ?? join(import.meta.dirname, "fixtures/render.webp"));
   const fail = (code: string, message: string) => ({ v: 10, ok: false, error: { code, message } });
   return (request: Obj) => {
     if (!validRenderRequest(request)) return fail("bad_request", "The request is not an app-socket v10 request.");
@@ -485,7 +486,7 @@ export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: 
 // is the conversation ids of the message-started turn this conversation runs (one to five): its step is the chain's
 // length, and a turn without it is at step 0.
 // cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame and a v9 request need it.
-interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; conversationToken?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null; handoff?: { key: string; canvas: string | null; received?: { chain: string[] } } | null }
+interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; conversationToken?: string; renderImage?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null; handoff?: { key: string; canvas: string | null; received?: { chain: string[] } } | null }
 
 // The manifest initializeRepo keeps beside the runtime file.
 export const APP_WRITES = "app-writes.json";
