@@ -263,6 +263,6 @@ describe("folder sort orders", () => {
     expect(groups.map(group => names(group.nodes))).toEqual([["c.html", "d.html"], ["a.html", "b.html"]]);
   });
   it("takes the saved orders in folderTree too", () => {
-    expect(names(folderTree(tree.filter(item => item.path.startsWith(".doan/ds/inputs/")), [], { ".doan/ds/inputs/deep": "name" }))).toEqual(["z.html", ["deep", ["p.html", "q.html"]], "y.html"]);
+    expect(names(folderTree(tree.filter(item => item.path.startsWith(".doan/ds/inputs/")), [], { ".doan/ds/inputs/deep": "name" }))).toEqual([["inputs", ["z.html", ["deep", ["p.html", "q.html"]], "y.html"]]]);
   });
 });

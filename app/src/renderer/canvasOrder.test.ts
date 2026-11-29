@@ -89,5 +89,6 @@ it("stores a choice only where it differs from the parent's effective order", ()
 it("leaves saved orders below the changed folder alone", () => {
   const saved = { ".doan/ds": "name", ".doan/ds/inputs": "edited", ".doan/ds/inputs/deep": "name" } as const;
   expect(chooseOrder(saved, ".doan/ds/inputs", "name")).toEqual({ ".doan/ds": "name", ".doan/ds/inputs/deep": "name" });
-  expect(chooseOrder(saved, ".doan/ds", "edited")).toEqual({ ".doan/ds/inputs/deep": "name" });
+  // Now equal to what it inherits, `inputs` keeps its saved order all the same.
+  expect(chooseOrder(saved, ".doan/ds", "edited")).toEqual({ ".doan/ds/inputs": "edited", ".doan/ds/inputs/deep": "name" });
 });
