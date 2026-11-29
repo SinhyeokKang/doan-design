@@ -35,6 +35,32 @@ class Links(HTMLParser):
 p = Links(); p.feed(sys.argv[1]); print(json.dumps({'hrefs': p.hrefs, 'css': '\\n'.join(p.css)}))
 `;
 
+// The targets of top-level @import rules: outside comments, strings and blocks, with or without a space before the URL.
+function topLevelImports(sheet: string): string[] {
+  const found: string[] = [];
+  let depth = 0;
+  for (let i = 0; i < sheet.length; i++) {
+    const c = sheet[i]!;
+    if (c === "/" && sheet[i + 1] === "*") { const end = sheet.indexOf("*/", i + 2); i = end < 0 ? sheet.length : end + 1; }
+    else if (c === "\"" || c === "'") { i = stringEnd(sheet, i); }
+    else if (c === "{") depth++;
+    else if (c === "}") depth = Math.max(0, depth - 1);
+    else if (c === "@" && depth === 0) {
+      const rule = /^@import(?![\w-])\s*(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s)"']*))\s*\)|"([^"]*)"|'([^']*)')/i.exec(sheet.slice(i));
+      if (rule) found.push(rule[1] ?? rule[2] ?? rule[3] ?? rule[4] ?? rule[5]!);
+    }
+  }
+  return found;
+}
+
+function stringEnd(sheet: string, start: number): number {
+  for (let i = start + 1; i < sheet.length; i++) {
+    if (sheet[i] === "\\") i++;
+    else if (sheet[i] === sheet[start] || sheet[i] === "\n") return i;
+  }
+  return sheet.length;
+}
+
 // Follows the canvas's stylesheet links and their @imports inside the repo, as doan check does.
 function reaches(ctx: Pick<CheckContext, "read" | "run">, canvas: string, target: string): boolean {
   const html = ctx.read(canvas);
@@ -57,9 +83,7 @@ function reaches(ctx: Pick<CheckContext, "read" | "run">, canvas: string, target
     seen.add(path);
     imports(sheet, path);
   };
-  const imports = (sheet: string, parent: string) => {
-    for (const match of sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/@import\s+(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^\s;)]+))/gi)) visit(match[1] ?? match[2] ?? match[3]!, parent);
-  };
+  const imports = (sheet: string, parent: string) => topLevelImports(sheet).forEach(href => visit(href, parent));
   hrefs.forEach(href => visit(href, canvas));
   imports(css, canvas);
   return seen.has(target);
