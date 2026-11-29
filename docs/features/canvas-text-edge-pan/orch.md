@@ -44,3 +44,5 @@
 - B2 수정 라운드 3 완료(→ 통합 `ea3e6c107`): 앱이 화면에서 계산한 점은 모두 iframe 뷰포트 px, 레이어 휠 끝점은 `text-edge`, `text-edge`에 press id. 기존 Hand scroll 어긋남도 고쳐짐. gate 4개 통과(워커 보고). 근처의 기존 문제(승격 때 BACKLOG): 스크롤된 캔버스의 프레임 이름표·현재 프레임, 휠 줌 기준점이 scroll만큼 어긋난다.
 - 컨덕터 판단: 리뷰 라운드는 여기서 멈춘다(🔴 0, 마지막 변경은 좌표 규칙 하나와 그 테스트). B2 배치 완료(라운드 3, Claude Opus high, 리뷰 Codex gpt-6.2-astra high ×3). B2·리뷰 워커 해제, worktree `cte-pan-b2`·`cte-pan-b2r2` 삭제(branch는 `1c689abb9`·`08783c012`에 남김). B3에는 최종 HEAD로 rebase하라고 보냈다.
 - 승격 때 ARCHITECTURE에 적을 한계: R1 잔여(위조 드래그가 팬 중 자른 커서 좌표를 받음), Y2(드래그 중 영역 축소 뒤 움직임 없는 놓기), Y3(blur 직전 누르기·늦은 id 없는 종료), Y4(여러 프레임 늦은 응답의 한 번 이동, 최대 30 px), 대기 중 커서 확인 공유. 문장은 `.scratch/handoff-B2.md`.
+- B3 완료(라운드 1, 커밋 4개 → fast-forward 통합 `7287dd4f5`..`9165913a1`): viewer 메시지 `inspect-pointer`·`inspect-area`·`inspect-edge`·`inspect-release`, `inspect-text`에 `press`·`bounds`. gate 6개 통과(워커 보고). CDP가 보드 마지막 px 열과 보드 밖의 Select 이동을 OOPIF로 전달하지 않아 그 경우는 캔버스 보고를 대신 넣어 테스트했다 — T5에서 실제 Chromium·Safari로 본다. 기존 결함 수정: viewer 휠의 `inspect-extend`가 스크롤된 캔버스에서 어긋나던 것.
+- B3 리뷰 시작: dispatch `ctx_f12ad0110065`, Codex gpt-6.2-astra high, worktree `cte-pan-b3r`.
