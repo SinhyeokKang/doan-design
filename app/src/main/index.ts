@@ -40,7 +40,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PrototypeRequest, PrototypeResponse, Selection } from "../formats/types";
@@ -50,7 +50,7 @@ import { editMenuInput, editMenuTemplate } from "./editMenu";
 import { canvasScriptSource } from "./canvasScript";
 import { createAddFlow, type AddFlow } from "./addProjects";
 import { cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
-import { createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
+import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
 import { createConfigBridge, storageWrite, type ConfigBridge } from "./configBridge";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
@@ -97,6 +97,7 @@ import { refusesRemoteDebugging } from "./remoteDebugging";
 import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
 import { createWindowCapturer } from "./thumbnailWindow";
+import { createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
@@ -292,6 +293,7 @@ let uiState: UiStateStore | undefined;
 let canvasSeen: LocalSeen | undefined;
 let readState: ReadState | undefined;
 let thumbnails: Thumbnails | undefined;
+let renderer: Renderer | undefined;
 // The app always starts on Home.
 const HOME: MenuInputs = { screen: "home", modal: false };
 let menuInputs: MenuInputs = HOME;
@@ -1016,7 +1018,6 @@ async function start(): Promise<void> {
     reveal: path => electronShell.showItemInFolder(path),
   });
   handle("canvas:export", EXPORT_REFUSED, (_event, value: unknown) => canvasExport.export(value));
-  handle("canvas:revealExport", undefined, (_event, value: unknown) => { canvasExport.reveal(value); });
   // The prototype window's Export: its own lock (one export per window) and Show in Finder ids, and its own save panel.
   const prototypeExport = createPrototypeExport({
     target: (kind, value) => prototype.controller.exportTarget(kind, value),
@@ -1031,6 +1032,28 @@ async function start(): Promise<void> {
     reveal: path => electronShell.showItemInFolder(path),
   });
   handle(PROTOTYPE_CHANNELS.export, EXPORT_REFUSED, (_event, value: unknown, kind) => prototypeExport.export(kind, value));
+  // The board context menu's exports. The render window opens per render, like the capture window outside the app
+  // window's lifecycle; the app writes only the file chosen in its own panel.
+  const render = createWindowRenderer();
+  renderer = render;
+  const boardExport = createBoardExport({
+    entries: () => ready.entries(),
+    async choose(name, kind) {
+      if (!win || win.isDestroyed()) return null;
+      const filters = kind === "webp" ? [{ name: "WebP Image", extensions: ["webp"] }] : [{ name: "HTML", extensions: ["html"] }];
+      const picked = await dialog.showSaveDialog(win, { defaultPath: name, filters });
+      return picked.canceled || !picked.filePath ? null : picked.filePath;
+    },
+    running: running => send(BOARD_EXPORT_CHANNELS.running, running),
+    render: createRenderTarget(() => ready.entries(), render),
+    write: (path, bytes) => writeFile(path, bytes),
+    run: (root, path, frame, output) => runExport(cli, root, path, output, { frame }),
+    reveal: path => electronShell.showItemInFolder(path),
+  });
+  handle(BOARD_EXPORT_CHANNELS.webp, EXPORT_REFUSED, (_event, value: unknown) => boardExport.webp(value));
+  handle(BOARD_EXPORT_CHANNELS.prototype, EXPORT_REFUSED, (_event, value: unknown) => boardExport.prototype(value));
+  // Show in Finder ids are random, so one channel serves the row menu's and the board's exports.
+  handle("canvas:revealExport", undefined, (_event, value: unknown) => { canvasExport.reveal(value); boardExport.reveal(value); });
   handle(PROTOTYPE_CHANNELS.revealExport, undefined, (_event, value: unknown) => { prototypeExport.reveal(value); });
   // `doan active` is an extra; the app works without it, and the CLI then
   // reports that the app is not running.
@@ -1844,7 +1867,7 @@ app.on("before-quit", (event) => {
     try { uiState?.flushSync(); canvasSeen?.flushSync(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
-    try { prototype.destroyForQuit(); cancelPendingHide(); thumbnails?.dispose(); } catch (error) {
+    try { prototype.destroyForQuit(); cancelPendingHide(); thumbnails?.dispose(); renderer?.close(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
     // Restart to Update installs only here, after the save and the flush; quitting is set, so the windows the install

@@ -269,7 +269,7 @@ describe("every failure ends the job, answers and leaves no window", () => {
     mocks.Window.frame = () => new Promise(resolve => { release = () => resolve(true); });
     const renderer = createWindowRenderer();
     const first = renderer.render(URL_A, 1440, FRAME);
-    await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
+    await vi.waitFor(() => expect(only().outer).toBeDefined());
     expect(await renderer.render(URL_A, 1440, { element: "submit" })).toEqual({ ok: false, code: "busy" });
     expect(mocks.Window.instances).toHaveLength(1);
     release();

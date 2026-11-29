@@ -4,6 +4,7 @@ import { posix } from "node:path";
 import type { CliRun } from "./folderState";
 import { trashRequest, trashTarget } from "./canvasTrash";
 import type { AnchorRequest } from "../renderer/selection";
+import type { RenderFailure, RenderResult, RenderTarget } from "./renderWindow";
 import type { ExportTarget } from "./prototype/ipc";
 import type { WindowKind } from "./senderAllowed";
 import type { FolderEntry } from "./view";
@@ -68,7 +69,7 @@ export function prototypeExportName(path: string, frame: string): string {
 
 // Export as WebP…'s suggested name, `<canvas stem>-<name>.webp`: the frame id, else the data-doan-id, else the tag, the
 // first that is not empty; the stem alone when none is. Characters as in prototypeExportName.
-export function webpExportName(path: string, target: { frame?: string; doanId?: string; tag?: string }): string {
+export function webpExportName(path: string, target: { frame?: string | undefined; doanId?: string | undefined; tag?: string | undefined }): string {
   const stem = exportName(path).slice(0, -".html".length);
   const id = [target.frame, target.doanId, target.tag].find(name => name !== undefined && name !== "");
   const name = id === undefined ? stem : posix.basename(path).toLowerCase() === ".html" ? id : `${stem}-${id}`;
@@ -147,26 +148,27 @@ export type { ExportTarget };
 const REVEAL_LIMIT = 16;
 
 type Refusal = Extract<ExportReply, { kind: "refused" }>;
+type FlowReply = { kind: "cancelled" } | { kind: "refused"; reason: "exporting" } | { kind: "failed"; reason: "failed" };
 
-// The flow both exports share: a lock held from the request through the panel and the CLI run, then the Show in Finder
-// id of a written file. Each instance has its own lock and ids.
+// The flow every export shares: a lock held from the request through the panel and the run, then the Show in Finder id
+// of a written file. `attempt` calls `wrote` for the file it wrote. Each instance has its own lock and ids.
 function exportFlow(choose: (name: string) => Promise<string | null>, reveal: (path: string) => void) {
   const exporting = new Set<string>();
   const written = new Map<string, string>();
   return {
-    async start(lock: string, name: string, running: () => void, attempt: (output: string) => Promise<ExportOutcome>): Promise<ExportReply> {
+    async start<R>(lock: string, name: string, running: () => void, attempt: (output: string, wrote: () => string) => Promise<R>): Promise<R | FlowReply> {
       if (exporting.has(lock)) return { kind: "refused", reason: "exporting" };
       exporting.add(lock);
       try {
         const output = await choose(name);
         if (output === null) return { kind: "cancelled" };
         running();
-        const outcome = await attempt(output);
-        if (outcome.kind !== "exported") return outcome;
-        const id = randomUUID();
-        written.set(id, output);
-        for (const old of written.keys()) if (written.size > REVEAL_LIMIT) written.delete(old);
-        return { ...outcome, reveal: id };
+        return await attempt(output, () => {
+          const id = randomUUID();
+          written.set(id, output);
+          for (const old of written.keys()) if (written.size > REVEAL_LIMIT) written.delete(old);
+          return id;
+        });
       } catch {
         return { kind: "failed", reason: "failed" };
       } finally {
@@ -180,6 +182,9 @@ function exportFlow(choose: (name: string) => Promise<string | null>, reveal: (p
   };
 }
 
+// The CLI's outcome with the Show in Finder id of the file it wrote.
+const revealed = (outcome: ExportOutcome, wrote: () => string): ExportReply => (outcome.kind === "exported" ? { ...outcome, reveal: wrote() } : outcome);
+
 export function createCanvasExport(deps: CanvasExportDeps): CanvasExport {
   const flow = exportFlow(deps.choose, deps.reveal);
   return {
@@ -191,7 +196,7 @@ export function createCanvasExport(deps: CanvasExportDeps): CanvasExport {
       if ("kind" in target) return EXPORT_REFUSED;
       // Held per root and path.
       return flow.start(`${target.root}\n${target.path}`, exportName(target.path), () => deps.running(target.root, target.path),
-        async output => interpretExport(await deps.run(target.root, target.path, output), output));
+        async (output, wrote) => revealed(interpretExport(await deps.run(target.root, target.path, output), output), wrote));
     },
     reveal: flow.reveal,
   };
@@ -221,7 +226,85 @@ export function createPrototypeExport(deps: PrototypeExportDeps): PrototypeExpor
       const target = deps.target(kind, value);
       if ("kind" in target) return target;
       return flow.start("window", prototypeExportName(target.path, target.frame), () => deps.running(target),
-        async output => interpretExport(await deps.run(target, output), output, true));
+        async (output, wrote) => revealed(interpretExport(await deps.run(target, output), output, true), wrote));
+    },
+    reveal: flow.reveal,
+  };
+}
+
+export interface BoardExportDeps {
+  entries(): readonly FolderEntry[];
+  // The save panel, a sheet of the main window, with `name` as its default file name; null when cancelled.
+  choose(name: string, kind: BoardExportRunning["kind"]): Promise<string | null>;
+  running(running: BoardExportRunning): void;
+  render(root: string, path: string, target: RenderTarget): Promise<RenderResult>;
+  write(path: string, bytes: Buffer): Promise<void>;
+  run(root: string, path: string, frame: string, output: string): Promise<CliRun>;
+  reveal(path: string): void;
+}
+
+export interface BoardExport {
+  webp(value: unknown): Promise<WebpExportReply>;
+  prototype(value: unknown): Promise<ExportReply>;
+  reveal(value: unknown): void;
+}
+
+// Request strings come from the renderer; the selector and ids came from the canvas.
+const MAX_REQUEST_STRING = 4096;
+const TAG = /^[a-z][a-z0-9-]{0,63}$/i;
+const requestString = (value: unknown, empty = true): value is string => typeof value === "string" && value.length <= MAX_REQUEST_STRING && (empty || value !== "");
+
+function anchorOf(value: unknown): AnchorRequest | null {
+  if (typeof value !== "object" || value === null) return null;
+  const anchor: AnchorRequest = {};
+  for (const key of ["frame", "doanId", "selector"] as const) {
+    const field: unknown = Reflect.get(value, key);
+    if (field === undefined) continue;
+    if (!requestString(field)) return null;
+    anchor[key] = field;
+  }
+  return Object.keys(anchor).length > 0 ? anchor : null;
+}
+
+const RENDER_REASON: Record<RenderFailure, Extract<WebpExportReply, { kind: "failed" }>["reason"]> = {
+  target_not_found: "notFound", target_empty: "empty", target_too_large: "tooLarge", render_failed: "renderFailed", busy: "busy",
+  // Gone from the list after the request was checked.
+  canvas_not_found: "failed",
+};
+
+// The board context menu's exports: one export per canvas at a time across both, and Show in Finder ids of their own.
+// The app writes only the file the person chose in its own panel.
+export function createBoardExport(deps: BoardExportDeps): BoardExport {
+  // Only Export as WebP… suggests a .webp name.
+  const flow = exportFlow(name => deps.choose(name, name.endsWith(".webp") ? "webp" : "prototype"), deps.reveal);
+  const listed = (value: unknown) => {
+    const request = trashRequest(value);
+    const target = request === null ? null : trashTarget(deps.entries(), request);
+    return target === null || "kind" in target ? null : target;
+  };
+  const start = <R>(kind: BoardExportRunning["kind"], root: string, path: string, name: string, attempt: (output: string, wrote: () => string) => Promise<R>) =>
+    flow.start(`${root}\n${path}`, name, () => deps.running({ root, path, kind }), attempt);
+  return {
+    async webp(value) {
+      const target = listed(value);
+      const anchor = typeof value === "object" && value !== null ? anchorOf(Reflect.get(value, "anchor")) : null;
+      const tag: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "tag") : undefined;
+      if (target === null || anchor === null || (tag !== undefined && (typeof tag !== "string" || !TAG.test(tag)))) return { kind: "refused", reason: "notListed" };
+      const name = webpExportName(target.path, { frame: anchor.frame, doanId: anchor.doanId, tag });
+      return start("webp", target.root, target.path, name, async (output, wrote): Promise<WebpExportReply> => {
+        if (insideDoan(output)) return { kind: "failed", reason: "insideDoan" };
+        const result = await deps.render(target.root, target.path, { anchor });
+        if (!result.ok) return { kind: "failed", reason: RENDER_REASON[result.code] };
+        await deps.write(output, result.webp);
+        return { kind: "exported", reveal: wrote() };
+      });
+    },
+    async prototype(value) {
+      const target = listed(value);
+      const frame: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "frame") : undefined;
+      if (target === null || !requestString(frame, false)) return EXPORT_REFUSED;
+      return start("prototype", target.root, target.path, prototypeExportName(target.path, frame),
+        async (output, wrote) => revealed(interpretExport(await deps.run(target.root, target.path, frame, output), output, true), wrote));
     },
     reveal: flow.reveal,
   };
