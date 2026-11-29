@@ -2729,6 +2729,8 @@ function textCanvas() {
   const nested = node("iframe");
   const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [header, row, note, field, editable, nested]) });
   canvas.posted.length = 0;
+  // A real window always has a width; the drag's end is also cut to the viewport.
+  canvas.context.innerWidth = 800;
   const texts: FakeText[] = [];
   const text = (parent: FakeNode, data: string, left: number, top: number): FakeText => {
     const t: FakeText = { nodeType: 3, data, parentElement: parent, parentNode: parent, box: { left, top, width: data.length * 10, height: 18 }, get isConnected() { return parent.isConnected; } };
@@ -3241,6 +3243,23 @@ describe("canvasScript text drag", () => {
     t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5, press: first });
     up(t, 80, 5);
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
+  // A canvas smaller than the app's area: beside or below it there is no caret, so the end is the nearest point the canvas
+  // shows. The viewport is 95 × 40 px here, so the second line ("Second line", y 30) shows up to x 94.
+  test("beside a canvas narrower and shorter than the visible area, own moves and text-edge end on the last text it shows", () => {
+    for (const path of ["move", "edge"] as const) {
+      const t = textCanvas();
+      t.canvas.context.innerWidth = 95;
+      t.canvas.context.innerHeight = 40;
+      area(t, { width: 500, height: 500 });
+      down(t, t.one, 60, 5);
+      move(t, 80, 5);
+      if (path === "move") move(t, 300, 499);
+      else t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 300, y: 499 });
+      t.canvas.fromParent({ type: "text-release", epoch: 0 });
+      expect([path, t.ranges().at(-1)?.text]).toEqual([path, "world\nSecond li"]);
+    }
   });
 
   test("a malformed text-area is ignored, and the last good one stays", () => {
