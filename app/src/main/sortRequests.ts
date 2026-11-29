@@ -2,7 +2,7 @@ import type { SortErrorCode, SortOrder, SortRequest, SortResponse } from "../for
 import { OPEN_ANSWER_TIMEOUT_MS, openBlockedMessage, type OpenBlock } from "./deepLinks";
 
 // The renderer applies the order on the sidebar menu's path: ui-state main wrote would be overwritten by its next save.
-// Past `expires` the renderer changes nothing and main drops a late answer, so a CLI told busy never sees a change.
+// Past `expires` the renderer changes nothing and main drops a late answer, so a CLI told not_ready never sees a change.
 export interface SortAsk { id: string; root: string; path: string; order?: SortOrder; expires: number }
 // starting: the renderer has not read ui-state yet, so neither a read nor "same as the parent clears it" can be judged.
 export type SortBlock = "starting" | OpenBlock;
@@ -12,6 +12,8 @@ export type SortAnswer = { id: string } & SortResult;
 const BLOCKS: Record<SortBlock, true> = { starting: true, add_projects: true, settings: true, project_settings: true, first_run: true, dialog: true };
 const GROUPS: readonly string[] = [".doan/ds", ".doan/canvases"];
 const LOADING = "Doan is still loading a project. Try again shortly.";
+// Sort leaves a dialog open, so it cannot use doan open's sentence, which says the dialog did not close.
+const DIALOG = "A dialog is open in Doan. Close it, then try again.";
 const NOT_SHOWN = "The folder is not in the project's sidebar in Doan.";
 
 interface SortFolder { path: string; kind: string; canvases?: readonly { path: string }[] }
@@ -38,10 +40,10 @@ export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIM
   let next = 0;
   return {
     sort(request) {
-      if (!host.ready()) return Promise.resolve(sortError("busy", LOADING));
+      if (!host.ready()) return Promise.resolve(sortError("not_ready", LOADING));
       const entry = host.entries().find(row => row.path === request.root);
       if (!entry) return Promise.resolve(sortError("project_not_open", "The project is not open in Doan."));
-      if (entry.kind === "loading") return Promise.resolve(sortError("busy", LOADING));
+      if (entry.kind === "loading") return Promise.resolve(sortError("not_ready", LOADING));
       if (!shown(entry, request.path)) return Promise.resolve(sortError("folder_not_found", NOT_SHOWN));
       const id = String(++next);
       return new Promise<SortResponse>(resolve => {
@@ -52,9 +54,10 @@ export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIM
         function settle(answer: SortAnswer | null) {
           clearTimeout(timer);
           pending.delete(id);
-          if (answer === null) resolve(sortError("busy", asked ? "Doan did not answer in time. Try again shortly." : "Doan has no window open. Open Doan, then try again."));
+          if (answer === null) resolve(asked ? sortError("not_ready", "Doan did not answer in time. Try again shortly.") : sortError("busy", "Doan has no window open. Open Doan, then try again."));
           else if (answer.kind === "sorted") resolve({ v: 9, ok: true, order: answer.order, own: answer.own });
-          else resolve(sortError("busy", answer.reason === "starting" ? "Doan is still starting. Try again shortly." : openBlockedMessage(answer.reason)));
+          else if (answer.reason === "starting") resolve(sortError("not_ready", "Doan is still starting. Try again shortly."));
+          else resolve(sortError("busy", answer.reason === "dialog" ? DIALOG : openBlockedMessage(answer.reason)));
         }
         pending.set(id, { order: request.order, expires, settle });
         const ask: SortAsk = { id, root: request.root, path: request.path, ...(request.order === undefined ? {} : { order: request.order }), expires };
