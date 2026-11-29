@@ -4,58 +4,85 @@
 
 ### 보드 컨텍스트 메뉴 (앱)
 
-- 캔버스 스크립트(`canvasScript.ts`)는 이미 신뢰할 수 있는 모든 `pointerdown`(우클릭·Ctrl 포함)을 `press`로 앱에 보낸다(ARCHITECTURE §3 'Canvas presses'). 우클릭·Ctrl-클릭을 위해 새 메시지 `context`(iframe 좌표, 대상 판정에 쓸 정보)를 더하거나 `press`에 버튼 정보를 더한다. 어느 쪽인지는 구현에서 정하고 ARCHITECTURE 'Untrusted messages'에 근거를 적는다. 캔버스 스크립트는 그 iframe의 기본 `contextmenu`를 막는다(지금은 메뉴가 없으므로 동작이 바뀌지 않는다).
-- `CanvasController.ts`: 우클릭이 선택 밖이면 왼클릭과 같은 선택 규칙(프레임 먼저, PRODUCT §5 'Selection')을 먼저 적용하고, iframe 좌표를 창 좌표로 바꿔 canvas-sort의 공통 컨텍스트 메뉴 부품을 그 점에 연다. Hand, pick, Capture area, 텍스트 드래그 중에는 열지 않는다. 메뉴가 닫히면 포커스는 `section.area`로 돌아간다.
-- 메뉴 항목(드래프트에서 목록·순서·문구 확정): Add to message(Picker의 칩 넣기와 같은 경로), Zoom to selection(⇧2와 같은 경로), Play prototype(⇧Space와 같은 판단·이유, 표시된 프레임), Export as WebP…, Export prototype…(프로토타입 창 헤더의 Export와 같은 경로, 표시된 프레임). 사용 불가는 지금 그 동작의 이유 문구를 그대로 쓴다.
+- 캔버스 스크립트(`canvasScript.ts`)는 이미 신뢰할 수 있는 모든 `pointerdown`(우클릭·Ctrl 포함)을 `press`로 앱에 보낸다(ARCHITECTURE §3 'Canvas presses'). 하지만 `parseCanvasMessage`는 `press`의 필드를 하나도 남기지 않고, `select`·`clear`는 우클릭·Ctrl-클릭에서 나오지 않는다. 그래서 `press`는 그대로 두고, 캔버스 스크립트가 신뢰할 수 있는(`isTrusted`) `contextmenu`에서 새 메시지 `context`를 보낸다. 캔버스 스크립트는 그 iframe의 기본 `contextmenu`를 막는다(지금은 메뉴가 없으므로 동작이 바뀌지 않는다).
+- **대상 판정은 캔버스 스크립트가 한다.** 프레임 먼저 규칙(`frameStep`)과 지금 선택된 노드는 캔버스의 live DOM에만 있다(ARCHITECTURE §3 'Frame entry'). 그래서 `contextmenu`의 대상이 지금 선택된 노드 안(`selected.contains(target)`)이면 선택을 그대로 두고, 밖이면 왼클릭과 같은 `choose(target, metaKey)`를 거쳐 선택을 바꾼다(빈 곳이면 왼클릭처럼 선택이 풀린다). 그 뒤 `context`를 보낸다. `context`는 자신이 따르는 선택 `seq`를 담아, 렌더러가 그 우클릭이 만든 선택을 적용한 뒤에만 메뉴를 열게 한다.
+- **신뢰**: `context`도 캔버스 스크립트가 위조할 수 있다(ARCHITECTURE §3 'Untrusted messages'). 메뉴가 열리면 포커스가 메뉴로 가므로, 위조한 `context`가 composer에서 타이핑하던 포커스를 빼앗을 수 있다. 그래서 렌더러는 'Canvas click focus'와 같은 근거로 연다: main이 읽은 OS 커서(`pointer:get`)가 500 ms 안에 `.area` 안에 있을 때만 연다. 메뉴 위치도 그 커서 값(창 좌표)을 쓴다. 그러면 iframe 좌표를 창 좌표로 바꾸는 계산이 필요 없다. 캔버스 메시지는 메뉴를 여는 요청일 뿐 메뉴 항목을 정하지 않는다(항목은 앱 상태로 정한다). 커서가 캔버스 위에 있는 동안의 위조는 여전히 메뉴를 열 수 있다. 이 한계는 'Untrusted messages'에 적는다.
+- `CanvasController.ts`: 선택을 적용한 뒤 canvas-sort의 공통 컨텍스트 메뉴 부품을 커서 점에 연다. 다음 상황에서는 열지 않는다: Hand, Space 드래그, pick, Capture area, 텍스트 드래그, 리로드가 선택을 다시 찾는 중, 모달·잠금. Esc나 바깥 클릭으로 닫으면 포커스는 `section.area`로 돌아간다. 항목을 고르면 그 동작의 포커스 규칙을 따른다(Add to message는 size bubble의 Add to message처럼 composer로 간다).
+- **대상이 사라질 때**: 메뉴가 열린 동안 리로드가 선택을 잃거나(지금처럼 "The selection is no longer in the canvas." toast) 다른 문서·다른 캔버스로 바뀌면 메뉴를 닫고 포커스를 `section.area`로 보낸다.
+- **경계와 한계**: 캔버스 iframe 안의 중첩 iframe(`iframe`, `frame`, `object`, `embed`)에서 일어난 `contextmenu`는 스크립트에 닿지 않으므로 메뉴가 열리지 않는다(지금 'Practical nested iframe limit'과 같은 이유). 우클릭은 primary press가 아니므로 캔버스 텍스트 범위를 지우지 않는다. 보드 여백(iframe 밖, 앱 문서) 우클릭은 왼클릭처럼 선택을 풀고 메뉴를 열지 않는다.
+- **프레임 라벨**(canvas-frame-label, PR #439로 develop에 있음): 라벨은 앱 문서의 요소이고, 지금 PRODUCT §5 item 4는 "the right button and Ctrl-click do nothing"이다(`CanvasController.ts`의 라벨 press 처리가 `event.button !== 0 || event.ctrlKey`를 거른다). 라벨 우클릭에서 그 프레임의 메뉴를 열지는 사용자 결정이 필요하다(아래 '미결'). 정해지기 전에는 지금 동작을 유지한다.
+- 메뉴 항목(드래프트에서 목록·순서·문구 확정). 사용 불가 이유는 지금 그 동작의 문구를 그대로 쓴다.
+  - Add to message: size bubble의 Add to message와 같은 경로와 판단(`bubbleAddAvailability`, `canvasPicker.ts`의 `ADD_TO_MESSAGE_UNAVAILABLE`, composer 이유, 앵커 한도). id 없는 프레임은 칩을 만들지 않는다.
+  - Zoom to selection: ⇧2·줌 메뉴와 같은 명령(`zoomControl.ts`의 `zoomSelection`). 줌 메뉴에서는 선택이 없을 때만 꺼지고 이유 문구가 없다. 메뉴가 열린 동안에는 항상 선택이 있으므로 늘 사용할 수 있다.
+  - Play prototype: size bubble의 Play와 같은 판단(`prototypePlay.ts`의 `sizeBubblePlay`, 이유는 `playTooltip`·`playability.ts`). 표시된 프레임이 대상일 때.
+  - Export as WebP…: 아래 '렌더와 WebP'.
+  - Export prototype…(표시된 프레임): 지금 Export prototype은 프로토타입 창 전용 요청(`prototype:export`, `PROTOTYPE_WINDOW_REQUESTS`)이다. 그 창이 그 프레임을 재생 중일 때만 대상이 되고(`createPrototypeExport`의 `target`), 저장 패널도 그 창의 sheet다. 그래서 보드에서는 같은 경로를 쓸 수 없다. 대신 main 창의 새 요청이 같은 CLI 실행(`doan export --frame <id> --prototype`), 같은 기본 이름(`prototypeExportName`), 같은 잠금과 Show in Finder 흐름(`canvasExport.ts`의 `exportFlow`)을 쓰고, 결과는 main 창의 canvas Export toast로 알린다.
 
 ### 렌더와 WebP (main)
 
-- 한 경로를 앱 메뉴와 CLI가 같이 쓴다: `renderTarget(root, canvasPath, {frame | element}) → webp bytes`.
-- 렌더는 오프스크린 창에서 한다. 썸네일 창(`thumbnailWindow.ts`: 격리 partition, sandbox, 측정 스크립트, 실패·시간 초과 처리)과 같은 방식으로 캔버스를 띄우고, 대상(`[data-doan-frame="<id>"]` 또는 `[data-doan-id="<id>"]`, 앱 메뉴는 선택된 노드)을 찾아 사각형을 잰다. 창 크기를 대상 크기에 맞추고 `deviceScaleFactor` 2로 `capturePage(rect)` 한다. 보드의 앱 표시는 이 창에 없으므로 들어갈 수 없다.
-- 투명: 대상의 조상과 형제가 그리는 픽셀을 빼야 한다(사용자 결정: 요소가 그리는 픽셀만). 방법은 PoC로 정한다(후보: 투명 창 + 대상 밖 요소 `visibility: hidden`·조상 배경 투명화를 측정 스크립트가 적용, 또는 대상을 복제해 빈 문서에 그리기).
-- WebP 인코딩: Electron `nativeImage`에는 WebP 출력이 없는 것으로 안다(`toPNG`, `toJPEG`, `toBitmap`; 기억이며 PoC에서 Electron 45로 확인). 후보: 오프스크린 창의 격리된 스크립트에서 `OffscreenCanvas.convertToBlob({type: "image/webp", quality: 1})`, 또는 새 의존성. 무손실 여부와 알파 보존을 PoC로 확인한다. 새 의존성은 ARCHITECTURE의 의존성 제약을 확인하고 사용자에게 묻는다.
-- 크기 한도: 2× 기준 한 변 최대 길이(GPU 텍스처 한도)를 PoC로 재고, 넘으면 거부한다(`target_too_large`). 크기 0이면 `target_empty`.
-- 저장(앱): `canvas:export`처럼 main이 저장 패널을 연다. 기본 이름은 `<캔버스 stem>-<frame id 또는 data-doan-id, 없으면 태그>.webp`(드래프트에서 확정). 진행·실패 toast는 canvas Export의 것을 쓴다.
+- 한 경로를 앱 메뉴와 CLI가 같이 쓴다: `renderTarget(root, canvasPath, {frame | element | anchor}) → webp bytes`.
+- **렌더 창**: 썸네일 창(`thumbnailWindow.ts`)과 같은 격리를 쓴다: 숨은 창, preload 없음, `sandbox`, `contextIsolation`, 권한·다운로드·탐색·새 창 거부, `data:` host와 매번 새 sandbox iframe. 단, 썸네일 창과 큐는 따로 둔다. 그래야 추출이 썸네일 큐 뒤에서 기다리지 않고, 추출 실패가 썸네일을 막지 않는다. 렌더는 한 번에 하나만 하고, 진행 중에 들어온 요청은 `busy`로 거부한다.
+- **대상 찾기**: CLI는 `[data-doan-frame="<id>"]` 또는 `[data-doan-id="<id>"]`로 찾는다. 앱 메뉴는 선택의 앵커로 찾는다. 리로드가 선택을 다시 찾는 순서(유일한 `data-doan-id`, selector, frame id; ARCHITECTURE §3 'Anchors', 'Selection lifetime')와 같다. 찾은 노드의 사각형은 썸네일 측정처럼 짧은 문자열 답으로 받아 main이 범위를 검사한다(캔버스가 답을 위조할 수 있다).
+- **렌더하는 상태**: 렌더 창은 캔버스 파일을 새로 띄운다. 그래서 결과는 파일을 처음 연 상태이고, 보드에서 캔버스 스크립트나 Option-클릭으로 바뀐 상태(열린 드롭다운 등)는 담기지 않는다. 앱과 CLI가 같은 결과를 낸다는 결정에서 나오는 결과이며, PRODUCT에 한계로 적는다.
+- **2× 고정**: 숨은 일반 창의 `capturePage`는 그 창이 있는 디스플레이의 배율로 찍는다. 그래서 1× 디스플레이에서도 2×가 나오도록 배율을 강제해야 한다. 후보는 `webContents.enableDeviceEmulation({deviceScaleFactor: 2})`, CDP `Emulation.setDeviceMetricsOverride`, 오프스크린 렌더링의 `offscreen.deviceScaleFactor`(Electron 45 타입에 experimental로 있다)다. PoC에서 1× 디스플레이를 포함해 고른다.
+- 투명: 대상의 조상과 형제가 그리는 픽셀을 빼야 한다(사용자 결정: 요소가 그리는 픽셀만). 방법은 PoC로 정한다. 후보: 투명 창 + 대상 밖 요소 `visibility: hidden`·조상 배경 투명화를 측정 스크립트가 적용, 대상을 복제해 빈 문서에 그리기, CDP `Emulation.setDefaultBackgroundColorOverride`로 기본 배경을 투명하게 하고 대상 밖을 숨기기(Playwright의 `omitBackground`가 이 명령을 쓴다).
+- WebP 인코딩: Electron 45.3.4의 `nativeImage`에는 WebP 출력이 없다(`app/node_modules/electron/electron.d.ts`: `toPNG`, `toJPEG`, `toBitmap`, `toDataURL`뿐이고 `toDataURL`의 옵션은 `scaleFactor`뿐). 후보는 둘이다. (a) 렌더 창 host 문서에서 main이 실행하는 스크립트로 `OffscreenCanvas.convertToBlob({type: "image/webp", quality: 1})`. 캔버스 iframe 안에서는 인코딩하지 않는다(캔버스가 결과를 바꿀 수 있다). (b) CDP `Page.captureScreenshot`(`format: "webp"`, `clip`, `captureBeyondViewport`; Playwright가 전체 페이지 캡처에 `captureBeyondViewport`를 쓴다). 무손실 여부와 알파 보존을 PoC로 확인한다. 새 의존성은 ARCHITECTURE의 의존성 제약을 확인하고 사용자에게 묻는다.
+- 크기 한도: WebP 형식의 한 변 최대 길이는 16,383 px이므로 2× 기준으로 대상 한 변은 8,191 CSS px 이하여야 한다. PoC에서 잰 캡처 한도(GPU 텍스처, 창 크기; macOS에서 화면보다 큰 창은 `enableLargerThanScreen`)가 더 작으면 그 값을 쓴다. 넘으면 거부한다(`target_too_large`, 한도를 메시지에 적는다). 크기 0이면 `target_empty`.
+- 저장(앱): `canvas:export`처럼 main이 저장 패널을 연다. 기본 이름은 `<캔버스 stem>-<frame id 또는 data-doan-id, 없으면 태그>.webp`(드래프트에서 확정)이다. 파일 이름에 쓸 수 없는 글자는 `prototypeExportName`과 같은 규칙(`/`, `:`, 제어 문자 → `-`)으로 바꾼다. `canvasExport.ts`에 이미 `exportName(path)`가 있으므로 새 함수는 다른 이름(`webpExportName`)으로 둔다. `.doan/` 안을 고르면 지금 canvas Export처럼 거부한다(`insideDoan`). 잠금(같은 root·path의 추출은 하나)과 Show in Finder는 `exportFlow`와 같게 한다. 진행·실패는 canvas Export의 toast 부품으로 알린다. 실패 문구(대상 없음, 크기 0, 한도 초과, 렌더 실패·시간 초과, `busy`)는 드래프트에서 정한다.
 
 ### CLI와 형식
 
-- `doan export <canvas path> (--frame <id> | --element <doan-id>) --webp -o PATH --json`. `--webp`는 `--frame`이나 `--element` 중 하나가 필요하고 `--prototype`과 함께 쓸 수 없다. 경로 규칙과 `-o` 규칙은 지금 `doan export`와 같다(canvas-folders 뒤에는 하위 폴더 캔버스도 받는다).
-- 렌더는 실행 중인 앱에 맡긴다: 새 app-socket 명령 `render`(새 `v`; canvas-sort가 v9 `sort`를 쓰므로 그다음 번호, 머지 순서대로 정한다). 요청 `{v, token, root, path, frame | element, out}`, 응답 `{v, ok, bytes, width, height}` 또는 오류. 앱이 파일을 쓰는지 CLI가 바이트를 받아 쓰는지는 64 KiB 줄 상한(ARCHITECTURE §4 'Connection contract') 때문에 앱이 `out`에 쓰는 쪽을 기본으로 한다(PoC에서 확인). 앱이 꺼져 있으면 `app_not_running`과 앱을 켜라는 `nextSteps`(PRODUCT §5 'Deferred'의 렌더 검사 메모와 같은 규칙). 앱을 띄우지 않는다.
-- 스키마 `schema/app-socket.v<N>.schema.json`과 fixtures(Go와 TS가 같이 읽는다).
-- 가이드(`cli/internal/cli/skill.md`): `doan export` 줄에 `--webp`를 더한다. "only if asked; PATH theirs, not in `.doan/`" 규칙 그대로. 가이드 출력 예산(`skillOutputBudget`) 안에서.
+- `doan export <canvas path> (--frame <id> | --element <doan-id>) --webp -o PATH [--force] --json`. `--webp`는 `--frame`이나 `--element` 중 하나가 필요하고 `--prototype`과 함께 쓸 수 없다. 지금 `exportInput`(`prototype_rules.go`)은 `--prototype` 없는 `--frame`을 "--frame needs --prototype in export; leave both out to export the whole canvas"로 거부하므로, 이 문구와 판정을 `--webp`에 맞게 바꾼다. 경로 규칙과 `-o` 규칙은 지금 `doan export`와 같다(canvas-folders 뒤에는 하위 폴더 캔버스도 받는다).
+- **앱에 묻기 전 판정**: `--prototype`처럼 파일에서 먼저 판정한다. 파일에 한 번만 적힌 frame id나 `data-doan-id`여야 하고, 없거나 둘 이상이거나 스크립트가 더하는 id이면 앱에 묻지 않고 거부한다(`frame_not_found`는 지금 코드를 그대로 쓰고, 요소는 새 `element_not_found`). `element_not_found`의 `nextSteps`는 요소에 `data-doan-id`가 없으면 사람에게 묻고 더하라고 안내한다(사람이 요청하지 않은 편집을 하지 않는다, ARCHITECTURE §1 rule A). `doan:width`가 없는 캔버스는 지금 export처럼 거부한다.
+- **파일은 CLI가 쓴다.** 지금 `writeExport`(`destination_exists`, `--force`)와 `export.UnderDoan`을 그대로 쓴다. 앱이 소켓으로 받은 경로에 쓰면, 앱 대화의 에이전트가 자기 권한 밖에 파일을 쓸 수 있다. Codex의 Doan permission profile은 앱 소켓을 허용하고 `doan export`는 허용 규칙에 없다(`plan.ts`의 `CODEX_ALLOWED_COMMANDS`, `CLAUDE_ALLOW_RULES`). 그래서 Plan이나 Ask first 모드의 에이전트도 소켓만 거쳐 sandbox 밖에 쓸 수 있게 된다(postmortem 2026-11-18). CLI가 쓰면 그 쓰기는 에이전트의 sandbox와 permission mode를 따른다. 쓰기 전에 받은 바이트의 WebP 서명(`RIFF`…`WEBP`)을 확인한다.
+- **app-socket v10 `render`**(canvas-sort가 v9 `sort`를 쓴다; 새 명령은 새 `v`, ARCHITECTURE §4). 연결 계약(ARCHITECTURE §4 'Connection contract')은 한 번의 주고받기마다 2 s deadline(`active.go`의 `activeTimeout`)과 64 KiB 줄 상한이다. 렌더는 2 s 안에 끝나지 않고(썸네일의 `LOAD_LIMIT_MS` 8 s, `JOB_LIMIT_MS` 20 s), 결과는 64 KiB보다 클 수 있다. 그래서 한 번의 요청·응답으로 만들지 않는다. 기본안은 v2 onboarding의 `requestId`·`status`처럼 시작, 상태 조회, 결과 조각 읽기로 나누는 것이다. 앱은 결과를 id로 잠시 메모리에 두고(마지막 조각을 읽거나 시간이 지나면 버린다), CLI는 조각을 이어 붙여 쓴다. 메시지 모양, 조각 크기, 보관 시간은 T1 PoC와 T3에서 정한다. 요청의 `path`는 canvas-folders의 경로 규칙을 따른다.
+- **자격 증명**(postmortem 2026-11-18: 새 소켓 버전은 대화 자격 증명과 Codex 규칙을 같은 변경에서 정한다): v10은 대화 token도 받는다. 사람이 앱 대화에서 "WebP로 뽑아 줘"라고 할 수 있어야 하고, `render`는 등록된 root의 캔버스를 읽어 바이트를 돌려줄 뿐이며, 파일 쓰기는 CLI가 에이전트의 권한 안에서 한다. Codex 규칙과 Claude 허용 규칙은 바꾸지 않는다(`doan export`는 지금처럼 그 모드의 규칙을 따른다). `runtime.conversation.test.ts`에 v10 허용을, `plan.test.ts`에 `doan export`가 허용 목록에 없음을 고정한다.
+- 실패: 앱이 꺼져 있으면 `app_not_running`과 앱을 켜라는 `nextSteps`(PRODUCT §5 'Deferred'의 렌더 검사 메모와 같은 규칙). 앱을 띄우지 않는다. 다른 `v`의 답과 예전 앱의 v1 `bad_request`는 `app_protocol_mismatch`, 등록되지 않은 worktree는 `project_not_open`(자동 등록 없음, v4–v9와 같다), 렌더 중이거나 앱이 준비 중이면 `busy`, 그리고 `target_empty`, `target_too_large`, 로드 실패·시간 초과는 `render_failed`다. 새 코드는 `envelope.go`의 `ExitCode`에 넣는다(빠뜨리면 exit 1). 가이드의 exit code 줄에도 넣는다.
+- 스키마 `schema/app-socket.v10.schema.json`과 fixtures `schema/fixtures/app-socket-v10/`(Go와 TS가 같이 읽는다, 예전 앱의 `v1-bad-request.json` 포함).
+- 가이드(`cli/internal/cli/skill.md`): `doan export` 줄에 `--webp`와 "앱이 필요하다"를 더한다. "only if asked; PATH theirs, not in `.doan/`" 규칙은 그대로다. 가이드 출력 예산(`skillOutputBudget`, 22,000 B) 안에서 한다. develop의 `doan skill --json`이 21,830 B라 남은 것은 170 B이고, canvas-folders와 canvas-sort가 먼저 문장을 더한다. 그래서 T8은 두 feature가 머지된 뒤 크기를 다시 재고, 더하는 바이트만큼 다른 문장을 줄인다. 줄일 때는 조건과 예외를 잃지 않도록 가이드 계약 테스트를 함께 지킨다(postmortem 2026-10-29와 그 후속). exit code 줄에 더하는 새 코드도 예산에 든다.
 
 ## 순수 함수로 뺄 부분 (`/tdd` 대상)
 
-- `contextTarget(press, selection)`: 우클릭 자리와 지금 선택에서 메뉴 대상(지금 선택 유지 또는 새 선택)을 정한다. 왼클릭 선택 규칙을 그대로 부른다.
-- `boardMenuItems(target, state)`: 대상과 앱 상태(표시된 프레임, 재생 가능, 잠금, 보드 그림 여부, pick 중 등)에서 항목, 순서, 사용 불가 이유.
-- `iframeToWindow(point, view)`: iframe 좌표 → 창 좌표.
-- `exportName(canvasStem, target)`: 기본 파일 이름(파일 이름에 쓸 수 없는 글자 처리).
+- 캔버스 스크립트 `lib`의 `contextStep(selected, target, direct)`: 우클릭 대상이 지금 선택 안인지 판단해 선택 유지 또는 왼클릭과 같은 새 선택(`selectTarget`, `frameStep`)을 돌려준다. `frameStep`처럼 `canvasScript.test.ts`에서 테스트한다.
+- `boardMenuItems(target, state)`: 대상과 앱 상태(표시된 프레임, 재생 가능, 잠금, 보드 그림 여부, pick 중, composer 이유 등)에서 항목, 순서, 사용 불가 이유.
+- `contextOpens(state, cursor)`: 메뉴를 열지 판정한다(도구, pick, Capture area, 텍스트 드래그, 리로드 중, 모달·잠금, 커서가 `.area` 안).
+- `webpExportName(canvasPath, target)`: 기본 파일 이름(파일 이름에 쓸 수 없는 글자 처리).
 - `renderRect(rect, scale, limit)`: 캡처 사각형과 창 크기, 한도 판정(`target_empty`, `target_too_large`).
-- Go `exportArgs`: `--webp`와 `--frame`·`--element`·`--prototype`·`-o` 조합 판정. `renderReply`: 응답 한 줄 → 결과·실패.
+- Go `exportArgs`: `--webp`와 `--frame`·`--element`·`--prototype`·`-o` 조합 판정. 파일에서 대상 id 판정(없음, 둘 이상). `renderReply`: v10 응답 한 줄 → 결과·실패. 조각 이어 붙이기와 WebP 서명 확인.
 
 ## postmortem과 BACKLOG에서 가져온 주의점
 
 - 2026-11-26 "A thumbnail job that never captured stuck as "Preview unavailable"": 렌더 작업은 모든 경로에서 끝나야 한다(시간 초과, 창 닫힘, 캔버스 로드 실패). CLI는 응답 없이 기다리지 않는다.
 - 2026-10-25 "A failed embedded frame suppressed a healthy outer thumbnail": 캔버스 안의 iframe 실패가 대상 렌더를 막지 않게 한다.
-- BACKLOG Known defects: 자기 renderer를 영원히 멈추는 캔버스가 같은 세션의 뒤 썸네일을 모두 흰 이미지로 만든다. 렌더 창이 썸네일 창과 renderer를 공유하면 같은 문제가 추출에도 온다. 별도 partition이나 프로세스 정책을 design 단계에서 정하고, 흰 이미지를 성공으로 쓰지 않는다.
-- 2026-10-27 "Runtime clipboard capture constructed an item with no MIME types": 이번에는 클립보드를 쓰지 않지만, 바이트를 파일로 쓰기 전에 WebP 서명(`imageType`)을 확인한다.
-- 2026-11-18 "Space after a click on a canvas toolbar tool pressed the tool instead of panning", 2026-11-20 "The stale-press test opened the drawer during the canvas click": 우클릭 `press`가 기존 press 처리(열린 목록 닫기, 포커스)와 순서가 엇갈리지 않게 한다.
+- BACKLOG Known defects: 자기 renderer를 영원히 멈추는 캔버스가 같은 세션의 뒤 썸네일을 모두 흰 이미지로 만든다(같은 사이트의 renderer 재사용이 원인으로 보이나 확인되지 않음). 렌더 창이 그 renderer를 공유하면 같은 문제가 추출에도 온다. 성공은 픽셀 내용으로 판단하지 않는다(흰 요소도 정상 결과다). 대상 측정 답이 제한 시간 안에 와야만 성공으로 보고, 답이 없으면 `render_failed`로 끝낸다. 시간 초과 뒤 그 frame의 renderer를 끝낼지, 작업마다 partition을 따로 둘지는 PoC로 정한다.
+- 2026-10-27 "Runtime clipboard capture constructed an item with no MIME types": 이번에는 클립보드를 쓰지 않지만, 바이트를 파일로 쓰기 전에 WebP 서명을 확인한다.
+- 2026-11-18 "Agents in Doan conversations held the same app-socket credential and Codex command rule as the person's terminal"과 2026-11-19 재발: 새 소켓 버전의 대화 token 허용과 Codex 규칙을 같은 변경에서 정하고 테스트로 고정한다. 앱이 소켓 요청의 경로에 쓰지 않는다(위 'CLI와 형식').
+- 2026-11-18 "Space after a click on a canvas toolbar tool pressed the tool instead of panning", 2026-11-20 "The stale-press test opened the drawer during the canvas click": 우클릭 `press`와 `context`가 기존 press 처리(열린 목록 닫기, 포커스)와 순서가 엇갈리지 않게 한다.
+- 2026-11-03 "A canvas row menu closed by Esc dropped focus to the page body": 메뉴를 닫은 뒤 포커스가 돌아갈 곳(`section.area`)이 늘 있는지 확인한다.
+- 2026-11-20 "CLI recovery named a menu item the user could not find": CLI `nextSteps`나 가이드가 앱 메뉴 항목을 말하면 메뉴 정의의 전체 문구와 맞추고 테스트로 고정한다.
 
 ## 형식, 규약, 결정에 미치는 영향
 
-- PRODUCT §5 'Deferred': "Screenshots and ref comparison for the agent"를 "요소·프레임 파일 추출은 `doan export --webp`; ref 비교와 렌더 검사는 Deferred"로 고친다. §5 'Text edit menu'의 "inside the canvas iframe … there is no menu"를 보드 컨텍스트 메뉴로 고친다. §5 item 2(보드, 툴바)와 item 12(CLI `doan export`).
-- ARCHITECTURE: §3 'Canvas presses'(우클릭·Ctrl), 'Untrusted messages'(새 메시지나 필드의 근거), 렌더 경로(오프스크린 창, 투명, WebP 인코딩, 한도), §4 새 app-socket `render`, §11 fixtures, §12 `doan export --webp` 결과와 실패 코드.
+- PRODUCT §3 In scope 8(Export, 지금은 HTML 파일만 말한다)에 요소·프레임 WebP를 더한다. §5 'Deferred': "Screenshots and ref comparison for the agent"를 "요소·프레임 파일 추출은 `doan export --webp`; ref 비교와 렌더 검사는 Deferred"로 고친다. §5 'Text edit menu'의 "inside the canvas iframe … there is no menu"를 보드 컨텍스트 메뉴로 고친다. §5 item 2(보드, 툴바), item 4(우클릭과 선택, 라벨 우클릭 결정), item 10(앱이 필요한 명령에 `doan export --webp`), item 12(CLI `doan export`). 렌더는 파일을 처음 연 상태라는 한계도 적는다.
+- ARCHITECTURE: §3 'Canvas presses'(우클릭·Ctrl과 `context`), 'Untrusted messages'(`context`의 근거와 커서 확인), 렌더 경로(렌더 창, 투명, 2×, WebP 인코딩, 한도), §4 첫 문단의 앱이 필요한 명령 목록, 'App-socket credentials'(대화 token이 받는 버전), 'Dispatch'의 버전 범위, 새 v10 `render` 절, §11 fixtures, §12 `doan export --webp` 결과와 실패 코드·exit, §14 eval 가짜 앱의 v10.
+- README: CLI 표와 "앱 없이 동작하는 명령" 문장(`doan export --webp`는 앱이 필요하다).
 - `doan check` 규칙과 캔버스 규약은 바뀌지 않는다.
-- 신뢰 경계: 렌더 창은 썸네일 창과 같은 격리(sandbox, partition, 권한 거부)를 쓴다. 캔버스 메시지는 메뉴를 여는 요청일 뿐 메뉴 항목을 정하지 않는다(항목은 앱 상태로 정한다). `out` 경로는 CLI가 정하고 앱은 `.doan/` 안 쓰기를 거부한다.
+- 신뢰 경계: 렌더 창은 썸네일 창과 같은 격리(sandbox, 권한 거부)를 쓴다. 캔버스 메시지는 메뉴를 여는 요청일 뿐 메뉴 항목을 정하지 않고, 메뉴는 OS 커서가 `.area` 안일 때만 열린다. 파일은 CLI가 쓰고 앱은 소켓 요청의 경로에 쓰지 않는다.
+
+## 미결 (사용자 결정 필요)
+
+- 프레임 라벨의 우클릭·Ctrl-클릭에서 그 프레임의 메뉴를 열지(지금 PRODUCT §5 item 4: 아무것도 하지 않음).
+- 키보드만으로 메뉴를 여는 길(완료 조건 7은 열린 메뉴의 키보드 조작만 말한다). Export as WebP…는 메뉴에만 있으므로, 키보드만 쓰는 사람은 지금 설계로는 추출할 수 없다.
 
 ## PoC (구현 전, T1)
 
 `.scratch/board-context-menu/`의 probe로 격리된 실제 앱에서 확인한다.
 
-- WebP 인코딩 경로(오프스크린 창의 `OffscreenCanvas.convertToBlob` 등)와 무손실·알파 보존, 결과 크기.
+- WebP 인코딩 경로(host 문서의 `OffscreenCanvas.convertToBlob`, CDP `Page.captureScreenshot` `format: "webp"`)와 무손실·알파 보존, 결과 크기.
+- 2× 강제(1× 디스플레이 포함): device emulation, CDP metrics override, 오프스크린 렌더링 중 무엇이 되는지.
 - 투명: 대상 밖 픽셀을 빼는 방법과 그 결과(배경 없는 버튼, 그림자·둥근 모서리, `overflow`로 잘린 자식, 부모의 `transform`).
-- 보이는 영역보다 큰 대상(긴 프레임)의 캡처와 2× 한 변 최대 길이.
-- 앱이 `out`에 쓸 때와 CLI가 바이트를 받을 때의 차이(64 KiB 줄 상한).
+- 보이는 영역보다 큰 대상(긴 프레임)의 캡처와 2× 한 변 최대 길이(WebP 16,383 px와 캡처 한도 중 작은 값).
+- 결과 전달: 시작·상태·조각 읽기의 조각 크기(64 KiB 줄 상한 안), 몇 MB 결과의 전체 시간, 멈춘 캔버스 뒤 다음 렌더가 정상인지.
 - 결과(고른 방법, 측정값)를 이 문서 'PoC 결과'에 적는다.
 
 ## 드래프트
@@ -63,6 +90,6 @@
 `/design-draft board-context-menu`로 새 드래프트 `.doan/canvases/board-context-menu.html`(캔버스 id `board-context-menu`)을 canvas-sort 드래프트의 메뉴 표면 위에 그린다. 프레임:
 
 - `menu`: 요소를 우클릭한 메뉴, 표시된 프레임을 우클릭한 메뉴(Play prototype, Export prototype… 포함), 사용 불가 항목과 이유, 선택 밖을 우클릭해 선택이 바뀐 모습.
-- `export`: 저장 패널의 기본 이름, 진행·실패 toast, 투명 배경의 결과 예시(체커 배경 위).
+- `export`: 저장 패널의 기본 이름, 진행·실패 toast(대상 없음, 한도 초과, 렌더 실패, `busy`), 투명 배경의 결과 예시(체커 배경 위).
 
 읽을 preset: `clarify`(항목 이름, 이유, toast 문구), `harden`(긴 이름, 큰 대상, 실패).

@@ -26,11 +26,11 @@
 
 ## 완료 조건
 
-1. 캔버스 페이지 보드(Select 도구)에서 프레임이나 요소를 우클릭하거나 Ctrl-클릭하면 그 대상의 메뉴가 포인터 자리에 열린다. 선택 밖이면 먼저 왼클릭과 같은 대상이 선택된다. Hand 도구, pick, Capture area 중에는 열리지 않는다.
+1. 캔버스 페이지 보드(Select 도구)에서 프레임이나 요소를 우클릭하거나 Ctrl-클릭하면 그 대상의 메뉴가 포인터 자리에 열린다. 선택 밖이면 먼저 왼클릭과 같은 대상이 선택된다. 왼클릭이 선택을 푸는 빈 곳이면 선택이 풀리고 메뉴는 열리지 않는다. Hand 도구, Space 드래그, pick, Capture area, 텍스트 드래그 중에는 열리지 않는다. 캔버스 안에 박힌 iframe 위의 우클릭은 메뉴를 열지 않는다(한계).
 2. 메뉴는 대상에 할 수 있는 동작을 지금 앱의 동작과 같은 이름·같은 사용 불가 이유로 보인다. 최소: Add to message, Zoom to selection, Play prototype(표시된 프레임), Export as WebP…, Export prototype…(표시된 프레임). 목록과 순서는 드래프트에서 정한다.
 3. Export as WebP…는 저장 패널을 열고(기본 이름은 드래프트에서), 고른 파일에 대상을 2× WebP로 쓴다. 요소 뒤의 빈 부분은 투명하다. 보드의 선택 표시, hover, 마커, 툴바 같은 앱 표시는 들어가지 않는다. 진행과 실패는 canvas Export와 같은 toast로 알린다.
-4. 보드가 그 줌에서 보이지 않는 부분(화면 밖, 스크롤 영역 아래)까지 대상 전체가 이미지에 담긴다.
-5. `doan export <canvas path> --frame <id> --webp -o <path> --json`과 `--element <data-doan-id>`가 같은 2× WebP를 쓴다. 앱이 꺼져 있으면 렌더 검사 메모(PRODUCT §5 'Deferred')대로 실패하고 앱을 켜 달라고 안내한다. 없는 id, 크기 0인 대상, 너무 큰 대상은 이유와 함께 거부한다.
+4. 보드가 그 줌에서 보이지 않는 부분(화면 밖, 스크롤 영역 아래)까지 대상 전체가 이미지에 담긴다. WebP 한 변의 한도(16,383 px) 때문에 한 변이 8,191 CSS px를 넘는 대상은 이유와 함께 거부한다. 이미지는 캔버스 파일을 새로 연 상태를 담는다. 보드에서 캔버스 스크립트나 Option-클릭으로 바뀐 상태는 담기지 않는다(앱과 CLI가 같은 결과를 내기 때문, design.md '렌더와 WebP').
+5. `doan export <canvas path> --frame <id> --webp -o <path> --json`과 `--element <data-doan-id>`가 같은 2× WebP를 쓴다. 파일은 CLI가 쓰므로 지금 `doan export`의 `-o` 규칙(`destination_exists`, `--force`, `.doan/` 밖)과 에이전트의 권한 모드를 그대로 따른다. 앱이 꺼져 있으면 렌더 검사 메모(PRODUCT §5 'Deferred')대로 실패하고 앱을 켜 달라고 안내한다. 없는 id, 크기 0인 대상, 너무 큰 대상은 이유와 함께 거부한다.
 6. 가이드는 `doan export --webp`를 "사람이 요청할 때만, 경로는 사람의 것이고 `.doan/` 밖"으로 안내한다(지금 `doan export` 줄과 같은 규칙). `/agent-eval`에서 사람이 "로그인 버튼을 WebP로 뽑아 줘"라고 하면 에이전트가 그 요소의 `data-doan-id`로 `doan export --webp`를 실행한다.
 7. 메뉴는 키보드로도 다룬다(공통 부품의 규칙: Esc로 닫으면 포커스가 보드로 돌아간다).
 
