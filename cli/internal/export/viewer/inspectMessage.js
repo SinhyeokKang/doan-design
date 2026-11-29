@@ -17,6 +17,8 @@ const inspectorMessages = (() => {
   const target = (t) => t === null || (isRecord(t) && (t.kind === "frame" || t.kind === "element")
     && (t.id === undefined || string(t.id, MAX_STRING)) && (t.kind === "element" || t.id !== undefined)
     && (t.index === undefined || (t.id !== undefined && Number.isSafeInteger(t.index) && t.index >= 0 && t.index < MAX_FRAMES)));
+  // The hovered frame itself, for its frame label (inspectSelection.js marks).
+  const place = (p) => p === undefined || (isRecord(p) && Number.isSafeInteger(p.index) && p.index >= 0 && p.index < MAX_FRAMES && string(p.id, MAX_STRING));
   const node = (n) => isRecord(n) && Number.isSafeInteger(n.depth) && n.depth >= 0 && n.depth < 200
     && string(n.name, MAX_STRING) && string(n.selector, 1000) && typeof n.selected === "boolean"
     && ["frame", "flex-row", "flex-column", "grid", "input", "button", "text", "box"].includes(n.kind);
@@ -49,8 +51,8 @@ const inspectorMessages = (() => {
         return { ...message, nodes, rows: Array.from(data.rows, copyRow), target: data.target === null ? null : fields(data.target, ["kind", "id", "index"]) };
       }
       case "inspect-marks":
-        if ((data.selected !== null && !rect(data.selected)) || (data.hover !== null && !rect(data.hover)) || typeof data.alt !== "boolean") return null;
-        return { ...message, selected: copyRect(data.selected), hover: copyRect(data.hover), alt: data.alt };
+        if ((data.selected !== null && !rect(data.selected)) || (data.hover !== null && !rect(data.hover)) || typeof data.alt !== "boolean" || !place(data.hoverFrame)) return null;
+        return { ...message, selected: copyRect(data.selected), hover: copyRect(data.hover), alt: data.alt, ...(data.hoverFrame === undefined ? {} : { hoverFrame: fields(data.hoverFrame, ["index", "id"]) }) };
       case "inspect-text":
         if (data.dragging === true && !canvasFocused) return null;
         if (!list(data.rects, 2000, rect) || !string(data.text, 100000) || typeof data.dragging !== "boolean") return null;

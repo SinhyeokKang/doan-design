@@ -75,7 +75,10 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   // The selection's nearest frame and the marks the canvas last drew, kept across a mode change that
   // retains the selection so the bubble does not blink while the canvas answers the new epoch.
   let nearest = null, marks = { selected: null, hover: null, alt: false };
-  const changed = () => onSelection({ target: nearest, ...marks });
+  // A frame label under the pointer shows its frame's hover in place of the canvas's, whose late replies it outlasts.
+  let labelHover = null;
+  const hoverBox = () => labelHover ?? marks.hover;
+  const changed = () => onSelection({ target: nearest, ...marks, hover: hoverBox() });
   let text = "", dragging = false, copyAttempt = 0, rowTimer = 0, point = null;
   // Hand's text drag and cursor (shell.js): probes count for both; `handDrag` while the page drives a press, whose
   // dragging range is the person's although the canvas has no focus.
@@ -113,9 +116,10 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   function paintMarks() {
     // While Option is held the hover is the measurement's target: it shows, solid, only with a
     // selection to measure from (the app's drawMarks).
-    const measuring = marks.alt && marks.selected !== null && marks.hover !== null;
+    const hover = hoverBox();
+    const measuring = marks.alt && marks.selected !== null && hover !== null;
     setBox($("selected-mark"), marks.selected);
-    setBox($("hover-mark"), marks.alt && !measuring ? null : marks.hover);
+    setBox($("hover-mark"), marks.alt && !measuring ? null : hover);
     $("selected-mark").classList.toggle("measuring", measuring);
     $("hover-mark").classList.toggle("measuring", measuring);
   }
@@ -377,6 +381,10 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   for (const type of ["keydown", "keyup"]) document.addEventListener(type, event => {
     if (["Meta", "Alt"].includes(event.key)) command("inspect-modifiers", { alt: event.altKey, meta: event.metaKey });
   });
+  // Option held before the pointer reached a frame label: the canvas heard no key, so the label's own pointer tells it.
+  function labelModifiers(alt, meta) {
+    if (alt !== marks.alt) command("inspect-modifiers", { alt, meta });
+  }
   // A wheel during a drag moves the stage under the pointer. The wheel gives the original
   // position in frame coordinates; recompute it after the shell has applied its pan or zoom.
   function wheel(message) {
@@ -400,7 +408,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
         nearest = message.target;
         changed();
       } else if (message.type === "inspect-marks") {
-        marks = { selected: message.selected, hover: message.hover, alt: message.alt };
+        marks = { selected: message.selected, hover: message.hover, alt: message.alt, hoverFrame: message.hoverFrame ?? null };
         paintMarks();
         changed();
       } else if (message.type === "inspect-hand-hit") {
@@ -437,6 +445,15 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     // Switching to Hand: the text range stays, since Hand drags and copies canvas text too.
     clearSelection() { command("inspect-clear"); },
     clearText() { command("inspect-clear-text"); },
+    // A frame label's press selects its frame by its place and (possibly cut) id (inspectSelection.js).
+    pickFrame(index, id) { command("inspect-pick-frame", { index, id }); },
+    // The frame box (canvas px) of the frame label under the pointer, or null.
+    hoverLabel(box) {
+      labelHover = box;
+      paintMarks();
+      changed();
+    },
+    labelModifiers,
     handPress(x, y, done) {
       pressProbe = ++handProbe;
       handDrag = true;

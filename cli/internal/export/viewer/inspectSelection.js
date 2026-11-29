@@ -38,11 +38,14 @@ function canvasInspection(post) {
   };
   // While Option is held the hover is the measurement's target, which the page draws only with a
   // selection (the app's CanvasController measured), so it is sent with `alt` instead of being dropped.
+  // `hoverFrame` names a hovered frame itself as frameOf does, so the page marks its frame label.
   function marks() {
     if (!open) return;
     const next = preview ?? (overlay || press?.state === "drag" ? null : targetOf(hovered));
     const box = (el) => el?.isConnected && !pan ? inspectCanvas.rectOf(el) : null;
     const fields = { selected: box(selected), hover: next === selected ? null : box(next), alt: alt && preview === null };
+    const own = fields.hover !== null && next.hasAttribute("data-doan-frame") ? frameOf(next) : null;
+    if (own?.index !== undefined) fields.hoverFrame = { index: own.index, id: own.id };
     const key = JSON.stringify(fields);
     if (key === lastMarks) return;
     lastMarks = key;
@@ -302,6 +305,11 @@ function canvasInspection(post) {
         if (range || press?.state === "drag") clearText();
         else if (selected) inspect(inspectCanvas.escapeTarget(inspectCanvas.framesOf(selected), selected.hasAttribute("data-doan-frame")));
       } else if (data.type === "inspect-clear") inspect(null);
+      // A frame label's press: the frame at that place among the layout's frames, while its (possibly cut) id still matches.
+      else if (data.type === "inspect-pick-frame" && Number.isSafeInteger(data.index) && typeof data.id === "string") {
+        const el = document.querySelectorAll("[data-doan-frame]")[data.index];
+        if (el && clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) === data.id) inspect(el);
+      }
       else if (data.type === "inspect-node" && data.selection === selectionSeq) {
         const el = tree[data.index];
         if (data.selector !== menuNodes[data.index]?.selector) return;
