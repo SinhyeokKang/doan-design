@@ -55,6 +55,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 - Inspector (PRODUCT §5 item 4 'Inspector'), two persona-review suggestions with no decision: a "Parent gap" row on a child element's panel, showing the gap its parent sets around it, and dropping the group headings (Box, Typography, Colors, Radius, Shadow, Layout).
 - Refactors left out of the inspector feature: the six inline code chips in `app/src/renderer/styles.css` could use the shared `.doan-code`, and the app's 12 px literals (menu check, branch icon, glyphs) `--size-icon-xs`; the panel head and empty-state classes the inspector borrows from the conversation panel (`.doan-conv-head`, `.doan-conv-empty`) could move to shared names.
 - A Stop per task in the thread's task rows (PRODUCT §5 item 3 'Task rows'): Claude Code has `stop_task`, but a client that declares it uses it (`perTaskStopAffordance` in the Agent SDK's `sdk.d.ts`) changes what the turn's Stop does, so the turn's Stop and the background work line's Stop stay the only ones until that is decided.
+- `/agent-eval` scenario set size: `eval/scenarios/` holds 57 scenarios (19 W, 14 D, 13 R, 6 O, 3 H, 2 X), and a full round runs each with Claude Code and Codex plus a judge, which is too heavy to run per feature or per chain (Codex's 5-hour limit stopped the 2026-11-26 round). Undecided: merging scenarios that check the same guide rule, retiring ones whose rule no longer exists, and whether a smaller core set should stand in for the full round.
 
 ## Not verified in the real app
 
