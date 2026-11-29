@@ -22,10 +22,10 @@
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| FA 경로·CLI·main | T2, T3 | `cli/internal/cli/*_rules.go`와 테스트(가이드 `skill.md`·`skill_test.go` 제외), `cli/internal/repo/`, `schema/app-socket.v3/v4/v5/v6/v8` 스키마와 `schema/fixtures/app-socket-v*`, `app/src/main/deepLinks.ts`·`runtime.ts`·`workState.ts`와 테스트, `app/src/formats/canvasPath.ts` | 없음 | Claude Opus high — 신뢰 경계(경로 규칙)와 Go·스키마·TS 세 곳의 일치, 예전 앱 호환 | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck, lint, verify | 통합(6aaa0bdb7..10bc73781), 수정 확인 리뷰 중 |
+| FA 경로·CLI·main | T2, T3 | `cli/internal/cli/*_rules.go`와 테스트(가이드 `skill.md`·`skill_test.go` 제외), `cli/internal/repo/`, `schema/app-socket.v3/v4/v5/v6/v8` 스키마와 `schema/fixtures/app-socket-v*`, `app/src/main/deepLinks.ts`·`runtime.ts`·`workState.ts`와 테스트, `app/src/formats/canvasPath.ts` | 없음 | Claude Opus high — 신뢰 경계(경로 규칙)와 Go·스키마·TS 세 곳의 일치, 예전 앱 호환 | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck, lint, verify | 통합 끝(6aaa0bdb7..10bc73781) |
 | FB 사이드바 | T4, T5 | `app/src/renderer/sidebarGroups.ts`·`canvasOrder.ts`·`ShellSidebar.tsx`·`App.tsx`·`styles.css`와 테스트, `app/src/restore/uiState.ts`와 테스트, `docs/design/shell.md` | 실기 일부만 FA(deferred) | Claude Opus high — 트리·키보드·포커스·슬롯·ui-state 정리, design-sync와 실기 확인 | `npm --prefix app test`, typecheck, lint, verify, `/design-sync`, `/runtime-test` | 대기 |
 | FC 가이드·eval | T6 | `cli/internal/cli/skill.md`·`skill_test.go`, `eval/`(새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | `/agent-eval`만 FA(deferred) | Claude Opus medium — 예산 안에서 문장 줄이기와 시나리오 판정 설계, 구현량은 적다 | `go test ./...`, `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval` | 구현 끝(3a9e2d9f8, fd52dc2f2, 99b24dfc8, 9a6d0a739), 리뷰 중. deferred: eval 경로 패턴, W17/W19 self-test, `/agent-eval` |
-| 리뷰 FA | — | 보고만 | FA | Codex `gpt-6.2-astra` high — 신뢰 경계라 다른 계열의 독립 판단 | `/code-review` | 1차 끝: 🔴0 🟡4 ⚪1 |
+| 리뷰 FA | — | 보고만 | FA | Codex `gpt-6.2-astra` high — 신뢰 경계라 다른 계열의 독립 판단 | `/code-review` | 끝: 1차 🔴0 🟡4 ⚪1, 재확인 🟡1 남음(한계로 둠) |
 | 리뷰 FB | — | 보고만 | FB | Codex `gpt-6.2-astra` medium — UI 상태와 접근성, 다른 계열의 독립 판단 | `/code-review` | 대기 |
 | 리뷰 FC | — | 보고만 | FC | Codex `gpt-6.2-astra` medium — 가이드를 읽는 다른 계열 에이전트의 눈으로 문장과 온보딩 줄이기를 판단(계획의 Sonnet에서 바꿈) | `/code-review` | 1차 끝: 🔴0 🟡6 ⚪2 |
 | T7 승격 | T7 | PRODUCT, ARCHITECTURE, BACKLOG, `docs/features/canvas-folders/` | 모든 배치 통합 | 컨덕터 | 문서 대상 검사 | 대기 |
@@ -53,3 +53,5 @@
 - FC 수정 1차 끝(2e6fca595, e0ce69dac). 가이드 21,830 B. 규칙 1을 기본·기존 하위 폴더·에이전트가 만드는 폴더 한 단계로 나눴고, 배치 검사를 강화했다(새 캔버스 정확히 하나, 최종 폴더 목록, 마지막 `work done` 경로, 토큰 CSS 링크). 시나리오가 선택 없이 fake app을 띄우는 `scenario.json` 플래그를 더했다. 리뷰 재확인은 deferred 작업 뒤 한 번에 한다.
 - FA 수정 1차 끝(22693cae9, ae90c06aa). FA 5커밋과 FC 6커밋을 `feat/canvas-folders`에 cherry-pick했다(HEAD d9f8c541b, push). 통합 HEAD에서 `go test ./cli/...` 통과. `eval/lib/work.test.ts`는 FC deferred 작업 전까지 red다.
 - FC deferred 작업(eval 경로 패턴, W17/W19 self-test, verify `--eval`, `/agent-eval`)을 보냈다(`ctx_581eaed89551`). 리뷰 FA에 수정 확인을 보냈다(`ctx_d0be7cbd4a14`). 이때 Codex 주간 남은 양 40%.
+- 리뷰 FA 재확인: 4건 해결, 🟡1 일부 남음 — 캔버스 디렉터리 위에도 중복 구분자가 있는 입력(`.doan//ds/inputs//x.html`)은 아래쪽 표기 검사를 건너뛰고 정리된 경로로 보낸다.
+- 컨덕터 판단 — 위 남은 경우는 고치지 않고 한계로 둔다. 근거: 정리된 경로도 목록 규칙과 저장소 경계 검사를 그대로 지나므로 저장소 밖이나 목록 밖 파일에 닿지 않고, CLI가 이상한 표기를 너그럽게 받는 것뿐이다. T7의 경로 설명은 '캔버스 디렉터리를 정확히 적었을 때 그 아래 표기를 검사한다'로 적는다. FA 리뷰 라운드는 여기서 끝낸다.
