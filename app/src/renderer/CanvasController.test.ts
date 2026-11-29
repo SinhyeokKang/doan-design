@@ -7013,6 +7013,28 @@ describe("hand text drag", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // The board menu waits for no drag: a right press over a Space drag opens nothing and the primary release still ends it.
+  it("a right press during a Space drag over a selection opens no board menu, and the primary-up move still ends the drag", async () => {
+    const h = harness();
+    const menu = { open: vi.fn(), close: vi.fn() };
+    h.controller.boardMenu = menu;
+    try {
+      h.select(1);
+      key(h, "keydown", "Space");
+      pointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+      pointer(h, "pointermove", { clientX: 120, clientY: 100, buttons: 3 });
+      h.viewport.dispatchEvent(new Event("contextmenu", { cancelable: true }));
+      h.receive({ type: "context", seq: 1 });
+      await flush();
+      expect(menu.open).not.toHaveBeenCalled();
+      const panned = translate(h);
+      pointer(h, "pointermove", { clientX: 160, clientY: 100, buttons: 2 });
+      expect(translate(h)).toEqual(panned);
+      expect(h.layer.captured.has(1)).toBe(false);
+      expect(h.state().selection).not.toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
   it("a cancelled or lost pointer releases the canvas's drag with no point", () => {
     for (const end of ["pointercancel", "lostpointercapture"]) {
       const h = harness();
@@ -8632,6 +8654,371 @@ describe("text drag edge pan", () => {
         expect(view(h)).toEqual(before);
         expect(ofType(h, "text-edge")).toEqual([]);
         expect(h.pointer.mock.calls.length).toBe(asked);
+      } finally { h.controller.dispose(); }
+    });
+  });
+});
+
+// The board menu: the controller decides when it opens and where; App renders it (BoardContextMenu).
+describe("board menu", () => {
+  afterEach(() => { endCanvasDrag(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  type H = ReturnType<typeof selectionHarness>;
+  const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+  // The canvas names its document in each layout and in each context request.
+  const harness = () => {
+    const h = selectionHarness();
+    h.layout({ document: "d1" });
+    const menu = { open: vi.fn(), close: vi.fn() };
+    h.controller.boardMenu = menu;
+    return { ...h, menu };
+  };
+  const context = (h: H, seq: number, document = "d1") => h.receive({ type: "context", seq, document });
+  const fire = (target: EventTarget, type: string, init: Record<string, unknown> = {}) => {
+    const event = Object.assign(new Event(type, { cancelable: true, bubbles: true }), { button: 0, buttons: 0, clientX: 0, clientY: 0, metaKey: false, shiftKey: false, altKey: false, ctrlKey: false, ...init });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+
+  describe("from a canvas right-click", () => {
+    it("opens at main's cursor point once the selection the right-click made applies", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        context(h, 1);
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: 400, y: 300 });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("a forged request opens nothing while main puts the cursor outside the canvas area, cannot read it, or answers late", async () => {
+      vi.useFakeTimers();
+      const h = harness();
+      try {
+        h.select(1);
+        for (const at of [{ x: 900, y: 300 }, { x: 400, y: -1 }, { x: 800, y: 300 }, null]) {
+          h.cursor.at = at;
+          context(h, 1);
+          await flush();
+        }
+        h.cursor.at = { x: 400, y: 300 };
+        let answer: (point: { x: number; y: number }) => void = () => {};
+        h.pointer.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+        context(h, 1);
+        vi.advanceTimersByTime(501);
+        answer({ x: 400, y: 300 });
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens nothing for a request at an older seq or without a selection", async () => {
+      const h = harness();
+      try {
+        h.select(2);
+        context(h, 1);
+        h.receive({ type: "clear", seq: 3 });
+        context(h, 3);
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+        // A command the renderer sent after the right-click's selection makes the request stale, even once main answers.
+        h.select(4);
+        context(h, 4);
+        h.controller.selectFrame(0, "intro");
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens nothing for a request racing a command not answered yet, nor for one from a document since replaced at the same address", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        h.controller.selectFrame(0, "intro");
+        context(h, 1);
+        context(h, 2);
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+        h.select(2, { target: { rect: { x: 0, y: 0, width: 10, height: 10 }, tag: "section", frame: { id: "intro" }, frameIndex: 0, path: [] } });
+        // The canvas replaced its own document at the same address: seqs start again and the selection is found again.
+        h.layout({ document: "d2" });
+        const reanchor = posted(h).filter(message => message.type === "select-anchor").at(-1)!;
+        h.select(reanchor.seq as number, { answer: "select-anchor" });
+        context(h, reanchor.seq as number, "d1");
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+        context(h, reanchor.seq as number, "d2");
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("gives up when focus moves elsewhere while main reads the cursor, but not for the right-click's own move to the canvas area", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        await flush();
+        const held = () => { let answer!: (point: { x: number; y: number }) => void; h.pointer.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; })); return (point: { x: number; y: number }) => answer(point); };
+        let answer = held();
+        context(h, 1);
+        h.doc.activeElement = { name: "composer" };
+        answer({ x: 400, y: 300 });
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+        answer = held();
+        context(h, 1);
+        h.doc.activeElement = h.viewport;
+        answer({ x: 400, y: 300 });
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
+
+    it.each<[string, (h: H) => void]>([
+      ["a pick", h => { h.controller.pick(); }],
+      ["Capture area", h => { h.controller.startCapture(); }],
+      ["a reload finding the selection again", h => { h.controller.command("reload"); }],
+      ["a modal or a page over the canvas", h => { h.controller.setCanvasPage(false); }],
+    ])("opens nothing during %s", async (_name, act) => {
+      const h = harness();
+      try {
+        h.select(1);
+        act(h);
+        context(h, 1);
+        await flush();
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("closes", () => {
+    it("when a reload loses the selection or another canvas opens, and only while it is open", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        h.receive({ type: "clear", seq: 2 });
+        expect(h.menu.close).not.toHaveBeenCalled();
+        h.select(3);
+        context(h, 3);
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledOnce();
+        h.controller.command("reload");
+        h.layout({ document: "d2" });
+        expect(h.menu.close).not.toHaveBeenCalled();
+        h.select(1, { target: null, answer: "select-anchor" });
+        expect(h.state().notice).toBe(SELECTION_LOST);
+        expect(h.menu.close).toHaveBeenCalledOnce();
+        h.select(2);
+        context(h, 2, "d2");
+        await flush();
+        h.controller.openCanvas("/repo", h.other);
+        expect(h.menu.close).toHaveBeenCalledTimes(2);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("not again once App says it closed", async () => {
+      const h = harness();
+      try {
+        h.select(1);
+        context(h, 1);
+        await flush();
+        h.controller.boardMenuClosed();
+        h.receive({ type: "clear", seq: 2 });
+        expect(h.menu.close).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("from a frame label", () => {
+    const FRAMES = [{ id: "plans", title: "Plans", prototype: "390x844", x: 0, y: 100, width: 200, height: 120 }, { id: "notes", x: 250, y: 100, width: 200, height: 120 }];
+    const labelled = () => { const h = harness(); h.layout({ document: "d1", frames: FRAMES }); return h; };
+    const hit = (h: H, at: number) => h.marks.find(mark => mark.className === "frame-labels")!.children[at]! as unknown as EventTarget;
+    const picks = (h: H) => posted(h).filter(message => message.type === "pick-frame");
+    const frameAnswer = (h: H, index: number) => { const pick = picks(h).at(-1)!; h.receive({ type: "select", seq: pick.seq, target: { rect: { x: 0, y: 100, width: 200, height: 120 }, tag: "section", frame: { id: FRAMES[index]!.id }, frameIndex: index, path: [] } }); };
+
+    it("a right-click or Ctrl-click selects the frame, then opens its menu at the pointer without asking main", async () => {
+      const h = labelled();
+      try {
+        // The event is the app document's own, so main's cursor reading plays no part.
+        h.cursor.at = null;
+        const event = fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        expect(event.defaultPrevented).toBe(true);
+        expect(picks(h)).toEqual([expect.objectContaining({ index: 1, id: "notes" })]);
+        expect(h.menu.open).not.toHaveBeenCalled();
+        frameAnswer(h, 1);
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: 300, y: 170 });
+        h.controller.boardMenuClosed();
+        // Already selected: it opens at once. Ctrl-click arrives as the same event, with the primary button.
+        fire(hit(h, 1), "contextmenu", { button: 0, ctrlKey: true, clientX: 310, clientY: 172 });
+        expect(picks(h)).toHaveLength(1);
+        expect(h.menu.open).toHaveBeenLastCalledWith({ x: 310, y: 172 });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("an already selected label still closes the open lists first, so the menu opens over a closed popover", () => {
+      const h = labelled();
+      try {
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        frameAnswer(h, 1);
+        h.controller.boardMenuClosed();
+        let popover = true;
+        h.controller.overlayOpen = () => popover;
+        h.controller.canvasPress(() => { popover = false; });
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 310, clientY: 172 });
+        expect(h.menu.open).toHaveBeenLastCalledWith({ x: 310, y: 172 });
+        expect(h.menu.open).toHaveBeenCalledTimes(2);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens only for the reply that selects that label's frame in that document", () => {
+      const h = labelled();
+      try {
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        const pick = picks(h).at(-1)!;
+        // A click's selection can take the same seq as the command before its reply arrives.
+        h.select(pick.seq as number);
+        frameAnswer(h, 1);
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    it.each<[string, (h: H) => void]>([
+      ["a press elsewhere in the app", h => { h.host.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0 })); }],
+      ["a key", h => { h.host.dispatchEvent(Object.assign(new Event("keydown"), { key: "a", code: "KeyA" })); }],
+      ["focus moving", h => { h.host.dispatchEvent(new Event("focus")); }],
+      ["a second passing", () => { vi.advanceTimersByTime(1001); }],
+    ])("a late reply after %s opens nothing and takes no focus", (_name, act) => {
+      vi.useFakeTimers();
+      const h = labelled();
+      try {
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        act(h);
+        frameAnswer(h, 1);
+        expect(h.state().selection?.frame?.id).toBe("notes");
+        expect(h.menu.open).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    // The label's frame left the canvas before the command arrived: the canvas ends the command with the selection kept.
+    it("a frame gone before its command arrives opens no menu for it, and the kept selection's next right-click opens", async () => {
+      const h = labelled();
+      try {
+        h.select(1);
+        await flush();
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        const pick = picks(h).at(-1)!;
+        h.select(pick.seq as number, { answer: "kept" });
+        expect(h.menu.open).not.toHaveBeenCalled();
+        expect(h.state().selection?.element?.doanId).toBe("cta");
+        context(h, pick.seq as number);
+        await flush();
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: 400, y: 300 });
+      } finally { h.controller.dispose(); }
+    });
+
+    it("changes nothing while a reload finds the selection again", () => {
+      const h = labelled();
+      try {
+        h.select(1);
+        h.controller.command("reload");
+        h.layout({ document: "d2", frames: FRAMES });
+        fire(hit(h, 1), "contextmenu", { button: 2, clientX: 300, clientY: 170 });
+        expect(picks(h)).toEqual([]);
+        expect(h.menu.open).not.toHaveBeenCalled();
+        expect(h.state().selection?.element?.doanId).toBe("cta");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens nothing during a pick or a label drag; a left click on the label still selects", async () => {
+      const h = labelled();
+      try {
+        h.controller.pick();
+        fire(hit(h, 0), "contextmenu", { button: 2 });
+        h.controller.cancelPick();
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), types: [] } });
+        fire(hit(h, 0), "contextmenu", { button: 2, buttons: 3 });
+        expect(picks(h)).toEqual([]);
+        expect(h.menu.open).not.toHaveBeenCalled();
+        endCanvasDrag();
+        fire(hit(h, 0), "dragend");
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        fire(hit(h, 0), "click", { clientX: 10, clientY: 10 });
+        expect(picks(h)).toEqual([expect.objectContaining({ index: 0, id: "plans" })]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("from the keyboard", () => {
+    // The selected rect's screen box: the board's view puts board (x, y) at view.x + x * scale.
+    const screenBox = (h: H) => { const v = h.controller.currentView(); return { left: v.x + 10 * v.scale, bottom: v.y + 38 * v.scale }; };
+
+    it("a contextmenu event on the focused canvas area opens the selection's menu below it; with nothing selected, nothing", () => {
+      const h = harness();
+      try {
+        h.select(1);
+        // Not focused: a contextmenu event that is no right-click's opens nothing.
+        expect(fire(h.viewport, "contextmenu").defaultPrevented).toBe(false);
+        expect(h.menu.open).not.toHaveBeenCalled();
+        h.doc.activeElement = h.viewport;
+        const event = fire(h.viewport, "contextmenu");
+        expect(event.defaultPrevented).toBe(true);
+        const box = screenBox(h);
+        expect(h.menu.open).toHaveBeenCalledExactlyOnceWith({ x: box.left, y: box.bottom + 4 });
+        h.controller.boardMenuClosed();
+        h.receive({ type: "clear", seq: 2 });
+        expect(fire(h.viewport, "contextmenu").defaultPrevented).toBe(false);
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("Shift+F10 with focus on the canvas area does the same, and nothing with focus elsewhere", () => {
+      const h = harness();
+      try {
+        h.select(1);
+        h.doc.activeElement = {};
+        h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "F10", code: "F10", shiftKey: true }));
+        expect(h.menu.open).not.toHaveBeenCalled();
+        h.doc.activeElement = h.viewport;
+        const key = Object.assign(new Event("keydown", { cancelable: true }), { key: "F10", code: "F10", shiftKey: true });
+        h.host.dispatchEvent(key);
+        expect(key.defaultPrevented).toBe(true);
+        expect(h.menu.open).toHaveBeenCalledOnce();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("opens at the area's edge for a selection that reaches past its bottom or right", () => {
+      const h = harness();
+      try {
+        h.doc.activeElement = h.viewport;
+        const shiftF10 = () => h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "F10", code: "F10", shiftKey: true }));
+        const v = h.controller.currentView();
+        h.select(1, { target: { ...h.target, rect: { x: 10, y: 5000, width: 60, height: 18 } } });
+        shiftF10();
+        expect(h.menu.open).toHaveBeenLastCalledWith({ x: v.x + 10 * v.scale, y: 600 });
+        h.controller.boardMenuClosed();
+        h.select(2, { target: { ...h.target, rect: { x: 5000, y: 20, width: 60, height: 18 } } });
+        shiftF10();
+        expect(h.menu.open).toHaveBeenLastCalledWith({ x: 800, y: v.y + 38 * v.scale + 4 });
+        expect(h.menu.open).toHaveBeenCalledTimes(2);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("a right-click on the board margin clears the selection as a click there does and opens nothing", () => {
+      const h = harness();
+      try {
+        h.select(1);
+        h.doc.activeElement = h.viewport;
+        // The window hears the press first; a right press elsewhere in the app leaves the area's next event the keyboard's.
+        const press = (target: unknown) => { const event = Object.assign(new Event("pointerdown"), { button: 2, ctrlKey: false }); Object.defineProperty(event, "target", { value: target }); h.host.dispatchEvent(event); };
+        press({});
+        fire(h.viewport, "contextmenu");
+        expect(h.menu.open).toHaveBeenCalledOnce();
+        h.controller.boardMenuClosed();
+        press(h.viewport);
+        fire(h.viewport, "contextmenu", { button: 2 });
+        expect(h.state().selection).toBeNull();
+        expect(h.menu.open).toHaveBeenCalledOnce();
       } finally { h.controller.dispose(); }
     });
   });

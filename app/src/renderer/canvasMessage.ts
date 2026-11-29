@@ -110,6 +110,8 @@ export interface SelectTarget {
   element?: SelectionElement;
   path: PathItem[];
   interactive?: "link" | "control";
+  // The element menu's name for it (own text nodes only), for the board menu's export toasts.
+  name?: string;
 }
 
 export interface SelectMessage extends SelectionMessageBase {
@@ -120,12 +122,13 @@ export interface SelectMessage extends SelectionMessageBase {
   answer?: SelectionAnswer;
 }
 
-// select-parent is answered by the frame around the selection or, past the outermost one, a clear.
-export type SelectionAnswer = "select-anchor" | "select-parent";
+// select-parent is answered by the frame around the selection or, past the outermost one, a clear. kept: a command
+// that found nothing to change (a pick-frame whose frame went) ends with the selection as it was.
+export type SelectionAnswer = "select-anchor" | "select-parent" | "kept";
 
 export interface ClearMessage extends SelectionMessageBase {
   type: "clear";
-  answer?: "select-parent";
+  answer?: "select-parent" | "kept";
 }
 
 // Only from a canvas that has focus after an ⌥-click.
@@ -185,8 +188,12 @@ export interface ElementTreeMessage { type: "element-tree"; href: string; docume
 export interface PressMessage { type: "press" }
 // At most once a second.
 export interface ActivityMessage { type: "activity" }
+// A right-click's request to open the board menu for the selection at `seq` in `document`. It names no item and no point:
+// the app takes both from its own state and the OS cursor, so a forged one opens the menu only with the cursor over the
+// canvas.
+export interface ContextMessage { type: "context"; href: string; document: string; seq: number; viewport: number }
 
-export type CanvasMessage = LayoutMessage | WheelMessage | SelectionMessage | AnchorsMessage | PickedMessage | PickStartedMessage | PressMessage | ActivityMessage | TextRangeMessage | TextHitMessage | ElementTreeMessage;
+export type CanvasMessage = LayoutMessage | WheelMessage | SelectionMessage | AnchorsMessage | PickedMessage | PickStartedMessage | PressMessage | ActivityMessage | ContextMessage | TextRangeMessage | TextHitMessage | ElementTreeMessage;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -243,6 +250,11 @@ export function parseCanvasMessage(data: unknown): CanvasMessage | null {
   if (data.type === "wheel") return parseWheel(data);
   if (data.type === "press") return { type: "press" };
   if (data.type === "activity") return { type: "activity" };
+  if (data.type === "context") {
+    const { href, document, seq, viewport } = data;
+    if (!within(href, MAX_HREF) || !within(document, MAX_STRING) || !document || !seqValue(seq) || !nonNegative(viewport)) return null;
+    return { type: "context", href, document, seq, viewport };
+  }
   if (data.type === "text-range") return parseTextRange(data);
   if (data.type === "text-hit") {
     const { document, probe, hit } = data;
@@ -259,7 +271,7 @@ function parseSelectionMessage(data: Record<string, unknown>): SelectionMessage 
   if (!within(href, MAX_HREF) || !seqValue(seq) || !nonNegative(viewport)) return null;
   const base = { href, seq, viewport };
   switch (type) {
-    case "clear": return data.answer === "select-parent" ? { type, ...base, answer: data.answer } : { type, ...base };
+    case "clear": return data.answer === "select-parent" || data.answer === "kept" ? { type, ...base, answer: data.answer } : { type, ...base };
     case "key":
       if (data.key === "Escape") return { type, ...base, key: "Escape" };
       if (data.key === "V" || data.key === "H" || data.key === "Shift2" || data.key === "ShiftSpace") return { type, ...base, key: data.key };
@@ -277,7 +289,7 @@ function parseSelectionMessage(data: Record<string, unknown>): SelectionMessage 
       return rect === null ? null : { type, ...base, rect, ...named };
     }
     case "select": {
-      const answer: SelectMessage["answer"] = data.answer === "select-anchor" || data.answer === "select-parent" ? data.answer : undefined;
+      const answer: SelectMessage["answer"] = data.answer === "select-anchor" || data.answer === "select-parent" || data.answer === "kept" ? data.answer : undefined;
       if (answer === undefined && data.answer !== undefined) return null;
       const marked = answer === undefined ? base : { ...base, answer };
       if (data.target === null) return { type, ...marked, target: null };
@@ -376,7 +388,7 @@ function parsePicked(data: Record<string, unknown>): PickedMessage | null {
 function parseTarget(raw: unknown): SelectTarget | null {
   if (!isRecord(raw)) return null;
   const rect = parseRect(raw.rect);
-  const { tag, frame, frameIndex, element, path, interactive } = raw;
+  const { tag, frame, frameIndex, element, path, interactive, name } = raw;
   if (rect === null || !within(tag, MAX_STRING) || !Array.isArray(path) || path.length > MAX_PATH) return null;
   const target: SelectTarget = { rect, tag, path: [] };
   for (const step of path) {
@@ -413,6 +425,10 @@ function parseTarget(raw: unknown): SelectTarget | null {
   if (interactive !== undefined) {
     if (interactive !== "link" && interactive !== "control") return null;
     target.interactive = interactive;
+  }
+  if (name !== undefined) {
+    if (!within(name, MAX_STRING)) return null;
+    target.name = name;
   }
   return target;
 }

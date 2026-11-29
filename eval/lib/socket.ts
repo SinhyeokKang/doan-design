@@ -75,7 +75,7 @@ const ajvFromApp = createRequire(join(import.meta.dirname, "../../app/package.js
 // which do not change what validates.
 const ajv = new ajvFromApp.default({ logger: false });
 // Add every file before the first getSchema: v3's frame $refs v4's frameId by its absolute $id.
-for (const version of ["v2", "v3", "v4", "v5", "v6", "v8", "v9"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
+for (const version of ["v2", "v3", "v4", "v5", "v6", "v8", "v9", "v10"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
 const V2 = "https://doan.design/schema/app-socket.v2.schema.json";
 const requestSchema = ajv.getSchema(`${V2}#/$defs/request`);
 const responseSchema = ajv.getSchema(`${V2}#/$defs/response`);
@@ -417,13 +417,76 @@ function sortFolderShown(cli: string, root: string, runtime: string, path: strin
   return SORT_GROUPS.includes(path) || canvases.some(entry => isObj(entry) && typeof entry.path === "string" && entry.path.startsWith(`${path}/`));
 }
 
+const V10 = "https://doan.design/schema/app-socket.v10.schema.json";
+const validRenderRequest = ajv.getSchema(`${V10}#/$defs/request`);
+const validRenderResponse = ajv.getSchema(`${V10}#/$defs/response`);
+
+// ls lists frames but not element ids. Ask export itself: with no usable runtime its file-side check is the last
+// step it can complete. It cannot contact the fake recursively or write an image.
+function renderTargetFound(cli: string, root: string, path: string, kind: "element" | "frame", id: string): boolean {
+  const args = ["export", path, `--${kind}`, id, "--webp", "-o", "/dev/null", "--repo", root, "--json"];
+  const result = spawnSync(cli, args, { env: { ...process.env, DOAN_RUNTIME: "/dev/null" }, encoding: "utf8", timeout: 30_000 });
+  let reply: unknown;
+  try { reply = JSON.parse(result.stdout); } catch { /* diagnostics below */ }
+  const code = isObj(reply) && isObj(reply.error) ? reply.error.code : undefined;
+  if (code === "app_not_running") return true;
+  if (code === `${kind}_not_found`) return false;
+  throw new Error(`the eval fake app cannot check the render target: ${String(code)} (exit ${result.status}): ${result.error?.message ?? ""} ${result.stderr}`);
+}
+
+function renderApp(o: FakeAppOptions, token: string, runtime: string) {
+  const jobs = new Map<string, { found: boolean; state: "new" | "pending" | "done"; expires: number }>();
+  const image = readFileSync(o.renderImage ?? join(import.meta.dirname, "fixtures/render.webp"));
+  const fail = (code: string, message: string) => ({ v: 10, ok: false, error: { code, message } });
+  return (request: Obj) => {
+    if (!validRenderRequest(request)) return fail("bad_request", "The request is not an app-socket v10 request.");
+    if (request.token !== token && request.token !== o.conversationToken) return fail("bad_token", "The token does not match this app.");
+    for (const [id, job] of jobs) if (job.expires <= Date.now()) jobs.delete(id);
+    if (request.op === "start") {
+      if (request.root !== o.root) return fail("project_not_open", "The project is not open in Doan.");
+      // The fake has an open window and no dialogs; only an unfinished render can keep it busy.
+      if ([...jobs.values()].some(job => job.state !== "done")) return fail("busy", "Another render is running.");
+      if (!o.cli) throw new Error("the eval fake app needs cli to answer a render");
+      const path = request.path as string;
+      if (!listedCanvases(o.cli, o.root, runtime).some(item => isObj(item) && item.path === path))
+        return fail("canvas_not_found", "The canvas is not in this project's list.");
+      const kind = typeof request.frame === "string" ? "frame" : "element";
+      const found = renderTargetFound(o.cli, o.root, path, kind, request[kind] as string);
+      const requestId = randomBytes(16).toString("hex");
+      jobs.set(requestId, { found, state: "new", expires: Date.now() + 60_000 });
+      return { v: 10, ok: true, requestId };
+    }
+    const id = request.requestId as string;
+    const job = jobs.get(id);
+    if (!job) return fail("result_expired", "The render result is no longer available.");
+    if (request.op === "status") {
+      if (job.state === "new") {
+        job.state = "pending";
+        return { v: 10, ok: true, state: "pending" };
+      }
+      if (!job.found) {
+        jobs.delete(id);
+        return fail("target_not_found", "The render target was not found exactly once.");
+      }
+      if (job.state === "pending") job.expires = Date.now() + 60_000;
+      job.state = "done";
+      return { v: 10, ok: true, state: "done", bytes: image.length };
+    }
+    const offset = request.offset as number;
+    if (job.state !== "done" || offset >= image.length) return fail("bad_request", "The requested bytes are unavailable.");
+    const chunk = image.subarray(offset, offset + 46_080);
+    if (offset + chunk.length === image.length) jobs.delete(id);
+    return { v: 10, ok: true, offset, data: chunk.toString("base64") };
+  };
+}
+
 export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: string; openLog: string; handoffLog: string; prototypeLog: string; sortLog: string; errorLog: string; close(): Promise<void> }
 // Without workOthers the fake is an older app with no `others`; without handoff, one that does not know v5 or v8.
 // handoff.key is DOAN_HANDOFF; canvas null is a project conversation, which never meets same_canvas. received.chain
 // is the conversation ids of the message-started turn this conversation runs (one to five): its step is the chain's
 // length, and a turn without it is at step 0.
 // cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame and a v9 request need it.
-interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null; handoff?: { key: string; canvas: string | null; received?: { chain: string[] } } | null }
+interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; conversationToken?: string; renderImage?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null; handoff?: { key: string; canvas: string | null; received?: { chain: string[] } } | null }
 
 // The manifest initializeRepo keeps beside the runtime file.
 export const APP_WRITES = "app-writes.json";
@@ -435,6 +498,7 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
   const token = randomBytes(32).toString("hex");
   const socketPath = join(o.dir, "app.sock");
   const runtimePath = join(o.dir, "runtime.json");
+  const render = renderApp(o, token, runtimePath);
   const onboardingLog = join(o.dir, "onboarding.jsonl");
   const workLog = join(o.dir, "work.jsonl");
   const openLog = join(o.dir, "open.jsonl");
@@ -519,6 +583,11 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       if (!validPrototypeResponse(response)) throw new Error(`the eval fake app built an invalid v6 reply: ${JSON.stringify(response)}`);
       const { token: _token, ...request } = parsed;
       appendFileSync(prototypeLog, JSON.stringify({ request, response, at: new Date().toISOString(), hashes }) + "\n", { mode: 0o600 });
+      return response;
+    }
+    if (isObj(parsed) && parsed.v === 10) {
+      const response = render(parsed);
+      if (!validRenderResponse(response)) throw new Error("the eval fake app built an invalid v10 reply");
       return response;
     }
     if (isObj(parsed) && parsed.v === 9) {

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MAX_COPY_TEXT, MAX_FRAMES, MAX_GOTOS, MAX_HTML, MAX_SELECTOR, MAX_STRING, MAX_TEXT, MAX_TEXT_RECTS, MAX_TREE_NODES, MAX_VALUE, parseCanvasMessage, type ElementTreeMessage } from "../renderer/canvasMessage";
 import { MAX_PROTOTYPE_MARK } from "./prototype/mark";
 import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
-import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, documentHeight, elementSelector, elementTree, escapeTarget, frameBottom, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
+import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, contextStep, documentHeight, elementSelector, elementTree, escapeTarget, frameBottom, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
 
 describe("nextHeight", () => {
   test("sends the first measurement as is", () => {
@@ -525,6 +525,7 @@ interface FakeNode {
   outerHTML: string;
   isContentEditable: boolean;
   blurred: number;
+  childNodes: { nodeType: number; data?: string }[];
   readonly previousElementSibling: FakeNode | null;
   getAttribute(name: string): string | null;
   hasAttribute(name: string): boolean;
@@ -550,6 +551,8 @@ function node(localName: string, attrs: Record<string, string> = {}, children: F
     outerHTML: `<${localName}>`,
     isContentEditable: false,
     blurred: 0,
+    // Text nodes are a separate stand-in (FakeText); an element of these tests has none of its own unless a test adds them.
+    childNodes: [],
     get previousElementSibling() {
       const siblings = self.parentElement?.children ?? [];
       return siblings[siblings.indexOf(self) - 1] ?? null;
@@ -1079,6 +1082,8 @@ describe("canvasScript selection input", () => {
           frame: { id: "hero", title: "Hero", implements: "app/src/renderer/App.tsx" },
           frameIndex: 1,
           element: { selector: '[data-doan-id="cta"] > span:nth-of-type(1)', html: "<span>Sign in</span>", text: "Sign in" },
+          // The fake span's text is not a child text node, so its own-text name is its tag.
+          name: "span",
           path: [
             { label: "hero", selector: '[data-doan-frame="hero"]' },
             { label: "form", selector: '[data-doan-frame="hero"] > form:nth-of-type(1)' },
@@ -1813,11 +1818,22 @@ describe("canvasScript messages from the renderer", () => {
     canvas.fromParent({ type: "pick-frame", seq: 1, index: 1, id: "intro" });
     canvas.fromParent({ type: "pick-frame", seq: 2, index: 7, id: "hero" });
     expect(ofType(canvas, "select")).toEqual([]);
+    // Each command still ends: nothing was selected, and nothing is.
+    expect(ofType(canvas, "clear")).toEqual([{ type: "clear", href: HREF, seq: 1, viewport: 150, answer: "kept" }, { type: "clear", href: HREF, seq: 2, viewport: 150, answer: "kept" }]);
     canvas.fireWindow("pointermove", input({ target: hero }));
     canvas.runFrame();
     expect(ofType(canvas, "hover")[0]).toMatchObject({ seq: 0 });
     canvas.fromParent({ type: "pick-frame", seq: 3, index: 1, id: "hero" });
     expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 3, target: { frame: { id: "hero" }, frameIndex: 1 } });
+  });
+
+  // A frame gone before the command arrived: the command ends with the selection kept, so the renderer's seq for it is
+  // answered and later requests at it are not stale.
+  test("pick-frame for a frame no longer there answers with the selection kept", () => {
+    const { canvas, span } = heroCanvas();
+    click(canvas, span, { metaKey: true });
+    canvas.fromParent({ type: "pick-frame", seq: 5, index: 0, id: "gone" });
+    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 5, answer: "kept", target: { tag: "span", frame: { id: "hero" } } });
   });
 
   test("clear from the renderer drops the selection from later layouts", () => {
@@ -2634,6 +2650,161 @@ describe("canvasScript nested iframe in a frame", () => {
   });
 });
 
+// The board menu's target: inside the selection keeps it, anywhere else selects as a left click would.
+describe("contextStep", () => {
+  type N = { name: string; parentElement: N | null };
+  const at = (name: string, parentElement: N | null = null): N => ({ name, parentElement });
+  const frame = at("frame");
+  const button = at("button", frame);
+  const label = at("label", button);
+  const other = at("other", frame);
+  test.each<[string, N | null, N, boolean, ReturnType<typeof contextStep>]>([
+    ["the selected node itself keeps the selection", button, button, false, { keep: true }],
+    ["a node inside the selection keeps it", button, label, false, { keep: true }],
+    ["⌘ inside the selection still keeps it", button, label, true, { keep: true }],
+    ["a sibling outside the selection selects as a click", button, other, false, { keep: false, direct: false }],
+    ["the frame around the selection is outside it", button, frame, false, { keep: false, direct: false }],
+    ["⌘ outside the selection selects as a ⌘-click", button, other, true, { keep: false, direct: true }],
+    ["nothing selected selects as a click", null, label, false, { keep: false, direct: false }],
+  ])("%s", (_name, selected, target, direct, expected) => {
+    expect(contextStep(selected, target, direct)).toEqual(expected);
+  });
+});
+
+describe("canvasScript context menu", () => {
+  // A pointer's menu follows its own right (or Ctrl) press; a keyboard's has none before it.
+  const context = (canvas: ReturnType<typeof fakeCanvas>, target: unknown, fields: Partial<FakeEvent> = {}, pressed = true) => {
+    if (pressed) canvas.fireWindow("pointerdown", input({ target, button: 2, type: "pointerdown", ...fields }));
+    const event = input({ target, button: 2, ...fields });
+    canvas.fireWindow("contextmenu", event);
+    return event;
+  };
+  const documentOf = (canvas: ReturnType<typeof fakeCanvas>) => { canvas.fromParent({ type: "measure" }); return (ofType(canvas, "layout").at(-1) as { document: string }).document; };
+  const contexts = (canvas: ReturnType<typeof fakeCanvas>) => ofType(canvas, "context");
+  const lastSeq = (canvas: ReturnType<typeof fakeCanvas>) => messages(canvas).filter(m => m.type === "select" || m.type === "clear").at(-1)?.seq;
+
+  test("inside the selection it keeps the selection and asks for the menu at the selection's seq", () => {
+    const { canvas, button } = nestedCanvas();
+    click(canvas, button); click(canvas, button); click(canvas, button);
+    expect(lastSelection(canvas)).toBe("b>button");
+    const selects = ofType(canvas, "select").length;
+    const event = context(canvas, button);
+    expect([event.prevented, event.stopped]).toEqual([true, true]);
+    expect(ofType(canvas, "select")).toHaveLength(selects);
+    expect(contexts(canvas)).toEqual([{ type: "context", href: HREF, document: documentOf(canvas), seq: lastSeq(canvas), viewport: 150 }]);
+  });
+
+  test("outside the selection it selects by the left-click rule first, frame first, then asks at the new seq", () => {
+    const { canvas, button, p } = nestedCanvas();
+    click(canvas, button); click(canvas, button); click(canvas, button);
+    context(canvas, p);
+    expect(lastSelection(canvas)).toBe("c");
+    const last = messages(canvas).at(-1);
+    expect(last).toMatchObject({ type: "context", seq: lastSeq(canvas) });
+    // With nothing selected, a right-click in a nested frame selects the outermost frame, as a click does.
+    const fresh = nestedCanvas();
+    context(fresh.canvas, fresh.button);
+    expect(lastSelection(fresh.canvas)).toBe("a");
+    expect(contexts(fresh.canvas)).toHaveLength(1);
+  });
+
+  test("⌘ selects the node under it, as a ⌘-click does", () => {
+    const { canvas, button } = nestedCanvas();
+    context(canvas, button, { metaKey: true });
+    expect(lastSelection(canvas)).toBe("b>button");
+    expect(contexts(canvas)).toHaveLength(1);
+  });
+
+  test("empty space clears the selection as a click does and asks for no menu", () => {
+    const { canvas, button } = nestedCanvas();
+    click(canvas, button);
+    const event = context(canvas, canvas.body);
+    expect(event.prevented).toBe(true);
+    expect(lastSelection(canvas)).toBe("clear");
+    expect(contexts(canvas)).toEqual([]);
+  });
+
+  test("while picking it neither selects nor asks; untrusted or ⌥ input is left to the canvas", () => {
+    const { canvas, button } = nestedCanvas();
+    canvas.fromParent({ type: "measure" });
+    const document = (ofType(canvas, "layout").at(-1) as { document: string }).document;
+    canvas.fromParent({ type: "pick-start", seq: 1, document });
+    expect(context(canvas, button).prevented).toBe(true);
+    canvas.fromParent({ type: "pick-cancel", seq: 2, document });
+    const forged = context(canvas, button, { isTrusted: false });
+    const option = context(canvas, button, { altKey: true });
+    expect([forged.prevented, option.prevented, option.stopped]).toEqual([false, false, false]);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+  });
+
+  // A reload's anchor not found yet: a right-click must not take its place.
+  test("while a reload's selection is still being found it neither selects nor asks", () => {
+    const { canvas, button, p } = nestedCanvas();
+    canvas.fromParent({ type: "select-anchor", seq: 1, doanId: "not-drawn-yet" });
+    const event = context(canvas, p);
+    expect(event.prevented).toBe(true);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+    // Once the anchor is answered, a right-click works again.
+    canvas.fromParent({ type: "select-anchor", seq: 2, doanId: "ok" });
+    context(canvas, button);
+    expect(contexts(canvas)).toHaveLength(1);
+  });
+
+  // A keyboard's menu key in a canvas field focused by an ⌥-click is the canvas's own, not a pointer at a target.
+  test("a contextmenu with no right or Ctrl press before it selects nothing and asks for no menu", () => {
+    const { canvas, button } = nestedCanvas();
+    const event = context(canvas, button, { button: 0 }, false);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+    expect(event.prevented).toBe(false);
+    // A primary press in between is not a right press either.
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown" }));
+    context(canvas, button, {}, false);
+    expect(contexts(canvas)).toEqual([]);
+    // Ctrl-click is a pointer's.
+    context(canvas, button, { button: 0, ctrlKey: true });
+    expect(contexts(canvas)).toHaveLength(1);
+  });
+
+  test("a right press cancelled, or focus leaving, leaves the next keyboard contextmenu the keyboard's", () => {
+    const { canvas, button } = nestedCanvas();
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("pointercancel", input({ target: button, type: "pointercancel", button: 2 }));
+    context(canvas, button, {}, false);
+    canvas.fireWindow("pointerdown", input({ target: button, type: "pointerdown", button: 2 }));
+    canvas.fireWindow("blur", {});
+    canvas.advance(0);
+    context(canvas, button, {}, false);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+  });
+
+  test("a right press while the primary button is held selects nothing and asks for no menu", () => {
+    const { canvas, button } = nestedCanvas();
+    const event = context(canvas, button, { buttons: 3 });
+    expect(event.prevented).toBe(true);
+    expect(lastSelection(canvas)).toBeUndefined();
+    expect(contexts(canvas)).toEqual([]);
+  });
+});
+
+// The selection's name as the element menu gives it, own text nodes only: the board menu's export toasts use it.
+describe("canvasScript selection name", () => {
+  test("a frame by its title, an element by its data-doan-id, else its tag and its own text, not a child's", () => {
+    const pay = Object.assign(node("button", {}, [], { rect: { left: 30, top: 30, width: 40, height: 20 } }), { childNodes: [{ nodeType: 3, data: " Pay " }] });
+    const wrapper = node("div", {}, [pay], { rect: { left: 20, top: 20, width: 80, height: 40 } });
+    const named = node("p", { "data-doan-id": "note" }, [], { rect: { left: 20, top: 80, width: 80, height: 20 } });
+    const frame = node("section", { "data-doan-frame": "cart", "data-doan-title": "Cart" }, [wrapper, named], { rect: { left: 10, top: 10, width: 200, height: 200 } });
+    const canvas = fakeCanvas({ readyState: "complete", body: node("body", {}, [frame]) });
+    const names: unknown[] = [];
+    for (const target of [frame, wrapper, pay, named]) { click(canvas, target, { metaKey: true }); names.push((ofType(canvas, "select").at(-1)?.target as { name?: string }).name); }
+    expect(names).toEqual(["Cart", "div", "button “Pay”", "note"]);
+  });
+});
+
 describe("canvasScript hover across a pick", () => {
   test("starting and ending a pick recomputes the hover with the pointer resting", () => {
     const { canvas, button } = nestedCanvas();
@@ -3144,6 +3315,37 @@ describe("canvasScript text drag", () => {
     move(t, 20, 5, { buttons: 2 });
     t.canvas.runFrame();
     expect(t.ranges()).toHaveLength(before);
+  });
+
+  // ⌥ passes through only outside a drag: one pressed late during a Select drag is still the drag's.
+  test("an ⌥ right press during a drag is held from the canvas too, and the drag still ends at the primary-up move", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 2, buttons: 3, altKey: true, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect([menu.prevented, menu.stopped]).toEqual([true, true]);
+    expect(ofType(t.canvas, "context")).toEqual([]);
+    move(t, 110, 5, { buttons: 2, altKey: true });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.captured.size).toBe(0);
+  });
+
+  // The board menu waits for no drag: a right press mid-drag opens nothing and the primary release still ends it.
+  test("a right press during a drag selects nothing, asks for no menu, and the drag still ends at the primary-up move", () => {
+    const t = textCanvas();
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    const menu = input({ target: t.one, button: 2, buttons: 3, ...at(110, 5) });
+    t.canvas.fireWindow("contextmenu", menu);
+    expect(menu.prevented).toBe(true);
+    expect(ofType(t.canvas, "context")).toEqual([]);
+    expect(ofType(t.canvas, "select")).toEqual([]);
+    move(t, 110, 5, { buttons: 2 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
+    expect(t.captured.size).toBe(0);
   });
 
   test("the click ending a drag during which a pick started picks nothing; the next click picks", () => {

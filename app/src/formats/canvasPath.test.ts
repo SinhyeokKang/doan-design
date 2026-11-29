@@ -58,11 +58,12 @@ describe("canvasDir", () => {
 });
 
 // The socket schemas' path pattern is this listing rule, at any depth; the CLI's canvas_path_test.go reads the same fixtures.
-// v5 and v8 take only .doan/canvases/.
+// v5 and v8 take only .doan/canvases/; v10's path is on its start request.
 const schemaDir = join(__dirname, "../../../schema");
-for (const v of [3, 4, 5, 6, 8]) test(`canvasKind agrees with app-socket v${v}'s path pattern and path fixtures`, () => {
-  const schema = JSON.parse(readFileSync(join(schemaDir, `app-socket.v${v}.schema.json`), "utf8")) as { $defs: { request: { properties: { path: { pattern: string } } } } };
-  const pattern = new RegExp(schema.$defs.request.properties.path.pattern);
+type PathRequest = { properties: { path: { pattern: string } } };
+for (const v of [3, 4, 5, 6, 8, 10]) test(`canvasKind agrees with app-socket v${v}'s path pattern and path fixtures`, () => {
+  const schema = JSON.parse(readFileSync(join(schemaDir, `app-socket.v${v}.schema.json`), "utf8")) as { $defs: { request: PathRequest } | { startRequest: PathRequest } };
+  const pattern = new RegExp(("startRequest" in schema.$defs ? schema.$defs.startRequest : schema.$defs.request).properties.path.pattern);
   const kinds: readonly string[] = v === 5 || v === 8 ? ["canvases"] : ["canvases", "ds"];
   const fixtures = join(schemaDir, "fixtures", `app-socket-v${v}`, "request");
   let seen = 0, nested = 0;

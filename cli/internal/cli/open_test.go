@@ -1102,7 +1102,7 @@ func TestHelpListsPrototypeFlags(t *testing.T) {
 	if code := Run([]string{"help"}, strings.NewReader(""), &out, &errout); code != 0 {
 		t.Fatal(code)
 	}
-	for _, line := range []string{"  open <canvas path> [--frame <id> [--prototype]]\n", "  export <canvas path> [--frame <id> --prototype] -o <file> [--force]\n"} {
+	for _, line := range []string{"  open <canvas path> [--frame <id> [--prototype]]\n", "  export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]\n"} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("help lacks %q", line)
 		}

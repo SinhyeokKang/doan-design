@@ -473,3 +473,39 @@ Reference: `.doan/canvases/canvas-frame-label.html` (frames `board`, `drag`, `st
 ### Regression pointers
 
 `CanvasController.test.ts` ('frame labels'), `frameLabels.test.ts`, `frameLabel.dom.test.ts` (56 px with a four-digit number in Chromium with Geist), `forcedColors.test.ts`, `ds/checks.test.ts`, `exportViewer.test.ts`. Geometry, colours, overlap and the emulated media are `.scratch/design-sync/canvas-frame-label/` and `.scratch/runtime-test/canvas-frame-label/` probes only.
+
+## Board context menu
+
+Reference: `.doan/canvases/board-context-menu.html` (frames `menu`, `export`). Built app at 1280 × 820, isolated (temporary userData, HOME, shell and agent folders, real-state checked unchanged), the draft in a hidden window of the same Electron. The implementation ran on a fixture canvas with one frame marked for prototyping (`login`, "Sign in"), an input, a `divider` element, a `signin-button` element and a note outside every frame, at the Fit scale (0.68). States were reached for real except where noted: an element selected by two canvas clicks and its menu opened by a right-click inside the canvas at main's cursor reading, the frame menu from a right-click on its label, Shift+F10 on the canvas area, Export as WebP… held between main's running event and its reply (Exporting), a note outside every frame (an unavailable Add to message), then the progress, success and five failure toasts. Main's `pointer:get` and `board:exportWebp` were stubbed in the probe only: CDP input moves no OS cursor, and the toasts need no render. Both sides were read by `getComputedStyle`; 5,061 rows, 4,883 equal and 178 listed under 'Documented differences from the draft'. Forced colours were emulated on both sides (CDP); the dark appearance on the app page only.
+
+### Measured contracts
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Menu | The shared context menu (ARCHITECTURE §7 'Shared context menu') with `shell-canvas-menu board-menu`: 204 wide, 2px padding, 16px corners, opaque white (`context-menu`), the panel shadow. An element's menu 111 high (three rows, one separator), a marked frame's 184 (five rows, two separators) | The canvas row menu's surface; `shell-side-menu` stays the sidebar's (⌘B focus ownership). |
+| Row | 32 high, 4px 8px padding, 8px gap, 13px corners, 14 / 20 in rgb(15,15,15); a 16px lucide icon in rgb(82,82,82): Crosshair, Focus, Play, ImageDown, Download | |
+| Separator | 1px rgb(232,232,232), margin 4px 8px: `.board-menu .doan-menu-sep` keeps it to the rows' 8px inset (the shared separator is 4px 12px). After Zoom to selection, and after Play prototype when it is there | |
+| Unavailable row | Ink and icon rgb(149,149,149); the reason 12 / 16 rgb(95,95,95), 2px under the label; the icon 2px down to the label's line; a one-line reason makes the row 46 high (the menu 125), a two-line one 62 | The canvas row menu's reasoned item. |
+| Right-click place | The menu's top-left at the point (main's cursor reading, or the label's own event): within 1px (398, 410 for 397.6, 410.3) | |
+| Keyboard place | Left edge on the selection's start edge: 1.34 px right of the mark's outer box (whose margin is −1.5) in the app, 1.5 px in the draft; top 4.05px below the size bubble in the app, 4.0 in the draft | The selection's start edge, 4px below the bubble. |
+| Close | Esc returns focus to `section.area` (read after the close) | |
+| Toasts | The canvas Export's toast ('Canvas row menu and export viewer' 'Toasts'): 384 wide, 12px padding and gap, 24px corners, glass rgba(255,255,255,0.9), message 14 / 20; Show in Finder prominent `sm` (32 high, 6px 16px padding) on success. The progress toast showed 1.15 s after the running event for a run held 1.6 s, then the success toast; failures for a missing, empty or too large target, a render failure and a busy renderer take the draft's sentences (one line to three; a missing target's 106 high). A cancelled save panel shows none | |
+| Dark appearance | With the renderer matching `prefers-color-scheme: dark` (nativeTheme dark, emulated on the app page) the menu keeps white, rgb(15,15,15) rows and rgb(82,82,82) icons | Light only (DESIGN 'Light only'). |
+| Forced colours | The draft and the app read the same: no shadow, rows in the system text colour; the separator takes the forced background and does not show, on both sides | The shared separator's rule; not changed here. |
+
+### Documented differences from the draft
+
+- **Portal type.** The menu and the toast are portalled to `<body>` and inherit its 13px/normal where the draft's tile gives 14px/20px; every row, label, reason and message sets its own type, and separators hold no text. All inherit the app body's `tabular-nums`; the menu has no digits, and the too-large toast ("8,191") matches in width and height.
+- **Placement.** Radix's popper wrapper places and stacks the menu (`position`, `z-index`), and the toast is fixed in the window's corner where the draft lists its toasts statically; neither is compared.
+- **Keyboard-focused row.** Opened from the keyboard, the first row is focused and paints the shared 2px inset ring and highlight; the draft draws no focused row.
+- **Unavailable Add to message.** The draft's reason is the composer's 32-anchor limit (three lines); the state reached was a note outside every frame (two lines), so the row and menu heights differ by one reason line while every style matches.
+
+### Not verified
+
+- Native right-click and Ctrl-click (the canvas right-click used CDP input with a stubbed cursor reading), VoiceOver's VO+Shift+M, and the 32-anchor reason itself.
+- The save panel, a real render, the written file and Show in Finder (stubbed replies).
+- Forced colours were emulated (CDP), not set in the system; the dark appearance was emulated on the app page.
+
+### Regression pointers
+
+`BoardContextMenu.dom.test.ts` pins only the menu surface (204 wide, 2px padding, 16px corners, white), the 32px row and the separator's 8px inset (`.board-menu .doan-menu-sep`, checked to fail when changed), plus Esc, outside-click and Add to message focus; the rows' padding, gap, corners, type, ink, icons and the reason line come from the shared menu classes (`.shell-canvas-menu`, `.doan-menu-item`, `.shell-menu-reason`) and move with the canvas row menu, `boardMenu.test.ts`, `boardExport.test.ts`, `App.bubbleAdd.test.tsx` ('board exports'), `CanvasController.test.ts` ('board menu'). Geometry and the measured table are `.scratch/design-sync/board-menu/` (not committed).

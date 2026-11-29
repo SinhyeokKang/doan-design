@@ -273,6 +273,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Canvas row menu and export viewer | [design/canvas.md](design/canvas.md) |
 | Export viewer selection and play | [design/canvas.md](design/canvas.md) |
 | Canvas frame labels | [design/canvas.md](design/canvas.md) |
+| Board context menu | [design/canvas.md](design/canvas.md) |
 | Answer popover | [design/conversation.md](design/conversation.md) |
 | Permission request | [design/conversation.md](design/conversation.md) |
 | Canvas handoff | [design/conversation.md](design/conversation.md) |

@@ -69,6 +69,9 @@ type Flags struct {
 	Force                                                                     bool
 	// Prototype makes open play and export write the --frame alone, as in the prototype window.
 	Prototype bool
+	// Elements keeps every --element, as Frames does; WebP makes export write the --frame or --element as an image.
+	Elements []string
+	WebP     bool
 	// GitInit lets init and config --storage local create a Git repository in a folder that belongs to none.
 	GitInit bool
 	// Given tells an empty flag value from an absent flag.
@@ -95,7 +98,8 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
       (removes this project from Doan's list; files stay. Only when the user asks)
   sort <group or folder path> [name|edited]
       (Doan's sidebar order; omit the order to read it. Only when the user asks)
-  export <canvas path> [--frame <id> --prototype] -o <file> [--force]
+  export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]
+      (--webp: needs Doan running; never starts it)
   onboarding start
   onboarding status --session <id> [--operation <id>]
   onboarding check --session <id> --provider <id> --request <id> [--spend-copilot-request]
@@ -175,6 +179,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Func("add-serve", "", func(s string) error { f.AddServe = append(f.AddServe, s); return nil })
 	fs.Func("remove-serve", "", func(s string) error { f.RemoveServe = append(f.RemoveServe, s); return nil })
 	fs.Func("frame", "", func(s string) error { f.Frames = append(f.Frames, s); return nil })
+	fs.Func("element", "", func(s string) error { f.Elements = append(f.Elements, s); return nil })
 	fs.StringVar(&f.Note, "note", "", "")
 	fs.StringVar(&f.Message, "message", "", "")
 	for name, target := range map[string]*string{"session": &f.Session, "operation": &f.Operation, "provider": &f.Provider, "request": &f.Request, "path": &f.Path, "url": &f.URL, "destination": &f.Destination, "inspection": &f.Inspection} {
@@ -186,6 +191,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&f.Output, "o", "", "")
 	fs.BoolVar(&f.Force, "force", false, "")
 	fs.BoolVar(&f.Prototype, "prototype", false, "")
+	fs.BoolVar(&f.WebP, "webp", false, "")
 	f.Given = map[string]bool{}
 	pos, err := SplitArgs(args, fs)
 	o := Outcome{}
@@ -232,6 +238,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			allowed["force"] = true
 			allowed["frame"] = true
 			allowed["prototype"] = true
+			allowed["element"] = true
+			allowed["webp"] = true
 		case "onboarding":
 			// Onboarding takes absolute paths and never searches for a repository.
 			allowed = map[string]bool{"json": true}
@@ -340,7 +348,13 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 							o, failure = Sort(ctx, f, pos[1:])
 						}
 					case "export":
-						o, failure = Export(ctx, f, pos[1:])
+						// --webp asks the running app; v10 takes a conversation's token, so an app conversation may export too.
+						if f.WebP {
+							ctx.RuntimePath, failure = runtimePath()
+						}
+						if failure == nil {
+							o, failure = Export(ctx, f, pos[1:])
+						}
 					default:
 						failure = usageError("Unknown command: " + cmd)
 					}

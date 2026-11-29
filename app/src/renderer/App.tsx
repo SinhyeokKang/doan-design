@@ -81,6 +81,10 @@ import { ListedGrace, listedTitle } from "./canvasCardText";
 import { bubbleAddAvailability, PICKER_UNAVAILABLE, pickerAvailability, targetAnchor, type CanvasLoad, type Rect } from "./canvasPicker";
 import { bubbleItems } from "./bubbleItems";
 import { BubbleAdd } from "./BubbleAdd";
+import { BoardContextMenu, boardMenuLabel } from "./BoardContextMenu";
+import { boardMenuItems, type BoardMenuItemId } from "./boardMenu";
+import { boardExportKey, boardPrototypeRequest, boardPrototypeToast, boardTargetName, webpExportToast, webpRequest, type BoardExportKind } from "./boardExport";
+import type { MenuPoint } from "./contextMenu";
 import type { DockedFieldLink } from "./DockedComposer";
 import type { LocateOutcome } from "./ConversationThread";
 import type { PrototypeReveal } from "../main/prototype/ipc";
@@ -297,6 +301,12 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // a file, to the export's reply. The progress toast waits a second from that event.
   const [exporting, setExporting] = useState<ReadonlySet<string>>(new Set());
   const exportTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  // The board menu's exports by boardExportKey: running from main's event to the reply, the target's name taken at the
+  // ask, and the progress toast's timer.
+  const [boardExporting, setBoardExporting] = useState<ReadonlySet<string>>(new Set());
+  // Each name belongs to the request that registered it, so a refused request removes only its own.
+  const boardExportNames = useRef(new Map<string, { name: string; owner: symbol }>());
+  const boardExportTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   // `chooseSeq` is raised by File > Add Projects… to run Choose folder; the page mounts anew (`seq`) on each
   // opening.
   const [page, setPage] = useState<{ origin: AddPageOrigin; seq: number; chooseSeq: number } & AddPageReport>({ origin: { screen: "home" }, seq: 0, chooseSeq: 0, locked: false, choose: true });
@@ -365,6 +375,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The size bubble's Add to message: the controller's host it renders into (once the bubble is built), its button,
   // the toolbar's Picker that focus goes to when the bubble goes, and the chip waiting for a folded panel to unfold.
   const [bubbleHost, setBubbleHost] = useState<HTMLElement | null>(null);
+  // Where the controller opened the board menu; null while closed.
+  const [boardMenuAt, setBoardMenuAt] = useState<MenuPoint | null>(null);
   const bubbleAddButton = useRef<HTMLButtonElement | null>(null);
   const bubbleInspectButton = useRef<HTMLButtonElement | null>(null);
   const pickerButton = useRef<HTMLButtonElement | null>(null);
@@ -708,6 +720,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       // The bubble went while Add to message had focus: the toolbar's Picker is the visible control that adds a chip.
       onFocusLost: () => toolbarHandOff(() => pickerButton.current?.isConnected ? pickerButton.current : viewport.current),
     };
+    instance.boardMenu = { open: at => setBoardMenuAt(at), close: () => setBoardMenuAt(null) };
     instance.bubbleInspect = {
       onInspect: () => live.current.showBubbleInspector(),
       button: () => bubbleInspectButton.current,
@@ -1765,6 +1778,45 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     };
     window.doan.exportCanvas(root, row.path).then(done, () => done({ kind: "failed", reason: "failed" }));
   }
+  // The board menu's Export as WebP… and Export prototype…, as the canvas Export: main's panel and run, one reply, the
+  // item unavailable from main's running event to the reply. A refusal because one already runs leaves that one's state.
+  function exportBoard(kind: BoardExportKind) {
+    const open = state.open, target = state.selection;
+    if (!open || !target || locked()) return;
+    const root = open.folder, path = open.row.path, key = boardExportKey(root, path, kind), name = boardTargetName(target);
+    const prototype = kind === "prototype" ? boardPrototypeRequest(root, path, target) : null;
+    if (kind === "prototype" && !prototype) return;
+    const owner = Symbol(key);
+    if (!boardExportNames.current.has(key)) boardExportNames.current.set(key, { name, owner });
+    const done = (result: { text: string; reveal?: string } | null, stillRunning: boolean) => {
+      if (boardExportNames.current.get(key)?.owner === owner) boardExportNames.current.delete(key);
+      if (!stillRunning) {
+        clearTimeout(boardExportTimers.current.get(key)); boardExportTimers.current.delete(key);
+        setBoardExporting(previous => { if (!previous.has(key)) return previous; const next = new Set(previous); next.delete(key); return next; });
+      }
+      if (!result) return;
+      const reveal = result.reveal;
+      if (reveal) live.current.toast.show(result.text, "Show in Finder", () => { void window.doan.revealExport(reveal).catch(console.error); });
+      else live.current.toast.show(result.text);
+    };
+    if (prototype) {
+      window.doan.exportBoardPrototype(prototype).then(reply => done(boardPrototypeToast(name, reply), reply.kind === "refused" && reply.reason === "exporting"),
+        () => done(boardPrototypeToast(name, { kind: "failed", reason: "failed" }), false));
+    } else {
+      window.doan.exportWebp(webpRequest(root, path, target)).then(reply => done(webpExportToast(name, reply), reply.kind === "refused" && reply.reason === "exporting"),
+        () => done(webpExportToast(name, { kind: "failed", reason: "failed" }), false));
+    }
+  }
+  useEffect(() => {
+    const timers = boardExportTimers.current;
+    const stop = window.doan.onBoardExportRunning(({ root, path, kind }) => {
+      const key = boardExportKey(root, path, kind);
+      setBoardExporting(previous => new Set(previous).add(key));
+      clearTimeout(timers.get(key));
+      timers.set(key, setTimeout(() => { timers.delete(key); live.current.toast.show(exportProgress(boardExportNames.current.get(key)?.name ?? canvasStem(path))); }, 1000));
+    });
+    return () => { stop(); for (const timer of timers.values()) clearTimeout(timer); timers.clear(); };
+  }, []);
   // Focus that fell to the page while the save panel was open goes back to the button once, when main reports the run
   // or answers (POSTMORTEM 2026-11-03). Reads refs only, so the running listener may call it.
   const exportFocus = useRef<{ key: string; button: HTMLElement } | null>(null);
@@ -2316,6 +2368,15 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   } };
   // V, H and Space switch tools only on the canvas page itself.
   const toolPage = screen === "workspace" && shownOverview === null && !modal && !overlaid;
+  // The board menu's items run what the size bubble and ⇧2 run. Add to message waits for the menu's close, so the
+  // composer's focus is the last move.
+  const chooseBoardItem = (id: BoardMenuItemId): (() => void) | undefined => {
+    if (id === "add") return () => addToMessage();
+    if (id === "zoom") controller.current?.command("zoomSelection");
+    else if (id === "play") sendPlay(playNext.current);
+    else exportBoard(id);
+    return undefined;
+  };
   useEffect(() => { controller.current?.setCanvasPage(toolPage); }, [toolPage]);
   // No key, Esc included, reaches the canvas under a problem's overlay (ARCHITECTURE §7 'Problem overlay').
   useLayoutEffect(() => { controller.current?.setCovered(overlaid); }, [overlaid]);
@@ -2936,6 +2997,11 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} button={bubbleAddButton}
       items={bubbleItems({ play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
       inspectButton={bubbleInspectButton} focused={node => { inspectorShowFocused.current = node; }} onEscape={event => controller.current?.toolbarEscape(event)} />}
+    <BoardContextMenu open={boardMenuAt !== null && state.selection !== null} at={boardMenuAt} locked={!toolPage} label={state.selection ? boardMenuLabel(state.selection) : ""}
+      items={state.selection ? boardMenuItems(state.selection, { ...state, add: bubbleAddView, exporting: state.open
+        ? { webp: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "webp")), prototype: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "prototype")) }
+        : { webp: false, prototype: false } }) : []}
+      setOpen={open => { if (open) return; setBoardMenuAt(null); controller.current?.boardMenuClosed(); }} returnFocus={() => viewport.current} choose={chooseBoardItem} />
     {overview && <ProjectOverview key={overview.path} run={overviewRun.current!} support={support.current!} root={overview.path} project={projectLabel(overview.path)} entry={overview}
       worktrees={card?.rows ?? [overview]} homeDirectory={homeDirectory} notice={overviewNotice?.root === overview.path ? overviewNotice.text : null}
       unavailable={null}

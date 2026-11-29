@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import appSocketV2Schema from "../../../schema/app-socket.v2.schema.json";
 import appSocketV5Schema from "../../../schema/app-socket.v5.schema.json";
 import appSocketV8Schema from "../../../schema/app-socket.v8.schema.json";
+import appSocketV10Schema from "../../../schema/app-socket.v10.schema.json";
 import {
   validateConfig,
   validateEnvelope,
@@ -16,6 +17,8 @@ import {
   validatePrototypeResponse,
   validateRemoveRequest,
   validateRemoveResponse,
+  validateRenderRequest,
+  validateRenderResponse,
   validateRuntimeFile,
   validateSendRequest,
   validateSendResponse,
@@ -61,6 +64,8 @@ const groups: { name: string; validate: Validate }[] = [
   { name: "app-socket-v8/response", validate: validateSendResponse },
   { name: "app-socket-v9/request", validate: validateSortRequest },
   { name: "app-socket-v9/response", validate: validateSortResponse },
+  { name: "app-socket-v10/request", validate: validateRenderRequest },
+  { name: "app-socket-v10/response", validate: validateRenderResponse },
 ];
 
 for (const { name, validate } of groups) {
@@ -261,6 +266,67 @@ describe("app-socket v9 earlier-app reply", () => {
     expect(reply).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
     expect(validateSocketResponse(reply)).toBe(true);
     expect(validateSortResponse(reply)).toBe(false);
+  });
+});
+
+describe("app-socket v10 stays apart from v1 to v9", () => {
+  const others: { kind: string; label: string; dir: string; validate: Validate }[] = [
+    { kind: "request", label: "v1", dir: "app-socket/request", validate: validateSocketRequest },
+    { kind: "request", label: "v2", dir: "app-socket-v2/request", validate: validateOnboardingRequest },
+    { kind: "request", label: "v3", dir: "app-socket-v3/request", validate: validateWorkRequest },
+    { kind: "request", label: "v4", dir: "app-socket-v4/request", validate: validateOpenRequest },
+    { kind: "request", label: "v5", dir: "app-socket-v5/request", validate: validateHandoffRequest },
+    { kind: "request", label: "v6", dir: "app-socket-v6/request", validate: validatePrototypeRequest },
+    { kind: "request", label: "v7", dir: "app-socket-v7/request", validate: validateRemoveRequest },
+    { kind: "request", label: "v8", dir: "app-socket-v8/request", validate: validateSendRequest },
+    { kind: "request", label: "v9", dir: "app-socket-v9/request", validate: validateSortRequest },
+    { kind: "response", label: "v1", dir: "app-socket/response", validate: validateSocketResponse },
+    { kind: "response", label: "v2", dir: "app-socket-v2/response", validate: validateOnboardingResponse },
+    { kind: "response", label: "v3", dir: "app-socket-v3/response", validate: validateWorkResponse },
+    { kind: "response", label: "v4", dir: "app-socket-v4/response", validate: validateOpenResponse },
+    { kind: "response", label: "v5", dir: "app-socket-v5/response", validate: validateHandoffResponse },
+    { kind: "response", label: "v6", dir: "app-socket-v6/response", validate: validatePrototypeResponse },
+    { kind: "response", label: "v7", dir: "app-socket-v7/response", validate: validateRemoveResponse },
+    { kind: "response", label: "v8", dir: "app-socket-v8/response", validate: validateSendResponse },
+    { kind: "response", label: "v9", dir: "app-socket-v9/response", validate: validateSortResponse },
+  ];
+  for (const { kind, label, dir, validate } of others) {
+    const v10 = kind === "request" ? validateRenderRequest : validateRenderResponse;
+    for (const file of fixtureFiles(dir, "valid")) {
+      test(`${label} ${kind} ${file} is not v10`, () => expect(v10(readJson(new URL(file, fixtureDirectory(dir, "valid"))))).toBe(false));
+    }
+    for (const file of fixtureFiles(`app-socket-v10/${kind}`, "valid")) {
+      test(`v10 ${kind} ${file} is not ${label}`, () => expect(validate(readJson(new URL(file, fixtureDirectory(`app-socket-v10/${kind}`, "valid"))))).toBe(false));
+    }
+  }
+});
+
+// An earlier app answers a v10 request on its v1 path, so the reply is a v1 bad_request that no v10 reader accepts.
+describe("app-socket v10 earlier-app reply", () => {
+  test("is a v1 bad_request that is not a v10 response", () => {
+    const reply = readJson(new URL("v1-bad-request.json", fixtureDirectory("app-socket-v10/response", "invalid")));
+    expect(reply).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+    expect(validateSocketResponse(reply)).toBe(true);
+    expect(validateRenderResponse(reply)).toBe(false);
+  });
+});
+
+// The render chunk limit lives in the schema's data maxLength: base64 of 46,080 raw bytes, so a reply line with the
+// largest chunk and offset stays under the 64 KiB socket line limit.
+describe("app-socket v10 chunk limit", () => {
+  const limit = appSocketV10Schema.$defs.chunkResponse.properties.data.maxLength;
+  test("is the base64 of 46,080 bytes", () => {
+    expect(limit).toBe(61440);
+    expect((limit / 4) * 3).toBe(46080);
+  });
+  test("the largest chunk reply fits one line", () => {
+    const line = JSON.stringify({ v: 10, ok: true, offset: Number.MAX_SAFE_INTEGER, data: "A".repeat(limit) });
+    expect(Buffer.byteLength(`${line}\n`)).toBeLessThanOrEqual(64 * 1024);
+  });
+  test("the boundary fixtures sit on the limit", () => {
+    const data = (validity: string, file: string) => (readJson(new URL(file, fixtureDirectory("app-socket-v10/response", validity))) as { data: string }).data;
+    expect(data("valid", "read-chunk-full.json").length).toBe(limit);
+    expect(data("invalid", "chunk-over-limit.json").length).toBe(limit + 4);
   });
 });
 

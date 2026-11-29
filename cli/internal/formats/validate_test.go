@@ -70,6 +70,8 @@ func TestValidationFixtures(t *testing.T) {
 		{"app-socket-v8/response", ValidateSendResponse},
 		{"app-socket-v9/request", ValidateSortRequest},
 		{"app-socket-v9/response", ValidateSortResponse},
+		{"app-socket-v10/request", ValidateRenderRequest},
+		{"app-socket-v10/response", ValidateRenderResponse},
 	}
 	for _, group := range groups {
 		for _, validity := range []string{"valid", "invalid"} {
@@ -308,6 +310,97 @@ func TestSortSocketStaysApart(t *testing.T) {
 	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v9", "response", "invalid", "v1-bad-request.json"))
 	if ValidateSortResponse(reply) == nil || ValidateSocketResponse(reply) != nil {
 		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
+	}
+}
+
+func TestRenderSocketStaysApart(t *testing.T) {
+	others := []struct {
+		kind, label, dir string
+		validate         func(any) error
+	}{
+		{"request", "v1", "app-socket/request", ValidateSocketRequest},
+		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
+		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
+		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
+		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
+		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
+		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
+		{"request", "v8", "app-socket-v8/request", ValidateSendRequest},
+		{"request", "v9", "app-socket-v9/request", ValidateSortRequest},
+		{"response", "v1", "app-socket/response", ValidateSocketResponse},
+		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
+		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
+		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
+		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
+		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
+		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
+		{"response", "v8", "app-socket-v8/response", ValidateSendResponse},
+		{"response", "v9", "app-socket-v9/response", ValidateSortResponse},
+	}
+	for _, other := range others {
+		v10 := ValidateRenderRequest
+		if other.kind == "response" {
+			v10 = ValidateRenderResponse
+		}
+		for _, file := range fixtureFiles(t, other.dir, "valid") {
+			if v10(readJSON(t, file)) == nil {
+				t.Errorf("%s %s %s validates as v10", other.label, other.kind, filepath.Base(file))
+			}
+		}
+		for _, file := range fixtureFiles(t, "app-socket-v10/"+other.kind, "valid") {
+			if other.validate(readJSON(t, file)) == nil {
+				t.Errorf("v10 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
+			}
+		}
+	}
+	// An earlier app answers v10 on its v1 path; no v10 reader takes that reply.
+	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v10", "response", "invalid", "v1-bad-request.json"))
+	if ValidateRenderResponse(reply) == nil || ValidateSocketResponse(reply) != nil {
+		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
+	}
+}
+
+// The render chunk limit lives in the schema's data maxLength: base64 of 46,080 raw bytes, so a reply line with the
+// largest chunk and offset stays under the 64 KiB socket line limit.
+func TestRenderChunkLimit(t *testing.T) {
+	var schemaDoc struct {
+		Defs struct {
+			Chunk struct {
+				Properties struct {
+					Data struct {
+						MaxLength int `json:"maxLength"`
+					} `json:"data"`
+				} `json:"properties"`
+			} `json:"chunkResponse"`
+		} `json:"$defs"`
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "app-socket.v10.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &schemaDoc); err != nil {
+		t.Fatal(err)
+	}
+	limit := schemaDoc.Defs.Chunk.Properties.Data.MaxLength
+	if limit != 61440 || limit/4*3 != 46080 {
+		t.Fatalf("data maxLength = %d; want 61440, the base64 of 46,080 bytes", limit)
+	}
+	line, err := json.Marshal(map[string]any{"v": 10, "ok": true, "offset": int64(1) << 53, "data": strings.Repeat("A", limit)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(line)+1 > 64*1024 {
+		t.Fatalf("largest chunk reply is %d bytes with its newline; want at most 64 KiB", len(line)+1)
+	}
+	dir := filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v10", "response")
+	for _, c := range []struct {
+		validity, name string
+		length         int
+	}{{"valid", "read-chunk-full.json", limit}, {"invalid", "chunk-over-limit.json", limit + 4}} {
+		chunk := readJSON(t, filepath.Join(dir, c.validity, c.name)).(map[string]any)["data"].(string)
+		if len(chunk) != c.length {
+			t.Errorf("%s data is %d characters; want %d", c.name, len(chunk), c.length)
+		}
 	}
 }
 

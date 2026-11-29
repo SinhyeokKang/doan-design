@@ -217,6 +217,8 @@ vi.mock("./canvasSeen", async (importOriginal) => {
   } };
 });
 vi.mock("./thumbnails", () => ({ createThumbnails: mocks.createThumbnails }));
+const webpRenderer = vi.hoisted(() => ({ render: vi.fn(), busy: vi.fn(() => false), close: vi.fn() }));
+vi.mock("./renderWindow", async (original) => ({ ...await original<typeof import("./renderWindow")>(), createWindowRenderer: () => webpRenderer }));
 vi.mock("./prototypeWindow", async (importOriginal) => {
   const original = await importOriginal<typeof import("./prototypeWindow")>();
   return { ...original, createPrototypeWindow: (deps: Parameters<typeof original.createPrototypeWindow>[0]) => {
@@ -2090,6 +2092,41 @@ describe("canvas trash and export", () => {
   });
 });
 
+describe("board exports", () => {
+  const row = { path: ".doan/canvases/a.html", id: "a", url: "http://127.0.0.1:1/t/tok/k/.doan/canvases/a.html", width: 1440 };
+  const listed = { path: "/repo", kind: "list", servedRev: 1, canvases: [row] };
+  beforeEach(() => mocks.shell.entries.mockReturnValue([listed]));
+  const webp = { root: "/repo", path: row.path, anchor: { doanId: "submit", selector: "#submit" }, tag: "button" };
+  const proto = { root: "/repo", path: row.path, frame: "home" };
+
+  test.each([["board:exportWebp", webp], ["board:exportPrototype", proto]])("%s takes only the main window's frame and listed rows, before any panel", async (channel, request) => {
+    const contents = window().webContents;
+    expect(await invoke(channel, contents, {}, request)).toEqual({ kind: "refused", reason: "notListed" });
+    expect(await invoke(channel, {}, null, request)).toEqual({ kind: "refused", reason: "notListed" });
+    expect(await invoke(channel, contents, null, { ...request, root: "/other" })).toEqual({ kind: "refused", reason: "notListed" });
+    expect(mocks.dialog.showSaveDialog).not.toHaveBeenCalled();
+  });
+
+  test("Export as WebP… opens the main window's panel with a WebP name and filter", async () => {
+    mocks.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: "" });
+    expect(await invoke("board:exportWebp", window().webContents, null, webp)).toEqual({ kind: "cancelled" });
+    expect(mocks.dialog.showSaveDialog).toHaveBeenCalledExactlyOnceWith(window(), { defaultPath: "a-submit.webp", filters: [{ name: "WebP Image", extensions: ["webp"] }] });
+    expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([]);
+  });
+
+  test("Export prototype… runs the bundled CLI on the frame, tells the main window it runs, and reveals through canvas:revealExport", async () => {
+    mocks.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: "/Users/me/Desktop/a-home.html" });
+    mocks.runExport.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: JSON.stringify({ v: 1, ok: true, result: { external: [], prototype: true, linkedFrames: 0 } }), stderr: "" });
+    const reply = await invoke("board:exportPrototype", window().webContents, null, proto);
+    expect(reply).toEqual({ kind: "exported", external: 0, linkedFrames: 0, reveal: expect.any(String) });
+    expect(mocks.dialog.showSaveDialog).toHaveBeenCalledExactlyOnceWith(window(), { defaultPath: "a-home.html", filters: [{ name: "HTML", extensions: ["html"] }] });
+    expect(mocks.runExport).toHaveBeenCalledExactlyOnceWith("/bundled/doan", "/repo", row.path, "/Users/me/Desktop/a-home.html", { frame: "home" });
+    expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([["board:exportRunning", { root: "/repo", path: row.path, kind: "prototype" }]]);
+    await invoke("canvas:revealExport", window().webContents, null, (reply as { reveal: string }).reveal);
+    expect(mocks.electronShell.showItemInFolder).toHaveBeenCalledExactlyOnceWith("/Users/me/Desktop/a-home.html");
+  });
+});
+
 // Main's own busy grounds and trashItem wiring, on a registered root that passes the disk checks; the root is part of
 // the identity.
 describe("canvas trash on main's grounds", () => {
@@ -2501,6 +2538,21 @@ test("a failed final state flush is logged and still quits", async () => {
   const resumed = { preventDefault: vi.fn() };
   mocks.app.emit("before-quit", resumed);
   expect(resumed.preventDefault).not.toHaveBeenCalled();
+});
+
+test("the WebP renderer closes at quit even when an earlier teardown step throws", async () => {
+  const failure = new Error("capture window gone");
+  mocks.thumbnails.dispose.mockImplementationOnce(() => { throw failure; });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => { log.mockRestore(); });
+  webpRenderer.close.mockClear();
+
+  mocks.app.emit("before-quit", { preventDefault: vi.fn() });
+  await new Promise<void>(resolve => setImmediate(resolve));
+
+  expect(log).toHaveBeenCalledWith("doan: final cleanup failed during quit", failure);
+  expect(webpRenderer.close).toHaveBeenCalledOnce();
+  expect(mocks.app.quit).toHaveBeenCalledOnce();
 });
 
 test("repeated quit requests before deferred teardown schedule only one quit", async () => {

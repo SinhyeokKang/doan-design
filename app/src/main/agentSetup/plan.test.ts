@@ -166,6 +166,15 @@ describe("plannedTargets", () => {
       expect(decision(argv), argv.join(" ")).toBe("default");
   });
 
+  // An app conversation may reach app-socket v10 with its own token, but the file `doan export --webp` writes stays
+  // under the agent's permission mode, so the command itself is never pre-allowed (postmortem 2026-11-18).
+  it("leaves doan export, --webp included, to the person's settings in Codex and Claude Code", () => {
+    for (const argv of [["doan", "export", ".doan/canvases/a.html", "--element", "submit", "--webp", "-o", "a.webp", "--json"], ["doan", "export", "--frame", "home", "--webp"]])
+      expect(decision(argv), argv.join(" ")).toBe("default");
+    expect(codexRuleText()).not.toContain("export");
+    expect(CLAUDE_ALLOW_RULES.filter(rule => /\bexport\b/.test(rule))).toEqual([]);
+  });
+
   it("leaves out missing provider folders and the system link when PATH has ~/.local/bin", () => {
     expect(plannedTargets(HOME, RESOURCES, [], false).map(t => t.target)).toEqual(["current", "skill", "cli", "agents-skill"]);
     expect(plannedTargets(HOME, RESOURCES, ["gemini"], false).map(t => t.target)).toEqual(["current", "skill", "cli", "agents-skill", "gemini-skill"]);

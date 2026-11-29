@@ -185,6 +185,13 @@ export function frameStep<T>(frames: readonly T[], entered: readonly T[]): T | n
   return shared < frames.length ? frames[shared] ?? null : null;
 }
 
+// The board menu's target: a right-click inside the selection keeps it; anywhere else selects as a left click with the
+// same ⌘ would (`choose`), including a clear on empty space.
+export function contextStep<T extends { parentElement: T | null }>(selected: T | null, target: T, direct: boolean): { keep: true } | { keep: false; direct: boolean } {
+  for (let node: T | null = target; node !== null; node = node.parentElement) if (node === selected) return { keep: true };
+  return { keep: false, direct };
+}
+
 // Esc's step back: an element goes to its own frame, a frame to the frame around it; null clears.
 export function escapeTarget<T>(entered: readonly T[], selectedIsFrame: boolean): T | null {
   return entered[entered.length - (selectedIsFrame ? 2 : 1)] ?? null;
@@ -289,6 +296,7 @@ interface CanvasLib {
   textQuote: typeof textQuote;
   chipAnchors: typeof chipAnchors;
   frameStep: typeof frameStep;
+  contextStep: typeof contextStep;
   escapeTarget: typeof escapeTarget;
   textDragState: typeof textDragState;
   textBoundary: typeof textBoundary;
@@ -578,6 +586,14 @@ export function canvasScript(lib: CanvasLib): void {
       if (step.doanId !== undefined && step.doanId.length <= MAX_STRING) item.doanId = step.doanId;
       return item;
     });
+    // The element menu's name for it, own text nodes only (nodeLabel): the board menu's export toasts quote it.
+    let ownText = "";
+    for (const child of el.childNodes) if (isText(child)) ownText += child.data;
+    const label: LabelSource = { tag: el.localName, text: ownText };
+    const frameTitle = frameAt === 0 ? frameEl?.getAttribute("data-doan-title") : null;
+    if (frameAt === 0 && frameId !== undefined) label.frame = frameTitle == null ? { id: frameId } : { id: frameId, title: frameTitle };
+    if (usableId !== undefined) label.doanId = usableId;
+    target.name = lib.clipText(lib.nodeLabel(label), MAX_STRING);
     if (el.localName === "a" && el.hasAttribute("href")) target.interactive = "link";
     else if (["button", "input", "select", "textarea"].includes(el.localName) || isEditable(el)) target.interactive = "control";
     const next: Anchor = { selector };
@@ -867,9 +883,13 @@ export function canvasScript(lib: CanvasLib): void {
       tryPending();
     } else if (typeof index === "number") {
       const el = document.querySelectorAll("[data-doan-frame]")[index];
-      if (el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id) return;
-      const described = describe(el);
-      if (described !== null) apply(described);
+      const described = el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id ? null : describe(el);
+      if (described !== null) { apply(described); return; }
+      // The frame went before the command arrived: it still ends, with the selection kept, so its seq is answered.
+      const now = current();
+      const kept = now === null ? null : describe(now);
+      if (kept !== null) postSelection("select", { target: kept.target, answer: "kept" });
+      else postSelection("clear", { answer: "kept" });
     }
   };
 
@@ -1530,6 +1550,35 @@ export function canvasScript(lib: CanvasLib): void {
     addEventListener(type, (event: PointerEvent) => { if (event.pointerId === textDrag?.pointerId) endTextDrag(true, null); }, { capture: true });
   }
   addEventListener("blur", () => { endTextDrag(true, null); });
+  // A right (or Ctrl) press tells a pointer's contextmenu from a keyboard's, which a canvas field focused by an ⌥-click
+  // may get; only a pointer's targets a node.
+  let contextPress = false;
+  addEventListener("pointerdown", (event: PointerEvent) => { if (event.isTrusted) contextPress = event.button === 2 || (event.button === 0 && event.ctrlKey); }, { capture: true });
+  addEventListener("pointercancel", () => { contextPress = false; }, { capture: true });
+  addEventListener("blur", () => { contextPress = false; });
+  // The board menu: the app opens it at the OS cursor once the selection this right-click (or Ctrl-click) leaves has
+  // applied, so `context` names that selection's seq and this document. A held primary drag owns the event, ⌥ included;
+  // otherwise ⌥ passes through as an ⌥-click does. Nothing while a pick runs or a reload's anchor is still being found.
+  addEventListener(
+    "contextmenu",
+    (event: MouseEvent) => {
+      if (!event.isTrusted) return;
+      const pointer = contextPress;
+      contextPress = false;
+      const held = textDrag !== null || (event.buttons & 1) !== 0 || spaceHeld;
+      if (!held && (!pointer || (event.altKey && picking === null))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (held || picking !== null || pending !== null) return;
+      const target = event.target;
+      if (!isElement(target) || !target.isConnected) return;
+      const step = lib.contextStep(current(), target, event.metaKey);
+      if (!step.keep) choose(target, step.direct);
+      if (current() === null) return;
+      post({ type: "context", href: location.href, document: documentToken, seq, viewport: innerHeight });
+    },
+    { capture: true },
+  );
   // Focus is in this canvas after an ⌥-click into it, and then ⌘C and Edit > Copy fire here, not in the app.
   addEventListener(
     "copy",
@@ -1548,7 +1597,7 @@ export function canvasScript(lib: CanvasLib): void {
 }
 
 export function canvasScriptSource(): string {
-  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree };
+  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree };
   return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}); void 0;`;
 }
 

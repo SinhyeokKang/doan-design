@@ -1,0 +1,7 @@
+[
+  [
+    "check",
+    ".doan/canvases/login.html",
+    "--json"
+  ]
+]

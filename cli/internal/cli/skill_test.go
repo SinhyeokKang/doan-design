@@ -2,6 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -83,10 +86,27 @@ func TestSkillGuideActive(t *testing.T) {
 		{"`selection`", "ask the user"},
 		{"`project_not_open`", "follow `error.nextSteps`", "another checkout or worktree", "not the path in the message"},
 		{"frame", "`doan ls`", "script"},
-		{"3", "`app_not_running`", "`app_protocol_mismatch`", "`project_not_open`"},
 	} {
 		if !hasLine(parts...) {
 			t.Errorf("missing line with %q", parts)
+		}
+	}
+	// The exit code line gives these three exit 3, by name or by a glob such as `app_*`.
+	var exits string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "Exit codes:") {
+			exits = l
+		}
+	}
+	for _, code := range []string{"app_not_running", "app_protocol_mismatch", "project_not_open"} {
+		covered := false
+		for _, name := range skillExitLists(t, exits)[3] {
+			if ok, _ := path.Match(name, code); ok {
+				covered = true
+			}
+		}
+		if !covered {
+			t.Errorf("the exit 3 list does not name %s", code)
 		}
 	}
 }
@@ -132,6 +152,10 @@ func TestSkillInitRequiresHumanRequestAndTokenPath(t *testing.T) {
 // A request to set up a repository goes through onboarding, which registers it in the app; init is only the fallback
 // when Doan cannot be reached, so unattended runs do not stop.
 func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
+	// A sign-in reply carries no secret, so the agent never asks the person for a code or reports one.
+	if !strings.Contains(skillBody, "On `awaiting_user`, the user approves in the browser Doan opened. It never returns codes, tokens, emails or names.") {
+		t.Error("sign-in step does not say what its reply never carries")
+	}
 	var first, step1 string
 	for _, l := range strings.Split(skillBody, "\n") {
 		if strings.HasPrefix(l, "Use these commands when the user asks you to set up Doan") {
@@ -233,12 +257,87 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 			exits = l
 		}
 	}
-	two, _, _ := strings.Cut(exits, "; 3 ")
-	for _, code := range []string{"export_refused", "export_too_large", "destination_exists"} {
-		if ExitCode(code) != 2 || !strings.Contains(two, "`"+code+"`") {
-			t.Errorf("exit 2 list misses %s", code)
+	listed := skillExitLists(t, exits)
+	codes := exitSwitchCodes(t)
+	// A listed name is a code or a glob; every switch code a glob matches has that exit, and a glob matches one at least.
+	for exit, names := range listed {
+		for _, name := range names {
+			matched := 0
+			for _, code := range codes {
+				if ok, _ := path.Match(name, code); ok {
+					matched++
+					if ExitCode(code) != exit {
+						t.Errorf("exit %d list has %s, but %s exits %d", exit, name, code, ExitCode(code))
+					}
+				}
+			}
+			if matched == 0 {
+				t.Errorf("exit %d list names %s, which ExitCode does not have", exit, name)
+			}
 		}
 	}
+	// The line's conditions besides the lists: what exit 0 and 4 mean, what a glob matches, and where to read next.
+	for _, required := range []string{"0 success (warnings too)", "4 check errors (`ok:true`)", "Globs match `error.code`. Read `error.nextSteps`."} {
+		if !strings.Contains(exits, required) {
+			t.Errorf("exit code line misses %q", required)
+		}
+	}
+	if !strings.Contains(skillBody, "- `doan skill`: read this guide; check its end marker for truncation.") {
+		t.Error("the skill line does not say to check the end marker")
+	}
+	// The codes an agent meets from export are named by the list of their exit.
+	for _, code := range []string{"export_refused", "export_too_large", "destination_exists", "frame_not_found", "element_not_found", "canvas_not_found",
+		"target_not_found", "target_empty", "target_too_large", "render_failed", "result_expired", "busy", "app_not_running", "app_protocol_mismatch", "project_not_open"} {
+		covered := false
+		for _, name := range listed[ExitCode(code)] {
+			if ok, _ := path.Match(name, code); ok {
+				covered = true
+			}
+		}
+		if !covered {
+			t.Errorf("the exit %d list does not name %s", ExitCode(code), code)
+		}
+	}
+}
+
+// skillExitLists reads the backticked codes and globs after each exit number of the guide's exit code line.
+func skillExitLists(t *testing.T, line string) map[int][]string {
+	t.Helper()
+	lists := map[int][]string{}
+	parts := regexp.MustCompile(`(?:^|; )([0-9]) `).FindAllStringSubmatchIndex(line, -1)
+	for i, m := range parts {
+		end := len(line)
+		if i+1 < len(parts) {
+			end = parts[i+1][0]
+		}
+		exit := int(line[m[2]] - '0')
+		for _, code := range regexp.MustCompile("`([a-z_*]+)`").FindAllStringSubmatch(line[m[1]:end], -1) {
+			lists[exit] = append(lists[exit], code[1])
+		}
+	}
+	if len(lists[2]) == 0 || len(lists[3]) == 0 || len(lists[5]) == 0 {
+		t.Fatalf("exit code line not read: %q", line)
+	}
+	return lists
+}
+
+// exitSwitchCodes is every code ExitCode names, read from its source.
+func exitSwitchCodes(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile("envelope.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	body := source[strings.Index(source, "func ExitCode("):]
+	var codes []string
+	for _, m := range regexp.MustCompile(`"([a-z_]+)"`).FindAllStringSubmatch(body, -1) {
+		codes = append(codes, m[1])
+	}
+	if len(codes) < 40 {
+		t.Fatalf("read %d codes from ExitCode", len(codes))
+	}
+	return codes
 }
 
 // Subfolder canvases take work and open like any other; the guide says when an agent makes or uses a subfolder.
@@ -281,17 +380,36 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 // cannot detect. The budget is 5,500 tokens (22,000 B), leaving room for denser tokenization, a longer bundle path and a release version.
 const skillOutputBudget = 22000
 
+// Measured as an agent reads it: the serialized output of each form, with a release version and the bundle note of each
+// supported install location (ARCHITECTURE §9), under a home folder longer than most.
 func TestSkillGuideFitsToolOutputCap(t *testing.T) {
-	note := len(bundleNote("/Applications/Doan.app"))
-	root := t.TempDir()
-	for _, args := range [][]string{{"skill"}, {"skill", "--json"}} {
-		var out, errout bytes.Buffer
-		if code := Run(append(args, "--repo", root), strings.NewReader(""), &out, &errout); code != 0 {
-			t.Fatalf("%v: %d %s", args, code, &errout)
+	saved := Version
+	t.Cleanup(func() { Version = saved })
+	for _, version := range []string{"dev", "0.1.33", "10.10.100"} {
+		Version = version
+		for _, bundle := range []string{"", "/Applications/Doan.app", "/Users/sinhyeok/Applications/Doan.app", "/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app"} {
+			o, failure := skillGuide(bundle)
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			for _, jsonMode := range []bool{false, true} {
+				var out, errout bytes.Buffer
+				if code := emit(o, nil, jsonMode, &out, &errout); code != 0 {
+					t.Fatalf("%s %q: exit %d %s", version, bundle, code, &errout)
+				}
+				if out.Len() > skillOutputBudget {
+					t.Errorf("version %s, bundle %q, json %v: %d bytes, budget %d", version, bundle, jsonMode, out.Len(), skillOutputBudget)
+				}
+			}
 		}
-		if size := out.Len() + note; size > skillOutputBudget {
-			t.Errorf("%v: %d bytes with the bundle note, budget %d", args, size, skillOutputBudget)
-		}
+	}
+}
+
+// The note names the bundle's CLI once, shell-quoted, on its own line before the end marker.
+func TestSkillBundleNote(t *testing.T) {
+	cli := "/Users/me/My Apps/Doan.app/Contents/Resources/bin/doan"
+	if got := bundleNote("/Users/me/My Apps/Doan.app"); got != "\nThis guide's CLI starts onboarding with `'"+cli+"' onboarding start --json`.\n" {
+		t.Fatalf("%q", got)
 	}
 }
 
@@ -420,12 +538,15 @@ func TestSkillGuideExportCommand(t *testing.T) {
 		t.Fatalf("want one doan export line, got %d", len(command))
 	}
 	for _, required := range []string{
-		"- `doan export <canvas path> [--frame <id> --prototype] -o PATH --json`",
+		"- `doan export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o PATH --json`",
 		"only if asked",
 		"PATH theirs, not in `.doan/`",
-		"Say `external` needs internet, `links` break",
+		// The result fields of an HTML export; a WebP result has neither.
+		"HTML: say `external` needs internet, `links` break.",
 		// The prototype file carries the whole canvas, notes included; the person must know before sending it.
 		"`--prototype`: holds the whole canvas, other frames and notes too; say so.",
+		// The image comes from the running app, which export never starts.
+		"`--webp` needs Doan open.",
 	} {
 		if !strings.Contains(command[0], required) {
 			t.Errorf("doan export guidance is missing: %s", required)
@@ -717,6 +838,8 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		// Without an order the command reads; an agent asked only for the current order must not set one.
 		"Omit order to read.",
 		"`{order, own}`",
+		// own is this folder's explicit setting; an agent read it as "applies only here" and as "subfolders have none" (U-052).
+		"Returns `{order, own}`; `own` false: inherited. Subfolders inherit unless set; read each.",
 		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
 		"Needs Doan running. Never starts it. Follow `nextSteps`",
 		"(`folder_not_found`, exit 2; `not_ready`)",

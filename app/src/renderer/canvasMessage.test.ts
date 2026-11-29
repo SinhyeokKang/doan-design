@@ -279,6 +279,32 @@ describe("parseCanvasMessage: press", () => {
   });
 });
 
+// A request to open the board menu for the selection at `seq`; the items come from app state, never from the message.
+// A selection command that found nothing to change ends with the selection kept, so its seq is answered.
+describe("parseCanvasMessage: kept answers and the selection name", () => {
+  test("select and clear take the kept answer; select keeps the target's name", () => {
+    const target = { rect: { x: 0, y: 0, width: 1, height: 1 }, tag: "div", path: [], name: "div" };
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target, answer: "kept" })).toMatchObject({ answer: "kept", target: { name: "div" } });
+    expect(parseCanvasMessage({ type: "clear", href: "x", seq: 2, viewport: 1, answer: "kept" })).toEqual({ type: "clear", href: "x", seq: 2, viewport: 1, answer: "kept" });
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target: { ...target, name: "n".repeat(MAX_STRING + 1) } })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target: { ...target, name: 3 } })).toBeNull();
+  });
+});
+
+describe("parseCanvasMessage: context", () => {
+  test("keeps href, document, seq and viewport and drops anything else", () => {
+    expect(parseCanvasMessage({ type: "context", href: "x", document: "d", seq: 3, viewport: 150, items: ["Export"], x: 10 })).toEqual({ type: "context", href: "x", document: "d", seq: 3, viewport: 150 });
+  });
+
+  test("refuses a malformed one", () => {
+    const ok = { href: "x", document: "d" };
+    for (const bad of [{ ...ok, seq: -1, viewport: 1 }, { ...ok, seq: 1.5, viewport: 1 }, { ...ok, href: 1, seq: 1, viewport: 1 }, { ...ok, seq: 1, viewport: -1 }, { ...ok, href: "x".repeat(MAX_HREF + 1), seq: 1, viewport: 1 }, { ...ok, viewport: 1 },
+      { href: "x", seq: 1, viewport: 1 }, { ...ok, document: "", seq: 1, viewport: 1 }, { ...ok, document: "d".repeat(MAX_STRING + 1), seq: 1, viewport: 1 }]) {
+      expect(parseCanvasMessage({ type: "context", ...bad }), JSON.stringify(bad).slice(0, 60)).toBeNull();
+    }
+  });
+});
+
 describe("parseCanvasMessage: wheel", () => {
   test("accepts a well-formed wheel message", () => {
     expect(parseCanvasMessage(wheel())).toEqual({
