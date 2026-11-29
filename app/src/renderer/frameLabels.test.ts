@@ -88,6 +88,13 @@ describe("labelPlacement", () => {
     expect(place).toEqual({ x: 30 + 100 * scale, y: 40 + 200 * scale - LABEL_GAP - LABEL_HEIGHT, maxWidth: width });
   });
 
+  it("shows a wide frame's label at 5 % with the same height", () => {
+    // 1,200 board px is 60 screen px at 0.05: over the 56 px minimum.
+    const wide = { x: 100, y: 200, width: 1200, height: 900 };
+    expect(labelPlacement(wide, { x: 30, y: 40, scale: 0.05 })).toEqual({ x: 35, y: 40 + 10 - 22, maxWidth: 60 });
+    expect(labelPlacement(rect, { x: 30, y: 40, scale: 0.05 })).toBeNull();
+  });
+
   it("uses the draft's numbers", () => {
     expect([LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH]).toEqual([6, 16, 56]);
   });
