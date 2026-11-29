@@ -18,16 +18,18 @@ beforeAll(async () => {
     load(id) {
       if (id !== entry) return;
       return `
-        import { StrictMode, startTransition } from "react";
+        import { StrictMode, startTransition, useRef, useState } from "react";
         import { createRoot } from "react-dom/client";
         import { flushSync } from "react-dom";
-        import { sortRequestStep, useLatestState } from "./shellSort";
+        import { sortRequestStep, updateLatest } from "./shellSort";
         const answers = [];
         let clock = 0;
         window.probe = { answers, setClock: time => { clock = time; }, startTransition, flushSync };
         // Wired as App wires them: decide from the latest projects, write, answer.
         function Probe() {
-          const [projects, update, latest] = useLatestState({ p: { roots: ["/r"], expanded: true } });
+          const [projects, setProjects] = useState({ p: { roots: ["/r"], expanded: true } });
+          const latest = useRef(projects);
+          const update = change => updateLatest(latest, setProjects, change);
           window.probe.request = request => {
             const step = sortRequestStep(latest.current, "p", ["/r"], request, clock);
             if (!step) return;
