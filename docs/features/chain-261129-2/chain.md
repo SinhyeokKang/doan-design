@@ -58,3 +58,4 @@
 
 - 2026-11-29 lead: chain 파일을 미리 썼다. 사용자가 "체인 문서만 미리 써놓자. Codex 허가"라고 해서, 세 링크 모두 Codex 워커 사용을 허락으로 적었다. 시작은 사용자가 지시할 때다.
 - 2026-11-29 lead: 사용자가 `/agent-eval` 범위를 정했다("링크 1, 2는 agent eval 필요한 것만. 3에서 전체 한바퀴"). '시작 점검'에 적었다.
+- 2026-11-29 lead: chain-261129-1의 링크 2(canvas-text-edge-pan)가 PR #443으로 머지됐다(3aea09326). 링크 3(board-context-menu)의 이 체인 밖 시작 조건이 찼다. 그 PR은 `CanvasController.ts`의 텍스트 드래그 경로와 캔버스 메시지(`text-area`, `text-edge`, `bounds`, `text-release`의 `press`)를 바꿨으므로, 링크 3 브리프에 그 PR 본문을 가리킨다. board-context-menu T1 PoC는 미리 끝났다(86fc34807).
