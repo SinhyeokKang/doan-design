@@ -24,10 +24,10 @@
 - **렌더 창**: 썸네일 창(`thumbnailWindow.ts`)과 같은 격리를 쓴다: 숨은 창, preload 없음, `sandbox`, `contextIsolation`, 권한·다운로드·탐색·새 창 거부, `data:` host와 매번 새 sandbox iframe. 단, 썸네일 창과 큐는 따로 둔다. 그래야 추출이 썸네일 큐 뒤에서 기다리지 않고, 추출 실패가 썸네일을 막지 않는다. 렌더는 한 번에 하나만 하고, 진행 중에 들어온 요청은 `busy`로 거부한다.
 - **대상 찾기**: CLI는 `[data-doan-frame="<id>"]` 또는 `[data-doan-id="<id>"]`로 찾는다. 앱 메뉴는 선택의 앵커로 찾는다. 리로드가 선택을 다시 찾는 순서(유일한 `data-doan-id`, selector, frame id; ARCHITECTURE §3 'Anchors', 'Selection lifetime')와 같다. 찾은 노드의 사각형은 썸네일 측정처럼 짧은 문자열 답으로 받아 main이 범위를 검사한다(캔버스가 답을 위조할 수 있다).
 - **렌더하는 상태**: 렌더 창은 캔버스 파일을 새로 띄운다. 그래서 결과는 파일을 처음 연 상태이고, 보드에서 캔버스 스크립트나 Option-클릭으로 바뀐 상태(열린 드롭다운 등)는 담기지 않는다. 앱과 CLI가 같은 결과를 낸다는 결정에서 나오는 결과이며, PRODUCT에 한계로 적는다.
-- **2× 고정**: 숨은 일반 창의 `capturePage`는 그 창이 있는 디스플레이의 배율로 찍는다. 그래서 1× 디스플레이에서도 2×가 나오도록 배율을 강제해야 한다. 후보는 `webContents.enableDeviceEmulation({deviceScaleFactor: 2})`, CDP `Emulation.setDeviceMetricsOverride`, 오프스크린 렌더링의 `offscreen.deviceScaleFactor`(Electron 45 타입에 experimental로 있다)다. PoC에서 1× 디스플레이를 포함해 고른다.
-- 투명: 대상의 조상과 형제가 그리는 픽셀을 빼야 한다(사용자 결정: 요소가 그리는 픽셀만). 방법은 PoC로 정한다. 후보: 투명 창 + 대상 밖 요소 `visibility: hidden`·조상 배경 투명화를 측정 스크립트가 적용, 대상을 복제해 빈 문서에 그리기, CDP `Emulation.setDefaultBackgroundColorOverride`로 기본 배경을 투명하게 하고 대상 밖을 숨기기(Playwright의 `omitBackground`가 이 명령을 쓴다).
-- WebP 인코딩: Electron 45.3.4의 `nativeImage`에는 WebP 출력이 없다(`app/node_modules/electron/electron.d.ts`: `toPNG`, `toJPEG`, `toBitmap`, `toDataURL`뿐이고 `toDataURL`의 옵션은 `scaleFactor`뿐). 후보는 둘이다. (a) 렌더 창 host 문서에서 main이 실행하는 스크립트로 `OffscreenCanvas.convertToBlob({type: "image/webp", quality: 1})`. 캔버스 iframe 안에서는 인코딩하지 않는다(캔버스가 결과를 바꿀 수 있다). (b) CDP `Page.captureScreenshot`(`format: "webp"`, `clip`, `captureBeyondViewport`; Playwright가 전체 페이지 캡처에 `captureBeyondViewport`를 쓴다). 무손실 여부와 알파 보존을 PoC로 확인한다. 새 의존성은 ARCHITECTURE의 의존성 제약을 확인하고 사용자에게 묻는다.
-- 크기 한도: WebP 형식의 한 변 최대 길이는 16,383 px이므로 2× 기준으로 대상 한 변은 8,191 CSS px 이하여야 한다. PoC에서 잰 캡처 한도(GPU 텍스처, 창 크기; macOS에서 화면보다 큰 창은 `enableLargerThanScreen`)가 더 작으면 그 값을 쓴다. 넘으면 거부한다(`target_too_large`, 한도를 메시지에 적는다). 크기 0이면 `target_empty`.
+- **2× 고정**: 숨은 일반 창의 `capturePage`는 그 창이 있는 디스플레이의 배율로 찍는다. 그래서 렌더 창은 캔버스를 띄우기 전에 CDP `Emulation.setDeviceMetricsOverride`(`deviceScaleFactor: 2`)로 배율을 강제한다. 1×로 강제한 디스플레이에서도 2×가 나온다('PoC 결과' 2).
+- 투명: 대상의 조상과 형제가 그리는 픽셀을 뺀다(사용자 결정: 요소가 그리는 픽셀만). main이 캔버스 frame에서 실행하는 스크립트가 대상 subtree 밖의 모든 요소(조상, 형제, 그 `::before`·`::after`)를 `visibility: hidden !important`로 숨기고 `html`·`body` 배경을 투명하게 한다. 대상 자신이 원래 `visible`이면 `visibility: visible`을 준다. host는 CDP `Emulation.setDefaultBackgroundColorOverride`로 기본 배경을 투명하게 한다. 대상을 복제해 빈 문서에 그리는 방법은 조상 선택자와 상속 스타일을 잃어 쓰지 않는다('PoC 결과' 3).
+- WebP 인코딩: Electron 45.3.4의 `nativeImage`에는 WebP 출력이 없다(`app/node_modules/electron/electron.d.ts`: `toPNG`, `toJPEG`, `toBitmap`, `toDataURL`뿐이고 `toDataURL`의 옵션은 `scaleFactor`뿐). 그래서 CDP `Page.captureScreenshot`(`format: "png"`, `clip`)로 대상을 띠 단위로 찍고, 렌더 창 host 문서에서 main이 실행하는 스크립트가 띠들을 `OffscreenCanvas` 하나에 이어 그린 뒤 `convertToBlob({type: "image/webp", quality: 1})`로 인코딩한다. 결과는 무손실(VP8L)이고 알파를 보존한다. 캔버스 iframe 안에서는 인코딩하지 않는다(캔버스가 결과를 바꿀 수 있다). 새 의존성은 없다('PoC 결과' 1, 4).
+- 크기 한도: WebP 형식의 한 변 최대 길이는 16,383 px이므로 2× 기준으로 대상 한 변은 8,191 CSS px 이하여야 한다. 띠 단위 캡처로 8,191×8,191 CSS px까지 온전히 찍히므로 이 값이 한도다('PoC 결과' 4). 넘으면 거부한다(`target_too_large`, 한도를 메시지에 적는다). 크기 0이면 `target_empty`.
 - 저장(앱): `canvas:export`처럼 main이 저장 패널을 연다. 기본 이름은 `<캔버스 stem>-<frame id 또는 data-doan-id, 없으면 태그>.webp`(드래프트에서 확정)이다. 파일 이름에 쓸 수 없는 글자는 `prototypeExportName`과 같은 규칙(`/`, `:`, 제어 문자 → `-`)으로 바꾼다. `canvasExport.ts`에 이미 `exportName(path)`가 있으므로 새 함수는 다른 이름(`webpExportName`)으로 둔다. `.doan/` 안을 고르면 지금 canvas Export처럼 거부한다(`insideDoan`). 잠금(같은 root·path의 추출은 하나)과 Show in Finder는 `exportFlow`와 같게 한다. 진행·실패는 canvas Export의 toast 부품으로 알린다. 실패 문구(대상 없음, 크기 0, 한도 초과, 렌더 실패·시간 초과, `busy`)는 드래프트에서 정한다.
 
 ### CLI와 형식
@@ -35,7 +35,7 @@
 - `doan export <canvas path> (--frame <id> | --element <doan-id>) --webp -o PATH [--force] --json`. `--webp`는 `--frame`이나 `--element` 중 하나가 필요하고 `--prototype`과 함께 쓸 수 없다. 지금 `exportInput`(`prototype_rules.go`)은 `--prototype` 없는 `--frame`을 "--frame needs --prototype in export; leave both out to export the whole canvas"로 거부하므로, 이 문구와 판정을 `--webp`에 맞게 바꾼다. 경로 규칙과 `-o` 규칙은 지금 `doan export`와 같다(canvas-folders 뒤에는 하위 폴더 캔버스도 받는다).
 - **앱에 묻기 전 판정**: `--prototype`처럼 파일에서 먼저 판정한다. 파일에 한 번만 적힌 frame id나 `data-doan-id`여야 하고, 없거나 둘 이상이거나 스크립트가 더하는 id이면 앱에 묻지 않고 거부한다(`frame_not_found`는 지금 코드를 그대로 쓰고, 요소는 새 `element_not_found`). `element_not_found`의 `nextSteps`는 요소에 `data-doan-id`가 없으면 사람에게 묻고 더하라고 안내한다(사람이 요청하지 않은 편집을 하지 않는다, ARCHITECTURE §1 rule A). `doan:width`가 없는 캔버스는 지금 export처럼 거부한다.
 - **파일은 CLI가 쓴다.** 지금 `writeExport`(`destination_exists`, `--force`)와 `export.UnderDoan`을 그대로 쓴다. 앱이 소켓으로 받은 경로에 쓰면, 앱 대화의 에이전트가 자기 권한 밖에 파일을 쓸 수 있다. Codex의 Doan permission profile은 앱 소켓을 허용하고 `doan export`는 허용 규칙에 없다(`plan.ts`의 `CODEX_ALLOWED_COMMANDS`, `CLAUDE_ALLOW_RULES`). 그래서 Plan이나 Ask first 모드의 에이전트도 소켓만 거쳐 sandbox 밖에 쓸 수 있게 된다(postmortem 2026-11-18). CLI가 쓰면 그 쓰기는 에이전트의 sandbox와 permission mode를 따른다. 쓰기 전에 받은 바이트의 WebP 서명(`RIFF`…`WEBP`)을 확인한다.
-- **app-socket v10 `render`**(canvas-sort가 v9 `sort`를 쓴다; 새 명령은 새 `v`, ARCHITECTURE §4). 연결 계약(ARCHITECTURE §4 'Connection contract')은 한 번의 주고받기마다 2 s deadline(`active.go`의 `activeTimeout`)과 64 KiB 줄 상한이다. 렌더는 2 s 안에 끝나지 않고(썸네일의 `LOAD_LIMIT_MS` 8 s, `JOB_LIMIT_MS` 20 s), 결과는 64 KiB보다 클 수 있다. 그래서 한 번의 요청·응답으로 만들지 않는다. 기본안은 v2 onboarding의 `requestId`·`status`처럼 시작, 상태 조회, 결과 조각 읽기로 나누는 것이다. 앱은 결과를 id로 잠시 메모리에 두고(마지막 조각을 읽거나 시간이 지나면 버린다), CLI는 조각을 이어 붙여 쓴다. 메시지 모양, 조각 크기, 보관 시간은 T1 PoC와 T3에서 정한다. 요청의 `path`는 canvas-folders의 경로 규칙을 따른다.
+- **app-socket v10 `render`**(canvas-sort가 v9 `sort`를 쓴다; 새 명령은 새 `v`, ARCHITECTURE §4). 연결 계약(ARCHITECTURE §4 'Connection contract')은 한 번의 주고받기마다 2 s deadline(`active.go`의 `activeTimeout`)과 64 KiB 줄 상한이다. 렌더는 2 s 안에 끝나지 않고(썸네일의 `LOAD_LIMIT_MS` 8 s, `JOB_LIMIT_MS` 20 s), 결과는 64 KiB보다 클 수 있다. 그래서 한 번의 요청·응답으로 만들지 않는다. v2 onboarding의 `requestId`·`status`처럼 시작, 상태 조회, 결과 조각 읽기로 나눈다. 앱은 결과를 id로 잠시 메모리에 두고(마지막 조각을 읽거나 시간이 지나면 버린다), CLI는 조각을 이어 붙여 쓴다. 조각은 원본 45 KiB(46,080 B, base64 61,440자)이고, 답 한 줄이 64 KiB 안에 든다('PoC 결과' 5). 메시지 모양과 보관 시간은 T3에서 정한다. 요청의 `path`는 canvas-folders의 경로 규칙을 따른다.
 - **자격 증명**(postmortem 2026-11-18: 새 소켓 버전은 대화 자격 증명과 Codex 규칙을 같은 변경에서 정한다): v10은 대화 token도 받는다. 사람이 앱 대화에서 "WebP로 뽑아 줘"라고 할 수 있어야 하고, `render`는 등록된 root의 캔버스를 읽어 바이트를 돌려줄 뿐이며, 파일 쓰기는 CLI가 에이전트의 권한 안에서 한다. Codex 규칙과 Claude 허용 규칙은 바꾸지 않는다(`doan export`는 지금처럼 그 모드의 규칙을 따른다). `runtime.conversation.test.ts`에 v10 허용을, `plan.test.ts`에 `doan export`가 허용 목록에 없음을 고정한다.
 - 실패: 앱이 꺼져 있으면 `app_not_running`과 앱을 켜라는 `nextSteps`(PRODUCT §5 'Deferred'의 렌더 검사 메모와 같은 규칙). 앱을 띄우지 않는다. 다른 `v`의 답과 예전 앱의 v1 `bad_request`는 `app_protocol_mismatch`, 등록되지 않은 worktree는 `project_not_open`(자동 등록 없음, v4–v9와 같다), 렌더 중이거나 앱이 준비 중이면 `busy`, 그리고 `target_empty`, `target_too_large`, 로드 실패·시간 초과는 `render_failed`다. 새 코드는 `envelope.go`의 `ExitCode`에 넣는다(빠뜨리면 exit 1). 가이드의 exit code 줄에도 넣는다.
 - 스키마 `schema/app-socket.v10.schema.json`과 fixtures `schema/fixtures/app-socket-v10/`(Go와 TS가 같이 읽는다, 예전 앱의 `v1-bad-request.json` 포함).
@@ -77,7 +77,7 @@
 
 ## PoC (구현 전, T1)
 
-`.scratch/board-context-menu/`의 probe로 격리된 실제 앱에서 확인한다.
+`.scratch/board-context-menu/`의 probe(저장소 Electron으로 띄운 독립 main 스크립트, 렌더 창은 썸네일 창과 같은 모양)로 확인한다. 패키지된 앱에서의 확인은 T9에 남는다.
 
 - WebP 인코딩 경로(host 문서의 `OffscreenCanvas.convertToBlob`, CDP `Page.captureScreenshot` `format: "webp"`)와 무손실·알파 보존, 결과 크기.
 - 2× 강제(1× 디스플레이 포함): device emulation, CDP metrics override, 오프스크린 렌더링 중 무엇이 되는지.
@@ -85,6 +85,66 @@
 - 보이는 영역보다 큰 대상(긴 프레임)의 캡처와 2× 한 변 최대 길이(WebP 16,383 px와 캡처 한도 중 작은 값).
 - 결과 전달: 시작·상태·조각 읽기의 조각 크기(64 KiB 줄 상한 안), 몇 MB 결과의 전체 시간, 멈춘 캔버스 뒤 다음 렌더가 정상인지.
 - 결과(고른 방법, 측정값)를 이 문서 'PoC 결과'에 적는다.
+
+## PoC 결과
+
+2026-11-29, Electron 45.3.4(Chrome 156.0.8078.100), Retina 디스플레이(배율 2) macOS. probe는 Doan 앱이 아니라 저장소의 Electron으로 띄운 독립 main 스크립트다(`.scratch/board-context-menu/probe.cjs`, 생성 캔버스 `gen.cjs`, 사례 캔버스 `canvases/cases.html`, 조각 측정 `chunks.mjs`). 렌더 창은 썸네일 창과 같은 모양(숨은 창, preload 없음, `sandbox`, `data:` host + CSP, 매번 새 `sandbox="allow-scripts"` iframe, 127.0.0.1 서버)이다. 임시 `--user-data-dir`와 `--use-mock-keychain`을 썼다. 결과 이미지·로그·`results.json`은 `.scratch/board-context-menu/out/<suite>-dsf<배율>/`에 있다.
+
+### 확인하지 못한 것
+
+- 패키지된 앱(fuse가 적용된 `Doan.app`)에서 `webContents.debugger.attach`와 CDP 명령이 되는지. probe는 `node_modules`의 Electron으로만 돌렸다. T9에서 확인한다.
+- 실제 1× 외장 디스플레이. `--force-device-scale-factor=1`(Electron `screen`이 배율 1을 보고)로만 확인했다.
+- 사진이 많은 대상의 결과 크기. 측정한 대상은 UI(글자, 그라데이션, 카드)뿐이다. 무손실이므로 사진이 많으면 수십 MB가 될 수 있고, 결과 바이트 상한을 둘지는 T5에서 정한다.
+- 대상 안의 중첩 iframe, `backdrop-filter`, 대상 밖으로 넘치는 자손, `color-scheme: dark` 캔버스의 iframe 배경.
+- 띠 사이 OOPIF 그리기 대기(아래 4)는 8,191×8,191에서 2회만 확인했다.
+
+### 1. WebP 인코딩 — CDP PNG 캡처 + host `OffscreenCanvas` 인코딩
+
+- `nativeImage`에는 WebP 출력이 없다(위 'WebP 인코딩').
+- CDP `Page.captureScreenshot`의 `format: "webp"`는 `quality`가 없으면 손실(`VP8 ` chunk)이다. PNG와 비교한 최대 채널 차이가 대부분 26–128이었다. `quality: 100`이면 무손실(`VP8L`)이고 PNG와 픽셀이 같다(모든 사례 `maxDiff 0`).
+- host 문서의 `OffscreenCanvas.convertToBlob({type: "image/webp", quality: 1})`도 무손실(`VP8X+ICCP+VP8L`)이고 PNG와 픽셀이 같다. 반투명(알파 128)과 완전 투명이 그대로 남는다.
+- 모든 결과가 `RIFF`…`WEBP` 서명으로 시작한다(`webpInfo`가 chunk를 읽어 확인).
+- 고른 경로: CDP로 PNG를 띠 단위로 찍고 host `OffscreenCanvas`에서 이어 그려 인코딩한다. 긴 대상은 띠로 나눠 찍어야 하는데(4), CDP WebP는 띠를 이어 붙일 수 없기 때문이다. 대가로 파일이 CDP `quality: 100`보다 크다(1440×4000 프레임 3.59 MB 대 2.20 MB, 드래프트 `menu` 프레임 2.02 MB 대 0.72 MB).
+
+### 2. 2× 고정 — CDP `Emulation.setDeviceMetricsOverride`
+
+- 캔버스를 띄우기 전에 `deviceScaleFactor: 2`를 주면 결과가 CSS 크기의 정확히 2배다(390×844 → 780×1,688).
+- `--force-device-scale-factor=1`에서도 같은 2× 크기이고, 글자가 확대한 모양이 아니라 2× 해상도로 그려진다(`out/crops/phone-dsf1.png`와 `phone-dsf2.png`). 다만 디스플레이 배율이 다르면 바이트는 같지 않다. 글자 안티앨리어싱이 조금 다르고, 같은 버튼의 그림자 포함 높이가 75와 74 CSS px로 달랐다. 앱과 CLI는 같은 기계에서 같은 렌더 경로를 쓰므로 같은 결과를 낸다.
+- `enableDeviceEmulation`과 오프스크린 렌더링은 시험하지 않았다(CDP가 캡처와 같은 연결에서 되므로).
+
+### 3. 투명 — 대상 밖을 `visibility: hidden`으로 숨기기
+
+- 숨기지 않으면 프레임 배경이 그대로 담긴다(`login-none`: 모든 픽셀 알파 255).
+- 숨기기(`*-hide`)는 모든 사례에서 대상이 그리는 픽셀만 남겼다. 결과 이미지는 `out/transparency-dsfnative/*-checker.png`(체커 위 합성).
+  - 배경 없는 자리의 버튼, 둥근 모서리·그림자: 모서리와 그림자 밖은 투명, 그림자는 반투명으로 남는다. 형제 프레임의 `::before` 무늬와 프레임 배경은 빠진다.
+  - 반투명 배경(`rgba(255,0,0,.5)`): 알파가 그대로 남는다.
+  - 조상의 `overflow: hidden`으로 잘린 자식: 잘린 모양 그대로 담기고 잘려 나간 부분은 투명하다. 이미지 크기는 자식의 border box(300×200 CSS)이므로 보이는 부분보다 크다.
+  - 조상의 `transform`(회전·확대): 변형된 모양이 담기고, 이미지는 `getBoundingClientRect`의 외접 사각형이다(모서리 투명).
+  - 조상 선택자로 꾸민 요소(`.ctx span`)와 그 위를 덮는 형제: 조상이 준 스타일이 남고 덮는 형제는 빠진다.
+- 대상을 복제해 빈 문서에 그리기(`*-clone`)는 틀린다. `.card .inner` 같은 조상 선택자가 끊겨 크기가 0이 되거나(`clipped-clone`, `rot-clone`) 조상이 준 색과 자간을 잃는다(`ctx-clone`). 쓰지 않는다.
+- 캡처 사각형은 대상의 border box에 대상 자신의 바깥 `box-shadow`와 `outline`만큼 넓힌 것이다. border box만 찍으면 그림자가 잘린다(`login-hide-box` 대 `login-hide-ink`).
+- 한계: 조상의 `opacity`, `filter`, `clip-path`, `overflow`, `transform`은 그대로 적용된다(보드에서 보이는 모습과 같다). 대상 밖으로 넘치는 자손은 사각형 밖이라 잘린다.
+
+### 4. 보이는 영역보다 큰 대상과 크기 한도 — 띠 단위 캡처
+
+- 캔버스 iframe은 host와 다른 프로세스(OOPIF)다. `captureBeyondViewport: true`로 host 뷰포트보다 큰 영역을 찍으면, iframe은 host 뷰포트 근처만 그리고 나머지는 투명하게 나온다(1440×4000 프레임에서 위쪽 약 1,040 CSS px만 담김, `out/sizes-beyondviewport-dsfnative/long-1440x4000-checker.png`).
+- 그래서 iframe을 문서 높이만큼 키우고, 대상이 host 뷰포트 맨 위에 오도록 iframe을 위로 당긴 뒤(`margin-top: -floor(y)`), 뷰포트를 그 띠 크기로 맞춰 찍는다. host의 `html, body`는 `overflow: hidden`이어야 한다(없으면 스크롤바가 띠 경계에 회색 선으로 찍혔다).
+- 한 번에 찍는 영역이 크면 tile 메모리를 넘겨 일부가 오류 없이 비어 나온다. 6,000×6,000 CSS(12,000² px)를 한 번에 찍었더니 아래쪽 약 5%가 투명했고 로그에 `tile memory limits exceeded`가 찍혔다. 4,000×4,000(8,000² px)은 온전했다.
+- 띠 높이 1,000 CSS px로 나눠 찍어 이어 붙이면 8,191×8,191 CSS(16,382² px, 띠 9개)가 온전히 나온다(네 귀퉁이 표시 확인, 알파 없음, 2.49 MB, 전체 11.6–12.9 s). 390×8,191과 8,191×300도 온전하다.
+- 띠마다 host와 캔버스 frame 양쪽에서 `requestAnimationFrame` 두 번을 기다린 뒤 찍는다. host 쪽만 기다린 실행 1회에서 첫 띠가 통째로 비었다. 양쪽을 기다린 2회는 같은 바이트 크기로 온전했다.
+- 한 변 8,192 CSS px(16,384 px)를 CDP WebP로 찍으면 오류 없이 빈 데이터가 온다(host 인코딩으로는 시험하지 않았다). 그래서 한도는 형식 한도에서 나온 한 변 8,191 CSS px이고, 렌더 전에 `renderRect`로 거부한다. 결과 바이트는 쓰기 전에 서명과 크기로 확인한다.
+- 큰 대상은 메모리를 많이 쓴다(16,382² RGBA 캔버스는 약 1 GB). 썸네일의 `JOB_LIMIT_MS`(20 s)는 8,191²에 빠듯하므로 렌더 작업 한도는 30 s로 둔다.
+
+### 5. 결과 전달 — CLI가 쓰고, 45 KiB 조각으로 읽는다
+
+- 측정한 결과 크기(띠 캡처 + host 인코딩, 무손실): 로그인 버튼 251×150 px 6.4 KB, 390×844 프레임 207 KB, 1440×4000 프레임 3.59 MB, 드래프트 `menu`(1384×2384) 2.02 MB, `export`(1384×926) 265 KB, 8,191² 그라데이션 2.49 MB. 렌더 시간은 0.7–2.8 s(8,191²는 11.6–12.9 s)이므로 한 번의 2 s 주고받기에 들지 않는다.
+- 조각 원본 46,080 B는 base64로 61,440자이고, 봉투를 더한 답 한 줄이 최대 61,538 B다(64 KiB 안). 한 연결에 한 요청인 unix socket(Node 서버와 Node 클라이언트, Go CLI가 아닌 추정)으로 3.59 MB를 78번에 32–54 ms, 2.49 MB를 54번에 31 ms에 읽었고 이어 붙인 바이트가 원본과 같았다(`out/chunks.txt`). 전송은 병목이 아니다.
+- 그래서 파일은 계획대로 CLI가 쓴다(위 'CLI와 형식').
+
+### 6. 멈춘 캔버스 뒤의 다음 렌더
+
+- 파서를 무한 루프로 멈추는 캔버스는 `load`가 오지 않고 측정 답도 오지 않아 실패로 끝난다(`measure: no answer`). 그 창을 닫으면 그 renderer 프로세스도 사라진다(`app.getAppMetrics`의 Tab 프로세스 0개).
+- 다음 렌더는 새 창이면 같은 partition이든 새 partition이든 정상이다(같은 녹색 800×600 px 결과, 520 B). 그래서 작업마다 창을 새로 만들고 끝나면(성공이든 실패든) 닫는다. partition을 따로 둘 필요는 없다. BACKLOG의 흰 썸네일 결함(창 하나를 계속 쓰는 경우)은 이 모양에서 재현되지 않았다.
 
 ## 드래프트에서 정한 것 (사용자)
 

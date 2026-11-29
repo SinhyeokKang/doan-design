@@ -6,7 +6,7 @@
 
 ## T1. PoC
 
-- design.md 'PoC'의 항목을 `node .scratch/board-context-menu/probe.mjs`(일회성)로 격리된 실제 앱에서 확인한다.
+- design.md 'PoC'의 항목을 `.scratch/board-context-menu/probe.cjs`(일회성, 저장소 Electron으로 띄우는 독립 main 스크립트)로 확인한다.
 - 검증: 항목마다 결과(관찰, 측정값, 결과 이미지)가 `.scratch/`에 있고, 고른 인코딩·2× 강제·투명·크기 한도·결과 전달(시작·상태·조각 읽기, 조각 크기) 방식과 이유가 design.md 'PoC 결과'에 적혀 있다. 1× 디스플레이(또는 그에 해당하는 조건)에서도 2×가 나오는지, 멈춘 캔버스 뒤의 다음 렌더가 정상인지 확인했다. 새 의존성이 필요하면 여기서 멈추고 사용자에게 묻는다.
 - `[commit]` design.md
 
@@ -55,7 +55,7 @@
 ## T9. 측정과 실기 확인
 
 - `/design-sync`: 보드 메뉴와 toast를 드래프트와 computed style로 맞추고 `docs/design/canvas.md`에 적는다.
-- `/runtime-test`(격리된 실제 앱): 요소·프레임 우클릭과 Ctrl-클릭, 선택 밖 우클릭, 각 항목 동작, Export as WebP…로 저장한 파일이 2× 크기·투명 배경·앱 표시 없음(파일을 열어 픽셀 확인), 보이는 영역보다 긴 프레임, `doan export --webp`(격리 `DOAN_RUNTIME`, 대화 runtime 파일로도)가 같은 바이트 크기의 이미지를 씀, 앱이 꺼져 있을 때 CLI 안내, 다크 모드와 forced colors의 메뉴.
+- `/runtime-test`(격리된 실제 앱): 요소·프레임 우클릭과 Ctrl-클릭, 선택 밖 우클릭, 각 항목 동작, Export as WebP…로 저장한 파일이 2× 크기·투명 배경·앱 표시 없음(파일을 열어 픽셀 확인), 보이는 영역보다 긴 프레임, 패키지된 앱(`npm --prefix app run package`)에서 CDP(`webContents.debugger`) 렌더가 되는지(design.md 'PoC 결과' '확인하지 못한 것'), `doan export --webp`(격리 `DOAN_RUNTIME`, 대화 runtime 파일로도)가 같은 바이트 크기의 이미지를 씀, 앱이 꺼져 있을 때 CLI 안내, 다크 모드와 forced colors의 메뉴.
 - 검증: 항목마다 기대값·관측값·스크린샷과 결과 이미지가 `.scratch/`에 있다. 확인하지 못한 항목은 T10에서 BACKLOG에 적는다. `node .agents/skills/verify/scripts/verify.mjs --eval`이 통과한다.
 - `[commit]` `docs(design): …`, 필요하면 `fix:`·`test:`
 
