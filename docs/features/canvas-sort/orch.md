@@ -43,3 +43,9 @@
 
 ## 진행 기록
 
+- Run `run_c955614f4180`. SA `ctx_9bd5012f41c7`(worktree `canvas-sort-sa`, 브랜치 `SinhyeokKang/canvas-sort-sa`, Opus medium), SB `ctx_06cbe816e336`(`canvas-sort-sb`, Opus high). 둘 다 `16ec6b17b`에서 시작했고 Opus 5.5로 떴다.
+- Claude 로그인이 만료돼 SA·SB가 작업 중에 멈췄다(dispatch는 failed로 닫힘). 사용자가 다시 로그인했고 두 세션이 같은 대화(`5b8ed734`, `c773db64`)로 다시 열렸다. 같은 터미널에 이어서 하라는 대체 Task를 보냈다: SA `ctx_cf12da56abe9`(term_ffb34881, 그때 테스트 커밋 d4c619852와 `canvasOrder.ts` 작업 중), SB `ctx_ec04dc4d7890`(term_7f2d1700, v9 스키마·fixtures 미커밋). lead의 터미널은 이제 term_f7a98759다.
+- 컨덕터 실수: 실패한 옛 dispatch(`ctx_9bd5012f41c7`, `ctx_06cbe816e336`)에 `worker-release`를 돌렸더니 `release_unknown`으로 끝나면서 같은 worktree에서 이어 돌던 두 세션까지 닫혔다(대체 Task도 lost). 작업 파일은 디스크에 미커밋으로 남았다. 각 worktree에 터미널을 만들어 같은 대화를 `claude --resume`(Orca의 원래 실행 인자와 같은 model·effort)으로 다시 열고, 대체 Task를 다시 붙였다: SA `ctx_c4cfdce69b42`(term_bf992b25), SB `ctx_b3f11ce6d7e0`(term_2959436d). 두 세션 모두 끊길 때 돌던 테스트 실행을 다시 하도록 알렸다. 앞으로 실패한 dispatch는 그 worktree에 다른 세션이 도는 동안 release하지 않고, 배치가 끝난 뒤 정리한다.
+- 끊김의 영향 점검(리뷰 브리프에 넣는다): 두 배치 모두 끊긴 시점의 작업(SA의 red 테스트 기대값 수정, SB의 fixture 일괄 생성과 기존 테스트 파일 수정)이 온전한지 리뷰에서 확인한다. SB가 `agentSetup/plan.test.ts`를 고쳤으므로 `doan sort`가 허용 규칙에 들어가지 않았는지도 본다. SA 세션 상태줄이 `Opus(H)`로 보인다(원래 medium으로 띄움); 결과에는 영향이 없어 그대로 둔다.
+- lead 알림: PR #446이 develop에 머지됐다(ee7bbaff4). 이 링크는 그 파일(`canvasScript.ts`, `app/runtime/windows.ts`)을 고치지 않으므로, 마지막 verify 전에 `origin/develop`만 받는다.
+
