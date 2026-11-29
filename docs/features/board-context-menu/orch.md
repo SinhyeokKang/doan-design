@@ -29,7 +29,7 @@
 | BA 소켓·CLI | T3, T4(Go `exportArgs`·`renderReply`·조각 이어 붙이기), T6, T8(가이드) | `schema/app-socket.v10.schema.json`, `schema/fixtures/app-socket-v10/`, `schema/embed.go`, `app/src/formats/`, `cli/`(export·socket·envelope·`skill.md`·테스트), `eval/lib/transcript.test.ts`·`workspace.test.ts`의 해당 줄 | 없음 | Claude Opus high — Go·스키마·TS 일치, 실패 코드와 exit, 가이드 예산 줄이기(계약 테스트) | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck | 대기 |
 | BB 렌더 main | T4(`renderRect`, `webpExportName`), T5, T9(패키지 앱 CDP, CLI 바이트 비교) | `app/src/main/`의 새 렌더 모듈·`runtime.ts`·`canvasExport.ts`·`index.ts`의 IPC 등록, `app/src/preload/`, IPC 타입, `agentSetup/plan.test.ts`, `runtime.conversation.test.ts`, '모르는 버전' v10 테스트들 | 소켓 처리는 BA 스키마 커밋 통합 뒤 | Claude Opus high — 격리 창·CDP·큐·모든 종료 경로, 신뢰 경계(대화 token, 앱이 경로에 쓰지 않음) | `npm --prefix app test`, typecheck, lint | 대기 |
 | BC 보드 메뉴 UI | T4(`contextStep`, `boardMenuItems`, `contextOpens`), T7, T9(design-sync, 보드 실기) | `app/src/main/canvasScript.ts`, `app/src/renderer/`(`canvasMessage.ts`, `CanvasController.ts`, 새 보드 메뉴 모듈, toast 연결, 스타일), 내보낸 viewer 스크립트 재생성분, `docs/design/canvas.md` | Export 항목 연결은 BB IPC 커밋 통합 뒤 | Claude Opus high — 포인터·포커스·키보드, 위조 메시지와 커서 확인, #443·#444·#446의 드래그 끝 경로 지키기 | `npm --prefix app test`, typecheck, lint, `node app/scripts/viewerInspect.mjs --check`, `/design-sync`, `/runtime-test` | 대기 |
-| BD eval | T8(eval) | `eval/`(가짜 앱 v10 `render`, 새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | BA 통합 | Claude Opus medium — 가짜 앱과 판정 설계, 구현량은 적다. 회차 범위는 컨덕터가 정한다 | `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval`, `/agent-eval` | 대기 |
+| BD eval | T8(eval) | `eval/`(가짜 앱 v10 `render`, 새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | BA 통합 | Codex `gpt-6.2-astra` medium — 가짜 앱과 판정 설계, 구현량은 적다. Claude 주간 사용량을 아낀다(진행 기록). 회차 범위는 컨덕터가 정한다 | `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval`, `/agent-eval` | 대기 |
 | 리뷰 BA·BB·BC·BD | — | 보고만 | 각 배치 | Codex `gpt-6.2-astra` — BA·BB high(신뢰 경계), BC·BD medium | `/code-review` | 대기 |
 | T10 승격 | T10 | PRODUCT, ARCHITECTURE, BACKLOG, README, `docs/features/board-context-menu/` | 모든 배치 통합 | 컨덕터 | 문서 대상 검사, 최종 verify `--eval` | 대기 |
 
@@ -48,3 +48,5 @@
 ## 진행 기록
 
 - 링크 시작 점검: lead 브리프와 chain 파일을 읽었다. 다른 컨덕터는 없다.
+- Run `run_fedc1559b59c`. 284d5aff6에서 BA `ctx_bde7cfbaffdd`(worktree `board-context-menu-ba`, Task 1 = T3 스키마만), BB `ctx_4a526679a412`(`board-context-menu-bb`, Task 1 = 렌더 경로와 앱 메뉴 IPC), BC `ctx_f42b1973b31d`(`board-context-menu-bc`, Task 1 = 메뉴, Export 두 항목 동작은 미룸)를 띄웠다. 셋 다 Opus 5.5 high로 떴다. 브리프는 `.scratch/board-context-menu/briefs/`.
+- 관찰: 워커 상태줄의 Claude 주간 사용량이 73%(리셋 12-05 13:00 KST)다. 컨덕터 판단 — BD(eval)와 모든 리뷰를 Codex에 둬서 Claude 사용을 구현 배치 셋과 컨덕터로 줄인다. 근거: Claude 한도에 걸리면 컨덕터와 워커가 함께 멈추고, Codex는 44%라 여유가 있다.
