@@ -76,6 +76,9 @@ func TestSortTarget(t *testing.T) {
 		".doan/ds//inputs", ".doan/ds//", ".doan/ds/inputs//",
 		".doan/ds/inputs/text.html", ".doan/canvases/home.html",
 		"/elsewhere/.doan/ds", filepath.Join(root, "..", "other", ".doan", "ds"),
+		// Cleaning would turn these into a valid folder; the typed spelling is what the schema judges.
+		".doan/ds/../../.doan/ds/inputs", ".doan//ds/inputs", ".doan/./ds/inputs", "./.doan/ds/../ds/inputs",
+		root + "/.doan//ds/inputs", root + "/.doan/ds/../ds/inputs", root + "/./.doan/ds", root + "//.doan/ds",
 		`.doan\ds`,
 	} {
 		if got, err := sortTarget(root, given); err == nil {

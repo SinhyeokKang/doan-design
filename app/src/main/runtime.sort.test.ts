@@ -182,6 +182,24 @@ test("concurrent requests each get their own answer, whatever order the renderer
   expect(await second).toMatchObject({ v: 9, ok: false, error: { code: "busy" } });
 });
 
+// The renderer changes nothing past `expires`, so main must not report success for an answer it receives after it, even
+// when a busy event loop has not run the timer callback yet.
+test("an answer received after expires is the timeout busy, even with the timer callback still pending", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(1_000_000);
+  const { host: value, asked } = host();
+  const requests = sortRequests(value);
+  const { order: _order, ...readOnly } = request;
+  const late = requests.sort(readOnly), onTime = requests.sort(readOnly);
+  vi.setSystemTime(asked[0]!.expires + 10);
+  requests.answer({ id: asked[0]!.id, kind: "sorted", order: "edited", own: false });
+  expect(valid(await late)).toEqual({ v: 9, ok: false, error: { code: "busy", message: "Doan did not answer in time. Try again shortly." } });
+  // At the deadline itself the answer still counts.
+  vi.setSystemTime(asked[1]!.expires);
+  requests.answer({ id: asked[1]!.id, kind: "sorted", order: "edited", own: false });
+  expect(valid(await onTime)).toEqual({ v: 9, ok: true, order: "edited", own: false });
+});
+
 test("the renderer timeout answers busy well inside the socket deadline, and a late answer is dropped", async () => {
   expect(OPEN_ANSWER_TIMEOUT_MS).toBeLessThan(LINE_WAIT_MS);
   vi.useFakeTimers();

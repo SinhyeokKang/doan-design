@@ -134,6 +134,8 @@ func TestSortInputErrorsAskNothing(t *testing.T) {
 		{".doan/assets"},
 		{".doan"},
 		{"/elsewhere/.doan/ds"},
+		{".doan/ds/../../.doan/ds/inputs", "name"},
+		{".doan//ds/inputs", "name"},
 		{".doan/ds", "--frame", "main"},
 		{".doan/ds", "--message", "x"},
 		{".doan/ds", "--force"},

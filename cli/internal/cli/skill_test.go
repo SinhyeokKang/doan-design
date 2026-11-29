@@ -351,7 +351,8 @@ func TestSkillGuideOpenOffer(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"run `doan work done <edited canvas paths> --json`; give its `links` only when the person asks.",
+		// The object matters: asking to open a canvas does not ask for its links (PRODUCT §5 'Deep links').
+		"run `doan work done <edited canvas paths> --json`; give its `links` only when the person asks for them.",
 		"Unless you stop to ask something else, end the answer with one line, in its language, offering to open the edited canvas in Doan",
 		"the name Doan shows (its file name without `.html`); a frame by its title (`--frame` takes its id)",
 		"With several canvases, name them all; if the person only says “open”, open the first and say the rest are in the sidebar",
@@ -714,10 +715,17 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		"- `doan sort <.doan/ds, .doan/canvases or a folder in either> [name|edited] --json`",
 		"only when the person asks to change the sidebar sort",
 		"`{order, own}`",
-		"`folder_not_found`",
+		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
+		"Needs Doan running, never starts it; on failure follow `nextSteps`",
+		"`folder_not_found`: exit 2",
 	} {
 		if !strings.Contains(command[0], required) {
 			t.Errorf("doan sort guidance is missing: %s", required)
+		}
+	}
+	for _, gone := range []string{"doan open", "app_launch_failed", "canvas_not_found"} {
+		if strings.Contains(command[0], gone) {
+			t.Errorf("doan sort guidance promises %s's failures", gone)
 		}
 	}
 	list := skillBody[strings.Index(skillBody, "## Commands"):]
