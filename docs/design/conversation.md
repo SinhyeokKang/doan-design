@@ -545,9 +545,9 @@ Context, not deviations: the Overview column is 666 at a 1238 window (the draft 
 
 ### Not verified
 
-- Any real Claude Code or Codex turn (every state is injected), a Codex row (`data-kind="codex"`, the same rules) and the history tile without records (an Agent call that stays a step: the shipped activity row).
+- The history tile without records (an Agent call that stays a step: the shipped activity row). The draft comparison used injected states. A follow-up in the canvas panel showed actual completed subagent rows from Claude Code 2.1.284 and Codex 0.158.0.
 - The Overview while a turn runs (task indicators under its turn indicator: not drawn in the draft), the ended row placed before the turn indicator in the draft's out-of-order tile (placement is unit-tested), and the status's "Background work is still running." when the line appears with no task indicator (pinned by `ConversationThread.background.test.tsx`).
-- Keyboard focus and the focus ring on a row's disclosure, reduced motion and dark mode for the new lines (shared rules: the activity head, `.ti-shimmer`).
+- A physical macOS appearance switch. With Electron set to dark in the isolated app, the canvas panel remained white and keyboard focus on the second Codex disclosure had a 2 px black outline. Tab moved between disclosures and Enter expanded the focused row. The running Claude background command had no shimmer animation under reduced-motion emulation.
 - A screen reader's speech for task ends (the status text was read from the DOM).
 
 ### Regression pointers
