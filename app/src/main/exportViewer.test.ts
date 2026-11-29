@@ -4078,8 +4078,8 @@ describe("viewerApp.js: the app's judgments, generated", () => {
       if (pointer !== null) expect(app.clampToArea(pointer, area)).toEqual(appClampToArea(pointer, area));
     }
     expect(app.edgePanVelocity({ x: 0, y: 0 }, { left: 10, top: 10, right: 10, bottom: 50 }, null)).toEqual(appEdgePanVelocity({ x: 0, y: 0 }, { left: 10, top: 10, right: 10, bottom: 50 }, null));
-    for (const elapsed of [0, 8, 16, 33, 200]) expect(app.edgePanStep({ dx: 600, dy: -600 }, elapsed)).toEqual(appEdgePanStep({ dx: 600, dy: -600 }, elapsed));
-    for (const step of [{ dx: 9.6, dy: -9.6 }, { dx: -30, dy: 30 }, { dx: 0, dy: 0 }]) for (const frame of frames) {
+    for (const elapsed of [0, 8, 16, 33, 200]) expect(app.edgePanStep({ dx: 400, dy: -400 }, elapsed)).toEqual(appEdgePanStep({ dx: 400, dy: -400 }, elapsed));
+    for (const step of [{ dx: 6.4, dy: -6.4 }, { dx: -20, dy: 20 }, { dx: 0, dy: 0 }]) for (const frame of frames) {
       expect(app.stepToFrame(step, area, frame)).toEqual(appStepToFrame(step, area, frame));
     }
   });

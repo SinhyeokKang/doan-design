@@ -6,7 +6,7 @@ export interface Edges { left: number; top: number; right: number; bottom: numbe
 export interface Velocity { dx: number; dy: number }
 
 // Provisional: the person settles the value in the real app.
-export const EDGE_PAN_SPEED = 600;
+export const EDGE_PAN_SPEED = 400;
 // A frame gap past this (a stalled tab, a debugger) moves no further than one long frame.
 export const EDGE_PAN_MAX_STEP_MS = 50;
 

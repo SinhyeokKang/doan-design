@@ -122,12 +122,12 @@ describe("edgePanStep", () => {
 
 describe("stepToFrame", () => {
   it.each([
-    ["a step shorter than the way left stays", { dx: -9.6, dy: 0 }, { left: -500, top: -500, right: 720, bottom: 900 }, { dx: -9.6, dy: 0 }],
-    ["a step past the right end stops on the area's right side", { dx: -9.6, dy: 0 }, { left: -500, top: -500, right: 705, bottom: 900 }, { dx: -5, dy: 0 }],
-    ["a step past the left end stops on the area's left side", { dx: 9.6, dy: 0 }, { left: 97, top: -500, right: 900, bottom: 900 }, { dx: 3, dy: 0 }],
-    ["a step past the top end stops on the area's top side", { dx: 0, dy: 30 }, { left: -500, top: 40, right: 900, bottom: 900 }, { dx: 0, dy: 10 }],
-    ["a step past the bottom end stops on the area's bottom side", { dx: 0, dy: -30 }, { left: -500, top: -500, right: 900, bottom: 512.5 }, { dx: 0, dy: -12.5 }],
-    ["each axis on its own, in a corner", { dx: -9.6, dy: -9.6 }, { left: -500, top: -500, right: 702, bottom: 900 }, { dx: -2, dy: -9.6 }],
+    ["a step shorter than the way left stays", { dx: -6.4, dy: 0 }, { left: -500, top: -500, right: 720, bottom: 900 }, { dx: -6.4, dy: 0 }],
+    ["a step past the right end stops on the area's right side", { dx: -6.4, dy: 0 }, { left: -500, top: -500, right: 705, bottom: 900 }, { dx: -5, dy: 0 }],
+    ["a step past the left end stops on the area's left side", { dx: 6.4, dy: 0 }, { left: 97, top: -500, right: 900, bottom: 900 }, { dx: 3, dy: 0 }],
+    ["a step past the top end stops on the area's top side", { dx: 0, dy: 20 }, { left: -500, top: 40, right: 900, bottom: 900 }, { dx: 0, dy: 10 }],
+    ["a step past the bottom end stops on the area's bottom side", { dx: 0, dy: -20 }, { left: -500, top: -500, right: 900, bottom: 512.5 }, { dx: 0, dy: -12.5 }],
+    ["each axis on its own, in a corner", { dx: -6.4, dy: -6.4 }, { left: -500, top: -500, right: 702, bottom: 900 }, { dx: -2, dy: -6.4 }],
   ])("%s", (_, step, frame, expected) => {
     const limited = stepToFrame(step, area, frame);
     expect(limited.dx).toBeCloseTo(expected.dx, 9);
@@ -135,10 +135,10 @@ describe("stepToFrame", () => {
   });
 
   it("is the step itself without a frame", () => {
-    expect(stepToFrame({ dx: -9.6, dy: 9.6 }, area, null)).toEqual({ dx: -9.6, dy: 9.6 });
+    expect(stepToFrame({ dx: -6.4, dy: 6.4 }, area, null)).toEqual({ dx: -6.4, dy: 6.4 });
   });
 
   it("moves nothing on an axis whose end is already inside", () => {
-    expect(stepToFrame({ dx: -9.6, dy: 0 }, area, { left: -500, top: -500, right: 690, bottom: 900 })).toEqual({ dx: 0, dy: 0 });
+    expect(stepToFrame({ dx: -6.4, dy: 0 }, area, { left: -500, top: -500, right: 690, bottom: 900 })).toEqual({ dx: 0, dy: 0 });
   });
 });
