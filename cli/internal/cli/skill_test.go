@@ -700,7 +700,7 @@ func TestSkillGuideCheckScope(t *testing.T) {
 }
 
 // An agent changes the sidebar sort only when the person asks (PRODUCT §5 item 10); the line says so, what it returns,
-// and the one failure doan open does not have.
+// and the failures doan open does not have.
 func TestSkillGuideSortCommand(t *testing.T) {
 	var command []string
 	for _, l := range strings.Split(skillBody, "\n") {
@@ -719,7 +719,7 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		"`{order, own}`",
 		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
 		"Needs Doan running. Never starts it. Follow `nextSteps`",
-		"(`folder_not_found`, exit 2)",
+		"(`folder_not_found`, exit 2; `not_ready`)",
 	} {
 		if !strings.Contains(command[0], required) {
 			t.Errorf("doan sort guidance is missing: %s", required)

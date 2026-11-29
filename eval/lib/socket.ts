@@ -524,7 +524,7 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
     if (isObj(parsed) && parsed.v === 9) {
       const fail = (code: string, message: string) => ({ v: 9, ok: false, error: { code, message } });
       // The app's order: shape, token, project, then the folder. The fake has no loading project, locked page, dialog,
-      // first run or missing window, so it never answers busy.
+      // first run or missing window, so it never answers busy or not_ready.
       const sort = () => {
         if (!validSortRequest(parsed)) return fail("bad_request", "The request is not an app-socket v9 request.");
         if (parsed.token !== token) return fail("bad_token", "The token does not match this app.");

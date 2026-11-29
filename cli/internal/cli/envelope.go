@@ -44,7 +44,9 @@ func ExitCode(code string) int {
 		// Handoff refusals the conversation's state decides.
 		"not_running", "not_canvas_conversation", "plan_mode", "handoff_turn", "already_requested", "same_canvas", "chain_one", "chain_limit",
 		// A remove refusal the app's conversations decide.
-		"conversation_running":
+		"conversation_running",
+		// Only sort returns not_ready: open turns its own into busy (stillOpening).
+		"not_ready":
 		return 5
 	default:
 		return 1

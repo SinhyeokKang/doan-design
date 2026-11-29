@@ -192,6 +192,7 @@ func TestSortReply(t *testing.T) {
 		{"error-bad-request.json", "internal_error", 1},
 		{"error-project-not-open.json", "project_not_open", 3},
 		{"error-busy.json", "busy", 5},
+		{"error-not-ready.json", "not_ready", 5},
 		{"error-folder-not-found.json", "folder_not_found", 2},
 	} {
 		got, failure := sortReply(sortFixture(t, "valid", tt.file), set, nil)
@@ -221,7 +222,6 @@ func TestSortReply(t *testing.T) {
 		``, `not json`, `[]`,
 		`{"v":9,"ok":true,"order":"name","own":true} {}`,
 		`{"v":9,"ok":true,"order":"edited","own":true}`,
-		`{"v":9,"ok":false,"error":{"code":"not_ready","message":"m"}}`,
 	} {
 		if _, failure := sortReply([]byte(line), set, nil); failure == nil || failure.Code != "internal_error" {
 			t.Errorf("%q: %v", line, failure)
@@ -246,8 +246,8 @@ func TestSortReplyInvalidFixtures(t *testing.T) {
 	}
 }
 
-// busy is the one code whose message is the app's, since it names what blocks; a message naming the token or the
-// runtime file is not passed on.
+// busy and not_ready keep the app's message, since it names what blocks or what Doan is still doing; a message naming
+// the token or the runtime file is not passed on.
 func TestSortReplyMessages(t *testing.T) {
 	target := sortQuery{root: "/Users/me/repo", path: ".doan/ds/inputs", order: "name"}
 	_, failure := sortReply([]byte(`{"v":9,"ok":false,"error":{"code":"busy","message":"Finish Doan's first run, then try again."}}`), target, nil)
@@ -260,6 +260,14 @@ func TestSortReplyMessages(t *testing.T) {
 	}
 	_, failure = sortReply([]byte(`{"v":9,"ok":false,"error":{"code":"busy","message":"token `+testToken+`"}}`), target, []string{testToken})
 	if failure == nil || failure.Code != "busy" || strings.Contains(failure.Message, testToken) {
+		t.Fatal(failure)
+	}
+	_, failure = sortReply([]byte(`{"v":9,"ok":false,"error":{"code":"not_ready","message":"Doan is still starting. Try again shortly."}}`), target, nil)
+	if failure == nil || failure.Code != "not_ready" || failure.Message != "Doan is still starting. Try again shortly." {
+		t.Fatal(failure)
+	}
+	_, failure = sortReply([]byte(`{"v":9,"ok":false,"error":{"code":"not_ready","message":" "}}`), target, nil)
+	if failure == nil || failure.Code != "not_ready" || strings.TrimSpace(failure.Message) == "" {
 		t.Fatal(failure)
 	}
 	for _, code := range []string{"project_not_open", "folder_not_found"} {
@@ -291,6 +299,7 @@ func TestSortFailureSteps(t *testing.T) {
 	})
 	for code, want := range map[string]string{
 		"busy":                  "Tell the user what Doan is waiting for (see the message) and ask them to finish it; run `doan sort` again only when they ask again",
+		"not_ready":             "Wait a few seconds and run the same `doan sort` once more; if it still fails, tell the user what the message says and run it again only when they ask again",
 		"app_protocol_mismatch": "Ask the user to update Doan and the doan CLI to matching versions",
 	} {
 		if steps := sortFailure(code, "m").NextSteps; !reflect.DeepEqual(steps, []string{want}) {
@@ -298,7 +307,7 @@ func TestSortFailureSteps(t *testing.T) {
 		}
 	}
 	// The open guidance tells the agent to run `doan open` again; sort's never does.
-	for _, code := range []string{"app_not_running", "project_not_open", "busy", "folder_not_found"} {
+	for _, code := range []string{"app_not_running", "project_not_open", "busy", "not_ready", "folder_not_found"} {
 		steps := strings.Join(sortFailure(code, "m").NextSteps, "\n")
 		if steps == "" || strings.Contains(steps, "doan open") {
 			t.Errorf("%s: %q", code, steps)
@@ -307,8 +316,8 @@ func TestSortFailureSteps(t *testing.T) {
 	if steps := strings.Join(sortFailure("folder_not_found", "m").NextSteps, "\n"); !strings.Contains(steps, "`doan ls`") {
 		t.Errorf("folder_not_found: %q", steps)
 	}
-	if ExitCode("folder_not_found") != 2 {
-		t.Fatal(ExitCode("folder_not_found"))
+	if ExitCode("folder_not_found") != 2 || ExitCode("not_ready") != 5 {
+		t.Fatal(ExitCode("folder_not_found"), ExitCode("not_ready"))
 	}
 }
 

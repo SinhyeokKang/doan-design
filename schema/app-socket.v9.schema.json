@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://doan.design/schema/app-socket.v9.schema.json",
-  "$comment": "Sidebar sort requests (`doan sort`) on the app's local socket, beside app-socket.v1 (active), v2 (onboarding), v3 (work), v4 (open), v5 (handoff), v6 (prototype), v7 (remove) and v8 (send), which are unchanged. A separate v: an earlier app answers v9 with its v1 bad_request, which the CLI reads as app_protocol_mismatch. The reader dispatches on numeric v before validating. Use the $defs; the root constrains nothing. The reply says what the app decided, not what the CLI prints: the CLI builds its own messages and next steps from the code, except busy, whose app message names what blocks.",
+  "$comment": "Sidebar sort requests (`doan sort`) on the app's local socket, beside app-socket.v1 (active), v2 (onboarding), v3 (work), v4 (open), v5 (handoff), v6 (prototype), v7 (remove) and v8 (send), which are unchanged. A separate v: an earlier app answers v9 with its v1 bad_request, which the CLI reads as app_protocol_mismatch. The reader dispatches on numeric v before validating. Use the $defs; the root constrains nothing. The reply says what the app decided, not what the CLI prints: the CLI builds its own messages and next steps from the code, except busy and not_ready, whose app message names what blocks or what Doan is still doing.",
   "$defs": {
     "token": {
       "type": "string",
@@ -57,10 +57,11 @@
         "bad_request",
         "bad_token",
         "project_not_open",
+        "not_ready",
         "busy",
         "folder_not_found"
       ],
-      "$comment": "In the app's check order after the schema and token: project_not_open (the root is not registered), busy (still loading, the renderer has not read its remembered state, a locked page, a dialog, first run, no window or no answer in time), folder_not_found (the root's list has no group, or no listed canvas below the folder). Every refusal changes nothing."
+      "$comment": "In the app's check order after the schema and token: project_not_open (the root is not registered), not_ready (still starting or loading, the renderer has not read its remembered state, or no answer in time: worth one more try), busy (a locked page, a dialog, first run or no window: the person must act), folder_not_found (the root's list has no group, or no listed canvas below the folder). Every refusal changes nothing."
     },
     "response": {
       "oneOf": [

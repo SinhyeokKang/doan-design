@@ -77,14 +77,15 @@ func sortRequest(root, path, order string) map[string]any {
 	return request
 }
 
-// sortFailure builds guidance in Go per code; only busy keeps the app's message (see sortReply). Unlike openFailure's,
-// no step runs `doan open` again.
+// sortFailure builds guidance in Go per code; only busy and not_ready keep the app's message (see sortReply). Unlike
+// openFailure's, no step runs `doan open` again.
 func sortFailure(code, message string) *Error {
 	steps := map[string][]string{
 		"app_not_running":       unreachableSteps("`doan sort`"),
 		"app_protocol_mismatch": {"Ask the user to update Doan and the doan CLI to matching versions"},
 		"project_not_open":      notOpenSteps(", then to ask again"),
 		"folder_not_found":      {"Tell the user Doan's sidebar shows no such folder (a folder shows only while a canvas is inside it); check the path with `doan ls`"},
+		"not_ready":             {"Wait a few seconds and run the same `doan sort` once more; if it still fails, tell the user what the message says and run it again only when they ask again"},
 		"busy":                  {"Tell the user what Doan is waiting for (see the message) and ask them to finish it; run `doan sort` again only when they ask again"},
 	}[code]
 	return &Error{Code: code, Message: message, NextSteps: steps}
@@ -133,7 +134,7 @@ func sortReply(line []byte, query sortQuery, secrets []string) (map[string]any, 
 	case "folder_not_found":
 		return nil, sortFailure(code, "Doan's sidebar has no folder "+query.path+" in "+quoteName(filepath.Base(query.root)))
 	default:
-		// busy: the app names what blocks, and its text is the only part that varies.
+		// busy and not_ready: the app names what blocks or what it is still doing, and its text is the only part that varies.
 		message, _ := reply["message"].(string)
 		if strings.TrimSpace(message) == "" {
 			message = "Doan cannot change the sidebar sort right now"
