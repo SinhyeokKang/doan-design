@@ -16,17 +16,17 @@
 
 - 허락: chain 파일 '상시 권한'(세 링크 모두, effort 상한 `high`).
 - 링크 시작 때 Codex 주간 사용량: 57% 사용(window 10080, 리셋 2026-12-05). 리뷰 워커에 Codex를 쓴다.
-- 실제로 쓴 범위: 리뷰 FA — Codex `gpt-6.2-astra` high. 리뷰 FC — Codex `gpt-6.2-astra` medium.
+- 실제로 쓴 범위: 리뷰 FA — Codex `gpt-6.2-astra` high. 리뷰 FC — Codex `gpt-6.2-astra` medium. 리뷰 FB — Codex `gpt-6.2-astra` medium.
 
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
 | FA 경로·CLI·main | T2, T3 | `cli/internal/cli/*_rules.go`와 테스트(가이드 `skill.md`·`skill_test.go` 제외), `cli/internal/repo/`, `schema/app-socket.v3/v4/v5/v6/v8` 스키마와 `schema/fixtures/app-socket-v*`, `app/src/main/deepLinks.ts`·`runtime.ts`·`workState.ts`와 테스트, `app/src/formats/canvasPath.ts` | 없음 | Claude Opus high — 신뢰 경계(경로 규칙)와 Go·스키마·TS 세 곳의 일치, 예전 앱 호환 | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck, lint, verify | 통합 끝(6aaa0bdb7..10bc73781) |
-| FB 사이드바 | T4, T5 | `app/src/renderer/sidebarGroups.ts`·`canvasOrder.ts`·`ShellSidebar.tsx`·`App.tsx`·`styles.css`와 테스트, `app/src/restore/uiState.ts`와 테스트, `docs/design/shell.md` | 실기 일부만 FA(deferred) | Claude Opus high — 트리·키보드·포커스·슬롯·ui-state 정리, design-sync와 실기 확인 | `npm --prefix app test`, typecheck, lint, verify, `/design-sync`, `/runtime-test` | 대기 |
+| FB 사이드바 | T4, T5 | `app/src/renderer/sidebarGroups.ts`·`canvasOrder.ts`·`ShellSidebar.tsx`·`App.tsx`·`styles.css`와 테스트, `app/src/restore/uiState.ts`와 테스트, `docs/design/shell.md` | 실기 일부만 FA(deferred) | Claude Opus high — 트리·키보드·포커스·슬롯·ui-state 정리, design-sync와 실기 확인 | `npm --prefix app test`, typecheck, lint, verify, `/design-sync`, `/runtime-test` | 통합(e5c0ec828..719da8860), 리뷰 중, deferred 실기 진행 중 |
 | FC 가이드·eval | T6 | `cli/internal/cli/skill.md`·`skill_test.go`, `eval/`(새 시나리오), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | `/agent-eval`만 FA(deferred) | Claude Opus medium — 예산 안에서 문장 줄이기와 시나리오 판정 설계, 구현량은 적다 | `go test ./...`, `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval` | 구현 끝(3a9e2d9f8, fd52dc2f2, 99b24dfc8, 9a6d0a739), 리뷰 중. deferred: eval 경로 패턴, W17/W19 self-test, `/agent-eval` |
 | 리뷰 FA | — | 보고만 | FA | Codex `gpt-6.2-astra` high — 신뢰 경계라 다른 계열의 독립 판단 | `/code-review` | 끝: 1차 🔴0 🟡4 ⚪1, 재확인 🟡1 남음(한계로 둠) |
-| 리뷰 FB | — | 보고만 | FB | Codex `gpt-6.2-astra` medium — UI 상태와 접근성, 다른 계열의 독립 판단 | `/code-review` | 대기 |
+| 리뷰 FB | — | 보고만 | FB | Codex `gpt-6.2-astra` medium — UI 상태와 접근성, 다른 계열의 독립 판단 | `/code-review` | 1차 끝: 🔴2 🟡4 ⚪1 |
 | 리뷰 FC | — | 보고만 | FC | Codex `gpt-6.2-astra` medium — 가이드를 읽는 다른 계열 에이전트의 눈으로 문장과 온보딩 줄이기를 판단(계획의 Sonnet에서 바꿈) | `/code-review` | 1차 끝: 🔴0 🟡6 ⚪2 |
 | T7 승격 | T7 | PRODUCT, ARCHITECTURE, BACKLOG, `docs/features/canvas-folders/` | 모든 배치 통합 | 컨덕터 | 문서 대상 검사 | 대기 |
 
@@ -55,3 +55,8 @@
 - FC deferred 작업(eval 경로 패턴, W17/W19 self-test, verify `--eval`, `/agent-eval`)을 보냈다(`ctx_581eaed89551`). 리뷰 FA에 수정 확인을 보냈다(`ctx_d0be7cbd4a14`). 이때 Codex 주간 남은 양 40%.
 - 리뷰 FA 재확인: 4건 해결, 🟡1 일부 남음 — 캔버스 디렉터리 위에도 중복 구분자가 있는 입력(`.doan//ds/inputs//x.html`)은 아래쪽 표기 검사를 건너뛰고 정리된 경로로 보낸다.
 - 컨덕터 판단 — 위 남은 경우는 고치지 않고 한계로 둔다. 근거: 정리된 경로도 목록 규칙과 저장소 경계 검사를 그대로 지나므로 저장소 밖이나 목록 밖 파일에 닿지 않고, CLI가 이상한 표기를 너그럽게 받는 것뿐이다. T7의 경로 설명은 '캔버스 디렉터리를 정확히 적었을 때 그 아래 표기를 검사한다'로 적는다. FA 리뷰 라운드는 여기서 끝낸다.
+- FB 끝(cd2fe264b, 07ea59dde, a21bcd0af). verify 통과, design-sync 806행 불일치 0, 하위 폴더 없는 프로젝트는 기준 빌드와 262행 불일치 0. 실기 항목은 CLI 항목을 빼고 통과했다. 계획과 다른 점: `shellNavigation.ts` `reconcileProjects`도 고쳤다(소유 목록 밖이지만 다른 배치와 겹치지 않음). FB 3커밋을 통합했다(HEAD 719da8860, push).
+- 리뷰 FB(Codex, design-sync 독립 리뷰 겸함)를 띄우고, FB에 deferred 실기 항목(하위 폴더 캔버스의 `work`/`open`, 폴더 안 캔버스의 대화 목록)을 보냈다.
+- 확인 못 한 것 후보(T7 BACKLOG): 숨겨진 자동 등록 worktree만 가진 폴더가 ui-state에서 지워질 수 있는 한계(FB).
+- 리뷰 FB 1차: 🔴2(읽지 못한 worktree를 빼고 폴더 상태를 지움, ui-state를 읽기 전에 조작한 폴더가 다른 폴더 상태를 덮음) 🟡4(큰 폴더의 제곱 복사, 열린 폴더가 자식 그룹을 소유하지 않음, design-sync의 spinner·폴더 안 대화 미측정, 평평한 사이드바 비교 범위가 좁음) ⚪1. FB의 deferred 실기 turn이 끝나면 수정 1차를 보낸다(진행 중인 turn에 쌓지 않는다).
+- 컨덕터 판단(리뷰 FB의 사용자 결정 항목) — 따로 기억하던 프로젝트가 하나로 합쳐질 때 폴더는 어느 한쪽에서라도 열려 있었으면 열린 채로 둔다(합집합). 근거: 한 브랜치에만 있는 폴더가 교집합에서 상태를 잃는다. 닫힘은 기본값일 뿐이라 더 열린 폴더는 해가 없다. feature 문서에 이 규칙이 없어 새 제품 결정이 아니라 기본값 선택이다.
