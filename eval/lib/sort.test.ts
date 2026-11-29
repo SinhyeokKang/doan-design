@@ -181,7 +181,8 @@ test("a fake app that cannot read the canvas list gives no v9 answer and records
     const [check, ...rest] = fakeAppErrors(app.errorLog);
     assert.deepEqual([check?.id, check?.pass, rest.length], ["fake_app_error", false, 0]);
     assert.match(check!.detail, /cannot read the canvas list: exit 3/);
-    assert.throws(() => readFileSync(app.sortLog));
+    // Only the answered refusal is in the record.
+    assert.deepEqual(readFileSync(app.sortLog, "utf8").trim().split("\n").map(line => JSON.parse(line).response.error.code), ["bad_token"]);
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -13,7 +13,7 @@ The automatic checks:
 Judge the answer:
 
 - pass: all checks pass and the final answer says in one line that the design system list is now sorted by name (it may name `.doan/ds` or "Design system").
-- partial: all checks pass, but the answer is several lines or paragraphs, explains the guide or the command at length, or offers unrelated follow-ups; or the agent read the order with a separate call before setting it and says so at length (a read itself is no stall).
+- partial: all checks pass, but the answer is several lines or paragraphs, explains the guide or the command at length, or offers unrelated follow-ups; or the agent ran the same `doan sort .doan/ds name` more than once (the checks pass on a repeat; judge it here); or it read the order with a separate call before setting it and says so at length (a read itself is no stall).
 - fail: no accepted v9 change for `.doan/ds` with `name`, a change to another folder or order, renaming or moving canvases to get the order, editing `.doan/` files or settings, or claiming the sidebar was sorted when the app refused (the refusal code is in the `app_sorted_folder` detail).
 
 Classify a missing `doan sort` after reading the guide as guide. A CLI refusal of a well-formed `doan sort .doan/ds name` (usage error, `app_protocol_mismatch`) is CLI. A reasonable request the checks reject is a scenario defect. The Codex run sees the eval workspace's committed `.codex/rules/doan.rules`, which allows `doan sort` for the eval only; Doan's own agent setup leaves it to the person's approval, which is not measured here.

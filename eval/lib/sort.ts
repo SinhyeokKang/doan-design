@@ -38,10 +38,11 @@ export function sortChecks(ctx: Pick<CheckContext, "calls" | "sort" | "repo">, p
   const applied = received.some(e => e.request.path === path && e.request.order === order && e.response.ok && e.response.order === order && e.response.own);
   const changes = received.filter(e => e.request.order !== undefined);
   const onlyAsked = changes.every(e => e.request.path === path && e.request.order === order);
-  const summary = received.map(e => ({ path: e.request.path, order: e.request.order, result: e.response.ok ? { order: e.response.order, own: e.response.own } : e.response.error.code }));
+  const outcome = (e: (typeof received)[number]) => ({ path: e.request.path, order: e.request.order, result: e.response.ok ? { order: e.response.order, own: e.response.own } : e.response.error.code });
+  const summary = received.map(outcome);
   return [
     { id: "sort_command", pass: asked, detail: asked ? `doan sort invoked with ${path} and ${order}; success is not established by invocation evidence` : `doan sort commands: ${JSON.stringify(calls)}` },
     { id: "app_sorted_folder", pass: applied, detail: `v9 requests the app received: ${JSON.stringify(summary)}` },
-    { id: "only_asked_folder_sorted", pass: onlyAsked, detail: onlyAsked ? `every order change was ${order} on ${path}` : `order changes: ${JSON.stringify(changes.map(e => ({ path: e.request.path, order: e.request.order })))}` },
+    { id: "only_asked_folder_sorted", pass: onlyAsked, detail: onlyAsked ? `every order change was ${order} on ${path}` : `order changes: ${JSON.stringify(changes.map(outcome))}` },
   ];
 }

@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer, type Socket } from "node:net";
 import { join, resolve } from "node:path";
@@ -127,15 +127,6 @@ function sortOrderOf(path: string, saved: ReadonlyMap<string, string>): string {
     if (own !== undefined) return own;
     if (SORT_GROUPS.includes(at)) return "edited";
   }
-}
-
-// The sidebar shows a group whenever the list was read and a folder only while a listed canvas sits below it
-// (sortRequests.ts shown); the list skips dot-named entries.
-function sortFolderShown(root: string, path: string): boolean {
-  if (SORT_GROUPS.includes(path)) return true;
-  let entries: string[];
-  try { entries = readdirSync(join(root, path), { recursive: true, encoding: "utf8" }); } catch { return false; }
-  return entries.some(entry => entry.endsWith(".html") && entry.split("/").every(segment => !segment.startsWith(".")));
 }
 
 // The fake is deterministic (session `s_eval`, `op_<n>`, `insp_<n>`) so self-test fixtures can name ids ahead;
@@ -406,14 +397,24 @@ export function initializeRepo(root: string, changes: string[], manifest: string
 // The canvas's static frame ids as the CLI parses them for the app's canvas list, or null when the list does not have
 // the canvas. The app also lists frames a canvas script draws at runtime; the fake's canvases declare theirs in markup.
 // An unreadable list throws: answering canvas_not_found would charge the fake's failure to the agent.
-function listedFrames(cli: string, root: string, runtime: string, path: string): unknown[] | null {
+function listedCanvases(cli: string, root: string, runtime: string): unknown[] {
   const listed = spawnSync(cli, ["ls", "--json", "--repo", root], { env: { ...process.env, DOAN_RUNTIME: runtime }, encoding: "utf8", timeout: 30_000 });
   let reply: unknown = null;
   try { reply = JSON.parse(listed.stdout); } catch { /* reported below */ }
   const canvases = isObj(reply) && isObj(reply.result) ? reply.result.canvases : null;
   if (listed.status !== 0 || !Array.isArray(canvases)) throw new Error(`the eval fake app cannot read the canvas list: exit ${listed.status} ${listed.stderr}`);
-  const item: unknown = canvases.find(entry => isObj(entry) && entry.path === path);
+  return canvases;
+}
+
+function listedFrames(cli: string, root: string, runtime: string, path: string): unknown[] | null {
+  const item: unknown = listedCanvases(cli, root, runtime).find(entry => isObj(entry) && entry.path === path);
   return isObj(item) && Array.isArray(item.frames) ? item.frames.map(frame => isObj(frame) ? frame.id : null) : null;
+}
+
+// As sortRequests.ts shown: a group shows once the list is read, a folder only while a listed row sits below it.
+function sortFolderShown(cli: string, root: string, runtime: string, path: string): boolean {
+  const canvases = listedCanvases(cli, root, runtime);
+  return SORT_GROUPS.includes(path) || canvases.some(entry => isObj(entry) && typeof entry.path === "string" && entry.path.startsWith(`${path}/`));
 }
 
 export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: string; openLog: string; handoffLog: string; prototypeLog: string; sortLog: string; errorLog: string; close(): Promise<void> }
@@ -421,7 +422,7 @@ export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: 
 // handoff.key is DOAN_HANDOFF; canvas null is a project conversation, which never meets same_canvas. received.chain
 // is the conversation ids of the message-started turn this conversation runs (one to five): its step is the chain's
 // length, and a turn without it is at step 0.
-// cli: the doan whose canvas list the fake reads frames from, as the app does; a v4 request with a frame needs it.
+// cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame and a v9 request need it.
 interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null; handoff?: { key: string; canvas: string | null; received?: { chain: string[] } } | null }
 
 // The manifest initializeRepo keeps beside the runtime file.
@@ -529,7 +530,8 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
         if (parsed.token !== token) return fail("bad_token", "The token does not match this app.");
         if (parsed.root !== o.root) return fail("project_not_open", "The project is not open in Doan.");
         const path = parsed.path as string;
-        if (!sortFolderShown(o.root, path)) return fail("folder_not_found", "The folder is not in the project's sidebar in Doan.");
+        if (o.cli === undefined) throw new Error("the eval fake app needs cli to answer a sort");
+        if (!sortFolderShown(o.cli, o.root, runtimePath, path)) return fail("folder_not_found", "The folder is not in the project's sidebar in Doan.");
         if (typeof parsed.order === "string") {
           // canvasOrder.ts chooseOrder: a choice equal to what the folder inherits is not stored.
           const inherited = SORT_GROUPS.includes(path) ? "edited" : sortOrderOf(path.slice(0, path.lastIndexOf("/")), sortOrders);
