@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampToArea, EDGE_PAN_MAX_STEP_MS, EDGE_PAN_SPEED, edgePanStep, edgePanVelocity, type Edges } from "./edgePan";
+import { clampToArea, EDGE_PAN_MAX_STEP_MS, EDGE_PAN_SPEED, edgePanStep, edgePanVelocity, stepToFrame, type Edges } from "./edgePan";
 import { boardRectToScreen } from "./viewport";
 
 // The canvas area in window coordinates: right and bottom are exclusive, so the last px is 699 and 499.
@@ -117,5 +117,28 @@ describe("edgePanStep", () => {
   it("caps at more than a 60 Hz frame and less than a tenth of a second", () => {
     expect(EDGE_PAN_MAX_STEP_MS).toBeGreaterThan(33);
     expect(EDGE_PAN_MAX_STEP_MS).toBeLessThan(100);
+  });
+});
+
+describe("stepToFrame", () => {
+  it.each([
+    ["a step shorter than the way left stays", { dx: -9.6, dy: 0 }, { left: -500, top: -500, right: 720, bottom: 900 }, { dx: -9.6, dy: 0 }],
+    ["a step past the right end stops on the area's right side", { dx: -9.6, dy: 0 }, { left: -500, top: -500, right: 705, bottom: 900 }, { dx: -5, dy: 0 }],
+    ["a step past the left end stops on the area's left side", { dx: 9.6, dy: 0 }, { left: 97, top: -500, right: 900, bottom: 900 }, { dx: 3, dy: 0 }],
+    ["a step past the top end stops on the area's top side", { dx: 0, dy: 30 }, { left: -500, top: 40, right: 900, bottom: 900 }, { dx: 0, dy: 10 }],
+    ["a step past the bottom end stops on the area's bottom side", { dx: 0, dy: -30 }, { left: -500, top: -500, right: 900, bottom: 512.5 }, { dx: 0, dy: -12.5 }],
+    ["each axis on its own, in a corner", { dx: -9.6, dy: -9.6 }, { left: -500, top: -500, right: 702, bottom: 900 }, { dx: -2, dy: -9.6 }],
+  ])("%s", (_, step, frame, expected) => {
+    const limited = stepToFrame(step, area, frame);
+    expect(limited.dx).toBeCloseTo(expected.dx, 9);
+    expect(limited.dy).toBeCloseTo(expected.dy, 9);
+  });
+
+  it("is the step itself without a frame", () => {
+    expect(stepToFrame({ dx: -9.6, dy: 9.6 }, area, null)).toEqual({ dx: -9.6, dy: 9.6 });
+  });
+
+  it("moves nothing on an axis whose end is already inside", () => {
+    expect(stepToFrame({ dx: -9.6, dy: 0 }, area, { left: -500, top: -500, right: 690, bottom: 900 })).toEqual({ dx: 0, dy: 0 });
   });
 });

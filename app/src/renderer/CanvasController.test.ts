@@ -8178,11 +8178,11 @@ describe("text drag edge pan", () => {
     try {
       await dragging(h);
       const start = view(h);
-      // The frame's right end at screen x 820: it is inside after three steps of 9.6 px.
+      // The frame's right end at screen x 820: two steps of 9.6 px, then the 0.8 px left, so it lands on the area's edge.
       const right = (820 - start.x) / start.scale;
       await selectDrag(h, { x: 900, y: 650 }, { bounds: { x: -100_000, y: -100_000, width: 100_000 + right, height: 200_000 } });
       await h.frames(6);
-      expect(view(h).x).toBeCloseTo(start.x - 3 * STEP);
+      expect(view(h).x).toBeCloseTo(start.x - 20);
       expect(view(h).y).toBeCloseTo(start.y - 6 * STEP);
     } finally { h.controller.dispose(); }
   });
