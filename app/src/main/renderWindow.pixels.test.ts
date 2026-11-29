@@ -192,3 +192,34 @@ test("a shape a <use> copies still stays out where it draws itself outside the t
   expect(opaque(rendered, 0, 0)).toBe(true);
   expect(opaque(rendered, 1, 0)).toBe(true);
 });
+
+test.each([
+  // offsetWidth rounds 4,095.5 to 4,096; scaled 2× the box is exactly the 8,191 CSS px limit.
+  ["4,095.5 CSS px scaled 2×", "width: 4095.5px; height: 20px", 1000, 16_382, 80],
+  ["20.75 CSS px scaled 2×", "width: 20.75px; height: 20.75px", 300, 83, 83],
+])("a target of fractional width (%s) is its own size, not one rounded up", { timeout: 60_000 }, async (_name, size, width, imageWidth, imageHeight) => {
+  const style = `#wrap { position: absolute; left: 0; top: 0; transform: scale(2); transform-origin: 0 0; } #t { ${size}; background: rgb(255, 0, 0); }`;
+  expect(await render(page(style, `<div id="wrap"><div id="t" data-doan-id="t"></div></div>`), width, { element: "t" })).toMatchObject({ ok: true, width: imageWidth, height: imageHeight });
+});
+
+test("a 1,000,000 CSS px square at scale(.00002) renders at its 20 px on screen", { timeout: 60_000 }, async () => {
+  const style = `#t { position: absolute; left: 0; top: 0; width: 1000000px; height: 1000000px; transform: scale(.00002); transform-origin: 0 0; background: rgb(255, 0, 0); }`;
+  const rendered = await render(page(style, `<div id="t" data-doan-id="t"></div>`), 300, { element: "t" }, [[20, 20]]);
+  expect(rendered).toMatchObject({ ok: true, width: 40, height: 40 });
+  expect(opaque(rendered, 0, 0)).toBe(true);
+});
+
+test("a target folded to nothing with scaleX(0) is target_empty", { timeout: 60_000 }, async () => {
+  const style = `#t { width: 20px; height: 20px; transform: scaleX(0); background: rgb(255, 0, 0); }`;
+  expect(await render(page(style, `<div id="t" data-doan-id="t"></div>`), 300, { element: "t" })).toEqual({ ok: false, code: "target_empty" });
+});
+
+// The original the copy draws from is the copy's sibling, drawn by itself with an explicit visibility="visible"; it covers
+// the copy's empty top-left corner. Copy at x + 10: its box is 10…30 × 0…20.
+test("an original drawn beside the <use> that copies it stays out of the copy's empty parts", { timeout: 60_000 }, async () => {
+  const body = `<svg width="60" height="30"><circle id="c" cx="10" cy="10" r="10" fill="rgb(255, 0, 0)" visibility="visible"/><use data-doan-id="use" href="#c" x="10"/></svg>`;
+  const rendered = await render(page("", body), 300, { element: "use" }, [[2, 8], [20, 20]]);
+  expect(rendered).toMatchObject({ ok: true, width: 40, height: 40 });
+  expect(alpha(rendered, 0)).toBe(0);
+  expect(opaque(rendered, 1, 0)).toBe(true);
+});

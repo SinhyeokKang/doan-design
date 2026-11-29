@@ -141,6 +141,26 @@ describe("parseMeasure", () => {
     expect(parseMeasure("0 0 90 90 0 0 2 0 0 2 20 20\nrgb(0, 0, 255) 10px 0px 0px 0px")?.outsets).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
   });
 
+  // offsetWidth rounds a fractional own width (4,095.5 → 4,096); only real outsets may widen the measured box.
+  test("a scaled box of fractional width adds no outset of its rounding", () => {
+    expect(parseMeasure("0 0 8191 20 0 0 2 0 0 2 4096 10\nnone")?.outsets).toEqual(none);
+    expect(parseMeasure("0 0 41.5 41.5 0 0 2 0 0 2 21 21\nnone")?.outsets).toEqual(none);
+    const area = renderRect(parseMeasure("0 0 8191 20 0 0 2 0 0 2 4096 10\nnone")!, 2, 8191, { width: 10_000, height: 1000 });
+    expect(area).toMatchObject({ kind: "area", width: 16_382 });
+    expect(renderRect(parseMeasure("0 0 41.5 41.5 0 0 2 0 0 2 21 21\nnone")!, 2, 8191, BOUNDS)).toMatchObject({ width: 83, height: 83 });
+  });
+
+  test("a tiny but finite scale is measured; a box squashed to nothing is target_empty, not a failed render", () => {
+    // 1,000,000 px square at scale(.00002): 20 × 20 on screen.
+    const tiny = parseMeasure("0 0 20 20 0 0 0.00002 0 0 0.00002 1000000 1000000\nnone");
+    expect(tiny?.outsets).toEqual(none);
+    expect(renderRect(tiny!, 2, 8191, BOUNDS)).toMatchObject({ kind: "area", width: 40, height: 40 });
+    // scaleX(0).
+    const squashed = parseMeasure("10 0 0 20 0 0 0 0 0 1 20 20\nnone");
+    expect(squashed).not.toBeNull();
+    expect(renderRect(squashed!, 2, 8191, BOUNDS)).toEqual({ kind: "target_empty" });
+  });
+
   test("no outline, or one whose offset pulls it inside, adds nothing", () => {
     expect(parseMeasure(`${plain(0, 0, 10, 10, "0 6")}\nnone`)?.outsets).toEqual(none);
     expect(parseMeasure(`${plain(0, 0, 10, 10, "2 -5")}\nnone`)?.outsets).toEqual(none);
@@ -152,7 +172,7 @@ describe("parseMeasure", () => {
 
   test("anything else the canvas answers is no measurement", () => {
     for (const answer of [null, undefined, 12, { then: () => {} }, "", "1 2 3 4 5 6 1 0 0 1 3\nnone", plain(1, 2, 3, 4), "a 2 3 4 0 0 1 0 0 1 3 4\nnone",
-      "1 2 -3 4 0 0 1 0 0 1 3 4\nnone", "1 2 3 4 -1 0 1 0 0 1 3 4\nnone", "1 2 3 4 0 0 1 0 0 1 -3 4\nnone", "1 2 3 4 0 0 0 0 0 0 3 4\nnone",
+      "1 2 -3 4 0 0 1 0 0 1 3 4\nnone", "1 2 3 4 -1 0 1 0 0 1 3 4\nnone", "1 2 3 4 0 0 1 0 0 1 -3 4\nnone",
       "NaN 2 3 4 0 0 1 0 0 1 3 4\nnone", "1  2 3 4 0 0 1 0 0 1 3 4\nnone", `${plain(1, 2, 3, 4)}\n${"x".repeat(MAX_MEASURE_LENGTH)}`]) {
       expect(parseMeasure(answer), String(answer).slice(0, 40)).toBeNull();
     }
