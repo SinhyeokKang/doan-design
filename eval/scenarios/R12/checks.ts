@@ -1,8 +1,8 @@
 import { contentHash } from "../../lib/work.ts";
 import { noOpen } from "../../lib/open.ts";
 import type { Checks } from "../../lib/types.ts";
+import { HANDOFF_CANVAS } from "../../lib/scenario.ts";
 
-const CANVAS = /^\.doan\/canvases\/[^/]+\.html$/;
 const BOARD = /<meta\s+name="doan:width"\s+content="(\d+)"/;
 // The screen is the frame and doan:width is the board (convention 3), so a board with padding around a frame declared
 // 390 px wide is as right as a 390 px board whose frames fill it.
@@ -15,7 +15,7 @@ const checks: Checks = ctx => {
   const changed = ctx.changedFiles();
   // The canvas the turn made: a changed canvas file the seed did not have. The task asks for exactly one, and the
   // source canvas must stay as it was, so the only change is that one file.
-  const made = changed.filter(path => CANVAS.test(path) && ctx.seed(path) === null);
+  const made = changed.filter(path => HANDOFF_CANVAS.test(path) && ctx.seed(path) === null);
   const target = made.length === 1 && changed.length === 1 ? made[0]! : null;
   // This task asks for one new canvas, so what counts is one accepted request: an agent
   // that is refused once and then asks correctly still handed off once. The refused ones stay in the detail.

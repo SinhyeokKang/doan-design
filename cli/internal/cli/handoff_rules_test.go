@@ -182,7 +182,7 @@ func TestHandoffRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	// v5 is narrower than v4: a handoff starts a conversation on a canvas, never on a ds page.
-	for _, bad := range []string{"", ".doan/ds/brand.html", "src/a.html", ".doan/canvases/a.txt", ".doan/canvases/nested/a.html", "../.doan/canvases/a.html", "/Users/me/repo/.doan/canvases/a.html"} {
+	for _, bad := range []string{"", ".doan/ds/brand.html", "src/a.html", ".doan/canvases/a.txt", ".doan/canvases/.nested/a.html", "../.doan/canvases/a.html", "/Users/me/repo/.doan/canvases/a.html"} {
 		if request, failure := handoffRequest(root, bad, testHandoffKey, "Made it"); failure == nil || failure.Code != "usage_error" {
 			t.Errorf("accepted %q: %v", bad, request)
 		}

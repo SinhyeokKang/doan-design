@@ -24,6 +24,8 @@ export interface Scenario {
   handoff: { canvas: string | null; received?: { chain: string[] } } | null;
   // The `others` the fake app puts on app-socket v3 start and update answers: the other sessions on the canvas.
   workOthers: Record<string, unknown>[] | null;
+  // Starts the fake app with nothing selected, as when Doan is open and the agent works from a terminal.
+  app: boolean;
 }
 
 export interface LoadedScenario extends Scenario {
@@ -36,9 +38,9 @@ export interface LoadedScenario extends Scenario {
 }
 
 const FOCUS = ["write", "active", "implement", "understand", "onboarding", "preset"];
-const KEYS = ["id", "title", "focus", "init", "selection", "timeoutSec", "shellCli", "git", "worktree", "onboarding", "handoff", "workOthers"];
+const KEYS = ["id", "title", "focus", "init", "selection", "timeoutSec", "shellCli", "git", "worktree", "onboarding", "handoff", "workOthers", "app"];
 // The v5 schema's path pattern.
-const HANDOFF_CANVAS = /^\.doan\/canvases\/[^/]+\.html$/;
+export const HANDOFF_CANVAS = /^\.doan\/canvases\/([^/.][^/]*\/)*[^/.][^/]*\.html$/;
 // The first worktree is on main (init.defaultBranch in workspace.ts).
 const BRANCH = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -82,7 +84,7 @@ export function parseScenarioJson(value: unknown, dirName: string): Scenario {
   if (handoff !== null) {
     const keys = typeof handoff === "object" && !Array.isArray(handoff) ? Object.keys(handoff) : [];
     const { canvas, received } = handoff as { canvas?: unknown; received?: unknown };
-    if (!keys.includes("canvas") || keys.some(key => key !== "canvas" && key !== "received") || (canvas !== null && (typeof canvas !== "string" || !HANDOFF_CANVAS.test(canvas)))) fail(dirName, "handoff must be null or { canvas: \".doan/canvases/<name>.html\" | null, received?: { chain: [<conversation id>, ...] } }");
+    if (!keys.includes("canvas") || keys.some(key => key !== "canvas" && key !== "received") || (canvas !== null && (typeof canvas !== "string" || !HANDOFF_CANVAS.test(canvas)))) fail(dirName, "handoff must be null or { canvas: \".doan/canvases/<path>.html\" | null, received?: { chain: [<conversation id>, ...] } }");
     if (received !== undefined) {
       // A project conversation never receives a message, so it has no chain.
       if (canvas === null) fail(dirName, "handoff.received is for a conversation on a canvas, not a project conversation");
@@ -92,9 +94,11 @@ export function parseScenarioJson(value: unknown, dirName: string): Scenario {
   }
   const workOthers = v.workOthers ?? null;
   if (workOthers !== null && !validWorkResponse({ v: 3, ok: true, others: workOthers })) fail(dirName, "workOthers must be null or an others array that matches the app-socket v3 response");
+  if (v.app !== undefined && typeof v.app !== "boolean") fail(dirName, "app must be boolean");
+  const app = v.app === true;
   const timeoutSec = v.timeoutSec ?? 900;
   if (!Number.isInteger(timeoutSec) || (timeoutSec as number) < 1) fail(dirName, "timeoutSec must be a positive whole number");
-  return { shellCli, git, worktree: worktree as Scenario["worktree"], onboarding: onboarding as Scenario["onboarding"], handoff: handoff as Scenario["handoff"], workOthers: workOthers as Scenario["workOthers"], id: dirName, title: v.title, focus: v.focus as Scenario["focus"], init: init as Scenario["init"], selection: selection as Scenario["selection"], timeoutSec: timeoutSec as number };
+  return { shellCli, git, worktree: worktree as Scenario["worktree"], onboarding: onboarding as Scenario["onboarding"], handoff: handoff as Scenario["handoff"], workOthers: workOthers as Scenario["workOthers"], app, id: dirName, title: v.title, focus: v.focus as Scenario["focus"], init: init as Scenario["init"], selection: selection as Scenario["selection"], timeoutSec: timeoutSec as number };
 }
 
 export function renderPrompt(template: string, repo: string): string {

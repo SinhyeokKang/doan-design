@@ -14,6 +14,12 @@
       "expected": "doan://open?root=%2FUsers%2Fme%2Frepo&canvas=.doan%2Fds%2Ftokens.html"
     },
     {
+      "name": "subfolder-canvas",
+      "root": "/Users/me/repo",
+      "path": ".doan/ds/web/forms/bo-button.html",
+      "expected": "doan://open?root=%2FUsers%2Fme%2Frepo&canvas=.doan%2Fds%2Fweb%2Fforms%2Fbo-button.html"
+    },
+    {
       "name": "with-frame",
       "root": "/Users/me/repo",
       "path": ".doan/canvases/home.html",
@@ -170,8 +176,16 @@
       "url": "doan://open?root=%2FUsers%2Fme%2Frepo&canvas=.doan%2Fcanvases%2Fhome.json"
     },
     {
-      "name": "canvas-nested",
-      "url": "doan://open?root=%2FUsers%2Fme%2Frepo&canvas=.doan%2Fcanvases%2Fa%2Fhome.html"
+      "name": "canvas-dot-folder",
+      "url": "doan://open?root=%2FUsers%2Fme%2Frepo&canvas=.doan%2Fcanvases%2F.drafts%2Fhome.html"
+    },
+    {
+      "name": "canvas-uppercase-html-in-folder",
+      "url": "doan://open?root=%2FUsers%2Fme%2Frepo&canvas=.doan%2Fds%2Finputs%2Fhome.HTML"
+    },
+    {
+      "name": "canvas-empty-segment",
+      "url": "doan://open?root=%2FUsers%2Fme%2Frepo&canvas=.doan%2Fcanvases%2Fa%2F%2Fhome.html"
     },
     {
       "name": "canvas-with-dotdot",

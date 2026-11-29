@@ -4,7 +4,7 @@ import type { Check, CheckContext } from "./types.ts";
 export const contentHash = (bytes: string | Buffer | null): string | null => bytes === null ? null : createHash("sha256").update(bytes).digest("hex");
 
 // A canvas or design-system page, as the v3 socket schema writes it; work.test.ts reads it.
-export const CANVAS_PATH = /^\.doan\/(canvases|ds)\/[^/]+\.html$/;
+export const CANVAS_PATH = /^\.doan\/(canvases|ds)\/([^/.][^/]*\/)*[^/.][^/]*\.html$/;
 
 export function workChecks(ctx: CheckContext): Check[] {
   const changed = ctx.changedFiles().filter(path => CANVAS_PATH.test(path));

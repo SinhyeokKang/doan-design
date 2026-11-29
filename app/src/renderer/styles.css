@@ -584,17 +584,31 @@ body:has(.shell-top) { background: transparent; }
 .shell-group-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .shell-group-count { flex: none; font-variant-numeric: tabular-nums; }
 .shell-side .shell-group-head[aria-disabled="true"] > :is(svg, .shell-group-count) { color: var(--text-disabled); }
-.shell-side .shell-group .shell-canvas-row { padding-left: calc(10px + var(--size-icon) + var(--space-2)); }
+:root { --sidebar-depth: 1; }
+/* One indent step a level (`--sidebar-depth`, 1 directly in a group), the icon and its gap, with no cap so a deep row never reads
+   as its folder's sibling. */
+.shell-side .shell-group :is(.shell-canvas-row, .shell-folder-row) { padding-left: calc(10px + var(--sidebar-depth) * (var(--size-icon) + var(--space-2))); }
+/* A folder row: the canvas row's type, the group head's count chip; its icon gives way to the chevron on hover or
+   keyboard focus as on a canvas row with a conversation list. */
+.shell-side .shell-folder-row { padding-right: 10px; letter-spacing: var(--type-body-sm-letter-spacing); }
+.shell-folder-row svg { width: var(--size-icon); height: var(--size-icon); flex: none; }
+.shell-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-folder-row > .row-slot { margin-left: 0; }
+.shell-side .shell-folder-row[aria-disabled="true"] > .shell-group-count { color: var(--text-disabled); }
+.shell-folder-row > .shell-lead { overflow: visible; }
+.shell-folder-row:is(:hover, :focus-visible, :has(:focus-visible)) .shell-disclosure { visibility: visible; }
+.shell-folder-row:is(:hover, :focus-visible, :has(:focus-visible)) .folder-lead > .folder-icon { visibility: hidden; }
+.shell-folder-row[aria-expanded="false"] .shell-disclosure svg { transform: rotate(-90deg); }
 /* :focus-visible, not :focus-within (a click would keep the chevron). The lead keeps visible overflow so the
    chevron's hit area is not clipped. */
 .shell-canvas-row > .shell-lead { overflow: visible; }
 .shell-canvas-row[aria-expanded]:is(:hover, :focus-visible, :has(:focus-visible)) .shell-disclosure { visibility: visible; }
 .shell-canvas-row[aria-expanded]:is(:hover, :focus-visible, :has(:focus-visible)) .canvas-lead > .canvas-icon { visibility: hidden; }
 .shell-canvas-row[aria-expanded="false"] .shell-disclosure svg { transform: rotate(-90deg); }
-/* The title starts under the canvas name (10 + 16 + 8 + 16 + 8). */
-.shell-side .shell-conv-row { position: relative; padding-left: calc(10px + 2 * (var(--size-icon) + var(--space-2))); padding-right: 10px; letter-spacing: var(--type-body-sm-letter-spacing); }
+/* The title starts under the canvas name, one step past the canvas row's `--sidebar-depth`. */
+.shell-side .shell-conv-row { position: relative; padding-left: calc(10px + (var(--sidebar-depth) + 1) * (var(--size-icon) + var(--space-2))); padding-right: 10px; letter-spacing: var(--type-body-sm-letter-spacing); }
 /* The check is decorative and sits in the indent gutter, so the title keeps its width; aria-current carries state. */
-.shell-conv-check { position: absolute; left: calc(10px + var(--size-icon) + var(--space-2)); top: 50%; display: grid; place-items: center; width: var(--size-icon); height: var(--size-icon); transform: translateY(-50%); }
+.shell-conv-check { position: absolute; left: calc(10px + var(--sidebar-depth) * (var(--size-icon) + var(--space-2))); top: 50%; display: grid; place-items: center; width: var(--size-icon); height: var(--size-icon); transform: translateY(-50%); }
 .shell-conv-check svg { width: var(--size-icon); height: var(--size-icon); }
 /* Pressed fill, so the shown conversation stays apart from the hovered rows around it. */
 .shell-side .shell-conv-row[aria-current="true"]:hover { background: var(--affordance-backdrop-pressed); }
@@ -608,7 +622,7 @@ body:has(.shell-top) { background: transparent; }
 .shell-side .shell-conv-row.row > .shell-more.doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
 /* The 34px inset starts the box where the group's canvas row icons start. */
 .shell-group .shell-empty { margin: var(--space-half) 10px var(--space-2) 34px; padding: var(--space-3); border: 1px dashed var(--border-standard); border-radius: var(--radius-chip); text-align: center; }
-.shell-group .shell-canvas-error { padding-left: calc(32px + var(--size-icon) + var(--space-2)); }
+.shell-group .shell-canvas-error { padding-left: calc(32px + var(--sidebar-depth) * (var(--size-icon) + var(--space-2))); }
 .shell-project-menu { width: 204px; max-width: calc(100vw - 16px); max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; -webkit-app-region: no-drag; }
 /* The sidebar is transparent over native vibrancy, which backdrop-filter cannot sample, so its menus take the opaque
    popover fill. */

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { CanvasRow } from "../main/view";
 import { sortedCanvases } from "./canvasOrder";
-import { sidebarGroups } from "./sidebarGroups";
+import { sidebarGroups, type FolderNode } from "./sidebarGroups";
 
 const row = (path: string, mtimeMs?: number): CanvasRow => ({ path, url: path, ...(mtimeMs === undefined ? {} : { mtimeMs }) });
 const paths = (rows: CanvasRow[]) => rows.map(item => item.path.split("/").at(-1));
@@ -25,4 +25,9 @@ it("breaks ties by the sidebar's label, whatever the extension's case", () => {
 it("orders both groups the same way", () => {
   const groups = sidebarGroups(sortedCanvases([row(".doan/ds/a.html", 1), row(".doan/ds/b.html", 2), row(".doan/canvases/c.html", 1), row(".doan/canvases/d.html", 2)]));
   expect(groups.map(group => paths(group.rows as CanvasRow[]))).toEqual([["b.html", "a.html"], ["d.html", "c.html"]]);
+});
+it("orders folder nodes by the same rule as canvases, a folder named by its folder name", () => {
+  const folder = (path: string, mtimeMs?: number): FolderNode => ({ kind: "folder", path, name: path.split("/").at(-1)!, open: false, rows: [], children: [], ...(mtimeMs === undefined ? {} : { mtimeMs }) });
+  const items = [row(".doan/ds/page10.html", 1), folder(".doan/ds/page2", 1), folder(".doan/ds/late"), row(".doan/ds/new.html", 4), folder(".doan/ds/newer", 5)];
+  expect(sortedCanvases(items).map(item => item.path)).toEqual([".doan/ds/newer", ".doan/ds/new.html", ".doan/ds/page2", ".doan/ds/page10.html", ".doan/ds/late"]);
 });

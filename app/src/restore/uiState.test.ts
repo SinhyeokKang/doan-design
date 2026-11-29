@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { conversationCanvasKey, parseInspectorState, parseUiState, UI_STATE_MAX_BYTES, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted } from "./uiState";
+import { conversationCanvasKey, parseInspectorState, parseUiState, UI_STATE_MAX_BYTES, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders } from "./uiState";
 
 const saved = ["/repo/a", "/repo/b"];
 const view = { scale: 1, x: 10, y: -20 };
@@ -614,4 +614,39 @@ test("a malformed inspector costs nothing else", () => {
   expect(state?.root).toBe("/repo/a");
   expect(state?.rightPanel).toEqual({ open: false });
   expect(state?.inspector ?? { open: false }).toEqual({ open: false });
+});
+
+test("keeps a sidebar project's open folders as canvas-directory paths", () => {
+  const folders = [".doan/ds/inputs", ".doan/canvases/admin/members", ".doan/ds/입력 폼"];
+  expect(parse({ screen: "home", shellProjects: { common: { roots: ["/repo/a"], expanded: true, folders } } })?.shellProjects?.common?.folders).toEqual(folders);
+});
+
+test.each([
+  ["a canvas directory itself", [".doan/ds", ".doan/canvases"]],
+  ["a path outside the canvas directories", [".doan/assets/x", "src/ds", "/repo/a/.doan/ds/x", ".doan/dsx/a"]],
+  ["a dot segment", [".doan/ds/.hidden", ".doan/ds/a/../b", ".doan/ds/a/./b"]],
+  ["an empty segment or a trailing slash", [".doan/ds//a", ".doan/ds/a/"]],
+  ["a value that is not a path", [3, null, {}, ""]],
+])("drops open folders that name no folder (%s), keeping the project and no empty field", (_, folders) => {
+  expect(parse({ screen: "home", shellProjects: { common: { roots: ["/repo/a"], expanded: true, folders } } })?.shellProjects).toEqual({ common: { roots: ["/repo/a"], expanded: true } });
+});
+
+test("drops open folders stored as anything but a list, and repeats", () => {
+  expect(parse({ screen: "home", shellProjects: { common: { roots: ["/repo/a"], expanded: true, folders: { ".doan/ds/a": true } } } })?.shellProjects?.common).not.toHaveProperty("folders");
+  expect(parse({ screen: "home", shellProjects: { common: { roots: ["/repo/a"], expanded: true, folders: [".doan/ds/a", 1, ".doan/ds/a"] } } })?.shellProjects?.common?.folders).toEqual([".doan/ds/a"]);
+});
+
+test("forgets an open folder only when every worktree of the project was read and none has it", () => {
+  const listing = (...paths: string[]) => paths.map(path => ({ path }));
+  const open = [".doan/ds/inputs", ".doan/ds/feedback", ".doan/canvases/admin/members"];
+  // A folder that only another worktree has stays.
+  expect(withoutVanishedFolders(open, [listing(".doan/ds/inputs/a.html"), listing(".doan/ds/feedback/b.html", ".doan/canvases/admin/members/c.html")])).toBe(open);
+  expect(withoutVanishedFolders(open, [listing(".doan/ds/inputs/a.html"), listing(".doan/canvases/admin/members/x/c.html")])).toEqual([".doan/ds/inputs", ".doan/canvases/admin/members"]);
+  // A worktree not read yet (or with a problem) keeps everything.
+  expect(withoutVanishedFolders(open, [listing(".doan/ds/inputs/a.html"), null])).toBe(open);
+  // A parent folder exists through its subfolder's canvases.
+  expect(withoutVanishedFolders([".doan/canvases/admin"], [listing(".doan/canvases/admin/members/c.html")])).toEqual([".doan/canvases/admin"]);
+  // A canvas file named like a folder is not that folder.
+  expect(withoutVanishedFolders([".doan/ds/inputs"], [listing(".doan/ds/inputs.html")])).toBeUndefined();
+  expect(withoutVanishedFolders(undefined, [listing()])).toBeUndefined();
 });

@@ -1,0 +1,5 @@
+{
+  "name": "@acme/admin",
+  "private": true,
+  "description": "Internal admin console for support staff"
+}

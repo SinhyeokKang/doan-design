@@ -60,8 +60,8 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^\\.doan/(canvases|ds)/[^/]+\\.html$",
-          "$comment": "Repo-relative, '/'-separated canvas path. start and update carry it, done does not; the app checks the pattern again."
+          "pattern": "^\\.doan/(canvases|ds)/([^/.][^/]*/)*[^/.][^/]*\\.html$",
+          "$comment": "Repo-relative, '/'-separated canvas path at any depth, by the canvas list's rule: no empty segment or one starting with a dot. start and update carry it, done does not; the app checks the pattern again."
         },
         "frame": {
           "$ref": "https://doan.design/schema/app-socket.v4.schema.json#/$defs/frameId",

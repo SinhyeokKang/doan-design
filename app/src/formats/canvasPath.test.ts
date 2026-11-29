@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { CANVAS_DIRS, canvasDir, canvasKind } from "./canvasPath";
 
@@ -53,4 +55,26 @@ describe("canvasDir", () => {
   test("names both directories", () => {
     expect(CANVAS_DIRS).toEqual({ ds: ".doan/ds", canvases: ".doan/canvases" });
   });
+});
+
+// The socket schemas' path pattern is this listing rule, at any depth; the CLI's canvas_path_test.go reads the same fixtures.
+// v5 and v8 take only .doan/canvases/.
+const schemaDir = join(__dirname, "../../../schema");
+for (const v of [3, 4, 5, 6, 8]) test(`canvasKind agrees with app-socket v${v}'s path pattern and path fixtures`, () => {
+  const schema = JSON.parse(readFileSync(join(schemaDir, `app-socket.v${v}.schema.json`), "utf8")) as { $defs: { request: { properties: { path: { pattern: string } } } } };
+  const pattern = new RegExp(schema.$defs.request.properties.path.pattern);
+  const kinds: readonly string[] = v === 5 || v === 8 ? ["canvases"] : ["canvases", "ds"];
+  const fixtures = join(schemaDir, "fixtures", `app-socket-v${v}`, "request");
+  let seen = 0, nested = 0;
+  for (const kind of ["valid", "invalid"] as const) for (const name of readdirSync(join(fixtures, kind))) {
+    const path: unknown = Reflect.get(JSON.parse(readFileSync(join(fixtures, kind, name), "utf8")) as object, "path");
+    if (typeof path !== "string" || (kind === "invalid" && !name.startsWith("path-"))) continue;
+    const listed = canvasKind(path);
+    expect(listed !== null && kinds.includes(listed), `${kind}/${name}`).toBe(kind === "valid");
+    expect(pattern.test(path), `pattern ${kind}/${name}`).toBe(kind === "valid");
+    seen++;
+    if (kind === "valid" && path.split("/").length > 4) nested++;
+  }
+  expect(seen).toBeGreaterThan(10);
+  expect(nested).toBeGreaterThanOrEqual(2);
 });

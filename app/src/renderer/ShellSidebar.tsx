@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactElement } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
-import { Bell, Bot, Check, ChevronDown, CircleMinus, Clock, Download, Ellipsis, FolderOpen, GitBranch, Hand, House, Info, LayoutGrid, MessageCircle, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
+import { Bell, Bot, Check, ChevronDown, CircleMinus, Clock, Download, Ellipsis, Folder, FolderOpen, GitBranch, Hand, House, Info, LayoutGrid, MessageCircle, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow } from "../main/view";
 import type { ShellProject } from "../restore/uiState";
@@ -9,7 +9,6 @@ import { cardRow, ROW_ACTION_ICONS as icons, ROW_ACTION_LABELS as labels, type H
 import { worktreeLabel, worktreeSwitchModel } from "./worktreeSwitchModel";
 import { WorktreeSwitch } from "./WorktreeSwitch";
 import { projectExpanded, projectHue, projectInitial } from "./shellNavigation";
-import { sortedCanvases } from "./canvasOrder";
 import { rowProblem, typeaheadNext } from "./canvasTree";
 import { ErrorDetails } from "./ErrorDetails";
 import { ResizeHandle } from "./ConversationPanel";
@@ -26,7 +25,7 @@ import { LOADING_DELAY_MS } from "./ConversationThread";
 import { sidebarSlot, type RowSlot } from "./problemView";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { NameTip } from "./NameTip";
-import { countDescription, headArrow, sidebarGroups, visibleItems, type GroupId, type SidebarGroup, type SidebarItem } from "./sidebarGroups";
+import { countDescription, folderArrow, folderPaths, headArrow, sidebarGroups, visibleItems, type FolderNode, type GroupId, type SidebarGroup, type SidebarItem, type SidebarNode } from "./sidebarGroups";
 import { DELETE_TOOLTIP, deleteItemLabel } from "./conversationDelete";
 import type { DeleteTarget } from "./ConversationDeleteDialog";
 import { refocusOnActivation } from "./activationFocus";
@@ -49,6 +48,8 @@ interface Props {
   disclose(key: string): void;
   // Opens or closes a project's group; allowed while the page is locked, as project disclosure is.
   toggleGroup(key: string, group: GroupId): void;
+  // Opens or closes a project's folders by path, as toggleGroup does a group.
+  setFolders(key: string, paths: string[], open: boolean): void;
   worktree(root: string): void;
   // `listed`: the row's conversation list shows under it, so the row carries no conversation signal and its press must
   // act as an empty slot's. Only the sidebar knows where the list shows (it can hold it under a previous canvas).
@@ -107,8 +108,9 @@ export interface CanvasMenu {
 }
 // One open menu at a time; a canvas menu's key is its row's `root\npath`.
 export type OpenMenu = { kind: "project" | "canvas"; key: string };
-// `canvas` and `conversation` rows hand a lost focus to their siblings, then their parent (recoveryKey).
-export interface TreeRow { key: string; parent?: string; canvas?: boolean; conversation?: boolean }
+// `canvas` and `conversation` rows hand a lost focus to their siblings, then their parent; `folder` rows to the row before
+// them (recoveryKey).
+export interface TreeRow { key: string; parent?: string; canvas?: boolean; conversation?: boolean; folder?: boolean }
 // A menu closes when, by kind: the project menu's root left its card; the canvas menu's row left the tree or the page
 // locked (POSTMORTEM 2026-11-01). A canvas menu is never judged by the project rule, which would close it at once.
 export function staleMenu(menu: OpenMenu | null, cards: readonly HomeCard[], menuRoot: string | null, rows: readonly TreeRow[], locked: boolean): boolean {
@@ -116,16 +118,22 @@ export function staleMenu(menu: OpenMenu | null, cards: readonly HomeCard[], men
   if (menu?.kind === "canvas") return locked || !rows.some(row => row.key === menu.key);
   return false;
 }
-// When the focused row leaves the tree: a canvas row hands focus to the next row of its group, else the previous, else its
-// head; a conversation row does the same within its list, else goes to its canvas row. Any other row: the row now at its place.
+// When the focused row leaves the tree: a canvas row hands focus to the next row of its folder or group, else the previous,
+// else its nearest parent still shown (a folder closed over it, else the head); a conversation row does the same within its
+// list, else goes to its canvas row. A folder row goes to the row before it. Any other row: the row now at its place.
 export function recoveryKey(previous: readonly TreeRow[], current: readonly TreeRow[], lost: string): string | undefined {
   const index = previous.findIndex(row => row.key === lost);
   const parent = previous[index]?.parent;
-  const kept = (row: TreeRow) => row.parent === parent && current.some(item => item.key === row.key);
+  const shown = (key: string) => current.some(item => item.key === key);
+  const kept = (row: TreeRow) => row.parent === parent && shown(row.key);
   if ((previous[index]?.canvas || previous[index]?.conversation) && parent !== undefined) {
     const target = previous.slice(index + 1).find(kept) ?? previous.slice(0, index).reverse().find(kept);
     if (target) return target.key;
-    if (current.some(row => row.key === parent)) return parent;
+    for (let at: string | undefined = parent; at !== undefined; at = previous.find(row => row.key === at)?.parent) if (shown(at)) return at;
+  }
+  if (previous[index]?.folder) {
+    const before = previous.slice(0, index).reverse().find(row => shown(row.key));
+    if (before) return before.key;
   }
   return current[Math.min(Math.max(0, index), current.length - 1)]?.key;
 }
@@ -142,8 +150,8 @@ export function projectSlot(slots: ReadonlyMap<string, Slot>, roots: readonly st
   }
   return best;
 }
-// A closed group's head stands for its canvas rows, ranked as on the project row.
-export function groupSlot(slots: ReadonlyMap<string, Slot>, root: string, group: SidebarGroup): Slot | undefined {
+// A closed group's head or folder row stands for every canvas below it, ranked as on the project row.
+export function groupSlot(slots: ReadonlyMap<string, Slot>, root: string, group: { open: boolean; rows: readonly CanvasRow[] }): Slot | undefined {
   if (group.open) return undefined;
   const keys = group.rows.map(row => slotKey(root, row.path));
   return projectSlot(new Map([...slots].filter(([key]) => keys.includes(key))), [root], []);
@@ -235,8 +243,12 @@ function canvasRowMenu(args: RowMenu): ReactElement {
     </DropdownMenu.Content></DropdownMenu.Portal>
   </DropdownMenu.Root>;
 }
-// Canvas paths start with `.doan/`, so a head's key never equals a canvas row's.
+// Canvas paths start with `.doan/`, so a head's key never equals a canvas row's; a folder's ends in `/`, which no file's does.
 const headKey = (root: string, group: GroupId) => `${root}\n#${group}`;
+const folderKey = (root: string, path: string) => `${root}\n${path}/`;
+const nodeKey = (root: string, node: SidebarNode) => "kind" in node ? folderKey(root, node.path) : `${root}\n${node.path}`;
+// A row directly in its group keeps the markup it had without folders; styles.css reads `--sidebar-depth` for the indent.
+const depthStyle = (depth: number): CSSProperties | undefined => depth > 1 ? { "--sidebar-depth": depth } as CSSProperties : undefined;
 export function ShellSidebar(props: Props) {
   const { cards, projects, loaded, canvas } = props;
   const descriptionPrefix = useId();
@@ -272,9 +284,9 @@ export function ShellSidebar(props: Props) {
   const pressedRow = useRef<{ key: string; arrived: boolean } | null>(null);
   const drawn = useRef<string[] | null>(null);
   const canvasMenuAfter = useRef<(() => void) | null>(null);
-  const rows: { key: string; parent?: string; canvas?: boolean; conversation?: boolean; name: string; activate(): void; right(): void; left(): void }[] = [];
+  const rows: { key: string; parent?: string; canvas?: boolean; conversation?: boolean; folder?: boolean; name: string; activate(): void; right(alt: boolean): void; left(alt: boolean): void }[] = [];
   // Each listed canvas row on screen, for the conversation list placed under one of them.
-  const canvasRows = new Map<string, { root: string; row: CanvasRow; canvases: readonly CanvasRow[] }>();
+  const canvasRows = new Map<string, { root: string; row: CanvasRow; canvases: readonly CanvasRow[]; depth: number }>();
   // Set once the rows are built: the canvas row the list sits under, whether it has a list, and the list's first row.
   let listAt: string | null = null, listFirst: string | undefined;
   // Each listed, expanded project's groups and visible rows, built once for the keyboard order and the render. `state`: the root's
@@ -284,7 +296,10 @@ export function ShellSidebar(props: Props) {
   const focus = (key: string | undefined) => {
     if (!key) { search.current?.focus(); return; }
     setFocused(key);
-    Array.from(host.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []).find(row => row.dataset.key === key)?.focus();
+    const element = Array.from(host.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []).find(row => row.dataset.key === key);
+    // Chromium's focus() centres a partly hidden row; scroll only as far as it takes (POSTMORTEM 2026-11-29).
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: "nearest" });
   };
   const fallback = () => {
     const next = live.current.cards[Math.min(menuIndex.current, live.current.cards.length - 1)];
@@ -302,8 +317,8 @@ export function ShellSidebar(props: Props) {
     if (!row) return;
     const next = event.key === "ArrowDown" ? rows[Math.min(index + 1, rows.length - 1)] : event.key === "ArrowUp" ? rows[Math.max(index - 1, 0)] : event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : undefined;
     if (next) { event.preventDefault(); focus(next.key); }
-    else if (event.key === "ArrowRight") { event.preventDefault(); row.right(); }
-    else if (event.key === "ArrowLeft") { event.preventDefault(); row.left(); }
+    else if (event.key === "ArrowRight") { event.preventDefault(); row.right(event.altKey); }
+    else if (event.key === "ArrowLeft") { event.preventDefault(); row.left(event.altKey); }
     else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); row.activate(); }
     else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
       const now = Date.now(); buffer.current = { text: (now - buffer.current.at < 500 ? buffer.current.text : "") + event.key.toLowerCase(), at: now };
@@ -316,7 +331,7 @@ export function ShellSidebar(props: Props) {
     const root = (card.rows.some(row => row.path === loaded) ? loaded : card.rows.some(row => row.path === project.selectedRoot) ? project.selectedRoot : undefined) ?? card.rows[0]?.path;
     const entry = card.rows.find(row => row.path === root);
     const expanded = projectExpanded(project, loaded);
-    const groups = expanded && entry?.kind === "list" ? sidebarGroups(sortedCanvases(entry.canvases), project.groups) : [];
+    const groups = expanded && entry?.kind === "list" ? sidebarGroups(entry.canvases, project.groups, project.folders) : [];
     const items = visibleItems(groups);
     // Every listed canvas of an expanded project is carried by its own row or its closed group's head.
     const covered = groups.flatMap(group => group.rows.map(row => slotKey(root!, row.path)));
@@ -333,22 +348,36 @@ export function ShellSidebar(props: Props) {
         const step = (key: "ArrowLeft" | "ArrowRight") => {
           const target = headArrow(group, key);
           if (target === "toggle") props.toggleGroup(card.key, group.id);
-          else if (target === "firstRow") focus(`${root}\n${group.rows[0]!.path}`);
+          else if (target === "firstRow") focus(nodeKey(root!, group.nodes[0]!));
           else if (target === "project") focus(card.key);
         };
         rows.push({ key: head, parent: card.key, name: group.label, activate: () => props.toggleGroup(card.key, group.id), right: () => step("ArrowRight"), left: () => step("ArrowLeft") });
-      } else {
-        const row = item.row;
-        const key = `${root}\n${row.path}`;
-        if (entry!.kind === "list") canvasRows.set(key, { root: entry!.path, row, canvases: entry!.canvases });
-        const step = (arrow: "ArrowLeft" | "ArrowRight") => {
-          const action = canvasArrow(key === listAt, !!props.conversations?.folded, arrow);
-          if (action === "unfold" || action === "fold") props.conversations?.fold(action === "fold");
-          else if (action === "firstConversation") focus(listFirst);
-          else if (action === "head") focus(head);
-        };
-        rows.push({ key, parent: head, canvas: true, name: canvasStem(row.path), activate: () => { pressedRow.current = null; openCanvasRow(entry!.path, row, key); }, right: () => step("ArrowRight"), left: () => step("ArrowLeft") });
+        continue;
       }
+      const parent = item.parent === null ? head : folderKey(root!, item.parent);
+      if (item.kind === "folder") {
+        const folder = item.folder, key = folderKey(root!, folder.path);
+        // Option reaches every folder below; focus stays on this row either way.
+        const step = (arrow: "ArrowLeft" | "ArrowRight", alt: boolean) => {
+          if (alt) { props.setFolders(card.key, folderPaths(folder, true), arrow === "ArrowRight"); return; }
+          const action = folderArrow(folder, arrow);
+          if (action === "toggle") props.setFolders(card.key, [folder.path], !folder.open);
+          else if (action === "firstChild") focus(nodeKey(root!, folder.children[0]!));
+          else focus(parent);
+        };
+        rows.push({ key, parent, folder: true, name: folder.name, activate: () => props.setFolders(card.key, [folder.path], !folder.open), right: alt => step("ArrowRight", alt), left: alt => step("ArrowLeft", alt) });
+        continue;
+      }
+      const row = item.row;
+      const key = `${root}\n${row.path}`;
+      if (entry!.kind === "list") canvasRows.set(key, { root: entry!.path, row, canvases: entry!.canvases, depth: item.depth });
+      const step = (arrow: "ArrowLeft" | "ArrowRight") => {
+        const action = canvasArrow(key === listAt, !!props.conversations?.folded, arrow);
+        if (action === "unfold" || action === "fold") props.conversations?.fold(action === "fold");
+        else if (action === "firstConversation") focus(listFirst);
+        else if (action === "head") focus(parent);
+      };
+      rows.push({ key, parent, canvas: true, name: canvasStem(row.path), activate: () => { pressedRow.current = null; openCanvasRow(entry!.path, row, key); }, right: () => step("ArrowRight"), left: () => step("ArrowLeft") });
     }
   }
   const conversations = props.conversations;
@@ -412,7 +441,7 @@ export function ShellSidebar(props: Props) {
       ownedFocus.current = null;
     }
     if (lost && rows.some(row => row.key === lost)) ownedFocus.current = null;
-    previousRows.current = rows.map(row => ({ key: row.key, ...(row.parent !== undefined ? { parent: row.parent } : {}), ...(row.canvas ? { canvas: true } : {}), ...(row.conversation ? { conversation: true } : {}) }));
+    previousRows.current = rows.map(row => ({ key: row.key, ...(row.parent !== undefined ? { parent: row.parent } : {}), ...(row.canvas ? { canvas: true } : {}), ...(row.conversation ? { conversation: true } : {}), ...(row.folder ? { folder: true } : {}) }));
     previousProjects.current = cards.map(card => card.key);
   });
   // The chevron sits inside its canvas row, which stays when the chevron goes, so the row recovery never sees it; with focus on it,
@@ -455,7 +484,8 @@ export function ShellSidebar(props: Props) {
   const conversationRow = (c: SidebarConversation, index: number) => {
     const key = conversationKeys[index]!, stateId = `${descriptionPrefix}-conv-${c.conversationId}`, reasonId = `${stateId}-reason`;
     const reason = c.deletable.available ? null : c.deletable.reason, current = c.conversationId === conversations?.shown;
-    return <div key={key} ref={rowRef(key)} className="shell-conv-row row" role="treeitem" aria-level={4} aria-label={c.heading} aria-describedby={c.slot ? stateId : undefined} aria-current={current ? "true" : undefined}
+    const depth = placedRow?.depth ?? 1;
+    return <div key={key} ref={rowRef(key)} className="shell-conv-row row" style={depthStyle(depth)} role="treeitem" aria-level={3 + depth} aria-label={c.heading} aria-describedby={c.slot ? stateId : undefined} aria-current={current ? "true" : undefined}
       aria-disabled={locked} tabIndex={active === key ? 0 : -1} data-key={key} onFocus={() => setFocused(key)} onKeyDown={event => keyboard(event, key)} onClick={() => openConversation(c)}>
       {current && <span className="shell-conv-check" aria-hidden="true"><Check aria-hidden="true" /></span>}
       <NameTip text={c.heading}><span className="shell-conv-title">{c.heading}</span></NameTip>
@@ -468,6 +498,21 @@ export function ShellSidebar(props: Props) {
           conversations?.remove({ conversationId: c.conversationId, root: placedRow.root, title: c.title, provider: c.provider, from: "sidebar", after: deleteFocus(conversationKeys, key, listAt), canvasRow: listAt }, event.currentTarget);
         }}><Trash2 aria-hidden="true" /></button></TooltipTrigger><TooltipContent>{reason ?? (locked && lock ? lock.reason : DELETE_TOOLTIP)}</TooltipContent></Tooltip>
       {reason && <span className="sr-only" id={reasonId}>{reason}</span>}
+    </div>;
+  };
+  // A folder row: a press opens or closes it as a group head does, Option with every folder below. The chevron takes the
+  // folder icon's place on hover or keyboard focus and never takes focus, so it cannot drop it to the page.
+  const folderRow = (project: string, root: string, folder: FolderNode, depth: number, countId: string, owns: string | undefined) => {
+    const key = folderKey(root, folder.path);
+    const toggle = (alt: boolean) => props.setFolders(project, folderPaths(folder, alt), !folder.open);
+    return <div key={key} ref={rowRef(key)} className="shell-folder-row row" style={depthStyle(depth)} role="treeitem" data-key={key} aria-label={folder.name} aria-describedby={countId} aria-disabled={locked} aria-level={2 + depth} aria-expanded={folder.open} aria-owns={owns}
+      tabIndex={active === key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={event => toggle(event.altKey)}>
+      <span className="shell-lead folder-lead">{folder.open ? <FolderOpen className="folder-icon" aria-hidden="true" /> : <Folder className="folder-icon" aria-hidden="true" />}
+        <button type="button" className="shell-disclosure" aria-label={`${folder.open ? "Collapse" : "Expand"} ${folder.name}`} tabIndex={-1} onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); toggle(event.altKey); }}><ChevronDown aria-hidden="true" /></button></span>
+      <NameTip text={folder.name}><span className="shell-folder-name">{folder.name}</span></NameTip>
+      <span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{folder.rows.length}</span>
+      {props.slots && <SlotMark slot={groupSlot(props.slots, root, folder)} />}
+      <span id={countId} className="sr-only">{countDescription(folder.rows.length)}</span>
     </div>;
   };
   return withHandle(<aside className="side shell-side" id={props.id} ref={host} aria-label="Projects" onPointerEnter={() => setSidebarPointer(true)} onPointerLeave={() => { pressedRow.current = null; setSidebarPointer(false); }}>
@@ -536,14 +581,25 @@ export function ShellSidebar(props: Props) {
               const Icon = group.id === "ds" ? SwatchBook : PanelsTopLeft;
               return <div className="shell-group" key={group.id}>
                 <div ref={rowRef(key)} className="shell-group-head row" role="treeitem" data-key={key} aria-label={group.label} aria-describedby={countId} aria-disabled={locked} aria-level={2} aria-expanded={group.open} tabIndex={active === key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={() => props.toggleGroup(card.key, group.id)}><ChevronDown aria-hidden="true" /><span className="shell-group-label">{group.label}</span><span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{group.rows.length}</span>{props.slots && <SlotMark slot={groupSlot(props.slots, entry.path, group)} />}<span id={countId} className="sr-only">{countDescription(group.rows.length)}</span></div>
-                {group.open && <div role="group">{group.rows.length ? group.rows.map((row, canvasIndex) => {
-                  const descriptionId = `${countId}-${canvasIndex}`;
+                {group.open && <div role="group">{group.nodes.length ? (() => {
+                  // Ids by visible order; an open folder row owns the group of its rows (APG tree), drawn right after it.
+                  const order = new Map(layout.items.filter(item => item.kind !== "head" && item.group === group).map((item, index) => [item.kind === "folder" ? folderKey(entry.path, item.folder.path) : `${entry.path}\n${item.kind === "canvas" ? item.row.path : ""}`, index]));
+                  const level = (nodes: readonly SidebarNode[], depth: number): ReactElement[] => nodes.flatMap(node => {
+                    if (!("kind" in node)) return [canvasItem(node, depth, `${countId}-${order.get(`${entry.path}\n${node.path}`)}`)];
+                    const key = folderKey(entry.path, node.path), index = order.get(key), owned = `${countId}-${index}-rows`;
+                    return [folderRow(card.key, entry.path, node, depth, `${countId}-${index}`, node.open ? owned : undefined),
+                      ...(node.open ? [<div key={`${key}#rows`} role="group" id={owned}>{level(node.children, depth + 1)}</div>] : [])];
+                  });
+                  return level(group.nodes, 1);
+                })() : <p className="shell-empty">{group.empty}</p>}</div>}
+              </div>;
+              function canvasItem(row: CanvasRow, depth: number, descriptionId: string): ReactElement {
                   const key = `${entry.path}\n${row.path}`, problem = rowProblem(row), name = canvasStem(row.path);
                   // The canvas row the conversation list sits under: its icon gives way to the chevron on hover or keyboard focus, and its slot drops
                   // the signals the list's rows carry. The chevron never takes focus, so it cannot drop it to the page.
                   const here = key === listAt, folded = !!conversations?.folded;
                   const slot = here && conversations ? canvasRowMark(props.slots ?? new Map(), conversations.bare, key, !folded) : props.slots?.get(slotKey(entry.path, row.path));
-                  return <Fragment key={key}><div><div ref={rowRef(key)} className="shell-canvas-row row" aria-describedby={problem ? descriptionId : undefined} aria-label={name} data-key={key} role="treeitem" aria-disabled={locked} aria-level={3} aria-current={!props.home && entry.path === loaded && row.path === canvas && !props.unlisted ? "location" : undefined} aria-expanded={here ? !folded : undefined} tabIndex={active === key ? 0 : -1} onFocus={() => setFocused(key)} onKeyDown={event => keyboard(event, key)} onClick={() => { pressedRow.current = { key, arrived: false }; openCanvasRow(entry.path, row, key); }}
+                  return <Fragment key={key}><div><div ref={rowRef(key)} className="shell-canvas-row row" style={depthStyle(depth)} aria-describedby={problem ? descriptionId : undefined} aria-label={name} data-key={key} role="treeitem" aria-disabled={locked} aria-level={2 + depth} aria-current={!props.home && entry.path === loaded && row.path === canvas && !props.unlisted ? "location" : undefined} aria-expanded={here ? !folded : undefined} tabIndex={active === key ? 0 : -1} onFocus={() => setFocused(key)} onKeyDown={event => keyboard(event, key)} onClick={() => { pressedRow.current = { key, arrived: false }; openCanvasRow(entry.path, row, key); }}
                     draggable={draggable(entry.path, row)} onDragStart={event => startDrag(event, entry.path, row)} onDragEnd={endCanvasDrag}>
                     {here ? <span className="shell-lead canvas-lead"><Icon className="canvas-icon" aria-hidden="true" /><button ref={chevronRef(key)} type="button" className="shell-disclosure" aria-label={`${folded ? "Expand" : "Collapse"} ${name}`} tabIndex={-1} draggable={false}
                       onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); conversations?.fold(!folded); }}><ChevronDown aria-hidden="true" /></button></span> : <Icon aria-hidden="true" />}
@@ -552,13 +608,12 @@ export function ShellSidebar(props: Props) {
                       setOpen: open => setMenu(open ? { kind: "canvas", key } : null), rowNode: () => elements.current.get(key),
                       current: () => { const listed = live.current.cards.flatMap(item => item.rows).find(item => item.path === entry.path); return listed?.kind === "list" ? listed.canvases.find(item => item.path === row.path) : undefined; },
                       lostFocus: () => focus(canvasMenuFocus.current), afterClose: canvasMenuAfter,
-                      chip: chipDrag ? { reason: chipDrag.reason(entry.path, row), add: current => chipDrag.add(entry.path, current) } : null })}</div>{problem && <div id={descriptionId} className="shell-canvas-error"><AlertIcon /><div>{problem.sentence}<ErrorDetails detail={problem.detail}>{(button, detail) => <>{button}{detail && <pre className="selectable">{detail}</pre>}</>}</ErrorDetails></div></div>}</div>
+                      chip: chipDrag ? { reason: chipDrag.reason(entry.path, row), add: current => chipDrag.add(entry.path, current) } : null })}</div>{problem && <div id={descriptionId} className="shell-canvas-error" style={depthStyle(depth)}><AlertIcon /><div>{problem.sentence}<ErrorDetails detail={problem.detail}>{(button, detail) => <>{button}{detail && <pre className="selectable">{detail}</pre>}</>}</ErrorDetails></div></div>}</div>
                     {/* The list is the canvas row's sibling, so the row's own focus rules and press never reach it. */}
                     {here && listShown && <div role="group" className="shell-conv-list" aria-label="Conversations" onPointerEnter={() => setListPointer(key)} onPointerLeave={() => setListPointer(null)}
                       onFocus={() => setListFocus(key)} onBlur={event => { if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) setListFocus(null); }}>{listItems.map(conversationRow)}</div>}
                   </Fragment>;
-                }) : <p className="shell-empty">{group.empty}</p>}</div>}
-              </div>;
+              }
             })}
           </div>}
         </div>;

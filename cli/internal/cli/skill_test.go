@@ -154,8 +154,8 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 			t.Errorf("onboarding first paragraph misses %q", required)
 		}
 	}
-	// Asking the user to open Doan is for the other onboarding requests; a repository setup takes the init fallback.
-	if !strings.Contains(step1, "Outside a repository setup, on `app_not_running` or `app_launch_failed`, ask the user to open Doan") {
+	// The other onboarding requests recover as `doan active` does (asking the user to open Doan); a repository setup takes the init fallback.
+	if !strings.Contains(step1, "Outside a repository setup, on `app_not_running` or `app_launch_failed`, recover as for `app_not_running` from `doan active`") {
 		t.Errorf("step 1 does not split the setup fallback from asking: %q", step1)
 	}
 }
@@ -214,13 +214,9 @@ func TestSkillGuideAgentRulesAreAToG(t *testing.T) {
 	if strings.Join(letters, "") != "ABCDEFG" {
 		t.Errorf("agent rules are %v, want A–G", letters)
 	}
-	if !strings.Contains(section, "C. Keep ids unchanged when moving a canvas file: conversation chips (`doan:<canvas-id>/…`) find their target by canvas id.") {
-		t.Error("rule C does not give the conversation chip reason")
-	}
 }
 
-// The guide matches the CLI: every viewport height unit doan check warns about, the export exit 2 codes, and the
-// direct-child canvas paths that work and open accept.
+// The guide matches the CLI: every viewport height unit doan check warns about and the export exit 2 codes.
 func TestSkillGuideMatchesCLIRules(t *testing.T) {
 	const units = "vh, dvh, svh, lvh, vb, dvb, svb, lvb"
 	if !strings.Contains(skillBody, "viewport height units ("+units+")") {
@@ -243,11 +239,41 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 			t.Errorf("exit 2 list misses %s", code)
 		}
 	}
-	if !strings.Contains(skillBody, "`work` and `open` refuse a canvas in a subfolder of `.doan/canvases/` or `.doan/ds/`: skip work signals and `open` for it.") {
-		t.Error("guide does not say to skip work signals and open for subfolder canvases")
+}
+
+// Subfolder canvases take work and open like any other; the guide says when an agent makes or uses a subfolder.
+func TestSkillGuideSubfolderRules(t *testing.T) {
+	for _, gone := range []string{"refuse a canvas in a subfolder", "skip work signals", "`.doan/canvases/*.html` or `.doan/ds/*.html`"} {
+		if strings.Contains(skillBody, gone) {
+			t.Errorf("the guide still limits work or open to top-level canvases: %s", gone)
+		}
 	}
-	if _, err := workTarget(t.TempDir(), ".doan/canvases/sub/a.html"); err == nil {
-		t.Error("work accepts a subfolder canvas; the guide's skip rule is stale")
+	var rule1, ruleC string
+	for _, l := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(l, "1. One HTML file under") {
+			rule1 = l
+		}
+		if strings.HasPrefix(l, "C. ") {
+			ruleC = l
+		}
+	}
+	for _, required := range []string{
+		// The default, and an existing matching subfolder at any depth.
+		"A new canvas goes directly under either or, where subfolders exist, in the matching one.",
+		// The depth limit is on folders the agent makes on its own judgment.
+		"Make a folder only if the human asks (any depth) or you judge classifying is needed (one level, e.g. `.doan/ds/inputs/`, per service).",
+		"Move canvases only if asked; suggest one if needed.",
+	} {
+		if !strings.Contains(rule1, required) {
+			t.Errorf("rule 1 is missing: %s", required)
+		}
+	}
+	// A moved canvas keeps its id (rule C) and gets its relative links recalculated (Project files).
+	if !strings.Contains(ruleC, "C. Keep ids unchanged when moving a canvas file: conversation chips (`doan:<canvas-id>/…`) find their target by canvas id.") {
+		t.Errorf("rule C does not keep ids for a moved canvas: %q", ruleC)
+	}
+	if !strings.Contains(skillBody, "Recalculate relative links for nested or moved canvases.") {
+		t.Error("the guide does not recalculate a moved canvas's relative links")
 	}
 }
 
@@ -366,7 +392,6 @@ func TestSkillGuideOpenCommand(t *testing.T) {
 	}
 	for _, required := range []string{
 		"- `doan open <canvas path> [--frame <id> [--prototype]] --json`",
-		"`.doan/canvases/*.html` or `.doan/ds/*.html`",
 		"`--prototype` plays that marked frame alone in its window (`prototype: true`)",
 		"Returns `{opened, frame}` where `frame` is `found`, `missing` (no such frame; say only the canvas opened) or `none`",
 		"On failure: `canvas_not_found`",
@@ -589,7 +614,7 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 	}{
 		{"Keep project files in `.doan/`", []string{"Settings are never served to canvases.", "Old `doan/` and `design/` directories are ignored, not migrated."}},
 		// Token CSS is linked relative to the canvas; the worked example carries that rule.
-		{"For `.doan/canvases/home.html`", []string{"`../../styles/tokens.css` for that repository file", "Recalculate relative links for nested canvases."}},
+		{"For `.doan/canvases/home.html`", []string{"`../../styles/tokens.css` for that repository file", "Recalculate relative links for nested or moved canvases."}},
 		{"1. ", []string{"in `.doan/assets/` and link them relatively", "Create it only when needed; it is served without config."}},
 		{"2. ", []string{"The id must match `^[a-z0-9]+(-[a-z0-9]+)*$`."}},
 		{"11. ", []string{"When a linked stylesheet uses them on something the canvas shows, override that property in the canvas in px."}},

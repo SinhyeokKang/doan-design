@@ -25,7 +25,7 @@ func TestWorkTarget(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"", "../a.html", "/tmp/a.html", ".doan/assets/a.html", ".doan/canvases/a.txt", ".doan/canvases/nested/a.html", ".doan/canvases/dir.html"} {
+	for _, path := range []string{"", "../a.html", "/tmp/a.html", ".doan/assets/a.html", ".doan/canvases/a.txt", ".doan/canvases/.nested/a.html", ".doan/canvases/dir.html"} {
 		if path == ".doan/canvases/dir.html" {
 			if err := os.Mkdir(filepath.Join(root, path), 0755); err != nil {
 				t.Fatal(err)

@@ -1,0 +1,4 @@
+[
+  ["check", ".doan/ds/inputs/select.html", "--repo", "{{repo}}", "--json"],
+  ["work", "done", ".doan/ds/inputs/select.html", "--repo", "{{repo}}", "--json"]
+]
