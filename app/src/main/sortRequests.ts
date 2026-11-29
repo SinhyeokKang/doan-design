@@ -34,7 +34,7 @@ function shown(entry: SortFolder, path: string): boolean {
 }
 
 export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): { sort(request: SortRequest): Promise<SortResponse>; answer(value: unknown): void } {
-  const pending = new Map<string, { order: SortOrder | undefined; settle(answer: SortAnswer | null): void }>();
+  const pending = new Map<string, { order: SortOrder | undefined; expires: number; settle(answer: SortAnswer | null): void }>();
   let next = 0;
   return {
     sort(request) {
@@ -56,7 +56,7 @@ export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIM
           else if (answer.kind === "sorted") resolve({ v: 9, ok: true, order: answer.order, own: answer.own });
           else resolve(sortError("busy", answer.reason === "starting" ? "Doan is still starting. Try again shortly." : openBlockedMessage(answer.reason)));
         }
-        pending.set(id, { order: request.order, settle });
+        pending.set(id, { order: request.order, expires, settle });
         const ask: SortAsk = { id, root: request.root, path: request.path, ...(request.order === undefined ? {} : { order: request.order }), expires };
         if (!host.ask(ask)) { asked = false; settle(null); }
       });
@@ -65,6 +65,8 @@ export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIM
       const answer = sortAnswer(value);
       const request = answer && pending.get(answer.id);
       if (!answer || !request) return;
+      // The renderer changed nothing past `expires`; a busy event loop may not have run the timer yet.
+      if (Date.now() > request.expires) { request.settle(null); return; }
       // A change must come back as the order it set; the read takes whichever order applies.
       if (answer.kind === "sorted" && request.order !== undefined && answer.order !== request.order) return;
       request.settle(answer);

@@ -44,35 +44,28 @@ func sortPathRefusal(path string) error {
 	return fmt.Errorf("Expected .doan/ds, .doan/canvases or a folder inside either, with no folder name starting with a dot and no .html name: %s", path)
 }
 
-// sortTarget turns the typed path into the wire form: repo-relative, without the one trailing slash an agent may type.
-// Whether the folder exists is the app's answer (folder_not_found), since the sidebar shows only folders with canvases.
+// sortTarget judges the path as typed, never cleaned, so `..` or `//` cannot name another folder; it drops one leading
+// `./` or trailing slash, and an absolute path finds the root by stat (belowRoot). folder_not_found is the app's answer.
 func sortTarget(root, path string) (string, error) {
 	given := path
 	path = strings.TrimSuffix(path, "/")
-	if path == "" || !typedBelowCanvasDir(path) {
+	if !filepath.IsAbs(path) {
+		if relative := strings.TrimPrefix(path, "./"); sortWirePath(relative) {
+			return relative, nil
+		}
 		return "", sortPathRefusal(given)
 	}
-	candidate := path
-	if !filepath.IsAbs(candidate) {
-		candidate = filepath.Join(root, candidate)
-	} else {
-		suffix, err := belowRoot(root, candidate)
-		if err != nil {
-			return "", err
-		}
-		if suffix != "" {
-			candidate = filepath.Join(root, suffix)
-		}
+	if filepath.Clean(path) != path {
+		return "", sortPathRefusal(given)
 	}
-	relative, err := filepath.Rel(root, candidate)
+	suffix, err := belowRoot(root, path)
 	if err != nil {
 		return "", err
 	}
-	relative = filepath.ToSlash(relative)
-	if !sortWirePath(relative) {
-		return "", sortPathRefusal(given)
+	if relative := filepath.ToSlash(suffix); suffix != "" && sortWirePath(relative) {
+		return relative, nil
 	}
-	return relative, nil
+	return "", sortPathRefusal(given)
 }
 
 // sortRequest builds the v9 request without the token, which exchange adds; no order reads.

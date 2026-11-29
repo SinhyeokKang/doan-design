@@ -94,7 +94,7 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   remove
       (removes this project from Doan's list; files stay. Only when the user asks)
   sort <group or folder path> [name|edited]
-      (Doan's sidebar order; none reads it. Only when the user asks)
+      (Doan's sidebar order; omit the order to read it. Only when the user asks)
   export <canvas path> [--frame <id> --prototype] -o <file> [--force]
   onboarding start
   onboarding status --session <id> [--operation <id>]
