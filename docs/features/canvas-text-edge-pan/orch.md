@@ -58,3 +58,5 @@
 - 승격 때 ARCHITECTURE에 더할 viewer 한계: 포커스 규칙으로만 늦은 범위를 막음, 한 프레임 안의 다른 도구 드래그, 보드가 멈추고 100 ms 넘게 늦은 보고, 장치 px 하나의 변 여유, 멈춘 보고 두 개를 얻기 전 비율 1. 문장은 `.scratch/handoff-B3.md`.
 - 통합 HEAD `dd833a619`(B1·B2·B3 최종)에서 `/verify` PASS, 로그 `.scratch/verify/2026-11-29T11-12-14-445Z-35525`.
 - B4 시작: dispatch `ctx_2db147ac0000`, worktree `cte-pan-b4`, Claude Opus high(표의 medium에서 올림: 네이티브 입력 도구와 앱·viewer 세 브라우저 관찰을 해석해야 한다).
+- B4 완료(`.scratch/handoff-B4.md`, 증거 `.scratch/canvas-text-edge-pan/runtime/`): 앱 12항목과 viewer(Playwright Chromium, 실제 Safari 26.6.2, 페이지 줌 125·150 % 포함)가 통과했다. 실제 사용자 상태 unchanged. 미확인: 펜, 여러 모니터·DPR 1, 전체 화면 끝, 물리 키보드 ⌘Tab, 실제 Chrome, viewer의 스크롤된 캔버스 문서, ⌥-click iframe 포커스 상태, 첫 보고 전 ⌘Tab의 정확한 경합. 결함 D1(휠로 iframe을 영역 밖으로 다 민 뒤 놓으면 다음 포인터 이동 때에야 끝남)은 이 기능 전 휠 경로의 문제로 보고 컨덕터 판단으로 고치지 않고 BACKLOG 항목에 더한다. 관찰 O1(대화 패널 크기 조절 손잡이가 영역 오른쪽 마지막 4–5 px를 덮음)도 BACKLOG. O3(viewer 속도는 CSS px/초라 페이지 줌만큼 화면에서 빨라짐)은 ARCHITECTURE에 적는다.
+- B4 probe 실수: 11:22:34–11:23:25 UTC(20:22:34–20:23:25 KST) 앱 구간 6개의 누르기·끌기(최대 1000 px)가 실제 다른 앱 창(Orca, Chrome, Slack)에 떨어졌다. 사용자에게 알렸다.
