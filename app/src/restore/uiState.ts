@@ -4,6 +4,7 @@
 import { validProvider, type Provider } from "../main/agentAuth/types";
 import { readPermissionMode, type PermissionModeId } from "../main/conversation/permissionMode";
 import { parseSettingsSection, type SettingsSection } from "../renderer/settingsSections";
+import { CANVAS_DIRS, canvasDir } from "../formats/canvasPath";
 
 export interface UiView {
   scale: number;
@@ -20,6 +21,8 @@ export interface ShellProject {
   collapsed?: boolean;
   // The sidebar groups the person closed, by fixed id; a missing one is open.
   groups?: { ds?: false; canvases?: false };
+  // The sidebar folders the person opened, as repo-relative paths below a canvas directory; a missing one is closed.
+  folders?: string[];
 }
 
 export interface HomeModel {
@@ -126,6 +129,8 @@ export function parseUiState(text: string, savedRoots: readonly string[], spelli
       }
       const groups = parseGroups(item.groups);
       if (groups) project.groups = groups;
+      const folders = parseFolders(item.folders);
+      if (folders) project.folders = folders;
       projects.push([key, project]);
     }
     state.shellProjects = Object.fromEntries(projects);
@@ -201,6 +206,25 @@ function parseGroups(value: unknown): ShellProject["groups"] {
   if (value["ds"] === false) groups.ds = false;
   if (value["canvases"] === false) groups.canvases = false;
   return Object.keys(groups).length ? groups : undefined;
+}
+
+// A folder below a canvas directory, by the listing's segment rule (`canvasKind`); anything else is dropped.
+function parseFolders(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const folders = [...new Set(value.filter((path): path is string => {
+    const kind = typeof path === "string" ? canvasDir(path) : null;
+    return kind !== null && path.length > CANVAS_DIRS[kind].length && path.slice(CANVAS_DIRS[kind].length + 1).split("/").every((segment: string) => segment !== "" && !segment.startsWith("."));
+  }))];
+  return folders.length ? folders : undefined;
+}
+
+// Open folders without those that left the project. Only when every worktree was read (none `null`) and none has a canvas
+// below the folder, so a folder on another branch keeps its state while a different worktree is selected.
+export function withoutVanishedFolders(open: string[] | undefined, worktrees: readonly (readonly { path: string }[] | null)[]): string[] | undefined {
+  const read = worktrees.filter(listing => listing !== null);
+  if (!open || read.length < worktrees.length) return open;
+  const kept = open.filter(folder => read.some(listing => listing.some(row => row.path.startsWith(`${folder}/`))));
+  return kept.length === open.length ? open : kept.length ? kept : undefined;
 }
 
 function parseHome(value: Record<string, unknown>, saved: ReadonlySet<string>): HomeMemory {

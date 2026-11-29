@@ -172,7 +172,7 @@ function keyboardFixture() {
   const rendered = elements(ShellSidebar({ ...props, cards, projects: {}, loaded: null }));
   const rows = rendered.filter(item => item.role === "treeitem");
   let active = "Beta";
-  const nodes = rows.map(row => ({ dataset: { key: row["data-key"] }, focus: () => { active = row["aria-label"] as string; } }));
+  const nodes = rows.map(row => ({ dataset: { key: row["data-key"] }, focus: () => { active = row["aria-label"] as string; }, scrollIntoView: () => {} }));
   const host = rendered.find(item => item["aria-label"] === "Projects")!.ref as { current: unknown };
   host.current = { querySelectorAll: () => nodes };
   return {
@@ -234,7 +234,7 @@ it("uses natural filename order as the tie-break for rows without an mtime, for 
   const rendered = elements(ShellSidebar(props));
   const rows = rendered.filter(item => item["aria-level"] === 3);
   expect(rows.map(item => item["aria-label"])).toEqual(["foo", "foo-bar", "page2", "page10", "Zeta"]);
-  const targets = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn() }));
+  const targets = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn(), scrollIntoView: () => {} }));
   const host = hooks.refs.find(ref => ref.current === null)!;
   host.current = { querySelectorAll: () => targets };
   key(rows[0]!, "ArrowDown");
@@ -253,7 +253,7 @@ it("keeps the focused row on the same canvas when an mtime change reorders the l
       const rendered = elements(ShellSidebar(props));
       const rows = rendered.filter(item => item["aria-level"] === 3);
       const host = rendered.find(item => item["aria-label"] === "Projects")!.ref as { current: unknown };
-      const nodes = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn() }));
+      const nodes = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn(), scrollIntoView: () => {} }));
       host.current = { querySelectorAll: () => nodes };
       return { rows, nodes };
     };
@@ -845,10 +845,10 @@ describe("the viewed canvas's conversation list", () => {
   });
 
   it("under a canvas inside a folder, the conversation rows sit one level below it, indented from its depth", () => {
-    const props = conversations({ list: () => [conversation("c1", 1, { canvas: { path: ".doan/canvases/shop/checkout.html" } })] as never });
+    const props = conversations({ list: () => [conversation("c1", 1, { canvas: { path: ".doan/canvases/shop/checkout.html" } }), conversation("c2", 5, { canvas: { path: ".doan/canvases/shop/checkout.html" } })] as never });
     const t = groupsFixture(undefined, ["canvases/shop/checkout"], { canvas: ".doan/canvases/shop/checkout.html", conversations: props, projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: true, folders: [".doan/canvases/shop"] } } });
-    expect(t.rows.map(row => [row["aria-label"], row["aria-level"]])).toEqual([["demo", 1], ["Design system", 2], ["Canvases", 2], ["shop", 3], ["checkout", 4], ["Title c1", 5]]);
-    expect(t.row("Title c1").style).toEqual({ "--depth": 2 });
+    expect(t.rows.map(row => [row["aria-label"], row["aria-level"]])).toEqual([["demo", 1], ["Design system", 2], ["Canvases", 2], ["shop", 3], ["checkout", 4], ["Title c1", 5], ["Title c2", 5]]);
+    expect(t.row("Title c1").style).toEqual({ "--sidebar-depth": 2 });
     t.press("checkout", "ArrowLeft"); expect(props.fold).toHaveBeenCalledWith(true);
   });
 
@@ -1274,7 +1274,7 @@ describe("dragging a canvas row", () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1000);
     try {
       const { props, rows, row } = dragFixture();
-      const nodes = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn() }));
+      const nodes = rows.map(item => ({ dataset: { key: item["data-key"] }, focus: vi.fn(), scrollIntoView: () => {} }));
       const host = hooks.refs.find(ref => ref.current === null)!;
       host.current = { querySelectorAll: () => nodes };
       dragStart(row("checkout"));
@@ -1300,8 +1300,9 @@ describe("folder rows", () => {
     return { ...tree, setFolders };
   }
   it("lists a closed folder in the keyboard order without its rows, and an open one with them, each at its level", () => {
-    expect(folders().rows.map(row => [row["aria-label"], row["aria-level"], row["aria-expanded"]])).toEqual([["demo", 1, true], ["Design system", 2, true], ["inputs", 3, false], ["entity", 3, undefined], ["Canvases", 2, true], ["checkout", 3, undefined]]);
-    expect(folders([".doan/ds/inputs"]).rows.map(row => [row["aria-label"], row["aria-level"]])).toEqual([["demo", 1], ["Design system", 2], ["inputs", 3], ["button", 4], ["deep", 4], ["entity", 3], ["Canvases", 2], ["checkout", 3]]);
+    // No mtime in this fixture, so folders and canvases mix in name order.
+    expect(folders().rows.map(row => [row["aria-label"], row["aria-level"], row["aria-expanded"]])).toEqual([["demo", 1, true], ["Design system", 2, true], ["entity", 3, undefined], ["inputs", 3, false], ["Canvases", 2, true], ["checkout", 3, undefined]]);
+    expect(folders([".doan/ds/inputs"]).rows.map(row => [row["aria-label"], row["aria-level"]])).toEqual([["demo", 1], ["Design system", 2], ["entity", 3], ["inputs", 3], ["button", 4], ["deep", 4], ["Canvases", 2], ["checkout", 3]]);
   });
   it("→ opens a closed folder, then moves to its first row; ← closes an open folder, then moves to its parent", () => {
     const closed = folders();
@@ -1319,7 +1320,7 @@ describe("folder rows", () => {
   });
   it("Option+→ and Option+← open or close the folder and every folder below it, leaving focus on the folder row", () => {
     const tree = folders();
-    tree.press("Design system", "ArrowDown"); expect(tree.active()).toBe("inputs");
+    tree.press("entity", "ArrowDown"); expect(tree.active()).toBe("inputs");
     tree.press("inputs", "ArrowRight", { altKey: true });
     expect(tree.setFolders).toHaveBeenLastCalledWith("common", [".doan/ds/inputs", ".doan/ds/inputs/deep"], true);
     tree.press("inputs", "ArrowLeft", { altKey: true });

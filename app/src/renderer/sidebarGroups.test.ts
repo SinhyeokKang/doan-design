@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CanvasRow } from "../main/view";
 import { sortedCanvases } from "./canvasOrder";
-import { countDescription, folderArrow, foldersToOpen, folderTree, headArrow, openGroup, sidebarGroups, toggleGroup, visibleItems, withDescendants, withFolders, type FolderNode, type SidebarNode } from "./sidebarGroups";
+import { countDescription, folderArrow, foldersToOpen, folderTree, headArrow, openGroup, sidebarGroups, toggleGroup, visibleItems, folderPaths, withFolders, type FolderNode, type SidebarNode } from "./sidebarGroups";
 
 const row = (path: string): CanvasRow => ({ path, url: path });
 const rows = [row(".doan/canvases/b.html"), row(".doan/ds/color.html"), row(".doan/canvases/a.html"), row(".doan/ds/button.html")];
@@ -34,8 +34,9 @@ it("reads only stored closed flags; a missing entry is open", () => {
 
 it("lists visible rows as heads plus the rows of open groups, the list keyboard moves and slots share", () => {
   const items = (closed?: { ds?: false; canvases?: false }) => visibleItems(sidebarGroups(rows, closed)).map(item => item.kind === "head" ? `head:${item.group.id}` : item.kind === "canvas" ? item.row.path : item.folder.path);
-  expect(items()).toEqual(["head:ds", ".doan/ds/color.html", ".doan/ds/button.html", "head:canvases", ".doan/canvases/b.html", ".doan/canvases/a.html"]);
-  expect(items({ ds: false })).toEqual(["head:ds", "head:canvases", ".doan/canvases/b.html", ".doan/canvases/a.html"]);
+  // Each level of the tree is ordered by sortedCanvases (no mtime here, so by name).
+  expect(items()).toEqual(["head:ds", ".doan/ds/button.html", ".doan/ds/color.html", "head:canvases", ".doan/canvases/a.html", ".doan/canvases/b.html"]);
+  expect(items({ ds: false })).toEqual(["head:ds", "head:canvases", ".doan/canvases/a.html", ".doan/canvases/b.html"]);
   expect(items({ ds: false, canvases: false })).toEqual(["head:ds", "head:canvases"]);
   expect(visibleItems(sidebarGroups([])).map(item => item.kind)).toEqual(["head", "head"]);
 });
@@ -204,10 +205,11 @@ describe("folder row keys", () => {
   it("opens or closes a folder with every folder below it (Option), keeping folders elsewhere", () => {
     const tree = folderTree([{ path: ".doan/ds/a/b/c/x.html", url: "x" }, { path: ".doan/ds/a/y/z.html", url: "z" }, { path: ".doan/ds/other/w.html", url: "w" }], []);
     const a = tree.find(node => "kind" in node && node.name === "a") as FolderNode;
-    expect(withDescendants([".doan/ds/other"], a, true)?.sort()).toEqual([".doan/ds/a", ".doan/ds/a/b", ".doan/ds/a/b/c", ".doan/ds/a/y", ".doan/ds/other"]);
-    expect(withDescendants([".doan/ds/a", ".doan/ds/a/b", ".doan/ds/a/y", ".doan/ds/other"], a, false)).toEqual([".doan/ds/other"]);
+    expect(folderPaths(a, false)).toEqual([".doan/ds/a"]);
+    expect(withFolders([".doan/ds/other"], folderPaths(a, true), true)?.sort()).toEqual([".doan/ds/a", ".doan/ds/a/b", ".doan/ds/a/b/c", ".doan/ds/a/y", ".doan/ds/other"]);
+    expect(withFolders([".doan/ds/a", ".doan/ds/a/b", ".doan/ds/a/y", ".doan/ds/other"], folderPaths(a, true), false)).toEqual([".doan/ds/other"]);
     // No field when nothing stays open.
-    expect(withDescendants([".doan/ds/a/b"], a, false)).toBeUndefined();
+    expect(withFolders([".doan/ds/a/b"], folderPaths(a, true), false)).toBeUndefined();
   });
 
   it("opens or closes single folders, dropping the list when it empties", () => {

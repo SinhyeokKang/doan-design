@@ -57,9 +57,11 @@ export function reconcileProjects(saved: Record<string, ShellProject>, groups: r
     const selected = candidates[0];
     // Open is the default, so a rejoined group stays closed only where every earlier project had closed it.
     const groups = previous.length ? (["ds", "canvases"] as const).filter(id => previous.every(item => item.groups?.[id] === false)) : [];
+    // Closed is a folder's default, so the same rule keeps one open only where every earlier project had opened it.
+    const folders = previous.length ? (previous[0]!.folders ?? []).filter(path => previous.every(item => item.folders?.includes(path))) : [];
     // A folder update must not unfold a project folded by hand.
     const collapsed = previous.length > 0 && previous.every(item => item.collapsed);
-    return [group.key, { roots: group.roots, expanded: previous.some(item => item.expanded), ...(collapsed ? { collapsed } : {}), ...(selected?.selectedRoot ? { selectedRoot: selected.selectedRoot, ...(selected.selectedAt !== undefined ? { selectedAt: selected.selectedAt } : {}) } : {}), ...(groups.length ? { groups: Object.fromEntries(groups.map(id => [id, false])) as NonNullable<ShellProject["groups"]> } : {}) }];
+    return [group.key, { roots: group.roots, expanded: previous.some(item => item.expanded), ...(collapsed ? { collapsed } : {}), ...(selected?.selectedRoot ? { selectedRoot: selected.selectedRoot, ...(selected.selectedAt !== undefined ? { selectedAt: selected.selectedAt } : {}) } : {}), ...(groups.length ? { groups: Object.fromEntries(groups.map(id => [id, false])) as NonNullable<ShellProject["groups"]> } : {}), ...(folders.length ? { folders } : {}) }];
   }));
 }
 

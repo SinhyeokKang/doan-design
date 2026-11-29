@@ -702,7 +702,7 @@ it("CSS: the conversation list's chevron, Delete and status follow the canvas ro
   expect(spot).toContain("clip-path: inset(50%)");
   expect(spot).not.toMatch(/display|visibility/);
   // The indent: the title starts under the canvas name (10 + 16 + 8 + 16 + 8 = 58 px), the check in the gutter.
-  expect(css).toContain(".shell-side .shell-conv-row { position: relative; padding-left: calc(10px + 2 * (var(--size-icon) + var(--space-2)));");
+  expect(css).toContain(".shell-side .shell-conv-row { position: relative; padding-left: calc(10px + (var(--sidebar-depth) + 1) * (var(--size-icon) + var(--space-2)));");
   expect(css).toContain(".shell-conv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
   // The shown conversation's row takes the pressed fill under the pointer, the others the hover fill.
   expect(css).toContain('.shell-side .shell-conv-row[aria-current="true"]:hover { background: var(--affordance-backdrop-pressed); }');
@@ -740,8 +740,8 @@ describe("folder rows", () => {
     expect(inputs).toMatch(/aria-level="3" aria-expanded="true"/);
     expect(inputs).toMatch(/class="lucide lucide-folder-open folder-icon"/);
     expect(inputs).toContain('aria-label="Collapse inputs"');
-    expect(deep).toMatch(/^<div class="shell-folder-row row" style="--depth:2"[^>]*aria-label="deep"[^>]* aria-level="4" aria-expanded="false"/);
-    expect(html).toMatch(/<div class="shell-canvas-row row" style="--depth:2"[^>]*aria-label="button"[^>]* aria-level="4"/);
+    expect(deep).toMatch(/^<div class="shell-folder-row row" style="--sidebar-depth:2"[^>]*aria-label="deep"[^>]* aria-level="4" aria-expanded="false"/);
+    expect(html).toMatch(/<div class="shell-canvas-row row" style="--sidebar-depth:2"[^>]*aria-label="button"[^>]* aria-level="4"/);
     // A row directly in a group keeps the markup it had before folders.
     expect(html).toMatch(/<div class="shell-canvas-row row" aria-label="entity"[^>]* aria-level="3"/);
   });
@@ -749,7 +749,7 @@ describe("folder rows", () => {
   test("a group without subfolders draws no folder row and no depth", () => {
     const html = groups(["ds/button", "ds/color", "canvases/checkout"]);
     expect(html).not.toContain("shell-folder-row");
-    expect(html).not.toContain("--depth");
+    expect(html).not.toContain("--sidebar-depth");
   });
 
   test("a closed folder carries its canvases' strongest slot as an image; open, the slot is back on its canvas row", () => {
@@ -775,13 +775,13 @@ describe("folder rows", () => {
     const entry: FolderEntry = { path: "/a", kind: "list", servedRev: 0, canvases: [{ path: ".doan/ds/table/broken.html", url: "b", error: { code: "read_failed", message: "Unreadable" } }] };
     const html = groups([], undefined, { entry, folders: [".doan/ds/table"] });
     expect(folderRows(html)[0]).toContain(">1</span>");
-    expect(html).toMatch(/<div id="[^"]+" class="shell-canvas-error" style="--depth:2">/);
+    expect(html).toMatch(/<div id="[^"]+" class="shell-canvas-error" style="--sidebar-depth:2">/);
   });
 
   test("CSS: rows indent by 24 px a level from the depth, a folder row reveals its chevron on hover or keyboard focus only", async () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-    expect(css).toContain(".shell-side .shell-group :is(.shell-canvas-row, .shell-folder-row) { padding-left: calc(10px + var(--depth, 1) * (var(--size-icon) + var(--space-2))); }");
+    expect(css).toContain(".shell-side .shell-group :is(.shell-canvas-row, .shell-folder-row) { padding-left: calc(10px + var(--sidebar-depth) * (var(--size-icon) + var(--space-2))); }");
     expect(css).toMatch(/\.shell-folder-row:is\(:hover, :focus-visible, :has\(:focus-visible\)\) \.shell-disclosure \{ visibility: visible; \}/);
     expect(css).not.toMatch(/\.shell-folder-row[^{]*focus-within/);
   });
