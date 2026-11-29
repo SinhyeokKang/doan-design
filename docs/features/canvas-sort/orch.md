@@ -1,0 +1,45 @@
+# canvas-sort — orch
+
+- 출처: [spec](./spec.md) · [design](./design.md) · [tasks](./tasks.md). 체인: [chain-261129-2](../chain-261129-2/chain.md) 링크 2.
+- 시작 hash: `81d21dc72` (origin/develop, 링크 1 머지 뒤). 통합 브랜치: `feat/canvas-sort`(lead가 만들었다).
+- 컨덕터: Claude Code(Opus 5.5).
+
+## 결정 기록
+
+- 사용자에게 물을 결정은 없다. feature 문서에 남은 사용자 결정이 없고(chain '시작 점검'), 아래는 컨덕터 판단이다.
+- 컨덕터 판단 — 배치를 넷으로 나눈다(순수 함수 / 소켓·CLI·main·가이드 / 사이드바 UI / eval). 근거: 앞 둘은 파일이 겹치지 않아 병렬로 돌고, 사이드바 UI는 두 배치의 함수와 IPC를 쓰며 `App.tsx`를 순수 함수 배치와 함께 고치므로 뒤에 돈다. T5(승격)는 컨덕터가 통합 뒤 문서 커밋으로 한다(`/orchestrate` §5).
+- 컨덕터 판단 — 구현은 Claude 워커, 리뷰는 Codex 워커가 맡는다. 근거: 링크 3이 Codex를 포함한 `/agent-eval` 전체 회차를 돌아야 하는데 Codex 주간 사용량이 이미 67%다. 구현을 Claude에 두면 Codex 사용을 리뷰와 이 링크의 eval로 줄이고, 리뷰는 다른 계열의 독립 판단이 된다(링크 1과 같은 방식).
+- 컨덕터 판단 — main ↔ renderer 정렬 요청의 IPC 채널과 preload 노출은 SB가 정하고, renderer 쪽 처리는 SC가 그 채널 위에 만든다(tasks T2b·T3의 나눔).
+- 컨덕터 판단 — 워커는 PRODUCT, ARCHITECTURE, BACKLOG, POSTMORTEM, README를 고치지 않고, 승격할 내용과 postmortem 후보를 handoff에 적는다. 근거: 배치마다 공유 문서를 고치면 cherry-pick 충돌이 나고, T5가 한 번에 승격한다.
+- 컨덕터 판단 — Codex 모델은 models_cache의 최신 `gpt-6.2-astra`를 쓴다(스킬 예시의 `gpt-6-astra`보다 새 버전).
+
+## 모델 계열 넘기
+
+- 허락: chain 파일 '상시 권한'(세 링크 모두, effort 상한 `high`).
+- 링크 시작 때 Codex 주간 사용량: 67% 사용(window 10080, 리셋 2026-12-05 18:55 KST).
+- 실제로 쓴 범위: (진행하며 적는다)
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| SA 순수 함수 | T2 | `app/src/renderer/canvasOrder.ts`·`sidebarGroups.ts`·`shellNavigation.ts`, `app/src/restore/uiState.ts`, `App.tsx`의 `mergeShellProjects`·`ShellTouched`·`selectedRoot` 갱신 두 곳, 그 테스트 | 없음 | Claude Opus medium — 표로 고정되는 순수 함수지만 `ShellProject` 다섯 곳 옮기기가 두 번 재발한 자리 | `npm --prefix app test`, typecheck, lint | 대기 |
+| SB 소켓·CLI·main | T2b | `schema/app-socket.v9.schema.json`, `schema/fixtures/app-socket-v9/`, `schema/` embed, `cli/internal/cli/`(sort 명령, `run.go`, `envelope.go`, `skill.md`, `skill_test.go`), `app/src/main/`(`runtime.ts`와 정렬 요청 모듈), preload와 IPC 타입, `app/src/formats/`의 v9 검증, 그 테스트 | 없음 | Claude Opus high — Go·스키마·TS 세 곳의 일치, 자격 증명과 판단 순서(신뢰 경계), 가이드 예산 줄이기 | `go test ./...`, `go vet ./...`, `npm --prefix app test`, typecheck, lint | 대기 |
+| SC 사이드바 UI | T3, T4 | `ShellSidebar.tsx`, `App.tsx`, `styles.css`, 공통 컨텍스트 메뉴 부품(새 파일), renderer 정렬 요청 처리, 그 테스트, `docs/design/shell.md` | SA, SB 통합 | Claude Opus high — 포커스·키보드·잠금·포인터 메뉴, 다음 링크가 쓰는 공통 부품, design-sync와 실기 확인 | `npm --prefix app test`, typecheck, lint, verify, `/design-sync`, `/runtime-test` | 대기 |
+| SD eval | T5b | `eval/`(가짜 앱 v9, 새 시나리오, `codex-rule.ts`), `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | SB 통합 | Claude Opus medium — 가짜 앱 v9와 판정 설계, 구현량은 적다 | `node eval/run.ts --self-test --scenarios <새 id>`, `node --test 'eval/**/*.test.ts'`, verify `--eval`, `/agent-eval` | 대기 |
+| 리뷰 SA·SB·SC·SD | — | 보고만 | 각 배치 | Codex `gpt-6.2-astra` — SB는 high(신뢰 경계), 나머지 medium | `/code-review` | 대기 |
+| T5 승격 | T5 | PRODUCT, ARCHITECTURE, BACKLOG, README, `docs/features/canvas-sort/` | 모든 배치 통합 | 컨덕터 | 문서 대상 검사 | 대기 |
+
+### tasks 항목 → 배치
+
+- T1(드래프트): 끝났다(930ba404d).
+- T2 → SA. T2b → SB. T3, T4 → SC. T5b → SD. T5 → 컨덕터.
+
+## 파일 겹침과 순서
+
+- SA와 SB는 파일이 겹치지 않아 병렬로 돈다.
+- SC는 SA·SB 통합 뒤 `feat/canvas-sort`에서 시작한다(`App.tsx`를 SA와 함께 고치고, SB의 IPC 채널을 쓴다).
+- SD는 SB 통합 뒤 시작하고 SC와 병렬로 돈다(`eval/`만 고친다). `/agent-eval`은 패키지 CLI만 쓰므로 SC를 기다리지 않는다.
+
+## 진행 기록
+
