@@ -1,0 +1,42 @@
+# 프레임 이름표 — orch
+
+- 원본: [spec](./spec.md) · [design](./design.md) · [tasks](./tasks.md)
+- chain: [chain-261129-1](../chain-261129-1/chain.md) 링크 1
+- 시작 hash: `376802e2d` (origin/develop)
+- 통합 브랜치: `feat/canvas-frame-label` (lead가 만들었다)
+- 컨덕터: Claude Code (Opus 5.5)
+
+## 결정 기록
+
+- 열린 결정 없음: chain '시작 점검'대로 문서에 '확인 필요' 항목이 없다. 일상 판단은 컨덕터가 내린다.
+- 컨덕터 판단 — frame 끌기의 받기 판정은 순수 함수로 `frameLabels.ts`에 두고(B1), `canvasChipDrag.ts`의 `CanvasDrag` 확장과 연결은 B2가 맡는다. 근거: design '순수 함수'와 '영향 범위'의 파일 분담, 병렬 배치의 파일 겹침을 피한다.
+- 컨덕터 판단 — 새 토큰은 필요 없다. `--size-icon-2xs`(10 px)와 `--type-caption-sm-size`(11 px)가 이미 `tokens.css`에 있다. viewer `shell.css`는 토큰 값을 복사해 쓰므로 B3가 필요한 줄을 복사한다.
+- 모델 계열 넘기: chain '상시 권한'이 두 링크에 Codex 워커·리뷰 워커를 허락했다(effort 상한 high). 링크 시작 때 Codex 주간 사용량(`window_minutes: 10080`) 34% 사용(2026-11-29, pro). 실제로 쓴 범위는 아래 '모델 계열 넘기 사용'에 적는다.
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
+|---|---|---|---|---|---|---|
+| B1 | T2 순수 함수 | `app/src/renderer/frameLabels.ts`(새)·`frameLabels.test.ts`(새), 번호·Play 규칙 공유를 위한 `frameDrawer.ts`·`prototypePlay.ts`의 export 정리와 그 테스트 | 없음 | Claude Opus medium — 경우가 많지만 순수 함수이고 표 테스트로 고정된다 | red 확인 → `npm --prefix app test`, typecheck, lint | 대기 |
+| B2 | T3 앱 overlay·누르기·끌기·jump highlight 통일 | `CanvasController.ts`·`CanvasController.test.ts`, `styles.css`, `canvasChipDrag.ts`·테스트, `canvasChip.ts`, `App.tsx`의 canvasChipTarget 연결, `DockedComposer*`의 drop 연결, `forcedColors.test.ts` | B1 | Claude Opus high — 입력 경로·reload 대기·hover 덮어쓰기·drag 판정이 겹쳐 회귀 위험이 크다 | `npm --prefix app test`, typecheck, lint | 대기 |
+| B3 | T4 내보낸 viewer | `cli/internal/export/viewer/`(`shell.html`·`shell.css`·`shell.js`·`inspectSelection.js`·`inspectView.js`, 생성 파일 `viewerApp.js`·`inspect.js`·`inspectPanel.js`는 스크립트로만), `app/scripts/viewerInspect.mjs`, `app/src/main/exportViewer.test.ts`, 필요하면 `cli/internal/export/*_test.go` | B1 | Claude Opus high — 배율 없는 층의 자리 계산, epoch 명령, Hand 규칙을 앱과 다른 구조에서 맞춰야 한다 | `node app/scripts/viewerInspect.mjs --check`, `npm --prefix app test`, `go test ./...` | 대기 |
+| B4 | T5 `/design-sync`·`/runtime-test` | `docs/design/canvas.md`, 측정으로 생기는 `styles.css`·`shell.css` 수정과 회귀 테스트, `.scratch/` probe | B2·B3 통합 | Claude Opus high — 실제 앱 측정과 격리 probe, 드래프트와의 차이 판단 | 측정 기록, probe 항목별 기대·관측·스크린샷 | 대기 |
+| R | 배치마다 독립 `/code-review` | 리포트만 | 각 배치 완료 | Codex gpt-6-astra high(B2·B3), medium(B1·B4) — 다른 계열의 읽기 | 🔴 0 | 대기 |
+| C | 통합, `/verify --eval`, T6 승격과 정리 | `orch.md`, PRODUCT·ARCHITECTURE·BACKLOG, `docs/features/canvas-frame-label/` 삭제 | B1–B4 | 컨덕터 | `verify.mjs --eval`, `rg -n "canvas-frame-label" app cli` 비어 있음 | 대기 |
+
+- T1(드래프트)은 끝났다(71ccb1797).
+- tasks 체크 항목 대응: T2→B1, T3→B2, T4→B3, T5(`/design-sync`·`/runtime-test`)→B4, T5의 `verify --eval`·T6→C. 주인 없는 항목 없음.
+
+## 파일 겹침과 순서
+
+- B1 → (B2 ∥ B3) → B4 → C.
+- B2와 B3는 겹치는 파일이 없다(앱 renderer와 viewer 디렉터리). `frameLabels.ts`는 B1이 끝낸 뒤 둘 다 읽기만 한다. B3가 `frameLabels.ts`에 고칠 것이 생기면 직접 고치지 않고 handoff의 '미룬 항목'으로 적는다.
+- B4는 B2·B3 통합 뒤 시작한다. `styles.css`·`shell.css`를 고칠 수 있어 B2·B3와 겹치기 때문이다.
+
+## 모델 계열 넘기 사용
+
+- (진행하며 적는다)
+
+## 진행 기록
+
+- (진행하며 적는다)
