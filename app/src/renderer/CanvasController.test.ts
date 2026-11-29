@@ -8126,19 +8126,19 @@ describe("text drag edge pan", () => {
     layerPointer(h, "pointermove", { clientX: at.x, clientY: at.y });
     await h.frame();
   };
-  const clamped = (h: H, x: number, y: number) => { const at = screenToBoard(view(h), { x, y }); return { type: "text-point", epoch: 0, x: at.x, y: at.y }; };
+  const clamped = (h: H, x: number, y: number) => { const at = screenToBoard(view(h), { x, y }); return { type: "text-edge", epoch: 0, x: at.x, y: at.y }; };
 
   it("a pointer resting past an edge keeps panning the board and sends the area-clamped point after each step", async () => {
     const h = harness();
     try {
       await selectDrag(h, { x: 900, y: 300 });
       const before = view(h);
-      const points = ofType(h, "text-point").length;
+      const points = ofType(h, "text-edge").length;
       await h.frames(3);
       expect(view(h).x).toBeCloseTo(before.x - 3 * STEP);
       expect(view(h).y).toBe(before.y);
-      expect(ofType(h, "text-point")).toHaveLength(points + 3);
-      expect(ofType(h, "text-point").at(-1)).toEqual(clamped(h, 799, 300));
+      expect(ofType(h, "text-edge")).toHaveLength(points + 3);
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 799, 300));
     } finally { h.controller.dispose(); }
   });
 
@@ -8156,7 +8156,7 @@ describe("text drag edge pan", () => {
       await h.frames(2);
       expect(view(h).x).toBeCloseTo(before.x + sx! * 2 * STEP);
       expect(view(h).y).toBeCloseTo(before.y + sy! * 2 * STEP);
-      expect(ofType(h, "text-point").at(-1)).toEqual(clamped(h, end.x, end.y));
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, end.x, end.y));
     } finally { h.controller.dispose(); }
   });
 
@@ -8168,10 +8168,10 @@ describe("text drag edge pan", () => {
       h.cursor.at = { x: 400, y: 300 };
       await h.frame();
       const before = view(h);
-      const points = ofType(h, "text-point").length;
+      const points = ofType(h, "text-edge").length;
       await h.frames(3);
       expect(view(h)).toEqual(before);
-      expect(ofType(h, "text-point")).toHaveLength(points);
+      expect(ofType(h, "text-edge")).toHaveLength(points);
     } finally { h.controller.dispose(); }
   });
 
@@ -8189,14 +8189,15 @@ describe("text drag edge pan", () => {
     } finally { h.controller.dispose(); }
   });
 
-  it("sends the edge point in the coordinates a wheel pan's point uses, the canvas's document px", async () => {
+  // The board draws the iframe's viewport, so a board point from the screen is a viewport point; text-point is a
+  // document point (ARCHITECTURE §3 'Ordering'), which the app cannot make without the canvas's scroll.
+  it("sends the edge point as text-edge, in board px (the iframe's viewport px), and never as text-point", async () => {
     const h = harness();
     try {
       await selectDrag(h, { x: 900, y: 300 });
       await h.frame();
-      const edge = ofType(h, "text-point").at(-1);
-      h.controller.wheel({ dx: 0, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 799, y: 300 });
-      expect(ofType(h, "text-point").at(-1)).toEqual(edge);
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 799, 300));
+      expect(ofType(h, "text-point")).toEqual([]);
     } finally { h.controller.dispose(); }
   });
 
@@ -8225,7 +8226,7 @@ describe("text drag edge pan", () => {
       // The edge pan's point is on that area's edge.
       await selectDrag(h, { x: 900, y: 650 }, { document: "doc2" });
       await h.frame();
-      const point = ofType(h, "text-point").at(-1)!;
+      const point = ofType(h, "text-edge").at(-1)!;
       const last = ofType(h, "text-area").at(-1)!;
       expect(point.x).toBeCloseTo((last.x as number) + (last.width as number));
       expect(point.y).toBeCloseTo((last.y as number) + (last.height as number));
@@ -8234,19 +8235,19 @@ describe("text drag edge pan", () => {
 
   // The OS cursor point reaches the canvas only on a tick that visibly pans the board, so a canvas that forged its drag
   // learns no more than while the board moves (ARCHITECTURE §3 'Untrusted messages').
-  it("sends no text-point on a tick without a pan step: the pointer inside the area, or the axis at its stop place", async () => {
+  it("sends no text-edge on a tick without a pan step: the pointer inside the area, or the axis at its stop place", async () => {
     const h = harness();
     try {
       await selectDrag(h, { x: 400, y: 300 });
       await h.frames(4);
-      expect(ofType(h, "text-point")).toEqual([]);
+      expect(ofType(h, "text-edge")).toEqual([]);
       const at = view(h);
       // The frame's right end already inside the area, with the pointer past the right edge.
       await dragging(h, { bounds: { x: -100_000, y: -100_000, width: 100_000 + (700 - at.x) / at.scale, height: 200_000 } });
       h.cursor.at = { x: 900, y: 300 };
       await h.frames(4);
       expect(view(h)).toEqual(at);
-      expect(ofType(h, "text-point")).toEqual([]);
+      expect(ofType(h, "text-edge")).toEqual([]);
     } finally { h.controller.dispose(); }
   });
 
@@ -8341,7 +8342,7 @@ describe("text drag edge pan", () => {
       await h.frames(4);
       expect(view(h)).toEqual(before);
       expect(h.pointer).toHaveBeenCalledOnce();
-      expect(ofType(h, "text-point")).toEqual([]);
+      expect(ofType(h, "text-edge")).toEqual([]);
     } finally { h.controller.dispose(); }
   });
 
@@ -8355,7 +8356,7 @@ describe("text drag edge pan", () => {
       expect(view(h).x).toBeCloseTo(before.x + 3 * STEP);
       expect(view(h).y).toBe(before.y);
       expect(h.pointer.mock.calls.length).toBe(asked);
-      expect(ofType(h, "text-point").at(-1)).toEqual(clamped(h, 0, 300));
+      expect(ofType(h, "text-edge").at(-1)).toEqual(clamped(h, 0, 300));
     } finally { h.controller.dispose(); }
   });
 
@@ -8383,21 +8384,21 @@ describe("text drag edge pan", () => {
       try {
         await selectDrag(h, { x: 900, y: 300 });
         const start = view(h);
-        const startPoints = ofType(h, "text-point").length;
+        const startPoints = ofType(h, "text-edge").length;
         const replies: ((point: { x: number; y: number } | null) => void)[] = [];
         h.pointer.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
         await h.frame();
         expect(view(h).x).toBeLessThan(start.x);
-        expect(ofType(h, "text-point").length).toBeGreaterThan(startPoints);
+        expect(ofType(h, "text-edge").length).toBeGreaterThan(startPoints);
         expect(replies.length).toBeGreaterThan(0);
         await act(h);
         const before = view(h);
-        const points = ofType(h, "text-point").length;
+        const points = ofType(h, "text-edge").length;
         for (const reply of replies) reply({ x: 900, y: 300 });
         await flush();
         await h.frames(3);
         expect(view(h)).toEqual(before);
-        expect(ofType(h, "text-point")).toHaveLength(points);
+        expect(ofType(h, "text-edge")).toHaveLength(points);
       } finally { h.controller.dispose(); }
     });
 
@@ -8409,16 +8410,16 @@ describe("text drag edge pan", () => {
       try {
         await handDrag(h, { x: -100, y: 300 });
         const start = view(h);
-        const startPoints = ofType(h, "text-point").length;
+        const startPoints = ofType(h, "text-edge").length;
         await h.frame();
         expect(view(h).x).toBeGreaterThan(start.x);
-        expect(ofType(h, "text-point").length).toBeGreaterThan(startPoints);
+        expect(ofType(h, "text-edge").length).toBeGreaterThan(startPoints);
         act(h);
         const before = view(h);
-        const points = ofType(h, "text-point").length;
+        const points = ofType(h, "text-edge").length;
         await h.frames(3);
         expect(view(h)).toEqual(before);
-        expect(ofType(h, "text-point")).toHaveLength(points);
+        expect(ofType(h, "text-edge")).toHaveLength(points);
       } finally { h.controller.dispose(); }
     });
   });
@@ -8436,7 +8437,7 @@ describe("text drag edge pan", () => {
       expect(painted(h)).toHaveLength(1);
       h.doc.hasFocus = () => true;
       await h.frames(3);
-      expect(ofType(h, "text-point")).toEqual([]);
+      expect(ofType(h, "text-edge")).toEqual([]);
       // The canvas answers the release with the range it ended on.
       await range(h);
       expect(painted(h)).toHaveLength(1);
@@ -8509,7 +8510,7 @@ describe("text drag edge pan", () => {
         const before = view(h);
         await h.frames(4);
         expect(view(h)).toEqual(before);
-        expect(ofType(h, "text-point")).toEqual([]);
+        expect(ofType(h, "text-edge")).toEqual([]);
         expect(h.pointer.mock.calls.length).toBe(asked);
       } finally { h.controller.dispose(); }
     });

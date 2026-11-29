@@ -3165,7 +3165,7 @@ describe("canvasScript text drag", () => {
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, rects: [] });
   });
 
-  // The app's visible canvas area in document px, edges included (scrollY is 40): "Hello world" shows up to x 80.
+  // The app's visible canvas area in iframe viewport px, edges included: "Hello world" shows up to x 80.
   const area = (t: T, over: Record<string, unknown> = {}) => t.canvas.fromParent({ type: "text-area", x: 0, y: 0, width: 80, height: 500, ...over });
 
   test("a drag's own moves end at the app's visible area, so a release past it copies only the text shown", () => {
@@ -3188,6 +3188,50 @@ describe("canvasScript text drag", () => {
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
   });
 
+  test("the visible area is in viewport px: its bottom just under the second line keeps a drag onto that line (scrollY is 40)", () => {
+    const t = textCanvas();
+    area(t, { width: 500, height: 35 });
+    down(t, t.one, 60, 5);
+    move(t, 40, 33);
+    up(t, 40, 33);
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world\nSeco" });
+  });
+
+  // The app's board point for a spot on screen: the board draws the viewport, so it is the viewport point there.
+  test("the real wheel path and the edge pan both end the range on the line shown under the pointer (scrollY is 40)", () => {
+    for (const path of ["wheel", "edge"] as const) {
+      const t = textCanvas();
+      down(t, t.one, 60, 5);
+      move(t, 80, 5);
+      t.canvas.runFrame();
+      // Over the second line as the board draws it: its text box is at viewport y 30.
+      const line = { x: 40, y: 30 + 5 };
+      if (path === "wheel") {
+        t.canvas.fireWindow("wheel", wheelEvent({ target: t.two, clientX: line.x, clientY: line.y, deltaY: 10 }));
+        const wheel = ofType(t.canvas, "wheel").at(-1)!;
+        // The app answers a wheel pan with the wheel's own point, as CanvasController.wheel does.
+        t.canvas.fromParent({ type: "text-point", epoch: 0, x: wheel.x, y: wheel.y });
+      } else t.canvas.fromParent({ type: "text-edge", epoch: 0, ...line });
+      t.canvas.fromParent({ type: "text-release", epoch: 0 });
+      expect([path, t.ranges().at(-1)?.text]).toEqual([path, "world\nSeco"]);
+    }
+  });
+
+  test("text-edge ends at the visible area, and does nothing outside a drag, with another epoch or with a bad point", () => {
+    const t = textCanvas();
+    area(t);
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5 });
+    expect(t.ranges()).toEqual([]);
+    down(t, t.one, 60, 5);
+    move(t, 70, 5);
+    for (const bad of [{ epoch: 1 }, { x: Number.NaN }, { y: "5" }]) t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 20, y: 5, ...bad });
+    t.canvas.runFrame();
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 10, height: 18 }] });
+    t.canvas.fromParent({ type: "text-edge", epoch: 0, x: 110, y: 5 });
+    t.canvas.fromParent({ type: "text-release", epoch: 0 });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
+  });
+
   test("a malformed text-area is ignored, and the last good one stays", () => {
     const t = textCanvas();
     area(t);
@@ -3198,17 +3242,15 @@ describe("canvasScript text drag", () => {
     expect(t.ranges().at(-1)).toMatchObject({ text: "wo" });
   });
 
-  // Board px are the canvas's document px, as the layout's frames, the wheel's point and text-point are (scrollY is 40).
-  test("a dragging range carries its boundary's box in the layout's coordinates, where the app's edge pan stops; the released range does not", () => {
+  // The board draws the iframe's viewport, so what the app compares with the screen is in viewport px, as the range's
+  // rects are; text-point and the wheel's point are document px (scrollY is 40).
+  test("a dragging range carries its boundary's box in viewport px, as its rects, where the app's edge pan stops; the released range does not", () => {
     const t = textCanvas();
     t.hero.rect = { left: 0, top: -10, width: 400, height: 120 };
-    t.canvas.fromParent({ type: "measure" });
-    const hero = (ofType(t.canvas, "layout").at(-1)?.frames as { id: string; x: number; y: number; width: number; height: number }[]).find(frame => frame.id === "hero")!;
-    expect(hero).toMatchObject({ x: 0, y: 30, width: 400, height: 120 });
     down(t, t.one, 60, 5);
     move(t, 110, 5);
     t.canvas.runFrame();
-    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, bounds: { x: hero.x, y: hero.y, width: hero.width, height: hero.height } });
+    expect(t.ranges().at(-1)).toMatchObject({ dragging: true, rects: [{ x: 60, y: 0, width: 50, height: 18 }], bounds: { x: 0, y: -10, width: 400, height: 120 } });
     up(t, 110, 5);
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "world" });
     expect(t.ranges().at(-1)).not.toHaveProperty("bounds");
