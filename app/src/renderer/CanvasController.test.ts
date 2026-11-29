@@ -7486,6 +7486,20 @@ describe("frame labels", () => {
       } finally { h.controller.dispose(); }
     });
 
+    it.each([
+      ["the Picker", (h: H) => { h.controller.pick(); h.controller.cancelPick(); }],
+      ["Capture area", (h: H) => { h.controller.startCapture(); h.controller.cancelCapture(); }],
+    ])("in Select is dropped once %s was entered meanwhile, even when it ended before the layout", (_name, enter) => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        click(h, 0);
+        enter(h);
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
     it("in Select is dropped once the Picker started meanwhile", () => {
       const h = harness();
       try {
@@ -7615,6 +7629,28 @@ describe("frame labels", () => {
         expect(classes(h, 0)).toContain("hover");
         expect(hoverMark(h).style.top).toBe(`${h.controller.currentView().y + 100}px`);
         expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x}px`);
+      } finally { h.controller.dispose(); }
+    });
+
+    // Coming back from the canvas onto the same label, Chromium sends it moves but no new pointerenter.
+    it("comes back on a move over the label after the canvas took the hover, without a new pointerenter", async () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        (h.doc as Record<string, unknown>).elementFromPoint = () => h.current();
+        canvasHover(h, { x: 0, y: 100, width: 200, height: 120 }, { frame: { index: 0, id: "plans" } });
+        await vi.waitFor(() => expect(classes(h, 1)).not.toContain("hover"));
+        const asks = posted(h).filter(message => message.type === "hover-frame").length;
+        fire(hit(h, 1), "pointermove");
+        expect(posted(h).filter(message => message.type === "hover-frame")).toHaveLength(asks + 1);
+        expect(asked(h)).toMatchObject({ index: 2, id: "dup" });
+        expect(classes(h, 1)).toContain("hover");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(hoverMark(h).style.left).toBe(`${h.controller.currentView().x + 250}px`);
+        // Further moves over the same label ask nothing more.
+        fire(hit(h, 1), "pointermove");
+        expect(posted(h).filter(message => message.type === "hover-frame")).toHaveLength(asks + 1);
       } finally { h.controller.dispose(); }
     });
 
