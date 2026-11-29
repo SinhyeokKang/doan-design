@@ -979,7 +979,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (typeof data !== "object" || data === null) return;
     const type = (data as { type?: unknown }).type;
     if (type === "measure") send();
-    else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release") textCommand(data as Record<string, unknown>);
+    else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release" || type === "text-area") textCommand(data as Record<string, unknown>);
     else if (type === "element-tree") treeCommand(data as Record<string, unknown>);
     else command(data as Record<string, unknown>);
   });
@@ -1215,6 +1215,8 @@ export function canvasScript(lib: CanvasLib): void {
   let textCopy: string | null = null;
   // The last clear-text epoch taken from the app; every text-range carries it.
   let textEpoch = 0;
+  // The app's visible canvas area in document px, edges included: a range never ends on text the app hides.
+  let textArea: { x: number; y: number; width: number; height: number } | null = null;
   let textQueued = false;
   let ibeam: CSSStyleSheet | null = null;
   // The click that follows a released text drag; any next press forgets it.
@@ -1320,9 +1322,14 @@ export function canvasScript(lib: CanvasLib): void {
 
   // The range from the pressed caret to the caret at (x, y), inside the boundary. No caret there (empty space, outside
   // the document) keeps the last end.
-  const extendText = (x: number, y: number) => {
+  const extendText = (clientX: number, clientY: number) => {
     const drag = textDrag;
     if (drag === null) return;
+    let x = clientX, y = clientY;
+    if (textArea !== null) {
+      x = Math.min(Math.max(x + scrollX, textArea.x), textArea.x + textArea.width) - scrollX;
+      y = Math.min(Math.max(y + scrollY, textArea.y), textArea.y + textArea.height) - scrollY;
+    }
     const caret = document.caretPositionFromPoint(x, y);
     if (!caret) return;
     let node: Node = caret.offsetNode, offset = caret.offset;
@@ -1398,6 +1405,11 @@ export function canvasScript(lib: CanvasLib): void {
     if (type === "text-at") {
       if (typeof probe !== "number" || !Number.isSafeInteger(probe) || !finite(x) || !finite(y)) return;
       post({ type: "text-hit", document: documentToken, probe, hit: handText(x, y) !== null });
+      return;
+    }
+    if (type === "text-area") {
+      const { width, height } = data;
+      if (finite(x) && finite(y) && finite(width) && finite(height) && width >= 0 && height >= 0) textArea = { x, y, width, height };
       return;
     }
     if (typeof epoch !== "number" || !Number.isSafeInteger(epoch)) return;

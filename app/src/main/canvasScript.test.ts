@@ -3191,7 +3191,7 @@ describe("canvasScript text drag", () => {
   test("a malformed text-area is ignored, and the last good one stays", () => {
     const t = textCanvas();
     area(t);
-    for (const over of [{ x: Number.NaN }, { width: -1 }, { height: "5" }, { y: Number.POSITIVE_INFINITY }]) area(t, { ...over, width: 200 });
+    for (const over of [{ x: Number.NaN }, { width: -1 }, { height: "5" }, { y: Number.POSITIVE_INFINITY }]) area(t, { width: 200, ...over });
     down(t, t.one, 60, 5);
     move(t, 110, 5);
     up(t, 110, 5);

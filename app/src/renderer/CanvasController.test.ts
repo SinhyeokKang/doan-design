@@ -1609,7 +1609,8 @@ describe("independent pending selection and hover commands", () => {
 // location.reload(), href="" or a link to its own file: a new document token at the same href starts both channels at 0.
 describe("a canvas replacing its own document at the same URL", () => {
   afterEach(() => vi.unstubAllGlobals());
-  const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
+  // The selection and hover channels; the visible area (text-area) goes to every new document.
+  const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>).filter(m => m.type !== "text-area");
   const altTap = (h: ReturnType<typeof selectionHarness>) => { h.key("Alt"); h.host.dispatchEvent(Object.assign(new Event("keyup"), { key: "Alt" })); };
 
   it("reanchors the selection from seq 1, and the new document's click selects and its hover shows", () => {
@@ -1708,7 +1709,8 @@ describe("anchors channel", () => {
       h.receive(reply(q));
       expect(settled).toHaveBeenCalledExactlyOnceWith("shown");
       expect(h.markOf("jump-highlight")?.hidden).toBe(false);
-      expect(h.current().contentWindow.postMessage).not.toHaveBeenCalled();
+      // Only the moved view's visible area (text-area) reaches the canvas.
+      expect(h.current().contentWindow.postMessage.mock.calls.map(call => (call[0] as { type: string }).type).filter(type => type !== "text-area")).toEqual([]);
       expect(h.send).not.toHaveBeenCalled();
       expect(h.state().selection).toEqual(selected);
     } finally { h.controller.dispose(); }

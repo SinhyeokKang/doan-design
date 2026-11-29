@@ -287,6 +287,8 @@ export class CanvasController {
   private edgePointer: Point | null = null;
   private edgeAsking = false;
   private edgeLogged = false;
+  // The visible area last told to the current document (`text-area`); a range from its own moves or ours ends inside it.
+  private textArea: string | null = null;
   private textLayer: { layer: HTMLElement; rects: HTMLElement[] } | null = null;
   // The top-level frames of the last measured layout: a reload's unmeasured layouts keep the labels where they were
   // (POSTMORTEM 2026-11-11).
@@ -1779,9 +1781,10 @@ export class CanvasController {
     if (message.document !== undefined && message.document !== this.pickDocument) {
       this.pickDocument = message.document;
       this.resetPickChannel();
-      // The new document counts its clears from 0.
+      // The new document counts its clears from 0 and knows no area yet.
       this.textEpoch = 0;
       this.resetText();
+      this.textArea = null;
       // A held Space and a drag end with the document, even one the canvas replaced itself in the same iframe. Not on the
       // anchor document's change: the iframe's load event forgets that one while the document stays.
       if (this.spaceHeld || this.drag !== null) { this.spaceHeld = false; this.finishDrag(); }
@@ -1837,6 +1840,7 @@ export class CanvasController {
     }
     // After the seq reset above and once loading is over, so the new document hears it from seq 1.
     if (this.hoverResend || first) this.resendHover();
+    this.sendTextArea();
     // A reloaded document hears no pointer move until the pointer moves.
     if (first && this.refindOnLoad) { this.refindOnLoad = false; this.refindHover(); }
     this.state.layout = message;
@@ -2072,6 +2076,7 @@ export class CanvasController {
     this.placeText();
     this.drawJump();
     this.drawWork();
+    this.sendTextArea();
     const current = this.state.unlisted ? null : currentFrame(this.state.layout?.frames ?? [], this.view, this.viewportSize());
     const changedCurrent = current !== this.state.currentFrame;
     this.state.currentFrame = current;
@@ -2322,6 +2327,19 @@ export class CanvasController {
       if (!this.edgeLogged) console.error("pointer:get failed", error);
       this.edgeLogged = true;
     });
+  }
+
+  // In board px, from the area's top-left to its last px, as clampToArea ends a point.
+  private sendTextArea(): void {
+    if (this.frame === null || this.loading || this.pickDocument === null) return;
+    const rect = this.viewport.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const at = screenToBoard(this.view, { x: 0, y: 0 });
+    const area = { x: at.x, y: at.y, width: (rect.width - 1) / this.view.scale, height: (rect.height - 1) / this.view.scale };
+    const key = JSON.stringify(area);
+    if (key === this.textArea) return;
+    this.textArea = key;
+    this.post({ type: "text-area", ...area });
   }
 
   private textBoundsOnScreen(area: Edges): Edges | null {
