@@ -66,6 +66,15 @@ export function prototypeExportName(path: string, frame: string): string {
   return `${name.replace(/[/:\u0000-\u001f\u007f]/g, "-")}.html`;
 }
 
+// Export as WebP…'s suggested name, `<canvas stem>-<name>.webp`: the frame id, else the data-doan-id, else the tag, the
+// first that is not empty; the stem alone when none is. Characters as in prototypeExportName.
+export function webpExportName(path: string, target: { frame?: string; doanId?: string; tag?: string }): string {
+  const stem = exportName(path).slice(0, -".html".length);
+  const id = [target.frame, target.doanId, target.tag].find(name => name !== undefined && name !== "");
+  const name = id === undefined ? stem : posix.basename(path).toLowerCase() === ".html" ? id : `${stem}-${id}`;
+  return `${name.replace(/[/:\u0000-\u001f\u007f]/g, "-")}.webp`;
+}
+
 // The CLI lists items one per line as `- <item>: <detail>`, the detail never containing ": " (contract with
 // `cli/internal/cli/export.go`). Other lines are prose.
 function listed(message: string): string[] {
