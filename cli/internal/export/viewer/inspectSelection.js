@@ -353,7 +353,9 @@ function canvasInspection(post) {
       else if (data.type === "inspect-clear-text") clearText();
       // The wheel's end is a document point (measure.js wheel); the edge pan's is a viewport point, as the area, for the
       // press it names only.
-      else if (data.type === "inspect-extend") extend(data.x - scrollX, data.y - scrollY);
+      else if (data.type === "inspect-extend" && finite(data.x, data.y, data.zoom, data.shiftX, data.shiftY)) {
+        extend((data.x - scrollX) * data.zoom + data.shiftX, (data.y - scrollY) * data.zoom + data.shiftY);
+      }
       else if (data.type === "inspect-edge" && finite(data.x, data.y) && press?.id === data.press) extend(data.x, data.y);
       else if (data.type === "inspect-hand-at" && finite(data.x, data.y) && Number.isSafeInteger(data.probe)) {
         emit("inspect-hand-hit", { probe: data.probe, hit: handStart(data.x, data.y) !== null });

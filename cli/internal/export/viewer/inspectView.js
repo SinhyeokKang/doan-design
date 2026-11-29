@@ -424,18 +424,19 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   function labelModifiers(alt, meta) {
     if (alt !== marks.alt) command("inspect-modifiers", { alt, meta });
   }
-  // A wheel during a drag moves the stage under the pointer. The wheel gives the original
-  // position in frame coordinates; recompute it after the shell has applied its pan or zoom.
+  // A wheel during a drag moves the stage under the pointer. The wheel gives its document point; once the shell has
+  // applied its pan or zoom, the canvas maps it to its viewport as `(x - scroll) * zoom + shift` (inspectSelection.js),
+  // so its own scroll is not scaled by the zoom change.
   function wheel(message) {
     if (!dragging) return;
     const box = canvas.getBoundingClientRect();
-    point = { x: box.left + message.x * scale, y: box.top + message.y * scale };
+    point = { x: message.x, y: message.y, left: box.left, top: box.top, scale };
     requestAnimationFrame(() => {
       if (!point || !dragging) return;
       const moved = canvas.getBoundingClientRect();
       // The box of the board the wheel moved goes first, or the end is cut to the one before it.
       syncArea();
-      command("inspect-extend", { x: (point.x - moved.left) / scale, y: (point.y - moved.top) / scale });
+      command("inspect-extend", { x: point.x, y: point.y, zoom: point.scale / scale, shiftX: (point.left - moved.left) / scale, shiftY: (point.top - moved.top) / scale });
     });
   }
   return {
