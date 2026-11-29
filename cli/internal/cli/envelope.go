@@ -48,7 +48,9 @@ func ExitCode(code string) int {
 		// A remove refusal the app's conversations decide.
 		"conversation_running",
 		// An export --webp render that failed or whose image the app dropped; running it again may succeed.
-		"render_failed", "result_expired":
+		"render_failed", "result_expired",
+		// Only sort returns not_ready: open turns its own into busy (stillOpening).
+		"not_ready":
 		return 5
 	default:
 		return 1

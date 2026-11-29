@@ -106,10 +106,10 @@ function host(patch: Partial<SortRequestsHost> = {}) {
   return { host: value, asked };
 }
 
-test("before Doan is ready, or while the target project is read, main answers busy at once and asks nobody", async () => {
+test("before Doan is ready, or while the target project is read, main answers not_ready at once and asks nobody", async () => {
   for (const [patch, root] of [[{ ready: vi.fn(() => false) }, "/repo"], [{}, "/loading"]] as const) {
     const { host: value } = host(patch);
-    expect(valid(await sortRequests(value).sort({ ...request, root }))).toEqual({ v: 9, ok: false, error: { code: "busy", message: "Doan is still loading a project. Try again shortly." } });
+    expect(valid(await sortRequests(value).sort({ ...request, root }))).toEqual({ v: 9, ok: false, error: { code: "not_ready", message: "Doan is still loading a project. Try again shortly." } });
     expect(value.ask).not.toHaveBeenCalled();
   }
 });
@@ -155,16 +155,19 @@ test("a shown folder is sent to the renderer with an id, its root, its path, the
   expect(valid(await read)).toEqual({ v: 9, ok: true, order: "edited", own: false });
 });
 
-test("a renderer refusal is busy with what blocks", async () => {
+// Sort leaves dialogs open, so its dialog sentence must not say a close was tried (doan open's does).
+test("a renderer refusal is busy with what the person must finish, and still starting is not_ready", async () => {
   const { host: value, asked } = host();
   const requests = sortRequests(value);
+  const starting = requests.sort(request);
+  requests.answer({ id: asked.at(-1)!.id, kind: "busy", reason: "starting" });
+  expect(valid(await starting)).toEqual({ v: 9, ok: false, error: { code: "not_ready", message: "Doan is still starting. Try again shortly." } });
   const reasons = {
-    starting: "Doan is still starting. Try again shortly.",
     add_projects: "The Add Projects page in Doan is in the middle of a task. Finish or cancel it, then try again.",
     settings: "Settings in Doan is in the middle of a change. Finish or cancel it, then try again.",
     project_settings: "Project Settings in Doan is in the middle of a change. Finish or cancel it, then try again.",
     first_run: "Finish Doan's first run, then try again.",
-    dialog: "A dialog in Doan is busy and did not close. Finish it, then try again.",
+    dialog: "A dialog is open in Doan. Close it, then try again.",
   };
   for (const [reason, message] of Object.entries(reasons)) {
     const pending = requests.sort(request);
@@ -185,7 +188,7 @@ test("concurrent requests each get their own answer, whatever order the renderer
 
 // The renderer changes nothing past `expires`, so main must not report success for an answer it receives after it, even
 // when a busy event loop has not run the timer callback yet.
-test("an answer received after expires is the timeout busy, even with the timer callback still pending", async () => {
+test("an answer received after expires is the timeout not_ready, even with the timer callback still pending", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(1_000_000);
   const { host: value, asked } = host();
@@ -194,14 +197,14 @@ test("an answer received after expires is the timeout busy, even with the timer 
   const late = requests.sort(readOnly), onTime = requests.sort(readOnly);
   vi.setSystemTime(asked[0]!.expires + 10);
   requests.answer({ id: asked[0]!.id, kind: "sorted", order: "edited", own: false });
-  expect(valid(await late)).toEqual({ v: 9, ok: false, error: { code: "busy", message: "Doan did not answer in time. Try again shortly." } });
+  expect(valid(await late)).toEqual({ v: 9, ok: false, error: { code: "not_ready", message: "Doan did not answer in time. Try again shortly." } });
   // At the deadline itself the answer still counts.
   vi.setSystemTime(asked[1]!.expires);
   requests.answer({ id: asked[1]!.id, kind: "sorted", order: "edited", own: false });
   expect(valid(await onTime)).toEqual({ v: 9, ok: true, order: "edited", own: false });
 });
 
-test("the renderer timeout answers busy well inside the socket deadline, and a late answer is dropped", async () => {
+test("the renderer timeout answers not_ready well inside the socket deadline, and a late answer is dropped", async () => {
   expect(OPEN_ANSWER_TIMEOUT_MS).toBeLessThan(LINE_WAIT_MS);
   vi.useFakeTimers();
   const { host: value, asked } = host();
@@ -211,9 +214,9 @@ test("the renderer timeout answers busy well inside the socket deadline, and a l
   await vi.advanceTimersByTimeAsync(OPEN_ANSWER_TIMEOUT_MS - 1);
   expect(settled).toBeUndefined();
   await vi.advanceTimersByTimeAsync(1);
-  expect(settled).toEqual({ v: 9, ok: false, error: { code: "busy", message: "Doan did not answer in time. Try again shortly." } });
+  expect(settled).toEqual({ v: 9, ok: false, error: { code: "not_ready", message: "Doan did not answer in time. Try again shortly." } });
   requests.answer({ id: asked[0]!.id, kind: "sorted", order: "name", own: true });
-  expect(settled).toEqual({ v: 9, ok: false, error: { code: "busy", message: "Doan did not answer in time. Try again shortly." } });
+  expect(settled).toEqual({ v: 9, ok: false, error: { code: "not_ready", message: "Doan did not answer in time. Try again shortly." } });
   // An answer settles once: the timer of an answered request does nothing.
   const next = requests.sort(request);
   requests.answer({ id: asked[1]!.id, kind: "sorted", order: "name", own: false });

@@ -194,7 +194,7 @@ export type SendResponse = { v: 8; ok: true; requested: true } | { v: 8; ok: fal
 
 export type SortOrder = "name" | "edited";
 export type SortRequest = { v: 9; token: string; root: string; path: string; order?: SortOrder };
-export type SortErrorCode = "bad_request" | "bad_token" | "project_not_open" | "busy" | "folder_not_found";
+export type SortErrorCode = "bad_request" | "bad_token" | "project_not_open" | "not_ready" | "busy" | "folder_not_found";
 export type SortResponse = { v: 9; ok: true; order: SortOrder; own: boolean } | { v: 9; ok: false; error: { code: SortErrorCode; message: string } };
 
 type RenderTarget = { frame: string; element?: never } | { element: string; frame?: never };

@@ -94,6 +94,7 @@ func TestSortAppRefusals(t *testing.T) {
 		"bad_token":        "app_not_running",
 		"project_not_open": "project_not_open",
 		"busy":             "busy",
+		"not_ready":        "not_ready",
 		"folder_not_found": "folder_not_found",
 	} {
 		app.replies <- `{"v":9,"ok":false,"error":{"code":"` + answer + `","message":"Doan is still loading a project. Try again shortly."}}`
