@@ -527,6 +527,8 @@ describe("rows around a waiting row", () => {
     h.service.removeQueued(id, itemId); await settle();
     expect(h.texts(id)).toEqual(["hello", "plain"]);
     expect(runner.send).toHaveBeenCalledTimes(2);
+    // The open process keeps its work: nothing asked it to end.
+    expect(runner.endAfterTurn).not.toHaveBeenCalled();
   });
   it("keeps the conversation working while a row behind a removed one still waits, and sends it once the line's Stop ends the process", async () => {
     const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
