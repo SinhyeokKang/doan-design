@@ -979,7 +979,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (typeof data !== "object" || data === null) return;
     const type = (data as { type?: unknown }).type;
     if (type === "measure") send();
-    else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release" || type === "text-area") textCommand(data as Record<string, unknown>);
+    else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release" || type === "text-area" || type === "text-edge") textCommand(data as Record<string, unknown>);
     else if (type === "element-tree") treeCommand(data as Record<string, unknown>);
     else command(data as Record<string, unknown>);
   });
@@ -1216,7 +1216,8 @@ export function canvasScript(lib: CanvasLib): void {
   let textCopy: string | null = null;
   // The last clear-text epoch taken from the app; every text-range carries it.
   let textEpoch = 0;
-  // The app's visible canvas area in document px, edges included: a range never ends on text the app hides.
+  // The app's visible canvas area in viewport px (the board draws the viewport), edges included: a range never ends on
+  // text the app hides.
   let textArea: { x: number; y: number; width: number; height: number } | null = null;
   let pressCount = 0;
   // The press the current range came from.
@@ -1319,7 +1320,7 @@ export function canvasScript(lib: CanvasLib): void {
     if (text !== undefined) message.text = text;
     if (dragging && textDrag !== null) {
       const box = textDrag.boundary.getBoundingClientRect();
-      message.bounds = { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height };
+      message.bounds = { x: box.left, y: box.top, width: box.width, height: box.height };
     }
     post(message);
   };
@@ -1331,8 +1332,8 @@ export function canvasScript(lib: CanvasLib): void {
     if (drag === null) return;
     let x = clientX, y = clientY;
     if (textArea !== null) {
-      x = Math.min(Math.max(x + scrollX, textArea.x), textArea.x + textArea.width) - scrollX;
-      y = Math.min(Math.max(y + scrollY, textArea.y), textArea.y + textArea.height) - scrollY;
+      x = Math.min(Math.max(x, textArea.x), textArea.x + textArea.width);
+      y = Math.min(Math.max(y, textArea.y), textArea.y + textArea.height);
     }
     const caret = document.caretPositionFromPoint(x, y);
     if (!caret) return;
@@ -1447,6 +1448,11 @@ export function canvasScript(lib: CanvasLib): void {
       return;
     }
     if (!finite(x) || !finite(y)) return;
+    // The app's edge pan: the pointer's point over the board, which draws the viewport, so in viewport px.
+    if (type === "text-edge") {
+      if (textDrag?.state === "drag") extendText(x, y);
+      return;
+    }
     if (type === "text-move") {
       const drag = textDrag;
       const { sx, sy } = data;

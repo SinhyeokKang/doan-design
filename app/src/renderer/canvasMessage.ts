@@ -171,7 +171,7 @@ export interface PickStartedMessage { type: "pick-started"; href: string; docume
 // A range from a replaced document or sent before a clear (`epoch`) is dropped. Empty `rects` is no range; `text`
 // comes once the drag ends.
 // `bounds`: while dragging, the box of the element the range is held in (its frame), where the edge pan stops; in
-// document px, as the layout's frames. `press` names the press the range came from.
+// viewport px, as `rects`. `press` names the press the range came from.
 export interface TextRangeMessage { type: "text-range"; document: string; epoch: number; dragging: boolean; rects: CanvasRect[]; text?: string; bounds?: CanvasRect; press?: number }
 export interface TextHitMessage { type: "text-hit"; document: string; probe: number; hit: boolean }
 

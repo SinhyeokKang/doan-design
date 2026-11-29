@@ -278,7 +278,7 @@ export class CanvasController {
   private textReleased = false;
   private releasedPress: number | undefined;
   private textPress: number | undefined;
-  // The dragging range's frame box, in board px.
+  // The dragging range's frame box, in board px (the iframe's viewport px).
   private textBounds: CanvasRect | null = null;
   // The text drag's edge pan. `edgeRun` drops a stopped run's frame and cursor reading; Hand reads the layer's pointer,
   // Select main's cursor, one reading in flight at a time.
@@ -2323,9 +2323,10 @@ export class CanvasController {
     this.view = panBy(this.view, step.dx, step.dy);
     this.applyView();
     // As for a wheel pan: the canvas never hears the board move under the pointer. Clamped, so hidden text stays out.
+    // A board point from the screen is an iframe viewport point, not text-point's document point (ARCHITECTURE §3).
     const at = clampToArea(pointer, area);
     const board = screenToBoard(this.view, { x: at.x - area.left, y: at.y - area.top });
-    this.post({ type: "text-point", epoch: this.textEpoch, x: board.x, y: board.y });
+    this.post({ type: "text-edge", epoch: this.textEpoch, x: board.x, y: board.y });
   }
 
   private readEdgePointer(run: number): void {
@@ -2343,7 +2344,7 @@ export class CanvasController {
     });
   }
 
-  // In board px, from the area's top-left to its last px, as clampToArea ends a point.
+  // In board px (the iframe's viewport px), from the area's top-left to its last px, as clampToArea ends a point.
   private sendTextArea(): void {
     if (this.frame === null || this.loading || this.pickDocument === null) return;
     const rect = this.viewport.getBoundingClientRect();
