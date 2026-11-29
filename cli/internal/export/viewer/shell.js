@@ -100,6 +100,7 @@ const setView = (view) => {
   const to = scrollFor(view, layoutBoard());
   board.scrollLeft = to.left;
   board.scrollTop = to.top;
+  if (mounted) inspector.boardMoved();
   refresh();
 };
 
@@ -383,6 +384,7 @@ window.addEventListener("message", (event) => {
   } else {
     board.scrollLeft -= action.pan.dx;
     board.scrollTop -= action.pan.dy;
+    inspector.boardMoved();
   }
 });
 
@@ -733,6 +735,7 @@ function edgeTick(run, time) {
   panBoard(hand ?? edgeRest, step.dx, step.dy);
   // At the scroll end, or a step Safari's whole px rounded away (kept in the rest), the board did not move.
   if (board.scrollLeft === left && board.scrollTop === top) return;
+  inspector.boardMoved();
   inspector.syncArea();
   const at = viewerApp.clampToArea(pointer, area);
   edgeSent = { left: board.scrollLeft, top: board.scrollTop };

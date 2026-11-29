@@ -86,13 +86,15 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   // The dragging range's pointer (page px), boundary (canvas px) and press, for the edge pan (shell.js). A pointer report
   // from a still board is placed by its canvas point and becomes `anchor`; one that arrives while the board moves may
   // be relative to where the board had put the canvas, so it is placed by its screen distance from the anchor, in page
-  // px at `screenRatio` screen px per page px (a browser page zoom), learnt from two still reports. `selectPointer` is
-  // the pointer of Select's press, whose release the page may hear first.
-  let edgePoint = null, anchor = null, screenRatio = 1, boardMovedAt = -Infinity, selectPointer = null;
+  // px at `screenRatio` screen px per page px (a browser page zoom), learnt from two still reports at least 8 page px
+  // apart (`ratioFrom` waits for the second). The board counts as moved from the moment the shell moves it, before its
+  // scroll event. `selectPointer` is the pointer of Select's press, whose release the page may hear first.
+  let edgePoint = null, anchor = null, screenRatio = 1, ratioFrom = null, boardMovedAt = -Infinity, selectPointer = null;
   let rangeBounds = null, rangePress = null, areaKey = "";
   // Longer than a pointer report takes to arrive.
   const STILL_MS = 100;
-  board.addEventListener("scroll", () => { boardMovedAt = performance.now(); });
+  const boardMoved = () => { boardMovedAt = performance.now(); };
+  board.addEventListener("scroll", boardMoved);
   // Hand's text drag and cursor (shell.js): probes count for both; `handDrag` while the page drives a press, whose
   // dragging range is the person's although the canvas has no focus.
   let handProbe = 0, pressProbe = 0, atProbe = 0, handDrag = false, onPressHit = null, onAtHit = null;
@@ -375,11 +377,15 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     event.preventDefault(); event.stopPropagation();
   });
   const endDrag = () => { dragging = false; point = null; edgePoint = null; anchor = null; selectPointer = null; rangeBounds = null; rangePress = null; };
-  // Over a move of a few page px the screen px are too coarse to tell the ratio.
-  function learnRatio(from, at, message) {
-    const dx = at.x - from.x, dy = at.y - from.y;
-    const [page, screen] = Math.abs(dx) >= Math.abs(dy) ? [dx, message.sx - from.sx] : [dy, message.sy - from.sy];
-    if (Math.abs(page) >= 8 && screen / page > 0) screenRatio = screen / page;
+  // Over a move of a few page px the screen px are too coarse to tell the ratio, so the first sample waits for one
+  // further away. Both are page and screen points of the pointer, so the board may have moved between them.
+  function learnRatio(sample) {
+    if (ratioFrom === null) { ratioFrom = sample; return; }
+    const dx = sample.x - ratioFrom.x, dy = sample.y - ratioFrom.y;
+    const [page, screen] = Math.abs(dx) >= Math.abs(dy) ? [dx, sample.sx - ratioFrom.sx] : [dy, sample.sy - ratioFrom.sy];
+    if (Math.abs(page) < 8) return;
+    if (screen / page > 0) screenRatio = screen / page;
+    ratioFrom = sample;
   }
   // Ends the drag, keeping its range (the app's text-release): the reported press only, so an earlier press's end never
   // reaches a later one, or whatever press the canvas holds when the page has heard of none.
@@ -482,8 +488,8 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
         const at = { x: box.left + message.x * scale, y: box.top + message.y * scale };
         const still = performance.now() - boardMovedAt > STILL_MS;
         if (still || anchor === null) {
-          if (still && anchor?.still) learnRatio(anchor, at, message);
-          anchor = { ...at, sx: message.sx, sy: message.sy, still };
+          anchor = { ...at, sx: message.sx, sy: message.sy };
+          if (still) learnRatio(anchor);
           edgePoint = at;
         } else edgePoint = { x: anchor.x + (message.sx - anchor.sx) / screenRatio, y: anchor.y + (message.sy - anchor.sy) / screenRatio };
       } else if (message.type === "inspect-press") {
@@ -550,6 +556,8 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     },
     syncOverlay() { command("inspect-overlay", { open: !menu.hidden || popupOpenNow() }); },
     syncArea,
+    // The shell moved the board (an edge step, a wheel pan, a zoom): its scroll event comes later.
+    boardMoved,
     // The text drag the canvas reports, with Select's last pointer (page px), or null.
     textDrag() { return dragging ? { pointer: edgePoint } : null; },
     // The dragging range's boundary in page px, or null.
