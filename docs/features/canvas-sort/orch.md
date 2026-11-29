@@ -70,3 +70,5 @@
 - 컨덕터 판단 — `/agent-eval` 시나리오는 S1, S2, W3b, W4, H5, O1로 한다. 근거: 가이드에서 뜻이 바뀐 문장(`doan sort` 줄, 규칙 E, sort와 open 실패의 관계, 규칙 7과 config 줄, 온보딩 1·5·8단계)이 기대 결과를 정하는 시나리오다. 문구만 줄인 규칙 9–12·A와 `doan active` 머리는 링크 3의 전체 회차가 돌므로, SD 제안의 W6b·W12·R2·W1은 빼서 Codex를 아낀다.
 - SD에 수정 1차와 실제 회차를 한 Task로 보냈다(`ctx_dd65a0bbfb4a`): 수정 → `feat/canvas-sort` merge(SB 최종 가이드) → package → `/agent-eval`.
 - lead 알림(사용자 결정, 2026-11-30): 링크 3은 전체 회차 대신 넓은 부분 회차를 돈다(자기 시나리오 + 이 체인에서 바뀌거나 줄인 가이드·CLI 문장이 결과를 정할 수 있는 기존 시나리오). 이 링크의 범위는 그대로다. PR 본문에 링크 3에 남긴 시나리오(W6b, W12, R2, W1)와 줄인 가이드 문장 목록을 적는다.
+- SD 수정 1차와 회차 끝(4a5fe57c9, e2ee321fc, merge e2c225f88, f10c05bfd). 회차 `canvas-sort-261130`(S1, S2, W3b, W4, H5, O1 × claude, codex): 자동 체크는 12회 모두 통과. codex 6개 모두 pass. claude S1·W4는 판정자만 partial(답이 한 줄이 아니라 여러 문단, 알려진 U-025), claude S2는 판정자만 fail — 에이전트가 가이드 규칙 B대로 '코드에 아직 없는 문구' 표시를 더했는데 S2 rubric이 이를 막았다(시나리오 결함). runner exit 1은 알려진 `keychain:provider-items` real-state 차이뿐. Codex 주간 75% → 77%.
+- 컨덕터 판단 — S2 rubric을 그 자리에서 고치고(규칙 B 표시는 허용) claude S2만 다시 돌린다. S1·W4의 길이 partial은 U-025로 두고 고치지 않는다. SD에 보냈다(`ctx_91802ad2e93d`).
