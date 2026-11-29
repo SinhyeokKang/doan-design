@@ -1657,7 +1657,8 @@ export class ConversationService {
     if (!live?.terminal || live.busy || live.holding || live.limitLookup || this.schedules.has(id) || !this.drafts.queued(id).length) return;
     const m = this.store.list().find(e => e.conversationId === id);
     if (!m || live.closed || live.failedPersistence) { this.giveBack(id, "interrupted"); return; }
-    if (live.done || this.stopForQueue.delete(id)) { live.holding = {}; this.endAfterTurn(id); this.flush(id, live); return; }
+    // A process whose input stays open for background work is not ended: the queue goes into it or waits (submit).
+    if (live.done || this.stopForQueue.delete(id)) { live.holding = {}; if (!live.runner?.inputOpen?.()) this.endAfterTurn(id); this.flush(id, live); return; }
     let interrupted = false;
     try { interrupted = [...this.store.read(id)].reverse().find(e => e.turnId === live.turnId && (e.type === "turn.failed" || e.type === "interrupted"))?.type === "interrupted"; }
     catch (error) { console.error("doan: the turn's end could not be read for its queue", error); }
