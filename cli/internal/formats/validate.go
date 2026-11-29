@@ -21,8 +21,8 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"config.v1", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "sessions.v1"}
-	// Register every file before compiling any: app-socket v3 and v6 $ref v4 by its absolute $id.
+	files := []string{"config.v1", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "sessions.v1"}
+	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
 	for _, name := range files {
 		filename := name + ".schema.json"
 		data, err := schema.Files.ReadFile(filename)
@@ -61,6 +61,8 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 		"send-response":       schemaBase + "app-socket.v8.schema.json#/$defs/response",
 		"sort-request":        schemaBase + "app-socket.v9.schema.json#/$defs/request",
 		"sort-response":       schemaBase + "app-socket.v9.schema.json#/$defs/response",
+		"render-request":      schemaBase + "app-socket.v10.schema.json#/$defs/request",
+		"render-response":     schemaBase + "app-socket.v10.schema.json#/$defs/response",
 	}
 	compiled := make(map[string]*jsonschema.Schema, len(targets))
 	for name, url := range targets {
@@ -111,5 +113,8 @@ func ValidateSendResponse(value any) error { return validate("send-response", va
 
 func ValidateSortRequest(value any) error  { return validate("sort-request", value) }
 func ValidateSortResponse(value any) error { return validate("sort-response", value) }
+
+func ValidateRenderRequest(value any) error  { return validate("render-request", value) }
+func ValidateRenderResponse(value any) error { return validate("render-response", value) }
 
 func ValidateSessionRecord(value any) error { return validate("sessions", value) }
