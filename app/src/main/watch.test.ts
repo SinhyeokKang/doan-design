@@ -25,20 +25,18 @@ const raw = vi.hoisted(() => ({
   events: 0,
   drop: undefined as ((path: string, filename: string | null) => boolean) | undefined,
   replay: undefined as string[] | undefined,
-  realWatch: undefined as unknown as typeof import("node:fs").watch,
 }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
-  raw.realWatch = fs.watch;
-  const open = new Set<{ path: string; recursive: boolean; deliver: (filename: string) => void }>();
+  const listening = new Set<{ path: string; recursive: boolean; deliver: (filename: string) => void }>();
   const replay = () => {
-    for (const target of open) {
+    for (const target of listening) {
       for (const entry of raw.replay ?? []) {
         // As libuv names them: the watched path itself by its basename, anything below it relative to it.
         const name = entry === target.path ? entry.slice(entry.lastIndexOf("/") + 1)
           : entry.startsWith(target.path + "/") ? entry.slice(target.path.length + 1) : undefined;
         if (name === undefined || (!target.recursive && name.includes("/"))) continue;
-        setImmediate(() => open.has(target) && target.deliver(name));
+        setImmediate(() => listening.has(target) && target.deliver(name));
       }
     }
   };
@@ -50,12 +48,12 @@ vi.mock("node:fs", async (importOriginal) => {
     };
     const watcher = fs.watch(path, options, pass);
     const target = { path, recursive: options.recursive, deliver: (name: string) => pass("rename", name) };
-    open.add(target);
+    listening.add(target);
     replay();
     const close = watcher.close.bind(watcher);
     watcher.close = () => {
       close();
-      if (open.delete(target)) replay();
+      if (listening.delete(target)) replay();
     };
     return watcher;
   };
@@ -104,9 +102,15 @@ async function within(ms: number, done: () => boolean): Promise<boolean> {
   return done();
 }
 
-function repo(parts: { design?: boolean; ds?: boolean; doan?: boolean } = {}): string {
-  const root = join(tmp, `r${count++}`);
-  mkdirSync(root);
+// Built under a staging directory and moved into place in one rename, with `build` adding the test's own files there:
+// FSEvents keys events by path, and a stream libuv recreates mid-test can report them again, so no setup event may
+// carry a path under the watched root. The root is one level below the moved directory, so the rename's own event
+// is not under it either.
+function repo(parts: { design?: boolean; ds?: boolean; doan?: boolean } = {}, build?: (root: string) => void): string {
+  const stage = join(tmp, `s${count}`);
+  const moved = join(tmp, `r${count++}`);
+  const root = join(stage, "repo");
+  mkdirSync(root, { recursive: true });
   if (parts.design ?? true) {
     mkdirSync(join(root, ".doan/canvases"), { recursive: true });
     writeFileSync(join(root, ".doan/canvases", "a.html"), "<!doctype html>");
@@ -119,7 +123,9 @@ function repo(parts: { design?: boolean; ds?: boolean; doan?: boolean } = {}): s
     mkdirSync(join(root, ".doan"), { recursive: true });
     writeFileSync(join(root, ".doan", "config.json"), '{"v":1}');
   }
-  return root;
+  build?.(root);
+  renameSync(stage, moved);
+  return join(moved, "repo");
 }
 
 // Starts watching, waits out the startup events, then counts re-reads.
@@ -319,7 +325,8 @@ async function drainSetup(root: string, calls: () => number, reset: () => void):
 // so the recording's stream has started before the test writes anything.
 async function recordEvents(): Promise<string[]> {
   const recorded: string[] = [];
-  recording = raw.realWatch(tmp, { recursive: true }, (_event, filename) => {
+  const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+  recording = fs.watch(tmp, { recursive: true }, (_event, filename) => {
     if (filename !== null) recorded.push(join(tmp, filename));
   });
   const marker = join(tmp, `.record-${count++}-`);
@@ -557,9 +564,10 @@ describe("watchFolder classifies changes", () => {
   // stream, which reported them again. Replaying every recorded event on each open and close makes that happen every run.
   test("a nested served directory deleted and created again is watched again", async () => {
     const recorded = await recordEvents();
-    const root = repo();
-    mkdirSync(join(root, "web", "dist"), { recursive: true });
-    writeFileSync(join(root, "web", "dist", "a.css"), "a{}");
+    const root = repo({}, (dir) => {
+      mkdirSync(join(dir, "web", "dist"), { recursive: true });
+      writeFileSync(join(dir, "web", "dist", "a.css"), "a{}");
+    });
     await vi.waitFor(() => expect(recorded.some((path) => path.endsWith("/web/dist/a.css"))).toBe(true), { timeout: 5_000, interval: 20 });
     raw.replay = recorded;
     const w = await watchScope(root, [".doan/canvases", "web/dist"]);
