@@ -43,7 +43,7 @@
 ## T7. 보드 메뉴(UI)
 
 - 캔버스 스크립트의 `context` 메시지와 기본 `contextmenu` 막기, `canvasMessage.ts`의 `context` 파싱, `CanvasController.ts`의 커서 확인(`pointer:get`)과 메뉴 열기·닫기, 공통 컨텍스트 메뉴에 항목 연결, Export as WebP…의 저장 패널과 toast, 보드의 Export prototype…를 위한 main 창 요청. 프레임 라벨 우클릭은 사용자 결정대로(design.md '미결'). 내보낸 viewer용 스크립트를 다시 만들어야 하면 `node app/scripts/viewerInspect.mjs`.
-- 검증: DOM 테스트로 선택 안·밖 우클릭, 항목과 이유, 각 항목이 기존 동작과 같은 경로를 부름, Esc 뒤 포커스가 `section.area`, Add to message 뒤 포커스가 composer, Hand·pick 중 열리지 않음, 커서가 `.area` 밖일 때 온 `context`(위조)로는 열리지 않음, 메뉴가 열린 동안 리로드가 선택을 잃으면 메뉴가 닫힘. `node app/scripts/viewerInspect.mjs --check`, `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint`가 통과한다.
+- 검증: DOM 테스트로 선택 안·밖 우클릭, 프레임 이름표 우클릭(그 프레임 선택과 프레임 메뉴), 키보드 `contextmenu`(Shift+F10)로 선택 자리에 열림·선택이 없으면 열리지 않음, 항목과 이유, 각 항목이 기존 동작과 같은 경로를 부름, Esc 뒤 포커스가 `section.area`, Add to message 뒤 포커스가 composer, Hand·pick 중 열리지 않음, 커서가 `.area` 밖일 때 온 `context`(위조)로는 열리지 않음, 메뉴가 열린 동안 리로드가 선택을 잃으면 메뉴가 닫힘. `node app/scripts/viewerInspect.mjs --check`, `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint`가 통과한다.
 - `[commit]` `test:` → `feat:`
 
 ## T8. 가이드와 eval
