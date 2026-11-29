@@ -1896,14 +1896,16 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
   }));
   // A Select text drag from the first word to 30 px short of the board's right edge, then the canvas's pointer report for
   // the edge's last px. Under CDP input a move onto the board's last px column never reaches the captured canvas (a real
-  // browser's capture does: T5), so the report the canvas would send stands in for that move, with the next sequence
-  // number the page expects.
+  // browser's capture does), so once the canvas has reported a real move, the report it would send for the edge stands in
+  // for that move, with the next sequence number the page expects.
   const selectToEdge = async (frame: Frame) => {
-    type Last = Window & { last?: { epoch: number; seq: number } };
+    type Last = Window & { last?: { epoch: number; seq: number }; pointer?: { x: number; y: number } };
     await frame.evaluate(() => {
       const canvas = document.getElementById("canvas") as HTMLIFrameElement;
       addEventListener("message", event => {
-        if (event.source === canvas.contentWindow && Number.isSafeInteger(event.data?.seq)) (window as Last).last = { epoch: event.data.epoch, seq: event.data.seq };
+        if (event.source !== canvas.contentWindow || !Number.isSafeInteger(event.data?.seq)) return;
+        (window as Last).last = { epoch: event.data.epoch, seq: event.data.seq };
+        if (event.data.type === "inspect-pointer") (window as Last).pointer = { x: event.data.x, y: event.data.y };
       });
     });
     const span = frame.frameLocator("#canvas").locator("span");
@@ -1917,6 +1919,10 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await mouse.move(area.right - 30, y, { steps: 8 });
     await frame.locator(".text-rect").first().waitFor();
     const iframe = (await frame.locator("#canvas").boundingBox())!;
+    await expect.poll(async () => {
+      const pointer = await frame.evaluate(() => (window as Last).pointer);
+      return pointer !== undefined && Math.abs(pointer.x - (area.right - 30 - iframe.x)) < 0.5 && Math.abs(pointer.y - (y - iframe.y)) < 0.5;
+    }).toBe(true);
     const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
     const last = (await frame.evaluate(() => (window as Last).last))!;
     await canvasFrame.evaluate(message => { parent.postMessage(message, "*"); },
@@ -2102,7 +2108,7 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     } finally { await mouse.up(); }
   });
 
-  // A release the page sends for one press must not end a later one (B2 review: a stale end cancelled the next press).
+  // A release the page sends for one press must not end a later one, which may already be held when it arrives.
   test("a release names its press: one for an earlier press leaves the current drag going", async () => {
     const frame = await openEdge(edgeText);
     await frame.evaluate(() => {
@@ -2142,6 +2148,26 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       await mouse.move(box.x + 300, y, { steps: 4 });
       await expect.poll(async () => (await probe()).drags).toBeGreaterThan(current.drags);
       expect(await copiedText(frame)).toBe("");
+      // An edge point names its press too: one for another press moves nothing, the current one's moves the end.
+      const iframe = (await frame.locator("#canvas").boundingBox())!;
+      const edge = (press: number, x: number) => frame.evaluate(([press, epoch, x, y]) => {
+        const canvas = document.querySelector<HTMLIFrameElement>("#canvas")!.contentWindow!;
+        canvas.postMessage({ type: "inspect-edge", epoch, press, x, y }, "*");
+        // Answered after anything the edge point made the canvas post.
+        canvas.postMessage({ type: "inspect-hand-at", epoch, x, y, probe: 99 }, "*");
+      }, [press, current.epoch, x, y - iframe.y] as const);
+      const answered = () => frame.evaluate(() => new Promise<void>(resolve => {
+        addEventListener("message", function hit(event) { if (event.data?.type === "inspect-hand-hit") { removeEventListener("message", hit); resolve(); } });
+      }));
+      const moved = (await probe()).drags;
+      let answer = answered();
+      await edge(earlier.press, box.x + 500 - iframe.x);
+      await answer;
+      expect((await probe()).drags).toBe(moved);
+      answer = answered();
+      await edge(current.press, box.x + 500 - iframe.x);
+      await answer;
+      expect((await probe()).drags).toBe(moved + 1);
       await release(current.press, current.epoch);
       // The drag ends with the button still held, and the range stays.
       await expect.poll(() => copiedText(frame)).toMatch(/^w01/);
