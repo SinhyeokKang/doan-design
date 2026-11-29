@@ -8251,6 +8251,33 @@ describe("text drag edge pan", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // At a fractional zoom the frame end can land a hair past the area's side (800.0000000000001), leaving a step too small
+  // to move the view; such a tick is no step.
+  it("a step that leaves the view as it was moves nothing: no redraw, no view change and no point", async () => {
+    const h = harness();
+    try {
+      await dragging(h);
+      h.controller.zoomTo(0.67);
+      h.controller.wheel({ dx: 3000, dy: 0, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      const at = view(h);
+      // A frame from screen x 100 whose right end sits just past the area's right side, by less than the view's x can
+      // carry; computed as the controller does (boardRectToScreen).
+      const x = (100 - at.x) / at.scale;
+      const right = (w: number) => (x * at.scale + at.x) + w * at.scale;
+      const stuck = (w: number) => right(w) > 800 && at.x - (right(w) - 800) === at.x;
+      let width = (800 - (x * at.scale + at.x)) / at.scale;
+      for (let i = 0; i < 400 && !stuck(width); i++) width += 2 ** (Math.floor(Math.log2(width)) - 52);
+      expect(stuck(width)).toBe(true);
+      await selectDrag(h, { x: 900, y: 300 }, { bounds: { x, y: -100_000, width, height: 200_000 } });
+      const viewChanged = vi.fn();
+      h.controller.viewChanged = viewChanged;
+      await h.frames(3);
+      expect(view(h)).toEqual(at);
+      expect(viewChanged).not.toHaveBeenCalled();
+      expect(ofType(h, "text-edge")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
   it("is the same screen speed at every zoom", async () => {
     const h = harness();
     try {
