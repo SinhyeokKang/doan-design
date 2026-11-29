@@ -61,3 +61,4 @@
 - SC `ctx_6df16d3c29dc`(worktree `canvas-sort-sc`, Opus high), SD `ctx_75167fd96ce7`(`canvas-sort-sd`, Opus medium)를 cfb9c634d에서 띄웠다. SD의 실제 `/agent-eval` 회차는 SB 리뷰 수정이 들어온 뒤 후속 Task로 보낸다(가이드가 바뀔 수 있다).
 - 리뷰 SB 1차: 🔴0 🟡5(만료 뒤 답을 타이머가 남아 있으면 받음, CLI 경로 정리가 거부할 표기를 지나보냄, `.html`로 끝나는 폴더를 CLI로 정렬 못 함, 규칙 E 테스트가 '링크를 요청할 때'를 고정하지 않음, `doan sort` 줄이 `doan open`의 실패를 끌어옴) ⚪2. 결정 1건.
 - 컨덕터 판단(리뷰 SB 결정) — `.html`로 끝나는 폴더는 CLI로 정렬할 수 없는 한계로 두고 ARCHITECTURE에 적는다. 근거: 그런 이름의 폴더는 드물고, 사이드바 메뉴로는 정렬할 수 있으며, tasks T2b가 캔버스 파일 경로를 공유 스키마에서 거부하라고 정했다. 나머지 🟡4·⚪2를 SB 수정 1차로 보냈다(`ctx_6631faa49e35`).
+- SB 수정 1차 끝(9c478bd05, 960a27131). verify 통과(TS 565 파일/18,397). 가이드 21,824 B. `folder_not_found`(exit 2)는 `doan sort` 줄에 넣으면 예산을 19 B 넘어 `nextSteps`에 맡겼다. 리뷰 SB에 재확인을 보냈다(`ctx_0dcc66fdffa4`).
