@@ -57,7 +57,8 @@ export type FolderEntry = { path: string; lastCommon?: string; autoRegistered?: 
   | { kind: "loading" }
   // `servedRev` is bumped whenever a served file changed; the renderer reloads an open canvas on a new value. `changedAt`
   // is the newest canvas mtime; `storage`/`storageReason` are absent from an older doan.
-  | ({ kind: "list"; canvases: CanvasRow[]; servedRev: number; git?: GitInfo; changedAt?: number } & StorageFacts)
+  // `unreadableFolder`: `doan ls` could not read a folder, so the list may miss canvases below it.
+  | ({ kind: "list"; canvases: CanvasRow[]; servedRev: number; git?: GitInfo; changedAt?: number; unreadableFolder?: true } & StorageFacts)
   // `notGit`: no Git repository holds the folder, so the Set Up form shows the .git/ Keep out of Git creates; never
   // for the home folder or above it (shell.ts).
   | { kind: "uninitialized"; notGit?: true }
@@ -131,7 +132,8 @@ export function folderEntry(path: string, view: FolderView, baseUrl: string, ser
         if (mtime !== undefined) row.mtimeMs = mtime;
       }
       const changedAt = latestChange(canvases.map((row) => row.mtimeMs));
-      return { path, kind: "list", canvases, servedRev, ...(view.git ? { git: view.git } : {}), ...(changedAt === undefined ? {} : { changedAt }),
+      const unreadableFolder = view.canvases.some((row) => typeof row === "object" && row !== null && isRowError(Reflect.get(row, "error")) && Reflect.get(row, "error").code === "unreadable_folder");
+      return { path, kind: "list", canvases, servedRev, ...(view.git ? { git: view.git } : {}), ...(changedAt === undefined ? {} : { changedAt }), ...(unreadableFolder ? { unreadableFolder: true as const } : {}),
         ...(view.storage ? { storage: view.storage } : {}), ...(view.storageReason ? { storageReason: view.storageReason } : {}) };
     }
     case "error":

@@ -69,10 +69,11 @@ describe("shell navigation", () => {
     const saved = { common: { roots: ["a"], expanded: true, folders: [".doan/ds/inputs", ".doan/ds/feedback"] } };
     expect(reconcileProjects(saved, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs", ".doan/ds/feedback"]);
     expect(reconcileProjects({ common: { roots: ["a"], expanded: true } }, [{ key: "common", roots: ["a"] }]).common).not.toHaveProperty("folders");
-    // Rejoined projects keep a folder open only where every one of them had opened it; closed is the default.
-    const split = { a: { roots: ["a"], expanded: true, folders: [".doan/ds/inputs", ".doan/ds/feedback"] }, b: { roots: ["b"], expanded: false, folders: [".doan/ds/inputs"] } };
-    expect(reconcileProjects(split, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs"]);
-    expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("folders");
+    // Rejoined projects keep a folder open where any one of them had opened it, so a folder on one branch keeps its state.
+    const split = { a: { roots: ["a"], expanded: true, folders: [".doan/ds/inputs", ".doan/ds/feedback"] }, b: { roots: ["b"], expanded: false, folders: [".doan/ds/inputs", ".doan/ds/layout"] } };
+    expect(reconcileProjects(split, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs", ".doan/ds/feedback", ".doan/ds/layout"]);
+    expect(reconcileProjects({ ...split, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common?.folders).toEqual([".doan/ds/inputs", ".doan/ds/feedback"]);
+    expect(reconcileProjects({ a: { roots: ["a"], expanded: true }, b: { roots: ["b"], expanded: false } }, [{ key: "common", roots: ["a", "b"] }]).common).not.toHaveProperty("folders");
   });
 });
 

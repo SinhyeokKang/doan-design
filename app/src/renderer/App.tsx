@@ -203,11 +203,12 @@ export function mergeCanvasMemory(saved: Readonly<Record<string, Readonly<Record
 }
 
 // What the person folded, unfolded or opened and closed in the sidebar before ui-state was read, by project key.
-// `folders`: projects whose folders the person opened or closed.
-export interface ShellTouched { fold: ReadonlySet<string>; groups: ReadonlyMap<string, ReadonlySet<GroupId>>; folders: ReadonlySet<string> }
+// `folders`: by project, each folder's last open (true) or close before the read, the shown canvas's automatic opens included.
+export interface ShellTouched { fold: ReadonlySet<string>; groups: ReadonlyMap<string, ReadonlySet<GroupId>>; folders: ReadonlyMap<string, ReadonlyMap<string, boolean>> }
 
 // The read sidebar projects under the run's: a project the run holds keeps its roots and selection; its fold and each
-// group, and its folders as a whole, are the person's where they changed them before the read, else the read's.
+// group are the person's where they changed them before the read, else the read's; its folders are the read's with each
+// folder changed before the read set as it was last set.
 export function mergeShellProjects(saved: Readonly<Record<string, ShellProject>>, current: Readonly<Record<string, ShellProject>>, touched: ShellTouched): Record<string, ShellProject> {
   const merged = { ...saved };
   for (const [key, project] of Object.entries(current)) {
@@ -218,7 +219,8 @@ export function mergeShellProjects(saved: Readonly<Record<string, ShellProject>>
     const folded = touched.fold.has(key);
     const changed = touched.groups.get(key);
     const closed = (["ds", "canvases"] as const).filter(id => (changed?.has(id) ? project.groups : read.groups)?.[id] === false);
-    const folders = touched.folders.has(key) ? project.folders : read.folders;
+    let folders = read.folders;
+    for (const [path, open] of touched.folders.get(key) ?? []) folders = withFolders(folders, [path], open);
     merged[key] = {
       roots: project.roots, ...selection,
       expanded: folded ? project.expanded : read.expanded, ...(folded && project.collapsed ? { collapsed: true } : {}),
@@ -445,7 +447,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const conversationByCanvas = useRef<Record<string, Record<string, string>>>({});
   // Roots removed before that read: the read's memory for them is dropped by the merge.
   const canvasMemoryRemoved = useRef(new Set<string>());
-  const shellTouched = useRef({ fold: new Set<string>(), groups: new Map<string, Set<GroupId>>(), folders: new Set<string>() });
+  const shellTouched = useRef({ fold: new Set<string>(), groups: new Map<string, Set<GroupId>>(), folders: new Map<string, Map<string, boolean>>() });
+  const touchFolders = (key: string, paths: readonly string[], open: boolean) => {
+    if (memoryRead.current) return;
+    const changes = shellTouched.current.folders.get(key) ?? new Map<string, boolean>();
+    for (const path of paths) changes.set(path, open);
+    shellTouched.current.folders.set(key, changes);
+  };
   const touchFold = (key: string) => { if (!memoryRead.current) shellTouched.current.fold.add(key); };
   // A canvas whose id another listed canvas shares has no memory: neither of the two can tell it is the one meant.
   const sharedCanvasId = (root: string, canvas: Canvas) => {
@@ -812,7 +820,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         const shownCard = shown && groupProjects(entriesRef.current, new Map(entriesRef.current.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon]] : []))).find(card => card.rows.some(row => row.path === shown.root));
         setShellProjects(previous => {
           const merged = mergeShellProjects(read.shellProjects, previous, shellTouched.current);
-          return open && shownCard ? { ...merged, [shownCard.key]: openShown(merged[shownCard.key] ?? { roots: shownCard.rows.map(row => row.path), expanded: false }, open) } : merged;
+          // Its folders were opened through `touchFolders`, in order with the person's own changes.
+          return open && shownCard ? { ...merged, [shownCard.key]: openShown(merged[shownCard.key] ?? { roots: shownCard.rows.map(row => row.path), expanded: false }, { group: open.group, folders: [] }) } : merged;
         });
         const remembered = controller.current?.memory() ?? {};
         for (const [root, item] of Object.entries(state?.lastByRoot ?? {})) if (!(root in remembered) && !canvasMemoryRemoved.current.has(root)) controller.current?.remember(root, item);
@@ -1056,11 +1065,14 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         const project = next[card.key]!;
         next[card.key] = { roots: project.roots, expanded: project.expanded, selectedRoot: loadedRoot, ...(project.collapsed ? { collapsed: true } : {}), ...(project.groups ? { groups: project.groups } : {}), ...(project.folders ? { folders: project.folders } : {}) };
       }
-      // A folder no worktree has any more is forgotten once every worktree of the project has been read.
+      // A folder no worktree has any more is forgotten only from a complete view: every registered worktree of the project,
+      // hidden ones included, listed in full. Membership not settled yet forgets nothing.
       for (const item of cards) {
         const project = next[item.key];
-        const kept = project && withoutVanishedFolders(project.folders, item.rows.map(row => row.kind === "list" ? row.canvases : null));
-        if (project && kept !== project.folders) next[item.key] = withOpenFolders(project, () => kept);
+        const roots = project?.folders && groupRoots(allEntries, [...item.rows.map(row => row.path), ...previous[item.key]?.roots ?? []]);
+        if (!project || !roots) continue;
+        const kept = withoutVanishedFolders(project.folders, roots.map(root => { const entry = allEntries.find(row => row.path === root); return !entry ? [] : entry.kind === "list" && !entry.unreadableFolder ? entry.canvases : null; }));
+        if (kept !== project.folders) next[item.key] = withOpenFolders(project, () => kept);
       }
       return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
     });
@@ -1150,7 +1162,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   };
   const setShellFolders = (key: string, paths: string[], open: boolean) => {
     const group = cards.find(card => card.key === key); if (!group) return;
-    if (!memoryRead.current) shellTouched.current.folders.add(key);
+    touchFolders(key, paths, open);
     setShellProjects(previous => ({ ...previous, [key]: withOpenFolders({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, folders => withFolders(folders, paths, open)) }));
   };
   // Whatever opened it, a newly shown canvas opens its group and the folders above it; one closed while it stays shown stays closed.
@@ -1161,6 +1173,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     lastShown.current = next;
     const card = open && cards.find(item => item.rows.some(row => row.path === next!.root));
     if (!open || !card) return;
+    touchFolders(card.key, open.folders, true);
     setShellProjects(previous => {
       const project = previous[card.key] ?? { roots: card.rows.map(row => row.path), expanded: false }, opened = openShown(project, open);
       return opened !== project ? { ...previous, [card.key]: opened } : previous;
