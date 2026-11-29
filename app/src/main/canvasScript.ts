@@ -1331,9 +1331,14 @@ export function canvasScript(lib: CanvasLib): void {
     const drag = textDrag;
     if (drag === null) return;
     let x = clientX, y = clientY;
+    // Where the area shows this canvas: beside or below a canvas smaller than the area there is no caret.
     if (textArea !== null) {
-      x = Math.min(Math.max(x, textArea.x), textArea.x + textArea.width);
-      y = Math.min(Math.max(y, textArea.y), textArea.y + textArea.height);
+      const root = document.documentElement;
+      const left = Math.max(textArea.x, 0), top = Math.max(textArea.y, 0);
+      const right = Math.max(left, Math.min(textArea.x + textArea.width, (root.clientWidth || innerWidth) - 1));
+      const bottom = Math.max(top, Math.min(textArea.y + textArea.height, (root.clientHeight || innerHeight) - 1));
+      x = Math.min(Math.max(x, left), right);
+      y = Math.min(Math.max(y, top), bottom);
     }
     const caret = document.caretPositionFromPoint(x, y);
     if (!caret) return;
