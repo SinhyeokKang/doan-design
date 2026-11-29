@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { constants, realpathSync } from "node:fs";
+import { lstat, open, rename, rm, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import type { CliRun } from "./folderState";
 import { trashRequest, trashTarget } from "./canvasTrash";
@@ -150,24 +151,24 @@ type Refusal = Extract<ExportReply, { kind: "refused" }>;
 type FlowReply = { kind: "cancelled" } | { kind: "refused"; reason: "exporting" } | { kind: "failed"; reason: "failed" };
 
 // The flow every export shares: a lock held from the request through the panel and the run, then the Show in Finder id
-// of a written file. `attempt` calls `wrote` for the file it wrote. Each instance has its own lock and ids.
+// of a written file. `attempt` calls `running` right before its run and `wrote` for the file it wrote. Each instance
+// has its own lock and ids.
 function exportFlow(choose: (name: string) => Promise<string | null>, reveal: (path: string) => void) {
   const exporting = new Set<string>();
   const written = new Map<string, string>();
   return {
-    async start<R>(lock: string, name: string, running: () => void, attempt: (output: string, wrote: () => string) => Promise<R>): Promise<R | FlowReply> {
+    async start<R>(lock: string, name: string, running: () => void, attempt: (output: string, wrote: () => string, running: () => void) => Promise<R>): Promise<R | FlowReply> {
       if (exporting.has(lock)) return { kind: "refused", reason: "exporting" };
       exporting.add(lock);
       try {
         const output = await choose(name);
         if (output === null) return { kind: "cancelled" };
-        running();
         return await attempt(output, () => {
           const id = randomUUID();
           written.set(id, output);
           for (const old of written.keys()) if (written.size > REVEAL_LIMIT) written.delete(old);
           return id;
-        });
+        }, running);
       } catch {
         return { kind: "failed", reason: "failed" };
       } finally {
@@ -195,7 +196,7 @@ export function createCanvasExport(deps: CanvasExportDeps): CanvasExport {
       if ("kind" in target) return EXPORT_REFUSED;
       // Held per root and path.
       return flow.start(`${target.root}\n${target.path}`, exportName(target.path), () => deps.running(target.root, target.path),
-        async (output, wrote) => revealed(interpretExport(await deps.run(target.root, target.path, output), output), wrote));
+        async (output, wrote, running) => { running(); return revealed(interpretExport(await deps.run(target.root, target.path, output), output), wrote); });
     },
     reveal: flow.reveal,
   };
@@ -225,7 +226,7 @@ export function createPrototypeExport(deps: PrototypeExportDeps): PrototypeExpor
       const target = deps.target(kind, value);
       if ("kind" in target) return target;
       return flow.start("window", prototypeExportName(target.path, target.frame), () => deps.running(target),
-        async (output, wrote) => revealed(interpretExport(await deps.run(target, output), output, true), wrote));
+        async (output, wrote, running) => { running(); return revealed(interpretExport(await deps.run(target, output), output, true), wrote); });
     },
     reveal: flow.reveal,
   };
@@ -237,7 +238,6 @@ export interface BoardExportDeps {
   choose(name: string, kind: BoardExportRunning["kind"]): Promise<string | null>;
   running(running: BoardExportRunning): void;
   render(root: string, path: string, target: RenderTarget): Promise<RenderResult>;
-  write(path: string, bytes: Buffer): Promise<void>;
   run(root: string, path: string, frame: string, output: string): Promise<CliRun>;
   reveal(path: string): void;
 }
@@ -271,6 +271,42 @@ const RENDER_REASON: Record<RenderFailure, Extract<WebpExportReply, { kind: "fai
   canvas_not_found: "failed",
 };
 
+// The temporary name beside the chosen file, as the CLI names its own (export.go exportTempPrefix), within 255 bytes.
+function tempName(name: string): string {
+  let kept = name;
+  while (Buffer.byteLength(kept) > 255 - ".".length - ".doan-".length - 12) kept = Array.from(kept).slice(0, -1).join("");
+  return `.${kept}.doan-${randomBytes(6).toString("hex")}`;
+}
+
+// The app's only write of a file: one the person chose in its own panel, written as the CLI writes an export
+// (export.go writeExportWith). The folder is checked now; the returned write goes only into that same folder, through a
+// new temporary file renamed over the chosen name, so a failure keeps the old file and a link at that name is replaced,
+// never written through.
+async function chosenFile(output: string): Promise<(bytes: Uint8Array) => Promise<void>> {
+  const dir = posix.dirname(output);
+  const checked = await stat(dir);
+  if (!checked.isDirectory()) throw new Error("not a folder");
+  const same = async () => {
+    const now = await stat(dir);
+    if (now.dev !== checked.dev || now.ino !== checked.ino) throw new Error("the folder changed");
+  };
+  return async bytes => {
+    await same();
+    if ((await lstat(output).catch(() => null))?.isDirectory()) throw new Error("a folder has the chosen name");
+    const temp = posix.join(dir, tempName(posix.basename(output)));
+    // O_EXCL and O_NOFOLLOW: never write through something already at the temporary name.
+    const file = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+    try {
+      try { await file.writeFile(bytes); } finally { await file.close(); }
+      await same();
+      await rename(temp, output);
+    } catch (error) {
+      await rm(temp, { force: true });
+      throw error;
+    }
+  };
+}
+
 // The board context menu's exports: one export per canvas at a time across both, and Show in Finder ids of their own.
 // The app writes only the file the person chose in its own panel.
 export function createBoardExport(deps: BoardExportDeps): BoardExport {
@@ -281,7 +317,7 @@ export function createBoardExport(deps: BoardExportDeps): BoardExport {
     const target = request === null ? null : trashTarget(deps.entries(), request);
     return target === null || "kind" in target ? null : target;
   };
-  const start = <R>(kind: BoardExportRunning["kind"], root: string, path: string, name: string, attempt: (output: string, wrote: () => string) => Promise<R>) =>
+  const start = <R>(kind: BoardExportRunning["kind"], root: string, path: string, name: string, attempt: (output: string, wrote: () => string, running: () => void) => Promise<R>) =>
     flow.start(`${root}\n${path}`, name, () => deps.running({ root, path, kind }), attempt);
   return {
     async webp(value) {
@@ -290,11 +326,13 @@ export function createBoardExport(deps: BoardExportDeps): BoardExport {
       const tag: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "tag") : undefined;
       if (target === null || anchor === null || (tag !== undefined && (typeof tag !== "string" || !TAG.test(tag)))) return { kind: "refused", reason: "notListed" };
       const name = webpExportName(target.path, { frame: anchor.frame, doanId: anchor.doanId, tag });
-      return start("webp", target.root, target.path, name, async (output, wrote): Promise<WebpExportReply> => {
+      return start("webp", target.root, target.path, name, async (output, wrote, running): Promise<WebpExportReply> => {
         if (insideDoan(output)) return { kind: "failed", reason: "insideDoan" };
+        const write = await chosenFile(output);
+        running();
         const result = await deps.render(target.root, target.path, { anchor });
         if (!result.ok) return { kind: "failed", reason: RENDER_REASON[result.code] };
-        await deps.write(output, result.webp);
+        await write(result.webp);
         return { kind: "exported", reveal: wrote() };
       });
     },
@@ -303,7 +341,7 @@ export function createBoardExport(deps: BoardExportDeps): BoardExport {
       const frame: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "frame") : undefined;
       if (target === null || !requestString(frame, false)) return EXPORT_REFUSED;
       return start("prototype", target.root, target.path, prototypeExportName(target.path, frame),
-        async (output, wrote) => revealed(interpretExport(await deps.run(target.root, target.path, frame, output), output, true), wrote));
+        async (output, wrote, running) => { running(); return revealed(interpretExport(await deps.run(target.root, target.path, frame, output), output, true), wrote); });
     },
     reveal: flow.reveal,
   };

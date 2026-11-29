@@ -80,12 +80,17 @@ const render = (html: string, width: number, target: RenderTarget, points: [numb
   app!.evaluate((_electron, [html, width, target, points]) => (globalThis as unknown as { doanRender(...args: unknown[]): Promise<Rendered> }).doanRender(html, width, target, points), [html, width, target, points] as const);
 const page = (style: string, body: string) => `<!doctype html><meta charset="utf-8"><style>html, body { margin: 0; } ${style}</style>${body}`;
 const alpha = (rendered: Rendered, index: number) => (rendered.ok ? rendered.pixels[index]![3] : -1);
+// The capture is in the display's color space, so a pure color reads close to, not exactly, its sRGB value.
+const opaque = (rendered: Rendered, index: number, channel: 0 | 1 | 2) => {
+  const pixel = rendered.ok ? rendered.pixels[index]! : [0, 0, 0, 0];
+  return pixel[3] === 255 && pixel[channel]! > 180 && [0, 1, 2].filter(other => other !== channel).every(other => pixel[other]! < 120);
+};
 
 test("a target partly outside the canvas keeps its whole size; what lies outside is transparent", { timeout: 60_000 }, async () => {
   const rendered = await render(page("#t { position: absolute; left: 250px; top: 10px; width: 100px; height: 20px; background: rgb(255, 0, 0); }", `<div id="t" data-doan-id="t"></div>`), 300, { element: "t" }, [[20, 20], [180, 20]]);
   expect(rendered).toMatchObject({ ok: true, width: 200, height: 40 });
   if (!rendered.ok) return;
-  expect(rendered.pixels[0]).toEqual([255, 0, 0, 255]);
+  expect(opaque(rendered, 0, 0)).toBe(true);
   expect(rendered.pixels[1]![3]).toBe(0);
 });
 
@@ -101,12 +106,12 @@ test("a sibling's or an ancestor's pseudo-element over the target stays out, wha
 #t { position: absolute; left: 50px; top: 50px; width: 40px; height: 40px; border: 2px solid rgb(255, 0, 0); box-sizing: border-box; }
 #t i { position: absolute; left: 4px; top: 4px; width: 4px; height: 4px; background: rgb(255, 0, 0); }
 #t b { position: absolute; left: 20px; top: 20px; width: 4px; height: 4px; background: rgb(255, 0, 0); visibility: hidden; }`;
-  const rendered = await render(page(style, `<div id="frame"><div id="t" data-doan-id="t"><i></i><b></b></div><div id="sib"></div></div>`), 300, { element: "t" }, [[40, 40], [1, 1], [10, 10], [42, 42]]);
+  const rendered = await render(page(style, `<div id="frame"><div id="t" data-doan-id="t"><i></i><b></b></div><div id="sib"></div></div>`), 300, { element: "t" }, [[40, 40], [1, 1], [16, 16], [48, 48]]);
   expect(rendered).toMatchObject({ ok: true, width: 80, height: 80 });
-  // The empty middle, the target's own border, its visible child, its hidden child.
+  // The empty middle, the target's own border, its visible child, its hidden child (children sit inside the 2 px border).
   expect(alpha(rendered, 0)).toBe(0);
-  expect(rendered.ok && rendered.pixels[1]).toEqual([255, 0, 0, 255]);
-  expect(rendered.ok && rendered.pixels[2]).toEqual([255, 0, 0, 255]);
+  expect(opaque(rendered, 1, 0)).toBe(true);
+  expect(opaque(rendered, 2, 0)).toBe(true);
   expect(alpha(rendered, 3)).toBe(0);
 });
 
@@ -121,11 +126,19 @@ test.each(["light", "dark", "light dark"])("empty parts stay transparent with co
   if (scheme === "dark") expect(red).toBeLessThan(128); else if (scheme === "light") expect(red).toBeGreaterThan(128);
 });
 
-test.each([
-  ["scaled", "transform: scale(2); transform-origin: 0 0;"],
-  ["rotated", "transform: rotate(30deg);"],
-])("a %s target's own shadow and outline are inside the image", { timeout: 60_000 }, async (_name, transform) => {
-  const style = `#wrap { position: absolute; left: 100px; top: 100px; ${transform} }
+// Scaled 2×: the 20 px box is 40 px and its 10 px shadow 20 px, so every side gets the largest outset at that scale,
+// 20 px: 80 × 80 CSS px, with the shadow's last column at the right edge and nothing at the left one.
+test("a scaled target's own shadow is inside the image at its scale", { timeout: 60_000 }, async () => {
+  const style = `#wrap { position: absolute; left: 100px; top: 100px; transform: scale(2); transform-origin: 0 0; }
+#t { width: 20px; height: 20px; background: rgb(255, 0, 0); box-shadow: 10px 0 0 rgb(0, 0, 255); outline: 3px solid rgb(0, 255, 0); outline-offset: 2px; }`;
+  const rendered = await render(page(style, `<div id="wrap"><div id="t" data-doan-id="t"></div></div>`), 400, { element: "t" }, [[159, 80], [0, 80]]);
+  expect(rendered).toMatchObject({ ok: true, width: 160, height: 160 });
+  expect(opaque(rendered, 0, 2)).toBe(true);
+  expect(alpha(rendered, 1)).toBe(0);
+});
+
+test("a rotated target's own shadow and outline are inside the image", { timeout: 60_000 }, async () => {
+  const style = `#wrap { position: absolute; left: 100px; top: 100px; transform: rotate(30deg); }
 #t { width: 20px; height: 20px; background: rgb(255, 0, 0); box-shadow: 10px 0 0 rgb(0, 0, 255); outline: 3px solid rgb(0, 255, 0); outline-offset: 2px; }`;
   const rendered = await render(page(style, `<div id="wrap"><div id="t" data-doan-id="t"></div></div>`), 400, { element: "t" });
   expect(rendered.ok).toBe(true);

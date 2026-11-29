@@ -40,7 +40,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PrototypeRequest, PrototypeResponse, Selection } from "../formats/types";
@@ -1050,7 +1050,6 @@ async function start(): Promise<void> {
     },
     running: running => send(BOARD_EXPORT_CHANNELS.running, running),
     render: renderTarget,
-    write: (path, bytes) => writeFile(path, bytes),
     run: (root, path, frame, output) => runExport(cli, root, path, output, { frame }),
     reveal: path => electronShell.showItemInFolder(path),
   });
@@ -1872,7 +1871,11 @@ app.on("before-quit", (event) => {
     try { uiState?.flushSync(); canvasSeen?.flushSync(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
-    try { prototype.destroyForQuit(); cancelPendingHide(); thumbnails?.dispose(); renderer?.close(); } catch (error) {
+    try { prototype.destroyForQuit(); cancelPendingHide(); thumbnails?.dispose(); } catch (error) {
+      console.error("doan: final cleanup failed during quit", error);
+    }
+    // Apart from the steps above: a render window opened after quit began would keep the app from quitting.
+    try { renderer?.close(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
     // Restart to Update installs only here, after the save and the flush; quitting is set, so the windows the install

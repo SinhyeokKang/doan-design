@@ -1,7 +1,7 @@
 import { BrowserWindow, webFrameMain, type FrameCreatedDetails, type WebContents, type WebFrameMain } from "electron";
 import { canvasKind } from "../formats/canvasPath";
 import type { AnchorRequest } from "../renderer/selection";
-import { parseDocumentHeight, parseMeasure, renderRect, WEBP_SIDE_LIMIT } from "./renderRect";
+import { MAX_SHADOW_LENGTH, parseDocument, parseMeasure, renderRect, WEBP_SIDE_LIMIT } from "./renderRect";
 import type { FolderEntry } from "./view";
 
 // A frame or element of a freshly loaded canvas as a 2× lossless WebP with transparency, for Export as WebP… and
@@ -30,7 +30,8 @@ export const RENDER_SETTLE_MS = 500;
 // Each script main runs in the canvas. A render succeeds only when every one answered within it: a canvas that blocks
 // its renderer answers nothing, and its pixels are not proof of a render.
 export const RENDER_ANSWER_LIMIT_MS = 2000;
-const FIRST_VIEWPORT_HEIGHT = 800;
+// The host viewport before the target is known; the iframe keeps the canvas's own width whatever the viewport's.
+const FIRST_VIEWPORT = 800;
 
 // As the capture window's host (thumbnailWindow.ts): no script runs in it but main's.
 const HOST_CSP = "default-src 'none'; frame-src http://127.0.0.1:*; style-src 'unsafe-inline'";
@@ -63,16 +64,21 @@ const TWO_FRAMES = "await new Promise((resolve) => requestAnimationFrame(() => r
 // Canvas scripts run in the job's outer canvas frame's main world, where the page can fake what they read; each answers
 // a short string built in an async function (an object would resolve through a page-defined `then`), which main parses
 // and range-checks (renderRect.ts).
-export const READ_HEIGHT = `(async () => { try { return "" + +document.documentElement.scrollHeight; } catch { return null; } })()`;
+export const READ_DOCUMENT = `(async () => { try { const scheme = getComputedStyle(document.documentElement).colorScheme;
+  return "" + +document.documentElement.scrollHeight + "\\n" + (typeof scheme === "string" && scheme.length <= 64 ? scheme : "normal"); } catch { return null; } })()`;
 // The out-of-process canvas frame paints on its own schedule, so each band also waits for its frames, not the host's
 // alone.
 export const WAIT_FRAMES = `(async () => { try { ${TWO_FRAMES} return "painted"; } catch { return null; } })()`;
 
 // Finds the target ("none" when there is none), hides everything outside its subtree and answers its border box in the
-// iframe's viewport px with its outline and computed box-shadow. A CLI id must name one element; an anchor resolves as a
-// reload re-finds the selection (canvasScript.ts `resolve`).
+// iframe's viewport px, its outline, its transform scale (1 when nothing transforms it) and its computed box-shadow, or
+// null for a shadow past MAX_SHADOW_LENGTH. A CLI id must name one element; an anchor resolves as a reload re-finds the
+// selection (canvasScript.ts `resolve`).
+// Hiding must beat the canvas's own rules: inline !important beats every stylesheet, opacity hides a non-ancestor's
+// pseudo-elements and children too, and the pseudo-elements of ancestors take a rule whose :is() carries ID specificity.
 export function prepareScript(target: RenderTarget): string {
   const want = "anchor" in target ? { anchor: target.anchor } : "frame" in target ? { frame: target.frame } : { element: target.element };
+  const outside = ":is(#doan-render-outside,[data-doan-render-outside])".repeat(8);
   return `(async () => { try {
   const want = ${JSON.stringify(want)};
   const named = (name, value) => Array.prototype.filter.call(document.querySelectorAll("[" + name + "]"), (el) => el.getAttribute(name) === value);
@@ -88,28 +94,53 @@ export function prepareScript(target: RenderTarget): string {
   }
   if (target === null) return "none";
   const visible = getComputedStyle(target).visibility === "visible";
-  for (const el of document.querySelectorAll("*")) if (!target.contains(el)) el.setAttribute("data-doan-render-outside", "");
+  for (const el of document.querySelectorAll("*")) {
+    if (target.contains(el)) continue;
+    el.setAttribute("data-doan-render-outside", "");
+    const style = el.style;
+    if (!style) continue;
+    style.setProperty("visibility", "hidden", "important");
+    style.setProperty("transition", "none", "important");
+    if (!el.contains(target)) style.setProperty("opacity", "0", "important");
+  }
+  for (const el of [document.documentElement, document.body]) if (el && el.style) el.style.setProperty("background", "transparent", "important");
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync("[data-doan-render-outside],[data-doan-render-outside]::before,[data-doan-render-outside]::after{visibility:hidden !important}html,body{background:transparent !important}");
+  sheet.replaceSync("${outside}::before,${outside}::after,${outside}::marker{visibility:hidden !important;transition:none !important}");
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   if (visible) target.style.setProperty("visibility", "visible", "important");
   ${TWO_FRAMES}
-  const r = target.getBoundingClientRect(), style = getComputedStyle(target);
+  const r = target.getBoundingClientRect(), style = getComputedStyle(target), shadow = style.boxShadow;
+  if (typeof shadow !== "string" || shadow.length > ${MAX_SHADOW_LENGTH}) return null;
   const outline = style.outlineStyle === "none" ? 0 : +parseFloat(style.outlineWidth) || 0;
-  return +r.x + " " + +r.y + " " + +r.width + " " + +r.height + " " + outline + " " + (+parseFloat(style.outlineOffset) || 0) + "\\n" + style.boxShadow;
+  let transformed = false;
+  for (let el = target; el !== null && !transformed; el = el.parentElement) {
+    const own = getComputedStyle(el);
+    transformed = own.transform !== "none" || own.scale !== "none" || own.rotate !== "none" || own.translate !== "none";
+  }
+  let scale = 1;
+  if (transformed) {
+    const width = target.offsetWidth, height = target.offsetHeight;
+    scale = typeof width === "number" && typeof height === "number" && width > 0 && height > 0 ? Math.max(+r.width / width, +r.height / height) : 1;
+    // A transformed target is padded on every side, even when its box keeps its size (a quarter turn).
+    if (!(scale > 0) || !Number.isFinite(scale) || scale === 1) scale = 1.000001;
+  }
+  return +r.x + " " + +r.y + " " + +r.width + " " + +r.height + " " + outline + " " + (+parseFloat(style.outlineOffset) || 0) + " " + scale + "\\n" + shadow;
 } catch { return null; } })()`;
 }
 
 // Host scripts: the stitched image lives in the host document, never in the canvas, which could change it.
-const sizeScript = (height: number) => `(async () => { document.querySelector("iframe").style.height = "${height}px"; ${TWO_FRAMES} return true; })()`;
+// The iframe takes the canvas root's color-scheme: when the two differ, Chromium paints an opaque backdrop behind the
+// iframe. A matching scheme also gives the canvas that scheme as its preferred one.
+const sizeScript = (height: number, colorScheme: string) => `(async () => { const frame = document.querySelector("iframe");
+  frame.style.height = "${height}px";${colorScheme === "normal" ? "" : ` frame.style.colorScheme = ${JSON.stringify(colorScheme)};`} ${TWO_FRAMES} return true; })()`;
 const imageScript = (width: number, height: number) => `globalThis.doanImage = new OffscreenCanvas(${width}, ${height}); true`;
-// Moves the band's top to the host viewport's top: an out-of-process iframe paints only near the host viewport.
-const shiftScript = (shift: number) => `document.querySelector("iframe").style.marginTop = "${-shift}px"; true`;
+// Moves the band's top left corner to the host viewport's: an out-of-process iframe paints only near the host viewport.
+const shiftScript = (left: number, top: number) => `{ const frame = document.querySelector("iframe"); frame.style.marginLeft = "${-left}px"; frame.style.marginTop = "${-top}px"; } true`;
 const HOST_WAIT = `(async () => { ${TWO_FRAMES} return true; })()`;
-const drawScript = (png: string, y: number) => `(async () => {
+const drawScript = (png: string, x: number, y: number) => `(async () => {
   const bytes = Uint8Array.from(atob(${JSON.stringify(png)}), (c) => c.charCodeAt(0));
   const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
-  globalThis.doanImage.getContext("2d").drawImage(bitmap, 0, ${y});
+  globalThis.doanImage.getContext("2d").drawImage(bitmap, ${x}, ${y});
   bitmap.close();
   return true;
 })()`;
@@ -122,9 +153,10 @@ const ENCODE = `(async () => {
   return btoa(text);
 })()`;
 
-// `RIFF`, the RIFF size covering the rest of the file, `WEBP`.
+const RIFF = Buffer.from("RIFF", "latin1"), WEBP = Buffer.from("WEBP", "latin1");
+// `RIFF`, the RIFF size covering the rest of the file, `WEBP`, compared as bytes.
 export function isWebp(bytes: Buffer): boolean {
-  return bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP" && bytes.readUInt32LE(4) + 8 === bytes.length;
+  return bytes.length >= 12 && bytes.subarray(0, 4).equals(RIFF) && bytes.subarray(8, 12).equals(WEBP) && bytes.readUInt32LE(4) + 8 === bytes.length;
 }
 
 const NO_ANSWER = Symbol("no answer");
@@ -160,7 +192,7 @@ async function job(window: BrowserWindow, url: string, width: number, target: Re
   contents.debugger.attach("1.3");
   const cdp = (method: string, params: object): Promise<unknown> => contents.debugger.sendCommand(method, params);
   const metrics = (viewportWidth: number, height: number) => cdp("Emulation.setDeviceMetricsOverride", { width: viewportWidth, height, deviceScaleFactor: RENDER_SCALE, mobile: false });
-  await metrics(width, FIRST_VIEWPORT_HEIGHT);
+  await metrics(FIRST_VIEWPORT, FIRST_VIEWPORT);
   await cdp("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
   if (!live()) return failed();
   let outerFrameId: number | undefined;
@@ -177,12 +209,13 @@ async function job(window: BrowserWindow, url: string, width: number, target: Re
   contents.on("did-frame-navigate", (_event, _url, code, _status, main, process, routing) => { if (code >= 400) fail(main, process, routing); });
   const going = () => live() && !frameFailed;
 
-  await contents.executeJavaScript(frameScript(url, width, FIRST_VIEWPORT_HEIGHT));
+  await contents.executeJavaScript(frameScript(url, width, FIRST_VIEWPORT));
   const outer = outerFrame(contents, outerFrameId);
   if (!going() || outer === undefined) return failed();
-  const height = parseDocumentHeight(await answer(outer, READ_HEIGHT, answerLimitMs));
-  if (!going() || height === null) return failed();
-  await contents.executeJavaScript(sizeScript(height));
+  const document = parseDocument(await answer(outer, READ_DOCUMENT, answerLimitMs));
+  if (!going() || document === null) return failed();
+  const { height } = document;
+  await contents.executeJavaScript(sizeScript(height, document.colorScheme));
   const reply = await answer(outer, prepareScript(target), answerLimitMs);
   if (!going()) return failed();
   if (reply === "none") return failed("target_not_found");
@@ -192,16 +225,16 @@ async function job(window: BrowserWindow, url: string, width: number, target: Re
   if (area.kind !== "area") return failed(area.kind);
 
   await contents.executeJavaScript(imageScript(area.width, area.height));
-  const viewportWidth = Math.max(width, Math.ceil(area.clip.x + area.clip.width));
   for (const band of area.bands) {
-    await contents.executeJavaScript(shiftScript(band.shift));
-    await metrics(viewportWidth, band.viewportHeight);
+    await contents.executeJavaScript(shiftScript(area.shiftX, band.shift));
+    await metrics(area.viewportWidth, band.viewportHeight);
     await contents.executeJavaScript(HOST_WAIT);
-    if (await answer(outer, WAIT_FRAMES, answerLimitMs) === NO_ANSWER || !going()) return failed();
-    const shot: unknown = await cdp("Page.captureScreenshot", { format: "png", clip: { x: area.clip.x, y: band.clipY, width: area.clip.width, height: band.height, scale: 1 }, fromSurface: true });
+    // Exactly the script's own answer: a null from its catch is no proof the band was painted.
+    if (await answer(outer, WAIT_FRAMES, answerLimitMs) !== "painted" || !going()) return failed();
+    const shot: unknown = await cdp("Page.captureScreenshot", { format: "png", clip: { x: area.clipX, y: band.clipY, width: area.clip.width, height: band.height, scale: 1 }, fromSurface: true });
     const png: unknown = typeof shot === "object" && shot !== null ? Reflect.get(shot, "data") : undefined;
     if (!going() || typeof png !== "string") return failed();
-    await contents.executeJavaScript(drawScript(png, band.drawY));
+    await contents.executeJavaScript(drawScript(png, area.drawX, band.drawY));
     if (!going()) return failed();
   }
   const encoded: unknown = await contents.executeJavaScript(ENCODE);
