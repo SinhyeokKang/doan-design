@@ -31,7 +31,7 @@ import { addPageRequest } from "./addPageRequest";
 import { onboardingComplete, readCompletion, writeCompletion } from "./onboarding/completion";
 import { cloneEnv, locateGit } from "./onboarding/clone";
 import type { SeparatePreview } from "./onboarding/separatePlan";
-import { parseGitHubUrl } from "./onboarding/repository";
+import { parseGitHubUrl, repositoryKey } from "./onboarding/repository";
 import { previewSeparate, selectSeparate } from "./onboarding/separate";
 import { readGitRemotes } from "./onboarding/gitConfig";
 import { canonicalFolder, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
@@ -1228,7 +1228,7 @@ async function start(): Promise<void> {
   const developerDir = () => { if (process.env.DEVELOPER_DIR) return process.env.DEVELOPER_DIR; try { return readlinkSync("/var/db/xcode_select_link"); } catch { return null; } };
   // First run and the Add Projects page add projects with the same folder work and locks.
   const locks = projectLocks();
-  const setupSeparate: NonNullable<AdderProjects["selectSeparate"]> = plan => selectSeparate(plan, projectDeps, async (current, remote) => {
+  const setupSeparate: NonNullable<AdderProjects["selectSeparate"]> = (plan, requiredRemote) => selectSeparate(plan, projectDeps, async (current, remote) => {
     const createGit = current.changes.includes(".git/");
     const outcome = initOutcome(await runInit(cli, current.doanFolder, null, null, {
       source: { path: current.path, remote, existing: current.existingProject }, gitInit: createGit, ...(createGit ? { env: await gitEnv() } : {}),
@@ -1236,7 +1236,7 @@ async function start(): Promise<void> {
     if (outcome.kind !== "success") return { ok: false, code: "init_failed", detail: outcome.kind === "error" ? outcome.message : outcome.reason };
     rereadGroup(current.doanFolder);
     return { ok: true, root: current.doanFolder };
-  });
+  }, requiredRemote);
   const projectWork: AdderProjects = {
     folder: canonicalFolder, destination: path => cloneDestination(path, projectDeps),
     inspectPath: (real, repo, storage) => inspectPath(real, projectDeps, repo, storage), inspectUrl: (repo, storage) => inspectUrl(repo, projectDeps, storage),
@@ -1266,7 +1266,7 @@ async function start(): Promise<void> {
       const repo = typeof cloneUrl === "string" && parseGitHubUrl(cloneUrl);
       if (!repo) return null;
       const destination = await cloneDestination(value.path, projectDeps);
-      return destination.state === "absent" ? previewSeparate(destination.path, folder, remote, projectDeps, (repo.owner + "/" + repo.repository).toLowerCase()) : null;
+      return destination.state === "absent" ? previewSeparate(destination.path, folder, remote, projectDeps, repositoryKey(repo)) : null;
     }
     const path = await canonicalFolder(value.path);
     return path ? previewSeparate(path, folder, remote, projectDeps) : null;

@@ -46,3 +46,13 @@ test("an inspection cannot create after the destination or selected remote chang
   expect(initialize).not.toHaveBeenCalled();
   expect(existsSync(plan!.doanFolder)).toBe(false);
 });
+
+test("a local folder chosen from a URL must still contain that repository at setup", async () => {
+  const { plan } = await previewSeparate(source, undefined, "me/store", deps);
+  writeFileSync(join(source, ".git/config"), '[remote "origin"]\nurl=https://github.com/me/store');
+  const initialize = vi.fn();
+  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, keepLocal: vi.fn() };
+  expect(await selectSeparate(plan!, full, initialize, "team/design")).toMatchObject({ ok: false, code: "remote_mismatch" });
+  expect(initialize).not.toHaveBeenCalled();
+  expect(existsSync(plan!.doanFolder)).toBe(false);
+});

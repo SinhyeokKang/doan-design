@@ -8,7 +8,7 @@ import type {
 import { EXCLUDE_LABEL } from "../storage";
 import { refuse, TERMINAL, type Finished, type Tracked, type WriteRequest } from "./operations";
 import type { Candidate, CloneTarget, ProjectOutcome } from "./projects";
-import { parseGitHubUrl, type GitHubUrl } from "./repository";
+import { parseGitHubUrl, repositoryKey, type GitHubUrl } from "./repository";
 
 // First run's session and the Add Projects page each own one; the page's has no session record, completion, socket or
 // CLI.
@@ -24,7 +24,7 @@ export interface AdderProjects {
   // storage: the mode setup is planned for; a folder whose project already keeps its files out of Git plans that.
   inspectPath(real: string, repo: GitHubUrl | null, storage: OnboardingStorage): Promise<{ ok: true; candidates: Candidate[] } | { ok: false; code: OnboardingOperationErrorCode }>;
   previewSeparate?(path: string, folder: string, selected?: string, cloneRemote?: string): Promise<SeparatePreview>;
-  selectSeparate?(plan: SeparatePlan): Promise<ProjectOutcome>;
+  selectSeparate?(plan: SeparatePlan, requiredRemote?: string): Promise<ProjectOutcome>;
   inspectUrl(repo: GitHubUrl, storage: OnboardingStorage): Promise<Candidate[]>;
   // storage "local": set up with `init --storage local`; null runs plain init. gitInit: the plan showed .git/.
   select(path: string, initialize: boolean, repo: GitHubUrl | null, storage: "local" | null, gitInit: boolean): Promise<ProjectOutcome>;
@@ -154,7 +154,7 @@ export class ProjectAdder {
       if (request.doanFolder !== undefined) {
         const path = "path" in source ? source.path : source.target;
         if (!path || !projects.previewSeparate || storage !== "repo") return { state: "failed", code: "project_unavailable" };
-        const urlRemote = source.repo && (source.repo.owner + "/" + source.repo.repository).toLowerCase();
+        const urlRemote = source.repo && repositoryKey(source.repo);
         const preview = await projects.previewSeparate(path, request.doanFolder, request.sourceRemote, "path" in source ? undefined : urlRemote ?? undefined);
         const plan = preview.plan;
         if (!plan) return { state: "failed", code: "project_unavailable", ...(preview.error ? { detail: preview.error } : {}) };
@@ -198,7 +198,7 @@ export class ProjectAdder {
       if (this.locks.targets.has(plan.doanFolder)) return refuse("busy");
       this.locks.targets.add(plan.doanFolder);
       return this.launch("project_select", request.requestId, async () => {
-        try { return this.selected(await select(plan)); }
+        try { return this.selected(await select(plan, current.repo ? repositoryKey(current.repo) : undefined)); }
         finally { this.locks.targets.delete(plan.doanFolder); }
       });
     }

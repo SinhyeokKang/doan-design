@@ -6,6 +6,10 @@ export interface GitHubRepository { owner: string; repository: string }
 // credentials apply.
 export interface GitHubUrl extends GitHubRepository { transport: "https" | "ssh"; url: string }
 
+export function repositoryKey(repo: GitHubRepository): string {
+  return (repo.owner + "/" + repo.repository).toLowerCase();
+}
+
 // GitHub account names: alphanumerics and inner hyphens, at most 39. Repository names: [A-Za-z0-9._-], at most 100.
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
@@ -88,7 +92,7 @@ export function sourceRepositories(remotes: readonly { name: string; url: string
   for (const { name, url } of remotes) {
     const repo = remoteRepository(url);
     if (!repo) continue;
-    const remote = `${repo.owner}/${repo.repository}`.toLowerCase();
+    const remote = repositoryKey(repo);
     const group = groups.get(remote) ?? { remote, names: [] };
     if (!group.names.includes(name)) group.names.push(name);
     groups.set(remote, group);
