@@ -18,6 +18,9 @@
 
 - 사용자 결정 D13: 기존 local 프로젝트의 소스 연결과 반복 init은 local 모드를 유지한다. 새 Separate folder 설정은 repo 모드다.
 
+- D15는 B가 공유 스키마·앱 계약을 맡고 Go CLI 옵션과 테스트는 별도 워커가 맡는다.
+- antigravity-usage 병합 SHA를 lead가 전달하면 깨끗한 통합 시점에 최신 origin/develop을 병합한다. 전체 gate와 Electron probe는 lead와 일정을 맞추고 최종 통합 HEAD에서 검증한다.
+
 ## 배치
 
 추가 요청: 앱 폴더에 GitHub 저장소가 여럿일 때의 동작은 design D11로 정했다(notice 대신 Doan 폴더 카드의 'Source repository' 줄). 프레임 04·05는 Claude 세션이 다시 그렸고(RD·RM 결과를 대체) 사용자가 확정했다(tasks 1a). design '열린 질문' 3(URL 경로)은 C 전에 묻는다. Project Settings 최초 연결 메뉴와 Escape 취소는 D14로 확정했고, 프레임 02에 그 타일을 추가해 사용자가 확정했다(tasks 1b). CLI 최초 연결은 사용자 결정 D12에 따라 A에서 구현한다.
