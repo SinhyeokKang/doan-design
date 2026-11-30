@@ -55,3 +55,15 @@ export function readStateToast(problem: ReadStateProblem): { message: string; bu
     case "unsupported": return { message: "Read state is from a newer Doan version and won’t be saved this session. Update Doan to keep it.", busy: "Reading the read state." };
   }
 }
+
+const RANK: Record<SidebarSlot["kind"], number> = { permission: 4, working: 3, scheduled: 2, unseen: 1, canvas: 0 };
+// Among equally ranked slots, keep the first in display order.
+export function projectSlot(slots: ReadonlyMap<string, SidebarSlot>, roots: readonly string[], covered: readonly string[]): SidebarSlot | undefined {
+  let best: SidebarSlot | undefined;
+  for (const [key, slot] of slots) {
+    const root = key.split("\n")[0]!;
+    if (!roots.includes(root) || covered.includes(key)) continue;
+    if (!best || RANK[slot.kind] > RANK[best.kind]) best = slot;
+  }
+  return best;
+}

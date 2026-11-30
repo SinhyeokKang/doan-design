@@ -1,3 +1,4 @@
+import type { SidebarSlot } from "./canvasNotice";
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from "react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { ChevronDown, Minus, MessageSquare, PanelsTopLeft, Plus, RotateCw, SlidersHorizontal } from "lucide-react";
@@ -20,6 +21,7 @@ import { headerShowButtons } from "./headerShowButtons";
 import { INSPECTOR_PANEL_ID } from "./InspectorPanel";
 
 export interface CanvasHeaderNavigation {
+  slots?: ReadonlyMap<string, SidebarSlot>;
   card: HomeCard; root: string; homeDirectory: string | null;
   worktree(root: string, canvasPath: string): void;
 }
@@ -33,7 +35,7 @@ export function CanvasHeader({ navigation, state, view, canvasKey = null, comman
 }) {
   const reasonId = useId();
   const shown = useSyncExternalStore(view.subscribe, view.get, view.get);
-  const crumbs = navigation ? canvasCrumbs(navigation.card, navigation.root, !state.unlisted && state.open?.folder === navigation.root ? state.open.row : null, navigation.homeDirectory) : [];
+  const crumbs = navigation ? canvasCrumbs(navigation.card, navigation.root, !state.unlisted && state.open?.folder === navigation.root ? state.open.row : null, navigation.homeDirectory, navigation.slots) : [];
   const canvas = crumbs.find(crumb => crumb.kind === "canvas");
   const board = { layout: state.layout, currentFrame: shown.currentFrame, status: state.status, unlisted: !canvas };
   // Without a panel prop that panel has no button here (open, as far as the header knows).

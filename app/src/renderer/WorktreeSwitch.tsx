@@ -1,3 +1,4 @@
+import { SlotMark } from "./SlotMark";
 import { useId, useLayoutEffect, useRef, useState, type SyntheticEvent } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Check, FolderOpen, GitBranch, Settings } from "lucide-react";
@@ -57,11 +58,13 @@ export function WorktreeSwitch({ model, reason, tabIndex, sidebar = false, onWor
       aria-labelledby={heading} align="start" sideOffset={4} collisionPadding={8} onClick={stopTreeEvent} onKeyDown={stopTreeEvent}
       onCloseAutoFocus={event => { if (handOff.current) { event.preventDefault(); handOff.current = false; } else onCloseAutoFocus(event); }}>
       <DropdownMenu.Label id={heading} className="doan-menu-head">Worktrees</DropdownMenu.Label>
-      {model.rows.map((row, index) => {
+      {model.rows.map(row => {
         const marked = repair ? row.root === repair.root : row.current;
         const rowReason = row.state.kind === "disabled" ? row.state.reason : null;
-        const reasonId = rowReason ? `${description}-row-${index}` : undefined;
-        return <DropdownMenu.Item aria-label={rowReason ? `${row.label} ${row.path}` : undefined} aria-describedby={reasonId}
+        const Icon = marked ? Check : GitBranch;
+        const status = rowReason ?? row.chip;
+        const rowDescription = status && row.slot ? status + (status.endsWith("…") ? " " : ". ") + row.slot.label : status ?? row.slot?.label;
+        return <DropdownMenu.Item aria-label={rowReason ? `${row.label} ${row.path}` : undefined} aria-description={rowDescription}
           key={row.root} className="doan-menu-item shell-worktree" aria-current={marked ? "true" : undefined}
           aria-disabled={row.state.kind === "disabled" || undefined} onSelect={event => {
             if (row.state.kind === "disabled") {
@@ -76,10 +79,10 @@ export function WorktreeSwitch({ model, reason, tabIndex, sidebar = false, onWor
             handOff.current = handOffFocus;
             onWorktree(row.root);
           }}>
-          <GitBranch aria-hidden="true" /><span><span>{row.label}</span><small>{row.path}</small>
-            {rowReason && !row.chip && <span id={reasonId} className="shell-menu-reason">{rowReason}</span>}</span>
-          {row.chip && <span id={reasonId} className={chipClass(row.chip)}>{row.chip}</span>}
-          {marked && <Check aria-hidden="true" />}
+          <Icon aria-hidden="true" /><span><span>{row.label}</span><small>{row.path}</small>
+            {rowReason && !row.chip && <span className="shell-menu-reason">{rowReason}</span>}</span>
+          {row.chip && <span className={chipClass(row.chip)}>{row.chip}</span>}
+          <SlotMark slot={row.slot} described />
         </DropdownMenu.Item>;
       })}
       {recovery && repair?.state.kind === "repair" && <>
