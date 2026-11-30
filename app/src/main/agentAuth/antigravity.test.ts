@@ -13,18 +13,20 @@ describe("agy's open shim", () => {
     writeFileSync(path, AGY_OPEN.script, { mode: 0o700 });
     return { links, run: (...args: string[]) => spawnSync(path, args, { env: { PATH: "/usr/bin:/bin", [AUTH_LINK_FILE]: links }, encoding: "utf8" }), done: () => rmSync(dir, { recursive: true, force: true }) };
   }
-  it("records a Google OAuth request instead of opening it", () => {
+  // Any Google OAuth link: main judges it, so a changed link shape is still never opened from a run or a check.
+  it("records every Google OAuth link instead of opening it", () => {
     const s = shim();
+    const odd = [LINK.replace("%2F%2F", "%2f%2f"), LINK.replace("%2Fauth%2Fcallback", "%2Fother"), "https://accounts.google.com/o/oauth2/v2/auth?client_id=c"];
     try {
-      expect(s.run(LINK).status).toBe(0);
-      expect(readFileSync(s.links, "utf8")).toBe(`${LINK}\n`);
+      for (const link of [LINK, ...odd]) expect(s.run(link).status).toBe(0);
+      expect(readFileSync(s.links, "utf8")).toBe([LINK, ...odd].map(link => `${link}\n`).join(""));
     } finally { s.done(); }
   });
   // A missing file makes /usr/bin/open fail without opening anything: the call went through unchanged.
   it("hands every other argument to the system open unchanged", () => {
     const s = shim();
     try {
-      for (const args of [["/nonexistent/doan-agy-open-check"], ["-R", "/nonexistent/doan-agy-open-check"]]) {
+      for (const args of [["/nonexistent/doan-agy-open-check"], ["-R", "/nonexistent/doan-agy-open-check"], ["/nonexistent/https://accounts.google.com/o/oauth2/auth"]]) {
         const run = s.run(...args);
         expect(run.status).not.toBe(0);
         expect(run.stderr).toContain("does not exist");

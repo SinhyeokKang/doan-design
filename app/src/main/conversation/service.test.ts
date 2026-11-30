@@ -2384,10 +2384,18 @@ describe("agent questions", () => {
     it("refuses a deletion as busy when the history cannot be read to tell whether a question waits", async () => {
       const { h, id } = await ended();
       await h.service.answerQuestion(id, "q1", { outcome: "skipped" });
-      const read = vi.spyOn(h.store, "read").mockImplementationOnce(() => { throw new Error("EIO"); });
+      const read = vi.spyOn(h.store, "read").mockImplementationOnce(() => { throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" }); });
       expect(() => h.service.delete(id)).toThrow("busy");
       read.mockRestore();
       expect(h.store.list().map(m => m.conversationId)).toContain(id);
+    });
+    // A history that does not parse stays so: no question can be answered there, and Delete is the way out of it.
+    it("deletes a conversation whose history does not parse, even with a question in it", async () => {
+      const { h, id } = await ended();
+      appendFileSync(join(h.dir, "conversations", `${id}.jsonl`), "{\"truncated\n");
+      expect(() => h.store.read(id)).toThrow();
+      h.service.delete(id);
+      expect(h.store.list().map(m => m.conversationId)).not.toContain(id);
     });
     it("refuses an answer once the person sent another message", async () => {
       const { h, id } = await ended();

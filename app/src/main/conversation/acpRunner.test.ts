@@ -567,6 +567,14 @@ it("ends an agy run as not_logged_in as soon as agy hands its sign-in to open, a
   expect(Date.now() - started).toBeLessThan(10_000);
   expect(signInLost).toHaveBeenCalledOnce();
 });
+// The shim records only Google OAuth links; main does not judge them again, so a changed shape still ends the run at once.
+it("ends an agy run for any link the shim recorded, whatever its shape", async () => {
+  const signInLost = vi.fn(), started = Date.now();
+  const odd = "https://accounts.google.com/o/oauth2/v2/auth?client_id=c&redirect_uri=http%3a%2f%2flocalhost%3a80%2fother";
+  await expect(openAcp(agy({ signInLost }, { FAKE_ACP: "hang-auth", FAKE_ACP_LINK: odd }), () => {}, () => {}, () => {})).rejects.toThrow(/^not_logged_in$/);
+  expect(Date.now() - started).toBeLessThan(10_000);
+  expect(signInLost).toHaveBeenCalledOnce();
+});
 it("ignores any other URL agy opens", async () => {
   const signInLost = vi.fn(), events: EventPayload[] = [];
   const runner = await openAcp(agy({ signInLost }, { FAKE_ACP: "stop:end_turn", FAKE_ACP_LINK: "https://example.com/docs" }), e => events.push(e), () => {}, () => {});
