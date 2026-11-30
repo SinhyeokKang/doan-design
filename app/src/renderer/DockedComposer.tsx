@@ -338,7 +338,9 @@ export function DockedComposer(props: DockedComposerProps) {
   // The provider's own reason (Update, Sign in again) says why the send failed; the refusal's notice goes for good, so
   // it does not return once the provider is fixed.
   const agentReason = checked.reason?.action !== undefined;
-  useEffect(() => { if (agentReason && refusal?.kind === "notice") clearRefusal(key); }, [agentReason, refusal, key]);
+  useEffect(() => {
+    if (agentReason && refusal?.kind === "notice") setRefusals(previous => { const next = new Map(previous); next.delete(key); return next; });
+  }, [agentReason, refusal, key]);
   const previousRows = useRef<{ query: string | null; rows: PresetRow[] }>({ query: null, rows: [] });
   const rowKeys = slashRows.map(row => row.key).join("\n");
   useEffect(() => {
