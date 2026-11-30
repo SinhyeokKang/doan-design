@@ -260,6 +260,26 @@ test("an accepted send clears the notice an earlier refusal left", async () => {
   expect(render().some(item => item.children === "Claude Code reached a usage limit. Send again after it resets.")).toBe(false);
 });
 
+// The provider's own state (Update) already says why the send failed; the refusal's notice beside it would repeat or
+// contradict it, and it must not come back once the provider is fixed.
+test("a refusal's notice goes once the provider's own reason shows, and stays gone after the fix", async () => {
+  const onSend = vi.fn(async (): Promise<DockedOutcome> => ({ error: "session_unavailable" }));
+  const { render, props } = setup({ onSend }, [["conversation:a", draft("Fix")]]);
+  (button(render(), "Send").onClick as () => void)();
+  await flush();
+  const notice = "This conversation’s session isn’t available, so it can’t continue here.";
+  const generic = "Couldn’t send your message. Try again.";
+  expect(render().some(item => item.children === notice)).toBe(true);
+  const state: AuthState = { provider: "claude", generation: 1, verified: true, expired: false, connection: { provider: "claude", connectionId: "c", profile: "claude", account: { id: "a", workspace: "org", email: "ada@example.com" } }, attempt: null, error: null, phase: "connected" };
+  props.auth = { revision: 2, providers: [authStatus(state, { cli: "found", version: "unsupported", tools: "ready" }, 1)] };
+  const blocked = render();
+  expect(blocked.some(item => item.children === "Claude Code needs an update.")).toBe(true);
+  expect(blocked.some(item => item.children === notice || item.children === generic)).toBe(false);
+  for (const effect of hooks.effects) effect();
+  props.auth = AUTH;
+  expect(render().some(item => item.children === notice || item.children === generic)).toBe(false);
+});
+
 const BLOCKED = "This canvas isn’t listed in doan-design, so its conversation can’t continue.";
 const refuseBlocked = () => ({ kind: "blocked" as const, text: BLOCKED });
 test("a refusal belongs to the draft it was sent from: another conversation does not show it", async () => {
