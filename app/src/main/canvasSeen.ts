@@ -163,6 +163,8 @@ export interface SeenRow {
   mtimeMs?: number | undefined;
   // null when the HTML could not be read whole.
   fingerprint: string | null;
+  // The hash of the raw bytes an older Doan recorded instead (seenFingerprint.ts), only to convert its records.
+  raw?: string | null | undefined;
 }
 // A root's `.doan/seen/` as read once for its migration (seenRecords.ts).
 export interface SeenReads { dir: "ok" | "absent" | "refused"; marker: MarkerRead; records: ReadonlyMap<string, RecordRead> }
@@ -184,7 +186,7 @@ function judgeV2(memory: RootMemory, reads: SeenReads, rows: readonly SeenRow[],
   // A device that knew the project and finds no marker lost the records (a deleted folder, a checkout without them).
   const unreadable = reads.dir === "refused" || (reads.marker.kind !== "absent" && reads.marker.kind !== "present") ||
     (baseline === undefined && reads.marker.kind === "absent");
-  const against = (row: SeenRow, base: string): Verdict | undefined => row.fingerprint === null ? last(row) : row.fingerprint === base ? "seen" : "changed";
+  const against = (row: SeenRow, base: string): Verdict | undefined => row.fingerprint === null ? last(row) : row.fingerprint === base || row.raw === base ? "seen" : "changed";
   for (const row of rows) {
     if (row.id === undefined || !ids.has(row.id) || unreadable) { verdicts.set(row.path, last(row)); continue; }
     const record = reads.records.get(row.id) ?? { kind: "absent" };
@@ -293,6 +295,19 @@ export function absorbFirst(record: RootRecord, rows: readonly SeenRow[]): RootR
     added[row.id] = { html: row.fingerprint };
   }
   return Object.keys(added).length === 0 ? record : { ...record, canvases: { ...record.canvases, ...added } };
+}
+
+// A record an older Doan wrote as the raw hash of the HTML as it is now takes its fingerprint, so the conversion lights
+// nothing. Stateless: either form can be read at any time. The same record when nothing converts.
+export function convertRaw(record: RootRecord, rows: readonly SeenRow[]): RootRecord {
+  const ids = uniqueIds(rows);
+  const converted: Record<string, CanvasRecord> = {};
+  for (const row of rows) {
+    if (row.id === undefined || !ids.has(row.id) || row.fingerprint === null || row.raw === undefined || row.raw === null) continue;
+    const kept = recordOf(record, row.id);
+    if (kept && "html" in kept && kept.html !== row.fingerprint && kept.html === row.raw) converted[row.id] = { html: row.fingerprint };
+  }
+  return Object.keys(converted).length === 0 ? record : { ...record, canvases: { ...record.canvases, ...converted } };
 }
 
 // The verdict of every listed canvas of one root from its local record. A missing or duplicated ID, or content that
