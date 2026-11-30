@@ -1522,7 +1522,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-canvas-panel > .doan-canvas-head { overflow: clip; border-top-left-radius: inherit; border-top-right-radius: inherit; }
 /* clip, not hidden: a hidden box still scrolls to reveal a focused descendant, which moved the floating tools. */
 .doan-canvas-panel > .area { flex: 1; min-height: 0; overflow: clip; border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-.doan-canvas-panel > .area:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+/* Keep the programmatic focus target without falling back to Chromium's default outline. */
+.doan-canvas-panel > .area:focus-visible { outline: none; }
 .doan-canvas-head { flex: none; background: var(--surface-panel); container: doan-canvas-head / inline-size; }
 .doan-canvas-trail { display: flex; align-items: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; }
 /* Shrink order: the switch down to its label floor, then project, frame, and finally canvas name. */
