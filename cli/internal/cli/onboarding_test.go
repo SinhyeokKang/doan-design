@@ -234,6 +234,56 @@ func TestOnboardingArgumentsOnTheWire(t *testing.T) {
 	}
 }
 
+func TestOnboardingSeparateClonePlan(t *testing.T) {
+	const inspectReply = `{"v":2,"ok":true,"op":"project_inspect","result":{"operation":{"operationId":"op_1","requestId":"r_1","kind":"project_inspect","state":"succeeded","inspection":{"inspectionId":"i_1","candidates":[],"clone":{"destination":"/projects/source","doanFolder":"/projects/Source Design","changes":[".git/",".doan/config.json",".doan/canvases/",".gitattributes",".git/info/doan-source"]}}}}}`
+	cloneReply := fixtureReply(t, "project-clone-running")
+	app := startOnboardingApp(t, shortTempDir(t), func(req map[string]any) string {
+		if req["op"] == "project_inspect" {
+			return inspectReply
+		}
+		return cloneReply
+	})
+	t.Setenv("DOAN_RUNTIME", app.runtime)
+	inspect := []string{"onboarding", "project", "inspect", "--session", "s_1", "--url", "https://github.com/o/r", "--destination", "/projects/source", "--doan-folder", "/projects/Source Design", "--request", "r_1"}
+	clone := []string{"onboarding", "project", "clone", "--session", "s_1", "--inspection", "i_1", "--destination", "/projects/source", "--doan-folder", "/projects/Source Design", "--request", "req-1"}
+	for i, c := range []struct {
+		args  []string
+		reply string
+		want  map[string]any
+	}{
+		{inspect, inspectReply, map[string]any{"op": "project_inspect", "url": "https://github.com/o/r", "requestId": "r_1"}},
+		{clone, cloneReply, map[string]any{"op": "project_clone", "inspectionId": "i_1", "requestId": "req-1"}},
+	} {
+		code, env, out := runOnboarding(t, c.args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d: %s", c.args, code, out)
+		}
+		var reply map[string]any
+		if err := json.Unmarshal([]byte(c.reply), &reply); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(env["result"], reply["result"]) {
+			t.Errorf("result changed: %s", out)
+		}
+		c.want["v"], c.want["token"] = float64(2), testToken
+		c.want["sessionId"] = "s_1"
+		c.want["destination"], c.want["doanFolder"] = "/projects/source", "/projects/Source Design"
+		got := app.received()
+		if len(got) != i+1 || !reflect.DeepEqual(got[i], c.want) {
+			t.Fatalf("requests = %v, want request %d to be %v", got, i+1, c.want)
+		}
+	}
+	var out, errout bytes.Buffer
+	if code := Run(inspect, strings.NewReader(""), &out, &errout); code != 0 || errout.Len() != 0 {
+		t.Fatalf("text output: exit %d, stderr %s", code, &errout)
+	}
+	for _, want := range []string{`"destination": "/projects/source"`, `"doanFolder": "/projects/Source Design"`, `".git/"`, `".git/info/doan-source"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("text output misses %s: %s", want, &out)
+		}
+	}
+}
+
 func TestOnboardingUsageErrorsSendNothing(t *testing.T) {
 	app := startOnboardingApp(t, shortTempDir(t), func(map[string]any) string { return fixtureReply(t, "start-fresh") })
 	t.Setenv("DOAN_RUNTIME", app.runtime)
@@ -268,6 +318,12 @@ func TestOnboardingUsageErrorsSendNothing(t *testing.T) {
 		{"onboarding", "project", "clone", "--session", "s_1", "--inspection", "i_1", "--request", "r_1"},
 		{"onboarding", "project", "clone", "--session", "s_1", "--inspection", "i_1", "--destination", "/b", "--initialize", "--request", "r_1"},
 		{"onboarding", "project", "clone", "--session", "s_1", "--inspection", "i_1", "--destination", "/b", "--token-css", "/t.css", "--request", "r_1"},
+		{"onboarding", "project", "inspect", "--session", "s_1", "--url", "https://github.com/o/r", "--doan-folder", "/design", "--request", "r_1"},
+		{"onboarding", "project", "inspect", "--session", "s_1", "--path", "/a", "--doan-folder", "/design", "--request", "r_1"},
+		{"onboarding", "project", "inspect", "--session", "s_1", "--url", "https://github.com/o/r", "--destination", "/b", "--doan-folder", "", "--request", "r_1"},
+		{"onboarding", "project", "select", "--session", "s_1", "--inspection", "i_1", "--path", "/a", "--doan-folder", "/design", "--request", "r_1"},
+		{"onboarding", "project", "clone", "--session", "s_1", "--inspection", "i_1", "--destination", "/b", "--doan-folder", "relative", "--request", "r_1"},
+		{"onboarding", "project", "clone", "--session", "s_1", "--inspection", "i_1", "--destination", "/b", "--doan-folder", "/design", "--storage", "local", "--request", "r_1"},
 		{"onboarding", "complete", "--session", "s_1"},
 		{"onboarding", "complete", "--session", "s_1", "--request", "r_1", "--path", "/a"},
 		{"ls", "--session", "s_1"},
@@ -827,9 +883,9 @@ func TestOnboardingHelpAndGuide(t *testing.T) {
 		"onboarding check --session <id> --provider <id> --request <id> [--spend-copilot-request]",
 		"onboarding sign-in --session <id> --provider <id> --request <id>",
 		"onboarding cancel --session <id> --operation <id> --request <id>",
-		"onboarding project inspect --session <id> (--path <absolute> [--url <github-url>] | --url <github-url> [--destination <absolute>]) --request <id> [--storage local|repo]",
+		"onboarding project inspect --session <id> (--path <absolute> [--url <github-url>] | --url <github-url> [--destination <absolute> [--doan-folder <absolute>]]) --request <id> [--storage local|repo]",
 		"onboarding project select --session <id> --inspection <id> --path <absolute> [--initialize] --request <id> [--storage local|repo]",
-		"onboarding project clone --session <id> --inspection <id> --destination <absolute> --request <id> [--storage local|repo]",
+		"onboarding project clone --session <id> --inspection <id> --destination <absolute> [--doan-folder <absolute>] --request <id> [--storage local|repo]",
 		"onboarding complete --session <id> --request <id>",
 	} {
 		if !strings.Contains(usage, "  "+line+"\n") {
