@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { OnboardingOperation, OnboardingResponse, OnboardingState } from "../formats/types";
 import type { SeparatePreview } from "../main/onboarding/separatePlan";
+import type { DoanApi } from "../preload";
 import { addPageApi, defaultProjectParent, isMainCheckout, projectFooter, projectNoticeCode, projectNoticeSlot, ProjectStepSession, type ProjectStepState } from "./projectStep";
 
 type Reply = OnboardingResponse | Promise<OnboardingResponse>;
@@ -24,7 +25,7 @@ function harness(projects: string[] = [], home: string | null = "/Users/ada", ma
     completeOnboarding: vi.fn(async (_r: unknown) => next("complete")),
     chooseOnboardingFolder: vi.fn(async (_p: "project" | "destination"): Promise<string | null> => null),
     previewSeparateFolder: vi.fn(async (_path: string, _folder?: string, _remote?: string, _url?: string): Promise<SeparatePreview | null> => null),
-    chooseDoanFolder: vi.fn(async (_kind: "new" | "existing", _path: string): Promise<{ kind: "new" | "existing"; path: string } | null> => null),
+    chooseDoanFolder: vi.fn<DoanApi["chooseDoanFolder"]>(async () => null),
     newOnboardingFolder: vi.fn(async (_parent: string, _token: string): Promise<NewFolder> => ({ kind: "cancelled" })),
     cancelOnboardingFolder: vi.fn(async (_token: string) => true),
   };
@@ -48,6 +49,98 @@ const separate = (remote: string | null, doanFolder: string, path = "/code/app")
   repositories, plan: { path, doanFolder, remote, newFolder: true, existingProject: false, changes: [".git/", ".git/info/doan-source"] },
 });
 
+async function separateSetup(preview: SeparatePreview) {
+  const h = harness();
+  h.api.chooseOnboardingFolder.mockResolvedValueOnce("/code/app");
+  h.api.previewSeparateFolder.mockResolvedValueOnce(preview);
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/code/app", [".doan/config.json"]]]) })));
+  await h.session.chooseFolder();
+  h.session.setStorage("separate");
+  return h;
+}
+
+test.each([
+  { label: "another single repository", sourceRemote: "team/app", repositories: [{ remote: "team/app", names: ["origin"] }] },
+  { label: "several repositories", sourceRemote: undefined, repositories },
+])("separate consent refreshes instead of writing after a single remote changes to $label", async ({ sourceRemote, repositories: nextRepositories }) => {
+  const folder = "/code/app-doan";
+  const original = separate("acme/app", folder);
+  const h = await separateSetup({ ...original, repositories: repositories.slice(0, 1) });
+  const fresh = separate(sourceRemote ?? null, folder);
+  h.api.previewSeparateFolder.mockResolvedValueOnce({ ...fresh, repositories: nextRepositories });
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "changed", candidates: [{
+    path: "/code/app", doanFolder: folder, changes: fresh.plan!.changes, ...(sourceRemote ? { sourceRemote } : {}),
+  }] } })));
+  await setUp(h);
+  expect(h.api.inspectOnboardingProject.mock.lastCall?.[0]).not.toHaveProperty("sourceRemote");
+  expect(h.api.selectOnboardingProject).not.toHaveBeenCalled();
+  expect(h.session.state.separate?.plan?.remote).toBe(sourceRemote ?? null);
+  expect(projectFooter("addPage", h.session.state, { busy: false, agentReady: true })?.primary?.disabled).toBe(!sourceRemote);
+  if (sourceRemote) {
+    h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "accepted", candidates: [{
+      path: "/code/app", doanFolder: folder, changes: fresh.plan!.changes, sourceRemote,
+    }] } })));
+    h.queue.select!.push(ok(op("project_select", { project: { root: folder } })));
+    await setUp(h);
+    expect(h.api.selectOnboardingProject).toHaveBeenCalledWith(expect.objectContaining({ inspectionId: "accepted", doanFolder: folder }));
+  }
+});
+
+test("a stale explicit source refreshes to the replacement repository and waits for new consent", async () => {
+  const folder = "/code/app-doan";
+  const h = await separateSetup(separate(null, folder));
+  h.api.previewSeparateFolder.mockResolvedValueOnce(separate("acme/app", folder));
+  await h.session.chooseSourceRepository("acme/app");
+  const remaining = [{ remote: "team/app", names: ["origin"] }];
+  h.api.previewSeparateFolder.mockResolvedValueOnce({ repositories: remaining, error: "The selected repository is no longer in this folder." });
+  const fresh = separate("team/app", folder);
+  h.api.previewSeparateFolder.mockResolvedValueOnce({ ...fresh, repositories: remaining });
+  h.queue.inspect!.push(refused("project_unavailable"));
+  await setUp(h);
+  expect(h.api.inspectOnboardingProject.mock.lastCall?.[0]).toHaveProperty("sourceRemote", "acme/app");
+  expect(h.api.selectOnboardingProject).not.toHaveBeenCalled();
+  expect(h.session.state.separate?.plan?.remote).toBe("team/app");
+  expect(projectFooter("addPage", h.session.state, { busy: false, agentReady: true })?.primary?.disabled).toBe(false);
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "accepted", candidates: [{
+    path: "/code/app", doanFolder: folder, changes: fresh.plan!.changes, sourceRemote: "team/app",
+  }] } })));
+  h.queue.select!.push(ok(op("project_select", { project: { root: folder } })));
+  await setUp(h);
+  expect(h.api.inspectOnboardingProject.mock.lastCall?.[0]).not.toHaveProperty("sourceRemote");
+  expect(h.api.selectOnboardingProject).toHaveBeenCalledOnce();
+});
+
+test("a name collision keeps the directory fact and can use the existing Doan folder without writing", async () => {
+  const folder = "/code/taken";
+  const h = await separateSetup(separate("acme/app", "/code/app-doan"));
+  h.api.chooseDoanFolder.mockResolvedValueOnce({ kind: "exists", path: folder, directory: true });
+  await h.session.chooseSeparateFolder("new");
+  expect(h.session.state.separate?.collision).toEqual({ path: folder, directory: true });
+  await setUp(h);
+  expect(h.api.selectOnboardingProject).not.toHaveBeenCalled();
+  const preview = separate("acme/app", folder);
+  h.api.previewSeparateFolder.mockResolvedValueOnce({ ...preview, plan: { ...preview.plan!, newFolder: false } });
+  await h.session.useExistingSeparateFolder();
+  expect(h.api.chooseDoanFolder).toHaveBeenCalledTimes(1);
+  expect(h.api.previewSeparateFolder).toHaveBeenLastCalledWith("/code/app", folder, undefined, undefined);
+  expect(h.session.state.separate?.collision).toBeUndefined();
+  expect(h.api.selectOnboardingProject).not.toHaveBeenCalled();
+});
+
+test("a file name collision can retry naming from the same path and cannot use it as a folder", async () => {
+  const h = await separateSetup(separate("acme/app", "/code/app-doan"));
+  h.api.chooseDoanFolder.mockResolvedValueOnce({ kind: "exists", path: "/code/taken", directory: false });
+  await h.session.chooseSeparateFolder("new");
+  await h.session.useExistingSeparateFolder();
+  expect(h.api.previewSeparateFolder).toHaveBeenCalledTimes(1);
+  h.api.chooseDoanFolder.mockResolvedValueOnce({ kind: "new", path: "/code/renamed" });
+  h.api.previewSeparateFolder.mockResolvedValueOnce(separate("acme/app", "/code/renamed"));
+  await h.session.chooseSeparateFolder("new");
+  expect(h.api.chooseDoanFolder).toHaveBeenLastCalledWith("new", "/code/taken");
+  expect(h.session.state.separate?.plan?.doanFolder).toBe("/code/renamed");
+  expect(h.api.selectOnboardingProject).not.toHaveBeenCalled();
+});
+
 test("Separate folder waits for an explicit source when local remotes disagree and submits the shown Doan folder", async () => {
   const h = harness();
   h.api.chooseOnboardingFolder.mockResolvedValueOnce("/code/app");
@@ -60,7 +153,7 @@ test("Separate folder waits for an explicit source when local remotes disagree a
   h.api.previewSeparateFolder.mockResolvedValueOnce(separate("upstream/shop", "/code/shop-doan"));
   await h.session.chooseSourceRepository("upstream/shop");
   expect(h.api.previewSeparateFolder).toHaveBeenLastCalledWith("/code/app", undefined, "upstream/shop", undefined);
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "separate", candidates: [{ path: "/code/app", doanFolder: "/code/shop-doan", changes: [".git/", ".git/info/doan-source"] }] } })));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "separate", candidates: [{ path: "/code/app", doanFolder: "/code/shop-doan", sourceRemote: "upstream/shop", changes: [".git/", ".git/info/doan-source"] }] } })));
   h.queue.select!.push(ok(op("project_select", { project: { root: "/code/shop-doan" } })));
   await setUp(h);
   expect(h.api.inspectOnboardingProject).toHaveBeenLastCalledWith(expect.objectContaining({ path: "/code/app", doanFolder: "/code/shop-doan", sourceRemote: "upstream/shop", storage: "repo" }));

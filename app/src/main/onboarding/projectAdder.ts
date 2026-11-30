@@ -163,7 +163,7 @@ export class ProjectAdder {
         if (!plan) return { state: "failed", code: "project_unavailable", ...(preview.error ? { detail: preview.error } : {}) };
         const inspection: OnboardingInspection = { inspectionId: this.options.newId(), candidates: [] };
         const details = { changes: plan.changes, doanFolder: plan.doanFolder };
-        if ("path" in source) inspection.candidates.push({ path, ...details, ...(request.sourceRemote && plan.remote ? { sourceRemote: plan.remote } : {}) });
+        if ("path" in source) inspection.candidates.push({ path, ...details, ...(plan.remote ? { sourceRemote: plan.remote } : {}) });
         else if (source.destination) inspection.clone = { destination: source.destination, ...details };
         if (generation === this.inspected) this.inspection = { generation, inspection, repo: source.repo, separate: plan, ...("target" in source && source.target ? { target: source.target } : {}) };
         return { state: "succeeded", inspection };

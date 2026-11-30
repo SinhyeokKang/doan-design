@@ -100,7 +100,7 @@ export interface ProjectStepState {
   listChoice: string | null;
   // Absent: Include in Git. It outlives a refused or failed setup and a cancelled or failed clone, so the choice stays.
   storage?: SetupStorage;
-  separate?: (SeparatePreview & { folder?: string; newFolder?: boolean }) | undefined;
+  separate?: (SeparatePreview & { folder?: string; newFolder?: boolean; collision?: { path: string; directory: boolean } }) | undefined;
 }
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
@@ -248,28 +248,47 @@ export class ProjectStepSession {
     const repo = p.kind === "setup" && p.url ? parseGitHubUrl(p.url) : null;
     const remote = repo ? repositoryKey(repo) : this.sourceRemote;
     const path = p.kind === "setup" ? p.path : p.destination;
-    const preview = await Promise.resolve().then(() => this.deps.api.previewSeparateFolder(path, this.separateFolder?.path, remote, p.kind === "setup" ? undefined : p.url)).catch(() => null);
+    const read = (selected: string | undefined) => Promise.resolve().then(() => this.deps.api.previewSeparateFolder(path, this.separateFolder?.path, selected, p.kind === "setup" ? undefined : p.url)).catch(() => null);
+    let preview = await read(remote);
+    if (!this.current(at)) return;
+    if (p.kind === "setup" && p.url === null && this.sourceRemote && preview && !preview.repositories.some(item => item.remote === remote)) {
+      this.sourceRemote = undefined;
+      preview = await read(undefined);
+    }
     if (!this.current(at)) return;
     const picked = this.separateFolder;
     this.set({ separate: { ...(preview ?? { repositories: [], error: "Doan couldn’t check the separate folder." }),
       ...(picked ? { folder: picked.path, newFolder: picked.newFolder } : {}) } });
   }
+  private separatePhase(): SeparatePhase | null {
+    const p = this.state.phase;
+    return p.kind === "setup" || p.kind === "clone" || p.kind === "cloneCancelled" ? p : null;
+  }
   chooseSeparateFolder(kind: "new" | "existing"): Promise<void> {
     return this.act(async () => {
-      const p = this.state.phase, preview = this.state.separate;
+      const p = this.separatePhase(), preview = this.state.separate;
       const current = preview?.plan?.doanFolder ?? preview?.folder;
-      if ((p.kind !== "setup" && p.kind !== "clone" && p.kind !== "cloneCancelled") || !current || !preview) return;
+      if (!p || !current || !preview) return;
       const at = this.generation;
       this.choosing = true;
       const picked = await this.deps.api.chooseDoanFolder(kind, current).catch(() => null).finally(() => { this.choosing = false; });
       if (!picked || !this.current(at)) return;
       this.set({ error: null });
       if (picked.kind === "exists") {
-        this.set({ separate: { repositories: preview.repositories, folder: picked.path, newFolder: false, error: "This name is already in use. Choose another name or an existing folder." } });
+        this.set({ separate: { repositories: preview.repositories, folder: picked.path, collision: { path: picked.path, directory: picked.directory } } });
         return;
       }
       this.separateFolder = { path: picked.path, newFolder: picked.kind === "new" };
       await this.previewSeparate(p, at);
+    });
+  }
+  useExistingSeparateFolder(): Promise<void> {
+    return this.act(async () => {
+      const p = this.separatePhase(), collision = this.state.separate?.collision;
+      if (!p || !collision?.directory) return;
+      this.separateFolder = { path: collision.path, newFolder: false };
+      this.set({ error: null });
+      await this.previewSeparate(p, this.generation);
     });
   }
   chooseSourceRepository(remote: string): Promise<void> {
@@ -428,11 +447,18 @@ export class ProjectStepSession {
     const reply = await this.inspect(target, { doanFolder: plan.doanFolder, ...(p.kind === "setup" && !p.url && this.sourceRemote ? { sourceRemote: this.sourceRemote } : {}) });
     if (!this.current(at)) return null;
     const inspection = reply.ok ? reply.operation.inspection : undefined;
-    const found = p.kind === "setup" ? inspection?.candidates.find(c => c.path === p.path) : inspection?.clone;
-    if (inspection && found?.doanFolder === plan.doanFolder && found.changes.length === plan.changes.length && plan.changes.every(change => found.changes.includes(change))) return inspection;
+    const candidate = p.kind === "setup" ? inspection?.candidates.find(c => c.path === p.path) : undefined;
+    const found = p.kind === "setup" ? candidate : inspection?.clone;
+    const matchesChanges = (proposed?: { doanFolder: string; changes: OnboardingChange[] }) =>
+      proposed?.doanFolder === plan.doanFolder && proposed.changes.length === plan.changes.length &&
+      plan.changes.every(change => proposed.changes.includes(change));
+    // Leave an implicit choice implicit so main still requires a single repository when it writes.
+    const sameSource = p.kind !== "setup" || p.url !== null || candidate?.sourceRemote === plan.remote;
+    if (sameSource && inspection && matchesChanges(found)) return inspection;
     await this.previewSeparate(p, at);
-    if (this.current(at) && !this.state.separate?.error) {
-      this.failed(reply.ok ? { ok: false, code: "inspection_stale" } : reply, p,
+    const refreshed = this.state.separate?.plan;
+    if (!reply.ok && this.current(at) && refreshed?.remote === plan.remote && matchesChanges(refreshed)) {
+      this.failed(reply, p,
         () => p.kind === "setup" ? this.runSeparateSetup(p) : this.runClone());
     }
     return null;

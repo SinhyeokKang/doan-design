@@ -422,25 +422,33 @@ export function LocalFolderCard({ busy, choose, newFolder, drop }: { busy: boole
 
 // The error, else the progress, else the first usable action; focus the user still holds is never moved. urlRequested: the user
 // just chose Edit repository URL (or left a clone for its URL), so the field is where they go.
+function separateFailure(state: ProjectStepState): ProjectStepState["separate"] {
+  return state.storage === "separate" && (state.separate?.error || state.separate?.collision) ? state.separate : undefined;
+}
 export function projectFocusTarget(state: ProjectStepState, agentReady: boolean, urlRequested = false): "url" | "alert" | "status" | "action" {
   if (urlRequested && state.phase.kind === "choose") return "url";
-  if (state.error || (!agentReady && state.phase.kind === "ready")) return "alert";
+  if (state.error || separateFailure(state) || (!agentReady && state.phase.kind === "ready")) return "alert";
   return ["inspecting", "checking", "selecting", "cloning", "completing"].includes(state.phase.kind) ? "status" : "action";
 }
 
 type FocusTarget = FocusNode & { focus(): void };
 interface ScopeNode { querySelector(selector: string): FocusTarget | null }
+type PickerFocus = { node: FocusTarget; phase: string; error: ProjectStepState["error"]; separateFailure?: ProjectStepState["separate"] };
 // A sheet that closed on the same screen with no new failure returns focus to its button (a notice's button while that notice
 // stays); a failure goes to its notice. null: the person holds focus somewhere usable, which is never moved.
 export function projectFocusNode(input: {
-  opened: { node: FocusTarget; phase: string; error: ProjectStepState["error"] } | null; asked: boolean; root: ScopeNode | null; active: FocusTarget | null; body: unknown;
+  opened: PickerFocus | null; asked: boolean; root: ScopeNode | null; active: FocusTarget | null; body: unknown;
   heading: FocusTarget | null; state: ProjectStepState; agentReady: boolean; busy: boolean;
 }): FocusTarget | null {
   const { opened, root, active, state } = input;
   // A drop notice tells what a drop did and never takes focus, so the error after it is the one announced.
   const notice = (role: string) => root?.querySelector(`.ob-scene .ob-project-notice[role="${role}"]:not(.ob-drop-notice)`) ?? null;
   if (opened && !input.busy && opened.phase === state.phase.kind) {
-    if (state.error === null || state.error === opened.error) {
+    const failure = separateFailure(state);
+    if (failure && failure !== opened.separateFailure) {
+      const alert = notice("alert");
+      if (alert) return alert;
+    } else if (state.error === null || state.error === opened.error) {
       if (opened.node.isConnected && !opened.node.matches(":disabled")) return opened.node;
       const fromNewFolder = opened.error?.code === "folder_exists" || opened.error?.code === "folder_inside_project" || opened.error?.code === "folder_create_failed";
       const card = state.phase.kind === "choose" ? root?.querySelector(fromNewFolder ? ".ob-local-option [data-new-folder]:not(:disabled)" : ".ob-local-option button:not(:disabled)") : null;
@@ -468,8 +476,9 @@ export function useSceneHeadingFocus(generation: number, heading: RefObject<{ fo
 // run and the page share it. `scope` holds the step's .ob-scene.
 export function useProjectFocus(session: ProjectStepSession, scope: RefObject<ScopeNode | null>, heading: RefObject<FocusTarget | null>, agentReady: () => boolean, active: boolean) {
   const phase = `${session.state.phase.kind}:${session.state.error?.code ?? ""}:${session.busy()}:${session.picking()}`;
+  const failure = separateFailure(session.state);
   // The button that opened a folder sheet gets focus back when the sheet closes and the screen did not change.
-  const picker = useRef<{ node: FocusTarget; phase: string; error: ProjectStepState["error"] } | null>(null);
+  const picker = useRef<PickerFocus | null>(null);
   // Edit repository URL (and Back from a cancelled or failed clone) lead to the URL field.
   const urlRequested = useRef(false);
   // A clone or check can end while the window is in the background, so the focus is made again on activation, while
@@ -492,19 +501,21 @@ export function useProjectFocus(session: ProjectStepSession, scope: RefObject<Sc
       let now = true;
       handFocus(() => { if (now || (shownPhase.current === phase && node.isConnected)) node.focus(); now = false; });
     });
-  }, [phase, handFocus]);
+  }, [phase, failure, handFocus]);
+  const openPicker = (open: () => void, origin?: string) => {
+    const node = origin ? scope.current?.querySelector(origin) : document.activeElement;
+    picker.current = node instanceof HTMLElement ? { node, phase: session.state.phase.kind, error: session.state.error, separateFailure: failure } : null;
+    open();
+  };
   return {
     toUrl: () => { urlRequested.current = true; session.restart(); },
-    openPicker: (open: () => void) => {
-      const node = document.activeElement;
-      picker.current = node instanceof HTMLElement ? { node, phase: session.state.phase.kind, error: session.state.error } : null;
-      open();
-    },
+    openPicker,
+    openSeparatePicker: (open: () => void) => openPicker(open, 'button[aria-label="Change Doan folder"]'),
     // The plan disables the radios meanwhile, which drops focus, so the radio gets it back once the plan is made. A change with
     // nothing focused (a screen reader's virtual cursor) leaves <body> active, which is not a place to restore.
     keepFocus: (change: () => boolean) => {
       const node = document.activeElement;
-      if (change() && node instanceof HTMLElement && node !== document.body) picker.current = { node, phase: session.state.phase.kind, error: session.state.error };
+      if (change() && node instanceof HTMLElement && node !== document.body) picker.current = { node, phase: session.state.phase.kind, error: session.state.error, separateFailure: failure };
     },
   };
 }
@@ -531,6 +542,7 @@ export interface ProjectScreenProps {
     changeDestination(): void; useExisting(): void; clone(): void; cancelClone(): void; complete(): void; retry(): void;
     setStorage(storage: SetupStorage): void;
     chooseSeparateFolder(kind: "new" | "existing"): void;
+    useExistingSeparateFolder(): void;
     chooseSourceRepository(remote: string): void;
     newFolder(): void; chooseAnotherName(): void; useExistingFolder(): void; newFolderElsewhere(): void;
   };
@@ -547,7 +559,7 @@ function SeparateFolderCard({ preview, home, busy, fromUrl, chooseFolder, choose
   if (!folder) return null;
   const remote = plan?.remote;
   const sourcePath = plan && shown(plan.path, home);
-  return <div className="doan-panel source-folder">
+  return <div className="doan-panel source-folder" role="group" aria-label="Doan folder">
     <div className="source-folder-row">
       <ProjectThumbnail path={folder} />
       <div className="ob-destination-name"><strong>{nameOf(folder)}</strong><p className="ob-path selectable">{(plan?.newFolder ?? preview.newFolder) && "New folder · "}{shown(folder, home)}</p></div>
@@ -622,8 +634,12 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
     separateAvailable={!!separate?.repositories.length} separate={separate && <SeparateFolderCard preview={separate} busy={busy} home={home} fromUrl={fromUrl}
       chooseFolder={on.chooseSeparateFolder} chooseRepository={on.chooseSourceRepository}
       container={panel && typeof document !== "undefined" ? document.querySelector<HTMLElement>("dialog.ob-overlay") ?? undefined : undefined} />} />;
-  const separateError = separateChosen && separate?.error && <div className="doan-notice ob-project-notice" role="status"><AlertIcon />
-    <span className="ob-notice-text selectable">{home ? separate.error.replaceAll(`${home}/`, "~/") : separate.error}</span></div>;
+  const collision = separateChosen ? separate?.collision : undefined;
+  const separateNotice = collision ? projectNotice("folder_exists", undefined, null, false, null, collision.path, null, home, collision.directory)
+    : separateChosen && separate?.error ? { body: home ? separate.error.replaceAll(`${home}/`, "~/") : separate.error, actions: [] } : null;
+  const separateError = separateNotice && <ProjectNoticeView notice={separateNotice}
+    paths={separate?.folder ? [shown(separate.folder, home)] : []}
+    run={command => { if (command === "chooseAnotherName") on.chooseSeparateFolder("new"); else if (command === "useExistingFolder") on.useExistingSeparateFolder(); }} />;
   let body: React.ReactNode;
 
   if (p.kind === "choose" || p.kind === "inspecting") {
@@ -853,7 +869,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
   }, []);
   useSceneHeadingFocus(scene.generation, heading);
   const overlay = useRef<HTMLDialogElement | null>(null);
-  const { toUrl, openPicker, keepFocus } = useProjectFocus(project, overlay, heading, () => canAdvance(agents.state.auth ?? null), scene.scene === "project");
+  const { toUrl, openPicker, openSeparatePicker, keepFocus } = useProjectFocus(project, overlay, heading, () => canAdvance(agents.state.auth ?? null), scene.scene === "project");
   // Guarded with the session's auth at the time of the move, not of the click: a cancel wait can outlive a ready provider.
   const move = (event: SceneEvent) => setScene(current => nextScene(current, event, { auth: agents.state.auth ?? null, busy: project.busy() }));
   const generation = useRef(0);
@@ -895,7 +911,8 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
         back: () => { if (p.backToUrl()) toUrl(); else move({ type: "back" }); }, backToAgents: () => move({ type: "step", to: "agent" }),
         chooseFolder: () => openPicker(() => void p.chooseFolder()), chooseExisting: () => openPicker(() => void p.chooseExisting()), setUrl: url => p.setUrl(url), find: () => void p.findRepository(), cancelInspect: () => p.cancelInspect(), edit: toUrl,
         pickListed: path => p.pickListed(path), useListed: () => void p.useListed(), pickCandidate: path => p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
-        chooseSeparateFolder: kind => openPicker(() => void p.chooseSeparateFolder(kind)), chooseSourceRepository: remote => void p.chooseSourceRepository(remote),
+        chooseSeparateFolder: kind => openSeparatePicker(() => void p.chooseSeparateFolder(kind)),
+        useExistingSeparateFolder: () => openSeparatePicker(() => void p.useExistingSeparateFolder()), chooseSourceRepository: remote => void p.chooseSourceRepository(remote),
         changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(),
         complete: () => void p.complete(), retry: () => void p.retry(),
         newFolder: () => openPicker(() => void p.newFolder()), chooseAnotherName: () => openPicker(() => void p.chooseAnotherName()),

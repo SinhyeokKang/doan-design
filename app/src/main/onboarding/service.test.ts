@@ -118,12 +118,18 @@ describe("onboarding session", () => {
       plan: { path, doanFolder, remote: "acme/studio", newFolder: true, existingProject: false, changes: [".git/info/doan-source" as const] },
     }));
     const local = { op: "project_inspect", path, doanFolder, sourceRemote: "acme/studio", sessionId, requestId: "local" };
+    const implicit = { op: "project_inspect", path, doanFolder, sessionId, requestId: "implicit" };
     const cloned = { op: "project_inspect", url, destination: path, doanFolder, sessionId, requestId: "clone" };
     const ordinary = operation(await t.ask({ op: "project_inspect", sessionId, requestId: "ordinary", url, destination: "/work/app" }));
-    const localOp = operation(await t.ask(local)), cloneOp = operation(await t.ask(cloned));
+    const localOp = operation(await t.ask(local));
+    expect(t.projects.previewSeparate).toHaveBeenLastCalledWith(path, doanFolder, "acme/studio", undefined);
+    const implicitOp = operation(await t.ask(implicit));
+    expect(t.projects.previewSeparate).toHaveBeenLastCalledWith(path, doanFolder, undefined, undefined);
     expect(localOp.inspection?.candidates[0]?.sourceRemote).toBe("acme/studio");
+    expect(implicitOp.inspection?.candidates[0]?.sourceRemote).toBe("acme/studio");
+    const cloneOp = operation(await t.ask(cloned));
     expect(cloneOp.inspection?.clone?.doanFolder).toBe(doanFolder);
-    for (const original of [localOp, cloneOp]) {
+    for (const original of [localOp, implicitOp, cloneOp]) {
       const stripped = { ...original, inspection: { inspectionId: original.inspection!.inspectionId, candidates: [] } };
       for (const request of [{ op: "start" }, { op: "status", sessionId }, { op: "status", sessionId, operationId: original.operationId }]) {
         expect(state(await t.ask(request)).operations).toContainEqual(stripped);
@@ -133,6 +139,7 @@ describe("onboarding session", () => {
     }
     expect(state(await t.ask({ op: "start" })).operations).toContainEqual(ordinary);
     expect(operation(await t.ask(local))).toEqual(localOp);
+    expect(operation(await t.ask(implicit))).toEqual(implicitOp);
     expect(operation(await t.ask(cloned))).toEqual(cloneOp);
   });
 
