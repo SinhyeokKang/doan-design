@@ -2358,6 +2358,37 @@ describe("agent questions", () => {
       expect(() => restarted.answerQuestion(id, "q1", { outcome: "skipped" })).toThrow("stale");
       expect(restarted.list("/repo")[0]!.phase).not.toBe("waiting");
     });
+    // One write for the answer and the next turn: a refused write (the size limit) leaves neither.
+    it("writes the answer's settlement with the next turn's message and start, or none of them", async () => {
+      const { h, id } = await ended();
+      const real = h.store.appendTurns.bind(h.store);
+      const write = vi.spyOn(h.store, "appendTurns").mockImplementation((conversation, entries) => {
+        if (entries.some(entry => entry.body.type === "user.message")) throw new Error("File exceeds limit");
+        return real(conversation, entries);
+      });
+      await expect(h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [1] } } })).rejects.toThrow();
+      write.mockRestore();
+      expect(h.store.read(id).some(e => e.type === "question.resolved")).toBe(false);
+      expect(h.published.some(e => e.type === "question.resolved")).toBe(false);
+    });
+    // After a restart no process is left; a message received meanwhile goes once the question is skipped.
+    it("sends an agent message received after a restart once the question is skipped", async () => {
+      const { h, id } = await ended();
+      const restarted = new ConversationService(h.store, h.prepare, h.open, () => {}, undefined, 10_000, undefined, undefined, { drafts: h.drafts });
+      const deliver = (restarted as unknown as { deliverMessage(id: string, origin: object, text: string): Promise<boolean> }).deliverMessage.bind(restarted);
+      expect(await deliver(id, { kind: "handoff", conversationId: "00000000-0000-4000-8000-0000000000aa", via: "send" }, "From the other canvas.")).toBe(true);
+      expect(h.store.read(id).filter(e => e.type === "user.message")).toHaveLength(1);
+      await restarted.answerQuestion(id, "q1", { outcome: "skipped" });
+      await vi.waitFor(() => expect(h.store.read(id).filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "From the other canvas." }));
+    });
+    it("refuses a deletion as busy when the history cannot be read to tell whether a question waits", async () => {
+      const { h, id } = await ended();
+      await h.service.answerQuestion(id, "q1", { outcome: "skipped" });
+      const read = vi.spyOn(h.store, "read").mockImplementationOnce(() => { throw new Error("EIO"); });
+      expect(() => h.service.delete(id)).toThrow("busy");
+      read.mockRestore();
+      expect(h.store.list().map(m => m.conversationId)).toContain(id);
+    });
     it("refuses an answer once the person sent another message", async () => {
       const { h, id } = await ended();
       await h.service.send(id, "never mind", []);
