@@ -335,6 +335,12 @@ export function DockedComposer(props: DockedComposerProps) {
     if (line > 0 && node.scrollHeight > line * 1.5) edit({}, key, true);
   }, [key, text, draft.shape, shape]);
   useEffect(() => { if (text === "") setDismissedKey(current => current === key ? null : current); }, [text]);
+  // The provider's own reason (Update, Sign in again) says why the send failed; the refusal's notice goes for good, so
+  // it does not return once the provider is fixed.
+  const agentReason = checked.reason?.action !== undefined;
+  useEffect(() => {
+    if (agentReason && refusal?.kind === "notice") setRefusals(previous => { const next = new Map(previous); next.delete(key); return next; });
+  }, [agentReason, refusal, key]);
   const previousRows = useRef<{ query: string | null; rows: PresetRow[] }>({ query: null, rows: [] });
   const rowKeys = slashRows.map(row => row.key).join("\n");
   useEffect(() => {
@@ -582,7 +588,7 @@ export function DockedComposer(props: DockedComposerProps) {
   if (props.canvasGone || refusal?.kind === "gone") return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{canvasGoneText(props.project)}</span></div>;
   const reason = availability.reason;
   // Once the usage limit's state shows, the Queue tooltip says what an earlier usage-limit refusal said.
-  const notice = refusal?.kind === "notice" && !(limited && held?.code === "rate_limited") ? refusal : null;
+  const notice = refusal?.kind === "notice" && !agentReason && !(limited && held?.code === "rate_limited") ? refusal : null;
   // Only an id drawn below; the live reason shows with an older notice rather than behind it.
   // A locked field takes no message, so the frame it would send no longer describes it.
   const playingShown = playing !== null && !locked;

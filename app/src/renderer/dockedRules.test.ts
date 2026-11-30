@@ -164,6 +164,13 @@ describe("dockedRefusal", () => {
       expect(dockedRefusal("sign_in_changed", mode, "codex", "doan-design")).toEqual({ kind: "notice", text: earlier, startNew: true });
     }
   });
+  // An old session (an Antigravity conversation from the former server) or a stored session a below-minimum CLI cannot
+  // open: sending again gives the same refusal, so the notice offers a new conversation instead of a retry.
+  test("a conversation whose session isn't available says it can't continue and offers a new conversation", () => {
+    const text = "This conversation’s session isn’t available, so it can’t continue here.";
+    expect(dockedRefusal("session_unavailable", { ...EXISTING, provider: "antigravity" }, "antigravity", "doan-design")).toEqual({ kind: "notice", text, startNew: true });
+    expect(dockedRefusal("session_unavailable", EXISTING, "claude", "doan-design")).toEqual({ kind: "notice", text, startNew: true });
+  });
   test("a conversation of another organization of a Claude Code account says so and offers a new conversation, not Retry", () => {
     const text = "This conversation’s session belongs to another organization of your Claude Code account, so it can’t continue here. To continue it, sign in to the organization this conversation started in.";
     for (const mode of [EXISTING]) {
