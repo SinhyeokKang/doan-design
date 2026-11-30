@@ -14,7 +14,7 @@ export function contextDrawerView({ context, provider, usageHidden, entries, now
 }): ContextDrawerView {
   const { used, size } = context;
   const line = { label: "Context window", text: `${Math.floor(used * 100 / size)}% used · ${tokenText(used)} of ${tokenText(size)}`, bar: context.value, full: ringDanger(context.percent) };
-  const entry = usageHidden || provider === null || provider === "antigravity" ? undefined : entries.find(candidate => candidate.provider === provider);
+  const entry = usageHidden || provider === null ? undefined : entries.find(candidate => candidate.provider === provider);
   if (!entry) return { context: line, usage: null, busy: false };
   // Refresh joins a read already running, so any read shows it busy, as in the header.
   return { context: line, usage: rowView(entry, now), busy: usageBusy(entries) };

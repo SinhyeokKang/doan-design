@@ -8,9 +8,7 @@ import { shouldRead } from "./usageSchedule";
 import { UsageStore } from "./usageStore";
 import type { UsageBlock, UsageEntry, UsageReading, UsageTrigger, UsageWindow } from "./usageTypes";
 
-// Antigravity has no usage read Doan can use and is never shown.
-export const USAGE_PROVIDERS = PROVIDERS.filter((provider): provider is UsageProvider => provider !== "antigravity");
-const shown = (provider: Provider): provider is UsageProvider => provider !== "antigravity";
+export const USAGE_PROVIDERS = PROVIDERS;
 // What the service needs of AuthManager. A usage lease is not a conversation: a sign-out stops it (stopRuns) without
 // asking the person (POSTMORTEM 2026-10-30).
 export interface UsageAuth {
@@ -93,7 +91,7 @@ export class UsageService {
   // A Doan-account turn's end, read on the run's own connection (no lease, no process). limit: the usage limit stopped the
   // turn (or a Cursor session/load answered "not found"), so the 5-minute rule does not hold it back.
   async turnEnd(provider: Provider, connectionId: string, read: () => Promise<unknown>, limit?: true): Promise<void> {
-    if (this.closed || !shown(provider) || this.connections.get(provider) !== connectionId) return;
+    if (this.closed || provider === "antigravity" || this.connections.get(provider) !== connectionId) return;
     if (!shouldRead(this.scheduled(provider), this.now(), { kind: "turnEnd", owner: "doan", ...(limit ? { limit } : {}) }, this.options.visible())) return;
     this.store.begin(provider, connectionId); this.publish();
     const done = (async () => {
@@ -110,7 +108,6 @@ export class UsageService {
   // The windows the connection's latest read reported, once this provider's running read ended. None for another
   // connection or a failed read (service.ts limitEnded).
   async limitWindows(provider: Provider, connectionId: string): Promise<UsageWindow[]> {
-    if (!shown(provider)) return [];
     await Promise.allSettled([this.reads.get(provider)?.done, this.turnReads.get(provider)]);
     const reading = this.connections.get(provider) === connectionId ? this.store.get(provider)?.reading : undefined;
     return reading?.status === "ok" ? reading.windows : [];
@@ -118,7 +115,6 @@ export class UsageService {
 
   // A sign-out or replacement (AuthManager stopRuns): the provider's read stops, and this resolves once its lease is released.
   async stop(provider: Provider): Promise<void> {
-    if (!shown(provider)) return;
     const read = this.reads.get(provider);
     read?.controller.abort();
     await read?.done;

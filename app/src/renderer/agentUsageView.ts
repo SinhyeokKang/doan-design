@@ -7,9 +7,8 @@ import { DANGER } from "./ProgressRing";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
-// Antigravity has no usage read and is never shown.
 export function shownUsage(entries: readonly UsageEntry[]): UsageEntry[] {
-  return entries.filter(entry => entry.provider !== "antigravity").sort((a, b) => PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider));
+  return [...entries].sort((a, b) => PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider));
 }
 
 export interface RingView { provider: Provider; value: number | null; limited: boolean; full: boolean; logo: string }
@@ -42,14 +41,14 @@ export function readText(readAt: number, now: number): string {
   return `Updated ${Math.floor(ago / DAY)}d ago`;
 }
 
-export interface WindowView { id: string; label: string; text: string; bar: number | null; full: boolean; limited: boolean }
+export interface WindowView { id: string; label: string; group?: string; text: string; bar: number | null; full: boolean; limited: boolean }
 export interface NoteView { text: string; kind?: "error" | "warn" }
 export interface RowView { provider: Provider; name: string; logo: string; read: string | null; windows: WindowView[]; note: NoteView | null }
 
 function windowView(window: UsageWindow, now: number): WindowView {
   const passed = window.resetsAt !== undefined && window.resetsAt <= now;
   const limited = !passed && window.limited === true;
-  return { id: window.id, label: window.label, text: usageText(window, now), bar: passed ? null : window.usedPercent, full: !passed && (window.usedPercent >= DANGER || limited), limited };
+  return { id: window.id, label: window.label, ...(window.group === undefined ? {} : { group: window.group }), text: usageText(window, now), bar: passed ? null : window.usedPercent, full: !passed && (window.usedPercent >= DANGER || limited), limited };
 }
 
 // A reason line replaces the windows and keeps no time.
