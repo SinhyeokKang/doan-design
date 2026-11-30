@@ -108,6 +108,29 @@ const holds = (container: ReactElement<Record<string, unknown>>, label: string) 
 const section = (title: string) => all(tree).find(element => element.type === "section" && all(element.props.children as ReactNode).some(child => child.type === "h2" && words(child.props.children) === title))!;
 const statusIn = (container: ReactElement<Record<string, unknown>>) => all(container.props.children as ReactNode).filter(element => classes(element).includes("settings-saved")).map(element => words(element.props.children));
 
+test("first source connection offers the named remotes, with no write until a repository is chosen", async () => {
+  const repositories = [{ remote: "mira/storefront", names: ["origin"] }, { remote: "acme/storefront", names: ["upstream"] }];
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "source1", path: "/source", repositories });
+  await open();
+  expect(text()).toContain("No source repository.");
+  click("Choose folder");
+  await flush();
+  render();
+  const menu = () => all(tree).find(element => element.props.open && element.props.repositories)!;
+  expect(menu().props.repositories).toEqual(repositories);
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  (menu().props.onOpenChange as (open: boolean) => void)(false);
+  render();
+  expect(menu()).toBeUndefined();
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  click("Choose folder");
+  await flush();
+  render();
+  (menu().props.choose as (remote: string) => void)("acme/storefront");
+  await flush();
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "source1", remote: "acme/storefront" });
+});
+
 test("a healthy worktree: header, Token CSS, Shared with canvases and Remove from Doan; no Root row and no Done; a config session spans the page", async () => {
   await open();
   expect(doan.startConfigSession).toHaveBeenCalledTimes(1);
