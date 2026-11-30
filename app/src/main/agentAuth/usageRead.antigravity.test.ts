@@ -11,7 +11,7 @@ function process() {
   const exit = new Promise<number | null>(resolve => { exited = resolve; });
   const gone = new Promise<void>(resolve => { drained = resolve; });
   const stop = vi.fn(() => { exited(null); drained(); });
-  const spawn: Spawn = vi.fn(() => ({ onOutput: fn => { output = fn; }, exit, gone, stop }));
+  const spawn: Spawn = vi.fn((): AuthProcess => ({ onOutput: fn => { output = fn; }, exit, gone, stop }));
   return { spawn, stop, exited, drained, output: (text: string, stream?: "stderr") => output(text, stream) };
 }
 
@@ -22,7 +22,9 @@ describe("Antigravity usage read", () => {
     expect(child.spawn).toHaveBeenCalledWith("/bin/agy", ["-p", "/usage", "--output-format", "json"], { cwd: "/profile", env: lease.env });
     child.exited(0);
     child.output("diagnostic", "stderr"); child.output(response.slice(0, 50)); child.output(response.slice(50)); child.drained();
-    expect(await pending).toMatchObject({ status: "ok", readAt: 1000, windows: [{ group: "Gemini" }] });
+    expect(await pending).toMatchObject({ status: "ok", readAt: 1000, windows: [
+      { id: "gemini-weekly", group: "Gemini" }, { id: "3p-weekly", group: "Claude and GPT" }, { id: "3p-5h", group: "Claude and GPT" },
+    ] });
     expect(child.stop).toHaveBeenCalled();
   });
   it.each([[0, "not json"], [1, response], [0, "x".repeat(4 * 1024 * 1024 + 1)]])("refuses unreadable or failed output", async (code, text) => {

@@ -90,7 +90,7 @@ describe("contextDrawerView", () => {
     const joined = view({ entries: [claude, { ...codex, inFlight: true }] });
     expect(joined.busy).toBe(true);
     expect(joined.usage?.read).toBe("Updated 3m ago");
-    // Antigravity has no usage read and never counts, as in the header.
+    // Refresh joins every provider's read, including Antigravity.
     expect(view({ entries: [claude, { provider: "antigravity", inFlight: true }] }).busy).toBe(true);
   });
 
