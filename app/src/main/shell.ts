@@ -198,9 +198,14 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
       if (config.kind === "config") {
         const prefix = ".doan/source/";
-        configuredSourcePaths = [...config.serve, config.tokenCss ?? ""].filter(path => path.startsWith(prefix))
-          .map(path => path.slice(prefix.length))
-          .filter(path => path.split("/").every(part => part && part !== "." && part !== "..") && !withheld(path) && !sourceMetadata(path));
+        configuredSourcePaths = [...config.serve, config.tokenCss ?? ""].flatMap(path => {
+          const parts = path.split("/");
+          if (path.startsWith("/") || path.includes("\0") || parts.includes("..")) return [];
+          const clean = parts.filter(part => part !== "" && part !== ".").join("/");
+          if (!clean.startsWith(prefix)) return [];
+          const rel = clean.slice(prefix.length);
+          return withheld(rel) || sourceMetadata(rel) ? [] : [rel];
+        });
       }
     }
     let mtimes: Map<string, number> | undefined;

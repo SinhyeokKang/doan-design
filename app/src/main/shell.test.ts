@@ -1245,3 +1245,26 @@ exit 2
     expect(autoSaved(file)).toEqual([]);
   });
 });
+
+test("restoring a token with a dot-prefixed config path updates the live source scope", async () => {
+  const remote = "github.com/acme/studio", source = dir();
+  const root = writeRepo(dir(), JSON.stringify({ v: 2, sources: [{ remote }], tokenCss: "./.doan/source/tokens.css" }));
+  mkdirSync(join(source, ".git"));
+  writeFileSync(join(source, ".git/config"), '[remote "origin"]\nurl=https://github.com/acme/studio\n');
+  mkdirSync(join(root, ".git/info"), { recursive: true });
+  writeFileSync(join(root, ".git/config"), "[core]\nrepositoryformatversion=0\n");
+  writeFileSync(join(root, ".git/info/doan-source"), JSON.stringify({ v: 1, remote, path: source }));
+  const token = join(source, "tokens.css");
+  writeFileSync(token, "a{}");
+  const { shell } = await start();
+  await shell.open(root);
+  const scope = () => {
+    const entry = shell.entries()[0];
+    return entry?.kind === "list" ? entry.source?.scope : undefined;
+  };
+  await vi.waitFor(() => expect(scope()).toEqual(["tokens.css"]), until);
+  unlinkSync(token);
+  await vi.waitFor(() => expect(scope()).toEqual([]), until);
+  writeFileSync(token, "b{}");
+  await vi.waitFor(() => expect(scope()).toEqual(["tokens.css"]), until);
+}, 20_000);
