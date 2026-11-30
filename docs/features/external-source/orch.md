@@ -31,11 +31,11 @@
 | AR | A 독립 리뷰·handoff 확인, 수정은 A 소유자 | A | Astra medium: 경계 계약 리뷰 | code-review, 빨강 0 | 독립 리뷰 완료 |
 | B | 3·4의 TS main, 6: app main·preload·필요한 공유 타입, 남은 provider PoC | A 통합 | gpt-6.2-astra medium: 감시·provider·서버 경계 | app test/typecheck/lint, runtime 지원 test, 격리 probe | 구현 중 |
 | BR | B 독립 리뷰·수정 | B | gpt-6.2-astra medium: 수명·경계 검토 | code-review, 빨강 0 | 대기 |
-| C | 3·4의 renderer, 7: renderer·docs/design 측정 | B 통합 | gpt-6.2-sol medium: 확정 프레임과 문서대로 화면을 구현하고 치수를 비교한다 | app test/typecheck/lint, design-sync, runtime-test | 대기 |
-| CR | C 독립 리뷰·수정 | C | gpt-6.2-sol medium: 화면 상태·포커스·메뉴를 확정 초안과 대조한다 | code-review, 빨강 0 | 대기 |
-| D | 8: skill stub·guide·eval·usability 결과 | C 통합 | gpt-6.2-sol medium: 가이드에 확정된 CLI 계약을 반영하고 정해진 평가 시나리오를 실행한다 | self-test, package, agent-eval | 대기 |
-| DR | D 독립 리뷰·수정 | D | gpt-6.2-sol medium: 가이드 예시와 평가 기준을 CLI 출력에 대조한다 | code-review, 빨강 0 | 대기 |
-| E | 9: 통합 gate·실제 앱 증거, 코드 결함은 소유자에게 반환 | D 통합 | gpt-6.2-sol medium: 정해진 통합 명령과 실제 앱 시나리오를 실행하고 결과를 기록한다 | verify --eval, tasks의 전체 runtime probe | 대기 |
+| C | 3·4의 renderer, 7: renderer·docs/design 측정 | B 통합 | gpt-6.2-sol high: 설정 진입점별 선택·취소·저장, 폴더 복원 뒤 캔버스 갱신, 프레임 01–05 실측을 함께 맞춘다 | app test/typecheck/lint, design-sync, runtime-test | 대기 |
+| CR | C 독립 리뷰·수정 | C | gpt-6.2-sol medium: 독립 리뷰에서 확정 프레임과 상태 전이별 포커스·접근성·실측 증거를 대조한다 | code-review, 빨강 0 | 대기 |
+| D | 8: skill stub·guide·eval·usability 결과 | C 통합 | gpt-6.2-sol high: CLI 가이드와 연결 저장소 fixture를 맞추고 패키지로 실제 에이전트 평가까지 실행해 실패 원인을 가려낸다 | self-test, package, agent-eval | 대기 |
+| DR | D 독립 리뷰·수정 | D | gpt-6.2-sol medium: 가이드 예시와 평가의 통과·실패 판정이 CLI 계약에 맞는지 독립적으로 확인한다 | code-review, 빨강 0 | 대기 |
+| E | 9: 통합 gate·실제 앱 증거, 코드 결함은 소유자에게 반환 | D 통합 | gpt-6.2-sol high: 격리 앱에서 설정·렌더링·삭제·복원·remote 불일치·에이전트 편집을 검증하고 통합 gate 결과와 함께 판정한다 | verify --eval, tasks의 전체 runtime probe | 대기 |
 | F | 10: PRODUCT·ARCHITECTURE·BACKLOG·DIRECTORY 확인·승격·feature 삭제, PR·cleanup | E | conductor: 문서 최신화와 통합 책임 | 문서 참조 검사, clean tree, PR | 대기 |
 
 모든 미완료 checkbox는 A–F에 배정했다. 각 구현 배치 뒤 리뷰와 수정이 끝나면 통합한다. 정적 gate와 GUI probe도 동시에 돌리지 않는다. 문서 승격 전 증거는 conductor의 `.scratch/`에 복사한다.
