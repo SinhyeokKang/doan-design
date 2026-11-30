@@ -1,0 +1,33 @@
+# 외부 소스 연결 진행
+
+- 계획: [tasks.md](tasks.md), [spec.md](spec.md), [design.md](design.md).
+- 시작: `0acdddc3125bc025ac3c320ca58043138789ab47`.
+- 통합 브랜치: `feat/external-source` 유지. PR 대상은 develop, 병합은 lead가 한다.
+- lead: `term_bf783c4a-7075-4f0f-a02a-ee282db7a7d8`. PR 또는 blocker에서 알린다.
+
+## 결정 기록
+
+- 사용자가 구현과 초안을 승인했다. D1–D10과 기존 PoC 결과를 따른다. 새 제품 판단은 사용자에게 직접 묻는다.
+- 모든 워커는 Codex. 구현·리뷰·수정의 Astra는 medium 이하이다.
+- 방어 검증은 격리된 합성 저장소에서만 한다. exploit 개발이나 취약점 재현은 하지 않는다.
+- 진행자 판단: 같은 형식과 경로 계약을 고치는 배치는 순차 실행한다. 근거는 파일 중복 금지와 선행 계약 의존이다.
+- 진행자 판단: 버전 일치 Orca 가이드가 watch script를 금지하므로 자동 wake와 worker-read를 사용한다. mail을 script에서 소비하지 않는다.
+- 시작 작업 트리는 깨끗하고 다른 conductor의 checkout은 없다. 기존 P1과 초안은 완료 증거로 유지한다.
+
+## 배치
+
+| 배치 | task·파일 소유권 | 선행 | 모델·effort와 근거 | 검증 | 상태 |
+|---|---|---|---|---|---|
+| P | P1·1, 기존 PoC·초안 | 없음 | 기존 수행 | tasks의 확인 기록 | 완료 |
+| A | 2, 3·4의 Go, 5: schema, cli(guide 제외), app/src/formats, gitConfig 공유 fixture 테스트 | P | Astra medium: 형식과 경로 계약 판단 | red→green, Go test/vet, app test, 합성 CLI 상태·골든 | 대기 |
+| AR | A 독립 리뷰·handoff 확인, 수정은 A 소유자 | A | Astra medium: 경계 계약 리뷰 | code-review, 빨강 0 | 대기 |
+| B | 3·4의 TS main, 6: app main·preload·필요한 공유 타입, 남은 provider PoC | A 통합 | Astra medium: 감시·provider·서버 경계 | app test/typecheck/lint, runtime 지원 test, 격리 probe | 대기 |
+| BR | B 독립 리뷰·수정 | B | Astra medium: 수명·경계 검토 | code-review, 빨강 0 | 대기 |
+| C | 3·4의 renderer, 7: renderer·docs/design 측정 | B 통합 | Astra medium: 상태·접근성·초안 일치 | app test/typecheck/lint, design-sync, runtime-test | 대기 |
+| CR | C 독립 리뷰·수정 | C | Astra medium: 화면 상태 검토 | code-review, 빨강 0 | 대기 |
+| D | 8: skill stub·guide·eval·usability 결과 | C 통합 | Astra medium: 에이전트 계약 검토 | self-test, package, agent-eval | 대기 |
+| DR | D 독립 리뷰·수정 | D | Astra medium: guide와 eval 계약 | code-review, 빨강 0 | 대기 |
+| E | 9: 통합 gate·실제 앱 증거, 코드 결함은 소유자에게 반환 | D 통합 | Astra medium: 교차 구성 검증 | verify --eval, tasks의 전체 runtime probe | 대기 |
+| F | 10: PRODUCT·ARCHITECTURE·BACKLOG·DIRECTORY 확인·승격·feature 삭제, PR·cleanup | E | conductor: 문서 최신화와 통합 책임 | 문서 참조 검사, clean tree, PR | 대기 |
+
+모든 미완료 checkbox는 A–F에 배정했다. 각 구현 배치 뒤 리뷰와 수정이 끝나면 통합한다. 정적 gate와 GUI probe도 동시에 돌리지 않는다. 문서 승격 전 증거는 conductor의 `.scratch/`에 복사한다.
