@@ -26,12 +26,12 @@
 | `source.state` | 프로젝트 notice | Project Settings 'Source repository' | 캔버스 notice |
 |---|---|---|---|
 | (sources 없음) | 없음 | "No source repository." + Choose folder | 없음 |
-| `mapped` | 없음 | 폴더 경로 + Change folder · Remove | 없음 |
+| `mapped` | 없음 | 저장소 · 폴더 경로 + Change · Remove | 없음 |
 | `not_mapped` | "This project's source, <owner/repo>, isn't linked on this Mac." + Locate folder | 같은 문구 + Locate folder · Remove | "Source files can't load until the source is linked." |
 | `missing` | "Source folder not found at <path>." + Locate folder | 같은 문구 + Locate folder · Remove | 같은 캔버스 문구 |
 | `mismatch` | "<path> is a different repository than <owner/repo>." + Locate folder | 같은 문구 + Locate folder · Remove | 같은 캔버스 문구 |
 
-- Locate folder와 Choose folder는 macOS 폴더 sheet다. 고른 폴더가 거부되면(최상위 아님, remote 불일치, Doan 폴더와 겹침) 절 아래 한 줄 오류로 보이고 포커스는 그 줄로 간다.
+- Locate folder와 Choose folder는 macOS 폴더 sheet다. 고른 폴더가 거부되면(최상위 아님, remote 불일치, Doan 폴더와 겹침) 그 이유 문장이 다음 시도까지 상태 줄 자리를 대신하고(danger 잉크) 포커스가 그 줄로 간다. 프로젝트 notice도 같다.
 - 쓰는 동안 페이지는 잠기고 Saving/Saved 한 줄을 보인다(Doan files 규칙과 같다). 바뀐 뒤 열린 캔버스는 다시 불러온다.
 - Remove는 확인 대화상자: "Remove the source repository? Canvases will no longer load source files. The folder on disk stays." Cancel · Remove.
 - notice는 포커스를 가져가지 않고, 버튼은 같은 무게로 Tab 순서에 있다(PRODUCT §5 notice 규칙).
