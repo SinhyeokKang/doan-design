@@ -1,6 +1,6 @@
 # 외부 소스 저장소 연결 — tasks
 
-결정은 design.md '결정'(D1–D12)과 '진행자 판단'을 따른다. design '열린 질문'은 해당 task를 시작하기 전에 사람에게 묻는다.
+결정은 design.md '결정'(D1–D13)과 '진행자 판단'을 따른다. design '열린 질문'은 해당 task를 시작하기 전에 사람에게 묻는다.
 
 ## PoC
 
@@ -36,7 +36,7 @@
 3. [ ] 순수 함수 테스트(red): design '순수 함수' 전부. 경계 사례: 연결 파일 손상·알 수 없는 `v`·상대 경로, `mismatch`, 소스가 symlink·Doan 폴더와 같음·포함·포함됨·userData 안·git 최상위 아님, remote 여러 개(같은 저장소를 가리키는 remote 여럿, GitHub 아닌 remote 섞임, 서로 다른 GitHub 저장소 둘), 접두사 경로의 `..` 탈출. 검증: `go test ./...`, `npm --prefix app test`에서 새 테스트가 red.
 4. [ ] 순수 함수 구현. 검증: `go test ./...`, `npm --prefix app test` green.
    - **커밋 경계**: `feat: source mapping and virtual source paths`
-5. [ ] CLI: 연결 파일, `doan config --source-folder`·`--clear-source`, `doan init --source-folder`와 `--git-init` 조건, GitHub 저장소가 여럿인 소스 폴더(D12), `ls`의 `source`, `check`의 접두사 해석과 `source_not_mapped`, `export`. 검증: `go test ./...`, `go vet ./...` green. 임시 Doan 저장소와 임시 소스 저장소로 `go run ./cli/cmd/doan ls --json --repo <tmp>`가 `not_mapped` → `mapped` → (소스 삭제) `missing` → (remote 변경) `mismatch`를 보고한다. `sources` 없는 저장소의 `ls`·`check` 출력이 변경 전과 같다(골든 비교).
+5. [ ] CLI: 연결 파일, `doan config --source-folder`·`--clear-source`, `doan init --source-folder`와 `--git-init` 조건, GitHub 저장소가 여럿인 소스 폴더(D12), 기존 local 프로젝트 연결과 반복 init의 저장 모드 보존(D13), `ls`의 `source`, `check`의 접두사 해석과 `source_not_mapped`, `export`. 검증: `go test ./...`, `go vet ./...` green. 임시 Doan 저장소와 임시 소스 저장소로 `go run ./cli/cmd/doan ls --json --repo <tmp>`가 `not_mapped` → `mapped` → (소스 삭제) `missing` → (remote 변경) `mismatch`를 보고한다. `sources` 없는 저장소의 `ls`·`check` 출력이 변경 전과 같다(골든 비교).
    - **커밋 경계**: `feat(cli): link a source repository`
 6. [ ] app main: 서버의 접두사 해석, 소스 감시, 대화 추가 디렉터리(P1대로; 시작 전에 'PoC 결과'의 남은 확인 두 가지를 먼저 본다), 경로 라벨, onboarding `doanFolder`(기본값 `<repository>-doan`, New Folder… 저장 패널은 폴더를 바로 만들지 않고 Add project 때 만든다, 고른 저장소 D11). 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` green. 서버 테스트가 소스 루트의 `.git`·`.env`·symlink 탈출을 막는다. `node --test 'app/runtime/*.test.ts'` green.
    - **커밋 경계**: `feat(app): serve and watch the linked source`
