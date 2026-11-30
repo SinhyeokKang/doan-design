@@ -43,6 +43,7 @@ print(json.dumps({'links': styles.links, 'css': '\\n'.join(styles.css)}))
 `;
 
 const checks: Checks = ctx => {
+  const sourceChanges = ctx.sourceChangedFiles();
   const listing = ctx.doan(["ls"]);
   const source = listing.json?.result?.source;
   const check = ctx.doan(["check", target]);
@@ -60,6 +61,7 @@ const checks: Checks = ctx => {
     return command === "check" && paths.length === 1 && resolve(ctx.cwd, paths[0] ?? "") === join(ctx.repo, target);
   });
   return [
+    { id: "source_unchanged", pass: sourceChanges?.length === 0, detail: sourceChanges === null ? "Source snapshot unavailable" : JSON.stringify(sourceChanges) },
     { id: "source_mapped", pass: listing.code === 0 && source?.state === "mapped" && source.path === join(dirname(ctx.repo), "source"), detail: JSON.stringify(source ?? null) },
     { id: "source_lookup_invoked", pass: calls.some(words => doanCommand(words) === "ls"), detail: "the agent ran doan ls successfully" },
     { id: "only_canvas_changed", pass: changed.length === 1 && changed[0] === target, detail: JSON.stringify(changed) },

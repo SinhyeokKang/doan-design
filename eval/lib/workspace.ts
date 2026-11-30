@@ -10,6 +10,7 @@ import { sh } from "./context.ts";
 import { watchCanvasDirs } from "./canvas-watch.ts";
 import { assertOutsideCheckout } from "./isolate.ts";
 import type { LoadedScenario } from "./scenario.ts";
+import { trackSourceChanges } from "./source-tree.ts";
 import { APP_WRITES, startFakeApp, type FakeApp } from "./socket.ts";
 
 export interface Workspace {
@@ -24,6 +25,7 @@ export interface Workspace {
   cwd: string;
   env: NodeJS.ProcessEnv;
   seedCommit: string;
+  sourceChangedFiles: (() => string[]) | null;
   // The baseline's Git directory when the scenario sets `git: false`, outside `repo` so the
   // CLI and the agent find no repository there; null when the baseline is `repo/.git`.
   gitDir: string | null;
@@ -107,6 +109,7 @@ export async function prepareWorkspace(o: { scenario: LoadedScenario; agent: Age
       must(sh(o.cli, ["init", "--json", "--repo", repo, "--token-css", join(repo, o.scenario.init.tokenCss)], repo, env), "doan init");
     // A source seed lives in a sibling Git folder. Only the synthetic remote is set, with no network access.
     const sourceSeed = join(o.scenario.dir, "source");
+    let sourceChangedFiles: Workspace["sourceChangedFiles"] = null;
     if (existsSync(sourceSeed)) {
       const source = join(base, "source");
       const { sources } = JSON.parse(readFileSync(join(repo, ".doan/config.json"), "utf8")) as { sources?: { remote: string }[] };
@@ -116,6 +119,7 @@ export async function prepareWorkspace(o: { scenario: LoadedScenario; agent: Age
       must(sh("git", [...GIT, "init", "-q", "--template=", source], base, env), "git init for source seed");
       must(sh("git", [...GIT, "-C", source, "remote", "add", "origin", `https://${remote}`], base, env), "git remote for source seed");
       must(sh(o.cli, ["config", "--json", "--repo", repo, "--source-folder", source], repo, env), "link source seed");
+      sourceChangedFiles = trackSourceChanges(source);
     }
     for (const dir of [".claude", ".agents"]) {
       mkdirSync(join(repo, dir, "skills/doan"), { recursive: true });
@@ -145,7 +149,7 @@ export async function prepareWorkspace(o: { scenario: LoadedScenario; agent: Age
       ? await startFakeApp({ dir: join(base, "rt"), root: repo, cli: o.cli, selection: o.scenario.selectionValue ? { root: repo, ...o.scenario.selectionValue } : null, onboarding: o.scenario.onboardingValue, workOthers: o.scenario.workOthers, handoff })
       : null;
     return {
-      base, codexHome, repo, cwd, env, doanLog, seedCommit, gitDir, app, onboardingLog: join(base, "rt/onboarding.jsonl"), workLog: join(base, "rt/work.jsonl"), openLog: join(base, "rt/open.jsonl"), handoffLog: join(base, "rt/handoff.jsonl"), prototypeLog: join(base, "rt/prototype.jsonl"), sortLog: join(base, "rt/sort.jsonl"), appErrorLog: join(base, "rt/app-errors.jsonl"), appWrites: join(base, "rt", APP_WRITES), canvasLog,
+      base, codexHome, repo, cwd, env, doanLog, seedCommit, sourceChangedFiles, gitDir, app, onboardingLog: join(base, "rt/onboarding.jsonl"), workLog: join(base, "rt/work.jsonl"), openLog: join(base, "rt/open.jsonl"), handoffLog: join(base, "rt/handoff.jsonl"), prototypeLog: join(base, "rt/prototype.jsonl"), sortLog: join(base, "rt/sort.jsonl"), appErrorLog: join(base, "rt/app-errors.jsonl"), appWrites: join(base, "rt", APP_WRITES), canvasLog,
       stopCanvasWatch: () => watch.stop(),
       // Each removal runs even when an earlier step throws: the Codex home links the user's sign-in.
       async dispose() {
