@@ -565,8 +565,10 @@ export class ConversationService {
         this.store.save(this.store.list().map(m => m.conversationId === id ? updated : m));
       // One write: a turn.started refused by validation, the size limit or a failed open or read must not leave the
       // message, which would read as a turn that runs. A short write is not rolled back (no journal here).
-      if (extras.reply) this.append(id, extras.reply.turnId, extras.reply.resolved);
-      for (const event of this.store.appendAll(id, turnId, [message, { type: "turn.started" }])) this.deliver(event);
+      // The answer's settlement goes in the same write, checked and saved with the turn it starts, then delivered.
+      const saved = extras.reply ? this.store.appendTurns(id, [{ turnId: extras.reply.turnId, body: extras.reply.resolved }, { turnId, body: message }, { turnId, body: { type: "turn.started" } }])
+        : this.store.appendAll(id, turnId, [message, { type: "turn.started" }]);
+      for (const event of saved) this.deliver(event);
       if (agent) this.receivedTurn(id, turnId);
       if (held) this.drafts.release(held);
       this.changedOf(id); live.accepted = true; live.turnOf = turnOf(updated); this.suggestions.delete(id); this.noteTranscript(live, input, live.runner.sessionId); this.noteCommand(id, live, command, asIsName);
@@ -930,8 +932,12 @@ export class ConversationService {
     // An answer is settled only once its message is accepted (submit), so a refused send leaves it to answer again.
     if (checked.outcome === "answered") return this.send(id, replyText(asked.questions, checked), [], { reply: { requestId, turnId: asked.turnId, resolved } });
     this.append(id, asked.turnId, resolved);
-    // The queue held for the question goes now, in its order (ended).
-    this.queueAfterEnd(id);
+    // The queue held for the question goes now, in its order (ended); after a restart no live entry is left to end.
+    if (this.live.has(id)) this.queueAfterEnd(id);
+    else if (this.drafts.queued(id).length && this.flushable(id)) {
+      const live: Live = { turnId: "", busy: false, accepted: false, terminal: false, events: [], failedPersistence: false, exited: false, since: this.stops, holding: {} };
+      this.live.set(id, live); this.flush(id, live);
+    }
     return undefined;
   }
   // Read as after a restart: only a question whose turn ended done is still waiting, whatever process is left.
@@ -943,9 +949,10 @@ export class ConversationService {
   }
   // A question left for the next message waits: nothing queued or delivered may go out as its answer, and the
   // conversation is not deleted under it.
-  private replyWaiting(id: string): boolean {
+  // unreadable: what a history that cannot be read counts as; Delete refuses then, so a retry can tell.
+  private replyWaiting(id: string, unreadable = false): boolean {
     try { return Object.values(foldConversation(this.store.read(id), id, true).questions).includes("pending"); }
-    catch { return false; }
+    catch { return unreadable; }
   }
   // turnId: the turn a Stop was pressed for. A Stop of a done turn's background work (its line) ends that turn's group
   // and writes nothing; one that names a turn no longer current does nothing, so a late press never stops a newer send.
@@ -1405,7 +1412,7 @@ export class ConversationService {
   // Removes Doan's own record (index entry, history, queue, draft), in one tick with the busy check. The live entry stays so
   // the exit callback releases the reservation (POSTMORTEM 2026-10-28) and terminal keeps a late event from recreating it.
   delete(id: string): void {
-    if (this.quitting || this.working(id) || this.replyWaiting(id)) throw new Error("busy");
+    if (this.quitting || this.working(id) || this.replyWaiting(id, true)) throw new Error("busy");
     const m = this.metadata(id);
     this.closeRun(id);
     this.dropHandoff(id);
@@ -1671,7 +1678,8 @@ export class ConversationService {
     if (outcome === "move") { this.moveQueue(id, started[0]!.conversationId); this.queueAfterEnd(started[0]!.conversationId); }
     // An agent's row stays here when the person's rows move, and goes out after the done turn as on the source.
     if (live?.holding) {
-      if (outcome === "source" || (outcome === "move" && this.drafts.queued(id).length)) this.flush(id, live);
+      // A question left for the next message keeps the source's queue waiting, as at a turn's end (ended).
+      if ((outcome === "source" || (outcome === "move" && this.drafts.queued(id).length)) && !this.replyWaiting(id)) this.flush(id, live);
       else { this.release(id, live, live.holding); if (outcome === "draft") this.giveBack(id, "interrupted"); }
     }
     for (const wake of turn.waiters.splice(0)) wake();

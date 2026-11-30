@@ -449,13 +449,17 @@ export class ConversationStore {
   // Several events of one turn in one write: an invalid event, the size limit or an open or read failure leaves none, so
   // a send's user.message is never saved without its turn.started. A short write is not rolled back.
   appendAll(id: string, turnId: string, bodies: readonly EventPayload[]): ConversationEvent[] {
+    return this.appendTurns(id, bodies.map(body => ({ turnId, body })));
+  }
+  // appendAll for events of more than one turn: an answer settling a finished turn's question with the next turn's start.
+  appendTurns(id: string, entries: readonly { turnId: string; body: EventPayload }[]): ConversationEvent[] {
     if (!this.accepting) this.recover();
     if (!validId(id)) throw new Error("Invalid conversation ID");
     const fd = openRegular(join(this.directory, `${id}.jsonl`), constants.O_RDWR | constants.O_APPEND | constants.O_CREAT);
     try {
       const history = this.parse(readDescriptor(fd, CONVERSATION_HISTORY_BYTES), id);
       const at = new Date().toISOString();
-      const saved = bodies.map((body, i): ConversationEvent => ({ ...body, v: 1, conversationId: id, turnId, seq: history.length + 1 + i, at }));
+      const saved = entries.map(({ turnId, body }, i): ConversationEvent => ({ ...body, v: 1, conversationId: id, turnId, seq: history.length + 1 + i, at }));
       if (!saved.every(next => event(next, id, next.seq))) throw new Error("Invalid conversation event");
       const serialized = saved.map(next => JSON.stringify(next) + "\n").join("");
       if (fstatSync(fd).size + Buffer.byteLength(serialized, "utf8") > CONVERSATION_HISTORY_BYTES) throw new Error("File exceeds limit");
