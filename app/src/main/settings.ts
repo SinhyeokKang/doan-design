@@ -1,7 +1,5 @@
 import type { Provider } from "./agentAuth/types";
 
-export type ExternalTarget = Provider;
-
 // The Settings page's categories, and the target main sends with its open-Settings command.
 export type SettingsSection = "agents" | "notifications" | "about";
 export interface SettingsPageTarget { section?: SettingsSection; provider?: Provider }

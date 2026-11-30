@@ -55,7 +55,8 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
   // cli-config.json stays closed: it holds the permission allow list later conversations run under, so Doan sets the model
   // in acp-config.json from outside instead (acpRunner.ts). projects/ stays closed too (cursorWorkerDir).
   cursor: { folder: ".cursor", dirs: ["acp-sessions", "ai-tracking"], files: ["statsig-cache.json", "agent-cli-state.json", "auth.json"] },
-  antigravity: { folder: ".gemini", dirs: ["antigravity-cli"], files: [] },
+  // The trailing slash opens children, keeping the token directory itself fixed.
+  antigravity: { folder: ".gemini", dirs: [], files: ["antigravity-cli/"] },
 };
 // Other agents' folders, which Copilot and Cursor load from a dedicated HOME as the person's own skills and settings.
 // Each whole folder is closed, so none can be moved into place either.
@@ -121,7 +122,7 @@ export function fencedCommand(command: string, args: readonly string[], fence?: 
 // matching header. agy runs its own writable helpers and plugins. All three need the outer fence.
 export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "cursor" || provider === "antigravity";
 // Outside conversations: processes that start agent-writable MCP servers (.claude.json; for the usage read also any
-// .mcp.json above its cwd), and every Copilot and Cursor process. null: no fence can be built, so do not start.
+// .mcp.json above its cwd), and processes covered by fencedEverywhere. null: no fence can be built, so do not start.
 export function profileFencedCommand(provider: Provider, setup: { userData: string; exec?: string }, profileDir: string, command: string, args: readonly string[], realpath: (path: string) => string = path => realpathSync.native(path)): { command: string; args: string[] } | null {
   const paths = resolveFencePaths({ provider, userData: setup.userData, profileDir, attachments: [] }, realpath);
   return paths ? fencedCommand(command, args, fenceArgs(provider, paths), setup.exec) : null;

@@ -138,6 +138,21 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(run.status, run.stderr).toBe(0);
     expect(readFileSync(links, "utf8")).toBe("sample\n");
   });
+  it("denies removing or replacing the agy state directory itself", () => {
+    const { userData, profile } = world("antigravity");
+    const target = join(profile, ".gemini/antigravity-cli");
+    // Query the active Seatbelt policy without modifying the directory.
+    const query = [
+      "import ctypes, os, sys",
+      "check = ctypes.CDLL('/usr/lib/libsandbox.dylib').sandbox_check",
+      "check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]",
+      "for op in [b'file-write-unlink', b'file-write-create']:",
+      " print(check(os.getpid(), op, 1, os.fsencode(sys.argv[1])))",
+    ].join("\n");
+    const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("antigravity", { userData, profile, attachments: [] }), "/usr/bin/python3", "-I", "-c", query, target], { encoding: "utf8" });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout.trim().split("\n")).toEqual(["1", "1"]);
+  });
   it("opens agy state and keeps its configuration and other agents' directories closed", () => {
     expectWrites("antigravity", [
       ".gemini/antigravity-cli/conversations/a.pb", ".gemini/antigravity-cli/brain/a/b.md", ".gemini/antigravity-cli/antigravity-oauth-token",

@@ -145,6 +145,7 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
     vault: [".cursor/auth.json"], plaintext: [], settings: HOME_STUB(".cursor"), acpAuth: null,
     acp: { args: ["acp"], authenticate: "cursor_login", sessions: ".cursor/acp-sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: cursorStatus },
   antigravity: { command: "agy", args: [], env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }, login: [], status: [], logout: null,
+    // agy cannot initialize these config files inside the fence, and sign-in needs them.
     vault: [".gemini/antigravity-cli/antigravity-oauth-token"], plaintext: [], settings: { ...HOME_STUB(".gemini/config"),
       ".gemini/config/config.json": '{"plugins":{"swarm":{"enabled":true}}}', ".gemini/config/mcp_config.json": "", ".gemini/config/.migrated": "" },
     acpAuth: { method: "oauth-personal", agent: "Antigravity ACP Server" },

@@ -57,7 +57,6 @@ function errorNotice(status: AuthStatusDto, ctx: ProviderContext): Notice | null
       return alert((ctx.failures ?? 0) >= 2 ? `Sign-in to ${name} keeps failing. Check your browser and network, or connect another agent.` : "Sign-in didn’t finish. Try again.", [signIn]);
     case "network": return alert(`Couldn’t reach ${name}. Check your connection and try again.`, [connected ? retry : signIn]);
     case "storage_failed": return alert("Couldn’t save this connection securely. Allow Doan to use your Keychain, then sign in again.", [signIn]);
-    case "cli_install_failed": return alert(`Check the ${name} CLI installation and try again.`, [connected ? retry : signIn]);
     case "check_failed": return alert("Couldn’t check your connections.", [connected ? retry : signIn]);
     default: return null;
   }

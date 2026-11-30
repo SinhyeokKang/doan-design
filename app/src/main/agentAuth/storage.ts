@@ -114,6 +114,8 @@ export class AuthStorage {
   }
   ensureDirectory(provider: Provider, rel: string, profile: string): void {
     const dir = this.working(provider, rel, profile);
+    const existing = lstatSync(dir, { throwIfNoEntry: false });
+    if (existing && !existing.isDirectory()) unlinkSync(dir);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (!lstatSync(dir).isDirectory()) throw new StorageError("write_failed", `invalid profile directory ${rel}`);
   }

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, symlinkSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,11 @@ describe("Antigravity sign-in link", () => {
   it("accepts only a Google code request returning to a loopback port, from the open shim", () => {
     expect(signInLink(LINK)).toMatchObject({ url: LINK, state: "yhREG" });
     expect(signInLink(`Open the following link to authenticate the ACP server: ${LINK}\r`)).toBeNull();
+    for (const path of ["/other", "/auth/callback?q=x", "/auth/callback#fragment"]) {
+      const url = new URL(LINK);
+      url.searchParams.set("redirect_uri", `http://localhost:64065${path}`);
+      expect(signInLink(url.href)).toBeNull();
+    }
     for (const line of [`${LINK.replace("accounts.google.com", "evil.example")}`, `${LINK.replace("localhost", "example.com")}`,
       `${LINK.replace("64065", "80")}`, `${LINK.replace("response_type=code", "response_type=token")}`, `${LINK}&state=two`]) {
       expect(signInLink(line)).toBeNull();
@@ -43,10 +48,11 @@ it("removes only the obsolete runtime without traversing directory links", () =>
     symlinkSync(other, runtimes); removeLegacyAntigravity(root);
     expect(existsSync(join(other, "antigravity-acp"))).toBe(true);
     rmSync(runtimes); mkdirSync(runtimes); mkdirSync(join(runtimes, "other"));
+    writeFileSync(join(other, "keep.txt"), "keep");
     symlinkSync(other, target); removeLegacyAntigravity(root);
     expect(readdirSync(runtimes)).toEqual(["other"]);
     mkdirSync(join(target, "1.3.0"), { recursive: true }); removeLegacyAntigravity(root);
     expect(readdirSync(runtimes)).toEqual(["other"]);
-    expect(existsSync(other)).toBe(true);
+    expect(readFileSync(join(other, "keep.txt"), "utf8")).toBe("keep");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -24,12 +24,12 @@ export interface AuthState {
 export type CheckResult =
   | { status: "connected"; account: AccountIdentity }
   | { status: "disconnected" } | { status: "expired" }
-  | { status: "failed"; code: "network" | "check_failed" | "cli_install_failed"; detail?: string };
+  | { status: "failed"; code: "network" | "check_failed"; detail?: string };
 // A failed or cancelled sign-in leaves no metadata. Without a stored connection its leftover provider
 // credentials are orphans to clean up; with one they are the live profile, judged by the next check.
 export type SignInResult =
   | { status: "stored"; connection: AccountConnection }
-  | { status: "failed"; code: "sign_in_failed" | "network" | "storage_failed" | "cli_install_failed"; detail?: string };
+  | { status: "failed"; code: "sign_in_failed" | "network" | "storage_failed"; detail?: string };
 // Report a result only after the attempt's processes and listeners are gone. kept on a failed signedIn or a settled
 // sign-in: the attempt provably left the stored connection's login as it was; absent, it may have replaced it.
 export type AuthEvent =

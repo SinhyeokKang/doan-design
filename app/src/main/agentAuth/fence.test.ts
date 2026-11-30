@@ -24,7 +24,7 @@ const CLAUDE = agent(14, 7) + `(let ((account-lock (string-append (param "AGENT_
   (allow file-write* (literal account-lock) (literal (string-append account-lock ".owner")) (prefix (string-append account-lock ".owner.tmp."))))
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(15)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
-const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", true), CURSOR = agent(2, 3, "", true), GEMINI = agent(1, 0, "", true);
+const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", true), CURSOR = agent(2, 3, "", true), GEMINI = agent(0, 1, "", true);
 
 const U = "/Users/ada/Library/Application Support/doan";
 const P = `${U}/agent-auth/profiles/claude`;
@@ -92,7 +92,7 @@ describe("fenceArgs", () => {
     const profile = `${U}/agent-auth/profiles/antigravity`;
     const args = fenceArgs("antigravity", paths({ profile }));
     expect(args[1]).toBe(fencePolicy("antigravity"));
-    expect(params(args)).toMatchObject({ AGENT_DIR_1: `${profile}/.gemini/antigravity-cli`, BROWSER_HOOK: `${U}/agent-auth/agy-bin/open` });
+    expect(params(args)).toMatchObject({ AGENT_FILE_1: `${profile}/.gemini/antigravity-cli/`, BROWSER_HOOK: `${U}/agent-auth/agy-bin/open` });
   });
   it("re-allows the profile as the attachment parameter when the turn has no pasted image", () => {
     expect(params(fenceArgs("cursor", paths({ profile: `${U}/agent-auth/profiles/cursor` }))).ATTACHMENTS).toBe(`${U}/agent-auth/profiles/cursor`);

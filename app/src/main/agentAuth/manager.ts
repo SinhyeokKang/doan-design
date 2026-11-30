@@ -28,7 +28,7 @@ export interface AuthPrompt { provider: Provider; attemptId: string; owner: numb
 export interface Lease { command: string; env: Record<string, string>; profileDir: string; promptSuggestion?: string; release(): Promise<void>; quiet?(on: boolean): void }
 export type Started = { ok: true; attemptId: string; done: Promise<AuthState> } | { ok: false; reason: AuthRejection; state: AuthState };
 // A check's own result once its write-back is done; "replaced": a sign-in or sign-out took its place before the result.
-export type CheckOutcome = "ok" | "replaced" | "network" | "check_failed" | "cli_install_failed" | "account_mismatch" | "storage_failed";
+export type CheckOutcome = "ok" | "replaced" | "network" | "check_failed" | "account_mismatch" | "storage_failed";
 export type CheckStarted = (Extract<Started, { ok: true }> & { outcome: Promise<CheckOutcome> }) | Extract<Started, { ok: false }>;
 // The MCP step of a sign-out or replacement (ARCHITECTURE §7 'MCP connectors'): run executes the provider CLI in the profile
 // being left and resolves only after its process group is gone; staging is a staged replacement's new profile.
@@ -48,7 +48,7 @@ export interface AuthManagerOptions {
   stopMcp?(provider: Provider): Promise<void>;
   // Never fails the sign-out or replacement it runs in: a failed logout is the step's own pending record.
   mcpLogout?(provider: Provider, request: McpLogoutRequest): Promise<{ failed: string[] }>;
-  // The outer fence (profileFencedCommand) for Claude's MCP logout commands and every Copilot and Cursor process: `claude
+  // The outer fence (profileFencedCommand) for Claude's MCP logout commands and every process covered by fencedEverywhere: `claude
   // mcp list` starts the servers .claude.json names, which a fenced agent can write.
   fence?: { userData: string; exec?: string };
 }
@@ -340,6 +340,7 @@ export class AuthManager {
   // cancel or failure leaves that connection exactly as it was.
   private async signInFlow(provider: Provider, attemptId: string, owner: number, touch: { live: boolean }, profile: string): Promise<AccountConnection> {
     const auth = this.adapters[provider], current = this.profileOf(provider), live = profile === current;
+    this.prepareAntigravityState(provider, profile);
     // A login starts from no working copy so a failed or cancelled replacement cannot leave the old one exposed.
     if (auth.vault) await this.storageStep(() => this.options.storage.scrub(provider, auth.vault!));
     if (auth.acpAuth) await this.acpSignIn(provider, attemptId, owner);
@@ -692,13 +693,24 @@ export class AuthManager {
     }
   }
   private tokenEmail(provider: Provider, profile: string): Found {
+    const failed = (reason: string): null => {
+      console.error(`doan: ${provider} account lookup failed: the token file ${reason}`);
+      return null;
+    };
     const rel = this.adapters[provider].vault?.[0];
-    try {
-      const bytes = rel && this.options.storage.readWorking(provider, rel, profile);
-      const token: unknown = bytes ? JSON.parse(bytes.toString("utf8")) : null;
-      const email = object(token) && label(token.id_token_email);
-      return email ? { email } : null;
-    } catch { return null; }
+    let bytes: Buffer | null;
+    try { bytes = rel ? this.options.storage.readWorking(provider, rel, profile) : null; }
+    catch { return failed("could not be read"); }
+    if (!bytes) return failed("could not be read");
+    let token: unknown;
+    try { token = JSON.parse(bytes.toString("utf8")); } catch { return failed("is not JSON"); }
+    const email = object(token) && label(token.id_token_email);
+    return email ? { email } : failed("has no id_token_email");
+  }
+
+  private prepareAntigravityState(provider: Provider, profile: string): void {
+    // The fence closes .gemini, so agy needs its state directory before sign-in and vault access.
+    if (provider === "antigravity") this.options.storage.ensureDirectory(provider, ".gemini/antigravity-cli", profile);
   }
 
   private async launch(provider: Provider, attemptId?: string, added: Record<string, string> = {}, profile = this.profileOf(provider)): Promise<{ command: string; env: Record<string, string>; profileDir: string; promptSuggestion?: string }> {
@@ -712,9 +724,8 @@ export class AuthManager {
     } finally { if (attemptId && this.locating.get(attemptId) === locating) this.locating.delete(attemptId); }
     if (!located) throw new Error("cli_missing");
     const profileDir = this.options.storage.profileDir(provider, profile);
-    if (provider === "antigravity") {
-      for (const dir of [".gemini/antigravity-cli", ".gemini/config/projects"]) this.options.storage.ensureDirectory(provider, dir, profile);
-    }
+    this.prepareAntigravityState(provider, profile);
+    if (provider === "antigravity") this.options.storage.ensureDirectory(provider, ".gemini/config/projects", profile);
     for (const [rel, text] of Object.entries(this.adapters[provider].settings)) this.options.storage.writeSetting(provider, rel, text, profile);
     // A .env a turn wrote before the fence closed it would still set every later Codex process's environment.
     if (provider === "codex") this.options.storage.removePlanted(provider, CODEX_DOTENV, profile);
@@ -785,7 +796,10 @@ export class AuthManager {
   private hold(provider: Provider): Promise<void> {
     return this.serial(provider, async () => {
       const count = this.holds.get(provider) ?? 0, auth = this.adapters[provider];
-      if (count === 0 && auth.vault && this.state(provider).connection) await this.options.storage.materialize(provider, auth.vault);
+      if (count === 0 && auth.vault && this.state(provider).connection) {
+        this.prepareAntigravityState(provider, this.profileOf(provider));
+        await this.options.storage.materialize(provider, auth.vault);
+      }
       this.holds.set(provider, count + 1);
     });
   }
@@ -937,7 +951,6 @@ export const spawnAuthProcess: Spawn = (command, args, { cwd, env, input }) => {
   };
 };
 
-// Resolve provider commands using the login shell PATH.
 export function shellLocator(inherited: NodeJS.ProcessEnv, adapters: Record<Provider, ProviderAuth> = PROVIDER_AUTH): AuthManagerOptions["locate"] {
   return async provider => {
     const probe = await probeShell(inherited);

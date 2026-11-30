@@ -168,6 +168,39 @@ describe("sign-in", () => {
     }
     expect(spawn).not.toHaveBeenCalled();
   });
+  it.each(["directory", "file", "link"])("recovers an agy state %s for check, launch, and sign-out", async kind => {
+    const auth = PROVIDER_AUTH.antigravity, rel = auth.vault![0]!;
+    const profile = storage.profileDir("antigravity"), dir = join(profile, dirname(rel)), outside = join(root, "fixture");
+    const m = manager({ adapters: { ...withAcp(), antigravity: auth } });
+    const token = Buffer.from(JSON.stringify({ id_token_email: "fixture@example.com" }));
+    storage.writeMetadata({ v: 1, accounts: [{ provider: "antigravity", connectionId: "c-1", profile: "antigravity", account: { id: null, workspace: null } }] });
+    await storage.saveVault("antigravity", { [rel]: token }); await m.load();
+    mkdirSync(outside); writeFileSync(join(outside, "keep"), "untouched");
+    const plant = () => {
+      rmSync(dir, { recursive: true, force: true }); mkdirSync(dirname(dir), { recursive: true });
+      if (kind === "link") symlinkSync(outside, dir);
+      else if (kind === "file") writeFileSync(dir, "invalid");
+      else { mkdirSync(dir); writeFileSync(join(dir, "keep"), "preserved"); }
+    };
+    const init = { ...INIT, agentInfo: { name: auth.acpAuth!.agent } };
+    plant();
+    const check = started(await m.check("antigravity"));
+    const status = await acpRequest("initialize"); status.reply("initialize", init);
+    await acpRequest("authenticate"); status.reply("authenticate", {});
+    expect(await check.outcome).toBe("ok");
+    plant();
+    const lease = await m.acquire("antigravity");
+    expect(readFileSync(join(profile, rel))).toEqual(token); await lease.release();
+    plant();
+    const out = started(await m.signOut("antigravity"));
+    const logout = await acpRequest("initialize"); logout.reply("initialize", init);
+    await acpRequest("logout"); logout.reply("logout", {});
+    const after = await acpRequest("initialize"); after.reply("initialize", init);
+    await acpRequest("authenticate"); openLink(after, googleLink(4321));
+    expect(await out.done).toMatchObject({ phase: "disconnected", error: null });
+    expect(readdirSync(outside)).toEqual(["keep"]);
+    if (kind === "directory") expect(readFileSync(join(dir, "keep"), "utf8")).toBe("preserved");
+  });
   it("leaves the new token path empty when checking a legacy vault", async () => {
     const parseStatus = vi.fn(PROVIDER_AUTH.antigravity.parseStatus);
     const m = manager({ adapters: { ...withAcp(), antigravity: { ...PROVIDER_AUTH.antigravity, parseStatus } } });
@@ -1805,18 +1838,6 @@ describe("account identity lookup", () => {
     p.reply("account/read", reply);
     return p;
   }
-  const writeFile = (cwd: string, token: object | string) => {
-    const path = join(cwd, "creds/token.json"); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, typeof token === "string" ? token : JSON.stringify(token));
-  };
-  // token null: the login leaves no working copy.
-  async function antigravitySignIn(m: AuthManager, token: object | string | null = { id_token_email: "ada@gmail.example" }) {
-    const run = started(await m.signIn("antigravity", 7));
-    const login = await acpRequest("initialize"); login.reply("initialize", INIT);
-    await acpRequest("authenticate"); if (token !== null) writeFile(login.cwd, token); login.reply("authenticate", {});
-    const status = await acpRequest("initialize"); status.reply("initialize", INIT);
-    await acpRequest("authenticate"); status.reply("authenticate", {});
-    return run;
-  }
   async function antigravityCheck(m: AuthManager) {
     const check = started(await m.check("antigravity"));
     const status = await acpRequest("initialize"); status.reply("initialize", INIT);
@@ -2043,16 +2064,38 @@ describe("account identity lookup", () => {
   });
 
   describe("Antigravity", () => {
-    it("reads the token email before sealing the profile", async () => {
+    it("reads the token email before sealing the agy token and removing the working copy", async () => {
+      const auth = PROVIDER_AUTH.antigravity;
+      const m = manager({ adapters: { ...withAcp(), antigravity: auth } }); await m.load();
+      const run = started(await m.signIn("antigravity", 7));
+      const init = { ...INIT, agentInfo: { name: auth.acpAuth!.agent } };
+      const login = await acpRequest("initialize"); login.reply("initialize", init); await acpRequest("authenticate");
+      const rel = auth.vault![0]!, token = Buffer.from(JSON.stringify({ id_token_email: "ada@gmail.example" }));
+      writeFileSync(join(login.cwd, rel), token); login.reply("authenticate", {});
+      const status = await acpRequest("initialize"); status.reply("initialize", init); await acpRequest("authenticate");
+      status.reply("authenticate", {});
+      expect((await run.done).connection?.account).toEqual({ ...NONE, email: "ada@gmail.example" });
+      expect(existsSync(join(login.cwd, rel))).toBe(false);
+      expect(await storage.loadVault("antigravity")).toEqual({ [rel]: token });
+    });
+    it("logs only the read failure for an email in a linked token file", async () => {
+      await storedAntigravity();
       const m = lookupManager(); await m.load();
-      const state = await (await antigravitySignIn(m)).done;
-      expect(state.connection?.account).toEqual({ ...NONE, email: "ada@gmail.example" });
+      const check = started(await m.check("antigravity"));
+      const status = await acpRequest("initialize"); status.reply("initialize", INIT); await acpRequest("authenticate");
+      const target = join(root, "other-token"), path = tokenFile("antigravity");
+      writeFileSync(target, '{"id_token_email":"private@example.com"}'); rmSync(path); symlinkSync(target, path);
+      status.reply("authenticate", {});
+      expect((await check.done).connection?.account).toEqual(NONE);
+      expect(errors.mock.calls.filter((call: unknown[]) => String(call[0]).includes("account lookup"))).toEqual([["doan: antigravity account lookup failed: the token file could not be read"]]);
+      expect(logged()).not.toContain("private@example.com");
     });
     it.each([{}, { id_token_email: "" }, "invalid"])("keeps a connection without an email for an unreadable field", async token => {
       await storedAntigravity(token, { email: "old@example.com" });
       const m = lookupManager(); await m.load();
       expect(await (await antigravityCheck(m)).outcome).toBe("ok");
       expect(m.state("antigravity").connection?.account).toEqual(NONE);
+      expect(errors.mock.calls).toEqual([[`doan: antigravity account lookup failed: the token file ${typeof token === "string" ? "is not JSON" : "has no id_token_email"}`]]);
     });
   });
 
