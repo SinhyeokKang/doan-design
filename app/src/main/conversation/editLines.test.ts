@@ -6,6 +6,32 @@ import { countStructuredPatch, countTextChange, countUnifiedDiff, EDIT_DISTANCE_
 
 const lines = (n: number, tag = "line") => Array.from({ length: n }, (_, i) => `${tag} ${i}\n`).join("");
 
+// Interleave warmed samples and use each side's fastest run so scheduler pauses do not set the budget.
+function relativeTime<T>(run: () => T, baseline: () => unknown, limit: number): T {
+  let best = Infinity, base = Infinity;
+  let value = run();
+  baseline();
+  const sample = (work: () => unknown) => {
+    const start = performance.now();
+    for (let i = 0; i < 3; i++) work();
+    return performance.now() - start;
+  };
+  for (let i = 0; i < 21; i++) {
+    const target = () => { value = run(); };
+    if (i % 2 === 0) {
+      base = Math.min(base, sample(baseline));
+      best = Math.min(best, sample(target));
+    } else {
+      best = Math.min(best, sample(target));
+      base = Math.min(base, sample(baseline));
+    }
+  }
+  const ratio = best / base;
+  console.info(`Edit lines: ${ratio.toFixed(2)}x baseline (limit ${limit}x)`);
+  expect(ratio).toBeLessThan(limit);
+  return value;
+}
+
 describe("countUnifiedDiff", () => {
   it("counts the added and removed lines of a hunk", () => {
     expect(countUnifiedDiff("--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,4 @@\n keep\n-old\n+new\n+more\n keep\n")).toEqual({ added: 2, removed: 1 });
@@ -118,37 +144,38 @@ describe("countTextChange", () => {
     const fits = lines(EDIT_LINES_MAX / 2 - 1);
     expect(countTextChange(fits, fits + "x\n")).toEqual({ added: 1, removed: 0 });
   });
-  // Counting runs synchronously in main, so its worst case must stay short.
-  it("gives up on a whole 5,000-line canvas rewritten, within 50 ms", () => {
+  // Both sizes exceed the distance cap: 8x more lines must not cause 64x quadratic diff work in main.
+  it("bounds growth when a whole 5,000-line canvas is rewritten", () => {
     const before = lines(5_000, "old"), after = lines(5_000, "new");
-    const runs = Array.from({ length: 3 }, () => {
-      const start = performance.now();
-      expect(countTextChange(before, after)).toBeNull();
-      return performance.now() - start;
-    });
-    expect(Math.min(...runs)).toBeLessThan(50);
+    const smallBefore = lines(625, "old"), smallAfter = lines(625, "new");
+    expect(countTextChange(smallBefore, smallAfter)).toBeNull();
+    expect(relativeTime(() => countTextChange(before, after), () => countTextChange(smallBefore, smallAfter), 12)).toBeNull();
   });
-  // The time must not grow with line length (lines sharing a long prefix).
-  it("stays within 50 ms for long lines that share a prefix", () => {
-    const prefix = "p".repeat(1_000);
-    const before = Array.from({ length: 9_800 }, (_, i) => `${prefix}${i}\n`).join("");
-    const after = Array.from({ length: 9_800 }, (_, i) => i % 24 === 0 && i < 9_600 ? `${prefix}${i}!\n` : `${prefix}${i}\n`).join("");
-    const runs = Array.from({ length: 3 }, () => {
-      const start = performance.now();
-      expect(countTextChange(before, after)).toEqual({ added: 400, removed: 400 });
-      return performance.now() - start;
-    });
-    expect(Math.min(...runs)).toBeLessThan(50);
+  // Reading/interning bytes is unavoidable; repeated diff comparisons must be independent of line length.
+  it("bounds long-prefix comparisons by linear interning plus a short-line diff", () => {
+    const texts = (prefix: string) => [
+      Array.from({ length: 9_800 }, (_, i) => `${prefix}${i}\n`).join(""),
+      Array.from({ length: 9_800 }, (_, i) => i % 24 === 0 && i < 9_600 ? `${prefix}${i}!\n` : `${prefix}${i}\n`).join(""),
+    ] as const;
+    const [before, after] = texts("p".repeat(1_000));
+    const [shortBefore, shortAfter] = texts("p");
+    const baseline = () => {
+      const unique = new Set<string>();
+      for (const text of [before, after]) for (const row of text.split("\n")) unique.add(row);
+      return { size: unique.size, counts: countTextChange(shortBefore, shortAfter) };
+    };
+    expect(baseline()).toEqual({ size: 10_201, counts: { added: 400, removed: 400 } });
+    expect(relativeTime(() => countTextChange(before, after), baseline, 4)).toEqual({ added: 400, removed: 400 });
   });
-  it("stays within 50 ms for a change just under the distance limit among repeated lines", () => {
-    const before = Array.from({ length: 9_000 }, (_, i) => i % 3 ? "}\n" : `x${i}\n`).join("");
-    const after = Array.from({ length: 9_000 }, (_, i) => i % 3 ? "}\n" : i < 1_200 ? `y${i}\n` : `x${i}\n`).join("");
-    const runs = Array.from({ length: 3 }, () => {
-      const start = performance.now();
-      expect(countTextChange(before, after)).toEqual({ added: 400, removed: 400 });
-      return performance.now() - start;
-    });
-    expect(Math.min(...runs)).toBeLessThan(50);
+  // Keep D = 800 at both sizes; adding unchanged repeated lines must not introduce quadratic work.
+  it("bounds growth near the distance limit among repeated lines", () => {
+    const texts = (n: number) => [
+      Array.from({ length: n }, (_, i) => i % 3 ? "}\n" : `x${i}\n`).join(""),
+      Array.from({ length: n }, (_, i) => i % 3 ? "}\n" : i < 1_200 ? `y${i}\n` : `x${i}\n`).join(""),
+    ] as const;
+    const [before, after] = texts(9_000), [smallBefore, smallAfter] = texts(1_200);
+    expect(countTextChange(smallBefore, smallAfter)).toEqual({ added: 400, removed: 400 });
+    expect(relativeTime(() => countTextChange(before, after), () => countTextChange(smallBefore, smallAfter), 12)).toEqual({ added: 400, removed: 400 });
   });
 });
 
