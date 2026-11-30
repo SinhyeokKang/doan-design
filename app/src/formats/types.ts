@@ -44,7 +44,7 @@ export type OnboardingCheckRequest = OnboardingWriteBase & { op: "check" } & (
 );
 export interface OnboardingSignInRequest extends OnboardingWriteBase { op: "sign_in"; provider: OnboardingProvider }
 export interface OnboardingCancelRequest extends OnboardingWriteBase { op: "cancel"; operationId: string }
-export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "project_inspect"; storage?: OnboardingStorage } & (
+export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "project_inspect"; storage?: OnboardingStorage; doanFolder?: string } & (
   // url with path: the repository the chosen folder must belong to.
   | { path: string; url?: string }
   | { url: string; destination?: string }
@@ -55,6 +55,7 @@ export interface OnboardingProjectSelectRequest extends OnboardingWriteBase {
   op: "project_select";
   inspectionId: string;
   path: string;
+  doanFolder?: string;
   initialize?: boolean;
   // Must equal the inspected candidate's mode; omitted means "repo".
   storage?: OnboardingStorage;
@@ -98,12 +99,12 @@ export interface OnboardingAgentStatus {
 export interface OnboardingProject { root: string }
 // ".git/info/exclude" is a fixed label, not a path: in a linked worktree or submodule .git is a file.
 // ".git/" is the new Git repository a local plan creates in a folder that belongs to none.
-export type OnboardingChange = ".doan/config.json" | ".doan/canvases/" | ".gitattributes" | ".git/info/exclude" | ".git/";
+export type OnboardingChange = ".doan/config.json" | ".doan/canvases/" | ".gitattributes" | ".git/info/exclude" | ".git/" | ".git/info/doan-source";
 export interface OnboardingInspection {
   inspectionId: string;
   // "local" when changes are planned for local or already set up so (absent: "repo"). Never sent in reply to a
   // request without storage, because older clients reject unknown properties.
-  candidates: { path: string; changes: OnboardingChange[]; storage?: "local" }[];
+  candidates: { path: string; changes: OnboardingChange[]; storage?: "local"; doanFolder?: string }[];
   clone?: { destination: string; changes: OnboardingChange[]; storage?: "local" };
 }
 
