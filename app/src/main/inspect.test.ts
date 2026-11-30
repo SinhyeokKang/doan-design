@@ -506,3 +506,25 @@ test("layout values set through flex-flow or place-items are unknown, a document
   expect(row(grid, "Align")).toMatchObject({ value: "center", state: "unknown" });
   expect(row(grid, "Align").token).toBeUndefined();
 });
+
+test("a trailing !important is dropped with any spacing and case before the value is read", () => {
+  const computed = { "--a": "red" };
+  for (const value of ["var(--a)!important", "var(--a) ! IMPORTANT  ", "var(--a)\t!\nImportant\n", "  var(--a)  "]) {
+    const block = { cssProperties: [{ name: "color", value, important: true, text: `color: ${value}` }] };
+    expect(longhandSource(input([], computed, { matched: { matchedCSSRules: [], inlineStyle: block } }), "color"), value).toMatchObject({ token: "--a" });
+  }
+  // "important" without "!" stays a part of the value: the right padding is that literal, not the token.
+  const named = rule(".a", [{ name: "padding", value: "var(--a) important" }]);
+  expect(longhandSource(input([named], computed), "padding-right").state).toBe("hardcoded");
+});
+
+// CSS values come from untrusted canvas content and are cleaned on main, so no crafted value may take quadratic time.
+test("long whitespace runs in a declaration value are cleaned in linear time", () => {
+  const run = " ".repeat(60_000);
+  const many = (piece: string) => piece.repeat(240_000 / piece.length);
+  for (const value of [`var(--a)${run}x`, `var(--a)${run}`, `${run}!`, `var(--a)!${run}x`, `var(--a)!${run}importantx`, many(" !important"), many("! ") + "x"]) {
+    const started = performance.now();
+    longhandSource(input([rule(".a", [{ name: "color", value }])], { "--a": "red" }), "color");
+    expect(performance.now() - started, JSON.stringify(value.slice(0, 20))).toBeLessThan(500);
+  }
+});
