@@ -13,6 +13,7 @@
 - D6. 프로필에 남는 옛 `.gemini/antigravity-acp/`(R-A D2)는 지우지 않고 BACKLOG의 알려진 한계에 적는다 — conductor 판단(근거: Q2가 파일을 옮기지 않는다고만 정했고, 옛 토큰은 vault absorb와 scrub으로 평문으로 남지 않는다).
 - D7. D5 실앱 결과(`agy acp`는 시작할 때 `builtin/`·`bin/`을 다시 쓰지 않고, 심은 `skills/`·`builtin/skills` 내용을 에이전트가 읽음) — 사용자 결정: P4에서 관찰한 하위 경로(annotations/ bin/ brain/ builtin/ cache/ conversations/ crashes/ implicit/ log/와 상태 파일)만 연다. 최상위 `skills/` 등은 닫힌다. `builtin/`·`bin/`에 지시를 심을 수 있는 위험은 BACKLOG 알려진 한계로 적는다.
 - D8. 턴 시작 때 토큰을 쓸 수 없으면 agy가 대화 프로세스에서 시스템 `open`으로 브라우저 sign-in을 연다(RT item 12) — 사용자 결정: 대화 PATH에도 선별 `open` shim을 둔다. Google OAuth 링크(accounts.google.com, localhost redirect)는 열지 않고 기록한 뒤 턴을 `not_logged_in`(재로그인 필요)으로 끝낸다. 다른 URL은 시스템 `open`으로 넘긴다.
+- D9. Codex 사용량 한도(2026-12-05까지)로 A worker가 D7 도중 멈췄다. D7은 Claude Opus medium worker A2(`agy-a2`, `ctx_ab6db85a21e6`)로 옮겼다 — conductor 판단(근거: D1이 두 계열을 모두 허용).
 - D4. 사용량 조회(P6)는 문서만 고친다. `usageRead.ts` 구현은 tasks 구현 목록에 없다 — conductor 판단.
 
 ## 배치
@@ -21,6 +22,7 @@
 |---|---|---|---|---|---|---|
 | A auth | 0(`agy --version` fixture), 1·2(installChoice, acceptsAcpServer, fence 행, 시작 시 삭제 판정, manager `disconnected` 행), 3(conversation 파일 제외), 4, 5 | `app/src/main/agentAuth/**`, `index.ts`, `installCommand.ts`, `settings.ts`, `about.ts`, `aboutView.ts`, `onboarding/**`, `app/runtime/real-state*`, renderer `Onboarding.tsx`·`SettingsAgents.tsx`·`agentAuthView.ts`·`agentSignIn.ts`·`homeComposer.ts`(다운로드 문구만)과 그 테스트, `minimumVersions.ts`(D2 한 줄) | 없음 | Codex gpt-6.2-astra medium — fence·자격 증명·sign-in 경계라 판단이 필요하다(D1 상한) | typecheck, lint, `npm --prefix app test`, `node --test 'app/runtime/*.test.ts'` | 통합(`0a7cbc49e`..`de4958e25`), R-A round 2 🔴0 🟡0(🟡1은 D5로 RT) |
 | B conv | 0(ACP fixture), 1(`parseCliVersion`·`versionStatus` 행), 3의 conversation 파일, Q6 Full access 인자, Q7 질문 popover, `acpRunner.ts:88` sign-in 판정 | `app/src/main/conversation/**`(fixtures 포함, `minimumVersions.ts`는 D2 한 줄), 질문 popover renderer 파일(`homeComposer.ts` 다운로드 문구 제외) | 없음 | Opus medium — 턴이 끝난 뒤 남는 질문 상태를 main·renderer에 걸쳐 새로 설계해야 한다(D1 상한) | typecheck, lint, `npm --prefix app test` | 통합(`..67edcd8f6`), round 2 통합(`..HEAD`), D8 수정 대기 |
+| A2 fence | D7 쓰기 범위 좁히기 | `agentAuth/fence.ts`와 그 테스트 | A·B 통합 | Opus medium — 보안 경계(D9) | typecheck, lint, agentAuth 테스트, runtime 테스트 | 진행 중 `ctx_ab6db85a21e6` |
 | R-A | A 리뷰 `/code-review` | 읽기만 | A | Opus medium — 다른 계열로 fence 판단을 교차 확인 | 보고서 | 끝: 🔴1 🟡2 🟢7 → 수정 round 1 |
 | R-B | B 리뷰 `/code-review` | 읽기만 | B | Codex gpt-6.2-astra medium — 다른 계열로 교차 확인 | 보고서 | round 1 🔴2 🟡6 → round 2 남은 🔴2 🟡2 |
 | V | 6 verify | — | A·B 통합 | conductor | verify.mjs | `67edcd8f6`에서 PASS (B round 2 뒤 다시) |
