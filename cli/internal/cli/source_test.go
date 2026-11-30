@@ -339,3 +339,57 @@ func TestSourceCheckDeletedCSSUnderDirectoryAlias(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceLinkAndRepeatInitKeepLocalStorage(t *testing.T) {
+	root, git := localGit(t)
+	source := t.TempDir()
+	putFile(t, source, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/studio\n")
+	putFile(t, root, ".git/info/exclude", "# team rule\n*.scratch\n")
+	putFile(t, root, "app.txt", "tracked\n")
+	git("-C", root, "add", "app.txt")
+	result(t, root, 0, "init", "--storage", "local")
+	exclude := readFile(t, root, ".git/info/exclude")
+	index := git("-C", root, "ls-files", "--stage")
+	status := git("-C", root, "status", "--porcelain")
+	linked := result(t, root, 0, "config", "--source-folder", source)
+	if linked["storage"] != "local" || linked["changed"] != true {
+		t.Fatal(linked)
+	}
+	config := readFile(t, root, ".doan/config.json")
+	mapping := readFile(t, root, ".git/info/doan-source")
+	repeated := result(t, root, 0, "init", "--source-folder", source)
+	if repeated["storage"] != "local" || repeated["initialized"] != false || len(repeated["created"].([]any)) != 0 {
+		t.Fatal(repeated)
+	}
+	failure(t, root, "usage_error", "init", "--source-folder", source, "--storage", "repo")
+	listed := result(t, root, 0, "ls")
+	if listed["storage"] != "local" || listed["source"].(map[string]any)["state"] != "mapped" {
+		t.Fatal(listed)
+	}
+	if readFile(t, root, ".doan/config.json") != config || readFile(t, root, ".git/info/doan-source") != mapping || readFile(t, root, ".git/info/exclude") != exclude {
+		t.Fatal("source or storage files changed on repeat setup")
+	}
+	assertAbsent(t, root, ".gitattributes")
+	if git("-C", root, "ls-files", "--stage") != index || git("-C", root, "status", "--porcelain") != status || git("-C", root, "check-ignore", ".doan/config.json") != ".doan/config.json\n" {
+		t.Fatal("Git tracking or ignore behavior changed")
+	}
+}
+
+func TestSourceFreshInitRequiresRepoStorage(t *testing.T) {
+	source := t.TempDir()
+	putFile(t, source, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/studio\n")
+	root, _ := localGit(t)
+	failure(t, root, "usage_error", "init", "--storage", "local", "--source-folder", source)
+	const exclude = "# doan: local\n/.doan/\n"
+	putFile(t, root, ".git/info/exclude", exclude)
+	failure(t, root, "usage_error", "init", "--source-folder", source)
+	assertAbsent(t, root, ".doan", ".gitattributes", ".git/info/doan-source")
+	if readFile(t, root, ".git/info/exclude") != exclude {
+		t.Fatal("local ignore rules changed")
+	}
+	fresh, git := localGit(t)
+	got := result(t, fresh, 0, "init", "--source-folder", source)
+	if got["storage"] != "repo" || !strings.Contains(git("-C", fresh, "status", "--porcelain"), ".doan/") {
+		t.Fatal(got)
+	}
+}

@@ -70,9 +70,6 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		return Outcome{}, internal(err)
 	}
 	storage := repo.ReadStorage(root, ctx.Home)
-	if f.SourceFolder != "" && storage.Storage == "local" {
-		return Outcome{}, usageError("A separate source project uses repo storage; change its storage before linking")
-	}
 	if f.Storage == "repo" && storage.Storage == "local" {
 		return Outcome{}, &Error{Code: "usage_error", Message: "Project storage is already local", NextSteps: []string{"Run `doan config --storage repo` to change this project"}}
 	}
@@ -133,6 +130,9 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	}
 	if !os.IsNotExist(e) {
 		return Outcome{}, internal(e)
+	}
+	if f.SourceFolder != "" && storage.Storage == "local" {
+		return Outcome{}, usageError("A new separate source project uses repo storage")
 	}
 	local := f.Storage == "local" || storage.Storage == "local"
 	createGit, failure := gitInitDecision(storage, root, ctx.Home, f)
