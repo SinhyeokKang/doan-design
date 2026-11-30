@@ -179,7 +179,8 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		}
 	}
 	var inspected []canvasFile
-	in, e := checkInput(r, repo.NewSourceResolver(r.Root, r.Source), func(files []canvasFile) { inspected = files })
+	resolver := repo.NewSourceResolver(r.Root, r.Source)
+	in, e := checkInput(r, resolver, func(files []canvasFile) { inspected = files })
 	if e != nil {
 		recordSessions(ctx, r.Root, inspected)
 		return Outcome{}, internal(e)
@@ -194,7 +195,7 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		for p := range in.Unparsable {
 			listed = append(listed, p)
 		}
-		if in.Scope, failure = checkScope(r.Root, in, listed, args); failure != nil {
+		if in.Scope, failure = checkScope(r.Root, resolver, in, listed, args); failure != nil {
 			return Outcome{}, failure
 		}
 		if in.Scope != nil {
@@ -246,7 +247,7 @@ func pathKindError(arg string) *Error {
 
 // checkScope turns check's paths into the canvases whose findings it reports; nil, for the config, means all.
 // root is the repository's canonical root; listed holds every canvas check read.
-func checkScope(root string, in check.Input, listed, args []string) (map[string]bool, *Error) {
+func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, args []string) (map[string]bool, *Error) {
 	scope := map[string]bool{}
 	whole := false
 	for _, arg := range args {
@@ -281,7 +282,7 @@ func checkScope(root string, in check.Input, listed, args []string) (map[string]
 			}
 			whole = true
 		case checkCSS:
-			p, inside, e := realInRepo(root, abs)
+			p, inside, e := checkCSSPath(root, resolver, arg)
 			if e != nil {
 				return nil, internal(e)
 			}
@@ -291,7 +292,7 @@ func checkScope(root string, in check.Input, listed, args []string) (map[string]
 			found := false
 			for c, refs := range in.Reach {
 				for _, ref := range refs {
-					reached := ref.State == check.In && ref.RealPath == p
+					reached := (ref.State == check.In || (ref.State == check.Unmapped && ref.Direct)) && ref.RealPath == p
 					if ref.State == check.Missing && ref.Direct {
 						// A deleted stylesheet has no real path; compare where the canvas's href would have put it.
 						href, _ := canvas.LocalPath(ref.Href)
@@ -316,6 +317,38 @@ func checkScope(root string, in check.Input, listed, args []string) (map[string]
 		return nil, nil
 	}
 	return scope, nil
+}
+
+// Source CSS lives in a virtual directory; local paths retain realInRepo's missing-tail and root-alias handling.
+func checkCSSPath(root string, resolver *repo.Resolver, arg string) (string, bool, error) {
+	p := arg
+	if filepath.IsAbs(arg) {
+		var err error
+		p, err = filepath.Rel(root, arg)
+		if err != nil {
+			return "", false, err
+		}
+		if p == ".." || strings.HasPrefix(p, ".."+string(filepath.Separator)) {
+			var inside bool
+			p, inside, err = realInRepo(root, arg)
+			if err != nil || !inside {
+				return "", false, err
+			}
+		}
+	}
+	if repo.IsSourcePath(p) {
+		state, real, err := resolver.Resolve(root, p)
+		if err != nil || state == repo.Outside {
+			return "", false, err
+		}
+		if state == repo.Inside || state == repo.Unmapped {
+			return real, true, nil
+		}
+	}
+	if !filepath.IsAbs(arg) {
+		arg = filepath.Join(root, arg)
+	}
+	return realInRepo(root, arg)
 }
 
 // realInRepo returns abs relative to the repository with links and the root's other spellings resolved; a missing

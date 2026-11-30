@@ -193,7 +193,12 @@ url=https://github.com/Acme/Design.git
 			if errObj["code"] != "usage_error" || !strings.Contains(msg, "--source-remote") || strings.Count(msg, "zeta/studio") != 1 || strings.Count(msg, "acme/design") != 1 || strings.Index(msg, "zeta/studio") > strings.Index(msg, "acme/design") || strings.Contains(msg, "other/repository") {
 				t.Errorf("ambiguous identities: %v", errObj)
 			}
-			for _, choice := range []string{"missing/repo", "https://github.com/acme/design", "", "origin"} {
+			unmatched := runJSON(t, root, ExitCode("usage_error"), append(args, "--source-remote", "missing/repo")...)["error"].(map[string]any)
+			text := unmatched["message"].(string)
+			if !strings.Contains(text, "--source-remote") || !strings.Contains(text, "zeta/studio, acme/design") {
+				t.Errorf("expected the first-link candidate list, got %v", unmatched)
+			}
+			for _, choice := range []string{"https://github.com/acme/design", "", "origin"} {
 				failure(t, root, "usage_error", append(args, "--source-remote", choice)...)
 			}
 			assertAbsent(t, root, ".git/info/doan-source")
@@ -226,4 +231,75 @@ func TestSourceRemoteConsentAndFlagPair(t *testing.T) {
 	failure(t, g.root, "usage_error", "init", "--git-init", "--source-folder", source, "--source-remote", "other/repo")
 	failure(t, g.root, "usage_error", "init", "--source-remote", "acme/design")
 	assertAbsent(t, g.root, ".git", ".doan", ".gitattributes")
+}
+
+func TestSourceInitMappingRefusalPreservesProject(t *testing.T) {
+	_, source := sourceProject(t)
+	for _, existing := range []bool{false, true} {
+		root := t.TempDir()
+		putFile(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+		const mapping = "prior mapping"
+		putFile(t, root, ".git/info/doan-source", mapping)
+		if err := os.Chmod(filepath.Join(root, ".git/info/doan-source"), 0444); err != nil {
+			t.Fatal(err)
+		}
+		if existing {
+			putFile(t, root, ".gitattributes", "# project rules\n")
+		}
+		failure(t, root, "internal_error", "init", "--source-folder", source)
+		assertAbsent(t, root, ".doan")
+		if existing {
+			if got := readFile(t, root, ".gitattributes"); got != "# project rules\n" {
+				t.Fatal(got)
+			}
+		} else {
+			assertAbsent(t, root, ".gitattributes")
+		}
+		if got := readFile(t, root, ".git/info/doan-source"); got != mapping {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestSourceCheckTargetsAliasAndUnmappedLink(t *testing.T) {
+	root, source := sourceProject(t)
+	t.Setenv("DOAN_RUNTIME", filepath.Join(t.TempDir(), "runtime.json"))
+	if err := os.Symlink("tokens.css", filepath.Join(source, "alias.css")); err != nil {
+		t.Fatal(err)
+	}
+	result(t, root, 0, "config", "--source-folder", source)
+	result(t, root, 0, "config", "--token-css", ".doan/source/tokens.css")
+	putFile(t, root, ".doan/canvases/source.html", `<head><meta name="doan:canvas" content="source"><meta name="doan:width" content="800"><link rel="stylesheet" href="../source/alias.css"></head><body><div data-doan-frame="main"></div></body>`)
+	for _, p := range []string{"tokens.css", "alias.css"} {
+		t.Run(p, func(t *testing.T) { result(t, root, 0, "check", ".doan/source/"+p) })
+	}
+	if err := os.Remove(filepath.Join(root, ".git/info/doan-source")); err != nil {
+		t.Fatal(err)
+	}
+	got := result(t, root, 0, "check", ".doan/source/alias.css")
+	for _, v := range got["findings"].([]any) {
+		if v.(map[string]any)["code"] == "source_not_mapped" {
+			return
+		}
+	}
+	t.Fatal(got)
+}
+
+func TestSourceInitLateConfigFailureRestoresMapping(t *testing.T) {
+	root := t.TempDir()
+	_, source := sourceProject(t)
+	putFile(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+	const prior = "previous device mapping"
+	const attrs = "# existing project rule\n" + linguistLine + "\n"
+	putFile(t, root, ".git/info/doan-source", prior)
+	putFile(t, root, ".gitattributes", attrs)
+	putFile(t, root, ".doan/canvases/notes.txt", "keep")
+	_, failure := initWithRename(Context{Start: root, Home: t.TempDir()}, Flags{SourceFolder: source}, nil, func(string, string) error { return os.ErrPermission })
+	if failure == nil {
+		t.Fatal("expected publication failure")
+	}
+	assertAbsent(t, root, ".doan/config.json")
+	if readFile(t, root, ".git/info/doan-source") != prior || readFile(t, root, ".gitattributes") != attrs || readFile(t, root, ".doan/canvases/notes.txt") != "keep" {
+		t.Fatal("prior data changed")
+	}
 }

@@ -38,7 +38,7 @@ func sourceFacts(folder, home, userData string) SourceFolderFacts {
 	return facts
 }
 
-func PrepareSource(root, folder, home, userData, remote string) (SourceMapping, error) {
+func PrepareSource(root, folder, home, userData, configured, selected string) (SourceMapping, error) {
 	doanRoot, err := canonical(root)
 	if err != nil {
 		return SourceMapping{}, err
@@ -62,21 +62,26 @@ func PrepareSource(root, folder, home, userData, remote string) (SourceMapping, 
 	if reason := sourceFolderRefusal(doanRoot, folder, facts); reason != "" {
 		return SourceMapping{}, errors.New("Source folder refused: " + reason)
 	}
+	remote := configured
+	if remote == "" {
+		remote = selected
+	}
+	match := slices.Contains(facts.Remotes, remote)
+	if configured == "" && !match && len(facts.Remotes) > 1 {
+		candidates := make([]string, 0, len(facts.Remotes))
+		for _, identity := range facts.Remotes {
+			candidates = append(candidates, strings.TrimPrefix(identity, "github.com/"))
+		}
+		return SourceMapping{}, errors.New("Choose one repository with --source-remote <owner/repo>: " + strings.Join(candidates, ", "))
+	}
 	if remote != "" {
-		if !slices.Contains(facts.Remotes, remote) {
+		if !match {
 			if facts.Uncertain {
 				return SourceMapping{}, errors.New("Source repository identity could not be determined")
 			}
 			return SourceMapping{}, errors.New("Source folder does not match the requested GitHub repository")
 		}
 	} else {
-		if len(facts.Remotes) > 1 {
-			candidates := make([]string, 0, len(facts.Remotes))
-			for _, identity := range facts.Remotes {
-				candidates = append(candidates, strings.TrimPrefix(identity, "github.com/"))
-			}
-			return SourceMapping{}, errors.New("Choose one repository with --source-remote <owner/repo>: " + strings.Join(candidates, ", "))
-		}
 		if len(facts.Remotes) != 1 || facts.Uncertain {
 			return SourceMapping{}, errors.New("Source repository cannot be determined unambiguously")
 		}
@@ -153,7 +158,10 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, publish func() 
 	} else {
 		rollbackErr = WriteStaged(filepath.Dir(path), ".source-*", info.Mode().Perm(), before, func(temp string) error { return os.Rename(temp, path) })
 	}
-	return false, errors.Join(err, rollbackErr)
+	if rollbackErr != nil {
+		return false, errors.Join(err, rollbackErr)
+	}
+	return false, err
 }
 
 func replaceSourceMapping(path string, data, next []byte, info os.FileInfo) (bool, error) {

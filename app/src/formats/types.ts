@@ -98,7 +98,7 @@ export interface OnboardingAgentStatus {
 
 export interface OnboardingProject { root: string }
 // ".git/info/exclude" is a fixed label, not a path: in a linked worktree or submodule .git is a file.
-// ".git/" is the new Git repository a local plan creates in a folder that belongs to none.
+// ".git/" is the new Git repository a local or separate-folder plan creates with consent in a folder that belongs to none.
 export type OnboardingChange = ".doan/config.json" | ".doan/canvases/" | ".gitattributes" | ".git/info/exclude" | ".git/" | ".git/info/doan-source";
 export interface OnboardingInspection {
   inspectionId: string;

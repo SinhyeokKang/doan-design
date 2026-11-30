@@ -47,14 +47,15 @@ func prepareSource(ctx Context, root string, config repo.Config, f Flags) (repo.
 	if !filepath.IsAbs(folder) {
 		folder = filepath.Join(ctx.Start, folder)
 	}
-	remote := repo.GitHubIdentity(f.SourceRemote)
+	selected := repo.GitHubIdentity(f.SourceRemote)
+	configured := ""
 	if len(config.Sources) > 0 {
-		if remote != "" && remote != config.Sources[0].Remote {
+		configured = config.Sources[0].Remote
+		if selected != "" && selected != configured {
 			return repo.SourceMapping{}, usageError("--source-remote must match the configured repository")
 		}
-		remote = config.Sources[0].Remote
 	}
-	mapping, err := repo.PrepareSource(root, folder, ctx.Home, sourceUserData(ctx), remote)
+	mapping, err := repo.PrepareSource(root, folder, ctx.Home, sourceUserData(ctx), configured, selected)
 	if err != nil {
 		return repo.SourceMapping{}, usageError(err.Error())
 	}

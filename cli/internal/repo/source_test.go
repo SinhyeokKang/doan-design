@@ -153,3 +153,17 @@ func TestSourceResolverDirectoryReads(t *testing.T) {
 		t.Fatalf("source directory read count %d", reads[dir])
 	}
 }
+
+func TestSourceScopeDirectoryHasIndependentRoles(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "styles/theme.css", "")
+	p := SourcePrefix + "styles"
+	got, err := NewResolver(root).sourceScope(Config{TokenCSS: p, Serve: []string{p}})
+	if err != nil || !reflect.DeepEqual(got, []string{"styles"}) {
+		t.Fatal(got, err)
+	}
+	got, err = NewResolver(root).sourceScope(Config{TokenCSS: p})
+	if err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+}

@@ -130,7 +130,7 @@ func TestCheckScope(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			scope, failure := checkScope(canonicalRoot, in, listed, tt.args)
+			scope, failure := checkScope(canonicalRoot, repo.NewResolver(canonicalRoot), in, listed, tt.args)
 			if tt.code != "" {
 				if failure == nil || failure.Code != tt.code {
 					t.Fatalf("want %s, got %+v scope %v", tt.code, failure, scopePaths(scope))
@@ -149,15 +149,15 @@ func TestCheckScope(t *testing.T) {
 
 func TestCheckScopeMessages(t *testing.T) {
 	root, in, listed := scopeInputs(t, scopeRepo(t))
-	_, failure := checkScope(root, in, listed, []string{".doan/assets/lonely.css"})
+	_, failure := checkScope(root, repo.NewResolver(root), in, listed, []string{".doan/assets/lonely.css"})
 	if failure == nil || failure.Message != "No canvas links or imports .doan/assets/lonely.css" {
 		t.Fatalf("%+v", failure)
 	}
-	_, failure = checkScope(root, in, listed, []string{".doan/canvases/nope.html"})
+	_, failure = checkScope(root, repo.NewResolver(root), in, listed, []string{".doan/canvases/nope.html"})
 	if failure == nil || !reflect.DeepEqual(failure.NextSteps, []string{"Run `doan ls --json` and pass a path it lists"}) {
 		t.Fatalf("%+v", failure)
 	}
-	_, failure = checkScope(root, in, listed, []string{"README.md"})
+	_, failure = checkScope(root, repo.NewResolver(root), in, listed, []string{"README.md"})
 	for _, kind := range []string{".html", ".css", ".doan/config.json"} {
 		if failure == nil || !strings.Contains(failure.Message, kind) {
 			t.Fatalf("usage message must name %s: %+v", kind, failure)

@@ -138,7 +138,7 @@ func (r *Resolver) resolveSourcePath(p string) (State, string, error) {
 func (resolver *Resolver) sourceScope(config Config) ([]string, error) {
 	scope := []string{}
 	seen := map[string]bool{}
-	for _, p := range append(append([]string{}, config.Serve...), config.TokenCSS) {
+	for index, p := range append(append([]string{}, config.Serve...), config.TokenCSS) {
 		if !IsSourcePath(p) {
 			continue
 		}
@@ -150,7 +150,7 @@ func (resolver *Resolver) sourceScope(config Config) ([]string, error) {
 			continue
 		}
 		rel := strings.TrimPrefix(real, SourcePrefix)
-		if p == config.TokenCSS {
+		if index == len(config.Serve) {
 			info, err := os.Stat(filepath.Join(resolver.root, rel))
 			if err != nil {
 				return nil, err

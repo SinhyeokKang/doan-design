@@ -48,7 +48,7 @@ func TestSourceMappingIOAndStates(t *testing.T) {
 	put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
 	put(t, folder, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/studio\n")
 	put(t, folder, "tokens.css", ":root{}")
-	mapping, err := PrepareSource(root, folder, home, filepath.Join(temp, "userdata"), "")
+	mapping, err := PrepareSource(root, folder, home, filepath.Join(temp, "userdata"), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestSourceMappingUsesCommonGitDirectoryAndCanonicalFolder(t *testing.T) {
 	if err := os.Symlink(source, alias); err != nil {
 		t.Fatal(err)
 	}
-	mapping, err := PrepareSource(root, alias, home, "", "")
+	mapping, err := PrepareSource(root, alias, home, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +119,11 @@ func TestSourceMappingUsesCommonGitDirectoryAndCanonicalFolder(t *testing.T) {
 		if err := os.MkdirAll(folder, 0755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := PrepareSource(root, folder, home, "", ""); err == nil {
+		if _, err := PrepareSource(root, folder, home, "", "", ""); err == nil {
 			t.Fatalf("accepted %s", folder)
 		}
 	}
-	if _, err := PrepareSource(root, source, home, temp, ""); err == nil {
+	if _, err := PrepareSource(root, source, home, temp, "", ""); err == nil {
 		t.Fatal("accepted userData source")
 	}
 }
@@ -136,7 +136,7 @@ func TestSourceCanonicalDiskSpelling(t *testing.T) {
 	if _, err := os.Stat(alias); os.IsNotExist(err) {
 		t.Skip("volume distinguishes case")
 	}
-	m, err := PrepareSource(t.TempDir(), alias, t.TempDir(), "", "")
+	m, err := PrepareSource(t.TempDir(), alias, t.TempDir(), "", "", "")
 	want, errCanonical := canonical(folder)
 	if errCanonical != nil {
 		t.Fatal(errCanonical)
@@ -174,7 +174,7 @@ func TestSourceKnownAbsentAndUnreadableGit(t *testing.T) {
 		t.Errorf("confirmed ordinary folder: %+v", facts)
 	}
 	put(t, folder, ".git/config", "[incomplete")
-	_, err := PrepareSource(t.TempDir(), folder, home, "", "github.com/acme/studio")
+	_, err := PrepareSource(t.TempDir(), folder, home, "", "github.com/acme/studio", "")
 	if err == nil || strings.Contains(err.Error(), "does not match") {
 		t.Errorf("expected indeterminate identity: %v", err)
 	}

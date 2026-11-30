@@ -262,33 +262,32 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			created = append(created, repo.ExcludeLabel)
 		}
 	}
-	if !local {
-		changed, err := writeAttributes(root)
-		if err != nil {
-			return Outcome{}, &Error{Code: "internal_error", Message: "Cannot prepare .gitattributes for repo storage", NextSteps: []string{"Make .gitattributes readable and writable inside the repository, then retry"}}
-		}
-		if changed {
-			created = append(created, ".gitattributes")
-		}
-	}
-	if _, e := os.Stat(filepath.Join(root, ".doan/canvases")); os.IsNotExist(e) {
-		created = append(created, ".doan/canvases/")
-	} else if e != nil {
-		return Outcome{}, internal(e)
-	}
-	if e := os.MkdirAll(filepath.Join(root, ".doan/canvases"), 0755); e != nil {
-		return Outcome{}, internal(e)
-	}
-	if e := os.MkdirAll(filepath.Join(root, ".doan"), 0755); e != nil {
-		return Outcome{}, internal(e)
-	}
 	b, e := json.MarshalIndent(config, "", "  ")
 	if e != nil {
 		return Outcome{}, internal(e)
 	}
-	// A discoverable config marks initialization complete, including merge setup.
-	// Publish only after merge setup; independent initializers are not serialized.
+	// For separate folders, reserve the mapping before changing project files.
 	publish := func() error {
+		if !local {
+			changed, err := writeAttributes(root)
+			if err != nil {
+				return &Error{Code: "internal_error", Message: "Cannot prepare .gitattributes for repo storage", NextSteps: []string{"Make .gitattributes readable and writable inside the repository, then retry"}}
+			}
+			if changed {
+				created = append(created, ".gitattributes")
+			}
+		}
+		if _, e := os.Stat(filepath.Join(root, ".doan/canvases")); os.IsNotExist(e) {
+			created = append(created, ".doan/canvases/")
+		} else if e != nil {
+			return e
+		}
+		if e := os.MkdirAll(filepath.Join(root, ".doan/canvases"), 0755); e != nil {
+			return e
+		}
+		if e := os.MkdirAll(filepath.Join(root, ".doan"), 0755); e != nil {
+			return e
+		}
 		return repo.WriteStaged(filepath.Dir(configPath), ".config-*", 0644, append(b, '\n'), func(temp string) error {
 			return rename(temp, configPath)
 		})
@@ -303,6 +302,9 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		e = publish()
 	}
 	if e != nil {
+		if problem, ok := e.(*Error); ok {
+			return Outcome{}, problem
+		}
 		return Outcome{}, internal(e)
 	}
 	created = append(created, ".doan/config.json")
