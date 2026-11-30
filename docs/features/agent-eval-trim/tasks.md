@@ -1,0 +1,85 @@
+# agent-eval 정리 — tasks
+
+순서: PoC → 순수 함수 → 셸(I/O) → 시나리오 정리 → 전체 회차 → 정리. `---`는 커밋 경계다. 전달 단위는 design.md '전달 단위'를 따른다(A: `/deliver bypass`, B·C: `/orchestrate`, D·E: lead).
+
+## A. 가이드 예산 (`/deliver bypass`)
+
+1. **PoC: Codex와 Claude Code의 출력 상한과 세는 방식** (design.md 1절 'PoC')
+   - Codex 0.172 소스에서 출력 자르기 코드를 읽고, 실제 Codex로 5개 이상의 표본을 확인한다(plain, `--json`, 비ASCII, 상한 근처 합성). Claude Code Bash 출력 처리도 기록한다.
+   - 로그인은 임시 홈, 임시 `CODEX_HOME`, 임시 Keychain 항목으로 격리하고, 실패해도 모두 지운다.
+   - 검증: design.md 'PoC 결과'에 표본별로 Codex 값과 재현값이 있고, 모든 표본에서 일치한다는 결론이 한 줄 있다. 일치하지 않으면 멈추고 보고한다.
+   - BPE로 확인되면 토크나이저 방식(새 Go 의존성 또는 직접 구현)을 사용자에게 묻는다.
+
+---
+
+2. **예산 테스트 전환과 `doan config` 가이드 보완** (`cli/internal/cli/skill_test.go`, `design_skill_test.go`, `skill.md`)
+   - `/tdd`: `codexTokens` 표 테스트(PoC 표본과 값)를 먼저 red로 확인한다. 이어서 예산 테스트를 Codex 토큰(상한 6,000에서 여유분을 뺀 값)과 Claude 단위로 바꾼다.
+   - `cli/internal/cli/skill.md`의 `doan config` 줄에 `--source-folder <path>`, `--source-remote <owner/repo>`, `--clear-source`를 다른 쓰기 플래그와 함께 추가하고(`skill_test.go`에 계약 테스트 포함), BACKLOG의 해당 가이드 누락 항목을 지운다.
+   - ARCHITECTURE §6 'Output budget'을 새 규칙(단위, 상한 기준, 여유분 근거, 값은 코드를 가리킴)으로 고친다. BACKLOG의 가이드 예산 항목은 지운다.
+   - 가이드나 preset이 새 예산을 넘으면 멈추고, 줄일 문장을 사용자와 정한다(postmortem 2026-10-29 후속 규칙).
+   - 검증: `go test ./...` green, `go vet ./...` 통과, `node .agents/skills/verify/scripts/verify.mjs` → `verify: PASS`.
+
+---
+
+## B. runner (`/orchestrate` 배치 1·2)
+
+3. **순수 함수** (`eval/lib/usage-limit.ts`, `judge.ts`, `record.ts`)
+   - 앱의 한도 판정을 export하고(`usageLimit.ts`, `transport.ts`) eval에서 import한다.
+   - `usageLimitOf`, `finalResult` 확장, `rerunCommand`를 만들고 design.md '순수 함수'의 경우들로 고정한다. 정상 종료한 run에 든 한도 문구(음성)도 포함한다.
+   - 검증: `node --test 'eval/**/*.test.ts'` green, `npm --prefix app test` green.
+4. **runner에 연결** (`eval/run.ts`)
+   - `runLanes`로 lane 루프를 빼고 공유 `limited` 집합을 둔다. 반복을 시작할 때와 judge를 부르기 직전에 확인한다. judge에 stderr 마지막 오류 줄을 넘긴다.
+   - 요약에 'Not measured' 절과 agent별 재실행 명령을 넣고, `usage_limit`과 `not_run`은 'Issue candidates'에서 뺀다. 둘 중 하나라도 있으면 exit 1로 끝낸다.
+   - ARCHITECTURE §14 'Judge'와 'Result'에 결과 값과 lane 정지 규칙을 적는다.
+   - 검증: `node --test 'eval/**/*.test.ts'` green(`runLanes` 테스트 포함), `node eval/run.ts --self-test` → `self-test PASS`, exit 0, `node .agents/skills/verify/scripts/verify.mjs --eval` → `verify: PASS`.
+
+---
+
+5. **real-state** (`app/runtime/real-state.ts`)
+   - `keychainItems` 순수 함수를 만든다. provider Keychain 항목은 service와 account만 비교하고, `AUTH_FILES`는 있는지와 종류만 비교한다. doan 항목과 setup 대상은 지금처럼 비교한다. design.md 3절의 표 테스트를 만든다.
+   - ARCHITECTURE §14 'Isolation'의 real-state 설명을 고치고, BACKLOG의 Keychain 거짓 실패 항목을 지운다. `/postmortem`을 실행한다.
+   - 검증: `node --test 'app/runtime/*.test.ts'` green, `node .agents/skills/verify/scripts/verify.mjs` → `verify: PASS`. 실제 Keychain에 쓰는 테스트는 하지 않는다.
+
+---
+
+## C. 시나리오 정리 (`/orchestrate` 배치 3)
+
+6. **공용 코드 이동**
+   - `D1/presets.ts`와 테스트, `O1/checks.ts`, `harness.ts`, `log.ts`와 테스트를 `eval/lib/`로 옮기고 import와 `harness.ts`의 경로를 고친다.
+   - 검증: 이동 전후 `node eval/run.ts --self-test` 출력의 시나리오별 판정 줄이 같다. `node --test 'eval/**/*.test.ts'` green, `npm --prefix app run typecheck` 통과.
+
+---
+
+7. **은퇴와 문서**
+   - D1, D6, D12, O1, R4b, R12, W2b, W4, W10 디렉터리를 지운다. design.md 2절 '은퇴 id를 쓰는 다른 곳'을 고치고, H5와 D4b rubric의 "MCP" 문구를 정리한다.
+   - ARCHITECTURE §14(id와 범위 표기, 은퇴 규칙), USABILITY-EVAL 이슈 표의 Scenario 열, BACKLOG(시나리오 수 52, W10 언급)를 고친다. 커밋은 문서별로 나눈다.
+   - 검증
+     - `node eval/run.ts --self-test` → `self-test PASS`, exit 0. 시나리오 52개가 각각 pass/fail fixture 판정 줄을 갖는다. `node --test 'eval/**/*.test.ts'` green. `node .agents/skills/verify/scripts/verify.mjs --eval` → `verify: PASS`.
+     - `rg -n '\b(D1|D6|D12|O1|R4b|R12|W2b|W4|W10)\b' docs/ARCHITECTURE.md docs/BACKLOG.md docs/PRODUCT.md docs/DIRECTORY.md eval .agents/skills`가 0건이다. 테스트 데이터로 남긴 `record.test.ts`, `scenario.test.ts`의 "O1"만 예외다.
+     - `rg -n '[A-Z][0-9]+[a-z]?[–-][A-Z]?[0-9]+' docs/ARCHITECTURE.md`의 범위 표기에 은퇴 id가 들어가지 않는다.
+     - USABILITY-EVAL에서는 Scenario 열에 은퇴 id가 0건이다. Found와 Evidence 열은 기록이라 그대로 둔다.
+
+---
+
+## D. 전체 회차와 기록 (lead, develop)
+
+8. **전체 회차**
+   - 전제: A, B, C의 PR이 모두 MERGED다. develop의 그 HEAD에서 `npm --prefix app run package`를 실행하고 build sha를 적는다. PoC 직후에는 돌리지 않는다.
+   - `node eval/run.ts --round agent-eval-trim-full`을 돌린다. 'Not measured'가 있으면 요약의 명령으로 같은 패키지에서 채운다.
+   - 검증
+     - 104 run(52 × 2)이 모두 pass, partial, fail 중 하나의 판정을 갖고, `usage_limit`과 `not_run`이 0건이다.
+     - 모든 하위 round의 build sha, CLI 버전, guide hash가 같다.
+     - 모든 하위 round의 runner 출력에 `keychain:provider-items`나 `AUTH_FILES` 불일치가 없다. 있으면 원인을 round 메모에 적는다.
+9. **기록**
+   - 한 번만 나온 fail이나 partial은 `--repeat 2`로 가린다. 결과를 rounds 파일(회차를 돌린 달의 파일)에 적는다. 문제마다 USABILITY-EVAL 이슈 행(새 문제) 또는 재발 메모(기존 U-xxx)를 적고 layer, transcript 근거, 다음 단계(`/deliver` 또는 `/feature`)를 함께 적는다. 시나리오나 runner 결함은 round 메모에 적는다.
+   - 고치는 일은 이 feature에서 하지 않는다.
+   - 검증: round write-up에 "fail/partial → 이슈 행, 재발 메모, round 메모" 대응표가 있고, 대응이 없는 fail이나 partial이 0건이다.
+
+---
+
+## E. 마무리 (lead, develop)
+
+10. **정리와 삭제**
+    - BACKLOG의 scoped `doan check` 미측정 항목을 8번 회차 결과로 정리한다(측정했으면 지운다).
+    - `docs/features/agent-eval-trim/`을 지운다. PoC 결과 가운데 확정된 사실(상한, 세는 방식)은 task 2에서 이미 ARCHITECTURE §6에 들어갔는지 확인한다.
+    - 검증: `git ls-files docs/features/agent-eval-trim`이 빈 결과다. `rg -n 'skillOutputBudget|codexTokens' cli/internal/cli docs/ARCHITECTURE.md`에서 문서가 가리키는 이름과 단위가 코드와 같다.

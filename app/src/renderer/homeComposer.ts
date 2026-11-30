@@ -138,7 +138,6 @@ const START_ERRORS: Record<string, { text: (p: string, project: string) => strin
   runtime_unsupported: { text: p => `Couldn’t start with ${p}: Doan doesn’t support this version. Update it, then try again.`, retry: true },
   busy: { text: p => `${p} is finishing a previous run. Try again in a moment.`, retry: true },
   credential_override: { text: p => `${p} refused to run: this project’s Claude settings supply their own API key. Remove it, or choose another agent.`, retry: false },
-  cli_install_failed: { text: () => "Couldn’t download the Antigravity server. Check your connection, then try again.", retry: true },
   rate_limited: { text: p => `${p} reached a usage limit. Send again after it resets.`, retry: false },
   process_exited: { text: p => `${p} stopped before it could start. Try again.`, retry: true },
   session_unavailable: { text: p => `Couldn’t start with ${p} right now. Try again, or choose another agent.`, retry: true },

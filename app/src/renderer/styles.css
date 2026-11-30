@@ -130,22 +130,20 @@ code, kbd { font-family: var(--type-family); }
 /* Its display would beat the hidden attribute. */
 .frame-label-hit[hidden] { display: none; }
 .area[data-picking] .frame-label-hit { cursor: crosshair; }
-.frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); padding: 0 var(--space-1); border-radius: var(--radius-inline); background: var(--surface-inset); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }
-/* A box-shadow takes no space, so nothing moves on hover. State precedence is this order: marked > selected > hover. */
-.frame-label.hover { color: var(--text-accent); }
-.frame-label.hover:not(.selected):not(.marked) { box-shadow: inset 0 0 0 1px var(--text-accent); }
-.frame-label.selected { background: var(--affordance-accent); color: var(--text-on-accent); }
+.frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }
+.frame-label:is(.hover, .selected) { color: var(--text-accent); }
 /* Only the name takes the ellipsis; the Play icon and the number (its space kept by pre) stay whole, as in the viewer. */
 .frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }
 .frame-label-num { flex: none; white-space: pre; }
 .frame-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The marker's own gradient in white ink: the buddy's --text-on-accent would not read on its indigo end. */
-.frame-label.marked { background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; color: var(--text-on-prominent); box-shadow: none; animation: doan-work-travel 4.8s linear infinite; }
+/* The marker's gradient shows through the glyphs only; the clip cannot reach the Play icon's stroke, which keeps
+   `color`. Precedence is source order: marked > selected = hover. */
+.frame-label.marked { background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; -webkit-background-clip: text; background-clip: text; color: var(--affordance-accent); -webkit-text-fill-color: transparent; animation: doan-work-travel 4.8s linear infinite; }
 .frame-label.marked.still { animation: none; }
 @media (prefers-reduced-motion: reduce) { .frame-label.marked { animation: none; } }
-@media (forced-colors: active) { .frame-label.hover:not(.selected):not(.marked) { outline: 1px solid CanvasText; outline-offset: -1px; } }
-@media (forced-colors: active) { .frame-label.selected { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
-@media (forced-colors: active) { .frame-label.marked { forced-color-adjust: none; background: Canvas; color: CanvasText; outline: 2px solid Highlight; outline-offset: -2px; } }
+/* Forced colours would paint every state CanvasText and drop the gradient: lit states take Highlight ink, marked adds an underline. */
+@media (forced-colors: active) { .frame-label:is(.hover, .selected) { forced-color-adjust: none; color: Highlight; } }
+@media (forced-colors: active) { .frame-label.marked { forced-color-adjust: none; background: none; color: Highlight; -webkit-text-fill-color: Highlight; text-decoration: underline; } }
 .canvas-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--space-4); text-align: center; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); pointer-events: none; }
 .canvas-status button { pointer-events: auto; }
 .canvas-status b { color: var(--text-standard); font-weight: var(--type-weight-medium); }
@@ -532,6 +530,10 @@ body:has(.shell-top) { background: transparent; }
 .shell-side .row[aria-current="location"] { background: var(--affordance-backdrop-pressed); color: var(--text-standard); }
 .shell-side .shell-project-row { gap: 4px; padding: 0 0 0 10px; margin-bottom: 4px; }
 .shell-project-name { margin-left: 4px; letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-side .shell-project-row:has(.shell-source-name) { height: auto; min-height: var(--size-control-lg); }
+.shell-source-name { display: flex; flex-direction: column; }
+.source-row-title, .source-row-caption, .source-menu-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-row-caption, .source-menu-caption { color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
 /* Thumbnail and chevron share one 16px spot so the name never moves. :focus-visible, not :focus-within: a click
    focuses the row, which would keep the chevron after the pointer leaves. */
@@ -654,6 +656,7 @@ body:has(.shell-top) { background: transparent; }
 .shell-project-menu svg { width: 16px; height: 16px; flex: none; }
 .shell-project-menu .doan-menu-item > svg:first-child { color: var(--text-subtle); }
 .shell-worktree > span { min-width: 0; flex: 1; }
+.shell-worktree > .row-slot { flex: none; margin-left: 0; }
 .shell-worktree > .ob-chip { flex: none; }
 .shell-worktree > span > span, .shell-worktree small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-worktree small { margin-top: var(--space-half); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
@@ -680,6 +683,7 @@ body:has(.shell-top) { background: transparent; }
 /* Radix highlights aria-disabled items too; the selected worktree keeps its own fill, a busy row its highlight. */
 .doan-menu-item[aria-disabled="true"]:not([aria-current="true"], [aria-busy="true"]):is([data-highlighted], [data-state="open"]) { background: transparent; }
 .shell-project-menu .doan-menu-item[aria-disabled="true"] > svg:first-child, .shell-worktree[aria-disabled="true"] small { color: var(--text-disabled); }
+.shell-project-menu .shell-worktree[aria-current="true"] > svg:first-child { color: var(--text-standard); }
 /* The padding is only a floor: HomeComposer (stageInsets) sets the top inset. */
 .home-stage { min-height: 100%; display: flex; flex-direction: column; align-items: center; padding: var(--space-8); padding-bottom: var(--space-5); }
 /* The credit stays in flow, so a short panel scrolls to it instead of covering suggestions. --text-disabled (about 3:1) is
@@ -1112,6 +1116,10 @@ body:has(.shell-top) { background: transparent; }
 .project-settings-token { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-lg); padding-block: var(--space-2); }
 .project-settings-token > svg, .project-settings-path svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
 .project-settings-token-name { flex: none; min-width: 0; max-width: 60%; overflow-wrap: anywhere; }
+.source-path { color: var(--text-subtle); }
+.source-problem { display: flex; align-items: flex-start; gap: var(--space-2); flex: 1; min-width: 0; color: var(--text-warning); overflow-wrap: anywhere; }
+.source-problem > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
+.source-refused { color: var(--text-danger); }
 .project-settings-empty { color: var(--text-subtle); }
 .project-settings-path { display: flex; align-items: center; gap: var(--space-2); }
 .project-settings-notice-actions { flex: none; display: flex; gap: var(--space-2); }
@@ -1522,7 +1530,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-canvas-panel > .doan-canvas-head { overflow: clip; border-top-left-radius: inherit; border-top-right-radius: inherit; }
 /* clip, not hidden: a hidden box still scrolls to reveal a focused descendant, which moved the floating tools. */
 .doan-canvas-panel > .area { flex: 1; min-height: 0; overflow: clip; border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-.doan-canvas-panel > .area:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+/* Keep the programmatic focus target without falling back to Chromium's default outline. */
+.doan-canvas-panel > .area:focus-visible { outline: none; }
 .doan-canvas-head { flex: none; background: var(--surface-panel); container: doan-canvas-head / inline-size; }
 .doan-canvas-trail { display: flex; align-items: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0; }
 /* Shrink order: the switch down to its label floor, then project, frame, and finally canvas name. */
@@ -1929,6 +1938,9 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .usage-read { flex: none; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 /* The body lines up with the name, past the logo and its gap. */
 .usage-row-body { display: flex; flex-direction: column; gap: var(--space-2); padding-left: calc(var(--size-icon) + var(--space-2)); }
+.usage-group { display: flex; flex-direction: column; gap: var(--space-1); }
+.usage-group + .usage-group { margin-top: var(--space-1); }
+.usage-group-name { font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-medium); }
 .usage-window { display: flex; flex-direction: column; gap: var(--space-1); }
 .usage-window-line { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 .usage-window-label { flex: none; color: var(--text-subtle); }
@@ -2037,6 +2049,28 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .storage-reason { display: flex; align-items: flex-start; gap: var(--space-1h); color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .storage-reason > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 .storage-reason.warn { color: var(--text-warning); }
+
+.ob-setup.flat { margin-top: 0; padding: 0; }
+.ob-setup.flat.ob-spaced { margin-top: var(--space-6); }
+.ob-setup.flat > h2 { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
+.ob-setup.flat > p { margin: 0; }
+.ob-setup.flat > .ob-chosen { margin-top: var(--space-3); }
+.ob-small-action.url-actions { justify-content: flex-end; }
+.url-divider { margin: var(--space-6) 0 0; border: 0; border-top: 1px solid var(--border-standard); }
+.source-expanded { padding-bottom: 0; min-height: 0; }
+.source-storage { display: block; }
+.source-reason-notice { margin: var(--space-3) 0 0 calc(32px + var(--space-3)); }
+.source-folder { margin: var(--space-3) 0 var(--space-4) calc(32px + var(--space-3)); padding: var(--space-3); border-radius: var(--radius-control); }
+.source-folder-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.source-folder .onboarding-thumbnail { width: var(--size-icon-lg); height: var(--size-icon-lg); margin: 0; border-radius: var(--radius-thumbnail); font-size: 11px; line-height: var(--size-icon-lg); }
+.source-repo-row, .source-folder-adds { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-standard); }
+.source-repo-mark { display: grid; place-items: center; flex: none; width: var(--size-icon-lg); height: var(--size-icon-lg); color: var(--text-subtle); }
+.source-folder-adds-title { margin-bottom: var(--space-1); color: var(--text-subtle); }
+.source-outcomes { display: grid; gap: var(--space-1); padding-left: var(--space-5); list-style: disc; }
+.source-outcomes li::marker { color: var(--text-subtle); }
+.source-outcome-path { overflow-wrap: anywhere; color: var(--text-standard); background: var(--surface-inset); border-radius: var(--radius-inline); padding: 0 var(--space-1); }
+.doan-folder-menu .doan-menu-item > svg, .remote-item > svg { flex: none; width: var(--size-icon); height: var(--size-icon); }
+.remote-item > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 
 /* Covers the main and right columns; header and sidebar stay usable. z-index above panel handles (4), under the toast
    (6) and portalled menus (50); .workspace has no z-index, so these compare in the root context. */

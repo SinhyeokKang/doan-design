@@ -10,6 +10,7 @@ import appSocketV8Schema from "../../../schema/app-socket.v8.schema.json";
 import appSocketV9Schema from "../../../schema/app-socket.v9.schema.json";
 import appSocketV10Schema from "../../../schema/app-socket.v10.schema.json";
 import configSchema from "../../../schema/config.v1.schema.json";
+import configV2Schema from "../../../schema/config.v2.schema.json";
 import envelopeSchema from "../../../schema/cli-envelope.v1.schema.json";
 import runtimeSchema from "../../../schema/runtime.v1.schema.json";
 import sessionsSchema from "../../../schema/sessions.v1.schema.json";
@@ -18,7 +19,7 @@ import type { HandoffRequest, HandoffResponse, OpenRequest, OpenResponse, Protot
 const ajv = new Ajv2020();
 
 // addSchema every file before the first getSchema: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
-for (const schema of [configSchema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV5Schema, appSocketV6Schema, appSocketV7Schema, appSocketV8Schema, appSocketV9Schema, appSocketV10Schema, sessionsSchema]) {
+for (const schema of [configSchema, configV2Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV5Schema, appSocketV6Schema, appSocketV7Schema, appSocketV8Schema, appSocketV9Schema, appSocketV10Schema, sessionsSchema]) {
   ajv.addSchema(schema);
 }
 
@@ -30,7 +31,9 @@ function load<T>(ref: string): ValidateFunction<T> {
 
 const idOf = (schema: { $id: string }) => schema.$id;
 
-export const validateConfig = load(idOf(configSchema));
+const validateConfigV1 = load(idOf(configSchema));
+const validateConfigV2 = load(idOf(configV2Schema));
+export const validateConfig = (value: unknown): boolean => validateConfigV1(value) || validateConfigV2(value);
 export const validateEnvelope = load(idOf(envelopeSchema));
 export const validateRuntimeFile = load<RuntimeFile>(idOf(runtimeSchema));
 export const validateSocketRequest = load<SocketRequest>(`${idOf(appSocketSchema)}#/$defs/request`);

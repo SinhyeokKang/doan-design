@@ -1,13 +1,16 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath, type FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname } from "node:path";
 import type { ResponseRecord } from "../document/bindings";
-import { inScope, parseServePath, relInside } from "./path";
+import { fingerprintOf } from "../seenFingerprint";
+import type { ProjectSource } from "../source";
+import { sourceMetadata, withheld, inScope, parseServePath, relInside } from "./path";
 
 export interface ServedFolder {
   root: string;
+  source?: ProjectSource;
   scope: readonly string[];
 }
 
@@ -72,16 +75,22 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
 
     // `fs.promises.realpath` returns the on-disk spelling (case, NFC/NFD), so the scope comparison needs no separate step.
     // The JS `fs.realpath`/`realpathSync` keep the request's spelling and must not be used.
+    const prefix = ".doan/source/";
+    const virtual = folder.source && parsed.rel.startsWith(prefix);
+    const source = virtual ? folder.source : undefined;
+    const requested = virtual ? parsed.rel.slice(prefix.length) : parsed.rel;
+    if (virtual && (source?.state !== "mapped" || !source.path || withheld(requested) || sourceMetadata(requested))) return notFound(res);
     let realRoot: string;
     let realFile: string;
     try {
-      realRoot = await realpath(folder.root);
-      realFile = await realpath(`${realRoot}/${parsed.rel}`);
+      realRoot = await realpath(source?.path ?? folder.root);
+      if (source && realRoot !== source.path) return notFound(res);
+      realFile = await realpath(`${realRoot}/${requested}`);
     } catch {
       return notFound(res);
     }
     const rel = relInside(realRoot, realFile);
-    if (rel === null || !inScope(rel, folder.scope)) return notFound(res);
+    if (rel === null || (virtual && sourceMetadata(rel)) || !inScope(rel, source?.scope ?? folder.scope)) return notFound(res);
 
     // Everything after this works on the fd, so the file served is the one
     // opened here; ELOOP from a swapped link is a 404 like any other error.
@@ -95,8 +104,8 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
       const stat = await file.stat({ bigint: true });
       if (!stat.isFile()) return notFound(res);
       const marker = randomBytes(24).toString("hex");
-      const record: ResponseRecord = { marker, root: folder.root, path: rel, hash: null, complete: false, stable: false };
-      const eligible = req.method === "GET" && extname(realFile).toLowerCase() === ".html";
+      const record: ResponseRecord = { marker, root: folder.root, path: virtual ? prefix + rel : rel, hash: null, complete: false, stable: false };
+      const eligible = !virtual && req.method === "GET" && extname(realFile).toLowerCase() === ".html";
       const publish = () => { if (eligible) onResponse({ ...record }); };
       publish();
       res.writeHead(200, {
@@ -109,7 +118,8 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
         "Access-Control-Allow-Origin": "null",
       });
       if (req.method === "HEAD") { res.end(); return; }
-      const hash = createHash("sha256");
+      // Only a recorded document keeps the bytes it sent, for its seen fingerprint.
+      const sent: Buffer[] = [];
       const held = file;
       let finished = false;
       let checked = false;
@@ -128,7 +138,7 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
         try {
           const after = await held.stat({ bigint: true });
           record.stable = stat.size === after.size && stat.mtimeNs === after.mtimeNs && stat.ctimeNs === after.ctimeNs;
-          record.hash = "sha256:" + hash.digest("hex");
+          record.hash = fingerprintOf(Buffer.concat(sent), rel);
           checked = true;
           finish();
         } catch { record.stable = false; publish(); }
@@ -140,9 +150,9 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
       });
       file = undefined;
       if (stat.size === 0n) { await inspect(); res.end(); return; }
-      // Hash exactly the bounded bytes piped to this response, not a later disk read.
+      // Fingerprint exactly the bounded bytes piped to this response, not a later disk read.
       const stream = held.createReadStream({ start: 0, end: Number(stat.size) - 1, autoClose: false });
-      stream.on("data", (chunk: Buffer | string) => { hash.update(chunk); });
+      stream.on("data", (chunk: Buffer | string) => { if (eligible) sent.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk); });
       stream.on("end", () => { void inspect(); });
       stream.on("error", () => { record.stable = false; publish(); res.destroy(); void close(); });
       res.on("close", () => { stream.destroy(); if (!res.writableFinished) void close(); });

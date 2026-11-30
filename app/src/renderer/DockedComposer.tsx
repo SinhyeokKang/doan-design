@@ -14,6 +14,7 @@ import { fieldSkillRuns } from "./skillWords";
 import { classifyFirstWord, commandCard, commandLists, planSend, PRESET_NOTICE, queuedCommand, STALE_MODE_CARD, type CommandCard, type CommandLists } from "./commandView";
 import { PROVIDER_NAMES } from "./agentAuthView";
 import { AlertIcon } from "./AlertIcon";
+import { sourceProviderNote } from "./sourcePresentation";
 import { retryButton, useRetry } from "./ListRetryButton";
 import { ContextRing, type RingUsage } from "./ContextRing";
 import type { ContextUsage } from "./contextWindow";
@@ -93,6 +94,7 @@ export interface DockedComposerProps {
   // The host's modelPickerView for this conversation's provider, or for a new conversation the picker Home shows.
   picker: ModelPickerView;
   provider: Provider | null; effort: string | null;
+  sourceMapped?: boolean;
   onPickerOpen(): void; onPickModel(provider: Provider, value: string | null): void; onPickEffort(value: string): void; onPickFast(on: boolean): void;
   // The permission mode picker after Effort; null or absent: the provider offers no
   // choice. A terminal session (`fixed`) shows its fixed trigger instead.
@@ -335,6 +337,12 @@ export function DockedComposer(props: DockedComposerProps) {
     if (line > 0 && node.scrollHeight > line * 1.5) edit({}, key, true);
   }, [key, text, draft.shape, shape]);
   useEffect(() => { if (text === "") setDismissedKey(current => current === key ? null : current); }, [text]);
+  // The provider's own reason (Update, Sign in again) says why the send failed; the refusal's notice goes for good, so
+  // it does not return once the provider is fixed.
+  const agentReason = checked.reason?.action !== undefined;
+  useEffect(() => {
+    if (agentReason && refusal?.kind === "notice") setRefusals(previous => { const next = new Map(previous); next.delete(key); return next; });
+  }, [agentReason, refusal, key]);
   const previousRows = useRef<{ query: string | null; rows: PresetRow[] }>({ query: null, rows: [] });
   const rowKeys = slashRows.map(row => row.key).join("\n");
   useEffect(() => {
@@ -582,10 +590,11 @@ export function DockedComposer(props: DockedComposerProps) {
   if (props.canvasGone || refusal?.kind === "gone") return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{canvasGoneText(props.project)}</span></div>;
   const reason = availability.reason;
   // Once the usage limit's state shows, the Queue tooltip says what an earlier usage-limit refusal said.
-  const notice = refusal?.kind === "notice" && !(limited && held?.code === "rate_limited") ? refusal : null;
+  const notice = refusal?.kind === "notice" && !agentReason && !(limited && held?.code === "rate_limited") ? refusal : null;
   // Only an id drawn below; the live reason shows with an older notice rather than behind it.
   // A locked field takes no message, so the frame it would send no longer describes it.
   const playingShown = playing !== null && !locked;
+  const sourceNote = sourceProviderNote(commandProvider, props.sourceMapped === true, props.permission?.mode);
   const describedBy = [reason && !reason.tipOnly ? reasonId : null, placeholder.suggestion !== null ? hintId : null, playingShown ? playingId : null].filter(Boolean).join(" ") || undefined;
   // A canvas row drag is never a file drag, so each set leaves the other's events alone.
   const dragHandlers = Object.fromEntries((["onDragEnter", "onDragOver", "onDragLeave", "onDrop"] as const).map(name => [name, (event: DragEvent<HTMLDivElement>) => { drop.handlers[name](event); chipDrop.handlers[name](event); }]));
@@ -642,6 +651,7 @@ export function DockedComposer(props: DockedComposerProps) {
         usage={props.usage} canvasPress={props.canvasPress} onLost={() => field.current?.focus()} />}
     </div>
     {chipDrop.refusal !== null && <div className="composer-reason docked-reason chip-drag-reason" role="status"><span>{chipDrop.refusal}</span></div>}
+    {sourceNote && <div className="composer-reason docked-reason" role="status"><span>{sourceNote}</span></div>}
     {notice && (notice.startNew
       ? <div className="composer-reason docked-reason reason-stack" role="status"><span>{notice.text}</span>
         <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" onClick={() => { clearRefusal(key); props.onStartNew?.(); focus({ kind: "restored" }); }}>Start a new conversation</button></div>

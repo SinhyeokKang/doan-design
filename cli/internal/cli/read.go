@@ -69,6 +69,10 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		}
 		return Outcome{}, failure
 	}
+	r, failure = attachSource(ctx, r)
+	if failure != nil {
+		return Outcome{}, failure
+	}
 	canvases, folders, e := scanListing(r.Root)
 	if e != nil {
 		return Outcome{}, internal(e)
@@ -116,6 +120,9 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		return items[i]["path"].(string) < items[j]["path"].(string)
 	})
 	result := map[string]any{"root": r.Root, "scope": scope, "canvases": items}
+	if r.Source != nil {
+		result["source"] = r.Source
+	}
 	addStorageResult(result, repo.ReadStorage(r.Root, ctx.Home))
 	if git := repo.ReadGit(r.Root, ctx.Home); git != nil {
 		result["git"] = git

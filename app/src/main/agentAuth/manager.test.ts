@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
-import { AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
+import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
 import { AuthManager, hookLinks, removeStaleLinkDirs, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { AuthStorage, type Cipher } from "./storage";
@@ -45,7 +45,7 @@ const fileProvider = (status: (dir: string) => CheckResult): ProviderAuth => ({
 // Antigravity's shape: sign-in, status and sign-out are ACP calls on one server binary.
 const acpProvider = (): ProviderAuth => ({
   command: "fake-server", args: [], env: {}, login: [], status: [], logout: null, vault: ["creds/token.json"], plaintext: [], settings: {},
-  acpAuth: { method: "oauth-personal", agent: "fake-acp", version: "1.3.0" }, acp: { args: [], authenticate: "oauth-personal", sessions: "sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null,
+  acpAuth: { method: "oauth-personal", agent: "fake-acp" }, acp: { args: [], authenticate: "oauth-personal", sessions: "sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null,
   parseStatus: run => run.code === 2 ? { status: "disconnected" } : run.code === 0 ? { status: "connected", account: { id: null, workspace: null } } : { status: "failed", code: "check_failed", detail: run.stderr },
 });
 const INIT = { protocolVersion: 1, agentInfo: { name: "fake-acp", version: "1.3.0" }, authMethods: [{ id: "oauth-personal" }], agentCapabilities: { loadSession: true } };
@@ -59,7 +59,12 @@ async function acpRequest(method: string): Promise<FakeProcess> {
   }
   throw new Error(`no ${method} request`);
 }
-const googleLink = (port: number) => `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=x&redirect_uri=${encodeURIComponent(`http://127.0.0.1:${port}/`)}&state=st-1`;
+const googleLink = (port: number) => `https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&redirect_uri=${encodeURIComponent(`http://localhost:${port}/auth/callback`)}&state=st-1`;
+function openLink(process: FakeProcess, url: string): void {
+  const bin = process.env.PATH!.split(":")[0]!;
+  expect(bin).toBe(join(storage.root, "agy-bin"));
+  execFileSync(join(bin, "open"), [url], { env: process.env, stdio: "ignore" });
+}
 const withAcp = () => ({ claude: keychainProvider(() => keychain), codex: keychainProvider(() => keychain), cursor: fileProvider(tokenAccount), antigravity: acpProvider(), copilot: fileProvider(tokenAccount) });
 const keychainProvider = (status: () => CheckResult): ProviderAuth => ({
   command: "fake-cli", args: ["-c", "store=keyring"], env: {}, login: ["login"], status: ["status"], logout: ["logout"],
@@ -74,9 +79,10 @@ const tokenAccount = (dir: string): CheckResult => {
 
 let root: string, storage: AuthStorage, processes: FakeProcess[], spawn: ReturnType<typeof vi.fn<Spawn>>, keychain: CheckResult, ids: number;
 let cipher: Cipher;
-function manager(over: Partial<ConstructorParameters<typeof AuthManager>[0]> = {}) {
+function manager(over: Partial<ConstructorParameters<typeof AuthManager>[0]> = {}, useFence = true) {
   const adapters = { claude: keychainProvider(() => keychain), codex: keychainProvider(() => keychain), cursor: fileProvider(tokenAccount), antigravity: fileProvider(tokenAccount), copilot: fileProvider(tokenAccount) };
   return new AuthManager({
+    ...(useFence && over.adapters?.antigravity.acpAuth ? { fence: { userData: dirname(root), exec: "/test/sandbox-exec" } } : {}),
     storage, spawn, adapters, appRuntime: "/data/runtime.json", statusTimeoutMs: 1000,
     inherited: { HOME: "/Users/ada", PATH: "/inherited", GH_TOKEN: "gho-external", ANTHROPIC_API_KEY: "sk-external", CODEX_HOME: "/Users/ada/.codex" },
     locate: async () => ({ command: "/bin/fake-cli", path: "/verified/bin" }), newId: () => `id-${++ids}`, ...over,
@@ -107,14 +113,14 @@ async function signedInCursor(m: AuthManager, id = "u1") {
 const tokenFile = (provider: Provider) => join(storage.profileDir(provider), "creds/token.json");
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "doan-auth-manager-")); cipher = fakeCipher(); storage = new AuthStorage(root, cipher);
+  root = join(mkdtempSync(join(tmpdir(), "doan-auth-manager-")), "agent-auth"); mkdirSync(root); cipher = fakeCipher(); storage = new AuthStorage(root, cipher);
   processes = []; settledSet.clear(); replied.clear(); keychain = { status: "disconnected" }; ids = 0; stopReleases = true;
   spawn = vi.fn<Spawn>((_command, args, options) => {
     const step: Step = options.input ? (args.includes("app-server") ? "rpc" : "acp") : args.includes("login") ? "login" : args.includes("logout") ? "logout" : "status";
     const p = new FakeProcess(step, args, options.env, options.cwd); processes.push(p); return p;
   });
 });
-afterEach(() => { try { chmodSync(join(root, "vault"), 0o700); } catch { /* absent */ } rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { try { chmodSync(join(root, "vault"), 0o700); } catch { /* absent */ } rmSync(dirname(root), { recursive: true, force: true }); });
 
 describe("sign-in", () => {
   it("stores an encrypted connection, writes metadata and leaves no plaintext working file", async () => {
@@ -140,6 +146,75 @@ describe("sign-in", () => {
     const replaced = await second.done;
     expect(replaced.connection?.connectionId).not.toBe(first.connection?.connectionId);
   });
+  it("launches agy acp inside its profile fence", async () => {
+    const userData = join(root, "ud"); storage = new AuthStorage(join(userData, "agent-auth"), cipher);
+    const m = manager({ adapters: { ...withAcp(), antigravity: PROVIDER_AUTH.antigravity }, fence: { userData, exec: "/fence/sandbox-exec" } });
+    await m.load();
+    const run = started(await m.signIn("antigravity", 7));
+    await acpRequest("initialize");
+    expect(spawn.mock.calls[0]![0]).toBe("/fence/sandbox-exec");
+    const profile = spawn.mock.calls[0]![2].cwd;
+    for (const dir of [".gemini/antigravity-cli", ".gemini/config/projects"]) expect(readdirSync(join(profile, dir))).toEqual([]);
+    expect(readFileSync(join(profile, ".gemini/config/config.json"), "utf8")).toBe('{"plugins":{"swarm":{"enabled":true}}}');
+    for (const file of ["mcp_config.json", ".migrated"]) expect(readFileSync(join(profile, ".gemini/config", file), "utf8")).toBe("");
+    expect(spawn.mock.calls[0]![1].slice(-2)).toEqual(["/bin/fake-cli", "acp"]);
+    await m.cancel("antigravity", run.attemptId, 7); await run.done;
+  });
+  it("starts no ACP process without a usable profile fence", async () => {
+    for (const fence of [undefined, { userData: join(root, "missing") }]) {
+      const m = manager({ adapters: withAcp(), ...(fence && { fence }) }, false);
+      await m.load();
+      expect(await started(await m.signIn("antigravity", 7)).done).toMatchObject({ error: { code: "sign_in_failed" } });
+    }
+    expect(spawn).not.toHaveBeenCalled();
+  });
+  it.each(["directory", "file", "link"])("recovers an agy state %s for check, launch, and sign-out", async kind => {
+    const auth = PROVIDER_AUTH.antigravity, rel = auth.vault![0]!;
+    const profile = storage.profileDir("antigravity"), dir = join(profile, dirname(rel)), outside = join(root, "fixture");
+    const m = manager({ adapters: { ...withAcp(), antigravity: auth } });
+    const token = Buffer.from(JSON.stringify({ id_token_email: "fixture@example.com" }));
+    storage.writeMetadata({ v: 1, accounts: [{ provider: "antigravity", connectionId: "c-1", profile: "antigravity", account: { id: null, workspace: null } }] });
+    await storage.saveVault("antigravity", { [rel]: token }); await m.load();
+    mkdirSync(outside); writeFileSync(join(outside, "keep"), "untouched");
+    const plant = () => {
+      rmSync(dir, { recursive: true, force: true }); mkdirSync(dirname(dir), { recursive: true });
+      if (kind === "link") symlinkSync(outside, dir);
+      else if (kind === "file") writeFileSync(dir, "invalid");
+      else { mkdirSync(dir); writeFileSync(join(dir, "keep"), "preserved"); }
+    };
+    const init = { ...INIT, agentInfo: { name: auth.acpAuth!.agent } };
+    plant();
+    const check = started(await m.check("antigravity"));
+    const status = await acpRequest("initialize"); status.reply("initialize", init);
+    await acpRequest("authenticate"); status.reply("authenticate", {});
+    expect(await check.outcome).toBe("ok");
+    plant();
+    const lease = await m.acquire("antigravity");
+    expect(readFileSync(join(profile, rel))).toEqual(token); await lease.release();
+    plant();
+    const out = started(await m.signOut("antigravity"));
+    const logout = await acpRequest("initialize"); logout.reply("initialize", init);
+    await acpRequest("logout"); logout.reply("logout", {});
+    const after = await acpRequest("initialize"); after.reply("initialize", init);
+    await acpRequest("authenticate"); openLink(after, googleLink(4321));
+    expect(await out.done).toMatchObject({ phase: "disconnected", error: null });
+    expect(readdirSync(outside)).toEqual(["keep"]);
+    if (kind === "directory") expect(readFileSync(join(dir, "keep"), "utf8")).toBe("preserved");
+  });
+  it("leaves the new token path empty when checking a legacy vault", async () => {
+    const parseStatus = vi.fn(PROVIDER_AUTH.antigravity.parseStatus);
+    const m = manager({ adapters: { ...withAcp(), antigravity: { ...PROVIDER_AUTH.antigravity, parseStatus } } });
+    storage.writeMetadata({ v: 1, accounts: [{ provider: "antigravity", connectionId: "c-1", profile: "antigravity", account: { id: null, workspace: null } }] });
+    await storage.saveVault("antigravity", { ".gemini/antigravity-acp/acp_token.json": Buffer.from("{}") });
+    await m.load();
+    const check = started(await m.check("antigravity"));
+    const status = await acpRequest("initialize");
+    expect(existsSync(join(status.cwd, ".gemini/antigravity-cli/antigravity-oauth-token"))).toBe(false);
+    status.reply("initialize", { ...INIT, agentInfo: { name: "Antigravity ACP Server" } });
+    await acpRequest("authenticate"); openLink(status, googleLink(4321));
+    expect(await check.done).toMatchObject({ phase: "reauthRequired" });
+    expect(parseStatus).toHaveReturnedWith({ status: "disconnected" });
+  });
   it("signs in through the ACP server, routes only its sign-in link to the owner and verifies with a fresh ACP status", async () => {
     const prompts: unknown[] = [];
     const m = manager({ onPrompt: prompt => prompts.push(prompt), adapters: withAcp() });
@@ -150,8 +225,9 @@ describe("sign-in", () => {
     expect(login.requests().find(r => r.method === "authenticate")?.params).toEqual({ methodId: "oauth-personal" });
     // Server log lines and other URLs are not sign-in links; only a Google request returning to the loopback is.
     login.print("I1028 Started local credentials injection proxy on http://127.0.0.1:5000\n", "stderr");
-    login.print(`${AUTH_LINK_MARKER}https://example.com/o/oauth2/v2/auth?response_type=code&state=s&redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2F\n`, "stderr");
-    login.print(`${AUTH_LINK_MARKER}${googleLink(4321)}\n`, "stderr");
+    login.print(`${AUTH_LINK_MARKER}https://example.com/o/oauth2/auth?response_type=code&state=s&redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2F\n`, "stderr");
+    openLink(login, googleLink(4321));
+    await vi.waitFor(() => expect(prompts).toHaveLength(1));
     expect(prompts).toEqual([{ provider: "antigravity", attemptId: run.attemptId, owner: 7, url: googleLink(4321) }]);
     writeToken(login, { id: "g1" }); login.reply("authenticate", {});
     const status = await acpRequest("initialize"); status.reply("initialize", INIT);
@@ -161,6 +237,11 @@ describe("sign-in", () => {
     expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "g1" })) });
     expect(existsSync(tokenFile("antigravity"))).toBe(false);
     expect(login.stopped && status.stopped).toBe(true);
+    // A conversation's agy opens its sign-in through the same shim, which records it instead (acpRunner).
+    const lease = await m.acquire("antigravity");
+    expect(lease.env.PATH).toBe(`${join(root, "agy-bin")}:/verified/bin`);
+    expect(lease.env.DOAN_AUTH_LINK).toBeUndefined();
+    await lease.release();
   });
   it("accepts the ACP status reply delivered after leader exit", async () => {
     const m = manager({ adapters: withAcp() });
@@ -185,17 +266,17 @@ describe("sign-in", () => {
       const run = started(await m.signIn("antigravity", 7));
       const login = await acpRequest("initialize"); login.reply("initialize", INIT);
       await acpRequest("authenticate");
-      const address = `http://127.0.0.1:${port}/?state=st-1&code=c1&scope=email`;
+      const address = `http://localhost:${port}/auth/callback?state=st-1&code=c1&scope=email`;
       expect(m.submitCode("antigravity", run.attemptId, 7, address)).toEqual({ ok: false, reason: "invalid" });
-      login.print(`${AUTH_LINK_MARKER}${googleLink(port)}\n`, "stderr");
+      openLink(login, googleLink(port));
       expect(m.submitCode("antigravity", run.attemptId, 8, address)).toEqual({ ok: false, reason: "not_owner" });
       expect(m.submitCode("antigravity", "other", 7, address)).toEqual({ ok: false, reason: "stale" });
-      for (const wrong of [`http://127.0.0.1:${port}/?state=other&code=c1`, `http://127.0.0.1:${port + 1}/?state=st-1&code=c1`, `http://localhost:${port}/?state=st-1&code=c1`, `http://127.0.0.1:${port}/?state=st-1`, "4/0code"]) {
+      for (const wrong of [`http://127.0.0.1:${port}/?state=other&code=c1`, `http://127.0.0.1:${port + 1}/?state=st-1&code=c1`, `http://127.0.0.1:${port}/auth/callback?state=st-1&code=c1`, `http://127.0.0.1:${port}/?state=st-1`, "4/0code"]) {
         expect(m.submitCode("antigravity", run.attemptId, 7, wrong)).toEqual({ ok: false, reason: "invalid" });
       }
-      expect(m.submitCode("antigravity", run.attemptId, 7, address)).toEqual({ ok: true });
+      await vi.waitFor(() => expect(m.submitCode("antigravity", run.attemptId, 7, address)).toEqual({ ok: true }));
       for (let i = 0; i < 100 && !hits.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
-      expect(hits).toEqual(["/?state=st-1&code=c1&scope=email"]);
+      expect(hits).toEqual(["/auth/callback?state=st-1&code=c1&scope=email"]);
       await m.cancel("antigravity", run.attemptId, 7);
       expect(await run.done).toMatchObject({ phase: "disconnected", attempt: null });
       expect(login.stopped).toBe(true);
@@ -209,7 +290,7 @@ describe("sign-in", () => {
     const check = started(await m.check("antigravity"));
     const status = await acpRequest("initialize"); status.reply("initialize", INIT);
     await acpRequest("authenticate");
-    status.print(`${AUTH_LINK_MARKER}${googleLink(4321)}\n`, "stderr");
+    openLink(status, googleLink(4321));
     expect(await check.done).toMatchObject({ phase: "reauthRequired", expired: true, verified: false });
     expect(status.stopped).toBe(true);
   });
@@ -218,9 +299,9 @@ describe("sign-in", () => {
     await m.load();
     const run = started(await m.signIn("antigravity", 7));
     const login = await acpRequest("initialize");
-    const hook = join(root, BROWSER_HOOK.name);
-    expect(login.env.BROWSER).toBe(hook);
-    expect(readFileSync(hook, "utf8")).toBe(BROWSER_HOOK.script);
+    const hook = join(root, "agy-bin/open");
+    expect(login.env.PATH?.split(":")[0]).toBe(dirname(hook));
+    expect(readFileSync(hook, "utf8")).toBe(AGY_OPEN.script);
     expect(() => accessSync(hook, constants.X_OK)).not.toThrow();
     await m.cancel("antigravity", run.attemptId, 7); await run.done;
     // A hook that cannot be written would let webbrowser fall back to the default browser.
@@ -254,7 +335,7 @@ describe("sign-in", () => {
       "accounts.google.com", "example.com", "Onboarding failed", "client_secret", "Traceback"];
     const leaksNothing = (text: string) => { for (const secret of SENTINELS) expect(text).not.toContain(secret); };
     const serverLines = (p: FakeProcess) => {
-      p.print(`${AUTH_LINK_MARKER}${googleLink(4321)}\n`, "stderr");
+      openLink(p, googleLink(4321));
       p.print(`Open the following link to authenticate the ACP server: ${googleLink(4321)}\n`, "stderr");
       p.print(glog("I", "credential_manager.py:529", "Access token expired. Refreshing silently..."), "stderr");
       p.print(glog("I", "onboard.py:142", "loadCodeAssist response: {'upgradeSubscriptionUri': 'https://accounts.google.com/AccountChooser?Email=SENT_H%40example.com'}"), "stderr");
@@ -309,9 +390,8 @@ describe("sign-in", () => {
       p.print(glog("I", "server.py:12", "Cleared credential file"), "stderr"); p.release();
       await run.done;
       expect(logged()).toContain("the server refused authenticate (code -32000)");
-      expect(logged()).toContain("server.py:12 server deleted its stored credential");
     });
-    it("logs recognized server events by Doan's own wording and withholds every other line", async () => {
+    it("logs the exit code and keeps stderr private", async () => {
       const m = manager({ adapters: withAcp() }); await m.load();
       const run = started(await m.signIn("antigravity", 7));
       const login = await acpRequest("initialize"); login.reply("initialize", INIT);
@@ -322,14 +402,6 @@ describe("sign-in", () => {
       expect(await run.done).toMatchObject({ phase: "error", error: { code: "sign_in_failed" } });
       const text = logged();
       expect(text).toContain("doan: antigravity sign-in failed: the server exited (code 1)");
-      expect(text).toContain("17:21:04 main.py:118 server started");
-      expect(text).toContain("17:21:04 credential_manager.py:529 refreshing the stored credential");
-      expect(text).toContain("17:21:04 server.py:2895 server signed out after onboarding_failed");
-      expect(text).toContain("17:21:04 E oauth_manager.py:77 (message withheld)");
-      expect(text).toContain("17:21:04 W credential_manager.py:12 (message withheld)");
-      expect(text).toContain("17:21:04 E storage.py:9 (message withheld)");
-      expect(text).toContain("17:21:04 E onboard.py:150 (message withheld)");
-      expect(text).toMatch(/\(\d+ other lines withheld\)/);
       leaksNothing(text);
     });
     it("logs why the status check after a completed authenticate found no login", async () => {
@@ -344,7 +416,6 @@ describe("sign-in", () => {
       expect(await run.done).toMatchObject({ phase: "error", error: { code: "sign_in_failed" } });
       const text = logged();
       expect(text).toContain("doan: antigravity status check found no usable login: the server asked for a new browser sign-in");
-      expect(text).toContain("17:21:04 credential_manager.py:561 no usable stored credential; browser sign-in started");
       leaksNothing(text);
     });
     it("logs a status check the time limit stopped", async () => {
@@ -359,15 +430,14 @@ describe("sign-in", () => {
       expect(await run.done).toMatchObject({ phase: "error", error: { code: "sign_in_failed" } });
       const text = logged();
       expect(text).toContain("doan: antigravity status check failed: the server was stopped after 20 ms without an answer");
-      expect(text).toContain("17:21:04 main.py:118 server started");
     });
-    it("names the expected server, not the reported one, when the server is not the pinned agent", async () => {
+    it("names the expected server when the reported agent differs", async () => {
       const m = manager({ adapters: withAcp() }); await m.load();
       const run = started(await m.signIn("antigravity", 7));
       (await acpRequest("initialize")).reply("initialize", { ...INIT, agentInfo: { name: "SENT_N", version: "SENT_N" } });
       expect(await run.done).toMatchObject({ phase: "error", error: { code: "sign_in_failed" } });
       const text = logged();
-      expect(text).toContain("doan: antigravity sign-in failed: the server is not fake-acp 1.3.0");
+      expect(text).toContain("doan: antigravity sign-in failed: the server is not fake-acp");
       leaksNothing(text);
     });
     it("logs nothing for a cancelled sign-in", async () => {
@@ -393,12 +463,11 @@ describe("sign-in", () => {
       logout.print(glog("E", "server.py:3001", "Logout failed: {'client_secret': 'SENT_C'}"), "stderr");
       refusal(logout, method);
       const after = await acpRequest("initialize"); after.reply("initialize", INIT); await acpRequest("authenticate");
-      after.print(`${AUTH_LINK_MARKER}${googleLink(4321)}\n`, "stderr");
+      openLink(after, googleLink(4321));
       expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
       expect(await storage.loadVault("antigravity")).toBeNull();
       const text = logged();
       expect(text).toContain(`doan: antigravity server logout failed; removing Doan's copy: the server refused ${method} (code -32000)`);
-      expect(text).toContain("17:21:04 E server.py:3001 (message withheld)");
       leaksNothing(text);
     });
   });
@@ -426,7 +495,7 @@ describe("sign-in", () => {
     it("gives a server logout 20 s from its initialize answer, however late that answer comes", async () => {
       const m = manager({ adapters: withAcp(), statusTimeoutMs: 20_000 }); await m.load();
       await signedInAntigravity(m);
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const out = started(await m.signOut("antigravity"));
       await settle();
       const logout = processes.at(-1)!;
@@ -443,13 +512,12 @@ describe("sign-in", () => {
       expect(errors.mock.calls.map((call: unknown[]) => call.join(" ")).join("\n")).toContain("server logout failed; removing Doan's copy: the server was stopped after 20000 ms without an answer");
       vi.useRealTimers();
       const after = await acpRequest("initialize"); after.reply("initialize", INIT); await acpRequest("authenticate");
-      after.print(`${AUTH_LINK_MARKER}${googleLink(4321)}\n`, "stderr");
+      openLink(after, googleLink(4321));
       expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
     });
   });
   it("counts the status check's time limit from the server's initialize answer, not from its start", async () => {
-    // Under heavy load the server can take about 30 s to answer initialize, so a status check whose limit also covered the
-    // start would fail a sign-in the user had just approved.
+    // Initialization has a separate deadline from authentication.
     const m = manager({ adapters: withAcp(), statusTimeoutMs: 30 }); await m.load();
     const run = started(await m.signIn("antigravity", 7));
     const login = await acpRequest("initialize"); login.reply("initialize", INIT);
@@ -462,11 +530,11 @@ describe("sign-in", () => {
     expect(await run.done).toMatchObject({ phase: "connected", verified: true });
     expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "g1" })) });
   });
-  it("refuses an ACP server that is not the pinned agent and version", async () => {
+  it("refuses an ACP server that is not the expected agent", async () => {
     const m = manager({ adapters: withAcp() });
     await m.load();
     const run = started(await m.signIn("antigravity", 7));
-    (await acpRequest("initialize")).reply("initialize", { ...INIT, agentInfo: { name: "fake-acp", version: "1.3.1" } });
+    (await acpRequest("initialize")).reply("initialize", { ...INIT, agentInfo: { name: "unknown", version: "1.3.1" } });
     expect(await run.done).toMatchObject({ phase: "error", error: { code: "sign_in_failed" }, connection: null });
     expect(await storage.loadVault("antigravity")).toBeNull();
   });
@@ -486,7 +554,7 @@ describe("sign-in", () => {
     const after = await acpRequest("initialize");
     expect(existsSync(join(after.cwd, "creds/token.json"))).toBe(false);
     after.reply("initialize", INIT); await acpRequest("authenticate");
-    after.print(`${AUTH_LINK_MARKER}${googleLink(4321)}\n`, "stderr");
+    openLink(after, googleLink(4321));
     expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
     expect(await storage.loadVault("antigravity")).toBeNull();
     expect(storage.readMetadata().accounts).toEqual([]);
@@ -501,7 +569,7 @@ describe("sign-in", () => {
       const after = await acpRequest("initialize");
       expect(after.requests().some(r => r.method === "logout")).toBe(false);
       after.reply("initialize", INIT); await acpRequest("authenticate");
-      after.print(`${AUTH_LINK_MARKER}${googleLink(4321)}\n`, "stderr");
+      openLink(after, googleLink(4321));
       expect(await out.done).toMatchObject({ phase: "disconnected", connection: null, error: null });
       expect(existsSync(join(root, "vault", "antigravity.bin"))).toBe(false);
       expect(storage.readMetadata().accounts).toEqual([]);
@@ -669,14 +737,14 @@ describe("sign-in", () => {
     expect(await started(await m2.signIn("claude", 7)).done).toMatchObject({ phase: "error", error: { code: "sign_in_failed" } });
     expect((await m2.signIn("claude", 7)).ok).toBe(true);
   });
-  it("reports a failed server install with its own code for sign-in and check", async () => {
-    const m = manager({ adapters: withAcp(), locate: async provider => { if (provider === "antigravity") throw new Error("cli_install_failed"); return { command: "/bin/fake-cli", path: "/verified/bin" }; } });
+  it("reports a missing agy on sign-in and check", async () => {
+    const m = manager({ adapters: withAcp(), locate: async provider => { if (provider === "antigravity") return null; return { command: "/bin/fake-cli", path: "/verified/bin" }; } });
     await m.load();
-    expect(await started(await m.signIn("antigravity", 7)).done).toMatchObject({ phase: "error", error: { code: "cli_install_failed" } });
+    expect(await started(await m.signIn("antigravity", 7)).done).toMatchObject({ phase: "error", error: { code: "sign_in_failed" } });
     storage.writeMetadata({ v: 1, accounts: [{ provider: "antigravity", connectionId: "c-1", profile: "antigravity", account: { id: null, workspace: null } }] });
     await m.load();
     const checked = await started(await m.check("antigravity")).done;
-    expect(checked).toMatchObject({ error: { code: "cli_install_failed" } });
+    expect(checked).toMatchObject({ error: { code: "check_failed" } });
     expect(m.status("antigravity", { cli: "found", version: "supported", tools: "ready" }).actions).toEqual(["retry", "signOut"]);
     expect(spawn).not.toHaveBeenCalled();
   });
@@ -1112,7 +1180,7 @@ describe("stop before spawn", () => {
     expect(await run.done).toMatchObject({ phase: "disconnected", attempt: null, connection: null });
     expect(processes.filter(p => !p.stopped)).toEqual([]);
   });
-  // Antigravity's locate can be a long server download; a stop must end it, not wait for it.
+  // A stop can arrive before CLI discovery completes.
   it.each(stoppers)("aborts the locate signal when %s lands while the CLI is being located", async (_name, stopIt) => {
     let seen: AbortSignal | undefined;
     const m = manager({ locate: (_provider, signal) => { seen = signal; return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new Error("cancelled")))); } });
@@ -1474,7 +1542,7 @@ describe("stopping runs for sign-out and replacement", () => {
   });
   it("disconnects Copilot by deleting doan's copy and a fresh failed request, never its /logout", async () => {
     const { PROVIDER_AUTH } = await import("./providers");
-    const m = manager({ adapters: { ...withAcp(), copilot: PROVIDER_AUTH.copilot } }); await m.load();
+    const m = manager({ adapters: PROVIDER_AUTH }, false); await m.load();
     const signIn = started(await m.signIn("copilot", 7));
     await finish("login", 0, p => { mkdirSync(join(p.cwd, ".copilot"), { recursive: true }); writeFileSync(join(p.cwd, ".copilot/config.json"), '// c\n{"lastLoggedInUser":{"login":"octo","host":"https://github.com"},"copilotTokens":{"x":"y"}}'); });
     await finish("status", 0);
@@ -1757,22 +1825,10 @@ describe("profile doan stub", () => {
 });
 
 describe("account identity lookup", () => {
-  const ACCESS = "ya29.ACCESS-SENTINEL";
-  const GOOGLE_TOKEN = { client_id: "cid.apps.googleusercontent.com", client_secret: "CLIENT-SECRET", refresh_token: "1//REFRESH-SENTINEL",
-    token_uri: "https://oauth2.googleapis.com/token", scopes: ["https://www.googleapis.com/auth/userinfo.email", "openid"], project_id: "p-1" };
   const CHATGPT = (email = "ada@example.com") => ({ account: { type: "chatgpt", email, planType: "free" }, requiresOpenaiAuth: true });
   const NONE = { id: null, workspace: null };
-  type Reply = { status?: number; body?: unknown } | "hang" | "reject";
-  // Google's two endpoints; "hang" answers only the abort signal, as fetch does.
-  const googleFetch = (token: Reply = { body: { access_token: ACCESS, expires_in: 3599, token_type: "Bearer" } }, info: Reply = { body: { sub: "1", email: "ada@gmail.example", email_verified: true } }) =>
-    vi.fn(async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
-      const reply = String(url) === "https://oauth2.googleapis.com/token" ? token : info;
-      if (reply === "reject") throw new TypeError("fetch failed");
-      if (reply === "hang") return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
-      return new Response(JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200 });
-    });
-  const adapters = () => ({ ...withAcp(), codex: { ...keychainProvider(() => keychain), identity: "codex-app-server" as const }, antigravity: { ...acpProvider(), identity: "google-userinfo" as const } });
-  const lookupManager = (fetch: ReturnType<typeof googleFetch> = googleFetch(), over: Partial<ConstructorParameters<typeof AuthManager>[0]> = {}) => manager({ adapters: adapters(), fetch, ...over });
+  const adapters = () => ({ ...withAcp(), codex: { ...keychainProvider(() => keychain), identity: "codex-app-server" as const }, antigravity: { ...acpProvider(), identity: "profile-token" as const } });
+  const lookupManager = (over: Partial<ConstructorParameters<typeof AuthManager>[0]> = {}) => manager({ adapters: adapters(), ...over });
   const until = async (test: () => boolean, what: string) => { for (let i = 0; i < 200; i++) { if (test()) return; await flush(); } throw new Error(`no ${what}`); };
   // The next app-server: answers initialize, then account/read with reply.
   async function codexLookup(reply: unknown): Promise<FakeProcess> {
@@ -1783,18 +1839,6 @@ describe("account identity lookup", () => {
     p.reply("account/read", reply);
     return p;
   }
-  const writeFile = (cwd: string, token: object | string) => {
-    const path = join(cwd, "creds/token.json"); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, typeof token === "string" ? token : JSON.stringify(token));
-  };
-  // token null: the login leaves no working copy.
-  async function antigravitySignIn(m: AuthManager, token: object | string | null = GOOGLE_TOKEN) {
-    const run = started(await m.signIn("antigravity", 7));
-    const login = await acpRequest("initialize"); login.reply("initialize", INIT);
-    await acpRequest("authenticate"); if (token !== null) writeFile(login.cwd, token); login.reply("authenticate", {});
-    const status = await acpRequest("initialize"); status.reply("initialize", INIT);
-    await acpRequest("authenticate"); status.reply("authenticate", {});
-    return run;
-  }
   async function antigravityCheck(m: AuthManager) {
     const check = started(await m.check("antigravity"));
     const status = await acpRequest("initialize"); status.reply("initialize", INIT);
@@ -1802,7 +1846,7 @@ describe("account identity lookup", () => {
     return check;
   }
   const storedCodex = (account: object = NONE) => storage.writeMetadata({ v: 1, accounts: [{ provider: "codex", connectionId: "c-1", profile: "codex", account: { ...NONE, ...account } }] });
-  async function storedAntigravity(token: object | string | null = GOOGLE_TOKEN, account: object = NONE) {
+  async function storedAntigravity(token: object | string | null = { id_token_email: "ada@gmail.example" }, account: object = NONE) {
     storage.writeMetadata({ v: 1, accounts: [{ provider: "antigravity", connectionId: "c-1", profile: "antigravity", account: { ...NONE, ...account } }] });
     if (token !== null) await storage.saveVault("antigravity", { "creds/token.json": Buffer.from(typeof token === "string" ? token : JSON.stringify(token)) });
   }
@@ -1815,7 +1859,7 @@ describe("account identity lookup", () => {
   const logged = () => [...errors.mock.calls, ...warnings.mock.calls].map((call: unknown[]) => call.map(String).join(" ")).join("\n");
 
   it("looks up only Codex and Antigravity", () => {
-    expect(Object.fromEntries(PROVIDERS.map(p => [p, PROVIDER_AUTH[p].identity]))).toEqual({ claude: null, codex: "codex-app-server", cursor: null, antigravity: "google-userinfo", copilot: null });
+    expect(Object.fromEntries(PROVIDERS.map(p => [p, PROVIDER_AUTH[p].identity]))).toEqual({ claude: null, codex: "codex-app-server", cursor: null, antigravity: "profile-token", copilot: null });
   });
 
   describe("Codex", () => {
@@ -1836,7 +1880,7 @@ describe("account identity lookup", () => {
       expect(rpc.stopped).toBe(true);
     });
     it("looks a staged replacement up in the staging profile and never carries the previous email over", async () => {
-      const m = manager({ adapters: { ...adapters(), codex: { ...adapters().codex, loginClears: true } }, fetch: googleFetch() }); await m.load();
+      const m = manager({ adapters: { ...adapters(), codex: { ...adapters().codex, loginClears: true } } }); await m.load();
       const first = started(await m.signIn("codex", 7));
       await finish("login", 0); await finish("status", 0); await codexLookup(CHATGPT("old@example.com"));
       expect((await first.done).connection!.account.email).toBe("old@example.com");
@@ -1954,7 +1998,7 @@ describe("account identity lookup", () => {
     it("counts the 5 s from the app-server start, not from locating the CLI", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       let slow = false;
-      const m = lookupManager(googleFetch(), { locate: async () => { if (slow) await new Promise(resolve => setTimeout(resolve, 3000)); return { command: "/bin/fake-cli", path: "/verified/bin" }; } });
+      const m = lookupManager({ locate: async () => { if (slow) await new Promise(resolve => setTimeout(resolve, 3000)); return { command: "/bin/fake-cli", path: "/verified/bin" }; } });
       await m.load();
       const run = started(await m.signIn("codex", 7));
       await finish("login", 0); await finish("status", 0);
@@ -2021,150 +2065,44 @@ describe("account identity lookup", () => {
   });
 
   describe("Antigravity", () => {
-    it("stores the Google userinfo email with a new connection and keeps the access token in memory only", async () => {
-      const fetch = googleFetch();
-      const states: unknown[] = [];
-      const m = lookupManager(fetch, { onChange: state => states.push(state) }); await m.load();
-      const run = await antigravitySignIn(m);
-      const state = await run.done;
-      expect(state).toMatchObject({ phase: "connected", verified: true, error: null });
-      expect(state.connection!.account).toEqual({ ...NONE, email: "ada@gmail.example" });
-      expect(storage.readMetadata().accounts).toEqual([state.connection]);
-      const [[tokenUrl, tokenInit], [infoUrl, infoInit]] = fetch.mock.calls as unknown as [[string, RequestInit], [string, RequestInit]];
-      expect(tokenUrl).toBe("https://oauth2.googleapis.com/token");
-      expect(tokenInit).toMatchObject({ method: "POST" });
-      expect(new Headers(tokenInit.headers).get("content-type")).toBe("application/x-www-form-urlencoded");
-      expect(Object.fromEntries(new URLSearchParams(String(tokenInit.body)))).toEqual({ grant_type: "refresh_token", client_id: GOOGLE_TOKEN.client_id, client_secret: "CLIENT-SECRET", refresh_token: "1//REFRESH-SENTINEL" });
-      expect(infoUrl).toBe("https://www.googleapis.com/oauth2/v3/userinfo");
-      expect(new Headers(infoInit.headers).get("authorization")).toBe(`Bearer ${ACCESS}`);
-      expect(JSON.stringify(state)).not.toContain(ACCESS);
-      expect(readFileSync(join(root, "metadata.json"), "utf8")).not.toContain(ACCESS);
-      expect(JSON.stringify(states)).not.toContain(ACCESS);
-      expect(existsSync(tokenFile("antigravity"))).toBe(false);
-      expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify(GOOGLE_TOKEN)) });
+    it("reads the token email before sealing the agy token and removing the working copy", async () => {
+      const auth = PROVIDER_AUTH.antigravity;
+      const m = manager({ adapters: { ...withAcp(), antigravity: auth } }); await m.load();
+      const run = started(await m.signIn("antigravity", 7));
+      const init = { ...INIT, agentInfo: { name: auth.acpAuth!.agent } };
+      const login = await acpRequest("initialize"); login.reply("initialize", init); await acpRequest("authenticate");
+      const rel = auth.vault![0]!, token = Buffer.from(JSON.stringify({ id_token_email: "ada@gmail.example" }));
+      writeFileSync(join(login.cwd, rel), token); login.reply("authenticate", {});
+      const status = await acpRequest("initialize"); status.reply("initialize", init); await acpRequest("authenticate");
+      status.reply("authenticate", {});
+      expect((await run.done).connection?.account).toEqual({ ...NONE, email: "ada@gmail.example" });
+      expect(existsSync(join(login.cwd, rel))).toBe(false);
+      expect(await storage.loadVault("antigravity")).toEqual({ [rel]: token });
     });
-    it("reads the working copy inside the check's hold and sends the requests after the drop", async () => {
+    it("logs only the read failure for an email in a linked token file", async () => {
       await storedAntigravity();
-      const present: boolean[] = [];
-      const fetch = googleFetch();
-      fetch.mockImplementation(async (url: string | URL | Request) => {
-        present.push(existsSync(tokenFile("antigravity")));
-        return new Response(JSON.stringify(String(url).endsWith("/token") ? { access_token: ACCESS } : { email: "ada@gmail.example" }));
-      });
-      const m = lookupManager(fetch); await m.load();
-      const write = vi.spyOn(storage, "writeMetadata");
-      const check = await antigravityCheck(m);
-      expect(await check.outcome).toBe("ok");
-      expect(present).toEqual([false, false]);
-      expect(m.state("antigravity").connection!.account).toEqual({ ...NONE, email: "ada@gmail.example" });
-      expect(write).not.toHaveBeenCalled();
-      expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify(GOOGLE_TOKEN)) });
+      const m = lookupManager(); await m.load();
+      const check = started(await m.check("antigravity"));
+      const status = await acpRequest("initialize"); status.reply("initialize", INIT); await acpRequest("authenticate");
+      const target = join(root, "other-token"), path = tokenFile("antigravity");
+      writeFileSync(target, '{"id_token_email":"private@example.com"}'); rmSync(path); symlinkSync(target, path);
+      status.reply("authenticate", {});
+      expect((await check.done).connection?.account).toEqual(NONE);
+      expect(errors.mock.calls.filter((call: unknown[]) => String(call[0]).includes("account lookup"))).toEqual([["doan: antigravity account lookup failed: the token file could not be read"]]);
+      expect(logged()).not.toContain("private@example.com");
     });
-    it("keeps the email a check showed when a later lookup is refused", async () => {
-      await storedAntigravity();
-      const fetch = googleFetch();
-      const m = lookupManager(fetch); await m.load();
-      await (await antigravityCheck(m)).done;
-      fetch.mockImplementation(async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }));
+    it.each([{}, { id_token_email: "" }, "invalid"])("keeps a connection without an email for an unreadable field", async token => {
+      await storedAntigravity(token, { email: "old@example.com" });
+      const m = lookupManager(); await m.load();
       expect(await (await antigravityCheck(m)).outcome).toBe("ok");
-      expect(m.state("antigravity").connection!.account).toEqual({ ...NONE, email: "ada@gmail.example" });
-    });
-    const failures: [string, Reply, Reply, object | string | null][] = [
-      ["the token request is refused (invalid_grant)", { status: 400, body: { error: "invalid_grant", error_description: "Bad Request" } }, { body: {} }, GOOGLE_TOKEN],
-      ["userinfo answers 401", { body: { access_token: ACCESS } }, { status: 401, body: { error: "invalid_token" } }, GOOGLE_TOKEN],
-      ["Google answers 503", { status: 503 }, { body: {} }, GOOGLE_TOKEN],
-      ["the request cannot be sent", "reject", "reject", GOOGLE_TOKEN],
-      ["the working copy is missing", { body: {} }, { body: {} }, null],
-      ["the working copy is not JSON", { body: {} }, { body: {} }, "{not json"],
-      ["token_uri is not Google's", { body: {} }, { body: {} }, { ...GOOGLE_TOKEN, token_uri: "https://evil.example/token" }],
-    ];
-    it.each(failures)("signs in and checks without an email when %s", async (name, token, info, file) => {
-      const fetch = googleFetch(token, info);
-      const m = lookupManager(fetch); await m.load();
-      const state = await (await antigravitySignIn(m, file)).done;
-      expect(state).toMatchObject({ phase: "connected", verified: true, error: null });
-      expect(state.connection!.account).toEqual(NONE);
-      const check = await antigravityCheck(m);
-      expect(await check.outcome).toBe("ok");
-      expect(m.state("antigravity")).toMatchObject({ phase: "connected", verified: true, error: null, connection: { account: NONE } });
-      if (name.startsWith("token_uri") || name.startsWith("the working copy")) expect(fetch).not.toHaveBeenCalled();
-      const text = logged();
-      expect(text).toContain("doan: antigravity account lookup failed");
-      for (const secret of [ACCESS, "CLIENT-SECRET", "1//REFRESH-SENTINEL", "Bad Request"]) expect(text).not.toContain(secret);
-    });
-    it("warns without the value when Google returns a refresh token, and leaves the credential file alone", async () => {
-      const fetch = googleFetch({ body: { access_token: ACCESS, refresh_token: "1//NEW-REFRESH" } });
-      const m = lookupManager(fetch); await m.load();
-      const state = await (await antigravitySignIn(m)).done;
-      expect(state.connection!.account.email).toBe("ada@gmail.example");
-      expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify(GOOGLE_TOKEN)) });
-      await (await antigravityCheck(m)).done;
-      expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify(GOOGLE_TOKEN)) });
-      const text = logged();
-      expect(text).toContain("Google returned a refresh token; Doan ignored it");
-      for (const secret of ["1//NEW-REFRESH", ACCESS]) expect(text).not.toContain(secret);
-    });
-    it("gives up on an unanswered request after 5 s and keeps the sign-in result", async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      const fetch = googleFetch("hang");
-      const m = lookupManager(fetch); await m.load();
-      const run = await antigravitySignIn(m);
-      await until(() => fetch.mock.calls.length === 1, "token request");
-      await vi.advanceTimersByTimeAsync(5200);
-      expect(await run.done).toMatchObject({ phase: "connected", verified: true, error: null, connection: { account: NONE } });
-      expect((fetch.mock.calls[0]![1] as RequestInit).signal!.aborted).toBe(true);
-      expect(logged()).toContain("doan: antigravity account lookup failed: no answer within 5000 ms");
-    });
-    // These hold the product's timers still (the 5 s budget and quit's own wait never fire), so settling at all proves the
-    // attempt ended on the abort, not on a timer. Real time is only a hang guard.
-    const frozen = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const settles = <T>(work: Promise<T>) => Promise.race([work, new Promise<never>((_, reject) => realTimeout(() => reject(new Error("did not settle")), 10_000))]);
-    const signal = (fetch: ReturnType<typeof googleFetch>) => (fetch.mock.calls[0]![1] as RequestInit).signal!;
-    it("ends a sign-in cancelled during an unanswered request on the abort, not the budget", async () => {
-      frozen();
-      const fetch = googleFetch("hang");
-      const m = lookupManager(fetch); await m.load();
-      const run = await antigravitySignIn(m);
-      await until(() => fetch.mock.calls.length === 1, "token request");
-      expect(signal(fetch).aborted).toBe(false);
-      await m.cancel("antigravity", run.attemptId, 7);
-      expect(signal(fetch).aborted).toBe(true);
-      expect(await settles(run.done)).toMatchObject({ phase: "disconnected", attempt: null, connection: null });
-      expect(storage.readMetadata().accounts).toEqual([]);
-    });
-    it("quits during an unanswered request without waiting out a timer and keeps the stored credential", async () => {
-      await storedAntigravity();
-      frozen();
-      const fetch = googleFetch("hang");
-      const m = lookupManager(fetch); await m.load();
-      const check = await antigravityCheck(m);
-      await until(() => fetch.mock.calls.length === 1, "token request");
-      await settles(m.quit());
-      expect(signal(fetch).aborted).toBe(true);
-      await settles(check.done);
-      expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify(GOOGLE_TOKEN)) });
-      expect(existsSync(tokenFile("antigravity"))).toBe(false);
-    });
-    it("quits during a replacement's unanswered request and keeps the previous credential", async () => {
-      const OLD = { ...GOOGLE_TOKEN, refresh_token: "1//OLD" };
-      await storedAntigravity(OLD, { email: "old@gmail.example" });
-      frozen();
-      const fetch = googleFetch("hang");
-      const m = lookupManager(fetch); await m.load();
-      const run = await antigravitySignIn(m);
-      await until(() => fetch.mock.calls.length === 1, "token request");
-      await settles(m.quit());
-      expect(signal(fetch).aborted).toBe(true);
-      expect(await settles(run.done)).toMatchObject({ connection: { connectionId: "c-1", account: { email: "old@gmail.example" } } });
-      expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify(OLD)) });
-      expect(storage.readMetadata().accounts[0]!.connectionId).toBe("c-1");
+      expect(m.state("antigravity").connection?.account).toEqual(NONE);
+      expect(errors.mock.calls).toEqual([[`doan: antigravity account lookup failed: the token file ${typeof token === "string" ? "is not JSON" : "has no id_token_email"}`]]);
     });
   });
 
   describe("other providers", () => {
     it("start no lookup process or request for Claude, Cursor and Copilot sign-in, check and run confirmation", async () => {
-      const fetch = googleFetch();
-      const m = lookupManager(fetch); await m.load();
+      const m = lookupManager(); await m.load();
       keychain = { status: "connected", account: { id: "acct", workspace: "org", email: "claude@example.com" } };
       const claude = started(await m.signIn("claude", 7));
       await finish("login", 0); await finish("status", 0);
@@ -2183,7 +2121,6 @@ describe("account identity lookup", () => {
       m.confirm("copilot", m.state("copilot").connection!.connectionId);
       expect(m.state("copilot").connection!.account).toEqual({ id: "copilot", workspace: null, email: "copilot@example.com" });
       expect(processes.filter(p => p.step === "rpc" || p.step === "acp")).toEqual([]);
-      expect(fetch).not.toHaveBeenCalled();
     });
   });
 });

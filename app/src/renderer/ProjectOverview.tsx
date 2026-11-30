@@ -1,3 +1,4 @@
+import type { SidebarSlot } from "./canvasNotice";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { DropdownMenu } from "radix-ui";
 import { ChevronDown, SquarePen } from "lucide-react";
@@ -52,6 +53,7 @@ import { threadItems, withSending } from "./threadItems";
 import { stopBackground, threadTurn, turnOf } from "./turnStatus";
 import { commandTurnLabel, firstTitleMessage, threadCommands } from "./commandView";
 import { CommandCardNotice, focusPicker } from "./ComposerParts";
+import { ProjectSourceNotice } from "./ProjectSourceNotice";
 import type { ComposerChoice } from "./rememberChoice";
 import { defaultPermission, permissionChoices, permissionPickerView } from "./permissionPicker";
 import { dropAttachment } from "./conversationStore";
@@ -68,6 +70,7 @@ export interface ProjectOverviewProps {
   project: string;
   entry: FolderEntry;
   // The sidebar card's worktrees in saved order.
+  slots?: ReadonlyMap<string, SidebarSlot>;
   worktrees: readonly FolderEntry[];
   homeDirectory: string | null;
   // The duplicate-ID notice (App's), under the header.
@@ -105,6 +108,7 @@ export interface ProjectOverviewProps {
   onProjectSettings(root: string): void;
   onSettings(target: SettingsTarget): void;
   onNotice?(text: string): void;
+  onSourceBusy?(busy: boolean): void;
   // A row's Delete in the title menu: the host asks for confirmation and returns focus to `trigger`. False
   // when it does not open the alert (another modal, a locked page), so the closing menu returns focus as usual.
   onDeleteConversation?(target: DeleteTarget, trigger: HTMLElement | null): boolean;
@@ -207,7 +211,8 @@ export function ProjectOverview(props: ProjectOverviewProps) {
 
   const handle = useRef<ConversationThreadHandle | null>(null);
   const commands = conversationId && provider && thread ? threadCommands(provider, thread.events, run.store.boundaries(conversationId)) : null;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? run.store.taskStarts(conversationId) : undefined), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const source = props.entry.kind === "list" ? props.entry.source : undefined;
+  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? run.store.taskStarts(conversationId) : undefined, source?.path), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
   const lastTurn = thread ? turnOf(thread.events, live) : null;
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
@@ -380,7 +385,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     picked.current = true;
     run.select(root, value === NEW ? null : value);
   };
-  const worktrees = worktreeSwitchModel(props.worktrees, root, props.homeDirectory);
+  const worktrees = worktreeSwitchModel(props.worktrees, root, props.homeDirectory, undefined, props.slots);
 
   // The column shows the new conversation state; a failed first read is one too.
   const showsNew = conversationId === null && !waiting;
@@ -431,9 +436,10 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         <TooltipContent>New conversation</TooltipContent></Tooltip>
     </header>
     {props.notice && <div className="doan-notice ov-notice" role="status"><AlertIcon /><span className="grow-text selectable">{props.notice}</span></div>}
+    <ProjectSourceNotice root={root} source={source} home={props.homeDirectory} {...(props.onSourceBusy ? { onBusy: props.onSourceBusy } : {})} />
     <div className="ov-scroll">
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={window.doan} homeDirectory={props.homeDirectory}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId), run.store.tasksOf(conversationId)) : null}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId), run.store.tasksOf(conversationId), source?.path) : null}
         tasks={run.store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => window.doan.interruptConversation(request)).then(failed => { if (failed) props.onNotice?.(failed); return failed === null; })} canvasListed={canvasListed}
         conversationListed={id => listedGrace.current!.listed(root, props.list, id, run.listReads(root))} conversationTitle={id => listedTitle(props.list, id)}
@@ -463,7 +469,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     <div className="ov-foot"><div className="ov-col">
       <DockedComposer {...(props.composerLink ? { link: props.composerLink } : {})} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => run.store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={props.homeDirectory} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined}
         drafts={run.drafts} onDrafts={update => run.setDrafts(update)} canvasChips={{ place: "overview", root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS }} onCanvasChip={props.onCanvasChip}
-        auth={auth} picker={picker} provider={chosen} effort={effort}
+        auth={auth} picker={picker} provider={chosen} effort={effort} sourceMapped={source?.state === "mapped"}
         onPickerOpen={() => { if (healthy) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
         onPickModel={(picked, value) => support.pick(key, { ...(mode.kind === "new" ? { provider: picked } : {}), ...(picked !== chosen ? { permissionMode: undefined, fast: undefined } : {}),
           // A picked level belongs to the model it was picked for (Home keeps one per provider and model).

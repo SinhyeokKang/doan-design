@@ -2,19 +2,19 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, lstatSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ACP_PROTOCOL_VERSION, AcpConnection, AcpError } from "../conversation/acp";
 import { CodexDispatcher, RpcError } from "../conversation/dispatcher";
 import { drainOutput, OwnedGroup } from "../conversation/process";
 import { object } from "../conversation/sessions";
-import { AUTH_LINK_FILE, BROWSER_HOOK, callbackAddress, INSTALL_FAILED, forwardCallback, signInLink, type SignInLink } from "./antigravity";
+import { AGY_OPEN, AUTH_LINK_FILE, BROWSER_HOOK, acceptsAcpServer, callbackAddress, forwardCallback, signInLink, type SignInLink } from "./antigravity";
 import { probeShell } from "../onboarding/machine";
 import { findOnPath } from "../onboarding/states";
 import { readRegularFileNoFollowSync } from "../regularFile";
 import { CODEX_DOTENV, fencedEverywhere, profileFencedCommand } from "./fence";
 import { providerEnv } from "./environment";
-import { codexAccountEmail, GOOGLE_USERINFO_URL, googleAccessToken, googleEmail, googleRefreshRequest, withIdentity } from "./identity";
-import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
+import { codexAccountEmail, withIdentity } from "./identity";
+import { label, PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { authStatus, checkVerdict, initialAuthState, transition } from "./state";
 import type { AuthStorage, CleanupRecord } from "./storage";
 import { PROVIDERS, type AccountConnection, type AuthEvent, type AuthMetadata, type AuthRejection, type AuthState, type AuthStatusDto, type AuthTransition, type CheckResult, type Provider, type SignInResult, type ToolFacts } from "./types";
@@ -28,7 +28,7 @@ export interface AuthPrompt { provider: Provider; attemptId: string; owner: numb
 export interface Lease { command: string; env: Record<string, string>; profileDir: string; promptSuggestion?: string; release(): Promise<void>; quiet?(on: boolean): void }
 export type Started = { ok: true; attemptId: string; done: Promise<AuthState> } | { ok: false; reason: AuthRejection; state: AuthState };
 // A check's own result once its write-back is done; "replaced": a sign-in or sign-out took its place before the result.
-export type CheckOutcome = "ok" | "replaced" | "network" | "check_failed" | "cli_install_failed" | "account_mismatch" | "storage_failed";
+export type CheckOutcome = "ok" | "replaced" | "network" | "check_failed" | "account_mismatch" | "storage_failed";
 export type CheckStarted = (Extract<Started, { ok: true }> & { outcome: Promise<CheckOutcome> }) | Extract<Started, { ok: false }>;
 // The MCP step of a sign-out or replacement (ARCHITECTURE §7 'MCP connectors'): run executes the provider CLI in the profile
 // being left and resolves only after its process group is gone; staging is a staged replacement's new profile.
@@ -38,7 +38,6 @@ export interface McpLogoutRequest {
 }
 export interface AuthManagerOptions {
   storage: AuthStorage; spawn: Spawn; inherited: Record<string, string | undefined>; appRuntime: string;
-  // signal aborts when the attempt is stopped; Antigravity's locate may be a long server download.
   locate(provider: Provider, signal?: AbortSignal): Promise<{ command: string; path: string; promptSuggestion?: string } | null>;
   adapters?: Record<Provider, ProviderAuth>; newId?: () => string; statusTimeoutMs?: number; hookLinkTimeoutMs?: number;
   onChange?(state: AuthState, revision: number): void; onPrompt?(prompt: AuthPrompt): void;
@@ -49,9 +48,7 @@ export interface AuthManagerOptions {
   stopMcp?(provider: Provider): Promise<void>;
   // Never fails the sign-out or replacement it runs in: a failed logout is the step's own pending record.
   mcpLogout?(provider: Provider, request: McpLogoutRequest): Promise<{ failed: string[] }>;
-  // Antigravity's account lookup (Google token and userinfo requests); globalThis.fetch when absent.
-  fetch?: typeof globalThis.fetch;
-  // The outer fence (profileFencedCommand) for Claude's MCP logout commands and every Copilot and Cursor process: `claude
+  // The outer fence (profileFencedCommand) for Claude's MCP logout commands and every process covered by fencedEverywhere: `claude
   // mcp list` starts the servers .claude.json names, which a fenced agent can write.
   fence?: { userData: string; exec?: string };
 }
@@ -69,57 +66,18 @@ const LINK_DIR_PREFIX = "doan-auth-link-";
 const STALE_LINK_DIR_MS = 60 * 60 * 1000;
 // An ACP run answers a cancel within 5 s before its group is stopped (acpRunner); SIGKILL follows 500 ms after SIGTERM.
 const DRAIN_MS = 15_000;
-// One budget for a provider's account lookup: Codex from the app-server start to the account/read answer, Antigravity
-// both Google requests. Sign-in, a check and so the first run after a restart wait for it.
 const IDENTITY_MS = 5000;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const tail = (text: string) => text.trim().slice(-2000) || undefined;
 class Cancelled extends Error {}
-class Failure extends Error { constructor(readonly code: "sign_in_failed" | "storage_failed" | "cli_install_failed", detail?: string) { super(detail ?? code); } }
+class Failure extends Error { constructor(readonly code: "sign_in_failed" | "storage_failed", detail?: string) { super(detail ?? code); } }
 // A failed ACP exchange is logged in Doan's own words only: server messages, RPC errors and exception lines can hold the
 // sign-in link, account and tokens. The full detail stays in the in-memory outcome only.
-class ServerError extends Error { constructor(detail: string, readonly reason: string, readonly events: readonly string[], readonly withheld: number) { super(detail); } }
+class ServerError extends Error { constructor(detail: string, readonly reason: string) { super(detail); } }
 class UnexpectedServer extends Error {}
 // An account lookup's failure in Doan's own words: never a reply body, a token or a provider message.
 class LookupFailure extends Error {}
 type Found = { email: string } | null;
-// The refresh grant built from Antigravity's token file inside the hold, so its requests can run after the drop and
-// only the values they send outlive the read.
-type TokenSource = { request: { url: string; body: string } } | { failure: string };
-const SERVER_EVENTS = 20;
-// An absl log line of the server. Traceback, payload continuation lines and the printed sign-in link do not match and are
-// withheld.
-const SERVER_LINE = /^([IWEF])\d{4} (\d\d:\d\d:\d\d)\.\d+ +\d+ ([A-Za-z0-9_]{1,64}\.py):(\d{1,6})\] (.*)$/;
-// Messages of the server's auth path.
-const SERVER_EVENT_NAMES: [RegExp, string | ((found: RegExpExecArray) => string)][] = [
-  [/^Starting AGY ACP Server\b/, "server started"],
-  [/^Authenticate called\b/, "authenticate received"],
-  [/^Credentials missing or invalid\. Launching browser login flow\b/, "no usable stored credential; browser sign-in started"],
-  [/^Access token expired\. Refreshing silently\b/, "refreshing the stored credential"],
-  [/^Running CCPA loadCodeAssist\b/, "onboarding check started"],
-  [/^User is already onboarded\b/, "onboarding check passed"],
-  [/^settings: recorded auth\.type\b/, "sign-in method saved"],
-  [/^Signing out after (onboarding_failed|ge_license_cancelled|ge_license_failed|ge_auth_failed|ge_backend_http_\d{3}):/, found => `server signed out after ${found[1]}`],
-  [/^Cleared credential file\b/, "server deleted its stored credential"],
-  [/^Refusing to persist credentials without a refresh token\b/, "no refresh token returned; credential not saved"],
-  [/^Failed to refresh token\b/, "credential refresh failed"],
-  [/^Onboarding failed with terminal error\b/, "onboarding failed (terminal)"],
-  [/^Failed to run onboarding\b/, "onboarding failed"],
-];
-function serverEvent(line: string): string | null {
-  const parts = SERVER_LINE.exec(line);
-  if (!parts) return null;
-  const [, level, time, file, at, text] = parts as unknown as [string, string, string, string, string, string];
-  for (const [pattern, name] of SERVER_EVENT_NAMES) {
-    const found = pattern.exec(text);
-    if (found) return `${time} ${file}:${at} ${typeof name === "string" ? name : name(found)}`;
-  }
-  return level === "I" ? null : `${time} ${level} ${file}:${at} (message withheld)`;
-}
-const serverLog = (error: unknown) => {
-  if (!(error instanceof ServerError) || (!error.events.length && !error.withheld)) return "";
-  return `; server events:${error.events.map(event => `\n  ${event}`).join("")}${error.withheld ? `\n  (${error.withheld} other lines withheld)` : ""}`;
-};
 const exchangeReason = (error: unknown) => error instanceof ServerError ? error.reason : "the server could not be started";
 
 export class AuthManager {
@@ -173,7 +131,7 @@ export class AuthManager {
     if (!result.ok) return result;
     let outcome: CheckOutcome = "replaced";
     const done = this.track((async () => {
-      let checked: CheckResult, lost: string | null = null, found: Found = null, source: TokenSource | null = null;
+      let checked: CheckResult, lost: string | null = null, found: Found = null;
       const identity = this.adapters[provider].identity;
       try {
         await this.hold(provider);
@@ -181,15 +139,12 @@ export class AuthManager {
           checked = await this.statusRun(provider, attemptId);
           if (checked.status === "connected" && identity === "codex-app-server") found = await this.lookup(provider, attemptId, this.profileOf(provider));
           // Antigravity's token file exists only while held.
-          else if (checked.status === "connected" && identity === "google-userinfo") source = this.tokenFile(provider, this.profileOf(provider));
+          else if (checked.status === "connected" && identity === "profile-token") found = this.tokenEmail(provider, this.profileOf(provider));
         } finally { lost = await this.drop(provider); }
-        // Requests run after the drop: quit force-releases holds after its wait, and a later drop by a check still
-        // waiting on the network would absorb the removed working copy as a sign-out and empty the vault.
-        if (source) found = await this.lookup(provider, attemptId, this.profileOf(provider), source);
-      } catch (error) { checked = { status: "failed", code: error instanceof Failure && error.code === "cli_install_failed" ? error.code : "check_failed", detail: message(error) }; }
+      } catch (error) { checked = { status: "failed", code: "check_failed", detail: message(error) }; }
       try {
-        // The account shown when the result applies keeps its email if this lookup found none; never stored (writer slot).
-        if (identity && checked.status === "connected") checked = { ...checked, account: withIdentity(checked.account, found, this.state(provider).connection?.account ?? null) };
+        // A failed Codex lookup keeps the email already shown.
+        if (identity && checked.status === "connected") checked = { ...checked, account: withIdentity(checked.account, found, identity === "codex-app-server" ? this.state(provider).connection?.account ?? null : null) };
         // Judged before applying: a kept failed sign-out would hide this check's own failure in the new state.
         const verdict = checkVerdict(this.state(provider), checked);
         if (this.apply(provider, { type: "checked", attemptId, result: checked }).ok) outcome = verdict;
@@ -334,7 +289,11 @@ export class AuthManager {
   // (stopRuns) without stop_required. added: extra environment, such as the MCP sign-in's link file.
   async acquire(provider: Provider, use: "run" | "listing" | "mcp" | "usage" = "run", added: Record<string, string> = {}): Promise<Lease> {
     this.admit(provider);
-    const { command, env, profileDir, promptSuggestion } = await this.launch(provider, undefined, added);
+    const { command, env: launched, profileDir, promptSuggestion } = await this.launch(provider, undefined, added);
+    // agy starts its own sign-in through `open` when its token is unusable; the shim records that instead (acpRunner).
+    const shim = provider === "antigravity" ? this.options.storage.ownedScript(AGY_OPEN.name, AGY_OPEN.script) : null;
+    if (shim?.includes(":")) throw new Error("browser_hook_unusable");
+    const env = shim ? { ...launched, PATH: `${dirname(shim)}:${launched.PATH}` } : launched;
     // A sign-in or sign-out may have started while the CLI was being located.
     this.admit(provider);
     // quiet: a conversation run whose turn ended while its background work goes on. A sign-out or replacement stops it
@@ -385,6 +344,7 @@ export class AuthManager {
   // cancel or failure leaves that connection exactly as it was.
   private async signInFlow(provider: Provider, attemptId: string, owner: number, touch: { live: boolean }, profile: string): Promise<AccountConnection> {
     const auth = this.adapters[provider], current = this.profileOf(provider), live = profile === current;
+    this.prepareAntigravityState(provider, profile);
     // A login starts from no working copy so a failed or cancelled replacement cannot leave the old one exposed.
     if (auth.vault) await this.storageStep(() => this.options.storage.scrub(provider, auth.vault!));
     if (auth.acpAuth) await this.acpSignIn(provider, attemptId, owner);
@@ -434,8 +394,8 @@ export class AuthManager {
     if (auth.identity) {
       // Before the seal and scrub (the token file goes with them) and before the commit, after which nothing may fail.
       // previous is null: a replacement never shows the replaced account's email.
-      const source = auth.identity === "google-userinfo" ? this.tokenFile(provider, profile) : undefined;
-      account = withIdentity(account, await this.lookup(provider, attemptId, profile, source), null);
+      const found = auth.identity === "profile-token" ? this.tokenEmail(provider, profile) : await this.lookup(provider, attemptId, profile);
+      account = withIdentity(account, found, null);
       if (this.cancelled(provider, attemptId)) throw new Cancelled();
     }
     const storage = this.options.storage;
@@ -576,7 +536,7 @@ export class AuthManager {
     } catch (error) {
       if (error instanceof Cancelled || this.cancelled(provider, attemptId)) throw new Cancelled();
       if (error instanceof Failure) throw error;
-      console.error(`doan: ${provider} sign-in failed: ${exchangeReason(error)}${serverLog(error)}`);
+      console.error(`doan: ${provider} sign-in failed: ${exchangeReason(error)}`);
       throw new Failure("sign_in_failed", message(error));
     }
   }
@@ -591,7 +551,7 @@ export class AuthManager {
     } catch (error) {
       if (error instanceof Cancelled || error instanceof Failure) throw error;
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the status callback sets this during the exchange
-      console.error(`doan: ${provider} status check ${asked ? "found no usable login: the server asked for a new browser sign-in" : `failed: ${exchangeReason(error)}`}${serverLog(error)}`);
+      console.error(`doan: ${provider} status check ${asked ? "found no usable login: the server asked for a new browser sign-in" : `failed: ${exchangeReason(error)}`}`);
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the status callback sets this during the exchange
       return { code: asked ? 2 : 1, stdout: "", stderr: message(error) };
     }
@@ -603,7 +563,7 @@ export class AuthManager {
     catch (error) { console.error(`doan: ${provider} server logout skipped; removing Doan's copy: the stored login could not be prepared`, message(error)); return; }
     try {
       await this.acpExec(provider, attemptId, this.options.statusTimeoutMs ?? 20_000, () => true, "logout", {});
-    } catch (error) { console.error(`doan: ${provider} server logout failed; removing Doan's copy: ${exchangeReason(error)}${serverLog(error)}`); }
+    } catch (error) { console.error(`doan: ${provider} server logout failed; removing Doan's copy: ${exchangeReason(error)}`); }
     // In the queue like every hold and drop, but not drop(): absorbing the logged-out copy would write it back to the
     // vault, and signOutFlow removes both right after.
     finally { await this.serial(provider, async () => { this.holds.set(provider, Math.max(0, (this.holds.get(provider) ?? 1) - 1)); }); }
@@ -611,18 +571,25 @@ export class AuthManager {
   private async acpOpen(provider: Provider, acp: AcpConnection): Promise<void> {
     const expected = this.adapters[provider].acpAuth!;
     const init = await acp.request("initialize", { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "doan", version: "0.1.0" } }, ACP_OPEN_MS);
-    const info = object(init) && object(init.agentInfo) ? init.agentInfo : {};
-    const methods = object(init) && Array.isArray(init.authMethods) ? init.authMethods.filter(object).map(m => m.id) : [];
-    if (!object(init) || init.protocolVersion !== ACP_PROTOCOL_VERSION || info.name !== expected.agent || info.version !== expected.version || !methods.includes(expected.method)) {
-      throw new UnexpectedServer(`unexpected ACP server ${String(info.name)} ${String(info.version)}`);
-    }
+    if (!acceptsAcpServer(init, expected)) throw new UnexpectedServer("unexpected ACP server");
   }
   // One ACP exchange after its checked initialize; settles only after its process group is gone. onLink returns true to
-  // stop the server. timeoutMs starts at the initialize answer because the server alone can take ~30 s to start.
+  // stop the server. timeoutMs starts at the initialize answer.
   private async acpExec(provider: Provider, attemptId: string, timeoutMs: number | null, onLink: (link: SignInLink) => boolean, method: string, params: unknown): Promise<unknown> {
     const { command, env, profileDir } = await this.launch(provider, attemptId);
     if (this.stopRequests.has(attemptId)) throw new Cancelled();
-    const child = this.options.spawn(command, this.adapters[provider].args, { cwd: profileDir, env, input: true });
+    const adapter = this.adapters[provider];
+    const launch = this.options.fence && profileFencedCommand(provider, this.options.fence, profileDir, command, [...adapter.args, ...adapter.acp!.args]);
+    if (!launch) throw new Error("the fence could not be built");
+    const shim = this.options.storage.ownedScript(AGY_OPEN.name, AGY_OPEN.script);
+    if (shim.includes(":")) throw new Error("browser_hook_unusable");
+    const hooked = hookLinks(raw => {
+      const link = signInLink(raw);
+      if (link && onLink(link)) child.stop();
+    });
+    let child: AuthProcess;
+    try { child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: { ...env, ...hooked.env, PATH: `${dirname(shim)}:${env.PATH}` }, input: true }); }
+    catch (error) { hooked.close(); throw error; }
     const owned = this.processes.get(attemptId) ?? new Set();
     owned.add(child); this.processes.set(attemptId, owned);
     if (this.stopRequests.has(attemptId)) child.stop();
@@ -633,20 +600,7 @@ export class AuthManager {
     let timer: ReturnType<typeof setTimeout> | undefined;
     void child.exit.then(code => { exited = true; exitCode = code; clearTimeout(timer); acp.clearDeadlines(); child.stop(); });
     void child.gone.then(() => acp.close());
-    let errors = "", withheld = 0;
-    const events: string[] = [];
-    child.onOutput((text, stream) => {
-      if (stream !== "stderr") { acp.receive(text); return; }
-      errors = (errors + text).slice(-OUTPUT_LIMIT);
-      let end: number;
-      while ((end = errors.indexOf("\n")) >= 0) {
-        const line = errors.slice(0, end); errors = errors.slice(end + 1);
-        const event = serverEvent(line);
-        if (event) { events.push(event); if (events.length > SERVER_EVENTS) events.shift(); } else if (line.trim()) withheld += 1;
-        const link = signInLink(line);
-        if (link && onLink(link)) child.stop();
-      }
-    });
+    child.onOutput((text, stream) => { if (stream !== "stderr") acp.receive(text); });
     const exchange = async () => {
       await this.acpOpen(provider, acp);
       if (exited) throw new Error("the ACP server exited");
@@ -657,7 +611,7 @@ export class AuthManager {
     const reason = (error: unknown) => {
       if (stopped) return `the server was stopped after ${timeoutMs} ms without an answer`;
       if (protocol) return `the server broke the ACP protocol (${protocol})`;
-      if (error instanceof UnexpectedServer) { const expected = this.adapters[provider].acpAuth!; return `the server is not ${expected.agent} ${expected.version}`; }
+      if (error instanceof UnexpectedServer) { const expected = this.adapters[provider].acpAuth!; return `the server is not ${expected.agent}`; }
       if (error instanceof AcpError && typeof error.code === "number") return `the server refused ${stage} (code ${Number.isSafeInteger(error.code) ? error.code : "not an integer"})`;
       if (error instanceof AcpError && error.message === `${stage} timed out`) return `the server did not answer ${stage} within ${ACP_OPEN_MS} ms`;
       if (exited) return `the server exited (code ${exitCode})`;
@@ -667,26 +621,24 @@ export class AuthManager {
     try { result = await exchange(); }
     catch (error) { refused = { detail: failure || message(error), reason: reason(error) }; }
     finally {
-      clearTimeout(timer); acp.close(); child.stop(); await child.gone;
+      clearTimeout(timer); acp.close(); child.stop(); await child.gone; hooked.close();
       owned.delete(child); if (!owned.size) this.processes.delete(attemptId);
     }
     if (this.stopRequests.has(attemptId)) throw new Cancelled();
-    if (refused) throw new ServerError(refused.detail, refused.reason, events, withheld);
+    if (refused) throw new ServerError(refused.detail, refused.reason);
     return result;
   }
 
   // Never throws and never changes the result it adds to: every failure is "no email", logged in Doan's words only.
   // The budget and the attempt's stop share one abort, so a cancel, replacement or quit ends the lookup at once.
-  private async lookup(provider: Provider, attemptId: string, profile: string, source?: TokenSource): Promise<Found> {
+  private async lookup(provider: Provider, attemptId: string, profile: string): Promise<Found> {
     const controller = new AbortController();
     this.lookups.set(attemptId, controller);
     if (this.stopRequests.has(attemptId)) controller.abort();
     let late = false, timer: ReturnType<typeof setTimeout> | undefined;
     const arm = () => timer ??= setTimeout(() => { late = true; controller.abort(); }, IDENTITY_MS);
     try {
-      const codex = this.adapters[provider].identity === "codex-app-server";
-      if (!codex) arm();
-      const email = codex ? await this.codexEmail(provider, attemptId, profile, controller.signal, arm) : await this.googleLookup(provider, source, controller.signal);
+      const email = await this.codexEmail(provider, attemptId, profile, controller.signal, arm);
       if (email) return { email };
       throw new LookupFailure("the answer had no account email");
     } catch (error) {
@@ -744,33 +696,25 @@ export class AuthManager {
       owned.delete(child); if (!owned.size) this.processes.delete(attemptId);
     }
   }
-  // The stored token file of the Antigravity server (the vault's only file), read without following links.
-  private tokenFile(provider: Provider, profile: string): TokenSource {
+  private tokenEmail(provider: Provider, profile: string): Found {
+    const failed = (reason: string): null => {
+      console.error(`doan: ${provider} account lookup failed: the token file ${reason}`);
+      return null;
+    };
     const rel = this.adapters[provider].vault?.[0];
     let bytes: Buffer | null;
-    try { bytes = rel ? this.options.storage.readWorking(provider, rel, profile) : null; } catch { return { failure: "the token file could not be read" }; }
-    if (!bytes) return { failure: "the token file is missing" };
-    let file: unknown;
-    // A parse error quotes its input, which is a credential.
-    try { file = JSON.parse(bytes.toString("utf8")); } catch { return { failure: "the token file is not JSON" }; }
-    const request = googleRefreshRequest(file);
-    return request ? { request } : { failure: "the token file is not one Doan sends" };
+    try { bytes = rel ? this.options.storage.readWorking(provider, rel, profile) : null; }
+    catch { return failed("could not be read"); }
+    if (!bytes) return failed("could not be read");
+    let token: unknown;
+    try { token = JSON.parse(bytes.toString("utf8")); } catch { return failed("is not JSON"); }
+    const email = object(token) && label(token.id_token_email);
+    return email ? { email } : failed("has no id_token_email");
   }
-  // A refresh grant with the server's own client, then userinfo. The access token lives in this call only, and a
-  // returned refresh token is never written: Doan does not change the server's credential file.
-  private async googleLookup(provider: Provider, source: TokenSource | undefined, signal: AbortSignal): Promise<string | undefined> {
-    if (!source || "failure" in source) throw new LookupFailure(source?.failure ?? "no token file was read");
-    const { request } = source;
-    const fetch = this.options.fetch ?? globalThis.fetch;
-    // No redirects: the client secret and the bearer token go to these exact addresses only.
-    const granted = await fetch(request.url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: request.body, signal, redirect: "error" });
-    const reply = await replyJson(granted);
-    const { token, refreshTokenReturned } = googleAccessToken(reply);
-    if (refreshTokenReturned) console.warn(`doan: ${provider} account lookup: Google returned a refresh token; Doan ignored it`);
-    if (!granted.ok || !token) throw new LookupFailure(`the token request answered ${granted.status}${googleError(reply)}`);
-    const info = await fetch(GOOGLE_USERINFO_URL, { headers: { authorization: `Bearer ${token}` }, signal, redirect: "error" });
-    if (!info.ok) throw new LookupFailure(`userinfo answered ${info.status}${googleError(await replyJson(info))}`);
-    return googleEmail(await replyJson(info));
+
+  private prepareAntigravityState(provider: Provider, profile: string): void {
+    // The fence closes .gemini, so agy needs its state directory before sign-in and vault access.
+    if (provider === "antigravity") this.options.storage.ensureDirectory(provider, ".gemini/antigravity-cli", profile);
   }
 
   private async launch(provider: Provider, attemptId?: string, added: Record<string, string> = {}, profile = this.profileOf(provider)): Promise<{ command: string; env: Record<string, string>; profileDir: string; promptSuggestion?: string }> {
@@ -780,10 +724,12 @@ export class AuthManager {
     try { located = await this.options.locate(provider, locating.signal); }
     catch (error) {
       if (locating.signal.aborted) throw new Cancelled();
-      throw message(error) === INSTALL_FAILED ? new Failure("cli_install_failed") : error;
+      throw error;
     } finally { if (attemptId && this.locating.get(attemptId) === locating) this.locating.delete(attemptId); }
     if (!located) throw new Error("cli_missing");
     const profileDir = this.options.storage.profileDir(provider, profile);
+    this.prepareAntigravityState(provider, profile);
+    if (provider === "antigravity") this.options.storage.ensureDirectory(provider, ".gemini/config/projects", profile);
     for (const [rel, text] of Object.entries(this.adapters[provider].settings)) this.options.storage.writeSetting(provider, rel, text, profile);
     // A .env a turn wrote before the fence closed it would still set every later Codex process's environment.
     if (provider === "codex") this.options.storage.removePlanted(provider, CODEX_DOTENV, profile);
@@ -791,9 +737,8 @@ export class AuthManager {
   }
   private childEnv(provider: Provider, path: string, profileDir: string, added: Record<string, string>): Record<string, string> {
     let extra = { ...this.adapters[provider].env, ...added };
-    if (this.adapters[provider].acpAuth || this.adapters[provider].hookLink) {
-      // Every process of a browser sign-in server gets the hook, so neither a check nor an expired run can open a
-      // browser itself. Without a usable hook the CLI would open the default browser, so nothing starts; ":" is $BROWSER's separator.
+    if (this.adapters[provider].hookLink) {
+      // A colon separates browsers in $BROWSER, so a hook path containing one cannot be used.
       const hook = this.options.storage.ownedScript(BROWSER_HOOK.name, BROWSER_HOOK.script);
       if (hook.includes(":")) throw new Error("browser_hook_unusable");
       extra = { ...extra, BROWSER: hook };
@@ -855,7 +800,10 @@ export class AuthManager {
   private hold(provider: Provider): Promise<void> {
     return this.serial(provider, async () => {
       const count = this.holds.get(provider) ?? 0, auth = this.adapters[provider];
-      if (count === 0 && auth.vault && this.state(provider).connection) await this.options.storage.materialize(provider, auth.vault);
+      if (count === 0 && auth.vault && this.state(provider).connection) {
+        this.prepareAntigravityState(provider, this.profileOf(provider));
+        await this.options.storage.materialize(provider, auth.vault);
+      }
       this.holds.set(provider, count + 1);
     });
   }
@@ -968,10 +916,6 @@ export function removeStaleLinkDirs(tmp = tmpdir(), uid = process.getuid?.()): v
   } catch (error) { console.error("doan: leftover sign-in link directories could not be listed", message(error)); }
 }
 
-const replyJson = async (reply: Response): Promise<unknown> => { try { return await reply.json(); } catch { return null; } };
-// Google's OAuth error code only (invalid_grant, invalid_token); its description and the rest of the body stay out.
-const googleError = (reply: unknown) => object(reply) && typeof reply.error === "string" && /^[a-z_]{1,64}$/.test(reply.error) ? ` (${reply.error})` : "";
-
 // A committed replacement still running its MCP step admits nothing; readers see it busy until then.
 export function settlingStatus(status: AuthStatusDto, settling: boolean): AuthStatusDto {
   return settling ? { ...status, readiness: { ready: false, cause: "busy", action: "wait" } } : status;
@@ -1011,15 +955,11 @@ export const spawnAuthProcess: Spawn = (command, args, { cwd, env, input }) => {
   };
 };
 
-// Same discovery as conversation preparation: the login shell's PATH, not the app's launch environment. A managed
-// provider (Antigravity's downloaded server) resolves its executable itself and still runs with that PATH.
-export function shellLocator(inherited: NodeJS.ProcessEnv, adapters: Record<Provider, ProviderAuth> = PROVIDER_AUTH, managed: Partial<Record<Provider, (signal?: AbortSignal) => Promise<string>>> = {}): AuthManagerOptions["locate"] {
-  return async (provider, signal) => {
+export function shellLocator(inherited: NodeJS.ProcessEnv, adapters: Record<Provider, ProviderAuth> = PROVIDER_AUTH): AuthManagerOptions["locate"] {
+  return async provider => {
     const probe = await probeShell(inherited);
     if (!probe.ok) return null;
-    const install = managed[provider];
     const shell = probe.promptSuggestion ? { promptSuggestion: probe.promptSuggestion } : {};
-    if (install) return { command: await install(signal), path: probe.path, ...shell };
     const command = findOnPath(probe.path, adapters[provider].command, path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; } });
     return command ? { command, path: probe.path, ...shell } : null;
   };

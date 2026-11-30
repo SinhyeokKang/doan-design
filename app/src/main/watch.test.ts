@@ -12,7 +12,7 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { classifyDesignChange } from "./designChange";
 import { createRefresher, watchFolder, type Change, type FolderWatch } from "./watch";
@@ -600,6 +600,95 @@ describe("watchFolder classifies changes", () => {
       mkdirSync(join(root, "src", "other"));
       writeFileSync(join(root, "src", "styles", "other.css"), "x{}");
     });
+  });
+
+  test("an included source remote triggers a listing and canvas refresh after atomic replacement", async () => {
+    const root = repo(), source = repo({}, s => {
+      mkdirSync(join(s, ".git"));
+      writeFileSync(join(s, ".git", "config"), "[include]\npath=remotes.inc");
+      writeFileSync(join(s, ".git", "remotes.inc"), '[remote "origin"]\nurl=https://github.com/acme/demo');
+    });
+    const included = join(source, ".git", "remotes.inc");
+    const w = await watchScope(root, []);
+    open!.setScope([], { path: source, remote: "github.com/acme/demo", state: "mapped", scope: [] });
+    await settle(() => w.calls().length);
+    await expectChange(w, () => atomicSave(included, '[remote "origin"]\nurl=https://github.com/acme/other'), BOTH);
+    open!.setScope([]);
+    await expectQuiet(w, () => atomicSave(included, ""));
+  });
+
+  test("a linked include observes target recreation after refreshing the unavailable source", async () => {
+    const remote = '[remote "origin"]\nurl=https://github.com/acme/demo';
+    const root = repo(), target = join(repo({}, d => writeFileSync(join(d, "remote.inc"), remote)), "remote.inc");
+    const source = repo({}, s => {
+      mkdirSync(join(s, ".git"));
+      writeFileSync(join(s, ".git", "config"), "[include]\npath=remote.inc");
+      symlinkSync(target, join(s, ".git", "remote.inc"));
+    });
+    const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: [] };
+    const w = await watchScope(root, []);
+    open!.setScope([], mapped);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => unlinkSync(target), BOTH);
+    open!.setScope([], { ...mapped, state: "not_mapped" });
+    await settle(() => w.calls().length);
+    await expectChange(w, () => writeFileSync(target, remote), BOTH);
+  });
+
+  test("a known not_mapped path observes config repair without serving its assets", async () => {
+    const root = repo(), source = repo({}, s => {
+      mkdirSync(join(s, ".git"));
+      writeFileSync(join(s, ".git", "config"), "[incomplete");
+      writeFileSync(join(s, "tokens.css"), "a{}");
+    });
+    const config = join(source, ".git/config"), asset = join(source, "tokens.css");
+    const w = await watchScope(root, []);
+    const unavailable = { remote: "github.com/acme/demo", state: "not_mapped" as const, scope: [] };
+    open!.setScope([], { ...unavailable, path: source }, ["tokens.css"]);
+    await settle(() => w.calls().length);
+    await expectQuiet(w, () => atomicSave(asset, "b{}"));
+    await expectChange(w, () => atomicSave(config, '[remote "origin"]\nurl=https://github.com/acme/demo'), BOTH);
+    open!.setScope([], unavailable, ["tokens.css"]);
+    await expectQuiet(w, () => atomicSave(config, "[incomplete"));
+  });
+
+  test("an overlapping source directory and token keep deep edits and token restoration observable", async () => {
+    const root = repo(), source = repo({}, s => {
+      mkdirSync(join(s, "theme/icons/nested"), { recursive: true });
+      writeFileSync(join(s, "theme/icons/nested/asset.css"), "a{}");
+      writeFileSync(join(s, "theme/tokens.css"), "a{}");
+    });
+    const asset = join(source, "theme/icons/nested/asset.css"), token = join(source, "theme/tokens.css");
+    const configured = ["theme", "theme/tokens.css"];
+    const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: configured };
+    const w = await watchScope(root, []);
+    open!.setScope([], mapped, configured);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => writeFileSync(asset, "b{}"), SERVED);
+    await expectChange(w, () => rmSync(token), BOTH);
+    open!.setScope([], { ...mapped, scope: ["theme"] }, configured);
+    await expectChange(w, () => writeFileSync(token, "b{}"), BOTH);
+    open!.setScope([], { ...mapped, scope: ["theme"] }, ["theme"]);
+    await expectChange(w, () => writeFileSync(token, "c{}"), SERVED);
+    open!.setScope([]);
+    await expectQuiet(w, () => writeFileSync(asset, "c{}"));
+  });
+
+  test.each(["tokens.css", "theme/css/tokens.css"])("re-reads a restored source file %s after it leaves the serving scope", async rel => {
+    const root = repo(), source = repo({}, s => {
+      mkdirSync(dirname(join(s, rel)), { recursive: true });
+      writeFileSync(join(s, rel), "a{}");
+    });
+    const path = join(source, rel);
+    const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: [rel] };
+    const w = await watchScope(root, []);
+    open!.setScope([], mapped, [rel]);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => rmSync(path), BOTH);
+    open!.setScope([], { ...mapped, scope: [] }, [rel]);
+    await expectChange(w, () => writeFileSync(path, "b{}"), BOTH);
+    open!.setScope([], { ...mapped, scope: [] }, []);
+    await expectQuiet(w, () => writeFileSync(path, "c{}"));
   });
 
   test("a path that leaves the scope is no longer watched", async () => {

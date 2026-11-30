@@ -70,6 +70,8 @@ export interface CheckContext {
   changedFiles(): string[];
   // changedFiles() for `cwd`.
   cwdChangedFiles(): string[];
+  // Final changes against the synthetic source snapshot. Null when no source was seeded.
+  sourceChangedFiles(): string[] | null;
   // The fake app's app-socket v2 exchanges in order, token removed: `request` is
   // the parsed request, `response` the reply. Empty when there were none.
   onboarding(): { request: any; response: any }[];

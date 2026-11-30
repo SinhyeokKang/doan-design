@@ -42,6 +42,19 @@ describe("conversation recovery and event merge", () => {
     expect(foldConversation([...start, event(3, { type: "interrupted", reason: "user" })], "a", false).questions.q).toBe("expired");
     expect(foldConversation([...start, event(3, { type: "turn.started" }, "turn-2")], "a", false).questions.q).toBe("expired");
   });
+  // An Antigravity question comes as its turn ends; the next message answers it.
+  it("keeps a question answered by the next message waiting after its turn's end, across a restart, until it is settled", () => {
+    const reply: EventPayload = { ...question, reply: true } as EventPayload;
+    const ended = [event(1, { type: "turn.started" }), event(2, reply), event(3, { type: "turn.done" })];
+    for (const restarting of [false, true]) expect(foldConversation(ended, "a", restarting)).toMatchObject({ turn: "waitingPermission", interruption: null, questions: { q: "pending" } });
+    for (const outcome of ["answered", "skipped"] as const) {
+      expect(foldConversation([...ended, event(4, { type: "question.resolved", requestId: "q", outcome })], "a", false)).toMatchObject({ turn: "idle", questions: { q: outcome } });
+    }
+    // Any next turn means the person went on without the popover: the question is over.
+    expect(foldConversation([...ended, event(4, { type: "turn.started" }, "turn-2")], "a", false)).toMatchObject({ turn: "starting", questions: { q: "expired" } });
+    // An ordinary question still ends with its turn.
+    expect(foldConversation([event(1, { type: "turn.started" }), event(2, question), event(3, { type: "turn.done" })], "a", false)).toMatchObject({ turn: "idle", questions: { q: "expired" } });
+  });
   it("keeps waiting while a permission or a question of the same turn is still open", () => {
     const events = [event(1, { type: "turn.started" }), event(2, permission), event(3, question)];
     const permissionFirst = foldConversation([...events, event(4, { type: "permission.resolved", requestId: "r", optionId: "allow" })], "a", false);

@@ -29,7 +29,8 @@ export type ThreadItem =
   | { kind: "activity"; key: string; running: boolean; head: string; total?: EditLines; steps: ActivityStep[] }
   | { kind: "permission"; key: string; seq: number; requestId: string; summary: string; reason?: string; options: PermissionOption[]; status: "pending" | "answered" | "expired"; answer: PermissionOption | null }
   // answers: what main kept of an answered one, by question id.
-  | { kind: "question"; key: string; seq: number; requestId: string; questions: Question[]; status: "pending" | QuestionOutcome; answers: Record<string, StoredAnswer> | null }
+  // reply: answered by the next message, so it waits past its turn's end (QuestionRequest.reply).
+  | { kind: "question"; key: string; seq: number; requestId: string; questions: Question[]; status: "pending" | QuestionOutcome; answers: Record<string, StoredAnswer> | null; reply?: true }
   // seq is null for the end a crash-folded turn never wrote; its key is the turn's, so it stays when later turns arrive.
   // report: the turn the provider opened itself (a report turn), which no message of the person's began.
   | { kind: "end"; key: string; seq: number | null; end: TurnEnd; report?: true }
@@ -94,9 +95,20 @@ const DONE_VERB = { read: "Read", edit: "Edited" } as const;
 const RUNNING_VERB = { read: "Reading", edit: "Editing" } as const;
 type ActivityEvent = Extract<ConversationEvent, { type: "activity" }>;
 
+export function activityPath(path: string, root: string, source?: string, summary?: string): string {
+  if (path.startsWith("/")) {
+    if (summary?.startsWith("source/") && path.endsWith(summary.slice("source".length))) return summary;
+    if (source) {
+      const relative = rootRelative(path, source);
+      if (relative !== "." && !relative.startsWith("/")) return `source/${relative}`;
+    }
+  }
+  return rootRelative(path, root);
+}
+
 // A command's text is never shown, only that one ran (transport.ts).
-function step(event: ActivityEvent, root: string): ActivityStep {
-  const path = event.path && (event.kind === "read" || event.kind === "edit") ? rootRelative(event.path, root) : null;
+function step(event: ActivityEvent, root: string, source?: string): ActivityStep {
+  const path = event.path && (event.kind === "read" || event.kind === "edit") ? activityPath(event.path, root, source, event.summary) : null;
   const verb = event.kind === "command" ? "Ran a command" : event.kind === "other" || !path ? event.summary : DONE_VERB[event.kind];
   const sentence = event.kind === "other" && startupServers(event.summary) !== null;
   return { key: `s${event.seq}`, kind: event.kind, verb, path, ...(sentence ? { sentence: true as const } : {}) };
@@ -173,7 +185,7 @@ function endedTask(event: TaskRecord, starts: ReadonlyMap<string, number> | unde
 // A last turn without an end while nothing is live was cut by a quit or crash: main never writes that end, so the
 // thread shows it as stopped. A turn with a boundary draws it in place of No reply. starts: when the tasks this window
 // saw running started (ConversationStore taskStarts).
-export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, starts?: ReadonlyMap<string, number>): ThreadItem[] {
+export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, starts?: ReadonlyMap<string, number>, source?: string): ThreadItem[] {
   const items: ThreadItem[] = [];
   // A task's record comes after its Agent call's activity, and can come after its turn's end (even in a later turn),
   // so records are gathered first; the first record of a task counts.
@@ -212,10 +224,11 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
     return item;
   };
   const lastOf = new Map<string, ThreadItem>();
-  const endTurn = (turnId: string) => {
+  // keepReplies: only a turn that ended done keeps a question left for the next message, as main's fold does.
+  const endTurn = (turnId: string, keepReplies = false) => {
     ended.add(turnId);
     for (const [key, message] of agents) if (message.streaming && turnOf.get(key) === turnId) message.streaming = false;
-    for (const ask of [...permissions.values(), ...questions.values()]) if (ask.status === "pending" && askTurn.get(ask.key) === turnId) ask.status = "expired";
+    for (const ask of [...permissions.values(), ...questions.values()]) if (ask.status === "pending" && askTurn.get(ask.key) === turnId && !(keepReplies && ask.kind === "question" && ask.reply)) ask.status = "expired";
   };
   const push = (item: ThreadItem, turnId?: string) => {
     group = null; items.push(item);
@@ -252,6 +265,8 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         // A new turn without an end before it: the previous one was folded by a quit or crash.
         if (turn !== null && !ended.has(turn)) foldCrashed(turn);
         turn = event.turnId;
+        // Any next turn ends a question that waited for the next message.
+        for (const ask of questions.values()) if (ask.status === "pending" && ask.reply) ask.status = "expired";
         if (event.report) reports.add(event.turnId);
         for (const taskId of event.report?.taskIds ?? []) {
           const record = records.get(taskId);
@@ -287,6 +302,12 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         card(event.turnId, event.canvas).drawn = true;
         continue;
     }
+    // A question left for the next message is settled after its turn's end, as in main's fold.
+    if (event.type === "question.resolved" && ended.has(event.turnId)) {
+      const ask = questions.get(event.requestId);
+      if (ask?.status === "pending" && ask.reply) { ask.status = event.outcome; ask.answers = event.answers ?? null; }
+      continue;
+    }
     // Nothing after a turn's end counts, as in main's fold.
     if (event.turnId !== turn || ended.has(event.turnId)) continue;
     switch (event.type) {
@@ -310,7 +331,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
       case "activity": {
         const record = event.kind === "edit" || event.callId === undefined ? undefined : byCall.get(`${event.turnId}\0${event.callId}`);
         if (record) { const row = taskRow(record); push(row, event.turnId); work.set(event.turnId, row); break; }
-        const next = step(event, root);
+        const next = step(event, root, source);
         if (event.kind === "edit" && event.callId !== undefined) {
           const id = `${event.turnId}\0${event.callId}`;
           edits.set(id, [...(edits.get(id) ?? []), { step: next, path: event.path }]);
@@ -347,7 +368,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         break;
       }
       case "question.request": {
-        const item = { kind: "question" as const, key: `Q${event.requestId}`, seq: event.seq, requestId: event.requestId, questions: event.questions, status: "pending" as Extract<ThreadItem, { kind: "question" }>["status"], answers: null as Record<string, StoredAnswer> | null };
+        const item = { kind: "question" as const, key: `Q${event.requestId}`, seq: event.seq, requestId: event.requestId, questions: event.questions, status: "pending" as Extract<ThreadItem, { kind: "question" }>["status"], answers: null as Record<string, StoredAnswer> | null, ...(event.reply ? { reply: true as const } : {}) };
         questions.set(event.requestId, item); askTurn.set(item.key, event.turnId);
         push(item, event.turnId);
         break;
@@ -366,7 +387,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         push({ kind: "fast", key: `f${event.seq}`, seq: event.seq, text: fastUnusedText(event), turnedOff: event.turnedOff === true }, event.turnId);
         break;
       case "turn.done": {
-        endTurn(event.turnId);
+        endTurn(event.turnId, true);
         const boundary = commands?.turns.has(event.turnId) ? commands.boundaries.get(event.turnId) : undefined;
         if (boundary) push({ kind: "boundary", key: `b${event.turnId}`, label: boundaryLabel(boundary) }, event.turnId);
         else if (!replied.has(event.turnId)) push({ kind: "noReply", key: `n${event.seq}` }, event.turnId);

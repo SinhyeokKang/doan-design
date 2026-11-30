@@ -1,0 +1,4 @@
+[
+  ["ls", "--json"],
+  ["work", "start", ".doan/canvases/shipping-status.html", "--json"]
+]

@@ -54,7 +54,7 @@ export function aboutText(read: AboutRead, update: UpdateSnapshot): string {
     }
   }
   for (const row of aboutView(read).tools) {
-    const minimum = row.id === "antigravity" ? "" : ` (${row.description?.replace(/\.$/, "")})`;
+    const minimum = ` (${row.description?.replace(/\.$/, "")})`;
     lines.push(`${row.label}${row.value === null ? "" : ` ${row.value}`}: ${row.status ?? UNREAD}${minimum}`);
   }
   return `${lines.join("\n")}\n`;

@@ -20,8 +20,8 @@ export function codexThreadStart(reply: HandshakeReply): HandshakeVerdict {
   const result = reply.result;
   return object(result) && object(result.thread) && typeof result.thread.id === "string" && result.thread.id ? "compatible" : "incompatible";
 }
-// Antigravity's server is doan's sha-pinned download and Claude runs through the bundled SDK; neither is judged here.
-function judged(provider: Provider): boolean { return provider === "cursor" || provider === "copilot"; }
+// Claude runs through the bundled SDK, so it is not judged here.
+function judged(provider: Provider): boolean { return provider === "cursor" || provider === "copilot" || provider === "antigravity"; }
 export function acpInitialize(provider: Provider, reply: HandshakeReply, authenticate: string | undefined, resume: boolean): HandshakeVerdict {
   if (!judged(provider) || "failed" in reply) return null;
   const init = reply.result;

@@ -26,6 +26,7 @@ func (e *Error) Unwrap() error { return e.Cause }
 type Repository struct {
 	Root   string
 	Config Config
+	Source *SourceInfo
 }
 
 func Find(start, repoFlag string) (Repository, error) {

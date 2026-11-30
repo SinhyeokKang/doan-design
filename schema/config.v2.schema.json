@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://doan.design/schema/config.v2.schema.json",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 2
+    },
+    "tokenCss": {
+      "type": "string",
+      "allOf": [
+        {
+          "not": {
+            "pattern": "^[/\\\\]|^[A-Za-z]:[/\\\\]"
+          }
+        },
+        {
+          "not": {
+            "pattern": "(^|[/\\\\])\\.\\.([/\\\\]|$)"
+          }
+        },
+        {
+          "not": {
+            "pattern": "^\\.([/\\\\]+\\.)*[/\\\\]*$"
+          }
+        }
+      ],
+      "minLength": 1
+    },
+    "serve": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "allOf": [
+          {
+            "not": {
+              "pattern": "^[/\\\\]|^[A-Za-z]:[/\\\\]"
+            }
+          },
+          {
+            "not": {
+              "pattern": "(^|[/\\\\])\\.\\.([/\\\\]|$)"
+            }
+          },
+          {
+            "not": {
+              "pattern": "^\\.([/\\\\]+\\.)*[/\\\\]*$"
+            }
+          }
+        ],
+        "minLength": 1
+      }
+    },
+    "sources": {
+      "type": "array",
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": "string",
+            "pattern": "^github\\.com/[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[a-z0-9._-]{1,100}$",
+            "not": {
+              "pattern": "/(?:\\.|\\.\\.)$"
+            }
+          }
+        },
+        "required": [
+          "remote"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "v"
+  ],
+  "additionalProperties": false
+}

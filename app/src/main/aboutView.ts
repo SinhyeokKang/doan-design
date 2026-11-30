@@ -27,11 +27,10 @@ const UNREAD_ERROR = "Couldn’t read the version.";
 const UNREAD_ROW = { status: null, tone: "error" as const, error: UNREAD_ERROR };
 
 function needs(provider: Provider): string {
-  return provider === "antigravity" ? "Doan downloads its sign-in server when you first sign in." : `Doan needs ${MINIMUM_VERSIONS[provider]} or later.`;
+  return `Doan needs ${MINIMUM_VERSIONS[provider]} or later.`;
 }
 
 function toolStatus(tool: AboutTool): { status: string | null; tone: AboutTone; error: string | null } {
-  if (tool.provider === "antigravity") return { status: "Downloaded by Doan", tone: "neutral", error: null };
   if (tool.cli === "missing") return { status: "Not installed", tone: "neutral", error: null };
   switch (tool.support) {
     case "supported": return { status: "Supported", tone: "ok", error: null };
@@ -56,7 +55,7 @@ export function aboutView(read: AboutRead | null): AboutView {
   const tools = PROVIDERS.map(provider => {
     const tool = read.tools?.find(candidate => candidate.provider === provider);
     const shown = tool ? toolStatus(tool) : UNREAD_ROW;
-    const value = tool && tool.provider !== "antigravity" && tool.cli === "found" ? tool.installed : null;
+    const value = tool && tool.cli === "found" ? tool.installed : null;
     return { ...row(provider, PROVIDER_NAMES[provider], needs(provider), value), ...shown };
   });
   return { app: [cli], tools };

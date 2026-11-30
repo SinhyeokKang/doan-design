@@ -11,6 +11,11 @@ type Config struct {
 	V        int      `json:"v"`
 	TokenCSS string   `json:"tokenCss,omitempty"`
 	Serve    []string `json:"serve,omitempty"`
+	Sources  []Source `json:"sources,omitempty"`
+}
+
+type Source struct {
+	Remote string `json:"remote"`
 }
 
 func ParseConfig(data []byte) (Config, string) {
@@ -30,7 +35,7 @@ func ParseConfig(data []byte) (Config, string) {
 	}
 	if n, ok := obj["v"].(json.Number); ok {
 		v, err := n.Float64()
-		if err != nil || v != 1 {
+		if err != nil || (v != 1 && v != 2) {
 			return Config{}, "unsupported_version"
 		}
 		obj["v"] = v
@@ -38,13 +43,18 @@ func ParseConfig(data []byte) (Config, string) {
 	if err := formats.ValidateConfig(value); err != nil {
 		return Config{}, "invalid_config"
 	}
-	config := Config{V: 1, Serve: []string{}}
+	config := Config{V: int(obj["v"].(float64)), Serve: []string{}}
 	if s, ok := obj["tokenCss"].(string); ok {
 		config.TokenCSS = s
 	}
 	if paths, ok := obj["serve"].([]any); ok {
 		for _, p := range paths {
 			config.Serve = append(config.Serve, p.(string))
+		}
+	}
+	if sources, ok := obj["sources"].([]any); ok {
+		for _, source := range sources {
+			config.Sources = append(config.Sources, Source{Remote: source.(map[string]any)["remote"].(string)})
 		}
 	}
 	return config, ""

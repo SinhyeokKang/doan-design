@@ -55,6 +55,11 @@ func Inline(root string, config repo.Config, canvasPath string, src []byte) (Res
 	return InlineLimit(root, config, canvasPath, src, MaxBytes)
 }
 
+func InlineSource(root string, config repo.Config, source *repo.SourceInfo, canvasPath string, src []byte) (Result, error) {
+	res, _, err := inline(repo.NewSourceResolver(root, source), root, config, canvasPath, src, MaxBytes)
+	return res, err
+}
+
 // InlineLimit inlines only files the app would serve and refuses out-of-scope references, local frames, missing files the
 // canvas names and non-fragment <use>s. Refusals and TooLarge come back in Result; the error is for file-system failures only.
 func InlineLimit(root string, config repo.Config, canvasPath string, src []byte, limit int64) (Result, error) {
@@ -67,6 +72,7 @@ func inline(resolver *repo.Resolver, root string, config repo.Config, canvasPath
 	if err != nil {
 		return Result{}, nil, err
 	}
+	scope = append(scope, resolver.SourceScope()...)
 	in := &inliner{resolver: resolver, root: root, scope: scope, limit: limit, files: map[string]string{}, sizes: map[string]int64{}, sheets: map[string][]sheet{}, external: map[string]bool{}, links: map[string]bool{}, refusedSeen: map[Refusal]bool{}}
 	if href, ok := firstBaseHref(src); ok && baseMoves(href) {
 		in.based = canvasPath
@@ -296,7 +302,8 @@ func (in *inliner) read(real string) (string, error) {
 	if b, ok := in.files[real]; ok {
 		return b, nil
 	}
-	b, size, err := readFile(in.root, real, in.limit-in.total)
+	fileRoot, fileRel := in.resolver.FileLocation(real)
+	b, size, err := readFile(fileRoot, fileRel, in.limit-in.total)
 	if err == errOverLimit {
 		in.sizes[real] = size
 		in.tooLarge = true

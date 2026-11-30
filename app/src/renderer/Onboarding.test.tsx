@@ -317,7 +317,8 @@ test("repositories inside a picked folder are radio cards; a URL never shows a c
 
 test("a folder that needs setup asks before writing", () => {
   const html = screen({ phase: { kind: "setup", inspectionId: "i", url: null, path: "/Users/ada/plain", changes: [".doan/config.json"] } });
-  expect(html).toContain('<section class="doan-panel ob-setup"><strong>Set up this folder for Doan</strong><p>Doan will add its project configuration and a design folder. Existing files stay in place.</p>');
+  expect(html).toContain('<section class="ob-setup flat" aria-labelledby="ob-setup-title"><h2 class="ob-field-label" id="ob-setup-title">Set up this folder for Doan</h2>');
+  expect(html).not.toContain("Doan will add its project configuration");
   expect(html).toContain('data-ui-size="sm" data-consent="">Set up and continue</button>');
 });
 
@@ -433,9 +434,10 @@ test("folder recoveries on a URL screen choose an existing folder of that reposi
   }
 });
 
-test("first run's cancelled clone keeps Choose local folder and Retry inside its notice, with Edit repository URL under it", () => {
+test("first run's cancelled clone keeps its recovery in the notice and Edit repository URL with the URL", () => {
   const html = screen({ url: "https://github.com/acme/studio", phase: { kind: "cloneCancelled", url: "https://github.com/acme/studio", destination: "/Users/ada/code/studio" } });
-  expect(html).toContain('<div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose local folder</button><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm" data-consent="">Retry</button></div></div><div class="ob-small-action"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Edit repository URL</button></div>');
+  expect(html).toContain('<div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose local folder</button><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm" data-consent="">Retry</button></div></div>');
+  expect(html).toContain('<div class="ob-small-action url-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Edit repository URL</button></div><hr class="url-divider"/>');
   const failed = screen({ url: "https://github.com/acme/studio", phase: { kind: "clone", url: "https://github.com/acme/studio", inspectionId: null, destination: "/Users/ada/code/studio" }, error: { code: "clone_failed" } });
   expect(failed).toContain(">Edit repository URL</button>");
 });
@@ -523,12 +525,13 @@ test("UX: after Edit repository URL the URL field takes focus", () => {
   expect(projectFocusTarget(base2, true)).toBe("action");
 });
 
-test("a setup screen reached from a URL keeps the URL, Choose another folder and Edit repository URL", () => {
+test("a setup screen reached from a URL places Edit repository URL above the setup and Change on the app row", () => {
   const html = screen({ url: "https://github.com/acme/studio", phase: { kind: "setup", inspectionId: "i", url: "https://github.com/acme/studio", path: "/Users/ada/code/studio", changes: [".doan/config.json"] } });
   expect(html).toContain('<h2 tabindex="-1">Already on your Mac</h2>');
   expect(html).toMatch(/<input class="doan-input" id="ob-project-url"[^>]*readOnly=""[^>]*value="https:\/\/github.com\/acme\/studio"/);
   expect(html).toContain('data-consent="">Set up and continue</button>');
-  expect(html).toContain('<div class="ob-small-action"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose another folder</button><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Edit repository URL</button></div>');
+  expect(html).toContain('<div class="ob-small-action url-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Edit repository URL</button></div><hr class="url-divider"/><section');
+  expect(html).toContain('aria-label="Change app folder">Change</button>');
   const folder = screen({ phase: { kind: "setup", inspectionId: "i", url: null, path: "/Users/ada/code/plain", changes: [".doan/config.json"] } });
   expect(folder).not.toContain("Edit repository URL");
   expect(folder).not.toContain('id="ob-project-url"');
@@ -573,12 +576,12 @@ test("a notice's recovery actions and the screen's own actions never repeat", ()
   for (const html of [screen({ ...clone, error: { code: "path_unavailable" } }, { projects: ["/Users/ada/code"] }), screen({ ...clone, error: { code: "clone_failed" } })]) {
     expect(count(html, "Change")).toBe(0);
     expect(count(html, "Change location")).toBe(1);
-    expect(html).toContain("Already have this repository?");
+    expect(html).toContain("Use a copy on this Mac");
   }
   // Retry repeats nothing, so the screen is unchanged.
   const cleanup = screen({ ...clone, error: { code: "cleanup_failed", message: "Couldn’t remove /Users/ada/.studio.doan-clone-x. Remove it, then try again." } });
   expect(count(cleanup, "Change")).toBe(1);
-  expect(cleanup).toContain("Already have this repository?");
+  expect(cleanup).toContain("Use a copy on this Mac");
   // The same rule wherever a notice sits next to a small-action row.
   const setup = screen({ url, phase: { kind: "setup", inspectionId: "i", url, path: "/Users/ada/code/studio", changes: [".doan/config.json"] }, error: { code: "init_failed" } });
   expect(count(setup, "Choose another folder")).toBe(1);
@@ -689,7 +692,7 @@ test("outside Git, Keep out of Git shows the git init line under the card and th
   // Include in Git chosen (the plan on screen is still the local one until it is made again): no line, no description.
   const repo = screen({ storage: "repo", phase: NEW_REPO });
   expect(repo).not.toContain("git init");
-  expect(repo).not.toContain("aria-describedby");
+  expect(repo).not.toContain('aria-describedby="ob-setup-git-init"');
   // A plan without .git/ (a folder inside a repository) has no line either.
   expect(screen({ storage: "local", phase: { ...NEW_REPO, changes: [".doan/canvases/", ".doan/config.json", ".git/info/exclude"] } })).not.toContain("git init");
 });

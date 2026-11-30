@@ -18,17 +18,21 @@ func checkState(s repo.State) check.State {
 		return check.In
 	case repo.Outside:
 		return check.Outside
+	case repo.Unmapped:
+		return check.Unmapped
 	default:
 		return check.Missing
 	}
 }
 func CheckInput(r repo.Repository) (check.Input, error) {
-	return checkInput(r, repo.NewResolver(r.Root), nil)
+	return checkInput(r, repo.NewSourceResolver(r.Root, r.Source), nil)
 }
 
 // resolver is shared by every canvas, stylesheet and implements path of one check.
 func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]canvasFile)) (check.Input, error) {
 	in := check.Input{Canvases: []canvas.Canvas{}, Unparsable: map[string]string{}, Reach: map[string][]check.CSSRef{}, CSS: map[string]canvas.Scan{}, CustomCSS: map[string]canvas.CustomText{}, Implements: map[string]check.State{}}
+	in.UnmappedSources = map[string]bool{}
+	in.SourceUnavailable = r.Source != nil && r.Source.State != "mapped"
 	files, e := scanCanvases(r.Root)
 	if e != nil {
 		return in, e
@@ -51,12 +55,12 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 		}
 	}
 	if r.Config.TokenCSS != "" {
-		state, p, e := repo.Resolve(r.Root, r.Root, r.Config.TokenCSS)
+		state, p, e := resolver.Resolve(r.Root, r.Config.TokenCSS)
 		if e != nil {
 			return in, e
 		}
 		if state == repo.Inside {
-			st, e := os.Stat(filepath.Join(r.Root, p))
+			st, e := os.Stat(resolver.FilePath(p))
 			if e != nil {
 				return in, e
 			}
@@ -67,11 +71,20 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 		in.TokenCSS = check.TokenCSS{Configured: true, Path: r.Config.TokenCSS, RealPath: p, State: checkState(state)}
 	}
 	for _, entry := range r.Config.Serve {
-		state, real, e := repo.Resolve(r.Root, r.Root, entry)
+		state, real, e := resolver.Resolve(r.Root, entry)
 		if e != nil {
 			return in, e
 		}
-		if repo.Withheld(filepath.ToSlash(filepath.Clean(entry))) || (state == repo.Inside && repo.Withheld(real)) {
+		clean := filepath.ToSlash(filepath.Clean(entry))
+		withheld := repo.Withheld(clean) || (state == repo.Inside && repo.Withheld(real))
+		if !withheld && state == repo.Outside && r.Source != nil && r.Source.State == "mapped" && strings.HasPrefix(clean, repo.SourcePrefix) && !strings.Contains("/"+filepath.ToSlash(entry)+"/", "/../") {
+			srcState, srcReal, e := repo.Resolve(r.Source.Path, r.Source.Path, strings.TrimPrefix(clean, repo.SourcePrefix))
+			if e != nil {
+				return in, e
+			}
+			withheld = srcState == repo.Inside && repo.Withheld(srcReal)
+		}
+		if withheld {
 			in.WithheldServe = append(in.WithheldServe, entry)
 		}
 	}
@@ -79,6 +92,7 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 	if e != nil {
 		return in, e
 	}
+	served = append(served, resolver.SourceScope()...)
 	in.Served = func(p string) bool { return repo.Served(p, served) }
 	for _, file := range files {
 		c := file.Model
@@ -113,8 +127,11 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 			if e != nil {
 				return e
 			}
+			if state == repo.Unmapped {
+				in.UnmappedSources[c.Path] = true
+			}
 			if state == repo.Inside {
-				st, e := os.Stat(filepath.Join(r.Root, real))
+				st, e := os.Stat(resolver.FilePath(real))
 				if e != nil {
 					return e
 				}
@@ -132,7 +149,7 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 			visited[real] = true
 			scan, ok := in.CSS[real]
 			if !ok {
-				b, e := os.ReadFile(filepath.Join(r.Root, real))
+				b, e := os.ReadFile(resolver.FilePath(real))
 				if e != nil {
 					return e
 				}
@@ -161,13 +178,18 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if failure != nil {
 		return Outcome{}, failure
 	}
+	r, failure = attachSource(ctx, r)
+	if failure != nil {
+		return Outcome{}, failure
+	}
 	for _, arg := range args {
 		if _, failure := checkPathKind(arg); failure != nil {
 			return Outcome{}, failure
 		}
 	}
 	var inspected []canvasFile
-	in, e := checkInput(r, repo.NewResolver(r.Root), func(files []canvasFile) { inspected = files })
+	resolver := repo.NewSourceResolver(r.Root, r.Source)
+	in, e := checkInput(r, resolver, func(files []canvasFile) { inspected = files })
 	if e != nil {
 		recordSessions(ctx, r.Root, inspected)
 		return Outcome{}, internal(e)
@@ -182,7 +204,7 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		for p := range in.Unparsable {
 			listed = append(listed, p)
 		}
-		if in.Scope, failure = checkScope(r.Root, in, listed, args); failure != nil {
+		if in.Scope, failure = checkScope(r.Root, resolver, in, listed, args); failure != nil {
 			return Outcome{}, failure
 		}
 		if in.Scope != nil {
@@ -234,7 +256,7 @@ func pathKindError(arg string) *Error {
 
 // checkScope turns check's paths into the canvases whose findings it reports; nil, for the config, means all.
 // root is the repository's canonical root; listed holds every canvas check read.
-func checkScope(root string, in check.Input, listed, args []string) (map[string]bool, *Error) {
+func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, args []string) (map[string]bool, *Error) {
 	scope := map[string]bool{}
 	whole := false
 	for _, arg := range args {
@@ -269,7 +291,7 @@ func checkScope(root string, in check.Input, listed, args []string) (map[string]
 			}
 			whole = true
 		case checkCSS:
-			p, inside, e := realInRepo(root, abs)
+			p, inside, e := checkCSSPath(root, resolver, arg)
 			if e != nil {
 				return nil, internal(e)
 			}
@@ -279,11 +301,11 @@ func checkScope(root string, in check.Input, listed, args []string) (map[string]
 			found := false
 			for c, refs := range in.Reach {
 				for _, ref := range refs {
-					reached := ref.State == check.In && ref.RealPath == p
+					reached := (ref.State == check.In || (ref.State == check.Unmapped && ref.Direct)) && ref.RealPath == p
 					if ref.State == check.Missing && ref.Direct {
 						// A deleted stylesheet has no real path; compare where the canvas's href would have put it.
 						href, _ := canvas.LocalPath(ref.Href)
-						q, inside, e := realInRepo(root, filepath.Join(root, filepath.Dir(ref.From), href))
+						q, inside, e := checkCSSPath(root, resolver, filepath.Join(filepath.Dir(ref.From), href))
 						if e != nil {
 							return nil, internal(e)
 						}
@@ -304,6 +326,54 @@ func checkScope(root string, in check.Input, listed, args []string) (map[string]
 		return nil, nil
 	}
 	return scope, nil
+}
+
+// Source CSS lives in a virtual directory; local paths retain realInRepo's missing-tail and root-alias handling.
+func checkCSSPath(root string, resolver *repo.Resolver, arg string) (string, bool, error) {
+	p := arg
+	if filepath.IsAbs(arg) {
+		var err error
+		p, err = filepath.Rel(root, arg)
+		if err != nil {
+			return "", false, err
+		}
+		if p == ".." || strings.HasPrefix(p, ".."+string(filepath.Separator)) {
+			var inside bool
+			p, inside, err = realInRepo(root, arg)
+			if err != nil || !inside {
+				return "", false, err
+			}
+		}
+	}
+	if repo.IsSourcePath(p) {
+		// Keep the missing suffix while resolving each surviving source parent
+		// under the same boundaries as the original stylesheet reference.
+		existing, tail := p, ""
+		for {
+			state, real, err := resolver.Resolve(root, existing)
+			if err != nil || state == repo.Outside {
+				return "", false, err
+			}
+			if state == repo.Inside || state == repo.Unmapped {
+				return path.Join(real, tail), true, nil
+			}
+			parent := filepath.Dir(existing)
+			if !strings.HasPrefix(filepath.ToSlash(parent), repo.SourcePrefix) {
+				// A mapped source has no physical mount in the Doan tree.
+				written := filepath.ToSlash(filepath.Clean(p))
+				if physical, _ := resolver.FileLocation(written); physical != root {
+					return written, true, nil
+				}
+				break
+			}
+			tail = filepath.Join(filepath.Base(existing), tail)
+			existing = parent
+		}
+	}
+	if !filepath.IsAbs(arg) {
+		arg = filepath.Join(root, arg)
+	}
+	return realInRepo(root, arg)
 }
 
 // realInRepo returns abs relative to the repository with links and the root's other spellings resolved; a missing

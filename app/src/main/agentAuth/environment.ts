@@ -30,7 +30,5 @@ export function providerEnv(input: ProviderEnvInput): ProviderEnv {
     if (value(inherited.SSH_AUTH_SOCK) && inherited.SSH_AUTH_SOCK) env.SSH_AUTH_SOCK = inherited.SSH_AUTH_SOCK;
     if (absolute(inherited.HOME)) env.GIT_CONFIG_GLOBAL = `${inherited.HOME.replace(/\/+$/, "")}/.gitconfig`;
   }
-  // The Antigravity server keeps its token, settings and sessions under GEMINI_HOME (default ~/.gemini).
-  if (input.provider === "antigravity") env.GEMINI_HOME = `${input.profileDir}/.gemini`;
   return { ok: true, env };
 }

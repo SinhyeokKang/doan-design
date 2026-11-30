@@ -21,7 +21,7 @@ test("Claude and Codex offer the four modes whether or not their models were rea
 });
 
 test("an ACP provider offers what its server listed and the table maps, and nothing before its list is read", () => {
-  expect(permissionChoices("antigravity", { models: [], modes: { available: ["default", "auto_edit", "yolo"], allowAll: false } })).toEqual(["default", "acceptEdits", "bypass"]);
+  expect(permissionChoices("antigravity", { models: [], modes: { available: ["default", "accept-edits", "auto", "plan"], allowAll: false } })).toEqual(["default", "acceptEdits", "bypass"]);
   expect(permissionChoices("copilot", { models: [], modes: { available: [`${COPILOT}agent`, `${COPILOT}plan`], allowAll: true } })).toEqual(["default", "plan", "bypass"]);
   expect(permissionChoices("cursor", undefined)).toEqual([]);
   expect(permissionChoices("cursor", "loading")).toEqual([]);
@@ -56,7 +56,7 @@ test("Ask first names the Default mode, with a line per provider", () => {
   expect(permissionPickerView("codex", undefined, "default")!.options[0]).toMatchObject({ id: "default", label: "Ask first", description: "Asks before going outside its sandbox" });
   const copilot = permissionPickerView("copilot", { models: [], modes: { available: [`${COPILOT}agent`, `${COPILOT}plan`], allowAll: true } }, "default")!;
   expect(copilot.options[0]).toMatchObject({ id: "default", label: "Ask first", description: "Asks when GitHub Copilot needs approval" });
-  const antigravity = permissionPickerView("antigravity", { models: [], modes: { available: ["default", "auto_edit"], allowAll: false } }, "default")!;
+  const antigravity = permissionPickerView("antigravity", { models: [], modes: { available: ["default", "accept-edits"], allowAll: false } }, "default")!;
   expect(antigravity.options[0]!.description).toBe("Asks when Antigravity needs approval");
   // An ACP provider left with Ask first alone still offers no picker.
   expect(permissionPickerView("cursor", { models: [], modes: { available: ["agent", "ask"], allowAll: false } }, "default")).toBeNull();
@@ -64,7 +64,7 @@ test("Ask first names the Default mode, with a line per provider", () => {
 
 // A mode the provider cannot offer reads as Default, without a notice.
 test("a mode the provider cannot offer shows as Default", () => {
-  expect(permissionPickerView("antigravity", { models: [], modes: { available: ["default", "auto_edit"], allowAll: false } }, "plan")?.mode).toBe("default");
+  expect(permissionPickerView("antigravity", { models: [], modes: { available: ["default", "accept-edits"], allowAll: false } }, "plan")?.mode).toBe("default");
 });
 
 test("the composer starts from the pick, then the fixed Settings default, then the provider's last mode", () => {

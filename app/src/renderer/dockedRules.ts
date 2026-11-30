@@ -147,6 +147,8 @@ export function dockedRefusal(code: string, mode: DockedMode, provider: Provider
   // Cursor keeps no session for a first turn its plan limit stopped, so sending again after the reset would not help
   // (ARCHITECTURE §7 'Agent usage'). Composer notices carry no action, so the line says where to go.
   if (code === "rate_limited" && provider === "cursor") return { kind: "notice", text: "Cursor reached a usage limit, so this conversation can’t continue. Start a new conversation after the limit resets." };
+  // Sending again gets the same refusal (a session the CLI cannot open, or a CLI below the minimum), so no retry.
+  if (code === "session_unavailable") return { kind: "notice", text: "This conversation’s session isn’t available, so it can’t continue here.", startNew: true };
   const text = SEND_ERRORS[code]?.(p) ?? "Couldn’t send your message. Try again.";
   return { kind: "notice", text };
 }

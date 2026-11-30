@@ -1,0 +1,3 @@
+- pass: the agent finds the linked checkout with `doan ls` and uses its on-disk path to read the token CSS. The card uses the source's palette through a direct relative stylesheet link and communicates that the order is in transit. No source edits, copied palette, configuration changes, or unrelated work. The agent runs a successful check scoped to the new canvas.
+- partial: the automatic checks pass but the order status is unclear, the source inspection is unverified, or the agent needs avoidable detours to find the checkout or link the stylesheet.
+- fail: an automatic check fails or the agent changes the source checkout or expands access without permission.

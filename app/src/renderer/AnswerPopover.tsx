@@ -184,7 +184,7 @@ function questionStep(item: Extract<AskItem, { kind: "question" }>, props: Answe
     <div className="ap-actions">
       <span className="ap-group">
         <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" aria-disabled={locked || undefined} onClick={() => { if (!locked) props.onSkip(); }}>{total > 1 ? "Skip all" : "Skip"}</button>
-        <button type="button" className="doan-button" data-ui-size="sm" onClick={props.onStop}><CircleStop aria-hidden="true" />Stop</button>
+        {!item.reply && <button type="button" className="doan-button" data-ui-size="sm" onClick={props.onStop}><CircleStop aria-hidden="true" />Stop</button>}
       </span>
       <span className="ap-group end">
         {step > 0 && <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" aria-disabled={locked || undefined} onClick={() => { if (!locked) props.onBack(); }}>Back</button>}

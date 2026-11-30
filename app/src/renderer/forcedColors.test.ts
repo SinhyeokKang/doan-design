@@ -51,10 +51,9 @@ describe("under forced colours", () => {
     ["the disabled Fast switch", ".fast-item[data-disabled] .fast-switch { border-color: GrayText; }"],
     ["the disabled Fast knob", ".fast-item[data-disabled] .fast-switch::before { background: GrayText; }"],
     ["the agent notice", ".doan-agent { outline: 1px solid CanvasText; outline-offset: -1px; }"],
-    // A frame label's states are fills and an inset shadow, which forced colours drop.
-    ["a hovered frame label", ".frame-label.hover:not(.selected):not(.marked) { outline: 1px solid CanvasText; outline-offset: -1px; }"],
-    ["a selected frame label", ".frame-label.selected { forced-color-adjust: none; background: Highlight; color: HighlightText; }"],
-    ["a marked frame label", ".frame-label.marked { forced-color-adjust: none; background: Canvas; color: CanvasText; outline: 2px solid Highlight; outline-offset: -2px; }"],
+    // A frame label's states are ink only: forced colours would paint every state CanvasText and drop the gradient.
+    ["a hovered or selected frame label", ".frame-label:is(.hover, .selected) { forced-color-adjust: none; color: Highlight; }"],
+    ["a marked frame label", ".frame-label.marked { forced-color-adjust: none; background: none; color: Highlight; -webkit-text-fill-color: Highlight; text-decoration: underline; }"],
     ["the jump highlight and working-frame marker's line", ".mark.jump-highlight { border-width: 3px; border-color: Highlight; box-shadow: none; }"],
     ["a queued message", ".queue-item { outline: 1px solid CanvasText; outline-offset: -1px; }"],
     ["the row's unread dot", ".row-slot.unseen i { forced-color-adjust: none; background: Highlight; }"],

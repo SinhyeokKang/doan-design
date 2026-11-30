@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import {
-  absorbFirst, createLocalSeen, judge, localSeenText, markShown, mergeRoots, migrateRoot, parseLocalSeen,
+  absorbFirst, convertRaw, createLocalSeen, judge, localSeenText, markShown, mergeRoots, migrateRoot, parseLocalSeen,
   type RootMemory, type RootRecord, type SeenReads, type SeenRow, type Verdict,
 } from "./canvasSeen";
 import type { RecordRead } from "./seenRecords";
@@ -226,6 +226,34 @@ describe("migrateRoot", () => {
   test("a missing or duplicated canvas ID gets no record", () => {
     const rows = [row("a.html", undefined, H("a")), row("b.html", "dup", H("b")), row("c.html", "dup", H("c")), row("d.html", "Bad", H("d"))];
     expect(migrateRoot(READY, reads("present", { dup: { kind: "seen", html: H("b") } }), rows, none)).toEqual(LOCAL({}));
+  });
+});
+
+describe("convertRaw", () => {
+  // An older Doan recorded the hash of the raw bytes; the fingerprint resolves relative links (seenFingerprint.ts).
+  const raw = (path: string, id: string | undefined, fingerprint: string | null, rawHash: string | null): SeenRow => ({ ...row(path, id, fingerprint), raw: rawHash });
+
+  test("a record holding the raw hash of the HTML as it is now takes its fingerprint instead", () => {
+    const record = LOCAL({ a: { html: H("r") }, b: { html: H("x") } });
+    expect(convertRaw(record, [raw("a.html", "a", H("a"), H("r")), raw("b.html", "b", H("b"), H("s"))])).toEqual(LOCAL({ a: { html: H("a") }, b: { html: H("x") } }));
+  });
+
+  test("the same record when nothing converts: fingerprints already, other content, unseen, unreadable, no unique ID", () => {
+    const record = LOCAL({ a: { html: H("a") }, b: { html: H("x") }, c: { unseen: "migrated" }, d: { html: H("r") }, dup: { html: H("r") } });
+    const rows = [
+      raw("a.html", "a", H("a"), H("r")), raw("b.html", "b", H("b"), H("s")), raw("c.html", "c", H("c"), H("r")),
+      raw("d.html", "d", null, null), raw("e.html", "dup", H("e"), H("r")), raw("f.html", "dup", H("f"), H("r")), raw("g.html", undefined, H("g"), H("r")),
+    ];
+    expect(convertRaw(record, rows)).toBe(record);
+    expect(convertRaw(record, [row("d.html", "d", H("d"))])).toBe(record);
+  });
+
+  test("an older Doan's v2 baseline of raw hashes judges an unchanged canvas seen and records its fingerprint", () => {
+    const memory: RootMemory = { baseline: { a: H("r"), b: H("s") }, known: {} };
+    const rows = [raw("a.html", "a", H("a"), H("r")), raw("b.html", "b", H("b"), H("b2"))];
+    expect(migrateRoot(memory, reads("absent"), rows, none)).toEqual(LOCAL({ a: { html: H("a") }, b: { unseen: "migrated" } }));
+    // A shared record of the raw hash is copied as it is: convertRaw takes it from there.
+    expect(migrateRoot(READY, reads("present", { a: { kind: "seen", html: H("r") } }), rows.slice(0, 1), none)).toEqual(LOCAL({ a: { html: H("r") } }));
   });
 });
 

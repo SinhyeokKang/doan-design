@@ -77,7 +77,7 @@ export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent
     // An unreadable record (an unfinished call log, say) fails the run; the process facts below still describe it.
     try {
       const evidence = readAgentTranscript(agent, dir, ws.env);
-      const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent, ...evidence, doanLog: ws.doanLog, cli: setup.cli, env: ws.env, seedCommit: ws.seedCommit, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
+      const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent, ...evidence, doanLog: ws.doanLog, cli: setup.cli, env: ws.env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
       read = { evidence, ctx };
       checks = await runChecks(scenario, ctx);
     } catch (error) {
@@ -155,7 +155,7 @@ export async function fixtureRun(setup: RoundSetup, scenario: LoadedScenario, ki
     const transcript = existsSync(transcriptFile) ? readFileSync(transcriptFile, "utf8").replace(/\{\{\s*repo\s*\}\}/g, ws.repo) : "";
     runCommands(join(scenario.dir, "fixtures", `${kind}.commands.json`));
     await ws.stopCanvasWatch();
-    const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent: "fixture", transcript, doanLog: ws.doanLog, cli: setup.cli, env, seedCommit: ws.seedCommit, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
+    const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent: "fixture", transcript, doanLog: ws.doanLog, cli: setup.cli, env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
     const checks = [...await runChecks(scenario, ctx), ...fakeAppErrors(ws.appErrorLog)];
     writeFileSync(join(dir, "checks.json"), JSON.stringify(checks, null, 2) + "\n");
     // A fixed fake judge still goes through prompt building and parsing.

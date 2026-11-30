@@ -783,6 +783,23 @@ describe("a handoff a stop, a quit or a broken history meets", () => {
     expect(h.last(id)).toMatchObject({ type: "handoff.resolved", outcome: "refused", reason: "not_listed" });
     await vi.waitFor(() => expect(h.store.read(id).filter(e => e.type === "user.message").map(e => e.type === "user.message" && e.text)).toEqual(["Make a checkout page", "and the cart"]));
   });
+  // A question left for the next message holds the queue on this path too: no queued message answers it.
+  it("keeps a queue held by a handoff refusal waiting while a question for the next message waits, until Skip", async () => {
+    const h = fixture(); const id = await h.start();
+    h.ask(h.key(0), b.path);
+    h.service.receive(id, { type: "question.request", requestId: "q1", reply: true, questions: [{ id: "0", header: "", question: "Which color?", options: [{ label: "Red" }], multiSelect: false, other: true }] });
+    h.service.receive(id, { type: "turn.done" });
+    h.service.queue(id, { text: "and the cart", anchors: [] });
+    h.service.refreshed("/repo");
+    await h.settled();
+    expect(h.last(id)).toMatchObject({ type: "handoff.resolved", outcome: "refused" });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(h.store.read(id).filter(e => e.type === "user.message")).toHaveLength(1);
+    expect(h.drafts.queued(id).map(item => item.text)).toEqual(["and the cart"]);
+    h.open.mock.calls[0]![2]();
+    await h.service.answerQuestion(id, "q1", { outcome: "skipped" });
+    await vi.waitFor(() => expect(h.store.read(id).filter(e => e.type === "user.message").map(e => e.type === "user.message" && e.text)).toEqual(["Make a checkout page", "and the cart"]));
+  });
   it("moves the queue's attachment ids with it: the next conversation reclaims them and the source releases none", async () => {
     const files = { reclaim: vi.fn((_ids: string[]) => ({ recheck: () => [], sent: () => {} })), consume: vi.fn(), discard: vi.fn(), release: vi.fn() };
     const h = fixture({ files }); const id = await h.start();

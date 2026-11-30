@@ -1,0 +1,12 @@
+{
+  "v": 2,
+  "sources": [
+    {
+      "remote": "github.com/acme/studio"
+    }
+  ],
+  "tokenCss": ".doan/source/tokens.css",
+  "serve": [
+    ".doan/source/public"
+  ]
+}

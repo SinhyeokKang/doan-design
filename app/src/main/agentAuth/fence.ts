@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { codexPermission, type CodexDefaults, type CodexWorkspace, type PermissionModeId } from "../conversation/permissionMode";
 import { MAX_SLUG } from "../mcpConnectors/names";
 import { CONVERSATION_RUNTIME } from "../runtime";
+import { relInside } from "../serve/path";
 import type { Provider } from "./types";
 
 // A process inside a Seatbelt policy cannot apply a second one, so sandboxed Codex gets Doan's limits as its own
@@ -25,12 +26,8 @@ const BASE = `(version 1)
 (allow file-read* (literal (param "RUNTIME")))
 (allow file-read* (subpath (param "ATTACHMENTS")))
 `;
-// The $BROWSER hook Claude and the Antigravity server run.
+// The executable used to capture browser links.
 const HOOK = `(allow file-read* (literal (param "BROWSER_HOOK")))
-`;
-// The pinned Antigravity server lives under userData.
-const ANTIGRAVITY = `(allow file-read-metadata (literal (param "AGENT_RUNTIMES")))
-(allow file-read* (subpath (param "AGENT_RUNTIME")))
 `;
 const hooked = (provider: Provider) => provider === "claude" || provider === "antigravity";
 
@@ -59,9 +56,10 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
   // cli-config.json stays closed: it holds the permission allow list later conversations run under, so Doan sets the model
   // in acp-config.json from outside instead (acpRunner.ts). projects/ stays closed too (cursorWorkerDir).
   cursor: { folder: ".cursor", dirs: ["acp-sessions", "ai-tracking"], files: ["statsig-cache.json", "agent-cli-state.json", "auth.json"] },
-  // config/ holds per-conversation databases named by a UUID beside the memory, skills, workflows, MCP and hook files.
-  antigravity: { folder: ".gemini", dirs: ["antigravity-acp/conversations", "antigravity-acp/brain", "antigravity"], files: ["antigravity-acp/acp_token.json", "antigravity-acp/acp_business_token.json"],
-    pattern: "/config/[0-9a-f-]+\\.(db|meta)[^/]*$" },
+  // What agy acp writes under antigravity-cli/. The folder itself stays closed (it holds the token working copy), and so
+  // do skills/ and settings.json, which a later conversation reads as its skills and settings.
+  antigravity: { folder: ".gemini", dirs: ["annotations", "bin", "brain", "builtin", "cache", "conversations", "crashes", "implicit", "log"].map(dir => `antigravity-cli/${dir}`),
+    files: ["antigravity-oauth-token", "conversation_summaries.db", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt"].map(file => `antigravity-cli/${file}`) },
 };
 // Other agents' folders, which Copilot and Cursor load from a dedicated HOME as the person's own skills and settings.
 // Each whole folder is closed, so none can be moved into place either.
@@ -100,7 +98,7 @@ const codexSettingsFiles = (profile: string) => [`${profile}/config.toml`, `${pr
 
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
 export function fencePolicy(provider: Provider, attachments = 0): string {
-  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (hooked(provider) ? HOOK : "") + (provider === "antigravity" ? ANTIGRAVITY : "");
+  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (hooked(provider) ? HOOK : "");
   for (let n = 2; n <= attachments; n++) text += `(allow file-read* (subpath (param "ATTACHMENTS_${n}")))\n`;
   return text;
 }
@@ -109,9 +107,8 @@ export function fenceArgs(provider: Provider, paths: FencePaths): string[] {
   // No pasted image: the profile, already open for reading and writing, so the rule opens nothing new.
   const params: [string, string][] = [["USERDATA", u], ["AGENT_AUTH", `${u}/agent-auth`], ["PROFILES", `${u}/agent-auth/profiles`], ["PROFILE", p],
     ["RUNTIME", `${u}/${CONVERSATION_RUNTIME}`], ["ATTACHMENTS", attachments[0] ?? p]];
-  if (hooked(provider)) params.push(["BROWSER_HOOK", `${u}/agent-auth/browser-hook`]);
+  if (hooked(provider)) params.push(["BROWSER_HOOK", `${u}/agent-auth/${provider === "antigravity" ? "agy-bin/open" : "browser-hook"}`]);
   params.push(...agentParams(provider, p));
-  if (provider === "antigravity") params.push(["AGENT_RUNTIMES", `${u}/agent-runtimes`], ["AGENT_RUNTIME", `${u}/agent-runtimes/antigravity-acp`]);
   attachments.slice(1).forEach((dir, i) => params.push([`ATTACHMENTS_${i + 2}`, dir]));
   // Paths go in -D, never into the policy text, so quotes or parentheses in a path cannot change the policy.
   return ["-p", fencePolicy(provider, attachments.length), ...params.flatMap(([name, value]) => ["-D", `${name}=${value}`])];
@@ -125,10 +122,10 @@ export function fencedCommand(command: string, args: readonly string[], fence?: 
   return fence ? { command: exec, args: [...fence, command, ...args] } : { command, args: [...args] };
 }
 // Copilot runs unsigned JavaScript from its profile package cache, and Cursor's Node runs any compile-cache entry with a
-// matching header; both CLIs write those caches, so every process Doan starts for them runs in the outer fence.
-export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "cursor";
+// matching header. agy runs its own writable helpers and plugins. All three need the outer fence.
+export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "cursor" || provider === "antigravity";
 // Outside conversations: processes that start agent-writable MCP servers (.claude.json; for the usage read also any
-// .mcp.json above its cwd), and every Copilot and Cursor process. null: no fence can be built, so do not start.
+// .mcp.json above its cwd), and processes covered by fencedEverywhere. null: no fence can be built, so do not start.
 export function profileFencedCommand(provider: Provider, setup: { userData: string; exec?: string }, profileDir: string, command: string, args: readonly string[], realpath: (path: string) => string = path => realpathSync.native(path)): { command: string; args: string[] } | null {
   const paths = resolveFencePaths({ provider, userData: setup.userData, profileDir, attachments: [] }, realpath);
   return paths ? fencedCommand(command, args, fenceArgs(provider, paths), setup.exec) : null;
@@ -196,13 +193,16 @@ export function fenceDenied(paths: FencePaths, listing: FenceListing): FenceEntr
 }
 // Codex permission profiles: deny entries are what sandboxed commands and approved escalations keep. denied is listed
 // at server start, so a later entry is not denied for its life (ARCHITECTURE §7 'Fence').
-export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[], socketDir: string): string[] {
+export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[], socketDir: string, source?: string): string[] {
   // TOML basic strings take JSON's escapes.
   const q = (text: string) => JSON.stringify(text);
   const entries = `{${[...denied.map(entry => entry.path), ...codexSettingsFiles(paths.profile)].map(path => `${q(path)}="deny"`).concat(`${q(paths.profile)}="read"`, `${q(`${paths.userData}/${CONVERSATION_RUNTIME}`)}="read"`, `${q(`${paths.userData}/attachments`)}="read"`).join(",")}}`;
+  // Profile filesystem keys may contain patterns. Only a literal source path can name a writable root.
+  const workspace = source && usable(source) && !PATTERN.test(source) && relInside(paths.userData, source) === null && relInside(source, paths.userData) === null
+    ? entries.slice(0, -1) + "," + q(source) + '="write"}' : entries;
   const network = `network={enabled=true,unix_sockets={${q(socketDir)}="allow"}}`;
   return ["-c", 'default_permissions="doan"', "-c", `permissions.doan={extends=":read-only",filesystem=${entries},${network}}`,
-    "-c", `permissions.doan-workspace={extends=":workspace",filesystem=${entries},${network}}`];
+    "-c", `permissions.doan-workspace={extends=":workspace",filesystem=${workspace},${network}}`];
 }
 // Full access has no Codex sandbox to carry the deny entries, so its server runs inside the outer fence instead.
 export function codexMechanism(mode: PermissionModeId): FenceMechanism {

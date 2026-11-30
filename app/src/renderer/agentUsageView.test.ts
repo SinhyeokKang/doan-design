@@ -13,14 +13,21 @@ const ok = (provider: UsageEntry["provider"], windows: UsageWindow[], over: Part
   ({ provider, reading: { status: "ok", windows, readAt: NOW - 3 * MIN }, inFlight: false, ...over });
 
 describe("shownUsage", () => {
-  it("keeps the fixed provider order and never shows Antigravity", () => {
+  it("keeps the fixed provider order including Antigravity alone", () => {
     const entries: UsageEntry[] = ["copilot", "antigravity", "cursor", "codex", "claude"].map(provider => ({ provider, inFlight: false }) as UsageEntry);
-    expect(shownUsage(entries).map(entry => entry.provider)).toEqual(["claude", "codex", "cursor", "copilot"]);
-    expect(shownUsage([{ provider: "antigravity", inFlight: false }])).toEqual([]);
+    expect(shownUsage(entries).map(entry => entry.provider)).toEqual(["claude", "codex", "cursor", "antigravity", "copilot"]);
+    expect(shownUsage([{ provider: "antigravity", inFlight: false }])).toEqual([{ provider: "antigravity", inFlight: false }]);
   });
 });
 
 describe("ringViews", () => {
+  it("uses Antigravity's fullest weekly group rather than its fuller 5-hour window", () => {
+    const windows = [win({ id: "g", group: "Gemini", label: "Weekly", periodMins: 10080, usedPercent: 14 }),
+      win({ id: "c", group: "Claude and GPT", label: "Weekly", periodMins: 10080, usedPercent: 48 }),
+      win({ id: "h", group: "Claude and GPT", periodMins: 300, usedPercent: 76 })];
+    expect(ringViews([ok("antigravity", windows)], NOW)[0]).toMatchObject({ provider: "antigravity", value: 48, full: false, limited: false });
+    expect(rowView(ok("antigravity", windows), NOW).windows.map(w => w.group)).toEqual(["Gemini", "Claude and GPT", "Claude and GPT"]);
+  });
   it("shows the weekly window, and an empty track otherwise", () => {
     const rings = ringViews([
       ok("claude", [win({ usedPercent: 42, periodMins: 300 }), win({ id: "seven_day", label: "Weekly", periodMins: 10080, usedPercent: 18 }), win({ id: "old", usedPercent: 95, resetsAt: NOW - MIN })]),
@@ -47,7 +54,7 @@ describe("ringViews", () => {
 
   it("puts the provider's logo in every ring, a lone ring included", () => {
     expect(ringViews([ok("claude", [win()])], NOW)[0]!.logo).toBe("provider-logos/claude.png");
-    expect(ringViews([ok("claude", [win()]), { provider: "antigravity", inFlight: false }], NOW)).toHaveLength(1);
+    expect(ringViews([ok("claude", [win()]), { provider: "antigravity", inFlight: false }], NOW)).toHaveLength(2);
     expect(ringViews([ok("claude", [win()]), { provider: "antigravity", inFlight: false }], NOW)[0]!.logo).toBe("provider-logos/claude.png");
     expect(ringViews([ok("claude", [win()]), ok("codex", [win()])], NOW).map(ring => ring.logo)).toEqual(["provider-logos/claude.png", "provider-logos/codex.png"]);
   });
@@ -130,6 +137,6 @@ describe("rowView", () => {
 describe("usageBusy", () => {
   it("is busy while any shown provider reads", () => {
     expect(usageBusy([{ provider: "claude", inFlight: false }, { provider: "codex", inFlight: true }])).toBe(true);
-    expect(usageBusy([{ provider: "claude", inFlight: false }, { provider: "antigravity", inFlight: true }])).toBe(false);
+    expect(usageBusy([{ provider: "claude", inFlight: false }, { provider: "antigravity", inFlight: true }])).toBe(true);
   });
 });

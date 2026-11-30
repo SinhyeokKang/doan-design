@@ -13,6 +13,14 @@ let seq = 0;
 const ev = (turnId: string, payload: Record<string, unknown>): ConversationEvent => ({ v: 1, conversationId: "c1", seq: ++seq, turnId, at: "2026-11-01T00:00:00Z", ...payload } as ConversationEvent);
 const turn = (id: string, text = "Draw it", extra: Record<string, unknown> = {}) => [ev(id, { type: "user.message", text, anchors: [], ...extra }), ev(id, { type: "turn.started" })];
 
+test("activity keeps the source label recorded for an earlier mapping", () => {
+  const items = threadItems([...turn("t1"),
+    ev("t1", { type: "activity", kind: "edit", path: "/code/shop/styles.css", summary: "source/styles.css" }),
+    ev("t1", { type: "activity", kind: "edit", path: "/code/shop/lib/index.ts", summary: "source/elsewhere.ts" }),
+  ], ROOT, false);
+  expect(items[1]).toMatchObject({ kind: "activity", steps: [{ path: "source/styles.css" }, { path: "/code/shop/lib/index.ts" }] });
+});
+
 describe("threadItems", () => {
   test("joins deltas by message id and takes message.done's text; keys stay the same as events arrive", () => {
     seq = 0;
@@ -395,6 +403,20 @@ describe("questions", () => {
     expect(items.slice(1).map(item => item.kind === "question" && [item.status, item.answers])).toEqual([["answered", answers], ["skipped", null], ["pending", null]]);
     events.push(ev("t1", { type: "interrupted", reason: "user" }));
     expect(threadItems(events, ROOT, true)[3]).toMatchObject({ key: "Qq3", status: "expired", answers: null });
+  });
+
+  // Antigravity's question comes as its turn ends and is answered by the next message.
+  test("a question answered by the next message stays open past its turn's end, until it is settled or another turn starts", () => {
+    seq = 0;
+    const events = [...turn("t1"), ev("t1", { type: "question.request", requestId: "q1", questions: [bare], reply: true }), ev("t1", { type: "turn.done" })];
+    expect(threadItems(events, ROOT, false)[1]).toMatchObject({ kind: "question", status: "pending", reply: true });
+    expect(threadItems([...events, ev("t1", { type: "question.resolved", requestId: "q1", outcome: "answered", answers: { "0": { selected: ["Red"] } } })], ROOT, false)[1])
+      .toMatchObject({ status: "answered", answers: { "0": { selected: ["Red"] } } });
+    expect(threadItems([...events, ...turn("t2")], ROOT, true)[1]).toMatchObject({ status: "expired" });
+    // Only a turn that ended done keeps it, as main's fold does: a crash, a stop or a failure before turn.done expires it.
+    const asked = events.slice(0, -1);
+    expect(threadItems(asked, ROOT, false)[1]).toMatchObject({ status: "expired" });
+    for (const end of [{ type: "interrupted", reason: "user" }, { type: "turn.failed", code: "unknown" }] as const) expect(threadItems([...asked, ev("t1", end)], ROOT, true)[1]).toMatchObject({ status: "expired" });
   });
 
   test("a reload while main holds the turn keeps the card; a crash-folded turn expires it", () => {

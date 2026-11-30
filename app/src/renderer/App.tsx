@@ -407,6 +407,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Why the open canvas was closed (its ID now shared by another canvas), shown on its project's Overview until another
   // canvas opens or the Overview is left, so the person learns why the canvas page went away.
   const [overviewNotice, setOverviewNotice] = useState<{ root: string; text: string } | null>(null);
+  const [sourceLocating, setSourceLocating] = useState(false);
+  const sourceLocatingRef = useRef(false);
   // The saved ui state until the restore is applied, then "done"; null while it is read.
   const [restore, setRestore] = useState<{ state: UiState | null; started: number } | "done" | null>(null);
   const restoreCancelled = useRef(false);
@@ -774,7 +776,12 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // While a page selects, clones, or holds a picker, confirmation or write, every move away is ignored here, in one
   // place: marking the controls alone would leak through toasts and keyboard activation.
   const locked = () => (currentScreen.current === "addProjects" && pageRef.current.locked) || (currentScreen.current === "settings" && settingsRef.current.locked)
-    || (currentScreen.current === "projectSettings" && projectSettingsRef.current.locked);
+    || (currentScreen.current === "projectSettings" && projectSettingsRef.current.locked) || sourceLocatingRef.current;
+  const sourceLocateBusy = (busy: boolean) => {
+    sourceLocatingRef.current = busy;
+    setSourceLocating(busy);
+    if (busy) { navigationIntent.current++; controller.current?.cancelWorkspaceOpen(); }
+  };
   const home = () => {
     if (locked()) return;
     cancelRestore();
@@ -1876,10 +1883,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     });
   }), []);
   const onPage = screen === "addProjects", onSettings = screen === "settings", onProjectSettings = screen === "projectSettings";
-  const pageLocked = (onPage && page.locked) || (onSettings && settings.locked) || (onProjectSettings && projectSettings.locked);
+  const pageLocked = (onPage && page.locked) || (onSettings && settings.locked) || (onProjectSettings && projectSettings.locked) || sourceLocating;
   // What an aria-disabled Back or sidebar button says in its tooltip while the page holds every move.
   const lockReason = onPage && page.locked ? blockedReason("add_projects") : onSettings && settings.locked ? blockedReason("settings")
-    : onProjectSettings && projectSettings.locked ? blockedReason("project_settings") : null;
+    : onProjectSettings && projectSettings.locked ? blockedReason("project_settings") : sourceLocating ? "Finish locating the source folder first." : null;
   const command = (name: ViewCommand) => controller.current?.command(name);
   // What the workspace shows now, for a pick of the conversation already on screen.
   function shownConversation(): ShownConversation {
@@ -2986,8 +2993,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     {topBar(false)}
     {sidebar(false)}
     {strip}
-    <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, worktree: switchCanvasWorktree } : null}
+    <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, slots: shellSlots, worktree: switchCanvasWorktree } : null}
       viewport={viewport} board={board} overlay={overlay} dragLayer={dragLayer} state={state} view={canvasView.current} command={command} covered={overview !== null || overlaid} overlaid={overlaid}
+      sourceUnavailable={entry?.kind === "list" && state.open?.folder === entry.path && !!entry.source && entry.source.state !== "mapped"}
       zoomTo={scale => controller.current?.zoomTo(scale)} onToolbarEscape={event => controller.current?.toolbarEscape(event)} selectFrame={(index, id) => controller.current?.selectFrame(index, id)} conversation={{ open: rightPanel.open, show: showPanel, badge: panelBadge }}
       inspector={{ open: inspectorPanel.open, fits: canvasPanels.inspectorFits, show: () => foldInspector(true), focused: node => { inspectorShowFocused.current = node; } }}
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
@@ -3003,7 +3011,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         : { webp: false, prototype: false } }) : []}
       setOpen={open => { if (open) return; setBoardMenuAt(null); controller.current?.boardMenuClosed(); }} returnFocus={() => viewport.current} choose={chooseBoardItem} />
     {overview && <ProjectOverview key={overview.path} run={overviewRun.current!} support={support.current!} root={overview.path} project={projectLabel(overview.path)} entry={overview}
-      worktrees={card?.rows ?? [overview]} homeDirectory={homeDirectory} notice={overviewNotice?.root === overview.path ? overviewNotice.text : null}
+      worktrees={card?.rows ?? [overview]} slots={shellSlots} homeDirectory={homeDirectory} notice={overviewNotice?.root === overview.path ? overviewNotice.text : null}
       unavailable={null}
       list={run.listState(overview.path)} seen={run.seenPending()} composerLink={overviewComposerLink}
       prefs={homeMemory} defaults={preferences ? preferences.preferences.newConversation : undefined} now={clock} onRemember={rememberPick}
@@ -3013,7 +3021,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       onSendConversation={(provider, request) => run.send(overview.path, provider, request)}
       onAction={(name, root) => action(name, root)}
       onProjectSettings={root => openProjectSettings(root)}
-      onSettings={target => openSettings(target)} onNotice={text => toast.show(text)} onDeleteConversation={openDelete} />}
+      onSettings={target => openSettings(target)} onNotice={text => toast.show(text)} onDeleteConversation={openDelete} onSourceBusy={sourceLocateBusy} />}
     {overview && <ResizeHandle className="doan-overview-handle" label="Resize conversations" width={shownOverviewPanel} bounds={panelLimits} preview={previewPanel}
       onResize={width => { overviewTouched.current = true; setOverviewSaved(width); }} />}
     {overview ? <div className="right-stack" inert={overlaid}><CanvasConversations key={overview.path} list={canvasList} current={overviewShown?.kind === "conversation" ? overviewShown.conversationId : null}
@@ -3129,10 +3137,10 @@ export function CanvasLoading() {
 // The window draws one canvas pane, so the failure line's id is fixed.
 const CANVAS_FAILED_ID = "doan-canvas-failed";
 
-function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
+function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, sourceUnavailable, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
   navigation: CanvasHeaderNavigation | null; viewport: RefObject<HTMLDivElement | null>; board: RefObject<HTMLDivElement | null>; overlay: RefObject<HTMLDivElement | null>; dragLayer: RefObject<HTMLDivElement | null>;
   // covered: the Overview or a problem's overlay is over the pane. overlaid: the overlay, which names the problem itself.
-  state: CanvasState; view: CanvasViewStore; command: (name: ViewCommand) => void; covered: boolean; overlaid: boolean;
+  state: CanvasState; view: CanvasViewStore; command: (name: ViewCommand) => void; covered: boolean; overlaid: boolean; sourceUnavailable: boolean;
   zoomTo(scale: number): void; onToolbarEscape(event: KeyboardEvent): void; selectFrame(index: number, id: string): void; conversation: { open: boolean; show(): void; badge: CanvasSignal | null }; inspector: { open: boolean; fits: boolean; show(): void; focused(node: Element): void }; agent: AgentProps;
   // A sidebar canvas row is dragged: the board takes no drop, and the canvas never sees the drag.
   shield: boolean;
@@ -3155,6 +3163,7 @@ function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, vi
     <div className="board-shield" hidden={!shield} />
     {/* The agent notice comes first, the canvas notices stack under it. */}
     <CanvasAgent {...agent}>
+      {sourceUnavailable && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">Source files can’t load until the source is linked.</span></div>}
       {state.error && !overlaid && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">{state.error}</span></div>}
       {state.unlisted && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">This page is not a listed canvas. Choose a canvas from the Sidebar.</span></div>}
     </CanvasAgent>

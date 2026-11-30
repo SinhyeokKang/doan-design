@@ -55,6 +55,8 @@ func resolveAsset(resolver *repo.Resolver, root string, scope []string, base, hr
 		return resolved{}, err
 	}
 	switch state {
+	case repo.Unmapped:
+		return resolved{State: assetRefused, Reason: "source repository is not mapped"}, nil
 	case repo.Outside:
 		return resolved{State: assetRefused, Reason: ReasonOutside}, nil
 	case repo.Missing:
@@ -63,7 +65,7 @@ func resolveAsset(resolver *repo.Resolver, root string, scope []string, base, hr
 	if !repo.Served(real, scope) {
 		return resolved{State: assetRefused, Reason: ReasonNotServed}, nil
 	}
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(real)))
+	info, err := os.Stat(resolver.FilePath(real))
 	if err != nil {
 		if repo.IsMissingPath(err) {
 			return resolved{State: assetMissing}, nil

@@ -95,6 +95,41 @@ function onboardingSettled(service: OnboardingService, operationId: string): Pro
 }
 
 describe("the page's session", () => {
+  test("local URL inspection binds the URL repository and refuses another selected identity", async () => {
+    const path = "/work/studio", doanFolder = "/work/design", remote = "acme/studio";
+    const plan = { path, doanFolder, remote, newFolder: true, existingProject: false, changes: [".git/" as const] };
+    const previewSeparate = vi.fn(async () => ({ plan, repositories: [{ remote, names: ["upstream"] }, { remote: "other/fork", names: ["origin"] }] }));
+    const selectSeparate = vi.fn(async () => ({ ok: true as const, root: doanFolder }));
+    const p = page({ ...fakeProjects().projects, previewSeparate, selectSeparate });
+    const inspect = { url: URL, path, doanFolder };
+    expect(operation(await p.ask("inspect", { ...inspect, sourceRemote: "other/fork" })).error?.code).toBe("remote_mismatch");
+    const inspected = inspectionId(await p.ask("inspect", inspect));
+    expect(previewSeparate).toHaveBeenCalledWith(path, doanFolder, remote, undefined);
+    expect(operation(await p.ask("select", { path, doanFolder, initialize: true, inspectionId: inspected })).state).toBe("succeeded");
+    expect(selectSeparate).toHaveBeenCalledWith(plan, remote);
+  });
+
+  test("separate clone consent binds the Doan destination and the changes shown at inspection", async () => {
+    const { projects } = fakeProjects();
+    const destination = "/work/studio", doanFolder = "/work/design";
+    const changes: OnboardingChange[] = [".git/info/doan-source"];
+    const plan = { path: destination, doanFolder, remote: "acme/studio", changes, newFolder: false, existingProject: true };
+    const previewSeparate = vi.fn(async () => ({ repositories: [{ remote: "acme/studio", names: [] }], plan }));
+    const clone = vi.fn(async () => ({ ok: true as const, root: doanFolder }));
+    const p = page({ ...projects, previewSeparate, clone });
+    const inspection = operation(await p.ask("inspect", { url: URL, destination, doanFolder })).inspection!;
+    expect(inspection.clone).toEqual({ destination, doanFolder, changes });
+    expect(previewSeparate).toHaveBeenCalledWith(destination, doanFolder, undefined, "acme/studio");
+    const consent = { inspectionId: inspection.inspectionId, destination };
+    expect(refusal(await p.ask("clone", consent))).toBe("inspection_stale");
+    expect(refusal(await p.ask("clone", { ...consent, doanFolder: "/work/other" }))).toBe("inspection_stale");
+    previewSeparate.mockResolvedValueOnce({ repositories: [], plan: { ...plan, newFolder: true } });
+    expect(refusal(await p.ask("clone", { ...consent, doanFolder }))).toBe("inspection_stale");
+    expect(clone).not.toHaveBeenCalled();
+    expect(operation(await p.ask("clone", { ...consent, doanFolder })).project).toEqual({ root: doanFolder });
+    expect(clone).toHaveBeenCalledWith(URL, destination, expect.any(AbortSignal), expect.any(Function), null, plan);
+  });
+
   test("channels are its own, never the onboarding session's", () => {
     expect(Object.values(ADD_PAGE_CHANNELS).every(channel => channel.startsWith("add-projects:"))).toBe(true);
     expect(Object.keys(ADD_PAGE_CHANNELS).sort()).toEqual(["cancel", "changed", "clone", "inspect", "open", "read", "select"]);

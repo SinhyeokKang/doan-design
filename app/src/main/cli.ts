@@ -5,6 +5,10 @@ import { stat } from "node:fs/promises";
 import { CLI_TIMEOUT_MS, folderState, type CliRun, type FolderState } from "./folderState";
 import { launchEnv } from "./launchEnv";
 
+// The CLI uses this app instance's actual userData for source validation, including isolated launches.
+let appRuntimePath: string | undefined;
+export function setCliRuntimePath(path: string): void { appRuntimePath = path; }
+
 export type LsTarget = { repo: string } | { cwd: string };
 
 // `code` is the errno code of the failed check: only ENOENT and ENOTDIR say the folder is gone (autoFolders.ts).
@@ -31,8 +35,14 @@ export function cliEnv(loginPath: string | null, inherited: NodeJS.ProcessEnv): 
 }
 
 // gitInit: the screen showed the repository this setup creates (initArgs). env: CliEnv, for a run that may create it.
-export function runInit(cli: string, folder: string, tokenCss: string | null, storage: "local" | null = null, options: { gitInit?: boolean; env?: CliEnv; timeoutMs?: number } = {}): Promise<CliRun> {
-  return runCli(cli, initArgs(folder, tokenCss, storage, options.gitInit), undefined, options.timeoutMs ?? CLI_TIMEOUT_MS, options.env);
+export function runInit(cli: string, folder: string, tokenCss: string | null, storage: "local" | null = null, options: { source?: { path: string; remote: string; existing: boolean }; gitInit?: boolean; env?: CliEnv; timeoutMs?: number } = {}): Promise<CliRun> {
+  const args = initArgs(folder, tokenCss, storage, options.gitInit);
+  if (options.source) {
+    args.push("--source-folder", options.source.path, "--source-remote", options.source.remote);
+    if (!options.source.existing) args.push("--storage", "repo");
+    if (options.gitInit && !args.includes("--git-init")) args.push("--git-init");
+  }
+  return runCli(cli, args, undefined, options.timeoutMs ?? CLI_TIMEOUT_MS, options.env);
 }
 
 // `args` holds only absolute paths, so the CLI's root-relative rule never
@@ -81,7 +91,7 @@ function executable(path: string): boolean {
 function runCli(cli: string, args: string[], cwd: string | undefined, timeoutMs: number, git: CliEnv = {}): Promise<CliRun> {
   return new Promise((resolve) => {
     const own = process.env.PATH ?? "";
-    const env = { ...launchEnv(process.env), ...(own ? { PATH: own } : {}), ...git };
+    const env = { ...launchEnv(process.env), ...(appRuntimePath ? { DOAN_RUNTIME: appRuntimePath } : {}), ...(own ? { PATH: own } : {}), ...git };
     const command = git.PATH !== undefined && !cli.includes("/") ? findOnPath(own, cli, executable) ?? cli : cli;
     const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     const stdout: Buffer[] = [];

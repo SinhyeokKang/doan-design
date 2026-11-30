@@ -1,4 +1,5 @@
-import { absorbFirst, judge, markShown, migrateRoot, uniqueIds, type CanvasRecord, type LocalSeen, type RootRecord, type SeenRow, type Verdict } from "./canvasSeen";
+import { absorbFirst, convertRaw, judge, markShown, migrateRoot, uniqueIds, type CanvasRecord, type LocalSeen, type RootRecord, type SeenRow, type Verdict } from "./canvasSeen";
+import type { HtmlFingerprint } from "./seenFingerprint";
 import { GRACE_MS, settlePending, type GitSignalEntry, type Pending } from "./gitSignal";
 import { validCanvasId, type SeenSnapshot } from "./seenRecords";
 import type { CanvasRow, FolderEntry, ReadStateProblem } from "./view";
@@ -8,7 +9,7 @@ import type { CanvasRow, FolderEntry, ReadStateProblem } from "./view";
 
 export interface ReadStateDeps {
   local: LocalSeen;
-  fingerprint(root: string, path: string): Promise<string | null>;
+  fingerprint(root: string, path: string): Promise<HtmlFingerprint | null>;
   // The root's former shared records, read once for its migration (seenRecords.ts readSeen).
   read(root: string, ids: Iterable<string>): Promise<SeenSnapshot>;
   // The root's git signal now (gitSignal.ts readGitSignal).
@@ -158,9 +159,10 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     const entry = listEntry(root);
     const run = runs.get(root);
     if (!entry || !run) return;
-    const rows: SeenRow[] = await Promise.all(entry.canvases.map(async row => ({
-      path: row.path, id: row.id, mtimeMs: row.mtimeMs, fingerprint: row.error ? null : await deps.fingerprint(root, row.path),
-    })));
+    const rows: SeenRow[] = await Promise.all(entry.canvases.map(async row => {
+      const read = row.error ? null : await deps.fingerprint(root, row.path);
+      return { path: row.path, id: row.id, mtimeMs: row.mtimeMs, fingerprint: read?.fingerprint ?? null, raw: read?.raw ?? null };
+    }));
     if (runs.get(root) !== run) return;
     const stored = deps.local.root(root);
     let record: RootRecord = stored ?? { canvases: {} };
@@ -174,6 +176,7 @@ export function createReadState(deps: ReadStateDeps): ReadState {
         record = migrateRoot(v2, snapshot, rows, row => lastOf(run, row) ?? (row.id === undefined ? undefined : v2.known[row.id]));
       } else record = { migrated: true, canvases: record.canvases };
     }
+    record = convertRaw(record, rows);
     const at = now();
     observeGit(run, root, at);
     const ids = uniqueIds(rows);

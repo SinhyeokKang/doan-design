@@ -232,12 +232,12 @@ describe("what wins the slot of a project in a problem state", () => {
   const entry: FolderEntry = { path: "/a", kind: "notFound" };
   const slotsOf = (key: string, slot: Slot) => new Map([[key, slot]]);
   const drawn = (slot: Slot, key = "/a\n.doan/canvases/x.html") => projectRow(groups([], undefined, { entry, slots: slotsOf(key, slot) }));
-  test("a permission request wins, whichever worktree holds it, and the row keeps its problem description", () => {
+  test("a permission request in the selected worktree wins, and the row keeps its problem description", () => {
     for (const key of ["/a\n.doan/canvases/x.html", "/b\n.doan/canvases/x.html"]) {
       const row = projectRow(renderToStaticMarkup(<TooltipProvider><ShellSidebar cards={[{ key: "common", name: "demo", rows: [entry, { ...entry, path: "/b", kind: "list", servedRev: 0, canvases: [] } as FolderEntry] }]} projects={{ common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: true } }} loaded={null} canvas={undefined} homeDirectory={null} slots={slotsOf(key, { kind: "permission", label: "Codex needs your answer" })}
         search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} /></TooltipProvider>));
-      expect(row).toContain('<span class="row-slot permission" role="img" aria-label="Codex needs your answer">');
-      expect(row).not.toContain("row-slot problem");
+      expect(row.includes("row-slot permission")).toBe(key.startsWith("/a\n"));
+      expect(row.includes("row-slot problem")).toBe(key.startsWith("/b\n"));
       expect(row).toContain("demo is missing</span>");
     }
   });
@@ -300,10 +300,10 @@ test("with both groups closed each head shows its own canvases' slot and the pro
   expect(projectRow(html)).toContain('<span class="row-slot scheduled" role="img" aria-label="Queued — sending">');
 });
 
-test("the project row keeps other worktrees' canvases and canvases not in the list while a group is closed", () => {
+test("the project row keeps only its selected worktree’s unlisted canvases while a group is closed", () => {
   const other: FolderEntry = { path: "/b", kind: "list", servedRev: 0, canvases: [{ path: ".doan/ds/button.html", url: "b" }] };
   const elsewhere = groups(["ds/button"], { ds: false }, { others: [other], slots: new Map([["/b\n.doan/ds/button.html", { kind: "permission", label: "Codex needs your answer" }]]) });
-  expect(projectRow(elsewhere)).toContain('aria-label="Codex needs your answer"');
+  expect(projectRow(elsewhere)).not.toContain('aria-label="Codex needs your answer"');
   for (const head of heads(elsewhere)) expect(head).not.toContain("row-slot");
   const unlisted = groups(["ds/button"], { ds: false }, { slots: new Map([["/a\n.doan/ds/gone.html", { kind: "working", label: "Codex is working" }]]) });
   expect(projectRow(unlisted)).toContain('aria-label="Codex is working"');

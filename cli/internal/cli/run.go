@@ -51,6 +51,9 @@ type Outcome struct {
 	Checked *int
 }
 type Flags struct {
+	SourceFolder          string
+	SourceRemote          string
+	ClearSource           bool
 	Storage               string
 	JSON                  bool
 	Repo, TokenCSS        string
@@ -64,6 +67,7 @@ type Flags struct {
 	Message string
 
 	Session, Operation, Provider, Request, Path, URL, Destination, Inspection string
+	DoanFolder                                                                string
 	SpendCopilotRequest, Initialize                                           bool
 	Output                                                                    string
 	Force                                                                     bool
@@ -81,8 +85,8 @@ type Flags struct {
 var Version = "dev"
 
 const usage = `Usage: doan <command> [--repo <path>] [--json]
-  init [--token-css <path>] [--storage local|repo] [--git-init]
-  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]...
+  init [--token-css <path>] [--storage local|repo] [--git-init] [--source-folder <path> [--source-remote <owner/repo>]]
+  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]... [--source-folder <path> [--source-remote <owner/repo>] | --clear-source]
   ls
   check [<path>...]
   active
@@ -106,15 +110,17 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   onboarding sign-in --session <id> --provider <id> --request <id>
   onboarding cancel --session <id> --operation <id> --request <id>
       (cancels only a sign_in or project_clone operation; any other kind returns the target unchanged)
-  onboarding project inspect --session <id> (--path <absolute> [--url <github-url>] | --url <github-url> [--destination <absolute>]) --request <id> [--storage local|repo]
+  onboarding project inspect --session <id> (--path <absolute> [--url <github-url>] | --url <github-url> [--destination <absolute> [--doan-folder <absolute>]]) --request <id> [--storage local|repo]
   onboarding project select --session <id> --inspection <id> --path <absolute> [--initialize] --request <id> [--storage local|repo]
-  onboarding project clone --session <id> --inspection <id> --destination <absolute> --request <id> [--storage local|repo]
+  onboarding project clone --session <id> --inspection <id> --destination <absolute> [--doan-folder <absolute>] --request <id> [--storage local|repo]
+      (--doan-folder uses repo storage, the default. Use the inspected destination and Doan folder after the user agrees to the plan and changes.)
   onboarding complete --session <id> --request <id>
   skill
   design-skill [<id>]
   help
 Storage: repo = Include in Git; local = Keep out of Git (this Mac only).
---git-init: with --storage local, create a Git repository in a folder outside one; only after the user agrees.
+--source-remote: choose a GitHub repository when the source folder has more than one on first connection.
+--git-init: with --storage local or init --source-folder, create a Git repository in a folder outside one; only after the user agrees.
 `
 
 // appConversation reports a shell inside a Doan app conversation, whose agent cannot use onboarding or remove projects
@@ -175,6 +181,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&f.Repo, "repo", "", "")
 	fs.StringVar(&f.Storage, "storage", "", "")
 	fs.StringVar(&f.TokenCSS, "token-css", "", "")
+	fs.StringVar(&f.SourceFolder, "source-folder", "", "")
+	fs.StringVar(&f.SourceRemote, "source-remote", "", "")
+	fs.BoolVar(&f.ClearSource, "clear-source", false, "")
 	fs.BoolVar(&f.ClearTokenCSS, "clear-token-css", false, "")
 	fs.Func("add-serve", "", func(s string) error { f.AddServe = append(f.AddServe, s); return nil })
 	fs.Func("remove-serve", "", func(s string) error { f.RemoveServe = append(f.RemoveServe, s); return nil })
@@ -182,7 +191,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Func("element", "", func(s string) error { f.Elements = append(f.Elements, s); return nil })
 	fs.StringVar(&f.Note, "note", "", "")
 	fs.StringVar(&f.Message, "message", "", "")
-	for name, target := range map[string]*string{"session": &f.Session, "operation": &f.Operation, "provider": &f.Provider, "request": &f.Request, "path": &f.Path, "url": &f.URL, "destination": &f.Destination, "inspection": &f.Inspection} {
+	for name, target := range map[string]*string{"session": &f.Session, "operation": &f.Operation, "provider": &f.Provider, "request": &f.Request, "path": &f.Path, "url": &f.URL, "destination": &f.Destination, "inspection": &f.Inspection, "doan-folder": &f.DoanFolder} {
 		fs.StringVar(target, name, "", "")
 	}
 	fs.BoolVar(&f.SpendCopilotRequest, "spend-copilot-request", false, "")
@@ -213,6 +222,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		allowed := map[string]bool{"json": true, "repo": true}
 		switch cmd {
 		case "config":
+			allowed["source-folder"] = true
+			allowed["source-remote"] = true
+			allowed["clear-source"] = true
 			allowed["storage"] = true
 			allowed["git-init"] = true
 			allowed["token-css"] = true
@@ -220,6 +232,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			allowed["add-serve"] = true
 			allowed["remove-serve"] = true
 		case "init":
+			allowed["source-folder"] = true
+			allowed["source-remote"] = true
 			allowed["storage"] = true
 			allowed["git-init"] = true
 			allowed["token-css"] = true

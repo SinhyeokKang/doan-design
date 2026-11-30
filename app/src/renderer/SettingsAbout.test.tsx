@@ -96,7 +96,7 @@ test("rows say Checking while About is read on entry, then show versions and sup
   expect(words(row("claude").props.children)).toContain("2.1.330");
   expect(all(row("claude").props.children as ReactNode).find(element => String(element.props.className).startsWith("ob-chip"))!.props.className).toBe("ob-chip ok");
   expect(all(row("codex").props.children as ReactNode).find(element => String(element.props.className).startsWith("ob-chip"))!.props.className).toBe("ob-chip warn");
-  expect(words(row("antigravity").props.children)).toContain("Downloaded by Doan");
+  expect(words(row("antigravity").props.children)).toContain("Not installed");
   for (const copy of ["Doan", "Agent tools", "The command-line tools Doan runs for your agent connections."]) expect(text()).toContain(copy);
 });
 

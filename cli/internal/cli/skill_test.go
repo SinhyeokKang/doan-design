@@ -193,6 +193,21 @@ func TestSkillConfigRequiresHumanRequest(t *testing.T) {
 	}
 }
 
+func TestSkillConfigDistinguishesLinkedSourcePaths(t *testing.T) {
+	for _, line := range strings.Split(skillBody, "\n") {
+		if !strings.HasPrefix(line, "- `doan config --json`") {
+			continue
+		}
+		for _, required := range []string{"paths in the Doan repo", "virtual `.doan/source/<path>`", "`--add-serve .doan/source/styles`"} {
+			if !strings.Contains(line, required) {
+				t.Errorf("config path guidance misses %q", required)
+			}
+		}
+		return
+	}
+	t.Fatal("guide has no config command entry")
+}
+
 func TestSkillReportsUnservedCSSInFinalAnswer(t *testing.T) {
 	for _, required := range []string{
 		"CSS the user names or the canvas needs is outside that scope",

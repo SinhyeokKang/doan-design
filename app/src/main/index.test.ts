@@ -183,7 +183,7 @@ vi.mock("./onboarding/machine", () => ({ runProcess: vi.fn(async () => ({ code: 
 vi.mock("./agentSetup/runner", () => ({ runAgentSetup: mocks.runAgentSetup, osascriptAdmin: mocks.osascriptAdmin, setupEligibility: mocks.setupEligibility }));
 vi.mock("electron-updater", () => ({ MacUpdater: mocks.Updater }));
 vi.mock("./update/service", async (importOriginal) => ({ ...await importOriginal<typeof import("./update/service")>(), hasFeedConfig: mocks.hasFeedConfig }));
-vi.mock("./cli", async (importOriginal) => ({ cliEnv: (await importOriginal<typeof import("./cli")>()).cliEnv, cliCommand: mocks.cliCommand, runConfig: mocks.runConfig, readFolder: mocks.readFolder, runDesignSkill: mocks.runDesignSkill, runExport: mocks.runExport }));
+vi.mock("./cli", async (importOriginal) => ({ setCliRuntimePath: vi.fn(), runInit: vi.fn(), cliEnv: (await importOriginal<typeof import("./cli")>()).cliEnv, cliCommand: mocks.cliCommand, runConfig: mocks.runConfig, readFolder: mocks.readFolder, runDesignSkill: mocks.runDesignSkill, runExport: mocks.runExport }));
 vi.mock("./shell", () => ({ startShell: mocks.startShell }));
 vi.mock("./runtime", async (importOriginal) => ({ ...await importOriginal<typeof import("./runtime")>(), startRuntime: mocks.startRuntime }));
 vi.mock("./addProjects", async (importOriginal) => ({ ...await importOriginal<typeof import("./addProjects")>(), createAddFlow: mocks.createAddFlow }));
@@ -2280,14 +2280,16 @@ describe("main-window setup and settings", () => {
 
   test("Install and Update: the window names only the provider, and main opens what it chose from its own facts", async () => {
     expect(installOpener.deps.at(-1)?.dir).toBe("/tmp/doan-index-test/terminal");
-    installOpener.open.mockResolvedValueOnce("terminal");
+    installOpener.open.mockResolvedValueOnce("terminal").mockResolvedValueOnce("terminal");
     expect(await invoke("setup:open-install", window().webContents, null, { target: "codex" })).toBe("terminal");
     expect(installOpener.open).toHaveBeenCalledOnce();
     expect(installOpener.open.mock.calls[0]![0]).toBe("codex");
-    for (const bad of [{ target: "antigravity" }, { target: "evil" }, { target: "toString" }, { target: "codex", action: "update" }, { target: "codex", command: "rm -rf ~" }, {}, "codex", null]) {
+    expect(await invoke("setup:open-install", window().webContents, null, { target: "antigravity" })).toBe("terminal");
+    expect(installOpener.open.mock.calls[1]![0]).toBe("antigravity");
+    for (const bad of [{ target: "evil" }, { target: "toString" }, { target: "codex", action: "update" }, { target: "codex", command: "rm -rf ~" }, {}, "codex", null]) {
       expect(await invoke("setup:open-install", window().webContents, null, bad), JSON.stringify(bad)).toBe("failed");
     }
-    expect(installOpener.open).toHaveBeenCalledOnce();
+    expect(installOpener.open).toHaveBeenCalledTimes(2);
     expect(mocks.electronShell.openExternal).not.toHaveBeenCalled();
   });
 

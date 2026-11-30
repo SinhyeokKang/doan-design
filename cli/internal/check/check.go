@@ -11,9 +11,10 @@ import (
 type State string
 
 const (
-	In      State = "in"
-	Missing State = "missing"
-	Outside State = "outside"
+	In       State = "in"
+	Missing  State = "missing"
+	Outside  State = "outside"
+	Unmapped State = "unmapped"
 )
 
 type CSSRef struct {
@@ -32,10 +33,12 @@ type Input struct {
 	Reach      map[string][]CSSRef
 	CSS        map[string]canvas.Scan
 	// CustomCSS holds, by real path, what each reached stylesheet does with custom properties.
-	CustomCSS  map[string]canvas.CustomText
-	TokenCSS   TokenCSS
-	Served     func(string) bool
-	Implements map[string]State
+	CustomCSS         map[string]canvas.CustomText
+	TokenCSS          TokenCSS
+	Served            func(string) bool
+	Implements        map[string]State
+	SourceUnavailable bool
+	UnmappedSources   map[string]bool
 
 	// MiscasedCanvases are files under a canvas directory whose .html is in another case; they are not canvases.
 	MiscasedCanvases []string
@@ -98,6 +101,9 @@ func Run(in Input) []Finding {
 		}
 	}
 	inScope := func(path string) bool { return in.Scope == nil || in.Scope[path] }
+	if in.SourceUnavailable {
+		add(Finding{Severity: "warning", Code: "source_not_mapped", Path: ".doan/source/", Message: "Source files cannot be checked until the source repository is linked on this Mac."})
+	}
 	if in.Scope == nil && len(in.Canvases)+len(in.Unparsable) == 0 {
 		add(Finding{Severity: "warning", Code: "no_canvases", Path: ".doan/canvases/", Message: "No canvases found under .doan/canvases/ or .doan/ds/. Write a canvas, then run doan check again."})
 	}
@@ -127,7 +133,7 @@ func Run(in Input) []Finding {
 			}
 		}
 	}
-	if in.TokenCSS.Configured && in.TokenCSS.State != In {
+	if in.TokenCSS.Configured && in.TokenCSS.State != In && in.TokenCSS.State != Unmapped {
 		add(Finding{Code: "token_css_not_found", Path: ".doan/config.json", Target: in.TokenCSS.Path})
 	}
 	withheld := append([]string(nil), in.WithheldServe...)
@@ -273,7 +279,7 @@ func Run(in Input) []Finding {
 			if state == Outside {
 				f.Code = "path_outside_repo"
 				add(f)
-			} else if target == "" || state != In {
+			} else if target == "" || (state != In && state != Unmapped) {
 				f.Code = "implements_not_found"
 				add(f)
 			}
@@ -325,7 +331,7 @@ func Run(in Input) []Finding {
 			tokenFile := shared && in.TokenCSS.Configured && in.TokenCSS.State == In && path == in.TokenCSS.RealPath
 			if !tokenFile {
 				for _, ref := range s.Refs {
-					if !defs[ref.Name] && ref.Name != viewportHeightVar {
+					if !defs[ref.Name] && ref.Name != viewportHeightVar && !in.UnmappedSources[c.Path] {
 						output("undefined_token", ref.Name)
 					}
 				}
@@ -379,6 +385,8 @@ func Run(in Input) []Finding {
 				f.Canvas = ""
 			}
 			switch ref.State {
+			case Unmapped:
+				continue
 			case Outside:
 				f.Code = "path_outside_repo"
 				add(f)

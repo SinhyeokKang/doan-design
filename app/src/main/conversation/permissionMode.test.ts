@@ -1,10 +1,11 @@
 import { expect, it } from "vitest";
-import { acpModeFor, claudeModeAfterPlan, claudePermission, codexDefaults, codexPermission, codexWorkspace, permissionModeId, permissionOptions, PERMISSION_MODES, readPermissionMode, type AcpModes } from "./permissionMode";
+import { acpLaunchArgs, acpModeFor, claudeModeAfterPlan, claudePermission, codexDefaults, codexPermission, codexWorkspace, permissionModeId, permissionOptions, PERMISSION_MODES, readPermissionMode, type AcpModes } from "./permissionMode";
 
 const COPILOT = "https://agentclientprotocol.com/protocol/session-modes#";
 // session/new modes as the providers report them.
 const CURSOR: AcpModes = { available: ["agent", "plan", "ask"], allowAll: false };
-const ANTIGRAVITY: AcpModes = { available: ["default", "auto_edit", "yolo"], allowAll: false };
+// agy acp 1.5.20: no bypass mode; Full access is a launch argument.
+const ANTIGRAVITY: AcpModes = { available: ["default", "accept-edits", "auto", "plan"], allowAll: false };
 const COPILOT_MODES: AcpModes = { available: [`${COPILOT}agent`, `${COPILOT}plan`, `${COPILOT}autopilot`], allowAll: true };
 
 it("names the four common modes and reads any other stored value as Default", () => {
@@ -90,9 +91,10 @@ it("sets the ACP options of the mapping table, Default included, and nothing the
   expect(acpModeFor("cursor", "acceptEdits", CURSOR)).toEqual([]);
   expect(acpModeFor("cursor", "bypass", CURSOR)).toEqual([]);
   expect(acpModeFor("antigravity", "default", ANTIGRAVITY)).toEqual([{ configId: "mode", value: "default" }]);
-  expect(acpModeFor("antigravity", "acceptEdits", ANTIGRAVITY)).toEqual([{ configId: "mode", value: "auto_edit" }]);
+  expect(acpModeFor("antigravity", "acceptEdits", ANTIGRAVITY)).toEqual([{ configId: "mode", value: "accept-edits" }]);
   expect(acpModeFor("antigravity", "plan", ANTIGRAVITY)).toEqual([]);
-  expect(acpModeFor("antigravity", "bypass", ANTIGRAVITY)).toEqual([{ configId: "mode", value: "yolo" }]);
+  // Full access is agy's launch argument (acpLaunchArgs); the session itself runs in Default.
+  expect(acpModeFor("antigravity", "bypass", ANTIGRAVITY)).toEqual([{ configId: "mode", value: "default" }]);
   expect(acpModeFor("copilot", "default", COPILOT_MODES)).toEqual([{ configId: "mode", value: `${COPILOT}agent` }, { configId: "allow_all", value: "off" }]);
   expect(acpModeFor("copilot", "plan", COPILOT_MODES)).toEqual([{ configId: "mode", value: `${COPILOT}plan` }, { configId: "allow_all", value: "off" }]);
   expect(acpModeFor("copilot", "bypass", COPILOT_MODES)).toEqual([{ configId: "mode", value: `${COPILOT}agent` }, { configId: "allow_all", value: "on" }]);
@@ -103,4 +105,11 @@ it("sets the ACP options of the mapping table, Default included, and nothing the
   expect(acpModeFor("cursor", "plan", { available: ["agent"], allowAll: false })).toEqual([]);
   expect(acpModeFor("cursor", "default", undefined)).toEqual([]);
   expect(acpModeFor("claude", "plan", CURSOR)).toEqual([]);
+});
+
+// Doan starts agy once per turn, so only a Full access turn's server skips its permission requests.
+it("adds agy's skip-permissions argument for an Antigravity Full access turn only", () => {
+  expect(acpLaunchArgs("antigravity", "bypass")).toEqual(["--dangerously-skip-permissions"]);
+  for (const mode of ["default", "acceptEdits", "plan", undefined] as const) expect(acpLaunchArgs("antigravity", mode)).toEqual([]);
+  for (const provider of ["cursor", "copilot"] as const) expect(acpLaunchArgs(provider, "bypass")).toEqual([]);
 });

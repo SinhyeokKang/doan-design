@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { AGY_OPEN, AUTH_LINK_FILE } from "./antigravity";
 import { MAX_SLUG } from "../mcpConnectors/names";
 import { fenceArgs, resolveFencePaths, SANDBOX_EXEC } from "./fence";
 import type { Provider } from "./types";
@@ -18,8 +19,8 @@ function world(provider: Provider) {
   for (const dir of [profile, join(userData, "attachments"), join(userData, "conversations")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(userData, "conversation-runtime.json"), "{}");
   // The agent's own folder exists before any fenced process: Doan writes the doan skill stub into it first, and
-  // Antigravity's token into .gemini/antigravity-acp/ (the vault's working copy).
-  const folders = { claude: [], codex: [], copilot: [".copilot"], cursor: [".cursor"], antigravity: [".gemini/config", ".gemini/antigravity-acp"] }[provider];
+  // Antigravity's token into .gemini/antigravity-cli/ (the vault's working copy).
+  const folders = { claude: [], codex: [], copilot: [".copilot"], cursor: [".cursor"], antigravity: [".gemini/config", ".gemini/antigravity-cli"] }[provider];
   for (const folder of folders) mkdirSync(join(profile, folder), { recursive: true });
   return { userData, profile };
 }
@@ -126,15 +127,49 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(run(mkdir("p-1234567"))).not.toBe(0);
     expect(run(`require("node:fs").renameSync(process.env.PROFILE + "/stage", process.env.PROFILE + "/.cursor/projects/w-repo")`)).not.toBe(0);
   });
-  // Antigravity's conversations, brain and token per turn, its own folder of transcripts and helpers, and
-  // per-conversation databases in config/.
-  it("lets Antigravity write its conversations, brain and token and none of its config, memory or settings", () => {
+  it("lets an auth process run only the open shim on its prefixed PATH", () => {
+    const { userData, profile } = world("antigravity");
+    const shim = join(userData, "agent-auth", AGY_OPEN.name), bin = join(userData, "agent-auth/agy-bin");
+    mkdirSync(bin); writeFileSync(shim, AGY_OPEN.script, { mode: 0o700 });
+    // The record goes where hookLinks puts it, a temporary folder outside userData, as a conversation's does.
+    const links = join(mkdtempSync(join(tmpdir(), "doan-seatbelt-links-")), "links"); roots.push(dirname(links));
+    const link = "https://accounts.google.com/o/oauth2/auth?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A4321%2Fauth%2Fcallback&state=s";
+    const run = (arg: string) => spawnSync(SANDBOX_EXEC, [...fenceArgs("antigravity", { userData, profile, attachments: [] }), "/bin/sh", "-c", 'open "$1"', "sh", arg], {
+      env: { PATH: `${bin}:/usr/bin:/bin`, [AUTH_LINK_FILE]: links }, encoding: "utf8",
+    });
+    const recorded = run(link);
+    expect(recorded.status, recorded.stderr).toBe(0);
+    expect(readFileSync(links, "utf8")).toBe(`${link}\n`);
+    // Another argument reaches the system open inside the fence; a missing file opens nothing.
+    const passed = run("/nonexistent/doan-agy-open-check");
+    expect(passed.stderr).toContain("does not exist");
+  });
+  it("denies removing or replacing the agy state directory itself", () => {
+    const { userData, profile } = world("antigravity");
+    const target = join(profile, ".gemini/antigravity-cli");
+    // Query the active Seatbelt policy without modifying the directory.
+    const query = [
+      "import ctypes, os, sys",
+      "check = ctypes.CDLL('/usr/lib/libsandbox.dylib').sandbox_check",
+      "check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]",
+      "for op in [b'file-write-unlink', b'file-write-create']:",
+      " print(check(os.getpid(), op, 1, os.fsencode(sys.argv[1])))",
+    ].join("\n");
+    const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("antigravity", { userData, profile, attachments: [] }), "/usr/bin/python3", "-I", "-c", query, target], { encoding: "utf8" });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout.trim().split("\n")).toEqual(["1", "1"]);
+  });
+  // What agy acp wrote under antigravity-cli/ in real runs, with the temporary and journal siblings of its files. The
+  // top-level skills/ is read as the agent's own skills, and settings.json as its settings.
+  it("opens only agy's observed state and keeps its skills, settings, configuration and other agents' directories closed", () => {
+    const a = ".gemini/antigravity-cli";
     expectWrites("antigravity", [
-      ".gemini/antigravity-acp/conversations/a.pb", ".gemini/antigravity-acp/brain/a/b.md", ".gemini/antigravity-acp/acp_token.json", ".gemini/antigravity/bin/webm_encoder",
-      ".gemini/config/f58ecf9c-7be2-400c-897f-2b84dc9464e3.db-wal", ".gemini/config/f58ecf9c-7be2-400c-897f-2b84dc9464e3.meta", ".npm/_cacache/a",
-    ], [...HOME_STORES,
-      ".gemini/GEMINI.md", ".gemini/settings.json", ".gemini/config/memory.txtpb", ".gemini/config/mcp_config.json", ".gemini/config/hooks.json", ".gemini/config/skills/a/SKILL.md",
-      ".gemini/config/workflows/a.md", ".gemini/antigravity-acp/settings.json", ".gemini/antigravity-acp/trusted_workspaces.json", ".gemini/antigravity-cli/skills/a/SKILL.md", ".gemini/x",
-    ]);
+      `${a}/annotations/a.pbtxt`, `${a}/bin/agentapi`, `${a}/brain/a/b.md`, `${a}/builtin/skills/a/SKILL.md`, `${a}/cache/acp-auth-state.json`,
+      `${a}/conversations/a.pb`, `${a}/crashes/crash_1_a`, `${a}/implicit/a.pb`, `${a}/log/cli-20261130_122322.log`,
+      `${a}/antigravity-oauth-token`, `${a}/antigravity-oauth-token.123.tmp`, `${a}/conversation_summaries.db`, `${a}/conversation_summaries.db-wal`,
+      `${a}/installation_id`, `${a}/jetbox_summaries_proto.pb`, `${a}/jetski_state.pbtxt`, ".npm/_cacache/a",
+    ], [...HOME_STORES, `${a}/skills/x/SKILL.md`, `${a}/settings.json`, `${a}/hooks.json`, `${a}/x`, `${a}/updater/a`,
+      ".gemini/config/projects/a", ".gemini/config/mcp_config.json", ".gemini/config/skills/a/SKILL.md",
+      ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x"]);
   });
 });

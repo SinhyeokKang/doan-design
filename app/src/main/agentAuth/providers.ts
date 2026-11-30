@@ -2,7 +2,6 @@ import { join } from "node:path";
 import { codexRuleText, mergeClaudeAllow } from "../agentSetup/plan";
 import { readRegularFileSync } from "../regularFile";
 import stub from "../onboarding/SKILL.md?raw";
-import { ANTIGRAVITY_COMMAND, ANTIGRAVITY_SERVER } from "./antigravity";
 import { validLabel } from "./metadata";
 import type { SettingMerge } from "./storage";
 import type { AccountIdentity, CheckResult, Provider } from "./types";
@@ -14,8 +13,7 @@ export interface ProviderAuth {
   args: string[]; env: Record<string, string>;
   login: string[]; status: string[];
   // Sign-in, status and sign-out are calls on the provider's ACP server (Antigravity) instead of CLI subcommands.
-  // Its processes get $BROWSER pointed at doan's hook (antigravity.ts), set at launch because the path is the auth root's.
-  acpAuth: { method: string; agent: string; version: string } | null;
+  acpAuth: { method: string; agent: string } | null;
   // Conversations: the ACP server arguments and the authenticate method to select, or null for Claude and Codex,
   // which have their own runners. sessions is the profile-relative directory holding each session's stored record.
   acp: { args: string[]; authenticate: string | null; sessions: string } | null;
@@ -34,8 +32,8 @@ export interface ProviderAuth {
   // has already lost the previous login: Codex's ChatGPT login clears the existing auth first.
   loginClears: boolean;
   // How the manager looks up the account email a status does not show (identity.ts): Codex app-server account/read,
-  // or Google userinfo with the Antigravity server's stored client and refresh token. Null: the status shows it.
-  identity: "codex-app-server" | "google-userinfo" | null;
+  // or Antigravity's local token email. Null: the status shows it.
+  identity: "codex-app-server" | "profile-token" | null;
   // For keychain providers: files whose presence means the CLI fell back to plaintext.
   plaintext: string[];
   // Non-secret profile files written before every provider process, such as Copilot's storage setting. A function is
@@ -125,7 +123,7 @@ const CLAUDE_PROFILE_ALLOW: SettingMerge = current => {
   return merged.kind === "write" ? merged.text : null;
 };
 // Personal skill directories under the dedicated HOME: Cursor ~/.cursor/skills, Copilot ~/.copilot/skills,
-// Antigravity <GEMINI_HOME>/config/skills (the server's resolve_skills_paths; it does not read <GEMINI_HOME>/skills).
+// Antigravity reads ~/.gemini/config/skills.
 const HOME_STUB = (dir: string) => ({ [`${dir}/skills/doan/SKILL.md`]: stub });
 // rules/doan.rules (codexRuleText) allows only the read and signal commands, so every other `doan` command follows the
 // mode's own sandbox: Full access runs `doan export` and `doan config`, which a `prompt` rule would refuse there. Only
@@ -146,12 +144,12 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
   cursor: { command: "cursor-agent", args: [], env: { AGENT_CLI_CREDENTIAL_STORE: "file" }, login: ["login"], status: ["status", "--format", "json"], logout: null,
     vault: [".cursor/auth.json"], plaintext: [], settings: HOME_STUB(".cursor"), acpAuth: null,
     acp: { args: ["acp"], authenticate: "cursor_login", sessions: ".cursor/acp-sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: cursorStatus },
-  // Google's ACP server (antigravity.ts) replaces the agy CLI, whose dedicated-HOME keyring save raised a macOS
-  // Keychain dialog. AGY_ACP_FORCE_FILE_STORAGE=1 selects its file backend, <GEMINI_HOME>/antigravity-acp/acp_token.json
-  // (credential_store.py; undocumented); GEMINI_HOME is set by providerEnv.
-  antigravity: { command: ANTIGRAVITY_COMMAND, args: [], env: { AGY_ACP_FORCE_FILE_STORAGE: "1", PYTHONUNBUFFERED: "1" }, login: [], status: [], logout: null,
-    vault: [".gemini/antigravity-acp/acp_token.json"], plaintext: [], settings: HOME_STUB(".gemini/config"), acpAuth: { method: "oauth-personal", agent: "antigravity-acp", version: ANTIGRAVITY_SERVER.version },
-    acp: { args: [], authenticate: "oauth-personal", sessions: ".gemini/antigravity-acp/conversations" }, verifyByRun: false, hookLink: null, loginClears: false, identity: "google-userinfo", parseStatus: antigravityStatus },
+  antigravity: { command: "agy", args: [], env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }, login: [], status: [], logout: null,
+    // agy cannot initialize these config files inside the fence, and sign-in needs them.
+    vault: [".gemini/antigravity-cli/antigravity-oauth-token"], plaintext: [], settings: { ...HOME_STUB(".gemini/config"),
+      ".gemini/config/config.json": '{"plugins":{"swarm":{"enabled":true}}}', ".gemini/config/mcp_config.json": "", ".gemini/config/.migrated": "" },
+    acpAuth: { method: "oauth-personal", agent: "Antigravity ACP Server" },
+    acp: { args: ["acp"], authenticate: "oauth-personal", sessions: ".gemini/antigravity-cli/conversations" }, verifyByRun: false, hookLink: null, loginClears: false, identity: "profile-token", parseStatus: antigravityStatus },
   // storeTokenPlaintext (official setting) keeps the token in config.json, which
   // doan keeps in the vault; a dedicated HOME also keeps gh and the shared "copilot-cli" Keychain item out of reach.
   // There is no status command: a tool-free print request fails fast without a login and costs one request with one.

@@ -1,9 +1,10 @@
+import { sourceLabel } from "../source";
 import { randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { ConversationStore, refusesForGood, type ConversationMetadata, type JournalWrite } from "./store";
 import { foldConversation } from "./state";
 import { promoteReservation, rekeyReservation, releaseReservation, reserveSession } from "./ownership";
-import { storableText, transportError, type ClaudeModeReport } from "./transport";
+import { storableText, storedAnswers, transportError, type ClaudeModeReport } from "./transport";
 import { runModeAfterInit, runModeAfterStatus } from "./claudeRunMode";
 import { handoffPrompt, turnPrompt } from "./prompt";
 import { drawnCanvases } from "./drawn";
@@ -20,7 +21,8 @@ import type { ConversationOwner, Provider } from "../agentAuth/types";
 import { codexRestart, type FenceEntry, type FenceMechanism, type FencePaths } from "../agentAuth/fence";
 import type { ModelList } from "./models";
 import type { PermissionModeId } from "./permissionMode";
-import type { QuestionAnswerInput } from "./question";
+import type { Question, QuestionAnswer, QuestionAnswerInput } from "./question";
+import { questionAnswer } from "./questionAnswer";
 import type { Anchor, AttachmentRecord, BoundarySignal, Canvas, ConversationEvent, EventPayload, HandoffOrigin, HandoffResolution, HandoffVia, LiveTask, Reservation, SkillSummary, StageSignal, TasksSignal, TurnStage } from "./types";
 import type { TaskEnded } from "./tasks";
 import type { LiveTurn } from "../conversationWork";
@@ -40,12 +42,14 @@ export interface HandoffStart { origin: HandoffOrigin; handoffText: string; turn
 // attachments were rechecked just now. defaultEffort: the first turn's level when its model has none; never stored.
 export interface StartRequest { root: string; mode: "resume" | "new" | "newDesign"; runtime?: Provider; canvas?: Canvas; text: string; anchors: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: AttachmentRecord[]; defaultEffort?: string }
 export interface Prepared {
+  sourcePath?: string;
   runtime: Provider; configDir: string; cwd: string; sessionId?: string; command: string; env: NodeJS.ProcessEnv; lastCheckAt?: string;
   // Doan-account runs only: arguments ahead of the runner's own, the account the run uses, the lease to release once the
   // spawned group is gone, and a recheck that throws when the account changed during an await.
   args?: string[]; owner?: Extract<ConversationOwner, { kind: "doan" }>; release?: () => Promise<void>; recheck?: () => void;
   // ACP runs only: the authenticate method to select, and the callback for a completed request (Copilot's verification).
-  authenticate?: string; confirm?: () => void;
+  // signInLost: the run saw the provider start a sign-in of its own (agy), so the connection is checked again.
+  authenticate?: string; confirm?: () => void; signInLost?: () => void;
   // Doan-account runs with a version run only: record or clear the installed version this run read, from a handshake.
   incompatible?: () => void; compatible?: () => void;
   // The installed version the run read (doan-account runs with a version run), part of the model-list cache key.
@@ -111,7 +115,8 @@ export interface StartAttachments { recheck(): AttachmentRecord[]; sent(): void 
 export interface TurnChoice { model?: string; effort?: string; fast?: true; permissionMode?: PermissionModeId; reloadMcp?: true }
 // What a send may carry besides its text, each judged apart: a choice, a permission mode, Fast, rechecked attachments.
 // defaultEffort (models.ts ModelOption) and fastTurn (ipc's judgement) are never stored.
-export interface SendExtras extends Omit<TurnChoice, "fast"> { fast?: boolean; attachments?: AttachmentRecord[]; defaultEffort?: string; fastTurn?: true }
+// reply: the question this send answers (QuestionRequest.reply), settled in the same step that accepts the send.
+export interface SendExtras extends Omit<TurnChoice, "fast"> { fast?: boolean; attachments?: AttachmentRecord[]; defaultEffort?: string; fastTurn?: true; reply?: { requestId: string; turnId: string; resolved: EventPayload } }
 function askingKey(event: { type: string; requestId: string }): string { return `${event.type.startsWith("question.") ? "question" : "permission"}:${event.requestId}`; }
 // steer (Claude, Codex): resolves once the provider accepted it, before the agent reads it. endAfterTurn (Claude): ends a
 // finished turn's process for the next send. mechanism: a fenced Codex server's (agentAuth/fence.ts codexRestart).
@@ -133,7 +138,7 @@ export interface TranscriptReader { size(configDir: string, sessionId: string): 
 export interface ScheduleClock { now(): number; setTimer(run: () => void, ms: number): unknown; clearTimer(timer: unknown): void }
 // defaultEffort, fast: for the turns ipc does not judge (a start, a handoff's start, a queue flush). limitWindows: usage
 // after a limit-stopped turn; without it nothing is scheduled. resumed: Mac wake. notice: a deferred turn.failed notice.
-export interface QueueOptions { transcripts?: TranscriptReader; drafts?: DraftStore; files?: QueueFiles; defaultEffort?: (root: string, provider: Provider, model: string) => string | undefined; fast?: (root: string, provider: Provider, model: string | undefined) => boolean;
+export interface QueueOptions { sourcePath?(root: string): string | undefined; transcripts?: TranscriptReader; drafts?: DraftStore; files?: QueueFiles; defaultEffort?: (root: string, provider: Provider, model: string) => string | undefined; fast?: (root: string, provider: Provider, model: string | undefined) => boolean;
   limitWindows?: (provider: Provider, connectionId: string) => Promise<readonly UsageWindow[]>; clock?: ScheduleClock; resumed?: (listener: () => void) => void; notice?: (event: ConversationEvent) => void }
 export type OpenRunner = (input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void) => Promise<Runner>;
 // use "listing": a list read (models, project skills), which a sign-out stops without asking (agentAuth/manager.ts acquire).
@@ -195,7 +200,7 @@ interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runn
   // turn's done end (followSession).
   movedTo?: { sessionId: string; configDir: string };
   // What the runner's process was opened with: a Claude process applies these, and its connectors (mcp), only at its start.
-  run?: RunChoice; mcp?: McpRun;
+  sourcePath?: string; run?: RunChoice; mcp?: McpRun;
   // The current turn is a report turn Claude Code opened by itself.
   report?: true;
   // The runner's background line for this done turn, reported while a queue was going out (backgroundChanged).
@@ -520,6 +525,7 @@ export class ConversationService {
       if (input.owner) live.provider = input.owner.provider;
       // A reused Claude process keeps the lease it opened with; this preparation's goes after acceptance.
       if (!reused) { if (input.quiet) live.quiet = input.quiet; else delete live.quiet; }
+      if (reused && input.sourcePath !== live.sourcePath) throw new Error("deferred");
       if (reused) this.checkReused(id, live, pending); else this.checkSend(id, live);
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the send awaits
       if (live.exited) throw new Error("process_exited");
@@ -527,6 +533,7 @@ export class ConversationService {
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the runner opens
       if (live.exited) throw new Error("process_exited");
       if (live.runner.sessionId !== metadata.session.sessionId) throw new Error("session_unavailable");
+      if (reused && input.sourcePath !== live.sourcePath) throw new Error("deferred");
       if (reused) this.checkReused(id, live, pending); else this.checkSend(id, live);
       input.recheck?.();
       metadata = this.refreshCanvas(this.metadata(id));
@@ -555,13 +562,18 @@ export class ConversationService {
       const message: EventPayload = { type: "user.message", text, anchors, ...(attachments.length ? { attachments } : {}), ...(agent ? { origin: agent.origin } : {}) };
       // A send cancelled meanwhile (a Stop, a sign-out, a deletion of its source) is not accepted (POSTMORTEM 2026-10-27).
       if (agent?.source) this.checkHandoffSource(agent.origin.conversationId, agent.source.turnId, agent.source.path);
+      // Settled meanwhile (a Skip, another window's answer): this answer is not sent.
+      if (extras.reply && !this.replyQuestion(id, extras.reply.requestId)) throw new Error("stale");
       if (reused) { this.checkReused(id, live, pending); takeTurn(live, turnId, since); this.reusing.delete(id); this.changedOf(id); }
       attached?.sent();
       if (rebound || title !== metadata.title || chosen.model !== metadata.model || chosen.effort !== metadata.effort || fast.fast !== metadata.fast || stored.permissionMode !== metadata.permissionMode || seenSeq !== metadata.seenSeq)
         this.store.save(this.store.list().map(m => m.conversationId === id ? updated : m));
       // One write: a turn.started refused by validation, the size limit or a failed open or read must not leave the
       // message, which would read as a turn that runs. A short write is not rolled back (no journal here).
-      for (const event of this.store.appendAll(id, turnId, [message, { type: "turn.started" }])) this.deliver(event);
+      // The answer's settlement goes in the same write, checked and saved with the turn it starts, then delivered.
+      const saved = extras.reply ? this.store.appendTurns(id, [{ turnId: extras.reply.turnId, body: extras.reply.resolved }, { turnId, body: message }, { turnId, body: { type: "turn.started" } }])
+        : this.store.appendAll(id, turnId, [message, { type: "turn.started" }]);
+      for (const event of saved) this.deliver(event);
       if (agent) this.receivedTurn(id, turnId);
       if (held) this.drafts.release(held);
       this.changedOf(id); live.accepted = true; live.turnOf = turnOf(updated); this.suggestions.delete(id); this.noteTranscript(live, input, live.runner.sessionId); this.noteCommand(id, live, command, asIsName);
@@ -603,7 +615,7 @@ export class ConversationService {
     const live = this.live.get(id), metadata = this.store.list().find(m => m.conversationId === id);
     if (!live?.runner || live.busy || live.closed || metadata?.session.runtime !== "codex") return;
     const next = extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode;
-    if (!codexRestart(live.runner.mechanism, next ?? "default")) return;
+    if (live.sourcePath === this.queueOptions.sourcePath?.(metadata.root) && !codexRestart(live.runner.mechanism, next ?? "default")) return;
     live.closed = true; void live.runner.close();
   }
   // A finished turn's process may still be exiting, and its reservation keeps a second process off the session until
@@ -666,6 +678,7 @@ export class ConversationService {
     let spawned = false;
     // A fenced Claude turn opened only the pasted files it started with (Codex opens the whole store, ACP has no steer).
     if (input.runtime === "claude" && input.fence) live.pastedStore = `${input.fence.paths.userData}/attachments/`; else delete live.pastedStore;
+    if (input.sourcePath) live.sourcePath = input.sourcePath; else delete live.sourcePath;
     live.run = { ...choice(input), fast: input.fast === true, permissionMode: input.permissionMode ?? "default" };
     if (input.mcp) live.mcp = input.mcp; else delete live.mcp;
     const key = input.owner ? randomBytes(32).toString("hex") : undefined;
@@ -716,6 +729,9 @@ export class ConversationService {
       if ((event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") && this.holdsEnd(id, live)) {
         live.held = { event, timer: setTimeout(() => this.writeHeld(id, live, false), HELD_END_MS) }; live.held.timer.unref();
         return;
+      }
+      if (event.type === "activity" && event.path && event.summary === event.path) {
+        event = { ...event, summary: sourceLabel(event.path, live.sourcePath) };
       }
       const saved = this.append(id, live.turnId, event);
       const handoffTurn = this.handoffTurns.get(id);
@@ -912,10 +928,41 @@ export class ConversationService {
     const m = this.metadata(id); return { root: m.root, provider: m.session.runtime, owner: m.owner.kind, ...choice(m), ...fastOf(m) };
   }
   answer(id: string, requestId: string, option: string): void { this.metadata(id); if (!this.live.get(id)?.runner?.answer(requestId, option)) throw new Error("stale"); }
-  // The runner holding the question checks the answer against it; a runner without questions holds none.
-  answerQuestion(id: string, requestId: string, answer: QuestionAnswerInput): void {
+  // The runner holding the question checks the answer against it; a runner without questions holds none. A question
+  // answered by the next message (QuestionRequest.reply) outlives its turn: it is settled here, then its answer is sent.
+  answerQuestion(id: string, requestId: string, answer: QuestionAnswerInput): Promise<void> | undefined {
     this.metadata(id); const result = this.live.get(id)?.runner?.answerQuestion?.(requestId, answer) ?? "stale";
-    if (result !== "ok") throw new Error(result);
+    if (result === "ok") return undefined;
+    const asked = result === "stale" ? this.replyQuestion(id, requestId) : undefined;
+    if (!asked) throw new Error(result);
+    const checked = questionAnswer(asked.questions, answer); if (!checked) throw new Error("bad_request");
+    if (this.live.get(id)?.busy) throw new Error("busy");
+    const resolved: EventPayload = { type: "question.resolved", requestId, outcome: checked.outcome, ...(checked.outcome === "answered" ? { answers: storedAnswers(asked.questions, checked) } : {}) };
+    // An answer is settled only once its message is accepted (submit), so a refused send leaves it to answer again.
+    if (checked.outcome === "answered") return this.send(id, replyText(asked.questions, checked), [], { reply: { requestId, turnId: asked.turnId, resolved } });
+    this.append(id, asked.turnId, resolved);
+    // The queue held for the question goes now, in its order (ended); after a restart no live entry is left to end.
+    if (this.live.has(id)) this.queueAfterEnd(id);
+    else if (this.drafts.queued(id).length && this.flushable(id)) {
+      const live: Live = { turnId: "", busy: false, accepted: false, terminal: false, events: [], failedPersistence: false, exited: false, since: this.stops, holding: {} };
+      this.live.set(id, live); this.flush(id, live);
+    }
+    return undefined;
+  }
+  // Read as after a restart: only a question whose turn ended done is still waiting, whatever process is left.
+  private replyQuestion(id: string, requestId: string): { turnId: string; questions: Question[] } | undefined {
+    const events = this.store.read(id), state = foldConversation(events, id, true);
+    if (state.questions[requestId] !== "pending") return undefined;
+    const asked = [...events].reverse().find(e => e.type === "question.request" && e.requestId === requestId && e.turnId === state.turnId);
+    return asked?.type === "question.request" && asked.reply ? { turnId: asked.turnId, questions: asked.questions } : undefined;
+  }
+  // A question left for the next message waits: nothing queued or delivered may go out as its answer, and the
+  // conversation is not deleted under it.
+  // transient: what a read failing with a transient I/O error code counts as; Delete refuses then, so a retry can tell. A history
+  // that does not parse stays so and holds no answerable question: Delete is the way out of it.
+  private replyWaiting(id: string, transient = false): boolean {
+    try { return Object.values(foldConversation(this.store.read(id), id, true).questions).includes("pending"); }
+    catch (error) { return transient && TRANSIENT_READ.has(String((error as { code?: unknown }).code)); }
   }
   // turnId: the turn a Stop was pressed for. A Stop of a done turn's background work (its line) ends that turn's group
   // and writes nothing; one that names a turn no longer current does nothing, so a late press never stops a newer send.
@@ -1084,7 +1131,7 @@ export class ConversationService {
   private needsNewProcess(id: string, m: ConversationMetadata, attachments: number): boolean {
     const live = this.live.get(id);
     if (!live?.runner || m.session.runtime !== "claude" || live.busy || live.closed || live.exited || !live.runner.inputOpen?.()) return false;
-    return attachments > 0 || !sameRun(live.run, { ...choice(m), ...mode(m.permissionMode) }, this.queueChoices(m)) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration);
+    return live.sourcePath !== this.queueOptions.sourcePath?.(m.root) || attachments > 0 || !sameRun(live.run, { ...choice(m), ...mode(m.permissionMode) }, this.queueChoices(m)) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration);
   }
   private addQueued(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }, first: boolean): { itemId: string } {
     const m = this.metadata(id), itemId = randomUUID();
@@ -1324,7 +1371,7 @@ export class ConversationService {
     if (this.schedules.get(id) !== schedule || this.quitting) return;
     const m = this.store.list().find(e => e.conversationId === id);
     if (!m || !personRows(this.drafts.queued(id)).length) { this.disarm(id); this.changedOf(id); return; }
-    if (this.working(id)) return;
+    if (this.working(id) || this.replyWaiting(id)) return;
     this.disarm(id);
     this.resent.set(id, { reset: schedule.reset, retried: schedule.retried });
     let live = this.live.get(id);
@@ -1375,7 +1422,7 @@ export class ConversationService {
   // Removes Doan's own record (index entry, history, queue, draft), in one tick with the busy check. The live entry stays so
   // the exit callback releases the reservation (POSTMORTEM 2026-10-28) and terminal keeps a late event from recreating it.
   delete(id: string): void {
-    if (this.quitting || this.working(id)) throw new Error("busy");
+    if (this.quitting || this.working(id) || this.replyWaiting(id, true)) throw new Error("busy");
     const m = this.metadata(id);
     this.closeRun(id);
     this.dropHandoff(id);
@@ -1407,7 +1454,7 @@ export class ConversationService {
     if (type !== "turn.done") this.holdAgents(id);
     if (saved.type === "turn.failed" && this.limitCandidate(id, saved)) this.limitEnded(id, live, saved, resent);
     else if (type !== "turn.done" && !(type === "interrupted" && this.stopForQueue.has(id))) this.giveBack(id, type === "interrupted" ? "interrupted" : "turn_failed");
-    else if (this.flushable(id)) live.holding = {};
+    else if (this.flushable(id) && !this.replyWaiting(id)) live.holding = {};
     // The queue going out is the next send: it ends the finished turn's process as a send does, unless that process keeps
     // its input open for it (submit).
     if (live.holding && !live.runner?.inputOpen?.()) this.endAfterTurn(id);
@@ -1532,7 +1579,7 @@ export class ConversationService {
     this.metadata(id);
     if (source) this.checkHandoffSource(origin.conversationId, source.turnId, source.path);
     // Behind a running turn it goes after that turn; behind held rows or a usage limit it is held too (no overtaking).
-    if (this.working(id)) { this.queueAgent(id, origin, text, true); return true; }
+    if (this.working(id) || this.replyWaiting(id)) { this.queueAgent(id, origin, text, true); return true; }
     if (this.scheduling(id) || this.drafts.queued(id).some(item => item.origin)) { this.queueAgent(id, origin, text, false); return true; }
     try { await this.submit(id, text, [], this.queueChoices(this.metadata(id)), undefined, undefined, { origin, ...(source ? { source } : {}) }); return false; }
     catch (error) {
@@ -1558,7 +1605,7 @@ export class ConversationService {
   // The previous process is gone: an agent row that waited for it goes as after a done turn, unless the conversation
   // works again or the person's rows wait (they go first, with that work).
   private sendAfterExit(id: string): void {
-    if (!this.agentsAfterExit.delete(id) || this.quitting || this.working(id) || this.schedules.has(id)) return;
+    if (!this.agentsAfterExit.delete(id) || this.quitting || this.working(id) || this.schedules.has(id) || this.replyWaiting(id)) return;
     const live = this.live.get(id);
     if (!live || !this.store.list().some(e => e.conversationId === id) || personRows(this.drafts.queued(id)).length || !this.flushable(id)) return;
     live.holding = {};
@@ -1641,7 +1688,8 @@ export class ConversationService {
     if (outcome === "move") { this.moveQueue(id, started[0]!.conversationId); this.queueAfterEnd(started[0]!.conversationId); }
     // An agent's row stays here when the person's rows move, and goes out after the done turn as on the source.
     if (live?.holding) {
-      if (outcome === "source" || (outcome === "move" && this.drafts.queued(id).length)) this.flush(id, live);
+      // A question left for the next message keeps the source's queue waiting, as at a turn's end (ended).
+      if ((outcome === "source" || (outcome === "move" && this.drafts.queued(id).length)) && !this.replyWaiting(id)) this.flush(id, live);
       else { this.release(id, live, live.holding); if (outcome === "draft") this.giveBack(id, "interrupted"); }
     }
     for (const wake of turn.waiters.splice(0)) wake();
@@ -1655,7 +1703,7 @@ export class ConversationService {
   // left waiting; a deleted, closed or failed-history conversation gets it back as a draft.
   private queueAfterEnd(id: string): void {
     const live = this.live.get(id);
-    if (!live?.terminal || live.busy || live.holding || live.limitLookup || this.schedules.has(id) || !this.drafts.queued(id).length) return;
+    if (!live?.terminal || live.busy || live.holding || live.limitLookup || this.schedules.has(id) || !this.drafts.queued(id).length || this.replyWaiting(id)) return;
     const m = this.store.list().find(e => e.conversationId === id);
     if (!m || live.closed || live.failedPersistence) { this.giveBack(id, "interrupted"); return; }
     // A process whose input stays open for background work is not ended: the queue goes into it or waits (submit).
@@ -2115,7 +2163,7 @@ export class ConversationService {
     const live = this.live.get(id), m = this.store.list().find(e => e.conversationId === id);
     if (!live?.runner || !m || m.session.runtime !== "claude" || live.busy || live.closed || live.failedPersistence || live.exited || !live.runner.inputOpen?.()) return "none";
     const chosen = { ...extras.model ? choice(extras) : choice(m), ...mode(extras.permissionMode !== undefined ? extras.permissionMode : m.permissionMode) };
-    if (this.hasFresh(id) || extras.attachments?.length || !sameRun(live.run, chosen, extras) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration)) return "defer";
+    if (live.sourcePath !== this.queueOptions.sourcePath?.(m.root) || this.hasFresh(id) || extras.attachments?.length || !sameRun(live.run, chosen, extras) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration)) return "defer";
     // The report bound alone needs no new process: a send that fits waits as a normal row, after the report turn if one
     // opens, else in a new process once this one ends.
     return live.runner.holdInput?.() === true ? "reuse" : "behind";
@@ -2408,4 +2456,15 @@ export function adoptListedId(canvas: Canvas, listed: readonly Canvas[]): Canvas
   const matches = listed.filter(row => row.path === canvas.path);
   const id = matches.length === 1 ? matches[0]!.id : undefined;
   return id !== undefined && canvasById(listed, id) !== "duplicate" ? { id, path: canvas.path } : canvas;
+}
+// Read errors a retry can pass; a link, a folder or an oversized file at the history's path stays as it is.
+const TRANSIENT_READ = new Set(["EIO", "EAGAIN", "EWOULDBLOCK", "EBUSY", "EINTR", "EMFILE", "ENFILE", "ENOMEM", "ETIMEDOUT"]);
+// The message that answers a question left for the next message: the chosen labels and typed text, under each question
+// when there are several.
+function replyText(questions: readonly Question[], answer: Extract<QuestionAnswer, { outcome: "answered" }>): string {
+  const one = (question: Question) => {
+    const given = answer.answers[question.id]!;
+    return [...given.selected.map(n => question.options[n]!.label), ...(given.other ? [given.other] : [])].join(", ");
+  };
+  return questions.length === 1 ? one(questions[0]!) : questions.map(question => `${question.question}\n${one(question)}`).join("\n\n");
 }

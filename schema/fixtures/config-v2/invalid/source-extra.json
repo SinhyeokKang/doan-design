@@ -1,0 +1,9 @@
+{
+  "v": 2,
+  "sources": [
+    {
+      "remote": "github.com/acme/studio",
+      "path": "/tmp/source"
+    }
+  ]
+}

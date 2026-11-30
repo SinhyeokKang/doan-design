@@ -4,7 +4,6 @@ import { Check, ChevronDown, Gauge } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
 import { readPermissionMode } from "../main/conversation/permissionMode";
 import type { NewConversationPreference, PreferencesPatch, PreferencesSnapshot, PreferencesWriteReply } from "../main/preferences";
-import type { DoanApi } from "../preload";
 import { agentsSettingsView, PROVIDER_NAMES, providerUnavailableReason, type AuthButton, type AuthCommand, type ProviderView } from "./agentAuthView";
 import type { AgentSignIn } from "./agentSignIn";
 import { AgentStepSession } from "./agentStep";
@@ -34,13 +33,6 @@ export interface SettingsAgentsProps {
   project: { root: string; name: string } | null;
 }
 
-// Antigravity has no install command or page: Doan downloads its sign-in server itself.
-function openInstall(provider: Provider): ReturnType<DoanApi["openInstall"]> {
-  return provider === "antigravity" ? Promise.resolve("failed") : window.doan.openInstall(provider);
-}
-function openInstallPage(provider: Provider): Promise<boolean> {
-  return provider === "antigravity" ? Promise.resolve(false) : window.doan.openInstallPage(provider);
-}
 const groupSelector = (provider: Provider) => `.doan-preference-row[role="group"][data-provider="${provider}"]`;
 const LAST_USED = "last";
 
@@ -53,7 +45,7 @@ export function SettingsAgents({ signIn, arrival, onLock, preferences, save, pro
   const locked = useRef(false);
   const [session] = useState(() => {
     const created: AgentStepSession = new AgentStepSession({
-      api: window.doan, openInstall, openInstallPage, hasFocus: () => document.hasFocus(), signIn,
+      api: window.doan, openInstall: window.doan.openInstall, openInstallPage: window.doan.openInstallPage, hasFocus: () => document.hasFocus(), signIn,
       // Reported as the session changes, not after a render: a move between the two must already see the lock.
       changed: () => {
         redraw();

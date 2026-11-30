@@ -26,7 +26,7 @@ beforeAll(async () => {
         window.draw = (ready, reason) => {
           const other = ready ? {...main, path: "/code/next", git: {branch: "next"}, canvases: ready === "gone" ? [] : main.canvases} : {kind: "loading", path: "/code/next"};
           const missing = { kind: "notFound", path: "/code/archived" };
-          const model = worktreeSwitchModel([main, other, missing], main.path, "/code", row => headerRowState(row, "a.html"));
+          const model = worktreeSwitchModel([main, other, missing], main.path, "/code", row => headerRowState(row, "a.html"), new Map([[other.path, { kind: "working", label: "Working" }]]));
           root.render(<TooltipProvider><div onKeyDown={() => document.body.dataset.key = "bubbled"} onClick={() => document.body.dataset.click = "bubbled"}>
             <WorktreeSwitch model={model} reason={reason} sidebar tabIndex={0} onWorktree={root => {
               const move = headerMove([main, other, missing].find(row => row.path === root), "a.html");
@@ -51,9 +51,10 @@ test("a reading row offered and then lost during one opening gives one notice wi
   const trigger = frame.getByRole("button", { name: "Worktree: main" });
   await trigger.press("ArrowDown");
   const next = frame.getByRole("menuitem", { name: /next/ });
+  expect(await next.locator(":scope > .row-slot.working:last-child").count()).toBe(1);
   await next.focus();
   expect(await next.getAttribute("aria-disabled")).toBe("true");
-  expect(await frame.getByRole("menuitem", { name: "next ~/next", description: "Reading…", exact: true }).count()).toBe(1);
+  expect(await frame.getByRole("menuitem", { name: "next ~/next", description: "Reading… Working", exact: true }).count()).toBe(1);
   await next.press("Enter");
   expect(await next.isVisible()).toBe(true);
   const body = frame.locator("body");
@@ -63,7 +64,7 @@ test("a reading row offered and then lost during one opening gives one notice wi
   await expect.poll(() => next.getAttribute("aria-disabled")).toBeNull();
   expect(await next.evaluate(node => document.activeElement === node)).toBe(true);
   await draw("gone");
-  const gone = frame.getByRole("menuitem", { name: "next ~/next", description: "No a here", exact: true });
+  const gone = frame.getByRole("menuitem", { name: "next ~/next", description: "No a here. Working", exact: true });
   await gone.waitFor();
   expect(await gone.getAttribute("aria-disabled")).toBe("true");
   await gone.press("Enter");
@@ -122,14 +123,15 @@ for (const host of ["overview", "sidebar"] as const) {
     await frame.evaluate(({ host, kind }) => (window as unknown as { mountRecovery(host: string, kind: string): void }).mountRecovery(host, kind), { host, kind });
     await frame.getByRole("button", { name: "Worktree: main" }).press("ArrowDown");
     const current = frame.getByRole("menuitem", { name: /main/ });
-    const problem = frame.getByRole("menuitem", { name: new RegExp(label) });
+    const problem = frame.getByRole("menuitem").filter({ has: frame.getByText(label, { exact: true }) });
+    expect(await frame.getByRole("menuitem", { name: "next ~/next", description: label + ". Codex is working", exact: true }).count()).toBe(1);
     await problem.click();
     expect(await problem.getByText(label, { exact: true }).evaluate((node, tone) => node.matches(".ob-chip." + tone), tone)).toBe(true);
     expect(await problem.locator(".shell-problem").count()).toBe(0);
     expect.soft(await current.getAttribute("aria-current")).toBeNull();
     expect.soft(await current.locator(".lucide-check").count()).toBe(0);
     expect.soft(await problem.getAttribute("aria-current")).toBe("true");
-    expect.soft(await problem.locator(".lucide-check").count()).toBe(1);
+    expect.soft(await problem.locator(":scope > .lucide-check:first-child").count()).toBe(1);
     for (const [name, icon] of [["Retry", "rotate-cw"], ["Details", "info"]] as const) {
       const action = frame.getByRole("menuitem", { name, exact: true });
       expect(await action.locator(`svg.lucide-${icon}`).getAttribute("aria-hidden")).toBe("true");
