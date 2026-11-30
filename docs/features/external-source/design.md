@@ -7,6 +7,7 @@
 - **D3. 경로 기준**: 소스가 연결되면 `tokenCss`, `serve`, `data-doan-implements`는 모두 소스 루트 기준이다. `.doan/canvases`·`ds`·`assets`는 Doan 루트 기준이다.
 - **D4. 에이전트**: cwd는 Doan 루트 그대로다. 소스 폴더는 provider의 추가 디렉터리로 넘기고, 에이전트는 소스를 읽고 고칠 수 있다(쓰기는 권한 모드를 따른다). 세션 기록의 '같은 프로젝트 루트' 규칙은 바뀌지 않는다.
 - **D5. 개수**: 이번에는 하나. 형식은 여러 개로 늘릴 수 있게 배열로 두고 최대 1개로 제한한다.
+- **D6. 설정 흐름**: 최상위 단위는 여전히 Doan 폴더다(프로젝트 목록·대화·화면 상태가 이 루트를 키로 쓴다). 첫 실행과 Add Projects는 앱(소스) 폴더나 GitHub URL을 먼저 받고, 'Doan files'를 세 radio로 늘린다: Include in Git · Keep out of Git · Separate folder. Separate folder일 때만 Doan 폴더 위치를 묻고, 그곳에 `init`한 뒤 처음 고른 폴더를 소스로 연결한다. git 저장소가 아닌 위치는 기존 `git init` 예외(PRODUCT §3 Out of scope 6)의 동의 흐름을 따른다.
 
 ## 영향받는 구성 요소
 
@@ -26,7 +27,9 @@
   - `onboarding/clone.ts`의 `runClone`을 재사용하는 소스 clone 경로(프로젝트 선택·`.doan` 설정 단계 없음).
   - `conversation/prepare.ts`·`runners.ts`·`acpRunner.ts`: 연결된 소스를 추가 디렉터리로 넘긴다(Claude `--add-dir`, Codex writable root·추가 디렉터리, ACP는 PoC로 확인).
   - 소스 상태 감시: 연결 파일과 소스 폴더가 사라지거나 바뀌면 `ls`를 다시 읽는다.
+- **onboarding (app main·CLI·app-socket v2)**: `projectAdder.ts`의 inspect·select·clone 계획에 `storage: "separate"`와 Doan 폴더 위치를 더한다. 계획의 변경 목록(`plannedChanges`)에 "Doan 폴더 생성·`init`·소스 연결"을 보인다. `doan onboarding project inspect|select|clone`과 `schema/app-socket.v2.schema.json`의 `storage`에 값이 늘어나므로 socket 형식 변경이다(`v` 판단은 ARCHITECTURE §11). `doan init`에 소스 연결 인자(예: `--source-folder`)를 더해 Doan 폴더 쪽에서 한 번에 설정한다.
 - **app (renderer)**
+  - 첫 실행·Add Projects 설정 패널(`projectStep.ts` 등): 'Doan files' 세 번째 radio와 Doan 폴더 위치 선택.
   - Project Settings: 'Source repository' 절(설정 안 됨 / 연결됨 + 폴더 경로 / 연결 안 됨). Choose folder…, Clone…, Remove.
   - 프로젝트 notice: 소스가 연결되지 않았거나 사라졌을 때 Locate folder…와 Clone…. 캔버스 notice는 소스 파일을 읽지 못한다는 상태를 보인다.
 - **skills**: `doan` 스킬 stub·guide에 "소스가 있으면 코드 경로는 `doan ls`의 `source.path` 기준"을 적는다. guide·CLI 출력이 바뀌므로 `/agent-eval` 대상이다.

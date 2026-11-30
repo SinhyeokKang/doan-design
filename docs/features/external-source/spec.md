@@ -22,6 +22,7 @@
 5. Clone…은 config의 remote를 사람이 확인한 위치에 기존 Git 자격 증명으로 clone하고, 끝나면 그 폴더를 연결한다(PRODUCT §3 Out of scope 6의 예외에 추가).
 6. 대화 에이전트는 Doan 루트에서 실행되고, 연결된 소스 폴더를 추가 작업 디렉터리로 받아 읽고 쓸 수 있다. 쓰기 허용은 각 provider의 권한 모드를 따른다.
 7. 사람은 Project Settings에서 소스를 설정·변경·해제할 수 있다.
+8. 첫 실행과 Add Projects의 설정 흐름에서 처음부터 분리해 시작할 수 있다. 순서는 앱(소스) 폴더 선택 또는 GitHub URL → 'Doan files' 세 radio(Include in Git · Keep out of Git · Separate folder) → Separate folder일 때만 Doan 폴더 위치 선택이다. Separate folder를 고르면 그 위치에 `.doan/`을 만들고 처음 고른 폴더를 소스로 연결하며, 프로젝트 목록에는 그 Doan 폴더가 등록된다. Doan 폴더 위치가 git 저장소가 아니면 지금의 `git init` 예외처럼 사람의 동의를 받아 만든다.
 
 ## 비목표
 
