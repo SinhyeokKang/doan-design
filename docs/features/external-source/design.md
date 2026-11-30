@@ -12,12 +12,25 @@
 - **D8. 앱 폴더 바꾸기**: 설정 패널의 "Choose another folder" 버튼(카드 아래)을 없애고, 고른 앱 폴더 줄의 체크 표시 자리에 Change 버튼을 둔다. 두 폴더 줄이 같은 모양이 된다. 이미 나간 설정 패널(Include in Git·Keep out of Git)에도 적용되는 변경으로, 이 feature에 포함한다.
 - **D9. 저장소 URL 옆 버튼**: URL로 찾은 폴더 패널과 clone 화면에서 읽기 전용 URL 입력은 그대로 두고, 패널 아래쪽에 있던 버튼 묶음을 URL 입력 바로 아래로 옮긴다. clone 화면은 "Already have this repository?" 문구를 없애고 Choose existing folder를 "Use a copy on this Mac"으로 바꿔, Use a copy on this Mac · Edit repository URL 두 버튼만 둔다. URL로 찾은 패널은 Edit repository URL만 둔다. 두 화면 모두 URL 묶음(URL과 그 아래 버튼)과 그 아래 설정 사이에 1px 중립 구분선을 둔다. 이미 나간 화면이 바뀌는 변경으로, 이 feature에 포함한다.
 - **D10. 설정 패널의 바깥 박스**: 로컬 폴더와 URL로 찾은 폴더의 설정 패널에서 바깥 테두리 박스를 없애고 clone 화면처럼 페이지에 바로 놓는다(박스 → 카드 → 중첩 카드의 3단 중첩을 2단으로 줄인다). 패널 안내 문장("Doan will add its project configuration…")도 모든 상태에서 없앤다. Doan files 설명과 "Doan will:" 목록이 같은 내용을 더 정확히 말한다. 이미 나간 화면이 바뀌는 변경으로, 이 feature에 포함한다.
+- **D11. 앱 폴더에 GitHub 저장소가 여럿일 때**: 앱 폴더의 GitHub remote가 서로 다른 저장소를 둘 이상 가리키면 Doan은 하나를 골라 주지 않는다. 같은 저장소를 가리키는 remote는 하나로 세고, GitHub가 아닌 remote는 빼고 센다. 저장소가 하나면 아래 줄은 없다.
+  - Separate folder의 Doan 폴더 카드에서 폴더 줄과 "Doan will:" 사이에 'Source repository' 줄을 둔다. 폴더 줄과 같은 모양(20px 자리의 branch 아이콘, 이름 위·캡션 아래, 끝에 sm subtle 버튼)이고 들여쓰지 않는다. 고르는 일은 경고가 아니라 설정이므로 notice로 두지 않는다.
+  - 고르기 전: "Choose the source repository" / "This folder has 2 GitHub remotes."(서로 다른 저장소 수)와 Choose 버튼. 카드는 기본 폴더와 함께 바로 보이고, "Doan will:" 목록은 "the repository you choose"라고 쓰며, Add project는 비활성이다. 기본 선택은 없다.
+  - 메뉴: Change 메뉴 프리미티브를 버튼 끝에 맞춰 연다. 맨 위 머리말은 "Teammates’ copies need this remote."다(팀원 폴더는 remote 중 하나가 config의 remote와 같아야 연결되므로, 포크를 고르면 팀원은 모두 `mismatch`가 된다). 행은 앱의 단일 선택 행(branch 아이콘, `owner/repo`, remote 이름, 체크 칸)이고 `.git/config` 순서를 따른다.
+  - 고른 뒤: 줄은 저장소 이름과 "Source repository · <remote>", 버튼은 Change다. 목록이 그 저장소를 쓰고 Add project가 켜진다. 다른 행을 고르면 체크·줄·목록이 바뀌고, 폴더가 아직 기본값이면 기본 폴더 이름도 고른 저장소 이름을 따른다. 고르기 전 기본 폴더 이름은 `.git/config`에서 첫 GitHub remote의 저장소 이름이다.
+
+## 열린 질문 (사람이 정해야 함)
+
+D11은 설정 패널에서 처음 연결할 때만 정했다. 아래 세 경로는 정하지 않았고, 해당 배치를 시작하기 전에 사람에게 묻는다. 추천은 결정이 아니다.
+
+1. **Project Settings의 Choose folder**('sources 없음' 상태)로 고른 폴더에 GitHub 저장소가 여럿일 때. 추천: 폴더 sheet 직후 Choose folder 버튼에서 D11과 같은 메뉴(머리말 포함)를 열고, Escape면 연결하지 않는다. 기존 `sources`가 있을 때의 Locate folder·Change는 config의 remote가 이미 정해져 있어 고를 필요가 없다.
+2. **CLI** `doan config --source-folder`와 `doan init --source-folder`. 추천: 저장소가 여럿이면 `--source-remote <owner/repo>` 없이는 거부하고, 오류에 후보 저장소를 적는다. 새 플래그이므로 ARCHITECTURE §12 계약이 바뀐다.
+3. **GitHub URL로 들어온 경우**('Already on your Mac' 패널, clone 화면). 추천: URL이 저장소를 정하므로 'Source repository' 줄을 보이지 않고 URL의 저장소를 쓴다.
 
 ## 진행자 판단 (근거)
 
 - **config `v` 2**: `sources`를 모르는 이전 빌드는 어차피 config를 거부한다(`additionalProperties: false`). `v`를 올리면 `invalid_config` 대신 기존 `unsupported_version` 경로(`cli/internal/repo/config.go:31-35`)로 분명하게 거부된다. `sources`가 없는 config는 계속 `v` 1로 쓴다(ARCHITECTURE §11 규칙에 맞는지 구현 첫 task에서 확인).
 - **연결 파일은 Go만 읽는다**: 앱은 상태를 `ls`에서만 받는다(postmortem 2026-10-22, TS에서 루트 규칙을 다시 만들지 않는다). 그래서 공유 스키마 없이 `info/exclude` 쌍처럼 ARCHITECTURE §12에 규칙만 적는다.
-- **remote 일치**: 폴더의 remote 중 하나라도 config의 remote와 같으면 맞다(origin에 한정하지 않는다).
+- **remote 일치**: 폴더의 remote 중 하나라도 config의 remote와 같으면 맞다(origin에 한정하지 않는다). 그래서 처음 연결할 때 어느 저장소를 config에 적는지가 팀원 연결을 정한다(D11).
 - **소스 위치 제한**: git 최상위여야 하고, Doan 폴더와 같거나 서로 포함하면 안 되며, userData 안이면 안 된다. 연결 시점과 읽을 때마다 realpath로 판정한다.
 - **socket**: `storage`는 `repo`|`local` 그대로 두고 선택 필드 `doanFolder`를 더한다. 변경 목록 enum `changes`(`schema/app-socket.v2.schema.json`)에 새 label을 더한다.
 
@@ -45,8 +58,10 @@
   - `setup-separate`: 설정 패널(Add Projects 기준)의 'Doan files' 세 radio. Separate folder 선택 시 Doan 폴더 위치 줄(Choose folder)과 변경 목록. 타일: 위치가 git 저장소일 때, 아닐 때(저장소 생성 포함), 위치에 이미 `.doan/`이 있을 때, 고른 앱 폴더에 GitHub remote가 없어 Separate folder를 고를 수 없을 때.
   - `settings-source`: Project Settings 'Source repository' 절. 타일: sources 없음, `mapped`, `not_mapped`, `missing`, `mismatch`, 고른 폴더 거부 오류 줄, Saving/Saved, Remove 확인 대화상자.
   - `source-notices`: 프로젝트 notice(`not_mapped`·`missing`·`mismatch`)와 캔버스 notice, 프로젝트 행의 "Source: <path>" 캡션.
+  - `setup-multiple-remotes`: D11, 고르기 전. 타일: 메뉴 닫힘, 메뉴 열림.
+  - `setup-remote-selected`: D11, 고른 뒤. 타일: 메뉴 닫힘, 메뉴 다시 열림(체크 하나).
 - 문구는 '상태' 표를 따른다. 표에 없는 문구가 필요하면 그리기 전에 묻는다.
-- **확정**: 2026-11-30, 사람이 앱에서 확인하고 확정했다. 초안이 D7–D10과 이 문서보다 자세한 곳(문구, 간격, 접근성 이름)은 초안을 따른다.
+- **확정**: 프레임 01–03은 2026-11-30에 사람이 앱에서 확인하고 확정했다. 04·05는 같은 날 사람이 D11 방식을 골랐고, 앱에서의 확정은 아직 받지 않았다. 초안이 D7–D11과 이 문서보다 자세한 곳(문구, 간격, 접근성 이름)은 초안을 따른다.
 
 ## 영향받는 구성 요소
 
@@ -67,15 +82,15 @@
   - `serve/server.ts`: `.doan/source/` 요청을 `ls`가 준 소스 경로로 풀고, 루트별로 realpath·`relInside`·보류를 적용한다.
   - `watch.ts`: 소스 scope 항목의 `servedRev` 감시(소스 루트 기준). 연결 파일은 감시하지 않고, 앱의 `doan config` 뒤와 창 포커스 때 `ls`를 다시 읽는다.
   - `conversation/prepare.ts`·`runners.ts`·`acpRunner.ts`·`permissionMode.ts`: 소스 전달은 P1대로 provider별로 한다. Claude는 SDK `additionalDirectories`, Codex는 `workspaceWrite`일 때 writable root(Doan `doan-workspace` 프로필에서 turn마다 바꿀 수 있는지는 구현 전에 확인), Antigravity는 `session/new`의 `additionalDirectories`, Copilot은 넘길 수단이 없어 넘기지 않는다(소스 접근마다 승인 요청, Full access는 묻지 않음). Cursor는 미검증이다. 대화 화면의 경로 라벨은 소스 파일을 `source/<p>`로 보인다.
-  - `onboarding/projectAdder.ts`: `doanFolder` 계획과 변경 목록.
-- **app (renderer)**: 설정 패널의 세 번째 radio와 Doan 폴더 위치, Project Settings 'Source repository', 프로젝트·캔버스 notice, 프로젝트 행 캡션.
+  - `onboarding/projectAdder.ts`: `doanFolder` 계획과 변경 목록. 계획에 고른 저장소(D11)가 들어가고, 고르기 전에는 Add project를 받지 않는다.
+- **app (renderer)**: 설정 패널의 세 번째 radio와 Doan 폴더 위치, D11 'Source repository' 줄과 메뉴, Project Settings 'Source repository', 프로젝트·캔버스 notice, 프로젝트 행 캡션.
 - **skill·guide·eval**: `doan` 스킬 stub·guide에 D3·D4 규칙. `eval/`에 소스 연결 저장소 scenario. `/agent-eval` 대상이다.
 
 ## 순수 함수 (`/tdd` 대상)
 
 - Go: `parseRemotes(gitConfig)`·`normalizeRemote`, `sourceState(config, mapping, folderFacts)`, `resolveSourcePath(doanRoot, sourceRoot, p)`(접두사 판정과 포함 검사), `sourceScope(config, sourceRoot)`, `parseSourceMapping`/`formatSourceMapping`, `sourceFolderRefusal(doanRoot, folder, facts)`.
 - TS: `sourceNoticeState(lsResult)`, `agentDirectories(provider, mode, sourcePath)`, `sourceLabel(path, sourcePath)`.
-- TS(설정 흐름): `defaultDoanFolder(remote, appFolder, existing)`(`<repository>-doan`, 번호 붙이기, 같은 소스 Doan 폴더 받기), `separateOutcomes(plan)`("Doan will:" 줄 선택).
+- TS(설정 흐름): `sourceRepositories(remotes)`(GitHub만, 같은 저장소는 하나로, `.git/config` 순서; D11 줄을 보일지와 메뉴 행), `defaultDoanFolder(remote, appFolder, existing)`(`<repository>-doan`, 번호 붙이기, 같은 소스 Doan 폴더 받기; 고르기 전에는 첫 GitHub 저장소), `separateOutcomes(plan)`("Doan will:" 줄 선택, 고르기 전 "the repository you choose").
 
 ## 규약 영향
 
