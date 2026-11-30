@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { OnboardingOperation, OnboardingResponse, OnboardingState } from "../formats/types";
+import type { SeparatePreview } from "../main/onboarding/separatePlan";
 import { addPageApi, defaultProjectParent, isMainCheckout, projectFooter, projectNoticeCode, projectNoticeSlot, ProjectStepSession, type ProjectStepState } from "./projectStep";
 
 type Reply = OnboardingResponse | Promise<OnboardingResponse>;
@@ -22,6 +23,8 @@ function harness(projects: string[] = [], home: string | null = "/Users/ada", ma
     cancelOnboardingOperation: vi.fn(async (_r: unknown) => next("cancel")),
     completeOnboarding: vi.fn(async (_r: unknown) => next("complete")),
     chooseOnboardingFolder: vi.fn(async (_p: "project" | "destination"): Promise<string | null> => null),
+    previewSeparateFolder: vi.fn(async (_path: string, _folder?: string, _remote?: string, _url?: string): Promise<SeparatePreview | null> => null),
+    chooseDoanFolder: vi.fn(async (_kind: "new" | "existing", _path: string): Promise<{ kind: "new" | "existing"; path: string } | null> => null),
     newOnboardingFolder: vi.fn(async (_parent: string, _token: string): Promise<NewFolder> => ({ kind: "cancelled" })),
     cancelOnboardingFolder: vi.fn(async (_token: string) => true),
   };
@@ -39,6 +42,47 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 // The Set up and continue button: consent for the inspection on screen.
 const setUp = (h: { session: ProjectStepSession }) => h.session.setUp((h.session.state.phase as { inspectionId: string }).inspectionId);
 const phase = (h: ReturnType<typeof harness>) => h.session.state.phase;
+
+const repositories = [{ remote: "acme/app", names: ["origin", "mirror"] }, { remote: "upstream/shop", names: ["upstream"] }];
+const separate = (remote: string | null, doanFolder: string, path = "/code/app"): SeparatePreview => ({
+  repositories, plan: { path, doanFolder, remote, newFolder: true, existingProject: false, changes: [".git/", ".git/info/doan-source"] },
+});
+
+test("Separate folder waits for an explicit source when local remotes disagree and submits the shown Doan folder", async () => {
+  const h = harness();
+  h.api.chooseOnboardingFolder.mockResolvedValueOnce("/code/app");
+  h.api.previewSeparateFolder.mockResolvedValueOnce(separate(null, "/code/app-doan"));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/code/app", [".doan/config.json"]]]) })));
+  await h.session.chooseFolder();
+  h.session.setStorage("separate");
+  await setUp(h);
+  expect(h.api.selectOnboardingProject).not.toHaveBeenCalled();
+  h.api.previewSeparateFolder.mockResolvedValueOnce(separate("upstream/shop", "/code/shop-doan"));
+  await h.session.chooseSourceRepository("upstream/shop");
+  expect(h.api.previewSeparateFolder).toHaveBeenLastCalledWith("/code/app", undefined, "upstream/shop", undefined);
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "separate", candidates: [{ path: "/code/app", doanFolder: "/code/shop-doan", changes: [".git/", ".git/info/doan-source"] }] } })));
+  h.queue.select!.push(ok(op("project_select", { project: { root: "/code/shop-doan" } })));
+  await setUp(h);
+  expect(h.api.inspectOnboardingProject).toHaveBeenLastCalledWith(expect.objectContaining({ path: "/code/app", doanFolder: "/code/shop-doan", sourceRemote: "upstream/shop", storage: "repo" }));
+  expect(h.api.selectOnboardingProject).toHaveBeenCalledWith(expect.objectContaining({ inspectionId: "separate", path: "/code/app", doanFolder: "/code/shop-doan", initialize: true }));
+  expect(phase(h)).toEqual({ kind: "ready", root: "/code/shop-doan" });
+});
+
+test("a URL setup uses the requested repository and a clone writes the inspected Doan folder", async () => {
+  const h = harness([], "/code");
+  const url = "https://github.com/acme/app";
+  h.session.setUrl(url);
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })), ok(op("project_inspect", { inspection: inspection([], "/code/app") })));
+  h.api.previewSeparateFolder.mockResolvedValueOnce(separate("acme/app", "/code/app-doan"));
+  await h.session.findRepository();
+  expect(h.api.previewSeparateFolder).toHaveBeenLastCalledWith("/code/app", undefined, undefined, url);
+  h.session.setStorage("separate");
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "separate", candidates: [], clone: { destination: "/code/app", doanFolder: "/code/app-doan", changes: [".git/", ".git/info/doan-source"] } } })));
+  h.queue.clone!.push(ok(op("project_clone", { project: { root: "/code/app-doan" } })));
+  await h.session.clone();
+  expect(h.api.inspectOnboardingProject).toHaveBeenLastCalledWith(expect.objectContaining({ url, destination: "/code/app", doanFolder: "/code/app-doan" }));
+  expect(h.api.cloneOnboardingProject).toHaveBeenCalledWith(expect.objectContaining({ inspectionId: "separate", destination: "/code/app", doanFolder: "/code/app-doan" }));
+});
 
 test("Choose folder: a picked set-up folder is inspected and selected; a cancelled picker changes nothing", async () => {
   const h = harness();
