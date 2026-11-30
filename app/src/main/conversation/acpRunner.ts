@@ -5,7 +5,7 @@ import { open, realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { hookLinks } from "../agentAuth/manager";
-import { signInLink } from "../agentAuth/antigravity";
+import { AGY_SIGN_IN_PREFIX } from "../agentAuth/antigravity";
 import { ACP_PROTOCOL_VERSION, AcpConnection, acpEnded, acpFailureCode, acpPermission, acpPromptDone, acpPromptFailed, initialAcp, normalizeAcp, type AcpChoice, type AcpTransport } from "./acp";
 import { acpInitialize, acpSessionNew, type HandshakeVerdict } from "./handshake";
 import { listProcesses, ownProtocolProcess } from "./process";
@@ -30,7 +30,8 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   // than waiting out an authenticate that never answers, and the connection is checked again.
   let lost = false;
   const hooked = input.runtime === "antigravity" ? hookLinks(raw => {
-    if (!signInLink(raw) || lost) return;
+    // The shim's own rule, not signInLink's: a link it kept from the browser must end the run, whatever its shape.
+    if (!raw.startsWith(AGY_SIGN_IN_PREFIX) || lost) return;
     lost = true; failure = "Authentication required: agy asked for a new sign-in"; input.signInLost?.(); void group?.stop();
   }) : undefined;
   // Every mode of a Doan-connection run is fenced: no ACP server sandboxes its own commands.

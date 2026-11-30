@@ -950,10 +950,11 @@ export class ConversationService {
   }
   // A question left for the next message waits: nothing queued or delivered may go out as its answer, and the
   // conversation is not deleted under it.
-  // unreadable: what a history that cannot be read counts as; Delete refuses then, so a retry can tell.
-  private replyWaiting(id: string, unreadable = false): boolean {
+  // transient: what a read failing with a transient I/O error code counts as; Delete refuses then, so a retry can tell. A history
+  // that does not parse stays so and holds no answerable question: Delete is the way out of it.
+  private replyWaiting(id: string, transient = false): boolean {
     try { return Object.values(foldConversation(this.store.read(id), id, true).questions).includes("pending"); }
-    catch { return unreadable; }
+    catch (error) { return transient && TRANSIENT_READ.has(String((error as { code?: unknown }).code)); }
   }
   // turnId: the turn a Stop was pressed for. A Stop of a done turn's background work (its line) ends that turn's group
   // and writes nothing; one that names a turn no longer current does nothing, so a late press never stops a newer send.
@@ -2448,6 +2449,8 @@ export function adoptListedId(canvas: Canvas, listed: readonly Canvas[]): Canvas
   const id = matches.length === 1 ? matches[0]!.id : undefined;
   return id !== undefined && canvasById(listed, id) !== "duplicate" ? { id, path: canvas.path } : canvas;
 }
+// Read errors a retry can pass; a link, a folder or an oversized file at the history's path stays as it is.
+const TRANSIENT_READ = new Set(["EIO", "EAGAIN", "EWOULDBLOCK", "EBUSY", "EINTR", "EMFILE", "ENFILE", "ENOMEM", "ETIMEDOUT"]);
 // The message that answers a question left for the next message: the chosen labels and typed text, under each question
 // when there are several.
 function replyText(questions: readonly Question[], answer: Extract<QuestionAnswer, { outcome: "answered" }>): string {

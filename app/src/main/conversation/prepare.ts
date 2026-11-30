@@ -167,7 +167,7 @@ export function wireAccountPrepare(account: AccountPrepare, ready: () => boolean
   return (request, stored, use, reusing) => ready() ? account(request, stored, use, reusing).then(prepared => use === "listing" ? prepared : withUsage(prepared)) : Promise.reject(new Error("not_logged_in"));
 }
 // cli: the bundled doan, first on PATH so the agent runs it, not another install's. toolsFailed: the provider CLI was
-// missing, too old or unreadable, so launch readiness facts may be stale. Antigravity has no version run.
+// missing, too old or unreadable, so launch readiness facts may be stale.
 export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFailed: (provider: Provider) => void = () => {}, versions?: VersionRecords, connectors: McpConnectorFacts = NO_CONNECTORS, fence?: FenceSetup): AccountPrepare {
   return async (request, stored, use = "run", reusing = false) => {
     const provider = stored ? stored.session.runtime : request.runtime;

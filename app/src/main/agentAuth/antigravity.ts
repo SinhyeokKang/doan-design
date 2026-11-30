@@ -22,12 +22,13 @@ export const AUTH_LINK_MARKER = "__DOAN_AUTH_URL__";
 export const AUTH_LINK_FILE = "DOAN_AUTH_LINK";
 export const BROWSER_HOOK = { name: "browser-hook", script: `#!/bin/sh\nprintf '%s%s\\n' '${AUTH_LINK_MARKER}' "$1" >&2\n[ -z "$${AUTH_LINK_FILE}" ] || printf '%s\\n' "$1" >> "$${AUTH_LINK_FILE}"\nexit 0\n` } as const;
 
-// agy resolves open on PATH and discards its output. Its Google sign-in (returning to a loopback port) is recorded and
-// never opened: a conversation must not sign in. Every other call is the agent's own and reaches the system open.
+// agy resolves open on PATH and discards its output. Any Google OAuth link is recorded and never opened: a conversation
+// or a check must not sign in, and main judges the link (signInLink). Every other call reaches the system open.
+export const AGY_SIGN_IN_PREFIX = "https://accounts.google.com/o/oauth2/";
 export const AGY_OPEN = { name: "agy-bin/open", script: [
   "#!/bin/sh",
   'case "$1" in',
-  "  https://accounts.google.com/o/oauth2/auth\\?*redirect_uri=http%3A%2F%2Flocalhost%3A*|https://accounts.google.com/o/oauth2/auth\\?*redirect_uri=http%3A%2F%2F127.0.0.1%3A*)",
+  `  ${AGY_SIGN_IN_PREFIX}*)`,
   `    [ -z "$${AUTH_LINK_FILE}" ] || printf '%s\\n' "$1" >> "$${AUTH_LINK_FILE}"; exit 0 ;;`,
   "esac",
   'exec /usr/bin/open "$@"',
