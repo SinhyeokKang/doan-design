@@ -17,8 +17,8 @@ describe("the Doan files radios while a setup or clone runs", () => {
   for (const [name, draw] of [["StorageField", StorageField], ["StorageCard", StorageCard]] as const) {
     test(`${name}: aria-disabled, not disabled, and no choice is made`, () => {
       const change = vi.fn();
-      const inputs = radios(draw({ id: "s", value: "repo", kept: false, disabled: true, change }));
-      expect(inputs).toHaveLength(2);
+      const inputs = radios(draw({ id: "s", value: "repo", kept: false, disabled: true, change, separateAvailable: true, separate: null }));
+      expect(inputs).toHaveLength(name === "StorageCard" ? 3 : 2);
       for (const input of inputs) {
         expect(input.props.disabled).toBeUndefined();
         expect(input.props["aria-disabled"]).toBe(true);
@@ -31,7 +31,7 @@ describe("the Doan files radios while a setup or clone runs", () => {
 
     test(`${name}: available radios choose as before`, () => {
       const change = vi.fn();
-      const [, local] = radios(draw({ id: "s", value: "repo", kept: false, disabled: false, change }));
+      const [, local] = radios(draw({ id: "s", value: "repo", kept: false, disabled: false, change, separateAvailable: true, separate: null }));
       expect(local!.props["aria-disabled"]).toBeUndefined();
       (local!.props.onChange as () => void)();
       expect(change).toHaveBeenCalledWith("local");

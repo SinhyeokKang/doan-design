@@ -40,6 +40,7 @@ import {
 import type { LastRequest } from "./homeConversations";
 import { restoreRequest } from "./homeConversations";
 import { displayPath } from "./projectDisplay";
+import { sourceProviderNote } from "./sourcePresentation";
 import { projectHue, projectInitial } from "./shellNavigation";
 import type { SettingsTarget } from "./settingsSections";
 import type { ComposerChoice } from "./rememberChoice";
@@ -685,6 +686,7 @@ export function HeroComposer(props: HeroComposerProps) {
   const branchOf = (row: FolderEntry) => cardRow(row, null, null).summary?.branch ?? null;
   const branch = entry ? branchOf(entry) : null;
   const hasProjects = cards.length > 0;
+  const sourceNote = sourceProviderNote(provider, entry?.kind === "list" && entry.source?.state === "mapped", permissionMode);
 
   return <HomeStage>
     <Buddy buddy={props.buddy ?? "doany"} size={114} ref={doany} />
@@ -703,10 +705,16 @@ export function HeroComposer(props: HeroComposerProps) {
               const down = projectDown(item);
               const chip = down ? cardRow(item.rows[0]!, null, null).chip : undefined;
               const noteId = `${listId}-project-note-${index}`;
+              const preferred = rootForProject(item.rows, props.shellProjects[item.key]?.selectedRoot);
+              const row = item.rows.find(entry => entry.path === preferred);
+              const sourcePath = row?.kind === "list" ? row.source?.path : undefined;
               return <Fragment key={item.key}>
                 <DropdownMenu.RadioItem value={item.key} className="doan-menu-item project-item" {...(down ? { "aria-disabled": true, "aria-label": item.name, "aria-describedby": noteId } : {})}
                   onSelect={event => { if (down) event.preventDefault(); }}>
-                  <span className={`shell-thumbnail hue-${projectHue(item.name)}`} aria-hidden="true">{projectInitial(item.name)}</span><NameTip text={item.name}><span className="model-name">{item.name}</span></NameTip>
+                  <span className={`shell-thumbnail hue-${projectHue(item.name)}`} aria-hidden="true">{projectInitial(item.name)}</span>
+                  {sourcePath ? <span className="unset-copy"><NameTip text={item.name}><span className="model-name">{item.name}</span></NameTip>
+                    <small className="source-menu-caption">Source: {displayPath(sourcePath, props.homeDirectory)}</small></span>
+                    : <NameTip text={item.name}><span className="model-name">{item.name}</span></NameTip>}
                   {chip && <span className={chipClass(chip)}>{chip}</span>}<span className="check-slot">{item.key === card?.key && <Check className="check" aria-hidden="true" />}</span>
                 </DropdownMenu.RadioItem>
                 {down && <p className="menu-note" id={noteId}>{chip === "Reading" ? `${item.name} is still being read.` : `${chip === "Missing" ? `${item.name} is missing.` : `${item.name} isn’t available.`} Fix it from its menu in the sidebar.`}</p>}
@@ -768,6 +776,7 @@ export function HeroComposer(props: HeroComposerProps) {
         onAction={target => { if (target === "agentsSettings") props.openSettings({ section: "agents", ...(provider ? { provider } : {}) }); else focusPicker(field.current?.element()?.closest(".home-composer"), target); }} />}
       {notice && <div className="doan-notice error doan-panel composer-notice" role="alert"><AlertIcon /><span className="grow-text selectable" id={`${listId}-notice`}>{notice.text}</span>{notice.retry && retryButton({ running: sending, variant: "subtle", describedBy: `${listId}-notice`, onRetry: () => void send(true) })}</div>}
       {!notice && reason?.kind === "attachmentMissing" && <div className="doan-notice error doan-panel composer-notice" role="alert"><AlertIcon /><span className="grow-text selectable">{reason.text}</span></div>}
+      {sourceNote && <div className="composer-reason" role="status"><span>{sourceNote}</span></div>}
       {chipLine !== null ? <div className="composer-reason" role="status"><span>{chipLine}</span></div>
         : !notice && reason && reason.kind !== "noAgent" && reason.kind !== "attachmentMissing" && <div className="composer-reason" role="status"><span>{reason.text}</span></div>}
       {noteShown && <span className="chip-missing chip-note" id={noteId} role="status" style={{ left: missingAt.left, top: missingAt.top }}>{missingAt.text}</span>}

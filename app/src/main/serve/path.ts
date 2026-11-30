@@ -52,3 +52,9 @@ export function withheld(rel: string): boolean {
     return lower === ".git" || lower.startsWith(".env");
   });
 }
+
+// Source resolution in the CLI also keeps project metadata out of the virtual namespace.
+export function sourceMetadata(path: string): boolean {
+  const [root, directory] = path.split("/");
+  return root === ".doan" && directory !== "assets" && directory !== "canvases" && directory !== "ds";
+}

@@ -6,6 +6,10 @@ export interface GitHubRepository { owner: string; repository: string }
 // credentials apply.
 export interface GitHubUrl extends GitHubRepository { transport: "https" | "ssh"; url: string }
 
+export function repositoryKey(repo: GitHubRepository): string {
+  return (repo.owner + "/" + repo.repository).toLowerCase();
+}
+
 // GitHub account names: alphanumerics and inner hyphens, at most 39. Repository names: [A-Za-z0-9._-], at most 100.
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
@@ -79,4 +83,25 @@ export function findCandidates(repo: GitHubRepository, projects: readonly Projec
     else if (match === "unknown" && !unknown.includes(root)) unknown.push(root);
   }
   return { kind: roots.length === 0 ? "none" : roots.length === 1 ? "one" : "many", roots, unknown };
+}
+
+export interface SourceRepository { remote: string; names: string[] }
+
+export interface SourceCandidates { repositories: SourceRepository[]; uncertain?: boolean }
+
+export function needsRepositoryChoice({ repositories, uncertain }: Partial<SourceCandidates>): boolean {
+  return !!repositories?.length && (repositories.length > 1 || uncertain === true);
+}
+
+export function sourceRepositories(remotes: readonly { name: string; url: string }[]): SourceRepository[] {
+  const groups = new Map<string, SourceRepository>();
+  for (const { name, url } of remotes) {
+    const repo = remoteRepository(url);
+    if (!repo) continue;
+    const remote = repositoryKey(repo);
+    const group = groups.get(remote) ?? { remote, names: [] };
+    if (!group.names.includes(name)) group.names.push(name);
+    groups.set(remote, group);
+  }
+  return [...groups.values()];
 }

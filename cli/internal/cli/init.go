@@ -18,11 +18,20 @@ func Init(ctx Context, f Flags, args []string) (Outcome, *Error) {
 
 // A per-call publisher lets tests fail after attributes are written without timing races.
 func initWithRename(ctx Context, f Flags, args []string, rename func(string, string) error) (out Outcome, failure *Error) {
+	if failure := validateSourceRemote(f); failure != nil {
+		return Outcome{}, failure
+	}
 	if failure := validateStorage(f); failure != nil {
 		return Outcome{}, failure
 	}
-	if f.GitInit && f.Storage != "local" {
-		return Outcome{}, usageError("--git-init needs --storage local")
+	if f.GitInit && f.Storage != "local" && f.SourceFolder == "" {
+		return Outcome{}, usageError("--git-init needs --storage local or --source-folder")
+	}
+	if f.SourceFolder != "" && f.Storage == "local" {
+		return Outcome{}, usageError("A separate source project uses repo storage")
+	}
+	if f.Given["source-folder"] && f.SourceFolder == "" {
+		return Outcome{}, usageError("--source-folder needs a folder")
 	}
 	if len(args) != 0 {
 		return Outcome{}, usageError("init takes no positional arguments")
@@ -85,10 +94,45 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		if c.TokenCSS != "" {
 			result["tokenCss"] = c.TokenCSS
 		}
+		if f.SourceFolder != "" {
+			var mapping repo.SourceMapping
+			mapping, failure = prepareSource(ctx, root, c, f)
+			if failure != nil {
+				return Outcome{}, failure
+			}
+			var createGit bool
+			createGit, failure = gitInitDecision(storage, root, ctx.Home, f)
+			if failure != nil {
+				return Outcome{}, failure
+			}
+			if storage.Reason == "not_git" && !createGit {
+				return Outcome{}, usageError("A source connection requires a Git repository; ask the user before using --git-init")
+			}
+			if createGit {
+				claimed, gitFailure := initGit(ctx, root)
+				if gitFailure != nil {
+					return Outcome{}, gitFailure
+				}
+				defer func() { failure = rollbackGit(claimed, failure) }()
+			}
+			written, failure := linkSource(root, ctx.Home, &c, mapping)
+			if failure != nil {
+				return Outcome{}, failure
+			}
+			if createGit {
+				written = append(written, ".git/")
+			}
+			sort.Strings(written)
+			result["created"] = written
+			result["storage"] = repo.ReadStorage(root, ctx.Home).Storage
+		}
 		return Outcome{Result: result}, nil
 	}
 	if !os.IsNotExist(e) {
 		return Outcome{}, internal(e)
+	}
+	if f.SourceFolder != "" && storage.Storage == "local" {
+		return Outcome{}, usageError("A new separate source project uses repo storage")
 	}
 	local := f.Storage == "local" || storage.Storage == "local"
 	createGit, failure := gitInitDecision(storage, root, ctx.Home, f)
@@ -118,6 +162,24 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		}
 	}
 	config := repo.Config{V: 1}
+	var sourceMapping *repo.SourceMapping
+	if f.SourceFolder != "" {
+		mapping, failure := prepareSource(ctx, root, config, f)
+		if failure != nil {
+			return Outcome{}, failure
+		}
+		if storage.Reason == "not_git" && !createGit {
+			return Outcome{}, usageError("A source connection requires a Git repository; ask the user before using --git-init")
+		}
+		sourceMapping = &mapping
+		config.V = 2
+		config.Sources = []repo.Source{{Remote: mapping.Remote}}
+	}
+	var sourceInfo *repo.SourceInfo
+	if sourceMapping != nil {
+		sourceInfo = &repo.SourceInfo{Path: sourceMapping.Path, State: "mapped"}
+	}
+	resolver := repo.NewSourceResolver(root, sourceInfo)
 	if token != "" || f.TokenCSSSet {
 		if filepath.IsAbs(token) {
 			state, relative, err := repo.InsideRelative(root, token)
@@ -135,14 +197,14 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			return Outcome{}, internal(e)
 		}
 		_, code := repo.ParseConfig(b)
-		state, p, e := repo.Resolve(root, root, token)
+		state, p, e := resolver.Resolve(root, token)
 		if e != nil {
 			return Outcome{}, internal(e)
 		}
 		if code != "" || token == "" || state != repo.Inside {
 			return Outcome{}, usageError("Token CSS must be a file inside the repository")
 		}
-		st, e := os.Stat(filepath.Join(root, p))
+		st, e := os.Stat(resolver.FilePath(p))
 		if e != nil {
 			return Outcome{}, internal(e)
 		}
@@ -191,44 +253,58 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			}
 		}
 	}
-	if local {
-		changed, err := repo.WriteStorage(root, ctx.Home, "local")
-		if err != nil {
-			return Outcome{}, excludeFailure()
-		}
-		if changed {
-			created = append(created, repo.ExcludeLabel)
-		}
-	}
-	if !local {
-		changed, err := writeAttributes(root)
-		if err != nil {
-			return Outcome{}, &Error{Code: "internal_error", Message: "Cannot prepare .gitattributes for repo storage", NextSteps: []string{"Make .gitattributes readable and writable inside the repository, then retry"}}
-		}
-		if changed {
-			created = append(created, ".gitattributes")
-		}
-	}
-	if _, e := os.Stat(filepath.Join(root, ".doan/canvases")); os.IsNotExist(e) {
-		created = append(created, ".doan/canvases/")
-	} else if e != nil {
-		return Outcome{}, internal(e)
-	}
-	if e := os.MkdirAll(filepath.Join(root, ".doan/canvases"), 0755); e != nil {
-		return Outcome{}, internal(e)
-	}
-	if e := os.MkdirAll(filepath.Join(root, ".doan"), 0755); e != nil {
-		return Outcome{}, internal(e)
-	}
 	b, e := json.MarshalIndent(config, "", "  ")
 	if e != nil {
 		return Outcome{}, internal(e)
 	}
-	// A discoverable config marks initialization complete, including merge setup.
-	// Publish only after merge setup; independent initializers are not serialized.
-	if e := repo.WriteStaged(filepath.Dir(configPath), ".config-*", 0644, append(b, '\n'), func(temp string) error {
-		return rename(temp, configPath)
-	}); e != nil {
+	// For separate folders, reserve the mapping before changing project files.
+	publish := func() error {
+		if local {
+			changed, err := repo.WriteStorage(root, ctx.Home, "local")
+			if err != nil {
+				return excludeFailure()
+			}
+			if changed {
+				created = append(created, repo.ExcludeLabel)
+			}
+		}
+		if !local {
+			changed, err := writeAttributes(root)
+			if err != nil {
+				return &Error{Code: "internal_error", Message: "Cannot prepare .gitattributes for repo storage", NextSteps: []string{"Make .gitattributes readable and writable inside the repository, then retry"}}
+			}
+			if changed {
+				created = append(created, ".gitattributes")
+			}
+		}
+		if _, e := os.Stat(filepath.Join(root, ".doan/canvases")); os.IsNotExist(e) {
+			created = append(created, ".doan/canvases/")
+		} else if e != nil {
+			return e
+		}
+		if e := os.MkdirAll(filepath.Join(root, ".doan/canvases"), 0755); e != nil {
+			return e
+		}
+		if e := os.MkdirAll(filepath.Join(root, ".doan"), 0755); e != nil {
+			return e
+		}
+		return repo.WriteStaged(filepath.Dir(configPath), ".config-*", 0644, append(b, '\n'), func(temp string) error {
+			return rename(temp, configPath)
+		})
+	}
+	if sourceMapping != nil {
+		var mappingChanged bool
+		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, configPrecondition(root, nil), publish)
+		if mappingChanged {
+			created = append(created, repo.SourceMappingLabel)
+		}
+	} else {
+		e = writeProjectConfig(root, nil, publish)
+	}
+	if e != nil {
+		if problem, ok := e.(*Error); ok {
+			return Outcome{}, problem
+		}
 		return Outcome{}, internal(e)
 	}
 	created = append(created, ".doan/config.json")

@@ -156,8 +156,9 @@ describe("CanvasAgent", () => {
     const source = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
     const column = source.slice(source.indexOf("<CanvasAgent {...agent}>"), source.indexOf("</CanvasAgent>"));
     const notices = column.match(/<div className="doan-notice[^"]*"[^>]*>.*?<\/div>/g) ?? [];
-    // The selection-lost notice is a toast; the error and unlisted notices stay.
-    expect(notices).toHaveLength(2);
+    // The selection-lost notice is a toast; source, error and unlisted notices stay in the column.
+    expect(notices).toHaveLength(3);
+    expect(notices.some(notice => notice.includes("Source files can’t load until the source is linked."))).toBe(true);
     for (const notice of notices) expect(notice).toMatch(/^<div className="doan-notice doan-panel" role="status"><AlertIcon \/><span className="grow-text( selectable)?">.*<\/span><\/div>$/);
   });
 

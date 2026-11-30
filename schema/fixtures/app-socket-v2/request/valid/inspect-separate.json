@@ -1,0 +1,9 @@
+{
+  "v": 2,
+  "token": "token",
+  "op": "project_inspect",
+  "sessionId": "s",
+  "requestId": "r",
+  "path": "/tmp/source",
+  "doanFolder": "/tmp/design"
+}

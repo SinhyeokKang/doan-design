@@ -1,0 +1,29 @@
+{
+  "v": 2,
+  "ok": true,
+  "op": "project_inspect",
+  "result": {
+    "operation": {
+      "operationId": "op_9",
+      "requestId": "req-1",
+      "kind": "project_inspect",
+      "state": "succeeded",
+      "inspection": {
+        "inspectionId": "insp_3",
+        "candidates": [
+          {
+            "path": "/tmp/source",
+            "doanFolder": "/tmp/design",
+            "changes": [
+              ".doan/config.json",
+              ".doan/canvases/",
+              ".gitattributes",
+              ".git/info/doan-source"
+            ],
+            "storage": "local"
+          }
+        ]
+      }
+    }
+  }
+}

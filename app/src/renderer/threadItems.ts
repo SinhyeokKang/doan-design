@@ -95,9 +95,20 @@ const DONE_VERB = { read: "Read", edit: "Edited" } as const;
 const RUNNING_VERB = { read: "Reading", edit: "Editing" } as const;
 type ActivityEvent = Extract<ConversationEvent, { type: "activity" }>;
 
+export function activityPath(path: string, root: string, source?: string, summary?: string): string {
+  if (path.startsWith("/")) {
+    if (summary?.startsWith("source/") && path.endsWith(summary.slice("source".length))) return summary;
+    if (source) {
+      const relative = rootRelative(path, source);
+      if (relative !== "." && !relative.startsWith("/")) return `source/${relative}`;
+    }
+  }
+  return rootRelative(path, root);
+}
+
 // A command's text is never shown, only that one ran (transport.ts).
-function step(event: ActivityEvent, root: string): ActivityStep {
-  const path = event.path && (event.kind === "read" || event.kind === "edit") ? rootRelative(event.path, root) : null;
+function step(event: ActivityEvent, root: string, source?: string): ActivityStep {
+  const path = event.path && (event.kind === "read" || event.kind === "edit") ? activityPath(event.path, root, source, event.summary) : null;
   const verb = event.kind === "command" ? "Ran a command" : event.kind === "other" || !path ? event.summary : DONE_VERB[event.kind];
   const sentence = event.kind === "other" && startupServers(event.summary) !== null;
   return { key: `s${event.seq}`, kind: event.kind, verb, path, ...(sentence ? { sentence: true as const } : {}) };
@@ -174,7 +185,7 @@ function endedTask(event: TaskRecord, starts: ReadonlyMap<string, number> | unde
 // A last turn without an end while nothing is live was cut by a quit or crash: main never writes that end, so the
 // thread shows it as stopped. A turn with a boundary draws it in place of No reply. starts: when the tasks this window
 // saw running started (ConversationStore taskStarts).
-export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, starts?: ReadonlyMap<string, number>): ThreadItem[] {
+export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, starts?: ReadonlyMap<string, number>, source?: string): ThreadItem[] {
   const items: ThreadItem[] = [];
   // A task's record comes after its Agent call's activity, and can come after its turn's end (even in a later turn),
   // so records are gathered first; the first record of a task counts.
@@ -320,7 +331,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
       case "activity": {
         const record = event.kind === "edit" || event.callId === undefined ? undefined : byCall.get(`${event.turnId}\0${event.callId}`);
         if (record) { const row = taskRow(record); push(row, event.turnId); work.set(event.turnId, row); break; }
-        const next = step(event, root);
+        const next = step(event, root, source);
         if (event.kind === "edit" && event.callId !== undefined) {
           const id = `${event.turnId}\0${event.callId}`;
           edits.set(id, [...(edits.get(id) ?? []), { step: next, path: event.path }]);

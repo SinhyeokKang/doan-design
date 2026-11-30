@@ -184,10 +184,10 @@ func writeAttributes(root string) (bool, error) {
 // gitInitDecision lets --storage local create a repository only with --git-init, in a folder in no repository below HOME.
 // At or above HOME it refuses with or without the flag, so the agent never asks for an agreement the flag would refuse.
 func gitInitDecision(s repo.StorageInfo, root, home string, f Flags) (bool, *Error) {
-	if f.GitInit && f.Storage != "local" {
-		return false, usageError("--git-init needs --storage local")
+	if f.GitInit && f.Storage != "local" && f.SourceFolder == "" {
+		return false, usageError("--git-init needs --storage local or --source-folder")
 	}
-	if f.Storage != "local" || s.Reason != "not_git" {
+	if (f.Storage != "local" && f.SourceFolder == "") || s.Reason != "not_git" {
 		return false, nil
 	}
 	if repo.AtOrAboveHome(root, home) {

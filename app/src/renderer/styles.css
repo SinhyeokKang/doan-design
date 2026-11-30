@@ -530,6 +530,10 @@ body:has(.shell-top) { background: transparent; }
 .shell-side .row[aria-current="location"] { background: var(--affordance-backdrop-pressed); color: var(--text-standard); }
 .shell-side .shell-project-row { gap: 4px; padding: 0 0 0 10px; margin-bottom: 4px; }
 .shell-project-name { margin-left: 4px; letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-side .shell-project-row:has(.shell-source-name) { height: auto; min-height: var(--size-control-lg); }
+.shell-source-name { display: flex; flex-direction: column; }
+.source-row-title, .source-row-caption, .source-menu-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-row-caption, .source-menu-caption { color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
 /* Thumbnail and chevron share one 16px spot so the name never moves. :focus-visible, not :focus-within: a click
    focuses the row, which would keep the chevron after the pointer leaves. */
@@ -1112,6 +1116,10 @@ body:has(.shell-top) { background: transparent; }
 .project-settings-token { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-lg); padding-block: var(--space-2); }
 .project-settings-token > svg, .project-settings-path svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
 .project-settings-token-name { flex: none; min-width: 0; max-width: 60%; overflow-wrap: anywhere; }
+.source-path { color: var(--text-subtle); }
+.source-problem { display: flex; align-items: flex-start; gap: var(--space-2); flex: 1; min-width: 0; color: var(--text-warning); overflow-wrap: anywhere; }
+.source-problem > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
+.source-refused { color: var(--text-danger); }
 .project-settings-empty { color: var(--text-subtle); }
 .project-settings-path { display: flex; align-items: center; gap: var(--space-2); }
 .project-settings-notice-actions { flex: none; display: flex; gap: var(--space-2); }
@@ -2041,6 +2049,28 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .storage-reason { display: flex; align-items: flex-start; gap: var(--space-1h); color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .storage-reason > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 .storage-reason.warn { color: var(--text-warning); }
+
+.ob-setup.flat { margin-top: 0; padding: 0; }
+.ob-setup.flat.ob-spaced { margin-top: var(--space-6); }
+.ob-setup.flat > h2 { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
+.ob-setup.flat > p { margin: 0; }
+.ob-setup.flat > .ob-chosen { margin-top: var(--space-3); }
+.ob-small-action.url-actions { justify-content: flex-end; }
+.url-divider { margin: var(--space-6) 0 0; border: 0; border-top: 1px solid var(--border-standard); }
+.source-expanded { padding-bottom: 0; min-height: 0; }
+.source-storage { display: block; }
+.source-reason-notice { margin: var(--space-3) 0 0 calc(32px + var(--space-3)); }
+.source-folder { margin: var(--space-3) 0 var(--space-4) calc(32px + var(--space-3)); padding: var(--space-3); border-radius: var(--radius-control); }
+.source-folder-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.source-folder .onboarding-thumbnail { width: var(--size-icon-lg); height: var(--size-icon-lg); margin: 0; border-radius: var(--radius-thumbnail); font-size: 11px; line-height: var(--size-icon-lg); }
+.source-repo-row, .source-folder-adds { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-standard); }
+.source-repo-mark { display: grid; place-items: center; flex: none; width: var(--size-icon-lg); height: var(--size-icon-lg); color: var(--text-subtle); }
+.source-folder-adds-title { margin-bottom: var(--space-1); color: var(--text-subtle); }
+.source-outcomes { display: grid; gap: var(--space-1); padding-left: var(--space-5); list-style: disc; }
+.source-outcomes li::marker { color: var(--text-subtle); }
+.source-outcome-path { overflow-wrap: anywhere; color: var(--text-standard); background: var(--surface-inset); border-radius: var(--radius-inline); padding: 0 var(--space-1); }
+.doan-folder-menu .doan-menu-item > svg, .remote-item > svg { flex: none; width: var(--size-icon); height: var(--size-icon); }
+.remote-item > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 
 /* Covers the main and right columns; header and sidebar stay usable. z-index above panel handles (4), under the toast
    (6) and portalled menus (50); .workspace has no z-index, so these compare in the root context. */

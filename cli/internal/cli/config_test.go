@@ -110,7 +110,7 @@ func TestConfigInvalidInputsDoNotWrite(t *testing.T) {
 		}
 	}
 	failure(t, t.TempDir(), "repo_not_found", "config")
-	for _, tt := range []struct{ body, code string }{{"broken", "invalid_config"}, {`{"v":2}`, "unsupported_version"}} {
+	for _, tt := range []struct{ body, code string }{{"broken", "invalid_config"}, {`{"v":3}`, "unsupported_version"}} {
 		putFile(t, root, ".doan/config.json", tt.body)
 		failure(t, root, tt.code, "config", "--clear-token-css")
 		if readFile(t, root, ".doan/config.json") != tt.body {

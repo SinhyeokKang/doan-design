@@ -42,6 +42,7 @@ const fixtureFiles = (name: string, validity: string) =>
 
 const groups: { name: string; validate: Validate }[] = [
   { name: "config", validate: validateConfig },
+  { name: "config-v2", validate: validateConfig },
   { name: "cli-envelope", validate: validateEnvelope },
   { name: "runtime", validate: validateRuntimeFile },
   { name: "sessions", validate: validateSessionRecord },

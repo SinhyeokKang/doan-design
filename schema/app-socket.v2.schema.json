@@ -263,6 +263,15 @@
         },
         "storage": {
           "$ref": "#/$defs/storage"
+        },
+        "doanFolder": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "sourceRemote": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140,
+          "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
         }
       },
       "required": [
@@ -290,6 +299,47 @@
           ],
           "not": {
             "required": [
+              "path"
+            ]
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "doanFolder"
+            ]
+          },
+          "then": {
+            "properties": {
+              "storage": {
+                "const": "repo"
+              }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "destination"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "sourceRemote"
+            ]
+          },
+          "then": {
+            "required": [
+              "doanFolder",
               "path"
             ]
           }
@@ -326,6 +376,9 @@
         },
         "storage": {
           "$ref": "#/$defs/storage"
+        },
+        "doanFolder": {
+          "$ref": "#/$defs/absolutePath"
         }
       },
       "required": [
@@ -337,7 +390,31 @@
         "inspectionId",
         "path"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "doanFolder"
+            ]
+          },
+          "then": {
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "storage": {
+                "const": "repo"
+              }
+            },
+            "not": {
+              "required": [
+                "destination"
+              ]
+            }
+          }
+        }
+      ]
     },
     "projectCloneRequest": {
       "$comment": "storage must equal the storage the inspection reply showed for clone (omitted means repo on both sides, and a reply to a request without storage shows none), otherwise the app refuses with inspection_stale and clones nothing.",
@@ -366,6 +443,9 @@
         },
         "storage": {
           "$ref": "#/$defs/storage"
+        },
+        "doanFolder": {
+          "$ref": "#/$defs/absolutePath"
         }
       },
       "required": [
@@ -377,7 +457,23 @@
         "inspectionId",
         "destination"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "doanFolder"
+            ]
+          },
+          "then": {
+            "properties": {
+              "storage": {
+                "const": "repo"
+              }
+            }
+          }
+        }
+      ]
     },
     "completeRequest": {
       "type": "object",
@@ -1141,13 +1237,42 @@
               },
               "storage": {
                 "const": "local"
+              },
+              "doanFolder": {
+                "$ref": "#/$defs/absolutePath"
+              },
+              "sourceRemote": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 140,
+                "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
               }
             },
             "required": [
               "path",
               "changes"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "not": {
+              "required": [
+                "storage",
+                "doanFolder"
+              ]
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "sourceRemote"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "doanFolder"
+                  ]
+                }
+              }
+            ]
           }
         },
         "clone": {
@@ -1161,13 +1286,22 @@
             },
             "storage": {
               "const": "local"
+            },
+            "doanFolder": {
+              "$ref": "#/$defs/absolutePath"
             }
           },
           "required": [
             "destination",
             "changes"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "not": {
+            "required": [
+              "doanFolder",
+              "storage"
+            ]
+          }
         }
       },
       "required": [
@@ -1177,7 +1311,7 @@
       "additionalProperties": false
     },
     "changes": {
-      "$comment": ".git/info/exclude is a fixed label, not a path: in a linked worktree or submodule .git is a file and the real exclude file lives in the repository's common Git directory. .git/ is a new Git repository setup creates in a folder that belongs to none; only a local plan, so only in a reply to a request that carried storage.",
+      "$comment": ".git/info/exclude is a fixed label, not a path: in a linked worktree or submodule .git is a file and the real exclude file lives in the repository's common Git directory. .git/ is a new Git repository setup creates in a folder that belongs to none; a local or separate-folder plan can create it with consent. .git/info/doan-source is the common Git directory source mapping label; it and separate-folder fields appear only when doanFolder was requested.",
       "type": "array",
       "items": {
         "enum": [
@@ -1185,7 +1319,8 @@
           ".doan/canvases/",
           ".gitattributes",
           ".git/info/exclude",
-          ".git/"
+          ".git/",
+          ".git/info/doan-source"
         ]
       },
       "uniqueItems": true

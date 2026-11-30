@@ -383,3 +383,21 @@ describe("openNoFollow", () => {
     await expect(openNoFollow(join(repo, ".doan/canvases", "link-out"))).rejects.toMatchObject({ code: "ELOOP" });
   });
 });
+
+test("serves only the mapped source scope under its virtual prefix", async () => {
+  const root = join(tmp, "source");
+  mkdirSync(root);
+  writeFileSync(join(root, "tokens.css"), "body{}");
+  mkdirSync(join(root, "styles", ".git"), { recursive: true });
+  writeFileSync(join(root, "styles", ".git", "config"), "synthetic");
+  writeFileSync(join(root, "styles", ".env"), "synthetic");
+  symlinkSync(join(repo, ".doan/canvases/a.html"), join(root, "styles", "other.html"));
+  const source = { path: root, state: "mapped" as const, remote: "github.com/acme/store", scope: ["tokens.css", "styles"] };
+  const folder = server.addFolder({ root: repo, scope: [], source });
+  const url = `/t/${server.token}/${folder}/.doan/source/`;
+  expect((await send(server.port, url + "tokens.css")).body).toBe("body{}");
+  for (const path of ["styles/.git/config", "styles/.env", "styles/other.html", "outside.css"]) expectNotFound(await send(server.port, url + path));
+  server.updateFolder(folder, { root: repo, scope: [] });
+  expectNotFound(await send(server.port, url + "tokens.css"));
+  server.removeFolder(folder);
+});

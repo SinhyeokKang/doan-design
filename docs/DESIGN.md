@@ -268,6 +268,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | App updates | [design/shell.md](design/shell.md) |
 | Settings › MCP Connectors | [design/shell.md](design/shell.md) |
 | Project Settings page | [design/project.md](design/project.md) |
+| Source repository setup, settings and notices | [design/project.md](design/project.md#source-repository-setup-settings-and-notices) |
 | Where Doan files are kept | [design/project.md](design/project.md) |
 | Keep out of Git outside a Git repository | [design/project.md](design/project.md) |
 | Canvas row menu and export viewer | [design/canvas.md](design/canvas.md) |

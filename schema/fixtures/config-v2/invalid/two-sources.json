@@ -1,0 +1,11 @@
+{
+  "v": 2,
+  "sources": [
+    {
+      "remote": "github.com/acme/studio"
+    },
+    {
+      "remote": "github.com/acme/studio"
+    }
+  ]
+}

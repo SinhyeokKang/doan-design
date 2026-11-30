@@ -21,7 +21,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 - `cli/cmd/doan/`: the `doan` binary; `main` only calls `cli.Run`.
 - `cli/internal/cli/`: command dispatch, flags, envelopes and exit codes, command bodies, the embedded `doan skill` guide (`skill.md`), the app socket clients (`active`, `work`, `open`, `handoff`, `send`, `remove`, `onboarding`) and shell check session records.
 - `cli/internal/designskill/`: the embedded design presets — `catalog.json`, `presets/`, `notices/` — and their loader; `SOURCES.md` maps upstream sources to presets and is not embedded.
-- `cli/internal/repo/`: repo discovery, config, storage mode, path resolution, canvas listing, the serving scope, read-only Git metadata, and the `git init` (with rollback) that `--git-init` runs.
+- `cli/internal/repo/`: repo discovery, config, storage mode, device-local source links, path resolution, canvas listing, the serving scope, read-only Git metadata, and the `git init` (with rollback) that `--git-init` runs.
 - `cli/internal/canvas/`: the pure HTML canvas model and CSS scanner. Its `testdata/` directory holds the CSS scanner golden fixture.
 - `cli/internal/check/`: the pure `doan check` rules.
 - `cli/internal/export/`: the `doan export` pipeline — local references resolved against the serving scope, HTML and CSS rewritten into data, the size cap and the viewer page assembly (`ARCHITECTURE.md` §3 'Exported canvas and viewer').
@@ -33,6 +33,8 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 
 - `schema/`: JSON Schema sources for every shared format; `embed.go` embeds them for Go.
 - `schema/fixtures/<format>/`: shared inputs and expected results for Go and TypeScript tests, including valid and invalid format examples.
+  - `config-v2/`: project configuration fixtures for one linked source and virtual source paths.
+  - `git-remote/`: shared remote identity, config include and worktree cases for both Git config readers.
 
 ## App (Electron + TypeScript)
 

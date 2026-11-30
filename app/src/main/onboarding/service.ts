@@ -16,6 +16,18 @@ import type { ProjectOutcome } from "./projects";
 // The first-run session the window and a local CLI share. Electron-free: index.ts supplies the main window, the auth IPC
 // and completion.
 
+// A v2 reader did not opt into separate-folder setup. Removing the whole separate plan prevents its
+// remaining fields from looking like consent to set up the application directory.
+function legacyInspection(operation: OnboardingOperation): OnboardingOperation {
+  const inspection = operation.inspection;
+  if (!inspection) return operation;
+  const { clone, candidates, inspectionId } = inspection;
+  return { ...operation, inspection: {
+    inspectionId, candidates: candidates.filter(candidate => candidate.doanFolder === undefined),
+    ...(clone && clone.doanFolder === undefined ? { clone } : {}),
+  } };
+}
+
 export const ONBOARDING_CHANNELS = {
   start: "onboarding:start", status: "onboarding:status", check: "onboarding:check", cancel: "onboarding:cancel",
   inspect: "onboarding:inspect", select: "onboarding:select", clone: "onboarding:clone", complete: "onboarding:complete",
@@ -96,6 +108,14 @@ export class OnboardingService {
   }
 
   async answer(request: OnboardingRequest): Promise<OnboardingResponse> {
+    const reply = await this.dispatch(request);
+    if (reply.ok && (reply.op === "start" || reply.op === "status"))
+      return { ...reply, result: { ...reply.result, operations: reply.result.operations.map(legacyInspection) } };
+    if (reply.ok && reply.op === "cancel") return { ...reply, result: { operation: legacyInspection(reply.result.operation) } };
+    return reply;
+  }
+
+  private async dispatch(request: OnboardingRequest): Promise<OnboardingResponse> {
     if (request.op === "start") return { v: 2, ok: true, op: "start", result: this.build(await this.agents()) };
     if (request.sessionId !== this.sessionId) return refuse("session_stale");
     if (request.op === "status") {
@@ -112,7 +132,7 @@ export class OnboardingService {
   // The app's own window (main's onboarding IPC): the same answers, with a failure's window-only detail. `answer` is
   // the socket's, whose replies must never carry it (app-socket v2 refuses the field; OperationBook.forWindow).
   async answerWindow(request: OnboardingRequest): Promise<OnboardingResponse> {
-    return this.book.windowReply(await this.answer(request));
+    return this.book.windowReply(await this.dispatch(request));
   }
 
   // Every agent-auth publish: sign-ins and checks of this session follow their attempts.

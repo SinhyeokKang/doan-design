@@ -1,10 +1,11 @@
 import type {
-  OnboardingChange, OnboardingOperation, OnboardingOperationErrorCode, OnboardingResponse, OnboardingSocketErrorCode, OnboardingStorage,
+  OnboardingChange, OnboardingInspection, OnboardingOperation, OnboardingOperationErrorCode, OnboardingResponse, OnboardingSocketErrorCode, OnboardingStorage,
 } from "../formats/types";
 import type { AddPageResponse, AddPageState, DoanApi } from "../preload";
 import type { FolderEntry } from "../main/view";
 import type { NewFolderResult } from "../main/index";
-import { parseGitHubUrl } from "../main/onboarding/repository";
+import { parseGitHubUrl, repositoryKey } from "../main/onboarding/repository";
+import type { SeparatePlan, SeparatePreview } from "../main/onboarding/separatePlan";
 import { leaveLocked } from "./addProjectsNav";
 import { dropFolder } from "./folderDrop";
 import { keptLocal } from "./storageRules";
@@ -22,8 +23,10 @@ interface Api {
   chooseOnboardingFolder(purpose: "project" | "destination"): Promise<string | null>;
   newOnboardingFolder(parent: string, token: string): Promise<NewFolderResult>;
   cancelOnboardingFolder(token: string): Promise<boolean>;
+  previewSeparateFolder: DoanApi["previewSeparateFolder"];
+  chooseDoanFolder: DoanApi["chooseDoanFolder"];
 }
-type PageCalls = Pick<DoanApi, "readAddPage" | "onAddPageSession" | "inspectAddPageProject" | "selectAddPageProject" | "cloneAddPageProject" | "cancelAddPageOperation" | "chooseOnboardingFolder" | "newOnboardingFolder" | "cancelOnboardingFolder">;
+type PageCalls = Pick<DoanApi, "readAddPage" | "onAddPageSession" | "inspectAddPageProject" | "selectAddPageProject" | "cloneAddPageProject" | "cancelAddPageOperation" | "chooseOnboardingFolder" | "newOnboardingFolder" | "cancelOnboardingFolder" | "previewSeparateFolder" | "chooseDoanFolder">;
 export function addPageApi(doan: PageCalls): Api {
   return {
     readOnboardingSession: request => doan.readAddPage(request),
@@ -37,6 +40,8 @@ export function addPageApi(doan: PageCalls): Api {
     chooseOnboardingFolder: purpose => doan.chooseOnboardingFolder(purpose),
     newOnboardingFolder: (parent, token) => doan.newOnboardingFolder(parent, token),
     cancelOnboardingFolder: token => doan.cancelOnboardingFolder(token),
+    previewSeparateFolder: (path, folder, remote, url) => doan.previewSeparateFolder(path, folder, remote, url),
+    chooseDoanFolder: (kind, path) => doan.chooseDoanFolder(kind, path),
   };
 }
 export interface ProjectStepDeps {
@@ -65,6 +70,7 @@ export function isMainCheckout(entries: readonly FolderEntry[], path: string): b
 // main answers these to New folder only, so they are not socket codes (app-socket v2) and no CLI reads them.
 export type ProjectError = OnboardingOperationErrorCode | OnboardingSocketErrorCode | "access_failed" | "folder_exists" | "folder_inside_project" | "folder_create_failed";
 export type ProjectSource = "folder" | "url";
+export type SetupStorage = OnboardingStorage | "separate";
 // storage "local" is set up or planned out of Git (app-socket v2).
 export interface ProjectCandidate { path: string; changes: OnboardingChange[]; storage?: "local" }
 // Each user action advances `generation`; a result for an older one is dropped.
@@ -93,7 +99,8 @@ export interface ProjectStepState {
   error: { code: ProjectError; message?: string; path?: string; detail?: string; source?: ProjectSource; directory?: boolean; project?: string } | null;
   listChoice: string | null;
   // Absent: Include in Git. It outlives a refused or failed setup and a cancelled or failed clone, so the choice stays.
-  storage?: OnboardingStorage;
+  storage?: SetupStorage;
+  separate?: (SeparatePreview & { folder?: string; newFolder?: boolean; collision?: { path: string; directory: boolean } }) | undefined;
 }
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
@@ -107,6 +114,11 @@ export function defaultProjectParent(projects: readonly string[], home: string |
 // url on a path inspection: a folder chosen for that repository, so main checks its remote.
 type Inspect = { path: string; url?: string } | { url: string; destination?: string };
 type Reply = { ok: true; operation: OnboardingOperation } | { ok: false; code: ProjectError; message?: string; detail?: string };
+type SeparatePhase = Extract<ProjectPhase, { kind: "setup" | "clone" | "cloneCancelled" }>;
+
+export function separateReady(state: ProjectStepState): boolean {
+  return state.storage !== "separate" || (!!state.separate?.plan?.remote && !state.separate.error);
+}
 
 // Main owns every check and write; this keeps only what the screen shows.
 export class ProjectStepSession {
@@ -145,9 +157,11 @@ export class ProjectStepSession {
   agentsReady(ready: boolean): void { if (ready && this.state.error?.code === "no_ready_agent") this.set({ error: null }); }
   // Set up and Clone plan again for this mode before they write; the setup screen re-plans at once, after the current
   // task, so its git init line follows the radio. true: re-planning holds the radios meanwhile.
-  setStorage(storage: OnboardingStorage): boolean {
+  setStorage(storage: SetupStorage): boolean {
     if (this.busy()) return false;
-    this.set({ storage });
+    if (storage === "separate" && !this.state.separate?.repositories.length) return false;
+    this.set({ storage, ...(this.state.storage === "separate" ? { error: null } : {}) });
+    if (storage === "separate") return false;
     const p = this.state.phase;
     if (p.kind !== "setup" || keptLocal(p) || (p.storage ?? "repo") === storage) return false;
     void Promise.resolve().then(() => this.act(async () => {
@@ -156,12 +170,12 @@ export class ProjectStepSession {
     }));
     return true;
   }
-  private storage(): OnboardingStorage { return this.state.storage ?? "repo"; }
+  private storage(): OnboardingStorage { return this.state.storage === "local" ? "local" : "repo"; }
   setUrl(url: string): void { this.set({ url, error: this.state.error?.code === "invalid_url" ? null : this.state.error }); }
   pickListed(path: string): void { this.set({ listChoice: path }); }
   pickCandidate(path: string): void { const p = this.state.phase; if (p.kind === "candidates") this.set({ phase: { ...p, choice: path } }); }
   // The old inspection goes with it, so nothing later re-plans a repository the user has left.
-  restart(): void { this.fence(); this.acting = null; this.again = null; this.source = null; this.consent = null; this.set({ phase: { kind: "choose" }, error: null }); }
+  restart(): void { this.fence(); this.acting = null; this.again = null; this.source = null; this.consent = null; this.resetSeparate(); this.set({ phase: { kind: "choose" }, error: null }); }
   // Back returns to the URL rather than to the Agent step, where Continue would bring the same screen back.
   backToUrl(): boolean { const p = this.state.phase; return p.kind === "cloneCancelled" || (p.kind === "clone" && this.state.error !== null) || (p.kind === "setup" && p.url !== null); }
   // The inspection is read-only, so its late result is dropped.
@@ -223,6 +237,69 @@ export class ProjectStepSession {
       if (this.live && picked !== null) await this.inspectPath(picked, url);
     });
   }
+  private separateFolder: { path: string; newFolder: boolean } | undefined;
+  private sourceRemote: string | undefined;
+  private resetSeparate(): void {
+    this.separateFolder = undefined;
+    this.sourceRemote = undefined;
+    this.set({ separate: undefined, ...(this.state.storage === "separate" ? { storage: "repo" } : {}) });
+  }
+  private async previewSeparate(p: SeparatePhase, at: number): Promise<void> {
+    const repo = p.kind === "setup" && p.url ? parseGitHubUrl(p.url) : null;
+    const remote = repo ? repositoryKey(repo) : this.sourceRemote;
+    const path = p.kind === "setup" ? p.path : p.destination;
+    const read = (selected: string | undefined) => Promise.resolve().then(() => this.deps.api.previewSeparateFolder(path, this.separateFolder?.path, selected, p.kind === "setup" ? undefined : p.url)).catch(() => null);
+    let preview = await read(remote);
+    if (!this.current(at)) return;
+    if (p.kind === "setup" && p.url === null && this.sourceRemote && preview && !preview.repositories.some(item => item.remote === remote)) {
+      this.sourceRemote = undefined;
+      preview = await read(undefined);
+    }
+    if (!this.current(at)) return;
+    const picked = this.separateFolder;
+    this.set({ separate: { ...(preview ?? { repositories: [], error: "Doan couldn’t check the separate folder." }),
+      ...(picked ? { folder: picked.path, newFolder: picked.newFolder } : {}) } });
+  }
+  private separatePhase(): SeparatePhase | null {
+    const p = this.state.phase;
+    return p.kind === "setup" || p.kind === "clone" || p.kind === "cloneCancelled" ? p : null;
+  }
+  chooseSeparateFolder(kind: "new" | "existing"): Promise<void> {
+    return this.act(async () => {
+      const p = this.separatePhase(), preview = this.state.separate;
+      const current = preview?.plan?.doanFolder ?? preview?.folder;
+      if (!p || !current || !preview) return;
+      const at = this.generation;
+      this.choosing = true;
+      const picked = await this.deps.api.chooseDoanFolder(kind, current).catch(() => null).finally(() => { this.choosing = false; });
+      if (!picked || !this.current(at)) return;
+      if (p.kind !== "clone" || p.inspectionId !== null) this.set({ error: null });
+      if (picked.kind === "exists") {
+        this.set({ separate: { repositories: preview.repositories, ...(preview.uncertain && { uncertain: true }), folder: picked.path, collision: { path: picked.path, directory: picked.directory } } });
+        return;
+      }
+      this.separateFolder = { path: picked.path, newFolder: picked.kind === "new" };
+      await this.previewSeparate(p, at);
+    });
+  }
+  useExistingSeparateFolder(): Promise<void> {
+    return this.act(async () => {
+      const p = this.separatePhase(), collision = this.state.separate?.collision;
+      if (!p || !collision?.directory) return;
+      this.separateFolder = { path: collision.path, newFolder: false };
+      this.set({ error: null });
+      await this.previewSeparate(p, this.generation);
+    });
+  }
+  chooseSourceRepository(remote: string): Promise<void> {
+    return this.act(async () => {
+      const p = this.state.phase;
+      if (p.kind !== "setup" || p.url !== null || !this.state.separate?.repositories.some(repo => repo.remote === remote)) return;
+      this.sourceRemote = remote;
+      this.set({ error: null });
+      await this.previewSeparate(p, this.generation);
+    });
+  }
   clone(): Promise<void> { return this.act(() => this.runClone()); }
   // Use this folder never sets a folder up: a candidate with planned changes goes to the setup screen instead.
   select(): Promise<void> { return this.act(() => this.runSelect()); }
@@ -232,6 +309,7 @@ export class ProjectStepSession {
     return this.act(async () => {
       const p = this.state.phase;
       if (p.kind !== "setup" || p.inspectionId !== inspectionId) return;
+      if (this.state.storage === "separate") { await this.runSeparateSetup(p); return; }
       this.consent = { inspectionId, path: p.path };
       await this.runSelect();
     });
@@ -298,12 +376,13 @@ export class ProjectStepSession {
     const url = this.state.url.trim();
     if (parseGitHubUrl(url) === null) { this.set({ error: { code: "invalid_url", source: "url" } }); return; }
     const at = this.fence();
+    this.resetSeparate();
     this.set({ phase: { kind: "inspecting", url }, error: null, inspectedUrl: url });
     const reply = await this.inspect({ url });
     if (!this.current(at)) return;
     if (!reply.ok) { this.failed(reply, { kind: "choose" }, () => this.inspectUrl(), undefined, "url"); return; }
     const inspection = reply.operation.inspection!;
-    if (inspection.candidates.length > 0) { this.offer(inspection.inspectionId, url, inspection.candidates, { url }); return; }
+    if (inspection.candidates.length > 0) { await this.offer(inspection.inspectionId, url, inspection.candidates, { url }); return; }
     await this.planClone(url, this.defaultDestination(url), at);
   }
   private async inspectPath(path: string, url?: string): Promise<void> {
@@ -317,7 +396,8 @@ export class ProjectStepSession {
     if (!reply.ok) { this.failed(reply, back, () => { this.set({ phase: back }); return this.inspectPath(path, url); }, path, "folder"); return; }
     const inspection = reply.operation.inspection!;
     if (inspection.candidates.length === 0) { this.failed({ ok: false, code: "project_unavailable" }, back, () => { this.set({ phase: back }); return this.inspectPath(path, url); }, path, "folder"); return; }
-    this.offer(inspection.inspectionId, url ?? null, inspection.candidates, source);
+    this.resetSeparate();
+    await this.offer(inspection.inspectionId, url ?? null, inspection.candidates, source);
     // The page adds nothing until Add project is pressed.
     const p = this.state.phase;
     if (this.deps.use !== "addPage" && p.kind === "candidates" && p.candidates.length === 1 && p.candidates[0]!.changes.length === 0) await this.runSelect();
@@ -330,13 +410,13 @@ export class ProjectStepSession {
     const rank = (c: ProjectCandidate) => [c.changes.length === 0 ? 0 : 1, this.deps.mainCheckout?.(c.path) ? 0 : 1, -order.lastIndexOf(c.path)];
     return [...candidates].sort((a, b) => { const x = rank(a), y = rank(b); return x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!; })[0]!;
   }
-  private offer(inspectionId: string, url: string | null, found: ProjectCandidate[], source: Inspect): void {
+  private async offer(inspectionId: string, url: string | null, found: ProjectCandidate[], source: Inspect): Promise<void> {
     this.source = source;
     // A new inspection needs its own consent.
     this.consent = null;
     const candidates = url !== null && found.length > 1 ? [this.pickCheckout(found)] : found;
     const first = candidates[0]!;
-    if (candidates.length === 1 && first.changes.length > 0) this.set({ phase: { kind: "setup", inspectionId, url, path: first.path, changes: first.changes, ...(first.storage ? { storage: first.storage } : {}) }, error: null });
+    if (candidates.length === 1 && first.changes.length > 0) await this.showSetup(inspectionId, url, first);
     else this.set({ phase: { kind: "candidates", inspectionId, url, candidates, choice: first.path }, error: null });
   }
   private async reinspect(keep: { path?: string }, failure: ProjectPhase = { kind: "choose" }): Promise<void> {
@@ -349,13 +429,60 @@ export class ProjectStepSession {
     if (!reply.ok) { this.failed(reply, failure, () => this.reinspect(keep, failure), undefined, from); return; }
     const inspection = reply.operation.inspection!;
     if (inspection.candidates.length === 0) { this.failed({ ok: false, code: "project_unavailable" }, failure, () => this.reinspect(keep, failure), undefined, from); return; }
-    this.offer(inspection.inspectionId, "url" in source ? source.url : null, inspection.candidates, source);
+    await this.offer(inspection.inspectionId, source.url ?? null, inspection.candidates, source);
     const p = this.state.phase;
     if (p.kind === "candidates" && keep.path && p.candidates.some(c => c.path === keep.path)) this.set({ phase: { ...p, choice: keep.path } });
   }
 
   // Valid only for that inspection and folder.
   private consent: { inspectionId: string; path: string } | null = null;
+  private async showSetup(inspectionId: string, url: string | null, candidate: ProjectCandidate): Promise<void> {
+    const p = { kind: "setup" as const, inspectionId, url, ...candidate };
+    this.set({ phase: p, error: null });
+    if (!this.state.separate && !keptLocal(p)) await this.previewSeparate(p, this.generation);
+  }
+
+  private async inspectSeparate(p: SeparatePhase, plan: SeparatePlan, at: number): Promise<OnboardingInspection | null> {
+    const target = p.kind === "setup" ? { path: p.path, ...(p.url ? { url: p.url } : {}) } : { url: p.url, destination: p.destination };
+    const reply = await this.inspect(target, { doanFolder: plan.doanFolder, ...(p.kind === "setup" && !p.url && this.sourceRemote ? { sourceRemote: this.sourceRemote } : {}) });
+    if (!this.current(at)) return null;
+    const inspection = reply.ok ? reply.operation.inspection : undefined;
+    const candidate = p.kind === "setup" ? inspection?.candidates.find(c => c.path === p.path) : undefined;
+    const found = p.kind === "setup" ? candidate : inspection?.clone;
+    const matchesChanges = (proposed?: { doanFolder?: string; changes: OnboardingChange[] }) =>
+      proposed?.doanFolder === plan.doanFolder && proposed.changes.length === plan.changes.length &&
+      plan.changes.every(change => proposed.changes.includes(change));
+    // Leave an implicit choice implicit so main still requires a single repository when it writes.
+    const sameSource = p.kind !== "setup" || p.url !== null || candidate?.sourceRemote === plan.remote;
+    if (sameSource && inspection && matchesChanges(found)) return inspection;
+    await this.previewSeparate(p, at);
+    const refreshed = this.state.separate?.plan;
+    if (!reply.ok && this.current(at) && refreshed?.remote === plan.remote && matchesChanges(refreshed)) {
+      this.failed(reply, p,
+        () => p.kind === "setup" ? this.runSeparateSetup(p) : this.runClone());
+    }
+    return null;
+  }
+  private async runSeparateSetup(p: Extract<ProjectPhase, { kind: "setup" }>): Promise<void> {
+    const plan = this.state.separate?.plan;
+    if (!plan || !separateReady(this.state)) return;
+    const at = this.fence();
+    this.set({ error: null });
+    const inspection = await this.inspectSeparate(p, plan, at);
+    if (!inspection || !this.current(at)) return;
+    this.set({ phase: { kind: "selecting", path: plan.doanFolder } });
+    const again = () => { this.set({ phase: p }); return this.runSeparateSetup(p); };
+    const reply = await this.call(this.deps.api.selectOnboardingProject({ sessionId: this.deps.sessionId, requestId: this.deps.requestId(),
+      inspectionId: inspection.inspectionId, path: p.path, doanFolder: plan.doanFolder, initialize: true, storage: "repo" }));
+    if (!this.current(at)) return;
+    const done = reply.ok ? await this.settled(reply.operation) : null;
+    if (!this.current(at)) return;
+    if (done?.state === "succeeded" && done.project) this.registered(done.project.root);
+    else {
+      await this.previewSeparate(p, at);
+      if (this.current(at)) this.failed(reply.ok ? this.error(done ?? reply.operation, "project_unavailable") : reply, p, again);
+    }
+  }
   private async runSelect(replanned = false): Promise<void> {
     const p = this.state.phase;
     let inspectionId: string, url: string | null, candidate: ProjectCandidate;
@@ -369,7 +496,7 @@ export class ProjectStepSession {
     const { path, changes } = candidate;
     // Setup writes files in the user's folder, so it needs this explicit step.
     const initialize = changes.length > 0 && this.consent?.inspectionId === inspectionId && this.consent.path === path;
-    if (changes.length > 0 && !initialize) { this.set({ phase: { kind: "setup", inspectionId, url, path, changes, ...(candidate.storage ? { storage: candidate.storage } : {}) }, error: null }); return; }
+    if (changes.length > 0 && !initialize) { await this.showSetup(inspectionId, url, candidate); return; }
     // A plan made for the other mode is made again first, and the consent moves to the new inspection of the same
     // folder. A project already kept out of Git has no choice to follow.
     const shown: OnboardingStorage = candidate.storage ?? "repo";
@@ -407,16 +534,27 @@ export class ProjectStepSession {
   }
 
   private async planClone(url: string, destination: string, at: number): Promise<void> {
-    this.set({ phase: { kind: "clone", url, inspectionId: null, destination }, error: null });
+    this.set({ phase: { kind: "clone", url, inspectionId: null, destination }, error: null, separate: undefined });
     const reply = await this.inspect({ url, destination });
     if (!this.current(at)) return;
     if (!reply.ok) { this.failed(reply, { kind: "clone", url, inspectionId: null, destination }, () => this.planClone(url, destination, this.fence())); return; }
     this.source = { url, destination };
-    const planned = reply.operation.inspection!.clone?.storage ?? "repo";
-    this.set({ phase: { kind: "clone", url, inspectionId: reply.operation.inspection!.inspectionId, destination, planned }, error: null });
+    const planned: OnboardingStorage = reply.operation.inspection!.clone?.storage ?? "repo";
+    const p = { kind: "clone" as const, url, inspectionId: reply.operation.inspection!.inspectionId, destination, planned };
+    this.set({ phase: p, error: null });
+    await this.previewSeparate(p, at);
   }
   private async runClone(): Promise<void> {
     let p = this.state.phase;
+    if (this.state.storage === "separate" && (p.kind === "clone" || p.kind === "cloneCancelled")) {
+      const plan = this.state.separate?.plan;
+      if (!plan || !separateReady(this.state)) return;
+      const at = this.fence();
+      this.set({ error: null });
+      const inspection = await this.inspectSeparate(p, plan, at);
+      if (inspection && this.current(at)) await this.writeClone(p, inspection.inspectionId, "repo", plan.doanFolder);
+      return;
+    }
     // main keeps one plan per inspection, so Retry after a cancel or a failure plans the clone again, as does a plan for
     // the other storage mode.
     if (p.kind === "cloneCancelled" || (p.kind === "clone" && (p.inspectionId === null || (p.planned ?? "repo") !== this.storage()))) {
@@ -425,10 +563,12 @@ export class ProjectStepSession {
       if (p.kind !== "clone" || p.inspectionId === null || this.state.error) return;
     }
     if (p.kind !== "clone" || p.inspectionId === null) return;
-    const { url, destination, inspectionId } = p;
+    await this.writeClone(p, p.inspectionId, p.planned ?? "repo");
+  }
+  private async writeClone({ url, destination }: { url: string; destination: string }, inspectionId: string, storage: OnboardingStorage, doanFolder?: string): Promise<void> {
     const at = this.fence();
     this.set({ phase: { kind: "cloning", url, destination, operationId: null, cancelling: false }, error: null });
-    const reply = await this.call(this.deps.api.cloneOnboardingProject({ sessionId: this.deps.sessionId, requestId: this.deps.requestId(), inspectionId, destination, storage: p.planned ?? "repo" }));
+    const reply = await this.call(this.deps.api.cloneOnboardingProject({ sessionId: this.deps.sessionId, requestId: this.deps.requestId(), inspectionId, destination, storage, ...(doanFolder ? { doanFolder } : {}) }));
     if (!this.current(at)) return;
     // The failure may be shown on the first screen, so the clone screen is restored first.
     const retryPlan = () => { this.set({ phase: { kind: "clone", url, inspectionId: null, destination }, error: null }); return this.runClone(); };
@@ -463,9 +603,9 @@ export class ProjectStepSession {
     const repo = parseGitHubUrl(url)!.repository;
     return `${this.defaultParent().replace(/\/+$/, "")}/${repo}`;
   }
-  private async inspect(target: Inspect): Promise<Reply> {
+  private async inspect(target: Inspect, separate?: { doanFolder: string; sourceRemote?: string }): Promise<Reply> {
     // Always with storage: this app's own window speaks the field, so the reply shows which candidates are out of Git.
-    const reply = await this.call(this.deps.api.inspectOnboardingProject({ sessionId: this.deps.sessionId, requestId: this.deps.requestId(), ...target, storage: this.storage() }));
+    const reply = await this.call(this.deps.api.inspectOnboardingProject({ sessionId: this.deps.sessionId, requestId: this.deps.requestId(), ...target, storage: this.storage(), ...separate }));
     if (!reply.ok) return reply;
     const done = await this.settled(reply.operation);
     if (done.state === "succeeded" && done.inspection) return { ok: true, operation: done };
@@ -540,15 +680,16 @@ export interface ProjectFooter {
 // clone can still be cloned, so its press clones again.
 export function projectFooter(use: ProjectUse, state: ProjectStepState, { busy, agentReady }: { busy: boolean; agentReady: boolean }): ProjectFooter | null {
   const p = state.phase, error = state.error;
-  const clone = (label: string) => ({ label, action: "clone" as const, disabled: busy || p.kind !== "clone" || p.inspectionId === null || error !== null });
+  const separate = state.storage === "separate";
+  const clone = (label: string) => ({ label, action: "clone" as const, disabled: busy || p.kind !== "clone" || p.inspectionId === null || error !== null || !separateReady(state) });
   const select = { label: "Use this folder", action: "select" as const, disabled: busy };
   if (use === "addPage") {
     if (leaveLocked(p)) return null;
-    const off = busy || error !== null;
+    const off = busy || error !== null || (p.kind !== "candidates" && !separateReady(state));
     const label = "Add project";
     const primary = p.kind === "candidates" ? { label, action: "select" as const, disabled: off }
       : p.kind === "setup" ? { label, action: "setUp" as const, inspectionId: p.inspectionId, disabled: off }
-      : p.kind === "clone" ? { label, action: "clone" as const, disabled: off || p.inspectionId === null }
+      : p.kind === "clone" ? { label: separate ? "Clone and add" : label, action: "clone" as const, disabled: off || p.inspectionId === null }
       : p.kind === "cloneCancelled" ? { label, action: "clone" as const, disabled: off }
       : { label, action: null, disabled: true };
     return { back: { label: "Cancel", disabled: false }, primary };

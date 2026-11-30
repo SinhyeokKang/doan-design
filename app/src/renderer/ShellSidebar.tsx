@@ -593,13 +593,19 @@ export function ShellSidebar(props: Props) {
         const target = () => live.current.cards.find(item => item.key === card.key)?.rows.find(row => row.path === menuEntry.path);
         const run = (action: () => void) => { if (target()) action(); };
         const openingProject = () => { setRepairRoot(null); menuIndex.current = index; menuRoot.current = entry.path; };
+        const sourcePath = entry.kind === "list" ? entry.source?.path : undefined;
+        const sourceCaption = sourcePath ? `Source: ${displayPath(sourcePath, props.homeDirectory)}` : null;
+        const sourceId = `${stateId}-source`;
         return <div className="shell-project" key={card.key}>
-          <div ref={rowRef(card.key)} className={`shell-project-row row${card.rows.some(row => props.highlight?.includes(row.path)) ? " flash" : ""}`} role="treeitem" data-key={card.key} aria-label={card.name} aria-describedby={layout.state ? stateId : undefined} aria-disabled={locked} aria-level={1} aria-expanded={listed ? expanded : undefined} aria-current={current && !canvas && !props.unlisted ? "location" : undefined} tabIndex={active === card.key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(card.key); }} onKeyDown={event => keyboard(event, card.key)} onClick={event => { if (!contextClick(event)) props.toggle(card.key); }}
+          <div ref={rowRef(card.key)} className={`shell-project-row row${card.rows.some(row => props.highlight?.includes(row.path)) ? " flash" : ""}`} role="treeitem" data-key={card.key} aria-label={card.name} aria-describedby={[layout.state && stateId, sourceCaption && sourceId].filter(Boolean).join(" ") || undefined} aria-disabled={locked} aria-level={1} aria-expanded={listed ? expanded : undefined} aria-current={current && !canvas && !props.unlisted ? "location" : undefined} tabIndex={active === card.key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(card.key); }} onKeyDown={event => keyboard(event, card.key)} onClick={event => { if (!contextClick(event)) props.toggle(card.key); }}
             onContextMenu={event => openAt(event, "project", card.key, false, openingProject)}>
             {/* The chevron takes the thumbnail's place on hover and focus; tabIndex -1 because the row is the tree's stop and ←/→ fold it. */}
             <span className="shell-lead"><span className={`shell-thumbnail hue-${projectHue(card.name)}`} aria-hidden="true">{projectInitial(card.name)}</span>
               {listed && <button type="button" className="shell-disclosure" aria-label={`${expanded ? "Collapse" : "Expand"} ${card.name}`} tabIndex={-1} onClick={event => { event.stopPropagation(); if (!contextClick(event)) props.disclose(card.key); }}><ChevronDown aria-hidden="true" /></button>}</span>
-            <NameTip text={card.name}><span className="shell-project-name">{card.name}</span></NameTip>
+            {sourceCaption ? <span className="shell-project-name shell-source-name">
+              <NameTip text={card.name}><span className="source-row-title">{card.name}</span></NameTip>
+              <NameTip text={sourceCaption}><small className="source-row-caption" id={sourceId}>{sourceCaption}</small></NameTip>
+            </span> : <NameTip text={card.name}><span className="shell-project-name">{card.name}</span></NameTip>}
             {worktrees && <WorktreeSwitch sidebar model={worktrees} reason={lock?.reason ?? null}
               tabIndex={active === card.key ? 0 : -1} onWorktree={props.worktree} recovery={{ action: props.action, projectSettings: props.projectSettings }} />}
             <RowSlotMark slot={layout.mark} />

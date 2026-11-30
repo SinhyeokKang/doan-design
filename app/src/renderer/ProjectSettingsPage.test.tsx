@@ -108,6 +108,29 @@ const holds = (container: ReactElement<Record<string, unknown>>, label: string) 
 const section = (title: string) => all(tree).find(element => element.type === "section" && all(element.props.children as ReactNode).some(child => child.type === "h2" && words(child.props.children) === title))!;
 const statusIn = (container: ReactElement<Record<string, unknown>>) => all(container.props.children as ReactNode).filter(element => classes(element).includes("settings-saved")).map(element => words(element.props.children));
 
+test("first source connection offers the named remotes, with no write until a repository is chosen", async () => {
+  const repositories = [{ remote: "mira/storefront", names: ["origin"] }, { remote: "acme/storefront", names: ["upstream"] }];
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "source1", path: "/source", repositories });
+  await open();
+  expect(text()).toContain("No source repository.");
+  click("Choose folder");
+  await flush();
+  render();
+  const menu = () => all(tree).find(element => element.props.open && element.props.repositories)!;
+  expect(menu().props.repositories).toEqual(repositories);
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  (menu().props.onOpenChange as (open: boolean) => void)(false);
+  render();
+  expect(menu()).toBeUndefined();
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  click("Choose folder");
+  await flush();
+  render();
+  (menu().props.choose as (remote: string) => void)("acme/storefront");
+  await flush();
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "source1", remote: "acme/storefront" });
+});
+
 test("a healthy worktree: header, Token CSS, Shared with canvases and Remove from Doan; no Root row and no Done; a config session spans the page", async () => {
   await open();
   expect(doan.startConfigSession).toHaveBeenCalledTimes(1);
@@ -898,7 +921,7 @@ const withStorage = (facts: object) => (root: string) => Promise.resolve({ ...CO
 test("the Doan files section sits above Remove from Doan and shows the mode on disk, with the shipped path line in Git", async () => {
   doan.readConfig!.mockImplementation(withStorage({ storage: "repo" }));
   await open();
-  expect(sectionTitles()).toEqual(["Token CSS", "Shared with canvases", "Doan files", "Remove from Doan"]);
+  expect(sectionTitles()).toEqual(["Source repository", "Token CSS", "Shared with canvases", "Doan files", "Remove from Doan"]);
   expect(text()).toContain("Applies to every worktree of this project.");
   expect(text()).toContain("Include in Git");
   expect(text()).toContain("Keep out of Git (this Mac only)");
@@ -1294,4 +1317,67 @@ test("in the home folder, Keep out of Git stays closed with its own reason", asy
   expect(text()).toContain("Doan doesn’t create a Git repository in your home folder.");
   expect(text()).not.toContain("Choosing Keep out of Git creates one here.");
   expect(all(byClass("storage-reason")[0]!.props.children as ReactNode).some(element => element.type === AlertIcon)).toBe(true);
+});
+
+test("incomplete discovery offers a single confirmed remote for explicit selection", async () => {
+  const repositories = [{ remote: "acme/storefront", names: ["origin"] }];
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "source1", path: "/source", repositories, uncertain: true });
+  await open();
+  click("Choose folder");
+  await flush();
+  render();
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  const menu = all(tree).find(element => element.props.open && element.props.repositories);
+  expect(menu?.props.repositories).toEqual(repositories);
+});
+
+test("closes removingSource when source vanishes, closes sourcePick when source appears, and guards Clear/Remove with confirming", async () => {
+  const linkedSource = { remote: "github.com/acme/storefront", state: "mapped" as const, path: "/source", scope: [] };
+  const withSource = (source?: typeof linkedSource): FolderEntry => ({ path: ROOT, kind: "list", servedRev: 0, canvases: [], ...(source ? { source } : {}) });
+  await open({ entries: [withSource(linkedSource)] });
+
+  // Open removingSource confirmation; Token CSS Clear and Shared Remove must be blocked while confirming.
+  const removeSourceBtn = all(tree).find(el => el.type === "button" && el.props["aria-label"] === "Remove the source repository")!;
+  (removeSourceBtn.props.onClick as () => void)();
+  render({ entries: [withSource(linkedSource)] });
+  expect(all(tree).some(el => el.props.title === "Remove the source repository?")).toBe(true);
+  click("Clear");
+  const removeServeBtn = all(tree).find(el => el.type === "button" && el.props["aria-label"] === "Remove src/components/ui from Shared with canvases")!;
+  (removeServeBtn.props.onClick as () => void)();
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+
+  // Source disappears externally -> removingSource confirmation must close.
+  render({ entries: [withSource(undefined)] });
+  render({ entries: [withSource(undefined)] });
+  expect(all(tree).some(el => el.props.title === "Remove the source repository?")).toBe(false);
+
+  // Open sourcePick menu, then source appears externally -> sourcePick menu must close.
+  const repositories = [{ remote: "acme/storefront", names: ["origin"] }, { remote: "acme/other", names: ["upstream"] }];
+  doan.chooseConfigPath!.mockResolvedValueOnce({ kind: "selected", choiceId: "source2", path: "/source", repositories });
+  click("Choose folder");
+  await flush();
+  render({ entries: [withSource(undefined)] });
+  expect(all(tree).some(el => el.props.open && el.props.repositories)).toBe(true);
+  render({ entries: [withSource(linkedSource)] });
+  render({ entries: [withSource(linkedSource)] });
+  expect(all(tree).some(el => el.props.open && el.props.repositories)).toBe(false);
+});
+
+test("reads latest entry.source after await chooseConfigPath before opening first-link menu", async () => {
+  const linkedSource = { remote: "github.com/acme/storefront", state: "mapped" as const, path: "/source", scope: [] };
+  const withSource = (source?: typeof linkedSource): FolderEntry => ({ path: ROOT, kind: "list", servedRev: 0, canvases: [], ...(source ? { source } : {}) });
+  const repositories = [{ remote: "acme/storefront", names: ["origin"] }, { remote: "acme/other", names: ["upstream"] }];
+  let resolvePick!: (v: unknown) => void;
+  doan.chooseConfigPath!.mockReturnValueOnce(new Promise(resolve => { resolvePick = resolve; }));
+  await open({ entries: [withSource(undefined)] });
+
+  click("Choose folder");
+  // While picker is open, source becomes linked externally.
+  render({ entries: [withSource(linkedSource)] });
+  resolvePick({ kind: "selected", choiceId: "source3", path: "/source", repositories });
+  await flush();
+  render({ entries: [withSource(linkedSource)] });
+  // Because source is now already linked, it should call linkSource instead of opening the first-link repository menu.
+  expect(all(tree).some(el => el.props.open && el.props.repositories)).toBe(false);
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "source3" });
 });

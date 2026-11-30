@@ -110,6 +110,53 @@ function state(response: OnboardingResponse): OnboardingState {
 }
 
 describe("onboarding session", () => {
+  it("public reads omit separate plans while inspect replay and window reads retain them", async () => {
+    const t = setup({ auth: false }), sessionId = await session(t);
+    const path = "/work/source", doanFolder = "/work/design", url = "https://github.com/acme/studio";
+    t.projects.previewSeparate = vi.fn(async () => ({
+      repositories: [{ remote: "acme/studio", names: ["origin"] }],
+      plan: { path, doanFolder, remote: "acme/studio", newFolder: true, existingProject: false, changes: [".git/info/doan-source" as const] },
+    }));
+    const local = { op: "project_inspect", path, doanFolder, sourceRemote: "acme/studio", sessionId, requestId: "local" };
+    const implicit = { op: "project_inspect", path, doanFolder, sessionId, requestId: "implicit" };
+    const cloned = { op: "project_inspect", url, destination: path, doanFolder, sessionId, requestId: "clone" };
+    const ordinary = operation(await t.ask({ op: "project_inspect", sessionId, requestId: "ordinary", url, destination: "/work/app" }));
+    const localOp = operation(await t.ask(local));
+    expect(t.projects.previewSeparate).toHaveBeenLastCalledWith(path, doanFolder, "acme/studio", undefined);
+    const implicitOp = operation(await t.ask(implicit));
+    expect(t.projects.previewSeparate).toHaveBeenLastCalledWith(path, doanFolder, undefined, undefined);
+    expect(localOp.inspection?.candidates[0]?.sourceRemote).toBe("acme/studio");
+    expect(implicitOp.inspection?.candidates[0]?.sourceRemote).toBe("acme/studio");
+    const cloneOp = operation(await t.ask(cloned));
+    expect(cloneOp.inspection?.clone?.doanFolder).toBe(doanFolder);
+    for (const original of [localOp, implicitOp, cloneOp]) {
+      const stripped = { ...original, inspection: { inspectionId: original.inspection!.inspectionId, candidates: [] } };
+      for (const request of [{ op: "start" }, { op: "status", sessionId }, { op: "status", sessionId, operationId: original.operationId }]) {
+        expect(state(await t.ask(request)).operations).toContainEqual(stripped);
+      }
+      expect(operation(await t.ask({ op: "cancel", sessionId, requestId: "cancel-" + original.requestId, operationId: original.operationId }))).toEqual(stripped);
+      expect(state(await t.service.answerWindow({ op: "start", v: 2, token: TOKEN })).operations).toContainEqual(original);
+    }
+    expect(state(await t.ask({ op: "start" })).operations).toContainEqual(ordinary);
+    expect(operation(await t.ask(local))).toEqual(localOp);
+    expect(operation(await t.ask(implicit))).toEqual(implicitOp);
+    expect(operation(await t.ask(cloned))).toEqual(cloneOp);
+  });
+
+  it("refuses separate clone with path_unavailable when previewSeparate throws", async () => {
+    const t = setup({ auth: false }), sessionId = await session(t);
+    const path = "/work/source", doanFolder = "/work/design", url = "https://github.com/acme/studio";
+    const preview = vi.fn(async () => ({
+      repositories: [{ remote: "acme/studio", names: ["origin"] }],
+      plan: { path, doanFolder, remote: "acme/studio", newFolder: true, existingProject: false, changes: [".git/info/doan-source" as const] },
+    }));
+    t.projects.previewSeparate = preview;
+    const inspected = operation(await t.ask({ op: "project_inspect", url, destination: path, doanFolder, sessionId, requestId: "inspect-clone" }));
+    preview.mockRejectedValueOnce(Object.assign(new Error("EACCES"), { code: "EACCES" }));
+    const reply = await t.ask({ op: "project_clone", sessionId, requestId: "clone-eacces", inspectionId: inspected.inspection!.inspectionId, destination: path, doanFolder });
+    expect(reply).toEqual({ v: 2, ok: false, error: { code: "path_unavailable", message: expect.any(String) } });
+  });
+
   it("starts without a project and answers secret-free agent statuses", async () => {
     const t = setup();
     t.b.states.set("claude", initialAuthState("claude", claude));

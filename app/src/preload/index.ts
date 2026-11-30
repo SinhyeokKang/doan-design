@@ -58,7 +58,8 @@ type CopyResult = { kind: "success" } | { kind: "error"; message: string } | { k
 // The Project Settings page's config writes; a chosen path goes back only as the choice id main gave.
 export type ConfigWrite =
   | { root: string; op: "setTokenCss" | "addServe"; choiceId: string }
-  | { root: string; op: "clearTokenCss" }
+  | { root: string; op: "clearTokenCss" | "clearSource" }
+  | { root: string; op: "setSource"; choiceId: string; remote?: string }
   | { root: string; op: "removeServe"; path: string }
   | { root: string; op: "setStorage"; storage: "repo" | "local" }
   // gitInit: the person confirmed creating the Git repository Keep out of Git needs outside Git.
@@ -336,6 +337,8 @@ const api = {
   chooseOnboardingFolder: (purpose: FolderPurpose): Promise<string | null> => ipcRenderer.invoke("onboarding:choose-folder", purpose),
   // parent only places the save panel; main makes the folder at the panel's path. token names the request, which a
   // step that goes away cancels, so nothing is made then.
+  previewSeparateFolder: (path: string, doanFolder?: string, remote?: string, cloneUrl?: string): Promise<import("../main/onboarding/separatePlan").SeparatePreview | null> => ipcRenderer.invoke("onboarding:separate-preview", { path, doanFolder, remote, cloneUrl }),
+  chooseDoanFolder: (kind: "new" | "existing", path: string): Promise<{ kind: "new" | "existing"; path: string } | { kind: "exists"; path: string; directory: boolean } | null> => ipcRenderer.invoke("onboarding:choose-doan-folder", { kind, path }),
   newOnboardingFolder: (parent: string, token: string): Promise<NewFolderResult> => ipcRenderer.invoke("onboarding:new-folder", { parent, token }),
   cancelOnboardingFolder: (token: string): Promise<boolean> => ipcRenderer.invoke("onboarding:new-folder-cancel", { token }),
   // The Add Projects page's own session: onboarding's project calls on separate channels, no agents, completion or

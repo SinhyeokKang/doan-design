@@ -25,6 +25,7 @@ export interface ContextOptions {
   cli: string;
   env: NodeJS.ProcessEnv;
   seedCommit: string;
+  sourceChangedFiles?: (() => string[]) | null;
   // Workspace.gitDir: the baseline lives outside `repo`.
   gitDir?: string | null;
   doanLog?: string | undefined;
@@ -144,6 +145,7 @@ export function createContext(o: ContextOptions): CheckContext {
     seed,
     changedFiles: () => changedFiles(o.repo),
     cwdChangedFiles: () => changedFiles(cwd),
+    sourceChangedFiles: o.sourceChangedFiles ?? (() => null),
     onboarding() {
       if (!o.onboardingLog || !existsSync(o.onboardingLog)) return [];
       return readArtifact(o.onboardingLog, LOG_BYTES).toString("utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));

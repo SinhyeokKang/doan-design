@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { createConfigBridge, storageWrite } from "./configBridge";
 import type { CliRun } from "./folderState";
@@ -345,4 +348,40 @@ test("a storage write outside Project Settings answers success or the CLI's code
   expect(storageWrite({ exitCode: 5, timedOut: false, stderr: "", stdout: JSON.stringify({ v: 1, ok: false, error: { code: "local_exclude_failed", message: "m", nextSteps: [] } }) })).toEqual({ ok: false, code: "local_exclude_failed" });
   expect(storageWrite({ exitCode: null, timedOut: true, stderr: "", stdout: "" })).toEqual({ ok: false, code: "internal_error" });
   expect(storageWrite({ exitCode: 0, timedOut: false, stderr: "", stdout: "garbage" })).toEqual({ ok: false, code: "internal_error" });
+});
+
+test("source choices are single-use, use the selected remote, and refresh the project group", async () => {
+  pick.mockResolvedValue("/source");
+  const choice = await bridge.choose({ root: ROOT, kind: "source" });
+  if (choice.kind !== "selected") throw new Error("source sheet did not choose a folder");
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId, remote: "team/store" })).toMatchObject({ kind: "config" });
+  expect(run).toHaveBeenCalledWith(ROOT, ["--source-folder", "/source", "--source-remote", "team/store"]);
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId })).toEqual({ kind: "unavailable" });
+  await bridge.write({ root: ROOT, op: "clearSource" });
+  expect(run).toHaveBeenLastCalledWith(ROOT, ["--clear-source"]);
+  expect(storageWritten).toHaveBeenCalledTimes(2);
+});
+
+test("canonicalizes symlinked source picks to .doan/source/ paths for tokenCss and serve", async () => {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doan-cfgbridge-")));
+  try {
+    const realSource = join(tmp, "real-source");
+    const linkSource = join(tmp, "link-source");
+    mkdirSync(join(realSource, "assets"), { recursive: true });
+    writeFileSync(join(realSource, "tokens.css"), ":root{}");
+    symlinkSync(realSource, linkSource);
+    const linked = createConfigBridge({ run, pick, epoch: root => epochs.get(root) ?? null, sourcePath: () => realSource });
+    pick.mockResolvedValueOnce(join(linkSource, "tokens.css"));
+    const css = await linked.choose({ root: ROOT, kind: "tokenCss" });
+    if (css.kind !== "selected") throw new Error("not selected");
+    await linked.write({ root: ROOT, op: "setTokenCss", choiceId: css.choiceId });
+    expect(run).toHaveBeenLastCalledWith(ROOT, ["--token-css", ".doan/source/tokens.css"]);
+    pick.mockResolvedValueOnce(join(linkSource, "assets"));
+    const serve = await linked.choose({ root: ROOT, kind: "serve" });
+    if (serve.kind !== "selected") throw new Error("not selected");
+    await linked.write({ root: ROOT, op: "addServe", choiceId: serve.choiceId });
+    expect(run).toHaveBeenLastCalledWith(ROOT, ["--add-serve", ".doan/source/assets"]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

@@ -5,10 +5,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname } from "node:path";
 import type { ResponseRecord } from "../document/bindings";
 import { fingerprintOf } from "../seenFingerprint";
-import { inScope, parseServePath, relInside } from "./path";
+import type { ProjectSource } from "../source";
+import { sourceMetadata, withheld, inScope, parseServePath, relInside } from "./path";
 
 export interface ServedFolder {
   root: string;
+  source?: ProjectSource;
   scope: readonly string[];
 }
 
@@ -73,16 +75,22 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
 
     // `fs.promises.realpath` returns the on-disk spelling (case, NFC/NFD), so the scope comparison needs no separate step.
     // The JS `fs.realpath`/`realpathSync` keep the request's spelling and must not be used.
+    const prefix = ".doan/source/";
+    const virtual = folder.source && parsed.rel.startsWith(prefix);
+    const source = virtual ? folder.source : undefined;
+    const requested = virtual ? parsed.rel.slice(prefix.length) : parsed.rel;
+    if (virtual && (source?.state !== "mapped" || !source.path || withheld(requested) || sourceMetadata(requested))) return notFound(res);
     let realRoot: string;
     let realFile: string;
     try {
-      realRoot = await realpath(folder.root);
-      realFile = await realpath(`${realRoot}/${parsed.rel}`);
+      realRoot = await realpath(source?.path ?? folder.root);
+      if (source && realRoot !== source.path) return notFound(res);
+      realFile = await realpath(`${realRoot}/${requested}`);
     } catch {
       return notFound(res);
     }
     const rel = relInside(realRoot, realFile);
-    if (rel === null || !inScope(rel, folder.scope)) return notFound(res);
+    if (rel === null || (virtual && sourceMetadata(rel)) || !inScope(rel, source?.scope ?? folder.scope)) return notFound(res);
 
     // Everything after this works on the fd, so the file served is the one
     // opened here; ELOOP from a swapped link is a 404 like any other error.
@@ -96,8 +104,8 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
       const stat = await file.stat({ bigint: true });
       if (!stat.isFile()) return notFound(res);
       const marker = randomBytes(24).toString("hex");
-      const record: ResponseRecord = { marker, root: folder.root, path: rel, hash: null, complete: false, stable: false };
-      const eligible = req.method === "GET" && extname(realFile).toLowerCase() === ".html";
+      const record: ResponseRecord = { marker, root: folder.root, path: virtual ? prefix + rel : rel, hash: null, complete: false, stable: false };
+      const eligible = !virtual && req.method === "GET" && extname(realFile).toLowerCase() === ".html";
       const publish = () => { if (eligible) onResponse({ ...record }); };
       publish();
       res.writeHead(200, {

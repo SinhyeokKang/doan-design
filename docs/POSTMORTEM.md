@@ -8,6 +8,7 @@
 
 ## Month files
 
+- [2026-12](postmortem/2026-12.md)
 - [2026-11](postmortem/2026-11.md)
 - [2026-10](postmortem/2026-10.md)
 

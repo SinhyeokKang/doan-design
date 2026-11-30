@@ -1,4 +1,8 @@
+import { relInside } from "./serve/path";
+import { readSourceRepositories } from "./onboarding/gitConfig";
+import type { SourceCandidates } from "./onboarding/repository";
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { validateEnvelope } from "../formats/validate";
 import type { CliEnv } from "./cli";
@@ -7,14 +11,14 @@ import { storageFacts, type StorageFacts } from "./storage";
 
 // Config parsing and writes stay in Go (ARCHITECTURE §7 'Config bridge').
 
-export type ConfigKind = "tokenCss" | "serve";
+export type ConfigKind = "tokenCss" | "serve" | "source";
 // storage/storageReason: where the worktree's Doan files are kept, absent from an older doan. repositoryCreated: this
 // write created the project's Git repository (`written` names .git/).
 export type ConfigReply =
   | ({ kind: "config"; root: string; tokenCss: string | null; serve: string[]; changed: boolean; repositoryCreated?: true } & StorageFacts)
   | { kind: "error"; message: string }
   | { kind: "unavailable" };
-export type ConfigChoice = { kind: "selected"; choiceId: string; path: string } | { kind: "cancelled" } | { kind: "unavailable" };
+export type ConfigChoice = ({ kind: "selected"; choiceId: string; path: string } & Partial<SourceCandidates>) | { kind: "cancelled" } | { kind: "unavailable" };
 
 export interface ConfigBridgeDeps {
   // `doan config --json --repo <root> ...args`; env only for a run that may create the repository (`--git-init`).
@@ -22,6 +26,7 @@ export interface ConfigBridgeDeps {
   // The environment the CLI's git is found with (cli.ts CliEnv); it reads the login shell, which can take seconds.
   gitEnv?(): Promise<CliEnv>;
   // The epoch of a stored, set-up root; null for anything else.
+  sourcePath?(root: string): string | undefined;
   epoch(root: string): number | null;
   // A sheet on the main window; null when cancelled.
   pick(root: string, kind: ConfigKind): Promise<string | null>;
@@ -117,6 +122,10 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
     return next;
   };
 
+  const sourceWrite = (target: string, args: string[]) => call(target, args, reply => {
+    if (reply.kind === "config") deps.storageWritten?.(target);
+  });
+
   const take = (target: string, kind: ConfigKind, id: unknown): Choice | null => {
     const choice = typeof id === "string" ? choices.get(id) : undefined;
     if (!choice || choice.root !== target || choice.kind !== kind || choice.epoch !== deps.epoch(target)) return null;
@@ -131,7 +140,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
     },
 
     async choose(value: unknown): Promise<ConfigChoice> {
-      if (!exact(value, ["root", "kind"]) || (value.kind !== "tokenCss" && value.kind !== "serve")) return { kind: "unavailable" };
+      if (!exact(value, ["root", "kind"]) || (value.kind !== "tokenCss" && value.kind !== "serve" && value.kind !== "source")) return { kind: "unavailable" };
       const target = root(value);
       const kind: ConfigKind = value.kind;
       const epoch = target === null ? null : deps.epoch(target);
@@ -144,7 +153,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
       if (path === null) return { kind: "cancelled" };
       const choiceId = randomUUID();
       choices.set(choiceId, { root: target, kind, path, epoch });
-      return { kind: "selected", choiceId, path };
+      return { kind: "selected", choiceId, path, ...(kind === "source" ? readSourceRepositories(path) : {}) };
     },
 
     write(value: unknown): Promise<ConfigReply> {
@@ -155,7 +164,24 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         const target = exact(value, ["root", "op", "choiceId"]) ? root(value) : null;
         const choice = target === null ? null : take(target, op === "setTokenCss" ? "tokenCss" : "serve", (value as Record<string, unknown>).choiceId);
         if (target === null || choice === null) return unavailable;
-        return call(target, [op === "setTokenCss" ? "--token-css" : "--add-serve", choice.path]);
+        const source = deps.sourcePath?.(target);
+        let chosenPath = choice.path;
+        if (source) { try { chosenPath = realpathSync.native(choice.path); } catch { /* keep raw path */ } }
+        const rel = source && relInside(source, chosenPath);
+        return call(target, [op === "setTokenCss" ? "--token-css" : "--add-serve", rel ? ".doan/source/" + rel : choice.path]);
+      }
+      if (op === "clearSource") {
+        const target = exact(value, ["root", "op"]) ? root(value) : null;
+        return target === null ? unavailable : sourceWrite(target, ["--clear-source"]);
+      }
+      if (op === "setSource") {
+        if (!exact(value, ["root", "op", "choiceId"]) && !exact(value, ["root", "op", "choiceId", "remote"])) return unavailable;
+        const target = root(value);
+        const remote: unknown = Reflect.get(value, "remote");
+        if (target === null || (remote !== undefined && typeof remote !== "string")) return unavailable;
+        const choice = take(target, "source", Reflect.get(value, "choiceId"));
+        if (!choice) return unavailable;
+        return sourceWrite(target, ["--source-folder", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote])]);
       }
       if (op === "setStorage") {
         // gitInit: Project Settings' confirmation to create the repository, only ever true and only with local.
@@ -177,7 +203,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         const path = (value as Record<string, unknown>).path;
         if (target === null || typeof path !== "string" || !lastServe.get(target)?.includes(path)) return unavailable;
         // Stored values are repo-relative; the CLI takes the absolute spelling.
-        return call(target, ["--remove-serve", isAbsolute(path) ? path : join(target, path)]);
+        return call(target, ["--remove-serve", path.startsWith(".doan/source/") || isAbsolute(path) ? path : join(target, path)]);
       }
       return unavailable;
     },
