@@ -183,7 +183,8 @@ body{padding:var(--space-8);width:1760px;background:var(--surface-inset)}
       .storage-reason line under the card, --space-3 above, as Project Settings draws its disabled reason.
    3. Project Settings: a "Source repository" section, its row the Token CSS row (.project-settings-token): the repository,
       then the folder in subtle ink; the three problem states lead with the alert icon in warning ink. */
-.storage-row.source-expanded{padding-bottom:0}
+/* Open, the row drops its bottom padding and the shipped min-height, which would centre it lower than the others. */
+.storage-row.source-expanded{padding-bottom:0;min-height:0}
 /* The compact card: one step down in corner (--radius-container → --radius-control), padding and gap
    (--space-4/--space-3 → --space-3/--space-2) and the 28px thumbnail → the 20px project mark of .home-project. */
 /* The disabled row's reason: an inset notice in the nested card's place and indent. */
