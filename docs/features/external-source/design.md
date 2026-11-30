@@ -46,6 +46,7 @@
   - `settings-source`: Project Settings 'Source repository' 절. 타일: sources 없음, `mapped`, `not_mapped`, `missing`, `mismatch`, 고른 폴더 거부 오류 줄, Saving/Saved, Remove 확인 대화상자.
   - `source-notices`: 프로젝트 notice(`not_mapped`·`missing`·`mismatch`)와 캔버스 notice, 프로젝트 행의 "Source: <path>" 캡션.
 - 문구는 '상태' 표를 따른다. 표에 없는 문구가 필요하면 그리기 전에 묻는다.
+- **확정**: 2026-11-30, 사람이 앱에서 확인하고 확정했다. 초안이 D7–D10과 이 문서보다 자세한 곳(문구, 간격, 접근성 이름)은 초안을 따른다.
 
 ## 영향받는 구성 요소
 
@@ -74,6 +75,7 @@
 
 - Go: `parseRemotes(gitConfig)`·`normalizeRemote`, `sourceState(config, mapping, folderFacts)`, `resolveSourcePath(doanRoot, sourceRoot, p)`(접두사 판정과 포함 검사), `sourceScope(config, sourceRoot)`, `parseSourceMapping`/`formatSourceMapping`, `sourceFolderRefusal(doanRoot, folder, facts)`.
 - TS: `sourceNoticeState(lsResult)`, `agentDirectories(provider, mode, sourcePath)`, `sourceLabel(path, sourcePath)`.
+- TS(설정 흐름): `defaultDoanFolder(remote, appFolder, existing)`(`<repository>-doan`, 번호 붙이기, 같은 소스 Doan 폴더 받기), `separateOutcomes(plan)`("Doan will:" 줄 선택).
 
 ## 규약 영향
 
