@@ -532,8 +532,8 @@ body:has(.shell-top) { background: transparent; }
 .shell-project-name { margin-left: 4px; letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-side .shell-project-row:has(.shell-source-name) { height: auto; min-height: var(--size-control-lg); }
 .shell-source-name { display: flex; flex-direction: column; }
-.shell-source-name > *, .project-item .source-menu-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-source-name small, .project-item .source-menu-caption { color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
+.source-row-title, .source-row-caption, .source-menu-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-row-caption, .source-menu-caption { color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
 /* Thumbnail and chevron share one 16px spot so the name never moves. :focus-visible, not :focus-within: a click
    focuses the row, which would keep the chevron after the pointer leaves. */
@@ -2066,6 +2066,7 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .source-outcomes { display: grid; gap: var(--space-1); padding-left: var(--space-5); list-style: disc; }
 .source-outcomes li::marker { color: var(--text-subtle); }
 .source-outcome-path { overflow-wrap: anywhere; color: var(--text-standard); background: var(--surface-inset); border-radius: var(--radius-inline); padding: 0 var(--space-1); }
+.doan-folder-menu .doan-menu-item > svg, .remote-item > svg { flex: none; width: var(--size-icon); height: var(--size-icon); }
 .remote-item > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 
 /* Covers the main and right columns; header and sidebar stay usable. z-index above panel handles (4), under the toast

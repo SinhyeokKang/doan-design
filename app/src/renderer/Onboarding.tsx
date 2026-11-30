@@ -554,7 +554,7 @@ function SeparateFolderCard({ preview, home, busy, fromUrl, chooseFolder, choose
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild><button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-label="Change Doan folder" disabled={busy}>Change</button></DropdownMenu.Trigger>
         <DropdownMenu.Portal {...(container ? { container } : {})}>
-          <DropdownMenu.Content className="doan-floating doan-menu" aria-label="Change Doan folder" align="end" sideOffset={4} collisionPadding={8}>
+          <DropdownMenu.Content className="doan-floating doan-menu doan-folder-menu" aria-label="Change Doan folder" align="end" sideOffset={4} collisionPadding={8}>
             <DropdownMenu.Item className="doan-menu-item" onSelect={() => chooseFolder("new")}><FolderPlus aria-hidden="true" />New Folder…</DropdownMenu.Item>
             <DropdownMenu.Item className="doan-menu-item" onSelect={() => chooseFolder("existing")}><FolderOpen aria-hidden="true" />Choose Existing Folder…</DropdownMenu.Item>
           </DropdownMenu.Content>

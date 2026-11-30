@@ -620,8 +620,8 @@ export function ShellSidebar(props: Props) {
             <span className="shell-lead"><span className={`shell-thumbnail hue-${projectHue(card.name)}`} aria-hidden="true">{projectInitial(card.name)}</span>
               {listed && <button type="button" className="shell-disclosure" aria-label={`${expanded ? "Collapse" : "Expand"} ${card.name}`} tabIndex={-1} onClick={event => { event.stopPropagation(); if (!contextClick(event)) props.disclose(card.key); }}><ChevronDown aria-hidden="true" /></button>}</span>
             {sourceCaption ? <span className="shell-project-name shell-source-name">
-              <NameTip text={card.name}><span>{card.name}</span></NameTip>
-              <NameTip text={sourceCaption}><small id={sourceId}>{sourceCaption}</small></NameTip>
+              <NameTip text={card.name}><span className="source-row-title">{card.name}</span></NameTip>
+              <NameTip text={sourceCaption}><small className="source-row-caption" id={sourceId}>{sourceCaption}</small></NameTip>
             </span> : <NameTip text={card.name}><span className="shell-project-name">{card.name}</span></NameTip>}
             {worktrees && <WorktreeSwitch sidebar model={worktrees} reason={lock?.reason ?? null}
               tabIndex={active === card.key ? 0 : -1} onWorktree={props.worktree} recovery={{ action: props.action, projectSettings: props.projectSettings }} />}
