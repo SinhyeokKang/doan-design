@@ -20,6 +20,8 @@
 
 - **D12. CLI 최초 연결**: `doan config --source-folder`와 `doan init --source-folder`는 서로 다른 GitHub 저장소가 여럿이면 후보를 오류에 표시한다. 후보 중 하나를 `--source-remote <owner/repo>`로 지정해야 연결한다. 저장소가 하나면 추가 옵션 없이 연결한다.
 
+- **D13. 기존 프로젝트의 저장 모드**: Keep out of Git 프로젝트도 외부 소스를 연결할 수 있다. 연결 뒤 같은 소스로 `init`을 다시 실행해도 local 모드를 유지한다. 새 Separate folder 프로젝트는 Include in Git으로 만든다.
+
 ## 열린 질문 (사람이 정해야 함)
 
 D11은 설정 패널에서 처음 연결할 때만 정했다. 아래 두 경로는 정하지 않았고, 해당 배치를 시작하기 전에 사람에게 묻는다. 추천은 결정이 아니다.
