@@ -147,6 +147,23 @@ The page is Settings' column (see Settings: panel, column, header, sections, gro
 
 `ProjectSettingsPage.test.tsx` (states, writes, the confirmation, lock), `projectSettingsRules.test.ts` (view and message rules), `addProjectsNav.test.ts`, `App.settings.test.tsx` (entry, origin, lock, re-root), `ShellSidebar.interaction.test.tsx` (locked item), `shell.test.ts` (the re-root focus). The measured values above are unpinned.
 
+## Source repository setup, settings and notices
+
+Reference in `.doan/canvases/external-source.html`, frames `setup-separate`, `settings-source`, `source-notices`, `setup-multiple-remotes` and `setup-remote-selected`. The draft and implementation were read in isolated Electron at 1238 × 780 CSS px in light mode. The fixture retained the draft's CSS and used synthetic repository names and paths. The selected 247 style and size comparisons across 43 element pairs matched. CDP confirmed the closed source trigger's name and description and the first-link menu name.
+
+| State | Measured contract |
+|---|---|
+| Separate folder | The white nested card uses 12 px padding and a 20 px radius. Its outcomes use body-sm, 14 / 20 px at weight 400. No remote disables the radio and gives it the inset reason. The reason and destination refusal use 12 px vertical padding, a 16 px radius and `--surface-inset`. |
+| Repository URL setup and clone | The read-only URL field is 40 px high, with a 20 px radius, a 1 px border and 14 px type. The action row is right-aligned with a 12 px gap and 16 px above it. The following line is 1 px `--border-standard` with 24 px above it. The URL determines the source for both paths. |
+| Source repository row in Separate folder | The row uses an 8 px gap and a 1 px `--border-standard` divider with 12 px between the divider and the contents. The offered repositories keep the Git config order and list their remote names. The trigger reads “Choose source repository” and is described by the remote count before selection. Add project is disabled until a repository is chosen. The enabled button is 40 px high with 24 px side padding and the prominent fill. |
+| Menu | The folder and remote menus keep the shared 24 px radius, 4 px inset and glass surface. Their leading folder and branch icons are 16 × 16 px. The two-line remote rows use 6 px vertical padding and an 8 px gap. In Project Settings, the sr-10 menu aligns to the trigger's end and opens 4 px below. The shared menu can open above the trigger near the bottom of the viewport. |
+| Project Settings | The Source repository section reuses the Token CSS row with 8 px vertical padding and gap. Empty and linked rows keep the 48 px row rhythm. The section description and Saving and Saved labels use 12 / 16 px type. The status sentence uses 14 / 20 px warning ink, or 14 / 20 px danger ink after refusal. The first-link menu reads “Source repository.” Escape cancels the choice and restores focus to Choose folder. A refused folder focuses its error. The Remove alert uses the compact dialog's 32 px padding, 28 px radius and 16 px gap. |
+| Source notices | Overview uses 12 / 16 px padding, a 16 px radius, 6 px gap and `--surface-inset`. The Locate folder button is a 32 px panel button. A refusal replaces the warning text with an alert in danger ink and leaves its button focused. The canvas notice shares its column's white panel and measures 420 × 44 px. The open canvas stays visible when the source is missing and reloads when it returns. |
+
+The measured comparison covers the selected light-mode styles and the exercised states, with computed typography and fixed control sizes. Measuring intrinsic text widths and line wrapping requires a fixture with the draft's local Geist asset. The outcome path can wrap in the app to keep long paths inside the nested card. Native folder-sheet presentation, first-run focus through agent sign-in, narrow-window and dark-mode variants, and provider turns were outside this probe.
+
+`projectStep.test.ts` pins Separate folder consent, local remote selection and clone payloads. `ProjectSettingsPage.test.tsx` pins the first-source menu's choice and cancellation. `CanvasAgent.test.tsx` pins the canvas notice and its icon, and `threadItems.test.ts` pins the recorded source-path label.
+
 ## Where Doan files are kept
 
 Reference: `.doan/canvases/local-doan-files.html`, frames `setup-dialog`, `setup-panel`, `clone`, `settings-modes`, `settings-changes`, `settings-disabled` and `not-set-up`, the draft opened in a second window of the app. Every state was reached for real with temporary repositories and the CLI:
