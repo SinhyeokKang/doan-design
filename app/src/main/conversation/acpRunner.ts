@@ -1,9 +1,11 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { open, realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
+import { hookLinks } from "../agentAuth/manager";
+import { signInLink } from "../agentAuth/antigravity";
 import { ACP_PROTOCOL_VERSION, AcpConnection, acpEnded, acpFailureCode, acpPermission, acpPromptDone, acpPromptFailed, initialAcp, normalizeAcp, type AcpChoice, type AcpTransport } from "./acp";
 import { acpInitialize, acpSessionNew, type HandshakeVerdict } from "./handshake";
 import { listProcesses, ownProtocolProcess } from "./process";
@@ -24,9 +26,18 @@ const EARLY_SESSIONS = 4;
 // ends, so the account lease (and the plaintext working credential) never outlives a running turn.
 export async function openAcp(input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void): Promise<Runner> {
   if (input.runtime === "cursor" && input.env.HOME) chooseCursorModel(input.env.HOME, input.model);
+  // agy hands its own sign-in to `open` (the lease's shim records it): the run ends as a sign-in to renew at once, rather
+  // than waiting out an authenticate that never answers, and the connection is checked again.
+  let lost = false;
+  const hooked = input.runtime === "antigravity" ? hookLinks(raw => {
+    if (!signInLink(raw) || lost) return;
+    lost = true; failure = "Authentication required: agy asked for a new sign-in"; input.signInLost?.(); void group?.stop();
+  }) : undefined;
   // Every mode of a Doan-connection run is fenced: no ACP server sandboxes its own commands.
   const launch = fencedCommand(input.command, [...input.args ?? [], ...acpLaunchArgs(input.runtime, input.permissionMode)], input.fence ? fenceArgs(input.runtime, input.fence.paths) : undefined, input.fence?.exec);
-  const child = spawn(launch.command, launch.args, { cwd: input.cwd, env: input.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  let child: ChildProcessWithoutNullStreams;
+  try { child = spawn(launch.command, launch.args, { cwd: input.cwd, env: { ...input.env, ...hooked?.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] }); }
+  catch (error) { hooked?.close(); throw error; }
   let dead = false, failure = "", prompting = false, finished = false, loadRefused = false;
   let state: AcpTransport = initialAcp(randomUUID());
   const permissions = new Map<string, { rpc: string | number; choices: AcpChoice[] }>();
@@ -79,7 +90,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   };
   // A server's tool commands can run in process groups of their own (Antigravity's do, and outlive the server's), so
   // ending the server's group also ends the groups its descendants started.
-  const { group, ending, write } = ownProtocolProcess(child, () => acp.clearDeadlines(), transportDied, exited, listProcesses);
+  const { group, ending, write } = ownProtocolProcess(child, () => acp.clearDeadlines(), transportDied, () => { hooked?.close(); exited(); }, listProcesses);
   if (group) registerStop(() => { expire(); acp.close(); return group.stop(); });
   // A failed request answers nothing about the protocol shape here, so only replies are judged, before any refusal.
   const judge = (verdict: HandshakeVerdict) => { if (verdict === "incompatible") input.incompatible?.(); else if (verdict === "compatible") input.compatible?.(); };

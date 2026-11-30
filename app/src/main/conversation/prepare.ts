@@ -251,6 +251,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
         release: lease.release, ...(lease.quiet ? { quiet: lease.quiet } : {}), recheck: () => { recheck(); },
         ...(adapter.acp?.authenticate ? { authenticate: adapter.acp.authenticate } : {}),
         ...(adapter.verifyByRun ? { confirm: () => auth.confirm(provider, connection.connectionId) } : {}),
+        signInLost: () => { void auth.check(provider).catch((error: unknown) => console.error("doan: the connection check after a lost sign-in failed", error)); },
         ...(versions && ran ? { incompatible: () => versions.incompatible(provider, ran), compatible: () => versions.compatible(provider, ran) } : {}),
         ...(ran ? { installed: ran } : {}),
         ...(mcp ? { mcp } : {}),

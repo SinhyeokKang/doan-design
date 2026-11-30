@@ -289,7 +289,11 @@ export class AuthManager {
   // (stopRuns) without stop_required. added: extra environment, such as the MCP sign-in's link file.
   async acquire(provider: Provider, use: "run" | "listing" | "mcp" | "usage" = "run", added: Record<string, string> = {}): Promise<Lease> {
     this.admit(provider);
-    const { command, env, profileDir, promptSuggestion } = await this.launch(provider, undefined, added);
+    const { command, env: launched, profileDir, promptSuggestion } = await this.launch(provider, undefined, added);
+    // agy starts its own sign-in through `open` when its token is unusable; the shim records that instead (acpRunner).
+    const shim = provider === "antigravity" ? this.options.storage.ownedScript(AGY_OPEN.name, AGY_OPEN.script) : null;
+    if (shim?.includes(":")) throw new Error("browser_hook_unusable");
+    const env = shim ? { ...launched, PATH: `${dirname(shim)}:${launched.PATH}` } : launched;
     // A sign-in or sign-out may have started while the CLI was being located.
     this.admit(provider);
     // quiet: a conversation run whose turn ended while its background work goes on. A sign-out or replacement stops it

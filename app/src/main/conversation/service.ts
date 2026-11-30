@@ -46,7 +46,8 @@ export interface Prepared {
   // spawned group is gone, and a recheck that throws when the account changed during an await.
   args?: string[]; owner?: Extract<ConversationOwner, { kind: "doan" }>; release?: () => Promise<void>; recheck?: () => void;
   // ACP runs only: the authenticate method to select, and the callback for a completed request (Copilot's verification).
-  authenticate?: string; confirm?: () => void;
+  // signInLost: the run saw the provider start a sign-in of its own (agy), so the connection is checked again.
+  authenticate?: string; confirm?: () => void; signInLost?: () => void;
   // Doan-account runs with a version run only: record or clear the installed version this run read, from a handshake.
   incompatible?: () => void; compatible?: () => void;
   // The installed version the run read (doan-account runs with a version run), part of the model-list cache key.
