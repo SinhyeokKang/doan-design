@@ -123,7 +123,8 @@ for (const host of ["overview", "sidebar"] as const) {
     await frame.evaluate(({ host, kind }) => (window as unknown as { mountRecovery(host: string, kind: string): void }).mountRecovery(host, kind), { host, kind });
     await frame.getByRole("button", { name: "Worktree: main" }).press("ArrowDown");
     const current = frame.getByRole("menuitem", { name: /main/ });
-    const problem = frame.getByRole("menuitem", { name: new RegExp(label) });
+    const problem = frame.getByRole("menuitem").filter({ has: frame.getByText(label, { exact: true }) });
+    expect(await frame.getByRole("menuitem", { name: "next ~/next", description: label + ". Codex is working", exact: true }).count()).toBe(1);
     await problem.click();
     expect(await problem.getByText(label, { exact: true }).evaluate((node, tone) => node.matches(".ob-chip." + tone), tone)).toBe(true);
     expect(await problem.locator(".shell-problem").count()).toBe(0);

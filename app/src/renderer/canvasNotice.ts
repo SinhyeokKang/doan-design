@@ -57,7 +57,7 @@ export function readStateToast(problem: ReadStateProblem): { message: string; bu
 }
 
 const RANK: Record<SidebarSlot["kind"], number> = { permission: 4, working: 3, scheduled: 2, unseen: 1, canvas: 0 };
-// Among equally ranked slots, keep the first in display order.
+// Among equally ranked slots, keep the first in the slot map.
 export function projectSlot(slots: ReadonlyMap<string, SidebarSlot>, roots: readonly string[], covered: readonly string[]): SidebarSlot | undefined {
   let best: SidebarSlot | undefined;
   for (const [key, slot] of slots) {

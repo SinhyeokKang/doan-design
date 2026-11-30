@@ -64,7 +64,7 @@ export function WorktreeSwitch({ model, reason, tabIndex, sidebar = false, onWor
         const Icon = marked ? Check : GitBranch;
         const status = rowReason ?? row.chip;
         const rowDescription = status && row.slot ? status + (status.endsWith("…") ? " " : ". ") + row.slot.label : status ?? row.slot?.label;
-        return <DropdownMenu.Item aria-label={rowReason ? `${row.label} ${row.path}` : undefined} aria-description={rowDescription}
+        return <DropdownMenu.Item aria-label={status ? `${row.label} ${row.path}` : undefined} aria-description={rowDescription}
           key={row.root} className="doan-menu-item shell-worktree" aria-current={marked ? "true" : undefined}
           aria-disabled={row.state.kind === "disabled" || undefined} onSelect={event => {
             if (row.state.kind === "disabled") {
