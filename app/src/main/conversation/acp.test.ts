@@ -19,7 +19,7 @@ function asking(updates: Record<string, unknown>[], result: unknown = { stopReas
 describe("Antigravity questions", () => {
   it("shows the recorded pending ask_question after the turn, answered by the next message", () => {
     const events = asking(antigravity.turn.filter(f => "method" in f).map(f => (f as { params: { update: Record<string, unknown> } }).params.update));
-    expect(events.filter(e => e.type === "question.request")).toEqual([{ type: "question.request", requestId: "t:call_1", reply: true,
+    expect(events.filter(e => e.type === "question.request")).toEqual([{ type: "question.request", requestId: "t:0", reply: true,
       questions: [{ id: "0", header: "", question: "Do you prefer tea or coffee?", options: [{ label: "tea" }, { label: "coffee" }], multiSelect: false, other: true }] }]);
     // The question comes before the turn's end, and the call is never a step of the turn.
     expect(events.slice(-2).map(e => e.type)).toEqual(["question.request", "turn.done"]);
@@ -29,6 +29,20 @@ describe("Antigravity questions", () => {
     const stages: unknown[] = [];
     asking([ask("q", [{ question: "Tea?", options: ["yes", "no"], is_multi_select: false }]), ask("q", undefined, { sessionUpdate: "tool_call_update", status: "pending" })], undefined, stages);
     expect(stages).toEqual([]);
+  });
+  // A later update may name only the call's id; it still settles the question and is never a step.
+  it("settles a question call by its id when a later update leaves out its name", () => {
+    const questions = [{ question: "Tea?", options: ["yes", "no"] }];
+    for (const status of ["completed", "failed"]) {
+      const events = asking([ask("q", questions), { sessionUpdate: "tool_call_update", toolCallId: "q", status, title: "Run ask_question" }]);
+      expect(events.some(e => e.type === "question.request" || e.type === "activity")).toBe(false);
+    }
+  });
+  // An id the history and ipc both take, whatever the agent's call id: one per question call, by its order in the turn.
+  it("names the question by the turn and its order, not by the agent's call id", () => {
+    const questions = [{ question: "Tea?", options: ["yes", "no"] }];
+    const events = asking([ask("x".repeat(600), questions), ask("y", questions)]);
+    expect(events.filter(e => e.type === "question.request").map(e => (e as { requestId: string }).requestId)).toEqual(["t:0", "t:1"]);
   });
   it("reads several questions and multiple choice, each by its order", () => {
     const events = asking([ask("q", [{ question: "Sides?", options: ["fries", "salad"], is_multi_select: true }, { question: "Drink?", options: ["tea", "coffee"] }])]);

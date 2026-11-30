@@ -206,6 +206,14 @@ it("fences an Antigravity run after reading agy's version", async () => {
   expect(mocks.run.mock.calls[0]?.[1]).toContain("--version");
   expect(ready.installed).toBe("1.5.20");
 });
+it("reads agy's version in the outer fence, as its other processes run", async () => {
+  const w = world("antigravity");
+  await prepare("antigravity", w).run({ root: w.project, mode: "new", runtime: "antigravity", text: "hi", anchors: [] });
+  const [command, args] = mocks.run.mock.calls[0]!;
+  expect(command).toBe("/usr/bin/sandbox-exec");
+  expect(args).toContain(`PROFILE=${realpathSync.native(w.profile)}`);
+  expect(args.slice(-2)).toEqual(["/bin/antigravity", "--version"]);
+});
 it("refuses an Antigravity run below its minimum version before anything starts", async () => {
   const w = world("antigravity");
   const { run, runtime, release } = prepare("antigravity", w);

@@ -507,7 +507,7 @@ it("shows a question agy left pending once the turn ends, and holds nothing to a
   const runner = await openAcp(agy({}, { FAKE_ACP_LOG: log }), e => events.push(e), () => {}, () => {});
   await runner.send("hi", "turn-1");
   const question = events.find(e => e.type === "question.request") as Extract<EventPayload, { type: "question.request" }>;
-  expect(question).toEqual({ type: "question.request", requestId: "turn-1:call_1", reply: true,
+  expect(question).toEqual({ type: "question.request", requestId: "turn-1:0", reply: true,
     questions: [{ id: "0", header: "", question: "Do you prefer tea or coffee?", options: [{ label: "tea" }, { label: "coffee" }], multiSelect: false, other: true }] });
   expect(events.at(-1)).toEqual({ type: "turn.done" });
   // The turn's process is gone; the answer goes as the next message (ConversationService.answerQuestion).
@@ -545,13 +545,13 @@ it("sets the chosen agy model again after session/load, by its id that carries t
   expect(logged(log).filter(r => r.method === "session/set_config_option").map(r => r.params)).toEqual([{ sessionId: "session-1", configId: "model", value: "gemini-4-hydrogen-low" }]);
 });
 
-// With no usable sign-in agy opens the browser through `open` and never answers authenticate; a run never signs in.
-it("reads an agy authenticate that never answers as a sign-in to renew", async () => {
+// An authenticate that never answers may be a slow network as well as a missing sign-in, so it is retryable.
+it("reads an agy authenticate that never answers as a process exit, not a sign-in to renew", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   try {
     const log = logFile();
     const opening = openAcp(agy({}, { FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log }), () => {}, () => {}, () => {});
-    const refused = expect(opening).rejects.toThrow(/^not_logged_in$/);
+    const refused = expect(opening).rejects.toThrow(/^process_exited$/);
     await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"));
     await vi.advanceTimersByTimeAsync(61_000);
     await refused;

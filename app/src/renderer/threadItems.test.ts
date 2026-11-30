@@ -405,6 +405,10 @@ describe("questions", () => {
     expect(threadItems([...events, ev("t1", { type: "question.resolved", requestId: "q1", outcome: "answered", answers: { "0": { selected: ["Red"] } } })], ROOT, false)[1])
       .toMatchObject({ status: "answered", answers: { "0": { selected: ["Red"] } } });
     expect(threadItems([...events, ...turn("t2")], ROOT, true)[1]).toMatchObject({ status: "expired" });
+    // Only a turn that ended done keeps it, as main's fold does: a crash, a stop or a failure before turn.done expires it.
+    const asked = events.slice(0, -1);
+    expect(threadItems(asked, ROOT, false)[1]).toMatchObject({ status: "expired" });
+    for (const end of [{ type: "interrupted", reason: "user" }, { type: "turn.failed", code: "unknown" }] as const) expect(threadItems([...asked, ev("t1", end)], ROOT, true)[1]).toMatchObject({ status: "expired" });
   });
 
   test("a reload while main holds the turn keeps the card; a crash-folded turn expires it", () => {

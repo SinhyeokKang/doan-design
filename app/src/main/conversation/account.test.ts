@@ -322,6 +322,18 @@ it("resumes an ACP conversation only when its stored session is in the dedicated
   expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0]).toMatchObject({ sessionId: ACP_SESSION, args: ["acp"], authenticate: "cursor_login" });
 });
 
+// Stated here apart from PROVIDER_AUTH: the installed agy runs as `agy acp` and keeps its sessions in its own folder.
+it("starts an Antigravity conversation as agy acp and resumes it from agy's conversations folder", async () => {
+  const h = harness("antigravity");
+  const { conversationId } = await start(h, "antigravity");
+  expect(h.open.mock.calls[0]![0]).toMatchObject({ args: ["acp"], authenticate: "oauth-personal" });
+  h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
+  await expect(h.service.send(conversationId, "no stored session", [])).rejects.toThrow("session_unavailable");
+  mkdirSync(join(h.profile, ".gemini", "antigravity-cli", "conversations", ACP_SESSION), { recursive: true });
+  await h.service.send(conversationId, "after restart", []);
+  expect(h.open.mock.calls[1]![0]).toMatchObject({ sessionId: ACP_SESSION, args: ["acp"] });
+});
+
 it("runs an unchecked Copilot connection without a status request and lets the run verify it", async () => {
   const h = harness("copilot"); h.auth.set({ verified: false });
   const { conversationId } = await start(h, "copilot");
