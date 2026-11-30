@@ -8,6 +8,7 @@
 - **D4. 에이전트**: cwd는 Doan 폴더다. 소스는 provider별로 넘기고(아래 '영향받는 구성 요소' app main) 에이전트가 읽고 고칠 수 있다. 소스의 하네스는 가이드가 읽으라고 지시한다. P1에서 Claude·Codex·Copilot(ACP)은 소스의 `AGENTS.md`·`CLAUDE.md`를 자동으로 읽지 않았고, Antigravity만 `AGENTS.md`를 자동으로 실었다. `/agent-eval` 결과가 나쁘면 cwd를 소스로 바꾸는 방안을 다시 검토한다.
 - **D5. 개수**: 하나. config는 배열 `sources`(최대 1개).
 - **D6. 설정 흐름**: 최상위 단위는 Doan 폴더다. 앱 폴더 → 'Doan files' 세 radio → Separate folder일 때 Doan 폴더 위치. Separate folder의 `.doan/`은 커밋 대상(Include in Git)이다.
+- **D7. Doan 폴더 고르기**: Doan 폴더 줄은 Separate folder radio 행 안에 아코디언으로 열리는 중첩 카드다(바깥 카드보다 한 단계 작은 corner·padding, 라벨 열에 맞춤). 빈 상태 없이 기본값 `<repository>-doan`(앱 폴더와 같은 상위 폴더, "New folder" 캡션)을 바로 채우고, Add project가 그 폴더를 만든다. 같은 카드 안에 "Doan will add to this folder:" 목록을 둔다. 바꾸기는 Change 버튼 하나이고, 메뉴로 New Folder…(저장 패널)와 Choose Existing Folder…(폴더 선택)를 연다. 기본 위치가 이미 있으면 같은 소스의 Doan 폴더는 기존 폴더로 받고, 그 밖에는 이름에 번호를 붙인다(`storefront-doan-2`).
 
 ## 진행자 판단 (근거)
 
