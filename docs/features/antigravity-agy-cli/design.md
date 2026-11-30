@@ -6,38 +6,47 @@
 
 - `agentAuth/providers.ts` Antigravity 항목
   - `command`를 `agy`로 바꾼다.
-  - `acp.args`에는 `["acp"]`를 넣는다. 정확한 인자는 P1에서 정한다. 상위 `args`에 넣으면 대화 실행이 `agy acp acp`가 되므로(`conversation/prepare.ts:248-250`) 넣지 않는다.
-  - `env`는 P2에서 확인한 저장소 스위치와 `AGY_CLI_DISABLE_AUTO_UPDATE=true`로 정한다. 자동 업데이트 스위치가 실제로 지켜지는지는 P4에서 확인한다. `PYTHONUNBUFFERED`는 지운다.
-  - `vault`, `sessions`, `settings`(스킬 stub 경로)는 P2·P4에서 관찰한 경로로 바꾼다.
+  - `acp.args`에는 `["acp"]`를 넣는다(P1에서 확인). 상위 `args`에 넣으면 대화 실행이 `agy acp acp`가 되므로(`conversation/prepare.ts:248-250`) 넣지 않는다.
+  - `env`는 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`와 `AGY_CLI_DISABLE_AUTO_UPDATE=true`다. 저장소 스위치가 없을 때 새 로그인이 Keychain으로 가는지는 확인하지 않았으므로 스위치를 둔다. P4에서 `agy acp`는 자동 업데이트 스위치가 없어도 업데이트하지 않았지만, 스위치는 남긴다. `PYTHONUNBUFFERED`와 `AGY_ACP_FORCE_FILE_STORAGE`는 지운다. `agy`는 `GEMINI_HOME`을 읽지 않고 HOME만 본다(P2).
+  - `vault`는 `[".gemini/antigravity-cli/antigravity-oauth-token"]`, `sessions`는 `.gemini/antigravity-cli/conversations`다. 스킬 stub은 지금처럼 `HOME_STUB(".gemini/config")`이다(P4에서 에이전트가 읽고 `doan skill`을 실행했다).
+  - `settings`에 `.gemini/config/config.json`, `.gemini/config/mcp_config.json`, `.gemini/config/.migrated`를 더하고, Doan이 모든 프로세스 전에 `.gemini/antigravity-cli/`와 `.gemini/config/projects/`를 만든다. `agy`는 이것들을 첫 시작 때만 만들고, fence가 `.gemini`를 닫으면 빈 프로필에서는 sign-in도 시작하지 못한다(P4). 내용은 P4에서 `agy`가 처음 쓴 것(`config.json`은 `{"plugins":{"swarm":{"enabled":true}}}`, `mcp_config.json`은 빈 파일, `.migrated`는 빈 파일)을 기준으로 tasks 3에서 정한다.
   - `acpAuth`에서 `version`을 뺀다(아래 `acpOpen` 참고). 주석 "replaces the agy CLI"는 지운다.
 - `agentAuth/manager.ts`
   - `acpExec`(`manager.ts:625`)
     - 지금은 `this.adapters[provider].args`만 넘겨 spawn한다. 이를 `[...args, ...acp.args]`로 바꾼다. 그래야 sign-in·status·logout도 `agy acp`로 뜬다.
     - 같은 곳에서 `profileFencedCommand`로 outer fence를 건다. fence를 만들 수 없으면 아무것도 띄우지 않고 실패한다(`exec()` `manager.ts:821`과 같은 규칙).
-  - `acpOpen`: 지금은 `agentInfo.name`과 `version`이 고정값과 정확히 같아야 통과한다. 이를 이름·프로토콜 버전·auth method만 보는 검사로 바꾼다. 버전은 tool facts와 실행 전 `--version`이 이미 판정한다(`agentAuth/state.ts` readiness). `agentInfo.version`과 `agy --version`이 같은 문법이라는 보장도 없다(POSTMORTEM 2026-11-26 '+build').
-  - stderr 진단 형식(`SERVER_LINE`, `SERVER_EVENT_NAMES`, `manager.ts:92-110`)은 1.3.0 Python 서버의 absl 로그에 맞춰져 있다. P3에서 기록한 `agy` 출력에 맞게 바꾸고, 맞출 수 없으면 지운다(POSTMORTEM 2026-11-01).
-  - `ACP_OPEN_MS`(60 s): P3에서 잰 `initialize` 응답 시간으로 충분한지 확인한다.
+  - `acpOpen`: 지금은 `agentInfo.name`과 `version`이 고정값과 정확히 같아야 통과한다. 이를 이름(`Antigravity ACP Server`, P3)·프로토콜 버전·auth method만 보는 검사로 바꾼다. 버전은 tool facts와 실행 전 `--version`이 이미 판정한다(`agentAuth/state.ts` readiness). `agentInfo.version`과 `agy --version`이 같은 문법이라는 보장도 없다(POSTMORTEM 2026-11-26 '+build').
+  - stderr 진단 형식(`SERVER_LINE`, `SERVER_EVENT_NAMES`, `manager.ts:92-110`)은 지운다. `agy acp`는 stderr에 아무것도 쓰지 않고, 로그는 프로필의 `.gemini/antigravity-cli/log/acp-server-<시각>-<pid>.log`(glog 형식)에 남긴다(P3, POSTMORTEM 2026-11-01).
+  - `ACP_OPEN_MS`(60 s)는 그대로 둔다. `initialize`는 64–483 ms였다(P3). "the server alone can take ~30 s to start" 주석은 고친다.
   - `cli_install_failed`로 바꾸던 locate 분기(`manager.ts:783`)와 `Failure`의 해당 코드를 지운다.
 - `agentAuth/antigravity.ts`
   - 고정 서버 부분을 지운다: `ANTIGRAVITY_SERVER`, `antigravityServer`, 다운로드·해시·unzip, `INSTALL_FAILED`.
-  - 로그인 링크 부분(`signInLink`, `callbackAddress`, `forwardCallback`, `BROWSER_HOOK`, `LINK_LINE`)은 남긴다. P3에서 링크 모양이 다르면 그에 맞춘다.
+  - 로그인 링크 부분은 P3 결과에 맞춘다.
+    - `agy`는 `$BROWSER`를 무시하고 PATH에서 찾은 `open <url>`로 링크를 연다. stderr에는 링크를 쓰지 않는다. 그래서 `BROWSER_HOOK`·`LINK_LINE` 대신, sign-in·status·logout 프로세스(`acpExec`)의 PATH 맨 앞에 링크를 기록하는 `open` shim을 둔다. 대화 프로세스에는 두지 않는다. 에이전트의 터미널 명령도 같은 PATH를 쓰므로 `open`이 막히기 때문이다.
+    - `signInLink`는 `https://accounts.google.com/o/oauth2/auth`와 redirect `http://localhost:<port>/auth/callback`을 받는다. listener는 127.0.0.1에 bind하므로 `callbackAddress`·`forwardCallback`은 `localhost`를 loopback으로 받는다.
+    - status 검사에서 저장된 토큰이 없으면 `agy`는 응답 없이 `open`만 부른다. shim이 이를 잡아야 지금처럼 '새 로그인 요청'(exit 2)으로 판정한다.
 - `index.ts:17,1111`: `shellLocator`에 넘기던 Antigravity의 `managed` 연결을 지운다. 그러면 다른 CLI provider처럼 로그인 셸 PATH에서 찾는다. 시작할 때 `<userData>/agent-runtimes/antigravity-acp/`를 지우는 호출을 넣는다(사람이 결정).
-- `agentAuth/facts.ts`: 고정된 `found/supported` 분기(`facts.ts:24`)를 지우고 `agy --version`을 읽는다. 이 `--version`은 다른 provider처럼 사람의 HOME에서 fence 없이 돈다. 그래서 P2에서 이 실행이 실제 `~/.gemini`에 쓰거나 자동 업데이트를 일으키는지 관찰한다. 쓰면 P2 실패다.
+- `agentAuth/facts.ts`: 고정된 `found/supported` 분기(`facts.ts:24`)를 지우고 `agy --version`을 읽는다. 출력은 `1.5.15`처럼 접두사 없는 버전 한 줄이다. 이 `--version`은 다른 provider처럼 사람의 HOME에서 fence 없이 돈다. P2에서 이 실행은 실제 `~/.gemini`에 쓰지 않았고 업데이트도 일으키지 않았다.
 - `conversation/prepare.ts:203`: `if (provider !== "antigravity")` 예외를 지운다. 그래야 실행 전 `--version`이 돌아 `installed`가 채워지고, handshake가 `incompatible`을 기록할 수 있다(`prepare.ts:257`).
 - `agentAuth/fence.ts`
   - Antigravity를 `fencedEverywhere`에 넣는다.
   - `AGENT_RUNTIMES`·`AGENT_RUNTIME` 파라미터와 `ANTIGRAVITY` 규칙(`fence.ts:31-32`)을 지운다.
-  - 프로필 안 쓰기 목록(`fence.ts:63` `dirs`·`files`, `AGENT_WRITES`)은 P2·P4를 새 정책으로 돌린 결과에 맞춘다.
+  - `AGENT_WRITES.antigravity`는 `folder: ".gemini"`에 `antigravity-cli/` 아래만 연다. `config/`와 다른 에이전트 폴더는 닫는다. P4는 `antigravity-cli/` 전체를 연 정책으로 확인했다. 관찰한 쓰기는 `annotations/`, `bin/`, `brain/`, `builtin/`, `cache/`, `conversations/`, `crashes/`, `implicit/`, `log/` 디렉터리와 `antigravity-oauth-token`, `conversation_summaries.db`, `installation_id`, `jetbox_summaries_proto.pb`, `jetski_state.pbtxt` 파일이다. 이 목록으로 좁힌 정책은 tasks 3·7에서 확인한다.
+  - `agy`는 프로필에서 자기가 쓴 코드를 실행한다. 매번 시작할 때 다시 쓰는 `antigravity-cli/bin/agentapi`(`exec "<agy 경로>" agentapi "$@"`), 그리고 `builtin/`의 플러그인 sidecar JS가 그것이다. 모든 Antigravity 프로세스가 fence 안에서 돌기 때문에 감싸진다(P4).
 - `installCommand.ts`·`settings.ts`
-  - `COMMANDS`에 install과 update(floor 포함)를 넣고, `INSTALL_URLS`에 공식 설치 페이지를 넣는다. 둘 다 P1에서 공식 Google 출처로 확인한다.
-  - P1에서 update가 실제 HOME과 프로필 HOME에서 다른 바이너리를 고르면 `update: null`로 둔다(Copilot과 같은 이유).
+  - `COMMANDS`: install은 `curl -fsSL https://antigravity.google/cli/install.sh | bash`, update는 `agy update`, floor는 1.5.0이다. `INSTALL_URLS`는 `https://antigravity.google/docs/getting-started?tab=cli`다(`/docs/cli/install`은 인증 페이지로 넘어간다). 모두 P1에서 공식 Google 출처로 확인했다.
+  - `agy update`는 HOME과 상관없이 자기 실행 파일을 바꾸므로 update를 둔다(P1). 설치 스크립트는 `agy`가 이미 있으면 업데이트하지 않으므로 update로 쓸 수 없다.
+  - Homebrew cask `antigravity-cli`로 설치한 `agy`에서도 `agy update`를 실행할지는 사람이 정한다(tasks 'PoC 결과').
   - `installChoice`의 `provider === "antigravity"` 분기를 지운다.
   - `ExternalTarget`은 `Provider`와 같아지므로 별칭을 없앤다.
-- `conversation/minimumVersions.ts`: `antigravity`를 추가한다. 값은 P5와 tasks 7(실제 앱 표면 확인)을 통과한 버전이다.
+- `conversation/minimumVersions.ts`: `antigravity`를 추가한다. 값은 P5와 tasks 7(실제 앱 표면 확인)을 통과한 버전이다. P5 후보는 1.5.20이다.
 - `conversation/handshake.ts:23`: 고정 서버라서 판정하지 않던 예외를 지운다.
-- `conversation/providerCommands.ts:24`: `antigravity.version: "1.3.0"`을 확인한 버전으로 바꾼다.
+- `conversation/providerCommands.ts:24`: `antigravity.version: "1.3.0"`을 확인한 버전으로 바꾸고, `commands`에 `available_commands_update`의 12개 명령을 넣는다(P5). 막을 명령(`/plan` 등)은 PRODUCT 'Built-in commands'에 맞춘다.
+- `conversation/permissionMode.ts:23`: acceptEdits를 `accept-edits`로 바꾼다. `auto_edit`·`yolo`는 없다. bypass의 대응은 사람이 정한다(tasks 'PoC 결과').
+- `conversation/acpRunner.ts`·`acp.ts`의 Antigravity 질문(`acpQuestion`): `agy`는 질문을 permission 요청이 아니라 `ask_question` tool call로 보내고, 답을 기다리지 않고 턴을 끝낸다(P5). 처리 방식은 사람이 정한다.
+- `conversation/acpRunner.ts:88`: 대화 중 토큰이 쓸 수 없게 되면 `agy`는 stderr가 아니라 `open`으로 sign-in을 시작한다. 그러면 `signInLink`로 잡던 판정을 대신할 방법이 필요하다. 대화 PATH에는 shim을 두지 않으므로, tasks 3에서 `authenticate` 응답이나 오류로 판정할 수 있는지 확인한다.
 - `about.ts:57`·`aboutView.ts:30,34,59`: Antigravity 분기("Downloaded by Doan", 복사 텍스트)를 지우고 다른 provider처럼 버전과 최소 버전을 보인다.
-- `onboarding/service.ts:55` `AUTO_OPEN`: P3에서 `agy`가 `$BROWSER`를 무시하고 브라우저를 직접 열면 Antigravity를 빼야 한다. 그러지 않으면 탭이 두 개 열린다.
+- `onboarding/service.ts:55` `AUTO_OPEN`: `agy`는 `$BROWSER`를 무시하지만 `acpExec`의 `open` shim이 링크를 받으므로 Doan만 브라우저를 연다. 그대로 둔다.
 - `agentAuth/types.ts:15` 주석과 `onboarding/operations.ts:35`: 앱이 더 이상 `cli_install_failed`를 보내지 않는다. 주석은 고치고, 에이전트용 메시지는 schema가 코드를 남기므로 그대로 둔다.
 - `app/runtime/real-state.ts`
   - `AUTH_FILES`에 `.local/bin/agy`를 넣는다.
@@ -49,14 +58,11 @@
 - `Onboarding.tsx:31-36`, `SettingsAgents.tsx:37-42`: Antigravity를 `failed`/`false`로 처리하던 분기를 지운다.
 - `agentAuthView.ts:148`: "The first sign-in downloads Antigravity’s sign-in server…" 문구를 지운다. 다른 provider처럼 body를 두지 않는다.
 - `agentAuthView.ts:60`, `homeComposer.ts:141`: Antigravity 다운로드 문구("Couldn’t download …")를 지운다. 타입 때문에 exhaustive case가 남아야 하면 provider 일반 문구로 바꾼다.
-- `agentSignIn.ts:30` `AUTO_OPEN`, `agentAuthView.ts`의 `OPENS_OWN_BROWSER`·주소 붙여 넣기(`agentAuthView.ts:152,302`): P3 결과에 따라 고친다.
-  - 링크가 loopback이면 지금 그대로 둔다.
-  - `agy`가 브라우저를 직접 열면 `OPENS_OWN_BROWSER`로 옮긴다.
-  - 코드 붙여 넣기 방식(`antigravity.google/oauth-callback`)이면 이번 범위를 넘으므로 P3 실패로 본다.
+- `agentSignIn.ts:30` `AUTO_OPEN`, `agentAuthView.ts`의 `OPENS_OWN_BROWSER`·주소 붙여 넣기(`agentAuthView.ts:152,302`): 링크가 loopback이고 `open` shim이 받으므로 지금 그대로 둔다(P3). 주소 붙여 넣기는 `localhost` 주소를 받아야 한다.
 
 **CLI (Go)·schema**: `cli_install_failed`는 `schema/app-socket.v2.schema.json`, `schema/fixtures/cli-envelope/onboarding/mapping.json`, `cli/internal/cli/envelope.go`, `formats/types.ts`의 union에 있다. 공개 형식이므로 남긴다. 앱이 보내지 않을 뿐이므로 형식 버전 `v`는 바뀌지 않는다.
 
-**skills·Agent setup**: 바뀌지 않는다. 터미널 `agy`는 이미 `~/.gemini/config/skills/doan` 링크를 읽는다(`agentSetup/plan.ts:194`). `agy acp`가 프로필의 stub을 읽는지는 P4에서 확인한다.
+**skills·Agent setup**: 바뀌지 않는다. 터미널 `agy`는 이미 `~/.gemini/config/skills/doan` 링크를 읽는다(`agentSetup/plan.ts:194`). `agy acp`도 프로필의 `<HOME>/.gemini/config/skills/doan/SKILL.md`를 읽었다(P4).
 
 ## 순수 함수 (`/tdd` 대상)
 
@@ -65,7 +71,7 @@
 3. 버전 파싱: 새 함수를 만들지 않는다. 기존 `parseCliVersion`·`versionStatus`(`conversation/sessions.ts:24-31`)에 P1의 `agy --version` 출력을 fixture 행으로 더한다. `+build` 같은 접미사는 P1 출력에 있을 때만 다룬다.
 4. `fencedEverywhere`·`fencePolicy`의 Antigravity 행, 그리고 `acpExec` launch가 fence를 쓰는지 확인하는 행. 기존 표 테스트를 고친다.
 5. 시작 시 `agent-runtimes/antigravity-acp/` 삭제 대상 판정. userData 아래 그 경로만 지우고, 링크를 따라가지 않는다.
-6. 재로그인 판정: 새 함수를 만들지 않는다. vault는 adapter의 `vault` 목록만 꺼내 놓는다(`agentAuth/storage.ts:98`, `manager.ts:858`). 그래서 경로가 바뀌면 status가 이미 `disconnected`가 된다. P-호환이 실패한 경우에만 `manager.test.ts`에 그 행을 더한다.
+6. 재로그인 판정: 새 함수를 만들지 않는다. vault는 adapter의 `vault` 목록만 꺼내 놓는다(`agentAuth/storage.ts:98`, `manager.ts:858`). 그래서 경로가 바뀌면 status가 이미 `disconnected`가 된다. P-호환이 실패했으므로 `manager.test.ts`에 그 행을 더한다.
 
 ## 형식 변경
 
@@ -81,7 +87,7 @@ ARCHITECTURE §1 컨벤션과 `doan check` 규칙에는 영향이 없다.
 
 - **ARCHITECTURE §7 'Antigravity server'(승인된 예외)**: 예외를 없앤다. Doan이 직접 내려받아 실행하는 바이너리가 사라지므로 범위가 줄어드는 변경이다.
 - **ARCHITECTURE §7 'Agent authentication'**: Doan은 외부 자격 증명을 읽거나 쓰지 않는다. 이 규칙은 지킨다. `agy`는 Doan 프로필(`HOME`·`GEMINI_HOME`)로만 실행하고, 그 밖에 쓰면 PoC 실패다.
-- **'Antigravity identity exception'**: 경로가 바뀌면 `manager.ts`가 읽는 토큰 파일만 바꾼다. 필드가 없으면 이메일 없이 둔다(spec 완료 조건 7). 예외는 넓히지 않는다.
+- **'Antigravity identity exception'**: 경로가 바뀌면 `manager.ts`가 읽는 토큰 파일만 바꾼다. 필드가 없으면 이메일 없이 둔다(spec 완료 조건 7). 예외는 넓히지 않는다. P2에서 새 토큰 파일에는 client ID·secret이 없고 `id_token_email`이 있었다. 이 필드를 읽을지는 사람이 정한다(tasks 'PoC 결과').
 - **'Fence'**: Antigravity sign-in이 fence 밖에서 돌던 근거는 "Doan이 해시로 검증한 바이너리"였다. 이 근거가 사라지므로 모든 Antigravity 프로세스를 fence 안으로 옮긴다. 사람의 HOME에서 도는 tool facts의 `--version`만 다른 provider와 같이 fence 밖이다.
 - **'Versions'**: Antigravity가 최소 버전 규칙에 들어온다. 최대 버전은 두지 않는다(사람이 결정). 처음 정하는 최소 버전도 'Versions'가 나열한 실제 앱 표면 확인을 거친다(tasks 7).
 - **PRODUCT §5 item 0**: "(Antigravity has none: Doan downloads its server)"를 지우고, Antigravity도 Install·Update를 갖게 한다. sign-in 링크 자동 열기와 주소 붙여 넣기 규칙은 P3 결과에 맞춘다.

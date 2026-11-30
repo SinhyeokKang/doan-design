@@ -12,29 +12,29 @@
 
 통과 기준과 실행 규칙(PATH 지정, fence 안 실행, Keychain 대화상자가 뜨면 즉시 중단)은 design.md 'PoC 의존'을 따른다. 모든 기록은 `.scratch/antigravity-agy-cli/`에 남긴다.
 
-- [ ] P1. 설치와 `agy acp`. 검증: 다음을 `p1.md`에 적고, 통과 기준대로 판정한다.
+- [x] P1. 설치와 `agy acp`. 검증: 다음을 `p1.md`에 적고, 통과 기준대로 판정한다.
   - 공식 Google 출처의 install 명령·설치 페이지 URL
   - `agy --version`과 `agy acp --help`의 출력과 exit code
   - update floor, 실제 HOME과 `HOME=<tmp>`에서의 `--version` 비교
   - Homebrew 경로, 설치 스크립트가 바꾼 파일, IDE 동시 설치 여부
-- [ ] P2. 저장소 격리. 검증: `p2.md`에 다음을 남기고 판정한다.
+- [x] P2. 저장소 격리. 검증: `p2.md`에 다음을 남기고 판정한다.
   - 실제 `~/.gemini` 재귀 listing 전후
   - Keychain 속성 전후
   - `SecurityAgent`·`agy` 프로세스 감시 로그
   - sandbox 거부 로그
   - tool facts식 `--version` 실행 결과
   - 판정: PoC pid 트리의 쓰기가 0건이고 `SecurityAgent`가 없으면 통과다.
-- [ ] P-호환. 1.3.0 연결과 세션 이어받기. 검증: `initialize`의 인증 상태와 옛 세션 `session/load` 결과를 기록한다. 실패하면 Q2의 재로그인 분기로 간다. feature를 닫지 않는다.
-- [ ] P3. 로그인 흐름. 검증: `agentInfo`, `authMethods`, 링크 경로, redirect host, stderr 줄 모양, `initialize` 응답 시간을 기록한다. 로그인 → 토큰 생성 → logout → 토큰 삭제, 그리고 로그인 취소 뒤 프로세스 종료까지 되면 통과다.
-- [ ] P4. 프로필 코드, 자동 업데이트, 스킬. 검증: 다음을 기록하고 통과 기준으로 판정한다.
+- [x] P-호환. 1.3.0 연결과 세션 이어받기. 검증: `initialize`의 인증 상태와 옛 세션 `session/load` 결과를 기록한다. 실패하면 Q2의 재로그인 분기로 간다. feature를 닫지 않는다.
+- [x] P3. 로그인 흐름. 검증: `agentInfo`, `authMethods`, 링크 경로, redirect host, stderr 줄 모양, `initialize` 응답 시간을 기록한다. 로그인 → 토큰 생성 → logout → 토큰 삭제, 그리고 로그인 취소 뒤 프로세스 종료까지 되면 통과다.
+- [x] P4. 프로필 코드, 자동 업데이트, 스킬. 검증: 다음을 기록하고 통과 기준으로 판정한다.
   - `sandbox_check` wrapper 로그
   - `agy` 바이너리 해시·mtime 전후
   - 한 턴에서 `doan skill`을 실행했는지
   - 실제 `~/.gemini/antigravity-cli`의 변화(pid로 귀속)
-- [ ] P5. 대화 표면 동등성. 검증: 새 fixture와 1.3.0 fixture(`acp-antigravity-edits.json`, `acp-context.json`의 Antigravity 항목)의 차이 목록을 적는다. 모든 항목이 "같음"이거나 "어댑터만 고치면 됨"이면 통과다. 통과하면 최소 버전 후보를 정한다.
-- [ ] P6. (선택) 사용량 조회. 검증: 결과를 기록한다.
-- [ ] P-정리. 임시 프로필을 sign-out하고 삭제한 뒤 listing이 비었는지 확인한다. 실제 `agy`는 Q1대로 둔다. 검증: 임시 프로필 경로 listing이 없다.
-- [ ] P-기록. PoC 결과(버전, 통과·실패, 날짜)를 이 파일의 'PoC 결과'에 적고 design.md를 P1–P5 결과로 고친다. 이때 정해지는 것: 인자, env, 경로, update 유무, `AUTO_OPEN`, stderr 진단, fence allowlist.
+- [x] P5. 대화 표면 동등성. 검증: 새 fixture와 1.3.0 fixture(`acp-antigravity-edits.json`, `acp-context.json`의 Antigravity 항목)의 차이 목록을 적는다. 모든 항목이 "같음"이거나 "어댑터만 고치면 됨"이면 통과다. 통과하면 최소 버전 후보를 정한다.
+- [x] P6. (선택) 사용량 조회. 검증: 결과를 기록한다.
+- [x] P-정리. 임시 프로필을 sign-out하고 삭제한 뒤 listing이 비었는지 확인한다. 실제 `agy`는 Q1대로 둔다. 검증: 임시 프로필 경로 listing이 없다.
+- [x] P-기록. PoC 결과(버전, 통과·실패, 날짜)를 이 파일의 'PoC 결과'에 적고 design.md를 P1–P5 결과로 고친다. 이때 정해지는 것: 인자, env, 경로, update 유무, `AUTO_OPEN`, stderr 진단, fence allowlist.
   - **커밋 경계**: `docs(feature): antigravity-agy-cli PoC results`
 
 ## 구현 (PoC 통과 후)
@@ -97,4 +97,36 @@
 
 ## PoC 결과
 
-(P-기록에서 채운다)
+2026-11-30, `agy` 1.5.20(`/tmp` 복사본, `agy update`로 받음)과 1.5.15(실제 `~/.local/bin/agy`). 원시 기록은 `.scratch/antigravity-agy-cli/`(`p1.md`–`p6.md`, `pcompat.md`, `records/`)에 있다.
+
+**판정: P1–P5 통과. 구현으로 넘어간다.** 다만 P3·P4·P5는 어댑터 수정이 있어야 통과이고, 아래 '사람이 정할 것' 네 가지가 남았다.
+
+| 항목 | 결과 | 요약 |
+|---|---|---|
+| P1 | 통과 | 공식 설치 `curl -fsSL https://antigravity.google/cli/install.sh \| bash`(`https://antigravity.google/docs/getting-started?tab=cli`), CLI만 `~/.local/bin/agy`에 설치한다. `agy acp --help` exit 0. `agy --version`은 `1.5.15`처럼 접두사 없이 출력하고, 실제 HOME과 임시 HOME에서 같다. `agy update`는 HOME과 상관없이 자기 실행 파일을 바꾼다(옆에 `agy.<ns>.old`를 남김). 설치 스크립트는 `agy`가 이미 있으면 업데이트하지 않고 끝난다. floor는 1.5.0(`agy acp`가 생긴 버전)이다 |
+| P2 | 통과 | 토큰은 `<HOME>/.gemini/antigravity-cli/antigravity-oauth-token`(0600)에 있다. `agy`는 `GEMINI_HOME`을 읽지 않고 HOME만 본다. 저장소 스위치는 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`다. 실제 `~/.gemini`의 변화는 모두 Orca(`agy --version`, `agy -p /usage`)와 ego-browser 스킬 링크에서 나왔고, PoC pid 트리의 쓰기는 0건이다. Keychain 항목은 그대로이고 `SecurityAgent`는 0건이다. tool facts식 `--version`도 아무것도 쓰지 않는다 |
+| P-호환 | 실패 | `agy`는 1.3.0 저장소(`.gemini/antigravity-acp/`)를 한 번도 열지 않았다. Q2의 재로그인 분기로 간다. 1.3.0 서버 자체는 돌리지 않았다 |
+| P3 | 통과(어댑터 수정) | `agy`는 `$BROWSER`를 무시하고 PATH의 `open`으로 링크를 연다. stderr에는 아무것도 출력하지 않는다. 링크는 `https://accounts.google.com/o/oauth2/auth`, redirect는 `http://localhost:<port>/auth/callback`(listener는 127.0.0.1)이다. 로그인 → 토큰 생성 → logout → 토큰 삭제, 취소 → 종료까지 됐다. `initialize`는 보통 70 ms 안팎이다 |
+| P4 | 통과(폴더 미리 생성) | 자동 업데이트는 일어나지 않았고(스위치 유무와 상관없음), 에이전트가 프로필 stub을 읽고 `doan skill`을 실행했다. `.gemini`를 닫고 `antigravity-cli/`만 열어도 동작한다. 다만 Doan이 `.gemini/antigravity-cli/`와 `config/{config.json, mcp_config.json, .migrated, projects/}`를 미리 만들어 둬야 한다. 빈 프로필은 sign-in을 시작하지 못한다 |
+| P5 | 통과(어댑터 수정) | 아래 차이 목록 참고. 최소 버전 후보는 1.5.20이다(P5를 모두 돈 유일한 버전) |
+| P6 | 됨 | `agy -p /usage --output-format json`이 Doan 프로필과 fence 안에서 그룹별 남은 비율과 reset 시각을 준다 |
+| P-정리 | 됨 | 임시 프로필은 sign-out한 뒤 지웠고 listing이 비었다. 실제 `agy` 1.5.15는 Q1대로 남겼다 |
+
+**P5 차이 목록** (1.3.0 fixture 대비)
+
+1. `session/new`에 `configOptions`(model, thought_level, mode)와 `_meta.antigravity.tier`가 더해졌다. 모델 id는 모델과 effort를 합친 값(`gemini-4-hydrogen-high`)이다. 합친 id로 `set_config_option`을 보내면 받아들인다 → 어댑터만.
+2. 모드는 `default`, `accept-edits`, `auto`, `plan`이다. `auto_edit`·`yolo`는 없다 → acceptEdits는 `accept-edits`로 바꾸면 된다. Full access는 대응하는 모드가 없다(사람이 정할 것 1).
+3. `session/load`는 재시작 뒤에도 되고 기록을 다시 보낸다. thought level은 기본값으로 돌아온다 → 1.3.0과 같이 열 때마다 다시 설정한다.
+4. permission 옵션(`allow`/`allow_once`, `deny`/`reject_once`)은 같다. 순서(`tool_call` → `tool_call_update` pending → request), 제목(`File notes.txt`), `rawInput` 키, 거부 문구가 다르다 → 어댑터만. 편집 줄 수 집계는 다시 확인한다.
+5. 질문이 permission 모양으로 오지 않는다. `ask_question` tool call이 pending으로 남고, 에이전트가 질문을 본문으로 쓴 뒤 턴이 끝난다. 다음 prompt가 답이 된다 → Doan의 질문 카드가 뜨지 않는다(사람이 정할 것 2).
+6. `usage_update`는 같다. prompt 결과에 토큰 `usage`가 더해졌다.
+7. Stop: `session/cancel`에 바로 `cancelled`로 답하고, 전경 명령과 자기 process group의 백그라운드 명령이 모두 끝난다.
+8. `available_commands_update`가 12개 명령(goal, compact, schedule, browser, plan, grill-me, learn, agy-customizations, antigravity-guide, doan, run-workflow, swarm)을 보낸다. 1.3.0은 보내지 않았다 → `providerCommands`와 PRODUCT 'Built-in commands'를 손본다.
+9. 이미지 블록은 받는다. 붙여 넣은 텍스트 블록, 다중 선택 질문, Doan fence 안의 Auto 모드 터미널 sandbox는 확인하지 않았다.
+
+**사람이 정할 것**
+
+1. Full access(bypass): `agy`에는 대응 모드가 없고, 실행 인자 `--dangerously-skip-permissions`만 있다. 대화 중 모드를 바꾸면 이 인자를 바꿀 수 없다.
+2. 질문 처리: 질문 카드 대신 본문 질문과 다음 메시지 답으로 둘지, `ask_question` tool call에서 카드를 그릴지.
+3. 계정 이메일: 토큰 파일에 client ID·secret은 없지만 `id_token_email`이 있다. 완료 조건 7은 조회 필드가 없으면 이메일 없이 두기로 했는데, 이 필드를 읽을지 다시 정해야 한다.
+4. Homebrew 설치본: cask `antigravity-cli`(Homebrew 배포)는 `agy` 자동 업데이트를 끄고 `brew upgrade --cask antigravity-cli`를 쓰라고 한다. 그런 `agy`에서 Update가 `agy update`를 실행해도 되는지.
