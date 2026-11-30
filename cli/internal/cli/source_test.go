@@ -303,3 +303,39 @@ func TestSourceInitLateConfigFailureRestoresMapping(t *testing.T) {
 		t.Fatal("prior data changed")
 	}
 }
+
+func TestSourceCheckDeletedCSSUnderDirectoryAlias(t *testing.T) {
+	root, source := sourceProject(t)
+	t.Setenv("DOAN_RUNTIME", filepath.Join(t.TempDir(), "runtime.json"))
+	putFile(t, source, "styles/theme.css", "")
+	if err := os.Symlink("styles", filepath.Join(source, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	result(t, root, 0, "config", "--source-folder", source)
+	result(t, root, 0, "config", "--add-serve", ".doan/source/styles")
+	const authored = "../source/alias/theme.css"
+	const linked = ".doan/canvases/linked.html"
+	putFile(t, root, linked, scopeCanvas("linked", `<link rel="stylesheet" href="`+authored+`">`))
+	putFile(t, root, ".doan/canvases/unrelated.html", scopeCanvas("unrelated", ""))
+	for _, dir := range []string{"styles", "alias"} {
+		result(t, root, 0, "check", ".doan/source/"+dir+"/theme.css")
+	}
+	if err := os.Remove(filepath.Join(source, "styles/theme.css")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"styles", "alias"} {
+		t.Run(dir, func(t *testing.T) {
+			got := result(t, root, 4, "check", ".doan/source/"+dir+"/theme.css")
+			if got["summary"].(map[string]any)["canvases"] != float64(1) {
+				t.Fatal(got)
+			}
+			for _, item := range got["findings"].([]any) {
+				f := item.(map[string]any)
+				if f["code"] == "local_css_not_found" && f["target"] == authored && f["path"] == linked {
+					return
+				}
+			}
+			t.Fatal(got)
+		})
+	}
+}

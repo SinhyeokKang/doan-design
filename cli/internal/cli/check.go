@@ -296,7 +296,7 @@ func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, ar
 					if ref.State == check.Missing && ref.Direct {
 						// A deleted stylesheet has no real path; compare where the canvas's href would have put it.
 						href, _ := canvas.LocalPath(ref.Href)
-						q, inside, e := realInRepo(root, filepath.Join(root, filepath.Dir(ref.From), href))
+						q, inside, e := checkCSSPath(root, resolver, filepath.Join(filepath.Dir(ref.From), href))
 						if e != nil {
 							return nil, internal(e)
 						}
@@ -337,12 +337,28 @@ func checkCSSPath(root string, resolver *repo.Resolver, arg string) (string, boo
 		}
 	}
 	if repo.IsSourcePath(p) {
-		state, real, err := resolver.Resolve(root, p)
-		if err != nil || state == repo.Outside {
-			return "", false, err
-		}
-		if state == repo.Inside || state == repo.Unmapped {
-			return real, true, nil
+		// Keep the missing suffix while resolving each surviving source parent
+		// under the same boundaries as the original stylesheet reference.
+		existing, tail := p, ""
+		for {
+			state, real, err := resolver.Resolve(root, existing)
+			if err != nil || state == repo.Outside {
+				return "", false, err
+			}
+			if state == repo.Inside || state == repo.Unmapped {
+				return path.Join(real, tail), true, nil
+			}
+			parent := filepath.Dir(existing)
+			if !strings.HasPrefix(filepath.ToSlash(parent), repo.SourcePrefix) {
+				// A mapped source has no physical mount in the Doan tree.
+				written := filepath.ToSlash(filepath.Clean(p))
+				if physical, _ := resolver.FileLocation(written); physical != root {
+					return written, true, nil
+				}
+				break
+			}
+			tail = filepath.Join(filepath.Base(existing), tail)
+			existing = parent
 		}
 	}
 	if !filepath.IsAbs(arg) {
