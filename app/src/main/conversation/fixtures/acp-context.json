@@ -117,9 +117,9 @@
       "params": {
         "sessionId": "session-1",
         "update": {
-          "used": 13040,
-          "size": 1048576,
-          "sessionUpdate": "usage_update"
+          "sessionUpdate": "usage_update",
+          "used": 0,
+          "size": 1048576
         }
       }
     },
@@ -129,18 +129,62 @@
       "params": {
         "sessionId": "session-1",
         "update": {
-          "used": 13265,
-          "size": 1048576,
-          "sessionUpdate": "usage_update"
+          "sessionUpdate": "usage_update",
+          "used": 10359,
+          "size": 1048576
         }
       }
     },
     {
       "jsonrpc": "2.0",
-      "id": 4,
-      "result": {
-        "stopReason": "end_turn"
+      "method": "session/update",
+      "params": {
+        "sessionId": "session-1",
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 10565,
+          "size": 1048576
+        }
       }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "session-1",
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 10786,
+          "size": 1048576
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "session-1",
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 10933,
+          "size": 1048576
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 17051,
+          "outputTokens": 424,
+          "cachedReadTokens": 25168,
+          "cachedWriteTokens": 0,
+          "thoughtTokens": 282,
+          "totalTokens": 42643
+        }
+      },
+      "id": 6
     }
   ],
   "antigravityLoaded": [
@@ -150,18 +194,38 @@
       "params": {
         "sessionId": "session-1",
         "update": {
-          "used": 13660,
-          "size": 1048576,
-          "sessionUpdate": "usage_update"
+          "sessionUpdate": "usage_update",
+          "used": 15418,
+          "size": 1048576
         }
       }
     },
     {
       "jsonrpc": "2.0",
-      "id": 4,
-      "result": {
-        "stopReason": "end_turn"
+      "method": "session/update",
+      "params": {
+        "sessionId": "session-1",
+        "update": {
+          "sessionUpdate": "usage_update",
+          "used": 15871,
+          "size": 1048576
+        }
       }
+    },
+    {
+      "jsonrpc": "2.0",
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "inputTokens": 15697,
+          "outputTokens": 174,
+          "cachedReadTokens": 0,
+          "cachedWriteTokens": 0,
+          "thoughtTokens": 169,
+          "totalTokens": 15871
+        }
+      },
+      "id": 4
     }
   ]
 }

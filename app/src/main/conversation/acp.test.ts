@@ -112,8 +112,8 @@ describe("Copilot edit line counts from recorded frames", () => {
 });
 
 describe("ACP providers without edit line counts", () => {
-  it.each(Object.keys((antigravityEdits as unknown as Record<"1.3.0", Recorded>)["1.3.0"]))("Antigravity 1.3.0 %s keeps its edit call ids and records no result", name => {
-    const { events } = replay((antigravityEdits as unknown as Record<"1.3.0", Recorded>)["1.3.0"][name]!.frames, false);
+  it.each(Object.keys((antigravityEdits as unknown as Record<"1.5.20", Recorded>)["1.5.20"]))("Antigravity 1.5.20 %s keeps its edit call ids and records no result", name => {
+    const { events } = replay((antigravityEdits as unknown as Record<"1.5.20", Recorded>)["1.5.20"][name]!.frames, false);
     expect(events.some(e => e.type === "activity.result")).toBe(false);
     for (const event of events) if (event.type === "activity" && event.kind === "edit") expect(event.callId).toEqual(expect.any(String));
   });
