@@ -18,6 +18,9 @@ func Init(ctx Context, f Flags, args []string) (Outcome, *Error) {
 
 // A per-call publisher lets tests fail after attributes are written without timing races.
 func initWithRename(ctx Context, f Flags, args []string, rename func(string, string) error) (out Outcome, failure *Error) {
+	if failure := validateSourceRemote(f); failure != nil {
+		return Outcome{}, failure
+	}
 	if failure := validateStorage(f); failure != nil {
 		return Outcome{}, failure
 	}
@@ -96,7 +99,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		}
 		if f.SourceFolder != "" {
 			var mapping repo.SourceMapping
-			mapping, failure = prepareSource(ctx, root, c, f.SourceFolder)
+			mapping, failure = prepareSource(ctx, root, c, f)
 			if failure != nil {
 				return Outcome{}, failure
 			}
@@ -161,7 +164,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	config := repo.Config{V: 1}
 	var sourceMapping *repo.SourceMapping
 	if f.SourceFolder != "" {
-		mapping, failure := prepareSource(ctx, root, config, f.SourceFolder)
+		mapping, failure := prepareSource(ctx, root, config, f)
 		if failure != nil {
 			return Outcome{}, failure
 		}

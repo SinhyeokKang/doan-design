@@ -52,6 +52,7 @@ type Outcome struct {
 }
 type Flags struct {
 	SourceFolder          string
+	SourceRemote          string
 	ClearSource           bool
 	Storage               string
 	JSON                  bool
@@ -83,8 +84,8 @@ type Flags struct {
 var Version = "dev"
 
 const usage = `Usage: doan <command> [--repo <path>] [--json]
-  init [--token-css <path>] [--storage local|repo] [--git-init] [--source-folder <path>]
-  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]... [--source-folder <path> | --clear-source]
+  init [--token-css <path>] [--storage local|repo] [--git-init] [--source-folder <path> [--source-remote <owner/repo>]]
+  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]... [--source-folder <path> [--source-remote <owner/repo>] | --clear-source]
   ls
   check [<path>...]
   active
@@ -116,6 +117,7 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   design-skill [<id>]
   help
 Storage: repo = Include in Git; local = Keep out of Git (this Mac only).
+--source-remote: choose a GitHub repository when the source folder has more than one on first connection.
 --git-init: with --storage local or init --source-folder, create a Git repository in a folder outside one; only after the user agrees.
 `
 
@@ -178,6 +180,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&f.Storage, "storage", "", "")
 	fs.StringVar(&f.TokenCSS, "token-css", "", "")
 	fs.StringVar(&f.SourceFolder, "source-folder", "", "")
+	fs.StringVar(&f.SourceRemote, "source-remote", "", "")
 	fs.BoolVar(&f.ClearSource, "clear-source", false, "")
 	fs.BoolVar(&f.ClearTokenCSS, "clear-token-css", false, "")
 	fs.Func("add-serve", "", func(s string) error { f.AddServe = append(f.AddServe, s); return nil })
@@ -218,6 +221,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		switch cmd {
 		case "config":
 			allowed["source-folder"] = true
+			allowed["source-remote"] = true
 			allowed["clear-source"] = true
 			allowed["storage"] = true
 			allowed["git-init"] = true
@@ -227,6 +231,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			allowed["remove-serve"] = true
 		case "init":
 			allowed["source-folder"] = true
+			allowed["source-remote"] = true
 			allowed["storage"] = true
 			allowed["git-init"] = true
 			allowed["token-css"] = true

@@ -11,6 +11,9 @@ import (
 )
 
 func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
+	if failure := validateSourceRemote(f); failure != nil {
+		return Outcome{}, failure
+	}
 	if f.ClearSource && (f.SourceFolder != "" || f.Given["source-folder"]) {
 		return Outcome{}, usageError("--source-folder and --clear-source cannot be combined")
 	}
@@ -94,7 +97,7 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		if repo.ReadStorage(r.Root, ctx.Home).Reason == "not_git" {
 			return Outcome{}, usageError("A source connection requires a Git repository for the Doan project")
 		}
-		mapping, failure := prepareSource(ctx, r.Root, r.Config, f.SourceFolder)
+		mapping, failure := prepareSource(ctx, r.Root, r.Config, f)
 		if failure != nil {
 			return Outcome{}, failure
 		}

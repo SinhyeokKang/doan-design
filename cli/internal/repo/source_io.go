@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -66,10 +67,16 @@ func PrepareSource(root, folder, home, userData, remote string) (SourceMapping, 
 			if facts.Uncertain {
 				return SourceMapping{}, errors.New("Source repository identity could not be determined")
 			}
-			return SourceMapping{}, errors.New("Source folder does not match the configured repository")
+			return SourceMapping{}, errors.New("Source folder does not match the requested GitHub repository")
 		}
 	} else {
-		// Ambiguous discovery is left to the explicit selection workflow; never prefer origin.
+		if len(facts.Remotes) > 1 {
+			candidates := make([]string, 0, len(facts.Remotes))
+			for _, identity := range facts.Remotes {
+				candidates = append(candidates, strings.TrimPrefix(identity, "github.com/"))
+			}
+			return SourceMapping{}, errors.New("Choose one repository with --source-remote <owner/repo>: " + strings.Join(candidates, ", "))
+		}
 		if len(facts.Remotes) != 1 || facts.Uncertain {
 			return SourceMapping{}, errors.New("Source repository cannot be determined unambiguously")
 		}

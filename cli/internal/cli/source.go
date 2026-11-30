@@ -26,15 +26,32 @@ func attachSource(ctx Context, r repo.Repository) (repo.Repository, *Error) {
 	return r, nil
 }
 
-func prepareSource(ctx Context, root string, config repo.Config, folder string) (repo.SourceMapping, *Error) {
+func validateSourceRemote(f Flags) *Error {
+	if f.SourceRemote == "" && !f.Given["source-remote"] {
+		return nil
+	}
+	if f.SourceFolder == "" {
+		return usageError("--source-remote requires --source-folder")
+	}
+	if repo.GitHubIdentity(f.SourceRemote) == "" {
+		return usageError("--source-remote needs a GitHub repository in owner/repo form")
+	}
+	return nil
+}
+
+func prepareSource(ctx Context, root string, config repo.Config, f Flags) (repo.SourceMapping, *Error) {
+	folder := f.SourceFolder
 	if folder == "" {
 		return repo.SourceMapping{}, usageError("--source-folder needs a folder")
 	}
 	if !filepath.IsAbs(folder) {
 		folder = filepath.Join(ctx.Start, folder)
 	}
-	remote := ""
+	remote := repo.GitHubIdentity(f.SourceRemote)
 	if len(config.Sources) > 0 {
+		if remote != "" && remote != config.Sources[0].Remote {
+			return repo.SourceMapping{}, usageError("--source-remote must match the configured repository")
+		}
 		remote = config.Sources[0].Remote
 	}
 	mapping, err := repo.PrepareSource(root, folder, ctx.Home, sourceUserData(ctx), remote)

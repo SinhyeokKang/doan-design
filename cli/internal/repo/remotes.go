@@ -319,13 +319,14 @@ func normalizeRemote(raw string) string {
 	if host != "github.com" {
 		return ""
 	}
-	parts := strings.Split(strings.TrimSuffix(rest, "/"), "/")
-	if len(parts) != 2 {
+	return GitHubIdentity(strings.TrimSuffix(strings.TrimSuffix(rest, "/"), ".git"))
+}
+
+// GitHubIdentity converts an owner/repository pair to the source config identity.
+func GitHubIdentity(pair string) string {
+	owner, name, ok := strings.Cut(pair, "/")
+	if !ok || !remoteOwner.MatchString(owner) || !remoteName.MatchString(name) || name == "." || name == ".." {
 		return ""
 	}
-	name := strings.TrimSuffix(parts[1], ".git")
-	if !remoteOwner.MatchString(parts[0]) || !remoteName.MatchString(name) || name == "." || name == ".." {
-		return ""
-	}
-	return "github.com/" + strings.ToLower(parts[0]) + "/" + strings.ToLower(name)
+	return "github.com/" + strings.ToLower(owner) + "/" + strings.ToLower(name)
 }
