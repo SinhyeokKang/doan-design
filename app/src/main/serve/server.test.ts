@@ -383,3 +383,16 @@ describe("openNoFollow", () => {
     await expect(openNoFollow(join(repo, ".doan/canvases", "link-out"))).rejects.toMatchObject({ code: "ELOOP" });
   });
 });
+
+test("serves only the mapped source scope under its virtual prefix", async () => {
+  const root = join(tmp, "source");
+  mkdirSync(root);
+  writeFileSync(join(root, "tokens.css"), "body{}");
+  const source = { path: root, state: "mapped" as const, remote: "github.com/acme/store", scope: ["tokens.css"] };
+  const folder = server.addFolder({ root: repo, scope: [], source });
+  const url = `/t/${server.token}/${folder}/.doan/source/`;
+  expect((await send(server.port, url + "tokens.css")).body).toBe("body{}");
+  server.updateFolder(folder, { root: repo, scope: [] });
+  expectNotFound(await send(server.port, url + "tokens.css"));
+  server.removeFolder(folder);
+});
