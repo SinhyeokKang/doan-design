@@ -1,3 +1,4 @@
+import type { SidebarSlot } from "./canvasNotice";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { DropdownMenu } from "radix-ui";
 import { ChevronDown, SquarePen } from "lucide-react";
@@ -69,6 +70,7 @@ export interface ProjectOverviewProps {
   project: string;
   entry: FolderEntry;
   // The sidebar card's worktrees in saved order.
+  slots?: ReadonlyMap<string, SidebarSlot>;
   worktrees: readonly FolderEntry[];
   homeDirectory: string | null;
   // The duplicate-ID notice (App's), under the header.
@@ -383,7 +385,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     picked.current = true;
     run.select(root, value === NEW ? null : value);
   };
-  const worktrees = worktreeSwitchModel(props.worktrees, root, props.homeDirectory);
+  const worktrees = worktreeSwitchModel(props.worktrees, root, props.homeDirectory, undefined, props.slots);
 
   // The column shows the new conversation state; a failed first read is one too.
   const showsNew = conversationId === null && !waiting;

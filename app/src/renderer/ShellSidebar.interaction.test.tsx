@@ -424,7 +424,7 @@ it("a project row's canvas notice or terminal spinner does not change its click 
   const terminal = { kind: "working" as const, label: "Codex is working in a terminal", source: "terminal" as const };
   for (const slot of [notice, terminal]) {
     const props = { cards: [{ key: "common", name: "demo", rows: entries }], projects: { common: { roots: ["/a", "/b"], selectedRoot: "/a", expanded: false } }, loaded: null, canvas: undefined, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), setFolders: vi.fn(), sort: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU,
-      slots: new Map<string, SidebarSlot>([["/b\n.doan/canvases/a.html", slot]]) };
+      slots: new Map<string, SidebarSlot>([["/a\n.doan/canvases/a.html", slot]]) };
     hooks.cursor = 0;
     const rendered = elements(ShellSidebar(props));
     expect(rendered).toContainEqual({ slot });
@@ -754,7 +754,7 @@ it("a canvas notice or terminal session does not redirect the click of a row who
 
 it("a permission request beats the problem icon, and its click still opens the conversation", () => {
   const permission = { kind: "permission" as const, label: "Codex needs your answer", source: "terminal" as const };
-  const { props, project, rendered } = problemFixture({ path: "/a", kind: "notFound" }, { slots: new Map<string, SidebarSlot>([["/b\n.doan/canvases/a.html", permission]]) });
+  const { props, project, rendered } = problemFixture({ path: "/a", kind: "notFound" }, { slots: new Map<string, SidebarSlot>([["/a\n.doan/canvases/a.html", permission]]) });
   expect(rendered).toContainEqual({ slot: permission });
   expect(project["aria-describedby"]).toBeDefined();
   (project.onClick as () => void)();

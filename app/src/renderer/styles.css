@@ -656,6 +656,7 @@ body:has(.shell-top) { background: transparent; }
 .shell-project-menu svg { width: 16px; height: 16px; flex: none; }
 .shell-project-menu .doan-menu-item > svg:first-child { color: var(--text-subtle); }
 .shell-worktree > span { min-width: 0; flex: 1; }
+.shell-worktree > .row-slot { flex: none; margin-left: 0; }
 .shell-worktree > .ob-chip { flex: none; }
 .shell-worktree > span > span, .shell-worktree small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-worktree small { margin-top: var(--space-half); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
@@ -682,6 +683,7 @@ body:has(.shell-top) { background: transparent; }
 /* Radix highlights aria-disabled items too; the selected worktree keeps its own fill, a busy row its highlight. */
 .doan-menu-item[aria-disabled="true"]:not([aria-current="true"], [aria-busy="true"]):is([data-highlighted], [data-state="open"]) { background: transparent; }
 .shell-project-menu .doan-menu-item[aria-disabled="true"] > svg:first-child, .shell-worktree[aria-disabled="true"] small { color: var(--text-disabled); }
+.shell-project-menu .shell-worktree[aria-current="true"] > svg:first-child { color: var(--text-standard); }
 /* The padding is only a floor: HomeComposer (stageInsets) sets the top inset. */
 .home-stage { min-height: 100%; display: flex; flex-direction: column; align-items: center; padding: var(--space-8); padding-bottom: var(--space-5); }
 /* The credit stays in flow, so a short panel scrolls to it instead of covering suggestions. --text-disabled (about 3:1) is

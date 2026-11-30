@@ -51,9 +51,10 @@ export function mountRecovery(root: Root, host: "overview" | "sidebar", kind: "c
   const problem: FolderEntry = kind === "cliError" ? { path: next, kind, reason: "CLI failed", lastCommon: common }
     : { path: next, kind, message: "Invalid config", config: next + "/.doan/config.json", lastCommon: common };
   const rows = [entry, problem];
+  const slots = new Map([[next, { kind: "working" as const, label: "Codex is working" }]]);
   const action = (name: string, path: string) => { document.body.dataset.action = name + path; };
   if (host === "sidebar") {
-    root.render(<TooltipProvider><ShellSidebar cards={[{ key: common, name: "demo", rows }]}
+    root.render(<TooltipProvider><ShellSidebar cards={[{ key: common, name: "demo", rows }]} slots={slots}
       projects={{ [common]: { roots: [main, next], expanded: false } }} loaded={main} canvas={undefined} homeDirectory="/code"
       search={noop} toggle={noop} disclose={noop} toggleGroup={noop} setFolders={noop} sort={noop} worktree={noop} open={noop} overview={noop}
       action={action} remove={async () => {}} projectSettings={noop}
@@ -67,7 +68,7 @@ export function mountRecovery(root: Root, host: "overview" | "sidebar", kind: "c
   const support = new DockedSupport(noop, window.doan);
   support.presets = { v: 1, ok: true, result: { version: "1", presets: [] } };
   root.render(<TooltipProvider><ProjectOverview run={run} support={support} root={main} project="demo" entry={entry}
-    worktrees={rows} homeDirectory="/code" notice={null} unavailable={null} list={[]} seen={new Set()} prefs={{}}
+    worktrees={rows} slots={slots} homeDirectory="/code" notice={null} unavailable={null} list={[]} seen={new Set()} prefs={{}}
     defaults={null} now={0} onWorktree={noop} onOpenCanvas={noop} onRetryList={noop} onStart={async () => ({ ok: true })}
     onSettings={noop} onSendConversation={async () => {}} onAction={action} onProjectSettings={noop} /></TooltipProvider>);
 }

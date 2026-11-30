@@ -1,3 +1,4 @@
+import { projectSlot, type SidebarSlot } from "./canvasNotice";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import { canvasStem } from "./canvasTree";
 import { cardRow, worktreeLabel, type RowAction } from "./homeCards";
@@ -14,12 +15,13 @@ export function worktreeChoice(row: FolderEntry): Choice {
   return { kind: "repair", actions: cardRow(row, null, null).actions.filter(action => action !== "remove" && action !== "showInFinder") };
 }
 
-export function worktreeSwitchModel(entries: readonly FolderEntry[], root: string, home: string | null, stateOf: (row: FolderEntry) => RowState = worktreeChoice) {
+export function worktreeSwitchModel(entries: readonly FolderEntry[], root: string, home: string | null, stateOf: (row: FolderEntry) => RowState = worktreeChoice, slots?: ReadonlyMap<string, SidebarSlot>) {
   const visible = shownFolders(entries);
   const current = visible.find(row => row.path === root);
   if (!current || !visible.some(row => row.kind === "list" ? row.git : row.lastCommon)) return null;
   const rows = visible.map(row => ({
     root: row.path, label: worktreeLabel(row), path: displayPath(row.path, home), current: row.path === root, state: stateOf(row),
+    slot: slots && projectSlot(slots, [row.path], []),
     chip: row.kind === "list" || row.kind === "loading" ? undefined : cardRow(row, null, null).chip,
   }));
   return { label: worktreeLabel(current), path: displayPath(root, home), rows };
@@ -41,11 +43,11 @@ export type Crumb =
   | { kind: "worktree"; model: WorktreeModel; reason: string | null }
   | { kind: "canvas"; label: string; path: string };
 
-export function canvasCrumbs(card: { name: string; rows: readonly FolderEntry[] }, root: string, canvas: CanvasRow | null, home: string | null): Crumb[] {
+export function canvasCrumbs(card: { name: string; rows: readonly FolderEntry[] }, root: string, canvas: CanvasRow | null, home: string | null, slots?: ReadonlyMap<string, SidebarSlot>): Crumb[] {
   const current = card.rows.find(row => row.path === root);
   const listed = current?.kind === "list" && canvas && current.canvases.some(row => row.path === canvas.path);
   const crumbs: Crumb[] = [{ kind: "project", label: card.name }];
-  const model = worktreeSwitchModel(card.rows, root, home, row => headerRowState(row, canvas?.path ?? ""));
+  const model = worktreeSwitchModel(card.rows, root, home, row => headerRowState(row, canvas?.path ?? ""), slots);
   if (model) {
     const reason = current?.kind !== "list" ? "Switching worktrees isn’t available while the canvas can’t be shown."
       : !listed ? "Switching worktrees isn’t available on a page that isn’t a listed canvas." : null;
