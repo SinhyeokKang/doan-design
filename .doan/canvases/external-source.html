@@ -45,6 +45,7 @@ body{padding:var(--space-8);width:1760px;background:var(--surface-inset)}
 /* Board only: the Change menu drawn open, anchored under its button (Radix portals it in the app, so no card clips it). */
 .menu-anchor{position:relative;display:inline-flex}
 .menu-anchor>.doan-menu{position:absolute;top:calc(100% + var(--space-1));right:0;z-index:2}
+[data-doan-frame="setup-multiple-remotes"] .menu-anchor>.doan-menu{left:0;right:auto}
 :is(.storage-list,.source-folder):has(.menu-anchor){overflow:visible}
 /* Board only: the copy table. */
 .copy-card{padding:var(--space-6);border-radius:var(--radius-container);background:var(--surface-panel);box-shadow:var(--shadow-panel)}
