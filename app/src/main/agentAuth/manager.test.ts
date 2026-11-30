@@ -2276,6 +2276,27 @@ describe("MCP connector steps", () => {
     expect(spawn.mock.calls.slice(-2).map(call => call[0])).toEqual(["/fence/sandbox-exec", "/fence/sandbox-exec"]);
     expect(spawn.mock.calls.at(-2)![1]).toContain(`PROFILE=${realpathSync.native(storage.profileDir("cursor"))}`);
   });
+  it("launches agy acp inside its profile fence", async () => {
+    const userData = join(root, "ud"); storage = new AuthStorage(join(userData, "agent-auth"), cipher);
+    const m = manager({ adapters: { ...withAcp(), antigravity: PROVIDER_AUTH.antigravity }, fence: { userData, exec: "/fence/sandbox-exec" } });
+    await m.load();
+    const run = started(await m.signIn("antigravity", 7));
+    await acpRequest("initialize");
+    expect(spawn.mock.calls[0]![0]).toBe("/fence/sandbox-exec");
+    expect(spawn.mock.calls[0]![1].slice(-2)).toEqual(["/bin/fake-cli", "acp"]);
+    await m.cancel("antigravity", run.attemptId, 7); await run.done;
+  });
+  it("leaves the new token path empty when checking a legacy vault", async () => {
+    const m = manager({ adapters: { ...withAcp(), antigravity: PROVIDER_AUTH.antigravity } });
+    await storage.saveVault("antigravity", { ".gemini/antigravity-acp/acp_token.json": Buffer.from("{}") });
+    await m.load();
+    const check = started(await m.check("antigravity"));
+    const status = await acpRequest("initialize");
+    expect(existsSync(join(status.cwd, ".gemini/antigravity-cli/antigravity-oauth-token"))).toBe(false);
+    status.reply("initialize", { ...INIT, agentInfo: { name: "Antigravity ACP Server" } });
+    await acpRequest("authenticate"); status.print(`${AUTH_LINK_MARKER}${googleLink(4321)}\n`, "stderr");
+    expect(await check.done).toMatchObject({ phase: "disconnected" });
+  });
   it("starts no Copilot process when its fence cannot be built", async () => {
     const m = manager({ fence: { userData: join(root, "elsewhere") } }); await m.load();
     const run = started(await m.signIn("copilot", 7));

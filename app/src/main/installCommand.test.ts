@@ -55,9 +55,10 @@ describe("installChoice", () => {
     expect(installChoice("codex", { cli: "found", version: "unknown", installed: "0.150.0", tools: "ready" })).toEqual({ kind: "page" });
   });
 
-  it("opens the install page without facts, and for Antigravity, whose server Doan downloads itself", () => {
+  it("offers agy commands only for a missing CLI or a supported update floor", () => {
     expect(installChoice("codex", null)).toEqual({ kind: "page" });
-    expect(installChoice("antigravity", missing)).toEqual({ kind: "page" });
+    expect(installChoice("antigravity", missing)).toMatchObject({ kind: "terminal", command: "curl -fsSL https://antigravity.google/cli/install.sh | bash" });
+    expect(installChoice("antigravity", below("1.5.0"))).toMatchObject({ kind: "terminal", command: "agy update" });
     expect(installChoice("antigravity", below("1.0.0"))).toEqual({ kind: "page" });
   });
 });

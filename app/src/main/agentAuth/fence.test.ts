@@ -14,9 +14,6 @@ const BASE = `(version 1)
 `;
 const HOOK = `(allow file-read* (literal (param "BROWSER_HOOK")))
 `;
-const ANTIGRAVITY = `(allow file-read-metadata (literal (param "AGENT_RUNTIMES")))
-(allow file-read* (subpath (param "AGENT_RUNTIME")))
-`;
 // The agent's own folder closed to writes, then what its CLI writes there reopened (fence.seatbelt.test.ts holds the
 // lists path by path).
 const agent = (dirs: number, files: number, pattern = "", home = false) => `(deny file-write* (subpath (param "AGENT_FOLDER")))
@@ -27,7 +24,7 @@ const CLAUDE = agent(14, 7) + `(let ((account-lock (string-append (param "AGENT_
   (allow file-write* (literal account-lock) (literal (string-append account-lock ".owner")) (prefix (string-append account-lock ".owner.tmp."))))
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(15)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
-const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", true), CURSOR = agent(2, 3, "", true), GEMINI = agent(3, 2, "/config/[0-9a-f-]+\\.(db|meta)[^/]*$", true);
+const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", true), CURSOR = agent(2, 3, "", true), GEMINI = agent(1, 0, "", true);
 
 const U = "/Users/ada/Library/Application Support/doan";
 const P = `${U}/agent-auth/profiles/claude`;
@@ -48,7 +45,7 @@ describe("fencePolicy", () => {
   });
   it("adds the browser hook for Claude and the hook and agent runtime for Antigravity", () => {
     expect(fencePolicy("claude")).toBe(BASE + CLAUDE + HOOK);
-    expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK + ANTIGRAVITY);
+    expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK);
   });
   it("is the same text with no pasted image or one", () => {
     for (const provider of ["cursor", "claude", "antigravity"] as Provider[]) expect(fencePolicy(provider, 1)).toBe(fencePolicy(provider, 0));
@@ -95,7 +92,7 @@ describe("fenceArgs", () => {
     const profile = `${U}/agent-auth/profiles/antigravity`;
     const args = fenceArgs("antigravity", paths({ profile }));
     expect(args[1]).toBe(fencePolicy("antigravity"));
-    expect(params(args)).toMatchObject({ AGENT_RUNTIMES: `${U}/agent-runtimes`, AGENT_RUNTIME: `${U}/agent-runtimes/antigravity-acp` });
+    expect(params(args)).toMatchObject({ AGENT_DIR_1: `${profile}/.gemini/antigravity-cli`, BROWSER_HOOK: `${U}/agent-auth/open` });
   });
   it("re-allows the profile as the attachment parameter when the turn has no pasted image", () => {
     expect(params(fenceArgs("cursor", paths({ profile: `${U}/agent-auth/profiles/cursor` }))).ATTACHMENTS).toBe(`${U}/agent-auth/profiles/cursor`);
@@ -196,7 +193,7 @@ describe("profileFencedCommand", () => {
 // Every Copilot process imports the JavaScript in the profile's package cache, which its own fenced turn can rewrite;
 // the other providers' sign-in and status commands run nothing planted in their profiles.
 it("fences every process of Copilot and Cursor and of no other provider", () => {
-  expect((["claude", "codex", "cursor", "antigravity", "copilot"] as const).filter(fencedEverywhere)).toEqual(["cursor", "copilot"]);
+  expect((["claude", "codex", "cursor", "antigravity", "copilot"] as const).filter(fencedEverywhere)).toEqual(["cursor", "antigravity", "copilot"]);
 });
 
 // sandbox-exec exits 65 for a policy error and 71 when it cannot exec the command, each with its own "sandbox-exec:"
