@@ -46,7 +46,7 @@
    - **커밋 경계**: `feat(skill): guide for a linked source`
 9. [ ] 전체 gate와 실제 앱: `node .agents/skills/verify/scripts/verify.mjs --eval` PASS. `/runtime-test` probe: 소스 없는 기존 프로젝트 그대로, Separate folder 새 설정(git 저장소 있음·없음, 위치에 이미 `.doan/` 있음), 캔버스가 소스 토큰으로 그려짐, 열린 캔버스에서 소스 폴더 삭제·복원, `mismatch`, Remove 확인, 대화 에이전트가 소스 파일을 고침. 검증: probe 스크린샷과 결과 기록.
 10. [ ] 문서 승격과 삭제:
-    - PRODUCT: §3 In scope 5 'Tie to code', §5 item 0 'Doan files'(세 radio)·Project step(앱 폴더 줄의 Change, D8)·Project Settings, item 1 Add Projects, item 2 notice, item 8 `doan init`.
+    - PRODUCT: §3 In scope 5 'Tie to code', §5 item 0 'Doan files'(세 radio)·Project step(앱 폴더 줄의 Change D8, URL 아래 버튼 묶음 D9, 바깥 박스 제거 D10)·Project Settings, item 1 Add Projects, item 2 notice, item 8 `doan init`.
     - ARCHITECTURE: §1 규약 6·7과 `check` 규칙, §3 serving scope·export, §7 대화 추가 디렉터리, §11 형식 목록, §12 `config`·`init`·`ls`·Storage, §13 'Read-only Git metadata'.
     - BACKLOG: 소스 여러 개, 기존 프로젝트 이전, GitHub 아닌 소스.
     - `docs/DIRECTORY.md`(새 schema fixture 폴더), `docs/design/`(task 7 측정), `docs/USABILITY-EVAL.md`(task 8 결과)를 확인한다.
