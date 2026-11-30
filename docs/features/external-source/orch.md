@@ -16,6 +16,8 @@
 - 시작 작업 트리는 깨끗하고 다른 conductor의 checkout은 없다. 기존 P1과 초안은 완료 증거로 유지한다.
 - 사용자 결정: 여러 GitHub 저장소는 Doan 폴더 카드의 'Source repository' 줄에서 고른다(design D11). notice 방식(RD·RM)은 버렸다. 프레임 04·05 확정.
 
+- 사용자 결정 D13: 기존 local 프로젝트의 소스 연결과 반복 init은 local 모드를 유지한다. 새 Separate folder 설정은 repo 모드다.
+
 ## 배치
 
 추가 요청: 앱 폴더에 GitHub 저장소가 여럿일 때의 동작은 design D11로 정했다(notice 대신 Doan 폴더 카드의 'Source repository' 줄). 프레임 04·05는 Claude 세션이 다시 그렸고(RD·RM 결과를 대체) 사용자가 확정했다(tasks 1a). design '열린 질문' 1·3(Project Settings, URL 경로)은 C 전에 묻는다. CLI 최초 연결은 사용자 결정 D12에 따라 A에서 구현한다.
