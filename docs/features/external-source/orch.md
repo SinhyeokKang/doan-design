@@ -9,6 +9,7 @@
 
 - 사용자가 구현과 초안을 승인했다. D1–D10과 기존 PoC 결과를 따른다. 새 제품 판단은 사용자에게 직접 묻는다.
 - 모든 워커는 Codex. 구현·리뷰·수정의 Astra는 medium 이하이다.
+- lead 전달: 이후 새 배치·리뷰·수정은 `gpt-6.2-astra` medium 이하 또는 `gpt-6.2-sol`을 사용한다. 시작 응답의 실제 모델과 effort를 확인하고, 사용할 수 없으면 대체 모델을 시작하기 전에 보고한다. 이미 진행 중인 작업과 사용자 검토는 유지한다.
 - 방어 검증은 격리된 합성 저장소에서만 한다. exploit 개발이나 취약점 재현은 하지 않는다.
 - 진행자 판단: 같은 형식과 경로 계약을 고치는 배치는 순차 실행한다. 근거는 파일 중복 금지와 선행 계약 의존이다.
 - 진행자 판단: 버전 일치 Orca 가이드가 watch script를 금지하므로 자동 wake와 worker-read를 사용한다. mail을 script에서 소비하지 않는다.
@@ -22,6 +23,7 @@
 |---|---|---|---|---|---|
 | P | P1·1, 기존 PoC·초안 | 없음 | 기존 수행 | tasks의 확인 기록 | 완료 |
 | RD | 추가 요청: external-source 캔버스의 remote 선택 프레임만 | 없음, A와 파일 중복 없음 | Astra medium: 기존 notice에 맞춘 초안 | doan check·ls, conductor 검토 후 사용자 확인 | 실행 중 |
+| RM | 사용자 수정: notice 버튼과 기존 Change 메뉴 프리미티브 재사용 | RD 통합 | gpt-6-astra medium: 모델 정정 전달 전에 시작 | doan check·ls, 프레임 확인 | 실행 중, ctx_cc56dabb5cd5 |
 | A | 2, 3·4의 Go, 5: schema, cli(guide 제외), app/src/formats, gitConfig 공유 fixture 테스트 | P | Astra medium: 형식과 경로 계약 판단 | red→green, Go test/vet, app test, 합성 CLI 상태·골든 | 대기 |
 | AR | A 독립 리뷰·handoff 확인, 수정은 A 소유자 | A | Astra medium: 경계 계약 리뷰 | code-review, 빨강 0 | 대기 |
 | B | 3·4의 TS main, 6: app main·preload·필요한 공유 타입, 남은 provider PoC | A 통합 | Astra medium: 감시·provider·서버 경계 | app test/typecheck/lint, runtime 지원 test, 격리 probe | 대기 |
