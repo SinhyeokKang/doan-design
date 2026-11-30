@@ -6,7 +6,11 @@
 - **Q2. 기존 Antigravity 연결과 대화**: 파일은 옮기지 않는다. P-호환이 통과하면 그대로 이어지고, 실패하면 기존 재로그인 상태와 `session_unavailable`이 된다. 전용 상태와 문구는 만들지 않는다(spec 완료 조건 5).
 - **Q3. 버전 정책**: 다른 provider처럼 최소 버전만 둔다. Doan이 띄우는 프로세스에서는 자동 업데이트를 끈다.
 - **Q4. 고정 서버 설치본**: 앱 시작 때 `<userData>/agent-runtimes/antigravity-acp/`를 지운다.
-- **Q5. 계정 이메일**: 토큰 파일에 조회용 필드가 없으면 이메일 없이 Connected로 둔다.
+- **Q5. 계정 이메일**: 토큰 파일의 `id_token_email`을 읽는다(Q8로 바뀜).
+- **Q6. Full access**: `agy acp`에는 대응 모드가 없으므로, Full access 턴만 `agy acp --dangerously-skip-permissions`로 띄운다. Doan은 턴마다 ACP 프로세스를 새로 띄우므로 턴 단위로 정할 수 있다. 구현 전에 P7로 이 인자를 확인한다.
+- **Q7. 질문**: 턴이 끝난 뒤 `ask_question`의 질문과 선택지를 답 popover로 띄우고, 고른 답을 다음 메시지로 보낸다.
+- **Q8. 계정 이메일**: 프로필 토큰 파일의 `id_token_email`을 표시용으로 읽는다. Google userinfo 조회와 'Antigravity identity exception'은 없앤다. 계정 식별에는 쓰지 않는다.
+- **Q9. Homebrew 설치본**: 다른 provider처럼 설치 경로를 구분하지 않고 Update는 항상 `agy update`를 보인다.
 
 ## PoC (구현 전. P1–P5 중 하나라도 실패하면 결과를 BACKLOG에 적고 feature를 닫는다)
 
@@ -33,6 +37,7 @@
   - 실제 `~/.gemini/antigravity-cli`의 변화(pid로 귀속)
 - [x] P5. 대화 표면 동등성. 검증: 새 fixture와 1.3.0 fixture(`acp-antigravity-edits.json`, `acp-context.json`의 Antigravity 항목)의 차이 목록을 적는다. 모든 항목이 "같음"이거나 "어댑터만 고치면 됨"이면 통과다. 통과하면 최소 버전 후보를 정한다.
 - [x] P6. (선택) 사용량 조회. 검증: 결과를 기록한다.
+- [ ] P7. Full access 인자(Q6). 검증: 임시 프로필에서 `agy acp --dangerously-skip-permissions`로 편집·명령·질문 턴을 하나씩 돌린다. `session/request_permission`이 오지 않고 편집과 명령이 실행되면 통과다. 이때 `session/new`의 모드 목록과 현재 모드, `ask_question`이 여전히 pending으로 오는지도 기록한다. 실패하면 Full access를 Antigravity에서 빼고(PRODUCT 'Permission picker' 그대로) 사람에게 알린다.
 - [x] P-정리. 임시 프로필을 sign-out하고 삭제한 뒤 listing이 비었는지 확인한다. 실제 `agy`는 Q1대로 둔다. 검증: 임시 프로필 경로 listing이 없다.
 - [x] P-기록. PoC 결과(버전, 통과·실패, 날짜)를 이 파일의 'PoC 결과'에 적고 design.md를 P1–P5 결과로 고친다. 이때 정해지는 것: 인자, env, 경로, update 유무, `AUTO_OPEN`, stderr 진단, fence allowlist.
   - **커밋 경계**: `docs(feature): antigravity-agy-cli PoC results`
@@ -85,7 +90,8 @@
 8. [ ] `/code-review`, `/refactor`. 검증: 남은 🔴 없음.
 9. [ ] 문서 승격과 삭제.
    - PRODUCT §5 item 0: Antigravity Install·Update, "Doan downloads its server" 삭제, P3에 따른 sign-in 링크 규칙. P5에서 다르게 나온 항목이 있으면 그 PRODUCT 규칙도 고친다.
-   - ARCHITECTURE §7: 'Antigravity server' 예외 삭제. 'Install and Update commands', 'Versions', 'Runtime compatibility', 'Profiles', 'Fence'(Not fenced 목록, `AGENT_WRITES`), 'Browser links', 'Known limits', 'Agent usage'(P6), 'Context window usage'를 고친다.
+   - PRODUCT §5 item 1 'Permission picker'(Antigravity Full access는 실행 인자, Q6)와 'Questions'(턴 끝 popover와 다음 메시지 답, Q7).
+   - ARCHITECTURE §7: 'Antigravity server'와 'Antigravity identity exception' 예외 삭제(Q8). 'Install and Update commands', 'Versions', 'Runtime compatibility', 'Profiles', 'Fence'(Not fenced 목록, `AGENT_WRITES`), 'Browser links', 'Known limits', 'Agent usage'(P6), 'Context window usage'를 고친다.
    - BACKLOG
      - 32(usage)와 75(unfenced sign-in)를 고치거나 지운다.
      - 9, 49, 231, 232의 "server 1.3.0" 문구를 손본다.
@@ -99,7 +105,7 @@
 
 2026-11-30, `agy` 1.5.20(`/tmp` 복사본, `agy update`로 받음)과 1.5.15(실제 `~/.local/bin/agy`). 원시 기록은 `.scratch/antigravity-agy-cli/`(`p1.md`–`p6.md`, `pcompat.md`, `records/`)에 있다.
 
-**판정: P1–P5 통과. 구현으로 넘어간다.** 다만 P3·P4·P5는 어댑터 수정이 있어야 통과이고, 아래 '사람이 정할 것' 네 가지가 남았다.
+**판정: P1–P5 통과. 구현으로 넘어간다.** 다만 P3·P4·P5는 어댑터 수정이 있어야 통과다. 아래 네 가지는 사람이 Q6–Q9로 정했고, Q6 때문에 구현 전에 P7을 돈다.
 
 | 항목 | 결과 | 요약 |
 |---|---|---|
@@ -115,18 +121,13 @@
 **P5 차이 목록** (1.3.0 fixture 대비)
 
 1. `session/new`에 `configOptions`(model, thought_level, mode)와 `_meta.antigravity.tier`가 더해졌다. 모델 id는 모델과 effort를 합친 값(`gemini-4-hydrogen-high`)이다. 합친 id로 `set_config_option`을 보내면 받아들인다 → 어댑터만.
-2. 모드는 `default`, `accept-edits`, `auto`, `plan`이다. `auto_edit`·`yolo`는 없다 → acceptEdits는 `accept-edits`로 바꾸면 된다. Full access는 대응하는 모드가 없다(사람이 정할 것 1).
+2. 모드는 `default`, `accept-edits`, `auto`, `plan`이다. `auto_edit`·`yolo`는 없다 → acceptEdits는 `accept-edits`로 바꾸면 된다. Full access는 대응하는 모드가 없다(Q6).
 3. `session/load`는 재시작 뒤에도 되고 기록을 다시 보낸다. thought level은 기본값으로 돌아온다 → 1.3.0과 같이 열 때마다 다시 설정한다.
 4. permission 옵션(`allow`/`allow_once`, `deny`/`reject_once`)은 같다. 순서(`tool_call` → `tool_call_update` pending → request), 제목(`File notes.txt`), `rawInput` 키, 거부 문구가 다르다 → 어댑터만. 편집 줄 수 집계는 다시 확인한다.
-5. 질문이 permission 모양으로 오지 않는다. `ask_question` tool call이 pending으로 남고, 에이전트가 질문을 본문으로 쓴 뒤 턴이 끝난다. 다음 prompt가 답이 된다 → Doan의 질문 카드가 뜨지 않는다(사람이 정할 것 2).
+5. 질문이 permission 모양으로 오지 않는다. `ask_question` tool call이 pending으로 남고, 에이전트가 질문을 본문으로 쓴 뒤 턴이 끝난다. 다음 prompt가 답이 된다 → 지금 방식으로는 Doan의 질문 카드가 뜨지 않는다(Q7).
 6. `usage_update`는 같다. prompt 결과에 토큰 `usage`가 더해졌다.
 7. Stop: `session/cancel`에 바로 `cancelled`로 답하고, 전경 명령과 자기 process group의 백그라운드 명령이 모두 끝난다.
 8. `available_commands_update`가 12개 명령(goal, compact, schedule, browser, plan, grill-me, learn, agy-customizations, antigravity-guide, doan, run-workflow, swarm)을 보낸다. 1.3.0은 보내지 않았다 → `providerCommands`와 PRODUCT 'Built-in commands'를 손본다.
 9. 이미지 블록은 받는다. 붙여 넣은 텍스트 블록, 다중 선택 질문, Doan fence 안의 Auto 모드 터미널 sandbox는 확인하지 않았다.
 
-**사람이 정할 것**
-
-1. Full access(bypass): `agy`에는 대응 모드가 없고, 실행 인자 `--dangerously-skip-permissions`만 있다. 대화 중 모드를 바꾸면 이 인자를 바꿀 수 없다.
-2. 질문 처리: 질문 카드 대신 본문 질문과 다음 메시지 답으로 둘지, `ask_question` tool call에서 카드를 그릴지.
-3. 계정 이메일: 토큰 파일에 client ID·secret은 없지만 `id_token_email`이 있다. 완료 조건 7은 조회 필드가 없으면 이메일 없이 두기로 했는데, 이 필드를 읽을지 다시 정해야 한다.
-4. Homebrew 설치본: cask `antigravity-cli`(Homebrew 배포)는 `agy` 자동 업데이트를 끄고 `brew upgrade --cask antigravity-cli`를 쓰라고 한다. 그런 `agy`에서 Update가 `agy update`를 실행해도 되는지.
+**PoC 뒤에 정한 것**: Full access는 실행 인자(Q6), 질문은 턴 끝 카드(Q7), 이메일은 `id_token_email`(Q8), Homebrew 설치본도 `agy update`(Q9)다. 위 '결정' 참고.

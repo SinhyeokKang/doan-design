@@ -33,7 +33,9 @@ PoC P1–P5가 모두 통과했을 때만 구현으로 넘어간다. P-호환의
    - `agy`가 없으면 Setup 행에 Install이 보인다.
    - 최소 버전보다 낮고 floor 이상이면 Update가 보인다. Install과 Update는 Terminal 창을 열어 명령을 보여 주고, 사람이 Return을 누를 때만 실행한다.
    - floor 미만이거나 판정할 수 없는 버전이면 Update는 공식 설치 페이지를 연다. P1에서 update가 실제 HOME과 프로필 HOME에서 다른 바이너리를 고른다고 확인되면 Copilot처럼 update 명령을 두지 않는다.
-2. Sign in, 상태 확인, sign-out과 대화가 `agy acp`로 동작한다. 대화에는 새 대화, `session/load`로 이어 하기, permission, Antigravity 질문, 모델·모드, Stop, `usage_update`가 들어간다. 동작 범위는 지금 고정 서버로 확인된 것과 같다.
+2. Sign in, 상태 확인, sign-out과 대화가 `agy acp`로 동작한다. 대화에는 새 대화, `session/load`로 이어 하기, permission, Antigravity 질문, 모델·모드, Stop, `usage_update`가 들어간다. 동작 범위는 지금 고정 서버로 확인된 것과 같고, 다음 두 가지만 다르다(사람이 결정).
+   - Full access 턴은 `agy acp --dangerously-skip-permissions`로 띄운다. `agy`에 대응하는 모드가 없기 때문이다(tasks Q6, P7).
+   - Antigravity 질문은 턴이 끝난 뒤 답 popover에 뜨고, 고른 답은 다음 메시지로 간다. `agy`가 질문을 띄운 채 턴을 끝내기 때문이다(tasks Q7).
 3. Doan이 띄우는 모든 `agy` 프로세스가 대상이다. tool facts의 `--version`, 실행 전 `--version`, sign-in, status, sign-out, 대화, 모델·스킬 목록 읽기가 모두 포함된다. 이 프로세스들은 실제 `~/.gemini`, 실제 `gemini | antigravity` Keychain 항목, 다른 프로필에 쓰지 않고, Keychain 대화상자도 띄우지 않는다. 확인은 PoC pid 트리의 쓰기를 process watch와 재귀 listing으로 가려내서 한다(POSTMORTEM 2026-11-09).
 4. Doan은 Antigravity 서버를 더 이상 내려받지 않는다.
    - 고정 URL·해시와 설치 코드가 없어진다.
@@ -45,11 +47,13 @@ PoC P1–P5가 모두 통과했을 때만 구현으로 넘어간다. P-호환의
    - 읽지 못하면 연결은 기존 재로그인 상태로 보이고, 예전 대화를 이어 하면 `session_unavailable`이 된다. 파일은 옮기지 않는다.
    - 이 경우 "Edit your request and send it again" 안내가 막다른 길이 되는데, 이를 BACKLOG의 알려진 한계로 적는다.
 6. Antigravity 프로세스는 모두 outer fence 안에서 실행된다. sign-in·status·sign-out의 `acpExec`와 실행 전 `--version`도 들어간다. 사람의 HOME에서 도는 tool facts의 `--version`은 다른 provider와 같이 fence 밖에 두고, 완료 조건 3으로만 확인한다.
-7. `agy acp`의 토큰 파일에 이메일 조회에 쓰는 필드(client ID·secret·refresh token)가 없으면, 연결은 이메일 없이 Connected로 보인다. 'Antigravity identity exception'은 넓히지 않는다(사람이 결정).
+7. 연결의 이메일은 프로필 토큰 파일(`.gemini/antigravity-cli/antigravity-oauth-token`)의 `id_token_email`에서 읽는다. 필드가 없거나 읽을 수 없으면 이메일 없이 Connected로 보인다. Google userinfo 조회와 'Antigravity identity exception'은 없앤다(사람이 결정, tasks Q8).
 8. 다음 문서가 새 규칙으로 바뀌어 있다(tasks 9).
    - PRODUCT §5 item 0
    - ARCHITECTURE §7: 'Antigravity server', 'Install and Update commands', 'Versions', 'Runtime compatibility', 'Profiles', 'Fence', 'Browser links', 'Known limits', 'Agent usage', 'Context window usage'
    - P5에서 1.3.0과 다르게 나온 항목이 있으면 그 PRODUCT 규칙(Built-in commands, pasted text, 질문 처리)
+   - PRODUCT §5 item 1 'Permission picker'(Antigravity Full access 예외)와 'Questions'(턴 끝 popover)
+   - ARCHITECTURE §7 'Antigravity identity exception' 삭제
 
 ## 비목표
 

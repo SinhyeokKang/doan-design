@@ -36,14 +36,14 @@
 - `installCommand.ts`·`settings.ts`
   - `COMMANDS`: install은 `curl -fsSL https://antigravity.google/cli/install.sh | bash`, update는 `agy update`, floor는 1.5.0이다. `INSTALL_URLS`는 `https://antigravity.google/docs/getting-started?tab=cli`다(`/docs/cli/install`은 인증 페이지로 넘어간다). 모두 P1에서 공식 Google 출처로 확인했다.
   - `agy update`는 HOME과 상관없이 자기 실행 파일을 바꾸므로 update를 둔다(P1). 설치 스크립트는 `agy`가 이미 있으면 업데이트하지 않으므로 update로 쓸 수 없다.
-  - Homebrew cask `antigravity-cli`로 설치한 `agy`에서도 `agy update`를 실행할지는 사람이 정한다(tasks 'PoC 결과').
+  - Homebrew cask `antigravity-cli`로 설치한 `agy`도 구분하지 않는다. 다른 provider처럼 Update는 항상 `agy update`다(tasks Q9).
   - `installChoice`의 `provider === "antigravity"` 분기를 지운다.
   - `ExternalTarget`은 `Provider`와 같아지므로 별칭을 없앤다.
 - `conversation/minimumVersions.ts`: `antigravity`를 추가한다. 값은 P5와 tasks 7(실제 앱 표면 확인)을 통과한 버전이다. P5 후보는 1.5.20이다.
 - `conversation/handshake.ts:23`: 고정 서버라서 판정하지 않던 예외를 지운다.
 - `conversation/providerCommands.ts:24`: `antigravity.version: "1.3.0"`을 확인한 버전으로 바꾸고, `commands`에 `available_commands_update`의 12개 명령을 넣는다(P5). 막을 명령(`/plan` 등)은 PRODUCT 'Built-in commands'에 맞춘다.
-- `conversation/permissionMode.ts:23`: acceptEdits를 `accept-edits`로 바꾼다. `auto_edit`·`yolo`는 없다. bypass의 대응은 사람이 정한다(tasks 'PoC 결과').
-- `conversation/acpRunner.ts`·`acp.ts`의 Antigravity 질문(`acpQuestion`): `agy`는 질문을 permission 요청이 아니라 `ask_question` tool call로 보내고, 답을 기다리지 않고 턴을 끝낸다(P5). 처리 방식은 사람이 정한다.
+- `conversation/permissionMode.ts:23`: acceptEdits를 `accept-edits`로 바꾼다. `auto_edit`·`yolo`는 없다. bypass는 모드가 아니라 실행 인자다. Full access 턴만 `agy acp --dangerously-skip-permissions`로 띄우고, 모드는 `default`로 둔다(tasks Q6). Antigravity bypass는 `acpModeFor`의 서버 모드 목록 판정 밖에 있으므로, 피커가 Full access를 보이도록 예외를 둔다. 인자는 `conversation/prepare.ts`에서 턴의 모드를 보고 더한다. P7에서 인자가 확인되지 않으면 이 예외는 만들지 않는다.
+- `conversation/acpRunner.ts`·`acp.ts`의 Antigravity 질문(`acpQuestion`): `agy`는 질문을 permission 요청이 아니라 `ask_question` tool call(`rawInput.questions[{question, options[], is_multi_select}]`)로 보내고, 답을 기다리지 않고 턴을 끝낸다(P5). permission 모양의 질문 판정은 지우고, 턴이 끝날 때 pending인 `ask_question`을 답 popover로 띄운다. 고른 답은 다음 메시지로 보낸다. Skip은 메시지를 보내지 않는다(tasks Q7). 질문 tool call은 진행 중 활동으로 보이지 않게 한다. 새 질문 상태(턴이 끝난 뒤에도 남는 질문)의 저장 위치와 popover 한도(4개·8선택지 등) 적용은 tasks 1–3에서 정한다.
 - `conversation/acpRunner.ts:88`: 대화 중 토큰이 쓸 수 없게 되면 `agy`는 stderr가 아니라 `open`으로 sign-in을 시작한다. 그러면 `signInLink`로 잡던 판정을 대신할 방법이 필요하다. 대화 PATH에는 shim을 두지 않으므로, tasks 3에서 `authenticate` 응답이나 오류로 판정할 수 있는지 확인한다.
 - `about.ts:57`·`aboutView.ts:30,34,59`: Antigravity 분기("Downloaded by Doan", 복사 텍스트)를 지우고 다른 provider처럼 버전과 최소 버전을 보인다.
 - `onboarding/service.ts:55` `AUTO_OPEN`: `agy`는 `$BROWSER`를 무시하지만 `acpExec`의 `open` shim이 링크를 받으므로 Doan만 브라우저를 연다. 그대로 둔다.
@@ -87,7 +87,8 @@ ARCHITECTURE §1 컨벤션과 `doan check` 규칙에는 영향이 없다.
 
 - **ARCHITECTURE §7 'Antigravity server'(승인된 예외)**: 예외를 없앤다. Doan이 직접 내려받아 실행하는 바이너리가 사라지므로 범위가 줄어드는 변경이다.
 - **ARCHITECTURE §7 'Agent authentication'**: Doan은 외부 자격 증명을 읽거나 쓰지 않는다. 이 규칙은 지킨다. `agy`는 Doan 프로필(`HOME`·`GEMINI_HOME`)로만 실행하고, 그 밖에 쓰면 PoC 실패다.
-- **'Antigravity identity exception'**: 경로가 바뀌면 `manager.ts`가 읽는 토큰 파일만 바꾼다. 필드가 없으면 이메일 없이 둔다(spec 완료 조건 7). 예외는 넓히지 않는다. P2에서 새 토큰 파일에는 client ID·secret이 없고 `id_token_email`이 있었다. 이 필드를 읽을지는 사람이 정한다(tasks 'PoC 결과').
+- **'Antigravity identity exception'**: 예외를 없앤다. 이메일은 프로필 토큰 파일의 `id_token_email`에서 읽는다(Claude가 `.claude.json`에서 읽는 것과 같은 방식). `identity: "google-userinfo"`와 Google userinfo 조회 코드(`manager.ts` `googleLookup`)를 지우고, `antigravityStatus`가 이 필드를 `account.email`로 넣는다. 필드가 없거나 읽을 수 없으면 이메일 없이 둔다(spec 완료 조건 7, tasks Q8).
+- **PRODUCT §5 item 1 'Permission picker'·'Questions'**: Antigravity Full access는 서버 모드가 아니라 실행 인자로 보이게 하는 예외로, Antigravity 질문은 턴 끝 popover와 다음 메시지 답으로 고친다(tasks Q6·Q7, 9).
 - **'Fence'**: Antigravity sign-in이 fence 밖에서 돌던 근거는 "Doan이 해시로 검증한 바이너리"였다. 이 근거가 사라지므로 모든 Antigravity 프로세스를 fence 안으로 옮긴다. 사람의 HOME에서 도는 tool facts의 `--version`만 다른 provider와 같이 fence 밖이다.
 - **'Versions'**: Antigravity가 최소 버전 규칙에 들어온다. 최대 버전은 두지 않는다(사람이 결정). 처음 정하는 최소 버전도 'Versions'가 나열한 실제 앱 표면 확인을 거친다(tasks 7).
 - **PRODUCT §5 item 0**: "(Antigravity has none: Doan downloads its server)"를 지우고, Antigravity도 Install·Update를 갖게 한다. sign-in 링크 자동 열기와 주소 붙여 넣기 규칙은 P3 결과에 맞춘다.
