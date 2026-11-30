@@ -16,9 +16,12 @@
 
 ## 배치
 
+추가 요청: 사용자가 여러 remote를 선택하는 들여쓴 notice를 먼저 캔버스에서 검토한다. `setup-multiple-remotes` 프레임 추가는 승인됐고, 제품 동작은 아직 확정되지 않았다. A는 이 판단을 기다린다.
+
 | 배치 | task·파일 소유권 | 선행 | 모델·effort와 근거 | 검증 | 상태 |
 |---|---|---|---|---|---|
 | P | P1·1, 기존 PoC·초안 | 없음 | 기존 수행 | tasks의 확인 기록 | 완료 |
+| RD | 추가 요청: external-source 캔버스의 remote 선택 프레임만 | 없음, A와 파일 중복 없음 | Astra medium: 기존 notice에 맞춘 초안 | doan check·ls, conductor 검토 후 사용자 확인 | 실행 중 |
 | A | 2, 3·4의 Go, 5: schema, cli(guide 제외), app/src/formats, gitConfig 공유 fixture 테스트 | P | Astra medium: 형식과 경로 계약 판단 | red→green, Go test/vet, app test, 합성 CLI 상태·골든 | 대기 |
 | AR | A 독립 리뷰·handoff 확인, 수정은 A 소유자 | A | Astra medium: 경계 계약 리뷰 | code-review, 빨강 0 | 대기 |
 | B | 3·4의 TS main, 6: app main·preload·필요한 공유 타입, 남은 provider PoC | A 통합 | Astra medium: 감시·provider·서버 경계 | app test/typecheck/lint, runtime 지원 test, 격리 probe | 대기 |
