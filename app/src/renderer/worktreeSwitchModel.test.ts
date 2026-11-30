@@ -42,3 +42,12 @@ it("names the project, optional switch and listed canvas and explains each unava
   const plain: FolderEntry = { path: "/plain", servedRev: 0, kind: "list", canvases: [canvas] };
   expect(canvasCrumbs({ name: "plain", rows: [plain] }, plain.path, canvas, null).map(crumb => crumb.kind)).toEqual(["project", "canvas"]);
 });
+
+it("ranks each menu row across its own worktree even with identical canvas paths", () => {
+  const other = { ...main, path: "/code/other" };
+  const permission = { kind: "permission", label: "Needs your answer" } as const;
+  const working = { kind: "working", label: "Working" } as const;
+  const slots = new Map<string, typeof working | typeof permission>([[other.path, working], [other.path + "\n" + canvas.path, permission]] as const);
+  const model = worktreeSwitchModel([main, other], main.path, null, undefined, slots);
+  expect(model?.rows.map(row => row.slot)).toEqual([undefined, permission]);
+});

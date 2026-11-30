@@ -1,6 +1,8 @@
+import { SlotMark } from "./SlotMark";
+export { projectSlot } from "./canvasNotice";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
-import { Bell, Bot, Check, ChevronDown, CircleMinus, Clock, Download, Ellipsis, Folder, FolderOpen, GitBranch, Hand, House, Info, LayoutGrid, MessageCircle, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
+import { Bell, Bot, Check, ChevronDown, CircleMinus, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow } from "../main/view";
 import type { ShellProject, SortOrder } from "../restore/uiState";
@@ -22,7 +24,7 @@ import { canvasStem } from "./canvasRowMessages";
 import type { CanvasChipComposer } from "./canvasChip";
 import { beginCanvasDrag, endCanvasDrag } from "./canvasChipDrag";
 import { canvasExportReason } from "./canvasRowMenu";
-import type { SidebarSlot as Slot } from "./canvasNotice";
+import { projectSlot, type SidebarSlot as Slot } from "./canvasNotice";
 import { settingsSectionsShown, type SettingsSection } from "./settingsSections";
 import { LOADING_DELAY_MS } from "./ConversationThread";
 import { sidebarSlot, type RowSlot } from "./problemView";
@@ -145,30 +147,11 @@ export function recoveryKey(previous: readonly TreeRow[], current: readonly Tree
   return current[Math.min(Math.max(0, index), current.length - 1)]?.key;
 }
 const SECTION_ICONS: Record<SettingsSection, typeof Bot> = { general: SlidersHorizontal, agents: Bot, mcp: Plug, notifications: Bell, about: Info };
-const RANK: Record<Slot["kind"], number> = { permission: 4, working: 3, scheduled: 2, unseen: 1, canvas: 0 };
-// A project row shows its roots' own slots and every bound canvas slot no row or head below carries (`covered`), so a permission
-// request in a collapsed project is never hidden (PRODUCT §5 item 1). Among equals the first in `slots` wins.
-export function projectSlot(slots: ReadonlyMap<string, Slot>, roots: readonly string[], covered: readonly string[]): Slot | undefined {
-  let best: Slot | undefined;
-  for (const [key, slot] of slots) {
-    const root = key.split("\n")[0]!;
-    if (!roots.includes(root) || covered.includes(key)) continue;
-    if (!best || RANK[slot.kind] > RANK[best.kind]) best = slot;
-  }
-  return best;
-}
 // A closed group's head or folder row stands for every canvas below it, ranked as on the project row.
 export function groupSlot(slots: ReadonlyMap<string, Slot>, root: string, group: { open: boolean; rows: readonly CanvasRow[] }): Slot | undefined {
   if (group.open) return undefined;
   const keys = group.rows.map(row => slotKey(root, row.path));
   return projectSlot(new Map([...slots].filter(([key]) => keys.includes(key))), [root], []);
-}
-// `described`: a conversation row names its state through its own description, so the mark is decorative.
-function SlotMark({ slot, described = false }: { slot: Slot | undefined; described?: boolean }) {
-  if (!slot) return null;
-  // A canvas notice is the accent dot; an unread finished conversation is a speech bubble, so the two never read alike.
-  const cls = slot.kind === "canvas" ? "unseen" : slot.kind === "unseen" ? "ended" : slot.kind;
-  return <span className={`row-slot ${cls}`} {...(described ? { "aria-hidden": true } : { role: "img", "aria-label": slot.label })}>{slot.kind === "permission" ? <Hand aria-hidden="true" /> : slot.kind === "working" ? <span className="doan-spinner" aria-hidden="true" /> : slot.kind === "scheduled" ? <Clock aria-hidden="true" /> : slot.kind === "unseen" ? <MessageCircle aria-hidden="true" /> : <i />}</span>;
 }
 // A project row's slot: a problem icon or the reading spinner, which are hidden from assistive technology and named by
 // the row's own description instead (PRODUCT §5 item 1), or a conversation state as on a canvas row.
@@ -385,7 +368,7 @@ export function ShellSidebar(props: Props) {
     const items = visibleItems(groups);
     // Every listed canvas of an expanded project is carried by its own row or its closed group's head.
     const covered = groups.flatMap(group => group.rows.map(row => slotKey(root!, row.path)));
-    const slot = props.slots && projectSlot(props.slots, card.rows.map(row => row.path), covered);
+    const slot = props.slots && projectSlot(props.slots, [entry!.path], covered);
     const slow = slowRoots.has(entry!.path);
     const mark = sidebarSlot(entry!, card.name, slot ?? null, slow);
     layouts.set(card.key, { groups, items, mark, state: sidebarSlot(entry!, card.name, null, slow) });
@@ -603,7 +586,7 @@ export function ShellSidebar(props: Props) {
         const expanded = projectExpanded(project, loaded), current = !props.home && card.rows.some(row => row.path === loaded);
         const layout = layouts.get(card.key) ?? { groups: [], items: [], mark: null, state: null };
         const listed = entry.kind === "list", stateId = `${descriptionPrefix}-${index}-state`;
-        const worktrees = worktreeSwitchModel(card.rows, entry.path, props.homeDirectory);
+        const worktrees = worktreeSwitchModel(card.rows, entry.path, props.homeDirectory, undefined, props.slots);
         const projectMenu = menu?.kind === "project" && menu.key === card.key;
         const menuEntry = (projectMenu && card.rows.find(row => row.path === repairRoot)) || entry;
         const menuInfo = cardRow(menuEntry, loaded, null);
@@ -631,12 +614,19 @@ export function ShellSidebar(props: Props) {
               },
               children: <>
                 <DropdownMenu.Label className="doan-menu-head">Worktrees</DropdownMenu.Label>
-                {card.rows.map(row => <DropdownMenu.Item className="doan-menu-item shell-worktree" aria-current={row.path === menuEntry.path ? "true" : undefined} aria-disabled={locked} key={row.path} onSelect={event => {
-                  const current = live.current.cards.find(item => item.key === card.key)?.rows.find(item => item.path === row.path);
-                  if (!current) return;
-                  if (current.kind === "list" || current.kind === "loading") props.worktree(current.path);
-                  else { event.preventDefault(); setRepairRoot(current.path); menuRoot.current = current.path; }
-                }}><GitBranch aria-hidden="true" /><span><span>{worktreeLabel(row)}</span><small>{displayPath(row.path, props.homeDirectory)}</small></span>{row.path === menuEntry.path && <Check aria-hidden="true" />}</DropdownMenu.Item>)}
+                {card.rows.map(row => {
+                  const slot = props.slots && projectSlot(props.slots, [row.path], []);
+                  const Icon = row.path === menuEntry.path ? Check : GitBranch;
+                  return <DropdownMenu.Item aria-description={slot?.label} className="doan-menu-item shell-worktree" aria-current={row.path === menuEntry.path ? "true" : undefined} aria-disabled={locked} key={row.path} onSelect={event => {
+                    const current = live.current.cards.find(item => item.key === card.key)?.rows.find(item => item.path === row.path);
+                    if (!current) return;
+                    if (current.kind === "list" || current.kind === "loading") props.worktree(current.path);
+                    else { event.preventDefault(); setRepairRoot(current.path); menuRoot.current = current.path; }
+                  }}>
+                    <Icon aria-hidden="true" /><span><span>{worktreeLabel(row)}</span><small>{displayPath(row.path, props.homeDirectory)}</small></span>
+                    <SlotMark slot={slot} described />
+                  </DropdownMenu.Item>;
+                })}
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.overview(menuEntry.path))}><LayoutGrid />Overview</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in Finder</DropdownMenu.Item>
