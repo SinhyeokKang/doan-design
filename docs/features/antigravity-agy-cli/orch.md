@@ -17,12 +17,12 @@
 
 | 배치 | tasks 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| A auth | 0(`agy --version` fixture), 1·2(installChoice, acceptsAcpServer, fence 행, 시작 시 삭제 판정, manager `disconnected` 행), 3(conversation 파일 제외), 4, 5 | `app/src/main/agentAuth/**`, `index.ts`, `installCommand.ts`, `settings.ts`, `about.ts`, `aboutView.ts`, `onboarding/**`, `app/runtime/real-state*`, renderer `Onboarding.tsx`·`SettingsAgents.tsx`·`agentAuthView.ts`·`agentSignIn.ts`·`homeComposer.ts`(다운로드 문구만)과 그 테스트, `minimumVersions.ts`(D2 한 줄) | 없음 | Codex gpt-6.2-astra medium — fence·자격 증명·sign-in 경계라 판단이 필요하다(D1 상한) | typecheck, lint, `npm --prefix app test`, `node --test 'app/runtime/*.test.ts'` | 리뷰 round 1 수정 끝(`31adfc89a`), 통합 중 |
-| B conv | 0(ACP fixture), 1(`parseCliVersion`·`versionStatus` 행), 3의 conversation 파일, Q6 Full access 인자, Q7 질문 popover, `acpRunner.ts:88` sign-in 판정 | `app/src/main/conversation/**`(fixtures 포함, `minimumVersions.ts`는 D2 한 줄), 질문 popover renderer 파일(`homeComposer.ts` 다운로드 문구 제외) | 없음 | Opus medium — 턴이 끝난 뒤 남는 질문 상태를 main·renderer에 걸쳐 새로 설계해야 한다(D1 상한) | typecheck, lint, `npm --prefix app test` | 구현 끝(커밋 3개, `c49442544`), 리뷰 중 |
+| A auth | 0(`agy --version` fixture), 1·2(installChoice, acceptsAcpServer, fence 행, 시작 시 삭제 판정, manager `disconnected` 행), 3(conversation 파일 제외), 4, 5 | `app/src/main/agentAuth/**`, `index.ts`, `installCommand.ts`, `settings.ts`, `about.ts`, `aboutView.ts`, `onboarding/**`, `app/runtime/real-state*`, renderer `Onboarding.tsx`·`SettingsAgents.tsx`·`agentAuthView.ts`·`agentSignIn.ts`·`homeComposer.ts`(다운로드 문구만)과 그 테스트, `minimumVersions.ts`(D2 한 줄) | 없음 | Codex gpt-6.2-astra medium — fence·자격 증명·sign-in 경계라 판단이 필요하다(D1 상한) | typecheck, lint, `npm --prefix app test`, `node --test 'app/runtime/*.test.ts'` | 통합(`0a7cbc49e`..`de4958e25`), R-A round 2 🔴0 🟡0(🟡1은 D5로 RT) |
+| B conv | 0(ACP fixture), 1(`parseCliVersion`·`versionStatus` 행), 3의 conversation 파일, Q6 Full access 인자, Q7 질문 popover, `acpRunner.ts:88` sign-in 판정 | `app/src/main/conversation/**`(fixtures 포함, `minimumVersions.ts`는 D2 한 줄), 질문 popover renderer 파일(`homeComposer.ts` 다운로드 문구 제외) | 없음 | Opus medium — 턴이 끝난 뒤 남는 질문 상태를 main·renderer에 걸쳐 새로 설계해야 한다(D1 상한) | typecheck, lint, `npm --prefix app test` | 통합(`..67edcd8f6`), 수정 round 2 진행 중 `ctx_b20f1f9665f6` |
 | R-A | A 리뷰 `/code-review` | 읽기만 | A | Opus medium — 다른 계열로 fence 판단을 교차 확인 | 보고서 | 끝: 🔴1 🟡2 🟢7 → 수정 round 1 |
-| R-B | B 리뷰 `/code-review` | 읽기만 | B | Codex gpt-6.2-astra medium — 다른 계열로 교차 확인 | 보고서 | 진행 중 `ctx_c137bd58df51` |
-| V | 6 verify | — | A·B 통합 | conductor | verify.mjs | 대기 |
-| RT | 7 `/runtime-test` | `.scratch/` | V | 미정(통합 뒤 정함) | 스크린샷·real-state 전후 | 대기 |
+| R-B | B 리뷰 `/code-review` | 읽기만 | B | Codex gpt-6.2-astra medium — 다른 계열로 교차 확인 | 보고서 | round 1 🔴2 🟡6 → round 2 남은 🔴2 🟡2 |
+| V | 6 verify | — | A·B 통합 | conductor | verify.mjs | `67edcd8f6`에서 PASS (B round 2 뒤 다시) |
+| RT | 7 `/runtime-test` | `.scratch/` | V | Opus medium — 실제 sign-in·격리·판정이 섞인 확인 | 스크린샷·real-state 전후 | 진행 중(이 checkout) |
 | 8 | `/code-review`·`/refactor` | — | — | R-A·R-B와 수정 round로 처리 | 🔴 0 | 대기 |
 | D | 9 문서 승격과 삭제 | `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/BACKLOG.md`, `docs/features/antigravity-agy-cli/` | RT | Sonnet medium — 정해진 내용을 옮기는 기계적 작업 | tasks 9의 `rg` 빈 결과 | 대기 |
 | 10 | `agy` 삭제 여부 질문 | — | D | conductor가 사용자에게 묻는다 | 답대로 처리 | 대기 |
