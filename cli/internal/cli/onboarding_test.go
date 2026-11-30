@@ -235,8 +235,8 @@ func TestOnboardingArgumentsOnTheWire(t *testing.T) {
 }
 
 func TestOnboardingSeparateClonePlan(t *testing.T) {
-	const inspectReply = `{"v":2,"ok":true,"op":"project_inspect","result":{"operation":{"operationId":"op_1","requestId":"r_1","kind":"project_inspect","state":"succeeded","inspection":{"inspectionId":"i_1","candidates":[],"clone":{"destination":"/projects/source","doanFolder":"/projects/Source Design","changes":[".git/",".doan/config.json",".doan/canvases/",".gitattributes",".git/info/doan-source"]}}}}}`
-	cloneReply := fixtureReply(t, "project-clone-running")
+	inspectReply := fixtureReply(t, "project-inspect-url-clone-separate")
+	cloneReply := strings.Replace(fixtureReply(t, "project-clone-running"), `"requestId":"req-1"`, `"requestId":"req-2"`, 1)
 	app := startOnboardingApp(t, shortTempDir(t), func(req map[string]any) string {
 		if req["op"] == "project_inspect" {
 			return inspectReply
@@ -244,15 +244,15 @@ func TestOnboardingSeparateClonePlan(t *testing.T) {
 		return cloneReply
 	})
 	t.Setenv("DOAN_RUNTIME", app.runtime)
-	inspect := []string{"onboarding", "project", "inspect", "--session", "s_1", "--url", "https://github.com/o/r", "--destination", "/projects/source", "--doan-folder", "/projects/Source Design", "--request", "r_1"}
-	clone := []string{"onboarding", "project", "clone", "--session", "s_1", "--inspection", "i_1", "--destination", "/projects/source", "--doan-folder", "/projects/Source Design", "--request", "req-1"}
+	inspect := []string{"onboarding", "project", "inspect", "--session", "s_7Hq2", "--url", "git@github.com:acme/app.git", "--destination", "/Users/sam/code/app", "--doan-folder", "/Users/sam/code/app-doan", "--request", "req-1"}
+	clone := []string{"onboarding", "project", "clone", "--session", "s_7Hq2", "--inspection", "insp_3", "--destination", "/Users/sam/code/app", "--doan-folder", "/Users/sam/code/app-doan", "--request", "req-2"}
 	for i, c := range []struct {
 		args  []string
 		reply string
 		want  map[string]any
 	}{
-		{inspect, inspectReply, map[string]any{"op": "project_inspect", "url": "https://github.com/o/r", "requestId": "r_1"}},
-		{clone, cloneReply, map[string]any{"op": "project_clone", "inspectionId": "i_1", "requestId": "req-1"}},
+		{inspect, inspectReply, map[string]any{"op": "project_inspect", "url": "git@github.com:acme/app.git", "requestId": "req-1"}},
+		{clone, cloneReply, map[string]any{"op": "project_clone", "inspectionId": "insp_3", "requestId": "req-2"}},
 	} {
 		code, env, out := runOnboarding(t, c.args...)
 		if code != 0 {
@@ -266,8 +266,8 @@ func TestOnboardingSeparateClonePlan(t *testing.T) {
 			t.Errorf("result changed: %s", out)
 		}
 		c.want["v"], c.want["token"] = float64(2), testToken
-		c.want["sessionId"] = "s_1"
-		c.want["destination"], c.want["doanFolder"] = "/projects/source", "/projects/Source Design"
+		c.want["sessionId"] = "s_7Hq2"
+		c.want["destination"], c.want["doanFolder"] = "/Users/sam/code/app", "/Users/sam/code/app-doan"
 		got := app.received()
 		if len(got) != i+1 || !reflect.DeepEqual(got[i], c.want) {
 			t.Fatalf("requests = %v, want request %d to be %v", got, i+1, c.want)
@@ -277,7 +277,7 @@ func TestOnboardingSeparateClonePlan(t *testing.T) {
 	if code := Run(inspect, strings.NewReader(""), &out, &errout); code != 0 || errout.Len() != 0 {
 		t.Fatalf("text output: exit %d, stderr %s", code, &errout)
 	}
-	for _, want := range []string{`"destination": "/projects/source"`, `"doanFolder": "/projects/Source Design"`, `".git/"`, `".git/info/doan-source"`} {
+	for _, want := range []string{`"destination": "/Users/sam/code/app"`, `"doanFolder": "/Users/sam/code/app-doan"`, `".git/"`, `".git/info/doan-source"`} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("text output misses %s: %s", want, &out)
 		}
