@@ -31,6 +31,7 @@
 
 1. [x] UI 초안: `.doan/canvases/external-source.html`(프레임 `setup-separate`·`settings-source`·`source-notices`). 사람이 2026-11-30에 확정했다. 그리는 동안 정한 것은 design.md D7–D10이다. 검증: `doan check`가 이 캔버스에 finding 없음, `doan ls`의 frame id 3개가 요청과 같음.
 1a. [x] UI 초안 추가: 프레임 `setup-multiple-remotes`·`setup-remote-selected`(D11). 사람이 2026-11-30에 확정했다. 검증: `doan check`가 이 캔버스에 finding 없음, `doan ls`의 frame id 5개가 요청과 같음.
+1b. [x] UI 초안 추가: 프레임 `settings-source`에 Choose folder 메뉴 열림 타일(D14). 사람이 2026-11-30에 확정했다. 검증: `doan check`가 이 캔버스에 finding 없음(공용 `.doan/assets/mock.css` 경고 제외), frame export에서 메뉴가 잘리지 않음.
 2. [ ] 형식: `schema/config.v2.schema.json`과 fixture(정상, `sources` 2개, 잘못된 remote, `.doan/source/` 접두사), `schema/fixtures/git-remote/cases.json`, app-socket v2 `doanFolder`와 `changes` label. `v` 1 config fixture가 그대로 읽히는지 포함. 검증: `go test ./...`, `npm --prefix app test` green.
    - **커밋 경계**: `feat(schema): config v2 sources and git remote fixtures`
 3. [ ] 순수 함수 테스트(red): design '순수 함수' 전부. 경계 사례: 연결 파일 손상·알 수 없는 `v`·상대 경로, `mismatch`, 소스가 symlink·Doan 폴더와 같음·포함·포함됨·userData 안·git 최상위 아님, remote 여러 개(같은 저장소를 가리키는 remote 여럿, GitHub 아닌 remote 섞임, 서로 다른 GitHub 저장소 둘), 접두사 경로의 `..` 탈출. 검증: `go test ./...`, `npm --prefix app test`에서 새 테스트가 red.
