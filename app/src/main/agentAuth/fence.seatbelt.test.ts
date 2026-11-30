@@ -18,8 +18,8 @@ function world(provider: Provider) {
   for (const dir of [profile, join(userData, "attachments"), join(userData, "conversations")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(userData, "conversation-runtime.json"), "{}");
   // The agent's own folder exists before any fenced process: Doan writes the doan skill stub into it first, and
-  // Antigravity's token into .gemini/antigravity-acp/ (the vault's working copy).
-  const folders = { claude: [], codex: [], copilot: [".copilot"], cursor: [".cursor"], antigravity: [".gemini/config", ".gemini/antigravity-acp"] }[provider];
+  // Antigravity's token into .gemini/antigravity-cli/ (the vault's working copy).
+  const folders = { claude: [], codex: [], copilot: [".copilot"], cursor: [".cursor"], antigravity: [".gemini/config", ".gemini/antigravity-cli"] }[provider];
   for (const folder of folders) mkdirSync(join(profile, folder), { recursive: true });
   return { userData, profile };
 }
@@ -126,15 +126,11 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(run(mkdir("p-1234567"))).not.toBe(0);
     expect(run(`require("node:fs").renameSync(process.env.PROFILE + "/stage", process.env.PROFILE + "/.cursor/projects/w-repo")`)).not.toBe(0);
   });
-  // Antigravity's conversations, brain and token per turn, its own folder of transcripts and helpers, and
-  // per-conversation databases in config/.
-  it("lets Antigravity write its conversations, brain and token and none of its config, memory or settings", () => {
+  it("opens agy state and keeps its configuration and other agents' directories closed", () => {
     expectWrites("antigravity", [
-      ".gemini/antigravity-acp/conversations/a.pb", ".gemini/antigravity-acp/brain/a/b.md", ".gemini/antigravity-acp/acp_token.json", ".gemini/antigravity/bin/webm_encoder",
-      ".gemini/config/f58ecf9c-7be2-400c-897f-2b84dc9464e3.db-wal", ".gemini/config/f58ecf9c-7be2-400c-897f-2b84dc9464e3.meta", ".npm/_cacache/a",
-    ], [...HOME_STORES,
-      ".gemini/GEMINI.md", ".gemini/settings.json", ".gemini/config/memory.txtpb", ".gemini/config/mcp_config.json", ".gemini/config/hooks.json", ".gemini/config/skills/a/SKILL.md",
-      ".gemini/config/workflows/a.md", ".gemini/antigravity-acp/settings.json", ".gemini/antigravity-acp/trusted_workspaces.json", ".gemini/antigravity-cli/skills/a/SKILL.md", ".gemini/x",
-    ]);
+      ".gemini/antigravity-cli/conversations/a.pb", ".gemini/antigravity-cli/brain/a/b.md", ".gemini/antigravity-cli/antigravity-oauth-token",
+      ".gemini/antigravity-cli/bin/agentapi", ".npm/_cacache/a",
+    ], [...HOME_STORES, ".gemini/config/projects/a", ".gemini/config/mcp_config.json", ".gemini/config/skills/a/SKILL.md",
+      ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x"]);
   });
 });

@@ -28,10 +28,6 @@ const BASE = `(version 1)
 // The $BROWSER hook Claude and the Antigravity server run.
 const HOOK = `(allow file-read* (literal (param "BROWSER_HOOK")))
 `;
-// The pinned Antigravity server lives under userData.
-const ANTIGRAVITY = `(allow file-read-metadata (literal (param "AGENT_RUNTIMES")))
-(allow file-read* (subpath (param "AGENT_RUNTIME")))
-`;
 const hooked = (provider: Provider) => provider === "claude" || provider === "antigravity";
 
 // Claude takes these refresh locks before the shared storage lock. The MCP lock name is the connector name with
@@ -59,9 +55,7 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
   // cli-config.json stays closed: it holds the permission allow list later conversations run under, so Doan sets the model
   // in acp-config.json from outside instead (acpRunner.ts). projects/ stays closed too (cursorWorkerDir).
   cursor: { folder: ".cursor", dirs: ["acp-sessions", "ai-tracking"], files: ["statsig-cache.json", "agent-cli-state.json", "auth.json"] },
-  // config/ holds per-conversation databases named by a UUID beside the memory, skills, workflows, MCP and hook files.
-  antigravity: { folder: ".gemini", dirs: ["antigravity-acp/conversations", "antigravity-acp/brain", "antigravity"], files: ["antigravity-acp/acp_token.json", "antigravity-acp/acp_business_token.json"],
-    pattern: "/config/[0-9a-f-]+\\.(db|meta)[^/]*$" },
+  antigravity: { folder: ".gemini", dirs: ["antigravity-cli"], files: [] },
 };
 // Other agents' folders, which Copilot and Cursor load from a dedicated HOME as the person's own skills and settings.
 // Each whole folder is closed, so none can be moved into place either.
@@ -100,7 +94,7 @@ const codexSettingsFiles = (profile: string) => [`${profile}/config.toml`, `${pr
 
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
 export function fencePolicy(provider: Provider, attachments = 0): string {
-  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (hooked(provider) ? HOOK : "") + (provider === "antigravity" ? ANTIGRAVITY : "");
+  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (hooked(provider) ? HOOK : "");
   for (let n = 2; n <= attachments; n++) text += `(allow file-read* (subpath (param "ATTACHMENTS_${n}")))\n`;
   return text;
 }
@@ -109,9 +103,8 @@ export function fenceArgs(provider: Provider, paths: FencePaths): string[] {
   // No pasted image: the profile, already open for reading and writing, so the rule opens nothing new.
   const params: [string, string][] = [["USERDATA", u], ["AGENT_AUTH", `${u}/agent-auth`], ["PROFILES", `${u}/agent-auth/profiles`], ["PROFILE", p],
     ["RUNTIME", `${u}/${CONVERSATION_RUNTIME}`], ["ATTACHMENTS", attachments[0] ?? p]];
-  if (hooked(provider)) params.push(["BROWSER_HOOK", `${u}/agent-auth/browser-hook`]);
+  if (hooked(provider)) params.push(["BROWSER_HOOK", `${u}/agent-auth/${provider === "antigravity" ? "agy-bin/open" : "browser-hook"}`]);
   params.push(...agentParams(provider, p));
-  if (provider === "antigravity") params.push(["AGENT_RUNTIMES", `${u}/agent-runtimes`], ["AGENT_RUNTIME", `${u}/agent-runtimes/antigravity-acp`]);
   attachments.slice(1).forEach((dir, i) => params.push([`ATTACHMENTS_${i + 2}`, dir]));
   // Paths go in -D, never into the policy text, so quotes or parentheses in a path cannot change the policy.
   return ["-p", fencePolicy(provider, attachments.length), ...params.flatMap(([name, value]) => ["-D", `${name}=${value}`])];
@@ -126,7 +119,7 @@ export function fencedCommand(command: string, args: readonly string[], fence?: 
 }
 // Copilot runs unsigned JavaScript from its profile package cache, and Cursor's Node runs any compile-cache entry with a
 // matching header; both CLIs write those caches, so every process Doan starts for them runs in the outer fence.
-export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "cursor";
+export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "cursor" || provider === "antigravity";
 // Outside conversations: processes that start agent-writable MCP servers (.claude.json; for the usage read also any
 // .mcp.json above its cwd), and every Copilot and Cursor process. null: no fence can be built, so do not start.
 export function profileFencedCommand(provider: Provider, setup: { userData: string; exec?: string }, profileDir: string, command: string, args: readonly string[], realpath: (path: string) => string = path => realpathSync.native(path)): { command: string; args: string[] } | null {

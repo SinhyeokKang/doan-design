@@ -1,7 +1,7 @@
 import type { Provider } from "./agentAuth/types";
 
-// Antigravity has no install page: Doan downloads its server itself.
-export type ExternalTarget = "claude" | "codex" | "cursor" | "copilot";
+export type ExternalTarget = Provider;
+
 // The Settings page's categories, and the target main sends with its open-Settings command.
 export type SettingsSection = "agents" | "notifications" | "about";
 export interface SettingsPageTarget { section?: SettingsSection; provider?: Provider }
@@ -11,11 +11,12 @@ export const NOTIFICATION_SETTINGS_URL = "x-apple.systempreferences:com.apple.No
 
 // The only pages `setup:open-external` opens; the renderer names one by enum. The Codex CLI page is where
 // developers.openai.com/codex/cli redirects.
-export const INSTALL_URLS: Record<ExternalTarget, string> = {
+export const INSTALL_URLS: Record<Provider, string> = {
   claude: "https://code.claude.com/docs/en/setup",
   codex: "https://learn.chatgpt.com/docs/codex/cli",
   // The providers' install pages also explain updating, so Install and Update share them.
   cursor: "https://cursor.com/docs/cli/installation",
+  antigravity: "https://antigravity.google/docs/getting-started?tab=cli",
   copilot: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
 };
 
@@ -25,6 +26,6 @@ function exact(value: unknown, required: string[]): value is Record<string, unkn
   return required.every(key => keys.includes(key)) && keys.every(key => required.includes(key));
 }
 
-export function parseExternalTarget(value: unknown): ExternalTarget | null {
-  return exact(value, ["target"]) && typeof value.target === "string" && Object.hasOwn(INSTALL_URLS, value.target) ? value.target as ExternalTarget : null;
+export function parseExternalTarget(value: unknown): Provider | null {
+  return exact(value, ["target"]) && typeof value.target === "string" && Object.hasOwn(INSTALL_URLS, value.target) ? value.target as Provider : null;
 }

@@ -92,7 +92,7 @@ describe("fenceArgs", () => {
     const profile = `${U}/agent-auth/profiles/antigravity`;
     const args = fenceArgs("antigravity", paths({ profile }));
     expect(args[1]).toBe(fencePolicy("antigravity"));
-    expect(params(args)).toMatchObject({ AGENT_DIR_1: `${profile}/.gemini/antigravity-cli`, BROWSER_HOOK: `${U}/agent-auth/open` });
+    expect(params(args)).toMatchObject({ AGENT_DIR_1: `${profile}/.gemini/antigravity-cli`, BROWSER_HOOK: `${U}/agent-auth/agy-bin/open` });
   });
   it("re-allows the profile as the attachment parameter when the turn has no pasted image", () => {
     expect(params(fenceArgs("cursor", paths({ profile: `${U}/agent-auth/profiles/cursor` }))).ATTACHMENTS).toBe(`${U}/agent-auth/profiles/cursor`);
