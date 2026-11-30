@@ -102,6 +102,8 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   if (found) lastEntry.current = found;
   const entry = found ?? lastEntry.current;
   const source = entry?.kind === "list" ? entry.source : undefined;
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
   const confirming = !!choice || creating || !!sourcePick || removingSource;
   const locked = projectSettingsLocked({ picking, confirming, writing: !!busy });
   const home = homeDirectory !== null && homeOrAbove(root, homeDirectory);
@@ -238,6 +240,8 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   // confirmation goes and the next press switches at once.
   const asks = !!config && !!storageSectionView(config, null, home)?.createsRepository;
   useEffect(() => { if (creating && !asks) setCreating(false); }, [creating, asks]);
+  useEffect(() => { if (removingSource && !source) setRemovingSource(false); }, [removingSource, source]);
+  useEffect(() => { if (sourcePick && source) setSourcePick(null); }, [sourcePick, source]);
   function copyCommand() { setCopied(copyText(UNTRACK_COMMAND) ? "copied" : "failed"); }
   useEffect(() => {
     if (copied !== "copied") return;
@@ -256,7 +260,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
       if (!live.current || stale !== generation.current) return;
       if (selected.kind === "selected") {
         if (kind === "source") {
-          if (!source && needsRepositoryChoice(selected)) setSourcePick(selected);
+          if (!sourceRef.current && needsRepositoryChoice(selected)) setSourcePick(selected);
           else await linkSource(selected);
         } else if (kind === "serve") setChoice(selected);
         else await write({ root, op: "setTokenCss", choiceId: selected.choiceId }, kind);
@@ -447,7 +451,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
                     <FileIcon aria-hidden="true" /><span className="project-settings-token-name selectable">{config.tokenCss}</span><span className="project-settings-grow" />
                     {status("tokenCss")}
                     <button ref={tokenButton} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled} onClick={() => void choose("tokenCss")}>Change</button>
-                    <button type="button" className="doan-button" data-ui-variant="ghost" data-ui-size="sm" disabled={disabled} onClick={() => { if (!choice) void write({ root, op: "clearTokenCss" }, "tokenCss"); }}>Clear</button>
+                    <button type="button" className="doan-button" data-ui-variant="ghost" data-ui-size="sm" disabled={disabled} onClick={() => { if (!confirming) void write({ root, op: "clearTokenCss" }, "tokenCss"); }}>Clear</button>
                   </> : <>
                     <span className="project-settings-empty project-settings-grow">No token CSS. <code>doan check</code> won’t flag hardcoded colors.</span>
                     {status("tokenCss")}
@@ -467,7 +471,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
                   <div className="doan-preference-row-content"><span className="doan-preference-row-label project-settings-path selectable"><FolderIcon aria-hidden="true" />{path}</span></div>
                   <div className="doan-preference-row-trailing"><button type="button" className="doan-button" data-ui-variant="ghost" data-ui-size="sm" aria-label={`Remove ${path} from Shared with canvases`}
                     ref={node => { if (node) removeButtons.current.set(path, node); else removeButtons.current.delete(path); }}
-                    disabled={disabled} onClick={() => { if (!choice) void write({ root, op: "removeServe", path }, "serve", path); }}>Remove</button></div>
+                    disabled={disabled} onClick={() => { if (!confirming) void write({ root, op: "removeServe", path }, "serve", path); }}>Remove</button></div>
                 </div>)}
                 <div className="doan-preference-row">
                   <div className="doan-preference-row-content" />

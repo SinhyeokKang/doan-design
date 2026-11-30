@@ -218,7 +218,9 @@ export class ProjectAdder {
     if (destination.state !== "absent") return refuse(destination.state === "exists" ? "destination_exists" : "path_unavailable");
     const separate = current.separate;
     if (separate) {
-      const preview = await this.projects.previewSeparate?.(destination.path, separate.doanFolder, undefined, separate.remote ?? undefined);
+      let preview: SeparatePreview | undefined;
+      try { preview = await this.projects.previewSeparate?.(destination.path, separate.doanFolder, undefined, separate.remote ?? undefined); }
+      catch { return refuse("path_unavailable"); }
       if (!preview?.plan || JSON.stringify(preview.plan) !== JSON.stringify(separate)) return refuse("inspection_stale");
     }
     // Read again after the await, with nothing awaited before the launch: a newer inspection, a parent that now

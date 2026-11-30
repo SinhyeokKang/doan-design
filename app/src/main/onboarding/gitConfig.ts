@@ -152,8 +152,8 @@ export function readGitRemotes(root: string, home: string = homedir(), observed?
     for (const item of list) {
       if (item.kind === "remote") { urls.push(item.url); observed?.named?.push({ name: item.name, url: item.url }); continue; }
       if (item.kind === "unsupported") { uncertain = true; continue; }
-      if (item.conditional || (item.path.startsWith("~") && !item.path.startsWith("~/"))) { uncertain = true; continue; }
-      const path = item.path.startsWith("~/") ? join(home, item.path.slice(2)) : isAbsolute(item.path) ? item.path : resolve(dirname(file), item.path);
+      if (item.conditional || (item.path.startsWith("~") && (!item.path.startsWith("~/") || !home))) { uncertain = true; continue; }
+      const path = item.path.startsWith("~/") ? join(home, item.path.slice(2)) : isAbsolute(item.path) ? resolve(item.path) : resolve(dirname(file), item.path);
       if (chain.length >= MAX_INCLUDE_DEPTH || chain.includes(path) || reads >= MAX_INCLUDE_READS) { uncertain = true; continue; }
       reads += 1;
       observed?.files?.add(path);

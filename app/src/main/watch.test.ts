@@ -603,11 +603,12 @@ describe("watchFolder classifies changes", () => {
   });
 
   test("an included source remote triggers a listing and canvas refresh after atomic replacement", async () => {
-    const root = repo(), source = repo(), configDir = join(source, ".git");
-    mkdirSync(configDir);
-    writeFileSync(join(configDir, "config"), "[include]\npath=remotes.inc");
-    const included = join(configDir, "remotes.inc");
-    writeFileSync(included, '[remote "origin"]\nurl=https://github.com/acme/demo');
+    const root = repo(), source = repo({}, s => {
+      mkdirSync(join(s, ".git"));
+      writeFileSync(join(s, ".git", "config"), "[include]\npath=remotes.inc");
+      writeFileSync(join(s, ".git", "remotes.inc"), '[remote "origin"]\nurl=https://github.com/acme/demo');
+    });
+    const included = join(source, ".git", "remotes.inc");
     const w = await watchScope(root, []);
     open!.setScope([], { path: source, remote: "github.com/acme/demo", state: "mapped", scope: [] });
     await settle(() => w.calls().length);
@@ -617,13 +618,13 @@ describe("watchFolder classifies changes", () => {
   });
 
   test("a linked include observes target recreation after refreshing the unavailable source", async () => {
-    const root = repo(), source = repo(), target = join(repo(), "remote.inc");
-    const configDir = join(source, ".git");
-    mkdirSync(configDir);
-    writeFileSync(join(configDir, "config"), "[include]\npath=remote.inc");
     const remote = '[remote "origin"]\nurl=https://github.com/acme/demo';
-    writeFileSync(target, remote);
-    symlinkSync(target, join(configDir, "remote.inc"));
+    const root = repo(), target = join(repo({}, d => writeFileSync(join(d, "remote.inc"), remote)), "remote.inc");
+    const source = repo({}, s => {
+      mkdirSync(join(s, ".git"));
+      writeFileSync(join(s, ".git", "config"), "[include]\npath=remote.inc");
+      symlinkSync(target, join(s, ".git", "remote.inc"));
+    });
     const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: [] };
     const w = await watchScope(root, []);
     open!.setScope([], mapped);
@@ -635,11 +636,12 @@ describe("watchFolder classifies changes", () => {
   });
 
   test("a known not_mapped path observes config repair without serving its assets", async () => {
-    const root = repo(), source = repo(), config = join(source, ".git/config");
-    mkdirSync(dirname(config));
-    writeFileSync(config, "[incomplete");
-    const asset = join(source, "tokens.css");
-    writeFileSync(asset, "a{}");
+    const root = repo(), source = repo({}, s => {
+      mkdirSync(join(s, ".git"));
+      writeFileSync(join(s, ".git", "config"), "[incomplete");
+      writeFileSync(join(s, "tokens.css"), "a{}");
+    });
+    const config = join(source, ".git/config"), asset = join(source, "tokens.css");
     const w = await watchScope(root, []);
     const unavailable = { remote: "github.com/acme/demo", state: "not_mapped" as const, scope: [] };
     open!.setScope([], { ...unavailable, path: source }, ["tokens.css"]);
@@ -651,11 +653,12 @@ describe("watchFolder classifies changes", () => {
   });
 
   test("an overlapping source directory and token keep deep edits and token restoration observable", async () => {
-    const root = repo(), source = repo();
+    const root = repo(), source = repo({}, s => {
+      mkdirSync(join(s, "theme/icons/nested"), { recursive: true });
+      writeFileSync(join(s, "theme/icons/nested/asset.css"), "a{}");
+      writeFileSync(join(s, "theme/tokens.css"), "a{}");
+    });
     const asset = join(source, "theme/icons/nested/asset.css"), token = join(source, "theme/tokens.css");
-    mkdirSync(dirname(asset), { recursive: true });
-    writeFileSync(asset, "a{}");
-    writeFileSync(token, "a{}");
     const configured = ["theme", "theme/tokens.css"];
     const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: configured };
     const w = await watchScope(root, []);
@@ -672,10 +675,11 @@ describe("watchFolder classifies changes", () => {
   });
 
   test.each(["tokens.css", "theme/css/tokens.css"])("re-reads a restored source file %s after it leaves the serving scope", async rel => {
-    const root = repo(), source = repo();
+    const root = repo(), source = repo({}, s => {
+      mkdirSync(dirname(join(s, rel)), { recursive: true });
+      writeFileSync(join(s, rel), "a{}");
+    });
     const path = join(source, rel);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, "a{}");
     const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: [rel] };
     const w = await watchScope(root, []);
     open!.setScope([], mapped, [rel]);

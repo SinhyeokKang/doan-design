@@ -2,6 +2,7 @@ import { relInside } from "./serve/path";
 import { readSourceRepositories } from "./onboarding/gitConfig";
 import type { SourceCandidates } from "./onboarding/repository";
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { validateEnvelope } from "../formats/validate";
 import type { CliEnv } from "./cli";
@@ -164,7 +165,9 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         const choice = target === null ? null : take(target, op === "setTokenCss" ? "tokenCss" : "serve", (value as Record<string, unknown>).choiceId);
         if (target === null || choice === null) return unavailable;
         const source = deps.sourcePath?.(target);
-        const rel = source && relInside(source, choice.path);
+        let chosenPath = choice.path;
+        if (source) { try { chosenPath = realpathSync.native(choice.path); } catch { /* keep raw path */ } }
+        const rel = source && relInside(source, chosenPath);
         return call(target, [op === "setTokenCss" ? "--token-css" : "--add-serve", rel ? ".doan/source/" + rel : choice.path]);
       }
       if (op === "clearSource") {

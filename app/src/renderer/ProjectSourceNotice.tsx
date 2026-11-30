@@ -17,6 +17,9 @@ export function ProjectSourceNotice({ root, source, home, onBusy }: {
   }, []);
 
   const status = sourceStatusText(source, home);
+  useEffect(() => {
+    if (!source || !status) setFailure(null);
+  }, [source, status]);
   if (!source || !status) return null;
   const remote = source.remote;
   const error = failure?.remote === remote ? failure.text : null;
@@ -35,7 +38,7 @@ export function ProjectSourceNotice({ root, source, home, onBusy }: {
       if (!stillLinkedTo()) return;
       if (reply.kind !== "config") setFailure({ remote, text: reply.kind === "error" ? sourceWriteError(reply.message, picked.path, home, current.current) : "This worktree changed. Choose again." });
     } catch (failure) {
-      if (live.current) setFailure({ remote, text: failure instanceof Error ? failure.message : String(failure) });
+      if (stillLinkedTo() && current.current?.state !== "mapped") setFailure({ remote, text: failure instanceof Error ? failure.message : String(failure) });
     } finally {
       working.current = false;
       if (live.current) { setBusy(null); lock.current?.(false); }

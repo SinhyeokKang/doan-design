@@ -1,5 +1,5 @@
 import { lstatSync, readlinkSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { CANVAS_DIRS } from "../formats/canvasPath";
 import { readGitRemotes } from "./onboarding/gitConfig";
 import type { ProjectSource } from "./source";
@@ -283,7 +283,7 @@ function sourceGitTargets(root: string): Map<string, Set<string>> {
       } catch { /* a dangling link still names the entry to watch */ }
       try {
         const target = readlinkSync(path);
-        path = isAbsolute(target) ? target : realpathSync.native(dirname(path)) + "/" + target;
+        path = isAbsolute(target) ? resolve(target) : resolve(realpathSync.native(dirname(path)), target);
       } catch { break; }
       if (entries.has(path)) break;
       entries.add(path);

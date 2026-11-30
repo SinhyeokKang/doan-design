@@ -26,7 +26,8 @@ export async function defaultDoanFolder(path: string, remote: string, deps: Pick
 }
 
 export async function previewSeparate(path: string, folder: string | undefined, selected: string | undefined, deps: Pick<ProjectDeps, "ls" | "home" | "userData">, cloneRemote?: string): Promise<SeparatePreview> {
-  if (deps.userData && relInside(deps.userData, path) !== null) return { repositories: [], error: "The source folder cannot be inside Doan’s app data." };
+  const userData = deps.userData ? await canonicalFolder(deps.userData) ?? deps.userData : undefined;
+  if (userData && relInside(userData, path) !== null) return { repositories: [], error: "The source folder cannot be inside Doan’s app data." };
   const candidates = cloneRemote ? { repositories: [{ remote: cloneRemote, names: [] }] } : readSourceRepositories(path, deps.home());
   const { repositories } = candidates;
   const first = repositories[0];
@@ -38,7 +39,7 @@ export async function previewSeparate(path: string, folder: string | undefined, 
   const parent = await canonicalFolder(dirname(target));
   if (!parent) return { ...candidates, error: "This folder’s parent is unavailable." };
   const doanFolder = newFolder ? join(parent, basename(target)) : await canonicalFolder(target);
-  if (!doanFolder || (deps.userData && relInside(deps.userData, doanFolder) !== null) || relInside(doanFolder, path) !== null || relInside(path, doanFolder) !== null || homeOrAbove(doanFolder, deps.home()))
+  if (!doanFolder || (userData && relInside(userData, doanFolder) !== null) || relInside(doanFolder, path) !== null || relInside(path, doanFolder) !== null || homeOrAbove(doanFolder, deps.home()))
     return { ...candidates, error: "Choose a Doan folder separate from the app folder." };
   const state = await deps.ls({ cwd: newFolder ? parent : doanFolder });
   if (state.kind === "list" && (newFolder || state.root !== doanFolder)) return { ...candidates, error: "This folder is inside a Doan project." };

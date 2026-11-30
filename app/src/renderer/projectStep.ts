@@ -273,7 +273,7 @@ export class ProjectStepSession {
       this.choosing = true;
       const picked = await this.deps.api.chooseDoanFolder(kind, current).catch(() => null).finally(() => { this.choosing = false; });
       if (!picked || !this.current(at)) return;
-      this.set({ error: null });
+      if (p.kind !== "clone" || p.inspectionId !== null) this.set({ error: null });
       if (picked.kind === "exists") {
         this.set({ separate: { repositories: preview.repositories, ...(preview.uncertain && { uncertain: true }), folder: picked.path, collision: { path: picked.path, directory: picked.directory } } });
         return;
@@ -534,7 +534,7 @@ export class ProjectStepSession {
   }
 
   private async planClone(url: string, destination: string, at: number): Promise<void> {
-    this.set({ phase: { kind: "clone", url, inspectionId: null, destination }, error: null });
+    this.set({ phase: { kind: "clone", url, inspectionId: null, destination }, error: null, separate: undefined });
     const reply = await this.inspect({ url, destination });
     if (!this.current(at)) return;
     if (!reply.ok) { this.failed(reply, { kind: "clone", url, inspectionId: null, destination }, () => this.planClone(url, destination, this.fence())); return; }
@@ -681,7 +681,7 @@ export interface ProjectFooter {
 export function projectFooter(use: ProjectUse, state: ProjectStepState, { busy, agentReady }: { busy: boolean; agentReady: boolean }): ProjectFooter | null {
   const p = state.phase, error = state.error;
   const separate = state.storage === "separate";
-  const clone = (label: string) => ({ label, action: "clone" as const, disabled: busy || p.kind !== "clone" || (!separate && p.inspectionId === null) || error !== null || !separateReady(state) });
+  const clone = (label: string) => ({ label, action: "clone" as const, disabled: busy || p.kind !== "clone" || p.inspectionId === null || error !== null || !separateReady(state) });
   const select = { label: "Use this folder", action: "select" as const, disabled: busy };
   if (use === "addPage") {
     if (leaveLocked(p)) return null;
@@ -689,7 +689,7 @@ export function projectFooter(use: ProjectUse, state: ProjectStepState, { busy, 
     const label = "Add project";
     const primary = p.kind === "candidates" ? { label, action: "select" as const, disabled: off }
       : p.kind === "setup" ? { label, action: "setUp" as const, inspectionId: p.inspectionId, disabled: off }
-      : p.kind === "clone" ? { label: separate ? "Clone and add" : label, action: "clone" as const, disabled: off || (!separate && p.inspectionId === null) }
+      : p.kind === "clone" ? { label: separate ? "Clone and add" : label, action: "clone" as const, disabled: off || p.inspectionId === null }
       : p.kind === "cloneCancelled" ? { label, action: "clone" as const, disabled: off }
       : { label, action: null, disabled: true };
     return { back: { label: "Cancel", disabled: false }, primary };

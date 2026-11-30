@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -78,4 +78,18 @@ test.each([1, 2])("incomplete discovery keeps %i known candidates and requires a
   expect(preview.repositories.map(r => r.remote)).toEqual(names.map(name => "team/" + name));
   expect(preview.plan?.remote).toBeNull();
   expect((await previewSeparate(source, undefined, "team/store", deps)).plan?.remote).toBe("team/store");
+});
+
+test("rejects source or doan folder inside symlinked userData", async () => {
+  const realUserData = join(root, "real-userdata");
+  const linkUserData = join(root, "link-userdata");
+  mkdirSync(realUserData);
+  symlinkSync(realUserData, linkUserData);
+  const insideSource = join(realUserData, "app");
+  mkdirSync(join(insideSource, ".git"), { recursive: true });
+  writeFileSync(join(insideSource, ".git/config"), '[remote "origin"]\nurl=https://github.com/me/store');
+  const linkedDeps = { ...deps, userData: linkUserData };
+  expect((await previewSeparate(insideSource, undefined, undefined, linkedDeps)).plan).toBeUndefined();
+  expect((await previewSeparate(insideSource, undefined, undefined, linkedDeps)).error).toContain("app data");
+  expect((await previewSeparate(source, join(realUserData, "store-doan"), "me/store", linkedDeps)).plan).toBeUndefined();
 });

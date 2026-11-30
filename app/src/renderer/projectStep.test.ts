@@ -177,6 +177,30 @@ test("a URL setup uses the requested repository and a clone writes the inspected
   expect(h.api.cloneOnboardingProject).toHaveBeenCalledWith(expect.objectContaining({ inspectionId: "separate", destination: "/code/app", doanFolder: "/code/app-doan" }));
 });
 
+test("failed changeDestination clears stale separate plan and keeps destination error and Clone disabled", async () => {
+  const h = harness([], "/code");
+  const url = "https://github.com/acme/app";
+  h.session.setUrl(url);
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })), ok(op("project_inspect", { inspection: inspection([], "/code/app") })));
+  h.api.previewSeparateFolder.mockResolvedValueOnce(separate("acme/app", "/code/app-doan"));
+  await h.session.findRepository();
+  h.session.setStorage("separate");
+  expect(h.session.state.separate?.plan?.doanFolder).toBe("/code/app-doan");
+
+  h.api.chooseOnboardingFolder.mockResolvedValueOnce("/occupied");
+  h.queue.inspect!.push(refused("destination_exists"));
+  await h.session.changeDestination();
+  expect(h.session.state.error?.code).toBe("destination_exists");
+  expect(h.session.state.separate).toBeUndefined();
+  expect(projectFooter("addPage", h.session.state, { busy: false, agentReady: true })?.primary?.disabled).toBe(true);
+  expect(projectFooter("onboarding", h.session.state, { busy: false, agentReady: true })?.primary?.disabled).toBe(true);
+
+  // Even if state somehow holds a separate plan with inspectionId: null, footer must stay disabled.
+  const staleState = { ...h.session.state, error: null, separate: separate("acme/app", "/occupied/app-doan", "/occupied/app") };
+  expect(projectFooter("addPage", staleState, { busy: false, agentReady: true })?.primary?.disabled).toBe(true);
+  expect(projectFooter("onboarding", staleState, { busy: false, agentReady: true })?.primary?.disabled).toBe(true);
+});
+
 test("Choose folder: a picked set-up folder is inspected and selected; a cancelled picker changes nothing", async () => {
   const h = harness();
   await h.session.chooseFolder();

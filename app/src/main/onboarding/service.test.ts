@@ -143,6 +143,20 @@ describe("onboarding session", () => {
     expect(operation(await t.ask(cloned))).toEqual(cloneOp);
   });
 
+  it("refuses separate clone with path_unavailable when previewSeparate throws", async () => {
+    const t = setup({ auth: false }), sessionId = await session(t);
+    const path = "/work/source", doanFolder = "/work/design", url = "https://github.com/acme/studio";
+    const preview = vi.fn(async () => ({
+      repositories: [{ remote: "acme/studio", names: ["origin"] }],
+      plan: { path, doanFolder, remote: "acme/studio", newFolder: true, existingProject: false, changes: [".git/info/doan-source" as const] },
+    }));
+    t.projects.previewSeparate = preview;
+    const inspected = operation(await t.ask({ op: "project_inspect", url, destination: path, doanFolder, sessionId, requestId: "inspect-clone" }));
+    preview.mockRejectedValueOnce(Object.assign(new Error("EACCES"), { code: "EACCES" }));
+    const reply = await t.ask({ op: "project_clone", sessionId, requestId: "clone-eacces", inspectionId: inspected.inspection!.inspectionId, destination: path, doanFolder });
+    expect(reply).toEqual({ v: 2, ok: false, error: { code: "path_unavailable", message: expect.any(String) } });
+  });
+
   it("starts without a project and answers secret-free agent statuses", async () => {
     const t = setup();
     t.b.states.set("claude", initialAuthState("claude", claude));

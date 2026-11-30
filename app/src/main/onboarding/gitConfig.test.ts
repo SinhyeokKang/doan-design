@@ -254,3 +254,14 @@ test("an include reached through a link is still read", () => {
   symlinkSync(join(home, "dotfiles", "gitconfig"), join(home, ".gitconfig-linked"));
   expect(readGitRemotes(root, home)).toEqual({ ok: true, urls: ["https://github.com/acme/linked"], uncertain: false });
 });
+
+test("empty home marks ~/ includes uncertain instead of resolving relative to cwd", () => {
+  const root = repo("empty-home", "[include]\n\tpath = ~/.gitconfig-extra\n[remote \"origin\"]\n\turl = https://github.com/acme/studio\n");
+  expect(readGitRemotes(root, "")).toEqual({ ok: true, urls: ["https://github.com/acme/studio"], uncertain: true });
+});
+
+test("normalizes absolute include paths so equivalent spellings detect cycles", () => {
+  const root = repo("abs-norm", `[include]\n\tpath = ${join(temp, "abs-norm", ".git", "..", ".git", "config")}\n[remote "origin"]\n\turl = https://github.com/acme/studio\n`);
+  const read = readGitRemotes(root, home);
+  expect(read).toEqual({ ok: true, urls: ["https://github.com/acme/studio"], uncertain: true });
+});

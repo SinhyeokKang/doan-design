@@ -273,6 +273,9 @@ describe("codexProfileArgs", () => {
     expect(args.slice(0, -1)).toEqual(codexProfileArgs(codex, denied, sock).slice(0, -1));
     expect(args.at(-1)).toContain('"/work/source"="write"');
     expect(codexProfileArgs(codex, denied, sock, "/work/[sample]")).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, "/")).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, U)).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, `${U}/sub`)).toEqual(codexProfileArgs(codex, denied, sock));
   });
   // <CODEX_HOME>/.env sets every Codex process's environment, and config.toml's MCP servers and notify run outside the Codex
   // sandbox; an escalated command keeps only deny entries, so these files are denied rather than read-only.
