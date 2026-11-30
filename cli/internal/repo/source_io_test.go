@@ -1,10 +1,42 @@
 package repo
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestSourceConfigPublishRollback(t *testing.T) {
+	root := t.TempDir()
+	home := t.TempDir()
+	put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+	mapping := SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: "/tmp/source"}
+	refusal := errors.New("synthetic publish refusal")
+	if err := WriteSourceConfig(root, home, mapping, func() error { return refusal }); !errors.Is(err, refusal) {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, ".git/info/doan-source")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("new mapping remained: %v", err)
+	}
+	previous := mapping
+	previous.Path = "/tmp/prior"
+	if _, err := WriteSourceMapping(root, home, previous); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSourceConfig(root, home, mapping, func() error { return refusal }); !errors.Is(err, refusal) {
+		t.Fatal(err)
+	}
+	bytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseSourceMapping(bytes)
+	if err != nil || got != previous {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
 
 func TestSourceMappingIOAndStates(t *testing.T) {
 	temp := t.TempDir()
