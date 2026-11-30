@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
 
 func sourceProject(t *testing.T) (string, string) {
@@ -390,6 +392,28 @@ func TestSourceFreshInitRequiresRepoStorage(t *testing.T) {
 	fresh, git := localGit(t)
 	got := result(t, fresh, 0, "init", "--source-folder", source)
 	if got["storage"] != "repo" || !strings.Contains(git("-C", fresh, "status", "--porcelain"), ".doan/") {
+		t.Fatal(got)
+	}
+}
+
+func TestFirstSourcePublicationRejectsStalePreparation(t *testing.T) {
+	root, winner := sourceProject(t)
+	loser, home := t.TempDir(), t.TempDir()
+	putFile(t, loser, ".git/config", "[remote \"origin\"]\nurl=https://github.com/other/repo\n")
+	before, err := repo.Find(root, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapping, err := repo.PrepareSource(root, loser, home, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result(t, root, 0, "config", "--source-folder", winner)
+	if _, problem := linkSource(root, home, &before.Config, mapping); problem == nil {
+		t.Fatal("stale first connection replaced the published source")
+	}
+	got := result(t, root, 0, "ls")["source"].(map[string]any)
+	if got["remote"] != "github.com/acme/studio" || got["state"] != "mapped" {
 		t.Fatal(got)
 	}
 }

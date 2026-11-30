@@ -294,7 +294,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	}
 	if sourceMapping != nil {
 		var mappingChanged bool
-		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, publish)
+		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, sourceConfigPrecondition(root, nil), publish)
 		if mappingChanged {
 			created = append(created, repo.SourceMappingLabel)
 		}

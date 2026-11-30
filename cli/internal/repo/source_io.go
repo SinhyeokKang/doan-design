@@ -106,11 +106,11 @@ func sourceMappingPath(root, home string) (string, error) {
 }
 
 func WriteSourceMapping(root, home string, mapping SourceMapping) (bool, error) {
-	return WriteSourceConfig(root, home, mapping, nil)
+	return WriteSourceConfig(root, home, mapping, nil, nil)
 }
 
 // WriteSourceConfig holds the common directory lock through publication and rollback.
-func WriteSourceConfig(root, home string, mapping SourceMapping, publish func() error) (bool, error) {
+func WriteSourceConfig(root, home string, mapping SourceMapping, validate, publish func() error) (bool, error) {
 	path, err := sourceMappingPath(root, home)
 	if err != nil {
 		return false, err
@@ -129,6 +129,11 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, publish func() 
 	}
 	if err != nil {
 		return false, err
+	}
+	if validate != nil {
+		if err := validate(); err != nil {
+			return false, err
+		}
 	}
 	next, err := formatSourceMapping(mapping)
 	if err != nil {
