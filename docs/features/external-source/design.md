@@ -22,11 +22,10 @@
 
 - **D13. 기존 프로젝트의 저장 모드**: Keep out of Git 프로젝트도 외부 소스를 연결할 수 있다. 연결 뒤 같은 소스로 `init`을 다시 실행해도 local 모드를 유지한다. 새 Separate folder 프로젝트는 Include in Git으로 만든다.
 
+- **D14. Project Settings의 최초 연결**: Choose folder에서 고른 폴더에 서로 다른 GitHub 저장소가 여럿이면 그 버튼에서 D11과 같은 메뉴를 연다. 저장소를 선택하면 연결하고, Escape로 닫으면 연결을 취소한다. 기존 소스를 다시 찾거나 폴더를 바꿀 때는 config의 remote를 따른다.
+
 ## 열린 질문 (사람이 정해야 함)
 
-D11은 설정 패널에서 처음 연결할 때만 정했다. 아래 두 경로는 정하지 않았고, 해당 배치를 시작하기 전에 사람에게 묻는다. 추천은 결정이 아니다.
-
-1. **Project Settings의 Choose folder**('sources 없음' 상태)로 고른 폴더에 GitHub 저장소가 여럿일 때. 추천: 폴더 sheet 직후 Choose folder 버튼에서 D11과 같은 메뉴를 열고, Escape면 연결하지 않는다. 기존 `sources`가 있을 때의 Locate folder·Change는 config의 remote가 이미 정해져 있어 고를 필요가 없다.
 3. **GitHub URL로 들어온 경우**('Already on your Mac' 패널, clone 화면). 추천: URL이 저장소를 정하므로 'Source repository' 줄을 보이지 않고 URL의 저장소를 쓴다.
 
 ## 진행자 판단 (근거)
