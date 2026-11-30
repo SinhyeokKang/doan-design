@@ -263,6 +263,9 @@
         },
         "storage": {
           "$ref": "#/$defs/storage"
+        },
+        "doanFolder": {
+          "$ref": "#/$defs/absolutePath"
         }
       },
       "required": [
@@ -292,6 +295,30 @@
             "required": [
               "path"
             ]
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "doanFolder"
+            ]
+          },
+          "then": {
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "storage": {
+                "const": "repo"
+              }
+            },
+            "not": {
+              "required": [
+                "destination"
+              ]
+            }
           }
         }
       ]
@@ -326,6 +353,9 @@
         },
         "storage": {
           "$ref": "#/$defs/storage"
+        },
+        "doanFolder": {
+          "$ref": "#/$defs/absolutePath"
         }
       },
       "required": [
@@ -337,7 +367,31 @@
         "inspectionId",
         "path"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "doanFolder"
+            ]
+          },
+          "then": {
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "storage": {
+                "const": "repo"
+              }
+            },
+            "not": {
+              "required": [
+                "destination"
+              ]
+            }
+          }
+        }
+      ]
     },
     "projectCloneRequest": {
       "$comment": "storage must equal the storage the inspection reply showed for clone (omitted means repo on both sides, and a reply to a request without storage shows none), otherwise the app refuses with inspection_stale and clones nothing.",
@@ -1141,6 +1195,9 @@
               },
               "storage": {
                 "const": "local"
+              },
+              "doanFolder": {
+                "$ref": "#/$defs/absolutePath"
               }
             },
             "required": [
@@ -1177,7 +1234,7 @@
       "additionalProperties": false
     },
     "changes": {
-      "$comment": ".git/info/exclude is a fixed label, not a path: in a linked worktree or submodule .git is a file and the real exclude file lives in the repository's common Git directory. .git/ is a new Git repository setup creates in a folder that belongs to none; only a local plan, so only in a reply to a request that carried storage.",
+      "$comment": ".git/info/exclude is a fixed label, not a path: in a linked worktree or submodule .git is a file and the real exclude file lives in the repository's common Git directory. .git/ is a new Git repository setup creates in a folder that belongs to none; only a local plan, so only in a reply to a request that carried storage. .git/info/doan-source is the common Git directory source mapping label; it and separate-folder fields appear only when doanFolder was requested.",
       "type": "array",
       "items": {
         "enum": [
@@ -1185,7 +1242,8 @@
           ".doan/canvases/",
           ".gitattributes",
           ".git/info/exclude",
-          ".git/"
+          ".git/",
+          ".git/info/doan-source"
         ]
       },
       "uniqueItems": true

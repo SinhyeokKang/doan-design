@@ -5,6 +5,7 @@ import (
 	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -43,7 +44,7 @@ func TestParseConfigFixtures(t *testing.T) {
 	}
 }
 func TestParseConfigBoundaries(t *testing.T) {
-	for _, tt := range []struct{ input, code string }{{`{"v":1e400}`, "unsupported_version"}, {`{"v":1.0}`, ""}, {`{"v":2,"x":1}`, "unsupported_version"}, {"\ufeff{\"v\":1}", "invalid_config"}, {"", "invalid_config"}, {"[]", "invalid_config"}, {"null", "invalid_config"}, {"{", "invalid_config"}, {`{"v":1} {}`, "invalid_config"}, {`{"v":1} garbage`, "invalid_config"}} {
+	for _, tt := range []struct{ input, code string }{{`{"v":1e400}`, "unsupported_version"}, {`{"v":1.0}`, ""}, {`{"v":3,"x":1}`, "unsupported_version"}, {"\ufeff{\"v\":1}", "invalid_config"}, {"", "invalid_config"}, {"[]", "invalid_config"}, {"null", "invalid_config"}, {"{", "invalid_config"}, {`{"v":1} {}`, "invalid_config"}, {`{"v":1} garbage`, "invalid_config"}} {
 		_, got := ParseConfig([]byte(tt.input))
 		if got != tt.code {
 			t.Errorf("%s: %s != %s", tt.input, got, tt.code)
@@ -59,5 +60,27 @@ func TestParseConfigNormalizesVersionPrecision(t *testing.T) {
 	config, code := ParseConfig([]byte(`{"v":1.0000000000000001}`))
 	if code != "" || config.V != 1 {
 		t.Fatalf("%+v %s", config, code)
+	}
+}
+
+func TestParseSourceConfig(t *testing.T) {
+	data := []byte(`{"v":2,"sources":[{"remote":"github.com/acme/studio"}],"tokenCss":".doan/source/tokens.css"}`)
+	config, code := ParseConfig(data)
+	if code != "" || config.V != 2 {
+		t.Fatalf("config = %+v, code = %s", config, code)
+	}
+	got, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, actual any
+	if err := json.Unmarshal(data, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(got, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(want, actual) {
+		t.Fatalf("round trip = %s", got)
 	}
 }
