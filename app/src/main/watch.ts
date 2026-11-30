@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CANVAS_DIRS } from "../formats/canvasPath";
-import { gitConfigLocation } from "./onboarding/gitConfig";
+import { readGitRemotes } from "./onboarding/gitConfig";
 import type { ProjectSource } from "./source";
 import { gitDirOf } from "./gitSignal";
 
@@ -126,6 +126,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   // root event (`.git` coming or going) re-arms.
   let gitTarget: Target | undefined;
   let served: Target[] = [];
+  let sourceGit = new Map<string, Set<string>>();
   let sourceBase: string | undefined;
   // Served files directly in the root go through the root watcher.
   let rootNames = new Set<string>();
@@ -134,6 +135,8 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   const targets = () => [...fixed, ...served, ...(gitTarget ? [gitTarget] : [])];
 
   const classify = (path: string, filename: string | null): Change | undefined => {
+    const gitNames = sourceGit.get(path);
+    if (gitNames && (filename === null || gitNames.has(filename) || filename === basename(path))) return BOTH;
     if (path === root) {
       if (filename === null || filename === ".doan") return BOTH;
       // Any other root event still re-reads: deleting the root itself arrives
@@ -154,7 +157,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
     if (closed) return;
     // Git touches its index and lock files on every `git status`; those neither re-arm nor reach the refresher. The
     // gitdir's own name stays: deleting a watched directory arrives named after it.
-    if (path === gitTarget?.path && filename !== null && !GIT_NAMES.has(filename) && filename !== basename(path)) return;
+    if (path === gitTarget?.path && filename !== null && !sourceGit.get(path)?.has(filename) && !GIT_NAMES.has(filename) && filename !== basename(path)) return;
     rearm();
     const change = classify(path, filename);
     if (change) refresher.trigger(change);
@@ -227,6 +230,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       if (closed) return;
       ({ targets: served, rootNames } = servedTargets(root, scope));
       sourceBase = source?.path;
+      sourceGit = new Map();
       if (source?.path && source.state !== "not_mapped") {
         const path = source.path;
         let child = path;
@@ -237,8 +241,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
           child = parent;
         }
         if (source.state !== "missing") {
-          const config = gitConfigLocation(path);
-          if (typeof config === "string") served.push({ path: dirname(config), recursive: false, change: BOTH, names: new Set(["config"]) });
+          sourceGit = sourceGitTargets(path);
         }
         if (source.state === "mismatch") served.push({ path, recursive: false, change: BOTH, names: new Set([".git"]) });
         if (source.state === "mapped") {
@@ -246,6 +249,10 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
           for (const target of external.targets) served.push(target);
           served.push({ path, recursive: false, change: BOTH, names: new Set([...external.rootNames, ".git"]) });
         }
+      }
+      for (const [path, names] of sourceGit) {
+        if (path !== root && !targets().some(target => target.path === path))
+          served.push({ path, recursive: false, change: BOTH, names });
       }
       rearm();
     },
@@ -257,6 +264,28 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       armed.clear();
     },
   };
+}
+
+// Watch directory entries so atomic saves, missing includes and linked config files remain observable.
+function sourceGitTargets(root: string): Map<string, Set<string>> {
+  const targets = new Map<string, Set<string>>();
+  const files = new Set<string>();
+  try { if (realpathSync.native(root) !== root) return targets; } catch { return targets; }
+  readGitRemotes(root, undefined, { files });
+  for (const file of files) {
+    try { files.add(realpathSync.native(file)); } catch { /* also watch a missing entry */ }
+    for (let child = file; dirname(child) !== child; child = dirname(child)) {
+      try {
+        const parent = realpathSync.native(dirname(child));
+        if (!statSync(parent).isDirectory()) continue;
+        const names = targets.get(parent) ?? new Set<string>();
+        names.add(basename(child));
+        targets.set(parent, names);
+        break;
+      } catch { /* watch the nearest existing directory */ }
+    }
+  }
+  return targets;
 }
 
 function inside(path: string, dir: string): boolean {

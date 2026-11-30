@@ -114,8 +114,9 @@ export function gitdirFromLink(root: string, text: string): string | null {
 }
 
 // A linked worktree's .git is a file naming its gitdir, whose commondir points at the shared repository and config.
-export function gitConfigLocation(root: string): string | RemoteRead {
+function gitConfigLocation(root: string, files?: Set<string>): string | RemoteRead {
   const dotGit = join(root, ".git");
+  files?.add(dotGit);
   let gitDir = dotGit;
   // Only an absent entry means "not a repository"; a .git link that cannot be followed is unreadable metadata.
   try { lstatSync(dotGit); }
@@ -131,13 +132,16 @@ export function gitConfigLocation(root: string): string | RemoteRead {
       gitDir = linked;
     }
   } catch { return { ok: false, reason: "unreadable" }; }
-  try { return join(resolve(gitDir, readRegularFileSync(join(gitDir, "commondir")).trim()), "config"); }
+  const common = join(gitDir, "commondir");
+  files?.add(common);
+  try { return join(resolve(gitDir, readRegularFileSync(common).trim()), "config"); }
   catch (error) { return errorCode(error) === "ENOENT" ? join(gitDir, "config") : { ok: false, reason: "unreadable" }; }
 }
 
-export function readGitRemotes(root: string, home: string = homedir(), named?: { name: string; url: string }[]): RemoteRead {
-  const config = gitConfigLocation(root);
+export function readGitRemotes(root: string, home: string = homedir(), observed?: { named?: { name: string; url: string }[]; files?: Set<string> }): RemoteRead {
+  const config = gitConfigLocation(root, observed?.files);
   if (typeof config !== "string") return config;
+  observed?.files?.add(config);
   let items: Item[] | null;
   try { items = parseItems(readRegularFileSync(config)); } catch { return { ok: false, reason: "unreadable" }; }
   if (!items) return { ok: false, reason: "unreadable" };
@@ -146,12 +150,13 @@ export function readGitRemotes(root: string, home: string = homedir(), named?: {
   // Includes are expanded where they appear, as git does. Anything not followed may hold a remote.
   const walk = (file: string, list: Item[], chain: string[]) => {
     for (const item of list) {
-      if (item.kind === "remote") { urls.push(item.url); named?.push({ name: item.name, url: item.url }); continue; }
+      if (item.kind === "remote") { urls.push(item.url); observed?.named?.push({ name: item.name, url: item.url }); continue; }
       if (item.kind === "unsupported") { uncertain = true; continue; }
       if (item.conditional || (item.path.startsWith("~") && !item.path.startsWith("~/"))) { uncertain = true; continue; }
       const path = item.path.startsWith("~/") ? join(home, item.path.slice(2)) : isAbsolute(item.path) ? item.path : resolve(dirname(file), item.path);
       if (chain.length >= MAX_INCLUDE_DEPTH || chain.includes(path) || reads >= MAX_INCLUDE_READS) { uncertain = true; continue; }
       reads += 1;
+      observed?.files?.add(path);
       let nested: Item[] | null;
       try { nested = parseItems(readRegularFileSync(path)); }
       catch (error) { if (errorCode(error) !== "ENOENT") uncertain = true; continue; }
@@ -165,6 +170,6 @@ export function readGitRemotes(root: string, home: string = homedir(), named?: {
 
 export function readSourceRepositories(root: string, home = homedir()) {
   const named: { name: string; url: string }[] = [];
-  const read = readGitRemotes(root, home, named);
+  const read = readGitRemotes(root, home, { named });
   return { repositories: sourceRepositories(named), uncertain: !read.ok || read.uncertain };
 }

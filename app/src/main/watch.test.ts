@@ -602,6 +602,20 @@ describe("watchFolder classifies changes", () => {
     });
   });
 
+  test("an included source remote triggers a listing and canvas refresh after atomic replacement", async () => {
+    const root = repo(), source = repo(), configDir = join(source, ".git");
+    mkdirSync(configDir);
+    writeFileSync(join(configDir, "config"), "[include]\npath=remotes.inc");
+    const included = join(configDir, "remotes.inc");
+    writeFileSync(included, '[remote "origin"]\nurl=https://github.com/acme/demo');
+    const w = await watchScope(root, []);
+    open!.setScope([], { path: source, remote: "github.com/acme/demo", state: "mapped", scope: [] });
+    await settle(() => w.calls().length);
+    await expectChange(w, () => atomicSave(included, '[remote "origin"]\nurl=https://github.com/acme/other'), BOTH);
+    open!.setScope([]);
+    await expectQuiet(w, () => atomicSave(included, ""));
+  });
+
   test("an overlapping source directory and token keep deep edits and token restoration observable", async () => {
     const root = repo(), source = repo();
     const asset = join(source, "theme/icons/nested/asset.css"), token = join(source, "theme/tokens.css");
