@@ -145,9 +145,9 @@ body{padding:var(--space-8);width:1760px;background:var(--surface-inset)}
    3. Project Settings: a "Source repository" section, its row the Token CSS row (.project-settings-token): the repository,
       then the folder in subtle ink; the three problem states lead with the alert icon in warning ink. */
 .storage-row.source-expanded{padding-bottom:0}
-/* The compact card: the outer cards' corner, one step down in padding and gap
+/* The compact card: one step down in corner (--radius-container → --radius-control), padding and gap
    (--space-4/--space-3 → --space-3/--space-2) and the 28px thumbnail → the 20px project mark of .home-project. */
-.source-folder{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-3) 0 var(--space-4) calc(32px + var(--space-3));padding:var(--space-3);border-radius:var(--radius-container)}
+.source-folder{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-3) 0 var(--space-4) calc(32px + var(--space-3));padding:var(--space-3);border-radius:var(--radius-control)}
 .source-folder .shell-thumbnail{width:var(--size-icon-lg);height:var(--size-icon-lg);font-size:11px;line-height:var(--size-icon-lg)}
 .source-folder-empty{flex:1;min-width:0;color:var(--text-subtle)}
 .source-path{color:var(--text-subtle)}
@@ -200,7 +200,7 @@ body{padding:var(--space-8);width:1760px;background:var(--surface-inset)}
 <div class="ob-small-action"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose another folder</button></div>
 <div class="ob-footer add-footer"><button type="button" class="doan-button" data-ui-variant="subtle">Cancel</button><button type="button" class="doan-button" data-ui-variant="prominent" data-consent="" disabled>Add project<svg aria-hidden="true"><use href="#i-right"/></svg></button></div>
 </div></div>
-<p class="note">Choosing the radio opens the row and shows the picker under the description, as a card inside the card that starts and ends with the label’s text column (confirmed). It is the compact variant of the Save to card: the same corner (<code>--radius-container</code>), padding <code>--space-3</code>, a 20px thumbnail (<code>--size-icon-lg</code>, the Home project mark) and the shipped sm button (confirmed); a long path wraps inside it; no folder sheet opens by itself (confirmed). Before a choice: “Choose where the Doan files go.” and Choose folder…, which opens a macOS folder sheet. The picker is a group named “Doan folder”; Tab goes from the radio to its button. Add project stays disabled until a location is chosen. The intro replaces the shipped one only while Separate folder is chosen, since nothing is written in this folder (confirmed).</p>
+<p class="note">Choosing the radio opens the row and shows the picker under the description, as a card inside the card that starts and ends with the label’s text column (confirmed). It is the compact variant of the Save to card: corner <code>--radius-control</code> (one step under the outer card’s <code>--radius-container</code>), padding <code>--space-3</code>, a 20px thumbnail (<code>--size-icon-lg</code>, the Home project mark) and the shipped sm button (confirmed); a long path wraps inside it; no folder sheet opens by itself (confirmed). Before a choice: “Choose where the Doan files go.” and Choose folder…, which opens a macOS folder sheet. The picker is a group named “Doan folder”; Tab goes from the radio to its button. Add project stays disabled until a location is chosen. The intro replaces the shipped one only while Separate folder is chosen, since nothing is written in this folder (confirmed).</p>
 </div><div class="tile">
 <h3>Location is a Git repository · Will add</h3>
 <div class="stage add-panel"><div class="ob-scene add-scene">
