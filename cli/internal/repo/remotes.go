@@ -263,6 +263,10 @@ func ReadGitRemotes(root, home string) RemoteRead {
 			}
 			path := item.value
 			if strings.HasPrefix(path, "~/") {
+				if home == "" {
+					result.Uncertain = true
+					continue
+				}
 				path = filepath.Join(home, path[2:])
 			} else if !filepath.IsAbs(path) {
 				path = filepath.Join(filepath.Dir(file), path)

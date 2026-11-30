@@ -15,6 +15,9 @@ func sourceUserData(ctx Context) string {
 	if runtime := os.Getenv("DOAN_RUNTIME"); filepath.IsAbs(runtime) {
 		return filepath.Dir(runtime)
 	}
+	if ctx.Home == "" {
+		return ""
+	}
 	return filepath.Join(ctx.Home, "Library", "Application Support", "doan")
 }
 

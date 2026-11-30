@@ -516,3 +516,33 @@ func TestUnrelatedConfigConflictRollsBackNewGit(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSourceCheckEmitsServeWithheldForSymlinkTarget(t *testing.T) {
+	root, source := sourceProject(t)
+	t.Setenv("DOAN_RUNTIME", filepath.Join(t.TempDir(), "runtime.json"))
+	putFile(t, source, ".env", "SECRET=1\n")
+	putFile(t, source, "safe.css", ":root{}\n")
+	result(t, root, 0, "config", "--source-folder", source)
+	result(t, root, 0, "config", "--add-serve", ".doan/source/safe.css")
+	if err := os.Remove(filepath.Join(source, "safe.css")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(".env", filepath.Join(source, "safe.css")); err != nil {
+		t.Fatal(err)
+	}
+	got := result(t, root, 0, "check")
+	for _, v := range got["findings"].([]any) {
+		m := v.(map[string]any)
+		if m["code"] == "serve_withheld" && m["target"] == ".doan/source/safe.css" {
+			return
+		}
+	}
+	t.Fatalf("expected serve_withheld for .doan/source/safe.css, got %v", got)
+}
+
+func TestSourceUserDataEmptyHomeReturnsEmpty(t *testing.T) {
+	t.Setenv("DOAN_RUNTIME", "")
+	if got := sourceUserData(Context{}); got != "" {
+		t.Fatalf("got %q, want empty string", got)
+	}
+}

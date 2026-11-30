@@ -25,7 +25,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		return Outcome{}, failure
 	}
 	if f.GitInit && f.Storage != "local" && f.SourceFolder == "" {
-		return Outcome{}, usageError("--git-init needs --storage local")
+		return Outcome{}, usageError("--git-init needs --storage local or --source-folder")
 	}
 	if f.SourceFolder != "" && f.Storage == "local" {
 		return Outcome{}, usageError("A separate source project uses repo storage")

@@ -45,3 +45,12 @@ func TestSharedRemoteFixtures(t *testing.T) {
 		})
 	}
 }
+
+func TestReadGitRemotesEmptyHomeMarksHomeIncludeUncertain(t *testing.T) {
+	temp := t.TempDir()
+	put(t, temp, ".git/config", "[include]\n\tpath = ~/.gitconfig-extra\n[remote \"origin\"]\n\turl = https://github.com/acme/studio\n")
+	got := ReadGitRemotes(temp, "")
+	if !got.OK || !got.Uncertain || !reflect.DeepEqual(got.URLs, []string{"https://github.com/acme/studio"}) {
+		t.Fatalf("got %+v; want ok=true uncertain=true urls=[https://github.com/acme/studio]", got)
+	}
+}

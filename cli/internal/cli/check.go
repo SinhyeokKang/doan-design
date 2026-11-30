@@ -75,7 +75,16 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 		if e != nil {
 			return in, e
 		}
-		if repo.Withheld(filepath.ToSlash(filepath.Clean(entry))) || (state == repo.Inside && repo.Withheld(real)) {
+		clean := filepath.ToSlash(filepath.Clean(entry))
+		withheld := repo.Withheld(clean) || (state == repo.Inside && repo.Withheld(real))
+		if !withheld && state == repo.Outside && r.Source != nil && r.Source.State == "mapped" && strings.HasPrefix(clean, repo.SourcePrefix) && !strings.Contains("/"+filepath.ToSlash(entry)+"/", "/../") {
+			srcState, srcReal, e := repo.Resolve(r.Source.Path, r.Source.Path, strings.TrimPrefix(clean, repo.SourcePrefix))
+			if e != nil {
+				return in, e
+			}
+			withheld = srcState == repo.Inside && repo.Withheld(srcReal)
+		}
+		if withheld {
 			in.WithheldServe = append(in.WithheldServe, entry)
 		}
 	}
@@ -83,8 +92,8 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 	if e != nil {
 		return in, e
 	}
-	in.Served = func(p string) bool { return repo.Served(p, served) }
 	served = append(served, resolver.SourceScope()...)
+	in.Served = func(p string) bool { return repo.Served(p, served) }
 	for _, file := range files {
 		c := file.Model
 		if file.ParseError != nil {
