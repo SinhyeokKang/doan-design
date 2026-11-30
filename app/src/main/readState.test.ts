@@ -1,12 +1,12 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { createLocalSeen } from "./canvasSeen";
 import { PROMPT_MS, withFifo } from "./fifo.fixture";
 import { GRACE_MS, readGitSignal } from "./gitSignal";
 import { createReadState } from "./readState";
-import { createFingerprints, fingerprintOf } from "./seenFingerprint";
+import { createFingerprints, fingerprintOf, rawHashOf } from "./seenFingerprint";
 import { SEEN_DIR } from "./seenRecords";
 import type { CanvasRow, FolderEntry, ReadStateProblem } from "./view";
 
@@ -16,7 +16,9 @@ afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
 const isRoot = process.getuid?.() === 0;
 const html = (body: string) => `<!doctype html><html><head><link rel="stylesheet" href="../tokens.css"></head><body>${body}</body></html>`;
 const pathOf = (id: string) => `.doan/canvases/${id}.html`;
-const hashOf = (body: string) => fingerprintOf(Buffer.from(html(body)));
+// The fingerprint of a canvas written by `project` (its links resolved), and the raw-bytes hash an older Doan recorded.
+const hashOf = (body: string) => fingerprintOf(Buffer.from(html(body)), pathOf("x"));
+const rawOf = (body: string) => rawHashOf(Buffer.from(html(body)));
 
 // A project in a git checkout on `main`.
 function project(canvases: Record<string, string>): string {
@@ -69,8 +71,9 @@ function app(userData = join(tmp, `u${count++}`), options: { localWrite?: (file:
   });
   // A listing as the shell makes it: every HTML file in .doan/canvases, its ID from the file name unless given.
   const list = async (root: string, ids: Record<string, string | undefined> = {}, unreadable: string[] = []) => {
-    const canvases: CanvasRow[] = readdirSync(join(root, ".doan/canvases")).filter(name => name.endsWith(".html")).sort().map(name => {
-      const path = `.doan/canvases/${name}`, stem = name.slice(0, -5);
+    const names = readdirSync(join(root, ".doan/canvases"), { recursive: true, encoding: "utf8" });
+    const canvases: CanvasRow[] = names.filter(name => name.endsWith(".html")).sort().map(name => {
+      const path = `.doan/canvases/${name}`, stem = basename(name, ".html");
       const id = stem in ids ? ids[stem] : stem;
       return {
         path, url: `http://x/${encodeURIComponent(root)}/${path}`, mtimeMs: statSync(join(root, path)).mtimeMs, ...(id === undefined ? {} : { id }),
@@ -97,9 +100,9 @@ function app(userData = join(tmp, `u${count++}`), options: { localWrite?: (file:
     return Object.fromEntries((entry?.kind === "list" ? entry.canvases : []).flatMap(row => row.unseen ? [[row.path.split("/").at(-1)!.slice(0, -5), row.saveFailed ? `${row.unseen}:${row.saveFailed}` : row.unseen]] : []));
   };
   // The canvas page shows `id`'s current bytes (or `bytes`) and main has proven it.
-  const show = async (root: string, id: string, bytes?: string) => {
-    shown.set(`${root}\n${pathOf(id)}`, fingerprintOf(Buffer.from(bytes ?? readFileSync(join(root, pathOf(id)), "utf8"))));
-    expect(state.showing({ root, path: pathOf(id) })).toBe(true);
+  const show = async (root: string, id: string, bytes?: string, path = pathOf(id)) => {
+    shown.set(`${root}\n${path}`, fingerprintOf(Buffer.from(bytes ?? readFileSync(join(root, path), "utf8")), path));
+    expect(state.showing({ root, path })).toBe(true);
     state.documentsChanged();
     await state.idle();
   };
@@ -397,8 +400,8 @@ function sharedProject(): string {
   const root = project({ a: "A", b: "B", c: "C" });
   mkdirSync(join(root, SEEN_DIR));
   writeFileSync(join(root, SEEN_DIR, "_project.json"), `{"v":1}\n`);
-  writeFileSync(join(root, SEEN_DIR, "a.json"), `{"v":1,"html":"${hashOf("A")}"}\n`);
-  writeFileSync(join(root, SEEN_DIR, "b.json"), `{"v":1,"html":"${hashOf("old")}"}\n`);
+  writeFileSync(join(root, SEEN_DIR, "a.json"), `{"v":1,"html":"${rawOf("A")}"}\n`);
+  writeFileSync(join(root, SEEN_DIR, "b.json"), `{"v":1,"html":"${rawOf("old")}"}\n`);
   writeFileSync(join(root, SEEN_DIR, "c.json"), `{"v":1,"unseen":"migrated"}\n`);
   return root;
 }
@@ -528,4 +531,75 @@ test("bad values are refused", async () => {
   for (const value of [undefined, 1, "x", { root: "/r" }, { root: "/r", path: 1 }, { root: "/not-listed", path: "a" }, { root: "/r", path: "a", extra: 1 }]) expect(state.showing(value)).toBe(false);
   expect(await state.retry({ path: "a" })).toBe(false);
   expect(await state.retry({ root: "/not-listed" })).toBe(false);
+});
+
+// A canvas moved one folder deeper, as an agent does it: the file moves and its relative links gain a `../`.
+const moveDeeper = (root: string, id: string, folder: string) => {
+  const from = join(root, pathOf(id)), to = join(root, ".doan/canvases", folder, `${id}.html`);
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileSync(to, readFileSync(from, "utf8").replaceAll('href="../', 'href="../../'));
+  rmSync(from);
+};
+
+test("a canvas moved into a folder with its links recalculated lights nothing; a move that broke its links lights changed", async () => {
+  const root = project({ a: "A", b: "B" });
+  const { list, marks, local } = app();
+  await list(root);
+  const before = local.root(root);
+  moveDeeper(root, "a", "Group");
+  await list(root);
+  expect(marks(root)).toEqual({});
+  expect(local.root(root)).toEqual(before);
+  // Moved without fixing its links, b now points at a file that is not there.
+  mkdirSync(join(root, ".doan/canvases/Other"));
+  writeFileSync(join(root, ".doan/canvases/Other/b.html"), readFileSync(join(root, pathOf("b"))));
+  rmSync(join(root, pathOf("b")));
+  await list(root);
+  expect(marks(root)).toEqual({ b: "changed" });
+});
+
+test("a moved canvas lights between the move and its link fix, and goes dark once its links are fixed", async () => {
+  const root = project({ a: "A" });
+  const { list, marks } = app();
+  await list(root);
+  const moved = join(root, ".doan/canvases/Group/a.html");
+  mkdirSync(dirname(moved));
+  writeFileSync(moved, readFileSync(join(root, pathOf("a"))));
+  rmSync(join(root, pathOf("a")));
+  await list(root);
+  expect(marks(root)).toEqual({ a: "changed" });
+  writeFileSync(moved, readFileSync(moved, "utf8").replaceAll('href="../', 'href="../../'));
+  await list(root);
+  expect(marks(root)).toEqual({});
+});
+
+test("showing a canvas in a folder records the fingerprint its file gives, so it stays dark", async () => {
+  const root = project({ a: "A" });
+  const { list, marks, show, local } = app();
+  await list(root);
+  moveDeeper(root, "a", "Group");
+  writeFileSync(join(root, ".doan/canvases/Group/a.html"), html("A2").replaceAll('href="../', 'href="../../'));
+  await list(root);
+  expect(marks(root)).toEqual({ a: "changed" });
+  await show(root, "a", undefined, ".doan/canvases/Group/a.html");
+  expect(marks(root)).toEqual({});
+  expect(local.root(root)?.canvases.a).toEqual({ html: hashOf("A2") });
+  await list(root);
+  expect(marks(root)).toEqual({});
+});
+
+test("an older Doan's raw-bytes records convert to fingerprints without a dot, staying v3; other content still lights", async () => {
+  const root = project({ a: "A", b: "B" });
+  const userData = join(tmp, `u${count++}`);
+  mkdirSync(userData);
+  writeFileSync(join(userData, "canvas-seen.json"), JSON.stringify({ v: 3, roots: { [root]: { migrated: true, canvases: { a: { html: rawOf("A") }, b: { html: rawOf("old") } } } } }));
+  const { list, marks } = app(userData);
+  await list(root);
+  expect(marks(root)).toEqual({ b: "changed" });
+  expect(JSON.parse(readFileSync(join(userData, "canvas-seen.json"), "utf8"))).toEqual({ v: 3, roots: { [root]: { migrated: true, canvases: { a: { html: hashOf("A") }, b: { html: rawOf("old") } } } } });
+  // Converted, the canvas still keeps its record through a move.
+  moveDeeper(root, "a", "Group");
+  const restarted = app(userData);
+  await restarted.list(root);
+  expect(restarted.marks(root)).toEqual({ b: "changed" });
 });
