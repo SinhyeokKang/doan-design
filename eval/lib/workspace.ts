@@ -1,6 +1,6 @@
 import { installRecorder } from "./call-log.ts";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { LOG_BYTES, readArtifact } from "./artifact.ts";
 import type { Agent } from "./args.ts";
@@ -105,6 +105,18 @@ export async function prepareWorkspace(o: { scenario: LoadedScenario; agent: Age
     else git(["init", "-q"]);
     if (o.scenario.init && !existsSync(join(repo, ".doan/config.json")))
       must(sh(o.cli, ["init", "--json", "--repo", repo, "--token-css", join(repo, o.scenario.init.tokenCss)], repo, env), "doan init");
+    // A source seed lives in a sibling Git folder. Only the synthetic remote is set, with no network access.
+    const sourceSeed = join(o.scenario.dir, "source");
+    if (existsSync(sourceSeed)) {
+      const source = join(base, "source");
+      const { sources } = JSON.parse(readFileSync(join(repo, ".doan/config.json"), "utf8")) as { sources?: { remote: string }[] };
+      const remote = sources?.[0]?.remote;
+      if (!o.scenario.git || !remote?.startsWith("github.com/")) throw new Error("A source seed needs a Git project with a configured GitHub source");
+      cpSync(sourceSeed, source, { recursive: true });
+      must(sh("git", [...GIT, "init", "-q", "--template=", source], base, env), "git init for source seed");
+      must(sh("git", [...GIT, "-C", source, "remote", "add", "origin", `https://${remote}`], base, env), "git remote for source seed");
+      must(sh(o.cli, ["config", "--json", "--repo", repo, "--source-folder", source], repo, env), "link source seed");
+    }
     for (const dir of [".claude", ".agents"]) {
       mkdirSync(join(repo, dir, "skills/doan"), { recursive: true });
       writeFileSync(join(repo, dir, "skills/doan/SKILL.md"), o.stub);
