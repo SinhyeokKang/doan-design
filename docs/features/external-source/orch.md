@@ -20,7 +20,7 @@
 
 ## 배치
 
-추가 요청: 앱 폴더에 GitHub 저장소가 여럿일 때의 동작은 design D11로 정했다(notice 대신 Doan 폴더 카드의 'Source repository' 줄). 프레임 04·05는 Claude 세션이 다시 그렸고(RD·RM 결과를 대체) 사용자가 확정했다(tasks 1a). design '열린 질문' 3(URL 경로)은 C 전에 묻는다. Project Settings 최초 연결 메뉴와 Escape 취소는 D14로 확정했다. CLI 최초 연결은 사용자 결정 D12에 따라 A에서 구현한다.
+추가 요청: 앱 폴더에 GitHub 저장소가 여럿일 때의 동작은 design D11로 정했다(notice 대신 Doan 폴더 카드의 'Source repository' 줄). 프레임 04·05는 Claude 세션이 다시 그렸고(RD·RM 결과를 대체) 사용자가 확정했다(tasks 1a). design '열린 질문' 3(URL 경로)은 C 전에 묻는다. Project Settings 최초 연결 메뉴와 Escape 취소는 D14로 확정했고, 프레임 02에 그 타일을 추가해 사용자가 확정했다(tasks 1b). CLI 최초 연결은 사용자 결정 D12에 따라 A에서 구현한다.
 
 | 배치 | task·파일 소유권 | 선행 | 모델·effort와 근거 | 검증 | 상태 |
 |---|---|---|---|---|---|
