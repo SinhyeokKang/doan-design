@@ -7,7 +7,7 @@ import type { ProjectStepState } from "./projectStep";
 const noop = () => {};
 const on: ProjectScreenProps["on"] = { back: noop, backToAgents: noop, chooseFolder: noop, chooseExisting: noop, setUrl: noop, find: noop, cancelInspect: noop, edit: noop,
   pickListed: noop, useListed: noop, pickCandidate: noop, select: noop, setUp: noop, changeDestination: noop, useExisting: noop, clone: noop, cancelClone: noop, complete: noop, retry: noop, setStorage: noop,
-  newFolder: noop, chooseAnotherName: noop, useExistingFolder: noop, newFolderElsewhere: noop };
+  newFolder: noop, chooseAnotherName: noop, useExistingFolder: noop, newFolderElsewhere: noop, chooseSeparateFolder: noop, chooseSourceRepository: noop };
 const base: ProjectStepState = { phase: { kind: "choose" }, url: "", inspectedUrl: null, error: null, listChoice: null };
 const page = (state: Partial<ProjectStepState>, busy = false) => renderToStaticMarkup(<ProjectScreen use="addPage" headingId="add-page-title" state={{ ...base, ...state }} busy={busy} agentReady projects={["/Users/ada/code/doan"]} home="/Users/ada" urlValid={false} heading={noop} on={on} />);
 const cloning = { kind: "cloning", url: "https://github.com/acme/tokens", destination: "/Users/ada/code/tokens", operationId: "op", cancelling: false } as const;
@@ -45,7 +45,7 @@ test("on the setup panel Add project is the consent, described by the git init l
   expect(html).toContain('<p class="ob-provider-help storage-git-init" id="ob-setup-git-init">');
   expect(html).toMatch(/<div class="ob-footer add-footer"><button[^>]*>Cancel<\/button><button type="button" class="doan-button" data-ui-variant="prominent" data-consent="" aria-describedby="ob-setup-git-init">Add project<svg/);
   // Include in Git chosen: no line, no description.
-  expect(page({ storage: "repo", phase: NEW_REPO })).not.toContain("aria-describedby");
+  expect(page({ storage: "repo", phase: NEW_REPO })).not.toContain('aria-describedby="ob-setup-git-init"');
 });
 
 // A cancelled clone's Add project clones again, so its notice drops Retry.
@@ -56,14 +56,13 @@ test("a cancelled clone on the page offers Choose local folder in its notice and
   expect(html).toMatch(/data-ui-variant="prominent" data-consent="">Add project<svg/);
 });
 
-// The page's footer only leaves, so a local folder's setup offers Choose another folder under its panel;
-// first run keeps its own setup panel.
-test("a local folder's setup offers Choose another folder on the page only", () => {
+test("a local folder's setup places Change app folder on the row in both entry points", () => {
   const setup: Partial<ProjectStepState> = { phase: { kind: "setup", inspectionId: "i", url: null, path: "/w/a", changes: [] } };
-  const other = '<div class="ob-small-action"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose another folder</button></div>';
-  expect(page(setup)).toContain(`</section>${other}<div class="ob-footer add-footer">`);
+  expect(page(setup)).toContain('aria-label="Change app folder">Change</button>');
+  expect(page(setup)).toContain('</section><div class="ob-footer add-footer">');
   const firstRun = renderToStaticMarkup(<ProjectScreen state={{ ...base, ...setup }} busy={false} agentReady projects={[]} home={null} urlValid={false} heading={noop} on={on} />);
   expect(firstRun).toContain("Set up and continue");
+  expect(firstRun).toContain('aria-label="Change app folder">Change</button>');
   expect(firstRun).not.toContain("Choose another folder");
 });
 
@@ -205,7 +204,8 @@ test("a refused local setup says why in the panel's notice, with the choice stil
 test("the clone screen asks under Save to, and keeps the choice unavailable but focusable while the clone runs", () => {
   const clone = page({ storage: "local", phase: { kind: "clone", url: "https://github.com/acme/tokens", inspectionId: "i", destination: "/Users/ada/code/tokens" } });
   expect(clone).toContain('Change</button></div><div class="ob-field-label ob-spaced" id="ob-clone-storage-label">Doan files</div><div role="radiogroup"');
-  expect(clone.indexOf("Doan files")).toBeLessThan(clone.indexOf("Already have this repository?"));
+  expect(clone.indexOf("Use a copy on this Mac")).toBeLessThan(clone.indexOf("Save to"));
+  expect(clone).not.toContain("Already have this repository?");
   expect(clone).toContain('<input type="radio" name="ob-clone-storage" checked=""/>');
   const running = page({ storage: "local", phase: cloning }, true);
   expect(running).toContain('<input type="radio" aria-disabled="true" name="ob-clone-storage" checked=""/>');

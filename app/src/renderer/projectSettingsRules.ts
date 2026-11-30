@@ -90,7 +90,7 @@ export function projectSettingsPageView(entry: FolderEntry, read: ReadState, kep
 // to choose again. A failed mode write shows the CLI's message as it is.
 export function writeErrorMessage(section: ConfigKind | "storage", reply: { kind: "error"; message: string } | { kind: "unavailable" }, name: string): string {
   if (reply.kind === "unavailable") return "This worktree changed. Choose again.";
-  if (section === "storage") return reply.message;
+  if (section === "storage" || section === "source") return reply.message;
   if (!/outside|CSS|not found|does not exist/i.test(reply.message)) return reply.message;
   const guidance = section === "tokenCss" ? `Choose a CSS file inside ${name}.` : `Choose a file or folder inside ${name}.`;
   return `${reply.message.replace(/\.?$/, ".")} ${guidance}`;

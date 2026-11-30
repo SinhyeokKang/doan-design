@@ -1,4 +1,6 @@
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { AlertIcon } from "./AlertIcon";
+import type { SetupStorage } from "./projectStep";
 import { KEPT_LOCAL_FACT, STORAGE_LABELS, type StorageChoice } from "./storageRules";
 
 // The same names and descriptions on every setup screen; Project Settings draws them in its own settings rows.
@@ -32,7 +34,10 @@ export function StorageField({ id, value, kept, disabled, change }: { id: string
 
 // The setup panel and the clone screen: the options in one card like the Agent step's provider list, the radio in the
 // provider mark's slot. While a clone runs the choice keeps its value and is unavailable.
-export function StorageCard({ id, value, kept, disabled, change, spaced = false }: { id: string; value: StorageChoice; kept: boolean; disabled: boolean; change: (value: StorageChoice) => void; spaced?: boolean }) {
+export function StorageCard({ id, value, kept, disabled, change, spaced = false, separateAvailable, separate }: {
+  id: string; value: SetupStorage; kept: boolean; disabled: boolean; change: (value: SetupStorage) => void;
+  spaced?: boolean; separateAvailable: boolean; separate: ReactNode;
+}) {
   return <>
     <div className={spaced ? "ob-field-label ob-spaced" : "ob-field-label storage-label"} id={`${id}-label`}>Doan files</div>
     {kept ? <div className="doan-panel ob-provider-list"><div className="ob-provider"><div className="ob-provider-label"><strong>{STORAGE_LABELS.local}</strong><span>{KEPT_LOCAL_FACT}</span></div></div></div>
@@ -40,6 +45,17 @@ export function StorageCard({ id, value, kept, disabled, change, spaced = false 
         <input type="radio" name={id} checked={value === choice} {...radioProps(disabled, () => change(choice))} />
         <span className="ob-provider-row"><span className="ob-provider-mark"><span className="ob-radio" aria-hidden="true" /></span>
           <span className="ob-provider-label"><strong>{STORAGE_LABELS[choice]}</strong><span><StorageDescription choice={choice} /></span></span></span>
-      </label>)}</div>}
+      </label>)}
+        <div className={value === "separate" ? "ob-provider source-expanded" : "ob-provider"}>
+          <label className="storage-row source-storage">
+            <input type="radio" name={id} checked={value === "separate"} disabled={(!separateAvailable && value !== "separate") || undefined} aria-describedby={!separateAvailable ? `${id}-unavailable` : undefined}
+              {...radioProps(disabled || !separateAvailable, () => change("separate"))} />
+            <span className="ob-provider-row"><span className="ob-provider-mark"><span className="ob-radio" aria-hidden="true" /></span>
+              <span className="ob-provider-label"><strong>Separate folder</strong><span>Keep Doan files in their own folder, apart from your app’s code.</span></span></span>
+          </label>
+          {value === "separate" && separate}
+          {!separateAvailable && <div id={`${id}-unavailable`} className="doan-notice source-reason-notice"><AlertIcon /><span>Needs a GitHub remote, and this folder has none.</span></div>}
+        </div>
+      </div>}
   </>;
 }

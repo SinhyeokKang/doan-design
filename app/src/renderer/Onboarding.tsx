@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type DragEvent, type RefObject } from "react";
-import { ArrowLeft, ArrowRight, Check, Folder } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Folder, FolderOpen, FolderPlus, GitBranch } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
 import type { Provider } from "../main/agentAuth/types";
 import type { OnboardingState } from "../formats/types";
 import { nextFocusIndex } from "./onboardingView";
@@ -7,7 +8,7 @@ import { noAgentReadyNotice, type AuthCommand, type Button, type Notice, type Pr
 import { AgentStepSession } from "./agentStep";
 import { agentSignIn } from "./agentSignIn";
 import { useActivationFocus } from "./activationFocus";
-import { projectFooter, projectNoticeCode, projectNoticeSlot, ProjectStepSession, type ProjectError, type ProjectStepState, type ProjectUse } from "./projectStep";
+import { projectFooter, projectNoticeCode, projectNoticeSlot, ProjectStepSession, separateReady, type ProjectError, type ProjectStepState, type ProjectUse, type SetupStorage } from "./projectStep";
 import { canAdvance, initialScene, nextScene, setupSteps, type Scene, type SceneEvent, type SetupStep } from "./onboardingScene";
 import { projectHue, projectInitial } from "./shellNavigation";
 import { tilde } from "./onboardingView";
@@ -15,7 +16,9 @@ import { AlertIcon } from "./AlertIcon";
 import { withChips } from "./codeChips";
 import { StorageCard } from "./StorageChoice";
 import { OPERATION_MESSAGES } from "../main/onboarding/operations";
-import { keptLocal, type StorageChoice } from "./storageRules";
+import { keptLocal } from "./storageRules";
+import { separateOutcomes } from "../main/onboarding/separatePlan";
+import { SourceRepositoryMenu } from "./SourceRepositoryMenu";
 import type { BuddyId } from "./buddies";
 import type { PreferencesSnapshot } from "../main/preferences";
 import type { BuddySelection } from "./buddySelection";
@@ -246,8 +249,9 @@ export function ProjectThumbnail({ path }: { path: string }) {
   const name = nameOf(path);
   return <span className={`shell-thumbnail onboarding-thumbnail hue-${projectHue(name)}`} aria-hidden="true">{projectInitial(name)}</span>;
 }
-export function ChosenProject({ path, home }: { path: string; home: string | null }) {
-  return <div className="doan-panel ob-chosen"><ProjectThumbnail path={path} /><div><strong>{nameOf(path)}</strong><p className="ob-path selectable">{shown(path, home)}</p></div><Check aria-hidden="true" /></div>;
+export function ChosenProject({ path, home, change, busy }: { path: string; home: string | null; change?: () => void; busy?: boolean }) {
+  return <div className="doan-panel ob-chosen"><ProjectThumbnail path={path} /><div><strong>{nameOf(path)}</strong><p className="ob-path selectable">{shown(path, home)}</p></div>
+    {change ? <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-label="Change app folder" disabled={busy} onClick={change}>Change</button> : <Check aria-hidden="true" />}</div>;
 }
 // Each choice is a card like the chosen project. A visible radio at the start shows the choice; the native radio under it keeps
 // arrow keys and Space, and Enter picks too.
@@ -525,9 +529,50 @@ export interface ProjectScreenProps {
     back(): void; backToAgents(): void; chooseFolder(): void; chooseExisting(): void; setUrl(url: string): void; find(): void; cancelInspect(): void; edit(): void;
     pickListed(path: string): void; useListed(): void; pickCandidate(path: string): void; select(): void; setUp(inspectionId: string): void;
     changeDestination(): void; useExisting(): void; clone(): void; cancelClone(): void; complete(): void; retry(): void;
-    setStorage(storage: StorageChoice): void;
+    setStorage(storage: SetupStorage): void;
+    chooseSeparateFolder(kind: "new" | "existing"): void;
+    chooseSourceRepository(remote: string): void;
     newFolder(): void; chooseAnotherName(): void; useExistingFolder(): void; newFolderElsewhere(): void;
   };
+}
+const SOURCE_OUTCOMES_ID = "ob-source-outcomes";
+const SOURCE_REPOSITORY_CAPTION_ID = "ob-source-repository-caption";
+
+function SeparateFolderCard({ preview, home, busy, fromUrl, chooseFolder, chooseRepository, container }: {
+  preview: NonNullable<ProjectStepState["separate"]>; home: string | null; busy: boolean; fromUrl: boolean;
+  chooseFolder(kind: "new" | "existing"): void; chooseRepository(remote: string): void; container?: HTMLElement | undefined;
+}) {
+  const { plan, repositories } = preview;
+  const folder = plan?.doanFolder ?? preview.folder;
+  if (!folder) return null;
+  const remote = plan?.remote;
+  const sourcePath = plan && shown(plan.path, home);
+  return <div className="doan-panel source-folder">
+    <div className="source-folder-row">
+      <ProjectThumbnail path={folder} />
+      <div className="ob-destination-name"><strong>{nameOf(folder)}</strong><p className="ob-path selectable">{(plan?.newFolder ?? preview.newFolder) && "New folder · "}{shown(folder, home)}</p></div>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild><button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-label="Change Doan folder" disabled={busy}>Change</button></DropdownMenu.Trigger>
+        <DropdownMenu.Portal {...(container ? { container } : {})}>
+          <DropdownMenu.Content className="doan-floating doan-menu" aria-label="Change Doan folder" align="end" sideOffset={4} collisionPadding={8}>
+            <DropdownMenu.Item className="doan-menu-item" onSelect={() => chooseFolder("new")}><FolderPlus aria-hidden="true" />New Folder…</DropdownMenu.Item>
+            <DropdownMenu.Item className="doan-menu-item" onSelect={() => chooseFolder("existing")}><FolderOpen aria-hidden="true" />Choose Existing Folder…</DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </div>
+    {!fromUrl && repositories.length > 1 && <div className="source-folder-row source-repo-row">
+      <span className="source-repo-mark"><GitBranch aria-hidden="true" /></span>
+      <div className="ob-destination-name"><strong>{remote ?? "Choose the source repository"}</strong><p className="ob-path" id={SOURCE_REPOSITORY_CAPTION_ID}>{remote ? "Source repository" : `This folder has ${repositories.length} GitHub remotes.`}</p></div>
+      <SourceRepositoryMenu repositories={repositories} selected={remote} choose={chooseRepository} container={container}
+        trigger={<button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} aria-label={remote ? "Change source repository" : "Choose source repository"} aria-describedby={remote ? undefined : SOURCE_REPOSITORY_CAPTION_ID}>{remote ? "Change" : "Choose"}</button>} />
+    </div>}
+    {plan && !preview.error && <div className="source-folder-adds" id={SOURCE_OUTCOMES_ID}>
+      <div className="source-folder-adds-title">Doan will:</div>
+      <ul className="source-outcomes">{separateOutcomes(plan).slice(0, -1).map((line, index) => <li key={line}>{index === 0 && !plan.newFolder && plan.changes.includes(".git/") ? "Make this folder a Git repository" : line}</li>)}
+        <li>Link <code className="source-outcome-path selectable">{sourcePath}</code> to this folder on this Mac</li></ul>
+    </div>}
+  </div>;
 }
 // One screen per phase. Errors sit above the footer; first run's Back returns to the Agent step, the page's Cancel to the screen
 // it was opened from.
@@ -550,7 +595,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   const notice = code === null ? null : code === error?.code ? projectNotice(code, error.message, destination, fromUrl, error.project ?? (container && nameOf(container)), error.path ?? null, error.detail ?? null, home, error.directory ?? true) : projectNotice(code, undefined, null);
   // A notice's recovery actions and the screen's own never repeat; the notice keeps its copy. Use existing folder
   // already answers 'Already have this repository?'.
-  const offered = new Set(notice?.actions.map(button => button.command) ?? []);
+  const offered = new Set((notice ?? (p.kind === "cloneCancelled" ? cancelledNotice(use) : null))?.actions.map(button => button.command) ?? []);
   // A folder's failure sits under the card on the choose screen, sharing the drop notice's slot; a URL's after the field.
   const slot = projectNoticeSlot(state);
   const repeats = (command: ProjectAction) => offered.has(command) || (command === "chooseExisting" && offered.has("useExisting"));
@@ -563,12 +608,22 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
       aria-invalid={error?.code === "invalid_url" || undefined} aria-describedby={error && (error.code === "invalid_url" || error.code === "access_failed") ? "ob-project-error" : undefined}
       onChange={event => on.setUrl(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !readOnly && !event.nativeEvent.isComposing) on.find(); }} />
   </>;
-  const smallActions = (...buttons: [string, ProjectAction][]) => { const kept = buttons.filter(([, command]) => !repeats(command));
-    return kept.length > 0 && <div className="ob-small-action">{kept.map(([label, command]) =>
+  const smallActions = (buttons: [string, ProjectAction][], urlActions = false) => { const kept = buttons.filter(([, command]) => !repeats(command));
+    return kept.length > 0 && <div className={urlActions ? "ob-small-action url-actions" : "ob-small-action"}>{kept.map(([label, command]) =>
       <button key={label} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} onClick={() => run(command)}>{label}</button>)}</div>; };
   // Outside Git, Keep out of Git also creates a repository: a line under the Doan files card says so, and the setup
   // consent (first run's Set up and continue, the page's Add project) is described by it.
   const gitInitShown = p.kind === "setup" && state.storage === "local" && p.changes.includes(".git/");
+  const separate = state.separate;
+  const separateChosen = state.storage === "separate";
+  const separateDescription = !separateChosen ? undefined : separate?.plan?.remote ? SOURCE_OUTCOMES_ID
+    : separate?.plan && !fromUrl && separate.repositories.length > 1 ? SOURCE_REPOSITORY_CAPTION_ID : undefined;
+  const storageCard = (id: string, kept: boolean, spaced = false) => <StorageCard id={id} value={state.storage ?? "repo"} kept={kept} disabled={busy} change={on.setStorage} spaced={spaced}
+    separateAvailable={!!separate?.repositories.length} separate={separate && <SeparateFolderCard preview={separate} busy={busy} home={home} fromUrl={fromUrl}
+      chooseFolder={on.chooseSeparateFolder} chooseRepository={on.chooseSourceRepository}
+      container={panel && typeof document !== "undefined" ? document.querySelector<HTMLElement>("dialog.ob-overlay") ?? undefined : undefined} />} />;
+  const separateError = separateChosen && separate?.error && <div className="doan-notice ob-project-notice" role="status"><AlertIcon />
+    <span className="ob-notice-text selectable">{home ? separate.error.replaceAll(`${home}/`, "~/") : separate.error}</span></div>;
   let body: React.ReactNode;
 
   if (p.kind === "choose" || p.kind === "inspecting") {
@@ -620,39 +675,39 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
       </>}
       {notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
       {p.url !== null && <p className="ob-fine">Use your existing files and current branch.</p>}
-      {p.url !== null ? smallActions(["Choose another folder", "chooseExisting"], ["Edit repository URL", "edit"]) : smallActions(["Choose another folder", "chooseFolder"])}
+      {p.url !== null ? smallActions([["Choose another folder", "chooseExisting"], ["Edit repository URL", "edit"]]) : smallActions([["Choose another folder", "chooseFolder"]])}
     </>;
   } else if (p.kind === "checking") {
     body = <Progress panel={panel} title="Checking this folder" body={shown(p.path, home)} />;
   } else if (p.kind === "setup" || p.kind === "selecting") {
     body = <>
       {/* From a URL the screen keeps that repository: its URL, another folder of it, or a different URL. */}
-      {p.kind === "setup" && p.url !== null && urlField(true)}
-      {p.kind === "setup" && <section className="doan-panel ob-setup">
-        <strong>Set up this folder for Doan</strong>
-        <p>Doan will add its project configuration and a design folder. Existing files stay in place.</p>
-        <ChosenProject path={p.path} home={home} />
-        <StorageCard id="ob-setup-storage" value={state.storage ?? "repo"} kept={keptLocal(p)} disabled={busy} change={on.setStorage} />
+      {p.kind === "setup" && p.url !== null && <>{urlField(true)}{smallActions([["Edit repository URL", "edit"]], true)}<hr className="url-divider" /></>}
+      {p.kind === "setup" && <section className={p.url === null ? "ob-setup flat" : "ob-setup flat ob-spaced"} aria-labelledby="ob-setup-title">
+        <h2 className="ob-field-label" id="ob-setup-title">Set up this folder for Doan</h2>
+        <ChosenProject path={p.path} home={home} busy={busy} change={p.url === null ? on.chooseFolder : on.chooseExisting} />
+        {storageCard("ob-setup-storage", keptLocal(p))}
         {/* The panel has no change list, so the new repository a plan outside Git creates is told here; it follows the radio. */}
         {gitInitShown && <p className="ob-provider-help storage-git-init" id={GIT_INIT_ID}>Doan will run <code>git init</code> here to create a Git repository.</p>}
         {/* The page consents through its footer's Add project; first run keeps its own button in the panel. */}
+        {separateError}
         {notice ? <ProjectNoticeView notice={notice} run={run} paths={[`${p.path}/.git`]} />
-          : use === "onboarding" && <div className="ob-state-actions submit-only"><button type="button" className="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled={busy} data-consent="" aria-describedby={gitInitShown ? GIT_INIT_ID : undefined} onClick={() => on.setUp(p.inspectionId)}>Set up and continue</button></div>}
+          : use === "onboarding" && <div className="ob-state-actions submit-only"><button type="button" className="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled={busy || !separateReady(state)} data-consent="" aria-describedby={gitInitShown ? GIT_INIT_ID : separateDescription} onClick={() => on.setUp(p.inspectionId)}>Set up and continue</button></div>}
       </section>}
-      {p.kind === "setup" && p.url !== null && smallActions(["Choose another folder", "chooseExisting"], ["Edit repository URL", "edit"])}
-      {/* The page offers another folder under its panel; first run keeps its own panel. */}
-      {p.kind === "setup" && p.url === null && use === "addPage" && smallActions(["Choose another folder", "chooseFolder"])}
       {p.kind === "selecting" && <Progress panel={panel} title="Setting up your project" body={shown(p.path, home)} />}
     </>;
   } else if (p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled") {
     body = <>
       {urlField(true)}
+      {smallActions([["Use a copy on this Mac", "chooseExisting"], ["Edit repository URL", "edit"]], true)}
+      <hr className="url-divider" />
       <div className="ob-field-label ob-spaced">Save to</div>
       <div className="doan-panel ob-destination"><ProjectThumbnail path={p.destination} />
         <div className="ob-destination-name"><strong>{nameOf(p.destination)}</strong><p className="ob-path selectable">{shown(p.destination, home)}</p></div>
         {!offered.has("changeLocation") && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} onClick={on.changeDestination}>Change</button>}</div>
       {/* A clone is a new repository, so it always offers the choice; while it runs the choice keeps its value, disabled. */}
-      <StorageCard id="ob-clone-storage" value={state.storage ?? "repo"} kept={false} disabled={busy || p.kind === "cloning"} change={on.setStorage} spaced />
+      {storageCard("ob-clone-storage", false, true)}
+      {separateError}
       {p.kind === "cloning" ? <>
         {p.cancelling ? <Progress panel={panel} title="Stopping clone and cleaning up" body="Wait before starting another clone." /> : <Progress panel={panel} title={`Cloning ${nameOf(p.destination)}`} body={shown(p.destination, home)} />}
         <div className="ob-state-actions">
@@ -665,11 +720,8 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
       </> : p.kind === "cloneCancelled" ? <>
         {/* A folder chosen from here can fail its check; that failure is what the screen now says. */}
         <ProjectNoticeView panel={panel} notice={notice ?? cancelledNotice(use)} run={run} />
-        {smallActions(["Edit repository URL", "edit"])}
       </> : <>
         {notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
-        {!repeats("chooseExisting") && <p className="ob-fine">Already have this repository?</p>}
-        {smallActions(["Choose existing folder", "chooseExisting"], ["Edit repository URL", "edit"])}
       </>}
     </>;
   } else {
@@ -677,7 +729,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
     body = <>
       <ChosenProject path={root} home={home} />
       {p.kind === "completing" ? <Progress panel={panel} title="Saving your setup" body="Your project is ready. Finishing setup before opening Home." /> : notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
-      {smallActions(["Choose another folder", "chooseFolder"])}
+      {smallActions([["Choose another folder", "chooseFolder"]])}
       <p className="ob-fine">Your selected project will be ready on Home.</p>
     </>;
   }
@@ -691,7 +743,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   return <>
     <div className="ob-heading"><h2 tabIndex={-1} ref={heading} id={headingId}>{title}</h2><p>{lead}</p></div>
     {body}
-    {footer && <Footer use={use} footer={footer} back={on.back} next={next} describedBy={footer.primary?.action === "setUp" && gitInitShown ? GIT_INIT_ID : undefined} />}
+    {footer && <Footer use={use} footer={footer} back={on.back} next={next} describedBy={footer.primary?.action === "setUp" && gitInitShown ? GIT_INIT_ID : footer.primary?.action === "setUp" || footer.primary?.action === "clone" ? separateDescription : undefined} />}
   </>;
 }
 
@@ -843,6 +895,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
         back: () => { if (p.backToUrl()) toUrl(); else move({ type: "back" }); }, backToAgents: () => move({ type: "step", to: "agent" }),
         chooseFolder: () => openPicker(() => void p.chooseFolder()), chooseExisting: () => openPicker(() => void p.chooseExisting()), setUrl: url => p.setUrl(url), find: () => void p.findRepository(), cancelInspect: () => p.cancelInspect(), edit: toUrl,
         pickListed: path => p.pickListed(path), useListed: () => void p.useListed(), pickCandidate: path => p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
+        chooseSeparateFolder: kind => openPicker(() => void p.chooseSeparateFolder(kind)), chooseSourceRepository: remote => void p.chooseSourceRepository(remote),
         changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(),
         complete: () => void p.complete(), retry: () => void p.retry(),
         newFolder: () => openPicker(() => void p.newFolder()), chooseAnotherName: () => openPicker(() => void p.chooseAnotherName()),

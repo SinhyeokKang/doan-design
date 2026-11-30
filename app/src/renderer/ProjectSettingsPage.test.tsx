@@ -921,7 +921,7 @@ const withStorage = (facts: object) => (root: string) => Promise.resolve({ ...CO
 test("the Doan files section sits above Remove from Doan and shows the mode on disk, with the shipped path line in Git", async () => {
   doan.readConfig!.mockImplementation(withStorage({ storage: "repo" }));
   await open();
-  expect(sectionTitles()).toEqual(["Token CSS", "Shared with canvases", "Doan files", "Remove from Doan"]);
+  expect(sectionTitles()).toEqual(["Source repository", "Token CSS", "Shared with canvases", "Doan files", "Remove from Doan"]);
   expect(text()).toContain("Applies to every worktree of this project.");
   expect(text()).toContain("Include in Git");
   expect(text()).toContain("Keep out of Git (this Mac only)");

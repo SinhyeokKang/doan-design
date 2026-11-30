@@ -16,6 +16,7 @@ const backdropActions: ProjectScreenProps["on"] = {
   back: noop, backToAgents: noop, chooseFolder: noop, chooseExisting: noop, setUrl: noop, find: noop, cancelInspect: noop,
   edit: noop, pickListed: noop, useListed: noop, pickCandidate: noop, select: noop, setUp: noop, changeDestination: noop,
   useExisting: noop, clone: noop, cancelClone: noop, complete: noop, retry: noop, setStorage: noop, newFolder: noop,
+  chooseSeparateFolder: noop, chooseSourceRepository: noop,
   chooseAnotherName: noop, useExistingFolder: noop, newFolderElsewhere: noop,
 };
 
@@ -137,6 +138,7 @@ function PageBody({ readOrigin, sessionId, projects, autoRegistered, homeDirecto
         back: onCancel, backToAgents: () => {},
         chooseFolder: () => openPicker(() => void p.chooseFolder()), chooseExisting: () => openPicker(() => void p.chooseExisting()), setUrl: url => p.setUrl(url), find: () => void p.findRepository(), cancelInspect: () => p.cancelInspect(), edit: toUrl,
         pickListed: () => {}, useListed: () => {}, pickCandidate: path => p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
+        chooseSeparateFolder: kind => openPicker(() => void p.chooseSeparateFolder(kind)), chooseSourceRepository: remote => void p.chooseSourceRepository(remote),
         changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(),
         complete: () => {}, retry: () => void p.retry(),
         newFolder: () => openPicker(() => void p.newFolder()), chooseAnotherName: () => openPicker(() => void p.chooseAnotherName()),
