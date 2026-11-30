@@ -148,6 +148,15 @@ test("questions and permission requests wait in one line: the oldest shows; each
   expect(stripState(events(...started, QUESTION, { type: "turn.done" }))).toEqual({ kind: "done" });
 });
 
+// An Antigravity question waits after its turn ended: Skip only, as no turn is left to stop.
+test("a question answered by the next message waits after the turn's end with Skip alone", () => {
+  const reply = { ...QUESTION, reply: true } as EventPayload;
+  const state = stripState(events(...started, reply, { type: "turn.done" }));
+  expect(state).toEqual({ kind: "question", requestId: "q1", question: "Which layout should the settings header use?", reply: true });
+  expect(stripView(state, CTX).actions).toEqual([{ command: "skip", label: "Skip" }]);
+  expect(stripState(events(...started, reply, { type: "turn.done" }, { type: "question.resolved", requestId: "q1", outcome: "skipped" }))).toEqual({ kind: "done" });
+});
+
 test("asksPerson: a permission request and a question both wait for the person", () => {
   expect(["permission", "question", "starting", "working", "done", "failed", "interrupted"].map(kind => asksPerson(kind as StripState["kind"]))).toEqual([true, true, false, false, false, false, false]);
 });

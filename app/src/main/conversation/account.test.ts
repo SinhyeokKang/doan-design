@@ -10,6 +10,7 @@ import { PRESET_GUIDANCE } from "./prompt";
 import { dockedRefusal } from "../../renderer/dockedRules";
 import { ConversationStore, type ConversationMetadata } from "./store";
 import { initialAuthState } from "../agentAuth/state";
+import { PROVIDER_AUTH } from "../agentAuth/providers";
 import { AuthIpc, type AuthSnapshot } from "../agentAuth/ipc";
 import type { Lease } from "../agentAuth/manager";
 import type { AccountConnection, AuthState, Provider, ToolFacts } from "../agentAuth/types";
@@ -41,7 +42,7 @@ function account(provider: Provider, profileDir: string, id: string | null = "ac
   };
   return { runtime, leases, onAcquire, set: (next: Partial<AuthState>) => { state = { ...state, ...next }; }, get: () => state };
 }
-const VERSION_OUTPUT: Record<Provider, string> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", cursor: "2026.10.22-27dcf5f\n", copilot: "GitHub Copilot CLI 1.0.105.\nRun 'copilot update' to check for updates.\n", antigravity: "" };
+const VERSION_OUTPUT: Record<Provider, string> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", cursor: "2026.10.22-27dcf5f\n", copilot: "GitHub Copilot CLI 1.0.105.\nRun 'copilot update' to check for updates.\n", antigravity: "1.5.20\n" };
 function version(provider: Provider) { mocks.run.mockResolvedValue({ exitCode: 0, timedOut: false, stdout: VERSION_OUTPUT[provider] }); }
 function harness(provider: Provider, id: string | null = "acct-1", versions?: VersionRecords) {
   const data = temp(), root = temp(), profile = join(temp(), "profile"); mkdirSync(profile);
@@ -267,7 +268,7 @@ it("keeps legacy external entries and resumed associations on the external profi
 
 // Where each ACP server keeps a stored session.
 function acpSession(profile: string, provider: Provider) {
-  const dir = { cursor: ".cursor/acp-sessions", copilot: ".copilot/session-state", antigravity: ".gemini/antigravity-acp/conversations" }[provider as "cursor"];
+  const dir = PROVIDER_AUTH[provider].acp!.sessions;
   mkdirSync(join(profile, dir, ACP_SESSION), { recursive: true });
 }
 
@@ -290,7 +291,7 @@ it.each(["codex", "cursor", "copilot", "antigravity"] as const)("gives a %s run 
 it.each([
   ["cursor", ["acp"], "cursor_login"],
   ["copilot", ["--acp", "--stdio"], undefined],
-  ["antigravity", [], "oauth-personal"],
+  ["antigravity", [...PROVIDER_AUTH.antigravity.args, ...PROVIDER_AUTH.antigravity.acp!.args], "oauth-personal"],
 ] as [Provider, string[], string | undefined][])("starts a %s conversation on its ACP server with the bundled doan first on PATH", async (provider, args, authenticate) => {
   const h = harness(provider);
   const { conversationId } = await start(h, provider);
@@ -298,8 +299,7 @@ it.each([
   expect(input).toMatchObject({ runtime: provider, args, configDir: h.profile, command: `/bin/${provider}`, env: { PATH: "/Applications/doan.app/Contents/Resources/bin:/shell/bin", HOME: h.profile } });
   expect(input.authenticate).toBe(authenticate);
   expect(h.store.list()[0]).toMatchObject({ conversationId, owner: { kind: "doan", provider }, session: { runtime: provider, sessionId: ACP_SESSION, configDir: h.profile } });
-  // The Antigravity server is the sha-pinned download; it has no version run.
-  expect(mocks.run).toHaveBeenCalledTimes(provider === "antigravity" ? 0 : 1);
+  expect(mocks.run).toHaveBeenCalledTimes(1);
 });
 
 it("refuses a Cursor or Copilot build below the minimum and runs a newer one", async () => {
@@ -428,8 +428,8 @@ it("checks the account again after waiting for the previous Claude process", asy
   expect(h.open).toHaveBeenCalledOnce();
 });
 
-it("hands each new run closures bound to the installed version it read, and none to Antigravity", async () => {
-  for (const [provider, installed] of [["codex", "0.164.0"], ["cursor", "2026.10.22-27dcf5f"], ["copilot", "1.0.105"]] as const) {
+it("hands each new run closures bound to the installed version it read", async () => {
+  for (const [provider, installed] of [["codex", "0.164.0"], ["cursor", "2026.10.22-27dcf5f"], ["copilot", "1.0.105"], ["antigravity", "1.5.20"]] as const) {
     const versions = { versionRead: vi.fn(), incompatible: vi.fn(), compatible: vi.fn() };
     const h = harness(provider, "acct-1", versions); await start(h, provider);
     expect(versions.versionRead).toHaveBeenCalledWith(provider, installed);
@@ -437,10 +437,6 @@ it("hands each new run closures bound to the installed version it read, and none
     input.incompatible!(); input.compatible!();
     expect(versions.incompatible).toHaveBeenCalledWith(provider, installed); expect(versions.compatible).toHaveBeenCalledWith(provider, installed);
   }
-  const versions = { versionRead: vi.fn(), incompatible: vi.fn(), compatible: vi.fn() };
-  const h = harness("antigravity", "acct-1", versions); await start(h, "antigravity");
-  const [input] = h.open.mock.calls[0]!;
-  expect(input.incompatible).toBeUndefined(); expect(input.compatible).toBeUndefined(); expect(versions.versionRead).not.toHaveBeenCalled();
 });
 
 it("shows a Cursor build a new session's handshake refused before the refusal returns, clears it on a passing run and on a self-update", async () => {

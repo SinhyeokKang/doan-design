@@ -50,7 +50,7 @@ describe("agent CLI versions", () => {
     expect(parseCliVersion("codex-cli 0.164.0\n")).toEqual({ core: "0.164.0", installed: "0.164.0" });
     expect(parseCliVersion("2026.10.22-27dcf5f\n")).toEqual({ core: "2026.10.22", installed: "2026.10.22-27dcf5f" });
     expect(parseCliVersion("GitHub Copilot CLI 1.0.105.\n")).toEqual({ core: "1.0.105", installed: "1.0.105" });
-    // agy --version (antigravity-agy-cli P1): the bare version, the same under any HOME.
+    // agy --version: the bare version, the same under any HOME.
     expect(parseCliVersion("1.5.15\n")).toEqual({ core: "1.5.15", installed: "1.5.15" });
   });
   it("keeps a suffix in the installed version but never in the core", () => {

@@ -109,21 +109,21 @@ it.each(["codex", "cursor"] as const)("stops the %s group at leader exit and bou
   run.close();
 });
 
-it("expires an ACP question when its answer arrives after the leader exits", async () => {
+it("expires an ACP permission request when its answer arrives after the leader exits", async () => {
   const run = await accepted("antigravity");
   run.line({ jsonrpc: "2.0", id: 7, method: "session/request_permission", params: {
-    sessionId: "s", toolCall: { title: "Choose a color" }, options: ["Red", "Blue"].map(name => ({ name, optionId: name, kind: "allow_once" })),
+    sessionId: "s", toolCall: { title: "Edit a.txt" }, options: [{ name: "Allow", optionId: "allow", kind: "allow_once" }, { name: "Deny", optionId: "deny", kind: "reject_once" }],
   } });
-  const request = run.history().find(e => e.type === "question.request")!;
+  const request = run.history().find(e => e.type === "permission.request")!;
   run.gone(); run.exit(0);
   try {
-    expect(() => run.service.answerQuestion(run.conversationId, request.requestId, { outcome: "skipped" })).toThrow("stale");
+    expect(() => run.service.answer(run.conversationId, request.requestId, "allow")).toThrow("stale");
   } finally {
     run.line({ jsonrpc: "2.0", id: run.promptId, result: { stopReason: "end_turn" } });
     run.close();
     await vi.waitFor(() => expect(run.release).toHaveBeenCalledOnce());
   }
-  expect(run.history()).not.toContainEqual(expect.objectContaining({ type: "question.resolved", outcome: "skipped" }));
+  expect(run.history()).not.toContainEqual(expect.objectContaining({ type: "permission.resolved", optionId: "allow" }));
   expect(run.history()).toContainEqual(expect.objectContaining({ type: "turn.done" }));
 });
 

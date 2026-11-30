@@ -9,9 +9,10 @@ import { ConversationService } from "./service";
 import { ConversationStore } from "./store";
 import { MAX_IMAGE_BYTES } from "../attachments";
 import type { Prepared } from "./service";
-import type { EventPayload, TurnStage } from "./types";
+import type { EventPayload } from "./types";
 import cursor from "./fixtures/acp-cursor.json";
 import copilot from "./fixtures/acp-copilot.json";
+import antigravity from "./fixtures/acp-antigravity.json";
 
 const SERVER = join(__dirname, "fixtures", "fake-acp-server.cjs");
 const SESSION = cursor.turn[0]!.params!.sessionId;
@@ -142,8 +143,7 @@ it("ends a tool command the server runs in its own process group when the turn i
   } finally { if (alive()) process.kill(tool, "SIGKILL"); }
 });
 
-it("refuses to open when the server asks for a new browser sign-in, and when the agent does not offer the needed authenticate method", async () => {
-  await expect(openAcp(input("copilot", {}, "auth-link"), () => {}, () => {}, () => {})).rejects.toThrow("not_logged_in");
+it("refuses to open when the agent does not offer the needed authenticate method", async () => {
   await expect(openAcp(input("copilot", { authenticate: "cursor_login" }), () => {}, () => {}, () => {})).rejects.toThrow("runtime_unsupported");
 });
 
@@ -272,12 +272,15 @@ it("clears an ACP record once a new session's session/new passes, or a resume's 
   expect((await handshake("copilot", {}, "")).order).toEqual(["cleared"]);
   expect((await handshake("cursor", { sessionId: SESSION }, "")).order).toEqual(["cleared"]);
 });
-it("never records an ACP resume, a server exit at initialize, or an Antigravity server", async () => {
+it("never records an ACP resume or a server exit at initialize", async () => {
   expect((await handshake("cursor", { sessionId: SESSION }, "protocol:2")).order).toEqual(["refused"]);
   const exited = await handshake("cursor", {}, "exit-init");
   expect((exited.opened as Error).message).toBe("process_exited"); expect(exited.order).toEqual(["refused"]);
+});
+// agy is the person's own CLI now, judged like the others.
+it("records an agy whose initialize doan cannot read", async () => {
   const antigravity = await handshake("cursor", { runtime: "antigravity" }, "protocol:2");
-  expect((antigravity.opened as Error).message).toBe("runtime_unsupported"); expect(antigravity.order).toEqual(["refused"]);
+  expect((antigravity.opened as Error).message).toBe("runtime_unsupported"); expect(antigravity.order).toEqual(["recorded", "refused"]);
 });
 
 // A server that exits before initialize answers leaves only process_exited; its stderr names the cause (cursor-agent
@@ -481,7 +484,7 @@ it("sets no mode when the server lists none, or lists no mode the mapping table 
 // rather than leaving the session as it was.
 it("sets Default when the chosen mode has no mapping for the provider", async () => {
   expect(await modeRequests("copilot", copilotModes("agent", "on"), { sessionId: SESSION_OF.copilot, permissionMode: "acceptEdits" })).toEqual([{ sessionId: SESSION_OF.copilot, configId: "allow_all", value: "off" }, "prompt"]);
-  const antigravityModes = { modes: { currentModeId: "yolo", availableModes: ["default", "auto_edit", "yolo"].map(id => ({ id, name: id })) } };
+  const antigravityModes = { modes: { currentModeId: "accept-edits", availableModes: ["default", "accept-edits", "auto", "plan"].map(id => ({ id, name: id })) } };
   expect(await modeRequests("copilot", antigravityModes, { runtime: "antigravity", sessionId: SESSION_OF.copilot, permissionMode: "plan" })).toEqual([{ sessionId: SESSION_OF.copilot, configId: "mode", value: "default" }, "prompt"]);
   expect(await modeRequests("cursor", cursorModes("plan"), { sessionId: SESSION, permissionMode: "bypass" })).toEqual([{ sessionId: SESSION, configId: "mode", value: "agent" }, "prompt"]);
 });
@@ -493,92 +496,78 @@ it("lists an ACP provider's modes with its models from the same session/new", as
   expect(logged(log).map(r => r.method)).toEqual(["initialize", "session/new"]);
 });
 
-// Antigravity asks with a standard permission request whose options are the answers.
-const QUESTION = "Which color should the header be?";
-// after: updates the server sends after the question's own completion, before the closing reply.
-function questionFixture(after: Record<string, unknown>[] = []): string {
-  const sessionId = copilot.turn[0]!.params!.sessionId;
-  const fixture = { ...copilot, turn: [
-    { jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Let me ask." } } } },
-    { jsonrpc: "2.0", id: 0, method: "session/request_permission", params: { sessionId, toolCall: { toolCallId: "interaction_1", title: QUESTION, rawInput: {} }, options: [{ optionId: "1", name: "Red", kind: "allow_once" }, { optionId: "2", name: "Blue", kind: "allow_once" }] } },
-    // Antigravity then reports the question's own tool call done; it is the question, not a step of the turn.
-    { jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId: "interaction_1", status: "completed", title: "Response received" } } },
-    ...after.map(update => ({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } })),
-    { jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Thanks." } } } },
-    { jsonrpc: "2.0", id: 3, result: { stopReason: "end_turn" } }] };
-  const path = join(temp("doan-acp-question-"), "acp-antigravity.json");
-  writeFileSync(path, JSON.stringify(fixture)); return path;
+// agy acp 1.5.20, replayed from its recorded turn and session/new answer.
+const AGY = join(__dirname, "fixtures", "acp-antigravity.json");
+function agy(over: Partial<Prepared> = {}, env: Record<string, string> = {}): Prepared {
+  return { ...input("copilot", { args: [SERVER, AGY], env: { PATH: process.env.PATH ?? "", FAKE_ACP_SESSION: JSON.stringify(antigravity.session), ...env }, authenticate: "oauth-personal", ...over }), runtime: "antigravity" };
 }
-async function asking(runtime: "antigravity" | "copilot", mode = "", after: Record<string, unknown>[] = [], stage?: (stage: TurnStage) => void) {
+
+it("shows a question agy left pending once the turn ends, and holds nothing to answer it", async () => {
   const log = logFile(), events: EventPayload[] = [];
-  const runner = await openAcp({ ...input("copilot", { args: [SERVER, questionFixture(after)], env: { PATH: process.env.PATH ?? "", FAKE_ACP: mode, FAKE_ACP_LOG: log } }), runtime, ...(stage ? { stage } : {}) }, e => events.push(e), () => {}, () => {});
-  const sent = runner.send("hi", "turn-1");
-  await vi.waitFor(() => expect(events.some(e => e.type === "question.request" || e.type === "permission.request")).toBe(true));
-  const request = events.find(e => e.type === "question.request" || e.type === "permission.request") as Extract<EventPayload, { type: "question.request" | "permission.request" }>;
-  // Replies to the question's JSON-RPC id 0: there must be exactly one.
-  const replies = () => logged(log).filter(r => !r.method && (r as { id?: unknown }).id === 0).map(r => (r as { result?: unknown }).result);
-  return { runner, events, sent, request, replies };
-}
-
-it("shows Antigravity's question as a question card and answers with the chosen option's optionId", async () => {
-  const { runner, events, sent, request, replies } = await asking("antigravity");
-  expect(request).toEqual({ type: "question.request", requestId: request.requestId, questions: [{ id: "0", header: "", question: QUESTION, options: [{ label: "Red" }, { label: "Blue" }], multiSelect: false, other: false }] });
-  // An answer that does not fit the question leaves it pending; a permission answer cannot settle it.
-  expect(runner.answerQuestion!(request.requestId, { outcome: "answered", answers: { "0": { selected: [2] } } })).toBe("bad_request");
-  expect(runner.answerQuestion!(request.requestId, { outcome: "answered", answers: { "0": { selected: [0], other: "Green" } } })).toBe("bad_request");
-  expect(runner.answer(request.requestId, "allow")).toBe(false);
-  expect(runner.answerQuestion!(request.requestId, { outcome: "answered", answers: { "0": { selected: [1] } } })).toBe("ok");
-  expect(runner.answerQuestion!(request.requestId, { outcome: "skipped" })).toBe("stale");
-  await sent;
-  expect(events).toContainEqual({ type: "question.resolved", requestId: request.requestId, outcome: "answered", answers: { "0": { selected: ["Blue"] } } });
-  expect(events.filter(e => e.type === "question.resolved")).toHaveLength(1);
+  const runner = await openAcp(agy({}, { FAKE_ACP_LOG: log }), e => events.push(e), () => {}, () => {});
+  await runner.send("hi", "turn-1");
+  const question = events.find(e => e.type === "question.request") as Extract<EventPayload, { type: "question.request" }>;
+  expect(question).toEqual({ type: "question.request", requestId: "turn-1:call_1", reply: true,
+    questions: [{ id: "0", header: "", question: "Do you prefer tea or coffee?", options: [{ label: "tea" }, { label: "coffee" }], multiSelect: false, other: true }] });
   expect(events.at(-1)).toEqual({ type: "turn.done" });
-  expect(replies()).toEqual([{ outcome: { outcome: "selected", optionId: "2" } }]);
-  expect(events.filter(e => e.type === "activity")).toEqual([]);
+  // The turn's process is gone; the answer goes as the next message (ConversationService.answerQuestion).
+  expect(runner.answerQuestion?.(question.requestId, { outcome: "skipped" }) ?? "stale").toBe("stale");
+  expect(events.some(e => e.type === "question.resolved" || e.type === "permission.request" || e.type === "activity")).toBe(false);
+  expect(logged(log).filter(r => !r.method)).toEqual([]);
 });
 
-// The question's tool call ran as a tool until it completed; its completion must end it, though it never
-// becomes an activity, or a later tool's completion names the answered question again.
-it("ends an answered Antigravity question's tool, so a later tool's completion is general", async () => {
-  const stages: TurnStage[] = [];
-  const read = { toolCallId: "read_1", kind: "read", title: "Read a.txt", locations: [{ path: join(CWD, "a.txt") }] };
-  const { runner, events, sent, request } = await asking("antigravity", "", [
-    { sessionUpdate: "tool_call", ...read, status: "pending" },
-    { sessionUpdate: "tool_call_update", toolCallId: "read_1", status: "completed" },
-  ], stage => stages.push(stage));
-  expect(runner.answerQuestion!(request.requestId, { outcome: "answered", answers: { "0": { selected: [0] } } })).toBe("ok");
-  await sent;
-  const READ: TurnStage = { kind: "tool", activity: "read", path: join(CWD, "a.txt"), summary: "Read a.txt" };
-  expect(stages).toEqual([{ kind: "tool", activity: "other", summary: QUESTION }, { kind: "general" }, READ, { kind: "general" }]);
-  // The question still leaves no activity step; the read does.
-  expect(events.filter(e => e.type === "activity")).toEqual([{ type: "activity", kind: "read", path: join(CWD, "a.txt"), insideDesign: false, summary: "Read a.txt" }]);
+it("starts agy with its skip-permissions argument only for a Full access turn, in Default mode", async () => {
+  const argv = join(temp("doan-acp-argv-"), "argv.json"), log = logFile();
+  const full = await openAcp(agy({ permissionMode: "bypass" }, { FAKE_ACP: "stop:end_turn", FAKE_ACP_ARGV: argv, FAKE_ACP_LOG: log }), () => {}, () => {}, () => {});
+  await full.send("hi", "turn-1");
+  expect(JSON.parse(readFileSync(argv, "utf8"))).toEqual(["--dangerously-skip-permissions"]);
+  // The session already runs default, as agy reports even with the argument, so no mode is set.
+  expect(logged(log).filter(r => r.method === "session/set_config_option")).toEqual([]);
+  for (const permissionMode of ["default", "acceptEdits"] as const) {
+    const ask = await openAcp(agy({ permissionMode }, { FAKE_ACP: "stop:end_turn", FAKE_ACP_ARGV: argv }), () => {}, () => {}, () => {});
+    await ask.send("hi", "turn-1");
+    expect(JSON.parse(readFileSync(argv, "utf8"))).toEqual([]);
+  }
 });
 
-it("answers a skipped Antigravity question as cancelled", async () => {
-  const { runner, events, sent, request, replies } = await asking("antigravity");
-  expect(runner.answerQuestion!(request.requestId, { outcome: "skipped" })).toBe("ok");
-  await sent;
-  expect(events).toContainEqual({ type: "question.resolved", requestId: request.requestId, outcome: "skipped" });
-  expect(replies()).toEqual([{ outcome: { outcome: "cancelled" } }]);
+it("sets agy's accept-edits mode for Accept edits", async () => {
+  const log = logFile();
+  const runner = await openAcp(agy({ permissionMode: "acceptEdits" }, { FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log }), () => {}, () => {}, () => {});
+  await runner.send("hi", "turn-1");
+  expect(logged(log).filter(r => r.method === "session/set_config_option").map(r => r.params)).toEqual([{ sessionId: "session-1", configId: "mode", value: "accept-edits" }]);
 });
 
-it("expires a pending Antigravity question on Stop with one cancelled reply, and refuses a late answer", async () => {
-  const { runner, events, sent, request, replies } = await asking("antigravity");
-  await runner.stop(); await sent;
-  expect(events).toContainEqual({ type: "question.resolved", requestId: request.requestId, outcome: "expired" });
-  expect(events.filter(e => e.type === "question.resolved")).toHaveLength(1);
-  expect(events.at(-1)).toEqual({ type: "interrupted", reason: "user" });
-  expect(runner.answerQuestion!(request.requestId, { outcome: "answered", answers: { "0": { selected: [0] } } })).toBe("stale");
-  expect(replies()).toEqual([{ outcome: { outcome: "cancelled" } }]);
+// session/load comes back on the default thinking level, which agy's model id carries, so the choice is set again.
+it("sets the chosen agy model again after session/load, by its id that carries the thinking level", async () => {
+  const log = logFile();
+  const runner = await openAcp(agy({ sessionId: "session-1", model: "gemini-4-hydrogen-low" }, { FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log, FAKE_ACP_SESSION: JSON.stringify(antigravity.loaded) }), () => {}, () => {}, () => {});
+  await runner.send("hi", "turn-1");
+  expect(logged(log).filter(r => r.method === "session/set_config_option").map(r => r.params)).toEqual([{ sessionId: "session-1", configId: "model", value: "gemini-4-hydrogen-low" }]);
 });
 
-it("keeps the same request a permission card for another ACP provider", async () => {
-  const { runner, sent, request, replies } = await asking("copilot");
-  expect(request).toMatchObject({ type: "permission.request", summary: QUESTION, options: [{ id: "allow" }] });
-  expect(runner.answerQuestion!(request.requestId, { outcome: "skipped" })).toBe("stale");
-  expect(runner.answer(request.requestId, "allow")).toBe(true);
-  await sent;
-  expect(replies()).toEqual([{ outcome: { outcome: "selected", optionId: "1" } }]);
+// With no usable sign-in agy opens the browser through `open` and never answers authenticate; a run never signs in.
+it("reads an agy authenticate that never answers as a sign-in to renew", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+  try {
+    const log = logFile();
+    const opening = openAcp(agy({}, { FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log }), () => {}, () => {}, () => {});
+    const refused = expect(opening).rejects.toThrow(/^not_logged_in$/);
+    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"));
+    await vi.advanceTimersByTimeAsync(61_000);
+    await refused;
+  } finally { vi.useRealTimers(); }
+});
+
+it("keeps an authenticate timeout of another ACP provider a process exit", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+  try {
+    const log = logFile();
+    const opening = openAcp(input("cursor", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log } }), () => {}, () => {}, () => {});
+    const refused = expect(opening).rejects.toThrow(/^process_exited$/);
+    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"));
+    await vi.advanceTimersByTimeAsync(61_000);
+    await refused;
+  } finally { vi.useRealTimers(); }
 });
 
 // Copilot pushes its command list before session/new answers, again right after, and while session/load replays; the

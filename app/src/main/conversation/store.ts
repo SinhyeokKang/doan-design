@@ -128,7 +128,7 @@ function payload(value: Record<string, unknown>): value is Record<string, unknow
     case "permission.request": return str(value.requestId) && str(value.tool) && str(value.summary) && (value.reason === undefined || str(value.reason)) && Array.isArray(value.options) && value.options.length > 0 &&
       [...value.options].every(o => object(o) && str(o.id) && str(o.label) && ["allow", "allowAlways", "deny"].includes(String(o.kind)) && (o.detail === undefined || str(o.detail)));
     case "permission.resolved": return str(value.requestId) && str(value.optionId);
-    case "question.request": return str(value.requestId) && Array.isArray(value.questions) && questions([...value.questions]);
+    case "question.request": return str(value.requestId) && Array.isArray(value.questions) && questions([...value.questions]) && (value.reply === undefined || value.reply === true);
     case "question.resolved": return str(value.requestId) && ["answered", "skipped", "expired"].includes(String(value.outcome)) &&
       (value.answers === undefined || (value.outcome === "answered" && storedAnswers(value.answers)));
     case "fast.unused": return (value.reason === undefined || oneOf(FAST_UNUSED_REASONS, value.reason)) &&

@@ -1,49 +1,84 @@
 import { describe, expect, it } from "vitest";
-import { acpFailureCode, acpPermission, acpPromptDone, acpPromptFailed, acpQuestion, initialAcp, normalizeAcp, type AcpTransport } from "./acp";
+import { acpFailureCode, acpPermission, acpPromptDone, acpPromptFailed, initialAcp, normalizeAcp, type AcpTransport } from "./acp";
 import copilotEdits from "./fixtures/acp-copilot-edits.json";
 import antigravityEdits from "./fixtures/acp-antigravity-edits.json";
+import antigravity from "./fixtures/acp-antigravity.json";
 import cursor from "./fixtures/acp-cursor.json";
 import type { EventPayload } from "./types";
 
-// Antigravity's question: a standard permission request whose options are the answers, all allow_once, no reject.
-function asked(over: Record<string, unknown> = {}, options: { optionId: string; name?: string; kind: string }[] = [{ optionId: "1", name: "Red", kind: "allow_once" }, { optionId: "2", name: "Blue", kind: "allow_once" }]) {
-  return { sessionId: "s", toolCall: { toolCallId: "interaction_1", title: "Which color should the header be?", rawInput: {} }, options, ...over };
+// agy acp's question: an ask_question tool call left pending while the turn ends.
+const ask = (id: string, questions: unknown, over: Record<string, unknown> = {}) => ({ sessionUpdate: "tool_call", toolCallId: id, name: "ask_question", kind: "other", title: "Run ask_question", status: "in_progress", rawInput: { questions }, ...over });
+function asking(updates: Record<string, unknown>[], result: unknown = { stopReason: "end_turn" }, stages: unknown[] = []) {
+  let state = initialAcp("t", false, true);
+  const events: EventPayload[] = [];
+  for (const u of updates) { const next = normalizeAcp(state, u, "/repo"); state = next.state; events.push(...next.events); if (next.stage) stages.push(next.stage); }
+  const end = acpPromptDone(state, result);
+  return [...events, ...end.events];
 }
 
-it("reads Antigravity's question-shaped permission request as one single-choice question with no header", () => {
-  expect(acpQuestion(asked(), "req")).toEqual({
-    event: { type: "question.request", requestId: "req", questions: [{ id: "0", header: "", question: "Which color should the header be?", options: [{ label: "Red" }, { label: "Blue" }], multiSelect: false, other: false }] },
-    optionIds: ["1", "2"],
+describe("Antigravity questions", () => {
+  it("shows the recorded pending ask_question after the turn, answered by the next message", () => {
+    const events = asking(antigravity.turn.filter(f => "method" in f).map(f => (f as { params: { update: Record<string, unknown> } }).params.update));
+    expect(events.filter(e => e.type === "question.request")).toEqual([{ type: "question.request", requestId: "t:call_1", reply: true,
+      questions: [{ id: "0", header: "", question: "Do you prefer tea or coffee?", options: [{ label: "tea" }, { label: "coffee" }], multiSelect: false, other: true }] }]);
+    // The question comes before the turn's end, and the call is never a step of the turn.
+    expect(events.slice(-2).map(e => e.type)).toEqual(["question.request", "turn.done"]);
+    expect(events.some(e => e.type === "activity")).toBe(false);
+  });
+  it("keeps the question call out of the turn's stages", () => {
+    const stages: unknown[] = [];
+    asking([ask("q", [{ question: "Tea?", options: ["yes", "no"], is_multi_select: false }]), ask("q", undefined, { sessionUpdate: "tool_call_update", status: "pending" })], undefined, stages);
+    expect(stages).toEqual([]);
+  });
+  it("reads several questions and multiple choice, each by its order", () => {
+    const events = asking([ask("q", [{ question: "Sides?", options: ["fries", "salad"], is_multi_select: true }, { question: "Drink?", options: ["tea", "coffee"] }])]);
+    expect(events.find(e => e.type === "question.request")).toMatchObject({ questions: [{ id: "0", question: "Sides?", multiSelect: true }, { id: "1", question: "Drink?", multiSelect: false }] });
+  });
+  // The next prompt completes the earlier call; it must not show as a step of that turn either.
+  it("hides the question call's completion in the next turn", () => {
+    const updates = antigravity.answered.map(f => f.params.update as Record<string, unknown>);
+    const events = asking(updates);
+    expect(events).toEqual([{ type: "turn.done" }]);
+  });
+  it("asks nothing for a call that completed or failed within the turn, or for a stopped or failed turn", () => {
+    const questions = [{ question: "Tea?", options: ["yes", "no"] }];
+    for (const status of ["completed", "failed"]) expect(asking([ask("q", questions), { sessionUpdate: "tool_call_update", toolCallId: "q", name: "ask_question", status }]).some(e => e.type === "question.request")).toBe(false);
+    expect(asking([ask("q", questions)], { stopReason: "cancelled" }).some(e => e.type === "question.request")).toBe(false);
+    let state = initialAcp("t", false, true); state = normalizeAcp(state, ask("q", questions), "/repo").state;
+    expect(acpPromptFailed(state, "boom").events.some(e => e.type === "question.request")).toBe(false);
+  });
+  // Refused, never cut: the agent wrote the question as text too, which the person can answer in the composer.
+  it("shows no question past the limits or in a shape it cannot read", () => {
+    const one = (q: unknown) => asking([ask("q", q)]).some(e => e.type === "question.request");
+    const cases: unknown[] = [
+      undefined, "x", [], [{ question: "", options: ["a", "b"] }], [{ question: "Q", options: [] }], [{ question: "Q", options: ["a", "a"] }],
+      [{ question: "Q", options: ["a", ""] }], [{ question: "Q", options: ["a", 2] }], [{ question: "Q\0", options: ["a", "b"] }], [{ question: "Q", options: ["a", "b"], is_multi_select: "yes" }],
+      [{ question: "q".repeat(4097), options: ["a", "b"] }], [{ question: "Q", options: ["a".repeat(513), "b"] }],
+      [{ question: "Q", options: Array.from({ length: 9 }, (_, i) => `o${i}`) }],
+      Array.from({ length: 5 }, (_, i) => ({ question: `Q${i}`, options: ["a", "b"] })),
+    ];
+    for (const q of cases) expect(one(q), JSON.stringify(q)?.slice(0, 80)).toBe(false);
+    expect(one([{ question: "q".repeat(4096), options: Array.from({ length: 8 }, (_, i) => "o".repeat(511) + i) }])).toBe(true);
+    expect(one(Array.from({ length: 4 }, (_, i) => ({ question: `Q${i}`, options: ["a"] })))).toBe(true);
+  });
+  it("leaves a tool named ask_question to the ordinary path where the runner takes no questions", () => {
+    let state = initialAcp("t");
+    const events: EventPayload[] = [];
+    for (const u of [ask("q", [{ question: "Q", options: ["a", "b"] }]), { sessionUpdate: "tool_call_update", toolCallId: "q", status: "completed" }]) { const next = normalizeAcp(state, u, "/repo"); state = next.state; events.push(...next.events); }
+    expect(events).toEqual([{ type: "activity", kind: "other", summary: "Run ask_question" }]);
   });
 });
 
-it("leaves every other shape to the permission request", () => {
-  const cases = [
-    // A reject option means a real permission: Allow and Deny keep their meaning.
-    asked({}, [{ optionId: "1", name: "Red", kind: "allow_once" }, { optionId: "2", name: "Blue", kind: "allow_once" }, { optionId: "r", name: "No", kind: "reject_once" }]),
-    asked({}, [{ optionId: "1", name: "Allow", kind: "allow_once" }, { optionId: "r", name: "Deny", kind: "reject_once" }]),
-    asked({}, [{ optionId: "1", name: "Red", kind: "allow_once" }, { optionId: "2", name: "Always", kind: "allow_always" }]),
-    // One option is nothing to choose between.
-    asked({}, [{ optionId: "1", name: "Red", kind: "allow_once" }]),
-    // Two answers with the same name could not be told apart.
-    asked({}, [{ optionId: "1", name: "Red", kind: "allow_once" }, { optionId: "2", name: "Red", kind: "allow_once" }]),
-    asked({}, [{ optionId: "1", name: "Red", kind: "allow_once" }, { optionId: "2", name: "", kind: "allow_once" }]),
-    asked({}, [{ optionId: "1", name: "Red", kind: "allow_once" }, { optionId: "2", kind: "allow_once" }]),
-    asked({ toolCall: { toolCallId: "interaction_1", title: "" } }),
-    asked({ toolCall: { toolCallId: "interaction_1" } }),
-    asked({ toolCall: "x" }),
-    asked({ options: "x" }),
-    // Past the limits: refused, never cut, so the request stays answerable as a permission.
-    asked({ toolCall: { toolCallId: "interaction_1", title: "q".repeat(4097) } }),
-    asked({}, Array.from({ length: 9 }, (_, i) => ({ optionId: String(i), name: `Option ${i}`, kind: "allow_once" }))),
-    asked({}, [{ optionId: "1", name: "R".repeat(513), kind: "allow_once" }, { optionId: "2", name: "Blue", kind: "allow_once" }]),
-    asked({}, [{ optionId: "1".repeat(513), name: "Red", kind: "allow_once" }, { optionId: "2", name: "Blue", kind: "allow_once" }]),
-  ];
-  for (const params of cases) expect(acpQuestion(params, "req")).toBeNull();
-  // At the limits it is still a question.
-  expect(acpQuestion(asked({ toolCall: { title: "q".repeat(4096) } }, Array.from({ length: 8 }, (_, i) => ({ optionId: String(i), name: "n".repeat(511) + i, kind: "allow_once" }))), "req")?.event.questions[0]!.options).toHaveLength(8);
-  // The same question-shaped request still reads as a permission where the runner does not take questions.
-  expect(acpPermission(asked(), "req", "/repo")?.event).toMatchObject({ type: "permission.request", summary: "Which color should the header be?", options: [{ id: "allow" }] });
+// agy acp's permission requests name the edited file by location and the command only in rawInput.CommandLine.
+describe("Antigravity permission requests", () => {
+  const request = (toolCall: Record<string, unknown>) => ({ sessionId: "session-1", toolCall, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
+  it("summarizes the recorded edit request by its path", () => {
+    const recorded = (antigravityEdits as unknown as Record<"1.5.20", Recorded>)["1.5.20"].edit!.frames.find(f => (f as { method?: string }).method === "session/request_permission") as { params: Record<string, unknown> };
+    expect(acpPermission(recorded.params, "req", "/repo")?.event).toMatchObject({ summary: "notes.txt", options: [{ id: "allow" }, { id: "deny" }] });
+  });
+  it("summarizes a command request by its CommandLine", () => {
+    expect(acpPermission(request({ toolCallId: "c", kind: "execute", title: "Run the guide", rawInput: { CommandLine: "doan skill", WaitMsBeforeAsync: 5000 } }), "req", "/repo")?.event.summary).toBe("doan skill");
+  });
 });
 
 // A trail line is "activity <kind> <callId|-> <path|->" or "result <callId> <path|-> +<added> -<removed>".

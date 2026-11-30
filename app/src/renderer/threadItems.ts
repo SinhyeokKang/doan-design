@@ -29,7 +29,8 @@ export type ThreadItem =
   | { kind: "activity"; key: string; running: boolean; head: string; total?: EditLines; steps: ActivityStep[] }
   | { kind: "permission"; key: string; seq: number; requestId: string; summary: string; reason?: string; options: PermissionOption[]; status: "pending" | "answered" | "expired"; answer: PermissionOption | null }
   // answers: what main kept of an answered one, by question id.
-  | { kind: "question"; key: string; seq: number; requestId: string; questions: Question[]; status: "pending" | QuestionOutcome; answers: Record<string, StoredAnswer> | null }
+  // reply: answered by the next message, so it waits past its turn's end (QuestionRequest.reply).
+  | { kind: "question"; key: string; seq: number; requestId: string; questions: Question[]; status: "pending" | QuestionOutcome; answers: Record<string, StoredAnswer> | null; reply?: true }
   // seq is null for the end a crash-folded turn never wrote; its key is the turn's, so it stays when later turns arrive.
   // report: the turn the provider opened itself (a report turn), which no message of the person's began.
   | { kind: "end"; key: string; seq: number | null; end: TurnEnd; report?: true }
@@ -215,7 +216,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
   const endTurn = (turnId: string) => {
     ended.add(turnId);
     for (const [key, message] of agents) if (message.streaming && turnOf.get(key) === turnId) message.streaming = false;
-    for (const ask of [...permissions.values(), ...questions.values()]) if (ask.status === "pending" && askTurn.get(ask.key) === turnId) ask.status = "expired";
+    for (const ask of [...permissions.values(), ...questions.values()]) if (ask.status === "pending" && askTurn.get(ask.key) === turnId && !(ask.kind === "question" && ask.reply)) ask.status = "expired";
   };
   const push = (item: ThreadItem, turnId?: string) => {
     group = null; items.push(item);
@@ -252,6 +253,8 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         // A new turn without an end before it: the previous one was folded by a quit or crash.
         if (turn !== null && !ended.has(turn)) foldCrashed(turn);
         turn = event.turnId;
+        // Any next turn ends a question that waited for the next message.
+        for (const ask of questions.values()) if (ask.status === "pending" && ask.reply) ask.status = "expired";
         if (event.report) reports.add(event.turnId);
         for (const taskId of event.report?.taskIds ?? []) {
           const record = records.get(taskId);
@@ -286,6 +289,12 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
       case "canvas.drawn":
         card(event.turnId, event.canvas).drawn = true;
         continue;
+    }
+    // A question left for the next message is settled after its turn's end, as in main's fold.
+    if (event.type === "question.resolved" && ended.has(event.turnId)) {
+      const ask = questions.get(event.requestId);
+      if (ask?.status === "pending" && ask.reply) { ask.status = event.outcome; ask.answers = event.answers ?? null; }
+      continue;
     }
     // Nothing after a turn's end counts, as in main's fold.
     if (event.turnId !== turn || ended.has(event.turnId)) continue;
@@ -347,7 +356,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         break;
       }
       case "question.request": {
-        const item = { kind: "question" as const, key: `Q${event.requestId}`, seq: event.seq, requestId: event.requestId, questions: event.questions, status: "pending" as Extract<ThreadItem, { kind: "question" }>["status"], answers: null as Record<string, StoredAnswer> | null };
+        const item = { kind: "question" as const, key: `Q${event.requestId}`, seq: event.seq, requestId: event.requestId, questions: event.questions, status: "pending" as Extract<ThreadItem, { kind: "question" }>["status"], answers: null as Record<string, StoredAnswer> | null, ...(event.reply ? { reply: true as const } : {}) };
         questions.set(event.requestId, item); askTurn.set(item.key, event.turnId);
         push(item, event.turnId);
         break;

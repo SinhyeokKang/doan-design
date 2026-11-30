@@ -1,6 +1,6 @@
 // Replays a recorded ACP turn (acp-<provider>.json) the way the real server sent it: updates in order, each permission
 // request held until the client answers, a rejected tool call reported as failed, and session/cancel ending the turn.
-// Test-only knobs come from FAKE_ACP: "auth-link" asks for a browser sign-in at session/new, "hang" never answers a prompt,
+// Test-only knobs come from FAKE_ACP: "hang" never answers a prompt,
 // "stop:<reason>" answers a prompt at once with that stopReason ("stop:" with none), "protocol:<n>" answers initialize
 // with that protocol version, "no-session" answers session/new without a session ID, "exit-init" exits at initialize, after writing FAKE_ACP_STDERR
 // (if set) to stderr.
@@ -13,8 +13,11 @@
 // session/load answer; FAKE_ACP_COMMANDS_OTHER adds a first push for another session id; FAKE_ACP_COMMANDS_EARLY=<n>
 // pushes n lists (the last one named "last") before the session/new answer instead of one. FAKE_ACP_TOOL_PID names a
 // file: at session/prompt the server starts `sleep 120` in a process group of its own, as Antigravity runs a tool
-// command, writes its pid there and leaves the prompt unanswered until session/cancel.
+// command, writes its pid there and leaves the prompt unanswered until session/cancel. FAKE_ACP_ARGV names a file that
+// receives the server's arguments after the fixture path, as JSON. FAKE_ACP=hang-auth never answers authenticate, as agy
+// does when it opens a browser sign-in instead.
 const readline = require("node:readline");
+if (process.env.FAKE_ACP_ARGV) require("node:fs").writeFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(3)));
 const fixture = require(process.argv[2]);
 const mode = process.env.FAKE_ACP ?? "";
 const models = { ...(process.env.FAKE_ACP_MODELS ? { models: JSON.parse(process.env.FAKE_ACP_MODELS) } : {}), ...(process.env.FAKE_ACP_SESSION ? JSON.parse(process.env.FAKE_ACP_SESSION) : {}) };
@@ -55,9 +58,8 @@ readline.createInterface({ input: process.stdin }).on("line", line => {
       // "hang-init" never answers initialize, a server still starting.
       if (mode === "hang-init") break;
       send({ jsonrpc: "2.0", id: request.id, result: mode.startsWith("protocol:") ? { ...fixture.initialize, protocolVersion: Number(mode.slice(9)) } : process.env.FAKE_ACP_NO_IMAGE ? { ...fixture.initialize, agentCapabilities: { ...fixture.initialize.agentCapabilities, promptCapabilities: { image: false } } } : fixture.initialize }); break;
-    case "authenticate": send({ jsonrpc: "2.0", id: request.id, result: {} }); break;
+    case "authenticate": if (mode !== "hang-auth") send({ jsonrpc: "2.0", id: request.id, result: {} }); break;
     case "session/new":
-      if (mode === "auth-link") { process.stderr.write("__DOAN_AUTH_URL__https://accounts.google.com/o/oauth2/v2/auth?response_type=code&state=s1&redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2F\n"); break; }
       if (process.env.FAKE_ACP_COMMANDS_OTHER) pushCommands("other-session", [{ name: "other", description: "" }]);
       for (let i = 1; i < Number(process.env.FAKE_ACP_COMMANDS_EARLY ?? 1); i++) pushCommands(sessionId, [{ name: `early-${i}`, description: "" }]);
       pushCommands(sessionId, Number(process.env.FAKE_ACP_COMMANDS_EARLY ?? 1) > 1 ? [{ name: "last", description: "" }] : commands);

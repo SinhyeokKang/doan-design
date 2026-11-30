@@ -38,12 +38,15 @@ export function foldConversation(input: readonly ConversationEvent[], conversati
   const state: FoldedConversation = { turn: "idle", turnId: null, lastSeq: 0, interruption: null, permissions: {}, questions: {}, messages: [], handoffs: {} };
   // Keyed by kind and id: a resolution settles only a request of its own kind, so a permission.resolved never answers a
   // question that shares its id.
-  const pending = new Map<string, { kind: "permission" | "question"; id: string }>();
+  // reply: a question answered by the next message, which a turn's end leaves waiting (QuestionRequest).
+  const pending = new Map<string, { kind: "permission" | "question"; id: string; reply?: true }>();
   const key = (kind: "permission" | "question", id: string) => `${kind}:${id}`;
   let terminal = false;
-  const expire = () => {
-    for (const { kind, id } of pending.values()) (kind === "permission" ? state.permissions : state.questions)[id] = "expired";
-    pending.clear();
+  const expire = (keepReplies = false) => {
+    for (const [k, { kind, id, reply }] of pending) {
+      if (keepReplies && reply) continue;
+      (kind === "permission" ? state.permissions : state.questions)[id] = "expired"; pending.delete(k);
+    }
   };
   for (const event of mergeEvents(input, [], conversationId)) {
     state.lastSeq = event.seq;
@@ -62,6 +65,12 @@ export function foldConversation(input: readonly ConversationEvent[], conversati
     // events fold as any others.
     if (event.type === "conversation.archived") { expire(); continue; }
     if (event.type === "conversation.restored" || event.type === "conversation.bound") continue;
+    // Settled after its turn's end: nothing else of that turn folds any more.
+    if (event.type === "question.resolved" && terminal && event.turnId === state.turnId && pending.get(key("question", event.requestId))?.reply) {
+      pending.delete(key("question", event.requestId)); state.questions[event.requestId] = event.outcome;
+      if (!pending.size) state.turn = "idle";
+      continue;
+    }
     if (event.type === "turn.started") {
       expire(); state.turnId = event.turnId; state.turn = "starting"; state.interruption = null; terminal = false;
       continue;
@@ -81,7 +90,7 @@ export function foldConversation(input: readonly ConversationEvent[], conversati
         pending.set(key("permission", event.requestId), { kind: "permission", id: event.requestId }); state.permissions[event.requestId] = "pending"; state.turn = "waitingPermission";
         break;
       case "question.request":
-        pending.set(key("question", event.requestId), { kind: "question", id: event.requestId }); state.questions[event.requestId] = "pending"; state.turn = "waitingPermission";
+        pending.set(key("question", event.requestId), { kind: "question", id: event.requestId, ...(event.reply ? { reply: true as const } : {}) }); state.questions[event.requestId] = "pending"; state.turn = "waitingPermission";
         break;
       case "permission.resolved":
         if (pending.delete(key("permission", event.requestId))) state.permissions[event.requestId] = event.optionId;
@@ -91,16 +100,17 @@ export function foldConversation(input: readonly ConversationEvent[], conversati
         if (pending.delete(key("question", event.requestId))) state.questions[event.requestId] = event.outcome;
         if (!pending.size) state.turn = turnState(state.turn, "resolved").state;
         break;
-      case "turn.done": state.turn = "idle"; terminal = true; expire(); break;
+      case "turn.done": terminal = true; expire(true); state.turn = pending.size ? "waitingPermission" : "idle"; break;
       case "turn.failed": state.turn = "failed"; terminal = true; expire(); break;
       case "interrupted": state.turn = "interrupted"; state.interruption = event.reason; terminal = true; expire(); break;
     }
   }
   if (restarting) {
-    expire();
+    // A question left for the next message needs no running process.
+    expire(terminal);
     // Nothing judges a handoff an earlier run left unresolved.
     for (const handoff of Object.values(state.handoffs).flat()) if (handoff.outcome === "pending") handoff.outcome = "cancelled";
-    if (state.turn === "starting" || state.turn === "streaming" || state.turn === "waitingPermission") {
+    if (!terminal && (state.turn === "starting" || state.turn === "streaming" || state.turn === "waitingPermission")) {
       state.turn = "interrupted"; state.interruption = "crashed";
     }
   }

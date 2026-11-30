@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acpInitialize, acpSessionNew, codexInitialize, codexThreadStart, type HandshakeReply } from "./handshake";
 import type { Provider } from "../agentAuth/types";
+import antigravity from "./fixtures/acp-antigravity.json";
 
 const rpc: HandshakeReply = { failed: "rpc" }, lost: HandshakeReply = { failed: "lost" };
 const init = (extra: Record<string, unknown> = {}): HandshakeReply => ({ result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, authMethods: [{ id: "cursor_login" }], ...extra } });
@@ -31,7 +32,13 @@ describe("Codex handshake", () => {
 });
 
 describe("ACP handshake", () => {
-  it.each(["cursor", "copilot"] as const)("records %s initialize results doan cannot read as incompatible", provider => {
+  // agy acp 1.5.20's own answers read as compatible.
+  it("reads the recorded agy acp initialize and session/new answers", () => {
+    expect(acpInitialize("antigravity", { result: antigravity.initialize }, "oauth-personal", false)).toBeNull();
+    expect(acpInitialize("antigravity", { result: antigravity.initialize }, "oauth-personal", true)).toBe("compatible");
+    expect(acpSessionNew("antigravity", { result: { sessionId: "session-1", ...antigravity.session } })).toBe("compatible");
+  });
+  it.each(["cursor", "copilot", "antigravity"] as const)("records %s initialize results doan cannot read as incompatible", provider => {
     for (const result of [null, "ok", [], {}, { protocolVersion: 2 }, { protocolVersion: "1" }]) expect(acpInitialize(provider, { result }, undefined, false)).toBe("incompatible");
     expect(acpInitialize(provider, init(), undefined, false)).toBeNull();
   });
@@ -40,7 +47,7 @@ describe("ACP handshake", () => {
     expect(acpInitialize("cursor", init({ authMethods: [{ id: "other" }] }), "cursor_login", false)).toBe("incompatible");
     expect(acpInitialize("cursor", init({ authMethods: undefined }), "cursor_login", false)).toBe("incompatible");
   });
-  it.each(["cursor", "copilot"] as const)("records a %s session/new result without a usable session ID as incompatible", provider => {
+  it.each(["cursor", "copilot", "antigravity"] as const)("records a %s session/new result without a usable session ID as incompatible", provider => {
     for (const result of [null, {}, { sessionId: "" }, { sessionId: 3 }, { sessionId: "x".repeat(513) }]) expect(acpSessionNew(provider, { result })).toBe("incompatible");
     expect(acpSessionNew(provider, { result: { sessionId: "s-1" } })).toBe("compatible");
   });
@@ -56,7 +63,7 @@ describe("ACP handshake", () => {
     expect(acpInitialize("cursor", init({ authMethods: [] }), "cursor_login", true)).toBeNull();
     expect(acpInitialize("cursor", init(), "cursor_login", true)).toBe("compatible");
   });
-  it.each(["antigravity", "claude", "codex"] as Provider[])("records nothing for %s, whose ACP or SDK handshake doan does not judge", provider => {
+  it.each(["claude", "codex"] as Provider[])("records nothing for %s, whose ACP or SDK handshake doan does not judge", provider => {
     expect(acpInitialize(provider, { result: null }, undefined, false)).toBeNull();
     expect(acpInitialize(provider, init(), undefined, true)).toBeNull();
     expect(acpSessionNew(provider, { result: {} })).toBeNull();

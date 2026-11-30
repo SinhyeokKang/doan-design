@@ -1,14 +1,14 @@
 import { posix } from "node:path";
 import { canvasDir } from "../../formats/canvasPath";
 import { object } from "./sessions";
-import { QUESTION_LIMITS } from "./question";
+import { QUESTION_LIMITS, type Question } from "./question";
 import { countTextChange } from "./editLines";
 import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL_STAGE, GENERIC_SUMMARY, PERMISSION_SUMMARY_MAX, permissionReason, storableText, transportError } from "./transport";
 import { clip, quoted } from "./cardText";
 import type { EventPayload, FailureCode, PermissionOption, TransportResult, TransportState, TurnStage } from "./types";
 
 // Agent Client Protocol (https://agentclientprotocol.com) over newline-delimited JSON-RPC 2.0 on stdio, as Cursor
-// (`agent acp`), Copilot (`copilot --acp --stdio`) and Antigravity (agy_acp_server) speak it.
+// (`agent acp`), Copilot (`copilot --acp --stdio`) and Antigravity (`agy acp`) speak it.
 export const ACP_PROTOCOL_VERSION = 1;
 export const ACP_LINE_LIMIT = 4 * 1024 * 1024;
 type Handler = (params: Record<string, unknown>, id: string | number) => void;
@@ -112,41 +112,44 @@ export function acpPermission(params: Record<string, unknown>, requestId: string
 function acpOperation(tool: Record<string, unknown>, root: string): string {
   const input = object(tool.rawInput) ? tool.rawInput : {};
   const commands = Array.isArray(input.commands) ? input.commands.filter(c => typeof c === "string" && c) : [];
-  const command = str(input.command) || commands.join("\n");
+  // agy names its command only in rawInput.CommandLine.
+  const command = str(input.command) || str(input.CommandLine) || commands.join("\n");
   if (command) return command;
   const located = Array.isArray(tool.locations) ? tool.locations.filter(object).map(l => str(l.path)) : [];
   const paths = [...new Set([...located, str(input.fileName) || str(input.path) || str(input.file_path)].filter(Boolean))];
   return paths.map(path => displayPath(path, root)).join(", ");
 }
 
-// Antigravity asks through a permission request whose options are the answers (two or more, all allow_once, no reject).
-// Anything else, or past the limits, stays a permission request: a cut question or a merged answer could not be answered.
-export function acpQuestion(params: Record<string, unknown>, requestId: string): { event: Extract<EventPayload, { type: "question.request" }>; optionIds: string[] } | null {
-  const L = QUESTION_LIMITS;
-  const tool = object(params.toolCall) ? params.toolCall : {};
-  const question = tool.title;
-  // U+0000 is refused like a length, as Claude's questions are; the permission request escapes it (storableText).
-  if (typeof question !== "string" || !question || question.length > L.text || question.includes("\0")) return null;
-  if (!Array.isArray(params.options) || params.options.length < 2 || params.options.length > L.options) return null;
-  const options = params.options.filter(object);
-  if (options.length !== params.options.length) return null;
-  if (!options.every(o => o.kind === "allow_once" && typeof o.optionId === "string" && o.optionId.length <= 512 && typeof o.name === "string" && o.name && o.name.length <= L.label && !o.name.includes("\0"))) return null;
-  const labels = options.map(o => o.name as string);
-  if (new Set(labels).size !== labels.length) return null;
-  return {
-    event: { type: "question.request", requestId, questions: [{ id: "0", header: "", question, options: labels.map(label => ({ label })), multiSelect: false, other: false }] },
-    optionIds: options.map(o => o.optionId as string),
-  };
-}
-
 // thinking: thought chunks came and nothing ended thinking since. running holds the pending or in-progress tool calls.
 // countsEdits: only Copilot's completed diff is the applied change (ARCHITECTURE §7 'Edit line counts').
-export interface AcpTransport extends TransportState { turn: string; segment: number; text: string; tools: Record<string, AcpTool>; thinking?: true; countsEdits?: true }
+// asks: agy's ask_question calls still open, by call id, with their latest questions; absent where the runner takes none.
+export interface AcpTransport extends TransportState { turn: string; segment: number; text: string; tools: Record<string, AcpTool>; thinking?: true; countsEdits?: true; asks?: Record<string, unknown> }
 // diffs: the last diff content of a running call; it may come before a completion that carries none.
 interface AcpTool { kind: string; path: string; title: string; diffs?: AcpDiff[] }
 interface AcpDiff { path: string; oldText: string; newText: string }
-export function initialAcp(turn: string, countsEdits = false): AcpTransport {
-  return { terminal: false, stop: null, messageId: `${turn}:0`, textBlock: null, completedMessages: [], activities: [], fileSummaries: {}, turn, segment: 0, text: "", tools: {}, ...(countsEdits ? { countsEdits: true } : {}) };
+export function initialAcp(turn: string, countsEdits = false, asks = false): AcpTransport {
+  return { terminal: false, stop: null, messageId: `${turn}:0`, textBlock: null, completedMessages: [], activities: [], fileSummaries: {}, turn, segment: 0, text: "", tools: {}, ...(countsEdits ? { countsEdits: true } : {}), ...(asks ? { asks: {} } : {}) };
+}
+// agy's question tool: it stays pending, the agent writes the question as text too, and the turn ends; the next prompt
+// answers it and completes the call.
+const ASK_TOOL = "ask_question";
+// rawInput.questions [{question, options: string[], is_multi_select}] as Doan's questions, ids by order; null past a
+// limit or in a shape it cannot read: refused, never cut, and the agent's own text still asks it. Other is offered, as
+// the answer goes as a message anyway.
+export function acpAskQuestions(input: unknown): Question[] | null {
+  const L = QUESTION_LIMITS;
+  const list = object(input) && Array.isArray(input.questions) ? input.questions : null;
+  if (!list?.length || list.length > L.questions) return null;
+  const questions: Question[] = [];
+  for (const [index, raw] of list.entries()) {
+    if (!object(raw) || typeof raw.question !== "string" || !raw.question || raw.question.length > L.text || raw.question.includes("\0")) return null;
+    if (raw.is_multi_select !== undefined && typeof raw.is_multi_select !== "boolean") return null;
+    const options: unknown[] = Array.isArray(raw.options) ? raw.options : [];
+    if (!options.length || options.length > L.options || new Set(options).size !== options.length) return null;
+    if (!options.every(o => typeof o === "string" && o && o.length <= L.label && !o.includes("\0"))) return null;
+    questions.push({ id: String(index), header: "", question: raw.question, options: (options as string[]).map(label => ({ label })), multiSelect: raw.is_multi_select === true, other: true });
+  }
+  return questions;
 }
 // undefined when the content holds no diff, so the last diff received stays.
 function acpDiffs(content: unknown): AcpDiff[] | undefined {
@@ -215,15 +218,15 @@ export function normalizeAcp(state: AcpTransport, update: Record<string, unknown
   const woke = status ? awake(state) : { state };
   const id = str(update.toolCallId);
   if (!id) return { state: woke.state, events: [], ...(woke.stage ? { stage: woke.stage } : {}) };
-  // A call already in activities gets no second activity, but whether it runs is kept apart from that: the runner puts
-  // an Antigravity question's call there while it still runs, and its completion must end it all the same.
-  if (woke.state.activities.includes(id)) {
-    const before = woke.state.running ?? [];
-    if (!status || status === "pending" || status === "in_progress" || !before.includes(id)) return { state: woke.state, events: [], ...(woke.stage ? { stage: woke.stage } : {}) };
-    const running = before.filter(other => other !== id);
-    const { running: _, ...rest } = woke.state;
-    return { state: { ...rest, ...(running.length ? { running } : {}) }, events: [], stage: endedStage(running, woke.state.tools, root) };
+  // A question call is never a stage or a step, here or in the next turn that completes it.
+  if (woke.state.asks && update.name === ASK_TOOL) {
+    const { [id]: _, ...rest } = woke.state.asks;
+    const open = !status || status === "pending" || status === "in_progress";
+    const asks = open ? { ...rest, [id]: object(update.rawInput) ? update.rawInput : woke.state.asks[id] } : rest;
+    return { state: { ...woke.state, asks }, events: [], ...(woke.stage ? { stage: woke.stage } : {}) };
   }
+  // A completed call gets no second activity.
+  if (woke.state.activities.includes(id)) return { state: woke.state, events: [], ...(woke.stage ? { stage: woke.stage } : {}) };
   const known = woke.state.tools[id] ?? { kind: "", path: "", title: "" };
   const runs = status === "pending" || status === "in_progress";
   const diffs = woke.state.countsEdits ? acpDiffs(update.content) ?? known.diffs : undefined;
@@ -264,7 +267,13 @@ export function acpPromptDone(state: AcpTransport, result: unknown): TransportRe
   const reason = object(result) ? result.stopReason : undefined;
   if (reason === "cancelled") return finishAcp({ ...state, stop: state.stop ?? "user" }, { type: "interrupted", reason: "user" });
   if (typeof reason !== "string") return finishAcp(state, { type: "turn.failed", code: "unknown", detail: "ACP prompt returned no stopReason" });
-  return finishAcp(state, { type: "turn.done" });
+  const ended = finishAcp(state, { type: "turn.done" });
+  // A question still open when the turn ran to its end waits past it, before the end so it belongs to this turn.
+  const asks = state.stop || state.terminal ? [] : Object.entries(state.asks ?? {}).flatMap(([id, input]): EventPayload[] => {
+    const questions = acpAskQuestions(input);
+    return questions ? [{ type: "question.request", requestId: `${state.turn}:${id}`, questions, reply: true }] : [];
+  });
+  return asks.length ? { ...ended, events: [...ended.events.slice(0, -1), ...asks, ...ended.events.slice(-1)] } : ended;
 }
 // One reading of a failure's text whether the session was opening or a prompt ran, for the words a recorded provider
 // message or Doan itself backs. The rest of transportError's patterns have no recorded ACP answer, so opening keeps

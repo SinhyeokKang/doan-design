@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { ConversationStore, refusesForGood, type ConversationMetadata, type JournalWrite } from "./store";
 import { foldConversation } from "./state";
 import { promoteReservation, rekeyReservation, releaseReservation, reserveSession } from "./ownership";
-import { storableText, transportError, type ClaudeModeReport } from "./transport";
+import { storableText, storedAnswers, transportError, type ClaudeModeReport } from "./transport";
 import { runModeAfterInit, runModeAfterStatus } from "./claudeRunMode";
 import { handoffPrompt, turnPrompt } from "./prompt";
 import { drawnCanvases } from "./drawn";
@@ -20,7 +20,8 @@ import type { ConversationOwner, Provider } from "../agentAuth/types";
 import { codexRestart, type FenceEntry, type FenceMechanism, type FencePaths } from "../agentAuth/fence";
 import type { ModelList } from "./models";
 import type { PermissionModeId } from "./permissionMode";
-import type { QuestionAnswerInput } from "./question";
+import type { Question, QuestionAnswer, QuestionAnswerInput } from "./question";
+import { questionAnswer } from "./questionAnswer";
 import type { Anchor, AttachmentRecord, BoundarySignal, Canvas, ConversationEvent, EventPayload, HandoffOrigin, HandoffResolution, HandoffVia, LiveTask, Reservation, SkillSummary, StageSignal, TasksSignal, TurnStage } from "./types";
 import type { TaskEnded } from "./tasks";
 import type { LiveTurn } from "../conversationWork";
@@ -912,10 +913,24 @@ export class ConversationService {
     const m = this.metadata(id); return { root: m.root, provider: m.session.runtime, owner: m.owner.kind, ...choice(m), ...fastOf(m) };
   }
   answer(id: string, requestId: string, option: string): void { this.metadata(id); if (!this.live.get(id)?.runner?.answer(requestId, option)) throw new Error("stale"); }
-  // The runner holding the question checks the answer against it; a runner without questions holds none.
-  answerQuestion(id: string, requestId: string, answer: QuestionAnswerInput): void {
+  // The runner holding the question checks the answer against it; a runner without questions holds none. A question
+  // answered by the next message (QuestionRequest.reply) outlives its turn: it is settled here, then its answer is sent.
+  answerQuestion(id: string, requestId: string, answer: QuestionAnswerInput): Promise<void> | undefined {
     this.metadata(id); const result = this.live.get(id)?.runner?.answerQuestion?.(requestId, answer) ?? "stale";
-    if (result !== "ok") throw new Error(result);
+    if (result === "ok") return undefined;
+    const asked = result === "stale" ? this.replyQuestion(id, requestId) : undefined;
+    if (!asked) throw new Error(result);
+    const checked = questionAnswer(asked.questions, answer); if (!checked) throw new Error("bad_request");
+    if (this.live.get(id)?.busy) throw new Error("busy");
+    // Settled before the send: the next turn's start ends any question still waiting.
+    this.append(id, asked.turnId, { type: "question.resolved", requestId, outcome: checked.outcome, ...(checked.outcome === "answered" ? { answers: storedAnswers(asked.questions, checked) } : {}) });
+    return checked.outcome === "answered" ? this.send(id, replyText(asked.questions, checked), []) : undefined;
+  }
+  private replyQuestion(id: string, requestId: string): { turnId: string; questions: Question[] } | undefined {
+    const events = this.store.read(id), state = foldConversation(events, id, false);
+    if (state.questions[requestId] !== "pending") return undefined;
+    const asked = [...events].reverse().find(e => e.type === "question.request" && e.requestId === requestId && e.turnId === state.turnId);
+    return asked?.type === "question.request" && asked.reply ? { turnId: asked.turnId, questions: asked.questions } : undefined;
   }
   // turnId: the turn a Stop was pressed for. A Stop of a done turn's background work (its line) ends that turn's group
   // and writes nothing; one that names a turn no longer current does nothing, so a late press never stops a newer send.
@@ -2408,4 +2423,13 @@ export function adoptListedId(canvas: Canvas, listed: readonly Canvas[]): Canvas
   const matches = listed.filter(row => row.path === canvas.path);
   const id = matches.length === 1 ? matches[0]!.id : undefined;
   return id !== undefined && canvasById(listed, id) !== "duplicate" ? { id, path: canvas.path } : canvas;
+}
+// The message that answers a question left for the next message: the chosen labels and typed text, under each question
+// when there are several.
+function replyText(questions: readonly Question[], answer: Extract<QuestionAnswer, { outcome: "answered" }>): string {
+  const one = (question: Question) => {
+    const given = answer.answers[question.id]!;
+    return [...given.selected.map(n => question.options[n]!.label), ...(given.other ? [given.other] : [])].join(", ");
+  };
+  return questions.length === 1 ? one(questions[0]!) : questions.map(question => `${question.question}\n${one(question)}`).join("\n\n");
 }

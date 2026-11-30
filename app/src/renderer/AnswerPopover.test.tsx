@@ -197,6 +197,13 @@ describe("a question", () => {
     expect(html({ item: asked([{ ...layout, secret: true }]), draft })).toContain('type="password" placeholder="Type your answer" aria-label="Other answer"');
   });
 
+  // Antigravity's question comes after its turn ended: nothing is left to stop.
+  test("a question answered by the next message offers Send and Skip without Stop", () => {
+    const elements = tree({ item: asked([bare], { reply: true }) });
+    expect(button(elements, "Stop")).toBeUndefined();
+    expect(button(elements, "Skip")).toBeDefined();
+  });
+
   test("Send off says why in its tooltip; Send, Skip and Stop act only as they may", () => {
     const onSend = vi.fn(), onSkip = vi.fn(), onStop = vi.fn();
     const off = tree({ onSend, onSkip, onStop });

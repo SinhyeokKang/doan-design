@@ -4,18 +4,15 @@ import { join } from "node:path";
 import { open, realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
-import { signInLink } from "../agentAuth/antigravity";
-import { ACP_PROTOCOL_VERSION, AcpConnection, acpEnded, acpFailureCode, acpPermission, acpPromptDone, acpQuestion, acpPromptFailed, initialAcp, normalizeAcp, type AcpChoice, type AcpTransport } from "./acp";
+import { ACP_PROTOCOL_VERSION, AcpConnection, acpEnded, acpFailureCode, acpPermission, acpPromptDone, acpPromptFailed, initialAcp, normalizeAcp, type AcpChoice, type AcpTransport } from "./acp";
 import { acpInitialize, acpSessionNew, type HandshakeVerdict } from "./handshake";
 import { listProcesses, ownProtocolProcess } from "./process";
 import { object } from "./sessions";
 import { acpOption, parseAcpModels, parseAcpModes, type ModelOption } from "./models";
-import { acpModeFor, type AcpModes } from "./permissionMode";
+import { acpLaunchArgs, acpModeFor, type AcpModes } from "./permissionMode";
 import { imageType, MAX_IMAGE_BYTES, pastedTextAttachments } from "../attachments";
 import { fenceArgs, fencedCommand } from "../agentAuth/fence";
 import type { Prepared, Runner } from "./service";
-import { questionAnswer } from "./questionAnswer";
-import type { Question } from "./question";
 import type { AttachmentRecord, EventPayload, TurnStage } from "./types";
 const OPEN_TIMEOUT_MS = 60_000;
 // ACP stop reasons that mean the agent ran the prompt (protocol schema StopReason, minus "cancelled").
@@ -28,13 +25,11 @@ const EARLY_SESSIONS = 4;
 export async function openAcp(input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void): Promise<Runner> {
   if (input.runtime === "cursor" && input.env.HOME) chooseCursorModel(input.env.HOME, input.model);
   // Every mode of a Doan-connection run is fenced: no ACP server sandboxes its own commands.
-  const launch = fencedCommand(input.command, input.args ?? [], input.fence ? fenceArgs(input.runtime, input.fence.paths) : undefined, input.fence?.exec);
+  const launch = fencedCommand(input.command, [...input.args ?? [], ...acpLaunchArgs(input.runtime, input.permissionMode)], input.fence ? fenceArgs(input.runtime, input.fence.paths) : undefined, input.fence?.exec);
   const child = spawn(launch.command, launch.args, { cwd: input.cwd, env: input.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
   let dead = false, failure = "", prompting = false, finished = false, loadRefused = false;
   let state: AcpTransport = initialAcp(randomUUID());
-  // One table for both kinds, so expiry answers every pending request once; each answer path takes only its own kind.
-  type Pending = { rpc: string | number; kind: "permission"; choices: AcpChoice[] } | { rpc: string | number; kind: "question"; question: Question; optionIds: string[] };
-  const permissions = new Map<string, Pending>();
+  const permissions = new Map<string, { rpc: string | number; choices: AcpChoice[] }>();
   let settle: (() => void) | undefined;
   const apply = (result: { state: AcpTransport; events: EventPayload[]; stage?: TurnStage }) => {
     state = result.state; for (const event of result.events) emit(event);
@@ -45,29 +40,19 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
     for (const [requestId, pending] of permissions) {
       permissions.delete(requestId);
       try { acp.respond(pending.rpc, { outcome: { outcome: "cancelled" } }); } catch { /* the server is gone */ }
-      emit(pending.kind === "question" ? { type: "question.resolved", requestId, outcome: "expired" } : { type: "permission.resolved", requestId, optionId: "expired" });
+      emit({ type: "permission.resolved", requestId, optionId: "expired" });
     }
   };
   const acp = new AcpConnection(line => write(line), (params, rpc) => {
     const requestId = randomUUID();
     const live = prompting && !state.terminal && params.sessionId === sessionId;
-    // Only Antigravity asks this way; for Cursor and Copilot the same shape stays a permission request.
-    const question = live && input.runtime === "antigravity" ? acpQuestion(params, requestId) : null;
-    const request = live && !question ? acpPermission(params, requestId, input.cwd) : null;
+    const request = live ? acpPermission(params, requestId, input.cwd) : null;
     // Outside a running turn, or with no option doan can offer, the request is answered as cancelled (ACP's reply for a
     // turn that is no longer running) rather than left blocking the agent.
-    if (question) {
-      if (object(params.toolCall)) apply(normalizeAcp(state, { ...params.toolCall, sessionUpdate: "tool_call_update", status: "pending" }, input.cwd));
-      // The question's own tool call is later reported completed ("Response received"); the answer line already shows
-      // it, so it is marked done here and never becomes an activity step.
-      const toolCallId = object(params.toolCall) && typeof params.toolCall.toolCallId === "string" ? params.toolCall.toolCallId : "";
-      if (toolCallId) state = { ...state, activities: [...state.activities, toolCallId] };
-      permissions.set(requestId, { rpc, kind: "question", question: question.event.questions[0]!, optionIds: question.optionIds }); emit(question.event); return;
-    }
     if (!request) { try { acp.respond(rpc, { outcome: { outcome: "cancelled" } }); } catch { /* gone */ } return; }
     // The request's toolCall can name what the updates do not (Copilot's apply_patch path is only in rawInput.fileName).
     if (object(params.toolCall)) apply(normalizeAcp(state, { ...params.toolCall, sessionUpdate: "tool_call_update", status: "pending" }, input.cwd));
-    permissions.set(requestId, { rpc, kind: "permission", choices: request.choices }); emit(request.event);
+    permissions.set(requestId, { rpc, choices: request.choices }); emit(request.event);
   }, (method, params) => {
     // A command list comes at the server's own times: Copilot pushes one before session/new answers (when the session id
     // is not known yet) and with every prompt, and every server during session/load.
@@ -85,19 +70,9 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   let sessionId = input.sessionId ?? "", models: ModelOption[] = [], modes: AcpModes | undefined, images = false;
   const decoder = new StringDecoder("utf8");
   child.stdout.on("data", (bytes: Buffer) => acp.receive(decoder.write(bytes)));
-  // Antigravity asks for a browser sign-in when its stored token no longer works; a run never signs in.
   // recent: the stream's last bytes, for the log line of a server that exits before it is ready.
-  const errors = new StringDecoder("utf8"); let stderr = "", recent = "";
-  child.stderr.on("data", (bytes: Buffer) => {
-    const text = errors.write(bytes);
-    recent = (recent + text).slice(-RECENT_STDERR);
-    stderr = (stderr + text).slice(-65536);
-    let end: number;
-    while ((end = stderr.indexOf("\n")) >= 0) {
-      const line = stderr.slice(0, end); stderr = stderr.slice(end + 1);
-      if (signInLink(line)) { failure = "Authentication required: the stored sign-in no longer works"; void group?.stop(); }
-    }
-  });
+  const errors = new StringDecoder("utf8"); let recent = "";
+  child.stderr.on("data", (bytes: Buffer) => { recent = (recent + errors.write(bytes)).slice(-RECENT_STDERR); });
   const transportDied = () => {
     if (dead) return; dead = true; acp.close();
     if (prompting) apply(failure ? acpPromptFailed(state, failure) : acpEnded(state));
@@ -148,8 +123,11 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   catch (error) {
     acp.close(); void group?.stop();
     const detail = failure || (error instanceof Error ? error.message : "");
+    // With no usable sign-in agy opens a browser sign-in itself (through `open`, writing nothing to stderr) and never
+    // answers authenticate; a run never signs in.
+    const signIn = input.runtime === "antigravity" && detail === "authenticate timed out";
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the exit and failure callbacks set these while the session opens
-    const code = (dead || detail === "process_exited") && !failure ? "process_exited" : ["runtime_unsupported", "session_unavailable"].includes(detail) ? detail : acpFailureCode(detail, "open");
+    const code = signIn ? "not_logged_in" : (dead || detail === "process_exited") && !failure ? "process_exited" : ["runtime_unsupported", "session_unavailable"].includes(detail) ? detail : acpFailureCode(detail, "open");
     // An exit the server chose (a stop closes the connection first, so dead is not yet set) leaves only process_exited;
     // its stderr names the cause, such as a store the fence keeps closed. dead is set once stderr has drained.
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the exit callback sets this while the session opens
@@ -176,7 +154,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
     models: async () => ({ models, ...(modes ? { modes } : {}) }),
     async send(prompt, turnId, attachments = []) {
       if (ending() || prompting || finished) throw new Error("process_exited");
-      state = initialAcp(turnId, input.runtime === "copilot"); prompting = true;
+      state = initialAcp(turnId, input.runtime === "copilot", input.runtime === "antigravity"); prompting = true;
       try {
         // Antigravity's view_file refuses paths outside the workspace, so it also gets saved text and images.
         const blocks = input.runtime === "antigravity" && images ? (await Promise.all(attachments.map(imageBlock))).flat() : [];
@@ -193,22 +171,10 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
       } finally { finished = true; expire(); void group?.stop(); }
     },
     answer(id, option) {
-      const pending = permissions.get(id); const choice = pending?.kind === "permission" ? pending.choices.find(c => c.option.id === option) : undefined;
+      const pending = permissions.get(id); const choice = pending?.choices.find(c => c.option.id === option);
       if (!pending || !choice || state.terminal || ending()) return false;
       try { acp.respond(pending.rpc, { outcome: { outcome: "selected", optionId: choice.optionId } }); } catch { return false; }
       permissions.delete(id); emit({ type: "permission.resolved", requestId: id, optionId: option }); return true;
-    },
-    // Antigravity's question is single choice with no Other: Send replies with the chosen option, Skip as cancelled.
-    answerQuestion(id, input) {
-      const pending = permissions.get(id);
-      if (!pending || pending.kind !== "question" || state.terminal || ending()) return "stale";
-      const answer = questionAnswer([pending.question], input);
-      if (!answer) return "bad_request";
-      const index = answer.outcome === "answered" ? answer.answers["0"]!.selected[0]! : -1;
-      try { acp.respond(pending.rpc, { outcome: index >= 0 ? { outcome: "selected", optionId: pending.optionIds[index] } : { outcome: "cancelled" } }); } catch { return "stale"; }
-      permissions.delete(id);
-      emit(index >= 0 ? { type: "question.resolved", requestId: id, outcome: "answered", answers: { "0": { selected: [pending.question.options[index]!.label] } } } : { type: "question.resolved", requestId: id, outcome: "skipped" });
-      return "ok";
     },
     stop: () => stopTurn("user"),
     close: () => stopTurn("appQuit"),

@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { PROVIDERS } from "../agentAuth/types";
 import { COMMAND_ALLOWLIST, UNSUPPORTED_COMMANDS, commandRequest } from "./providerCommands";
+import antigravity from "./fixtures/acp-antigravity.json";
+
+// agy acp 1.5.20's available_commands_update without /plan, which awaits an approval.
+const AGY_COMMANDS = ["goal", "compact", "schedule", "browser", "grill-me", "learn", "agy-customizations", "antigravity-guide", "doan", "run-workflow", "swarm"];
 
 describe("COMMAND_ALLOWLIST", () => {
+  it("takes Antigravity's commands from its recorded list, leaving the descriptions to the server", () => {
+    const reported = antigravity.commands.map(c => c.name);
+    expect(reported.filter(name => name !== "plan")).toEqual(AGY_COMMANDS);
+    for (const c of COMMAND_ALLOWLIST.antigravity.commands) expect(c.description).toBe("");
+  });
   it("holds the commands and versions the PoC confirmed per provider", () => {
     const names = Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].commands.map(c => c.name)]));
     expect(names).toEqual({
@@ -10,10 +19,10 @@ describe("COMMAND_ALLOWLIST", () => {
       codex: ["compact", "review"],
       cursor: ["copy-request-id"],
       copilot: ["compact", "context", "init", "rename", "review", "session", "usage"],
-      antigravity: [],
+      antigravity: AGY_COMMANDS,
     });
     expect(Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].version]))).toEqual({
-      claude: "2.1.326", codex: "0.167.1", cursor: "2026.10.22", copilot: "1.0.105", antigravity: "1.3.0",
+      claude: "2.1.326", codex: "0.167.1", cursor: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.20",
     });
   });
   it("gives Codex's commands Doan copy, since app-server reports none", () => {
@@ -34,7 +43,8 @@ describe("UNSUPPORTED_COMMANDS", () => {
   });
   it("names the PoC candidates that did not run where they are not allowed", () => {
     expect(UNSUPPORTED_COMMANDS.codex).toEqual(expect.arrayContaining(["clear", "init", "context", "cost"]));
-    for (const p of ["cursor", "antigravity"] as const) expect(UNSUPPORTED_COMMANDS[p], p).toEqual(expect.arrayContaining(["compact", "clear", "init", "review", "context", "cost"]));
+    expect(UNSUPPORTED_COMMANDS.cursor).toEqual(expect.arrayContaining(["compact", "clear", "init", "review", "context", "cost"]));
+    expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["clear", "init", "review", "context", "cost"]));
     expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["plan", "logout"]));
   });
   it("never names an allowed command", () => {

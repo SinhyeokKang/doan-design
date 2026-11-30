@@ -2272,6 +2272,52 @@ describe("agent questions", () => {
     expect(() => h.service.answerQuestion(id, "q1", { outcome: "skipped" })).toThrow("stale");
     expect(() => h.service.answerQuestion("00000000-0000-4000-8000-000000000000", "q1", { outcome: "skipped" })).toThrow();
   });
+  // Antigravity's question comes as its turn ends; the answer goes as the next message.
+  describe("a question answered by the next message", () => {
+    const reply = { ...question("q1"), reply: true as const, questions: [{ id: "0", header: "", question: "Which color?", options: [{ label: "Red" }, { label: "Blue" }], multiSelect: false, other: true }] };
+    async function ended(asked = reply) {
+      const h = asking(() => "stale"); const id = (await h.service.start(homeRequest)).conversationId;
+      h.service.receive(id, asked); h.service.receive(id, { type: "turn.done" }); h.open.mock.calls[0]![2]();
+      return { h, id };
+    }
+    it("keeps the conversation waiting on it after its turn ended", async () => {
+      const { h } = await ended();
+      expect(h.service.list("/repo")[0]).toMatchObject({ phase: "waiting", preview: "Needs your answer: Which color?" });
+    });
+    it("sends the chosen answer as the next message, after recording it", async () => {
+      const { h, id } = await ended();
+      await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [1] } } });
+      const events = h.store.read(id);
+      const at = events.findIndex(e => e.type === "question.resolved");
+      expect(events[at]).toMatchObject({ requestId: "q1", outcome: "answered", answers: { "0": { selected: ["Blue"] } } });
+      expect(events.slice(at + 1).map(e => e.type)).toEqual(expect.arrayContaining(["user.message", "turn.started"]));
+      expect(events.filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "Blue" });
+      expect(h.runners).toHaveLength(2);
+    });
+    it("sends typed text, and every question's answer under its question when there are several", async () => {
+      const typed = await ended();
+      await typed.h.service.answerQuestion(typed.id, "q1", { outcome: "answered", answers: { "0": { selected: [], other: "Green" } } });
+      expect(typed.h.store.read(typed.id).filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "Green" });
+      const sides = { id: "1", header: "", question: "Which sides?", options: [{ label: "Fries" }, { label: "Salad" }], multiSelect: true, other: true };
+      const { h, id } = await ended({ ...reply, questions: [...reply.questions, sides] });
+      await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [0] }, "1": { selected: [0, 1], other: "Soup" } } });
+      expect(h.store.read(id).filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "Which color?\nRed\n\nWhich sides?\nFries, Salad, Soup" });
+    });
+    it("sends nothing for Skip and refuses an answer that does not fit or comes again", async () => {
+      const { h, id } = await ended();
+      expect(() => h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [2] } } })).toThrow("bad_request");
+      await h.service.answerQuestion(id, "q1", { outcome: "skipped" });
+      expect(h.store.read(id).filter(e => e.type === "question.resolved")).toMatchObject([{ requestId: "q1", outcome: "skipped" }]);
+      expect(h.store.read(id).filter(e => e.type === "user.message")).toHaveLength(1);
+      expect(h.service.list("/repo")[0]!.phase).toBe("ended");
+      expect(() => h.service.answerQuestion(id, "q1", { outcome: "skipped" })).toThrow("stale");
+    });
+    it("refuses an answer once the person sent another message", async () => {
+      const { h, id } = await ended();
+      await h.service.send(id, "never mind", []);
+      expect(() => h.service.answerQuestion(id, "q1", { outcome: "skipped" })).toThrow("stale");
+    });
+  });
   // A permission resolution with the same id answers no question.
   it("keeps waiting while a question and a permission are open together, until both are answered", async () => {
     const h = asking(); const a = (await h.service.start(homeRequest)).conversationId;

@@ -397,6 +397,16 @@ describe("questions", () => {
     expect(threadItems(events, ROOT, true)[3]).toMatchObject({ key: "Qq3", status: "expired", answers: null });
   });
 
+  // Antigravity's question comes as its turn ends and is answered by the next message.
+  test("a question answered by the next message stays open past its turn's end, until it is settled or another turn starts", () => {
+    seq = 0;
+    const events = [...turn("t1"), ev("t1", { type: "question.request", requestId: "q1", questions: [bare], reply: true }), ev("t1", { type: "turn.done" })];
+    expect(threadItems(events, ROOT, false)[1]).toMatchObject({ kind: "question", status: "pending", reply: true });
+    expect(threadItems([...events, ev("t1", { type: "question.resolved", requestId: "q1", outcome: "answered", answers: { "0": { selected: ["Red"] } } })], ROOT, false)[1])
+      .toMatchObject({ status: "answered", answers: { "0": { selected: ["Red"] } } });
+    expect(threadItems([...events, ...turn("t2")], ROOT, true)[1]).toMatchObject({ status: "expired" });
+  });
+
   test("a reload while main holds the turn keeps the card; a crash-folded turn expires it", () => {
     seq = 0;
     const events = [...turn("t1"), ev("t1", { type: "question.request", requestId: "q1", questions: [layout] })];
