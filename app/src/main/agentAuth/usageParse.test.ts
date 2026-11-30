@@ -1,10 +1,44 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { claudeUsage, codexUsage, copilotUsage, cursorUsage, usageNotSupported } from "./usageParse";
+import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, cursorUsage, usageNotSupported } from "./usageParse";
 
 const fixture = (name: string): any => JSON.parse(readFileSync(new URL(`./fixtures/${name}-usage.json`, import.meta.url), "utf8"));
 const AT = Date.parse("2026-11-05T05:00:00Z");
 const failed = { status: "unavailable", reason: "read_failed", readAt: AT };
+
+describe("antigravityUsage", () => {
+  const bucket = (over: Record<string, unknown> = {}) => ({ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.86, reset_time: "2026-12-07T01:04:40Z", ...over });
+  const response = (buckets = [bucket()], name = "Gemini Models") => ({ status: "SUCCESS", command: { name: "usage", data: { groups: [{ name, buckets }] } } });
+  it("keeps the recorded groups and windows in order with their group headings", () => {
+    const result = antigravityUsage(fixture("antigravity"), AT);
+    expect(result).toMatchObject({ status: "ok", readAt: AT, windows: [
+      { id: "gemini-weekly", group: "Gemini", label: "Weekly", periodMins: 10080 },
+      { id: "3p-weekly", group: "Claude and GPT", label: "Weekly", periodMins: 10080, usedPercent: 0 },
+      { id: "3p-5h", group: "Claude and GPT", label: "5-hour", periodMins: 300, usedPercent: 0 },
+    ] });
+    if (result.status !== "ok") throw Error("expected windows");
+    expect(result.windows[0]!.usedPercent).toBeCloseTo((1 - fixture("antigravity").command.data.groups[0].buckets[0].remaining_fraction) * 100);
+    expect(result.windows.slice(1).every(w => w.resetsAt === undefined && w.limited === undefined)).toBe(true);
+  });
+  it("treats epoch resets as unstarted even with a nonzero used fraction", () => {
+    expect(antigravityUsage(response([bucket({ remaining_fraction: 0.2, reset_time: "1970-01-01T00:00:00Z" })]), AT)).toMatchObject({ windows: [{ usedPercent: 0 }] });
+  });
+  it("does not infer Limit reached at 100 percent", () => {
+    const result = antigravityUsage(response([bucket({ remaining_fraction: 0 })]), AT);
+    expect(result).toMatchObject({ windows: [{ usedPercent: 100 }] });
+    if (result.status !== "ok") throw Error("expected windows");
+    expect(result.windows[0]).not.toHaveProperty("limited");
+  });
+  it("skips unknown windows and reports no plan limits when none remain", () => {
+    expect(antigravityUsage(response([bucket({ window: "monthly" })]), AT)).toEqual({ status: "unavailable", reason: "no_plan_limits", readAt: AT });
+    expect(antigravityUsage(response([]), AT)).toEqual({ status: "unavailable", reason: "no_plan_limits", readAt: AT });
+  });
+  it.each([null, {}, { status: "ERROR" }, { status: "SUCCESS", command: { name: "other", data: { groups: [] } } },
+    response([bucket({ window: null })]), response([bucket({ remaining_fraction: "0.5" })]), response([bucket({ reset_time: "invalid" })]),
+    response([bucket({ id: "" })]), response([bucket()], ""), response([bucket()], "Models")])("refuses unreadable shapes: %j", value => {
+    expect(antigravityUsage(value, AT)).toEqual(failed);
+  });
+});
 
 describe("claudeUsage", () => {
   it("reads the PoC response's windows and ignores keys it does not know", () => {

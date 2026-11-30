@@ -7,7 +7,7 @@ const passed = (w: UsageWindow, now: number) => w.resetsAt !== undefined && w.re
 // One window class (PRODUCT §5 item 0 'Agent usage'): the overall weekly window, else the longest. Cursor and Copilot
 // give no period, so all of theirs tie.
 function ringWindows(windows: readonly UsageWindow[]): UsageWindow[] {
-  const weekly = windows.filter(w => w.label === "Weekly");
+  const weekly = windows.filter(w => w.label === "Weekly" && w.group === undefined);
   if (weekly.length > 0) return weekly;
   const longest = Math.max(...windows.map(w => w.periodMins ?? -1));
   return windows.filter(w => (w.periodMins ?? -1) === longest);
@@ -66,9 +66,9 @@ function state(entry: UsageEntry, now: number): string {
   return value !== null ? `${name} ${Math.round(value)}% used` : `${name} usage resetting`;
 }
 
-// The usage button's description; its name stays "Agent usage". Antigravity is never shown.
+// The usage button's description; its name stays "Agent usage".
 export function usageDescription(entries: readonly UsageEntry[], now: number): string {
-  return entries.filter(entry => entry.provider !== "antigravity")
+  return [...entries]
     .sort((a, b) => PROVIDERS.indexOf(a.provider) - PROVIDERS.indexOf(b.provider))
     .map(entry => `${state(entry, now)}.`).join(" ");
 }

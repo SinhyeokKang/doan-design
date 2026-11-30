@@ -6,11 +6,11 @@ import { readRegularFileNoFollowSync } from "../regularFile";
 import { profileFencedCommand } from "./fence";
 import type { AuthProcess, Lease, Spawn } from "./manager";
 import { PROVIDER_AUTH } from "./providers";
-import { claudeUsage, codexUsage, copilotUsage, cursorUsage, usageNotSupported } from "./usageParse";
+import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, cursorUsage, usageNotSupported } from "./usageParse";
 import type { UsageReading } from "./usageTypes";
 import type { Provider } from "./types";
 
-export type UsageProvider = Exclude<Provider, "antigravity">;
+export type UsageProvider = Provider;
 // A provider may take tens of seconds to answer initialize under heavy load (POSTMORTEM 2026-11-01), so the start has
 // its own bound and the read's limit starts at that answer.
 export const USAGE_OPEN_MS = 60_000;
@@ -26,7 +26,7 @@ const OUTPUT_LIMIT = 4 * 1024 * 1024;
 export interface UsageReadOptions {
   // A provider process in its own group; resolves gone once the group is gone (manager.ts spawnAuthProcess).
   spawn: Spawn;
-  // The outer fence for the Claude and Copilot reads (profileFencedCommand); without it they run unfenced, which only
+  // The outer fence for the Claude, Copilot and Antigravity reads; without it they run unfenced, which only
   // tests use.
   fence?: { userData: string; exec?: string };
   fetch?: typeof globalThis.fetch; now?: () => number; openMs?: number; readMs?: number;
@@ -37,7 +37,7 @@ class Stopped extends Error {}
 
 export function parseUsage(provider: UsageProvider, response: unknown, readAt: number): UsageReading {
   return provider === "claude" ? claudeUsage(response, readAt) : provider === "codex" ? codexUsage(response, readAt)
-    : provider === "copilot" ? copilotUsage(response, readAt) : cursorUsage(response, readAt);
+    : provider === "copilot" ? copilotUsage(response, readAt) : provider === "antigravity" ? antigravityUsage(response, readAt) : cursorUsage(response, readAt);
 }
 
 // One usage read in a process opened only for it (start, sign-in, popover, refresh). Never throws, and resolves only
@@ -59,13 +59,38 @@ export async function readUsage(provider: UsageProvider, lease: Pick<Lease, "com
         open: ["connect", { supportedTaskKinds: ["agent", "client", "shell"] }], initialized: false,
         read: ["account.getQuota", {}],
       })
-      : await cursorRead(lease, options, signal);
+      : provider === "antigravity" ? await antigravityRead(lease, options, signal) : await cursorRead(lease, options, signal);
     return parseUsage(provider, response, now());
   } catch (error) {
     if (provider !== "cursor" && !(error instanceof ReadFailure) && usageNotSupported(error)) return { status: "unavailable", reason: "not_supported", readAt: now() };
     if (!(error instanceof Stopped) && !signal?.aborted) console.error(`doan: ${provider} usage read failed: ${error instanceof ReadFailure ? error.message : "the read could not be completed"}`);
     return { status: "unavailable", reason: "read_failed", readAt: now() };
   }
+}
+
+async function antigravityRead(lease: Pick<Lease, "command" | "env" | "profileDir">, options: UsageReadOptions, signal: AbortSignal | undefined): Promise<unknown> {
+  const args = ["-p", "/usage", "--output-format", "json"];
+  const launch = options.fence ? profileFencedCommand("antigravity", options.fence, lease.profileDir, lease.command, args) : { command: lease.command, args };
+  if (!launch) throw new ReadFailure("the fence could not be built");
+  const child = options.spawn(launch.command, launch.args, { cwd: lease.profileDir, env: lease.env });
+  const stop = stopped(signal);
+  let stdout = "", bytes = 0;
+  let overflow!: () => void;
+  const oversized = new Promise<never>((_resolve, reject) => { overflow = () => reject(new ReadFailure("the process wrote too much output")); });
+  child.onOutput((text, stream) => {
+    if (stream === "stderr") return;
+    bytes += Buffer.byteLength(text);
+    if (bytes > OUTPUT_LIMIT) { overflow(); return; }
+    stdout += text;
+  });
+  try {
+    // gone includes the output pipes: an exit can precede its final stdout chunk.
+    const read = Promise.all([child.exit, child.gone]).then(([code]) => {
+      if (code !== 0) throw new ReadFailure("the process exited unsuccessfully");
+      try { return JSON.parse(stdout) as unknown; } catch { throw new ReadFailure("the answer was not JSON"); }
+    });
+    return await within(Promise.race([read, stop.promise, oversized]), options.readMs ?? USAGE_READ_MS, "the usage command");
+  } finally { stop.dispose(); child.stop(); await child.gone; }
 }
 
 // armed: the running deadline joins it, so a process exit can clear it.

@@ -41,8 +41,16 @@ export function UsageWindowLine({ window }: { window: Pick<WindowView, "label" |
 
 // A row's windows or its reason line, shared with the context ring's drawer, which lifts one row whole.
 export function UsageRowBody({ row }: { row: RowView }) {
+  const groups: { name: string | undefined; windows: WindowView[] }[] = [];
+  for (const window of row.windows) {
+    const last = groups.at(-1);
+    if (last && window.group !== undefined && last.name === window.group) last.windows.push(window);
+    else groups.push({ name: window.group, windows: [window] });
+  }
   return <>
-    {row.windows.map(window => <UsageWindowLine key={window.id} window={window} />)}
+    {groups.map(group => group.name === undefined ? <UsageWindowLine key={group.windows[0]!.id} window={group.windows[0]!} />
+      : <div className="usage-group" key={group.windows[0]!.id}><span className="usage-group-name">{group.name}</span>
+        {group.windows.map(window => <UsageWindowLine key={window.id} window={window} />)}</div>)}
     {row.note && <p className="usage-note" data-kind={row.note.kind}>{row.note.kind && <AlertIcon />}<span>{row.note.text}</span></p>}
   </>;
 }

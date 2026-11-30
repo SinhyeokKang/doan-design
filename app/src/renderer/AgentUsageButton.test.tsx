@@ -56,11 +56,11 @@ describe("UsageView button", () => {
     expect(markup).toMatch(/data-provider="cursor"><svg[^>]*><circle class="track"[^>]*><\/circle><\/svg><img/);
   });
 
-  it("draws a single provider's ring with its logo, Antigravity not counted", () => {
+  it("includes Antigravity's ring and logo", () => {
     const markup = html(<UsageView {...props([ok("claude", [win()]), { provider: "antigravity", inFlight: false }])} />);
-    expect(markup.match(/class="usage-ring"/g)).toHaveLength(1);
+    expect(markup.match(/class="usage-ring"/g)).toHaveLength(2);
     expect(markup).toContain('<img class="usage-logo" src="provider-logos/claude.png" alt=""/>');
-    expect(markup).not.toContain("antigravity");
+    expect(markup).toContain('<img class="usage-logo" src="provider-logos/antigravity.svg" alt=""/>');
   });
 
   it("folds to the highest ring and +n, keeping the name and description", () => {

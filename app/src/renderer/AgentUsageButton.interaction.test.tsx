@@ -93,7 +93,7 @@ test("subscribes to usage once, draws nothing without a provider with usage, and
   expect(render()).toBeNull();
   expect(doan.onAgentUsage).toHaveBeenCalledOnce();
   deliver([{ provider: "antigravity", inFlight: false }]);
-  expect(render()).toBeNull();
+  expect(render()!.rings.map(ring => ring.provider)).toEqual(["antigravity"]);
   deliver([ok("claude")]);
   expect(render()!.rings.map(ring => ring.provider)).toEqual(["claude"]);
   for (const effect of hooks.effects) effect?.cleanup?.();
@@ -249,7 +249,7 @@ test("a provider signing out loses its row and one signing in starts at Reading 
 test("when the last provider signs out the popover closes and focus goes to the current header tab", () => {
   render(); deliver([ok("claude")]);
   let view = render()!; const { tab } = mountButton(view); view.onOpenChange(true); view = render()!;
-  deliver([{ provider: "antigravity", inFlight: false }]);
+  deliver([]);
   expect(render()).toBeNull();
   expect(tab.focus).toHaveBeenCalledOnce();
   deliver([ok("codex")]);
@@ -265,7 +265,7 @@ test("when the last provider signs out with the window in the background, the cu
   const target = Object.assign(new EventTarget(), { doan });
   vi.stubGlobal("window", target);
   vi.stubGlobal("document", { hasFocus: () => false, querySelectorAll: () => [] });
-  deliver([{ provider: "antigravity", inFlight: false }]);
+  deliver([]);
   expect(render()).toBeNull();
   expect(tab.focus).toHaveBeenCalledOnce();
   target.dispatchEvent(new Event("focus"));
