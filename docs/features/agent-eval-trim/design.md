@@ -2,7 +2,7 @@
 
 ## 영향받는 부분
 
-- **CLI(Go) 테스트**: `cli/internal/cli/skill_test.go`(`skillOutputBudget`, `TestSkillGuideFitsToolOutputCap`), `cli/internal/cli/design_skill_test.go`(preset 출력 예산). 제품 코드인 `skill.go`와 `skill.md`는 새 예산을 넘을 때만 손댄다.
+- **CLI(Go) 테스트·가이드**: `cli/internal/cli/skill_test.go`(`skillOutputBudget`, `TestSkillGuideFitsToolOutputCap`), `cli/internal/cli/design_skill_test.go`(preset 출력 예산), `cli/internal/cli/skill.md`(`doan config` 설명에 `--source-folder`/`--source-remote`/`--clear-source` 추가). `skill.go`와 그 외 `skill.md` 문구는 새 예산을 넘을 때만 손댄다.
 - **eval runner**: `eval/run.ts`(lane 반복, `realRun`), `eval/lib/judge.ts`(`Result`, `finalResult`), `eval/lib/record.ts`(`RunRecord.judge`, `judgeCell`, 'Issue candidates' 필터), 새 `eval/lib/usage-limit.ts`, `eval/scenarios/`(은퇴), 공용 코드를 옮길 `eval/lib/`.
 - **runtime 지원**: `app/runtime/real-state.ts`(Keychain과 `AUTH_FILES` 비교).
 - **문서**: ARCHITECTURE §6 'Output budget', §14 'Agent evaluation', USABILITY-EVAL, rounds 파일, BACKLOG.
