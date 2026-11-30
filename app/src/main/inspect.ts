@@ -138,8 +138,13 @@ interface Declaration {
   unmapped?: boolean;
 }
 
+// Trims instead of matching `\s*!\s*important\s*$`: values come from untrusted canvas CSS, and that regex backtracks
+// quadratically on a long whitespace run.
 function clean(value: string): string {
-  return value.replace(/\s*!\s*important\s*$/i, "").trim();
+  const trimmed = value.trim();
+  if (!/^important$/i.test(trimmed.slice(-9))) return trimmed;
+  const rest = trimmed.slice(0, -9).trimEnd();
+  return rest.endsWith("!") ? rest.slice(0, -1).trimEnd() : trimmed;
 }
 
 // The winning declaration for `prop` in one style block. CDP lists the authored declarations (with `text`) and then
