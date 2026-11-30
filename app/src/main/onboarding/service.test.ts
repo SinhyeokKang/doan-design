@@ -110,6 +110,32 @@ function state(response: OnboardingResponse): OnboardingState {
 }
 
 describe("onboarding session", () => {
+  it("public reads omit separate plans while inspect replay and window reads retain them", async () => {
+    const t = setup({ auth: false }), sessionId = await session(t);
+    const path = "/work/source", doanFolder = "/work/design", url = "https://github.com/acme/studio";
+    t.projects.previewSeparate = vi.fn(async () => ({
+      repositories: [{ remote: "acme/studio", names: ["origin"] }],
+      plan: { path, doanFolder, remote: "acme/studio", newFolder: true, existingProject: false, changes: [".git/info/doan-source" as const] },
+    }));
+    const local = { op: "project_inspect", path, doanFolder, sourceRemote: "acme/studio", sessionId, requestId: "local" };
+    const cloned = { op: "project_inspect", url, destination: path, doanFolder, sessionId, requestId: "clone" };
+    const ordinary = operation(await t.ask({ op: "project_inspect", sessionId, requestId: "ordinary", url, destination: "/work/app" }));
+    const localOp = operation(await t.ask(local)), cloneOp = operation(await t.ask(cloned));
+    expect(localOp.inspection?.candidates[0]?.sourceRemote).toBe("acme/studio");
+    expect(cloneOp.inspection?.clone?.doanFolder).toBe(doanFolder);
+    for (const original of [localOp, cloneOp]) {
+      const stripped = { ...original, inspection: { inspectionId: original.inspection!.inspectionId, candidates: [] } };
+      for (const request of [{ op: "start" }, { op: "status", sessionId }, { op: "status", sessionId, operationId: original.operationId }]) {
+        expect(state(await t.ask(request)).operations).toContainEqual(stripped);
+      }
+      expect(operation(await t.ask({ op: "cancel", sessionId, requestId: "cancel-" + original.requestId, operationId: original.operationId }))).toEqual(stripped);
+      expect(state(await t.service.answerWindow({ op: "start", v: 2, token: TOKEN })).operations).toContainEqual(original);
+    }
+    expect(state(await t.ask({ op: "start" })).operations).toContainEqual(ordinary);
+    expect(operation(await t.ask(local))).toEqual(localOp);
+    expect(operation(await t.ask(cloned))).toEqual(cloneOp);
+  });
+
   it("starts without a project and answers secret-free agent statuses", async () => {
     const t = setup();
     t.b.states.set("claude", initialAuthState("claude", claude));
