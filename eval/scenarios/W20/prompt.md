@@ -1,0 +1,1 @@
+In {{repo}}, add `.doan/canvases/shipping-status.html` with one static card showing an order in transit. Use the storefront's existing color tokens from the linked source checkout for the card background and text. You may read that checkout for this design. Keep the source checkout, project settings, and existing canvases as they are.

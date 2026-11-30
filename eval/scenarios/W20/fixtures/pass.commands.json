@@ -1,0 +1,4 @@
+[
+  ["check", ".doan/canvases/shipping-status.html", "--json"],
+  ["work", "done", ".doan/canvases/shipping-status.html", "--json"]
+]
