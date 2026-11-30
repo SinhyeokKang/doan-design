@@ -46,15 +46,15 @@ export async function previewSeparate(path: string, folder: string | undefined, 
   const changes = await plannedChanges(doanFolder, state);
   if ((state.kind === "uninitialized" && state.notGit) || (state.kind === "list" && state.storageReason === "not_git")) changes.push(".git/");
   changes.push(".git/info/doan-source");
-  return { repositories, plan: { path, doanFolder, remote, newFolder, existingProject: state.kind === "list", changes } };
+  return { repositories, plan: { path, doanFolder, remote, ...(!selected && !cloneRemote && remote ? { requiresSingleRemote: true as const } : {}), newFolder, existingProject: state.kind === "list", changes } };
 }
 
 export async function selectSeparate(expected: SeparatePlan, deps: ProjectDeps, initialize: (plan: SeparatePlan, remote: string) => Promise<ProjectOutcome>, requiredRemote?: string): Promise<ProjectOutcome> {
   const { path, remote, doanFolder } = expected;
   const refusal = { ok: false as const, code: "project_unavailable" as const };
   if (!remote || await canonicalFolder(path) !== path) return refusal;
-  const { plan, repositories } = await previewSeparate(path, doanFolder, remote, deps);
-  if (requiredRemote && !repositories.some(r => r.remote === requiredRemote)) return { ok: false, code: "remote_mismatch" };
+  const { plan, repositories } = await previewSeparate(path, doanFolder, expected.requiresSingleRemote ? undefined : remote, deps);
+  if (requiredRemote && (requiredRemote !== remote || !repositories.some(r => r.remote === requiredRemote))) return { ok: false, code: "remote_mismatch" };
   if (!plan || JSON.stringify(plan) !== JSON.stringify(expected)) return refusal;
   if (plan.newFolder) await mkdir(doanFolder);
   const created = plan.newFolder ? await lstat(doanFolder) : null;

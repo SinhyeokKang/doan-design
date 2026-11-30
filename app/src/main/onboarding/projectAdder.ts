@@ -155,10 +155,12 @@ export class ProjectAdder {
         const path = "path" in source ? source.path : source.target;
         if (!path || !projects.previewSeparate || storage !== "repo") return { state: "failed", code: "project_unavailable" };
         const urlRemote = source.repo && repositoryKey(source.repo);
-        const preview = await projects.previewSeparate(path, request.doanFolder, request.sourceRemote, "path" in source ? undefined : urlRemote ?? undefined);
+        if (urlRemote && request.sourceRemote && request.sourceRemote.toLowerCase() !== urlRemote) return { state: "failed", code: "remote_mismatch" };
+        const selected = "path" in source ? urlRemote ?? request.sourceRemote : undefined;
+        const preview = await projects.previewSeparate(path, request.doanFolder, selected, "path" in source ? undefined : urlRemote ?? undefined);
         const plan = preview.plan;
-        if (!plan) return { state: "failed", code: "project_unavailable", ...(preview.error ? { detail: preview.error } : {}) };
         if (urlRemote && !preview.repositories.some(r => r.remote === urlRemote)) return { state: "failed", code: "remote_mismatch" };
+        if (!plan) return { state: "failed", code: "project_unavailable", ...(preview.error ? { detail: preview.error } : {}) };
         const inspection: OnboardingInspection = { inspectionId: this.options.newId(), candidates: [] };
         const details = { changes: plan.changes, doanFolder: plan.doanFolder };
         if ("path" in source) inspection.candidates.push({ path, ...details, ...(request.sourceRemote && plan.remote ? { sourceRemote: plan.remote } : {}) });

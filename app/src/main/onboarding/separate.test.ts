@@ -56,3 +56,16 @@ test("a local folder chosen from a URL must still contain that repository at set
   expect(initialize).not.toHaveBeenCalled();
   expect(existsSync(plan!.doanFolder)).toBe(false);
 });
+
+test.each(["me/store", "another/repo"])("implicit identity rechecks a new remote pointing to %s", async second => {
+  const config = join(source, ".git/config");
+  const origin = '[remote "origin"]\nurl=https://github.com/me/store\n';
+  writeFileSync(config, origin);
+  const { plan } = await previewSeparate(source, undefined, undefined, deps);
+  writeFileSync(config, origin + '[remote "upstream"]\nurl=https://github.com/' + second);
+  const initialize = vi.fn(async () => ({ ok: false as const, code: "init_failed" as const }));
+  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, keepLocal: vi.fn() };
+  await selectSeparate(plan!, full, initialize);
+  expect(initialize).toHaveBeenCalledTimes(second === "me/store" ? 1 : 0);
+  expect(existsSync(plan!.doanFolder)).toBe(false);
+});

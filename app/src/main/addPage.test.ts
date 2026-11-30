@@ -95,6 +95,20 @@ function onboardingSettled(service: OnboardingService, operationId: string): Pro
 }
 
 describe("the page's session", () => {
+  test("local URL inspection binds the URL repository and refuses another selected identity", async () => {
+    const path = "/work/studio", doanFolder = "/work/design", remote = "acme/studio";
+    const plan = { path, doanFolder, remote, newFolder: true, existingProject: false, changes: [".git/" as const] };
+    const previewSeparate = vi.fn(async () => ({ plan, repositories: [{ remote, names: ["upstream"] }, { remote: "other/fork", names: ["origin"] }] }));
+    const selectSeparate = vi.fn(async () => ({ ok: true as const, root: doanFolder }));
+    const p = page({ ...fakeProjects().projects, previewSeparate, selectSeparate });
+    const inspect = { url: URL, path, doanFolder };
+    expect(operation(await p.ask("inspect", { ...inspect, sourceRemote: "other/fork" })).error?.code).toBe("remote_mismatch");
+    const inspected = inspectionId(await p.ask("inspect", inspect));
+    expect(previewSeparate).toHaveBeenCalledWith(path, doanFolder, remote, undefined);
+    expect(operation(await p.ask("select", { path, doanFolder, initialize: true, inspectionId: inspected })).state).toBe("succeeded");
+    expect(selectSeparate).toHaveBeenCalledWith(plan, remote);
+  });
+
   test("separate clone consent binds the Doan destination and the changes shown at inspection", async () => {
     const { projects } = fakeProjects();
     const destination = "/work/studio", doanFolder = "/work/design";

@@ -5,6 +5,7 @@ export interface SeparatePlan {
   path: string;
   doanFolder: string;
   remote: string | null;
+  requiresSingleRemote?: true;
   newFolder: boolean;
   existingProject: boolean;
   changes: OnboardingChange[];
