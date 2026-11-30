@@ -18,12 +18,13 @@
   - 메뉴: Change 메뉴 프리미티브를 버튼 끝에 맞춰 연다. 머리말은 없다. 행은 앱의 두 줄 단일 선택 행(Model 메뉴 Default 행)이다. branch 아이콘, `owner/repo`와 그 아래 캡션의 remote 이름(한 저장소에 remote가 여럿이면 쉼표로 잇는다), 체크 칸 순이고 `.git/config` 순서를 따른다.
   - 고른 뒤: 줄은 저장소 이름과 "Source repository", 버튼은 Change다. 목록이 그 저장소를 쓰고 Add project가 켜진다. 다른 행을 고르면 체크·줄·목록이 바뀌고, 폴더가 아직 기본값이면 기본 폴더 이름도 고른 저장소 이름을 따른다. 고르기 전 기본 폴더 이름은 `.git/config`에서 첫 GitHub remote의 저장소 이름이다.
 
+- **D12. CLI 최초 연결**: `doan config --source-folder`와 `doan init --source-folder`는 서로 다른 GitHub 저장소가 여럿이면 후보를 오류에 표시한다. 후보 중 하나를 `--source-remote <owner/repo>`로 지정해야 연결한다. 저장소가 하나면 추가 옵션 없이 연결한다.
+
 ## 열린 질문 (사람이 정해야 함)
 
-D11은 설정 패널에서 처음 연결할 때만 정했다. 아래 세 경로는 정하지 않았고, 해당 배치를 시작하기 전에 사람에게 묻는다. 추천은 결정이 아니다.
+D11은 설정 패널에서 처음 연결할 때만 정했다. 아래 두 경로는 정하지 않았고, 해당 배치를 시작하기 전에 사람에게 묻는다. 추천은 결정이 아니다.
 
 1. **Project Settings의 Choose folder**('sources 없음' 상태)로 고른 폴더에 GitHub 저장소가 여럿일 때. 추천: 폴더 sheet 직후 Choose folder 버튼에서 D11과 같은 메뉴를 열고, Escape면 연결하지 않는다. 기존 `sources`가 있을 때의 Locate folder·Change는 config의 remote가 이미 정해져 있어 고를 필요가 없다.
-2. **CLI** `doan config --source-folder`와 `doan init --source-folder`. 추천: 저장소가 여럿이면 `--source-remote <owner/repo>` 없이는 거부하고, 오류에 후보 저장소를 적는다. 새 플래그이므로 ARCHITECTURE §12 계약이 바뀐다.
 3. **GitHub URL로 들어온 경우**('Already on your Mac' 패널, clone 화면). 추천: URL이 저장소를 정하므로 'Source repository' 줄을 보이지 않고 URL의 저장소를 쓴다.
 
 ## 진행자 판단 (근거)
