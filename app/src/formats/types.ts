@@ -44,7 +44,7 @@ export type OnboardingCheckRequest = OnboardingWriteBase & { op: "check" } & (
 );
 export interface OnboardingSignInRequest extends OnboardingWriteBase { op: "sign_in"; provider: OnboardingProvider }
 export interface OnboardingCancelRequest extends OnboardingWriteBase { op: "cancel"; operationId: string }
-export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "project_inspect"; storage?: OnboardingStorage; doanFolder?: string } & (
+export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "project_inspect"; storage?: OnboardingStorage; doanFolder?: string; sourceRemote?: string } & (
   // url with path: the repository the chosen folder must belong to.
   | { path: string; url?: string }
   | { url: string; destination?: string }
@@ -104,7 +104,7 @@ export interface OnboardingInspection {
   inspectionId: string;
   // "local" when changes are planned for local or already set up so (absent: "repo"). Never sent in reply to a
   // request without storage, because older clients reject unknown properties.
-  candidates: { path: string; changes: OnboardingChange[]; storage?: "local"; doanFolder?: string }[];
+  candidates: { path: string; changes: OnboardingChange[]; storage?: "local"; doanFolder?: string; sourceRemote?: string }[];
   clone?: { destination: string; changes: OnboardingChange[]; storage?: "local" };
 }
 

@@ -80,3 +80,18 @@ export function findCandidates(repo: GitHubRepository, projects: readonly Projec
   }
   return { kind: roots.length === 0 ? "none" : roots.length === 1 ? "one" : "many", roots, unknown };
 }
+
+export interface SourceRepository { remote: string; names: string[] }
+
+export function sourceRepositories(remotes: readonly { name: string; url: string }[]): SourceRepository[] {
+  const groups = new Map<string, SourceRepository>();
+  for (const { name, url } of remotes) {
+    const repo = remoteRepository(url);
+    if (!repo) continue;
+    const remote = `${repo.owner}/${repo.repository}`.toLowerCase();
+    const group = groups.get(remote) ?? { remote, names: [] };
+    if (!group.names.includes(name)) group.names.push(name);
+    groups.set(remote, group);
+  }
+  return [...groups.values()];
+}

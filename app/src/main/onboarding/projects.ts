@@ -30,6 +30,7 @@ export interface ProjectDeps {
   keepLocal(root: string): Promise<{ ok: true } | { ok: false; code: string }>;
   // The person's home folder: Doan plans and creates no repository there or above it.
   home(): string;
+  userData?: string;
 }
 // storage: "local" when the folder is set up that way or its setup is planned that way (app-socket v2 inspection);
 // absent means repo. The adder decides whether a reply may show it.

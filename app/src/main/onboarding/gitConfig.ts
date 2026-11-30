@@ -1,3 +1,4 @@
+import { sourceRepositories } from "./repository";
 import { lstatSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -113,7 +114,7 @@ export function gitdirFromLink(root: string, text: string): string | null {
 }
 
 // A linked worktree's .git is a file naming its gitdir, whose commondir points at the shared repository and config.
-function configPath(root: string): string | RemoteRead {
+export function gitConfigLocation(root: string): string | RemoteRead {
   const dotGit = join(root, ".git");
   let gitDir = dotGit;
   // Only an absent entry means "not a repository"; a .git link that cannot be followed is unreadable metadata.
@@ -134,8 +135,8 @@ function configPath(root: string): string | RemoteRead {
   catch (error) { return errorCode(error) === "ENOENT" ? join(gitDir, "config") : { ok: false, reason: "unreadable" }; }
 }
 
-export function readGitRemotes(root: string, home: string = homedir()): RemoteRead {
-  const config = configPath(root);
+export function readGitRemotes(root: string, home: string = homedir(), named?: { name: string; url: string }[]): RemoteRead {
+  const config = gitConfigLocation(root);
   if (typeof config !== "string") return config;
   let items: Item[] | null;
   try { items = parseItems(readRegularFileSync(config)); } catch { return { ok: false, reason: "unreadable" }; }
@@ -145,7 +146,7 @@ export function readGitRemotes(root: string, home: string = homedir()): RemoteRe
   // Includes are expanded where they appear, as git does. Anything not followed may hold a remote.
   const walk = (file: string, list: Item[], chain: string[]) => {
     for (const item of list) {
-      if (item.kind === "remote") { urls.push(item.url); continue; }
+      if (item.kind === "remote") { urls.push(item.url); named?.push({ name: item.name, url: item.url }); continue; }
       if (item.kind === "unsupported") { uncertain = true; continue; }
       if (item.conditional || (item.path.startsWith("~") && !item.path.startsWith("~/"))) { uncertain = true; continue; }
       const path = item.path.startsWith("~/") ? join(home, item.path.slice(2)) : isAbsolute(item.path) ? item.path : resolve(dirname(file), item.path);
@@ -160,4 +161,10 @@ export function readGitRemotes(root: string, home: string = homedir()): RemoteRe
   };
   walk(config, items, [config]);
   return { ok: true, urls, uncertain };
+}
+
+export function readSourceRepositories(root: string, home = homedir()) {
+  const named: { name: string; url: string }[] = [];
+  const read = readGitRemotes(root, home, named);
+  return read.ok && !read.uncertain ? sourceRepositories(named) : [];
 }

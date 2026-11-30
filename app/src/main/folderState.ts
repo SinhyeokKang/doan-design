@@ -1,3 +1,4 @@
+import { projectSource, type ProjectSource } from "./source";
 import { realpathSync } from "node:fs";
 import { validateEnvelope } from "../formats/validate";
 import { setupRefusal } from "./onboarding/operations";
@@ -20,7 +21,7 @@ export interface CliRun {
 }
 
 export type FolderState =
-  | ({ kind: "list"; root: string; scope: string[]; canvases: unknown[]; git?: GitInfo } & StorageFacts)
+  | ({ kind: "list"; root: string; scope: string[]; canvases: unknown[]; source?: ProjectSource; git?: GitInfo } & StorageFacts)
   // `notGit`: ls's repo_not_found carried storageReason "not_git", so no Git repository holds the folder and Keep out of
   // Git there needs a new one (`--git-init`).
   | { kind: "uninitialized"; notGit?: true }
@@ -73,7 +74,9 @@ export function folderState(run: CliRun): FolderState {
   if (run.exitCode !== 0 || !isListResult(value.result)) return cliError();
   const { root, scope, canvases } = value.result;
   const git: unknown = Reflect.get(value.result, "git");
-  return { kind: "list", root, scope, canvases, ...(isGitInfo(git) ? { git } : {}), ...storageFacts(value.result) };
+  const source = projectSource(Reflect.get(value.result, "source"));
+  if ("source" in value.result && !source) return cliError();
+  return { kind: "list", root, scope, canvases, ...(source ? { source } : {}), ...(isGitInfo(git) ? { git } : {}), ...storageFacts(value.result) };
 }
 
 // `git` is optional and only shown, so a malformed one is dropped rather than

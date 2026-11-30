@@ -192,13 +192,16 @@ export function fenceDenied(paths: FencePaths, listing: FenceListing): FenceEntr
 }
 // Codex permission profiles: deny entries are what sandboxed commands and approved escalations keep. denied is listed
 // at server start, so a later entry is not denied for its life (ARCHITECTURE §7 'Fence').
-export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[], socketDir: string): string[] {
+export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[], socketDir: string, source?: string): string[] {
   // TOML basic strings take JSON's escapes.
   const q = (text: string) => JSON.stringify(text);
   const entries = `{${[...denied.map(entry => entry.path), ...codexSettingsFiles(paths.profile)].map(path => `${q(path)}="deny"`).concat(`${q(paths.profile)}="read"`, `${q(`${paths.userData}/${CONVERSATION_RUNTIME}`)}="read"`, `${q(`${paths.userData}/attachments`)}="read"`).join(",")}}`;
+  // Profile filesystem keys may contain patterns. Only a literal source path can name a writable root.
+  const workspace = source && usable(source) && !PATTERN.test(source) && source !== paths.userData && !source.startsWith(paths.userData + "/") && !paths.userData.startsWith(source + "/")
+    ? entries.slice(0, -1) + "," + q(source) + '="write"}' : entries;
   const network = `network={enabled=true,unix_sockets={${q(socketDir)}="allow"}}`;
   return ["-c", 'default_permissions="doan"', "-c", `permissions.doan={extends=":read-only",filesystem=${entries},${network}}`,
-    "-c", `permissions.doan-workspace={extends=":workspace",filesystem=${entries},${network}}`];
+    "-c", `permissions.doan-workspace={extends=":workspace",filesystem=${workspace},${network}}`];
 }
 // Full access has no Codex sandbox to carry the deny entries, so its server runs inside the outer fence instead.
 export function codexMechanism(mode: PermissionModeId): FenceMechanism {

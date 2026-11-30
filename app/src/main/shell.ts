@@ -201,13 +201,15 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     }
     // Only a listed folder serves anything; scope follows every re-read.
     const scope = view.kind === "list" ? view.scope : [];
-    server.updateFolder(folder.key, { root: folder.path, scope });
+    const source = view.kind === "list" ? view.source : undefined;
+    const previous = folder.entry.kind === "list" ? folder.entry.source : undefined;
+    server.updateFolder(folder.key, { root: folder.path, scope, ...(source ? { source } : {}) });
     // After the server update, so the reload this triggers is served from the new scope.
-    if (!sameScope(scope, folder.scope)) {
+    if (!sameScope(scope, folder.scope) || JSON.stringify(previous) !== JSON.stringify(source)) {
       folder.scope = scope;
       folder.servedRev++;
     }
-    folder.watch?.setScope(scope);
+    folder.watch?.setScope(scope, source);
     folder.entry = withAuto(withCommon(folder, withRevs(folder, folderEntry(folder.path, view, baseUrl(folder.key), folder.servedRev, mtimes))));
     if (view.kind === "notFound") {
       // A watcher on a deleted root is dead and is never re-armed (watch.ts);
@@ -242,7 +244,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     folders.set(path, folder);
     if (read) {
       folder.scope = read.scope;
-      server.updateFolder(folder.key, { root: path, scope: read.scope });
+      server.updateFolder(folder.key, { root: path, scope: read.scope, ...(read.source ? { source: read.source } : {}) });
       if (read.git) folder.common = read.git.common;
       folder.entry = withAuto(withCommon(folder, folderEntry(path, read, baseUrl(folder.key), folder.servedRev)));
     }

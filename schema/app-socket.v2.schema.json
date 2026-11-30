@@ -266,6 +266,12 @@
         },
         "doanFolder": {
           "$ref": "#/$defs/absolutePath"
+        },
+        "sourceRemote": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140,
+          "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
         }
       },
       "required": [
@@ -319,6 +325,18 @@
                 "destination"
               ]
             }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "sourceRemote"
+            ]
+          },
+          "then": {
+            "required": [
+              "doanFolder"
+            ]
           }
         }
       ]
@@ -1198,6 +1216,12 @@
               },
               "doanFolder": {
                 "$ref": "#/$defs/absolutePath"
+              },
+              "sourceRemote": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 140,
+                "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
               }
             },
             "required": [
@@ -1210,7 +1234,21 @@
                 "storage",
                 "doanFolder"
               ]
-            }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "sourceRemote"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "doanFolder"
+                  ]
+                }
+              }
+            ]
           }
         },
         "clone": {

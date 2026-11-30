@@ -346,3 +346,15 @@ test("a storage write outside Project Settings answers success or the CLI's code
   expect(storageWrite({ exitCode: null, timedOut: true, stderr: "", stdout: "" })).toEqual({ ok: false, code: "internal_error" });
   expect(storageWrite({ exitCode: 0, timedOut: false, stderr: "", stdout: "garbage" })).toEqual({ ok: false, code: "internal_error" });
 });
+
+test("source choices are single-use, use the selected remote, and refresh the project group", async () => {
+  pick.mockResolvedValue("/source");
+  const choice = await bridge.choose({ root: ROOT, kind: "source" });
+  if (choice.kind !== "selected") throw new Error("source sheet did not choose a folder");
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId, remote: "team/store" })).toMatchObject({ kind: "config" });
+  expect(run).toHaveBeenCalledWith(ROOT, ["--source-folder", "/source", "--source-remote", "team/store"]);
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId })).toEqual({ kind: "unavailable" });
+  await bridge.write({ root: ROOT, op: "clearSource" });
+  expect(run).toHaveBeenLastCalledWith(ROOT, ["--clear-source"]);
+  expect(storageWritten).toHaveBeenCalledTimes(2);
+});

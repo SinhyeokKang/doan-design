@@ -1,6 +1,6 @@
 import { groupRoots as removalGroup } from "../renderer/homeCards";
 import { parseActivityRoots, readShellActivity } from "./shellActivity";
-import { ConversationService, resolveListedCanvas } from "./conversation/service";
+import { ConversationService, resolveListedCanvas, type Prepare } from "./conversation/service";
 import { ConversationStore } from "./conversation/store";
 import { connectorFacts, createAccountPrepare, createPrepare, routePrepare, wireAccountPrepare } from "./conversation/prepare";
 import { listModels, listSkills, openRunner } from "./conversation/runners";
@@ -30,6 +30,8 @@ import { ADD_PAGE_CHANNELS, AddPageSession } from "./addPage";
 import { addPageRequest } from "./addPageRequest";
 import { onboardingComplete, readCompletion, writeCompletion } from "./onboarding/completion";
 import { cloneEnv, locateGit } from "./onboarding/clone";
+import type { SeparatePreview } from "./onboarding/separatePlan";
+import { previewSeparate, selectSeparate } from "./onboarding/separate";
 import { readGitRemotes } from "./onboarding/gitConfig";
 import { canonicalFolder, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
 import { groupRoots, projectKeepsLocal } from "./storage";
@@ -48,7 +50,7 @@ import { childOfTopFrame, frameNavigationAllowed, fromAppFrame, isCanvasFrame } 
 import { editMenuInput, editMenuTemplate } from "./editMenu";
 import { canvasScriptSource } from "./canvasScript";
 import { createAddFlow, type AddFlow } from "./addProjects";
-import { cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
+import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
 import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
 import { createConfigBridge, storageWrite, type ConfigBridge } from "./configBridge";
@@ -74,7 +76,7 @@ import { shownDocument } from "./seenProof";
 import { readSeen } from "./seenRecords";
 import { readGitSignal } from "./gitSignal";
 import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, interpretGet, interpretList } from "./designSkills";
-import { folderState, realHome } from "./folderState";
+import { initOutcome, folderState, realHome } from "./folderState";
 import { revealTarget, type FolderEntry } from "./view";
 import { createWindowDebugger, type WindowDebugger } from "./windowDebugger";
 import { createInspector, parseInspectRequest, type InspectRefused, type InspectReply, type Inspector } from "./inspector";
@@ -713,6 +715,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   const reread = createThrottle(60_000);
   window.on("focus", () => {
     if (reread()) shell?.rereadAll();
+    else if (shell) shell.reread(shell.entries().flatMap(entry => entry.kind === "list" && entry.source ? [entry.path] : []));
   });
   window.on("close", (event) => {
     if (quitting) return;
@@ -849,6 +852,7 @@ async function start(): Promise<void> {
   denyPermissions();
   setMenu();
   const userData = app.getPath("userData");
+  setCliRuntimePath(join(userData, "runtime.json"));
   // folderStore writes beside folders.json but does not create the directory.
   await mkdir(userData, { recursive: true });
   const gpuLog = createGpuLog(join(userData, "gpu.log"));
@@ -1192,6 +1196,7 @@ async function start(): Promise<void> {
   // Registration goes through Add Project's judgement; a folder that only a confirmation would store is confirmed
   // here because the request already carried the user's explicit setup intent.
   const projectDeps: ProjectDeps = {
+    userData,
     ls: async target => folderState(await runLs(cli, target)),
     registered: () => ready.entries().map(entry => entry.path),
     async add(path) {
@@ -1226,6 +1231,16 @@ async function start(): Promise<void> {
     folder: canonicalFolder, destination: path => cloneDestination(path, projectDeps),
     inspectPath: (real, repo, storage) => inspectPath(real, projectDeps, repo, storage), inspectUrl: (repo, storage) => inspectUrl(repo, projectDeps, storage),
     select: (path, initialize, repo, storage, gitInit) => selectProject(path, initialize, repo, projectDeps, storage, gitInit),
+    previewSeparate: (path, folder, selected) => previewSeparate(path, folder, selected, projectDeps),
+    selectSeparate: plan => selectSeparate(plan, projectDeps, async (current, remote) => {
+      const createGit = current.changes.includes(".git/");
+      const outcome = initOutcome(await runInit(cli, current.doanFolder, null, null, {
+        source: { path: current.path, remote, existing: current.existingProject }, gitInit: createGit, ...(createGit ? { env: await gitEnv() } : {}),
+      }));
+      if (outcome.kind !== "success") return { ok: false, code: "init_failed", detail: outcome.kind === "error" ? outcome.message : outcome.reason };
+      rereadGroup(current.doanFolder);
+      return { ok: true, root: current.doanFolder };
+    }),
     present: leftoverPresent,
     clone: (url, destination, signal, commit, storage) => cloneProject(url, destination, signal, {
       ...projectDeps,
@@ -1239,6 +1254,28 @@ async function start(): Promise<void> {
   };
   // New folder: the path comes from the save panel and main makes it, so no path the renderer sends is created; it
   // registers nothing. No createDirectory: a New Folder made in this panel would move it inside and nest the project.
+  handle("onboarding:separate-preview", null, async (event, value: unknown): Promise<SeparatePreview | null> => {
+    if (!fromWindow(event) || !value || typeof value !== "object" || !("path" in value) || typeof value.path !== "string" || !isAbsolute(value.path)) return null;
+    const folder: unknown = Reflect.get(value, "doanFolder"), remote: unknown = Reflect.get(value, "remote");
+    if ((folder !== undefined && (typeof folder !== "string" || !isAbsolute(folder))) || (remote !== undefined && typeof remote !== "string")) return null;
+    const path = await canonicalFolder(value.path);
+    return path ? previewSeparate(path, folder, remote, projectDeps) : null;
+  });
+  handle("onboarding:choose-doan-folder", null, async (event, value: unknown) => {
+    const window = win;
+    if (!fromWindow(event) || !window || !value || typeof value !== "object" || !("path" in value) || typeof value.path !== "string" || !isAbsolute(value.path) || !("kind" in value)) return null;
+    if (value.kind === "new") {
+      const pick = await dialog.showSaveDialog(window, { message: "Name the folder for this project’s Doan files and choose where to create it.", defaultPath: value.path, buttonLabel: "Create", nameFieldLabel: "Name:", showsTagField: false });
+      if (pick.canceled || !pick.filePath || !fromWindow(event)) return null;
+      const directory = await canonicalFolder(pick.filePath);
+      if (directory || await leftoverPresent(pick.filePath)) return { kind: "exists" as const, path: pick.filePath, directory: directory !== null };
+      return { kind: "new" as const, path: pick.filePath };
+    }
+    if (value.kind !== "existing") return null;
+    const pick = await dialog.showOpenDialog(window, { title: "Choose Existing Folder", properties: ["openDirectory"], defaultPath: value.path });
+    const path = pick.filePaths[0];
+    return pick.canceled || !fromWindow(event) || !path ? null : { kind: "existing" as const, path };
+  });
   const cancelled: NewFolderResult = { kind: "cancelled" };
   handle("onboarding:new-folder", cancelled, async (event, value: unknown): Promise<NewFolderResult> => {
     const window = win;
@@ -1294,8 +1331,17 @@ async function start(): Promise<void> {
   // Runs read the MCP connectors' generation and names when they ask.
   const accountPrepare = createAccountPrepare(auth, cli, provider => void authIpc?.refreshTools(provider), authIpc, connectorFacts(() => mcp), { userData, socket: () => runtime?.socket });
   // Without readable account storage a doan-account run is refused; it never falls back to the external profile.
-  const prepareConversation = routePrepare(createPrepare(userData, join(userData, CONVERSATION_RUNTIME), process.env),
+  const prepareBase = routePrepare(createPrepare(userData, join(userData, CONVERSATION_RUNTIME), process.env),
     wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage, profileDir => readCursorSummary(profileDir)) : prepared));
+  const sourcePath = (root: string) => {
+    const entry = ready.entries().find(item => item.path === root);
+    return entry?.kind === "list" && entry.source?.state === "mapped" ? entry.source.path : undefined;
+  };
+  const prepareConversation: Prepare = async (request, stored, use, reusing) => {
+    const prepared = await prepareBase(request, stored, use, reusing);
+    const path = use === "listing" ? undefined : sourcePath(request.root);
+    return path && realOrNull(path) === path ? { ...prepared, sourcePath: path } : prepared;
+  };
   const preferences = createPreferencesStore(join(userData, "preferences.json"));
   const notify = createNotifyService({
     preferences: () => preferences.current().notifications,
@@ -1356,7 +1402,7 @@ async function start(): Promise<void> {
     const project = ready.entries().find(entry => entry.path === root);
     return project?.kind === "list" ? project.canvases : [];
   // A send or start before acceptance holds Restart to Update without an event, so the gate is asked on list changes too.
-  }, root => { broadcast({ channel: "conversation:listChanged", value: { root } }); updates?.conversationsChanged(); }, { drafts: conversationDrafts, files: queueFiles(attachments), defaultEffort: (root, provider, model) => modelCatalog?.defaultEffort(root, provider, model), fast: (root, provider, model) => modelCatalog?.fast(root, provider, model) === true,
+  }, root => { broadcast({ channel: "conversation:listChanged", value: { root } }); updates?.conversationsChanged(); }, { sourcePath, drafts: conversationDrafts, files: queueFiles(attachments), defaultEffort: (root, provider, model) => modelCatalog?.defaultEffort(root, provider, model), fast: (root, provider, model) => modelCatalog?.fast(root, provider, model) === true,
     limitWindows: (provider, connectionId) => usage ? usage.limitWindows(provider, connectionId) : Promise.resolve([]), resumed: listener => { powerMonitor.on("resume", listener); }, notice: event => notify.event(event) }, id => notify.close(id),
   // A stage is a live signal beside the events, never one of them: its own channel, sent to the same windows as events.
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
@@ -1769,6 +1815,7 @@ async function start(): Promise<void> {
   handle("onboarding:choose-folder", null, (event, value: unknown) => fromWindow(event) ? chooseFolder(value) : null);
 
   const bridge = createConfigBridge({
+    sourcePath,
     run: (root, args, env) => env === undefined ? runConfig(command, root, args) : runConfig(command, root, args, env),
     gitEnv,
     // Every worktree of the project shows the mode, and an unset-up one's Not set up notice depends on it.
@@ -1779,6 +1826,7 @@ async function start(): Promise<void> {
       if (!window || window.isDestroyed()) return null;
       const picked = await dialog.showOpenDialog(window, kind === "tokenCss"
         ? { title: "Choose Token CSS", properties: ["openFile"], defaultPath: root, filters: [{ name: "CSS", extensions: ["css"] }] }
+        : kind === "source" ? { title: "Choose Source Folder", properties: ["openDirectory"], defaultPath: root }
         : { title: "Add File or Folder", properties: ["openFile", "openDirectory"], defaultPath: root });
       return picked.canceled ? null : picked.filePaths[0] ?? null;
     },

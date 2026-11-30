@@ -1,3 +1,4 @@
+import { agentDirectories } from "../source";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -108,9 +109,11 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
       await acp.request("authenticate", { methodId: input.authenticate }, OPEN_TIMEOUT_MS);
     }
     let current: unknown;
-    if (input.sessionId) current = await acp.request("session/load", { sessionId: input.sessionId, cwd: input.cwd, mcpServers: [] }, OPEN_TIMEOUT_MS).catch((error: unknown) => { loadRefused = true; throw error; });
+    const paths = agentDirectories(input.runtime, input.permissionMode ?? "default", input.sourcePath);
+    const directories = paths.length ? { additionalDirectories: paths } : {};
+    if (input.sessionId) current = await acp.request("session/load", { sessionId: input.sessionId, cwd: input.cwd, mcpServers: [], ...directories }, OPEN_TIMEOUT_MS).catch((error: unknown) => { loadRefused = true; throw error; });
     else {
-      const created = await acp.request("session/new", { cwd: input.cwd, mcpServers: [] }, OPEN_TIMEOUT_MS);
+      const created = await acp.request("session/new", { cwd: input.cwd, mcpServers: [], ...directories }, OPEN_TIMEOUT_MS);
       judge(acpSessionNew(input.runtime, { result: created }));
       if (!object(created) || typeof created.sessionId !== "string" || !created.sessionId || created.sessionId.length > 512) throw new Error("session_unavailable");
       sessionId = created.sessionId; models = parseAcpModels(created); modes = parseAcpModes(created); current = created;

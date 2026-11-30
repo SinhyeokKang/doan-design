@@ -17,3 +17,13 @@ test("groups GitHub remotes by identity and keeps the first-seen order and remot
     { name: "backup", url: "https://github.com/Acme/Store" },
   ])).toEqual([{ remote: "acme/store", names: ["origin", "backup"] }, { remote: "team/store", names: ["upstream"] }]);
 });
+
+test("labels source files without changing sibling paths and keeps provider permissions", async () => {
+  const { sourceLabel, sourceNoticeState, agentDirectories } = await import("./source");
+  expect(sourceLabel("/src/tokens.css", "/src")).toBe("source/tokens.css");
+  expect(sourceLabel("/src2/tokens.css", "/src")).toBe("/src2/tokens.css");
+  expect(agentDirectories("codex", "plan", "/src")).toEqual([]);
+  expect(agentDirectories("codex", "acceptEdits", "/src")).toEqual(["/src"]);
+  for (const provider of ["cursor", "copilot"] as const) expect(agentDirectories(provider, "default", "/src")).toEqual([]);
+  expect(sourceNoticeState({ remote: "github.com/demo/shop", state: "not_mapped", scope: [] })).toContain("demo/shop");
+});

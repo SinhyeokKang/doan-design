@@ -1,6 +1,8 @@
-import { lstatSync, statSync, watch, type FSWatcher } from "node:fs";
+import { lstatSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CANVAS_DIRS } from "../formats/canvasPath";
+import { gitConfigLocation } from "./onboarding/gitConfig";
+import type { ProjectSource } from "./source";
 import { gitDirOf } from "./gitSignal";
 
 const DEBOUNCE_MS = 200;
@@ -33,7 +35,7 @@ export interface Refresher {
 
 export interface FolderWatch {
   // The serving scope from the latest `doan ls`; called on every re-read.
-  setScope(scope: readonly string[]): void;
+  setScope(scope: readonly string[], source?: ProjectSource): void;
   close(): void;
 }
 
@@ -122,6 +124,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   // root event (`.git` coming or going) re-arms.
   let gitTarget: Target | undefined;
   let served: Target[] = [];
+  let sourceBase: string | undefined;
   // Served files directly in the root go through the root watcher.
   let rootNames = new Set<string>();
   let closed = false;
@@ -185,6 +188,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       // recursive watch through `doan -> .` would cover the whole repo.
       try {
         // The gitdir is git's, reached as git reaches it: through a link too. It lies outside `.doan`.
+        if (sourceBase && inside(path, sourceBase) && realpathSync.native(path) !== path) throw new Error("Source path changed");
         const stat = target === gitTarget ? statSync(path)
           : path.startsWith(join(root, ".doan") + "/") && !lstatSync(join(root, ".doan")).isDirectory() ? undefined : lstatSync(path);
         if (stat?.isDirectory()) ino = stat.ino;
@@ -216,9 +220,30 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   rearm();
 
   return {
-    setScope(scope) {
+    setScope(scope, source) {
       if (closed) return;
       ({ targets: served, rootNames } = servedTargets(root, scope));
+      sourceBase = source?.path;
+      if (source?.path && source.state !== "not_mapped") {
+        const path = source.path;
+        let child = path;
+        while (dirname(child) !== child) {
+          const parent = dirname(child);
+          served.push({ path: parent, recursive: false, change: BOTH, names: new Set([basename(child)]) });
+          try { if (lstatSync(parent).isDirectory()) break; } catch { /* watch the first existing ancestor */ }
+          child = parent;
+        }
+        if (source.state !== "missing") {
+          const config = gitConfigLocation(path);
+          if (typeof config === "string") served.push({ path: dirname(config), recursive: false, change: BOTH, names: new Set(["config"]) });
+        }
+        if (source.state === "mismatch") served.push({ path, recursive: false, change: BOTH, names: new Set([".git"]) });
+        if (source.state === "mapped") {
+          const external = servedTargets(path, source.scope, true);
+          for (const target of external.targets) served.push(target);
+          served.push({ path, recursive: false, change: BOTH, names: new Set([...external.rootNames, ".git", ...source.scope.map(rel => rel.split("/")[0]!)]) });
+        }
+      }
       rearm();
     },
     close() {
@@ -237,11 +262,11 @@ function inside(path: string, dir: string): boolean {
 
 // Scope entries are real repo-relative paths. Only canvas and asset events may reload, never settings. A served file
 // is watched through its directory, since an atomic save replaces the file and ends a watcher on it.
-function servedTargets(root: string, scope: readonly string[]): { targets: Target[]; rootNames: Set<string> } {
+function servedTargets(root: string, scope: readonly string[], external = false): { targets: Target[]; rootNames: Set<string> } {
   const dirs: string[] = [];
   const files: string[] = [];
   for (const rel of scope) {
-    if (inside(rel, ".doan")) continue;
+    if (!external && inside(rel, ".doan")) continue;
     try {
       const stat = lstatSync(join(root, rel));
       if (stat.isDirectory()) dirs.push(rel);

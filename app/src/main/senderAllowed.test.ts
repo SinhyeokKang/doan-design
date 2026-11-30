@@ -13,7 +13,7 @@ const mainOnly = [
   // The Retry of a failed project-list save.
   "folders:save-again",
   // New folder on the Project step: the save panel and the folder it makes.
-  "onboarding:new-folder", "onboarding:new-folder-cancel",
+  "onboarding:separate-preview", "onboarding:choose-doan-folder", "onboarding:new-folder", "onboarding:new-folder-cancel",
   // The canvas page says which canvas it shows, and the read-state toast's Retry.
   "read-state:showing", "read-state:retry",
   // Toasts need native visibility.

@@ -1,0 +1,48 @@
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { defaultDoanFolder, previewSeparate, selectSeparate } from "./separate";
+import type { ProjectDeps } from "./projects";
+
+let root: string, source: string;
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "doan-separate-")));
+  source = join(root, "app");
+  mkdirSync(join(source, ".git"), { recursive: true });
+  writeFileSync(join(source, ".git/config"), '[remote "origin"]\nurl=git@github.com:me/store.git\n[remote "upstream"]\nurl=https://github.com/team/design');
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+const ls: ProjectDeps["ls"] = () => Promise.resolve({ kind: "uninitialized", notGit: true });
+const deps = { ls, home: () => join(root, "home") };
+
+test("planning shows the first repository's default without selecting it or making a folder", async () => {
+  const first = await previewSeparate(source, undefined, undefined, deps);
+  expect(first.plan).toMatchObject({ remote: null, doanFolder: join(root, "store-doan"), newFolder: true });
+  expect(existsSync(join(root, "store-doan"))).toBe(false);
+  const selected = await previewSeparate(source, undefined, "team/design", deps);
+  expect(selected.plan).toMatchObject({ remote: "team/design", doanFolder: join(root, "design-doan") });
+  expect(selected.plan?.changes).toContain(".git/");
+});
+
+test("numbers an unrelated existing folder and reuses a project with matching identity", async () => {
+  const folder = join(root, "store-doan");
+  mkdirSync(folder);
+  expect(await defaultDoanFolder(source, "me/store", deps)).toBe(folder + "-2");
+  const matching: ProjectDeps["ls"] = () => Promise.resolve({ kind: "list", root: folder, scope: [], canvases: [], source: { remote: "github.com/me/store", state: "not_mapped", scope: [] } });
+  expect((await previewSeparate(source, undefined, "me/store", { ...deps, ls: matching })).plan).toMatchObject({ doanFolder: folder, newFolder: false, changes: [".git/info/doan-source"] });
+});
+
+test("an inspection cannot create after the destination or selected remote changes", async () => {
+  const { plan } = await previewSeparate(source, undefined, "team/design", deps);
+  expect(plan).toBeDefined();
+  const initialize = vi.fn();
+  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, keepLocal: vi.fn() };
+  mkdirSync(plan!.doanFolder);
+  expect(await selectSeparate(plan!, full, initialize)).toMatchObject({ ok: false });
+  rmSync(plan!.doanFolder, { recursive: true });
+  writeFileSync(join(source, ".git/config"), '[remote "origin"]\nurl=https://github.com/another/repo');
+  expect(await selectSeparate(plan!, full, initialize)).toMatchObject({ ok: false });
+  expect(initialize).not.toHaveBeenCalled();
+  expect(existsSync(plan!.doanFolder)).toBe(false);
+});

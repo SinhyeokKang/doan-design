@@ -1,3 +1,4 @@
+import type { SeparatePlan, SeparatePreview } from "./separatePlan";
 import { dirname } from "node:path";
 import { QUIT_WAIT_MS } from "../agentAuth/manager";
 import type {
@@ -22,6 +23,8 @@ export interface AdderProjects {
   // repo: the GitHub repository a folder chosen from the URL path must belong to.
   // storage: the mode setup is planned for; a folder whose project already keeps its files out of Git plans that.
   inspectPath(real: string, repo: GitHubUrl | null, storage: OnboardingStorage): Promise<{ ok: true; candidates: Candidate[] } | { ok: false; code: OnboardingOperationErrorCode }>;
+  previewSeparate?(path: string, folder: string, selected?: string): Promise<SeparatePreview>;
+  selectSeparate?(plan: SeparatePlan): Promise<ProjectOutcome>;
   inspectUrl(repo: GitHubUrl, storage: OnboardingStorage): Promise<Candidate[]>;
   // storage "local": set up with `init --storage local`; null runs plain init. gitInit: the plan showed .git/.
   select(path: string, initialize: boolean, repo: GitHubUrl | null, storage: "local" | null, gitInit: boolean): Promise<ProjectOutcome>;
@@ -69,7 +72,7 @@ const THROWN: Record<"project_inspect" | "project_select" | "project_clone" | "c
 export type FolderKind = keyof typeof THROWN;
 // Only the newest inspection started in this session can be acted on. target is the
 // planned clone folder in canonical spelling; the inspection shows the destination as it was asked for.
-interface Inspection { generation: number; inspection: OnboardingInspection; repo: GitHubUrl | null; target?: string }
+interface Inspection { generation: number; inspection: OnboardingInspection; repo: GitHubUrl | null; target?: string; separate?: SeparatePlan }
 const leftoverMessage = (paths: readonly string[]) => paths.length === 1
   ? `Couldn’t remove ${paths[0]}. Remove it, then try again.`
   : `Couldn’t remove ${paths.slice(0, -1).join(", ")} and ${paths.at(-1)}. Remove them, then try again.`;
@@ -148,6 +151,17 @@ export class ProjectAdder {
     // reply never speaks of storage, which that client's schema would reject (app-socket v2 `inspection`).
     const storage = request.storage ?? "repo", speaks = request.storage !== undefined;
     return this.launch("project_inspect", request.requestId, async () => {
+      if (request.doanFolder !== undefined) {
+        if (!("path" in source) || !projects.previewSeparate || storage !== "repo") return { state: "failed", code: "project_unavailable" };
+        const preview = await projects.previewSeparate(source.path, request.doanFolder, request.sourceRemote);
+        const plan = preview.plan;
+        if (!plan) return { state: "failed", code: "project_unavailable", ...(preview.error ? { detail: preview.error } : {}) };
+        const urlRemote = source.repo && (source.repo.owner + "/" + source.repo.repository).toLowerCase();
+        if (urlRemote && !preview.repositories.some(r => r.remote === urlRemote)) return { state: "failed", code: "remote_mismatch" };
+        const inspection = { inspectionId: this.options.newId(), candidates: [{ path: source.path, changes: plan.changes, doanFolder: plan.doanFolder, ...(request.sourceRemote && plan.remote ? { sourceRemote: plan.remote } : {}) }] };
+        if (generation === this.inspected) this.inspection = { generation, inspection, repo: source.repo, separate: plan };
+        return { state: "succeeded", inspection };
+      }
       const found = "path" in source ? await projects.inspectPath(source.path, source.repo, storage) : { ok: true as const, candidates: await projects.inspectUrl(source.repo, storage) };
       if (!found.ok) return { state: "failed", code: found.code };
       const candidates = found.candidates.map(c => ({ path: c.path, changes: c.changes, ...(speaks && c.storage ? { storage: c.storage } : {}) }));
@@ -173,6 +187,17 @@ export class ProjectAdder {
     // Setup writes files in the user's folder, so it happens only when asked for.
     const initialize = request.initialize === true;
     if (candidate.changes.length > 0 && !initialize) return refuse("initialize_required");
+    if (request.doanFolder !== candidate.doanFolder) return refuse("inspection_stale");
+    if (current.separate) {
+      const plan = current.separate, select = this.projects.selectSeparate;
+      if (!plan.remote || !select) return refuse("not_candidate");
+      if (this.locks.targets.has(plan.doanFolder)) return refuse("busy");
+      this.locks.targets.add(plan.doanFolder);
+      return this.launch("project_select", request.requestId, async () => {
+        try { return this.selected(await select(plan)); }
+        finally { this.locks.targets.delete(plan.doanFolder); }
+      });
+    }
     const storage = initStorage(candidate.changes);
     return this.launch("project_select", request.requestId, async () => this.selected(await this.projects.select(candidate.path, initialize, current.repo, storage, initGit(candidate.changes))));
   }
