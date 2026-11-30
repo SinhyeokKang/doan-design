@@ -67,6 +67,7 @@ type Flags struct {
 	Message string
 
 	Session, Operation, Provider, Request, Path, URL, Destination, Inspection string
+	DoanFolder                                                                string
 	SpendCopilotRequest, Initialize                                           bool
 	Output                                                                    string
 	Force                                                                     bool
@@ -109,9 +110,10 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   onboarding sign-in --session <id> --provider <id> --request <id>
   onboarding cancel --session <id> --operation <id> --request <id>
       (cancels only a sign_in or project_clone operation; any other kind returns the target unchanged)
-  onboarding project inspect --session <id> (--path <absolute> [--url <github-url>] | --url <github-url> [--destination <absolute>]) --request <id> [--storage local|repo]
+  onboarding project inspect --session <id> (--path <absolute> [--url <github-url>] | --url <github-url> [--destination <absolute> [--doan-folder <absolute>]]) --request <id> [--storage local|repo]
   onboarding project select --session <id> --inspection <id> --path <absolute> [--initialize] --request <id> [--storage local|repo]
-  onboarding project clone --session <id> --inspection <id> --destination <absolute> --request <id> [--storage local|repo]
+  onboarding project clone --session <id> --inspection <id> --destination <absolute> [--doan-folder <absolute>] --request <id> [--storage local|repo]
+      (--doan-folder uses repo storage, the default. Use the inspected destination and Doan folder after the user agrees to the plan and changes.)
   onboarding complete --session <id> --request <id>
   skill
   design-skill [<id>]
@@ -189,7 +191,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Func("element", "", func(s string) error { f.Elements = append(f.Elements, s); return nil })
 	fs.StringVar(&f.Note, "note", "", "")
 	fs.StringVar(&f.Message, "message", "", "")
-	for name, target := range map[string]*string{"session": &f.Session, "operation": &f.Operation, "provider": &f.Provider, "request": &f.Request, "path": &f.Path, "url": &f.URL, "destination": &f.Destination, "inspection": &f.Inspection} {
+	for name, target := range map[string]*string{"session": &f.Session, "operation": &f.Operation, "provider": &f.Provider, "request": &f.Request, "path": &f.Path, "url": &f.URL, "destination": &f.Destination, "inspection": &f.Inspection, "doan-folder": &f.DoanFolder} {
 		fs.StringVar(target, name, "", "")
 	}
 	fs.BoolVar(&f.SpendCopilotRequest, "spend-copilot-request", false, "")

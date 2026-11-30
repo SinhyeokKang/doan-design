@@ -39,9 +39,9 @@ var onboardingCommands = map[string]onboardingCommand{
 	"check":           {"check", []string{"session", "provider", "request", "spend-copilot-request"}, []string{"session", "provider", "request"}},
 	"sign-in":         {"sign_in", []string{"session", "provider", "request"}, []string{"session", "provider", "request"}},
 	"cancel":          {"cancel", []string{"session", "operation", "request"}, []string{"session", "operation", "request"}},
-	"project inspect": {"project_inspect", []string{"session", "path", "url", "destination", "request", "storage"}, []string{"session", "request"}},
+	"project inspect": {"project_inspect", []string{"session", "path", "url", "destination", "request", "storage", "doan-folder"}, []string{"session", "request"}},
 	"project select":  {"project_select", []string{"session", "inspection", "path", "initialize", "request", "storage"}, []string{"session", "inspection", "path", "request"}},
-	"project clone":   {"project_clone", []string{"session", "inspection", "destination", "request", "storage"}, []string{"session", "inspection", "destination", "request"}},
+	"project clone":   {"project_clone", []string{"session", "inspection", "destination", "request", "storage", "doan-folder"}, []string{"session", "inspection", "destination", "request"}},
 	"complete":        {"complete", []string{"session", "request"}, []string{"session", "request"}},
 }
 
@@ -50,6 +50,7 @@ var onboardingFlags = map[string]string{
 	"session": "sessionId", "operation": "operationId", "provider": "provider", "request": "requestId",
 	"path": "path", "url": "url", "destination": "destination", "inspection": "inspectionId",
 	"storage": "storage", "spend-copilot-request": "spendCopilotRequest", "initialize": "initialize",
+	"doan-folder": "doanFolder",
 }
 
 // The operation-starting ops whose own failed or cancelled operation fails the command;
@@ -73,7 +74,7 @@ func onboardingFailure(code, message string) *Error {
 		"app_launch_failed":     unreachable,
 		"app_protocol_mismatch": {"Ask the user to update Doan and the doan CLI to matching versions"},
 		"session_stale":         {"Doan restarted; run `doan onboarding start` and use the new sessionId"},
-		"inspection_stale":      {"Run `doan onboarding project inspect` again with the intended --storage mode and use its inspectionId and storage for select or clone"},
+		"inspection_stale":      {"Run `doan onboarding project inspect` again with the intended --storage mode and --doan-folder, if used. Use the new inspectionId and the inspected storage and folders for select or clone after the user agrees to the plan"},
 		"operation_not_found":   {"Run `doan onboarding status` to list this session's operations"},
 		"request_conflict":      {"Use a new --request id for other arguments; reuse an id only to resend the same request"},
 		"busy":                  {"Wait for the running operation (`doan onboarding status`), then send a new --request id"},
@@ -147,6 +148,7 @@ func onboardingRequest(name string, cmd onboardingCommand, f Flags) (map[string]
 	values := map[string]string{
 		"session": f.Session, "operation": f.Operation, "provider": f.Provider, "request": f.Request,
 		"storage": f.Storage, "path": f.Path, "url": f.URL, "destination": f.Destination, "inspection": f.Inspection,
+		"doan-folder": f.DoanFolder,
 	}
 	request := map[string]any{"v": 2, "op": cmd.op}
 	for _, flag := range cmd.flags {
@@ -162,7 +164,7 @@ func onboardingRequest(name string, cmd onboardingCommand, f Flags) (map[string]
 			if f.Initialize {
 				request[onboardingFlags[flag]] = true
 			}
-		case "path", "destination":
+		case "path", "destination", "doan-folder":
 			// Relative paths would resolve against a working directory the app cannot see.
 			if !filepath.IsAbs(values[flag]) {
 				return nil, usageError("--" + flag + " must be an absolute path")
@@ -180,6 +182,12 @@ func onboardingRequest(name string, cmd onboardingCommand, f Flags) (map[string]
 		if f.Given["destination"] && (!f.Given["url"] || f.Given["path"]) {
 			return nil, usageError("--destination goes only with --url, without --path")
 		}
+		if f.Given["doan-folder"] && !f.Given["destination"] {
+			return nil, usageError("--doan-folder on inspect requires --url and --destination")
+		}
+	}
+	if f.Given["doan-folder"] && f.Storage == "local" {
+		return nil, usageError("--doan-folder requires repo storage")
 	}
 	if cmd.op == "check" && f.Provider == "copilot" && !f.SpendCopilotRequest {
 		return nil, usageError("A Copilot check spends one model request; add --spend-copilot-request only when the user agreed")
