@@ -1,9 +1,10 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath, type FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname } from "node:path";
 import type { ResponseRecord } from "../document/bindings";
+import { fingerprintOf } from "../seenFingerprint";
 import { inScope, parseServePath, relInside } from "./path";
 
 export interface ServedFolder {
@@ -109,7 +110,8 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
         "Access-Control-Allow-Origin": "null",
       });
       if (req.method === "HEAD") { res.end(); return; }
-      const hash = createHash("sha256");
+      // Only a recorded document keeps the bytes it sent, for its seen fingerprint.
+      const sent: Buffer[] = [];
       const held = file;
       let finished = false;
       let checked = false;
@@ -128,7 +130,7 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
         try {
           const after = await held.stat({ bigint: true });
           record.stable = stat.size === after.size && stat.mtimeNs === after.mtimeNs && stat.ctimeNs === after.ctimeNs;
-          record.hash = "sha256:" + hash.digest("hex");
+          record.hash = fingerprintOf(Buffer.concat(sent), rel);
           checked = true;
           finish();
         } catch { record.stable = false; publish(); }
@@ -140,9 +142,9 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
       });
       file = undefined;
       if (stat.size === 0n) { await inspect(); res.end(); return; }
-      // Hash exactly the bounded bytes piped to this response, not a later disk read.
+      // Fingerprint exactly the bounded bytes piped to this response, not a later disk read.
       const stream = held.createReadStream({ start: 0, end: Number(stat.size) - 1, autoClose: false });
-      stream.on("data", (chunk: Buffer | string) => { hash.update(chunk); });
+      stream.on("data", (chunk: Buffer | string) => { if (eligible) sent.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk); });
       stream.on("end", () => { void inspect(); });
       stream.on("error", () => { record.stable = false; publish(); res.destroy(); void close(); });
       res.on("close", () => { stream.destroy(); if (!res.writableFinished) void close(); });

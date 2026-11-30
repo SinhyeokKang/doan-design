@@ -27,7 +27,7 @@ const canvas = (up: string) => [
   `<!doctype html><link rel="stylesheet" href="${up}assets/tokens.css"><link rel=icon href=${up}assets/i.png>`,
   `<style>@font-face{src:url(${up}assets/f.woff2)} .h{background:url( '${up}assets/h.png' )} .k{mask:URL("${up}assets/k.svg")}</style>`,
   `<img src='${up}assets/a.png' srcset="${up}assets/a.png 1x, ${up}assets/a@2x.png 2x" alt="한글">`,
-  `<div style="background-image:url(${up}assets/bg.png)"></div><a href="./b.html?x=1#top">b</a><script src="${up}lib/x.js"></script>`,
+  `<div style="background-image:url(${up}assets/bg.png)"></div><a href="${up}b.html?x=1#top">b</a><script src="${up}lib/x.js"></script>`,
 ].join("\n");
 
 test("a canvas moved one folder deeper with its relative links recalculated keeps its fingerprint", () => {
