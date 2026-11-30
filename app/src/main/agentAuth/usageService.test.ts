@@ -55,12 +55,12 @@ function setup(over: { visible?: () => boolean; readiness?: (provider: Provider)
 }
 
 describe("UsageService entries", () => {
-  it("lists connected providers that show usage, in PROVIDERS order, and never Antigravity", () => {
+  it("lists every connected provider in PROVIDERS order", () => {
     const h = setup();
     for (const provider of ["copilot", "antigravity", "claude", "cursor"] as const) h.auth.states.set(provider, connected(provider, `conn-${provider}`));
     const usage = h.make();
-    expect(usage.entries().map(entry => entry.provider)).toEqual(["claude", "cursor", "copilot"]);
-    expect(usage.entries()).toEqual([{ provider: "claude", inFlight: false }, { provider: "cursor", inFlight: false }, { provider: "copilot", inFlight: false }]);
+    expect(usage.entries().map(entry => entry.provider)).toEqual(["claude", "cursor", "antigravity", "copilot"]);
+    expect(usage.entries()).toEqual(["claude", "cursor", "antigravity", "copilot"].map(provider => ({ provider, inFlight: false })));
   });
   it("sends no connection ID, profile, account ID, email or workspace to the window", async () => {
     const h = setup();
@@ -74,6 +74,32 @@ describe("UsageService entries", () => {
 });
 
 describe("UsageService reads", () => {
+  it("reads Antigravity at start, open, refresh and visibility with spacing, never at turn end", async () => {
+    let visible = true;
+    const h = setup({ visible: () => visible });
+    h.auth.states.set("antigravity", connected("antigravity", "a1"));
+    const usage = h.make();
+    usage.trigger({ kind: "start" }); await usage.settled();
+    expect(h.read).toHaveBeenCalledTimes(1);
+    usage.trigger({ kind: "open" }); await usage.settled();
+    expect(h.read).toHaveBeenCalledTimes(1);
+    h.advance(READ_INTERVAL_MS);
+    const turnRead = vi.fn();
+    await usage.turnEnd("antigravity", "a1", turnRead);
+    expect(turnRead).not.toHaveBeenCalled();
+    usage.trigger({ kind: "open" }); await usage.settled();
+    expect(h.read).toHaveBeenCalledTimes(2);
+    usage.trigger({ kind: "refresh" }); await usage.settled();
+    expect(h.read).toHaveBeenCalledTimes(3);
+    visible = false; usage.visibilityChanged(); h.advance(READ_INTERVAL_MS);
+    visible = true; usage.visibilityChanged(); await usage.settled();
+    expect(h.read).toHaveBeenCalledTimes(4);
+    h.auth.states.set("antigravity", connected("antigravity", "a2"));
+    usage.authChanged(); await usage.settled();
+    expect(h.read).toHaveBeenCalledTimes(5);
+    expect(h.auth.uses).toEqual(Array(5).fill("antigravity:usage"));
+    expect(h.auth.held).toBe(0);
+  });
   it("reads every usable provider once at start through a usage lease, showing in-flight then the reading", async () => {
     const h = setup();
     h.auth.states.set("claude", connected("claude", "c1")); h.auth.states.set("codex", connected("codex", "x1"));

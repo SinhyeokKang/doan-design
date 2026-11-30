@@ -21,6 +21,10 @@ const view = (over: Partial<Parameters<typeof contextDrawerView>[0]> = {}) =>
   contextDrawerView({ context: CONTEXT, provider: "claude", usageHidden: false, entries: ENTRIES, now: NOW, ...over });
 
 describe("contextDrawerView", () => {
+  it("shows Antigravity's usage and includes its read in Refresh busy state", () => {
+    const entry = ok("antigravity", [win({ group: "Gemini", label: "Weekly", periodMins: 10080 })], { inFlight: true });
+    expect(view({ provider: "antigravity", entries: [entry] })).toMatchObject({ usage: rowView(entry, NOW), busy: true });
+  });
   it("draws the Context window line as a window line in the ring's band", () => {
     expect(view().context).toEqual({ label: "Context window", text: "42% used · 84K of 200K", bar: 42, full: false });
     // The real ratio past 100%, the bar full, danger from 70% on the unrounded ratio as the ring.
@@ -48,7 +52,6 @@ describe("contextDrawerView", () => {
   });
 
   it.each<[string, Partial<Parameters<typeof contextDrawerView>[0]>]>([
-    ["Antigravity", { provider: "antigravity", entries: [...ENTRIES, { provider: "antigravity", inFlight: false }] }],
     ["a legacy external conversation", { usageHidden: true }],
     ["a terminal session's composer", { provider: "codex", usageHidden: true }],
     ["a provider with no Doan connection", { provider: "copilot", entries: [claude, codex] }],
@@ -88,7 +91,7 @@ describe("contextDrawerView", () => {
     expect(joined.busy).toBe(true);
     expect(joined.usage?.read).toBe("Updated 3m ago");
     // Antigravity has no usage read and never counts, as in the header.
-    expect(view({ entries: [claude, { provider: "antigravity", inFlight: true }] }).busy).toBe(false);
+    expect(view({ entries: [claude, { provider: "antigravity", inFlight: true }] }).busy).toBe(true);
   });
 
   it("drops only the row after a sign-out or the last connection going", () => {

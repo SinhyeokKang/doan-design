@@ -160,8 +160,8 @@ describe("usageDescription", () => {
     const entries: UsageEntry[] = [{ provider: "claude", reading: ok(w(100, { id: "five_hour", periodMins: 300, limited: true }), w(23, { id: "seven_day", label: "Weekly", periodMins: 10080 })), inFlight: false }];
     expect(usageDescription(entries, NOW)).toBe("Claude Code 23% used.");
   });
-  it("leaves Antigravity out", () => {
+  it("includes Antigravity in provider order", () => {
     const entries: UsageEntry[] = [{ provider: "antigravity", inFlight: false }, { provider: "claude", reading: ok(w(5)), inFlight: false }];
-    expect(usageDescription(entries, NOW)).toBe("Claude Code 5% used.");
+    expect(usageDescription(entries, NOW)).toBe("Claude Code 5% used. Antigravity reading usage.");
   });
 });
