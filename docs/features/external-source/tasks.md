@@ -1,6 +1,6 @@
 # 외부 소스 저장소 연결 — tasks
 
-결정은 design.md '결정'(D1–D15)과 '진행자 판단'을 따른다. design '열린 질문'은 해당 task를 시작하기 전에 사람에게 묻는다.
+결정은 design.md '결정'(D1–D16)과 '진행자 판단'을 따른다.
 
 ## PoC
 
@@ -41,7 +41,7 @@
    - **커밋 경계**: `feat(cli): link a source repository`
 6. [ ] app main: 서버의 접두사 해석, 소스 감시, 대화 추가 디렉터리(P1대로; 시작 전에 'PoC 결과'의 남은 확인 두 가지를 먼저 본다), 경로 라벨, onboarding `doanFolder`(기본값 `<repository>-doan`, New Folder… 저장 패널은 폴더를 바로 만들지 않고 Add project 때 만든다, 고른 저장소 D11), 공개 온보딩 v2와 CLI의 clone 검사·실행·응답(D15). 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` green. 서버 테스트가 소스 루트의 `.git`·`.env`·symlink 탈출을 막는다. `node --test 'app/runtime/*.test.ts'` green.
    - **커밋 경계**: `feat(app): serve and watch the linked source`
-7. [ ] app renderer: 설정 패널(Separate folder 아코디언 중첩 카드, 기본 Doan 폴더와 Change 메뉴, "Doan will:" 목록, 앱 폴더 줄의 Change(D8), URL 아래 버튼 묶음과 구분선(D9), 바깥 박스·안내 문장 제거(D10), remote 없음 notice, 'Source repository' 줄과 메뉴(D11)), Project Settings 절(D14: 메뉴 선택 시 연결, Escape로 취소), 프로젝트·캔버스 notice. `/design-sync`로 초안과 맞춘다. 검증: `npm --prefix app test`, typecheck, lint green, `/design-sync` 측정이 `docs/design/`에 기록됨.
+7. [ ] app renderer: 설정 패널(Separate folder 아코디언 중첩 카드, 기본 Doan 폴더와 Change 메뉴, "Doan will:" 목록, 앱 폴더 줄의 Change(D8), URL 아래 버튼 묶음과 구분선(D9), 바깥 박스·안내 문장 제거(D10), remote 없음 notice, 'Source repository' 줄과 메뉴(D11), URL로 시작하면 선택 줄 생략(D16)), Project Settings 절(D14: 메뉴 선택 시 연결, Escape로 취소), 프로젝트·캔버스 notice. `/design-sync`로 초안과 맞춘다. 검증: `npm --prefix app test`, typecheck, lint green, `/design-sync` 측정이 `docs/design/`에 기록됨.
    - **커밋 경계**: `feat(app): source repository settings and notices`
 8. [ ] skill·guide·eval: `doan` 스킬 stub·guide에 D3·D4 규칙, `eval/`에 소스 연결 scenario. 검증: `node eval/run.ts --self-test` PASS, `npm --prefix app run package` 뒤 `/agent-eval` 한 round에서 에이전트가 `../source/…`로 토큰을 링크하고 `doan check`를 통과한다.
    - **커밋 경계**: `feat(skill): guide for a linked source`
