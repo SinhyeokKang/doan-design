@@ -25,7 +25,7 @@ const BASE = `(version 1)
 (allow file-read* (literal (param "RUNTIME")))
 (allow file-read* (subpath (param "ATTACHMENTS")))
 `;
-// The $BROWSER hook Claude and the Antigravity server run.
+// The executable used to capture browser links.
 const HOOK = `(allow file-read* (literal (param "BROWSER_HOOK")))
 `;
 const hooked = (provider: Provider) => provider === "claude" || provider === "antigravity";
@@ -118,7 +118,7 @@ export function fencedCommand(command: string, args: readonly string[], fence?: 
   return fence ? { command: exec, args: [...fence, command, ...args] } : { command, args: [...args] };
 }
 // Copilot runs unsigned JavaScript from its profile package cache, and Cursor's Node runs any compile-cache entry with a
-// matching header; both CLIs write those caches, so every process Doan starts for them runs in the outer fence.
+// matching header. agy runs its own writable helpers and plugins. All three need the outer fence.
 export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "cursor" || provider === "antigravity";
 // Outside conversations: processes that start agent-writable MCP servers (.claude.json; for the usage read also any
 // .mcp.json above its cwd), and every Copilot and Cursor process. null: no fence can be built, so do not start.

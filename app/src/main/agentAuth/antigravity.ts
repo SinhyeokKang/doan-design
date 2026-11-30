@@ -22,13 +22,13 @@ export const AUTH_LINK_MARKER = "__DOAN_AUTH_URL__";
 export const AUTH_LINK_FILE = "DOAN_AUTH_LINK";
 export const BROWSER_HOOK = { name: "browser-hook", script: `#!/bin/sh\nprintf '%s%s\\n' '${AUTH_LINK_MARKER}' "$1" >&2\n[ -z "$${AUTH_LINK_FILE}" ] || printf '%s\\n' "$1" >> "$${AUTH_LINK_FILE}"\nexit 0\n` } as const;
 
+// agy resolves open on PATH and discards its output.
+export const AGY_OPEN = { name: "agy-bin/open", script: `#!/bin/sh\nprintf '%s\\n' "$1" >> "$${AUTH_LINK_FILE}"\n` } as const;
+
 export interface SignInLink { url: string; redirect: URL; state: string }
 // Only a Google OAuth request that returns to the server's own loopback listener is a sign-in link.
-export function signInLink(line: string): SignInLink | null {
-  const text = line.endsWith("\r") ? line.slice(0, -1) : line;
-  const at = text.indexOf(AUTH_LINK_MARKER);
-  const raw = at >= 0 ? text.slice(at + AUTH_LINK_MARKER.length) : null;
-  if (raw === null || raw.length > 16384 || /\s/.test(raw) || !URL.canParse(raw)) return null;
+export function signInLink(raw: string): SignInLink | null {
+  if (raw.length > 16384 || /\s/.test(raw) || !URL.canParse(raw)) return null;
   const url = new URL(raw);
   const one = (name: string) => url.searchParams.getAll(name).length === 1 ? url.searchParams.get(name) ?? "" : "";
   const redirect = URL.canParse(one("redirect_uri")) ? new URL(one("redirect_uri")) : null;

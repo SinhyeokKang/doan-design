@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AGY_OPEN, AUTH_LINK_FILE } from "./antigravity";
 import { MAX_SLUG } from "../mcpConnectors/names";
 import { fenceArgs, resolveFencePaths, SANDBOX_EXEC } from "./fence";
 import type { Provider } from "./types";
@@ -125,6 +126,17 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(run(mkdir("projects/p-1234567"))).not.toBe(0);
     expect(run(mkdir("p-1234567"))).not.toBe(0);
     expect(run(`require("node:fs").renameSync(process.env.PROFILE + "/stage", process.env.PROFILE + "/.cursor/projects/w-repo")`)).not.toBe(0);
+  });
+  it("lets an auth process run only the open shim on its prefixed PATH", () => {
+    const { userData, profile } = world("antigravity");
+    const shim = join(userData, "agent-auth", AGY_OPEN.name), bin = join(userData, "agent-auth/agy-bin");
+    mkdirSync(bin); writeFileSync(shim, AGY_OPEN.script, { mode: 0o700 });
+    const links = join(profile, "links");
+    const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("antigravity", { userData, profile, attachments: [] }), "/bin/sh", "-c", 'open "$1"', "sh", "sample"], {
+      env: { PATH: bin, [AUTH_LINK_FILE]: links }, encoding: "utf8",
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(readFileSync(links, "utf8")).toBe("sample\n");
   });
   it("opens agy state and keeps its configuration and other agents' directories closed", () => {
     expectWrites("antigravity", [

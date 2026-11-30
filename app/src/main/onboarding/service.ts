@@ -58,7 +58,7 @@ const SNAPSHOT_WAIT_MS = 1500;
 // Codex prints its local listener before the auth URL (ARCHITECTURE §7); that line is not where the user signs in.
 const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
 
-const SIGN_IN_FAILURES: ReadonlySet<string> = new Set(["sign_in_failed", "network", "storage_failed", "cli_install_failed"]);
+const SIGN_IN_FAILURES: ReadonlySet<string> = new Set(["sign_in_failed", "network", "storage_failed"]);
 const AUTH_REFUSALS: Partial<Record<AuthReason, OnboardingSocketErrorCode>> = {
   busy: "busy", stop_required: "stop_required", not_owner: "not_owner", not_connected: "not_connected", sign_out_failed: "sign_out_failed",
 };

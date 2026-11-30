@@ -2,20 +2,20 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, symlinkSync, rmSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { removeLegacyAntigravity, acceptsAcpServer, AUTH_LINK_MARKER, callbackAddress, signInLink } from "./antigravity";
+import { removeLegacyAntigravity, acceptsAcpServer, callbackAddress, signInLink } from "./antigravity";
 
 const LINK = "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=c&redirect_uri=http%3A%2F%2Flocalhost%3A64065%2Fauth%2Fcallback&scope=email&state=yhREG&code_challenge=x";
 describe("Antigravity sign-in link", () => {
-  it("accepts only a Google code request returning to a loopback port, from the hook marker or the server's own line", () => {
-    expect(signInLink(`${AUTH_LINK_MARKER}${LINK}`)).toMatchObject({ url: LINK, state: "yhREG" });
+  it("accepts only a Google code request returning to a loopback port, from the open shim", () => {
+    expect(signInLink(LINK)).toMatchObject({ url: LINK, state: "yhREG" });
     expect(signInLink(`Open the following link to authenticate the ACP server: ${LINK}\r`)).toBeNull();
-    for (const line of [LINK, `${AUTH_LINK_MARKER}${LINK.replace("accounts.google.com", "evil.example")}`, `${AUTH_LINK_MARKER}${LINK.replace("localhost", "example.com")}`,
-      `${AUTH_LINK_MARKER}${LINK.replace("64065", "80")}`, `${AUTH_LINK_MARKER}${LINK.replace("response_type=code", "response_type=token")}`, `${AUTH_LINK_MARKER}${LINK}&state=two`]) {
+    for (const line of [`${LINK.replace("accounts.google.com", "evil.example")}`, `${LINK.replace("localhost", "example.com")}`,
+      `${LINK.replace("64065", "80")}`, `${LINK.replace("response_type=code", "response_type=token")}`, `${LINK}&state=two`]) {
       expect(signInLink(line)).toBeNull();
     }
   });
   it("accepts a pasted address only for the same listener and state", () => {
-    const link = signInLink(`${AUTH_LINK_MARKER}${LINK}`)!;
+    const link = signInLink(LINK)!;
     expect(callbackAddress(link, " http://localhost:64065/auth/callback?state=yhREG&code=4/0A&scope=email ")?.href).toBe("http://localhost:64065/auth/callback?state=yhREG&code=4/0A&scope=email");
     expect(callbackAddress(link, "http://localhost:64065/auth/callback?state=yhREG&error=access_denied")).not.toBeNull();
     for (const pasted of ["http://localhost:64066/auth/callback?state=yhREG&code=x", "http://localhost:64065/other?state=yhREG&code=x", "http://localhost:64065/auth/callback?state=other&code=x",

@@ -112,6 +112,11 @@ export class AuthStorage {
     await this.saveVault(provider, current);
     return true;
   }
+  ensureDirectory(provider: Provider, rel: string, profile: string): void {
+    const dir = this.working(provider, rel, profile);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (!lstatSync(dir).isDirectory()) throw new StorageError("write_failed", `invalid profile directory ${rel}`);
+  }
   // A non-secret executable doan owns at the auth root, rewritten when its text or mode drifted; returns its path.
   ownedScript(name: string, text: string): string {
     const path = join(this.root, name);

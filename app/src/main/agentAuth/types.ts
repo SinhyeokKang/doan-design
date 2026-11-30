@@ -12,7 +12,7 @@ export type ConversationOwner =
   | { kind: "legacy-external" }
   | { kind: "doan"; provider: Provider; connectionId: string; accountId: string | null; workspaceId: string | null; profile: string };
 export type AuthPhase = "disconnected" | "checking" | "signingIn" | "connected" | "reauthRequired" | "signingOut" | "error";
-// cli_install_failed: doan could not download or verify a provider runtime it installs itself (Antigravity's server).
+// Retained for older public error envelopes.
 export type AuthErrorCode = "sign_in_failed" | "network" | "storage_failed" | "check_failed" | "account_mismatch" | "sign_out_failed" | "cli_install_failed";
 // detail is main-only diagnostics and may quote provider output; DTOs never copy it.
 export interface AuthError { code: AuthErrorCode; detail?: string }

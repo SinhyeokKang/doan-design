@@ -43,7 +43,7 @@ describe("fencePolicy", () => {
     expect(fencePolicy("copilot")).toBe(BASE + COPILOT);
     expect(fencePolicy("codex")).toBe(BASE + CODEX);
   });
-  it("adds the browser hook for Claude and the hook and agent runtime for Antigravity", () => {
+  it("adds the browser hook for Claude and the open shim for Antigravity", () => {
     expect(fencePolicy("claude")).toBe(BASE + CLAUDE + HOOK);
     expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK);
   });
@@ -88,7 +88,7 @@ describe("fenceArgs", () => {
     expect(params(fenceArgs("copilot", paths({ profile })))).toMatchObject({ AGENT_DIR_1: `${c}/session-state`, AGENT_DIR_2: `${c}/logs`, AGENT_DIR_3: `${c}/plugin-data`,
       AGENT_FILE_1: `${c}/config.json`, AGENT_FILE_2: `${c}/settings.json`, AGENT_FILE_3: `${c}/session-store.db` });
   });
-  it("gives Antigravity its agent runtime", () => {
+  it("gives agy access to its state and open shim", () => {
     const profile = `${U}/agent-auth/profiles/antigravity`;
     const args = fenceArgs("antigravity", paths({ profile }));
     expect(args[1]).toBe(fencePolicy("antigravity"));
@@ -190,9 +190,7 @@ describe("profileFencedCommand", () => {
   });
 });
 
-// Every Copilot process imports the JavaScript in the profile's package cache, which its own fenced turn can rewrite;
-// the other providers' sign-in and status commands run nothing planted in their profiles.
-it("fences every process of Copilot and Cursor and of no other provider", () => {
+it("fences every Copilot, Cursor and Antigravity process", () => {
   expect((["claude", "codex", "cursor", "antigravity", "copilot"] as const).filter(fencedEverywhere)).toEqual(["cursor", "antigravity", "copilot"]);
 });
 

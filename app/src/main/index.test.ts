@@ -2280,14 +2280,16 @@ describe("main-window setup and settings", () => {
 
   test("Install and Update: the window names only the provider, and main opens what it chose from its own facts", async () => {
     expect(installOpener.deps.at(-1)?.dir).toBe("/tmp/doan-index-test/terminal");
-    installOpener.open.mockResolvedValueOnce("terminal");
+    installOpener.open.mockResolvedValueOnce("terminal").mockResolvedValueOnce("terminal");
     expect(await invoke("setup:open-install", window().webContents, null, { target: "codex" })).toBe("terminal");
     expect(installOpener.open).toHaveBeenCalledOnce();
     expect(installOpener.open.mock.calls[0]![0]).toBe("codex");
-    for (const bad of [{ target: "antigravity" }, { target: "evil" }, { target: "toString" }, { target: "codex", action: "update" }, { target: "codex", command: "rm -rf ~" }, {}, "codex", null]) {
+    expect(await invoke("setup:open-install", window().webContents, null, { target: "antigravity" })).toBe("terminal");
+    expect(installOpener.open.mock.calls[1]![0]).toBe("antigravity");
+    for (const bad of [{ target: "evil" }, { target: "toString" }, { target: "codex", action: "update" }, { target: "codex", command: "rm -rf ~" }, {}, "codex", null]) {
       expect(await invoke("setup:open-install", window().webContents, null, bad), JSON.stringify(bad)).toBe("failed");
     }
-    expect(installOpener.open).toHaveBeenCalledOnce();
+    expect(installOpener.open).toHaveBeenCalledTimes(2);
     expect(mocks.electronShell.openExternal).not.toHaveBeenCalled();
   });
 

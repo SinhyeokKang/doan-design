@@ -82,10 +82,9 @@ describe("provider auth adapters", () => {
     expect(PROVIDER_AUTH.antigravity.parseStatus(run(1, "", "connect ECONNREFUSED"))).toEqual({ status: "failed", code: "network", detail: "connect ECONNREFUSED" });
     expect(PROVIDER_AUTH.antigravity.parseStatus(run(1, "", "unexpected ACP server x 2"))).toEqual({ status: "failed", code: "check_failed", detail: "unexpected ACP server x 2" });
   });
-  it("runs Antigravity on the pinned server with its file store and keeps the sign-in link away from a real browser", () => {
-    expect(PROVIDER_AUTH.antigravity).toMatchObject({ command: "agy_acp_server.par", vault: [".gemini/antigravity-acp/acp_token.json"], acpAuth: { method: "oauth-personal", agent: "antigravity-acp", version: "1.3.0" } });
-    // $BROWSER is set at launch to doan's hook script under the auth root (manager.test.ts, antigravity.test.ts).
-    expect(PROVIDER_AUTH.antigravity.env).toEqual({ AGY_ACP_FORCE_FILE_STORAGE: "1", PYTHONUNBUFFERED: "1" });
+  it("runs Antigravity with agy acp with its file store and keeps the sign-in link away from a real browser", () => {
+    expect(PROVIDER_AUTH.antigravity).toMatchObject({ command: "agy", vault: [".gemini/antigravity-cli/antigravity-oauth-token"], acpAuth: { method: "oauth-personal", agent: "Antigravity ACP Server" } });
+    expect(PROVIDER_AUTH.antigravity.env).toEqual({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true", AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
     expect(PROVIDER_AUTH.copilot.verifyByRun).toBe(true);
     for (const provider of ["claude", "codex", "cursor", "antigravity"] as const) expect(PROVIDER_AUTH[provider].verifyByRun).toBe(false);
   });
@@ -146,10 +145,8 @@ describe("provider auth adapters", () => {
       Object.entries(PROVIDER_AUTH[provider].settings).filter(([rel]) => rel.endsWith("skills/doan/SKILL.md")).map(([, text]) => text));
     expect(stubs).toEqual([[stub], [stub], [stub], [stub], [stub]]);
   });
-  // GEMINI_HOME is <profile>/.gemini (environment.ts). The ACP server reads skills from <GEMINI_HOME>/config/skills, not
-  // <GEMINI_HOME>/skills.
   it("puts the Antigravity stub where its ACP server reads skills", () => {
-    expect(Object.keys(PROVIDER_AUTH.antigravity.settings)).toEqual([".gemini/config/skills/doan/SKILL.md"]);
+    expect(Object.keys(PROVIDER_AUTH.antigravity.settings)).toContain(".gemini/config/skills/doan/SKILL.md");
   });
   it("tells agents that a truncation notice means the guide is incomplete, since a cut in the middle keeps the end marker", () => {
     const stub = readFileSync(join(__dirname, "../onboarding/SKILL.md"), "utf8");

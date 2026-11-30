@@ -25,7 +25,7 @@ describe("provider child environment", () => {
     for (const provider of ["cursor", "copilot"] as const) {
       expect(providerEnv(input(provider))).toEqual({ ok: true, env: { ...kept, ...dedicated, HOME: `/data/profiles/${provider}` } });
     }
-    expect(providerEnv(input("antigravity"))).toEqual({ ok: true, env: { ...kept, ...dedicated, HOME: "/data/profiles/antigravity", GEMINI_HOME: "/data/profiles/antigravity/.gemini" } });
+    expect(providerEnv(input("antigravity"))).toEqual({ ok: true, env: { ...kept, ...dedicated, HOME: "/data/profiles/antigravity" } });
   });
   it("leaves the ssh agent out when the user has none", () => {
     const { SSH_AUTH_SOCK: _sock, ...without } = inherited;
