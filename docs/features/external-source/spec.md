@@ -22,7 +22,7 @@
 5. 대화 에이전트의 cwd는 Doan 폴더다. 연결된 소스 폴더는 provider의 추가 디렉터리로 넘어가 에이전트가 읽고 고칠 수 있고, 쓰기는 각 권한 모드를 따른다. 추가 디렉터리를 받지 못하는 provider는 PoC 결과대로 처리하고 그 provider에서는 앱이 그 사실을 보인다.
 6. 가이드(`doan` 스킬)는 에이전트에게 다음을 알린다: 캔버스에는 `.doan/source/…`를 쓰고, 파일을 열 때는 `doan ls`의 `source.path`를 쓰며, 소스를 고치기 전에 소스의 `AGENTS.md`·`CLAUDE.md`를 읽는다.
 7. 사람은 Project Settings의 'Source repository'에서 소스를 연결·변경·해제할 수 있다. 해제(Remove)는 config에서 소스를 지우므로 확인을 받는다.
-8. 첫 실행과 Add Projects에서 처음부터 분리해 시작할 수 있다. 순서는 앱(소스) 폴더 선택 → 'Doan files' 세 radio(Include in Git · Keep out of Git · Separate folder)이고, Separate folder를 고르면 그 행 안에 Doan 폴더 카드가 열려 기본값 `<repository>-doan`(앱 폴더 옆 새 폴더)을 보인다. 바꾸려면 Change 메뉴의 New Folder… 또는 Choose Existing Folder…를 쓴다. Separate folder는 그 위치에 `.doan/`을 커밋 대상으로 만들고 처음 고른 폴더를 소스로 연결하며, 프로젝트 목록에는 Doan 폴더가 등록된다. 위치가 git 저장소가 아니면 변경 목록에 저장소 생성이 들어가고, Set up이 그 동의다. 고른 앱 폴더가 GitHub remote가 없는 폴더이면 Separate folder를 고를 수 없고 이유를 보인다.
+8. 첫 실행과 Add Projects에서 처음부터 분리해 시작할 수 있다. 순서는 앱(소스) 폴더 선택 → 'Doan files' 세 radio(Include in Git · Keep out of Git · Separate folder)이고, Separate folder를 고르면 그 행 안에 Doan 폴더 카드가 열려 기본값 `<repository>-doan`(앱 폴더 옆 새 폴더)을 보인다. 바꾸려면 Change 메뉴의 New Folder… 또는 Choose Existing Folder…를 쓴다. Separate folder는 그 위치에 `.doan/`을 커밋 대상으로 만들고 처음 고른 폴더를 소스로 연결하며, 프로젝트 목록에는 Doan 폴더가 등록된다. 위치가 git 저장소가 아니면 변경 목록에 저장소 생성이 들어가고, Set up이 그 동의다. 고른 앱 폴더가 GitHub remote가 없는 폴더이면 Separate folder를 고를 수 없고 이유를 보인다. 앱 폴더의 GitHub remote가 서로 다른 저장소를 둘 이상 가리키면, 사람이 Doan 폴더 카드의 'Source repository' 줄에서 하나를 고를 때까지 Add project를 할 수 없다(design D11).
 
 ## 비목표
 
