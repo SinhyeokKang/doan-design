@@ -122,6 +122,8 @@ func linkSource(root, home string, config *repo.Config, mapping repo.SourceMappi
 	return written, nil
 }
 
+var sourceConfigChanged = usageError("Project config changed before linking the source; retry with the current config")
+
 // Recheck the snapshot after acquiring the mapping lock, before writing either file.
 func sourceConfigPrecondition(root string, expected *repo.Config) func() error {
 	return func() error {
@@ -140,6 +142,6 @@ func sourceConfigPrecondition(root string, expected *repo.Config) func() error {
 				return nil
 			}
 		}
-		return usageError("Project config changed before linking the source; retry with the current config")
+		return sourceConfigChanged
 	}
 }

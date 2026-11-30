@@ -417,3 +417,33 @@ func TestFirstSourcePublicationRejectsStalePreparation(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFirstSourceConflictKeepsNewGitUsedByWinner(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		g := newGitInitFolder(t)
+		if existing {
+			putFile(t, g.root, ".doan/config.json", `{"v":1}`)
+		}
+		first := filepath.Join(g.base, "first")
+		second := filepath.Join(g.base, "second")
+		putFile(t, first, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/first\n")
+		putFile(t, second, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/second\n")
+		ctx := g.context(t)
+		run := ctx.Git.Run
+		ctx.Git.Run = func(git, dir string, args, env []string) error {
+			if err := run(git, dir, args, env); err != nil {
+				return err
+			}
+			result(t, dir, 0, "init", "--source-folder", first)
+			return nil
+		}
+		flags := gitInitFlags(g.root, "repo", true)
+		flags.SourceFolder = second
+		if _, failure := Init(ctx, flags, nil); failure == nil {
+			t.Fatal("stale connection succeeded")
+		}
+		if got := result(t, g.root, 0, "ls")["source"].(map[string]any); got["state"] != "mapped" || got["remote"] != "github.com/acme/first" {
+			t.Fatalf("existing %t: %v", existing, got)
+		}
+	}
+}
