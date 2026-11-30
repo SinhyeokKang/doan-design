@@ -11,7 +11,7 @@
 - **D7. Doan 폴더 고르기**: Doan 폴더 줄은 Separate folder radio 행 안에 아코디언으로 열리는 중첩 카드다(바깥 카드보다 한 단계 작은 corner·padding, 라벨 열에 맞춤). 빈 상태 없이 기본값 `<repository>-doan`(앱 폴더와 같은 상위 폴더, "New folder" 캡션)을 바로 채우고, Add project가 그 폴더를 만든다. 같은 카드 안에 "Doan will add to this folder:" 목록을 둔다. 바꾸기는 Change 버튼 하나이고, 메뉴로 New Folder…(저장 패널)와 Choose Existing Folder…(폴더 선택)를 연다. 기본 위치가 이미 있으면 같은 소스의 Doan 폴더는 기존 폴더로 받고, 그 밖에는 이름에 번호를 붙인다(`storefront-doan-2`).
 - **D8. 앱 폴더 바꾸기**: 설정 패널의 "Choose another folder" 버튼(카드 아래)을 없애고, 고른 앱 폴더 줄의 체크 표시 자리에 Change 버튼을 둔다. 두 폴더 줄이 같은 모양이 된다. 이미 나간 설정 패널(Include in Git·Keep out of Git)에도 적용되는 변경으로, 이 feature에 포함한다.
 - **D9. 저장소 URL 옆 버튼**: URL로 찾은 폴더 패널과 clone 화면에서 읽기 전용 URL 입력은 그대로 두고, 패널 아래쪽에 있던 버튼 묶음을 URL 입력 바로 아래로 옮긴다. clone 화면은 "Already have this repository?" 문구를 없애고 Choose existing folder를 "Use a copy on this Mac"으로 바꿔, Use a copy on this Mac · Edit repository URL 두 버튼만 둔다. URL로 찾은 패널은 Edit repository URL만 둔다. 이미 나간 화면이 바뀌는 변경으로, 이 feature에 포함한다.
-- **D10. 설정 패널의 바깥 박스**: 로컬 폴더와 URL로 찾은 폴더의 설정 패널에서 바깥 테두리 박스를 없애고 clone 화면처럼 페이지에 바로 놓는다(박스 → 카드 → 중첩 카드의 3단 중첩을 2단으로 줄인다). 이미 나간 화면이 바뀌는 변경으로, 이 feature에 포함한다.
+- **D10. 설정 패널의 바깥 박스**: 로컬 폴더와 URL로 찾은 폴더의 설정 패널에서 바깥 테두리 박스를 없애고 clone 화면처럼 페이지에 바로 놓는다(박스 → 카드 → 중첩 카드의 3단 중첩을 2단으로 줄인다). 패널 안내 문장("Doan will add its project configuration…")도 모든 상태에서 없앤다. Doan files 설명과 "Doan will:" 목록이 같은 내용을 더 정확히 말한다. 이미 나간 화면이 바뀌는 변경으로, 이 feature에 포함한다.
 
 ## 진행자 판단 (근거)
 
