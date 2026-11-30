@@ -12,8 +12,9 @@
 
 ---
 
-2. **예산 테스트 전환** (`cli/internal/cli/skill_test.go`, `design_skill_test.go`)
+2. **예산 테스트 전환과 `doan config` 가이드 보완** (`cli/internal/cli/skill_test.go`, `design_skill_test.go`, `skill.md`)
    - `/tdd`: `codexTokens` 표 테스트(PoC 표본과 값)를 먼저 red로 확인한다. 이어서 예산 테스트를 Codex 토큰(상한 6,000에서 여유분을 뺀 값)과 Claude 단위로 바꾼다.
+   - `cli/internal/cli/skill.md`의 `doan config` 줄에 `--source-folder <path>`, `--source-remote <owner/repo>`, `--clear-source`를 다른 쓰기 플래그와 함께 추가하고(`skill_test.go`에 계약 테스트 포함), BACKLOG의 해당 가이드 누락 항목을 지운다.
    - ARCHITECTURE §6 'Output budget'을 새 규칙(단위, 상한 기준, 여유분 근거, 값은 코드를 가리킴)으로 고친다. BACKLOG의 가이드 예산 항목은 지운다.
    - 가이드나 preset이 새 예산을 넘으면 멈추고, 줄일 문장을 사용자와 정한다(postmortem 2026-10-29 후속 규칙).
    - 검증: `go test ./...` green, `go vet ./...` 통과, `node .agents/skills/verify/scripts/verify.mjs` → `verify: PASS`.
