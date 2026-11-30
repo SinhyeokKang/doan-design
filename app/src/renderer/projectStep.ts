@@ -449,7 +449,7 @@ export class ProjectStepSession {
     const inspection = reply.ok ? reply.operation.inspection : undefined;
     const candidate = p.kind === "setup" ? inspection?.candidates.find(c => c.path === p.path) : undefined;
     const found = p.kind === "setup" ? candidate : inspection?.clone;
-    const matchesChanges = (proposed?: { doanFolder: string; changes: OnboardingChange[] }) =>
+    const matchesChanges = (proposed?: { doanFolder?: string; changes: OnboardingChange[] }) =>
       proposed?.doanFolder === plan.doanFolder && proposed.changes.length === plan.changes.length &&
       plan.changes.every(change => proposed.changes.includes(change));
     // Leave an implicit choice implicit so main still requires a single repository when it writes.
