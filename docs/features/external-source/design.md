@@ -34,6 +34,15 @@
 - 캔버스가 열린 채 소스 폴더가 사라지면 캔버스는 그대로 열려 있고 캔버스 notice가 뜬다. 폴더가 돌아오면 notice가 사라지고 다시 불러온다.
 - 프로젝트 목록에서 Separate folder 프로젝트 행은 "Source: <path>" 캡션을 단다.
 
+## 초안 요청
+
+- 캔버스: `.doan/canvases/external-source.html`, id `external-source`. 기존 화면은 `doan-add-projects.html`·`doan-onboarding.html`·`doan-project-settings.html`과 `docs/design/project.md` 'Where Doan files are kept'·'Project Settings page'대로 복사한다.
+- 프레임:
+  - `setup-separate`: 설정 패널(Add Projects 기준)의 'Doan files' 세 radio. Separate folder 선택 시 Doan 폴더 위치 줄(Choose folder…)과 변경 목록. 타일: 위치가 git 저장소일 때, 아닐 때(저장소 생성 포함), 위치에 이미 `.doan/`이 있을 때, 고른 앱 폴더에 GitHub remote가 없어 Separate folder를 고를 수 없을 때.
+  - `settings-source`: Project Settings 'Source repository' 절. 타일: sources 없음, `mapped`, `not_mapped`, `missing`, `mismatch`, 고른 폴더 거부 오류 줄, Saving/Saved, Remove 확인 대화상자.
+  - `source-notices`: 프로젝트 notice(`not_mapped`·`missing`·`mismatch`)와 캔버스 notice, 프로젝트 행의 "Source: <path>" 캡션.
+- 문구는 '상태' 표를 따른다. 표에 없는 문구가 필요하면 그리기 전에 묻는다.
+
 ## 영향받는 구성 요소
 
 - **형식**
