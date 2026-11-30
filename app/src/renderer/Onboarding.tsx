@@ -2,7 +2,6 @@ import { useEffect, useReducer, useRef, useState, type DragEvent, type RefObject
 import { ArrowLeft, ArrowRight, Check, Folder } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
 import type { OnboardingState } from "../formats/types";
-import type { DoanApi } from "../preload";
 import { nextFocusIndex } from "./onboardingView";
 import { noAgentReadyNotice, type AuthCommand, type Button, type Notice, type ProviderView, type pasteDialog, type stopDialog } from "./agentAuthView";
 import { AgentStepSession } from "./agentStep";
@@ -28,13 +27,6 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href], [tabinde
 // Sources are in public/provider-logos/README.md. Relative, so the packaged file:// renderer resolves them next to index.html.
 const LOGOS: Record<Provider, string> = { claude: "claude.png", codex: "codex.png", cursor: "cursor.svg", antigravity: "antigravity.svg", copilot: "copilot.svg" };
 
-// Antigravity has no install command or page: Doan downloads its sign-in server itself.
-function openInstall(provider: Provider): ReturnType<DoanApi["openInstall"]> {
-  return provider === "antigravity" ? Promise.resolve("failed") : window.doan.openInstall(provider);
-}
-function openInstallPage(provider: Provider): Promise<boolean> {
-  return provider === "antigravity" ? Promise.resolve(false) : window.doan.openInstallPage(provider);
-}
 
 // The words on top and the buddies' group photo running off the bottom edge, the same whatever buddy is saved. A photo that
 // can't be read hides and leaves the words as they are.
@@ -773,7 +765,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
   buddy: BuddySelection; preferences: PreferencesSnapshot | null;
 }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const [agents] = useState(() => new AgentStepSession({ api: window.doan, openInstall, openInstallPage, hasFocus: () => document.hasFocus(), changed: redraw, signIn: agentSignIn() }));
+  const [agents] = useState(() => new AgentStepSession({ api: window.doan, openInstall: window.doan.openInstall, openInstallPage: window.doan.openInstallPage, hasFocus: () => document.hasFocus(), changed: redraw, signIn: agentSignIn() }));
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
   const autoRef = useRef(autoRegistered);

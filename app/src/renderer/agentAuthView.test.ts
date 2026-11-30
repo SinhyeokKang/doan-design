@@ -147,7 +147,7 @@ test("every readiness action in the table is covered", () => {
 test("a running sign-in shows preparing, then waiting, with per-provider browser copy", () => {
   const signingIn = (provider: Provider) => dto(provider, { attempt: { kind: "signIn" } });
   expect(only(providerView(signingIn("antigravity"))).notice).toEqual({
-    role: "status", spinner: true, title: "Preparing Antigravity sign-in", body: "The first sign-in downloads Antigravity’s sign-in server. This can take a moment.", actions: ["subtle:Cancel:cancel", "subtle-disabled:Open browser:openLink"],
+    role: "status", spinner: true, title: "Preparing Antigravity sign-in", actions: ["subtle:Cancel:cancel", "subtle-disabled:Open browser:openLink"],
   });
   expect(only(providerView(signingIn("claude"), {})).notice).toMatchObject({ title: "Preparing Claude Code sign-in", body: undefined });
   expect(only(providerView(signingIn("claude"), { prompt: "a1" })).notice).toEqual({
@@ -234,7 +234,7 @@ test("every agent-auth error code maps to its alert and next action", () => {
   expect(only(connected("network")).notice).toMatchObject({ body: "Couldn’t reach Codex. Check your connection and try again.", actions: ["prominent:Retry:check"] });
   expect(only(disconnected("storage_failed")).notice).toMatchObject({ body: "Couldn’t save this connection securely. Allow Doan to use your Keychain, then sign in again.", actions: ["prominent:Sign in:signIn"] });
   expect(only(connected("storage_failed")).notice).toMatchObject({ actions: ["prominent:Sign in:signIn"] });
-  expect(only(providerView(dto("antigravity", { error: "cli_install_failed" }))).notice).toMatchObject({ body: "Couldn’t download Antigravity’s sign-in server. Check your connection and try again.", actions: ["prominent:Sign in:signIn"] });
+  expect(only(providerView(dto("antigravity", { error: "cli_install_failed" }))).notice).toMatchObject({ body: "Check the Antigravity CLI installation and try again.", actions: ["prominent:Sign in:signIn"] });
   expect(only(providerView(dto("antigravity", { account: ACCOUNT, error: "cli_install_failed" }))).notice).toMatchObject({ actions: ["prominent:Retry:check"] });
   expect(only(connected("check_failed")).notice).toMatchObject({ role: "alert", body: "Couldn’t check your connections.", actions: ["prominent:Retry:check"] });
   expect(only(providerView(dto("copilot", { account: ACCOUNT, error: "check_failed" }))).notice?.actions).toEqual(["prominent:Retry:check"]);

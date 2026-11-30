@@ -57,7 +57,7 @@ function errorNotice(status: AuthStatusDto, ctx: ProviderContext): Notice | null
       return alert((ctx.failures ?? 0) >= 2 ? `Sign-in to ${name} keeps failing. Check your browser and network, or connect another agent.` : "Sign-in didn’t finish. Try again.", [signIn]);
     case "network": return alert(`Couldn’t reach ${name}. Check your connection and try again.`, [connected ? retry : signIn]);
     case "storage_failed": return alert("Couldn’t save this connection securely. Allow Doan to use your Keychain, then sign in again.", [signIn]);
-    case "cli_install_failed": return alert(`Couldn’t download ${name}’s sign-in server. Check your connection and try again.`, [connected ? retry : signIn]);
+    case "cli_install_failed": return alert(`Check the ${name} CLI installation and try again.`, [connected ? retry : signIn]);
     case "check_failed": return alert("Couldn’t check your connections.", [connected ? retry : signIn]);
     default: return null;
   }
@@ -145,7 +145,7 @@ export function providerView(status: AuthStatusDto, ctx: ProviderContext = {}): 
     const prompted = ctx.prompt === attempt.id, cancel = button("cancel", "Cancel", "subtle");
     let waiting: ProviderView;
     if (ctx.reply === "open_failed") waiting = { ...view, notice: alert("Couldn’t open your browser. Try again.", [cancel, button("openLink", "Open browser")]) };
-    else if (!prompted) waiting = { ...view, notice: progress(`Preparing ${name} sign-in`, [cancel, button("openLink", "Open browser", "subtle", true)], provider === "antigravity" ? "The first sign-in downloads Antigravity’s sign-in server. This can take a moment." : undefined) };
+    else if (!prompted) waiting = { ...view, notice: progress(`Preparing ${name} sign-in`, [cancel, button("openLink", "Open browser", "subtle", true)]) };
     else waiting = {
       ...view,
       notice: progress(`Finish signing in to ${name}`, [cancel, button("openLink", "Open again", "subtle")], OPENS_OWN_BROWSER.includes(provider) ? "A browser tab may already be open. Complete sign-in there, then return here." : "Complete sign-in in your browser, then return here."),
