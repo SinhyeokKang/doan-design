@@ -58,12 +58,12 @@
 - 캔버스: `.doan/canvases/external-source.html`, id `external-source`. 기존 화면은 `doan-add-projects.html`·`doan-onboarding.html`·`doan-project-settings.html`과 `docs/design/project.md` 'Where Doan files are kept'·'Project Settings page'대로 복사한다.
 - 프레임:
   - `setup-separate`: 설정 패널(Add Projects 기준)의 'Doan files' 세 radio. Separate folder 선택 시 Doan 폴더 위치 줄(Choose folder)과 변경 목록. 타일: 위치가 git 저장소일 때, 아닐 때(저장소 생성 포함), 위치에 이미 `.doan/`이 있을 때, 고른 앱 폴더에 GitHub remote가 없어 Separate folder를 고를 수 없을 때.
-  - `settings-source`: Project Settings 'Source repository' 절. 타일: sources 없음, `mapped`, `not_mapped`, `missing`, `mismatch`, 고른 폴더 거부 오류 줄, Saving/Saved, Remove 확인 대화상자.
+  - `settings-source`: Project Settings 'Source repository' 절. 타일: sources 없음, 고른 폴더에 GitHub 저장소가 여럿일 때 Choose folder 메뉴 열림(D14), `mapped`, `not_mapped`, `missing`, `mismatch`, 고른 폴더 거부 오류 줄, Saving/Saved, Remove 확인 대화상자.
   - `source-notices`: 프로젝트 notice(`not_mapped`·`missing`·`mismatch`)와 캔버스 notice, 프로젝트 행의 "Source: <path>" 캡션.
   - `setup-multiple-remotes`: D11, 고르기 전. 타일: 메뉴 닫힘, 메뉴 열림.
   - `setup-remote-selected`: D11, 고른 뒤. 타일: 메뉴 닫힘, 메뉴 다시 열림(체크 하나).
 - 문구는 '상태' 표를 따른다. 표에 없는 문구가 필요하면 그리기 전에 묻는다.
-- **확정**: 프레임 01–05 모두 2026-11-30에 사람이 확정했다(04·05는 D11). 초안이 D7–D11과 이 문서보다 자세한 곳(문구, 간격, 접근성 이름)은 초안을 따른다.
+- **확정**: 프레임 01–05 모두 2026-11-30에 사람이 확정했다(04·05는 D11, 02의 Choose folder 메뉴 타일은 D14). 초안이 D7–D11과 이 문서보다 자세한 곳(문구, 간격, 접근성 이름)은 초안을 따른다.
 
 ## 영향받는 구성 요소
 
