@@ -1,0 +1,5 @@
+{
+  "v": 2,
+  "tokenCss": ".doan/source/styles/tokens.css",
+  "sources": [{ "remote": "github.com/doan-eval-fixtures/storefront" }]
+}

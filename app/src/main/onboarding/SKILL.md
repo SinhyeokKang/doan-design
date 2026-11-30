@@ -13,5 +13,7 @@ that the user open Doan from Applications and check Settings… > About. Do not 
 install or run other Doan binaries, or read Doan's source files.
 When the Doan app's conversation instructions say otherwise, follow them.
 
+For a linked source, follow the guide's path and access rules before opening or editing it.
+
 Doan also bundles design presets. The guide says when to use one.
 List them with `doan design-skill` and read one with `doan design-skill <id>`.
