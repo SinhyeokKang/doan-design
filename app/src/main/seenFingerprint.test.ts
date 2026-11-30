@@ -66,3 +66,17 @@ test("the fingerprints of a file carry its resolved fingerprint and the hash of 
   expect(await createFingerprints().of(tmp, "G/m.html")).toEqual({ fingerprint: fp(canvas(""), "m.html"), raw: rawHashOf(Buffer.from(canvas("../"))) });
   expect(rawHashOf(Buffer.from("<!doctype html>"))).toBe(`sha256:${createHash("sha256").update("<!doctype html>").digest("hex")}`);
 });
+
+// Canvas content is untrusted and fingerprinted on main, so no crafted link may take quadratic time.
+test("long whitespace runs or many unclosed links fingerprint in linear time", () => {
+  const run = " ".repeat(60_000);
+  const many = (piece: string) => piece.repeat(240_000 / piece.length);
+  for (const text of [
+    `<a href="a${run}b">`, `<a href="${run}">`, `<a href${run}>`, `<style>.a{background:url(${run}x</style>`, `<style>.a{background:url(${run}"x")}</style>`,
+    many("url("), many(" href=\""), many(" srcset=\",") + "\"", many(" src=a"),
+  ]) {
+    const started = performance.now();
+    fp(text, "x/a.html");
+    expect(performance.now() - started).toBeLessThan(500);
+  }
+});

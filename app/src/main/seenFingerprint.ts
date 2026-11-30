@@ -9,9 +9,18 @@ const sha256 = (bytes: Uint8Array): string => `sha256:${createHash("sha256").upd
 export const rawHashOf = sha256;
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const SPACE = /[ \t\n\f\r]/;
+// HTML whitespace around a value, split by loops: canvas content is untrusted, and a regex here backtracks quadratically.
+function splitSpace(text: string): [lead: string, value: string, trail: string] {
+  let start = 0, end = text.length;
+  while (start < end && SPACE.test(text[start]!)) start++;
+  while (end > start && SPACE.test(text[end - 1]!)) end--;
+  return [text.slice(0, start), text.slice(start, end), text.slice(end)];
+}
+
 // A relative URL becomes root-relative from the canvas's folder; absolute, root-relative, scheme and fragment URLs stay.
 function resolveUrl(url: string, dir: string): string {
-  const [, lead = "", value = "", trail = ""] = /^([ \t\n\f\r]*)(.*?)([ \t\n\f\r]*)$/s.exec(url) ?? [];
+  const [lead, value, trail] = splitSpace(url);
   if (value === "" || value.startsWith("#") || value.startsWith("/") || value.startsWith("\\") || SCHEME.test(value)) return url;
   const cut = value.search(/[?#]/);
   const path = cut < 0 ? value : value.slice(0, cut);
@@ -20,7 +29,8 @@ function resolveUrl(url: string, dir: string): string {
 }
 
 const ATTRIBUTE = /([ \t\n\f\r])(href|src|srcset)([ \t\n\f\r]*=[ \t\n\f\r]*)(?:"([^"]*)"|'([^']*)'|([^ \t\n\f\r"'=<>`]+))/gi;
-const CSS_URL = /(url\([ \t\n\f\r]*)(?:"([^"]*)"|'([^']*)'|([^)"' \t\n\f\r]*))([ \t\n\f\r]*\))/gi;
+// No `(` inside, so a scan from one `url(` stops at the next: unclosed ones cannot make it quadratic.
+const CSS_URL = /url\(([^()]*)\)/gi;
 
 // The HTML with `href`, `src`, `srcset` and CSS `url()` references resolved against `path`, so a move whose relative
 // links were recalculated keeps its fingerprint. Latin-1 maps each byte to one char, so every other byte stays as it is.
@@ -34,9 +44,12 @@ function resolveLinks(bytes: Uint8Array, path: string): Buffer {
       const resolved = name.toLowerCase() === "srcset" ? value.replace(/(^|,)([ \t\n\f\r]*)([^ \t\n\f\r,]+)/g, (_c, comma: string, ws: string, url: string) => comma + ws + resolve(url)) : resolve(value);
       return `${space}${name}${equals}${quote}${resolved}${quote}`;
     })
-    .replace(CSS_URL, (_all, open: string, double?: string, single?: string, bare?: string, close?: string) => {
-      const quote = double !== undefined ? '"' : single !== undefined ? "'" : "";
-      return `${open}${quote}${resolve(double ?? single ?? bare ?? "")}${quote}${close ?? ""}`;
+    .replace(CSS_URL, (all: string, inner: string) => {
+      const [lead, value, trail] = splitSpace(inner);
+      const quote = value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0] ? value[0] : "";
+      const url = quote ? value.slice(1, -1) : value;
+      if (quote ? url.includes(quote) : /["' \t\n\f\r]/.test(url)) return all;
+      return `${all.slice(0, 4)}${lead}${quote}${resolve(url)}${quote}${trail})`;
     });
   return Buffer.from(text, "latin1");
 }
