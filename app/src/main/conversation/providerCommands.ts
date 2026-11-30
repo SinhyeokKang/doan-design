@@ -21,7 +21,7 @@ export const COMMAND_ALLOWLIST: Record<Provider, { version: string; commands: re
   ] },
   cursor: { version: "2026.10.22", commands: [{ name: "copy-request-id", description: "" }] },
   copilot: { version: "1.0.105", commands: ["compact", "context", "init", "rename", "review", "session", "usage"].map(name => ({ name, description: "" })) },
-  antigravity: { version: "1.5.20", commands: ["goal", "compact", "schedule", "browser", "grill-me", "learn", "agy-customizations", "antigravity-guide", "doan", "run-workflow", "swarm"].map(name => ({ name, description: "" })) },
+  antigravity: { version: "1.5.20", commands: [] },
 };
 
 // Other names a provider runs one of its allowed commands under. They are not listed (only the command is), but typed

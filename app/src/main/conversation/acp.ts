@@ -218,8 +218,9 @@ export function normalizeAcp(state: AcpTransport, update: Record<string, unknown
   const woke = status ? awake(state) : { state };
   const id = str(update.toolCallId);
   if (!id) return { state: woke.state, events: [], ...(woke.stage ? { stage: woke.stage } : {}) };
-  // A question call is never a stage or a step, here or in the next turn that completes it.
-  if (woke.state.asks && update.name === ASK_TOOL) {
+  // A question call is never a stage or a step, here or in the next turn that completes it; a later update may carry
+  // only its id.
+  if (woke.state.asks && (update.name === ASK_TOOL || Object.hasOwn(woke.state.asks, id))) {
     const { [id]: _, ...rest } = woke.state.asks;
     const open = !status || status === "pending" || status === "in_progress";
     const asks = open ? { ...rest, [id]: object(update.rawInput) ? update.rawInput : woke.state.asks[id] } : rest;
@@ -269,9 +270,10 @@ export function acpPromptDone(state: AcpTransport, result: unknown): TransportRe
   if (typeof reason !== "string") return finishAcp(state, { type: "turn.failed", code: "unknown", detail: "ACP prompt returned no stopReason" });
   const ended = finishAcp(state, { type: "turn.done" });
   // A question still open when the turn ran to its end waits past it, before the end so it belongs to this turn.
-  const asks = state.stop || state.terminal ? [] : Object.entries(state.asks ?? {}).flatMap(([id, input]): EventPayload[] => {
+  // Named by the turn and the call's order, as the agent's call id can be longer than the history and ipc take.
+  const asks = state.stop || state.terminal ? [] : Object.values(state.asks ?? {}).flatMap((input, order): EventPayload[] => {
     const questions = acpAskQuestions(input);
-    return questions ? [{ type: "question.request", requestId: `${state.turn}:${id}`, questions, reply: true }] : [];
+    return questions ? [{ type: "question.request", requestId: `${state.turn}:${order}`, questions, reply: true }] : [];
   });
   return asks.length ? { ...ended, events: [...ended.events.slice(0, -1), ...asks, ...ended.events.slice(-1)] } : ended;
 }

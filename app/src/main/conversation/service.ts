@@ -112,7 +112,8 @@ export interface StartAttachments { recheck(): AttachmentRecord[]; sent(): void 
 export interface TurnChoice { model?: string; effort?: string; fast?: true; permissionMode?: PermissionModeId; reloadMcp?: true }
 // What a send may carry besides its text, each judged apart: a choice, a permission mode, Fast, rechecked attachments.
 // defaultEffort (models.ts ModelOption) and fastTurn (ipc's judgement) are never stored.
-export interface SendExtras extends Omit<TurnChoice, "fast"> { fast?: boolean; attachments?: AttachmentRecord[]; defaultEffort?: string; fastTurn?: true }
+// reply: the question this send answers (QuestionRequest.reply), settled in the same step that accepts the send.
+export interface SendExtras extends Omit<TurnChoice, "fast"> { fast?: boolean; attachments?: AttachmentRecord[]; defaultEffort?: string; fastTurn?: true; reply?: { requestId: string; turnId: string; resolved: EventPayload } }
 function askingKey(event: { type: string; requestId: string }): string { return `${event.type.startsWith("question.") ? "question" : "permission"}:${event.requestId}`; }
 // steer (Claude, Codex): resolves once the provider accepted it, before the agent reads it. endAfterTurn (Claude): ends a
 // finished turn's process for the next send. mechanism: a fenced Codex server's (agentAuth/fence.ts codexRestart).
@@ -556,12 +557,15 @@ export class ConversationService {
       const message: EventPayload = { type: "user.message", text, anchors, ...(attachments.length ? { attachments } : {}), ...(agent ? { origin: agent.origin } : {}) };
       // A send cancelled meanwhile (a Stop, a sign-out, a deletion of its source) is not accepted (POSTMORTEM 2026-10-27).
       if (agent?.source) this.checkHandoffSource(agent.origin.conversationId, agent.source.turnId, agent.source.path);
+      // Settled meanwhile (a Skip, another window's answer): this answer is not sent.
+      if (extras.reply && !this.replyQuestion(id, extras.reply.requestId)) throw new Error("stale");
       if (reused) { this.checkReused(id, live, pending); takeTurn(live, turnId, since); this.reusing.delete(id); this.changedOf(id); }
       attached?.sent();
       if (rebound || title !== metadata.title || chosen.model !== metadata.model || chosen.effort !== metadata.effort || fast.fast !== metadata.fast || stored.permissionMode !== metadata.permissionMode || seenSeq !== metadata.seenSeq)
         this.store.save(this.store.list().map(m => m.conversationId === id ? updated : m));
       // One write: a turn.started refused by validation, the size limit or a failed open or read must not leave the
       // message, which would read as a turn that runs. A short write is not rolled back (no journal here).
+      if (extras.reply) this.append(id, extras.reply.turnId, extras.reply.resolved);
       for (const event of this.store.appendAll(id, turnId, [message, { type: "turn.started" }])) this.deliver(event);
       if (agent) this.receivedTurn(id, turnId);
       if (held) this.drafts.release(held);
@@ -922,15 +926,26 @@ export class ConversationService {
     if (!asked) throw new Error(result);
     const checked = questionAnswer(asked.questions, answer); if (!checked) throw new Error("bad_request");
     if (this.live.get(id)?.busy) throw new Error("busy");
-    // Settled before the send: the next turn's start ends any question still waiting.
-    this.append(id, asked.turnId, { type: "question.resolved", requestId, outcome: checked.outcome, ...(checked.outcome === "answered" ? { answers: storedAnswers(asked.questions, checked) } : {}) });
-    return checked.outcome === "answered" ? this.send(id, replyText(asked.questions, checked), []) : undefined;
+    const resolved: EventPayload = { type: "question.resolved", requestId, outcome: checked.outcome, ...(checked.outcome === "answered" ? { answers: storedAnswers(asked.questions, checked) } : {}) };
+    // An answer is settled only once its message is accepted (submit), so a refused send leaves it to answer again.
+    if (checked.outcome === "answered") return this.send(id, replyText(asked.questions, checked), [], { reply: { requestId, turnId: asked.turnId, resolved } });
+    this.append(id, asked.turnId, resolved);
+    // The queue held for the question goes now, in its order (ended).
+    this.queueAfterEnd(id);
+    return undefined;
   }
+  // Read as after a restart: only a question whose turn ended done is still waiting, whatever process is left.
   private replyQuestion(id: string, requestId: string): { turnId: string; questions: Question[] } | undefined {
-    const events = this.store.read(id), state = foldConversation(events, id, false);
+    const events = this.store.read(id), state = foldConversation(events, id, true);
     if (state.questions[requestId] !== "pending") return undefined;
     const asked = [...events].reverse().find(e => e.type === "question.request" && e.requestId === requestId && e.turnId === state.turnId);
     return asked?.type === "question.request" && asked.reply ? { turnId: asked.turnId, questions: asked.questions } : undefined;
+  }
+  // A question left for the next message waits: nothing queued or delivered may go out as its answer, and the
+  // conversation is not deleted under it.
+  private replyWaiting(id: string): boolean {
+    try { return Object.values(foldConversation(this.store.read(id), id, true).questions).includes("pending"); }
+    catch { return false; }
   }
   // turnId: the turn a Stop was pressed for. A Stop of a done turn's background work (its line) ends that turn's group
   // and writes nothing; one that names a turn no longer current does nothing, so a late press never stops a newer send.
@@ -1339,7 +1354,7 @@ export class ConversationService {
     if (this.schedules.get(id) !== schedule || this.quitting) return;
     const m = this.store.list().find(e => e.conversationId === id);
     if (!m || !personRows(this.drafts.queued(id)).length) { this.disarm(id); this.changedOf(id); return; }
-    if (this.working(id)) return;
+    if (this.working(id) || this.replyWaiting(id)) return;
     this.disarm(id);
     this.resent.set(id, { reset: schedule.reset, retried: schedule.retried });
     let live = this.live.get(id);
@@ -1390,7 +1405,7 @@ export class ConversationService {
   // Removes Doan's own record (index entry, history, queue, draft), in one tick with the busy check. The live entry stays so
   // the exit callback releases the reservation (POSTMORTEM 2026-10-28) and terminal keeps a late event from recreating it.
   delete(id: string): void {
-    if (this.quitting || this.working(id)) throw new Error("busy");
+    if (this.quitting || this.working(id) || this.replyWaiting(id)) throw new Error("busy");
     const m = this.metadata(id);
     this.closeRun(id);
     this.dropHandoff(id);
@@ -1422,7 +1437,7 @@ export class ConversationService {
     if (type !== "turn.done") this.holdAgents(id);
     if (saved.type === "turn.failed" && this.limitCandidate(id, saved)) this.limitEnded(id, live, saved, resent);
     else if (type !== "turn.done" && !(type === "interrupted" && this.stopForQueue.has(id))) this.giveBack(id, type === "interrupted" ? "interrupted" : "turn_failed");
-    else if (this.flushable(id)) live.holding = {};
+    else if (this.flushable(id) && !this.replyWaiting(id)) live.holding = {};
     // The queue going out is the next send: it ends the finished turn's process as a send does, unless that process keeps
     // its input open for it (submit).
     if (live.holding && !live.runner?.inputOpen?.()) this.endAfterTurn(id);
@@ -1547,7 +1562,7 @@ export class ConversationService {
     this.metadata(id);
     if (source) this.checkHandoffSource(origin.conversationId, source.turnId, source.path);
     // Behind a running turn it goes after that turn; behind held rows or a usage limit it is held too (no overtaking).
-    if (this.working(id)) { this.queueAgent(id, origin, text, true); return true; }
+    if (this.working(id) || this.replyWaiting(id)) { this.queueAgent(id, origin, text, true); return true; }
     if (this.scheduling(id) || this.drafts.queued(id).some(item => item.origin)) { this.queueAgent(id, origin, text, false); return true; }
     try { await this.submit(id, text, [], this.queueChoices(this.metadata(id)), undefined, undefined, { origin, ...(source ? { source } : {}) }); return false; }
     catch (error) {
@@ -1573,7 +1588,7 @@ export class ConversationService {
   // The previous process is gone: an agent row that waited for it goes as after a done turn, unless the conversation
   // works again or the person's rows wait (they go first, with that work).
   private sendAfterExit(id: string): void {
-    if (!this.agentsAfterExit.delete(id) || this.quitting || this.working(id) || this.schedules.has(id)) return;
+    if (!this.agentsAfterExit.delete(id) || this.quitting || this.working(id) || this.schedules.has(id) || this.replyWaiting(id)) return;
     const live = this.live.get(id);
     if (!live || !this.store.list().some(e => e.conversationId === id) || personRows(this.drafts.queued(id)).length || !this.flushable(id)) return;
     live.holding = {};
@@ -1670,7 +1685,7 @@ export class ConversationService {
   // left waiting; a deleted, closed or failed-history conversation gets it back as a draft.
   private queueAfterEnd(id: string): void {
     const live = this.live.get(id);
-    if (!live?.terminal || live.busy || live.holding || live.limitLookup || this.schedules.has(id) || !this.drafts.queued(id).length) return;
+    if (!live?.terminal || live.busy || live.holding || live.limitLookup || this.schedules.has(id) || !this.drafts.queued(id).length || this.replyWaiting(id)) return;
     const m = this.store.list().find(e => e.conversationId === id);
     if (!m || live.closed || live.failedPersistence) { this.giveBack(id, "interrupted"); return; }
     // A process whose input stays open for background work is not ended: the queue goes into it or waits (submit).

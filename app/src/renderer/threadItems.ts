@@ -213,10 +213,11 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
     return item;
   };
   const lastOf = new Map<string, ThreadItem>();
-  const endTurn = (turnId: string) => {
+  // keepReplies: only a turn that ended done keeps a question left for the next message, as main's fold does.
+  const endTurn = (turnId: string, keepReplies = false) => {
     ended.add(turnId);
     for (const [key, message] of agents) if (message.streaming && turnOf.get(key) === turnId) message.streaming = false;
-    for (const ask of [...permissions.values(), ...questions.values()]) if (ask.status === "pending" && askTurn.get(ask.key) === turnId && !(ask.kind === "question" && ask.reply)) ask.status = "expired";
+    for (const ask of [...permissions.values(), ...questions.values()]) if (ask.status === "pending" && askTurn.get(ask.key) === turnId && !(keepReplies && ask.kind === "question" && ask.reply)) ask.status = "expired";
   };
   const push = (item: ThreadItem, turnId?: string) => {
     group = null; items.push(item);
@@ -375,7 +376,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         push({ kind: "fast", key: `f${event.seq}`, seq: event.seq, text: fastUnusedText(event), turnedOff: event.turnedOff === true }, event.turnId);
         break;
       case "turn.done": {
-        endTurn(event.turnId);
+        endTurn(event.turnId, true);
         const boundary = commands?.turns.has(event.turnId) ? commands.boundaries.get(event.turnId) : undefined;
         if (boundary) push({ kind: "boundary", key: `b${event.turnId}`, label: boundaryLabel(boundary) }, event.turnId);
         else if (!replied.has(event.turnId)) push({ kind: "noReply", key: `n${event.seq}` }, event.turnId);

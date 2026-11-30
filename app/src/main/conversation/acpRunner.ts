@@ -123,11 +123,8 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   catch (error) {
     acp.close(); void group?.stop();
     const detail = failure || (error instanceof Error ? error.message : "");
-    // With no usable sign-in agy opens a browser sign-in itself (through `open`, writing nothing to stderr) and never
-    // answers authenticate; a run never signs in.
-    const signIn = input.runtime === "antigravity" && detail === "authenticate timed out";
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the exit and failure callbacks set these while the session opens
-    const code = signIn ? "not_logged_in" : (dead || detail === "process_exited") && !failure ? "process_exited" : ["runtime_unsupported", "session_unavailable"].includes(detail) ? detail : acpFailureCode(detail, "open");
+    const code = (dead || detail === "process_exited") && !failure ? "process_exited" : ["runtime_unsupported", "session_unavailable"].includes(detail) ? detail : acpFailureCode(detail, "open");
     // An exit the server chose (a stop closes the connection first, so dead is not yet set) leaves only process_exited;
     // its stderr names the cause, such as a store the fence keeps closed. dead is set once stderr has drained.
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the exit callback sets this while the session opens
