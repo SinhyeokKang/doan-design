@@ -39,8 +39,8 @@ await assert.rejects(assertRealState(before), /real onboarding state changed/);
   }
 }
 
-for (const relative of [".cursor/auth.json", ".codex/auth.json", ".copilot/config.json"]) {
-  test(`real-state detects a provider credential change at ~/${relative} without reading it`, async () => {
+for (const relative of [".cursor/auth.json", ".codex/auth.json", ".copilot/config.json", ".local/bin/agy"]) {
+  test(`real-state detects a provider file change at ~/${relative} without reading it`, async () => {
     const home = await mkdtemp(join(tmpdir(), "doan-state-fixture-"));
     try {
       const source = join(home, "fixture.mjs");
