@@ -74,7 +74,6 @@ func onboardingFailure(code, message string) *Error {
 		"app_launch_failed":     unreachable,
 		"app_protocol_mismatch": {"Ask the user to update Doan and the doan CLI to matching versions"},
 		"session_stale":         {"Doan restarted; run `doan onboarding start` and use the new sessionId"},
-		"inspection_stale":      {"Run `doan onboarding project inspect` again with the intended --storage mode and --doan-folder, if used. Use the new inspectionId and the inspected storage and folders for select or clone after the user agrees to the plan"},
 		"operation_not_found":   {"Run `doan onboarding status` to list this session's operations"},
 		"request_conflict":      {"Use a new --request id for other arguments; reuse an id only to resend the same request"},
 		"busy":                  {"Wait for the running operation (`doan onboarding status`), then send a new --request id"},
@@ -86,6 +85,10 @@ func onboardingFailure(code, message string) *Error {
 		"git_missing":           {"Ask the user to install the Command Line Tools (`xcode-select --install`), then retry; when selecting a folder, Include in Git (--storage repo) needs no Git"},
 		"cleanup_failed":        {"Tell the user the path in the message; ask them to remove it or keep it, then inspect again"},
 		"no_project":            {"Select or clone a project first (`doan onboarding project select` or `clone`)"},
+		"inspection_stale": {
+			"Run `doan onboarding project inspect` again with a new --request ID and the intended --storage mode and --doan-folder, if used",
+			"Retry select or clone with a different new --request ID, the new inspectionId and the inspected storage and folders after the user agrees to the plan",
+		},
 	}[code]
 	return &Error{Code: code, Message: message, NextSteps: steps}
 }

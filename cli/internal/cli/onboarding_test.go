@@ -234,6 +234,29 @@ func TestOnboardingArgumentsOnTheWire(t *testing.T) {
 	}
 }
 
+func TestOnboardingInspectionStaleUsesFreshRequestIDs(t *testing.T) {
+	reply := fixtureReply(t, "error-inspection-stale")
+	app := startOnboardingApp(t, shortTempDir(t), func(map[string]any) string { return reply })
+	t.Setenv("DOAN_RUNTIME", app.runtime)
+	for _, op := range []string{"project_select", "project_clone"} {
+		t.Run(op, func(t *testing.T) {
+			code, env, out := runOnboarding(t, onboardingCalls[op].args...)
+			failure, ok := env["error"].(map[string]any)
+			if code != 2 || !ok || failure["code"] != "inspection_stale" {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			steps := failure["nextSteps"].([]any)
+			if len(steps) != 2 ||
+				!strings.Contains(steps[0].(string), "project inspect") ||
+				!strings.Contains(steps[0].(string), "new --request") ||
+				!strings.Contains(steps[1].(string), "select or clone") ||
+				!strings.Contains(steps[1].(string), "different new --request") {
+				t.Errorf("expected a fresh request ID for each step: %v", steps)
+			}
+		})
+	}
+}
+
 func TestOnboardingSeparateClonePlan(t *testing.T) {
 	inspectReply := fixtureReply(t, "project-inspect-url-clone-separate")
 	cloneReply := strings.Replace(fixtureReply(t, "project-clone-running"), `"requestId":"req-1"`, `"requestId":"req-2"`, 1)
