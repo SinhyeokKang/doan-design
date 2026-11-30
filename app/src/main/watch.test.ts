@@ -12,7 +12,7 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { classifyDesignChange } from "./designChange";
 import { createRefresher, watchFolder, type Change, type FolderWatch } from "./watch";
@@ -600,6 +600,22 @@ describe("watchFolder classifies changes", () => {
       mkdirSync(join(root, "src", "other"));
       writeFileSync(join(root, "src", "styles", "other.css"), "x{}");
     });
+  });
+
+  test.each(["tokens.css", "theme/css/tokens.css"])("re-reads a restored source file %s after it leaves the serving scope", async rel => {
+    const root = repo(), source = repo();
+    const path = join(source, rel);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "a{}");
+    const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: [rel] };
+    const w = await watchScope(root, []);
+    open!.setScope([], mapped, [rel]);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => rmSync(path), BOTH);
+    open!.setScope([], { ...mapped, scope: [] }, [rel]);
+    await expectChange(w, () => writeFileSync(path, "b{}"), BOTH);
+    open!.setScope([], { ...mapped, scope: [] }, []);
+    await expectQuiet(w, () => writeFileSync(path, "c{}"));
   });
 
   test("a path that leaves the scope is no longer watched", async () => {

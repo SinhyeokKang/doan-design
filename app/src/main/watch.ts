@@ -35,7 +35,7 @@ export interface Refresher {
 
 export interface FolderWatch {
   // The serving scope from the latest `doan ls`; called on every re-read.
-  setScope(scope: readonly string[], source?: ProjectSource): void;
+  setScope(scope: readonly string[], source?: ProjectSource, configuredSourcePaths?: readonly string[]): void;
   close(): void;
 }
 
@@ -220,7 +220,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   rearm();
 
   return {
-    setScope(scope, source) {
+    setScope(scope, source, configuredSourcePaths = []) {
       if (closed) return;
       ({ targets: served, rootNames } = servedTargets(root, scope));
       sourceBase = source?.path;
@@ -239,9 +239,9 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
         }
         if (source.state === "mismatch") served.push({ path, recursive: false, change: BOTH, names: new Set([".git"]) });
         if (source.state === "mapped") {
-          const external = servedTargets(path, source.scope, true);
+          const external = servedTargets(path, source.scope, true, configuredSourcePaths);
           for (const target of external.targets) served.push(target);
-          served.push({ path, recursive: false, change: BOTH, names: new Set([...external.rootNames, ".git", ...source.scope.map(rel => rel.split("/")[0]!)]) });
+          served.push({ path, recursive: false, change: BOTH, names: new Set([...external.rootNames, ".git"]) });
         }
       }
       rearm();
@@ -262,7 +262,7 @@ function inside(path: string, dir: string): boolean {
 
 // Scope entries are real repo-relative paths. Only canvas and asset events may reload, never settings. A served file
 // is watched through its directory, since an atomic save replaces the file and ends a watcher on it.
-function servedTargets(root: string, scope: readonly string[], external = false): { targets: Target[]; rootNames: Set<string> } {
+function servedTargets(root: string, scope: readonly string[], external = false, configured: readonly string[] = []): { targets: Target[]; rootNames: Set<string> } {
   const dirs: string[] = [];
   const files: string[] = [];
   for (const rel of scope) {
@@ -295,6 +295,14 @@ function servedTargets(root: string, scope: readonly string[], external = false)
     if (dirname(file) === ".") rootNames.add(file);
     else watchAncestors(file);
   }
-  for (const [parent, names] of parents) targets.push({ path: join(root, parent), recursive: false, change: SERVED, names });
+  // A configured source file can disappear from ls until it returns. Keep its directory entries
+  // watched independently of the serving allowlist, including missing parents that may be recreated.
+  if (external) {
+    for (const rel of [...scope, ...configured]) {
+      rootNames.add(rel.split("/")[0]!);
+      watchAncestors(rel);
+    }
+  }
+  for (const [parent, names] of parents) targets.push({ path: join(root, parent), recursive: false, change: external ? BOTH : SERVED, names });
   return { targets, rootNames };
 }

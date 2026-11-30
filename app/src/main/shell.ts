@@ -2,7 +2,9 @@ import type { ResponseRecord } from "./document/bindings";
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pruneAuto } from "./autoFolders";
-import { readFolder, runLs, runInit, type CliEnv } from "./cli";
+import { readFolder, runLs, runConfig, runInit, type CliEnv } from "./cli";
+import { configReply } from "./configBridge";
+import { sourceMetadata, withheld } from "./serve/path";
 import { replaceAt } from "./folders";
 import { openFolderStore, type RootMigration } from "./folderStore";
 import { classifyDesignChange } from "./designChange";
@@ -190,6 +192,17 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       }
     }
     if (view.kind === "uninitialized" && view.notGit && homeOrAbove(folder.path, hooks?.home ?? "")) view = { kind: "uninitialized" };
+    let configuredSourcePaths: string[] = [];
+    if (view.kind === "list" && view.source?.state === "mapped") {
+      const config = configReply(view.root, await runConfig(cli, view.root, []));
+      if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
+      if (config.kind === "config") {
+        const prefix = ".doan/source/";
+        configuredSourcePaths = [...config.serve, config.tokenCss ?? ""].filter(path => path.startsWith(prefix))
+          .map(path => path.slice(prefix.length))
+          .filter(path => path.split("/").every(part => part && part !== "." && part !== "..") && !withheld(path) && !sourceMetadata(path));
+      }
+    }
     let mtimes: Map<string, number> | undefined;
     if (view.kind === "list") {
       mtimes = await canvasMtimes(view.root, view.canvases.flatMap((canvas) => {
@@ -209,7 +222,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       folder.scope = scope;
       folder.servedRev++;
     }
-    folder.watch?.setScope(scope, source);
+    folder.watch?.setScope(scope, source, configuredSourcePaths);
     folder.entry = withAuto(withCommon(folder, withRevs(folder, folderEntry(folder.path, view, baseUrl(folder.key), folder.servedRev, mtimes))));
     if (view.kind === "notFound") {
       // A watcher on a deleted root is dead and is never re-armed (watch.ts);
