@@ -14,16 +14,17 @@
 - 진행자 판단: 같은 형식과 경로 계약을 고치는 배치는 순차 실행한다. 근거는 파일 중복 금지와 선행 계약 의존이다.
 - 진행자 판단: 버전 일치 Orca 가이드가 watch script를 금지하므로 자동 wake와 worker-read를 사용한다. mail을 script에서 소비하지 않는다.
 - 시작 작업 트리는 깨끗하고 다른 conductor의 checkout은 없다. 기존 P1과 초안은 완료 증거로 유지한다.
+- 사용자 결정: 여러 GitHub 저장소는 Doan 폴더 카드의 'Source repository' 줄에서 고른다(design D11). notice 방식(RD·RM)은 버렸다.
 
 ## 배치
 
-추가 요청: 사용자가 여러 remote를 선택하는 들여쓴 notice를 먼저 캔버스에서 검토한다. `setup-multiple-remotes` 프레임 추가는 승인됐고, 제품 동작은 아직 확정되지 않았다. A는 이 판단을 기다린다.
+추가 요청: 앱 폴더에 GitHub 저장소가 여럿일 때의 동작은 design D11로 정했다(notice 대신 Doan 폴더 카드의 'Source repository' 줄). 프레임 04·05는 Claude 세션이 다시 그렸고(RD·RM 결과를 대체), 앱 확정은 tasks 1a에서 받는다. design '열린 질문' 1–3(Project Settings, CLI, URL 경로)은 미정이다. A는 시작 전에 사람에게 2를 묻는다.
 
 | 배치 | task·파일 소유권 | 선행 | 모델·effort와 근거 | 검증 | 상태 |
 |---|---|---|---|---|---|
 | P | P1·1, 기존 PoC·초안 | 없음 | 기존 수행 | tasks의 확인 기록 | 완료 |
-| RD | 추가 요청: external-source 캔버스의 remote 선택 프레임만 | 없음, A와 파일 중복 없음 | Astra medium: 기존 notice에 맞춘 초안 | doan check·ls, conductor 검토 후 사용자 확인 | 실행 중 |
-| RM | 사용자 수정: notice 버튼과 기존 Change 메뉴 프리미티브 재사용 | RD 통합 | gpt-6-astra medium: 모델 정정 전달 전에 시작 | doan check·ls, 프레임 확인 | 실행 중, ctx_cc56dabb5cd5 |
+| RD | 추가 요청: external-source 캔버스의 remote 선택 프레임만 | 없음, A와 파일 중복 없음 | Astra medium: 기존 notice에 맞춘 초안 | doan check·ls, conductor 검토 후 사용자 확인 | 대체됨: D11 초안(tasks 1a) |
+| RM | 사용자 수정: notice 버튼과 기존 Change 메뉴 프리미티브 재사용 | RD 통합 | gpt-6-astra medium: 모델 정정 전달 전에 시작 | doan check·ls, 프레임 확인 | 대체됨: D11 초안(tasks 1a), ctx_cc56dabb5cd5 |
 | A | 2, 3·4의 Go, 5: schema, cli(guide 제외), app/src/formats, gitConfig 공유 fixture 테스트 | P | Astra medium: 형식과 경로 계약 판단 | red→green, Go test/vet, app test, 합성 CLI 상태·골든 | 대기 |
 | AR | A 독립 리뷰·handoff 확인, 수정은 A 소유자 | A | Astra medium: 경계 계약 리뷰 | code-review, 빨강 0 | 대기 |
 | B | 3·4의 TS main, 6: app main·preload·필요한 공유 타입, 남은 provider PoC | A 통합 | Astra medium: 감시·provider·서버 경계 | app test/typecheck/lint, runtime 지원 test, 격리 probe | 대기 |
