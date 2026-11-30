@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -103,5 +104,66 @@ func TestSourceConfigRefusalDoesNotWriteMapping(t *testing.T) {
 	failure(t, root, "usage_error", "config", "--source-folder", source)
 	if _, err := os.Lstat(filepath.Join(root, ".git/info/doan-source")); !os.IsNotExist(err) {
 		t.Fatalf("mapping was written before config refusal: %v", err)
+	}
+}
+
+func TestSourceExistingInitWithConsent(t *testing.T) {
+	g := newGitInitFolder(t)
+	putFile(t, g.root, ".doan/config.json", `{"v":1}`)
+	source := filepath.Join(g.base, "source")
+	putFile(t, source, ".git/config", "[remote \"test\"]\nurl=https://github.com/acme/studio\n")
+	f := gitInitFlags(g.root, "repo", true)
+	f.SourceFolder = source
+	withoutConsent := f
+	withoutConsent.GitInit = false
+	if _, failure := Init(g.context(t), withoutConsent, nil); failure == nil || len(g.calls) != 0 {
+		t.Fatal(failure, g.calls)
+	}
+	out, err := Init(g.context(t), f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{".doan/config.json", ".git/", ".git/info/doan-source"}
+	if got := out.Result.(map[string]any)["created"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("created %v", got)
+	}
+	out, err = Init(g.context(t), f, nil)
+	if err != nil || len(out.Result.(map[string]any)["created"].([]string)) != 0 || len(g.calls) != 1 {
+		t.Fatal(out, err)
+	}
+}
+
+func TestSourceConfigDotSpelling(t *testing.T) {
+	root, source := sourceProject(t)
+	result(t, root, 0, "config", "--source-folder", source)
+	got := result(t, root, 0, "config", "--token-css", "./.doan/source/tokens.css")
+	if got["tokenCss"] != ".doan/source/tokens.css" {
+		t.Fatal(got)
+	}
+}
+
+func TestSourceExistingInitRollsBackGit(t *testing.T) {
+	g := newGitInitFolder(t)
+	putFile(t, g.root, ".doan/config.json", `{"v":1}`)
+	source := filepath.Join(g.base, "source")
+	putFile(t, source, ".git/config", "[remote \"test\"]\nurl=https://github.com/acme/studio\n")
+	ctx := g.context(t)
+	run := ctx.Git.Run
+	ctx.Git.Run = func(git, dir string, args, env []string) error {
+		if err := run(git, dir, args, env); err != nil {
+			return err
+		}
+		putFile(t, dir, ".git/info", "synthetic file")
+		return nil
+	}
+	flags := gitInitFlags(g.root, "repo", true)
+	flags.SourceFolder = source
+	_, failure := Init(ctx, flags, nil)
+	if failure == nil || len(g.calls) != 1 {
+		t.Fatal(failure, g.calls)
+	}
+	assertAbsent(t, g.root, ".git")
+	if got := readFile(t, g.root, ".doan/config.json"); got != `{"v":1}` {
+		t.Fatal(got)
 	}
 }

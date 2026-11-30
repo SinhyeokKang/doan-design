@@ -89,7 +89,7 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		next.V = 1
 		changed = true
 	}
-	var sourceMapping *repo.SourceMapping
+
 	if f.SourceFolder != "" || f.Given["source-folder"] {
 		if repo.ReadStorage(r.Root, ctx.Home).Reason == "not_git" {
 			return Outcome{}, usageError("A source connection requires a Git repository for the Doan project")
@@ -98,17 +98,11 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		if failure != nil {
 			return Outcome{}, failure
 		}
-		sourceMapping = &mapping
-		state, _, err := repo.Resolve(r.Root, r.Root, ".doan/config.json")
-		if err != nil {
-			return Outcome{}, internal(err)
+		written, failure := linkSource(r.Root, ctx.Home, &next, mapping)
+		if failure != nil {
+			return Outcome{}, failure
 		}
-		if state != repo.Inside {
-			return Outcome{}, usageError("Config path must be inside the repository")
-		}
-		changed = len(next.Sources) == 0 || next.Sources[0].Remote != mapping.Remote || next.V != 2
-		next.V = 2
-		next.Sources = []repo.Source{{Remote: mapping.Remote}}
+		changed = len(written) > 0
 	}
 	var storageResult map[string]any
 	if f.Given["storage"] || f.Storage != "" {
@@ -118,43 +112,19 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		}
 		storageResult = out.Result.(map[string]any)
 	}
-	if changed {
+	if changed && f.SourceFolder == "" {
 		if len(next.Sources) == 0 {
 			next.V = 1
 		}
-		data, err := json.MarshalIndent(next, "", "  ")
-		if err != nil {
-			return Outcome{}, internal(err)
+		publish, failure := configPublisher(r.Root, next)
+		if failure != nil {
+			return Outcome{}, failure
 		}
-		if _, code := repo.ParseConfig(data); code != "" {
-			return Outcome{}, usageError("Config paths must satisfy the config schema")
-		}
-		// Resolve the output too: a linked .doan must never redirect writes outside the repo.
-		state, relative, err := repo.Resolve(r.Root, r.Root, ".doan/config.json")
-		if err != nil {
-			return Outcome{}, internal(err)
-		}
-		if state != repo.Inside {
-			return Outcome{}, usageError("Config path must be inside the repository")
-		}
-		path := filepath.Join(r.Root, relative)
-		publish := func() error { return writeConfig(path, append(data, '\n')) }
-		var writeErr error
-		if sourceMapping != nil {
-			writeErr = repo.WriteSourceConfig(r.Root, ctx.Home, *sourceMapping, publish)
-		} else {
-			writeErr = publish()
-		}
-		if err := writeErr; err != nil {
-			return Outcome{}, internal(err)
-		}
-	} else if sourceMapping != nil {
-		var err error
-		changed, err = repo.WriteSourceMapping(r.Root, ctx.Home, *sourceMapping)
-		if err != nil {
+		if err := publish(); err != nil {
 			return Outcome{}, internal(err)
 		}
 	}
+
 	serve := append([]string{}, next.Serve...)
 	result := map[string]any{"repo": r.Root, "serve": serve, "changed": changed}
 	if len(next.Sources) > 0 {
@@ -174,6 +144,26 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		result["guidance"] = storageResult["guidance"]
 	}
 	return Outcome{Result: result}, nil
+}
+
+func configPublisher(root string, config repo.Config) (func() error, *Error) {
+	data, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return nil, internal(err)
+	}
+	if _, code := repo.ParseConfig(data); code != "" {
+		return nil, usageError("Config paths must satisfy the config schema")
+	}
+	// Resolve the output too: a linked .doan must never redirect writes outside the repo.
+	state, relative, err := repo.Resolve(root, root, ".doan/config.json")
+	if err != nil {
+		return nil, internal(err)
+	}
+	if state != repo.Inside {
+		return nil, usageError("Config path must be inside the repository")
+	}
+	path := filepath.Join(root, relative)
+	return func() error { return writeConfig(path, append(data, '\n')) }, nil
 }
 
 func configPath(root, path string, token bool) (string, *Error) {

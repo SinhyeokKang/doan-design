@@ -19,19 +19,7 @@ func Scope(root string, config Config) ([]string, error) {
 	add := func(p string) {
 		// The config schema rejects only a literal ".", so a symlink such as
 		// `doan -> .` would otherwise put the whole repo (`.env`, sources) in scope.
-		protected := MetadataPath(p)
-		if metadataState == Inside {
-			if metadataRoot == "." {
-				protected = protected || MetadataPath(".doan/"+p)
-			}
-			if p == metadataRoot || strings.HasPrefix(metadataRoot, p+"/") {
-				protected = true
-			}
-			if strings.HasPrefix(p, metadataRoot+"/") {
-				protected = protected || MetadataPath(".doan"+strings.TrimPrefix(p, metadataRoot))
-			}
-		}
-		if p == "." || protected || Withheld(p) || seen[p] {
+		if p == "." || protectedMetadata(p, metadataState, metadataRoot) || Withheld(p) || seen[p] {
 			return
 		}
 		seen[p] = true
@@ -42,7 +30,7 @@ func Scope(root string, config Config) ([]string, error) {
 		return nil, err
 	}
 	for _, p := range append(defaults, config.Serve...) {
-		if len(config.Sources) > 0 && strings.HasPrefix(filepath.ToSlash(filepath.Clean(p)), SourcePrefix) {
+		if len(config.Sources) > 0 && IsSourcePath(p) {
 			continue
 		}
 		// `doan check` reports an entry withheld by its written name too
@@ -58,7 +46,7 @@ func Scope(root string, config Config) ([]string, error) {
 			add(real)
 		}
 	}
-	if config.TokenCSS != "" && !(len(config.Sources) > 0 && strings.HasPrefix(filepath.ToSlash(filepath.Clean(config.TokenCSS)), SourcePrefix)) {
+	if config.TokenCSS != "" && !(len(config.Sources) > 0 && IsSourcePath(config.TokenCSS)) {
 		state, real, err := Resolve(root, root, config.TokenCSS)
 		if err != nil {
 			return nil, err
@@ -75,6 +63,22 @@ func Scope(root string, config Config) ([]string, error) {
 	}
 	sort.Strings(scope)
 	return scope, nil
+}
+
+func protectedMetadata(p string, metadataState State, metadataRoot string) bool {
+	protected := MetadataPath(p)
+	if metadataState == Inside {
+		if metadataRoot == "." {
+			protected = protected || MetadataPath(".doan/"+p)
+		}
+		if p == metadataRoot || strings.HasPrefix(metadataRoot, p+"/") {
+			protected = true
+		}
+		if strings.HasPrefix(p, metadataRoot+"/") {
+			protected = protected || MetadataPath(".doan"+strings.TrimPrefix(p, metadataRoot))
+		}
+	}
+	return protected
 }
 
 // defaultServeDirs returns the default directories served without configuration, skipping a linked one (or all under

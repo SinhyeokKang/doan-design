@@ -101,40 +101,48 @@ func sourceFolderRefusal(doanRoot, folder string, facts SourceFolderFacts) strin
 	return ""
 }
 
-func resolveSourcePath(doanRoot, sourceRoot, p string) (State, string, error) {
-	if !strings.HasPrefix(p, SourcePrefix) {
-		return Resolve(doanRoot, doanRoot, p)
-	}
-	rel := strings.TrimPrefix(p, SourcePrefix)
-	if sourceRoot == "" {
+// IsSourcePath recognizes virtual names before any parent segment can erase their prefix.
+func IsSourcePath(p string) bool {
+	prefix, _, _ := strings.Cut(filepath.ToSlash(p)+"/", "/../")
+	clean := filepath.ToSlash(filepath.Clean(prefix))
+	return clean == strings.TrimSuffix(SourcePrefix, "/") || strings.HasPrefix(clean, SourcePrefix) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(p)), SourcePrefix)
+}
+
+func (r *Resolver) resolveSourcePath(p string) (State, string, error) {
+	rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), SourcePrefix)
+	if r.root == "" {
 		return Missing, "", nil
 	}
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+	for _, part := range strings.Split(filepath.ToSlash(p), "/") {
 		if part == ".." {
 			return Outside, "", nil
 		}
 	}
-	if Withheld(rel) {
+	if Withheld(rel) || MetadataPath(rel) {
 		return Outside, "", nil
 	}
-	state, real, err := Resolve(sourceRoot, sourceRoot, rel)
+	state, real, err := r.Resolve(r.root, rel)
 	if err != nil || state != Inside {
 		return state, "", err
 	}
-	if real == "." || Withheld(real) {
+	metadataState, metadataRoot, err := r.Resolve(r.root, ".doan")
+	if err != nil {
+		return "", "", err
+	}
+	if real == "." || Withheld(real) || protectedMetadata(real, metadataState, metadataRoot) {
 		return Outside, "", nil
 	}
 	return Inside, SourcePrefix + real, nil
 }
 
-func sourceScope(config Config, sourceRoot string) ([]string, error) {
+func (resolver *Resolver) sourceScope(config Config) ([]string, error) {
 	scope := []string{}
 	seen := map[string]bool{}
 	for _, p := range append(append([]string{}, config.Serve...), config.TokenCSS) {
-		if !strings.HasPrefix(p, SourcePrefix) {
+		if !IsSourcePath(p) {
 			continue
 		}
-		state, real, err := resolveSourcePath("", sourceRoot, p)
+		state, real, err := resolver.resolveSourcePath(p)
 		if err != nil {
 			return nil, err
 		}
@@ -143,7 +151,7 @@ func sourceScope(config Config, sourceRoot string) ([]string, error) {
 		}
 		rel := strings.TrimPrefix(real, SourcePrefix)
 		if p == config.TokenCSS {
-			info, err := os.Stat(filepath.Join(sourceRoot, rel))
+			info, err := os.Stat(filepath.Join(resolver.root, rel))
 			if err != nil {
 				return nil, err
 			}

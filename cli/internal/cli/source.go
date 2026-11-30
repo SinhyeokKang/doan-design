@@ -3,7 +3,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
@@ -46,7 +45,7 @@ func prepareSource(ctx Context, root string, config repo.Config, folder string) 
 }
 
 func sourceConfigPath(ctx Context, r repo.Repository, p string, token bool) (string, *Error) {
-	if len(r.Config.Sources) == 0 || !strings.HasPrefix(p, repo.SourcePrefix) {
+	if len(r.Config.Sources) == 0 || !repo.IsSourcePath(p) {
 		return configPath(r.Root, p, token)
 	}
 	r, failure := attachSource(ctx, r)
@@ -72,4 +71,28 @@ func sourceConfigPath(ctx Context, r repo.Repository, p string, token bool) (str
 		return "", usageError("Serve paths must be regular files or directories")
 	}
 	return real, nil
+}
+
+func linkSource(root, home string, config *repo.Config, mapping repo.SourceMapping) ([]string, *Error) {
+	written := []string{}
+	configChanged := config.V != 2 || len(config.Sources) == 0 || config.Sources[0].Remote != mapping.Remote
+	config.V = 2
+	config.Sources = []repo.Source{{Remote: mapping.Remote}}
+	publish, failure := configPublisher(root, *config)
+	if failure != nil {
+		return nil, failure
+	}
+	if configChanged {
+		written = append(written, ".doan/config.json")
+	} else {
+		publish = nil
+	}
+	changed, err := repo.WriteSourceConfig(root, home, mapping, publish)
+	if err != nil {
+		return nil, internal(err)
+	}
+	if changed {
+		written = append(written, repo.SourceMappingLabel)
+	}
+	return written, nil
 }

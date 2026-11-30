@@ -6,13 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 )
 
 type SourceInfo struct {
-	Remote string   `json:"remote"`
-	Path   string   `json:"path,omitempty"`
-	State  string   `json:"state"`
-	Scope  []string `json:"scope"`
+	resolver *Resolver // Shared by scope discovery and asset resolution during this command.
+	Remote   string    `json:"remote"`
+	Path     string    `json:"path,omitempty"`
+	State    string    `json:"state"`
+	Scope    []string  `json:"scope"`
 }
 
 func sourceFacts(folder, home, userData string) SourceFolderFacts {
@@ -24,7 +26,7 @@ func sourceFacts(folder, home, userData string) SourceFolderFacts {
 	facts.Exists = true
 	remotes := ReadGitRemotes(folder, home)
 	facts.GitTop = remotes.OK || remotes.Reason != "not_repository"
-	facts.Uncertain = !remotes.OK || remotes.Uncertain
+	facts.Uncertain = (!remotes.OK && facts.GitTop) || remotes.Uncertain
 	if remotes.OK {
 		for _, url := range remotes.URLs {
 			if remote := normalizeRemote(url); remote != "" && !slices.Contains(facts.Remotes, remote) {
@@ -36,7 +38,7 @@ func sourceFacts(folder, home, userData string) SourceFolderFacts {
 }
 
 func PrepareSource(root, folder, home, userData, remote string) (SourceMapping, error) {
-	doanRoot, err := filepath.EvalSymlinks(root)
+	doanRoot, err := canonical(root)
 	if err != nil {
 		return SourceMapping{}, err
 	}
@@ -44,13 +46,15 @@ func PrepareSource(root, folder, home, userData, remote string) (SourceMapping, 
 	if err != nil {
 		return SourceMapping{}, err
 	}
-	folder, err = filepath.EvalSymlinks(folder)
+	folder, err = canonical(folder)
 	if err != nil {
 		return SourceMapping{}, errors.New("Source folder cannot be resolved")
 	}
 	if userData != "" {
-		if real, err := filepath.EvalSymlinks(userData); err == nil {
+		if real, err := canonical(userData); err == nil {
 			userData = real
+		} else if !os.IsNotExist(err) {
+			return SourceMapping{}, err
 		}
 	}
 	facts := sourceFacts(folder, home, userData)
@@ -59,11 +63,14 @@ func PrepareSource(root, folder, home, userData, remote string) (SourceMapping, 
 	}
 	if remote != "" {
 		if !slices.Contains(facts.Remotes, remote) {
+			if facts.Uncertain {
+				return SourceMapping{}, errors.New("Source repository identity could not be determined")
+			}
 			return SourceMapping{}, errors.New("Source folder does not match the configured repository")
 		}
 	} else {
 		// Ambiguous discovery is left to the explicit selection workflow; never prefer origin.
-		if len(facts.Remotes) != 1 || ReadGitRemotes(folder, home).Uncertain {
+		if len(facts.Remotes) != 1 || facts.Uncertain {
 			return SourceMapping{}, errors.New("Source repository cannot be determined unambiguously")
 		}
 		remote = facts.Remotes[0]
@@ -87,7 +94,27 @@ func sourceMappingPath(root, home string) (string, error) {
 }
 
 func WriteSourceMapping(root, home string, mapping SourceMapping) (bool, error) {
+	return WriteSourceConfig(root, home, mapping, nil)
+}
+
+// WriteSourceConfig holds the common directory lock through publication and rollback.
+func WriteSourceConfig(root, home string, mapping SourceMapping, publish func() error) (bool, error) {
 	path, err := sourceMappingPath(root, home)
+	if err != nil {
+		return false, err
+	}
+	// Worktrees share the common directory inode, even before their first mapping exists.
+	lock, err := os.Open(filepath.Dir(filepath.Dir(path)))
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	for {
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
 	if err != nil {
 		return false, err
 	}
@@ -95,10 +122,34 @@ func WriteSourceMapping(root, home string, mapping SourceMapping) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	data, info, err := readExclude(path)
+	before, info, err := readExclude(path)
 	if err != nil {
 		return false, err
 	}
+	changed, err := replaceSourceMapping(path, before, next, info)
+	if err != nil || publish == nil {
+		return changed, err
+	}
+	if err = publish(); err == nil || !changed {
+		return changed, err
+	}
+	current, _, readErr := readExclude(path)
+	if readErr != nil {
+		return false, errors.Join(err, readErr)
+	}
+	if !bytes.Equal(current, next) {
+		return false, errors.Join(err, errors.New("Source mapping changed before rollback; it was preserved"))
+	}
+	var rollbackErr error
+	if info == nil {
+		rollbackErr = os.Remove(path)
+	} else {
+		rollbackErr = WriteStaged(filepath.Dir(path), ".source-*", info.Mode().Perm(), before, func(temp string) error { return os.Rename(temp, path) })
+	}
+	return false, errors.Join(err, rollbackErr)
+}
+
+func replaceSourceMapping(path string, data, next []byte, info os.FileInfo) (bool, error) {
 	if bytes.Equal(data, next) {
 		return false, nil
 	}
@@ -108,7 +159,7 @@ func WriteSourceMapping(root, home string, mapping SourceMapping) (bool, error) 
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return false, err
 	}
-	err = WriteStaged(filepath.Dir(path), ".source-*", 0600, next, func(temp string) error {
+	err := WriteStaged(filepath.Dir(path), ".source-*", 0600, next, func(temp string) error {
 		current, currentInfo, err := readExclude(path)
 		if err != nil {
 			return err
@@ -119,44 +170,6 @@ func WriteSourceMapping(root, home string, mapping SourceMapping) (bool, error) 
 		return os.Rename(temp, path)
 	})
 	return err == nil, err
-}
-
-// Publishing config last makes it discoverable only after its local mapping exists.
-// A failed publish restores the prior mapping unless another writer has replaced it.
-func WriteSourceConfig(root, home string, mapping SourceMapping, publish func() error) error {
-	path, err := sourceMappingPath(root, home)
-	if err != nil {
-		return err
-	}
-	before, info, err := readExclude(path)
-	if err != nil {
-		return err
-	}
-	changed, err := WriteSourceMapping(root, home, mapping)
-	if err != nil {
-		return err
-	}
-	if err = publish(); err == nil || !changed {
-		return err
-	}
-	next, formatErr := formatSourceMapping(mapping)
-	if formatErr != nil {
-		return errors.Join(err, formatErr)
-	}
-	current, _, readErr := readExclude(path)
-	if readErr != nil {
-		return errors.Join(err, readErr)
-	}
-	if !bytes.Equal(current, next) {
-		return errors.Join(err, errors.New("Source mapping changed before rollback; it was preserved"))
-	}
-	var rollbackErr error
-	if info == nil {
-		rollbackErr = os.Remove(path)
-	} else {
-		rollbackErr = WriteStaged(filepath.Dir(path), ".source-*", info.Mode().Perm(), before, func(temp string) error { return os.Rename(temp, path) })
-	}
-	return errors.Join(err, rollbackErr)
 }
 
 func ReadSource(root, home, userData string, config Config) (*SourceInfo, error) {
@@ -177,20 +190,22 @@ func ReadSource(root, home, userData string, config Config) (*SourceInfo, error)
 		return result, nil
 	}
 	result.Path = mapping.Path
-	folder, err := filepath.EvalSymlinks(mapping.Path)
+	folder, err := canonical(mapping.Path)
 	if err != nil {
 		if IsMissingPath(err) {
 			result.State = "missing"
 		}
 		return result, nil
 	}
-	doanRoot, err := filepath.EvalSymlinks(root)
+	doanRoot, err := canonical(root)
 	if err != nil {
 		return nil, err
 	}
 	if userData != "" {
-		if real, err := filepath.EvalSymlinks(userData); err == nil {
+		if real, err := canonical(userData); err == nil {
 			userData = real
+		} else if !os.IsNotExist(err) {
+			return nil, err
 		}
 	}
 	facts := sourceFacts(folder, home, userData)
@@ -201,7 +216,8 @@ func ReadSource(root, home, userData string, config Config) (*SourceInfo, error)
 	result.State = sourceState(config, &mapping, facts)
 	if result.State == "mapped" {
 		result.Path = folder
-		result.Scope, err = sourceScope(config, folder)
+		result.resolver = NewResolver(folder)
+		result.Scope, err = result.resolver.sourceScope(config)
 		if err != nil {
 			return nil, err
 		}

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -13,7 +15,7 @@ func TestSourceConfigPublishRollback(t *testing.T) {
 	put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
 	mapping := SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: "/tmp/source"}
 	refusal := errors.New("synthetic publish refusal")
-	if err := WriteSourceConfig(root, home, mapping, func() error { return refusal }); !errors.Is(err, refusal) {
+	if _, err := WriteSourceConfig(root, home, mapping, func() error { return refusal }); !errors.Is(err, refusal) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, ".git/info/doan-source")
@@ -25,7 +27,7 @@ func TestSourceConfigPublishRollback(t *testing.T) {
 	if _, err := WriteSourceMapping(root, home, previous); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteSourceConfig(root, home, mapping, func() error { return refusal }); !errors.Is(err, refusal) {
+	if _, err := WriteSourceConfig(root, home, mapping, func() error { return refusal }); !errors.Is(err, refusal) {
 		t.Fatal(err)
 	}
 	bytes, err := os.ReadFile(path)
@@ -123,5 +125,57 @@ func TestSourceMappingUsesCommonGitDirectoryAndCanonicalFolder(t *testing.T) {
 	}
 	if _, err := PrepareSource(root, source, home, temp, ""); err == nil {
 		t.Fatal("accepted userData source")
+	}
+}
+
+func TestSourceCanonicalDiskSpelling(t *testing.T) {
+	base := t.TempDir()
+	folder := filepath.Join(base, "Source")
+	put(t, folder, ".git/config", "[remote \"test\"]\nurl=https://github.com/acme/studio\n")
+	alias := filepath.Join(base, "source")
+	if _, err := os.Stat(alias); os.IsNotExist(err) {
+		t.Skip("volume distinguishes case")
+	}
+	m, err := PrepareSource(t.TempDir(), alias, t.TempDir(), "", "")
+	want, errCanonical := canonical(folder)
+	if errCanonical != nil {
+		t.Fatal(errCanonical)
+	}
+	if err != nil || m.Path != want {
+		t.Fatalf("path %q want %q: %v", m.Path, want, err)
+	}
+}
+
+func TestSourcePublishOwnsCommonDirectory(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+	worktree := t.TempDir()
+	put(t, root, ".git/worktrees/second/commondir", "../..\n")
+	put(t, worktree, ".git", "gitdir: "+filepath.Join(root, ".git/worktrees/second")+"\n")
+	_, err := WriteSourceConfig(worktree, home, SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: t.TempDir()}, func() error {
+		f, err := os.Open(filepath.Join(root, ".git"))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+			t.Errorf("publication must own the directory lock: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSourceKnownAbsentAndUnreadableGit(t *testing.T) {
+	folder, home := t.TempDir(), t.TempDir()
+	if facts := sourceFacts(folder, home, ""); facts.GitTop || facts.Uncertain {
+		t.Errorf("confirmed ordinary folder: %+v", facts)
+	}
+	put(t, folder, ".git/config", "[incomplete")
+	_, err := PrepareSource(t.TempDir(), folder, home, "", "github.com/acme/studio")
+	if err == nil || strings.Contains(err.Error(), "does not match") {
+		t.Errorf("expected indeterminate identity: %v", err)
 	}
 }

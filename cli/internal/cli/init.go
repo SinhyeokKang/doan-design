@@ -95,10 +95,36 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			result["tokenCss"] = c.TokenCSS
 		}
 		if f.SourceFolder != "" {
-			_, failure := Config(ctx, Flags{Repo: root, SourceFolder: f.SourceFolder}, nil)
+			var mapping repo.SourceMapping
+			mapping, failure = prepareSource(ctx, root, c, f.SourceFolder)
 			if failure != nil {
 				return Outcome{}, failure
 			}
+			var createGit bool
+			createGit, failure = gitInitDecision(storage, root, ctx.Home, f)
+			if failure != nil {
+				return Outcome{}, failure
+			}
+			if storage.Reason == "not_git" && !createGit {
+				return Outcome{}, usageError("A source connection requires a Git repository; ask the user before using --git-init")
+			}
+			if createGit {
+				claimed, gitFailure := initGit(ctx, root)
+				if gitFailure != nil {
+					return Outcome{}, gitFailure
+				}
+				defer func() { failure = rollbackGit(claimed, failure) }()
+			}
+			written, failure := linkSource(root, ctx.Home, &c, mapping)
+			if failure != nil {
+				return Outcome{}, failure
+			}
+			if createGit {
+				written = append(written, ".git/")
+			}
+			sort.Strings(written)
+			result["created"] = written
+			result["storage"] = repo.ReadStorage(root, ctx.Home).Storage
 		}
 		return Outcome{Result: result}, nil
 	}
@@ -265,8 +291,11 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		})
 	}
 	if sourceMapping != nil {
-		e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, publish)
-		created = append(created, repo.SourceMappingLabel)
+		var mappingChanged bool
+		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, publish)
+		if mappingChanged {
+			created = append(created, repo.SourceMappingLabel)
+		}
 	} else {
 		e = publish()
 	}

@@ -33,16 +33,20 @@ func Resolve(root, base, p string) (State, string, error) {
 // Resolver resolves paths under one root for one command, reading each real directory at most once for its on-disk
 // spellings. A file created after its directory was read is Missing for that Resolver.
 type Resolver struct {
-	root     string
-	realRoot string
-	rootInfo os.FileInfo
-	spelling spelling
-	source   *SourceInfo
+	root           string
+	realRoot       string
+	rootInfo       os.FileInfo
+	spelling       spelling
+	source         *SourceInfo
+	sourceResolver *Resolver
 }
 
 func NewSourceResolver(root string, source *SourceInfo) *Resolver {
 	r := NewResolver(root)
 	r.source = source
+	if source != nil {
+		r.sourceResolver = source.resolver
+	}
 	return r
 }
 
@@ -112,7 +116,7 @@ func (r *Resolver) Resolve(base, p string) (State, string, error) {
 		if strings.HasPrefix(filepath.ToSlash(baseRel)+"/", SourcePrefix) && !strings.HasPrefix(written, SourcePrefix) {
 			return Outside, "", nil
 		}
-		if strings.HasPrefix(p, SourcePrefix) {
+		if IsSourcePath(p) {
 			for _, part := range strings.Split(p, "/") {
 				if part == ".." {
 					return Outside, "", nil
@@ -123,7 +127,10 @@ func (r *Resolver) Resolve(base, p string) (State, string, error) {
 			if r.source.State != "mapped" {
 				return Unmapped, written, nil
 			}
-			return resolveSourcePath(r.root, r.source.Path, written)
+			if r.sourceResolver == nil {
+				r.sourceResolver = NewResolverWith(r.source.Path, r.spelling.readDir)
+			}
+			return r.sourceResolver.resolveSourcePath(written)
 		}
 	}
 	resolved, err := filepath.EvalSymlinks(candidate)
