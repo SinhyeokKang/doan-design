@@ -87,3 +87,21 @@ func TestSourceInitAndUnreachedExport(t *testing.T) {
 	putFile(t, root, ".doan/canvases/plain.html", `<!doctype html><html><head><meta name="doan:canvas" content="plain"><meta name="doan:width" content="800"></head><body><div data-doan-frame="main"></div></body></html>`)
 	result(t, root, 0, "export", ".doan/canvases/plain.html", "-o", filepath.Join(t.TempDir(), "plain.html"))
 }
+
+func TestSourceConfigRefusalDoesNotWriteMapping(t *testing.T) {
+	root, source := sourceProject(t)
+	outside := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(outside, []byte(`{"v":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, ".doan/config.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, ".doan/config.json")); err != nil {
+		t.Fatal(err)
+	}
+	failure(t, root, "usage_error", "config", "--source-folder", source)
+	if _, err := os.Lstat(filepath.Join(root, ".git/info/doan-source")); !os.IsNotExist(err) {
+		t.Fatalf("mapping was written before config refusal: %v", err)
+	}
+}
