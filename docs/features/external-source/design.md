@@ -26,9 +26,7 @@
 
 - **D15. 공개 온보딩 v2의 clone**: 앱과 CLI 모두 URL·destination 기반 clone 검사와 실행에 `doanFolder`를 전달할 수 있다. 응답의 계획과 변경 목록은 앱에서 확인한 Separate folder 설정과 일치해야 한다.
 
-## 열린 질문 (사람이 정해야 함)
-
-3. **GitHub URL로 들어온 경우**('Already on your Mac' 패널, clone 화면). 추천: URL이 저장소를 정하므로 'Source repository' 줄을 보이지 않고 URL의 저장소를 쓴다.
+- **D16. GitHub URL로 시작한 설정**: ‘Already on your Mac’과 clone 화면은 URL의 저장소를 소스로 사용하고 ‘Source repository’ 선택 줄을 생략한다.
 
 ## 진행자 판단 (근거)
 
