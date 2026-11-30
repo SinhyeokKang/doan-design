@@ -2,7 +2,7 @@
 
 ## 결정 (사람이 정함)
 
-- **D1. clone 없음**: Doan은 소스를 clone하지 않는다. 연결은 사람이 고른 기존 폴더(Locate folder…)로만 한다. PRODUCT §3 Out of scope 6의 clone 예외는 넓히지 않는다.
+- **D1. clone 없음**: Doan은 소스를 clone하지 않는다. 연결은 사람이 고른 기존 폴더(Locate folder)로만 한다. PRODUCT §3 Out of scope 6의 clone 예외는 넓히지 않는다.
 - **D2. 기기별 연결**: `<common git dir>/info/doan-source`에 둔다(Keep out of Git의 `info/exclude`와 같은 방식). 같은 저장소의 worktree가 함께 쓴다. Doan 폴더는 git 저장소여야 한다.
 - **D3. 가상 경로**: 소스 파일은 어디서든 `.doan/source/<p>`로 적는다(캔버스 링크는 캔버스 기준 상대 경로 `../source/<p>`). 서버·`check`·`export`가 연결 파일로 이것을 `<소스 폴더>/<p>`로 푼다. 기존 키(`tokenCss`, `serve`)의 의미는 바뀌지 않는다.
 - **D4. 에이전트**: cwd는 Doan 폴더다. 소스는 provider별로 넘기고(아래 '영향받는 구성 요소' app main) 에이전트가 읽고 고칠 수 있다. 소스의 하네스는 가이드가 읽으라고 지시한다. P1에서 Claude·Codex·Copilot(ACP)은 소스의 `AGENTS.md`·`CLAUDE.md`를 자동으로 읽지 않았고, Antigravity만 `AGENTS.md`를 자동으로 실었다. `/agent-eval` 결과가 나쁘면 cwd를 소스로 바꾸는 방안을 다시 검토한다.
@@ -21,13 +21,13 @@
 
 | `source.state` | 프로젝트 notice | Project Settings 'Source repository' | 캔버스 notice |
 |---|---|---|---|
-| (sources 없음) | 없음 | "No source repository." + Choose folder… | 없음 |
-| `mapped` | 없음 | 폴더 경로 + Change folder… · Remove | 없음 |
-| `not_mapped` | "This project's source, <owner/repo>, isn't linked on this Mac." + Locate folder… | 같은 문구 + Locate folder… · Remove | "Source files can't load until the source is linked." |
-| `missing` | "Source folder not found at <path>." + Locate folder… | 같은 문구 + Locate folder… · Remove | 같은 캔버스 문구 |
-| `mismatch` | "<path> is a different repository than <owner/repo>." + Locate folder… | 같은 문구 + Locate folder… · Remove | 같은 캔버스 문구 |
+| (sources 없음) | 없음 | "No source repository." + Choose folder | 없음 |
+| `mapped` | 없음 | 폴더 경로 + Change folder · Remove | 없음 |
+| `not_mapped` | "This project's source, <owner/repo>, isn't linked on this Mac." + Locate folder | 같은 문구 + Locate folder · Remove | "Source files can't load until the source is linked." |
+| `missing` | "Source folder not found at <path>." + Locate folder | 같은 문구 + Locate folder · Remove | 같은 캔버스 문구 |
+| `mismatch` | "<path> is a different repository than <owner/repo>." + Locate folder | 같은 문구 + Locate folder · Remove | 같은 캔버스 문구 |
 
-- Locate folder…와 Choose folder…는 macOS 폴더 sheet다. 고른 폴더가 거부되면(최상위 아님, remote 불일치, Doan 폴더와 겹침) 절 아래 한 줄 오류로 보이고 포커스는 그 줄로 간다.
+- Locate folder와 Choose folder는 macOS 폴더 sheet다. 고른 폴더가 거부되면(최상위 아님, remote 불일치, Doan 폴더와 겹침) 절 아래 한 줄 오류로 보이고 포커스는 그 줄로 간다.
 - 쓰는 동안 페이지는 잠기고 Saving/Saved 한 줄을 보인다(Doan files 규칙과 같다). 바뀐 뒤 열린 캔버스는 다시 불러온다.
 - Remove는 확인 대화상자: "Remove the source repository? Canvases will no longer load source files. The folder on disk stays." Cancel · Remove.
 - notice는 포커스를 가져가지 않고, 버튼은 같은 무게로 Tab 순서에 있다(PRODUCT §5 notice 규칙).
@@ -38,7 +38,7 @@
 
 - 캔버스: `.doan/canvases/external-source.html`, id `external-source`. 기존 화면은 `doan-add-projects.html`·`doan-onboarding.html`·`doan-project-settings.html`과 `docs/design/project.md` 'Where Doan files are kept'·'Project Settings page'대로 복사한다.
 - 프레임:
-  - `setup-separate`: 설정 패널(Add Projects 기준)의 'Doan files' 세 radio. Separate folder 선택 시 Doan 폴더 위치 줄(Choose folder…)과 변경 목록. 타일: 위치가 git 저장소일 때, 아닐 때(저장소 생성 포함), 위치에 이미 `.doan/`이 있을 때, 고른 앱 폴더에 GitHub remote가 없어 Separate folder를 고를 수 없을 때.
+  - `setup-separate`: 설정 패널(Add Projects 기준)의 'Doan files' 세 radio. Separate folder 선택 시 Doan 폴더 위치 줄(Choose folder)과 변경 목록. 타일: 위치가 git 저장소일 때, 아닐 때(저장소 생성 포함), 위치에 이미 `.doan/`이 있을 때, 고른 앱 폴더에 GitHub remote가 없어 Separate folder를 고를 수 없을 때.
   - `settings-source`: Project Settings 'Source repository' 절. 타일: sources 없음, `mapped`, `not_mapped`, `missing`, `mismatch`, 고른 폴더 거부 오류 줄, Saving/Saved, Remove 확인 대화상자.
   - `source-notices`: 프로젝트 notice(`not_mapped`·`missing`·`mismatch`)와 캔버스 notice, 프로젝트 행의 "Source: <path>" 캡션.
 - 문구는 '상태' 표를 따른다. 표에 없는 문구가 필요하면 그리기 전에 묻는다.
