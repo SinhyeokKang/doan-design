@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -166,4 +167,63 @@ func TestSourceExistingInitRollsBackGit(t *testing.T) {
 	if got := readFile(t, g.root, ".doan/config.json"); got != `{"v":1}` {
 		t.Fatal(got)
 	}
+}
+
+func TestSourceRemoteFirstLink(t *testing.T) {
+	const remotes = `[remote "upstream"]
+url=https://github.com/Zeta/Studio.git
+[remote "mirror"]
+url=https://gitlab.com/other/repository.git
+[remote "duplicate"]
+url=git@github.com:zeta/studio.git
+[remote "origin"]
+url=https://github.com/Acme/Design.git
+`
+	for _, command := range []string{"config", "init"} {
+		t.Run(command, func(t *testing.T) {
+			root, source := t.TempDir(), t.TempDir()
+			putFile(t, source, ".git/config", remotes)
+			putFile(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+			if command == "config" {
+				putFile(t, root, ".doan/config.json", `{"v":1}`)
+			}
+			args := []string{command, "--source-folder", source}
+			errObj := runJSON(t, root, ExitCode("usage_error"), args...)["error"].(map[string]any)
+			msg := errObj["message"].(string)
+			if errObj["code"] != "usage_error" || !strings.Contains(msg, "--source-remote") || strings.Count(msg, "zeta/studio") != 1 || strings.Count(msg, "acme/design") != 1 || strings.Index(msg, "zeta/studio") > strings.Index(msg, "acme/design") || strings.Contains(msg, "other/repository") {
+				t.Errorf("ambiguous identities: %v", errObj)
+			}
+			for _, choice := range []string{"missing/repo", "https://github.com/acme/design", "", "origin"} {
+				failure(t, root, "usage_error", append(args, "--source-remote", choice)...)
+			}
+			assertAbsent(t, root, ".git/info/doan-source")
+			if command == "init" {
+				assertAbsent(t, root, ".doan", ".gitattributes")
+			} else if got := readFile(t, root, ".doan/config.json"); got != `{"v":1}` {
+				t.Fatal(got)
+			}
+			result(t, root, 0, append(args, "--source-remote", "Acme/Design")...)
+			linked := result(t, root, 0, "ls")["source"].(map[string]any)
+			if linked["state"] != "mapped" || linked["remote"] != "github.com/acme/design" {
+				t.Fatal(linked)
+			}
+			mapping := readFile(t, root, ".git/info/doan-source")
+			config := readFile(t, root, ".doan/config.json")
+			result(t, root, 0, args...)
+			failure(t, root, "usage_error", append(args, "--source-remote", "zeta/studio")...)
+			if readFile(t, root, ".git/info/doan-source") != mapping || readFile(t, root, ".doan/config.json") != config {
+				t.Fatal("configured identity changed")
+			}
+		})
+	}
+}
+
+func TestSourceRemoteConsentAndFlagPair(t *testing.T) {
+	g := newGitInitFolder(t)
+	// Check refusal before the consented Git initialization can create any output.
+	source := filepath.Join(g.base, "source")
+	putFile(t, source, ".git/config", "[remote \"upstream\"]\nurl=https://github.com/acme/design\n")
+	failure(t, g.root, "usage_error", "init", "--git-init", "--source-folder", source, "--source-remote", "other/repo")
+	failure(t, g.root, "usage_error", "init", "--source-remote", "acme/design")
+	assertAbsent(t, g.root, ".git", ".doan", ".gitattributes")
 }
