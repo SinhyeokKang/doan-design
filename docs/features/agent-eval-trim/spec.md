@@ -5,7 +5,7 @@
 - **개발자(lead와 conductor)**: `/agent-eval` 전체 회차를 기능이나 체인마다 끝까지 돌리고, 그 결과를 믿을 수 있어야 한다.
 - **에이전트(Claude Code, Codex)**: `doan skill` 가이드와 `doan design-skill` 출력이 도구 출력 상한 안에서 잘리지 않고 그대로 읽혀야 한다. 앱 대화에서 가이드를 읽는 다른 provider(Cursor, Antigravity, Copilot)의 출력 상한은 이번 범위가 아니다.
 
-앱 사용자에게 보이는 변화는 없다. 가이드 문구는 새 예산을 넘을 때만 바뀐다.
+앱 사용자에게 보이는 변화는 없다. 가이드 문구는 `doan config`의 외부 소스 플래그(`--source-folder`, `--source-remote`, `--clear-source`)를 다른 쓰기 플래그와 함께 적는 보완 외에는 새 예산을 넘을 때만 바뀐다.
 
 ## 문제
 
@@ -32,6 +32,7 @@
    - [ ] 예산 테스트가 두 가지를 모두 검사한다.
      - Codex: PoC로 확인한 Codex의 계산 방식으로 센 토큰 수를 지원 범위 안의 가장 작은 상한(관찰된 6,000토큰)과 비교한다.
      - Claude Code: PoC로 확인한 단위로 Claude Code 상한과 비교한다. 단위가 같아 하나로 덮이면 하나만 검사한다.
+   - [ ] `cli/internal/cli/skill.md`의 `doan config` 설명에 `--source-folder <path>`, `--source-remote <owner/repo>`, `--clear-source`가 다른 쓰기 플래그와 함께 적혀 있고(요청 시에만 변경 규칙 유지), 관련 BACKLOG 항목이 지워졌다.
    - [ ] 지금 가이드와 모든 preset 출력이 새 예산 테스트를 통과한다. 측정 범위는 지금과 같다(plain, `--json`, 릴리스 버전, 설치 위치별 번들 안내 줄).
 2. 시나리오 정리
    - [ ] D1, D6, D12, O1, R4b, R12, W2b, W4, W10 9개가 `eval/scenarios/`에서 빠졌다. 남은 시나리오는 52개다. 기존 round 기록은 그대로 남아 있다.
