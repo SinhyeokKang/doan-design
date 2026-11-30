@@ -8097,20 +8097,25 @@ describe("frame labels", () => {
   });
 });
 
-it("styles the frame label as the draft: caption-sm on the inset fill, accent hover, accent fill selected, the marker's gradient marked", () => {
+it("styles the frame label as plain text: caption-sm grey ink, accent ink hovered or selected, the marker's gradient in the text marked", () => {
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toContain(".frame-labels { position: absolute; inset: 0; pointer-events: none; }");
-  expect(css).toMatch(/\.frame-label \{[^}]*display: flex;[^}]*align-items: center;[^}]*height: var\(--type-caption-sm-line-height\);[^}]*padding: 0 var\(--space-1\);[^}]*border-radius: var\(--radius-inline\);[^}]*background: var\(--surface-inset\);[^}]*color: var\(--text-subtle\);[^}]*font: var\(--type-weight-regular\) var\(--type-caption-sm-size\)\/var\(--type-caption-sm-line-height\) var\(--type-family\);[^}]*letter-spacing: var\(--type-caption-sm-letter-spacing\);[^}]*white-space: nowrap;/);
+  expect(css).toContain(".frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }");
   expect(css).toMatch(/\.frame-label-hit \{[^}]*position: absolute;[^}]*padding-bottom: var\(--space-1h\);[^}]*pointer-events: auto;/);
-  expect(css).toContain(".frame-label.hover { color: var(--text-accent); }");
-  expect(css).toContain(".frame-label.hover:not(.selected):not(.marked) { box-shadow: inset 0 0 0 1px var(--text-accent); }");
-  expect(css).toContain(".frame-label.selected { background: var(--affordance-accent); color: var(--text-on-accent); }");
+  // Hover and selected look the same: accent ink, no fill and no ring.
+  expect(css).toContain(".frame-label:is(.hover, .selected) { color: var(--text-accent); }");
+  // No label state draws a fill, a ring or padding.
+  const labelRules = css.split("\n").filter(line => /^\.frame-label(?![-s])/.test(line));
+  expect(labelRules.length).toBeGreaterThan(0);
+  for (const line of labelRules) expect(line).not.toMatch(/(?:^|[ {;])(?:background-color|box-shadow|outline|border|border-radius|padding):/);
+  for (const line of labelRules.filter(line => !line.startsWith(".frame-label.marked {"))) expect(line).not.toMatch(/background:/);
   // The viewer's parts (shell.css): only the name takes the ellipsis.
   expect(css).toContain(".frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }");
   expect(css).toContain(".frame-label-num { flex: none; white-space: pre; }");
   expect(css).toContain(".frame-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }");
   expect(css).not.toContain(".frame-label.playable {");
-  expect(css).toMatch(/\.frame-label\.marked \{ background: linear-gradient\(135deg, var\(--affordance-accent\) 0%, var\(--indigo-600\) 25%, var\(--affordance-accent\) 50%, var\(--indigo-600\) 75%, var\(--affordance-accent\) 100%\); background-size: 200% 200%; color: var\(--text-on-prominent\); box-shadow: none; animation: doan-work-travel 4\.8s linear infinite; \}/);
+  // The marker's travelling gradient shows through the text only; the Play icon's stroke keeps the accent.
+  expect(css).toContain(".frame-label.marked { background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; -webkit-background-clip: text; background-clip: text; color: var(--affordance-accent); -webkit-text-fill-color: transparent; animation: doan-work-travel 4.8s linear infinite; }");
   expect(css).toContain(".frame-label.marked.still { animation: none; }");
   expect(css).toContain("@media (prefers-reduced-motion: reduce) { .frame-label.marked { animation: none; } }");
   // The size bubble over the labels, the Option measurement over the bubble.

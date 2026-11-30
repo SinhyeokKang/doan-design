@@ -130,22 +130,20 @@ code, kbd { font-family: var(--type-family); }
 /* Its display would beat the hidden attribute. */
 .frame-label-hit[hidden] { display: none; }
 .area[data-picking] .frame-label-hit { cursor: crosshair; }
-.frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); padding: 0 var(--space-1); border-radius: var(--radius-inline); background: var(--surface-inset); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }
-/* A box-shadow takes no space, so nothing moves on hover. State precedence is this order: marked > selected > hover. */
-.frame-label.hover { color: var(--text-accent); }
-.frame-label.hover:not(.selected):not(.marked) { box-shadow: inset 0 0 0 1px var(--text-accent); }
-.frame-label.selected { background: var(--affordance-accent); color: var(--text-on-accent); }
+.frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }
+.frame-label:is(.hover, .selected) { color: var(--text-accent); }
 /* Only the name takes the ellipsis; the Play icon and the number (its space kept by pre) stay whole, as in the viewer. */
 .frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }
 .frame-label-num { flex: none; white-space: pre; }
 .frame-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The marker's own gradient in white ink: the buddy's --text-on-accent would not read on its indigo end. */
-.frame-label.marked { background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; color: var(--text-on-prominent); box-shadow: none; animation: doan-work-travel 4.8s linear infinite; }
+/* The marker's gradient shows through the glyphs only; the clip cannot reach the Play icon's stroke, which keeps
+   `color`. Precedence is source order: marked > selected = hover. */
+.frame-label.marked { background: linear-gradient(135deg, var(--affordance-accent) 0%, var(--indigo-600) 25%, var(--affordance-accent) 50%, var(--indigo-600) 75%, var(--affordance-accent) 100%); background-size: 200% 200%; -webkit-background-clip: text; background-clip: text; color: var(--affordance-accent); -webkit-text-fill-color: transparent; animation: doan-work-travel 4.8s linear infinite; }
 .frame-label.marked.still { animation: none; }
 @media (prefers-reduced-motion: reduce) { .frame-label.marked { animation: none; } }
-@media (forced-colors: active) { .frame-label.hover:not(.selected):not(.marked) { outline: 1px solid CanvasText; outline-offset: -1px; } }
-@media (forced-colors: active) { .frame-label.selected { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
-@media (forced-colors: active) { .frame-label.marked { forced-color-adjust: none; background: Canvas; color: CanvasText; outline: 2px solid Highlight; outline-offset: -2px; } }
+/* Forced colours would paint every state CanvasText and drop the gradient: lit states take Highlight ink, marked adds an underline. */
+@media (forced-colors: active) { .frame-label:is(.hover, .selected) { forced-color-adjust: none; color: Highlight; } }
+@media (forced-colors: active) { .frame-label.marked { forced-color-adjust: none; background: none; color: Highlight; -webkit-text-fill-color: Highlight; text-decoration: underline; } }
 .canvas-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--space-4); text-align: center; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); pointer-events: none; }
 .canvas-status button { pointer-events: auto; }
 .canvas-status b { color: var(--text-standard); font-weight: var(--type-weight-medium); }

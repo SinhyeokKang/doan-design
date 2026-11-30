@@ -69,10 +69,8 @@ const violetAllowed = [
   ".mark.jump-highlight",
   ".mark.jump-highlight::before",
   "@keyframes doan-work-glow",
-  // The board's frame labels: hover ink and line, the selected fill, the marker's gradient.
-  ".frame-label.hover",
-  ".frame-label.hover:not(.selected):not(.marked)",
-  ".frame-label.selected",
+  // The board's frame labels: the hovered and selected ink, the marker's gradient in the text.
+  ".frame-label:is(.hover, .selected)",
   ".frame-label.marked",
   ".text-range > .text-rect",
   ".mark",

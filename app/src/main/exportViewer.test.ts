@@ -4011,9 +4011,15 @@ describe("frame labels in the exported viewer", () => {
     }
   });
 
-  test("forced colours keep the system colours, a CanvasText outline for hover and Highlight for the selected label", () => {
-    expect(forcedColours(shellCss, ".frame-label.hover:not(.selected)")).toEqual(["outline: 1px solid CanvasText", "outline-offset: -1px"]);
-    expect(forcedColours(shellCss, ".frame-label.selected")).toEqual(["forced-color-adjust: none", "background: Highlight", "color: HighlightText"]);
+  test("the label is plain text as in the app: grey ink, accent ink hovered or selected, no fill, ring or padding", () => {
+    expect(declarations(shellCss, ".frame-label")).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(?:background|box-shadow|outline|border|border-radius|padding)\b/)]));
+    expect(declarations(shellCss, ".frame-label")).toContain("color: var(--text-subtle)");
+    expect(declarations(shellCss, ".frame-label:is(.hover, .selected)")).toEqual(["color: var(--text-accent)"]);
+    expect(shellCss).not.toMatch(/\.frame-label[^{]*\{[^}]*(?:background|box-shadow)/);
+  });
+
+  test("forced colours keep the system colours and Highlight ink for a hovered or selected label", () => {
+    expect(forcedColours(shellCss, ".frame-label:is(.hover, .selected)")).toEqual(["forced-color-adjust: none", "color: Highlight"]);
   });
 
   test("the labels' layer is unscaled, before the size bubble and the measurement, and Hand's board takes their press", () => {
