@@ -51,6 +51,8 @@ type Outcome struct {
 	Checked *int
 }
 type Flags struct {
+	SourceFolder          string
+	ClearSource           bool
 	Storage               string
 	JSON                  bool
 	Repo, TokenCSS        string
@@ -81,8 +83,8 @@ type Flags struct {
 var Version = "dev"
 
 const usage = `Usage: doan <command> [--repo <path>] [--json]
-  init [--token-css <path>] [--storage local|repo] [--git-init]
-  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]...
+  init [--token-css <path>] [--storage local|repo] [--git-init] [--source-folder <path>]
+  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]... [--source-folder <path> | --clear-source]
   ls
   check [<path>...]
   active
@@ -114,7 +116,7 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   design-skill [<id>]
   help
 Storage: repo = Include in Git; local = Keep out of Git (this Mac only).
---git-init: with --storage local, create a Git repository in a folder outside one; only after the user agrees.
+--git-init: with --storage local or init --source-folder, create a Git repository in a folder outside one; only after the user agrees.
 `
 
 // appConversation reports a shell inside a Doan app conversation, whose agent cannot use onboarding or remove projects
@@ -175,6 +177,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&f.Repo, "repo", "", "")
 	fs.StringVar(&f.Storage, "storage", "", "")
 	fs.StringVar(&f.TokenCSS, "token-css", "", "")
+	fs.StringVar(&f.SourceFolder, "source-folder", "", "")
+	fs.BoolVar(&f.ClearSource, "clear-source", false, "")
 	fs.BoolVar(&f.ClearTokenCSS, "clear-token-css", false, "")
 	fs.Func("add-serve", "", func(s string) error { f.AddServe = append(f.AddServe, s); return nil })
 	fs.Func("remove-serve", "", func(s string) error { f.RemoveServe = append(f.RemoveServe, s); return nil })
@@ -213,6 +217,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		allowed := map[string]bool{"json": true, "repo": true}
 		switch cmd {
 		case "config":
+			allowed["source-folder"] = true
+			allowed["clear-source"] = true
 			allowed["storage"] = true
 			allowed["git-init"] = true
 			allowed["token-css"] = true
@@ -220,6 +226,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			allowed["add-serve"] = true
 			allowed["remove-serve"] = true
 		case "init":
+			allowed["source-folder"] = true
 			allowed["storage"] = true
 			allowed["git-init"] = true
 			allowed["token-css"] = true

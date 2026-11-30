@@ -18,17 +18,21 @@ func checkState(s repo.State) check.State {
 		return check.In
 	case repo.Outside:
 		return check.Outside
+	case repo.Unmapped:
+		return check.Unmapped
 	default:
 		return check.Missing
 	}
 }
 func CheckInput(r repo.Repository) (check.Input, error) {
-	return checkInput(r, repo.NewResolver(r.Root), nil)
+	return checkInput(r, repo.NewSourceResolver(r.Root, r.Source), nil)
 }
 
 // resolver is shared by every canvas, stylesheet and implements path of one check.
 func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]canvasFile)) (check.Input, error) {
 	in := check.Input{Canvases: []canvas.Canvas{}, Unparsable: map[string]string{}, Reach: map[string][]check.CSSRef{}, CSS: map[string]canvas.Scan{}, CustomCSS: map[string]canvas.CustomText{}, Implements: map[string]check.State{}}
+	in.UnmappedSources = map[string]bool{}
+	in.SourceUnavailable = r.Source != nil && r.Source.State != "mapped"
 	files, e := scanCanvases(r.Root)
 	if e != nil {
 		return in, e
@@ -51,12 +55,12 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 		}
 	}
 	if r.Config.TokenCSS != "" {
-		state, p, e := repo.Resolve(r.Root, r.Root, r.Config.TokenCSS)
+		state, p, e := resolver.Resolve(r.Root, r.Config.TokenCSS)
 		if e != nil {
 			return in, e
 		}
 		if state == repo.Inside {
-			st, e := os.Stat(filepath.Join(r.Root, p))
+			st, e := os.Stat(resolver.FilePath(p))
 			if e != nil {
 				return in, e
 			}
@@ -67,7 +71,7 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 		in.TokenCSS = check.TokenCSS{Configured: true, Path: r.Config.TokenCSS, RealPath: p, State: checkState(state)}
 	}
 	for _, entry := range r.Config.Serve {
-		state, real, e := repo.Resolve(r.Root, r.Root, entry)
+		state, real, e := resolver.Resolve(r.Root, entry)
 		if e != nil {
 			return in, e
 		}
@@ -80,6 +84,7 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 		return in, e
 	}
 	in.Served = func(p string) bool { return repo.Served(p, served) }
+	served = append(served, resolver.SourceScope()...)
 	for _, file := range files {
 		c := file.Model
 		if file.ParseError != nil {
@@ -113,8 +118,11 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 			if e != nil {
 				return e
 			}
+			if state == repo.Unmapped {
+				in.UnmappedSources[c.Path] = true
+			}
 			if state == repo.Inside {
-				st, e := os.Stat(filepath.Join(r.Root, real))
+				st, e := os.Stat(resolver.FilePath(real))
 				if e != nil {
 					return e
 				}
@@ -132,7 +140,7 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 			visited[real] = true
 			scan, ok := in.CSS[real]
 			if !ok {
-				b, e := os.ReadFile(filepath.Join(r.Root, real))
+				b, e := os.ReadFile(resolver.FilePath(real))
 				if e != nil {
 					return e
 				}
@@ -161,13 +169,17 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if failure != nil {
 		return Outcome{}, failure
 	}
+	r, failure = attachSource(ctx, r)
+	if failure != nil {
+		return Outcome{}, failure
+	}
 	for _, arg := range args {
 		if _, failure := checkPathKind(arg); failure != nil {
 			return Outcome{}, failure
 		}
 	}
 	var inspected []canvasFile
-	in, e := checkInput(r, repo.NewResolver(r.Root), func(files []canvasFile) { inspected = files })
+	in, e := checkInput(r, repo.NewSourceResolver(r.Root, r.Source), func(files []canvasFile) { inspected = files })
 	if e != nil {
 		recordSessions(ctx, r.Root, inspected)
 		return Outcome{}, internal(e)

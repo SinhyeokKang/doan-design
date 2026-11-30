@@ -31,7 +31,7 @@ var configKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*`)
 // conditional includes and rewrites. Neither reader executes Git or repository helpers.
 func parseRemotes(text string) ([]remoteItem, bool) {
 	items := []remoteItem{}
-	section, subsection, hasSub := "", "", false
+	section, hasSub := "", false
 	i := 0
 	at := func(n int) byte {
 		if i+n >= len(text) {
@@ -61,12 +61,12 @@ func parseRemotes(text string) ([]remoteItem, bool) {
 			if name == "" {
 				return nil, false
 			}
-			subsection, hasSub = "", false
+			hasSub = false
 			if at(0) == ']' {
 				parts := strings.SplitN(strings.ToLower(name), ".", 2)
 				section = parts[0]
 				if len(parts) == 2 {
-					subsection, hasSub = parts[1], true
+					hasSub = true
 				}
 				i++
 				continue
@@ -81,7 +81,6 @@ func parseRemotes(text string) ([]remoteItem, bool) {
 				return nil, false
 			}
 			i++
-			var sub strings.Builder
 			for {
 				s := at(0)
 				if i >= len(text) || s == '\n' {
@@ -95,18 +94,16 @@ func parseRemotes(text string) ([]remoteItem, bool) {
 					if i+1 >= len(text) || at(1) == '\n' {
 						return nil, false
 					}
-					sub.WriteByte(at(1))
 					i += 2
 					continue
 				}
-				sub.WriteByte(s)
 				i++
 			}
 			if at(0) != ']' {
 				return nil, false
 			}
 			i++
-			section, subsection, hasSub = strings.ToLower(name), sub.String(), true
+			section, hasSub = strings.ToLower(name), true
 			continue
 		}
 		key := configKey.FindString(text[i:])
@@ -195,7 +192,6 @@ func parseRemotes(text string) ([]remoteItem, bool) {
 		case (section == "include" && !hasSub || section == "includeif") && key == "path":
 			items = append(items, remoteItem{kind: "include", value: value, conditional: section == "includeif"})
 		}
-		_ = subsection
 	}
 	return items, true
 }

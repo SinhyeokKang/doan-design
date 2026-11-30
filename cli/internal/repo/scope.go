@@ -42,6 +42,9 @@ func Scope(root string, config Config) ([]string, error) {
 		return nil, err
 	}
 	for _, p := range append(defaults, config.Serve...) {
+		if len(config.Sources) > 0 && strings.HasPrefix(filepath.ToSlash(filepath.Clean(p)), SourcePrefix) {
+			continue
+		}
 		// `doan check` reports an entry withheld by its written name too
 		// (`serve_withheld`), so a link named `.env-docs` stays out whatever it points to.
 		if Withheld(filepath.ToSlash(filepath.Clean(p))) {
@@ -55,7 +58,7 @@ func Scope(root string, config Config) ([]string, error) {
 			add(real)
 		}
 	}
-	if config.TokenCSS != "" {
+	if config.TokenCSS != "" && !(len(config.Sources) > 0 && strings.HasPrefix(filepath.ToSlash(filepath.Clean(config.TokenCSS)), SourcePrefix)) {
 		state, real, err := Resolve(root, root, config.TokenCSS)
 		if err != nil {
 			return nil, err

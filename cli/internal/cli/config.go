@@ -11,6 +11,12 @@ import (
 )
 
 func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
+	if f.ClearSource && (f.SourceFolder != "" || f.Given["source-folder"]) {
+		return Outcome{}, usageError("--source-folder and --clear-source cannot be combined")
+	}
+	if (f.ClearSource || f.SourceFolder != "" || f.Given["source-folder"]) && (f.Storage != "" || f.GitInit || f.TokenCSSSet || f.ClearTokenCSS || len(f.AddServe) > 0 || len(f.RemoveServe) > 0) {
+		return Outcome{}, usageError("Source changes must be made separately from other config writes")
+	}
 	if failure := validateStorage(f); failure != nil {
 		return Outcome{}, failure
 	}
@@ -32,14 +38,14 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	}
 	ops := configOps{TokenCSSSet: f.TokenCSSSet, ClearTokenCSS: f.ClearTokenCSS}
 	if f.TokenCSSSet {
-		ops.TokenCSS, failure = configPath(r.Root, f.TokenCSS, true)
+		ops.TokenCSS, failure = sourceConfigPath(ctx, r, f.TokenCSS, true)
 		if failure != nil {
 			return Outcome{}, failure
 		}
 	}
 
 	for _, path := range f.AddServe {
-		p, failure := configPath(r.Root, path, false)
+		p, failure := sourceConfigPath(ctx, r, path, false)
 		if failure != nil {
 			return Outcome{}, failure
 		}
@@ -78,6 +84,32 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if failure != nil {
 		return Outcome{}, failure
 	}
+	if f.ClearSource && len(next.Sources) > 0 {
+		next.Sources = nil
+		next.V = 1
+		changed = true
+	}
+	var sourceMapping *repo.SourceMapping
+	if f.SourceFolder != "" || f.Given["source-folder"] {
+		if repo.ReadStorage(r.Root, ctx.Home).Reason == "not_git" {
+			return Outcome{}, usageError("A source connection requires a Git repository for the Doan project")
+		}
+		mapping, failure := prepareSource(ctx, r.Root, r.Config, f.SourceFolder)
+		if failure != nil {
+			return Outcome{}, failure
+		}
+		sourceMapping = &mapping
+		state, _, err := repo.Resolve(r.Root, r.Root, ".doan/config.json")
+		if err != nil {
+			return Outcome{}, internal(err)
+		}
+		if state != repo.Inside {
+			return Outcome{}, usageError("Config path must be inside the repository")
+		}
+		changed = len(next.Sources) == 0 || next.Sources[0].Remote != mapping.Remote || next.V != 2
+		next.V = 2
+		next.Sources = []repo.Source{{Remote: mapping.Remote}}
+	}
 	var storageResult map[string]any
 	if f.Given["storage"] || f.Storage != "" {
 		out, failure := configStorage(ctx, r.Root, f)
@@ -87,6 +119,9 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		storageResult = out.Result.(map[string]any)
 	}
 	if changed {
+		if len(next.Sources) == 0 {
+			next.V = 1
+		}
 		data, err := json.MarshalIndent(next, "", "  ")
 		if err != nil {
 			return Outcome{}, internal(err)
@@ -103,12 +138,28 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			return Outcome{}, usageError("Config path must be inside the repository")
 		}
 		path := filepath.Join(r.Root, relative)
-		if err := writeConfig(path, append(data, '\n')); err != nil {
+		publish := func() error { return writeConfig(path, append(data, '\n')) }
+		var writeErr error
+		if sourceMapping != nil {
+			writeErr = repo.WriteSourceConfig(r.Root, ctx.Home, *sourceMapping, publish)
+		} else {
+			writeErr = publish()
+		}
+		if err := writeErr; err != nil {
+			return Outcome{}, internal(err)
+		}
+	} else if sourceMapping != nil {
+		var err error
+		changed, err = repo.WriteSourceMapping(r.Root, ctx.Home, *sourceMapping)
+		if err != nil {
 			return Outcome{}, internal(err)
 		}
 	}
 	serve := append([]string{}, next.Serve...)
 	result := map[string]any{"repo": r.Root, "serve": serve, "changed": changed}
+	if len(next.Sources) > 0 {
+		result["sources"] = next.Sources
+	}
 	addStorageResult(result, repo.ReadStorage(r.Root, ctx.Home))
 	if next.TokenCSS != "" {
 		result["tokenCss"] = next.TokenCSS

@@ -59,6 +59,7 @@ func formatSourceMapping(mapping SourceMapping) ([]byte, error) {
 // Paths in these facts have already been canonicalized by the filesystem reader.
 type SourceFolderFacts struct {
 	Exists, GitTop bool
+	Uncertain      bool
 	Remotes        []string
 	UserData       string
 }
@@ -69,6 +70,9 @@ func sourceState(config Config, mapping *SourceMapping, facts SourceFolderFacts)
 	}
 	if !facts.Exists {
 		return "missing"
+	}
+	if facts.Uncertain && !slices.Contains(facts.Remotes, mapping.Remote) {
+		return "not_mapped"
 	}
 	if !facts.GitTop || !slices.Contains(facts.Remotes, mapping.Remote) {
 		return "mismatch"

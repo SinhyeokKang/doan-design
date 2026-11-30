@@ -14,9 +14,10 @@ import (
 type State string
 
 const (
-	Inside  State = "inside"
-	Missing State = "missing"
-	Outside State = "outside"
+	Inside   State = "inside"
+	Missing  State = "missing"
+	Outside  State = "outside"
+	Unmapped State = "unmapped"
 )
 
 func outside(rel string) bool {
@@ -36,6 +37,36 @@ type Resolver struct {
 	realRoot string
 	rootInfo os.FileInfo
 	spelling spelling
+	source   *SourceInfo
+}
+
+func NewSourceResolver(root string, source *SourceInfo) *Resolver {
+	r := NewResolver(root)
+	r.source = source
+	return r
+}
+
+// FileLocation translates a previously resolved virtual identity for filesystem reads.
+func (r *Resolver) FileLocation(real string) (string, string) {
+	if r.source != nil && r.source.State == "mapped" && strings.HasPrefix(real, SourcePrefix) {
+		return r.source.Path, strings.TrimPrefix(real, SourcePrefix)
+	}
+	return r.root, real
+}
+
+func (r *Resolver) FilePath(real string) string {
+	root, rel := r.FileLocation(real)
+	return filepath.Join(root, filepath.FromSlash(rel))
+}
+
+func (r *Resolver) SourceScope() []string {
+	paths := []string{}
+	if r.source != nil && r.source.State == "mapped" {
+		for _, p := range r.source.Scope {
+			paths = append(paths, SourcePrefix+p)
+		}
+	}
+	return paths
 }
 
 func NewResolver(root string) *Resolver {
@@ -68,6 +99,32 @@ func (r *Resolver) Resolve(base, p string) (State, string, error) {
 	}
 	if outside(rel) {
 		return Outside, "", nil
+	}
+	if r.source != nil {
+		baseRel, err := filepath.Rel(absoluteRoot, base)
+		if err != nil {
+			return "", "", err
+		}
+		written := filepath.ToSlash(rel)
+		if written == strings.TrimSuffix(SourcePrefix, "/") {
+			return Outside, "", nil
+		}
+		if strings.HasPrefix(filepath.ToSlash(baseRel)+"/", SourcePrefix) && !strings.HasPrefix(written, SourcePrefix) {
+			return Outside, "", nil
+		}
+		if strings.HasPrefix(p, SourcePrefix) {
+			for _, part := range strings.Split(p, "/") {
+				if part == ".." {
+					return Outside, "", nil
+				}
+			}
+		}
+		if strings.HasPrefix(written, SourcePrefix) || written == strings.TrimSuffix(SourcePrefix, "/") {
+			if r.source.State != "mapped" {
+				return Unmapped, written, nil
+			}
+			return resolveSourcePath(r.root, r.source.Path, written)
+		}
 	}
 	resolved, err := filepath.EvalSymlinks(candidate)
 	if err != nil {

@@ -21,8 +21,14 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	if failure := validateStorage(f); failure != nil {
 		return Outcome{}, failure
 	}
-	if f.GitInit && f.Storage != "local" {
+	if f.GitInit && f.Storage != "local" && f.SourceFolder == "" {
 		return Outcome{}, usageError("--git-init needs --storage local")
+	}
+	if f.SourceFolder != "" && f.Storage == "local" {
+		return Outcome{}, usageError("A separate source project uses repo storage")
+	}
+	if f.Given["source-folder"] && f.SourceFolder == "" {
+		return Outcome{}, usageError("--source-folder needs a folder")
 	}
 	if len(args) != 0 {
 		return Outcome{}, usageError("init takes no positional arguments")
@@ -61,6 +67,9 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		return Outcome{}, internal(err)
 	}
 	storage := repo.ReadStorage(root, ctx.Home)
+	if f.SourceFolder != "" && storage.Storage == "local" {
+		return Outcome{}, usageError("A separate source project uses repo storage; change its storage before linking")
+	}
 	if f.Storage == "repo" && storage.Storage == "local" {
 		return Outcome{}, &Error{Code: "usage_error", Message: "Project storage is already local", NextSteps: []string{"Run `doan config --storage repo` to change this project"}}
 	}
@@ -84,6 +93,12 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		}
 		if c.TokenCSS != "" {
 			result["tokenCss"] = c.TokenCSS
+		}
+		if f.SourceFolder != "" {
+			_, failure := Config(ctx, Flags{Repo: root, SourceFolder: f.SourceFolder}, nil)
+			if failure != nil {
+				return Outcome{}, failure
+			}
 		}
 		return Outcome{Result: result}, nil
 	}
@@ -118,6 +133,24 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		}
 	}
 	config := repo.Config{V: 1}
+	var sourceMapping *repo.SourceMapping
+	if f.SourceFolder != "" {
+		mapping, failure := prepareSource(ctx, root, config, f.SourceFolder)
+		if failure != nil {
+			return Outcome{}, failure
+		}
+		if storage.Reason == "not_git" && !createGit {
+			return Outcome{}, usageError("A source connection requires a Git repository; ask the user before using --git-init")
+		}
+		sourceMapping = &mapping
+		config.V = 2
+		config.Sources = []repo.Source{{Remote: mapping.Remote}}
+	}
+	var sourceInfo *repo.SourceInfo
+	if sourceMapping != nil {
+		sourceInfo = &repo.SourceInfo{Path: sourceMapping.Path, State: "mapped"}
+	}
+	resolver := repo.NewSourceResolver(root, sourceInfo)
 	if token != "" || f.TokenCSSSet {
 		if filepath.IsAbs(token) {
 			state, relative, err := repo.InsideRelative(root, token)
@@ -135,14 +168,14 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			return Outcome{}, internal(e)
 		}
 		_, code := repo.ParseConfig(b)
-		state, p, e := repo.Resolve(root, root, token)
+		state, p, e := resolver.Resolve(root, token)
 		if e != nil {
 			return Outcome{}, internal(e)
 		}
 		if code != "" || token == "" || state != repo.Inside {
 			return Outcome{}, usageError("Token CSS must be a file inside the repository")
 		}
-		st, e := os.Stat(filepath.Join(root, p))
+		st, e := os.Stat(resolver.FilePath(p))
 		if e != nil {
 			return Outcome{}, internal(e)
 		}
@@ -226,9 +259,18 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	}
 	// A discoverable config marks initialization complete, including merge setup.
 	// Publish only after merge setup; independent initializers are not serialized.
-	if e := repo.WriteStaged(filepath.Dir(configPath), ".config-*", 0644, append(b, '\n'), func(temp string) error {
-		return rename(temp, configPath)
-	}); e != nil {
+	publish := func() error {
+		return repo.WriteStaged(filepath.Dir(configPath), ".config-*", 0644, append(b, '\n'), func(temp string) error {
+			return rename(temp, configPath)
+		})
+	}
+	if sourceMapping != nil {
+		e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, publish)
+		created = append(created, repo.SourceMappingLabel)
+	} else {
+		e = publish()
+	}
+	if e != nil {
 		return Outcome{}, internal(e)
 	}
 	created = append(created, ".doan/config.json")

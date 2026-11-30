@@ -50,6 +50,10 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if failure != nil {
 		return Outcome{}, failure
 	}
+	r, failure = attachSource(ctx, r)
+	if failure != nil {
+		return Outcome{}, failure
+	}
 	listed, err := repo.Canvases(r.Root)
 	if err != nil {
 		return Outcome{}, exportInternal(err)
@@ -87,7 +91,7 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			return Outcome{}, prototypeFrameFailure(refusal, *frame, canvasPath)
 		}
 	}
-	inlined, err := export.Inline(r.Root, r.Config, canvasPath, src)
+	inlined, err := export.InlineSource(r.Root, r.Config, r.Source, canvasPath, src)
 	if err != nil {
 		return Outcome{}, exportInternal(err)
 	}
