@@ -160,11 +160,17 @@ Reference in `.doan/canvases/external-source.html`, frames `setup-separate`, `se
 | Project Settings | The Source repository section reuses the Token CSS row with 8 px vertical padding and gap. Empty and linked rows keep the 48 px row rhythm. The section description and Saving and Saved labels use 12 / 16 px type. The status sentence uses 14 / 20 px warning ink, or 14 / 20 px danger ink after refusal. The first-link menu reads “Source repository.” Escape cancels the choice and restores focus to Choose folder. A refused folder focuses its error. The Remove alert uses the compact dialog's 32 px padding, 28 px radius and 16 px gap. |
 | Source notices | Overview uses 12 / 16 px padding, a 16 px radius, 6 px gap and `--surface-inset`. The Locate folder button is a 32 px panel button. A refusal replaces the warning text with an alert in danger ink and leaves its button focused. The canvas notice shares its column's white panel and measures 420 × 44 px. The open canvas stays visible when the source is missing and reloads when it returns. |
 
-The measured comparison covers the selected light-mode styles and the exercised states, with computed typography and fixed control sizes. Measuring intrinsic text widths and line wrapping requires a fixture with the draft's local Geist asset. The outcome path can wrap in the app to keep long paths inside the nested card. Native folder-sheet presentation, first-run focus through agent sign-in, narrow-window and dark-mode variants, and provider turns were outside this probe.
+The measured comparison covers the selected light-mode styles and the exercised states, with computed typography and fixed control sizes. Measuring intrinsic text widths and line wrapping requires a fixture with the draft's local Geist asset. The outcome path can wrap in the app to keep long paths inside the nested card.
+
+The integrated Add Projects probe on `1e3532d67` confirmed the refusal for an occupied destination, link and registration for both existing and newly created Git destinations, source token rendering, missing and mismatched source recovery and Remove confirmation. The URL-based clone was exercised separately using a local fixture. A resumed Claude Code session edited the linked CSS and the open canvas repainted.
+
+Native picker presentation, first-run focus through agent sign-in, reuse of an already set-up Doan folder for the same source, a live GitHub Separate folder clone, narrow-window and dark-mode variants and new Doan-account turns remain unverified. Provider coverage is recorded in [BACKLOG.md](../BACKLOG.md#not-verified-in-the-real-app).
 
 `projectStep.test.ts` pins Separate folder consent, local remote selection and clone payloads. `ProjectSettingsPage.test.tsx` pins the first-source menu's choice and cancellation. `CanvasAgent.test.tsx` pins the canvas notice and its icon, and `threadItems.test.ts` pins the recorded source-path label.
 
 ## Where Doan files are kept
+
+The Include in Git and Keep out of Git measurements below predate the Separate folder option. The current setup panel and URL layout are covered in [Source repository setup, settings and notices](#source-repository-setup-settings-and-notices).
 
 Reference: `.doan/canvases/local-doan-files.html`, frames `setup-dialog`, `setup-panel`, `clone`, `settings-modes`, `settings-changes`, `settings-disabled` and `not-set-up`, the draft opened in a second window of the app. Every state was reached for real with temporary repositories and the CLI:
 
