@@ -1,0 +1,191 @@
+{
+  "reads": [
+    {
+      "name": "multiple remotes and owner case",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[remote \"origin\"]\nurl=git@github.com:Acme/Studio.git\n[remote \"upstream\"]\nurl=https://github.com/acme/base\n"
+      },
+      "ok": true,
+      "urls": [
+        "git@github.com:Acme/Studio.git",
+        "https://github.com/acme/base"
+      ],
+      "uncertain": false,
+      "reason": ""
+    },
+    {
+      "name": "inline legacy sections and quoted value",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[REMOTE.Origin] URL = \"https://github.com/acme/studio\" # note\n"
+      },
+      "ok": true,
+      "urls": [
+        "https://github.com/acme/studio"
+      ],
+      "uncertain": false,
+      "reason": ""
+    },
+    {
+      "name": "continuation",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[remote \"o\"]\nurl=https://github.com/\\\nacme/studio\n"
+      },
+      "ok": true,
+      "urls": [
+        "https://github.com/acme/studio"
+      ],
+      "uncertain": false,
+      "reason": ""
+    },
+    {
+      "name": "include expands in place",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[include]\npath=other\n[remote \"o\"]\nurl=git@github.com:acme/studio\n",
+        "repo/.git/other": "[remote \"upstream\"]\nurl=https://github.com/acme/base\n"
+      },
+      "ok": true,
+      "urls": [
+        "https://github.com/acme/base",
+        "git@github.com:acme/studio"
+      ],
+      "uncertain": false,
+      "reason": ""
+    },
+    {
+      "name": "conditional include remains uncertain",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[includeIf \"gitdir:~/work/\"]\npath=other\n",
+        "repo/.git/other": "[remote \"o\"]\nurl=https://github.com/acme/studio\n"
+      },
+      "ok": true,
+      "urls": [],
+      "uncertain": true,
+      "reason": ""
+    },
+    {
+      "name": "include cycle is bounded",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[include]\npath=config\n"
+      },
+      "ok": true,
+      "urls": [],
+      "uncertain": true,
+      "reason": ""
+    },
+    {
+      "name": "missing include is optional",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[include]\npath=absent\n"
+      },
+      "ok": true,
+      "urls": [],
+      "uncertain": false,
+      "reason": ""
+    },
+    {
+      "name": "home include",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[include]\npath=~/remote\n",
+        "home/remote": "[remote \"o\"]\nurl=https://github.com/acme/studio\n"
+      },
+      "ok": true,
+      "urls": [
+        "https://github.com/acme/studio"
+      ],
+      "uncertain": false,
+      "reason": ""
+    },
+    {
+      "name": "rewrites are uncertain",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[url \"https://github.com/\"]\ninsteadOf=gh:\n[remote \"o\"]\nurl=gh:acme/studio\n"
+      },
+      "ok": true,
+      "urls": [
+        "gh:acme/studio"
+      ],
+      "uncertain": true,
+      "reason": ""
+    },
+    {
+      "name": "worktree config is uncertain",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[extensions]\nworktreeConfig=true\n"
+      },
+      "ok": true,
+      "urls": [],
+      "uncertain": true,
+      "reason": ""
+    },
+    {
+      "name": "malformed syntax",
+      "root": "repo",
+      "files": {
+        "repo/.git/config": "[remote \"o\"\nurl=x"
+      },
+      "ok": false,
+      "urls": [],
+      "uncertain": false,
+      "reason": "unreadable"
+    },
+    {
+      "name": "linked worktree common config",
+      "root": "linked",
+      "files": {
+        "repo/.git/config": "[remote \"o\"]\nurl=https://github.com/acme/studio\n",
+        "linked/.git": "gitdir: ../repo/.git/worktrees/linked\n",
+        "repo/.git/worktrees/linked/commondir": "../..\n"
+      },
+      "ok": true,
+      "urls": [
+        "https://github.com/acme/studio"
+      ],
+      "uncertain": false,
+      "reason": ""
+    }
+  ],
+  "normalization": [
+    {
+      "url": "git@github.com:Acme/Studio.git",
+      "remote": "github.com/acme/studio"
+    },
+    {
+      "url": "https://user:synthetic@github.com:443/Acme/Studio.git/",
+      "remote": "github.com/acme/studio"
+    },
+    {
+      "url": "ssh://git@github.com:22/acme/studio",
+      "remote": "github.com/acme/studio"
+    },
+    {
+      "url": "git://github.com/acme/studio",
+      "remote": "github.com/acme/studio"
+    },
+    {
+      "url": "ssh://git@github.com:443/acme/studio",
+      "remote": ""
+    },
+    {
+      "url": "https://other.example/acme/studio",
+      "remote": ""
+    },
+    {
+      "url": "https://github.com/acme/..",
+      "remote": ""
+    },
+    {
+      "url": "https://github.com/acme/studio?secret=synthetic",
+      "remote": ""
+    }
+  ]
+}

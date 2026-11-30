@@ -1,4 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import remoteFixtures from "../../../../schema/fixtures/git-remote/cases.json";
+import { remoteRepository } from "./repository";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -13,6 +15,22 @@ vi.mock("node:child_process", async original => {
 });
 const { parseGitConfig, readGitRemotes } = await import("./gitConfig");
 const { PROMPT_MS, withFifo } = await import("../fifo.fixture");
+
+for (const fixture of remoteFixtures.reads) {
+  test(`shared remote fixture: ${fixture.name}`, () => {
+    for (const [path, text] of Object.entries(fixture.files)) file(join(temp, path), text);
+    const result = readGitRemotes(join(temp, fixture.root), home);
+    expect(result).toEqual(fixture.ok
+      ? { ok: true, urls: fixture.urls, uncertain: fixture.uncertain }
+      : { ok: false, reason: fixture.reason });
+  });
+}
+for (const fixture of remoteFixtures.normalization) {
+  test(`shared remote normalization: ${fixture.url}`, () => {
+    const result = remoteRepository(fixture.url);
+    expect(result ? `github.com/${result.owner.toLowerCase()}/${result.repository.toLowerCase()}` : "").toBe(fixture.remote);
+  });
+}
 
 let temp: string, home: string;
 beforeEach(() => { temp = realpathSync(mkdtempSync(join(tmpdir(), "doan-gitconfig-"))); home = join(temp, "home"); mkdirSync(home); spawned.length = 0; });
