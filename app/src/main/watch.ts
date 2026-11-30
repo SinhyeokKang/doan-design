@@ -1,5 +1,5 @@
-import { lstatSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { lstatSync, readlinkSync, realpathSync, statSync, watch, type FSWatcher } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { CANVAS_DIRS } from "../formats/canvasPath";
 import { readGitRemotes } from "./onboarding/gitConfig";
 import type { ProjectSource } from "./source";
@@ -271,8 +271,25 @@ function sourceGitTargets(root: string): Map<string, Set<string>> {
   const files = new Set<string>();
   try { if (realpathSync.native(root) !== root) return targets; } catch { return targets; }
   readGitRemotes(root, undefined, { files });
+  const entries = new Set(files);
   for (const file of files) {
-    try { files.add(realpathSync.native(file)); } catch { /* also watch a missing entry */ }
+    let path = file;
+    // realpath loses the destination when the last entry is missing. Keep the link
+    // entries as well, so replacing either end can restore the identity.
+    for (let depth = 0; depth < 40; depth++) {
+      try {
+        entries.add(realpathSync.native(path));
+        break;
+      } catch { /* a dangling link still names the entry to watch */ }
+      try {
+        const target = readlinkSync(path);
+        path = isAbsolute(target) ? target : realpathSync.native(dirname(path)) + "/" + target;
+      } catch { break; }
+      if (entries.has(path)) break;
+      entries.add(path);
+    }
+  }
+  for (const file of entries) {
     for (let child = file; dirname(child) !== child; child = dirname(child)) {
       try {
         const parent = realpathSync.native(dirname(child));

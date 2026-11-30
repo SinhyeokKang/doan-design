@@ -616,6 +616,24 @@ describe("watchFolder classifies changes", () => {
     await expectQuiet(w, () => atomicSave(included, ""));
   });
 
+  test("a linked include observes target recreation after refreshing the unavailable source", async () => {
+    const root = repo(), source = repo(), target = join(repo(), "remote.inc");
+    const configDir = join(source, ".git");
+    mkdirSync(configDir);
+    writeFileSync(join(configDir, "config"), "[include]\npath=remote.inc");
+    const remote = '[remote "origin"]\nurl=https://github.com/acme/demo';
+    writeFileSync(target, remote);
+    symlinkSync(target, join(configDir, "remote.inc"));
+    const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: [] };
+    const w = await watchScope(root, []);
+    open!.setScope([], mapped);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => unlinkSync(target), BOTH);
+    open!.setScope([], { ...mapped, state: "not_mapped" });
+    await settle(() => w.calls().length);
+    await expectChange(w, () => writeFileSync(target, remote), BOTH);
+  });
+
   test("a known not_mapped path observes config repair without serving its assets", async () => {
     const root = repo(), source = repo(), config = join(source, ".git/config");
     mkdirSync(dirname(config));
