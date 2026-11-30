@@ -3,69 +3,97 @@
 ## 영향 범위
 
 - **App (Electron + TypeScript)**
-  - `app/src/main/mcpConnectors/`: Antigravity 사용자 설정 파싱, 프로필 동기화(링크/해제), 토글 상태 영속화, IPC 확장.
-  - `app/src/main/agentAuth/providers.ts`: Antigravity 프로필 기본 `settings`에 빈 `.gemini/config/mcp_config.json`을 덮어쓰는 동작과 재사용 설정이 충돌하지 않도록 정리.
-  - `app/src/main/agentAuth/fence.ts`: Antigravity fence의 쓰기 허용 목록(`AGENT_WRITES.antigravity`)에 스키마 캐시(`antigravity-cli/mcp`)와 토큰 갱신 경로(`antigravity-cli/mcp_oauth_tokens.json`) 검토·반영.
-  - `app/src/main/agentAuth/manager.ts`: Antigravity 로그아웃·교체 시 재사용 토글 초기화 및 프로필 내 MCP 링크 정리 훅 연결.
-  - `app/src/main/conversation/acpRunner.ts` 및 `service.ts`: 턴 준비 시 Antigravity 재사용 설정에 맞춰 프로필의 MCP 설정·토큰 연결을 동기화하고, 실행 중 턴에 영향 없이 다음 턴부터 반영되도록 처리.
-  - `app/src/renderer/SettingsMcpConnectors.tsx`, `mcpConnectorsView.ts`, `SettingsPage.tsx`(카테고리 노출 조건): Antigravity 섹션 UI, 토글, 읽기 전용 서버 목록, 빈/오류/실행 중 안내 상태.
+  - `app/src/main/mcpConnectors/antigravityConfig.ts` (신규): 사용자 `mcp_config.json` JSONC 파싱, 활성 서버 필터링, 프로필 설정 생성, 토큰 소스 경로 선택.
+  - `app/src/main/mcpConnectors/service.ts` 및 `ipc.ts`: Antigravity 재사용 상태(토글·읽힌 서버 목록·파일 상태) 스냅샷 포함, 토글 변경 전용 IPC 채널(`senderAllowed.ts` 등록), 기존 `logoutForAuth` 내 `provider === "antigravity"` 분기 처리(로그아웃·교체 커밋 시 프로필 링크 정리 및 토글 초기화).
+  - `app/src/main/preferences.ts`: `antigravityReuseMcp` 선택적 불리언 필드(기본값 `false`) 읽기·쓰기.
+  - `app/src/main/index.ts`: `createPreferencesStore`를 `McpService`보다 먼저 생성해 주입하고, `mcp?.authChanged` 호출에 `"antigravity"`를 포함.
+  - `app/src/main/agentAuth/providers.ts`: `.gemini/config/mcp_config.json` 기본 설정을 파일이 없을 때만 빈 파일을 만드는 방식(`SettingMerge`)으로 조정해 백그라운드 `usage`/`check`/`listing`이 활성화된 재사용 설정을 덮어쓰는 레이스를 방지.
+  - `app/src/main/agentAuth/fence.ts`: `AGENT_WRITES.antigravity`에 스키마 캐시(`antigravity-cli/mcp`) 추가, `antigravity-cli/mcp_oauth_tokens.json`은 T0 결과(in-place vs atomic rename)에 따라 포함 여부 확정.
+  - `app/src/main/conversation/prepare.ts` 및 `app/src/main/conversation/acpRunner.ts`: Antigravity 턴 시작 준비 시점에 최신 사용자 `mcp_config.json`과 `mcp_oauth_tokens.json` 심링크를 프로필에 동기화(실행 중인 턴은 건드리지 않음).
+  - `app/src/renderer/mcpConnectorsView.ts`, `SettingsMcpConnectors.tsx`, `SettingsPage.tsx`, `App.tsx`, `settingsSections.ts`: `mcpAvailable`·`MCP_HIDDEN_ANNOUNCEMENT`·`runningNoticeText`·`LEADS.mcp` 갱신, Antigravity 섹션 UI, `Add server by URL` 조건부 노출, 단일 라이브 리전·포커스 복구·`.selectable` 적용.
 - **CLI (Go) / Skills / Shared formats**: 변경 없음.
 
 ## 핵심 동작 설계
 
-### 1. 파일 경로 매핑 (PoC 확인 사실 기반)
+### 1. 파일 경로 매핑 및 동기화 경계 (PoC 확인 사실 기반)
 
 2026-12-01 `agy` 1.5.20 FIFO 프로브로 확인한 경로 차이를 반영한다.
 
 | 항목 | 실제 사용자 경로 (`realHome`) | Doan 프로필 경로 (`profileDir`) | 연결 방식 |
 |---|---|---|---|
-| 서버 설정 | `~/.gemini/config/mcp_config.json` | `<profile>/.gemini/config/mcp_config.json` | 활성 서버만 필터링해 프로필에 기록(또는 원본 복사) — 실제 파일은 읽기 전용 |
-| OAuth 토큰 | `~/.gemini/antigravity/mcp_oauth_tokens.json` (없으면 `~/.gemini/antigravity-cli/mcp_oauth_tokens.json`) | `<profile>/.gemini/antigravity-cli/mcp_oauth_tokens.json` | 심링크 연결 (토큰 리프레시 로테이션 시 Antigravity App 인증 유지; 토글 해제·로그아웃 시 심링크만 제거하고 실제 파일은 보존) |
+| 서버 설정 | `~/.gemini/config/mcp_config.json` | `<profile>/.gemini/config/mcp_config.json` | `disabled !== true`인 활성 서버 전체(HTTP·stdio 포함)를 프로필에 기록 — 실제 파일은 읽기 전용 |
+| OAuth 토큰 | `~/.gemini/antigravity/mcp_oauth_tokens.json` (없으면 `~/.gemini/antigravity-cli/mcp_oauth_tokens.json`) | `<profile>/.gemini/antigravity-cli/mcp_oauth_tokens.json` | 심링크 연결 (토큰 리프레시 로테이션 시 Antigravity App 인증 유지; 토글 해제·로그아웃·교체 시 심링크만 제거하고 실제 파일 보존) |
 
-- **`mcp_config.json` 공유 범위 (확정)**: `disabled !== true`인 활성 서버 전체(원격 HTTP와 로컬 stdio 모두 포함)를 Doan 프로필의 `.gemini/config/mcp_config.json`에 기록한다. 실제 사용자 파일은 읽기 전용으로만 접근한다.
-- **토글 꺼짐 시**: `<profile>/.gemini/config/mcp_config.json`을 빈 파일(또는 `{"mcpServers":{}}`)로 두고, `<profile>/.gemini/antigravity-cli/mcp_oauth_tokens.json` 링크를 제거한다. 실제 `realHome`의 파일은 절대 건드리지 않는다.
-- **JSONC 처리**: `agy` 1.5.x는 `mcp_config.json`의 `//`, `/* */` 주석과 trailing comma, UTF-8 BOM을 허용한다. Doan의 파서도 동일한 완화된 JSON 파싱을 지원해 사용자 파일이 깨진 것으로 오인되지 않게 한다.
+- **외부 파일 읽기 안전성**:
+  - `realHome`은 `os.homedir()`가 아니라 `app/src/main/index.ts`의 `realHomeDirectory()`(`process.env.HOME` 존중)를 주입받아 `/runtime-test`와 단위 테스트 격리를 유지한다.
+  - `~/.gemini/config/mcp_config.json` 읽기는 `app/src/main/regularFile.ts`의 `readRegularFileSync`(FIFO 비차단 + 크기 상한)를 사용한다.
+  - 심링크 생성·제거 시 부모 경로(`.gemini`, `.gemini/antigravity-cli`)가 심링크가 아닌지 `storage.ts`의 `working()`과 동일하게 검증하고, 토큰 소스 `realpath`가 `userData` 내부가 아닌지 확인한다.
+- **JSONC 처리**: `agy` 1.5.x는 `mcp_config.json`의 `//`, `/* */` 주석, trailing comma, UTF-8 BOM을 허용한다. 문자열 리터럴 안의 `https://` 등을 주석으로 오인하지 않도록 문자열 상태를 추적하는 스트리퍼를 둔다.
+- **백그라운드 프로세스 덮어쓰기 방지**: `AuthManager.launch()`는 모든 Antigravity 프로세스(`usage`, `listing`, `acpStatus`, `acpSignIn`, `run`)마다 `PROVIDER_AUTH.antigravity.settings`를 쓴다. `.gemini/config/mcp_config.json`을 기존 파일이 없을 때만 빈 파일로 생성하도록 바꾸고, 대화 턴 준비(`prepare.ts`)를 프로필 MCP 동기화의 단일 소유 지점으로 둔다.
+- **실행 중 턴 보호**: 실행 중인 Antigravity 턴이 있는 동안 토글이 꺼져도 프로필의 `mcp_config.json`과 토큰 심링크를 즉시 지우지 않고, 다음 턴 시작 시점(`prepare.ts`)에 정리한다. 실행 중인 턴이 없을 때 토글을 끄면 즉시 정리한다.
+- **Seatbelt fence와 심링크**: `fence.ts`는 `USERDATA` 바깥 경로에 `(allow default)`이므로, 심링크 타깃인 `~/.gemini/antigravity/mcp_oauth_tokens.json`의 in-place 읽기/쓰기는 이미 허용된다. `AGENT_WRITES.antigravity.files`에 `antigravity-cli/mcp_oauth_tokens.json`을 넣으면 `agy`가 심링크 자체를 일반 파일로 교체할 수 있게 되므로, T0에서 `agy`의 갱신 방식(in-place vs atomic rename)을 확인한 뒤 규칙을 확정한다.
 
-### 2. 상태 저장
+### 2. 상태 저장 및 IPC 경계
 
-- `mcp-connectors.json` (`v: 1`)은 현재 `exactKeys(value, ["v", "servers", "everConnected"])`로 엄격 검증하고 있어([files.ts](../../../app/src/main/mcpConnectors/files.ts)), 이 파일의 스키마를 바꾸면 하위 호환(`v` 증가) 영향이 생긴다.
-- 따라서 Antigravity 재사용 토글(`antigravityReuseMcp: boolean`, 기본값 `false`)은 기존 앱 환경설정(`app/src/main/preferences.ts`)에 선택적 불리언 필드로 두거나, `mcp-connectors.json`의 `v: 2`로 올린다.
-  - **추천**: `preferences.ts`에 저장하면 기존 `mcp-connectors.json` 파일이 깨져 있어도 Antigravity 토글이 독립적으로 동작하고, `mcp-connectors.json` 버전 마이그레이션이 필요 없다. (단, `preferences.ts`가 `newer` 또는 `broken`이면 토글 쓰기 비활성화.)
+- `antigravityReuseMcp: boolean`(기본값 `false`)은 `app/src/main/preferences.ts`에 저장한다. `mcp-connectors.json`(`v: 1`)의 엄격 스키마(`exactKeys`)를 건드리지 않으므로 하위 호환과 깨진 `mcp-connectors.json`과의 독립성이 유지된다.
+- **기존 `Settings storage` 규칙 준수**: `preferences`가 `newer`이거나 아직 로드되지 않았을 때만 스위치를 비활성화한다. `broken`이면 기존 규칙대로 안내를 띄우고 저장은 허용한다(저장 시 깨진 파일을 `.broken-<ts>`로 백업 후 기록).
+- **IPC 및 브로드캐스트**: `preferences.ts`는 자체 변경 이벤트가 없으므로, 토글 변경은 `mcp-connectors:*` 전용 IPC 채널을 통해 `McpService`가 `preferences`를 갱신하고 `McpSnapshot`에 Antigravity 재사용 상태를 실어 `mcp-connectors:changed`로 브로드캐스트한다. `index.ts`에서 `createPreferencesStore`를 `McpService`보다 먼저 생성해 주입한다.
+- **로그아웃·교체 경계**: `manager.ts`에 새 훅을 추가하지 않고, 이미 모든 프로바이더의 로그아웃·교체 커밋 후 호출되는 `McpService.logoutForAuth` 안에 `provider === "antigravity"` 분기를 둔다. `MCP_PROVIDERS`는 `["claude", "codex"]`로 유지해 기존 Connect/Disconnect/Add/Remove 경로와 섞이지 않게 한다.
 
 ### 3. 순수 함수 분리 대상 (`/tdd` 진입점)
 
-1. `app/src/main/mcpConnectors/antigravityConfig.ts`
-   - `parseAntigravityMcpConfig(text: string | null)`: BOM·주석·trailing comma를 처리해 `mcpServers` 맵을 파싱하고, UI 표시용 서버 요약 목록(`name`, `transport: "http" | "stdio"`, `target`, `disabled`)과 오류 코드(`missing | empty | invalid`)를 반환.
-   - `buildProfileMcpConfig(parsed)`: `disabled !== true`인 활성 서버(HTTP·stdio 포함)만 추려 Doan 프로필에 기록할 `mcp_config.json` 문자열 생성.
-   - `pickAntigravityTokenSource(candidates: { app: boolean; cli: boolean })`: App 경로와 CLI 경로 중 연결할 실제 토큰 파일 경로 선택 규칙.
+1. `app/src/main/mcpConnectors/antigravityConfig.ts` (메인 전용; 렌더러는 `import type`만 참조해 `rendererImports.test.ts` 경계 유지)
+   - `parseAntigravityMcpConfig(text: string | null)`: BOM·주석(문자열 내부 `https://` 보존)·trailing comma를 처리해 `mcpServers`를 파싱하고 UI 표시용 활성 서버 목록(`name`, `transport: "http" | "stdio"`, `target`)과 상태 코드(`ok | missing | empty | invalid`)를 반환. 모든 서버가 `disabled: true`이면 `empty`로 분류.
+   - `buildProfileMcpConfig(parsed)`: `disabled !== true`인 활성 서버 전체를 Doan 프로필 `.gemini/config/mcp_config.json` 문자열로 직렬화.
+   - `pickAntigravityTokenSource(candidates: { app: boolean; cli: boolean })`: App 경로 우선, 없으면 CLI 경로, 둘 다 없으면 `null`.
 2. `app/src/renderer/mcpConnectorsView.ts` (기존 순수 뷰 모델 확장)
-   - `mcpConnectorsAvailable(authState)`: Claude Code, Codex, Antigravity 중 로그인된 프로바이더가 있는지 판정.
-   - Antigravity 섹션의 상태(꺼짐, 켜짐+서버 있음, 켜짐+서버 없음, 설정 파일 파싱 불가, 실행 중 다음 턴 적용 안내) 파생 함수.
+   - `mcpAvailable(authState)`: Claude Code, Codex, Antigravity 중 하나라도 로그인되어 있으면 `true`.
+   - `MCP_HIDDEN_ANNOUNCEMENT`: `"MCP Connectors is available while Claude Code, Codex or Antigravity is signed in."`
+   - `runningNoticeText`: `McpProvider | "antigravity"` 지원.
+   - Antigravity 섹션 뷰 상태 파생 함수: 꺼짐(`off`), 켜짐+서버 있음(`ready`), 켜짐+파일 없음(`missing`), 켜짐+활성 서버 없음(`empty`), 켜짐+파싱 불가(`invalid`), 실행 불가(`readiness.ready === false`), `preferences` `newer`/저장 실패(`Retry`).
 
-### 4. 포맷·규약·결정 영향
+### 4. UI 상태·접근성·카피 기준
+
+- **섹션 순서**: Claude Code → Codex → Antigravity.
+- **헤더 버튼 및 설명**:
+  - `Add server by URL`은 Claude Code 또는 Codex가 로그인된 경우에만 표시한다(Antigravity 단독 로그인 시 숨김).
+  - `SettingsPage.tsx` `LEADS.mcp`: Antigravity를 미지원 목록에서 빼고 Cursor·GitHub Copilot만 미지원임을 안내한다.
+- **컨트롤·포커스·라이브 리전**:
+  - 스위치는 `SettingsNotifications.tsx`와 동일한 `.doan-preference-row` + `button[role="switch"]` 패턴을 사용한다.
+  - MCP Connectors 페이지의 단일 라이브 리전(`.ob-live`, `role="status"`)만 사용하며, `preferences` 안내·저장 실패 안내 등 하위 블록에는 `live={false}`를 적용한다.
+  - 토글 조작으로 서버 목록·실행 중 안내가 열리고 닫혀도 포커스는 스위치에 유지된다. 스위치가 비활성화(`readiness.ready === false` 또는 `newer`)될 때는 기존 행 그룹(`tabIndex={-1}`) 포커스 복구 규칙을 따른다.
+  - 실행 중 턴 안내는 실행 중인 Antigravity 턴이 있을 때 토글 행 아래(`.doan-preference-row-extra`)에 표시하고 턴 종료 시 제거한다(토스트 없음).
+  - 서버 URL, `stdio` 커맨드, 설정 파일 경로(`~/.gemini/config/mcp_config.json`)에만 `.selectable`을 적용한다.
+- **상태별 영어 카피 기준**(`/design-draft`에서 최종 확정):
+  - `missing`: `No Antigravity MCP config found at ~/.gemini/config/mcp_config.json. Add servers in Antigravity.`
+  - `empty`: `No enabled MCP servers in ~/.gemini/config/mcp_config.json.`
+  - `invalid`: `Couldn’t read ~/.gemini/config/mcp_config.json. Fix the file in Antigravity and reopen this page.`
+  - 실행 불가 헤더 사유: 기존 `headerReason`의 "connect or disconnect" 문구 대신 Antigravity 재사용 맥락 문구로 분기.
+
+### 5. 포맷·규약·결정 영향
 
 - **공유 JSON Schema (`schema/`)**: 변경 없음.
 - **Canvas 규약 및 `doan check` (ARCHITECTURE §1)**: 변경 없음.
 - **제품 결정 영향 (`docs/PRODUCT.md`)**:
-  - §3 In scope 9: "Doan's servers never share a registration or token with the person's terminal setup" 및 "Only remote servers with the provider's OAuth sign-in... Antigravity cannot use the servers"에 Antigravity 옵트인 재사용 예외를 명시하는 업데이트 필요.
-  - §5 item 0 'MCP Connectors': 카테고리 노출 조건에 Antigravity 추가 및 Antigravity 섹션(토글, 읽기 전용 목록, 로그아웃 시 동작) 규칙 추가.
+  - §3 In scope 9: Antigravity 옵트인 재사용 예외(활성 서버 전체 포함, 토큰 심링크 갱신 허용, 로그아웃·교체 시 비파괴 정리) 추가.
+  - §3 'Agent conversation foundation contract' > `MCP tools`: Antigravity 재사용 턴 동작 추가.
+  - §5 item 0 `Settings page`, `MCP Connectors`, `Settings storage`: 카테고리 노출 조건, Antigravity 섹션 규칙, `antigravityReuseMcp` 영속 항목 추가.
 - **아키텍처 결정 영향 (`docs/ARCHITECTURE.md`)**:
-  - §7 'Fence': `AGENT_WRITES.antigravity`에 `antigravity-cli/mcp` (lazy-load 스키마 캐시)와 `antigravity-cli/mcp_oauth_tokens.json` 허용 여부 및 근거 기록.
-  - §7 'MCP connectors': Antigravity 재사용 경로 매핑, 로그아웃/교체 시 비파괴 정리 규칙 기록.
+  - §7 'Fence', §7 'MCP connectors', §7 'Preferences': Antigravity 재사용 경로 매핑, `SettingMerge`/동기화 경계, fence 규칙, `index.ts` 초기화 순서 기록.
 
-### 5. 과거 포스트모템 교훈 반영
+### 6. 과거 포스트모템 교훈 반영
 
 - **에이전트가 설정/토큰 자리에 디렉토리를 심는 문제 (`docs/postmortem/2026-11.md` 277~282줄)**:
-  - fence 안의 Antigravity 턴이 프로필 내 파일 자리에 디렉토리를 만들 수 있으므로, 프로필의 `mcp_config.json` 및 `mcp_oauth_tokens.json` 링크를 정리·교체할 때 `existsSync`나 비재귀 `rmSync({ force: true })` 대신 안전한 제거(기존 `removePlaintextFile` / `lstatSync` 기반)를 사용한다.
+  - 프로필의 `.gemini/config/mcp_config.json` 및 `.gemini/antigravity-cli/mcp_oauth_tokens.json` 정리 시, 내용이 들어 있는 디렉토리가 심어져 있어도 안전하게 제거하도록 fence 바깥(예: `agent-auth/` 임시 이름)으로 rename 후 제거하는 기존 안전 제거 경로를 사용한다.
 - **Antigravity 로그아웃·교체 중 예외로 상태가 고착되는 문제 (`docs/postmortem/2026-11.md` 287줄)**:
-  - Antigravity 로그아웃 시 MCP 링크 정리가 실패해도 로그아웃 자체를 막지 않고 `try/finally` 안에서 처리한다.
+  - `McpService.logoutForAuth`의 Antigravity 분기에서 링크 정리·`preferences` 초기화 실패가 로그아웃 자체를 막지 않도록 `try/finally`로 격리한다.
 - **`McpService` 상태 변경 후 갱신 누락 (`docs/postmortem/2026-11.md` 1807~1811줄)**:
-  - 토글 변경 및 페이지 진입 시 `McpService` 스냅샷이 실제 `~/.gemini/config/mcp_config.json`을 다시 읽고 `mcp-connectors:changed`를 브로드캐스트한다.
+  - 토글 변경, 페이지 진입, `authChanged("antigravity")` 시 사용자 `mcp_config.json`을 다시 읽고 `mcp-connectors:changed`를 브로드캐스트한다.
 - **심링크 타깃 삭제·재생성 (`docs/postmortem/2026-12.md` 29줄)**:
-  - 사용자가 Antigravity App에서 나중에 처음으로 OAuth MCP를 인증해 `mcp_oauth_tokens.json`이 뒤늦게 생길 수 있으므로, 매 Antigravity 턴 준비 시점에 실제 토큰 파일 존재 여부를 다시 확인해 링크를 갱신한다.
+  - 매 Antigravity 턴 준비(`prepare.ts`)마다 App/CLI 토큰 파일 존재 여부를 다시 확인해 dangling 링크를 정리하거나 새 타깃으로 갱신한다.
 
-### 6. PoC 의존성 (구현 전 선행 검증 필수)
+### 7. PoC 의존성 (구현 전 선행 검증 필수, T0)
 
-아래 두 항목은 아직 실제 실행으로 검증되지 않았으므로 `tasks.md`의 첫 번째 태스크로 배치한다.
-1. **실제 Antigravity App OAuth 토큰 호환성**: Antigravity App에서 OAuth MCP 서버 1개(예: Notion 또는 Figma)를 인증해 생성된 `~/.gemini/antigravity/mcp_oauth_tokens.json`을 프로필의 `.gemini/antigravity-cli/mcp_oauth_tokens.json`으로 심링크했을 때, `agy acp`가 동일 포맷으로 토큰을 읽어 인증된 도구 호출에 성공하는지 확인.
-2. **Seatbelt fence + ACP 권한 승인**: Doan의 Antigravity fence 안에서 실제 턴이 MCP 도구를 호출할 때 (a) 스키마 캐시(`antigravity-cli/mcp`) 및 토큰 갱신 쓰기가 fence에 막히지 않는지, (b) ACP `session/request_permission`으로 오는 MCP 도구 승인 요청이 Doan의 기존 `acpPermission` 카드로 정상 표시·승인되는지 확인.
+1. **실제 Antigravity App OAuth 토큰 호환성 및 갱신 방식**: Antigravity App에서 OAuth MCP 서버 1개를 인증해 생성된 `~/.gemini/antigravity/mcp_oauth_tokens.json`을 프로필의 `.gemini/antigravity-cli/mcp_oauth_tokens.json`으로 심링크했을 때 (a) `agy acp`가 동일 포맷으로 도구 호출에 성공하는지, (b) 토큰 갱신이 in-place 쓰기인지 atomic temp+rename인지 확인.
+2. **Seatbelt fence + ACP 권한 승인**: Doan의 Antigravity fence 안에서 실제 턴이 MCP 도구를 호출할 때 (a) 스키마 캐시(`antigravity-cli/mcp`)와 토큰 갱신이 fence에 막히지 않는지, (b) ACP `session/request_permission`이 Doan의 기존 `acpPermission` 카드로 정상 표시·승인되는지 확인.
+3. **백그라운드 프로세스의 `stdio` MCP 기동 여부**: 프로필 `.gemini/config/mcp_config.json`에 로컬 `stdio` 서버가 있을 때 `agy -p /usage`나 `agy acp` `authenticate`(상태 확인)가 해당 `stdio` 서버를 의도치 않게 기동하는지 확인.
