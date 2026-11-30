@@ -50,6 +50,8 @@ describe("agent CLI versions", () => {
     expect(parseCliVersion("codex-cli 0.164.0\n")).toEqual({ core: "0.164.0", installed: "0.164.0" });
     expect(parseCliVersion("2026.10.22-27dcf5f\n")).toEqual({ core: "2026.10.22", installed: "2026.10.22-27dcf5f" });
     expect(parseCliVersion("GitHub Copilot CLI 1.0.105.\n")).toEqual({ core: "1.0.105", installed: "1.0.105" });
+    // agy --version (antigravity-agy-cli P1): the bare version, the same under any HOME.
+    expect(parseCliVersion("1.5.15\n")).toEqual({ core: "1.5.15", installed: "1.5.15" });
   });
   it("keeps a suffix in the installed version but never in the core", () => {
     expect(parseCliVersion("2.1.400-beta.1")).toEqual({ core: "2.1.400", installed: "2.1.400-beta.1" });
@@ -67,12 +69,13 @@ describe("agent CLI versions", () => {
     ["copilot", "GitHub Copilot CLI 1.0.88.", "unsupported"], ["copilot", "GitHub Copilot CLI 1.0.89.", "supported"], ["copilot", "GitHub Copilot CLI 1.0.90.", "supported"],
     ["codex", "codex-cli 0.99.0", "unsupported"], ["copilot", "1.0.9", "unsupported"], ["copilot", "1.0.1000", "supported"],
     ["claude", "2.1.283-beta.9", "unsupported"], ["claude", "2.1.284-beta.1", "supported"],
-    ["codex", "codex-cli", "unknown"], ["cursor", "", "unknown"], ["copilot", "1.0", "unknown"],
+    ["antigravity", "1.5.15\n", "unsupported"], ["antigravity", "1.5.19", "unsupported"], ["antigravity", "1.5.20\n", "supported"], ["antigravity", "1.6.0", "supported"], ["antigravity", "1.10.0", "supported"],
+    ["codex", "codex-cli", "unknown"], ["antigravity", "agy", "unknown"], ["cursor", "", "unknown"], ["copilot", "1.0", "unknown"],
   ] as const)("compares %s %j numerically with its minimum: %s", (provider, output, status) => {
     expect(versionStatus(provider, output)).toBe(status);
   });
   it("keeps the verified minimums and floors where the session evidence needs them", () => {
-    expect(MINIMUM_VERSIONS).toEqual({ claude: "2.1.284", codex: "0.158.0", cursor: "2026.10.22", copilot: "1.0.89" });
+    expect(MINIMUM_VERSIONS).toEqual({ claude: "2.1.284", codex: "0.158.0", cursor: "2026.10.22", copilot: "1.0.89", antigravity: "1.5.20" });
     // A floor never follows a raised minimum: raising one abandons conversations the older versions made.
     expect(storedVersionAtLeast(MINIMUM_VERSIONS.codex, CODEX_ROLLOUT_FLOOR)).toBe(true);
     expect(storedVersionAtLeast(MINIMUM_VERSIONS.claude, CLAUDE_REGISTRY_FLOOR)).toBe(true);
