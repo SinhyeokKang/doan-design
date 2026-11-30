@@ -478,6 +478,19 @@ describe("cloneProject", () => {
     expect(await cloneProject("u", "/tmp/y", new AbortController().signal, { ...deps().deps, git: async () => ok, run: async () => ({ kind: "failed", code: "cleanup_failed", leftovers: ["/tmp/.y.doan-clone-1"] }) })).toEqual({ ok: false, code: "cleanup_failed", leftovers: ["/tmp/.y.doan-clone-1"] });
   });
 
+  it("sets up the inspected Doan folder only after a separate clone succeeds", async () => {
+    const destination = repo(temp()), root = temp(), d = deps();
+    const setupSeparate = vi.fn(async () => ({ ok: true as const, root }));
+    const options = { ...d.deps, git: async () => ok, setupSeparate };
+    const signal = new AbortController().signal;
+    await cloneProject("u", destination, signal, { ...options, run: async () => ({ kind: "cancelled" }) });
+    expect(setupSeparate).not.toHaveBeenCalled();
+    expect(await cloneProject("u", destination, signal, { ...options, run: async () => ({ kind: "cloned", destination }) })).toEqual({ ok: true, root });
+    expect(setupSeparate).toHaveBeenCalledOnce();
+    expect(d.registered).toEqual([]);
+    expect(d.deps.initialize).not.toHaveBeenCalled();
+  });
+
   it("hands the commit to the clone and registers only what it published", async () => {
     const destination = repo(temp());
     const d = deps();
