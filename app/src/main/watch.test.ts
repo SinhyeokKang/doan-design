@@ -602,6 +602,27 @@ describe("watchFolder classifies changes", () => {
     });
   });
 
+  test("an overlapping source directory and token keep deep edits and token restoration observable", async () => {
+    const root = repo(), source = repo();
+    const asset = join(source, "theme/icons/nested/asset.css"), token = join(source, "theme/tokens.css");
+    mkdirSync(dirname(asset), { recursive: true });
+    writeFileSync(asset, "a{}");
+    writeFileSync(token, "a{}");
+    const configured = ["theme", "theme/tokens.css"];
+    const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: configured };
+    const w = await watchScope(root, []);
+    open!.setScope([], mapped, configured);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => writeFileSync(asset, "b{}"), SERVED);
+    await expectChange(w, () => rmSync(token), BOTH);
+    open!.setScope([], { ...mapped, scope: ["theme"] }, configured);
+    await expectChange(w, () => writeFileSync(token, "b{}"), BOTH);
+    open!.setScope([], { ...mapped, scope: ["theme"] }, ["theme"]);
+    await expectChange(w, () => writeFileSync(token, "c{}"), SERVED);
+    open!.setScope([]);
+    await expectQuiet(w, () => writeFileSync(asset, "c{}"));
+  });
+
   test.each(["tokens.css", "theme/css/tokens.css"])("re-reads a restored source file %s after it leaves the serving scope", async rel => {
     const root = repo(), source = repo();
     const path = join(source, rel);

@@ -104,6 +104,8 @@ interface Target {
   names?: Set<string>;
   // For a canvas directory: its repo-relative path, which prefixes the names it reports.
   canvasDir?: string;
+  // Named entries inside a recursive served directory whose presence also changes the listing.
+  rereadNames?: Set<string>;
 }
 
 // Watches what `doan ls` reads, the served paths and the gitdir. Git replaces HEAD by rename, ending a watcher on the
@@ -144,6 +146,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
     if (target.names && filename !== null && !target.names.has(filename)) return undefined;
     // Names are judged only here, never on the root watcher: the root's own deletion arrives there under the root's name.
     if (target.canvasDir !== undefined) return { ...REREAD, names: filename === null ? null : [`${target.canvasDir}/${filename}`] };
+    if (target.rereadNames && (filename === null || target.rereadNames.has(filename))) return BOTH;
     return target.change;
   };
 
@@ -303,6 +306,16 @@ function servedTargets(root: string, scope: readonly string[], external = false,
       watchAncestors(rel);
     }
   }
-  for (const [parent, names] of parents) targets.push({ path: join(root, parent), recursive: false, change: external ? BOTH : SERVED, names });
+  const recursiveDirs = targets.slice();
+  for (const [parent, names] of parents) {
+    const path = join(root, parent);
+    const covering = recursiveDirs.find(dir => inside(path, dir.path));
+    if (covering) {
+      const reread = covering.rereadNames ??= new Set<string>();
+      for (const name of names) reread.add(join(path, name).slice(covering.path.length + 1));
+    } else {
+      targets.push({ path, recursive: false, change: external ? BOTH : SERVED, names });
+    }
+  }
   return { targets, rootNames };
 }
