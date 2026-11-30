@@ -248,6 +248,7 @@ export async function registerClone(destination: string, deps: ProjectDeps, stor
 export interface CloneDeps extends ProjectDeps {
   // The login shell's git and the environment to run it in, or null when there is no usable git.
   git(): Promise<{ git: string; env: Record<string, string> } | null>;
+  setupSeparate?: () => Promise<ProjectOutcome>;
   run?: (request: CloneRequest) => Promise<CloneResult>;
 }
 // A recorded leftover counts as removed only when it is confirmed absent; an unreadable path may still be there.
@@ -263,7 +264,7 @@ export async function cloneProject(url: string, destination: string, signal: Abo
   const result = await (deps.run ?? runClone)({ git: located.git, url, destination, env: located.env, signal, ...(commit ? { commit } : {}) });
   if (result.kind === "cancelled") return { ok: false, cancelled: true };
   if (result.kind === "failed") return result.code === "cleanup_failed" ? { ok: false, code: result.code, leftovers: result.leftovers } : failed(result.code);
-  return registerClone(result.destination, deps, storage);
+  return deps.setupSeparate ? deps.setupSeparate() : registerClone(result.destination, deps, storage);
 }
 
 // Read again and found registered; never registers or initializes anything itself.

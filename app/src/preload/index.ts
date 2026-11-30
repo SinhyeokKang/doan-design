@@ -337,7 +337,7 @@ const api = {
   chooseOnboardingFolder: (purpose: FolderPurpose): Promise<string | null> => ipcRenderer.invoke("onboarding:choose-folder", purpose),
   // parent only places the save panel; main makes the folder at the panel's path. token names the request, which a
   // step that goes away cancels, so nothing is made then.
-  previewSeparateFolder: (path: string, doanFolder?: string, remote?: string): Promise<import("../main/onboarding/separatePlan").SeparatePreview | null> => ipcRenderer.invoke("onboarding:separate-preview", { path, doanFolder, remote }),
+  previewSeparateFolder: (path: string, doanFolder?: string, remote?: string, cloneUrl?: string): Promise<import("../main/onboarding/separatePlan").SeparatePreview | null> => ipcRenderer.invoke("onboarding:separate-preview", { path, doanFolder, remote, cloneUrl }),
   chooseDoanFolder: (kind: "new" | "existing", path: string): Promise<{ kind: "new" | "existing"; path: string } | { kind: "exists"; path: string; directory: boolean } | null> => ipcRenderer.invoke("onboarding:choose-doan-folder", { kind, path }),
   newOnboardingFolder: (parent: string, token: string): Promise<NewFolderResult> => ipcRenderer.invoke("onboarding:new-folder", { parent, token }),
   cancelOnboardingFolder: (token: string): Promise<boolean> => ipcRenderer.invoke("onboarding:new-folder-cancel", { token }),

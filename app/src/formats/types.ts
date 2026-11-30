@@ -64,6 +64,7 @@ export interface OnboardingProjectCloneRequest extends OnboardingWriteBase {
   op: "project_clone";
   inspectionId: string;
   destination: string;
+  doanFolder?: string;
   storage?: OnboardingStorage;
 }
 export interface OnboardingCompleteRequest extends OnboardingWriteBase { op: "complete" }
@@ -105,7 +106,7 @@ export interface OnboardingInspection {
   // "local" when changes are planned for local or already set up so (absent: "repo"). Never sent in reply to a
   // request without storage, because older clients reject unknown properties.
   candidates: { path: string; changes: OnboardingChange[]; storage?: "local"; doanFolder?: string; sourceRemote?: string }[];
-  clone?: { destination: string; changes: OnboardingChange[]; storage?: "local" };
+  clone?: { destination: string; doanFolder?: string; changes: OnboardingChange[]; storage?: "local" };
 }
 
 export type OnboardingOperationKind = "check" | "sign_in" | "project_inspect" | "project_select" | "project_clone" | "complete";

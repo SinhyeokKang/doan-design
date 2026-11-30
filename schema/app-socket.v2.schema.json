@@ -312,19 +312,23 @@
             ]
           },
           "then": {
-            "required": [
-              "path"
-            ],
             "properties": {
               "storage": {
                 "const": "repo"
               }
             },
-            "not": {
-              "required": [
-                "destination"
-              ]
-            }
+            "anyOf": [
+              {
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "required": [
+                  "destination"
+                ]
+              }
+            ]
           }
         },
         {
@@ -335,7 +339,8 @@
           },
           "then": {
             "required": [
-              "doanFolder"
+              "doanFolder",
+              "path"
             ]
           }
         }
@@ -438,6 +443,9 @@
         },
         "storage": {
           "$ref": "#/$defs/storage"
+        },
+        "doanFolder": {
+          "$ref": "#/$defs/absolutePath"
         }
       },
       "required": [
@@ -449,7 +457,23 @@
         "inspectionId",
         "destination"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "doanFolder"
+            ]
+          },
+          "then": {
+            "properties": {
+              "storage": {
+                "const": "repo"
+              }
+            }
+          }
+        }
+      ]
     },
     "completeRequest": {
       "type": "object",
@@ -1262,13 +1286,22 @@
             },
             "storage": {
               "const": "local"
+            },
+            "doanFolder": {
+              "$ref": "#/$defs/absolutePath"
             }
           },
           "required": [
             "destination",
             "changes"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "not": {
+            "required": [
+              "doanFolder",
+              "storage"
+            ]
+          }
         }
       },
       "required": [

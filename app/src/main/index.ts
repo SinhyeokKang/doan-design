@@ -31,6 +31,7 @@ import { addPageRequest } from "./addPageRequest";
 import { onboardingComplete, readCompletion, writeCompletion } from "./onboarding/completion";
 import { cloneEnv, locateGit } from "./onboarding/clone";
 import type { SeparatePreview } from "./onboarding/separatePlan";
+import { parseGitHubUrl } from "./onboarding/repository";
 import { previewSeparate, selectSeparate } from "./onboarding/separate";
 import { readGitRemotes } from "./onboarding/gitConfig";
 import { canonicalFolder, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
@@ -1227,23 +1228,25 @@ async function start(): Promise<void> {
   const developerDir = () => { if (process.env.DEVELOPER_DIR) return process.env.DEVELOPER_DIR; try { return readlinkSync("/var/db/xcode_select_link"); } catch { return null; } };
   // First run and the Add Projects page add projects with the same folder work and locks.
   const locks = projectLocks();
+  const setupSeparate: NonNullable<AdderProjects["selectSeparate"]> = plan => selectSeparate(plan, projectDeps, async (current, remote) => {
+    const createGit = current.changes.includes(".git/");
+    const outcome = initOutcome(await runInit(cli, current.doanFolder, null, null, {
+      source: { path: current.path, remote, existing: current.existingProject }, gitInit: createGit, ...(createGit ? { env: await gitEnv() } : {}),
+    }));
+    if (outcome.kind !== "success") return { ok: false, code: "init_failed", detail: outcome.kind === "error" ? outcome.message : outcome.reason };
+    rereadGroup(current.doanFolder);
+    return { ok: true, root: current.doanFolder };
+  });
   const projectWork: AdderProjects = {
     folder: canonicalFolder, destination: path => cloneDestination(path, projectDeps),
     inspectPath: (real, repo, storage) => inspectPath(real, projectDeps, repo, storage), inspectUrl: (repo, storage) => inspectUrl(repo, projectDeps, storage),
     select: (path, initialize, repo, storage, gitInit) => selectProject(path, initialize, repo, projectDeps, storage, gitInit),
-    previewSeparate: (path, folder, selected) => previewSeparate(path, folder, selected, projectDeps),
-    selectSeparate: plan => selectSeparate(plan, projectDeps, async (current, remote) => {
-      const createGit = current.changes.includes(".git/");
-      const outcome = initOutcome(await runInit(cli, current.doanFolder, null, null, {
-        source: { path: current.path, remote, existing: current.existingProject }, gitInit: createGit, ...(createGit ? { env: await gitEnv() } : {}),
-      }));
-      if (outcome.kind !== "success") return { ok: false, code: "init_failed", detail: outcome.kind === "error" ? outcome.message : outcome.reason };
-      rereadGroup(current.doanFolder);
-      return { ok: true, root: current.doanFolder };
-    }),
+    previewSeparate: (path, folder, selected, cloneRemote) => previewSeparate(path, folder, selected, projectDeps, cloneRemote),
+    selectSeparate: setupSeparate,
     present: leftoverPresent,
-    clone: (url, destination, signal, commit, storage) => cloneProject(url, destination, signal, {
+    clone: (url, destination, signal, commit, storage, separate) => cloneProject(url, destination, signal, {
       ...projectDeps,
+      ...(separate ? { setupSeparate: () => setupSeparate(separate) } : {}),
       async git() {
         const probe = await shellForFacts();
         const path = probe.ok ? probe.path : null;
@@ -1258,6 +1261,13 @@ async function start(): Promise<void> {
     if (!fromWindow(event) || !value || typeof value !== "object" || !("path" in value) || typeof value.path !== "string" || !isAbsolute(value.path)) return null;
     const folder: unknown = Reflect.get(value, "doanFolder"), remote: unknown = Reflect.get(value, "remote");
     if ((folder !== undefined && (typeof folder !== "string" || !isAbsolute(folder))) || (remote !== undefined && typeof remote !== "string")) return null;
+    const cloneUrl: unknown = Reflect.get(value, "cloneUrl");
+    if (cloneUrl !== undefined) {
+      const repo = typeof cloneUrl === "string" && parseGitHubUrl(cloneUrl);
+      if (!repo) return null;
+      const destination = await cloneDestination(value.path, projectDeps);
+      return destination.state === "absent" ? previewSeparate(destination.path, folder, remote, projectDeps, (repo.owner + "/" + repo.repository).toLowerCase()) : null;
+    }
     const path = await canonicalFolder(value.path);
     return path ? previewSeparate(path, folder, remote, projectDeps) : null;
   });
