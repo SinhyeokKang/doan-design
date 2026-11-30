@@ -185,7 +185,7 @@ Twenty design briefs, adapted from [Impeccable](https://github.com/pbakaus/impec
 | Antigravity | ✓ | ✓ | — |
 | GitHub Copilot | ✓ | ✓ | — |
 
-Claude Code, Codex, Cursor and GitHub Copilot run through their installed CLI, which first run offers to install or update; Doan downloads Antigravity's agent server itself. You can continue first run with one ready agent and connect the others later in Settings.
+Every agent runs through its installed CLI (Antigravity through `agy`), which first run offers to install or update. You can continue first run with one ready agent and connect the others later in Settings.
 
 ## Install
 
