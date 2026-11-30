@@ -15,7 +15,7 @@
 - **D11. 앱 폴더에 GitHub 저장소가 여럿일 때**: 앱 폴더의 GitHub remote가 서로 다른 저장소를 둘 이상 가리키면 Doan은 하나를 골라 주지 않는다. 같은 저장소를 가리키는 remote는 하나로 세고, GitHub가 아닌 remote는 빼고 센다. 저장소가 하나면 아래 줄은 없다.
   - Separate folder의 Doan 폴더 카드에서 폴더 줄과 "Doan will:" 사이에 'Source repository' 줄을 둔다. 폴더 줄과 같은 모양(20px 자리의 branch 아이콘, 이름 위·캡션 아래, 끝에 sm subtle 버튼)이고 들여쓰지 않는다. 고르는 일은 경고가 아니라 설정이므로 notice로 두지 않는다.
   - 고르기 전: "Choose the source repository" / "This folder has 2 GitHub remotes."(서로 다른 저장소 수)와 Choose 버튼. 카드는 기본 폴더와 함께 바로 보이고, "Doan will:" 목록은 "the repository you choose"라고 쓰며, Add project는 비활성이다. 기본 선택은 없다.
-  - 메뉴: Change 메뉴 프리미티브를 버튼 끝에 맞춰 연다. 머리말은 없다. 행은 앱의 단일 선택 행(branch 아이콘, `owner/repo`, 체크 칸)이고 `.git/config` 순서를 따른다. remote 이름은 보이지 않는다. 행마다 저장소가 달라 `owner/repo`로 구별되고, 한 저장소에 remote가 여럿일 수 있기 때문이다.
+  - 메뉴: Change 메뉴 프리미티브를 버튼 끝에 맞춰 연다. 머리말은 없다. 행은 앱의 두 줄 단일 선택 행(Model 메뉴 Default 행)이다. branch 아이콘, `owner/repo`와 그 아래 캡션의 remote 이름(한 저장소에 remote가 여럿이면 쉼표로 잇는다), 체크 칸 순이고 `.git/config` 순서를 따른다.
   - 고른 뒤: 줄은 저장소 이름과 "Source repository", 버튼은 Change다. 목록이 그 저장소를 쓰고 Add project가 켜진다. 다른 행을 고르면 체크·줄·목록이 바뀌고, 폴더가 아직 기본값이면 기본 폴더 이름도 고른 저장소 이름을 따른다. 고르기 전 기본 폴더 이름은 `.git/config`에서 첫 GitHub remote의 저장소 이름이다.
 
 ## 열린 질문 (사람이 정해야 함)
