@@ -35,6 +35,21 @@ describe("auth metadata file", () => {
 });
 
 describe("encrypted vault", () => {
+  it("restores and scrubs a token when a populated folder occupies its path under agy state", async () => {
+    const storage = new AuthStorage(root, fakeCipher()), provider = "antigravity";
+    const rel = ".gemini/antigravity-cli/antigravity-oauth-token", path = join(storage.profileDir(provider), rel);
+    const outside = join(root, "other-file");
+    writeFileSync(outside, "preserve");
+    const plantFolder = () => { mkdirSync(path, { recursive: true }); symlinkSync(outside, join(path, "entry")); };
+    await storage.saveVault(provider, { [rel]: Buffer.from("stored") });
+    plantFolder();
+    await storage.materialize(provider, [rel]);
+    expect(readFileSync(path, "utf8")).toBe("stored");
+    rmSync(path); plantFolder();
+    storage.scrub(provider, [rel]);
+    expect(existsSync(path)).toBe(false);
+    expect(readFileSync(outside, "utf8")).toBe("preserve");
+  });
   it("round-trips provider files without writing them in plaintext", async () => {
     const storage = new AuthStorage(root, fakeCipher());
     await storage.saveVault("cursor", { "config/auth.json": Buffer.from('{"token":"secret-1"}') });

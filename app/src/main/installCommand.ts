@@ -4,24 +4,25 @@ import { join } from "node:path";
 import { PROVIDER_NAMES } from "../renderer/agentAuthView";
 import type { Provider, ToolFacts } from "./agentAuth/types";
 import { storedVersionAtLeast } from "./conversation/sessions";
-import { INSTALL_URLS, type ExternalTarget } from "./settings";
+import { INSTALL_URLS } from "./settings";
 
 export type TerminalChoice = { kind: "terminal"; action: "install" | "update"; command: string; title: string; url: string };
 export type InstallChoice = TerminalChoice | { kind: "page" };
 
 // Each provider's install page command (Copilot's needs no Node or Homebrew; Cursor runs as cursor-agent). No Copilot
 // update: `copilot update` also replaces a cached package that Doan's Copilot (HOME=<profileDir>) never selects.
-const COMMANDS: Record<ExternalTarget, { install: string; update: { command: string; floor: string } | null }> = {
+const COMMANDS: Record<Provider, { install: string; update: { command: string; floor: string } | null }> = {
   claude: { install: "curl -fsSL https://claude.ai/install.sh | bash", update: { command: "claude update", floor: "2.0.67" } },
   codex: { install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", update: { command: "codex update", floor: "0.126.0" } },
   cursor: { install: "curl https://cursor.com/install -fsS | bash", update: { command: "cursor-agent update", floor: "2026.10.22" } },
+  antigravity: { install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", update: { command: "agy update", floor: "1.5.0" } },
   copilot: { install: "curl -fsSL https://gh.io/copilot-install | bash", update: null },
 };
 
 // The floor is the first version with an update subcommand: an older CLI takes "update" as a prompt and may start a
 // conversation. A version the floor cannot place (a +build suffix, none read) goes to the install page.
 export function installChoice(provider: Provider, facts: ToolFacts | null): InstallChoice {
-  if (provider === "antigravity" || facts === null) return { kind: "page" };
+  if (facts === null) return { kind: "page" };
   const fixed = COMMANDS[provider], name = PROVIDER_NAMES[provider], url = INSTALL_URLS[provider];
   if (facts.cli === "missing") return { kind: "terminal", action: "install", command: fixed.install, title: `Install ${name}`, url };
   if (fixed.update && facts.version === "unsupported" && storedVersionAtLeast(facts.installed, fixed.update.floor)) {
@@ -73,7 +74,7 @@ export interface InstallOpenerDeps {
 
 // Scripts remove themselves once a window starts them, so an open never removes another script. Only the first open
 // of an app session clears what earlier sessions left: scripts no window started.
-export function createInstallOpener(deps: InstallOpenerDeps): (provider: ExternalTarget, facts: ToolFacts | null) => Promise<InstallResult> {
+export function createInstallOpener(deps: InstallOpenerDeps): (provider: Provider, facts: ToolFacts | null) => Promise<InstallResult> {
   let cleared: Promise<void> | undefined;
   // A leftover that cannot be removed is harmless: no window opens it again.
   const clear = async () => { for (const entry of await readdir(deps.dir)) await rm(join(deps.dir, entry), { recursive: true, force: true }); };

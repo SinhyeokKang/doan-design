@@ -61,7 +61,7 @@ async function siblings(support: string): Promise<string> {
 }
 // Provider credential stores are compared by metadata only; reading them would copy secrets into probe logs.
 const AUTH_FILES = [".claude/.credentials.json", ".codex/auth.json", ".cursor/auth.json", ".config/cursor/auth.json", ".copilot/config.json", ".copilot/settings.json",
-  ".config/gh/hosts.yml", ".gemini/antigravity-cli", ".gemini/config"];
+  ".local/bin/agy", ".config/gh/hosts.yml", ".gemini/antigravity-cli", ".gemini/config"];
 async function meta(path: string): Promise<unknown> {
   try { const info = await lstat(path); return { size: info.size, mtimeMs: info.mtimeMs, ino: info.ino, mode: info.mode }; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent"; throw error; }
@@ -88,8 +88,7 @@ export async function codexMcpAccounts(): Promise<string[] | string> {
 export const USER_DATA = ["folders.json", "auto-folders.json", "runtime.json", "conversation-runtime.json", "onboarding.json", "ui-state.json", "preferences.json", "canvas-seen.json", "star-prompt.json",
   "agent-setup.json", "mcp-connectors.json", "mcp-connectors-pending.json", "thumbnails", "sessions.jsonl", "conversations", "attachments", "agent-auth",
   "agent-runtimes", "terminal", "gpu.log"];
-// The Antigravity server install is hundreds of MB: hashing it could outlast the snapshot bound, and an install or update
-// replaces files, which their size, time and inode show.
+// Legacy runtimes can be large. Metadata captures their removal without hashing their contents.
 const METADATA_ONLY = new Set(["agent-runtimes"]);
 async function metaTree(path: string): Promise<unknown> {
   try {

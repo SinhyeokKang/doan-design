@@ -8,7 +8,8 @@ export type StripState =
   | { kind: "working"; activity: string | null }
   | { kind: "permission"; requestId: string; summary: string; options: PermissionOption[] }
   // The first sentence only; answered in the conversation, here only skipped or stopped.
-  | { kind: "question"; requestId: string; question: string }
+  // reply: it waits past its turn's end, so nothing is left to stop.
+  | { kind: "question"; requestId: string; question: string; reply?: true }
   | { kind: "failed"; code: string; model?: string }
   | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed" }
   | { kind: "done" };
@@ -41,7 +42,7 @@ export function stripState(events: readonly ConversationEvent[]): StripState {
     requests.delete(key); requests.set(key, event);
   }
   const ask = [...requests.values()].find(event => (event.type === "permission.request" ? fold.permissions : fold.questions)[event.requestId] === "pending");
-  if (ask) return ask.type === "question.request" ? { kind: "question", requestId: ask.requestId, question: ask.questions[0]?.question ?? "" }
+  if (ask) return ask.type === "question.request" ? { kind: "question", requestId: ask.requestId, question: ask.questions[0]?.question ?? "", ...(ask.reply ? { reply: true as const } : {}) }
     : { kind: "permission", requestId: ask.requestId, summary: ask.summary, options: ask.options.map(o => ({ id: o.id, label: o.label, kind: o.kind, ...(o.detail ? { detail: o.detail } : {}) })) };
   let activity: string | null = null;
   for (const event of turn) if (event.type === "activity") activity = event.summary;
@@ -101,7 +102,7 @@ export function stripView(state: StripState, ctx: StripContext): StripView {
     // No option is the default: Allow gets no autofocus or prominence.
     case "permission": return { title: `${p} needs your answer`, body: state.summary, live: "alert", alertKey: state.requestId, actions: [...state.options.map(o => ({ command: "answer" as const, label: o.label, optionId: o.id, kind: o.kind, ...(o.detail ? { detail: o.detail } : {}) })), stop] };
     // No answer control: the strip only skips or stops.
-    case "question": return { title: `${p} needs your answer`, body: state.question, live: "alert", alertKey: state.requestId, actions: [{ command: "skip", label: "Skip" }, stop] };
+    case "question": return { title: `${p} needs your answer`, body: state.question, live: "alert", alertKey: state.requestId, actions: [{ command: "skip", label: "Skip" }, ...(state.reply ? [] : [stop])] };
     case "failed": {
       // Edit on Home stays, to send the request with another model.
       if (state.code === "model_unavailable" && state.model) return view(`${state.model} isn’t available for this account.`, null, recover);

@@ -2272,6 +2272,137 @@ describe("agent questions", () => {
     expect(() => h.service.answerQuestion(id, "q1", { outcome: "skipped" })).toThrow("stale");
     expect(() => h.service.answerQuestion("00000000-0000-4000-8000-000000000000", "q1", { outcome: "skipped" })).toThrow();
   });
+  // Antigravity's question comes as its turn ends; the answer goes as the next message.
+  describe("a question answered by the next message", () => {
+    const reply = { ...question("q1"), reply: true as const, questions: [{ id: "0", header: "", question: "Which color?", options: [{ label: "Red" }, { label: "Blue" }], multiSelect: false, other: true }] };
+    async function ended(asked = reply) {
+      const h = asking(() => "stale"); const id = (await h.service.start(homeRequest)).conversationId;
+      h.service.receive(id, asked); h.service.receive(id, { type: "turn.done" }); h.open.mock.calls[0]![2]();
+      return { h, id };
+    }
+    it("keeps the conversation waiting on it after its turn ended", async () => {
+      const { h } = await ended();
+      expect(h.service.list("/repo")[0]).toMatchObject({ phase: "waiting", preview: "Needs your answer: Which color?" });
+    });
+    it("sends the chosen answer as the next message, after recording it", async () => {
+      const { h, id } = await ended();
+      await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [1] } } });
+      const events = h.store.read(id);
+      const at = events.findIndex(e => e.type === "question.resolved");
+      expect(events[at]).toMatchObject({ requestId: "q1", outcome: "answered", answers: { "0": { selected: ["Blue"] } } });
+      expect(events.slice(at + 1).map(e => e.type)).toEqual(expect.arrayContaining(["user.message", "turn.started"]));
+      expect(events.filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "Blue" });
+      expect(h.runners).toHaveLength(2);
+    });
+    it("sends typed text, and every question's answer under its question when there are several", async () => {
+      const typed = await ended();
+      await typed.h.service.answerQuestion(typed.id, "q1", { outcome: "answered", answers: { "0": { selected: [], other: "Green" } } });
+      expect(typed.h.store.read(typed.id).filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "Green" });
+      const sides = { id: "1", header: "", question: "Which sides?", options: [{ label: "Fries" }, { label: "Salad" }], multiSelect: true, other: true };
+      const { h, id } = await ended({ ...reply, questions: [...reply.questions, sides] });
+      await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [0] }, "1": { selected: [0, 1], other: "Soup" } } });
+      expect(h.store.read(id).filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "Which color?\nRed\n\nWhich sides?\nFries, Salad, Soup" });
+    });
+    it("sends nothing for Skip and refuses an answer that does not fit or comes again", async () => {
+      const { h, id } = await ended();
+      expect(() => h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [2] } } })).toThrow("bad_request");
+      await h.service.answerQuestion(id, "q1", { outcome: "skipped" });
+      expect(h.store.read(id).filter(e => e.type === "question.resolved")).toMatchObject([{ requestId: "q1", outcome: "skipped" }]);
+      expect(h.store.read(id).filter(e => e.type === "user.message")).toHaveLength(1);
+      expect(h.service.list("/repo")[0]!.phase).toBe("ended");
+      expect(() => h.service.answerQuestion(id, "q1", { outcome: "skipped" })).toThrow("stale");
+    });
+    // The answer is settled only when its message is accepted: a refused send leaves the question to answer again.
+    it("keeps the question open when the answer's send is refused before acceptance", async () => {
+      const { h, id } = await ended();
+      h.prepare.mockRejectedValueOnce(new Error("not_logged_in"));
+      await expect(h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [1] } } })).rejects.toThrow("not_logged_in");
+      expect(h.store.read(id).some(e => e.type === "question.resolved")).toBe(false);
+      expect(h.service.list("/repo")[0]!.phase).toBe("waiting");
+      await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [1] } } });
+      const events = h.store.read(id), at = events.findIndex(e => e.type === "question.resolved");
+      expect(events.slice(at).map(e => e.type).slice(0, 3)).toEqual(["question.resolved", "user.message", "turn.started"]);
+    });
+    // PRODUCT: a queued message is never a question's answer.
+    it("holds the queue while the question waits, and sends it after Skip in its order", async () => {
+      const h = asking(() => "stale"); const id = (await h.service.start(homeRequest)).conversationId;
+      h.service.queue(id, { text: "first queued", anchors: [] }); h.service.queue(id, { text: "second queued", anchors: [] });
+      h.service.receive(id, reply); h.service.receive(id, { type: "turn.done" }); h.open.mock.calls[0]![2]();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(h.store.read(id).filter(e => e.type === "user.message")).toHaveLength(1);
+      expect(h.store.read(id).some(e => e.type === "question.resolved")).toBe(false);
+      expect(h.drafts.queued(id).map(item => item.text)).toEqual(["first queued", "second queued"]);
+      await h.service.answerQuestion(id, "q1", { outcome: "skipped" });
+      await vi.waitFor(() => expect(h.store.read(id).filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "first queued\n\nsecond queued" }));
+    });
+    it("sends the answer before the held queue, which goes after the answer's turn", async () => {
+      const h = asking(() => "stale"); const id = (await h.service.start(homeRequest)).conversationId;
+      h.service.queue(id, { text: "queued", anchors: [] });
+      h.service.receive(id, reply); h.service.receive(id, { type: "turn.done" }); h.open.mock.calls[0]![2]();
+      await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [0] } } });
+      expect(h.store.read(id).filter(e => e.type === "user.message").map(e => (e as { text: string }).text)).toEqual(["Make a pricing page", "Red"]);
+      expect(h.drafts.queued(id).map(item => item.text)).toEqual(["queued"]);
+    });
+    it("refuses to delete a conversation whose question waits", async () => {
+      const { h, id } = await ended();
+      expect(() => h.service.delete(id)).toThrow("busy");
+      await h.service.answerQuestion(id, "q1", { outcome: "skipped" });
+      h.service.delete(id);
+    });
+    // Only a question whose turn ended done outlives it; one cut off by a crash before turn.done expired.
+    it("refuses an answer to a question whose turn never ended", async () => {
+      const h = asking(() => "stale"); const id = (await h.service.start(homeRequest)).conversationId;
+      h.service.receive(id, reply);
+      // The app quit before turn.done: a new service reads the same history.
+      const restarted = new ConversationService(h.store, h.prepare, h.open, () => {});
+      expect(() => restarted.answerQuestion(id, "q1", { outcome: "skipped" })).toThrow("stale");
+      expect(restarted.list("/repo")[0]!.phase).not.toBe("waiting");
+    });
+    // One write for the answer and the next turn: a refused write (the size limit) leaves neither.
+    it("writes the answer's settlement with the next turn's message and start, or none of them", async () => {
+      const { h, id } = await ended();
+      const real = h.store.appendTurns.bind(h.store);
+      const write = vi.spyOn(h.store, "appendTurns").mockImplementation((conversation, entries) => {
+        if (entries.some(entry => entry.body.type === "user.message")) throw new Error("File exceeds limit");
+        return real(conversation, entries);
+      });
+      await expect(h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [1] } } })).rejects.toThrow();
+      write.mockRestore();
+      expect(h.store.read(id).some(e => e.type === "question.resolved")).toBe(false);
+      expect(h.published.some(e => e.type === "question.resolved")).toBe(false);
+    });
+    // After a restart no process is left; a message received meanwhile goes once the question is skipped.
+    it("sends an agent message received after a restart once the question is skipped", async () => {
+      const { h, id } = await ended();
+      const restarted = new ConversationService(h.store, h.prepare, h.open, () => {}, undefined, 10_000, undefined, undefined, { drafts: h.drafts });
+      const deliver = (restarted as unknown as { deliverMessage(id: string, origin: object, text: string): Promise<boolean> }).deliverMessage.bind(restarted);
+      expect(await deliver(id, { kind: "handoff", conversationId: "00000000-0000-4000-8000-0000000000aa", via: "send" }, "From the other canvas.")).toBe(true);
+      expect(h.store.read(id).filter(e => e.type === "user.message")).toHaveLength(1);
+      await restarted.answerQuestion(id, "q1", { outcome: "skipped" });
+      await vi.waitFor(() => expect(h.store.read(id).filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "From the other canvas." }));
+    });
+    it("refuses a deletion as busy when the history cannot be read to tell whether a question waits", async () => {
+      const { h, id } = await ended();
+      await h.service.answerQuestion(id, "q1", { outcome: "skipped" });
+      const read = vi.spyOn(h.store, "read").mockImplementationOnce(() => { throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" }); });
+      expect(() => h.service.delete(id)).toThrow("busy");
+      read.mockRestore();
+      expect(h.store.list().map(m => m.conversationId)).toContain(id);
+    });
+    // A history that does not parse stays so: no question can be answered there, and Delete is the way out of it.
+    it("deletes a conversation whose history does not parse, even with a question in it", async () => {
+      const { h, id } = await ended();
+      appendFileSync(join(h.dir, "conversations", `${id}.jsonl`), "{\"truncated\n");
+      expect(() => h.store.read(id)).toThrow();
+      h.service.delete(id);
+      expect(h.store.list().map(m => m.conversationId)).not.toContain(id);
+    });
+    it("refuses an answer once the person sent another message", async () => {
+      const { h, id } = await ended();
+      await h.service.send(id, "never mind", []);
+      expect(() => h.service.answerQuestion(id, "q1", { outcome: "skipped" })).toThrow("stale");
+    });
+  });
   // A permission resolution with the same id answers no question.
   it("keeps waiting while a question and a permission are open together, until both are answered", async () => {
     const h = asking(); const a = (await h.service.start(homeRequest)).conversationId;

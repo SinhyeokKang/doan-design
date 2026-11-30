@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acpPermission, acpPromptDone, acpPromptFailed, acpQuestion, initialAcp, normalizeAcp } from "./acp";
+import { acpPermission, acpPromptDone, acpPromptFailed, acpAskQuestions, initialAcp, normalizeAcp } from "./acp";
 import { ConversationStore } from "./store";
 import { claudePermissionRequest, claudeQuestion, initialTransport, normalizeClaude, normalizeCodex } from "./transport";
 import type { EventPayload } from "./types";
@@ -69,15 +69,12 @@ it("stores a permission request whose tool name holds U+0000", () => {
 });
 
 // A question is answered with its own text and labels, so one holding U+0000 is refused as one past a limit is: Claude
-// denies it with the way to ask instead, and Antigravity's stays a permission request, which stores.
-it("refuses a question holding U+0000, and its ACP permission request stores", () => {
+// denies it with the way to ask instead, and Antigravity's shows no question, its own text still asking it.
+it("refuses a question holding U+0000", () => {
   const question = (over: Record<string, unknown>, option: Record<string, unknown> = {}) => ({ questions: [{ question: "Which?", header: "Color", multiSelect: false, options: [{ label: "Red", ...option }, { label: "Blue" }], ...over }] });
   expect(claudeQuestion(question({}))).not.toBeNull();
   for (const input of [question({ question: "Wh\0ich?" }), question({ header: "Co\0lor" }), question({}, { label: "R\0ed" }), question({}, { description: "d\0" })]) expect(claudeQuestion(input)).toBeNull();
-  const asked = (title: string, name: string) => ({ sessionId: "s", toolCall: { toolCallId: "q", title }, options: [{ optionId: "1", name, kind: "allow_once" }, { optionId: "2", name: "Blue", kind: "allow_once" }] });
-  expect(acpQuestion(asked("Which?", "Red"), "r")).not.toBeNull();
-  for (const params of [asked("Wh\0ich?", "Red"), asked("Which?", "R\0ed")]) {
-    expect(acpQuestion(params, "r")).toBeNull();
-    stored([acpPermission(params, "r", "/repo")!.event]);
-  }
+  const asked = (question: string, option: string) => ({ questions: [{ question, options: [option, "Blue"], is_multi_select: false }] });
+  expect(acpAskQuestions(asked("Which?", "Red"))).not.toBeNull();
+  for (const input of [asked("Wh\0ich?", "Red"), asked("Which?", "R\0ed")]) expect(acpAskQuestions(input)).toBeNull();
 });

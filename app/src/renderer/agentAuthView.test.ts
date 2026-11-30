@@ -147,7 +147,7 @@ test("every readiness action in the table is covered", () => {
 test("a running sign-in shows preparing, then waiting, with per-provider browser copy", () => {
   const signingIn = (provider: Provider) => dto(provider, { attempt: { kind: "signIn" } });
   expect(only(providerView(signingIn("antigravity"))).notice).toEqual({
-    role: "status", spinner: true, title: "Preparing Antigravity sign-in", body: "The first sign-in downloads Antigravity’s sign-in server. This can take a moment.", actions: ["subtle:Cancel:cancel", "subtle-disabled:Open browser:openLink"],
+    role: "status", spinner: true, title: "Preparing Antigravity sign-in", actions: ["subtle:Cancel:cancel", "subtle-disabled:Open browser:openLink"],
   });
   expect(only(providerView(signingIn("claude"), {})).notice).toMatchObject({ title: "Preparing Claude Code sign-in", body: undefined });
   expect(only(providerView(signingIn("claude"), { prompt: "a1" })).notice).toEqual({
@@ -224,7 +224,7 @@ test("reply stop_required opens a confirmation for sign-out and for sign-in", ()
   expect(stopDialog("cursor", "signOut").body).toBe("Signing out stops every running Cursor conversation. Your conversation history stays.");
 });
 
-test("every agent-auth error code maps to its alert and next action", () => {
+test("current agent-auth errors map to their alerts and next actions", () => {
   const disconnected = (error: AuthErrorCode) => providerView(dto("codex", { error }));
   const connected = (error: AuthErrorCode) => providerView(dto("codex", { account: ACCOUNT, error }));
   expect(only(disconnected("sign_in_failed")).notice).toEqual({ role: "alert", spinner: false, title: undefined, body: "Sign-in didn’t finish. Try again.", actions: ["prominent:Sign in:signIn"] });
@@ -234,8 +234,6 @@ test("every agent-auth error code maps to its alert and next action", () => {
   expect(only(connected("network")).notice).toMatchObject({ body: "Couldn’t reach Codex. Check your connection and try again.", actions: ["prominent:Retry:check"] });
   expect(only(disconnected("storage_failed")).notice).toMatchObject({ body: "Couldn’t save this connection securely. Allow Doan to use your Keychain, then sign in again.", actions: ["prominent:Sign in:signIn"] });
   expect(only(connected("storage_failed")).notice).toMatchObject({ actions: ["prominent:Sign in:signIn"] });
-  expect(only(providerView(dto("antigravity", { error: "cli_install_failed" }))).notice).toMatchObject({ body: "Couldn’t download Antigravity’s sign-in server. Check your connection and try again.", actions: ["prominent:Sign in:signIn"] });
-  expect(only(providerView(dto("antigravity", { account: ACCOUNT, error: "cli_install_failed" }))).notice).toMatchObject({ actions: ["prominent:Retry:check"] });
   expect(only(connected("check_failed")).notice).toMatchObject({ role: "alert", body: "Couldn’t check your connections.", actions: ["prominent:Retry:check"] });
   expect(only(providerView(dto("copilot", { account: ACCOUNT, error: "check_failed" }))).notice?.actions).toEqual(["prominent:Retry:check"]);
   for (const error of ["check_failed", "network"] as const) {
@@ -243,7 +241,9 @@ test("every agent-auth error code maps to its alert and next action", () => {
   }
   // A version Retry only re-reads tool facts: no cost anywhere.
   expect(providerView(dto("copilot", { account: ACCOUNT, verified: true, facts: { version: "unknown" } })).notice?.actions[0]?.note).toBeUndefined();
-  const codes: AuthErrorCode[] = ["sign_in_failed", "network", "storage_failed", "check_failed", "account_mismatch", "sign_out_failed", "cli_install_failed"];
+  expect(only(disconnected("cli_install_failed"))).toMatchObject({ notice: null, button: "prominent:Sign in:signIn" });
+  expect(only(connected("cli_install_failed"))).toMatchObject({ notice: null, button: "prominent:Retry:check" });
+  const codes: AuthErrorCode[] = ["sign_in_failed", "network", "storage_failed", "check_failed", "account_mismatch", "sign_out_failed"];
   for (const code of codes) expect(providerView(dto("codex", { account: ACCOUNT, error: code })).notice?.role, code).toBe("alert");
 });
 

@@ -13,7 +13,7 @@ import type { AccountConnection, AuthState, Provider } from "../agentAuth/types"
 import type { AttachmentRecord } from "./types";
 
 const roots: string[] = []; afterEach(() => { vi.clearAllMocks(); roots.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
-const VERSION: Partial<Record<Provider, string>> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", cursor: "2026.10.22-27dcf5f", copilot: "GitHub Copilot CLI 1.0.105." };
+const VERSION: Partial<Record<Provider, string>> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", cursor: "2026.10.22-27dcf5f", copilot: "GitHub Copilot CLI 1.0.105.", antigravity: "1.5.20\n" };
 // A userData with two providers' profiles, Doan's own files and a pasted image, reached through an unresolved
 // /var path so the fence must resolve it (Seatbelt compares /private/var).
 function world(provider: Provider, profileName: string = provider) {
@@ -199,10 +199,27 @@ it("prepares a Claude turn without reading the repository's settings or skills",
     expect(ready.fence).toEqual({ paths: { userData: w.real, profile: realpathSync.native(w.profile), attachments: [] } });
   }
 }, 20000);
-it("fences an Antigravity run, which reads no version", async () => {
+it("fences an Antigravity run after reading agy's version", async () => {
   const w = world("antigravity");
   const ready = await prepare("antigravity", w).run({ root: w.project, mode: "new", runtime: "antigravity", text: "hi", anchors: [] });
   expect(ready.fence?.paths.profile).toBe(realpathSync.native(w.profile));
+  expect(mocks.run.mock.calls[0]?.[1]).toContain("--version");
+  expect(ready.installed).toBe("1.5.20");
+});
+it("reads agy's version in the outer fence, as its other processes run", async () => {
+  const w = world("antigravity");
+  await prepare("antigravity", w).run({ root: w.project, mode: "new", runtime: "antigravity", text: "hi", anchors: [] });
+  const [command, args] = mocks.run.mock.calls[0]!;
+  expect(command).toBe("/usr/bin/sandbox-exec");
+  expect(args).toContain(`PROFILE=${realpathSync.native(w.profile)}`);
+  expect(args.slice(-2)).toEqual(["/bin/antigravity", "--version"]);
+});
+it("refuses an Antigravity run below its minimum version before anything starts", async () => {
+  const w = world("antigravity");
+  const { run, runtime, release } = prepare("antigravity", w);
+  mocks.run.mockResolvedValue({ exitCode: 0, timedOut: false, stdout: "1.5.15\n" });
+  await expect(run({ root: w.project, mode: "new", runtime: "antigravity", text: "hi", anchors: [] })).rejects.toThrow(/^runtime_unsupported$/);
+  expect(release).toHaveBeenCalled(); expect(runtime.acquire).toHaveBeenCalled();
 });
 it("gives a Codex run the whole attachment directory, creating it first", async () => {
   const w = world("codex", "codex-7");

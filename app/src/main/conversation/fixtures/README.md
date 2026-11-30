@@ -109,8 +109,8 @@ context-usage probes whose method and results are recorded in commit `5a327f38`.
 session and turn ids replaced by synthetic ones and `emittedAtMs` dropped: `turns` is one Codex 0.166.0 thread's
 plain turn and tool turn (two `thread/tokenUsage/updated`), `resume` the first turn after `thread/resume`, which
 replays the previous turn's notification before the new `turn/start` reply; the ACP members are Copilot 1.0.105
-(`copilot`, `copilotTool`), Copilot 1.0.89 after `session/load` (`copilotLoaded`) and Antigravity 1.3.0 before and
-after `session/load`. Frame order and every token value are as recorded. `claude-context.json` is rebuilt in the SDK
+(`copilot`, `copilotTool`) and Copilot 1.0.89 after `session/load` (`copilotLoaded`); the Antigravity members are
+replaced as described below. Frame order and every token value are as recorded. `claude-context.json` is rebuilt in the SDK
 frame shape from the probe's Claude Code 2.1.318 (Sonnet) record, which kept each top-level
 assistant call's `model` and `usage` and the result's `modelUsage`, not the raw frames: `tool` is its tool turn,
 `compact` its `/compact` turn (no top-level call). Token values, model keys and `contextWindow` are as recorded;
@@ -210,7 +210,7 @@ over stdio (initialize, authenticate where Doan does, `session/new`, the Default
 one short turn in a fresh git repo holding four synthetic files (`notes.txt`, `colors.txt`, `config.txt`, `old.txt`);
 each case's `numstat` is that repo's `git diff --cached --numstat HEAD` after the turn (all changes staged), the real
 change the edit results are compared with. Versions are the top-level keys: Claude Code 2.1.284 and 2.1.332, Codex
-0.158.0 and 0.171.0, Copilot 1.0.89 and 1.0.114, Antigravity 1.3.0. Cases: `edit`, `replaceall` (Claude, `replace_all`), `write` (new
+0.158.0 and 0.171.0, Copilot 1.0.89 and 1.0.114. Cases: `edit`, `replaceall` (Claude, `replace_all`), `write` (new
 file), `overwrite`, `delete`, `deny` (the permission answered deny, Codex `decline`, ACP `reject_once`), `fail` (an
 edit whose old text is not in the file), `parallel` (Claude, two Edit calls in one message) and `multipath` (Codex and
 Copilot, one patch over two files). A case's frames are what the model chose to do: Claude and Copilot 1.0.89 deleted
@@ -262,3 +262,18 @@ Prompts, model text, tool results, subagent prompts and agent reports are placeh
 other than an Agent prompt, Codex command output and every status, kind, flag, usage number and timestamp are as
 recorded. Sessions are `session-1`; uuids, tool use, task, run, request, message and Codex call ids are synthetic,
 equal recorded ids keeping equal synthetic ids across both files.
+
+`acp-antigravity.json`, `acp-antigravity-edits.json` and the `antigravity` and `antigravityLoaded` members of
+`acp-context.json` (antigravity-agy-cli, recorded 2026-11-30) are reduced from the PoC records of `agy acp` 1.5.20
+(the `antigravity-agy-cli` feature's P5 and P7 probes, `.scratch/antigravity-agy-cli/records/` in the PoC checkout:
+`p5-new-*.jsonl`, `p5-load-*.jsonl`, `p7/p7-flag-*.jsonl`), run in a fenced temporary profile outside the app the way
+Doan's runner speaks to it (initialize, authenticate `oauth-personal`, `session/new` or `session/load`, the Default
+mode, `session/prompt`). They replace the Antigravity ACP server 1.3.0 records. `acp-antigravity.json` holds the
+initialize result (auth method descriptions dropped), the `session/new` and `session/load` results' `models`, `modes`
+and `configOptions`, the `available_commands_update` list, `turn` (P7, `--dangerously-skip-permissions`: an
+`ask_question` tool call left pending and the turn ended) and `answered` (P5: the next prompt completing that call).
+`acp-antigravity-edits.json` keeps the same frame kinds as the edit fixtures above for the P5 `edit`, `deny` and `write`
+turns, without a `numstat` (the probe recorded no git diff). The `acp-context.json` members keep only `usage_update` and
+the prompt result, whose `usage` is as recorded. Paths are under `/repo` (the profile under `/profile`), the session is
+`session-1`, tool call ids are renumbered `call_<n>` across the three files; thought chunks, session info and the
+account tier are dropped, and every other value is as recorded.

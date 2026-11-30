@@ -206,8 +206,8 @@ describe("ACP context usage", () => {
     ["Copilot", acpContext.copilot, 14425, 272000],
     ["Copilot, the last of a tool turn's updates", acpContext.copilotTool, 15162, 272000],
     ["Copilot after session/load", acpContext.copilotLoaded, 13235, 272000],
-    ["Antigravity, the last of a turn's updates", acpContext.antigravity, 13265, 1048576],
-    ["Antigravity after session/load", acpContext.antigravityLoaded, 13660, 1048576],
+    ["Antigravity, the last of a turn's updates", acpContext.antigravity, 10933, 1048576],
+    ["Antigravity after session/load", acpContext.antigravityLoaded, 15871, 1048576],
   ])("records %s usage_update before turn.done", (_name, frames, used, size) => {
     expect(run(frames as Record<string, any>[]).events).toEqual([{ type: "context.usage", used, size }, { type: "turn.done" }]);
   });

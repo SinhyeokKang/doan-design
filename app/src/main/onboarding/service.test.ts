@@ -375,7 +375,7 @@ describe("check", () => {
     expect(state(await t.ask({ op: "status", sessionId: id })).operations[0]).toEqual({ ...op, state: "succeeded" });
   });
 
-  it.each([["account_mismatch"], ["storage_failed"], ["check_failed"], ["network"], ["cli_install_failed"]] as const)("ends a check whose outcome is %s as failed with a fixed message", async outcome => {
+  it.each([["account_mismatch"], ["storage_failed"], ["check_failed"], ["network"]] as const)("ends a check whose outcome is %s as failed with a fixed message", async outcome => {
     const t = setup();
     t.b.states.set("claude", initialAuthState("claude", claude, true));
     const id = await session(t);

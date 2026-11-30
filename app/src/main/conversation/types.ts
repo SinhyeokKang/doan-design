@@ -29,8 +29,9 @@ export interface PermissionOption { id: string; label: string; kind: "allow" | "
 export interface PermissionRequest {
   type: "permission.request"; requestId: string; tool: string; summary: string; reason?: string; options: PermissionOption[];
 }
-// An agent's question to the person; it waits in the turn like a permission request.
-export interface QuestionRequest { type: "question.request"; requestId: string; questions: Question[] }
+// An agent's question to the person; it waits in the turn like a permission request. reply: it came as the turn ended
+// (Antigravity's), waits past that end and is answered by the next message.
+export interface QuestionRequest { type: "question.request"; requestId: string; questions: Question[]; reply?: true }
 // answers: only when answered, per question id; a secret question's answer is never kept.
 export interface QuestionResolved { type: "question.resolved"; requestId: string; outcome: QuestionOutcome; answers?: Record<string, StoredAnswer> }
 // A file or folder the person attached by local path; doan sends the path, not the bytes. A folder has no size: main

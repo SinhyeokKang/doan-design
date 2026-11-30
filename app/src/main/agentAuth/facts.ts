@@ -17,18 +17,15 @@ export function sharedShell(probe: () => Promise<ShellProbe>): () => Promise<She
   let running: Promise<ShellProbe> | null = null;
   return () => running ??= probe().finally(() => { running = null; });
 }
-// Readiness facts read the way a run finds the CLI: the login shell's PATH, then the same version rule. Antigravity's
-// server is doan's own sha-pinned download, installed on first use; a failed install surfaces as cli_install_failed.
 export async function toolFacts(provider: Provider, deps: FactsDeps): Promise<ToolFacts> {
   const tools = isAbsolute(deps.cli) && basename(deps.cli) === "doan" && deps.executable(deps.cli) ? "ready" : "missing";
-  if (provider === "antigravity") return { cli: "found", version: "supported", tools };
   try {
     const probe = await deps.shell();
     // An unreadable shell is not proof the CLI is missing; a retry may read it.
     if (!probe.ok) return { cli: "found", version: "unknown", tools };
     const command = findOnPath(probe.path, PROVIDER_AUTH[provider].command, deps.executable);
     if (!command) return { cli: "missing", version: "unknown", tools };
-    const run = await deps.run(command, ["--version"], { ...launchEnv(deps.inherited), PATH: probe.path }, 5000);
+    const run = await deps.run(command, ["--version"], { ...launchEnv(deps.inherited), ...(provider === "antigravity" ? PROVIDER_AUTH.antigravity.env : {}), PATH: probe.path }, 5000);
     if (run.exitCode !== 0 || run.timedOut) return { cli: "found", version: "unknown", tools };
     const installed = parseCliVersion(run.stdout)?.installed;
     return { cli: "found", version: versionStatus(provider, run.stdout), ...(installed ? { installed } : {}), tools };

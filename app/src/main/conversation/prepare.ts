@@ -167,7 +167,7 @@ export function wireAccountPrepare(account: AccountPrepare, ready: () => boolean
   return (request, stored, use, reusing) => ready() ? account(request, stored, use, reusing).then(prepared => use === "listing" ? prepared : withUsage(prepared)) : Promise.reject(new Error("not_logged_in"));
 }
 // cli: the bundled doan, first on PATH so the agent runs it, not another install's. toolsFailed: the provider CLI was
-// missing, too old or unreadable, so launch readiness facts may be stale. Antigravity has no version run.
+// missing, too old or unreadable, so launch readiness facts may be stale.
 export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFailed: (provider: Provider) => void = () => {}, versions?: VersionRecords, connectors: McpConnectorFacts = NO_CONNECTORS, fence?: FenceSetup): AccountPrepare {
   return async (request, stored, use = "run", reusing = false) => {
     const provider = stored ? stored.session.runtime : request.runtime;
@@ -200,20 +200,18 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
     let installed: string | undefined;
     try {
       recheck();
-      if (provider !== "antigravity") {
-        // Copilot's and Cursor's --version load code from caches in the profile, like their other processes
-        // (fencedEverywhere), so it runs in the outer fence; one that cannot be built starts nothing.
-        const fencedCheck = fence !== undefined && fencedEverywhere(provider);
-        const check = fencedCheck ? profileFencedCommand(provider, fence, lease.profileDir, lease.command, ["--version"]) : { command: lease.command, args: ["--version"] };
-        if (!check) throw new Error("unknown");
-        const version = await runProcess(check.command, check.args, lease.env, 5000);
-        recheck();
-        // sandbox-exec missing, or refusing before the CLI printed anything, says nothing about the CLI's version.
-        if (fencedCheck && !version.timedOut && !version.stdout && (version.spawnError !== undefined || sandboxRefused(version))) throw new Error("process_exited");
-        installed = version.exitCode === 0 && !version.timedOut ? parseCliVersion(version.stdout)?.installed : undefined;
-        if (installed) versions?.versionRead(provider, installed);
-        if (version.exitCode !== 0 || version.timedOut || versionStatus(provider, version.stdout) !== "supported") { toolsFailed(provider); throw new Error(stored ? "session_unavailable" : "runtime_unsupported"); }
-      }
+      // Copilot's and Cursor's --version load code from caches in the profile, like their other processes
+      // (fencedEverywhere), so it runs in the outer fence; one that cannot be built starts nothing.
+      const fencedCheck = fence !== undefined && fencedEverywhere(provider);
+      const check = fencedCheck ? profileFencedCommand(provider, fence, lease.profileDir, lease.command, ["--version"]) : { command: lease.command, args: ["--version"] };
+      if (!check) throw new Error("unknown");
+      const version = await runProcess(check.command, check.args, lease.env, 5000);
+      recheck();
+      // sandbox-exec missing, or refusing before the CLI printed anything, says nothing about the CLI's version.
+      if (fencedCheck && !version.timedOut && !version.stdout && (version.spawnError !== undefined || sandboxRefused(version))) throw new Error("process_exited");
+      installed = version.exitCode === 0 && !version.timedOut ? parseCliVersion(version.stdout)?.installed : undefined;
+      if (installed) versions?.versionRead(provider, installed);
+      if (version.exitCode !== 0 || version.timedOut || versionStatus(provider, version.stdout) !== "supported") { toolsFailed(provider); throw new Error(stored ? "session_unavailable" : "runtime_unsupported"); }
       let root: string, cwd: string, configDir: string;
       try { root = canonicalDirectory(request.root); cwd = canonicalDirectory(stored?.session.cwd ?? root); configDir = canonicalDirectory(lease.profileDir); }
       catch { throw new Error("session_unavailable"); }
@@ -253,6 +251,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
         release: lease.release, ...(lease.quiet ? { quiet: lease.quiet } : {}), recheck: () => { recheck(); },
         ...(adapter.acp?.authenticate ? { authenticate: adapter.acp.authenticate } : {}),
         ...(adapter.verifyByRun ? { confirm: () => auth.confirm(provider, connection.connectionId) } : {}),
+        signInLost: () => { void auth.check(provider).catch((error: unknown) => console.error("doan: the connection check after a lost sign-in failed", error)); },
         ...(versions && ran ? { incompatible: () => versions.incompatible(provider, ran), compatible: () => versions.compatible(provider, ran) } : {}),
         ...(ran ? { installed: ran } : {}),
         ...(mcp ? { mcp } : {}),

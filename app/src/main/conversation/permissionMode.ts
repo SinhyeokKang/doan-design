@@ -20,7 +20,8 @@ const COPILOT = "https://agentclientprotocol.com/protocol/session-modes#";
 // for that mode; Default and Plan turn it off, because a session keeps the last value across session/load.
 const ACP: Partial<Record<Provider, Partial<Record<PermissionModeId, { mode: string; allowAll?: "on" | "off" }>>>> = {
   cursor: { default: { mode: "agent" }, plan: { mode: "plan" } },
-  antigravity: { default: { mode: "default" }, acceptEdits: { mode: "auto_edit" }, bypass: { mode: "yolo" } },
+  // agy has no bypass mode: Full access runs the session in Default and starts agy with acpLaunchArgs.
+  antigravity: { default: { mode: "default" }, acceptEdits: { mode: "accept-edits" }, bypass: { mode: "default" } },
   copilot: { default: { mode: `${COPILOT}agent`, allowAll: "off" }, plan: { mode: `${COPILOT}plan`, allowAll: "off" }, bypass: { mode: `${COPILOT}agent`, allowAll: "on" } },
 };
 
@@ -31,6 +32,12 @@ export function acpModeFor(provider: Provider, mode: PermissionModeId, acp: AcpM
   if (!entry || !acp?.available.includes(entry.mode)) return [];
   if (entry.allowAll === "on" && !acp.allowAll) return [];
   return [{ configId: "mode", value: entry.mode }, ...(entry.allowAll && acp.allowAll ? [{ configId: "allow_all" as const, value: entry.allowAll }] : [])];
+}
+
+// Arguments a turn's ACP server starts with for its mode; Doan starts agy once per turn, so a Full access turn alone
+// skips its permission requests.
+export function acpLaunchArgs(provider: Provider, mode: PermissionModeId | undefined): string[] {
+  return provider === "antigravity" && mode === "bypass" ? ["--dangerously-skip-permissions"] : [];
 }
 
 // The modes the picker offers. An ACP provider offers only what its server listed and the table maps, and nothing

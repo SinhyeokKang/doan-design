@@ -314,7 +314,7 @@ export function conversationHandler(service: ConversationService, prepare: Prepa
         case "answerQuestion": {
           if (typeof raw.requestId !== "string" || !raw.requestId || raw.requestId.length > 512) throw new Error("bad_request");
           const answer = questionInput(raw); if (!answer) throw new Error("bad_request");
-          service.answerQuestion(raw.conversationId, raw.requestId, answer); return undefined;
+          await service.answerQuestion(raw.conversationId, raw.requestId, answer); return undefined;
         }
       }
       throw new Error("bad_request");

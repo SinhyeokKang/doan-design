@@ -85,6 +85,10 @@ describe("conversation disk boundaries", () => {
       expect(store.append("c", "t", { type: "question.resolved", requestId: "q", outcome: "answered", answers: { "0": { selected: ["Red"], other: "and blue" } } }).seq).toBe(3);
       expect(store.read("c").map(e => e.type)).toEqual(["turn.started", "question.request", "question.resolved"]);
     });
+    it("reads a question answered by the next message, and refuses another value for that mark", () => {
+      reads(request([q], { reply: true }));
+      for (const reply of [false, "yes", 1, null]) refuses(request([q], { reply }));
+    });
     it("ignores fields it does not know, as on the other event types", () => {
       reads(request([{ ...q, preview: "later" }], { later: 1 }));
       reads({ type: "question.resolved", requestId: "q", outcome: "skipped", note: "later" });

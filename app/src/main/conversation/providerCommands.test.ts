@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { PROVIDERS } from "../agentAuth/types";
-import { COMMAND_ALLOWLIST, UNSUPPORTED_COMMANDS, commandRequest } from "./providerCommands";
+import { COMMAND_ALLOWLIST, UNSUPPORTED_COMMANDS, commandRequest, passthroughCommands } from "./providerCommands";
+import antigravity from "./fixtures/acp-antigravity.json";
+
+// agy acp 1.5.20's available_commands_update without /plan, which awaits an approval.
+const AGY_COMMANDS = ["goal", "compact", "schedule", "browser", "grill-me", "learn", "agy-customizations", "antigravity-guide", "doan", "run-workflow", "swarm"];
 
 describe("COMMAND_ALLOWLIST", () => {
+  // No command ran live yet, so agy's reported commands go as text with no row or card, /compact stays a card and
+  // /plan stays refused (it awaits an approval).
+  it("lists none of Antigravity's reported commands until a live check confirms one", () => {
+    const reported = antigravity.commands.map(c => c.name);
+    expect(reported.filter(name => name !== "plan")).toEqual(AGY_COMMANDS);
+    expect(passthroughCommands("antigravity", reported)).toEqual(AGY_COMMANDS.filter(name => name !== "compact"));
+    expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["compact", "plan"]));
+  });
   it("holds the commands and versions the PoC confirmed per provider", () => {
     const names = Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].commands.map(c => c.name)]));
     expect(names).toEqual({
@@ -13,7 +25,7 @@ describe("COMMAND_ALLOWLIST", () => {
       antigravity: [],
     });
     expect(Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].version]))).toEqual({
-      claude: "2.1.326", codex: "0.167.1", cursor: "2026.10.22", copilot: "1.0.105", antigravity: "1.3.0",
+      claude: "2.1.326", codex: "0.167.1", cursor: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.20",
     });
   });
   it("gives Codex's commands Doan copy, since app-server reports none", () => {

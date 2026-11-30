@@ -99,7 +99,7 @@ export function transition(state: AuthState, event: AuthEvent): AuthTransition {
   return reject("invalid");
 }
 // What one check found, apart from an error the state keeps: a failed sign-out stays the shown error either way.
-export function checkVerdict(state: AuthState, result: CheckResult): "ok" | "network" | "check_failed" | "cli_install_failed" | "account_mismatch" {
+export function checkVerdict(state: AuthState, result: CheckResult): "ok" | "network" | "check_failed" | "account_mismatch" {
   if (result.status === "failed") return result.code;
   if (result.status !== "connected" || !state.connection) return "ok";
   const stored = state.connection.account;
@@ -132,7 +132,7 @@ function actions(state: AuthState): AuthAction[] {
   if (!state.connection) return ["signIn"];
   if (state.error?.code === "sign_out_failed") return ["signOut"];
   if (state.expired || state.error?.code === "account_mismatch" || unpinned(state)) return ["reauth", "signOut"];
-  if (!state.verified || state.error?.code === "network" || state.error?.code === "check_failed" || state.error?.code === "cli_install_failed") return ["retry", "signOut"];
+  if (!state.verified || state.error?.code === "network" || state.error?.code === "check_failed") return ["retry", "signOut"];
   return ["signOut"];
 }
 // Built field by field so connection IDs, profiles, account IDs and diagnostics never reach a window.
