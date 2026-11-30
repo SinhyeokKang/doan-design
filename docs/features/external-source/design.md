@@ -22,7 +22,7 @@
 
 D11은 설정 패널에서 처음 연결할 때만 정했다. 아래 세 경로는 정하지 않았고, 해당 배치를 시작하기 전에 사람에게 묻는다. 추천은 결정이 아니다.
 
-1. **Project Settings의 Choose folder**('sources 없음' 상태)로 고른 폴더에 GitHub 저장소가 여럿일 때. 추천: 폴더 sheet 직후 Choose folder 버튼에서 D11과 같은 메뉴(머리말 포함)를 열고, Escape면 연결하지 않는다. 기존 `sources`가 있을 때의 Locate folder·Change는 config의 remote가 이미 정해져 있어 고를 필요가 없다.
+1. **Project Settings의 Choose folder**('sources 없음' 상태)로 고른 폴더에 GitHub 저장소가 여럿일 때. 추천: 폴더 sheet 직후 Choose folder 버튼에서 D11과 같은 메뉴를 열고, Escape면 연결하지 않는다. 기존 `sources`가 있을 때의 Locate folder·Change는 config의 remote가 이미 정해져 있어 고를 필요가 없다.
 2. **CLI** `doan config --source-folder`와 `doan init --source-folder`. 추천: 저장소가 여럿이면 `--source-remote <owner/repo>` 없이는 거부하고, 오류에 후보 저장소를 적는다. 새 플래그이므로 ARCHITECTURE §12 계약이 바뀐다.
 3. **GitHub URL로 들어온 경우**('Already on your Mac' 패널, clone 화면). 추천: URL이 저장소를 정하므로 'Source repository' 줄을 보이지 않고 URL의 저장소를 쓴다.
 
@@ -61,7 +61,7 @@ D11은 설정 패널에서 처음 연결할 때만 정했다. 아래 세 경로�
   - `setup-multiple-remotes`: D11, 고르기 전. 타일: 메뉴 닫힘, 메뉴 열림.
   - `setup-remote-selected`: D11, 고른 뒤. 타일: 메뉴 닫힘, 메뉴 다시 열림(체크 하나).
 - 문구는 '상태' 표를 따른다. 표에 없는 문구가 필요하면 그리기 전에 묻는다.
-- **확정**: 프레임 01–03은 2026-11-30에 사람이 앱에서 확인하고 확정했다. 04·05는 같은 날 사람이 D11 방식을 골랐고, 앱에서의 확정은 아직 받지 않았다. 초안이 D7–D11과 이 문서보다 자세한 곳(문구, 간격, 접근성 이름)은 초안을 따른다.
+- **확정**: 프레임 01–05 모두 2026-11-30에 사람이 확정했다(04·05는 D11). 초안이 D7–D11과 이 문서보다 자세한 곳(문구, 간격, 접근성 이름)은 초안을 따른다.
 
 ## 영향받는 구성 요소
 
