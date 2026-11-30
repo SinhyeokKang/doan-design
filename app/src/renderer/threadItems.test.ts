@@ -13,6 +13,14 @@ let seq = 0;
 const ev = (turnId: string, payload: Record<string, unknown>): ConversationEvent => ({ v: 1, conversationId: "c1", seq: ++seq, turnId, at: "2026-11-01T00:00:00Z", ...payload } as ConversationEvent);
 const turn = (id: string, text = "Draw it", extra: Record<string, unknown> = {}) => [ev(id, { type: "user.message", text, anchors: [], ...extra }), ev(id, { type: "turn.started" })];
 
+test("activity keeps the source label recorded for an earlier mapping", () => {
+  const items = threadItems([...turn("t1"),
+    ev("t1", { type: "activity", kind: "edit", path: "/code/shop/styles.css", summary: "source/styles.css" }),
+    ev("t1", { type: "activity", kind: "edit", path: "/code/shop/lib/index.ts", summary: "source/elsewhere.ts" }),
+  ], ROOT, false);
+  expect(items[1]).toMatchObject({ kind: "activity", steps: [{ path: "source/styles.css" }, { path: "/code/shop/lib/index.ts" }] });
+});
+
 describe("threadItems", () => {
   test("joins deltas by message id and takes message.done's text; keys stay the same as events arrive", () => {
     seq = 0;
