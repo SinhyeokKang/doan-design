@@ -334,6 +334,15 @@ it("starts an Antigravity conversation as agy acp and resumes it from agy's conv
   expect(h.open.mock.calls[1]![0]).toMatchObject({ sessionId: ACP_SESSION, args: ["acp"] });
 });
 
+// A run that saw agy's sign-in link asks for a check, whose status then reads the connection as expired.
+it("checks the Antigravity connection again when a run reports its sign-in lost", async () => {
+  const h = harness("antigravity");
+  await start(h, "antigravity");
+  vi.mocked(h.auth.runtime.check).mockClear();
+  h.open.mock.calls[0]![0].signInLost!();
+  expect(h.auth.runtime.check).toHaveBeenCalledWith("antigravity");
+});
+
 it("runs an unchecked Copilot connection without a status request and lets the run verify it", async () => {
   const h = harness("copilot"); h.auth.set({ verified: false });
   const { conversationId } = await start(h, "copilot");

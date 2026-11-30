@@ -237,8 +237,9 @@ describe("sign-in", () => {
     expect(await storage.loadVault("antigravity")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "g1" })) });
     expect(existsSync(tokenFile("antigravity"))).toBe(false);
     expect(login.stopped && status.stopped).toBe(true);
+    // A conversation's agy opens its sign-in through the same shim, which records it instead (acpRunner).
     const lease = await m.acquire("antigravity");
-    expect(lease.env.PATH).toBe("/verified/bin");
+    expect(lease.env.PATH).toBe(`${join(root, "agy-bin")}:/verified/bin`);
     expect(lease.env.DOAN_AUTH_LINK).toBeUndefined();
     await lease.release();
   });

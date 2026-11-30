@@ -15,7 +15,8 @@
 // file: at session/prompt the server starts `sleep 120` in a process group of its own, as Antigravity runs a tool
 // command, writes its pid there and leaves the prompt unanswered until session/cancel. FAKE_ACP_ARGV names a file that
 // receives the server's arguments after the fixture path, as JSON. FAKE_ACP=hang-auth never answers authenticate, as agy
-// does when it opens a browser sign-in instead.
+// does when it opens a browser sign-in instead. FAKE_ACP_LINK is a URL the server hands to `open` at authenticate, as agy
+// does with no usable sign-in: it is appended to $DOAN_AUTH_LINK, the open shim's record.
 const readline = require("node:readline");
 if (process.env.FAKE_ACP_ARGV) require("node:fs").writeFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(3)));
 const fixture = require(process.argv[2]);
@@ -58,7 +59,9 @@ readline.createInterface({ input: process.stdin }).on("line", line => {
       // "hang-init" never answers initialize, a server still starting.
       if (mode === "hang-init") break;
       send({ jsonrpc: "2.0", id: request.id, result: mode.startsWith("protocol:") ? { ...fixture.initialize, protocolVersion: Number(mode.slice(9)) } : process.env.FAKE_ACP_NO_IMAGE ? { ...fixture.initialize, agentCapabilities: { ...fixture.initialize.agentCapabilities, promptCapabilities: { image: false } } } : fixture.initialize }); break;
-    case "authenticate": if (mode !== "hang-auth") send({ jsonrpc: "2.0", id: request.id, result: {} }); break;
+    case "authenticate":
+      if (process.env.FAKE_ACP_LINK && process.env.DOAN_AUTH_LINK) require("node:fs").appendFileSync(process.env.DOAN_AUTH_LINK, process.env.FAKE_ACP_LINK + "\n");
+      if (mode !== "hang-auth") send({ jsonrpc: "2.0", id: request.id, result: {} }); break;
     case "session/new":
       if (process.env.FAKE_ACP_COMMANDS_OTHER) pushCommands("other-session", [{ name: "other", description: "" }]);
       for (let i = 1; i < Number(process.env.FAKE_ACP_COMMANDS_EARLY ?? 1); i++) pushCommands(sessionId, [{ name: `early-${i}`, description: "" }]);

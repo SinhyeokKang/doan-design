@@ -2,9 +2,37 @@ import { existsSync, readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { removeLegacyAntigravity, acceptsAcpServer, callbackAddress, signInLink } from "./antigravity";
+import { spawnSync } from "node:child_process";
+import { removeLegacyAntigravity, acceptsAcpServer, callbackAddress, signInLink, AGY_OPEN, AUTH_LINK_FILE } from "./antigravity";
 
 const LINK = "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=c&redirect_uri=http%3A%2F%2Flocalhost%3A64065%2Fauth%2Fcallback&scope=email&state=yhREG&code_challenge=x";
+// agy opens its sign-in through `open` on PATH, in a sign-in and in a conversation alike; every other URL is the agent's.
+describe("agy's open shim", () => {
+  function shim() {
+    const dir = mkdtempSync(join(tmpdir(), "doan-agy-open-")), path = join(dir, "open"), links = join(dir, "links");
+    writeFileSync(path, AGY_OPEN.script, { mode: 0o700 });
+    return { links, run: (...args: string[]) => spawnSync(path, args, { env: { PATH: "/usr/bin:/bin", [AUTH_LINK_FILE]: links }, encoding: "utf8" }), done: () => rmSync(dir, { recursive: true, force: true }) };
+  }
+  it("records a Google OAuth request instead of opening it", () => {
+    const s = shim();
+    try {
+      expect(s.run(LINK).status).toBe(0);
+      expect(readFileSync(s.links, "utf8")).toBe(`${LINK}\n`);
+    } finally { s.done(); }
+  });
+  // A missing file makes /usr/bin/open fail without opening anything: the call went through unchanged.
+  it("hands every other argument to the system open unchanged", () => {
+    const s = shim();
+    try {
+      for (const args of [["/nonexistent/doan-agy-open-check"], ["-R", "/nonexistent/doan-agy-open-check"]]) {
+        const run = s.run(...args);
+        expect(run.status).not.toBe(0);
+        expect(run.stderr).toContain("does not exist");
+      }
+      expect(existsSync(s.links)).toBe(false);
+    } finally { s.done(); }
+  });
+});
 describe("Antigravity sign-in link", () => {
   it("accepts only a Google code request returning to a loopback port, from the open shim", () => {
     expect(signInLink(LINK)).toMatchObject({ url: LINK, state: "yhREG" });

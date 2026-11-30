@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { AGY_OPEN, AUTH_LINK_FILE } from "./antigravity";
 import { MAX_SLUG } from "../mcpConnectors/names";
 import { fenceArgs, resolveFencePaths, SANDBOX_EXEC } from "./fence";
@@ -131,12 +131,18 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     const { userData, profile } = world("antigravity");
     const shim = join(userData, "agent-auth", AGY_OPEN.name), bin = join(userData, "agent-auth/agy-bin");
     mkdirSync(bin); writeFileSync(shim, AGY_OPEN.script, { mode: 0o700 });
-    const links = join(profile, "links");
-    const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("antigravity", { userData, profile, attachments: [] }), "/bin/sh", "-c", 'open "$1"', "sh", "sample"], {
-      env: { PATH: bin, [AUTH_LINK_FILE]: links }, encoding: "utf8",
+    // The record goes where hookLinks puts it, a temporary folder outside userData, as a conversation's does.
+    const links = join(mkdtempSync(join(tmpdir(), "doan-seatbelt-links-")), "links"); roots.push(dirname(links));
+    const link = "https://accounts.google.com/o/oauth2/auth?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A4321%2Fauth%2Fcallback&state=s";
+    const run = (arg: string) => spawnSync(SANDBOX_EXEC, [...fenceArgs("antigravity", { userData, profile, attachments: [] }), "/bin/sh", "-c", 'open "$1"', "sh", arg], {
+      env: { PATH: `${bin}:/usr/bin:/bin`, [AUTH_LINK_FILE]: links }, encoding: "utf8",
     });
-    expect(run.status, run.stderr).toBe(0);
-    expect(readFileSync(links, "utf8")).toBe("sample\n");
+    const recorded = run(link);
+    expect(recorded.status, recorded.stderr).toBe(0);
+    expect(readFileSync(links, "utf8")).toBe(`${link}\n`);
+    // Another argument reaches the system open inside the fence; a missing file opens nothing.
+    const passed = run("/nonexistent/doan-agy-open-check");
+    expect(passed.stderr).toContain("does not exist");
   });
   it("denies removing or replacing the agy state directory itself", () => {
     const { userData, profile } = world("antigravity");

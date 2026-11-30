@@ -558,6 +558,23 @@ it("reads an agy authenticate that never answers as a process exit, not a sign-i
   } finally { vi.useRealTimers(); }
 });
 
+// With no usable sign-in agy hands a Google sign-in to `open`; the shim records it, and the run ends at once as a sign-in
+// to renew, asking the connection to be checked again so the row asks for a sign-in.
+const GOOGLE = "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=c&redirect_uri=http%3A%2F%2Flocalhost%3A4321%2Fauth%2Fcallback&state=s1";
+it("ends an agy run as not_logged_in as soon as agy hands its sign-in to open, and asks for a check", async () => {
+  const signInLost = vi.fn(), started = Date.now();
+  await expect(openAcp(agy({ signInLost }, { FAKE_ACP: "hang-auth", FAKE_ACP_LINK: GOOGLE }), () => {}, () => {}, () => {})).rejects.toThrow(/^not_logged_in$/);
+  expect(Date.now() - started).toBeLessThan(10_000);
+  expect(signInLost).toHaveBeenCalledOnce();
+});
+it("ignores any other URL agy opens", async () => {
+  const signInLost = vi.fn(), events: EventPayload[] = [];
+  const runner = await openAcp(agy({ signInLost }, { FAKE_ACP: "stop:end_turn", FAKE_ACP_LINK: "https://example.com/docs" }), e => events.push(e), () => {}, () => {});
+  await runner.send("hi", "turn-1");
+  expect(events.at(-1)).toEqual({ type: "turn.done" });
+  expect(signInLost).not.toHaveBeenCalled();
+});
+
 it("keeps an authenticate timeout of another ACP provider a process exit", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   try {
