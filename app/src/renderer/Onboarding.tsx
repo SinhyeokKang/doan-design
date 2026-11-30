@@ -17,6 +17,7 @@ import { withChips } from "./codeChips";
 import { StorageCard } from "./StorageChoice";
 import { OPERATION_MESSAGES } from "../main/onboarding/operations";
 import { keptLocal } from "./storageRules";
+import { needsRepositoryChoice } from "../main/onboarding/repository";
 import { separateOutcomes } from "../main/onboarding/separatePlan";
 import { SourceRepositoryMenu } from "./SourceRepositoryMenu";
 import type { BuddyId } from "./buddies";
@@ -573,9 +574,9 @@ function SeparateFolderCard({ preview, home, busy, fromUrl, chooseFolder, choose
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
     </div>
-    {!fromUrl && repositories.length > 1 && <div className="source-folder-row source-repo-row">
+    {!fromUrl && needsRepositoryChoice(preview) && <div className="source-folder-row source-repo-row">
       <span className="source-repo-mark"><GitBranch aria-hidden="true" /></span>
-      <div className="ob-destination-name"><strong>{remote ?? "Choose the source repository"}</strong><p className="ob-path" id={SOURCE_REPOSITORY_CAPTION_ID}>{remote ? "Source repository" : `This folder has ${repositories.length} GitHub remotes.`}</p></div>
+      <div className="ob-destination-name"><strong>{remote ?? "Choose the source repository"}</strong><p className="ob-path" id={SOURCE_REPOSITORY_CAPTION_ID}>{remote ? "Source repository" : preview.uncertain ? "Choose a confirmed GitHub remote." : `This folder has ${repositories.length} GitHub remotes.`}</p></div>
       <SourceRepositoryMenu repositories={repositories} selected={remote} choose={chooseRepository} container={container}
         trigger={<button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} aria-label={remote ? "Change source repository" : "Choose source repository"} aria-describedby={remote ? undefined : SOURCE_REPOSITORY_CAPTION_ID}>{remote ? "Change" : "Choose"}</button>} />
     </div>}
@@ -629,7 +630,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   const separate = state.separate;
   const separateChosen = state.storage === "separate";
   const separateDescription = !separateChosen ? undefined : separate?.plan?.remote ? SOURCE_OUTCOMES_ID
-    : separate?.plan && !fromUrl && separate.repositories.length > 1 ? SOURCE_REPOSITORY_CAPTION_ID : undefined;
+    : separate?.plan && !fromUrl && needsRepositoryChoice(separate) ? SOURCE_REPOSITORY_CAPTION_ID : undefined;
   const storageCard = (id: string, kept: boolean, spaced = false) => <StorageCard id={id} value={state.storage ?? "repo"} kept={kept} disabled={busy} change={on.setStorage} spaced={spaced}
     separateAvailable={!!separate?.repositories.length} separate={separate && <SeparateFolderCard preview={separate} busy={busy} home={home} fromUrl={fromUrl}
       chooseFolder={on.chooseSeparateFolder} chooseRepository={on.chooseSourceRepository}

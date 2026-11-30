@@ -17,6 +17,7 @@ import {
   type PageAction, type ProjectSettingsView, type ReadState,
 } from "./projectSettingsRules";
 import { SettingsDialog } from "./SettingsDialog";
+import { needsRepositoryChoice } from "../main/onboarding/repository";
 import { SourceRepositoryMenu } from "./SourceRepositoryMenu";
 import { sourceStatusText, sourceWriteError } from "./sourcePresentation";
 import { projectHue, projectInitial } from "./shellNavigation";
@@ -255,7 +256,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
       if (!live.current || stale !== generation.current) return;
       if (selected.kind === "selected") {
         if (kind === "source") {
-          if (!source && selected.repositories && selected.repositories.length > 1) setSourcePick(selected);
+          if (!source && needsRepositoryChoice(selected)) setSourcePick(selected);
           else await linkSource(selected);
         } else if (kind === "serve") setChoice(selected);
         else await write({ root, op: "setTokenCss", choiceId: selected.choiceId }, kind);

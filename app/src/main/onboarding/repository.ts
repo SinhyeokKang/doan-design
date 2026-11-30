@@ -87,6 +87,12 @@ export function findCandidates(repo: GitHubRepository, projects: readonly Projec
 
 export interface SourceRepository { remote: string; names: string[] }
 
+export interface SourceCandidates { repositories: SourceRepository[]; uncertain?: boolean }
+
+export function needsRepositoryChoice({ repositories, uncertain }: Partial<SourceCandidates>): boolean {
+  return !!repositories?.length && (repositories.length > 1 || uncertain === true);
+}
+
 export function sourceRepositories(remotes: readonly { name: string; url: string }[]): SourceRepository[] {
   const groups = new Map<string, SourceRepository>();
   for (const { name, url } of remotes) {

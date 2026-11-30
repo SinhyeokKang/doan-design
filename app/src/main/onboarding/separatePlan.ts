@@ -1,5 +1,5 @@
 import type { OnboardingChange } from "../../formats/types";
-import type { SourceRepository } from "./repository";
+import type { SourceCandidates } from "./repository";
 
 export interface SeparatePlan {
   path: string;
@@ -10,7 +10,7 @@ export interface SeparatePlan {
   existingProject: boolean;
   changes: OnboardingChange[];
 }
-export type SeparatePreview = { repositories: SourceRepository[]; plan?: SeparatePlan; error?: string };
+export type SeparatePreview = SourceCandidates & { plan?: SeparatePlan; error?: string };
 
 export function separateOutcomes(plan: SeparatePlan): string[] {
   return [

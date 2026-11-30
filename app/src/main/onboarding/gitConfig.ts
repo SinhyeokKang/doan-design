@@ -166,5 +166,5 @@ export function readGitRemotes(root: string, home: string = homedir(), named?: {
 export function readSourceRepositories(root: string, home = homedir()) {
   const named: { name: string; url: string }[] = [];
   const read = readGitRemotes(root, home, named);
-  return read.ok && !read.uncertain ? sourceRepositories(named) : [];
+  return { repositories: sourceRepositories(named), uncertain: !read.ok || read.uncertain };
 }

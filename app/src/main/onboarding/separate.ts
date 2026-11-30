@@ -4,6 +4,7 @@ import type { SeparatePlan, SeparatePreview } from "./separatePlan";
 import { homeOrAbove } from "../storage";
 import { relInside } from "../serve/path";
 import { canonicalFolder, confirmProject, plannedChanges, type ProjectDeps, type ProjectOutcome } from "./projects";
+import { needsRepositoryChoice } from "./repository";
 import { readSourceRepositories } from "./gitConfig";
 
 async function present(path: string): Promise<boolean> {
@@ -26,27 +27,28 @@ export async function defaultDoanFolder(path: string, remote: string, deps: Pick
 
 export async function previewSeparate(path: string, folder: string | undefined, selected: string | undefined, deps: Pick<ProjectDeps, "ls" | "home" | "userData">, cloneRemote?: string): Promise<SeparatePreview> {
   if (deps.userData && relInside(deps.userData, path) !== null) return { repositories: [], error: "The source folder cannot be inside Doan’s app data." };
-  const repositories = cloneRemote ? [{ remote: cloneRemote, names: [] }] : readSourceRepositories(path, deps.home());
+  const candidates = cloneRemote ? { repositories: [{ remote: cloneRemote, names: [] }] } : readSourceRepositories(path, deps.home());
+  const { repositories } = candidates;
   const first = repositories[0];
-  if (!first) return { repositories, error: "This folder needs a GitHub repository to use a separate Doan folder." };
-  const remote = selected?.toLowerCase() ?? (repositories.length === 1 ? first.remote : null);
-  if (remote && !repositories.some(r => r.remote === remote)) return { repositories, error: "The selected repository is no longer in this folder." };
+  if (!first) return { ...candidates, error: "This folder needs a GitHub repository to use a separate Doan folder." };
+  const remote = selected?.toLowerCase() ?? (needsRepositoryChoice(candidates) ? null : first.remote);
+  if (remote && !repositories.some(r => r.remote === remote)) return { ...candidates, error: "The selected repository is no longer in this folder." };
   const target = folder ?? await defaultDoanFolder(path, remote ?? first.remote, deps);
   const newFolder = !await present(target);
   const parent = await canonicalFolder(dirname(target));
-  if (!parent) return { repositories, error: "This folder’s parent is unavailable." };
+  if (!parent) return { ...candidates, error: "This folder’s parent is unavailable." };
   const doanFolder = newFolder ? join(parent, basename(target)) : await canonicalFolder(target);
   if (!doanFolder || (deps.userData && relInside(deps.userData, doanFolder) !== null) || relInside(doanFolder, path) !== null || relInside(path, doanFolder) !== null || homeOrAbove(doanFolder, deps.home()))
-    return { repositories, error: "Choose a Doan folder separate from the app folder." };
+    return { ...candidates, error: "Choose a Doan folder separate from the app folder." };
   const state = await deps.ls({ cwd: newFolder ? parent : doanFolder });
-  if (state.kind === "list" && (newFolder || state.root !== doanFolder)) return { repositories, error: "This folder is inside a Doan project." };
+  if (state.kind === "list" && (newFolder || state.root !== doanFolder)) return { ...candidates, error: "This folder is inside a Doan project." };
   if (state.kind === "list" && (!state.source || !repositories.some(r => state.source?.remote === "github.com/" + r.remote) || (remote && state.source.remote !== "github.com/" + remote)))
-    return { repositories, error: `${doanFolder} already has Doan files${state.source ? ", linked to " + state.source.remote.replace(/^github\.com\//, "") : " with no source repository"}. Choose a folder without Doan files.` };
-  if (state.kind !== "list" && state.kind !== "uninitialized") return { repositories, error: "Doan couldn’t read this project." };
+    return { ...candidates, error: `${doanFolder} already has Doan files${state.source ? ", linked to " + state.source.remote.replace(/^github\.com\//, "") : " with no source repository"}. Choose a folder without Doan files.` };
+  if (state.kind !== "list" && state.kind !== "uninitialized") return { ...candidates, error: "Doan couldn’t read this project." };
   const changes = await plannedChanges(doanFolder, state);
   if ((state.kind === "uninitialized" && state.notGit) || (state.kind === "list" && state.storageReason === "not_git")) changes.push(".git/");
   changes.push(".git/info/doan-source");
-  return { repositories, plan: { path, doanFolder, remote, ...(!selected && !cloneRemote && remote ? { requiresSingleRemote: true as const } : {}), newFolder, existingProject: state.kind === "list", changes } };
+  return { ...candidates, plan: { path, doanFolder, remote, ...(!selected && !cloneRemote && remote ? { requiresSingleRemote: true as const } : {}), newFolder, existingProject: state.kind === "list", changes } };
 }
 
 export async function selectSeparate(expected: SeparatePlan, deps: ProjectDeps, initialize: (plan: SeparatePlan, remote: string) => Promise<ProjectOutcome>, requiredRemote?: string): Promise<ProjectOutcome> {

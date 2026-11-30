@@ -1318,3 +1318,15 @@ test("in the home folder, Keep out of Git stays closed with its own reason", asy
   expect(text()).not.toContain("Choosing Keep out of Git creates one here.");
   expect(all(byClass("storage-reason")[0]!.props.children as ReactNode).some(element => element.type === AlertIcon)).toBe(true);
 });
+
+test("incomplete discovery offers a single confirmed remote for explicit selection", async () => {
+  const repositories = [{ remote: "acme/storefront", names: ["origin"] }];
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "source1", path: "/source", repositories, uncertain: true });
+  await open();
+  click("Choose folder");
+  await flush();
+  render();
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  const menu = all(tree).find(element => element.props.open && element.props.repositories);
+  expect(menu?.props.repositories).toEqual(repositories);
+});

@@ -69,3 +69,13 @@ test.each(["me/store", "another/repo"])("implicit identity rechecks a new remote
   expect(initialize).toHaveBeenCalledTimes(second === "me/store" ? 1 : 0);
   expect(existsSync(plan!.doanFolder)).toBe(false);
 });
+
+test.each([1, 2])("incomplete discovery keeps %i known candidates and requires a choice", async count => {
+  const names = ["store", "design"].slice(0, count);
+  const remotes = names.map(name => `[remote "${name}"]\nurl=https://github.com/team/${name}\n`).join("");
+  writeFileSync(join(source, ".git/config"), remotes + '[includeIf "onbranch:main"]\npath=extra');
+  const preview = await previewSeparate(source, undefined, undefined, deps);
+  expect(preview.repositories.map(r => r.remote)).toEqual(names.map(name => "team/" + name));
+  expect(preview.plan?.remote).toBeNull();
+  expect((await previewSeparate(source, undefined, "team/store", deps)).plan?.remote).toBe("team/store");
+});

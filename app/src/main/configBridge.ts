@@ -1,6 +1,6 @@
 import { relInside } from "./serve/path";
 import { readSourceRepositories } from "./onboarding/gitConfig";
-import type { SourceRepository } from "./onboarding/repository";
+import type { SourceCandidates } from "./onboarding/repository";
 import { randomUUID } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { validateEnvelope } from "../formats/validate";
@@ -17,7 +17,7 @@ export type ConfigReply =
   | ({ kind: "config"; root: string; tokenCss: string | null; serve: string[]; changed: boolean; repositoryCreated?: true } & StorageFacts)
   | { kind: "error"; message: string }
   | { kind: "unavailable" };
-export type ConfigChoice = { kind: "selected"; choiceId: string; path: string; repositories?: SourceRepository[] } | { kind: "cancelled" } | { kind: "unavailable" };
+export type ConfigChoice = ({ kind: "selected"; choiceId: string; path: string } & Partial<SourceCandidates>) | { kind: "cancelled" } | { kind: "unavailable" };
 
 export interface ConfigBridgeDeps {
   // `doan config --json --repo <root> ...args`; env only for a run that may create the repository (`--git-init`).
@@ -152,7 +152,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
       if (path === null) return { kind: "cancelled" };
       const choiceId = randomUUID();
       choices.set(choiceId, { root: target, kind, path, epoch });
-      return { kind: "selected", choiceId, path, ...(kind === "source" ? { repositories: readSourceRepositories(path) } : {}) };
+      return { kind: "selected", choiceId, path, ...(kind === "source" ? readSourceRepositories(path) : {}) };
     },
 
     write(value: unknown): Promise<ConfigReply> {

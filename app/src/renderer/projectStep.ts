@@ -275,7 +275,7 @@ export class ProjectStepSession {
       if (!picked || !this.current(at)) return;
       this.set({ error: null });
       if (picked.kind === "exists") {
-        this.set({ separate: { repositories: preview.repositories, folder: picked.path, collision: { path: picked.path, directory: picked.directory } } });
+        this.set({ separate: { repositories: preview.repositories, ...(preview.uncertain && { uncertain: true }), folder: picked.path, collision: { path: picked.path, directory: picked.directory } } });
         return;
       }
       this.separateFolder = { path: picked.path, newFolder: picked.kind === "new" };
