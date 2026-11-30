@@ -46,6 +46,8 @@ body{padding:var(--space-8);width:1760px;background:var(--surface-inset)}
 .menu-anchor{position:relative;display:inline-flex}
 .menu-anchor>.doan-menu{position:absolute;top:calc(100% + var(--space-1));right:0;z-index:2}
 :is(.storage-list,.source-folder):has(.menu-anchor){overflow:visible}
+.menu-open-group{overflow:visible}
+.stage:has(.menu-open-group) .settings-page{padding-bottom:calc(var(--space-16) + var(--space-8))}
 /* Board only: the copy table. */
 .copy-card{padding:var(--space-6);border-radius:var(--radius-container);background:var(--surface-panel);box-shadow:var(--shadow-panel)}
 .copy-table{border-collapse:collapse;width:100%}
@@ -393,6 +395,22 @@ body{padding:var(--space-8);width:1760px;background:var(--surface-inset)}
 </section></div>
 </div></div>
 <p class="note">Design ‘상태’: “No source repository.” + Choose folder, as Token CSS’s empty row. Choosing a folder writes the folder’s GitHub remote to config and links the folder on this Mac (<code>doan config --source-folder</code>).</p>
+</div><div class="tile">
+<h3>Folder with several GitHub repositories · menu open</h3>
+<div class="stage settings-panel"><div class="settings-page">
+<header class="settings-header"><div class="settings-header-copy">
+<h1 class="settings-title project-settings-title" tabindex="-1"><span class="shell-thumbnail project-settings-thumbnail hue-emerald" aria-hidden="true">M</span>moodboard<span class="doan-chip shell-branch" data-ui-variant="translucent"><svg aria-hidden="true"><use href="#i-branch"/></svg><span>main</span></span></h1>
+<p class="settings-lead">~/Documents/moodboard · Stored in <code>.doan/config.json</code> in this worktree. Commit it so your team gets these settings.</p>
+</div><div class="settings-header-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Show in Finder</button></div></header>
+<div class="settings-sections"><section data-doan-id="sr-10-section">
+<div class="settings-section-header"><div><h2 class="settings-section-title">Source repository</h2><p class="settings-section-description">Each Mac links its own copy of this repository.</p></div></div>
+<div class="doan-settings-group menu-open-group" data-layout="rows"><div class="project-settings-token" data-doan-id="sr-10-row">
+<span class="project-settings-empty project-settings-grow">No source repository.</span>
+<span class="menu-anchor"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-haspopup="menu" aria-expanded="true" data-state="open" data-doan-id="sr-10-choose">Choose folder</button><div class="doan-floating doan-menu" role="menu" aria-label="Source repository" data-doan-id="sr-10-remote-menu"><div class="doan-menu-item unset-item remote-item" role="menuitemradio" aria-checked="false" data-state="unchecked" data-doan-id="sr-10-remote-origin"><svg aria-hidden="true"><use href="#i-branch"/></svg><span class="unset-copy"><span class="model-name">mira/storefront</span><span class="sub">origin</span></span><span class="check-slot"></span></div><div class="doan-menu-item unset-item remote-item" role="menuitemradio" aria-checked="false" data-state="unchecked" data-doan-id="sr-10-remote-upstream"><svg aria-hidden="true"><use href="#i-branch"/></svg><span class="unset-copy"><span class="model-name">acme/storefront</span><span class="sub">upstream</span></span><span class="check-slot"></span></div></div></span>
+</div></div>
+</section></div>
+</div></div>
+<p class="note">Design D14. When the folder chosen in the sheet has GitHub remotes for two or more different repositories, the sheet closes and Choose folder opens the same menu as frame 04 (<code>mr-2-remote-menu</code>: rows, order, captions, empty check slots, end-aligned 4px under the button, pressed fill on the open button). The row keeps “No source repository.” while the menu is open. Choosing a row links that repository and the folder, then the row shows Saving and Saved as for a single-repository folder. Escape or a click outside closes the menu, links nothing and returns focus to Choose folder. Locate folder and Change folder never open this menu; they follow the remote in config.</p>
 </div><div class="tile">
 <h3><code>mapped</code> · repository and folder + Change folder · Remove</h3>
 <div class="stage settings-panel"><div class="settings-page">
