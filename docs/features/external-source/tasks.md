@@ -1,31 +1,34 @@
 # 외부 소스 저장소 연결 — tasks
 
-결정은 design.md '결정'(D1–D5)을 따른다.
+결정은 design.md '결정'(D1–D6)과 '진행자 판단'을 따른다.
 
 ## PoC
 
-- [ ] P1. provider별 추가 디렉터리(design 'PoC 의존'). `.scratch/external-source/`에 provider와 권한 모드마다 소스 폴더 읽기·편집 결과를 적는다. 실제 sign-in은 AGENTS.md 'Real agent sign-ins'대로 임시 복사본으로 한다. 검증: 기록 파일에 5개 provider × 4개 모드의 결과가 있다. 받지 못하는 provider가 있으면 사람에게 알리고 design을 고친다.
+- [ ] P1. provider별 추가 디렉터리(design 'PoC 의존'). 실제 sign-in은 AGENTS.md 'Real agent sign-ins'대로 임시 복사본으로 한다. `.scratch/external-source/p1.md`에 provider × 모드 표(읽기 ok / 쓰기 ok / 막힘 / N/A)와 하네스 자동 로드 여부를 적는다. 검증: 표의 모든 칸이 채워져 있고, 막힌 provider가 있으면 사람에게 알리고 design을 고쳤다.
   - **커밋 경계**: `docs(feature): external-source PoC results`
 
 ## 구현
 
-1. [ ] 형식: `schema/config.v1.schema.json`에 `sources`(최대 1개), 새 `schema/doan-source.v1.schema.json`과 fixture(정상, remote 불일치, 깨진 파일, 상대 경로). `v` 결정을 따른다. 검증: `go test ./...`와 `npm --prefix app test`가 fixture를 읽고 green.
-   - **커밋 경계**
-2. [ ] 순수 함수 테스트(red): `normalizeRemote`, `sourceState`, `resolveCodePath`, `scopeEntries`, `parseSourceMapping`, `sourceNoticeState`, `agentDirectories`. 검증: 새 테스트가 red.
-3. [ ] 순수 함수 구현. 검증: `go test ./...`, `npm --prefix app test` green.
-   - **커밋 경계**
-4. [ ] CLI: 연결 파일 읽기·쓰기, `doan config --source-folder`·`--clear-source`, `ls`의 `source`와 루트별 `scope`, `check`의 소스 루트 해석과 `source_not_mapped`, `export`의 소스 scope. 검증: `go test ./...`, `go vet ./...` green, 임시 저장소 두 개로 `go run ./cli/cmd/doan ls --json --repo <tmp>`가 `source.state`를 `not_mapped` → `mapped` → `missing`으로 보고한다.
-   - **커밋 경계**
-5. [ ] app main: 서버의 두 번째 루트와 folder key, 소스 clone 경로(`runClone` 재사용), 대화의 추가 디렉터리(P1 결과대로), 소스 상태 감시. 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` green.
-   - **커밋 경계**
-5b. [ ] onboarding: app-socket `storage: "separate"`와 Doan 폴더 위치, `doan init`의 소스 연결 인자, `projectAdder` 계획과 변경 목록. 검증: `go test ./...`, `npm --prefix app test` green, 임시 HOME에서 `doan onboarding project inspect --storage separate …`가 계획에 Doan 폴더 생성·소스 연결을 보인다.
-   - **커밋 경계**
-6. [ ] UI 초안: `/design-draft`로 첫 실행·Add Projects의 'Doan files' 세 radio와 Doan 폴더 위치, Project Settings 'Source repository' 절, 소스 없음 notice를 그린다. 사람이 앱에서 초안을 확인한다. 검증: `doan check`가 초안에 error 없음.
-   - **커밋 경계**
-7. [ ] app renderer: 설정 패널의 세 radio와 Doan 폴더 위치, Project Settings 절, 프로젝트·캔버스 notice, Locate folder…·Clone… 흐름. `/design-sync`로 초안과 맞춘다. 검증: `npm --prefix app test`, typecheck, lint green.
-   - **커밋 경계**
-8. [ ] skill·guide: 소스가 있을 때의 경로 기준과 `source.path` 안내. 검증: `npm --prefix app test`와 `go test ./...` green, `/agent-eval` 한 round에서 소스 연결 저장소의 토큰을 맞게 쓴다.
-   - **커밋 경계**
-9. [ ] `/verify` 전체 gate와 `/runtime-test`: 소스 없는 기존 프로젝트가 그대로 동작, Separate folder로 새 프로젝트 설정, 소스 연결 뒤 캔버스가 소스 토큰으로 그려짐, 폴더 삭제 시 notice, Clone 성공·취소, 대화 에이전트가 소스 파일을 고침. 검증: `node .agents/skills/verify/scripts/verify.mjs` PASS와 probe 스크린샷.
-10. [ ] 문서 승격과 삭제: PRODUCT(§3 Out of scope 6 예외, §4 루프 5 'Tie to code', §5 item 0 Doan files·Project Settings·item 2 notice), ARCHITECTURE(§1 item 6, §3 serving scope, §7 대화 추가 디렉터리, §11 형식 목록, §12 `config`·`ls`, §13 'Read-only Git metadata'), BACKLOG에 '소스 여러 개'를 올린다. `docs/features/external-source/`를 지운다. 검증: `rg -n 'external-source' docs` 결과가 없다.
-   - **커밋 경계**: 문서마다 `docs(PRODUCT): …`, `docs(ARCHITECTURE): …`, `docs(BACKLOG): …`
+1. [ ] UI 초안: `/design-draft`로 설정 패널의 세 radio와 Doan 폴더 위치, Project Settings 'Source repository'의 다섯 상태, 프로젝트·캔버스 notice, Remove 확인을 그린다. 사람이 앱에서 확인한다. 검증: `doan check`가 초안에 error 없음, 사람이 확인했다.
+   - **커밋 경계**: `docs(canvas): external-source draft`
+2. [ ] 형식: `schema/config.v2.schema.json`과 fixture(정상, `sources` 2개, 잘못된 remote, `.doan/source/` 접두사), `schema/fixtures/git-remote/cases.json`, app-socket v2 `doanFolder`와 `changes` label. `v` 1 config fixture가 그대로 읽히는지 포함. 검증: `go test ./...`, `npm --prefix app test` green.
+   - **커밋 경계**: `feat(schema): config v2 sources and git remote fixtures`
+3. [ ] 순수 함수 테스트(red): design '순수 함수' 전부. 경계 사례: 연결 파일 손상·알 수 없는 `v`·상대 경로, `mismatch`, 소스가 symlink·Doan 폴더와 같음·포함·포함됨·userData 안·git 최상위 아님, remote 여러 개, 접두사 경로의 `..` 탈출. 검증: `go test ./...`, `npm --prefix app test`에서 새 테스트가 red.
+4. [ ] 순수 함수 구현. 검증: `go test ./...`, `npm --prefix app test` green.
+   - **커밋 경계**: `feat: source mapping and virtual source paths`
+5. [ ] CLI: 연결 파일, `doan config --source-folder`·`--clear-source`, `doan init --source-folder`와 `--git-init` 조건, `ls`의 `source`, `check`의 접두사 해석과 `source_not_mapped`, `export`. 검증: `go test ./...`, `go vet ./...` green. 임시 Doan 저장소와 임시 소스 저장소로 `go run ./cli/cmd/doan ls --json --repo <tmp>`가 `not_mapped` → `mapped` → (소스 삭제) `missing` → (remote 변경) `mismatch`를 보고한다. `sources` 없는 저장소의 `ls`·`check` 출력이 변경 전과 같다(골든 비교).
+   - **커밋 경계**: `feat(cli): link a source repository`
+6. [ ] app main: 서버의 접두사 해석, 소스 감시, 대화 추가 디렉터리(P1대로), 경로 라벨, onboarding `doanFolder`. 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` green. 서버 테스트가 소스 루트의 `.git`·`.env`·symlink 탈출을 막는다. `node --test 'app/runtime/*.test.ts'` green.
+   - **커밋 경계**: `feat(app): serve and watch the linked source`
+7. [ ] app renderer: 설정 패널, Project Settings 절, notice, 프로젝트 행 캡션. `/design-sync`로 초안과 맞춘다. 검증: `npm --prefix app test`, typecheck, lint green, `/design-sync` 측정이 `docs/design/`에 기록됨.
+   - **커밋 경계**: `feat(app): source repository settings and notices`
+8. [ ] skill·guide·eval: `doan` 스킬 stub·guide에 D3·D4 규칙, `eval/`에 소스 연결 scenario. 검증: `node eval/run.ts --self-test` PASS, `npm --prefix app run package` 뒤 `/agent-eval` 한 round에서 에이전트가 `../source/…`로 토큰을 링크하고 `doan check`를 통과한다.
+   - **커밋 경계**: `feat(skill): guide for a linked source`
+9. [ ] 전체 gate와 실제 앱: `node .agents/skills/verify/scripts/verify.mjs --eval` PASS. `/runtime-test` probe: 소스 없는 기존 프로젝트 그대로, Separate folder 새 설정(git 저장소 있음·없음, 위치에 이미 `.doan/` 있음), 캔버스가 소스 토큰으로 그려짐, 열린 캔버스에서 소스 폴더 삭제·복원, `mismatch`, Remove 확인, 대화 에이전트가 소스 파일을 고침. 검증: probe 스크린샷과 결과 기록.
+10. [ ] 문서 승격과 삭제:
+    - PRODUCT: §3 In scope 5 'Tie to code', §5 item 0 'Doan files'(세 radio)·Project Settings, item 1 Add Projects, item 2 notice, item 8 `doan init`.
+    - ARCHITECTURE: §1 규약 6·7과 `check` 규칙, §3 serving scope·export, §7 대화 추가 디렉터리, §11 형식 목록, §12 `config`·`init`·`ls`·Storage, §13 'Read-only Git metadata'.
+    - BACKLOG: 소스 여러 개, 기존 프로젝트 이전, GitHub 아닌 소스.
+    - `docs/DIRECTORY.md`(새 schema fixture 폴더), `docs/design/`(task 7 측정), `docs/USABILITY-EVAL.md`(task 8 결과)를 확인한다.
+    - `docs/features/external-source/`를 지운다. 검증: `grep -rn 'external-source' docs` 결과가 없다.
+    - **커밋 경계**: 문서마다 `docs(PRODUCT): …`, `docs(ARCHITECTURE): …`, `docs(BACKLOG): …`

@@ -2,79 +2,92 @@
 
 ## 결정 (사람이 정함)
 
-- **D1. Clone 예외**: config에 적힌 소스 remote를 clone하는 진입점을 PRODUCT §3 Out of scope 6의 예외에 더한다. 사람이 확인한 위치로, 기존 Git 자격 증명만 쓴다.
-- **D2. 기기별 연결 위치**: Doan 저장소의 `<common git dir>/info/doan-source`. Keep out of Git이 `.git/info/exclude`로 기기별 상태를 두는 것과 같은 방식이며, CLI와 앱이 함께 읽는다. Doan 프로젝트가 git 저장소가 아니면 소스를 설정할 수 없다.
-- **D3. 경로 기준**: 소스가 연결되면 `tokenCss`, `serve`, `data-doan-implements`는 모두 소스 루트 기준이다. `.doan/canvases`·`ds`·`assets`는 Doan 루트 기준이다.
-- **D4. 에이전트**: cwd는 Doan 루트 그대로다. 소스 폴더는 provider의 추가 디렉터리로 넘기고, 에이전트는 소스를 읽고 고칠 수 있다(쓰기는 권한 모드를 따른다). 세션 기록의 '같은 프로젝트 루트' 규칙은 바뀌지 않는다.
-- **D5. 개수**: 이번에는 하나. 형식은 여러 개로 늘릴 수 있게 배열로 두고 최대 1개로 제한한다.
-- **D6. 설정 흐름**: 최상위 단위는 여전히 Doan 폴더다(프로젝트 목록·대화·화면 상태가 이 루트를 키로 쓴다). 첫 실행과 Add Projects는 앱(소스) 폴더나 GitHub URL을 먼저 받고, 'Doan files'를 세 radio로 늘린다: Include in Git · Keep out of Git · Separate folder. Separate folder일 때만 Doan 폴더 위치를 묻고, 그곳에 `init`한 뒤 처음 고른 폴더를 소스로 연결한다. git 저장소가 아닌 위치는 기존 `git init` 예외(PRODUCT §3 Out of scope 6)의 동의 흐름을 따른다.
+- **D1. clone 없음**: Doan은 소스를 clone하지 않는다. 연결은 사람이 고른 기존 폴더(Locate folder…)로만 한다. PRODUCT §3 Out of scope 6의 clone 예외는 넓히지 않는다.
+- **D2. 기기별 연결**: `<common git dir>/info/doan-source`에 둔다(Keep out of Git의 `info/exclude`와 같은 방식). 같은 저장소의 worktree가 함께 쓴다. Doan 폴더는 git 저장소여야 한다.
+- **D3. 가상 경로**: 소스 파일은 어디서든 `.doan/source/<p>`로 적는다(캔버스 링크는 캔버스 기준 상대 경로 `../source/<p>`). 서버·`check`·`export`가 연결 파일로 이것을 `<소스 폴더>/<p>`로 푼다. 기존 키(`tokenCss`, `serve`)의 의미는 바뀌지 않는다.
+- **D4. 에이전트**: cwd는 Doan 폴더다. 소스는 추가 디렉터리로 넘기고 에이전트가 읽고 고칠 수 있다. 소스의 하네스는 가이드로 읽게 하고, provider가 추가 디렉터리의 하네스를 자동으로 읽는지는 P1에서 확인한다. 미흡하면 cwd를 소스로 바꾸는 방안을 다시 검토한다.
+- **D5. 개수**: 하나. config는 배열 `sources`(최대 1개).
+- **D6. 설정 흐름**: 최상위 단위는 Doan 폴더다. 앱 폴더 → 'Doan files' 세 radio → Separate folder일 때 Doan 폴더 위치. Separate folder의 `.doan/`은 커밋 대상(Include in Git)이다.
+
+## 진행자 판단 (근거)
+
+- **config `v` 2**: `sources`를 모르는 이전 빌드는 어차피 config를 거부한다(`additionalProperties: false`). `v`를 올리면 `invalid_config` 대신 기존 `unsupported_version` 경로(`cli/internal/repo/config.go:31-35`)로 분명하게 거부된다. `sources`가 없는 config는 계속 `v` 1로 쓴다(ARCHITECTURE §11 규칙에 맞는지 구현 첫 task에서 확인).
+- **연결 파일은 Go만 읽는다**: 앱은 상태를 `ls`에서만 받는다(postmortem 2026-10-22, TS에서 루트 규칙을 다시 만들지 않는다). 그래서 공유 스키마 없이 `info/exclude` 쌍처럼 ARCHITECTURE §12에 규칙만 적는다.
+- **remote 일치**: 폴더의 remote 중 하나라도 config의 remote와 같으면 맞다(origin에 한정하지 않는다).
+- **소스 위치 제한**: git 최상위여야 하고, Doan 폴더와 같거나 서로 포함하면 안 되며, userData 안이면 안 된다. 연결 시점과 읽을 때마다 realpath로 판정한다.
+- **socket**: `storage`는 `repo`|`local` 그대로 두고 선택 필드 `doanFolder`를 더한다. 변경 목록 enum `changes`(`schema/app-socket.v2.schema.json`)에 새 label을 더한다.
+
+## 상태
+
+| `source.state` | 프로젝트 notice | Project Settings 'Source repository' | 캔버스 notice |
+|---|---|---|---|
+| (sources 없음) | 없음 | "No source repository." + Choose folder… | 없음 |
+| `mapped` | 없음 | 폴더 경로 + Change folder… · Remove | 없음 |
+| `not_mapped` | "This project's source, <owner/repo>, isn't linked on this Mac." + Locate folder… | 같은 문구 + Locate folder… · Remove | "Source files can't load until the source is linked." |
+| `missing` | "Source folder not found at <path>." + Locate folder… | 같은 문구 + Locate folder… · Remove | 같은 캔버스 문구 |
+| `mismatch` | "<path> is a different repository than <owner/repo>." + Locate folder… | 같은 문구 + Locate folder… · Remove | 같은 캔버스 문구 |
+
+- Locate folder…와 Choose folder…는 macOS 폴더 sheet다. 고른 폴더가 거부되면(최상위 아님, remote 불일치, Doan 폴더와 겹침) 절 아래 한 줄 오류로 보이고 포커스는 그 줄로 간다.
+- 쓰는 동안 페이지는 잠기고 Saving/Saved 한 줄을 보인다(Doan files 규칙과 같다). 바뀐 뒤 열린 캔버스는 다시 불러온다.
+- Remove는 확인 대화상자: "Remove the source repository? Canvases will no longer load source files. The folder on disk stays." Cancel · Remove.
+- notice는 포커스를 가져가지 않고, 버튼은 같은 무게로 Tab 순서에 있다(PRODUCT §5 notice 규칙).
+- 캔버스가 열린 채 소스 폴더가 사라지면 캔버스는 그대로 열려 있고 캔버스 notice가 뜬다. 폴더가 돌아오면 notice가 사라지고 다시 불러온다.
+- 프로젝트 목록에서 Separate folder 프로젝트 행은 "Source: <path>" 캡션을 단다.
 
 ## 영향받는 구성 요소
 
 - **형식**
-  - `schema/config.v1.schema.json`: 선택 키 `sources`(배열, 최대 1개, 항목 `{remote}`; `remote`는 `github.com/<owner>/<repo>` 정규형). config는 `additionalProperties: false`라 이 키를 모르는 이전 빌드는 `invalid_config`로 거부한다. `v`를 올릴지는 ARCHITECTURE §11 규칙으로 `/feature-review`에서 정한다(현재 안: `v` 1 유지, 선택 키 추가).
-  - 새 공유 형식 `schema/doan-source.v1.schema.json`: `<common git dir>/info/doan-source`의 `{v, remote, path}`(`path`는 절대 경로). TS와 Go가 함께 읽으므로 fixture를 둔다(`schema/fixtures/doan-source/`).
-  - `doan ls` `result`: `source` 객체(`remote`, `path?`, `state`: `mapped` | `not_mapped` | `missing` | `mismatch`). `result.scope`는 루트를 구분해 담는다.
+  - `schema/config.v2.schema.json`: `v` 2, `sources`(배열, 최대 1개, 항목 `{remote}`, `remote`는 `github.com/<owner>/<repo>` 정규형). `tokenCss`·`serve` 경로 규칙에 `.doan/source/` 접두사 허용. fixture는 TS와 Go가 함께 읽는다.
+  - `schema/fixtures/git-remote/cases.json`: `.git/config` remote 읽기(include, 조건부 include, owner/repo 대소문자, linked worktree의 commondir) — TS `gitConfig.ts`와 새 Go 파서가 함께 읽는다.
+  - `ls` `result`: `source` `{remote, path?, state}`. 기존 `result.scope`는 Doan 루트 그대로이고 소스 scope는 `source.scope`로 따로 둔다.
+  - app-socket v2: 선택 필드 `doanFolder`, `changes` 새 label.
 - **CLI (Go)**
-  - `cli/internal/repo/config.go`·`formats`: `sources` 파싱.
-  - `cli/internal/repo/`: 연결 파일 읽기·쓰기(`storage.go`가 `info/exclude`를 다루는 방식 재사용), 소스 폴더의 remote 확인(`git_parse.go`의 `.git` 읽기 재사용, git 명령 없음).
-  - `scope.go`·`resolve.go`: 소스 루트를 두 번째 기준으로 받는다. `tokenCss`·`serve`는 소스 루트 안(`Inside`)이어야 하고, `.git`·`.env` 보류 규칙은 소스에도 적용한다.
-  - `check`: `data-doan-implements`와 토큰 해석을 소스 루트로 옮긴다. 연결이 없으면 새 경고 `source_not_mapped`를 내고 소스 기반 검사(토큰, implements, 소스 CSS)를 건너뛴다.
-  - `export`: 같은 scope로 소스 파일을 담는다. 소스가 연결되지 않았으면 거부한다.
-  - `doan config --source-folder <path>` / `--clear-source`: 폴더의 remote를 읽어 config `sources`와 연결 파일을 쓴다. config에 이미 같은 remote가 있으면 연결 파일만 쓴다. remote가 다르면 거부한다.
+  - `cli/internal/repo/config.go`·`formats`: v2와 `sources`.
+  - 새 remote 파서(TS `app/src/main/onboarding/gitConfig.ts`·`repository.ts`의 Go 대응).
+  - 연결 파일 읽기·쓰기(`storage.go`의 `info/exclude` 처리 방식 재사용).
+  - `scope.go`·`resolve.go`: `.doan/source/` 접두사를 소스 루트로 푸는 경로. 소스 루트에도 realpath 포함 검사와 `.git`·`.env` 보류(`Withheld`)를 적용한다.
+  - `check`: 접두사 경로 해석, 연결이 없으면 경고 `source_not_mapped`를 내고 소스 경로 검사만 건너뛴다. finding의 `path`는 `.doan/source/…`로 적는다.
+  - `export`: 도달한 파일이 소스에 있고 연결이 없을 때만 거부한다. 담는 위치는 `.doan/source/…`다.
+  - `doan config --source-folder <path>` / `--clear-source`, `doan init --source-folder`. §12의 "`--git-init`은 `--storage local`과만" 규칙을 Separate folder 설정에 맞게 넓힌다.
 - **app (main)**
-  - `serve/server.ts`: 폴더 항목마다 두 번째 실제 루트와 folder key를 둔다. URL은 어느 루트인지 담는다. realpath·`relInside`·보류 규칙은 루트마다 적용한다.
-  - `onboarding/clone.ts`의 `runClone`을 재사용하는 소스 clone 경로(프로젝트 선택·`.doan` 설정 단계 없음).
-  - `conversation/prepare.ts`·`runners.ts`·`acpRunner.ts`: 연결된 소스를 추가 디렉터리로 넘긴다(Claude `--add-dir`, Codex writable root·추가 디렉터리, ACP는 PoC로 확인).
-  - 소스 상태 감시: 연결 파일과 소스 폴더가 사라지거나 바뀌면 `ls`를 다시 읽는다.
-- **onboarding (app main·CLI·app-socket v2)**: `projectAdder.ts`의 inspect·select·clone 계획에 `storage: "separate"`와 Doan 폴더 위치를 더한다. 계획의 변경 목록(`plannedChanges`)에 "Doan 폴더 생성·`init`·소스 연결"을 보인다. `doan onboarding project inspect|select|clone`과 `schema/app-socket.v2.schema.json`의 `storage`에 값이 늘어나므로 socket 형식 변경이다(`v` 판단은 ARCHITECTURE §11). `doan init`에 소스 연결 인자(예: `--source-folder`)를 더해 Doan 폴더 쪽에서 한 번에 설정한다.
-- **app (renderer)**
-  - 첫 실행·Add Projects 설정 패널(`projectStep.ts` 등): 'Doan files' 세 번째 radio와 Doan 폴더 위치 선택.
-  - Project Settings: 'Source repository' 절(설정 안 됨 / 연결됨 + 폴더 경로 / 연결 안 됨). Choose folder…, Clone…, Remove.
-  - 프로젝트 notice: 소스가 연결되지 않았거나 사라졌을 때 Locate folder…와 Clone…. 캔버스 notice는 소스 파일을 읽지 못한다는 상태를 보인다.
-- **skills**: `doan` 스킬 stub·guide에 "소스가 있으면 코드 경로는 `doan ls`의 `source.path` 기준"을 적는다. guide·CLI 출력이 바뀌므로 `/agent-eval` 대상이다.
+  - `serve/server.ts`: `.doan/source/` 요청을 `ls`가 준 소스 경로로 풀고, 루트별로 realpath·`relInside`·보류를 적용한다.
+  - `watch.ts`: 소스 scope 항목의 `servedRev` 감시(소스 루트 기준). 연결 파일은 감시하지 않고, 앱의 `doan config` 뒤와 창 포커스 때 `ls`를 다시 읽는다.
+  - `conversation/prepare.ts`·`runners.ts`·`acpRunner.ts`·`permissionMode.ts`: 추가 디렉터리(Claude SDK `additionalDirectories`, Codex writable root는 `workspaceWrite`일 때만, ACP는 P1대로). 대화 화면의 경로 라벨은 소스 파일을 `source/<p>`로 보인다.
+  - `onboarding/projectAdder.ts`: `doanFolder` 계획과 변경 목록.
+- **app (renderer)**: 설정 패널의 세 번째 radio와 Doan 폴더 위치, Project Settings 'Source repository', 프로젝트·캔버스 notice, 프로젝트 행 캡션.
+- **skill·guide·eval**: `doan` 스킬 stub·guide에 D3·D4 규칙. `eval/`에 소스 연결 저장소 scenario. `/agent-eval` 대상이다.
 
-## 순수 함수로 분리할 것 (`/tdd` 대상)
+## 순수 함수 (`/tdd` 대상)
 
-- `normalizeRemote(url) → remote | null`: GitHub https·ssh URL을 `github.com/<owner>/<repo>`로(TS `parseGitHubUrl`, Go 대응).
-- `sourceState(config, mapping, folderFacts) → mapped | not_mapped | missing | mismatch`.
-- `resolveCodePath(doanRoot, sourceRoot|null, kind, path)`: D3 규칙(코드 경로는 소스, `.doan/*`는 Doan 루트).
-- `scopeEntries(config, sourceRoot)`: 루트별 scope 계산.
-- 연결 파일 파싱·직렬화(`parseSourceMapping`).
-- `sourceNoticeState(lsResult)`: 프로젝트·캔버스 notice 선택.
-- 에이전트 실행 인자에 추가 디렉터리 넣기(`agentDirectories(provider, sourcePath)`).
-
-## 형식 변경
-
-- config: 선택 키 `sources` 추가(`v`는 위 결정 대기).
-- 새 공유 형식 `doan-source.v1` 스키마와 fixture.
-- `ls` 결과의 `source`와 루트별 `scope`. app-socket 메시지는 바뀌지 않는다(PoC에서 달라지면 고친다).
+- Go: `parseRemotes(gitConfig)`·`normalizeRemote`, `sourceState(config, mapping, folderFacts)`, `resolveSourcePath(doanRoot, sourceRoot, p)`(접두사 판정과 포함 검사), `sourceScope(config, sourceRoot)`, `parseSourceMapping`/`formatSourceMapping`, `sourceFolderRefusal(doanRoot, folder, facts)`.
+- TS: `sourceNoticeState(lsResult)`, `agentDirectories(provider, mode, sourcePath)`, `sourceLabel(path, sourcePath)`.
 
 ## 규약 영향
 
-- ARCHITECTURE §1 'Conventions' item 6(`data-doan-implements`)의 기준 루트가 소스가 있을 때 바뀐다.
+- ARCHITECTURE §1 규약 6·7: 소스 파일은 `.doan/source/` 접두사로 적는다.
 - `doan check` 새 코드 `source_not_mapped`(경고).
 
 ## 결정 영향
 
-- **serving scope와 sandbox iframe (ARCHITECTURE §3)**: scope 루트가 둘이 된다. 루트마다 realpath 포함 검사와 `.git`·`.env` 보류를 그대로 적용해, 서버가 연결된 소스 폴더 밖의 파일을 내보내지 않게 유지한다. 연결 경로는 사람이 고른 폴더뿐이고, clone으로 들어온 config는 remote만 적으므로 config가 임의 폴더를 열 수 없다.
-- **Git 작업 (PRODUCT §3 Out of scope 6)**: D1로 clone 진입점 하나를 더한다. 그 밖에 git 명령은 실행하지 않는다. remote는 기존처럼 `.git/config`를 직접 읽는다(ARCHITECTURE §13 'Read-only Git metadata').
-- **세션 기록 (PRODUCT 'Session identity and paths')**: cwd와 루트는 Doan 루트 그대로라 바뀌지 않는다.
-- **fence (ARCHITECTURE §7)**: userData 밖은 지금도 열려 있어 소스 폴더를 새로 열 필요가 없다. 쓰기는 provider 권한 모드와 Codex workspace sandbox의 writable root로 정해진다.
+- **serving scope와 sandbox iframe (ARCHITECTURE §3)**: 가상 접두사 하나만 더한다. 소스 경로는 기기별 연결 파일에만 있고 config에는 remote만 있으므로, clone으로 들어온 config가 임의 폴더를 열 수 없다. 소스 루트에도 realpath 포함 검사와 보류 규칙을 적용한다.
+- **Git 작업 (PRODUCT §3 Out of scope 6)**: 새 git 명령은 없다. remote는 `.git/config`를 직접 읽는다(ARCHITECTURE §13). Separate folder의 저장소 생성은 기존 `git init` 예외("a folder in no Git repository is set up")에 든다. ARCHITECTURE §12의 `--git-init` 조건만 넓힌다.
+- **세션 기록**: cwd와 루트는 Doan 폴더 그대로다.
+- **fence (ARCHITECTURE §7)**: userData 밖은 지금도 열려 있다. 소스가 userData 안이면 연결을 거부한다.
 
 ## PoC 의존
 
-- **P1. provider별 추가 디렉터리**: Claude Code `--add-dir`, Codex의 writable root·추가 디렉터리 인자, ACP(Cursor, Antigravity, Copilot)가 cwd 밖 폴더를 읽기·쓰기 작업 범위로 받는지. 각 권한 모드(Ask first, Accept edits, Plan, Full access)에서 소스 폴더 편집이 어떻게 처리되는지 기록한다. 받지 못하는 provider는 절대 경로로 읽기만 되는지, 쓰기가 막히는지 적고 사람에게 알린다.
+- **P1. provider별 추가 디렉터리**: 5개 provider × 권한 모드마다 소스 폴더 읽기·편집이 되는지(읽기 ok / 쓰기 ok / 막힘 / N/A), 추가 디렉터리의 `AGENTS.md`·`CLAUDE.md`를 자동으로 읽는지 기록한다. Codex는 Ask first(사용자 sandbox 유형별), app-server가 떠 있는 중의 연결 변경을 포함한다. 결과는 사람이 읽고 task 5 전에 design을 고친다.
 
 ## 참고한 postmortem
 
-- 2026-11-18 "The serving scope took any configured path…" (`docs/postmortem/2026-11.md:830`): clone으로 들어온 config가 `.git`·`.env`를 내보낼 수 있었다. → config에는 remote만 두고, 경로는 기기별 연결 파일에만 두며, 소스 루트에도 보류 규칙을 적용한다.
-- 2026-10-31 "A linked default directory served its unconfigured target" (`2026-10.md:10`): 링크된 폴더. → 소스 루트도 realpath로 확정하고 링크 상위를 포함 검사한다.
-- 2026-10-22 "Guessing the repo root in TS…" (`2026-10.md:824`): 루트 규칙을 TS에서 다시 만들지 않는다. → 소스 상태와 scope는 CLI `ls`가 정하고 앱은 읽기만 한다.
-- 2026-10-25 "Eval inspection executed repository-configured helpers" (`2026-10.md:439`): remote 확인에 git을 실행하지 않는다. → `.git/config` 파서 재사용.
-- 2026-11-14 "A cancelled clone's screen hid the failure…" (`2026-11.md:1183`): 소스 Clone의 취소·실패 표시에 같은 함정이 있다.
-- 2026-11-26 "project_not_open and withheld serve fixes missed sibling call sites" (`2026-11.md:285`): scope를 쓰는 곳(server, check, export)을 함께 고친다.
+- 2026-11-18 serving scope가 설정된 경로를 그대로 받음(`docs/postmortem/2026-11.md:830`): config에는 remote만, 경로는 기기별 파일에만.
+- 2026-10-31 링크된 기본 폴더(`2026-10.md:10`), 2026-10-24 링크된 설정 폴더 거부(`2026-10.md:659`): 소스 폴더와 상위의 링크는 realpath로 확정한다.
+- 2026-10-22 TS에서 루트 추측(`2026-10.md:824`): 상태는 `ls`만 정한다.
+- 2026-10-25 저장소 설정 helper 실행(`2026-10.md:439`): remote는 git을 실행하지 않고 읽는다.
+- 2026-10-22 served 폴더 재생성 뒤 live reload 멈춤(`2026-10.md:834`), 루트 감시 이벤트 필터(`:843`), 2026-10-27 삭제된 폴더로 이동(`:181`): 소스 감시.
+- 2026-11-26 형제 호출 지점 누락(`2026-11.md:285`): server·check·export를 함께 고친다.
+- 2026-11-15 저장소 Claude 설정이 fence 밖에서 실행(`2026-11.md:1108`): 소스의 하네스는 읽기만 하고 실행하지 않는다.
 
 ## 참고한 design preset
 
-- `shape`: 기존 화면(Project Settings, notice)에 더하는 기능이라 기존 시각 체계를 그대로 따른다.
+- `shape`: 기존 화면(설정 패널, Project Settings, notice)에 더하므로 기존 시각 체계를 따른다.
