@@ -234,8 +234,7 @@ func gitCleanupFailure(path string) *Error {
 // rollbackGit undoes this run's repository when a later step failed; only .git is undone, as other writes'
 // failures leave what they wrote.
 func rollbackGit(claimed repo.ClaimedGit, failure *Error) *Error {
-	// A concurrent source publisher already adopted the Git directory we created.
-	if failure == nil || failure == sourceConfigChanged || claimed.Path == "" {
+	if failure == nil || claimed.Path == "" {
 		return failure
 	}
 	if _, err := repo.RollbackGit(claimed); err != nil {

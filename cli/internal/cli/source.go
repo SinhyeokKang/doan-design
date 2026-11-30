@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
@@ -108,7 +107,7 @@ func linkSource(root, home string, config *repo.Config, mapping repo.SourceMappi
 	} else {
 		publish = nil
 	}
-	changed, err := repo.WriteSourceConfig(root, home, mapping, sourceConfigPrecondition(root, &expected), publish)
+	changed, err := repo.WriteSourceConfig(root, home, mapping, configPrecondition(root, &expected), publish)
 	if err != nil {
 		var problem *Error
 		if errors.As(err, &problem) {
@@ -120,28 +119,4 @@ func linkSource(root, home string, config *repo.Config, mapping repo.SourceMappi
 		written = append(written, repo.SourceMappingLabel)
 	}
 	return written, nil
-}
-
-var sourceConfigChanged = usageError("Project config changed before linking the source; retry with the current config")
-
-// Recheck the snapshot after acquiring the mapping lock, before writing either file.
-func sourceConfigPrecondition(root string, expected *repo.Config) func() error {
-	return func() error {
-		if expected == nil {
-			if _, err := os.Lstat(filepath.Join(root, ".doan/config.json")); os.IsNotExist(err) {
-				return nil
-			} else if err != nil {
-				return err
-			}
-		} else {
-			current, err := repo.Find(root, root)
-			if err != nil {
-				return err
-			}
-			if reflect.DeepEqual(current.Config, *expected) {
-				return nil
-			}
-		}
-		return sourceConfigChanged
-	}
 }

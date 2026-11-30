@@ -153,13 +153,15 @@ func TestSourcePublishOwnsCommonDirectory(t *testing.T) {
 	put(t, root, ".git/worktrees/second/commondir", "../..\n")
 	put(t, worktree, ".git", "gitdir: "+filepath.Join(root, ".git/worktrees/second")+"\n")
 	_, err := WriteSourceConfig(worktree, home, SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: t.TempDir()}, nil, func() error {
-		f, err := os.Open(filepath.Join(root, ".git"))
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
-			t.Errorf("publication must own the directory lock: %v", err)
+		for _, dir := range []string{worktree, filepath.Join(root, ".git")} {
+			f, err := os.Open(dir)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+				t.Errorf("publication must hold the lock on %s: %v", dir, err)
+			}
 		}
 		return nil
 	})

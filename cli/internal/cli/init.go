@@ -253,21 +253,21 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			}
 		}
 	}
-	if local {
-		changed, err := repo.WriteStorage(root, ctx.Home, "local")
-		if err != nil {
-			return Outcome{}, excludeFailure()
-		}
-		if changed {
-			created = append(created, repo.ExcludeLabel)
-		}
-	}
 	b, e := json.MarshalIndent(config, "", "  ")
 	if e != nil {
 		return Outcome{}, internal(e)
 	}
 	// For separate folders, reserve the mapping before changing project files.
 	publish := func() error {
+		if local {
+			changed, err := repo.WriteStorage(root, ctx.Home, "local")
+			if err != nil {
+				return excludeFailure()
+			}
+			if changed {
+				created = append(created, repo.ExcludeLabel)
+			}
+		}
 		if !local {
 			changed, err := writeAttributes(root)
 			if err != nil {
@@ -294,12 +294,12 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	}
 	if sourceMapping != nil {
 		var mappingChanged bool
-		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, sourceConfigPrecondition(root, nil), publish)
+		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, configPrecondition(root, nil), publish)
 		if mappingChanged {
 			created = append(created, repo.SourceMappingLabel)
 		}
 	} else {
-		e = publish()
+		e = writeProjectConfig(root, nil, publish)
 	}
 	if e != nil {
 		if problem, ok := e.(*Error); ok {

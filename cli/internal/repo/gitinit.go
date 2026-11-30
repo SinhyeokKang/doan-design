@@ -177,6 +177,25 @@ func RollbackGit(c ClaimedGit) (bool, error) {
 	if !c.Owns(info) {
 		return false, nil
 	}
+	// A source publication in any worktree can adopt this claim while Git is initializing.
+	// Check its mapping under the common directory lock, held through removal.
+	lock, err := LockDirectory(c.Path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	info, err = os.Lstat(c.Path)
+	if err != nil || !c.Owns(info) {
+		return false, err
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(c.Path), SourceMappingLabel)); err == nil {
+		return false, nil
+	} else if !IsMissingPath(err) {
+		return false, err
+	}
 	if err := os.RemoveAll(c.Path); err != nil {
 		return false, err
 	}

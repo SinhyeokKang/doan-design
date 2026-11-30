@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -119,12 +120,8 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		if len(next.Sources) == 0 {
 			next.V = 1
 		}
-		publish, failure := configPublisher(r.Root, next)
-		if failure != nil {
+		if failure := updateConfig(r, next); failure != nil {
 			return Outcome{}, failure
-		}
-		if err := publish(); err != nil {
-			return Outcome{}, internal(err)
 		}
 	}
 
@@ -147,6 +144,54 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		result["guidance"] = storageResult["guidance"]
 	}
 	return Outcome{Result: result}, nil
+}
+
+func updateConfig(r repo.Repository, next repo.Config) *Error {
+	publish, failure := configPublisher(r.Root, next)
+	if failure != nil {
+		return failure
+	}
+	if err := writeProjectConfig(r.Root, &r.Config, publish); err != nil {
+		if problem, ok := err.(*Error); ok {
+			return problem
+		}
+		return internal(err)
+	}
+	return nil
+}
+
+// All project writers recheck their snapshot under the project directory lock.
+func configPrecondition(root string, expected *repo.Config) func() error {
+	return func() error {
+		if expected == nil {
+			if _, err := os.Lstat(filepath.Join(root, ".doan/config.json")); os.IsNotExist(err) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+		} else {
+			current, err := repo.Find(root, root)
+			if err != nil {
+				return err
+			}
+			if reflect.DeepEqual(current.Config, *expected) {
+				return nil
+			}
+		}
+		return usageError("Project config changed before publication; retry with the current config")
+	}
+}
+
+func writeProjectConfig(root string, expected *repo.Config, publish func() error) error {
+	lock, err := repo.LockDirectory(root)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := configPrecondition(root, expected)(); err != nil {
+		return err
+	}
+	return publish()
 }
 
 func configPublisher(root string, config repo.Config) (func() error, *Error) {

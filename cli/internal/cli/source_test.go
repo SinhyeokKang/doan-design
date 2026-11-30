@@ -447,3 +447,72 @@ func TestFirstSourceConflictKeepsNewGitUsedByWinner(t *testing.T) {
 		}
 	}
 }
+
+func TestOrdinaryConfigRejectsStaleSourceSnapshot(t *testing.T) {
+	root, winner := sourceProject(t)
+	before, err := repo.Find(root, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := before.Config
+	next.TokenCSS = "tokens.css"
+	putFile(t, root, next.TokenCSS, ":root{}")
+	result(t, root, 0, "config", "--source-folder", winner)
+	if failure := updateConfig(before, next); failure == nil {
+		t.Fatal("ordinary write accepted stale config")
+	}
+	got := result(t, root, 0, "ls")["source"].(map[string]any)
+	if got["state"] != "mapped" {
+		t.Fatal(got)
+	}
+}
+
+func TestOrdinaryInitRejectsConcurrentSourcePublication(t *testing.T) {
+	for _, storage := range []string{"repo", "local"} {
+		t.Run(storage, func(t *testing.T) {
+			root, source := sourceProject(t)
+			if err := os.Remove(filepath.Join(root, ".doan/config.json")); err != nil {
+				t.Fatal(err)
+			}
+			ctx := Context{Start: root, Home: t.TempDir(), Terminal: true, Prompt: func(string) (string, error) {
+				result(t, root, 0, "init", "--source-folder", source)
+				return "", nil
+			}}
+			if _, failure := Init(ctx, Flags{Storage: storage}, nil); failure == nil {
+				t.Fatal("ordinary init overwrote concurrent source publication")
+			}
+			got := result(t, root, 0, "ls")
+			if got["source"].(map[string]any)["state"] != "mapped" || got["storage"] != "repo" {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestUnrelatedConfigConflictRollsBackNewGit(t *testing.T) {
+	g := newGitInitFolder(t)
+	putFile(t, g.root, ".doan/config.json", `{"v":1}`)
+	putFile(t, g.root, "tokens.css", ":root{}")
+	source := filepath.Join(g.base, "source")
+	putFile(t, source, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/demo\n")
+	ctx := g.context(t)
+	run := ctx.Git.Run
+	ctx.Git.Run = func(git, dir string, args, env []string) error {
+		if err := run(git, dir, args, env); err != nil {
+			return err
+		}
+		result(t, dir, 0, "config", "--token-css", "tokens.css")
+		return nil
+	}
+	flags := gitInitFlags(g.root, "repo", true)
+	flags.SourceFolder = source
+	if _, failure := Init(ctx, flags, nil); failure == nil {
+		t.Fatal("stale source init succeeded")
+	}
+	if _, err := os.Lstat(filepath.Join(g.root, ".git")); !os.IsNotExist(err) {
+		t.Fatalf("unadopted Git directory remains: %v", err)
+	}
+	if got := result(t, g.root, 0, "config"); got["tokenCss"] != "tokens.css" {
+		t.Fatal(got)
+	}
+}

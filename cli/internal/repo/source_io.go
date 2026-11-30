@@ -109,18 +109,12 @@ func WriteSourceMapping(root, home string, mapping SourceMapping) (bool, error) 
 	return WriteSourceConfig(root, home, mapping, nil, nil)
 }
 
-// WriteSourceConfig holds the common directory lock through publication and rollback.
-func WriteSourceConfig(root, home string, mapping SourceMapping, validate, publish func() error) (bool, error) {
-	path, err := sourceMappingPath(root, home)
+// LockDirectory serializes writers without creating a lock file. Close the handle to release it.
+func LockDirectory(path string) (*os.File, error) {
+	lock, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY, 0)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	// Worktrees share the common directory inode, even before their first mapping exists.
-	lock, err := os.Open(filepath.Dir(filepath.Dir(path)))
-	if err != nil {
-		return false, err
-	}
-	defer lock.Close()
 	for {
 		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
 		if !errors.Is(err, syscall.EINTR) {
@@ -128,7 +122,45 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate, publi
 		}
 	}
 	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	// A Git rollback can remove this directory while the writer is waiting.
+	opened, err := lock.Stat()
+	if err == nil {
+		var current os.FileInfo
+		current, err = os.Stat(path)
+		if err == nil && !os.SameFile(opened, current) {
+			err = errors.New("Directory changed while waiting to write")
+		}
+	}
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return lock, nil
+}
+
+// Ordinary writers share the project lock even without Git. Worktrees also share the
+// mapping lock. Acquire distinct directories in a consistent order when their roles overlap.
+func WriteSourceConfig(root, home string, mapping SourceMapping, validate, publish func() error) (bool, error) {
+	path, err := sourceMappingPath(root, home)
+	if err != nil {
 		return false, err
+	}
+	project, err := canonical(root)
+	if err != nil {
+		return false, err
+	}
+	common := filepath.Dir(filepath.Dir(path))
+	dirs := []string{project, common}
+	slices.Sort(dirs)
+	for _, dir := range slices.Compact(dirs) {
+		lock, err := LockDirectory(dir)
+		if err != nil {
+			return false, err
+		}
+		defer lock.Close()
 	}
 	if validate != nil {
 		if err := validate(); err != nil {
