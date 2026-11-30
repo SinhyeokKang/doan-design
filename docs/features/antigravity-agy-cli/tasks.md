@@ -37,7 +37,7 @@
   - 실제 `~/.gemini/antigravity-cli`의 변화(pid로 귀속)
 - [x] P5. 대화 표면 동등성. 검증: 새 fixture와 1.3.0 fixture(`acp-antigravity-edits.json`, `acp-context.json`의 Antigravity 항목)의 차이 목록을 적는다. 모든 항목이 "같음"이거나 "어댑터만 고치면 됨"이면 통과다. 통과하면 최소 버전 후보를 정한다.
 - [x] P6. (선택) 사용량 조회. 검증: 결과를 기록한다.
-- [ ] P7. Full access 인자(Q6). 검증: 임시 프로필에서 `agy acp --dangerously-skip-permissions`로 편집·명령·질문 턴을 하나씩 돌린다. `session/request_permission`이 오지 않고 편집과 명령이 실행되면 통과다. 이때 `session/new`의 모드 목록과 현재 모드, `ask_question`이 여전히 pending으로 오는지도 기록한다. 실패하면 Full access를 Antigravity에서 빼고(PRODUCT 'Permission picker' 그대로) 사람에게 알린다.
+- [x] P7. Full access 인자(Q6). 검증: 임시 프로필에서 `agy acp --dangerously-skip-permissions`로 편집·명령·질문 턴을 하나씩 돌린다. `session/request_permission`이 오지 않고 편집과 명령이 실행되면 통과다. 이때 `session/new`의 모드 목록과 현재 모드, `ask_question`이 여전히 pending으로 오는지도 기록한다. 실패하면 Full access를 Antigravity에서 빼고(PRODUCT 'Permission picker' 그대로) 사람에게 알린다.
 - [x] P-정리. 임시 프로필을 sign-out하고 삭제한 뒤 listing이 비었는지 확인한다. 실제 `agy`는 Q1대로 둔다. 검증: 임시 프로필 경로 listing이 없다.
 - [x] P-기록. PoC 결과(버전, 통과·실패, 날짜)를 이 파일의 'PoC 결과'에 적고 design.md를 P1–P5 결과로 고친다. 이때 정해지는 것: 인자, env, 경로, update 유무, `AUTO_OPEN`, stderr 진단, fence allowlist.
   - **커밋 경계**: `docs(feature): antigravity-agy-cli PoC results`
@@ -116,6 +116,7 @@
 | P4 | 통과(폴더 미리 생성) | 자동 업데이트는 일어나지 않았고(스위치 유무와 상관없음), 에이전트가 프로필 stub을 읽고 `doan skill`을 실행했다. `.gemini`를 닫고 `antigravity-cli/`만 열어도 동작한다. 다만 Doan이 `.gemini/antigravity-cli/`와 `config/{config.json, mcp_config.json, .migrated, projects/}`를 미리 만들어 둬야 한다. 빈 프로필은 sign-in을 시작하지 못한다 |
 | P5 | 통과(어댑터 수정) | 아래 차이 목록 참고. 최소 버전 후보는 1.5.20이다(P5를 모두 돈 유일한 버전) |
 | P6 | 됨 | `agy -p /usage --output-format json`이 Doan 프로필과 fence 안에서 그룹별 남은 비율과 reset 시각을 준다 |
+| P7 | 통과 | 2026-11-30, 1.5.20. `agy acp --dangerously-skip-permissions`에서는 편집, 워크스페이스 안 명령, 워크스페이스 밖 쓰기(`/tmp`)가 permission 요청 없이 실행됐다. 같은 프로필에서 인자 없이 돌리면 세 가지 모두 permission을 물었다. 인자를 줘도 `session/new`의 현재 모드는 `default`로 온다. `ask_question`은 인자가 있어도 pending으로 남고 턴이 끝난다 |
 | P-정리 | 됨 | 임시 프로필은 sign-out한 뒤 지웠고 listing이 비었다. 실제 `agy` 1.5.15는 Q1대로 남겼다 |
 
 **P5 차이 목록** (1.3.0 fixture 대비)
