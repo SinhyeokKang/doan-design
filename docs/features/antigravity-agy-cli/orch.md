@@ -9,16 +9,18 @@
 - D1. 모델 교차 허용(이번 run 한정, 사용자 지시): worker는 Claude Code와 Codex 모두 쓸 수 있다. Opus와 Astra의 effort는 medium까지다(high 없음). 토큰 예산이 짧다는 이유로 사용자가 허락했다.
 - D2. 배치 분할 — conductor 판단(근거: 파일 겹침). auth·setup·renderer(A)와 conversation(B)을 병렬로 돌린다. `minimumVersions.ts`는 두 배치가 모두 필요하므로 둘 다 같은 한 줄(`antigravity: "1.5.20"`을 객체 끝에 추가)만 쓰게 해 cherry-pick 충돌을 피한다.
 - D3. Q7 질문 popover는 기존 질문 popover를 재사용하므로 `/design-draft`는 돌리지 않는다 — conductor 판단(근거: design.md가 새 화면을 요구하지 않음).
+- D5. `.gemini/antigravity-cli/` 쓰기 범위(R-A 🟡1) — 사용자 결정: tasks 7 실앱 확인에서 `builtin/`·`skills/`에 표식을 심고 `agy`가 시작할 때 다시 쓰는지 본다. 다시 쓰지 않는 경로는 닫는다. 폴더 노드 자체는 R-A 🔴1 수정으로 이미 닫았다.
+- D6. 프로필에 남는 옛 `.gemini/antigravity-acp/`(R-A D2)는 지우지 않고 BACKLOG의 알려진 한계에 적는다 — conductor 판단(근거: Q2가 파일을 옮기지 않는다고만 정했고, 옛 토큰은 vault absorb와 scrub으로 평문으로 남지 않는다).
 - D4. 사용량 조회(P6)는 문서만 고친다. `usageRead.ts` 구현은 tasks 구현 목록에 없다 — conductor 판단.
 
 ## 배치
 
 | 배치 | tasks 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| A auth | 0(`agy --version` fixture), 1·2(installChoice, acceptsAcpServer, fence 행, 시작 시 삭제 판정, manager `disconnected` 행), 3(conversation 파일 제외), 4, 5 | `app/src/main/agentAuth/**`, `index.ts`, `installCommand.ts`, `settings.ts`, `about.ts`, `aboutView.ts`, `onboarding/**`, `app/runtime/real-state*`, renderer `Onboarding.tsx`·`SettingsAgents.tsx`·`agentAuthView.ts`·`agentSignIn.ts`·`homeComposer.ts`(다운로드 문구만)과 그 테스트, `minimumVersions.ts`(D2 한 줄) | 없음 | Codex gpt-6.2-astra medium — fence·자격 증명·sign-in 경계라 판단이 필요하다(D1 상한) | typecheck, lint, `npm --prefix app test`, `node --test 'app/runtime/*.test.ts'` | 대기 |
-| B conv | 0(ACP fixture), 1(`parseCliVersion`·`versionStatus` 행), 3의 conversation 파일, Q6 Full access 인자, Q7 질문 popover, `acpRunner.ts:88` sign-in 판정 | `app/src/main/conversation/**`(fixtures 포함, `minimumVersions.ts`는 D2 한 줄), 질문 popover renderer 파일(`homeComposer.ts` 다운로드 문구 제외) | 없음 | Opus medium — 턴이 끝난 뒤 남는 질문 상태를 main·renderer에 걸쳐 새로 설계해야 한다(D1 상한) | typecheck, lint, `npm --prefix app test` | 대기 |
-| R-A | A 리뷰 `/code-review` | 읽기만 | A | Opus medium — 다른 계열로 fence 판단을 교차 확인 | 보고서 | 대기 |
-| R-B | B 리뷰 `/code-review` | 읽기만 | B | Codex gpt-6.2-astra medium — 다른 계열로 교차 확인 | 보고서 | 대기 |
+| A auth | 0(`agy --version` fixture), 1·2(installChoice, acceptsAcpServer, fence 행, 시작 시 삭제 판정, manager `disconnected` 행), 3(conversation 파일 제외), 4, 5 | `app/src/main/agentAuth/**`, `index.ts`, `installCommand.ts`, `settings.ts`, `about.ts`, `aboutView.ts`, `onboarding/**`, `app/runtime/real-state*`, renderer `Onboarding.tsx`·`SettingsAgents.tsx`·`agentAuthView.ts`·`agentSignIn.ts`·`homeComposer.ts`(다운로드 문구만)과 그 테스트, `minimumVersions.ts`(D2 한 줄) | 없음 | Codex gpt-6.2-astra medium — fence·자격 증명·sign-in 경계라 판단이 필요하다(D1 상한) | typecheck, lint, `npm --prefix app test`, `node --test 'app/runtime/*.test.ts'` | 리뷰 round 1 수정 끝(`31adfc89a`), 통합 중 |
+| B conv | 0(ACP fixture), 1(`parseCliVersion`·`versionStatus` 행), 3의 conversation 파일, Q6 Full access 인자, Q7 질문 popover, `acpRunner.ts:88` sign-in 판정 | `app/src/main/conversation/**`(fixtures 포함, `minimumVersions.ts`는 D2 한 줄), 질문 popover renderer 파일(`homeComposer.ts` 다운로드 문구 제외) | 없음 | Opus medium — 턴이 끝난 뒤 남는 질문 상태를 main·renderer에 걸쳐 새로 설계해야 한다(D1 상한) | typecheck, lint, `npm --prefix app test` | 구현 끝(커밋 3개, `c49442544`), 리뷰 중 |
+| R-A | A 리뷰 `/code-review` | 읽기만 | A | Opus medium — 다른 계열로 fence 판단을 교차 확인 | 보고서 | 끝: 🔴1 🟡2 🟢7 → 수정 round 1 |
+| R-B | B 리뷰 `/code-review` | 읽기만 | B | Codex gpt-6.2-astra medium — 다른 계열로 교차 확인 | 보고서 | 진행 중 `ctx_c137bd58df51` |
 | V | 6 verify | — | A·B 통합 | conductor | verify.mjs | 대기 |
 | RT | 7 `/runtime-test` | `.scratch/` | V | 미정(통합 뒤 정함) | 스크린샷·real-state 전후 | 대기 |
 | 8 | `/code-review`·`/refactor` | — | — | R-A·R-B와 수정 round로 처리 | 🔴 0 | 대기 |
