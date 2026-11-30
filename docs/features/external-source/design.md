@@ -5,7 +5,7 @@
 - **D1. clone 없음**: Doan은 소스를 clone하지 않는다. 연결은 사람이 고른 기존 폴더(Locate folder…)로만 한다. PRODUCT §3 Out of scope 6의 clone 예외는 넓히지 않는다.
 - **D2. 기기별 연결**: `<common git dir>/info/doan-source`에 둔다(Keep out of Git의 `info/exclude`와 같은 방식). 같은 저장소의 worktree가 함께 쓴다. Doan 폴더는 git 저장소여야 한다.
 - **D3. 가상 경로**: 소스 파일은 어디서든 `.doan/source/<p>`로 적는다(캔버스 링크는 캔버스 기준 상대 경로 `../source/<p>`). 서버·`check`·`export`가 연결 파일로 이것을 `<소스 폴더>/<p>`로 푼다. 기존 키(`tokenCss`, `serve`)의 의미는 바뀌지 않는다.
-- **D4. 에이전트**: cwd는 Doan 폴더다. 소스는 추가 디렉터리로 넘기고 에이전트가 읽고 고칠 수 있다. 소스의 하네스는 가이드로 읽게 하고, provider가 추가 디렉터리의 하네스를 자동으로 읽는지는 P1에서 확인한다. 미흡하면 cwd를 소스로 바꾸는 방안을 다시 검토한다.
+- **D4. 에이전트**: cwd는 Doan 폴더다. 소스는 provider별로 넘기고(아래 '영향받는 구성 요소' app main) 에이전트가 읽고 고칠 수 있다. 소스의 하네스는 가이드가 읽으라고 지시한다. P1에서 Claude·Codex·Copilot(ACP)은 소스의 `AGENTS.md`·`CLAUDE.md`를 자동으로 읽지 않았고, Antigravity만 `AGENTS.md`를 자동으로 실었다. `/agent-eval` 결과가 나쁘면 cwd를 소스로 바꾸는 방안을 다시 검토한다.
 - **D5. 개수**: 하나. config는 배열 `sources`(최대 1개).
 - **D6. 설정 흐름**: 최상위 단위는 Doan 폴더다. 앱 폴더 → 'Doan files' 세 radio → Separate folder일 때 Doan 폴더 위치. Separate folder의 `.doan/`은 커밋 대상(Include in Git)이다.
 
@@ -52,7 +52,7 @@
 - **app (main)**
   - `serve/server.ts`: `.doan/source/` 요청을 `ls`가 준 소스 경로로 풀고, 루트별로 realpath·`relInside`·보류를 적용한다.
   - `watch.ts`: 소스 scope 항목의 `servedRev` 감시(소스 루트 기준). 연결 파일은 감시하지 않고, 앱의 `doan config` 뒤와 창 포커스 때 `ls`를 다시 읽는다.
-  - `conversation/prepare.ts`·`runners.ts`·`acpRunner.ts`·`permissionMode.ts`: 추가 디렉터리(Claude SDK `additionalDirectories`, Codex writable root는 `workspaceWrite`일 때만, ACP는 P1대로). 대화 화면의 경로 라벨은 소스 파일을 `source/<p>`로 보인다.
+  - `conversation/prepare.ts`·`runners.ts`·`acpRunner.ts`·`permissionMode.ts`: 소스 전달은 P1대로 provider별로 한다. Claude는 SDK `additionalDirectories`, Codex는 `workspaceWrite`일 때 writable root(Doan `doan-workspace` 프로필에서 turn마다 바꿀 수 있는지는 구현 전에 확인), Antigravity는 `session/new`의 `additionalDirectories`, Copilot은 넘길 수단이 없어 넘기지 않는다(소스 접근마다 승인 요청, Full access는 묻지 않음). Cursor는 미검증이다. 대화 화면의 경로 라벨은 소스 파일을 `source/<p>`로 보인다.
   - `onboarding/projectAdder.ts`: `doanFolder` 계획과 변경 목록.
 - **app (renderer)**: 설정 패널의 세 번째 radio와 Doan 폴더 위치, Project Settings 'Source repository', 프로젝트·캔버스 notice, 프로젝트 행 캡션.
 - **skill·guide·eval**: `doan` 스킬 stub·guide에 D3·D4 규칙. `eval/`에 소스 연결 저장소 scenario. `/agent-eval` 대상이다.
@@ -76,7 +76,7 @@
 
 ## PoC 의존
 
-- **P1. provider별 추가 디렉터리**: 5개 provider × 권한 모드마다 소스 폴더 읽기·편집이 되는지(읽기 ok / 쓰기 ok / 막힘 / N/A), 추가 디렉터리의 `AGENTS.md`·`CLAUDE.md`를 자동으로 읽는지 기록한다. Codex는 Ask first(사용자 sandbox 유형별), app-server가 떠 있는 중의 연결 변경을 포함한다. 결과는 사람이 읽고 task 5 전에 design을 고친다.
+- **P1. provider별 추가 디렉터리**: 완료(Cursor 제외). 결과는 tasks.md 'PoC 결과'.
 
 ## 참고한 postmortem
 

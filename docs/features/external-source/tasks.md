@@ -4,8 +4,28 @@
 
 ## PoC
 
-- [ ] P1. provider별 추가 디렉터리(design 'PoC 의존'). 실제 sign-in은 AGENTS.md 'Real agent sign-ins'대로 임시 복사본으로 한다. `.scratch/external-source/p1.md`에 provider × 모드 표(읽기 ok / 쓰기 ok / 막힘 / N/A)와 하네스 자동 로드 여부를 적는다. 검증: 표의 모든 칸이 채워져 있고, 막힌 provider가 있으면 사람에게 알리고 design을 고쳤다.
+- [x] P1. provider별 추가 디렉터리(design 'PoC 의존'). 결과는 아래 'PoC 결과'.
   - **커밋 경계**: `docs(feature): external-source PoC results`
+
+## PoC 결과
+
+2026-11-30, claude 2.1.332 · codex 0.172.0 · agy 1.5.15 · copilot 1.0.112 · cursor-agent 2026.10.22. 실제 로그인 사본(임시 HOME, 끝난 뒤 삭제, 실제 Keychain 항목 메타데이터 전후 동일). 기록: `.scratch/external-source/p1.md`, 원자료 `raw/`.
+
+칸은 `읽기/쓰기`, 앞은 소스를 추가 디렉터리로 넘김, 뒤는 넘기지 않음. "물음"은 승인 요청이 왔고 승인하면 된 칸, "–"는 모델이 시도하지 않은 칸이다. Claude·Codex는 비대화형 실행이라 Ask first의 "막힘"은 승인 없이는 못 한다는 뜻이다.
+
+| provider | Ask first | Accept edits | Plan | Full access | 소스 하네스 자동 로드 |
+|---|---|---|---|---|---|
+| Claude | ok/막힘 · 막힘/– | ok/ok · 막힘/막힘 | ok/– · ok/– | ok/ok · ok/ok | 안 읽음 (`CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`이면 `CLAUDE.md`만) |
+| Codex | ok/막힘 · ok/막힘 | ok/ok · ok/막힘 | ok/막힘 · ok/막힘 | ok/ok · ok/ok | 안 읽음 |
+| Antigravity | ok/물음 · 물음/물음 | ok/ok · 물음/물음 | Doan이 안 냄 | ok/ok · ok/ok | `AGENTS.md`를 읽음 |
+| Copilot (ACP) | 물음/물음 · 물음/물음 | Doan이 안 냄 | 물음/막힘 · 물음/물음 | ok/ok · ok/ok | 안 읽음 |
+| Cursor | 미실행 (요금제 한도) | | | | |
+
+- Copilot ACP는 `--add-dir`와 `additionalDirectories` 모두 효과가 없었다. CLI `-p --add-dir`는 소스의 `.github` skill·agent를 신뢰된 설정으로 싣는다.
+- Codex 기본 app-server는 실행 중 turn마다 `writableRoots`를 바꿀 수 있었다. Doan `doan-workspace` 프로필에서는 확인하지 않았다.
+- Claude Plan에서 추가 디렉터리 없이 소스 읽기는 실제 모델로 ok, 가짜 API로는 막힘이었다. 원인은 확인하지 않았다.
+- Copilot Plan은 승인한 명령으로 소스에 썼다(소스 연결과 무관한 결함 후보, BACKLOG).
+- 남은 것: Cursor 전체, Codex `doan-workspace` 프로필의 writable root 변경. 둘 다 구현 task 6 전에 확인하고, 안 되면 task 10에서 BACKLOG에 올린다.
 
 ## 구현
 
