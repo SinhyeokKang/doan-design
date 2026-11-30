@@ -153,11 +153,17 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout.trim().split("\n")).toEqual(["1", "1"]);
   });
-  it("opens agy state and keeps its configuration and other agents' directories closed", () => {
+  // What agy acp wrote under antigravity-cli/ in real runs, with the temporary and journal siblings of its files. The
+  // top-level skills/ is read as the agent's own skills, and settings.json as its settings.
+  it("opens only agy's observed state and keeps its skills, settings, configuration and other agents' directories closed", () => {
+    const a = ".gemini/antigravity-cli";
     expectWrites("antigravity", [
-      ".gemini/antigravity-cli/conversations/a.pb", ".gemini/antigravity-cli/brain/a/b.md", ".gemini/antigravity-cli/antigravity-oauth-token",
-      ".gemini/antigravity-cli/bin/agentapi", ".npm/_cacache/a",
-    ], [...HOME_STORES, ".gemini/config/projects/a", ".gemini/config/mcp_config.json", ".gemini/config/skills/a/SKILL.md",
+      `${a}/annotations/a.pbtxt`, `${a}/bin/agentapi`, `${a}/brain/a/b.md`, `${a}/builtin/skills/a/SKILL.md`, `${a}/cache/acp-auth-state.json`,
+      `${a}/conversations/a.pb`, `${a}/crashes/crash_1_a`, `${a}/implicit/a.pb`, `${a}/log/cli-20261130_122322.log`,
+      `${a}/antigravity-oauth-token`, `${a}/antigravity-oauth-token.123.tmp`, `${a}/conversation_summaries.db`, `${a}/conversation_summaries.db-wal`,
+      `${a}/installation_id`, `${a}/jetbox_summaries_proto.pb`, `${a}/jetski_state.pbtxt`, ".npm/_cacache/a",
+    ], [...HOME_STORES, `${a}/skills/x/SKILL.md`, `${a}/settings.json`, `${a}/hooks.json`, `${a}/x`, `${a}/updater/a`,
+      ".gemini/config/projects/a", ".gemini/config/mcp_config.json", ".gemini/config/skills/a/SKILL.md",
       ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x"]);
   });
 });

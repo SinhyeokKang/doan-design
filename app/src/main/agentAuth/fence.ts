@@ -55,8 +55,10 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
   // cli-config.json stays closed: it holds the permission allow list later conversations run under, so Doan sets the model
   // in acp-config.json from outside instead (acpRunner.ts). projects/ stays closed too (cursorWorkerDir).
   cursor: { folder: ".cursor", dirs: ["acp-sessions", "ai-tracking"], files: ["statsig-cache.json", "agent-cli-state.json", "auth.json"] },
-  // The trailing slash opens children, keeping the token directory itself fixed.
-  antigravity: { folder: ".gemini", dirs: [], files: ["antigravity-cli/"] },
+  // What agy acp writes under antigravity-cli/. The folder itself stays closed (it holds the token working copy), and so
+  // do skills/ and settings.json, which a later conversation reads as its skills and settings.
+  antigravity: { folder: ".gemini", dirs: ["annotations", "bin", "brain", "builtin", "cache", "conversations", "crashes", "implicit", "log"].map(dir => `antigravity-cli/${dir}`),
+    files: ["antigravity-oauth-token", "conversation_summaries.db", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt"].map(file => `antigravity-cli/${file}`) },
 };
 // Other agents' folders, which Copilot and Cursor load from a dedicated HOME as the person's own skills and settings.
 // Each whole folder is closed, so none can be moved into place either.
