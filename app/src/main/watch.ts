@@ -231,7 +231,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       ({ targets: served, rootNames } = servedTargets(root, scope));
       sourceBase = source?.path;
       sourceGit = new Map();
-      if (source?.path && source.state !== "not_mapped") {
+      if (source?.path) {
         const path = source.path;
         let child = path;
         while (dirname(child) !== child) {
@@ -243,7 +243,6 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
         if (source.state !== "missing") {
           sourceGit = sourceGitTargets(path);
         }
-        if (source.state === "mismatch") served.push({ path, recursive: false, change: BOTH, names: new Set([".git"]) });
         if (source.state === "mapped") {
           const external = servedTargets(path, source.scope, true, configuredSourcePaths);
           for (const target of external.targets) served.push(target);

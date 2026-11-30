@@ -616,6 +616,22 @@ describe("watchFolder classifies changes", () => {
     await expectQuiet(w, () => atomicSave(included, ""));
   });
 
+  test("a known not_mapped path observes config repair without serving its assets", async () => {
+    const root = repo(), source = repo(), config = join(source, ".git/config");
+    mkdirSync(dirname(config));
+    writeFileSync(config, "[incomplete");
+    const asset = join(source, "tokens.css");
+    writeFileSync(asset, "a{}");
+    const w = await watchScope(root, []);
+    const unavailable = { remote: "github.com/acme/demo", state: "not_mapped" as const, scope: [] };
+    open!.setScope([], { ...unavailable, path: source }, ["tokens.css"]);
+    await settle(() => w.calls().length);
+    await expectQuiet(w, () => atomicSave(asset, "b{}"));
+    await expectChange(w, () => atomicSave(config, '[remote "origin"]\nurl=https://github.com/acme/demo'), BOTH);
+    open!.setScope([], unavailable, ["tokens.css"]);
+    await expectQuiet(w, () => atomicSave(config, "[incomplete"));
+  });
+
   test("an overlapping source directory and token keep deep edits and token restoration observable", async () => {
     const root = repo(), source = repo();
     const asset = join(source, "theme/icons/nested/asset.css"), token = join(source, "theme/tokens.css");
