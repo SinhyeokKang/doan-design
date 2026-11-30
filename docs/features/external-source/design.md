@@ -24,6 +24,8 @@
 
 - **D14. Project Settings의 최초 연결**: Choose folder에서 고른 폴더에 서로 다른 GitHub 저장소가 여럿이면 그 버튼에서 D11과 같은 메뉴를 연다. 저장소를 선택하면 연결하고, Escape로 닫으면 연결을 취소한다. 기존 소스를 다시 찾거나 폴더를 바꿀 때는 config의 remote를 따른다.
 
+- **D15. 공개 온보딩 v2의 clone**: 앱과 CLI 모두 URL·destination 기반 clone 검사와 실행에 `doanFolder`를 전달할 수 있다. 응답의 계획과 변경 목록은 앱에서 확인한 Separate folder 설정과 일치해야 한다.
+
 ## 열린 질문 (사람이 정해야 함)
 
 3. **GitHub URL로 들어온 경우**('Already on your Mac' 패널, clone 화면). 추천: URL이 저장소를 정하므로 'Source repository' 줄을 보이지 않고 URL의 저장소를 쓴다.
