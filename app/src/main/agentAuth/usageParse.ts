@@ -34,6 +34,32 @@ function ok(readAt: number, windows: UsageWindow[]): UsageReading {
 function unlimited(readAt: number): UsageReading { return { status: "ok", windows: [], unlimited: true, readAt }; }
 
 const WEEK_MINS = 10080;
+
+export function antigravityUsage(response: unknown, readAt: number): UsageReading {
+  return reading(readAt, () => {
+    const root = obj(response), command = obj(root.command);
+    if (root.status !== "SUCCESS" || command.name !== "usage") throw new Shape();
+    const groups = obj(command.data).groups, windows: UsageWindow[] = [];
+    if (!Array.isArray(groups)) throw new Shape();
+    for (const value of groups) {
+      const group = obj(value);
+      if (typeof group.name !== "string" || !Array.isArray(group.buckets)) throw new Shape();
+      const name = group.name.replace(/(?:^|\s+)models\s*$/i, "").trim();
+      if (!name) throw new Shape();
+      for (const value of group.buckets) {
+        const bucket = obj(value);
+        if (typeof bucket.window !== "string") throw new Shape();
+        if (bucket.window !== "weekly" && bucket.window !== "5h") continue;
+        if (typeof bucket.id !== "string" || !bucket.id || windows.some(w => w.id === bucket.id)) throw new Shape();
+        const remaining = num(bucket.remaining_fraction), reset = isoTime(bucket.reset_time);
+        // The epoch denotes a window that has not started, not an expired reading.
+        windows.push({ ...window(bucket.id, bucket.window === "weekly" ? "Weekly" : "5-hour", bucket.window === "weekly" ? WEEK_MINS : 300,
+          reset === 0 ? 0 : (1 - remaining) * 100, reset === 0 ? undefined : reset), group: name });
+      }
+    }
+    return ok(readAt, windows);
+  });
+}
 const CLAUDE_WINDOWS: [key: string, label: string, periodMins: number][] = [
   ["five_hour", "5-hour", 300], ["seven_day", "Weekly", WEEK_MINS], ["seven_day_opus", "Weekly · Opus", WEEK_MINS], ["seven_day_sonnet", "Weekly · Sonnet", WEEK_MINS],
 ];
