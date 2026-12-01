@@ -4191,10 +4191,11 @@ describe("canvasScript selection drag", () => {
     t.canvas.fromParent({ type: "measure" });
     return (ofType(t.canvas, "layout").at(-1) as { document: string }).document;
   };
-  const dragMsgs = (t: T) => t.canvas.posted.filter(m => {
-    const type = (m as { type?: string }).type;
-    return type === "selection-drag-start" || type === "selection-drag-move" || type === "selection-drag-end";
-  });
+  const dragMsgs = (t: T) => [
+    ...ofType(t.canvas, "selection-drag-start"),
+    ...ofType(t.canvas, "selection-drag-move"),
+    ...ofType(t.canvas, "selection-drag-end"),
+  ].sort((a, b) => t.canvas.posted.indexOf(a) - t.canvas.posted.indexOf(b));
   const selectHero = (t: T) => {
     // Select hero frame via click on its non-text background (200, 60 has no text caret).
     t.carets.set("200,60", null);
@@ -4368,13 +4369,13 @@ describe("canvasScript selection drag", () => {
     // blur cancels drag
     down(t, t.hero, 200, 60);
     move(t, 220, 60);
-    t.canvas.fireWindow("blur", input({}));
+    t.canvas.fireWindow("blur", input({ target: null }));
     expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, cancelled: true });
 
     // pointercancel cancels drag
     down(t, t.hero, 200, 60);
     move(t, 220, 60);
-    t.canvas.fireWindow("pointercancel", input({ ...at(220, 60) }));
+    t.canvas.fireWindow("pointercancel", input({ target: t.canvas.html, ...at(220, 60) }));
     expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, cancelled: true });
 
     // selection-drag-cancel command cleans up without echoing selection-drag-end
