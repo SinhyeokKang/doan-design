@@ -6,6 +6,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { PreferencesSnapshot } from "../main/preferences";
+import type { Provider } from "../main/agentAuth/types";
 
 // App's Settings page (entry, return, lock, the incoming-target queue, notification clicks) with hooks as plain
 // state so App's own navigation functions run.
@@ -103,7 +104,7 @@ function reset() {
     onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
-    readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
+    readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null), setAntigravityReuseMcp: vi.fn(),
     readShellActivity: vi.fn(async () => []), setSelection: vi.fn(async () => {}), showCanvas: vi.fn(async () => true), retryReadState: vi.fn(async () => null), onReadStateProblem: vi.fn(() => () => {}), onFoldersSaveFailed: vi.fn(() => () => {}), openSettings: vi.fn(async () => true),
   };
   vi.stubGlobal("window", { doan, addEventListener: (name: string, listener: (event: never) => void) => { windowListeners[name] = listener; }, removeEventListener: vi.fn() });
@@ -133,7 +134,8 @@ function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
 const find = <P,>(type: unknown) => all(tree).filter(element => element.type === type) as unknown as ReactElement<P>[];
 type Sidebar = ReactElement<{ locked?: boolean; settings?: { section: string; select(section: string): void } } & Record<string, (...args: never[]) => void>>;
 type PageProps = { section: string; arrival: { focus: { kind: string; provider?: string }; seq: number } | null; onState(report: { locked: boolean }): void; header: ReactElement; sidebar: Sidebar;
-  agents: { preferences: PreferencesSnapshot | null; save(patch: unknown): Promise<unknown>; project: { root: string; name: string } | null } };
+  agents: { preferences: PreferencesSnapshot | null; save(patch: unknown): Promise<unknown>; project: { root: string; name: string } | null };
+  mcp: NonNullable<Parameters<typeof SettingsPage>[0]["mcp"]> };
 const settings = () => find<PageProps>(SettingsPage)[0];
 const onSettings = () => settings() !== undefined;
 const addPage = () => find<{ header: ReactElement }>(AddProjectsPage)[0];
@@ -1109,25 +1111,52 @@ test("a workspace Locate or a Set Up reroot of the loaded root keeps the workspa
   expect(loadedOf(find(ShellSidebar)[0]!)).toBe("/w/a2");
 });
 
-// MCP Connectors exists only while Claude Code or Codex is signed in to Doan.
-const signedIn = (claude: boolean, codex: boolean) => ({ revision: 1, providers: [["claude", claude], ["codex", codex], ["cursor", true]].map(([provider, account]) => ({ provider, account: account ? { email: "a@b.c" } : null })) });
-function signIns(claude: boolean, codex: boolean) { harness.signIn.state.auth = signedIn(claude, codex); harness.signIn.listener?.(); render(); }
+const signedIn = (claude: boolean, codex: boolean, antigravity = false) => ({ revision: 1, providers: [["claude", claude], ["codex", codex], ["antigravity", antigravity], ["cursor", true]].map(([provider, account]) => ({ provider, account: account ? { email: "a@b.c" } : null })) });
+function signIns(claude: boolean, codex: boolean, antigravity = false) { harness.signIn.state.auth = signedIn(claude, codex, antigravity); harness.signIn.listener?.(); render(); }
 
-test("MCP Connectors is listed and opens while Claude Code or Codex is signed in; signing both out turns the shown page into Agents once", () => {
+test.each([[false, true, false], [false, false, true]])("MCP Connectors opens for signed-in providers (%s, %s, %s) and falls back to Agents once", (claude, codex, antigravity) => {
   render();
   folders([listed("/w/a")]);
-  signIns(false, true);
+  signIns(claude, codex, antigravity);
   cmdComma({ section: "mcp" });
   expect(settings()!.props).toMatchObject({ section: "mcp", arrival: { focus: { kind: "heading" } } });
   expect(settings()!.props.sidebar.props.settings).toMatchObject({ section: "mcp", mcp: true });
   const seq = settings()!.props.arrival!.seq;
   signIns(false, false);
   expect(settings()!.props).toMatchObject({ section: "agents", arrival: { focus: { kind: "heading" }, seq: seq + 1 } });
-  expect((settings()!.props as unknown as { announcement?: string }).announcement).toBe("MCP Connectors is available while Claude Code or Codex is signed in.");
+  expect((settings()!.props as unknown as { announcement?: string }).announcement).toBe("MCP Connectors is available while Claude Code, Codex or Antigravity is signed in.");
   expect(settings()!.props.sidebar.props.settings).toMatchObject({ section: "agents", mcp: false });
+  signIns(false, false);
+  expect(settings()!.props.arrival!.seq).toBe(seq + 1);
   // The next move clears the announcement.
   settings()!.props.sidebar.props.settings!.select("about"); render();
   expect((settings()!.props as unknown as { announcement?: string }).announcement).toBeUndefined();
+});
+
+test("Antigravity MCP updates shared preferences on success and on a failed reply with a snapshot", async () => {
+  render(); folders([listed("/w/a")]);
+  await Promise.resolve(); render();
+  signIns(false, false, true);
+  cmdComma({ section: "mcp" });
+  const running = new Set<Provider>(["antigravity"]);
+  const run = hooks.refs.find(ref => ref.current instanceof HomeRun)!.current as InstanceType<typeof HomeRun>;
+  const runningProviders = vi.spyOn(run, "runningProviders").mockImplementation(() => running);
+  const saved: PreferencesSnapshot = { ...PREFS, preferences: { ...PREFS.preferences, antigravityReuseMcp: true } };
+  doan.setAntigravityReuseMcp!.mockResolvedValueOnce({ ok: true, snapshot: saved });
+  await settings()!.props.mcp.setAntigravityReuse(true); render();
+  expect(doan.setAntigravityReuseMcp).toHaveBeenCalledWith(true);
+  expect(settings()!.props.agents.preferences).toEqual(saved);
+  expect(settings()!.props.mcp.antigravityTurnDeferred).toBe(true);
+  running.clear(); render();
+  expect(settings()!.props.mcp.antigravityTurnDeferred).toBe(false);
+  running.add("antigravity"); render();
+  expect(settings()!.props.mcp.antigravityTurnDeferred).toBe(false);
+  const refused = { ...PREFS, notice: "newer" } as const;
+  doan.setAntigravityReuseMcp!.mockResolvedValueOnce({ ok: false, reason: "newer", snapshot: refused });
+  await settings()!.props.mcp.setAntigravityReuse(false); render();
+  expect(settings()!.props.agents.preferences).toEqual(refused);
+  expect(settings()!.props.mcp.antigravityTurnDeferred).toBe(false);
+  runningProviders.mockRestore();
 });
 
 test("while the category is hidden, a target or a saved section of MCP Connectors opens Agents", async () => {

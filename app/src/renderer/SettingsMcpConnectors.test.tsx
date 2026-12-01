@@ -6,6 +6,7 @@ import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import type { AuthStatusDto, Provider, Readiness } from "../main/agentAuth/types";
 import type { McpSnapshot } from "../main/mcpConnectors/service";
 import type { McpProvider } from "../main/mcpConnectors/presets";
+import type { PreferencesSnapshot } from "../main/preferences";
 
 // Settings > MCP Connectors with hooks as plain state so its own handlers and effects run; the watch is the real one over a
 // fake snapshot feed.
@@ -41,6 +42,15 @@ vi.mock("react-dom", async original => ({ ...await original<typeof import("react
 const { SettingsMcpConnectors } = await import("./SettingsMcpConnectors");
 const { McpConnectorsWatch } = await import("./mcpConnectorsWatch");
 const { NoticeView } = await import("./Onboarding");
+const { Server, Terminal } = await import("lucide-react");
+
+const CONFIG_PATH = "~/.gemini/config/mcp_config.json";
+const SWITCH_LABEL = "Use your Antigravity MCP servers";
+const SAVE_ERROR = "Couldn’t save your setting. Try again.";
+const RUNNING_NOTICE = "Applies from Antigravity’s next turn. The running turn keeps its current tools.";
+const preferences = (notice: PreferencesSnapshot["notice"] = null, enabled = false): PreferencesSnapshot => ({
+  notice, preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true }, antigravityReuseMcp: enabled },
+});
 
 const SERVERS: McpSnapshot["servers"] = [
   { name: "doan-notion", label: "Notion", url: "https://mcp.notion.com/mcp", preset: true, removable: false, removeFailed: false },
@@ -108,7 +118,8 @@ beforeEach(() => {
   watch.start();
   feed(snap());
   signIn = { state: { auth: { revision: 1, providers: [dto("claude", true), dto("codex", true), dto("cursor", true)] } }, subscribe: vi.fn(() => () => {}) };
-  props = { watch, signIn: signIn as never, onLock: vi.fn(), openAgents: vi.fn(), actions: {} as never };
+  props = { watch, signIn: signIn as never, onLock: vi.fn(), openAgents: vi.fn(), actions: {} as never,
+    preferences: preferences(), setAntigravityReuse: vi.fn(), antigravityTurnDeferred: false };
 });
 // The page shares the main window's preload, so nothing here may start or send a conversation.
 afterEach(() => {
@@ -139,6 +150,125 @@ function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
 const words = (node: unknown): string => Array.isArray(node) ? node.map(words).join("") : typeof node === "string" ? node : isValidElement<Record<string, unknown>>(node) ? words(node.props.children) : "";
 const byLabel = (label: string) => all(tree).find(element => element.props["aria-label"] === label);
 const click = (element: ReactElement<Record<string, unknown>> | undefined) => (element!.props.onClick as () => void)();
+const textIs = (text: string) => all(tree).find(element => words(element.props.children) === text);
+const reuseSwitch = () => all(tree).find(element => element.props.role === "switch" && element.props["aria-label"] === SWITCH_LABEL)!;
+const liveRegions = () => all(tree).filter(element => element.props.role === "status" || element.props.role === "alert" || element.props["aria-live"]);
+const signedIn = (...providers: AuthStatusDto[]) => { signIn.state.auth = { revision: 2, providers }; };
+
+test("Antigravity alone gets a reuse switch and no Add button, and appears after Claude Code and Codex when they sign in", () => {
+  signedIn(dto("antigravity", true));
+  render();
+  expect(reuseSwitch().props).toMatchObject({ "aria-checked": false, disabled: false });
+  expect(textIs(`Reuse enabled servers from ${CONFIG_PATH}.`)).toBeDefined();
+  expect(textIs("Add server by URL")).toBeUndefined();
+  expect(liveRegions().map(element => words(element.props.children))).toEqual([""]);
+  signedIn(dto("antigravity", true), dto("codex", true), dto("claude", true));
+  render();
+  expect(all(tree).filter(element => element.type === "h2").map(element => words(element.props.children))).toEqual(["Claude Code", "Codex", "Antigravity"]);
+  expect(textIs("Add server by URL")).toBeDefined();
+});
+
+test("reuse renders read-only server rows with transport, preset marks or fallback icons and selectable targets", () => {
+  signedIn(dto("antigravity", true));
+  const servers: McpSnapshot["antigravity"]["servers"] = [
+    { name: "notion", transport: "http", target: "https://mcp.notion.com/mcp" },
+    { name: "gateway", transport: "http", target: "https://gateway.example.com/mcp" },
+    { name: "figma-bridge", transport: "stdio", target: "npx -y mcp-remote https://mcp.figma.com/mcp" },
+    { name: "local", transport: "stdio", target: "node local.js" },
+  ];
+  feed({ ...snap(), antigravity: { enabled: true, configState: "ok", servers, configPath: CONFIG_PATH } });
+  render();
+  expect(reuseSwitch().props["aria-checked"]).toBe(true);
+  for (const [index, server] of servers.entries()) {
+    const row = all(byLabel(`${server.name} for Antigravity`));
+    expect(row.find(element => element.props.className === "mcp-transport")?.props.children).toBe(server.transport.toUpperCase());
+    expect(row.some(element => element.type === "button")).toBe(false);
+    expect(row.filter(element => String(element.props.className).includes("selectable")).map(element => element.props.children)).toEqual([server.target]);
+    if (index === 0 || index === 2) expect(row.find(element => element.type === "img")?.props.src).toBe(index === 0 ? "mcp-logos/notion.png" : "mcp-logos/figma.svg");
+    else expect(row.some(element => element.type === (server.transport === "http" ? Server : Terminal))).toBe(true);
+  }
+  feed({ ...snap(), antigravity: { enabled: false, configState: "ok", servers, configPath: CONFIG_PATH } });
+  render();
+  expect(reuseSwitch().props["aria-checked"]).toBe(false);
+  expect(textIs(servers[0]!.target)).toBeUndefined();
+});
+
+test.each([
+  ["missing", `No Antigravity MCP config found at ${CONFIG_PATH}. Add servers in Antigravity.`],
+  ["empty", `No enabled MCP servers in ${CONFIG_PATH}.`],
+  ["invalid", `Couldn’t read ${CONFIG_PATH}. Fix the file in Antigravity and reopen this page.`],
+] as const)("the %s config state selects only its path and stays silent on page entry", (configState, message) => {
+  signedIn(dto("antigravity", true));
+  feed({ ...snap(), antigravity: { enabled: true, configState, servers: [], configPath: CONFIG_PATH } });
+  render();
+  expect(textIs(message)).toBeDefined();
+  expect(all(tree).filter(element => String(element.props.className).includes("selectable")).map(element => words(element.props.children))).toEqual([CONFIG_PATH, CONFIG_PATH]);
+  expect(liveRegions().map(element => words(element.props.children))).toEqual([""]);
+});
+
+test("readiness and storage guard the switch, and a newly disabled switch returns focus to its row", () => {
+  signedIn(dto("antigravity", true));
+  render({ preferences: null });
+  expect(reuseSwitch().props.disabled).toBe(true);
+  expect(all(tree).some(element => String(element.props.className).includes("settings-notice"))).toBe(true);
+  render({ preferences: preferences("broken") });
+  expect(reuseSwitch().props.disabled).toBe(false);
+  expect(textIs("Doan couldn’t read its saved settings, so defaults apply.")).toBeDefined();
+  const focusSwitch = () => {
+    const node = { isConnected: true, matches: (selector: string) => selector === ":disabled" && reuseSwitch().props.disabled === true, getAttribute: () => null };
+    doc.activeElement = node;
+    (byLabel(SWITCH_LABEL)!.props.onFocus as (event: unknown) => void)({ target: node });
+  };
+  focusSwitch();
+  render({ preferences: preferences("newer") });
+  expect(reuseSwitch().props.disabled).toBe(true);
+  expect(textIs("Your settings were saved by a newer version of Doan. Update Doan before changing them.")).toBeDefined();
+  const row = nodes.get('[data-mcp-row="antigravity:reuse"]')!;
+  expect(row.focus).toHaveBeenCalledTimes(1);
+  render({ preferences: preferences() });
+  focusSwitch();
+  signedIn(dto("antigravity", true, { ready: false, cause: "reauth_required" }));
+  render();
+  expect(reuseSwitch().props.disabled).toBe(true);
+  expect(row.focus).toHaveBeenCalledTimes(2);
+  expect(textIs("Antigravity’s sign-in expired. Sign in again to reuse its MCP servers.")).toBeDefined();
+  click(byLabel("Open Agents settings for Antigravity"));
+  expect(props.openAgents).toHaveBeenCalledWith("antigravity");
+  expect(liveRegions().map(element => words(element.props.children))).toEqual([""]);
+});
+
+test("a failed save keeps the saved switch value and focus, announces once, and Retry resends the same value", async () => {
+  signedIn(dto("antigravity", true));
+  const save = vi.fn().mockResolvedValueOnce({ ok: false, reason: "write_failed" }).mockResolvedValueOnce({ ok: true, snapshot: preferences(null, true) });
+  render({ setAntigravityReuse: save });
+  const node = { isConnected: true, matches: () => false, getAttribute: () => null };
+  doc.activeElement = node;
+  (byLabel(SWITCH_LABEL)!.props.onFocus as (event: unknown) => void)({ target: node });
+  click(reuseSwitch());
+  await settle();
+  expect(save).toHaveBeenNthCalledWith(1, true);
+  expect(reuseSwitch().props["aria-checked"]).toBe(false);
+  expect(doc.activeElement).toBe(node);
+  expect(textIs(SAVE_ERROR)).toBeDefined();
+  expect(liveRegions().map(element => words(element.props.children))).toEqual([SAVE_ERROR]);
+  click(all(tree).find(element => element.type === "button" && words(element.props.children) === "Retry"));
+  feed({ ...snap(), antigravity: { enabled: true, configState: "ok", servers: [], configPath: CONFIG_PATH } });
+  await settle({ preferences: preferences(null, true) });
+  expect(save).toHaveBeenNthCalledWith(2, true);
+  expect(reuseSwitch().props["aria-checked"]).toBe(true);
+  expect(liveRegions().map(element => words(element.props.children).replaceAll("\u200b", ""))).toEqual(["Antigravity MCP server reuse is on."]);
+});
+
+test("a deferred change shows an inline running-turn notice that disappears when the turn ends", () => {
+  signedIn(dto("antigravity", true));
+  render({ antigravityTurnDeferred: true });
+  const row = all(byLabel(SWITCH_LABEL));
+  const extra = row.find(element => element.props.className === "doan-preference-row-extra");
+  expect(all(extra).some(element => words(element.props.children) === RUNNING_NOTICE)).toBe(true);
+  expect(liveRegions()).toHaveLength(1);
+  render({ antigravityTurnDeferred: false });
+  expect(textIs(RUNNING_NOTICE)).toBeUndefined();
+});
 
 test("entering the page reads the statuses once; sections are groups named by their agent, with one page live region", async () => {
   await settle();
