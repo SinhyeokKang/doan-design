@@ -123,7 +123,7 @@ code,kbd{font-family:var(--type-family)}
   <div class="caption">
     <span>01</span>
     <h2>MCP Connectors · With Claude Code &amp; Antigravity<span class="doan-chip">Not in code</span></h2>
-    <p>Fixed provider order: Claude Code, then Codex (when signed in), then Antigravity. The page lead drops Antigravity from the unsupported list and explains its local-config reuse. Add server by URL stays in the header because Claude Code is signed in. Antigravity’s switch is on (aria-checked="true"), showing enabled servers from ~/.gemini/config/mcp_config.json as read-only preference rows with a trailing transport pill (HTTP / STDIO) and selectable URL or command text.</p>
+    <p>Fixed provider order: Claude Code, then Codex (when signed in), then Antigravity. The page lead drops Antigravity from the unsupported list and explains its local-config reuse. Add server by URL stays in the header because Claude Code is signed in. Antigravity’s switch is on (aria-checked="true"), showing enabled servers from ~/.gemini/config/mcp_config.json as read-only preference rows with a trailing transport pill (HTTP / STDIO), bundled Notion/Atlassian/Figma logos when the URL host matches an official preset host (fallback to Server/Terminal icons), and selectable URL or command text.</p>
   </div>
   <div class="frame" data-doan-frame="with-other-agents" data-doan-title="MCP Connectors · With Claude Code &amp; Antigravity" data-doan-implements="app/src/renderer/SettingsMcpConnectors.tsx">
     <div class="material-stage">
@@ -201,14 +201,14 @@ code,kbd{font-family:var(--type-family)}
                   <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers" data-doan-id="woa-agy-toggle-row">
                     <div class="doan-preference-row-content">
                       <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                      <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                      <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                     </div>
                     <div class="doan-preference-row-trailing">
                       <button type="button" class="doan-switch" role="switch" aria-checked="true" aria-label="Use your Antigravity MCP servers" data-doan-id="woa-agy-switch"></button>
                     </div>
                   </div>
                   <div class="doan-preference-row" data-has-icon="" role="group" tabindex="-1" aria-label="notion for Antigravity" data-doan-id="woa-agy-server-http">
-                    <span class="doan-preference-row-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg></span>
+                    <span class="doan-preference-row-icon" aria-hidden="true"><img src="../assets/mcp-logos/notion.png" alt=""></span>
                     <div class="doan-preference-row-content">
                       <span class="doan-preference-row-label">notion</span>
                       <span class="doan-preference-row-description mcp-target selectable">https://mcp.notion.com/mcp</span>
@@ -224,7 +224,7 @@ code,kbd{font-family:var(--type-family)}
                     <div class="doan-preference-row-trailing"><span class="mcp-transport">HTTP</span></div>
                   </div>
                   <div class="doan-preference-row" data-has-icon="" role="group" tabindex="-1" aria-label="figma-bridge for Antigravity" data-doan-id="woa-agy-server-stdio">
-                    <span class="doan-preference-row-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg></span>
+                    <span class="doan-preference-row-icon" aria-hidden="true"><img src="../assets/mcp-logos/figma.svg" alt=""></span>
                     <div class="doan-preference-row-content">
                       <span class="doan-preference-row-label">figma-bridge</span>
                       <span class="doan-preference-row-description mcp-target selectable">npx -y mcp-remote https://mcp.figma.com/mcp</span>
@@ -298,7 +298,7 @@ code,kbd{font-family:var(--type-family)}
                   <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers" data-doan-id="ao-agy-off-row">
                     <div class="doan-preference-row-content">
                       <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                      <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                      <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                     </div>
                     <div class="doan-preference-row-trailing">
                       <button type="button" class="doan-switch" role="switch" aria-checked="false" aria-label="Use your Antigravity MCP servers" data-doan-id="ao-agy-off-switch"></button>
@@ -328,7 +328,7 @@ code,kbd{font-family:var(--type-family)}
                 <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers">
                   <div class="doan-preference-row-content">
                     <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                   </div>
                   <div class="doan-preference-row-trailing">
                     <button type="button" class="doan-switch" role="switch" aria-checked="false" aria-label="Use your Antigravity MCP servers"></button>
@@ -372,7 +372,7 @@ code,kbd{font-family:var(--type-family)}
                 <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers">
                   <div class="doan-preference-row-content">
                     <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                   </div>
                   <div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="true" aria-label="Use your Antigravity MCP servers"></button></div>
                 </div>
@@ -397,7 +397,7 @@ code,kbd{font-family:var(--type-family)}
                 <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers">
                   <div class="doan-preference-row-content">
                     <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                   </div>
                   <div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="true" aria-label="Use your Antigravity MCP servers"></button></div>
                 </div>
@@ -422,7 +422,7 @@ code,kbd{font-family:var(--type-family)}
                 <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers">
                   <div class="doan-preference-row-content">
                     <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                   </div>
                   <div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="true" aria-label="Use your Antigravity MCP servers"></button></div>
                 </div>
@@ -465,7 +465,7 @@ code,kbd{font-family:var(--type-family)}
                 <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers">
                   <div class="doan-preference-row-content">
                     <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                   </div>
                   <div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="false" aria-label="Use your Antigravity MCP servers" disabled data-doan-id="ue-unavail-switch"></button></div>
                 </div>
@@ -493,7 +493,7 @@ code,kbd{font-family:var(--type-family)}
                 <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers">
                   <div class="doan-preference-row-content">
                     <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                   </div>
                   <div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="false" aria-label="Use your Antigravity MCP servers" disabled data-doan-id="ue-newer-switch"></button></div>
                 </div>
@@ -517,7 +517,7 @@ code,kbd{font-family:var(--type-family)}
                 <div class="doan-preference-row" role="group" tabindex="-1" aria-label="Use your Antigravity MCP servers">
                   <div class="doan-preference-row-content">
                     <span class="doan-preference-row-label">Use your Antigravity MCP servers</span>
-                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span> and their OAuth tokens. Antigravity may refresh those tokens while a conversation runs.</span>
+                    <span class="doan-preference-row-description">Reuse enabled servers from <span class="selectable">~/.gemini/config/mcp_config.json</span>.</span>
                   </div>
                   <div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="false" aria-label="Use your Antigravity MCP servers" data-doan-id="ue-fail-switch"></button></div>
                   <div class="doan-preference-row-extra settings-msg-row" data-doan-id="ue-fail-row">
