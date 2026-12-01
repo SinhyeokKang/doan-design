@@ -50,7 +50,7 @@
    - `mcpAvailable(authState)`: Claude Code, Codex, Antigravity 중 하나라도 로그인되어 있으면 `true`.
    - `MCP_HIDDEN_ANNOUNCEMENT`: `"MCP Connectors is available while Claude Code, Codex or Antigravity is signed in."`
    - `runningNoticeText`: `McpProvider | "antigravity"` 지원.
-   - Antigravity 섹션 뷰 상태 파생 함수: 꺼짐(`off`), 켜짐+서버 있음(`ready`), 켜짐+파일 없음(`missing`), 켜짐+활성 서버 없음(`empty`), 켜짐+파싱 불가(`invalid`), 실행 불가(`readiness.ready === false`), `preferences` `newer`/저장 실패(`Retry`).
+   - Antigravity 섹션 뷰 상태 파생 함수: 꺼짐(`off`), 켜짐+서버 있음(`ready`), 켜짐+파일 없음(`missing`), 켜짐+활성 서버 없음(`empty`), 켜짐+파싱 불가(`invalid`), 실행 불가(`readiness.ready === false`), `preferences` `newer`/저장 실패(`Retry`). 서버 아이콘은 HTTP `target` URL 또는 `stdio` 인자 속 URL의 호스트가 공식 프리셋 호스트(`mcp.notion.com`, `mcp.atlassian.com`, `mcp.figma.com`)와 일치하면 기존 번들 로고를 재사용하고, 아니면 `Server`(HTTP)/`Terminal`(STDIO) 아이콘으로 폴백한다.
 
 ### 4. UI 상태·접근성·카피 기준
 
@@ -64,7 +64,9 @@
   - 토글 조작으로 서버 목록·실행 중 안내가 열리고 닫혀도 포커스는 스위치에 유지된다. 스위치가 비활성화(`readiness.ready === false` 또는 `newer`)될 때는 기존 행 그룹(`tabIndex={-1}`) 포커스 복구 규칙을 따른다.
   - 실행 중 턴 안내는 실행 중인 Antigravity 턴이 있을 때 토글 행 아래(`.doan-preference-row-extra`)에 표시하고 턴 종료 시 제거한다(토스트 없음).
   - 서버 URL, `stdio` 커맨드, 설정 파일 경로(`~/.gemini/config/mcp_config.json`)에만 `.selectable`을 적용한다.
-- **상태별 영어 카피 기준**(`/design-draft`에서 최종 확정):
+- **상태별 영어 카피 및 UI 드래프트 확정**:
+  - 드래프트 캔버스 `.doan/canvases/antigravity-mcp-reuse.html` (`with-other-agents`, `antigravity-only`, `config-states`, `unavailable-and-errors`) 사용자 확정 완료.
+  - 토글 설명: `Reuse enabled servers from ~/.gemini/config/mcp_config.json.`
   - `missing`: `No Antigravity MCP config found at ~/.gemini/config/mcp_config.json. Add servers in Antigravity.`
   - `empty`: `No enabled MCP servers in ~/.gemini/config/mcp_config.json.`
   - `invalid`: `Couldn’t read ~/.gemini/config/mcp_config.json. Fix the file in Antigravity and reopen this page.`

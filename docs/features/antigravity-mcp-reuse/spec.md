@@ -25,7 +25,7 @@
    - 토글 저장에 실패하면 마지막 저장 값으로 되돌리고 오류 안내와 `Retry`를 표시한다. 모든 상태 변화 낭독은 페이지의 단일 라이브 리전(`.ob-live`)만 사용하며 초기 진입 읽기는 낭독하지 않는다.
 3. **읽기 전용 서버 목록과 파일 상태**:
    - 토글이 꺼짐(`false`) 상태에서는 사용자의 `~/.gemini/config/mcp_config.json`을 읽지 않고 서버 목록과 파일 상태를 숨긴다.
-   - 토글이 켜짐(`true`) 상태에서는 `~/.gemini/config/mcp_config.json`에서 `disabled !== true`인 활성 서버 전체(원격 HTTP와 로컬 `stdio`·커스텀 헤더 포함; `PRODUCT.md` §3 In scope 9의 Antigravity 옵트인 예외)를 읽어 읽기 전용으로 표시한다(이름, 타입 `http`/`stdio`, URL 또는 커맨드).
+   - 토글이 켜짐(`true`) 상태에서는 `~/.gemini/config/mcp_config.json`에서 `disabled !== true`인 활성 서버 전체(원격 HTTP와 로컬 `stdio`·커스텀 헤더 포함; `PRODUCT.md` §3 In scope 9의 Antigravity 옵트인 예외)를 읽어 읽기 전용으로 표시한다(이름, 타입 `http`/`stdio`, URL 또는 커맨드; URL 호스트가 공식 프리셋 호스트 `mcp.notion.com`·`mcp.atlassian.com`·`mcp.figma.com`과 일치하면 번들 로고 표시, 그 외에는 기본 아이콘).
    - 파일이 없거나(`missing`), 활성 서버가 0개이거나(`empty`, 모든 서버가 `disabled: true`인 경우 포함), 파싱할 수 없으면(`invalid`) 해당 상태와 안내(Antigravity App/CLI에서 설정)를 보여주고 Doan이 파일을 수정하지 않는다. 서버 URL, `stdio` 커맨드, 설정 파일 경로만 텍스트 선택을 허용한다.
 4. **대화 턴 적용 및 실행 중 턴 보호**:
    - 토글이 켜진 상태에서 Antigravity 대화를 시작하거나 다음 턴을 실행하면, `agy acp`가 사용자의 활성 MCP 설정과 OAuth 토큰을 읽어 해당 MCP 서버의 도구를 호출할 수 있다.

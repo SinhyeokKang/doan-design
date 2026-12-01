@@ -19,7 +19,7 @@
   - 검증: `npm --prefix app test -- antigravityConfig`
 - [ ] **T2. 설정 저장 (`app/src/main/preferences.ts`) 및 렌더러 뷰 모델 (`app/src/renderer/mcpConnectorsView.ts`) 확장**
   - `app/src/main/preferences.ts` + `preferences.test.ts`: `antigravityReuseMcp` 불리언 읽기/쓰기, 비불리언 값 거부, `newer` 쓰기 거부 및 `broken` 백업 후 쓰기 허용.
-  - `app/src/renderer/mcpConnectorsView.ts` + `mcpConnectorsView.test.ts`: `mcpAvailable`, `MCP_HIDDEN_ANNOUNCEMENT`, `runningNoticeText`, Antigravity 섹션 상태(`off`/`ready`/`missing`/`empty`/`invalid`/`readiness` 불가/`newer`/저장 실패).
+  - `app/src/renderer/mcpConnectorsView.ts` + `mcpConnectorsView.test.ts`: `mcpAvailable`, `MCP_HIDDEN_ANNOUNCEMENT`, `runningNoticeText`, Antigravity 섹션 상태(`off`/`ready`/`missing`/`empty`/`invalid`/`readiness` 불가/`newer`/저장 실패), 공식 호스트(`mcp.notion.com`·`mcp.atlassian.com`·`mcp.figma.com`) 기반 로고 매칭 및 폴백.
   - 검증: `npm --prefix app test -- preferences mcpConnectorsView rendererImports`
 
 --- (커밋 경계: `feat(mcp): parse Antigravity MCP config and reuse view state`) ---
