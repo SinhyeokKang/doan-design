@@ -57,6 +57,7 @@ let revision = 0;
 function snap(rows: Partial<Record<McpProvider, Record<string, Status>>> = {}, servers = SERVERS, meta: Partial<Record<McpProvider, { lastChanged: string; generation: number }>> = {}): McpSnapshot {
   return {
     revision: ++revision, file: "ok", servers,
+    antigravity: { enabled: false, configState: null, servers: [], configPath: "~/.gemini/config/mcp_config.json" },
     providers: (["claude", "codex"] as const).map(provider => ({
       provider, lastChanged: meta[provider]?.lastChanged ?? null, generation: meta[provider]?.generation ?? 0,
       rows: servers.map(server => { const status = rows[provider]?.[server.name] ?? "not_connected"; return { name: server.name, failure: null, link: false, view: { status, action: ACTION[status], disabled: null, blocked: false } }; }),

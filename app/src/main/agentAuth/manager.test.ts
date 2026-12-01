@@ -1,5 +1,5 @@
 import { execFileSync, spawn as spawnChild } from "node:child_process";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,10 @@ import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
 import { AuthManager, hookLinks, removeStaleLinkDirs, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
+import { createPreferencesStore } from "../preferences";
+import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL } from "../mcpConnectors/antigravityConfig";
+import { McpService } from "../mcpConnectors/service";
+import { ConnectorStore } from "../mcpConnectors/store";
 import { AuthStorage, type Cipher } from "./storage";
 import { fakeCipher } from "./fixtures/cipher";
 import { PROVIDERS, type AuthState, type CheckResult, type Provider } from "./types";
@@ -2250,6 +2254,52 @@ describe("MCP connector steps", () => {
     await finish("login", 1);
     await failed.done;
     expect(mcpLogout).not.toHaveBeenCalled();
+  });
+  it.each(["cancel", "replace", "signOut"] as const)("applies Antigravity MCP cleanup only after the auth decision: %s", async action => {
+    const userDataDir = dirname(root), realHome = join(userDataDir, "home");
+    const preferences = createPreferencesStore(join(userDataDir, "preferences.json"));
+    const provider = "antigravity", profileDir = storage.profileDir(provider);
+    const config = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL), link = join(profileDir, ANTIGRAVITY_PROFILE_TOKENS_REL);
+    const target = join(realHome, ANTIGRAVITY_APP_TOKENS_REL);
+    for (const path of [config, link, target]) mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(config, '{"mcpServers":{"one":{"url":"https://example.test/mcp"}}}');
+    writeFileSync(target, "external-token");
+    symlinkSync(target, link);
+    await preferences.update({ antigravityReuseMcp: true });
+    const logout = vi.fn((p: Provider, request: McpLogoutRequest) => mcp.logoutForAuth(p, request));
+    const auth = manager({ mcpLogout: logout });
+    const mcp = new McpService({
+      auth, preferences, realHome, userDataDir, antigravityProfileDir: () => profileDir, store: new ConnectorStore(userDataDir),
+      readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }), spawn, spawnPty: spawn, openExternal: async () => {}, publish: () => {},
+    });
+    await auth.load();
+    const first = started(await auth.signIn(provider, 7));
+    await finish("login", 0, p => writeToken(p, { id: "first" }));
+    await finish("status", 0);
+    const before = (await first.done).connection;
+    expect(before?.account.id).toBe("first");
+    expect(logout).not.toHaveBeenCalled();
+
+    if (action === "signOut") {
+      const out = started(await auth.signOut(provider));
+      await finish("status", 0);
+      expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
+    } else {
+      const replacement = started(await auth.signIn(provider, 7));
+      await next("login");
+      if (action === "cancel") await auth.cancel(provider, replacement.attemptId, 7);
+      else {
+        await finish("login", 0, p => writeToken(p, { id: "second" }));
+        await finish("status", 0);
+      }
+      expect((await replacement.done).connection?.account.id).toBe(action === "cancel" ? "first" : "second");
+    }
+    expect(preferences.read().preferences.antigravityReuseMcp).toBe(action === "cancel");
+    expect(existsSync(config)).toBe(action === "cancel");
+    expect(logout).toHaveBeenCalledTimes(action === "cancel" ? 0 : 1);
+    if (action === "cancel") expect(readlinkSync(link)).toBe(target);
+    else expect(existsSync(link)).toBe(false);
+    expect(readFileSync(target, "utf8")).toBe("external-token");
   });
   it("a staged Codex replacement logs out from the previous profile and hands over the staging profile, before that profile goes", async () => {
     let request: McpLogoutRequest | undefined;

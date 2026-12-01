@@ -27,7 +27,8 @@ function rowDto(name: string, status: ConnectorStatus, spec: RowSpec = {}): McpR
 function snapshot(rows: Partial<Record<McpProvider, Record<string, ConnectorStatus | [ConnectorStatus, RowSpec]>>>, extra: Partial<McpSnapshot> = {}, meta: Partial<Record<McpProvider, { lastChanged?: string | null; generation?: number }>> = {}): McpSnapshot {
   const servers = extra.servers ?? [...PRESET_SERVERS, URL_SERVER];
   return {
-    revision: 1, file: "ok", servers, ...extra,
+    revision: 1, file: "ok", servers,
+    antigravity: { enabled: false, configState: null, servers: [], configPath: "~/.gemini/config/mcp_config.json" }, ...extra,
     providers: (["claude", "codex"] as const).map(provider => ({
       provider, lastChanged: meta[provider]?.lastChanged ?? null, generation: meta[provider]?.generation ?? 0,
       rows: servers.map(server => {

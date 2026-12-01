@@ -860,6 +860,7 @@ const auth: Record<Exclude<keyof typeof AUTH_CHANNELS, "changed" | "prompt">, Ca
 const mcp: Record<Exclude<keyof typeof MCP_CHANNELS, "changed">, Call> = {
   list: a => a.readMcpConnectors(), add: a => a.addMcpServer("https://mcp.example.com"), connect: a => a.connectMcpServer("claude", "n"),
   disconnect: a => a.disconnectMcpServer("claude", "n"), remove: a => a.removeMcpServer("n"), cancel: a => a.cancelMcpConnect("claude", "n"), openLink: a => a.openMcpLink("claude", "n"),
+  setAntigravityReuse: a => a.setAntigravityReuseMcp(true),
 };
 // check is the CLI's, over the app socket; no window calls it.
 const onboarding: Record<Exclude<keyof typeof ONBOARDING_CHANNELS, "check" | "changed">, Call> = {

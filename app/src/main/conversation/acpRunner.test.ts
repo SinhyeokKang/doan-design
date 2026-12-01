@@ -1,9 +1,12 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { acpPermission, acpPromptDone, initialAcp, normalizeAcp, AcpConnection } from "./acp";
 import { openAcp, stderrTail } from "./acpRunner";
+import { createAccountPrepare } from "./prepare";
+import type { AuthState } from "../agentAuth/types";
+import { ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_USER_CONFIG_REL, syncAntigravityMcpProfile } from "../mcpConnectors/antigravityConfig";
 import { listModels } from "./runners";
 import { ConversationService } from "./service";
 import { ConversationStore } from "./store";
@@ -619,4 +622,53 @@ it("passes on only the last of the lists pushed before session/new answered", as
   await vi.waitFor(() => expect(updates).toHaveLength(2));
   await runner.send("hi", "turn-1");
   expect(updates).toEqual([{ sessionUpdate: "available_commands_update", availableCommands: [{ name: "last", description: "" }] }, { sessionUpdate: "available_commands_update", availableCommands: listed }]);
+});
+
+
+it("prepares Antigravity MCP before opening the ACP runner on each turn, and skips model listings", async () => {
+  const userDataDir = temp("doan-acp-mcp-"), realHome = temp("doan-acp-home-");
+  const profileDir = join(userDataDir, "agent-auth", "profiles", "antigravity");
+  mkdirSync(profileDir, { recursive: true });
+  const userConfig = join(realHome, ANTIGRAVITY_USER_CONFIG_REL);
+  mkdirSync(dirname(userConfig), { recursive: true });
+  writeFileSync(userConfig, '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}');
+  const profileConfig = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL);
+  const command = join(userDataDir, "agy");
+  writeFileSync(command, '#!/bin/sh\nif [ "$1" = --version ]; then echo 1.5.20; else exec "$TEST_NODE" "$TEST_SERVER" "$TEST_FIXTURE"; fi\n', { mode: 0o700 });
+  const state: AuthState = {
+    provider: "antigravity", phase: "connected", generation: 1, verified: true, expired: false, attempt: null, error: null,
+    connection: { provider: "antigravity", connectionId: "agy-test", profile: "antigravity", account: { id: null, workspace: null } },
+  };
+  const release = vi.fn(async () => {});
+  const endTurn = vi.fn();
+  let enabled = false;
+  const beginAntigravityTurn = vi.fn((profileDir: string) => {
+    syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled });
+    return endTurn;
+  });
+  const prepare = createAccountPrepare({
+    state: () => state, check: async () => { throw new Error("already verified"); }, checked: async () => {}, confirm: () => {},
+    acquire: async () => ({ command, profileDir, release, env: {
+      PATH: process.env.PATH ?? "", TEST_NODE: process.execPath, TEST_SERVER: SERVER,
+      TEST_FIXTURE: join(__dirname, "fixtures", "acp-antigravity.json"), FAKE_ACP: "stop:end_turn",
+    } }),
+  }, join(userDataDir, "doan"), undefined, undefined, { generation: () => 0, labels: () => ({}), beginAntigravityTurn });
+  const request = { root: CWD, runtime: "antigravity", mode: "new", text: "hi" } as const;
+  await (await prepare({ ...request, anchors: [] }, undefined, "listing")).release?.();
+  expect(beginAntigravityTurn).not.toHaveBeenCalled();
+
+  const run = async () => {
+    const prepared = await prepare({ ...request, anchors: [] });
+    try {
+      const runner = await openAcp(prepared, () => {}, () => {}, () => {});
+      try { await runner.send("hi", "turn"); } finally { await runner.close(); }
+      return readFileSync(profileConfig, "utf8");
+    } finally { await prepared.release?.(); }
+  };
+  expect(await run()).toBe("{}");
+  enabled = true;
+  expect(await run()).toContain('"example"');
+  expect(beginAntigravityTurn.mock.calls).toEqual([[profileDir], [profileDir]]);
+  expect(endTurn).toHaveBeenCalledTimes(2);
+  expect(release).toHaveBeenCalledTimes(3);
 });
