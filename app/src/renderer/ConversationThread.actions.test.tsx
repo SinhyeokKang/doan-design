@@ -12,6 +12,7 @@ const runtime = vi.hoisted(() => ({
   ranEffects: new Set<number>(),
   effectCursor: 0,
   contexts: new Map<unknown, unknown[]>(),
+  lastActions: null as { copy(text: string, target: string | null, kind?: "code" | "message"): void } | null,
 }));
 
 vi.mock("react", async original => {
@@ -60,11 +61,14 @@ function expand(node: ReactNode): RenderedNode[] {
   if (Array.isArray(node)) return node.flatMap(expand);
   if (!isValidElement<Record<string, unknown>>(node)) return [];
   const type = node.type as unknown;
-  // Context Provider (React 19 renders Context itself as Provider, React 18 used Provider._context)
   if (type && typeof type === "object" && "$$typeof" in type && ("_context" in type || "Provider" in type)) {
     const ctx = (type as { _context?: unknown })._context ?? type;
+    const val = node.props.value;
+    if (val && typeof val === "object" && "copy" in val && "quote" in val) {
+      runtime.lastActions = val as typeof runtime.lastActions;
+    }
     const stack = runtime.contexts.get(ctx) ?? [];
-    stack.push(node.props.value);
+    stack.push(val);
     runtime.contexts.set(ctx, stack);
     try {
       return expand(node.props.children as ReactNode);
@@ -72,12 +76,10 @@ function expand(node: ReactNode): RenderedNode[] {
       stack.pop();
     }
   }
-  // React.memo (ThreadEntry)
   if (type === ThreadEntry) {
     const fn = (type as unknown as { type: (p: Record<string, unknown>) => ReactNode }).type;
     return expand(fn(node.props));
   }
-  // Function component (skip Radix Tooltip wrappers, expand children directly; expand our own components)
   if (typeof type === "function") {
     const name = type.name;
     if (name === "Tooltip" || name === "TooltipTrigger" || name === "TooltipContent" || name === "MarkdownText" || name === "AlertIcon" || name === "Copy" || name === "Check" || name === "Quote") {
@@ -170,6 +172,7 @@ beforeEach(() => {
   runtime.cleanups = [];
   runtime.ranEffects.clear();
   runtime.contexts.clear();
+  runtime.lastActions = null;
 });
 
 afterEach(() => {
@@ -209,10 +212,40 @@ test("copy preserves focus on mousedown, shows data-copied for 1.5s, switches A 
   expect(findBar(findItem(tree, "u1"))?.props["data-copied"]).toBeUndefined();
   expect(findBar(findItem(tree, "a1"))?.props["data-copied"]).toBe("true");
 
-  // Clears after 1500ms.
   vi.advanceTimersByTime(1500);
   tree = renderThread(items, { onCopy });
   expect(findBar(findItem(tree, "a1"))?.props["data-copied"]).toBeUndefined();
+});
+
+test("code block copy clears active message Check feedback and unmount cancels pending copy timer and late resolution", async () => {
+  let resolveLate!: (ok: boolean) => void;
+  const onCopy = vi.fn(async () => true);
+  const items: ThreadItem[] = [
+    { kind: "user", key: "u1", seq: 1, parts: [{ text: "User text" }], anchors: [], preset: null, attachments: [] },
+    { kind: "agent", key: "a1", messageId: "m1", text: "```ts\nconst x = 1;\n```", streaming: false },
+  ];
+  let tree = renderThread(items, { onCopy });
+  (findButton(findItem(tree, "u1"), "Copy message")!.props.onClick as () => void)();
+  await Promise.resolve();
+  await Promise.resolve();
+  tree = renderThread(items, { onCopy });
+  expect(findBar(findItem(tree, "u1"))?.props["data-copied"]).toBe("true");
+
+  runtime.lastActions!.copy("const x = 1;", "m1", "code");
+  await Promise.resolve();
+  await Promise.resolve();
+  tree = renderThread(items, { onCopy });
+  expect(findBar(findItem(tree, "u1"))?.props["data-copied"]).toBeUndefined();
+
+  // Late resolution after unmount must not set copied state or leave timers running.
+  const slowCopy = vi.fn(() => new Promise<boolean>(r => { resolveLate = r; }));
+  tree = renderThread(items, { onCopy: slowCopy });
+  (findButton(findItem(tree, "u1"), "Copy message")!.props.onClick as () => void)();
+  for (const cleanup of runtime.cleanups.splice(0)) cleanup();
+  resolveLate(true);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 test("copy failure shows inline alert with re-announcement on repeat and clears on another message copy", async () => {

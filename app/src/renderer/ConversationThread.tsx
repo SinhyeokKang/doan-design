@@ -19,7 +19,7 @@ import { retryButton } from "./ListRetryButton";
 import { announcedAgain, LIST_RETRY_IDLE, type ListRetry } from "./listRetry";
 import { canvasCardMeta, canvasCardText, middleCut, newCanvasesText, trailingCards, type CanvasCardMeta } from "./canvasCardText";
 import { sameCanvas } from "./canvasConversationRows";
-import { canvasLabel, canvasStem } from "./canvasTree";
+import { canvasStem } from "./canvasTree";
 import { focusAfter, type FocusAction } from "./composerRules";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { isCut, NameTip } from "./NameTip";
@@ -34,7 +34,8 @@ import { AnswerPopover, popoverCramped, popoverFloor, type AskItem } from "./Ans
 import { useActivationFocus } from "./activationFocus";
 import type { VisibleCalls } from "./visibleClock";
 import { anchorParts, pendingAsks, questionLines, sameItem, scrollFollow, waitsForPerson, type ActivityStep, type MessagePart, type ThreadItem, type TurnEnd } from "./threadItems";
-import { formatAgentCopyText, formatQuoteText, formatUserCopyText } from "./threadCopy";
+import { formatAgentCopyText, formatQuoteText, formatUserCopyText, replyChipView } from "./threadCopy";
+export { replyChipView };
 import { entering, FOLLOW_START, followBand, followResize, followStep, judgedBehind, nextFollow, revealBoundary, revealStep, timeMs, WHEEL_HOLD_MS, type FollowEvent, type FollowState, type LocalSend, type RevealPhase } from "./threadMotion";
 import { bubbleBlocks, type BubbleList } from "./composerLists";
 import { activityRun, backgroundLine, drawingCards, elapsedText, nextAnnouncement, settle, SETTLE_MS, turnAnnouncement, turnText, type Announcement, type Settled, type ThreadTurn, type TurnStatus } from "./turnStatus";
@@ -299,21 +300,6 @@ function Link({ href, children }: { href: string | undefined; children?: ReactNo
 }
 const CHIP_ICONS = { frame: Frame, element: SquareMousePointer, point: MapPin, canvas: PanelsTopLeft, ds: SwatchBook } as const;
 
-// The link's text is agent output and never names the chip. A chip into the open canvas takes its frame titles while it has a
-// layout; otherwise the titles of the one list row with the link's canvas id, else the id itself.
-export function replyChipView(link: ReplyAnchor, canvas: Pick<ReplyCanvas, "openCanvasId" | "frames" | "rows">): {
-  kind: "frame" | "element"; label: string; title: string; canvasName: string | null; ariaLabel: string; same: boolean } {
-  const same = canvas.openCanvasId !== null && canvas.openCanvasId === link.canvas;
-  const rows = canvas.rows.filter(row => row.id !== undefined && row.id === link.canvas);
-  const row = rows.length === 1 ? rows[0] : undefined;
-  const frames = same && canvas.frames !== undefined ? canvas.frames : row?.frames ?? [];
-  const view = chipLabel(link.kind === "frame" ? { frame: { id: link.id } } : { element: { doanId: link.id } }, frames);
-  const kind = view.kind === "frame" ? "frame" : "element";
-  if (same) return { kind, label: view.label, title: view.title, canvasName: null, ariaLabel: `Show ${view.label} on canvas`, same };
-  const canvasName = row ? canvasLabel(row) : link.canvas;
-  return { kind, label: view.label, title: view.title, canvasName, ariaLabel: `Open ${canvasName} and show ${view.label}`, same };
-}
-
 // A `doan:` link in a reply: a chip when it parses, else its text alone. No `doan:` href is ever put on an `<a>`.
 function ReplyLink({ href, children }: { href: string; children?: ReactNode }) {
   const link = parseReplyAnchor(href);
@@ -519,7 +505,10 @@ function AgentMessage({ text, streaming, flush = false, start = text.length, cla
   const copyFailed = useContext(CopyFailed);
   const failure = copyFailed?.target === prefix ? copyFailed : null;
   const copied = useContext(CopyFeedback) === prefix;
-  const copyText = actions && !streaming && !reveal ? formatAgentCopyText(text, replyCanvas) : null;
+  const copyText = useMemo(
+    () => (actions && !streaming && !reveal ? formatAgentCopyText(text, replyCanvas) : null),
+    [actions, streaming, reveal, text, replyCanvas],
+  );
   const inFlow = !!shownFor || !!failure;
   return <ReplyId.Provider value={prefix}><ReplyNote.Provider value={note}>
     {/* One tree whether or not it reveals: a changed parent would remount the Markdown and drop a selection in it. */}
@@ -1562,10 +1551,12 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
         return;
       }
       setCopyFailed(null);
+      clearTimeout(copiedTimer.current);
       if (kind === "message" && target !== null) {
-        clearTimeout(copiedTimer.current);
         setCopiedTarget(target);
         copiedTimer.current = setTimeout(() => { setCopiedTarget(null); }, COPY_FEEDBACK_MS);
+      } else {
+        setCopiedTarget(null);
       }
     });
   };

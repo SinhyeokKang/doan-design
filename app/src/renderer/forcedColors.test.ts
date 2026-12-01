@@ -65,6 +65,7 @@ describe("under forced colours", () => {
     // The received handoff is a .bubble, so it takes the bubbles' edge; its meta line's divider is its own.
     ["the received handoff bubble's edge", ".conversation-thread :is(.bubble, .md-code, .md blockquote, .md-table, .msg-files .attach-chip) { border: 1px solid CanvasText; }"],
     ["the received handoff's meta divider", ".conversation-thread .ho-meta { border-bottom-color: CanvasText; }"],
+    ["a disabled message action button", ".conversation-thread .msg-actions .doan-icon-button[data-disabled] { color: GrayText; }"],
   ])("%s stays visible", (_name, rule) => {
     expect(forced(styles)).toContain(rule);
   });

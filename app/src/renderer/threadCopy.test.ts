@@ -107,6 +107,39 @@ describe("formatAgentCopyText", () => {
       ].join("\n"),
     );
   });
+
+  it("handles CRLF fenced code blocks and balanced parentheses in doan links", () => {
+    const canvas = {
+      openCanvasId: "checkout",
+      frames: [{ id: "hero", title: "Hero" }, { id: "card(v2)", title: "Card V2" }],
+      rows,
+    };
+    expect(
+      formatAgentCopyText("```ts\r\nconst x = 1;\r\n```\r\nUpdated [x](doan:checkout/frame/hero).", canvas),
+    ).toBe("```ts\r\nconst x = 1;\r\n```\r\nUpdated Hero.");
+    expect(
+      formatAgentCopyText("Checked [x](doan:checkout/frame/card(v2)) today.", canvas),
+    ).toBe("Checked Card V2 today.");
+  });
+
+  it("returns null when malformed doan links leave only empty or whitespace text", () => {
+    const canvas = { openCanvasId: "checkout", frames: undefined, rows };
+    expect(formatAgentCopyText("[](doan:bad)", canvas)).toBeNull();
+    expect(formatAgentCopyText("[   ](doan:bad)", canvas)).toBeNull();
+  });
+
+  it("handles escaped backticks, escaped brackets, image syntax, nested label brackets, and optional link titles", () => {
+    const canvas = { openCanvasId: "checkout", frames: [{ id: "hero", title: "Hero" }], rows };
+    expect(
+      formatAgentCopyText("Use \\`foo\\` in [x](doan:checkout/frame/hero) and \\`bar\\`.", canvas),
+    ).toBe("Use \\`foo\\` in Hero and \\`bar\\`.");
+    expect(
+      formatAgentCopyText("Literal \\[Hero](doan:checkout/frame/hero) and image ![Hero](doan:checkout/frame/hero).", canvas),
+    ).toBe("Literal \\[Hero](doan:checkout/frame/hero) and image ![Hero](doan:checkout/frame/hero).");
+    expect(
+      formatAgentCopyText("See [Card [v2]](doan:checkout/frame/hero) and [Hero](doan:checkout/frame/hero \"title\").", canvas),
+    ).toBe("See Hero and Hero.");
+  });
 });
 
 describe("formatUserCopyText", () => {
@@ -207,6 +240,17 @@ describe("appendQuoteToDraft", () => {
 
     const twoNewlines: DockedDraft = { ...EMPTY_DRAFT, segments: [{ kind: "text", text: "Existing\n\n" }] };
     expect(appendQuoteToDraft(twoNewlines, quote).segments).toEqual([
+      { kind: "text", text: `Existing\n\n${quote}` },
+    ]);
+
+    const unnormalizedEmpty: DockedDraft = { ...EMPTY_DRAFT, segments: [{ kind: "text", text: "" }] };
+    expect(appendQuoteToDraft(unnormalizedEmpty, quote).segments).toEqual([{ kind: "text", text: quote }]);
+
+    const splitNewlines: DockedDraft = {
+      ...EMPTY_DRAFT,
+      segments: [{ kind: "text", text: "Existing\n" }, { kind: "text", text: "\n" }],
+    };
+    expect(appendQuoteToDraft(splitNewlines, quote).segments).toEqual([
       { kind: "text", text: `Existing\n\n${quote}` },
     ]);
   });

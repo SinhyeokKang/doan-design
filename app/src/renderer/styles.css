@@ -1324,6 +1324,7 @@ body:has(.shell-top) { background: transparent; }
   .conversation-thread .caret { animation: none; }
   .conversation-thread .activity-head .chev { transition: none; }
   .conversation-thread .ti-shimmer { animation: none; background: none; color: var(--text-metadata); }
+  .conversation-thread .msg-actions { transition: none; }
 }
 /* The background line is deliberately still and without the provider logo, so it does not read as a running turn. Stop takes its own row, so
    Stopping never changes the item's height. */
@@ -1733,6 +1734,7 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
   .conversation-thread .msg-actions .doan-icon-button:not(:disabled, [data-disabled]):hover { background: var(--affordance-backdrop-hover); color: var(--text-standard); }
 }
 .conversation-thread .msg-actions .doan-icon-button[data-disabled] { color: var(--text-disabled); background: transparent; cursor: default; }
+@media (forced-colors: active) { .conversation-thread .msg-actions .doan-icon-button[data-disabled] { color: GrayText; } }
 .conversation-thread .msg-actions .doan-icon-button svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .mark.jump-highlight.jump-point { border-radius: 50%; }
 /* .moving enables the slide only for 220ms after the working frame changes, as screen-px pan and zoom must not lag.
