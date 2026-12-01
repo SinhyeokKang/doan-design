@@ -223,6 +223,8 @@ function setChipImage(doc: Document, data: DataTransfer, anchor: Anchor): void {
 export function useCanvasChipDrop(input: {
   place: ChipComposerPlace | null; root: string | null; canvas?: string | null;
   field: RefObject<ComposerFieldHandle | null>;
+  rootElement?: RefObject<HTMLElement | null>;
+  draftKey?: string;
   takes(anchor: Anchor): string | null;
   onLimit(): void;
 }): { handlers: Record<"onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop", (event: DragEvent<HTMLElement>) => void>; refusal: string | null; fieldDrag(data: DataTransfer): Anchor | "refused" | null } {
@@ -242,9 +244,21 @@ export function useCanvasChipDrop(input: {
       return result;
     },
     focus: () => latest.current.field.current?.focus(),
+    element: () => latest.current.rootElement?.current ?? null,
+    fieldElement: () => latest.current.field.current?.element() ?? null,
+    showPointerDrop: point => { latest.current.field.current?.showPointerDrop?.(point); },
+    dropPointerChip: (anchor, point) => {
+      const field = latest.current.field.current;
+      const result = field?.dropPointerChip ? field.dropPointerChip(anchor, point) : (field?.insertChip(anchor) ?? "refused");
+      if (result === "inserted") field?.focus();
+      else if (result === "limit") latest.current.onLimit();
+      return result;
+    },
+    setPointerRefusal: reason => { setRefusal(prev => prev === reason ? prev : reason); },
   }));
-  const { place, root } = input;
+  const { place, root, draftKey } = input;
   useEffect(() => place && root ? registerChipComposer(place, composer) : undefined, [place, root, composer]);
+  useEffect(() => place === "canvas" ? () => { cancelPointerChipDrag(); } : undefined, [place, draftKey]);
   useEffect(() => onCanvasChips(() => { if (!canvasDragging()) { depth.current = 0; setRefusal(null); } }), []);
   const decide = (data: Pick<DataTransfer, "types"> | null) => canvasDropDecision(data, latest.current.root ? composer : null, latest.current.place);
   const onText = (event: DragEvent<HTMLElement>) => event.target instanceof Node && !!latest.current.field.current?.element()?.contains(event.target);

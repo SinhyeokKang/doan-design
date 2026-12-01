@@ -132,6 +132,8 @@ export interface ComposerFieldHandle {
   indent(dir: 1 | -1): boolean;
   composing(): boolean;
   element(): HTMLElement | null;
+  showPointerDrop?: (point: { x: number; y: number } | null) => void;
+  dropPointerChip?: (anchor: Anchor, point: { x: number; y: number } | null) => ChipInsert;
 }
 export const ComposerField = forwardRef<ComposerFieldHandle, {
   value: readonly FieldSegment[]; onChange(value: FieldSegment[]): void; readOnly: boolean; placeholder: string;
@@ -196,6 +198,8 @@ export const ComposerField = forwardRef<ComposerFieldHandle, {
     indent: dir => field.current?.indent(dir) ?? false,
     composing: () => field.current?.composing() ?? false,
     element: () => node.current,
+    showPointerDrop: point => { field.current?.showPointerDrop(point); },
+    dropPointerChip: (anchor, point) => field.current?.dropPointerChip(anchor, point) ?? "refused",
   }), []);
   return <><div ref={node} className="composer-input doan-scroll" aria-label="Message" tabIndex={0} contentEditable={!props.readOnly} suppressContentEditableWarning
     aria-keyshortcuts={props.sendNow ? "Control+Enter" : undefined} aria-readonly={props.readOnly || undefined} aria-placeholder={props.placeholder} aria-describedby={props.describedBy}

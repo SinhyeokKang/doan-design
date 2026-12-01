@@ -2919,23 +2919,26 @@ export class CanvasController {
   }
 
   private applySelectionDragCursor(cursor: PointerDragCursor | null): void {
-    if (typeof document === "undefined" || !document.documentElement) return;
+    if (typeof document === "undefined") return;
     if (cursor === null) document.documentElement.removeAttribute("data-selection-drag-cursor");
     else document.documentElement.setAttribute("data-selection-drag-cursor", cursor);
   }
 
   private mountSelectionDragGhost(anchor: Anchor): HTMLElement | null {
-    if (typeof document === "undefined" || !document.body) return null;
+    if (typeof document === "undefined") return null;
+    const body = (document as { body?: HTMLElement | null }).body;
+    if (!body) return null;
     const ghost = document.createElement("span");
     ghost.className = "chip-drag-ghost";
     ghost.setAttribute("aria-hidden", "true");
     ghost.append(chipNode(anchor, document));
-    document.body.append(ghost);
+    body.append(ghost);
     return ghost;
   }
 
   private teardownSelectionDragUi(): void {
-    this.selectionDrag?.ghost?.remove();
+    if (this.selectionDrag === null) return;
+    this.selectionDrag.ghost?.remove();
     this.applySelectionDragCursor(null);
   }
 
@@ -2967,7 +2970,7 @@ export class CanvasController {
       spaceHeld: this.spaceHeld,
     });
     const anchor = allowed && this.state.selection !== null ? targetAnchor(this.state.selection) : null;
-    if (!allowed || open === null || anchor?.frame === undefined) {
+    if (!allowed || anchor?.frame === undefined) {
       this.post({ type: "selection-drag-cancel", document: message.document });
       return;
     }

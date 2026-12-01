@@ -572,7 +572,7 @@ export function DockedComposer(props: DockedComposerProps) {
   }, [props.card]);
 
   const canvasChips = props.canvasChips ?? null;
-  const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, canvas: canvasChips?.canvas ?? null, field, onLimit: () => setLimitAt(shownKey.current),
+  const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, canvas: canvasChips?.canvas ?? null, field, rootElement: root, draftKey: key, onLimit: () => setLimitAt(shownKey.current),
     // A chip taken while sending would stay in the field after the send settles, as dropped files and pastes would.
     takes: anchor => chipFieldTakes({ blocked: props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
       picking: !!props.pick?.pressed, composing: field.current?.composing() ?? false, segments: draft.segments, ...(reserved ? { reserved } : {}) }, anchor) });

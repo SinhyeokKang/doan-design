@@ -1791,7 +1791,7 @@ describe("a canvas row dragged onto the composer", () => {
         expect(s.showPointerDrop).toHaveBeenLastCalledWith({ x: 960, y: 640 });
         expect(lineText(s.render())).toBeNull();
         // File drop cover ("Drop to attach") must never activate for pointer chip drag.
-        expect(JSON.stringify(s.render())).not.toContain("Drop to attach");
+        expect(s.render().some(item => item.className === "drop-target")).toBe(false);
 
         // Move off text onto card padding -> caret bar clears immediately.
         hit.current = s.rootEl;
@@ -1829,7 +1829,7 @@ describe("a canvas row dragged onto the composer", () => {
           beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
           expect(movePointerChipDrag({ x: 960, y: 640 }), name).toEqual({ display: "refused", cursor: "default", action: "none", reason });
           const tree = s.render();
-          expect((tree as ReactElement<{ "data-chip-refused"?: string }>).props["data-chip-refused"], name).toBe("");
+          expect(tree.find(item => item.className === "docked")?.["data-chip-refused"], name).toBe("");
           expect(lineText(tree), name).toBe(reason);
           expect(dropPointerChipDrag({ x: 960, y: 640 }), name).toEqual({ inserted: false });
           expect(s.dropPointerChip, name).not.toHaveBeenCalled();
@@ -1837,7 +1837,6 @@ describe("a canvas row dragged onto the composer", () => {
           expect(lineText(s.render()), name).toBeNull();
         } finally {
           s.cleanup();
-          vi.unstubAllGlobals();
         }
       }
 
@@ -1846,6 +1845,7 @@ describe("a canvas row dragged onto the composer", () => {
       vi.stubGlobal("document", { elementFromPoint: () => sending.fieldEl });
       try {
         (field(sending.render()).onKeyDown as (event: unknown) => void)(enter());
+        sending.draw();
         beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
         expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "refused", cursor: "default", action: "none", reason: CANVAS_CHIP_SENDING });
         expect(lineText(sending.render())).toBe(CANVAS_CHIP_SENDING);
