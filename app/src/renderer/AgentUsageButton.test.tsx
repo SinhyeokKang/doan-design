@@ -171,4 +171,10 @@ describe("UsagePanel", () => {
     const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.usage-pop \{[^}]*font-variant-numeric: normal;[^}]*\}/);
   });
+
+  it("keeps 4px under a group heading and 8px between bars inside a group", () => {
+    const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.usage-group \{[^}]*gap: var\(--space-1\);[^}]*\}/);
+    expect(css).toMatch(/\.usage-group \.usage-window \+ \.usage-window \{[^}]*margin-top: var\(--space-1\);[^}]*\}/);
+  });
 });
