@@ -1011,6 +1011,7 @@ export class CanvasController {
     if (message.type === "text-range") { this.onTextRange(message); return; }
     if (message.type === "text-hit") { this.onTextHit(message); return; }
     if (message.type === "element-tree") { this.receiveElementTree(message); return; }
+    if (message.type === "selection-drag-start" || message.type === "selection-drag-move" || message.type === "selection-drag-end") return;
     this.onSelectionMessage(message);
   };
 
