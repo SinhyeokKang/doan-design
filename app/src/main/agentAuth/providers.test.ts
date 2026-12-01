@@ -205,5 +205,28 @@ describe("Doan-connected profile allowances", () => {
       expect(readFileSync(join(storage.profileDir("codex"), "rules/doan.rules"), "utf8")).toBe(codexRuleText());
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
+
+  it("creates Antigravity mcp_config.json only when absent so background launches preserve a synced MCP config", () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-auth-agy-mcp-"));
+    try {
+      const storage = new AuthStorage(root, fakeCipher());
+      const applyAntigravity = () => {
+        for (const [rel, text] of Object.entries(PROVIDER_AUTH.antigravity.settings)) storage.writeSetting("antigravity", rel, text);
+      };
+      const configPath = join(storage.profileDir("antigravity"), ".gemini/config/mcp_config.json");
+
+      // Missing initially: created empty for agy sign-in inside the fence.
+      applyAntigravity();
+      expect(readFileSync(configPath, "utf8")).toBe("");
+
+      // Active synced MCP config: later background launches must not overwrite it.
+      const synced = '{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}';
+      writeFileSync(configPath, synced);
+      const beforeMtime = statSync(configPath).mtimeMs;
+      applyAntigravity();
+      expect(readFileSync(configPath, "utf8")).toBe(synced);
+      expect(statSync(configPath).mtimeMs).toBe(beforeMtime);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 

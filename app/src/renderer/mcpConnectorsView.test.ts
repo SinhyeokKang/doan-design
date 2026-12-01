@@ -4,7 +4,8 @@ import type { AuthStatusDto, Provider, Readiness } from "../main/agentAuth/types
 import type { ConnectorStatus, ConnectorView } from "../main/mcpConnectors/state";
 import type { McpFailure, McpRowDto, McpServerDto, McpSnapshot } from "../main/mcpConnectors/service";
 import type { McpProvider } from "../main/mcpConnectors/presets";
-import { addError, mcpAvailable, mcpChanges, mcpChangeText, mcpFailureText, mcpPageView, removeFocus, type McpRowView } from "./mcpConnectorsView";
+import type { PreferencesSnapshot } from "../main/preferences";
+import { addError, antigravityMcpLogo, antigravityMcpSectionView, MCP_HIDDEN_ANNOUNCEMENT, mcpAvailable, mcpChanges, mcpChangeText, mcpFailureText, mcpPageView, removeFocus, runningNoticeText, type AntigravityMcpSnapshot, type AntigravityMcpTransport, type McpRowView } from "./mcpConnectorsView";
 import { McpConnectorsWatch } from "./mcpConnectorsWatch";
 
 // The pure view over main's McpSnapshot and agent-auth, and the App-level watch for changes, failures
@@ -26,7 +27,8 @@ function rowDto(name: string, status: ConnectorStatus, spec: RowSpec = {}): McpR
 function snapshot(rows: Partial<Record<McpProvider, Record<string, ConnectorStatus | [ConnectorStatus, RowSpec]>>>, extra: Partial<McpSnapshot> = {}, meta: Partial<Record<McpProvider, { lastChanged?: string | null; generation?: number }>> = {}): McpSnapshot {
   const servers = extra.servers ?? [...PRESET_SERVERS, URL_SERVER];
   return {
-    revision: 1, file: "ok", servers, ...extra,
+    revision: 1, file: "ok", servers,
+    antigravity: { enabled: false, configState: null, servers: [], configPath: "~/.gemini/config/mcp_config.json" }, ...extra,
     providers: (["claude", "codex"] as const).map(provider => ({
       provider, lastChanged: meta[provider]?.lastChanged ?? null, generation: meta[provider]?.generation ?? 0,
       rows: servers.map(server => {
@@ -45,14 +47,90 @@ const auth = (claude: boolean, codex: boolean, extra: Partial<Record<"claude" | 
 const find = (view: ReturnType<typeof mcpPageView>, provider: McpProvider, name: string): McpRowView =>
   view.sections.find(section => section.provider === provider)!.rows.find(row => row.name === name)!;
 
-test("the category exists while Claude Code or Codex is signed in; unknown until agent-auth is read", () => {
+test("the category exists while Claude Code, Codex or Antigravity is signed in; unknown until agent-auth is read", () => {
   expect(mcpAvailable(auth(true, false))).toBe(true);
   expect(mcpAvailable(auth(false, true))).toBe(true);
+  expect(mcpAvailable({ revision: 1, providers: [status("antigravity")] })).toBe(true);
+  expect(mcpAvailable({ revision: 1, providers: [status("antigravity", false)] })).toBe(false);
   // Cursor's sign-in does not count: it can't use these servers yet.
   expect(mcpAvailable(auth(false, false))).toBe(false);
   // An unreadable account store signs nobody in.
   expect(mcpAvailable(null)).toBe(false);
   expect(mcpAvailable(undefined)).toBeNull();
+  expect(MCP_HIDDEN_ANNOUNCEMENT).toBe("MCP Connectors is available while Claude Code, Codex or Antigravity is signed in.");
+  expect(runningNoticeText("antigravity")).toBe("Applies from Antigravity’s next turn. The running turn keeps its current tools.");
+});
+
+const CONFIG_PATH = "~/.gemini/config/mcp_config.json";
+const AGY = status("antigravity");
+const PREFERENCES: PreferencesSnapshot = {
+  preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true } },
+  notice: null,
+};
+const AGY_MCP: AntigravityMcpSnapshot = {
+  enabled: true, configState: "ok", configPath: CONFIG_PATH,
+  servers: [{ name: "notion", transport: "http", target: "https://mcp.notion.com/mcp" }],
+};
+
+test("Antigravity reuse is shown only for a signed-in account and hides config details while off", () => {
+  expect(antigravityMcpSectionView(AGY_MCP, status("antigravity", false), PREFERENCES)).toBeNull();
+  expect(antigravityMcpSectionView({ ...AGY_MCP, enabled: false, configState: "invalid" }, AGY, PREFERENCES)).toMatchObject({
+    enabled: false, disabled: false, state: "off", servers: [], configMessage: null,
+  });
+  expect(antigravityMcpSectionView(AGY_MCP, AGY, PREFERENCES)).toMatchObject({
+    enabled: true, disabled: false, state: "ready", configMessage: null,
+    servers: [{ ...AGY_MCP.servers[0], logo: "mcp-logos/notion.png" }],
+  });
+});
+
+test.each([
+  ["missing", "No Antigravity MCP config found at ~/.gemini/config/mcp_config.json. Add servers in Antigravity."],
+  ["empty", "No enabled MCP servers in ~/.gemini/config/mcp_config.json."],
+  ["invalid", "Couldn’t read ~/.gemini/config/mcp_config.json. Fix the file in Antigravity and reopen this page."],
+] as const)("Antigravity reuse shows the %s config guidance", (configState, configMessage) => {
+  expect(antigravityMcpSectionView({ ...AGY_MCP, configState, servers: [] }, AGY, PREFERENCES)).toMatchObject({
+    state: configState, configPath: CONFIG_PATH, configMessage, servers: [],
+  });
+});
+
+test.each([
+  ["reauth_required", "Antigravity’s sign-in expired. Sign in again to reuse its MCP servers."],
+  ["version_unsupported", "Antigravity needs an update. Update it to reuse its MCP servers."],
+  ["unverified", "Doan hasn’t checked Antigravity’s connection yet. Check it in Agents to reuse its MCP servers."],
+  ["tools_failed", "Antigravity can’t run right now. Check it in Agents to reuse its MCP servers."],
+] as const)("Antigravity reuse is disabled for %s and offers Agents settings", (cause, reason) => {
+  const unavailable = status("antigravity", true, { ready: false, cause, action: "retry" });
+  expect(antigravityMcpSectionView(AGY_MCP, unavailable, PREFERENCES)).toMatchObject({
+    enabled: true, disabled: true, header: { reason, action: { command: "openAgents", label: "Open Agents settings", disabled: false } },
+  });
+});
+
+test("Antigravity reuse disables the switch for unread and newer preferences but allows fixing a broken file", () => {
+  expect(antigravityMcpSectionView(null, AGY, null)).toMatchObject({ enabled: false, disabled: true });
+  expect(antigravityMcpSectionView(null, AGY, { ...PREFERENCES, notice: "newer" })).toMatchObject({ enabled: false, disabled: true, preferencesNotice: "newer" });
+  expect(antigravityMcpSectionView(null, AGY, { ...PREFERENCES, notice: "broken" })).toMatchObject({ enabled: false, disabled: false, preferencesNotice: "broken" });
+});
+
+test.each([true, false])("a failed Antigravity save keeps the saved value and offers Retry for %s", failedValue => {
+  const snapshot = { ...AGY_MCP, enabled: !failedValue };
+  expect(antigravityMcpSectionView(snapshot, AGY, PREFERENCES, failedValue)).toMatchObject({
+    enabled: !failedValue,
+    saveError: { body: "Couldn’t save your setting. Try again.", retryValue: failedValue, action: { command: "retry", label: "Retry", disabled: false } },
+  });
+});
+
+test.each<{ transport: AntigravityMcpTransport; target: string; logo: string | null }>([
+  { transport: "http", target: "https://mcp.notion.com/mcp", logo: "mcp-logos/notion.png" },
+  { transport: "http", target: "https://MCP.ATLASSIAN.COM:8443/v1/mcp", logo: "mcp-logos/atlassian.svg" },
+  { transport: "stdio", target: 'npx -y mcp-remote "https://mcp.figma.com/mcp"', logo: "mcp-logos/figma.svg" },
+  { transport: "stdio", target: "bridge --relay https://relay.example/mcp --url=https://mcp.notion.com/mcp", logo: "mcp-logos/notion.png" },
+  { transport: "http", target: "https://mcp.figma.com.evil.example/mcp", logo: null },
+  { transport: "http", target: "https://mcp.notion.com@other.example/mcp", logo: null },
+  { transport: "http", target: "not a URL", logo: null },
+  { transport: "stdio", target: "bridge mcp.notion.com", logo: null },
+  { transport: "stdio", target: "bridge --url=https://other.example/?redirect=https://mcp.notion.com/mcp", logo: null },
+])("matches only an official URL hostname in $transport target $target", ({ transport, target, logo }) => {
+  expect(antigravityMcpLogo({ transport, target })).toBe(logo);
 });
 
 test("one section per signed-in agent, Claude Code then Codex; unsupported providers and signed-out agents get none", () => {

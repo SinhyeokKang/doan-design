@@ -1,17 +1,18 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { cloneElement, useEffect, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DropdownMenu } from "radix-ui";
-import { Ellipsis, Plus, Server } from "lucide-react";
-import type { McpSnapshot } from "../main/mcpConnectors/service";
-import type { McpProvider } from "../main/mcpConnectors/presets";
+import { Ellipsis, Plus, Server, Terminal } from "lucide-react";
+import type { Provider } from "../main/agentAuth/types";
+import { MCP_PROVIDERS, type McpProvider } from "../main/mcpConnectors/presets";
+import type { McpAntigravityReuseReply, McpSnapshot } from "../main/mcpConnectors/service";
+import type { PreferencesSnapshot } from "../main/preferences";
 import type { AgentSignIn } from "./agentSignIn";
 import { AlertIcon } from "./AlertIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { providerLogo } from "./homeComposer";
-import { addError, mcpPageView, removeFailedText, removeFocus, type McpButton, type McpCommand, type McpRowView } from "./mcpConnectorsView";
+import { addError, antigravityMcpSectionView, mcpPageView, removeFailedText, removeFocus, runningNoticeText, type McpButton, type McpCommand, type McpRowView, type McpSectionView } from "./mcpConnectorsView";
 import type { McpConnectorsWatch } from "./mcpConnectorsWatch";
 import { retryButton, useRetry } from "./ListRetryButton";
-import { announcedAgain } from "./listRetry";
 import { dialogKeys, NoticeView, openModal } from "./Onboarding";
 import { useActivationFocus } from "./activationFocus";
 
@@ -21,22 +22,31 @@ export interface SettingsMcpConnectorsProps {
   signIn: Pick<AgentSignIn, "state" | "subscribe">;
   // The URL dialog and the Remove alert own the page until they close (as Settings > Agents' stop dialog).
   onLock(locked: boolean): void;
-  openAgents(provider: McpProvider): void;
+  openAgents(provider: Provider): void;
   // The page header's actions slot, where Add server by URL sits.
   actions: HTMLElement | null;
+  preferences: PreferencesSnapshot | null;
+  setAntigravityReuse(enabled: boolean): Promise<McpAntigravityReuseReply | null>;
+  antigravityTurnDeferred: boolean;
+  onAnnouncement(text: string): void;
 }
 // remove: busy while main removes the server; failed once it answered that it could not (the alert stays open).
 type Dialog = { kind: "add"; value: string; error: string | null; busy: boolean } | { kind: "remove"; provider: McpProvider; name: string; label: string; busy: boolean; failed: boolean };
 
 const rowKey = (provider: McpProvider, name: string) => `${provider}:${name}`;
-const rowGroup = (provider: McpProvider, name: string) => document.querySelector<HTMLElement>(`[data-mcp-row="${rowKey(provider, name)}"]`);
+const rowGroup = (key: string) => document.querySelector<HTMLElement>(`[data-mcp-row="${key}"]`);
+const REUSE_ROW = "antigravity:reuse";
+const REUSE_LABEL = "Use your Antigravity MCP servers";
+const READ_FAILED = "Couldn’t read the MCP connectors.";
 // A control that can't act: gone, natively disabled, or aria-disabled (a busy section's Connect keeps focus that way).
-const unusable = (node: HTMLElement) => !node.isConnected || node.matches(":disabled") || node.getAttribute("aria-disabled") === "true";
+// A busy Retry (`aria-busy="true"`) keeps focus while its request runs (DESIGN 'Busy action').
+const unusable = (node: HTMLElement) => !node.isConnected || node.matches(":disabled")
+  || (node.getAttribute("aria-disabled") === "true" && node.getAttribute("aria-busy") !== "true");
 const snapshotReply = (value: unknown): value is McpSnapshot => typeof value === "object" && value !== null && "revision" in value;
 
 // Settings > MCP Connectors (PRODUCT §5 item 0 'MCP Connectors'). A control that goes away or is disabled hands focus to its row
 // group, as in Settings > Agents, and the page has one live region.
-export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actions }: SettingsMcpConnectorsProps) {
+export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actions, preferences, setAntigravityReuse, antigravityTurnDeferred, onAnnouncement }: SettingsMcpConnectorsProps) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [dialog, setDialogState] = useState<Dialog | null>(null);
   const current = useRef<Dialog | null>(dialog);
@@ -55,6 +65,11 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
   // Announcements made before the page opened are not read again.
   const since = useRef<number | null>(null);
   if (since.current === null) since.current = watch.announcementSeq();
+  const [pageAnnouncement, setPageAnnouncement] = useState<{ watchSeq: number; text: string } | null>(null);
+  const announce = (text: string) => {
+    const watchSeq = watch.announcementSeq();
+    setPageAnnouncement(previous => ({ watchSeq, text: previous?.text === text ? `${text}\u200b` : text }));
+  };
   // The entry read is the page's only source until main publishes: one that rejects with no snapshot yet shows the read
   // failure with a Retry instead of a blank page. With a snapshot shown, the page stays as it is.
   const [readFailed, setReadFailed] = useState(false);
@@ -74,12 +89,38 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
     };
   }, []);
 
+  const providers = signIn.state.auth?.providers;
+  const canAdd = providers?.some(status => status.account !== null && MCP_PROVIDERS.some(provider => provider === status.provider));
   const view = mcpPageView(watch.snapshot, signIn.state.auth, (provider, name) => watch.remembered(provider, name), (provider, name) => watch.openFailed(provider, name));
+  const status = providers?.find(status => status.provider === "antigravity");
+  const [failedReuse, setFailedReuse] = useState<{ generation: number; enabled: boolean } | null>(null);
+  const savingReuse = useRetry();
+  const antigravity = antigravityMcpSectionView(watch.snapshot?.antigravity, status, preferences,
+    failedReuse && failedReuse.generation === status?.generation ? failedReuse.enabled : null);
+  const saveReuse = async (enabled: boolean) => {
+    if (!status || !antigravity || antigravity.disabled) return false;
+    const reply = await setAntigravityReuse(enabled);
+    const current = signIn.state.auth?.providers.find(status => status.provider === "antigravity");
+    if (!current?.account || current.generation !== status.generation) return false;
+    if (reply?.ok) {
+      setFailedReuse(null);
+      announce(`Antigravity MCP server reuse is ${enabled ? "on" : "off"}.`);
+      return true;
+    }
+    if (reply?.reason === "newer") {
+      setFailedReuse(null);
+      return false;
+    }
+    const failed = antigravityMcpSectionView(null, current, preferences, enabled)?.saveError;
+    if (failed) announce(failed.body);
+    setFailedReuse({ generation: status.generation, enabled });
+    return false;
+  };
 
   // The row control focus is on, entered by keyboard or used: when it goes away or becomes disabled (natively or by
   // aria-disabled), its row group takes focus. wasUnusable: it was already off when focused, so only a removal moves it.
-  const focusWatch = useRef<{ provider: McpProvider; name: string; node: HTMLElement; wasUnusable: boolean } | null>(null);
-  const watchFocus = (row: McpRowView, node: HTMLElement) => { focusWatch.current = { provider: row.provider, name: row.name, node, wasUnusable: unusable(node) }; };
+  const focusWatch = useRef<{ key: string; node: HTMLElement; wasUnusable: boolean } | null>(null);
+  const watchFocus = (key: string, node: HTMLElement) => { focusWatch.current = { key, node, wasUnusable: unusable(node) }; };
   // Focus that waits for a snapshot: the new item after Add, the next item after Remove. `alert`: the Remove alert waits
   // too; `replied` once main took the request, since a snapshot before that may still carry the last attempt's failure.
   const pending = useRef<{ kind: "added"; name: string } | { kind: "removed"; provider: McpProvider; name: string; names: string[]; alert: boolean; replied: boolean } | null>(null);
@@ -92,7 +133,8 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
       const first = view.sections[0];
       if (first?.rows.some(row => row.name === waiting.name)) {
         pending.current = null;
-        requestAnimationFrame(() => { const group = rowGroup(first.provider, waiting.name); group?.scrollIntoView({ block: "nearest" }); handFocus(() => rowGroup(first.provider, waiting.name)?.focus()); });
+        const key = rowKey(first.provider, waiting.name);
+        requestAnimationFrame(() => { rowGroup(key)?.scrollIntoView({ block: "nearest" }); handFocus(() => rowGroup(key)?.focus()); });
       }
     } else if (waiting?.kind === "removed") {
       const server = watch.snapshot?.servers.find(item => item.name === waiting.name);
@@ -100,7 +142,7 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
         pending.current = null; focusWatch.current = null;
         if (waiting.alert && current.current?.kind === "remove") setDialog(null);
         const target = removeFocus(waiting.names, waiting.name);
-        if (target) requestAnimationFrame(() => handFocus(() => rowGroup(waiting.provider, target)?.focus()));
+        if (target) requestAnimationFrame(() => handFocus(() => rowGroup(rowKey(waiting.provider, target))?.focus()));
       } else if (server.removeFailed && (!waiting.alert || waiting.replied)) {
         pending.current = null;
         if (waiting.alert) removeFailed();
@@ -119,16 +161,19 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
         else watched.wasUnusable = unusable(node);
         return;
       }
-      const group = rowGroup(watched.provider, watched.name);
+      const group = rowGroup(watched.key);
       if (!group) return;
-      handFocus(() => rowGroup(watched.provider, watched.name)?.focus());
-      focusWatch.current = { ...watched, node: group, wasUnusable: false };
+      // When Retry unmounts after succeeding, return focus to the enabled switch rather than the row group.
+      const target = watched.key === REUSE_ROW && !node.isConnected
+        ? group.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') ?? group : group;
+      handFocus(() => (target.isConnected ? target : rowGroup(watched.key))?.focus());
+      focusWatch.current = { ...watched, node: target, wasUnusable: false };
     });
   });
 
   const run = (row: McpRowView) => (command: McpCommand) => {
     const active = document.activeElement;
-    if (active && active !== document.body) watchFocus(row, active as HTMLElement);
+    if (active && active !== document.body) watchFocus(rowKey(row.provider, row.name), active as HTMLElement);
     const api = window.doan;
     switch (command) {
       case "connect": void api.connectMcpServer(row.provider, row.name); break;
@@ -195,39 +240,100 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
   // The page live region is the only announcement channel: notices keep their look without live roles. Every other announcement
   // ends in a zero-width space, so a message repeated word for word still changes the region.
   const announcement = watch.announcement && watch.announcement.seq > since.current ? watch.announcement : null;
-  const announced = announcement ? `${announcement.text}${announcement.seq % 2 === 0 ? "\u200b" : ""}` : "";
+  const announced = announcement && announcement.seq > (pageAnnouncement?.watchSeq ?? -1)
+    ? `${announcement.text}${announcement.seq % 2 === 0 ? "\u200b" : ""}` : pageAnnouncement?.text ?? "";
+  useEffect(() => { onAnnouncement(announced); }, [announced, onAnnouncement]);
+  const sectionHeader = (provider: Provider, title: string, header: McpSectionView["header"]) => <div className="settings-section-header">
+    <div className="settings-header-copy">
+      <h2 className="settings-section-title mcp-agent-title" id={`mcp-agent-${provider}`}><img className="logo" src={providerLogo(provider)} alt="" />{title}</h2>
+      {header && <p className="settings-section-description">{header.reason}</p>}
+    </div>
+    {header && <div className="settings-header-actions"><button type="button" className="doan-button" data-ui-variant={header.action.variant} data-ui-size="sm"
+      aria-label={header.action.ariaLabel} onClick={() => openAgents(provider)}>{header.action.label}</button></div>}
+  </div>;
+  const storageMessage = !preferences ? "Doan hasn’t loaded your saved settings." : antigravity?.preferencesNotice === "newer"
+    ? "Your settings were saved by a newer version of Doan. Update Doan before changing them."
+    : antigravity?.preferencesNotice === "broken" ? "Doan couldn’t read its saved settings, so defaults apply." : null;
+  const saveError = antigravity?.saveError;
   return <>
-    {actions && createPortal(<button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" data-mcp-add="" disabled={view.addDisabled} onClick={openAdd}>
+    {actions && canAdd && createPortal(<button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" data-mcp-add="" disabled={view.addDisabled} onClick={openAdd}>
       <Plus aria-hidden="true" />Add server by URL</button>, actions)}
-    {readFailed && watch.snapshot === null && <div className="settings-msg-row"><p className="settings-msg error selectable" role="alert"><AlertIcon /><span id="settings-mcp-read-error">{announcedAgain("Couldn’t read the MCP connectors.", readRetry.failures)}</span></p>
-      {retryButton({ running: readRetry.running, variant: "subtle", describedBy: "settings-mcp-read-error", onRetry: pressed => readRetry.run(readEntry, pressed) })}</div>}
-    {view.notice && <div className="settings-notice"><NoticeView notice={view.notice} run={() => {}} live={false} /></div>}
+    {readFailed && watch.snapshot === null && <div className="settings-msg-row"><p className="settings-msg error"><AlertIcon /><span id="settings-mcp-read-error">{READ_FAILED}</span></p>
+      {retryButton({ running: readRetry.running, variant: "subtle", describedBy: "settings-mcp-read-error", onRetry: pressed => readRetry.run(async () => {
+        const ok = await readEntry();
+        if (!ok && watch.snapshot === null) announce(READ_FAILED);
+        return ok;
+      }, pressed) })}</div>}
+    {canAdd && view.notice && <div className="settings-notice"><NoticeView notice={view.notice} run={() => {}} live={false} /></div>}
     {view.sections.map(section => {
       const titleId = `mcp-agent-${section.provider}`;
       const noticeAt = watch.notices[section.provider];
       const orphan = noticeAt !== undefined && !section.rows.some(row => row.name === noticeAt);
       return <section key={section.provider} className="settings-section mcp-agent" role="group" aria-labelledby={titleId}>
-        <div className="settings-section-header">
-          <div className="settings-header-copy">
-            <h2 className="settings-section-title mcp-agent-title" id={titleId}><img className="logo" src={providerLogo(section.provider)} alt="" />{section.title}</h2>
-            {section.header && <p className="settings-section-description">{section.header.reason}</p>}
-          </div>
-          {section.header && <div className="settings-header-actions"><button type="button" className="doan-button" data-ui-variant={section.header.action.variant} data-ui-size="sm"
-            aria-label={section.header.action.ariaLabel} onClick={() => openAgents(section.provider)}>{section.header.action.label}</button></div>}
-        </div>
+        {sectionHeader(section.provider, section.title, section.header)}
         <div className="doan-settings-group" data-layout="rows">
           {/* The open Remove alert already says its failure, so the row behind it does not say it again. */}
-          {section.rows.map(row => <McpRow key={row.name} row={dialog?.kind === "remove" && dialog.failed && dialog.name === row.name ? { ...row, notice: null } : row} run={run(row)} askRemove={() => askRemove(row)} focused={node => watchFocus(row, node)}
+          {section.rows.map(row => <McpRow key={row.name} row={dialog?.kind === "remove" && dialog.failed && dialog.name === row.name ? { ...row, notice: null } : row} run={run(row)} askRemove={() => askRemove(row)} focused={node => watchFocus(rowKey(row.provider, row.name), node)}
             runningNotice={noticeAt === row.name ? watch.noticeText(section.provider) : null} />)}
         </div>
         {/* A removed server's notice stays in its section, under the list it left. */}
         {orphan && <div className="mcp-section-notice"><NoticeView notice={{ role: "status", spinner: false, body: watch.noticeText(section.provider), actions: [] }} run={() => {}} live={false} /></div>}
       </section>;
     })}
-    <p className="ob-live" role="status">{announced}</p>
+    {antigravity && <>
+      {storageMessage && <div className={`doan-notice settings-notice${antigravity.preferencesNotice === "broken" ? " error" : ""}`}>
+        <AlertIcon /><span><span className="ob-notice-body">{storageMessage}</span></span>
+      </div>}
+      <section className="settings-section mcp-agent" role="group" aria-labelledby="mcp-agent-antigravity">
+        {sectionHeader("antigravity", "Antigravity", antigravity.header)}
+        <div className="doan-settings-group" data-layout="rows">
+          <div className="doan-preference-row" role="group" tabIndex={-1} aria-label={REUSE_LABEL} data-mcp-row={REUSE_ROW} onFocus={event => watchFocus(REUSE_ROW, event.target)}>
+            <div className="doan-preference-row-content">
+              <span className="doan-preference-row-label">{REUSE_LABEL}</span>
+              <span className="doan-preference-row-description">Reuse enabled servers from <span className="selectable">{antigravity.configPath}</span>.</span>
+            </div>
+            <div className="doan-preference-row-trailing">
+              <button type="button" className="doan-switch" role="switch" aria-checked={antigravity.enabled} aria-label={REUSE_LABEL}
+                disabled={antigravity.disabled} aria-busy={savingReuse.running || undefined} onClick={() => {
+                  if (antigravity.disabled || savingReuse.running) return;
+                  setFailedReuse(null);
+                  savingReuse.run(() => saveReuse(!antigravity.enabled));
+                }} />
+            </div>
+            {antigravityTurnDeferred && <div className="doan-preference-row-extra">
+              <div className="doan-notice"><AlertIcon /><span><span className="ob-notice-body">{runningNoticeText("antigravity")}</span></span></div>
+            </div>}
+            {saveError && <div className="doan-preference-row-extra settings-msg-row">
+              <p className="settings-msg error selectable" id="settings-mcp-reuse-error"><AlertIcon /><span>{saveError.body}</span></p>
+              {cloneElement(retryButton({ running: savingReuse.running, variant: "subtle", describedBy: "settings-mcp-reuse-error",
+                onRetry: pressed => savingReuse.run(() => saveReuse(saveError.retryValue), pressed) }), {
+                disabled: saveError.action.disabled, "aria-label": saveError.action.ariaLabel,
+              })}
+            </div>}
+          </div>
+          {antigravity.servers.map(server => <div key={server.name} className="doan-preference-row" data-has-icon="" role="group" tabIndex={-1} aria-label={`${server.name} for Antigravity`}>
+            <span className="doan-preference-row-icon" aria-hidden="true">
+              {server.logo ? <img src={server.logo} alt="" /> : server.transport === "http" ? <Server /> : <Terminal />}
+            </span>
+            <div className="doan-preference-row-content">
+              <span className="doan-preference-row-label">{server.name}</span>
+              <span className="doan-preference-row-description mcp-target selectable">{server.target}</span>
+            </div>
+            <div className="doan-preference-row-trailing"><span className="mcp-transport">{server.transport.toUpperCase()}</span></div>
+          </div>)}
+          {antigravity.configMessage && configMessage(antigravity.configMessage, antigravity.configPath, antigravity.state === "invalid")}
+        </div>
+      </section>
+    </>}
     {dialog?.kind === "add" && <AddServerDialog dialog={dialog} change={value => { if (current.current === dialog && !dialog.busy) setDialog({ ...dialog, value, error: null }); }} submit={() => void submitAdd()} close={closeAdd} />}
     {dialog?.kind === "remove" && <RemoveAlert label={dialog.label} busy={dialog.busy} failed={dialog.failed} confirm={confirmRemove} close={closeRemove} />}
   </>;
+}
+
+function configMessage(message: string, path: string, invalid: boolean) {
+  const at = message.indexOf(path);
+  const text = <>{message.slice(0, at)}<span className={invalid ? "selectable" : "mcp-path selectable"}>{path}</span>{message.slice(at + path.length)}</>;
+  return <div className="mcp-empty-row">{invalid ? <p className="settings-msg error"><AlertIcon /><span>{text}</span></p> : text}</div>;
 }
 
 export function RowButton({ button, run, describedBy }: { button: McpButton; run: (command: McpCommand) => void; describedBy: string }) {

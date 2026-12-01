@@ -133,7 +133,7 @@ describe("settings page channels", () => {
 test("restricts every MCP Connectors request channel to main and refuses its event", async () => {
   const { MCP_CHANNELS } = await import("./mcpConnectors/ipc");
   const requests = Object.values(MCP_CHANNELS).filter(channel => channel !== MCP_CHANNELS.changed);
-  expect(requests).toEqual(["mcp-connectors:list", "mcp-connectors:add", "mcp-connectors:connect", "mcp-connectors:disconnect", "mcp-connectors:remove", "mcp-connectors:cancel", "mcp-connectors:open-link"]);
+  expect(requests).toEqual(["mcp-connectors:list", "mcp-connectors:add", "mcp-connectors:connect", "mcp-connectors:disconnect", "mcp-connectors:remove", "mcp-connectors:cancel", "mcp-connectors:open-link", "mcp-connectors:set-antigravity-reuse"]);
   for (const channel of requests) {
     expect(senderAllowed(channel, "main"), channel).toBe(true);
     expect(senderAllowed(channel, "settings"), channel).toBe(false);

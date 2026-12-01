@@ -1,13 +1,18 @@
 import { execFileSync, spawn as spawnChild } from "node:child_process";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { writeFile as writeAsync } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
 import { AuthManager, hookLinks, removeStaleLinkDirs, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
+import { createPreferencesStore } from "../preferences";
+import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "../mcpConnectors/antigravityConfig";
+import { McpService } from "../mcpConnectors/service";
+import { ConnectorStore } from "../mcpConnectors/store";
 import { AuthStorage, type Cipher } from "./storage";
 import { fakeCipher } from "./fixtures/cipher";
 import { PROVIDERS, type AuthState, type CheckResult, type Provider } from "./types";
@@ -2250,6 +2255,100 @@ describe("MCP connector steps", () => {
     await finish("login", 1);
     await failed.done;
     expect(mcpLogout).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["cancel", false], ["replace", false], ["signOut", false], ["replace", true], ["signOut", true],
+  ] as const)("applies Antigravity MCP cleanup after %s with a reset write failure: %s", async (action, resetFails) => {
+    const userDataDir = dirname(root), realHome = mkdtempSync(join(tmpdir(), "doan-auth-mcp-home-"));
+    onTestFinished(() => rmSync(realHome, { recursive: true, force: true }));
+    const preferencesPath = join(userDataDir, "preferences.json");
+    let denySave = false;
+    const preferences = createPreferencesStore(preferencesPath, { fs: {
+      writeFile: async (path, data) => {
+        if (denySave) throw new Error("reset write failed");
+        await writeAsync(path, data, { flag: "wx" });
+      },
+    } });
+    const provider = "antigravity", profileDir = storage.profileDir(provider);
+    const config = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL), link = join(profileDir, ANTIGRAVITY_PROFILE_TOKENS_REL);
+    const target = join(realHome, ANTIGRAVITY_APP_TOKENS_REL);
+    const source = join(realHome, ANTIGRAVITY_USER_CONFIG_REL);
+    for (const path of [config, link, target, source]) mkdirSync(dirname(path), { recursive: true });
+    const configText = '{"mcpServers":{"one":{"url":"https://example.test/mcp"}}}';
+    writeFileSync(source, configText);
+    writeFileSync(target, "external-token");
+    const logout = vi.fn((p: Provider, request: McpLogoutRequest) => mcp.logoutForAuth(p, request));
+    let stopTurn: (() => Promise<void>) | undefined;
+    const auth = manager({ mcpLogout: logout, stopRuns: async () => { await stopTurn?.(); } });
+    const connectors = (prefs = preferences) => new McpService({
+      auth, preferences: prefs, realHome, userDataDir, antigravityProfileDir: () => profileDir, store: new ConnectorStore(userDataDir),
+      readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }), spawn, spawnPty: spawn, openExternal: async () => {}, publish: () => {},
+    });
+    const mcp = connectors();
+    await auth.load();
+    const first = started(await auth.signIn(provider, 7));
+    await finish("login", 0, p => writeToken(p, { id: "first" }));
+    await finish("status", 0);
+    const before = (await first.done).connection;
+    expect(before?.account.id).toBe("first");
+    expect(logout).not.toHaveBeenCalled();
+    expect(await mcp.setAntigravityReuse(true)).toMatchObject({ ok: true });
+    denySave = resetFails;
+    const endMcpTurn = mcp.beginAntigravityTurn(profileDir);
+
+    if (action === "cancel") endMcpTurn();
+    else {
+      const lease = await auth.acquire(provider);
+      stopTurn = async () => {
+        expect(existsSync(config)).toBe(true);
+        expect(readlinkSync(link)).toBe(realpathSync(target));
+        expect(logout).not.toHaveBeenCalled();
+        endMcpTurn();
+        await lease.release();
+      };
+    }
+    if (action === "signOut") {
+      const out = started(await auth.signOut(provider, { stop: true }));
+      await finish("status", 0);
+      expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
+    } else {
+      const replacement = started(await auth.signIn(provider, 7, { stop: action === "replace" }));
+      await next("login");
+      if (action === "cancel") await auth.cancel(provider, replacement.attemptId, 7);
+      else {
+        await finish("login", 0, p => writeToken(p, { id: "second" }));
+        await finish("status", 0);
+      }
+      expect((await replacement.done).connection?.account.id).toBe(action === "cancel" ? "first" : "second");
+    }
+    await mcp.idle();
+    expect(preferences.read().preferences.antigravityReuseMcp).toBe(action === "cancel" || resetFails);
+    expect(existsSync(config)).toBe(action === "cancel");
+    expect(logout).toHaveBeenCalledTimes(action === "cancel" ? 0 : 1);
+    if (action === "cancel") {
+      expect(readlinkSync(link)).toBe(realpathSync(target));
+      expect(connectors(createPreferencesStore(preferencesPath)).snapshot().antigravity.enabled).toBe(true);
+    } else expect(existsSync(link)).toBe(false);
+
+    if (resetFails) {
+      if (action === "signOut") {
+        const signedIn = started(await auth.signIn(provider, 7));
+        await finish("login", 0, p => writeToken(p, { id: "second" }));
+        await finish("status", 0);
+        expect((await signedIn.done).connection?.account.id).toBe("second");
+      }
+      const restartedPreferences = createPreferencesStore(preferencesPath);
+      expect(restartedPreferences.read().preferences.antigravityReuseMcp).toBe(true);
+      const restarted = connectors(restartedPreferences);
+      expect(restarted.snapshot().antigravity.enabled).toBe(false);
+      const end = restarted.beginAntigravityTurn(profileDir);
+      expect(readFileSync(config, "utf8")).toBe("{}");
+      expect(existsSync(link)).toBe(false);
+      end();
+      await restarted.idle();
+      expect(restartedPreferences.read().preferences.antigravityReuseMcp).toBe(false);
+    }
+    expect(readFileSync(target, "utf8")).toBe("external-token");
   });
   it("a staged Codex replacement logs out from the previous profile and hands over the staging profile, before that profile goes", async () => {
     let request: McpLogoutRequest | undefined;

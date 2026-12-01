@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AGY_OPEN, AUTH_LINK_FILE } from "./antigravity";
@@ -165,11 +165,49 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     const a = ".gemini/antigravity-cli";
     expectWrites("antigravity", [
       `${a}/annotations/a.pbtxt`, `${a}/bin/agentapi`, `${a}/brain/a/b.md`, `${a}/builtin/skills/a/SKILL.md`, `${a}/cache/acp-auth-state.json`,
-      `${a}/conversations/a.pb`, `${a}/crashes/crash_1_a`, `${a}/implicit/a.pb`, `${a}/log/cli-20261130_122322.log`,
+      `${a}/conversations/a.pb`, `${a}/crashes/crash_1_a`, `${a}/implicit/a.pb`, `${a}/log/cli-20261130_122322.log`, `${a}/mcp/figma/whoami.json`,
       `${a}/antigravity-oauth-token`, `${a}/antigravity-oauth-token.123.tmp`, `${a}/conversation_summaries.db`, `${a}/conversation_summaries.db-wal`,
       `${a}/installation_id`, `${a}/jetbox_summaries_proto.pb`, `${a}/jetski_state.pbtxt`, ".npm/_cacache/a",
-    ], [...HOME_STORES, `${a}/skills/x/SKILL.md`, `${a}/settings.json`, `${a}/hooks.json`, `${a}/x`, `${a}/updater/a`,
+    ], [...HOME_STORES, `${a}/skills/x/SKILL.md`, `${a}/settings.json`, `${a}/hooks.json`, `${a}/mcp_oauth_tokens.json`, `${a}/x`, `${a}/updater/a`,
       ".gemini/config/projects/a", ".gemini/config/mcp_config.json", ".gemini/config/skills/a/SKILL.md",
-      ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x"]);
+      ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x", ".doan-mcp-reuse"]);
+  });
+
+  // T0 PoC confirmed agy refreshes OAuth tokens in-place through the symlink; keeping the symlink path itself closed
+  // prevents a fenced process from replacing or unlinking the symlink in the profile.
+  it("protects the Antigravity MCP config and token symlink while allowing an in-place token refresh", () => {
+    const { userData, profile } = world("antigravity");
+    const externalDir = realpathSync.native(mkdtempSync(join(tmpdir(), "doan-seatbelt-ext-")));
+    roots.push(externalDir);
+    const realTokens = join(externalDir, "mcp_oauth_tokens.json");
+    writeFileSync(realTokens, '{"token":"v1"}');
+    const profileTokens = join(profile, ".gemini/antigravity-cli/mcp_oauth_tokens.json");
+    symlinkSync(realTokens, profileTokens);
+    const profileConfig = join(profile, ".gemini/config/mcp_config.json");
+    writeFileSync(profileConfig, '{"mcpServers":{}}');
+    const marker = join(profile, ".doan-mcp-reuse");
+    writeFileSync(marker, "connection");
+
+    const paths = resolveFencePaths({ provider: "antigravity", userData, profileDir: profile, attachments: [] }, path => realpathSync.native(path))!;
+    const args = fenceArgs("antigravity", paths);
+    const run = (script: string, ...files: string[]) => spawnSync(SANDBOX_EXEC, [
+      ...args, process.execPath, "-e", `const fs = require("node:fs"); ${script}`, ...files,
+    ], { encoding: "utf8" });
+    const replacement = join(profile, ".gemini/antigravity-cli/mcp/replacement.json");
+
+    expect(written("antigravity", [".gemini/antigravity-cli/mcp/replacement.json"], { userData, profile })).toHaveLength(1);
+    expect(run('fs.writeFileSync(process.argv[1], "{}");', profileConfig).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(readFileSync(profileConfig, "utf8")).toBe('{"mcpServers":{}}');
+    expect(run("fs.unlinkSync(process.argv[1]);", profileTokens).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.renameSync(process.argv[1], process.argv[2]);", replacement, profileTokens).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.writeFileSync(process.argv[1], 'changed');", marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.unlinkSync(process.argv[1]);", marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.renameSync(process.argv[1], process.argv[2]);", replacement, marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(readFileSync(marker, "utf8")).toBe("connection");
+    const before = statSync(realTokens);
+    expect(run("fs.writeFileSync(process.argv[1], process.argv[2]);", profileTokens, '{"token":"v2"}').status).toBe(0);
+    expect(lstatSync(profileTokens).isSymbolicLink()).toBe(true);
+    expect(statSync(realTokens).ino).toBe(before.ino);
+    expect(readFileSync(realTokens, "utf8")).toBe('{"token":"v2"}');
   });
 });

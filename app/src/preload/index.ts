@@ -5,7 +5,7 @@ import type { SortAnswer, SortAsk } from "../main/sortRequests";
 import type { AuthCheckReply, AuthPromptEvent, AuthReply, AuthSnapshot, AuthStartReply } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { UsageEntry } from "../main/agentAuth/usageTypes";
-import type { McpAddReply, McpReply, McpSnapshot } from "../main/mcpConnectors/ipc";
+import type { McpAddReply, McpAntigravityReuseReply, McpReply, McpSnapshot } from "../main/mcpConnectors/ipc";
 import type { McpProvider } from "../main/mcpConnectors/presets";
 import type { ShellActivity } from "../main/shellActivity";
 import type { ConversationService, ScheduledItem, StartRequest, TakenDraft } from "../main/conversation/service";
@@ -47,7 +47,7 @@ import type { ComposerChoice } from "../renderer/rememberChoice";
 
 export type { AddPageResponse, AddPageState, WorkItem, OpenLinkResult, TrashPlanReply, TrashReply, ExportReply };
 export type { BoardExportRunning, BoardPrototypeRequest, WebpExportReply, WebpExportRequest };
-export type { McpAddReply, McpReply, McpSnapshot };
+export type { McpAddReply, McpAntigravityReuseReply, McpReply, McpSnapshot };
 export type { InstallGate, UpdateSnapshot };
 export type {
   AboutRead, ConfigChoice, ConfigKind, ConfigReply, NotificationTarget, Preferences, PreferencesPatch, PreferencesSnapshot, PreferencesWriteReply,
@@ -299,6 +299,8 @@ const api = {
     return () => { active = false; ipcRenderer.removeListener("mcp-connectors:changed", receive); };
   },
   addMcpServer: (url: string): Promise<McpAddReply> => ipcRenderer.invoke("mcp-connectors:add", { url }),
+  setAntigravityReuseMcp: (enabled: boolean): Promise<McpAntigravityReuseReply> =>
+    ipcRenderer.invoke("mcp-connectors:set-antigravity-reuse", { enabled }),
   connectMcpServer: (provider: McpProvider, name: string): Promise<McpReply> => ipcRenderer.invoke("mcp-connectors:connect", { provider, name }),
   disconnectMcpServer: (provider: McpProvider, name: string): Promise<McpReply> => ipcRenderer.invoke("mcp-connectors:disconnect", { provider, name }),
   cancelMcpConnect: (provider: McpProvider, name: string): Promise<McpReply> => ipcRenderer.invoke("mcp-connectors:cancel", { provider, name }),
@@ -470,7 +472,7 @@ const api = {
   // Settings page. Preferences: main validates the change, merges it and writes it; a refused or
   // failed write answers the choices still in effect. null only when main refused the caller.
   readPreferences: (): Promise<PreferencesSnapshot | null> => ipcRenderer.invoke("preferences:read"),
-  savePreferences: (patch: PreferencesPatch): Promise<PreferencesWriteReply | null> => ipcRenderer.invoke("preferences:write", patch),
+  savePreferences: (patch: Omit<PreferencesPatch, "antigravityReuseMcp">): Promise<PreferencesWriteReply | null> => ipcRenderer.invoke("preferences:write", patch),
   // Shows one notification whatever the switches say; failed means macOS did not allow it.
   sendTestNotification: (): Promise<TestNotificationReply | null> => ipcRenderer.invoke("notifications:test"),
   // macOS's Notifications pane; the URL is main's.

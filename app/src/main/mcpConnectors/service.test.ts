@@ -1,14 +1,18 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Lease, McpLogoutRequest, Spawn } from "../agentAuth/manager";
-import type { AuthState, Readiness } from "../agentAuth/types";
+import type { AuthState, Provider, Readiness } from "../agentAuth/types";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
 import { BASE_ARGS, FakeCli, type FakeProcess } from "./fixtures/fakeCli";
 import type { McpProvider } from "./presets";
 import { McpService, type McpServiceOptions, type McpSnapshot } from "./service";
 import { ConnectorStore } from "./store";
+import { createPreferencesStore } from "../preferences";
+import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_CLI_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "./antigravityConfig";
+import { MCP_CHANNELS, McpIpc } from "./ipc";
+import * as antigravityConfig from "./antigravityConfig";
 
 const LINK = readFileSync(new URL("./fixtures/link-notion.txt", import.meta.url), "utf8").trim();
 const realTimeout = setTimeout;
@@ -18,18 +22,33 @@ async function until<T>(read: () => T | undefined | null | false, what = "condit
   throw new Error(`timed out waiting for ${what}`);
 }
 
-let dir: string, cli: FakeCli, store: ConnectorStore, states: Record<McpProvider, AuthState>, refusals: Partial<Record<McpProvider, string>>;
+let base: string, dir: string, cli: FakeCli, store: ConnectorStore, states: Record<McpProvider | "antigravity", AuthState>, refusals: Partial<Record<McpProvider, string>>;
 let launched: { provider: McpProvider; profileDir: string }[], settling: Record<McpProvider, boolean>;
 let held: Record<McpProvider, number>, acquired: { provider: McpProvider; use: string; added: Record<string, string> }[];
 let opened: string[], hook: ((raw: string) => void) | null, hooks: number, published: McpSnapshot[], readiness: Record<McpProvider, Readiness>;
-const profile = (provider: McpProvider) => join(dir, "agent-auth", "profiles", provider);
-const connected = (provider: McpProvider, connectionId = "c1", accountId: string | null = null): AuthState => ({
+const profile = (provider: Provider) => join(dir, "agent-auth", "profiles", provider);
+const connected = (provider: Provider, connectionId = "c1", accountId: string | null = null): AuthState => ({
   provider, phase: "connected", generation: 1, verified: true, expired: false, attempt: null, error: null,
   connection: { provider, connectionId, profile: provider, account: { id: accountId, workspace: null } },
 });
+let preferences: ReturnType<typeof createPreferencesStore>;
+const realHome = () => join(base, "home");
+const prefsFile = () => join(dir, "preferences.json");
+const agyProfile = () => profile("antigravity");
+const agyConfig = () => join(agyProfile(), ANTIGRAVITY_PROFILE_CONFIG_REL);
+const agyTokens = () => join(agyProfile(), ANTIGRAVITY_PROFILE_TOKENS_REL);
+function write(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+function userServer(name: string): string {
+  const config = JSON.stringify({ mcpServers: { [name]: { url: "https://example.test/mcp" } } });
+  write(join(realHome(), ANTIGRAVITY_USER_CONFIG_REL), config);
+  return config;
+}
 function service(over: Partial<McpServiceOptions> = {}): McpService {
   return new McpService({
-    store, spawn: cli.spawn, spawnPty: cli.spawnPty, baseArgs: BASE_ARGS, tmpdir: join(dir, "tmp"),
+    store, preferences, realHome: realHome(), userDataDir: dir, antigravityProfileDir: agyProfile, spawn: cli.spawn, spawnPty: cli.spawnPty, baseArgs: BASE_ARGS, tmpdir: join(dir, "tmp"),
     auth: {
       state: provider => states[provider],
       acquire: async (provider, use, added = {}): Promise<Lease> => {
@@ -45,7 +64,7 @@ function service(over: Partial<McpServiceOptions> = {}): McpService {
         launched.push({ provider, profileDir });
         return { command: `/verified/bin/${provider}`, env: { PATH: "/verified/bin", [provider === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME"]: profileDir } };
       },
-      settling: provider => settling[provider],
+      settling: provider => provider === "antigravity" ? false : settling[provider],
     },
     readiness: provider => readiness[provider],
     openExternal: async url => { opened.push(url); },
@@ -60,15 +79,17 @@ const login = (provider: McpProvider) => until(() => cli.logins(provider)[0], `$
 const fileJson = () => JSON.parse(readFileSync(join(dir, "mcp-connectors.json"), "utf8"));
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "doan-mcp-service-"));
-  for (const provider of ["claude", "codex"] as const) mkdirSync(profile(provider), { recursive: true });
+  base = realpathSync(mkdtempSync(join(tmpdir(), "doan-mcp-service-")));
+  dir = join(base, "userData");
+  for (const provider of ["claude", "codex", "antigravity"] as const) mkdirSync(profile(provider), { recursive: true });
   mkdirSync(join(dir, "tmp"));
   cli = new FakeCli(); store = new ConnectorStore(dir);
-  states = { claude: connected("claude"), codex: connected("codex") }; refusals = {};
+  preferences = createPreferencesStore(prefsFile());
+  states = { claude: connected("claude"), codex: connected("codex"), antigravity: connected("antigravity") }; refusals = {};
   held = { claude: 0, codex: 0 }; acquired = []; launched = []; settling = { claude: false, codex: false }; opened = []; hook = null; hooks = 0; published = [];
   readiness = { claude: { ready: true }, codex: { ready: true } };
 });
-afterEach(() => { vi.useRealTimers(); rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); rmSync(base, { recursive: true, force: true }); });
 
 describe("connect", () => {
   describe("failure diagnostics", () => {
@@ -1172,5 +1193,214 @@ describe("outer fence", () => {
     s.refresh(); await s.idle();
     expect(seen.some(c => c.command !== "/verified/bin/codex")).toBe(false);
     expect(seen.some(c => c.command === "/verified/bin/codex")).toBe(true);
+  });
+});
+
+
+describe("Antigravity MCP reuse", () => {
+  const off = { enabled: false, configState: null, servers: [], configPath: "~/.gemini/config/mcp_config.json" };
+  const request = (kind: McpLogoutRequest["kind"]): McpLogoutRequest => ({
+    kind, previousAccountId: null, nextAccountId: null, staging: null, profileDir: agyProfile(),
+    run: async () => { throw new Error("Antigravity MCP cleanup has no CLI step"); },
+  });
+
+  it.each([["broken", "{"], ["newer", '{"v":2}']])("works with a %s connectors file", async (state, content) => {
+    const path = join(dir, "mcp-connectors.json");
+    write(path, content);
+    userServer("one");
+    const s = service();
+    expect(s.snapshot()).toMatchObject({ file: state, antigravity: off });
+    expect(await s.setAntigravityReuse(true)).toMatchObject({ ok: true });
+    expect(s.snapshot()).toMatchObject({ file: state, antigravity: { enabled: true, configState: "ok" } });
+    expect(readFileSync(path, "utf8")).toBe(content);
+  });
+
+  it("backs up broken preferences and refuses newer preferences or failed saves", async () => {
+    write(prefsFile(), "{");
+    expect(await service().setAntigravityReuse(true)).toMatchObject({ ok: true, snapshot: { notice: null } });
+    const backup = readdirSync(dir).find(name => name.startsWith("preferences.json.broken-"));
+    expect(readFileSync(join(dir, backup!), "utf8")).toBe("{");
+
+    write(prefsFile(), '{"v":2}');
+    const newer = service({ preferences: createPreferencesStore(prefsFile()) });
+    expect(await newer.setAntigravityReuse(true)).toMatchObject({ ok: false, reason: "newer" });
+    expect(readFileSync(prefsFile(), "utf8")).toBe('{"v":2}');
+
+    write(prefsFile(), '{"v":1,"antigravityReuseMcp":true}');
+    const failed = service({ preferences: createPreferencesStore(prefsFile(), { fs: {
+      writeFile: async () => { throw new Error("save refused"); },
+    } }) });
+    expect(await failed.setAntigravityReuse(false)).toMatchObject({ ok: false, reason: "write_failed",
+      snapshot: { preferences: { antigravityReuseMcp: true } } });
+    expect(failed.snapshot().antigravity.enabled).toBe(true);
+  });
+
+  it("rereads on toggle, page entry and Antigravity auth changes, publishing each snapshot", async () => {
+    readiness = { claude: { ready: false, cause: "not_connected", action: "signIn" }, codex: { ready: false, cause: "not_connected", action: "signIn" } };
+    const read = vi.spyOn(antigravityConfig, "readAntigravityMcpConfig");
+    const s = service(), ipc = new McpIpc(s);
+    const last = () => published.at(-1)?.antigravity;
+    userServer("on");
+    s.authChanged("antigravity");
+    expect(last()).toEqual(off);
+    expect(read).not.toHaveBeenCalled();
+    expect(await s.setAntigravityReuse(true)).toMatchObject({ ok: true });
+    expect(last()?.servers.map(server => server.name)).toEqual(["on"]);
+
+    userServer("entry");
+    expect(await ipc.handle(MCP_CHANNELS.list, undefined)).toMatchObject({ antigravity: { servers: [{ name: "on" }] } });
+    expect(await ipc.handle(MCP_CHANNELS.list, { refresh: true })).toMatchObject({ antigravity: { servers: [{ name: "entry" }] } });
+    expect(last()?.servers.map(server => server.name)).toEqual(["entry"]);
+
+    userServer("auth");
+    s.authChanged("antigravity");
+    expect(last()?.servers.map(server => server.name)).toEqual(["auth"]);
+    expect(read.mock.calls).toEqual(Array.from({ length: 3 }, () => [join(realHome(), ANTIGRAVITY_USER_CONFIG_REL), dir]));
+    expect(published.map(snapshot => snapshot.revision)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("preserves the profile through the last overlapping turn and clears it at release or when idle", async () => {
+    userServer("initial");
+    const app = join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), cli = join(realHome(), ANTIGRAVITY_CLI_TOKENS_REL);
+    write(cli, "cli");
+    const s = service();
+    await s.setAntigravityReuse(true);
+    const endFirst = s.beginAntigravityTurn(agyProfile());
+    const original = readFileSync(agyConfig(), "utf8");
+    expect(original).toContain('"initial"');
+    expect(readlinkSync(agyTokens())).toBe(realpathSync(cli));
+    userServer("later");
+    write(app, "app");
+    await s.setAntigravityReuse(false);
+    expect(s.snapshot().antigravity).toEqual(off);
+    await s.setAntigravityReuse(true);
+    expect(readFileSync(agyConfig(), "utf8")).toBe(original);
+    expect(readlinkSync(agyTokens())).toBe(realpathSync(cli));
+    await s.setAntigravityReuse(false);
+    const endOverlap = s.beginAntigravityTurn(agyProfile());
+    endFirst();
+    expect(readFileSync(agyConfig(), "utf8")).toBe(original);
+    expect(readlinkSync(agyTokens())).toBe(realpathSync(cli));
+    endOverlap();
+    expect(existsSync(agyConfig())).toBe(false);
+    expect(existsSync(agyTokens())).toBe(false);
+    await s.setAntigravityReuse(true);
+    s.beginAntigravityTurn(agyProfile())();
+    expect(readFileSync(agyConfig(), "utf8")).toContain('"later"');
+    expect(readlinkSync(agyTokens())).toBe(realpathSync(app));
+
+    rmSync(app);
+    rmSync(cli);
+    userServer("updated");
+    s.beginAntigravityTurn(agyProfile())();
+    expect(readFileSync(agyConfig(), "utf8")).toContain('"updated"');
+    expect(existsSync(agyTokens())).toBe(false);
+    write(app, "app");
+    s.beginAntigravityTurn(agyProfile())();
+    expect(readlinkSync(agyTokens())).toBe(realpathSync(app));
+    await s.setAntigravityReuse(false);
+    expect(existsSync(agyConfig())).toBe(false);
+    expect(existsSync(agyTokens())).toBe(false);
+    expect(readFileSync(app, "utf8")).toBe("app");
+  });
+
+  it.each(["signOut", "replace"] as const)("clears profile files and publishes the reset on %s", async kind => {
+    const original = userServer("one");
+    const token = join(realHome(), ANTIGRAVITY_APP_TOKENS_REL);
+    write(token, "token");
+    const s = service();
+    await s.setAntigravityReuse(true);
+    s.beginAntigravityTurn(agyProfile())();
+    expect(await s.logoutForAuth("antigravity", request(kind))).toEqual({ failed: [] });
+    expect(preferences.read().preferences.antigravityReuseMcp).toBe(false);
+    expect(published.at(-1)?.antigravity).toEqual(off);
+    expect(existsSync(agyConfig())).toBe(false);
+    expect(existsSync(agyTokens())).toBe(false);
+    expect(readFileSync(join(realHome(), ANTIGRAVITY_USER_CONFIG_REL), "utf8")).toBe(original);
+    expect(readFileSync(token, "utf8")).toBe("token");
+  });
+
+  it("resets the preference even if cleanup fails", async () => {
+    const s = service();
+    await s.setAntigravityReuse(true);
+    const outside = join(realHome(), ".gemini");
+    write(join(outside, "keep"), "keep");
+    symlinkSync(outside, join(agyProfile(), ".gemini"));
+    expect(await s.logoutForAuth("antigravity", request("signOut"))).toEqual({ failed: [] });
+    expect(published.at(-1)?.antigravity).toEqual(off);
+    expect(existsSync(join(agyProfile(), ".doan-mcp-reuse"))).toBe(false);
+    expect(readFileSync(join(outside, "keep"), "utf8")).toBe("keep");
+  });
+
+  it("cleans the profile and publishes even if saving the logout reset throws", async () => {
+    userServer("one");
+    write(join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), "token");
+    const update = vi.spyOn(preferences, "update");
+    const s = service();
+    await s.setAntigravityReuse(true);
+    s.beginAntigravityTurn(agyProfile())();
+    update.mockRejectedValue(new Error("save refused"));
+    const revision = s.snapshot().revision;
+    expect(await s.logoutForAuth("antigravity", request("replace"))).toEqual({ failed: [] });
+    expect(existsSync(agyConfig())).toBe(false);
+    expect(existsSync(agyTokens())).toBe(false);
+    expect(preferences.read().preferences.antigravityReuseMcp).toBe(true);
+    expect(published.at(-1)).toMatchObject({ revision: revision + 1, antigravity: off });
+    const end = s.beginAntigravityTurn(agyProfile());
+    expect(readFileSync(agyConfig(), "utf8")).toBe("{}");
+    expect(existsSync(agyTokens())).toBe(false);
+    end();
+    await s.idle();
+  });
+
+  it("rejects a linked marker even when its contents match the connection", async () => {
+    userServer("one");
+    write(prefsFile(), '{"v":1,"antigravityReuseMcp":true}');
+    const outside = join(realHome(), "keep");
+    write(outside, "c1\n");
+    symlinkSync(outside, join(agyProfile(), ".doan-mcp-reuse"));
+    const s = service();
+    expect(s.snapshot().antigravity).toEqual(off);
+    await s.idle();
+    expect(preferences.read().preferences.antigravityReuseMcp).toBe(false);
+    expect(readFileSync(outside, "utf8")).toBe("c1\n");
+  });
+
+  it("ignores a retained marker from another connection even if a turn starts before the first snapshot", async () => {
+    userServer("one");
+    write(join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), "token");
+    expect(await service().setAntigravityReuse(true)).toMatchObject({ ok: true });
+    expect(readFileSync(join(agyProfile(), ".doan-mcp-reuse"), "utf8")).toBe("c1\n");
+    states.antigravity = connected("antigravity", "c2");
+    const restartedPreferences = createPreferencesStore(prefsFile());
+    const restarted = service({ preferences: restartedPreferences });
+    expect(restartedPreferences.read().preferences.antigravityReuseMcp).toBe(true);
+    const end = restarted.beginAntigravityTurn(agyProfile());
+    expect(readFileSync(agyConfig(), "utf8")).toBe("{}");
+    expect(existsSync(agyTokens())).toBe(false);
+    end();
+    await restarted.idle();
+    expect(restartedPreferences.read().preferences.antigravityReuseMcp).toBe(false);
+  });
+
+  it("cannot release a second turn twice or throw when idle profile cleanup fails", async () => {
+    userServer("one");
+    write(join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), "token");
+    const s = service();
+    await s.setAntigravityReuse(true);
+    const end = s.beginAntigravityTurn(agyProfile());
+    const overlap = s.beginAntigravityTurn(agyProfile());
+    await s.setAntigravityReuse(false);
+    overlap();
+    overlap();
+    expect(existsSync(agyTokens())).toBe(true);
+
+    rmSync(agyConfig());
+    rmdirSync(dirname(agyConfig()));
+    symlinkSync(realHome(), dirname(agyConfig()));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(end).not.toThrow();
+    expect(existsSync(agyTokens())).toBe(false);
+    expect(log).toHaveBeenCalledWith("doan: Antigravity MCP profile cleanup failed");
   });
 });

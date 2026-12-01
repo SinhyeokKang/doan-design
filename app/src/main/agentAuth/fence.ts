@@ -57,13 +57,14 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
   // in acp-config.json from outside instead (acpRunner.ts). projects/ stays closed too (cursorWorkerDir).
   cursor: { folder: ".cursor", dirs: ["acp-sessions", "ai-tracking"], files: ["statsig-cache.json", "agent-cli-state.json", "auth.json"] },
   // What agy acp writes under antigravity-cli/. The folder itself stays closed (it holds the token working copy), and so
-  // do skills/ and settings.json, which a later conversation reads as its skills and settings.
-  antigravity: { folder: ".gemini", dirs: ["annotations", "bin", "brain", "builtin", "cache", "conversations", "crashes", "implicit", "log"].map(dir => `antigravity-cli/${dir}`),
+  // do skills/, settings.json and mcp_oauth_tokens.json (symlink target is updated in-place outside userData).
+  antigravity: { folder: ".gemini", dirs: ["annotations", "bin", "brain", "builtin", "cache", "conversations", "crashes", "implicit", "log", "mcp"].map(dir => `antigravity-cli/${dir}`),
     files: ["antigravity-oauth-token", "conversation_summaries.db", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt"].map(file => `antigravity-cli/${file}`) },
 };
 // Other agents' folders, which Copilot and Cursor load from a dedicated HOME as the person's own skills and settings.
 // Each whole folder is closed, so none can be moved into place either.
 const HOME_STORES = [".agents", ".claude", ".codex", ".grok"];
+export const ANTIGRAVITY_MCP_REUSE_MARKER = ".doan-mcp-reuse";
 function agentRule(provider: Provider): string {
   const { folder, dirs, files, pattern } = AGENT_WRITES[provider];
   const reopen = [...dirs.map((_, i) => ` (subpath (param "AGENT_DIR_${i + 1}"))`), ...files.map((_, i) => ` (prefix (param "AGENT_FILE_${i + 1}"))`)].join("");
@@ -99,6 +100,9 @@ const codexSettingsFiles = (profile: string) => [`${profile}/config.toml`, `${pr
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
 export function fencePolicy(provider: Provider, attachments = 0): string {
   let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (hooked(provider) ? HOOK : "");
+  if (provider === "antigravity") {
+    text += `(deny file-write* (subpath (string-append (param "PROFILE") "/${ANTIGRAVITY_MCP_REUSE_MARKER}")))\n`;
+  }
   for (let n = 2; n <= attachments; n++) text += `(allow file-read* (subpath (param "ATTACHMENTS_${n}")))\n`;
   return text;
 }

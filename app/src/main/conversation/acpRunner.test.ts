@@ -1,9 +1,15 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { acpPermission, acpPromptDone, initialAcp, normalizeAcp, AcpConnection } from "./acp";
 import { openAcp, stderrTail } from "./acpRunner";
+import { createAccountPrepare } from "./prepare";
+import type { AuthState } from "../agentAuth/types";
+import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL, syncAntigravityMcpProfile } from "../mcpConnectors/antigravityConfig";
+import { createPreferencesStore } from "../preferences";
+import { McpService } from "../mcpConnectors/service";
+import { ConnectorStore } from "../mcpConnectors/store";
 import { listModels } from "./runners";
 import { ConversationService } from "./service";
 import { ConversationStore } from "./store";
@@ -619,4 +625,103 @@ it("passes on only the last of the lists pushed before session/new answered", as
   await vi.waitFor(() => expect(updates).toHaveLength(2));
   await runner.send("hi", "turn-1");
   expect(updates).toEqual([{ sessionUpdate: "available_commands_update", availableCommands: [{ name: "last", description: "" }] }, { sessionUpdate: "available_commands_update", availableCommands: listed }]);
+});
+
+
+it("prepares Antigravity MCP before opening the ACP runner on each turn, and skips model listings", async () => {
+  const userDataDir = temp("doan-acp-mcp-"), realHome = temp("doan-acp-home-");
+  const profileDir = join(userDataDir, "agent-auth", "profiles", "antigravity");
+  mkdirSync(profileDir, { recursive: true });
+  const userConfig = join(realHome, ANTIGRAVITY_USER_CONFIG_REL);
+  mkdirSync(dirname(userConfig), { recursive: true });
+  writeFileSync(userConfig, '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}');
+  const profileConfig = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL);
+  const command = join(userDataDir, "agy");
+  writeFileSync(command, '#!/bin/sh\nif [ "$1" = --version ]; then echo 1.5.20; else exec "$TEST_NODE" "$TEST_SERVER" "$TEST_FIXTURE"; fi\n', { mode: 0o700 });
+  const state: AuthState = {
+    provider: "antigravity", phase: "connected", generation: 1, verified: true, expired: false, attempt: null, error: null,
+    connection: { provider: "antigravity", connectionId: "agy-test", profile: "antigravity", account: { id: null, workspace: null } },
+  };
+  const release = vi.fn(async () => {});
+  const endTurn = vi.fn();
+  let enabled = false;
+  const beginAntigravityTurn = vi.fn((profileDir: string) => {
+    syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled });
+    return endTurn;
+  });
+  const prepare = createAccountPrepare({
+    state: () => state, check: async () => { throw new Error("already verified"); }, checked: async () => {}, confirm: () => {},
+    acquire: async () => ({ command, profileDir, release, env: {
+      PATH: process.env.PATH ?? "", TEST_NODE: process.execPath, TEST_SERVER: SERVER,
+      TEST_FIXTURE: join(__dirname, "fixtures", "acp-antigravity.json"), FAKE_ACP: "stop:end_turn",
+    } }),
+  }, join(userDataDir, "doan"), undefined, undefined, { generation: () => 0, labels: () => ({}), beginAntigravityTurn });
+  const request = { root: CWD, runtime: "antigravity", mode: "new", text: "hi" } as const;
+  await (await prepare({ ...request, anchors: [] }, undefined, "listing")).release?.();
+  expect(beginAntigravityTurn).not.toHaveBeenCalled();
+
+  const run = async () => {
+    const prepared = await prepare({ ...request, anchors: [] });
+    try {
+      const configAtStart = readFileSync(profileConfig, "utf8");
+      const runner = await openAcp(prepared, () => {}, () => {}, () => {});
+      try { await runner.send("hi", "turn"); } finally { await runner.close(); }
+      return configAtStart;
+    } finally { await prepared.release?.(); }
+  };
+  expect(await run()).toBe("{}");
+  enabled = true;
+  expect(await run()).toContain('"example"');
+  expect(beginAntigravityTurn.mock.calls).toEqual([[profileDir], [profileDir]]);
+  expect(endTurn).toHaveBeenCalledTimes(2);
+  expect(release).toHaveBeenCalledTimes(3);
+});
+
+
+it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the profile before releasing the account on ACP exit at %s", async (mode, waitingFor) => {
+  const userDataDir = temp("doan-acp-mcp-"), realHome = temp("doan-acp-home-");
+  const profileDir = join(userDataDir, "agent-auth", "profiles", "antigravity");
+  mkdirSync(profileDir, { recursive: true });
+  const userConfig = join(realHome, ANTIGRAVITY_USER_CONFIG_REL), userToken = join(realHome, ANTIGRAVITY_APP_TOKENS_REL);
+  for (const path of [userConfig, userToken]) mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(userConfig, '{"mcpServers":{"example":{"command":"stdio-placeholder"}}}');
+  writeFileSync(userToken, "fixture");
+  const config = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL), token = join(profileDir, ANTIGRAVITY_PROFILE_TOKENS_REL);
+  const command = join(userDataDir, "agy"), log = logFile();
+  writeFileSync(command, '#!/bin/sh\nif [ "$1" = --version ]; then echo 1.5.20; else exec "$TEST_NODE" "$TEST_SERVER" "$TEST_FIXTURE"; fi\n', { mode: 0o700 });
+  const state: AuthState = {
+    provider: "antigravity", phase: "connected", generation: 1, verified: true, expired: false, attempt: null, error: null,
+    connection: { provider: "antigravity", connectionId: "agy-test", profile: "antigravity", account: { id: null, workspace: null } },
+  };
+  const release = vi.fn(async () => ({ config: existsSync(config), token: existsSync(token) }));
+  const unused = () => { throw new Error("unexpected MCP command"); };
+  const auth = {
+    state: () => state, check: async () => unused(), checked: async () => {}, confirm: () => {}, settling: () => false,
+    environment: async () => unused(),
+    acquire: async () => ({ command, profileDir, release: async () => { await release(); }, env: {
+      PATH: process.env.PATH ?? "", TEST_NODE: process.execPath, TEST_SERVER: SERVER,
+      TEST_FIXTURE: join(__dirname, "fixtures", "acp-antigravity.json"), FAKE_ACP: mode, FAKE_ACP_LOG: log,
+    } }),
+  };
+  const mcp = new McpService({
+    auth, preferences: createPreferencesStore(join(userDataDir, "preferences.json")),
+    realHome, userDataDir, antigravityProfileDir: () => profileDir, store: new ConnectorStore(userDataDir),
+    readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }),
+    spawn: unused, spawnPty: unused, openExternal: async () => {}, publish: () => {},
+  });
+  const prepare = createAccountPrepare(auth, join(userDataDir, "doan"), undefined, undefined, mcp);
+  const service = new ConversationService(new ConversationStore(userDataDir), request => prepare(request), openAcp, () => {});
+  expect(await mcp.setAntigravityReuse(true)).toMatchObject({ ok: true });
+  const started = service.start({ root: CWD, runtime: "antigravity", mode: "new", text: "hi", anchors: [] }).catch(() => null);
+  try {
+    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain(waitingFor));
+    expect(await mcp.setAntigravityReuse(false)).toMatchObject({ ok: true });
+    expect(readFileSync(config, "utf8")).toContain("stdio-placeholder");
+    expect(existsSync(token)).toBe(true);
+
+    await service.stopRuns("antigravity");
+    await started;
+    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+    expect(await release.mock.results[0]?.value).toEqual({ config: false, token: false });
+  } finally { await service.quit(); }
 });

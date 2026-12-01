@@ -1537,7 +1537,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, []);
   // A notice goes once its agent's running turn has ended; the conversation lists redraw App when that changes.
   useEffect(() => { mcpWatch.current!.runningChanged(); });
-  // While neither Claude Code nor Codex is signed in, a shown or restored MCP Connectors becomes Agents; on the page
+  // Once the last supported agent signs out, a shown or restored MCP Connectors becomes Agents; on the page
   // focus goes to the Agents title and the page says why once.
   useEffect(() => {
     if (mcpShown !== false || settingsRef.current.section !== "mcp") return;
@@ -1556,6 +1556,17 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const savePreferences = async (patch: PreferencesPatch) => {
     const reply = await window.doan.savePreferences(patch).catch(() => null);
     if (reply) setPreferences(reply.snapshot);
+    return reply;
+  };
+  const [antigravityMcpDeferred, setAntigravityMcpDeferred] = useState(false);
+  const antigravityTurnDeferred = antigravityMcpDeferred && homeRun.current.runningProviders().has("antigravity");
+  useEffect(() => {
+    if (antigravityMcpDeferred && !antigravityTurnDeferred) setAntigravityMcpDeferred(false);
+  }, [antigravityMcpDeferred, antigravityTurnDeferred]);
+  const setAntigravityReuse = async (enabled: boolean) => {
+    const reply = await window.doan.setAntigravityReuseMcp(enabled).catch(() => null);
+    if (reply?.snapshot) setPreferences(reply.snapshot);
+    if (reply?.ok && homeRun.current.runningProviders().has("antigravity")) setAntigravityMcpDeferred(true);
     return reply;
   };
   // The buddy shows the latest pick at once, else the snapshot; every snapshot re-applies it, so a reloaded renderer
@@ -2979,7 +2990,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     defaults={preferences ? preferences.preferences.newConversation : undefined} openSettings={openSettings} onRemember={rememberPick} onCanvasChip={canvasChip} buddy={buddySelection.shown} />}
   {onSettings && <SettingsPage header={topBar(true)} sidebar={sidebar(true)} section={settings.section} arrival={settings.arrival} onState={settingsReport}
     agents={{ signIn: agentSignIn(), preferences, save: savePreferences, project: settingsProject }} buddy={buddySelection}
-    mcp={{ watch: mcpWatch.current, openAgents: provider => openSettings({ section: "agents", provider }) }} announcement={settingsAnnouncement} />}
+    mcp={{ watch: mcpWatch.current, openAgents: provider => openSettings({ section: "agents", provider }), setAntigravityReuse,
+      antigravityTurnDeferred }} announcement={settingsAnnouncement} />}
   {onProjectSettings && <ProjectSettingsPage key={projectSettings.key} header={topBar(true)} sidebar={sidebar(true)} root={projectSettings.root} entries={entries} reroot={reroot}
     origin={page.origin} homeDirectory={homeDirectory} arrival={projectSettings.arrival} onState={projectSettingsReport} onGone={() => leavePage({ kind: "gone" })}
     onRerooted={projectSettingsRerooted} onAction={(name, root, notice) => void action(name, root, notice)}

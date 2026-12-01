@@ -2812,6 +2812,41 @@ describe("settings page", () => {
     expect(mocks.preferences.update).toHaveBeenCalledExactlyOnceWith({ notifications: { finished: false } });
   });
 
+  test("only the dedicated MCP handler can write the Antigravity reuse preference", async () => {
+    const contents = window().webContents;
+    const { AuthManager } = await import("./agentAuth/manager");
+    const original = AuthManager.prototype.state;
+    const auth = vi.spyOn(AuthManager.prototype, "state").mockImplementation(function (this: InstanceType<typeof AuthManager>, provider) {
+      const state = original.call(this, provider);
+      if (provider !== "antigravity") return state;
+      return { ...state, connection: { provider, profile: provider, connectionId: "agy-test", account: { id: null, workspace: null } } };
+    });
+    const config = await import("./mcpConnectors/antigravityConfig");
+    const read = vi.spyOn(config, "readAntigravityMcpConfig").mockReturnValue({ configState: "missing", servers: [], activeServers: {} });
+    const writeOptIn = vi.spyOn(config, "writeAntigravityMcpOptIn").mockImplementation(() => {});
+    const hasOptIn = vi.spyOn(config, "hasAntigravityMcpOptIn").mockReturnValue(true);
+    onTestFinished(() => { auth.mockRestore(); read.mockRestore(); writeOptIn.mockRestore(); hasOptIn.mockRestore(); });
+    contents.send.mockClear();
+    expect(await invoke("preferences:write", contents, null, { antigravityReuseMcp: true, updates: { autoCheck: false } }))
+      .toMatchObject({ ok: false, reason: "invalid" });
+    expect(mocks.preferences.update).not.toHaveBeenCalled();
+
+    const saved = { preferences: { ...DEFAULTS, antigravityReuseMcp: true }, notice: null };
+    mocks.preferences.update.mockImplementationOnce(async () => {
+      mocks.preferences.read.mockReturnValue(saved);
+      return { ok: true, snapshot: saved };
+    });
+    expect(await invoke("mcp-connectors:set-antigravity-reuse", contents, null, { enabled: true }))
+      .toEqual({ ok: true, snapshot: saved });
+    expect(mocks.preferences.update).toHaveBeenCalledExactlyOnceWith({ antigravityReuseMcp: true });
+    expect(writeOptIn).toHaveBeenCalledExactlyOnceWith({
+      profileDir: "/tmp/doan-index-test/agent-auth/profiles/antigravity", userDataDir: "/tmp/doan-index-test",
+    }, "agy-test");
+    expect(contents.send.mock.calls.filter(([channel]) => channel === "mcp-connectors:changed")).toContainEqual([
+      "mcp-connectors:changed", expect.objectContaining({ antigravity: { enabled: true, configState: "missing", servers: [], configPath: "~/.gemini/config/mcp_config.json" } }),
+    ]);
+  });
+
   test("Open System Settings opens only the fixed notification settings URL", async () => {
     expect(await invoke("notifications:open-settings", window().webContents, null, "https://evil.example")).toBe(false);
     expect(mocks.electronShell.openExternal).not.toHaveBeenCalled();

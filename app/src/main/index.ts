@@ -1113,7 +1113,9 @@ async function start(): Promise<void> {
 
   removeStaleLinkDirs();
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
-  const auth = new AuthManager({ storage: new AuthStorage(join(userData, "agent-auth"), electronCipher), spawn: spawnAuthProcess, inherited: process.env, appRuntime: join(userData, CONVERSATION_RUNTIME), fence: { userData }, locate: shellLocator(process.env),
+  const preferences = createPreferencesStore(join(userData, "preferences.json"));
+  const authStorage = new AuthStorage(join(userData, "agent-auth"), electronCipher);
+  const auth = new AuthManager({ storage: authStorage, spawn: spawnAuthProcess, inherited: process.env, appRuntime: join(userData, CONVERSATION_RUNTIME), fence: { userData }, locate: shellLocator(process.env),
     // The onboarding tap comes after AuthIpc stored the link, so the link it opens is this prompt's.
     onChange: () => authIpc?.changed(), onPrompt: prompt => { authIpc?.prompted(prompt); onboarding?.prompted(prompt); },
     // A sign-out or replacement also stops the provider's usage read, whose lease it waits for like a run's.
@@ -1140,7 +1142,7 @@ async function start(): Promise<void> {
       probe: provider => toolFacts(provider, { shell: shellForFacts, run: runProcess, executable, inherited: process.env, cli }),
       // MCP Connectors follows every auth change: readiness, a new verified connection (pending logouts, reconcile and
       // status reads) or a lost one. Claude's prompt suggestions go with a signed-out or replaced Claude connection.
-      publish: snapshot => { send(AUTH_CHANNELS.changed, snapshot); prototype.send(PROTOTYPE_CHANNELS.authChanged, prototypeAuthSnapshot(snapshot)); onboarding?.authChanged(snapshot); for (const provider of MCP_PROVIDERS) mcp?.authChanged(provider); usage?.authChanged(); for (const provider of ["claude", "codex"] as const) conversations?.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId); },
+      publish: snapshot => { send(AUTH_CHANNELS.changed, snapshot); prototype.send(PROTOTYPE_CHANNELS.authChanged, prototypeAuthSnapshot(snapshot)); onboarding?.authChanged(snapshot); for (const provider of [...MCP_PROVIDERS, "antigravity"] as const) mcp?.authChanged(provider); usage?.authChanged(); for (const provider of ["claude", "codex"] as const) conversations?.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId); },
       prompt: (owner, event) => { if (win && !win.isDestroyed() && win.webContents.id === owner) send(AUTH_CHANNELS.prompt, event); },
     });
   }
@@ -1168,7 +1170,8 @@ async function start(): Promise<void> {
   if (agentAuth) {
     const auth = agentAuth;
     mcp = new McpService({
-      store: new ConnectorStore(userData), auth,
+      store: new ConnectorStore(userData), auth, preferences, realHome: realHomeDirectory(), userDataDir: userData,
+      antigravityProfileDir: profile => join(authStorage.root, "profiles", profile),
       readiness: provider => authIpc?.latest().providers.find(status => status.provider === provider)?.readiness ?? { ready: false, cause: "not_connected", action: "signIn" },
       spawn: spawnAuthProcess, spawnPty: ptySpawner({ packaged: app.isPackaged }),
       openExternal: url => electronShell.openExternal(url),
@@ -1176,11 +1179,11 @@ async function start(): Promise<void> {
     });
   }
   const mcpIpc = mcp ? new McpIpc(mcp) : null;
-  for (const channel of [MCP_CHANNELS.list, MCP_CHANNELS.add, MCP_CHANNELS.connect, MCP_CHANNELS.disconnect, MCP_CHANNELS.remove, MCP_CHANNELS.cancel, MCP_CHANNELS.openLink]) {
+  for (const channel of [MCP_CHANNELS.list, MCP_CHANNELS.add, MCP_CHANNELS.connect, MCP_CHANNELS.disconnect, MCP_CHANNELS.remove, MCP_CHANNELS.cancel, MCP_CHANNELS.openLink, MCP_CHANNELS.setAntigravityReuse]) {
     const refused = channel === MCP_CHANNELS.list ? null : { ok: false, reason: "invalid" };
     handle(channel, refused, (_event, value) => mcpIpc ? mcpIpc.handle(channel, value) : refused);
   }
-  for (const provider of MCP_PROVIDERS) mcp?.authChanged(provider);
+  for (const provider of [...MCP_PROVIDERS, "antigravity"] as const) mcp?.authChanged(provider);
   // Without readable account storage every auth call is refused like a forged one; reads answer null.
   for (const channel of [AUTH_CHANNELS.read, AUTH_CHANNELS.check, AUTH_CHANNELS.signIn, AUTH_CHANNELS.cancel, AUTH_CHANNELS.submitCode, AUTH_CHANNELS.openLink, AUTH_CHANNELS.signOut]) {
     const refused = channel === AUTH_CHANNELS.read ? null : { ok: false, reason: "invalid" };
@@ -1352,7 +1355,6 @@ async function start(): Promise<void> {
     const path = use === "listing" ? undefined : sourcePath(request.root);
     return path && realOrNull(path) === path ? { ...prepared, sourcePath: path } : prepared;
   };
-  const preferences = createPreferencesStore(join(userData, "preferences.json"));
   const notify = createNotifyService({
     preferences: () => preferences.current().notifications,
     visibility: () => ({
@@ -1636,6 +1638,9 @@ async function start(): Promise<void> {
     setMenu();
   });
   handle("preferences:write", null, async (_event, value: unknown) => {
+    if (typeof value === "object" && value !== null && "antigravityReuseMcp" in value) {
+      return { ok: false, reason: "invalid", snapshot: preferences.read() };
+    }
     const reply = await preferences.update(value);
     // The choice in effect, which a refused or failed write leaves as it was.
     updates?.setAutoCheck(reply.snapshot.preferences.updates.autoCheck);

@@ -13,7 +13,7 @@ export function parseSettingsSection(value: unknown): SettingsSection | null {
   return IDS.includes(value) ? value as SettingsSection : null;
 }
 
-// mcp is mcpConnectorsView's mcpAvailable: null until agent-auth is read, when a restored MCP Connectors is kept.
+// mcpAvailable counts Claude Code, Codex and Antigravity. Keep a restored MCP Connectors until agent-auth is read.
 export function settingsSectionsShown(mcp: boolean): readonly { id: SettingsSection; title: string }[] {
   return mcp ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter(section => section.id !== "mcp");
 }

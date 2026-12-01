@@ -15,11 +15,12 @@ export interface NewConversationPreference { provider: Provider; model?: string;
 export interface UpdatePreferences { autoCheck: boolean }
 // buddy: no key means no buddy was ever chosen, and Doany shows. buddyChangedAt: when Settings > General last switched
 // the buddy, an ISO 8601 UTC time; the renderer locks the choice for 24 hours from it.
-export interface Preferences { v: 1; notifications: NotificationPreferences; newConversation: NewConversationPreference | null; updates: UpdatePreferences; buddy?: BuddyId; buddyChangedAt?: string }
+// An absent antigravityReuseMcp is off, including in files saved before the opt-in existed.
+export interface Preferences { v: 1; notifications: NotificationPreferences; newConversation: NewConversationPreference | null; updates: UpdatePreferences; buddy?: BuddyId; buddyChangedAt?: string; antigravityReuseMcp?: boolean }
 // broken: unreadable, so defaults apply until a change moves it aside. newer: a later Doan wrote it; never touched.
 export type PreferencesNotice = "broken" | "newer" | null;
 export interface PreferencesSnapshot { preferences: Preferences; notice: PreferencesNotice }
-export interface PreferencesPatch { notifications?: Partial<NotificationPreferences>; newConversation?: NewConversationPreference | null; updates?: UpdatePreferences; buddy?: BuddyId; buddyChangedAt?: string }
+export interface PreferencesPatch { notifications?: Partial<NotificationPreferences>; newConversation?: NewConversationPreference | null; updates?: UpdatePreferences; buddy?: BuddyId; buddyChangedAt?: string; antigravityReuseMcp?: boolean }
 // The snapshot is what applies after the reply: on a refusal or failure, the last saved choices.
 export type PreferencesWriteReply = { ok: true; snapshot: PreferencesSnapshot } | { ok: false; reason: "invalid" | "newer" | "write_failed"; snapshot: PreferencesSnapshot };
 
@@ -87,8 +88,15 @@ export function parsePreferencesFile(text: string | null): { snapshot: Preferenc
   const switches = value.notifications === undefined ? DEFAULT_PREFERENCES.notifications : notifications(value.notifications, DEFAULT_PREFERENCES.notifications, false);
   const choice = value.newConversation === undefined ? null : newConversation(value.newConversation, false);
   const update = value.updates === undefined ? DEFAULT_PREFERENCES.updates : updates(value.updates, false);
-  if (switches === null || choice === undefined || update === null) return broken;
-  const preferences: Preferences = { v: 1, notifications: switches as NotificationPreferences, newConversation: choice, updates: update, ...(knownBuddyId(value.buddy) ? { buddy: value.buddy } : {}), ...(isoTime(value.buddyChangedAt) ? { buddyChangedAt: value.buddyChangedAt } : {}) };
+  const { antigravityReuseMcp } = value;
+  if (switches === null || choice === undefined || update === null ||
+    (antigravityReuseMcp !== undefined && typeof antigravityReuseMcp !== "boolean")) return broken;
+  const preferences: Preferences = {
+    v: 1, notifications: switches as NotificationPreferences, newConversation: choice, updates: update,
+    ...(knownBuddyId(value.buddy) ? { buddy: value.buddy } : {}),
+    ...(isoTime(value.buddyChangedAt) ? { buddyChangedAt: value.buddyChangedAt } : {}),
+    ...(antigravityReuseMcp === undefined ? {} : { antigravityReuseMcp }),
+  };
   return read({ preferences, notice: null }, "buddy" in value);
 }
 
@@ -100,7 +108,7 @@ export function windowBuddy(snapshot: PreferencesSnapshot): BuddyId { return sna
 export function parsePreferencesPatch(value: unknown): PreferencesPatch | null {
   if (!record(value)) return null;
   const keys = Object.keys(value);
-  if (keys.length === 0 || keys.some(key => key !== "notifications" && key !== "newConversation" && key !== "updates" && key !== "buddy" && key !== "buddyChangedAt")) return null;
+  if (keys.length === 0 || keys.some(key => key !== "notifications" && key !== "newConversation" && key !== "updates" && key !== "buddy" && key !== "buddyChangedAt" && key !== "antigravityReuseMcp")) return null;
   const patch: PreferencesPatch = {};
   if ("notifications" in value) {
     const switches = notifications(value.notifications, DEFAULT_PREFERENCES.notifications, true);
@@ -126,6 +134,10 @@ export function parsePreferencesPatch(value: unknown): PreferencesPatch | null {
     if (patch.buddy === undefined || !isoTime(value.buddyChangedAt)) return null;
     patch.buddyChangedAt = value.buddyChangedAt;
   }
+  if ("antigravityReuseMcp" in value) {
+    if (typeof value.antigravityReuseMcp !== "boolean") return null;
+    patch.antigravityReuseMcp = value.antigravityReuseMcp;
+  }
   return patch;
 }
 
@@ -133,6 +145,7 @@ export function mergePreferences(current: Preferences, patch: PreferencesPatch):
   const buddy = patch.buddy ?? current.buddy;
   // A pick without a time (first run, the buddy screen) keeps the lock that is running.
   const buddyChangedAt = patch.buddyChangedAt ?? current.buddyChangedAt;
+  const antigravityReuseMcp = patch.antigravityReuseMcp ?? current.antigravityReuseMcp;
   return {
     v: 1,
     notifications: { ...current.notifications, ...patch.notifications },
@@ -140,6 +153,7 @@ export function mergePreferences(current: Preferences, patch: PreferencesPatch):
     updates: patch.updates ?? current.updates,
     ...(buddy ? { buddy } : {}),
     ...(buddyChangedAt ? { buddyChangedAt } : {}),
+    ...(antigravityReuseMcp === undefined ? {} : { antigravityReuseMcp }),
   };
 }
 

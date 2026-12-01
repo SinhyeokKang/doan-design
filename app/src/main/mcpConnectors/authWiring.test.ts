@@ -7,6 +7,7 @@ import type { ProviderAuth } from "../agentAuth/providers";
 import { AuthStorage } from "../agentAuth/storage";
 import { fakeCipher } from "../agentAuth/fixtures/cipher";
 import type { Provider } from "../agentAuth/types";
+import { createPreferencesStore } from "../preferences";
 import { FakeCli } from "./fixtures/fakeCli";
 import { McpService } from "./service";
 import { ConnectorStore } from "./store";
@@ -67,7 +68,9 @@ it("a Codex sign-out stops a lease-free pending MCP logout before its own MCP st
   await m.load();
   await (await m.signIn("codex", 7) as { done: Promise<unknown> }).done;
   service = new McpService({
-    store, auth: m, readiness: () => ({ ready: true }), spawn: cli.spawn, spawnPty: cli.spawnPty,
+    store, auth: m, preferences: createPreferencesStore(join(userData, "preferences.json")),
+    realHome: join(root, "home"), userDataDir: userData, antigravityProfileDir: profile => join(userData, "agent-auth", "profiles", profile),
+    readiness: () => ({ ready: true }), spawn: cli.spawn, spawnPty: cli.spawnPty,
     openExternal: async () => {}, publish: () => {}, tmpdir: root,
   });
   service.authChanged("codex");

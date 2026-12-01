@@ -2,19 +2,20 @@ import { expect, test, vi } from "vitest";
 import { MCP_CHANNELS, McpIpc, type McpBackend } from "./ipc";
 import type { McpSnapshot } from "./service";
 
-const snapshot: McpSnapshot = { revision: 3, file: "ok", servers: [], providers: [] };
+const snapshot: McpSnapshot = { revision: 3, file: "ok", servers: [], providers: [],
+  antigravity: { enabled: false, configState: null, servers: [], configPath: "~/.gemini/config/mcp_config.json" } };
 function backend(): McpBackend & { [K in keyof McpBackend]: ReturnType<typeof vi.fn> } {
   return {
     snapshot: vi.fn(() => snapshot), refresh: vi.fn(), add: vi.fn(() => ({ ok: true, name: "doan-mcp-example-com" })),
     connect: vi.fn(() => ({ ok: true })), disconnect: vi.fn(() => ({ ok: true })), remove: vi.fn(() => ({ ok: true })),
-    cancel: vi.fn(() => ({ ok: true })), openLink: vi.fn(async () => ({ ok: true })),
+    cancel: vi.fn(() => ({ ok: true })), openLink: vi.fn(async () => ({ ok: true })), setAntigravityReuse: vi.fn(async () => ({ ok: true })),
   } as never;
 }
 const invalid = { ok: false, reason: "invalid" };
 
 test("the channels are kebab-case under mcp-connectors:", () => {
   expect(Object.values(MCP_CHANNELS)).toEqual(["mcp-connectors:list", "mcp-connectors:add", "mcp-connectors:connect", "mcp-connectors:disconnect",
-    "mcp-connectors:remove", "mcp-connectors:cancel", "mcp-connectors:open-link", "mcp-connectors:changed"]);
+    "mcp-connectors:remove", "mcp-connectors:cancel", "mcp-connectors:open-link", "mcp-connectors:set-antigravity-reuse", "mcp-connectors:changed"]);
 });
 
 test("list answers the snapshot; with refresh it also starts status reads", async () => {
@@ -39,7 +40,7 @@ test("provider actions take a Claude or Codex provider and a doan- server name o
   for (const [channel, method] of [[MCP_CHANNELS.connect, "connect"], [MCP_CHANNELS.disconnect, "disconnect"], [MCP_CHANNELS.cancel, "cancel"], [MCP_CHANNELS.openLink, "openLink"]] as const) {
     expect(await ipc.handle(channel, { provider: "codex", name: "doan-notion" })).toEqual({ ok: true });
     expect(b[method]).toHaveBeenCalledWith("codex", "doan-notion");
-    for (const value of [undefined, { provider: "cursor", name: "doan-notion" }, { provider: "codex", name: "notion" }, { provider: "codex", name: "doan-notion", url: "https://x" },
+    for (const value of [undefined, { provider: "cursor", name: "doan-notion" }, { provider: "antigravity", name: "doan-notion" }, { provider: "codex", name: "notion" }, { provider: "codex", name: "doan-notion", url: "https://x" },
       { provider: "codex" }, { provider: "toString", name: "doan-notion" }, { provider: "codex", name: "doan-" + "a".repeat(30) }]) {
       expect(await ipc.handle(channel, value)).toEqual(invalid);
     }
@@ -58,4 +59,16 @@ test("the changed event and unknown channels are not requests", async () => {
   const ipc = new McpIpc(backend());
   expect(await ipc.handle(MCP_CHANNELS.changed, undefined)).toEqual(invalid);
   expect(await ipc.handle("mcp-connectors:delete", { name: "doan-x" })).toEqual(invalid);
+});
+
+
+test("the dedicated Antigravity toggle takes exactly one boolean", async () => {
+  const b = backend(), ipc = new McpIpc(b);
+  const channel = "mcp-connectors:set-antigravity-reuse";
+  expect(await ipc.handle(channel, { enabled: true })).toEqual({ ok: true });
+  expect(await ipc.handle(channel, { enabled: false })).toEqual({ ok: true });
+  for (const value of [undefined, [], {}, { enabled: 1 }, { enabled: false, profileDir: "/elsewhere" }, Object.create({ enabled: true })]) {
+    expect(await ipc.handle(channel, value)).toEqual(invalid);
+  }
+  expect(b.setAntigravityReuse.mock.calls).toEqual([[true], [false]]);
 });
