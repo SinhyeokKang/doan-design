@@ -266,6 +266,44 @@ test("a failed save keeps the saved switch value and focus, announces once, and 
   expect(liveText()).toBe("Antigravity MCP server reuse is on.");
 });
 
+test("a newer-preferences refusal clears save failure without showing Retry or announcing a generic error", async () => {
+  signedIn(dto("antigravity", true));
+  const save = vi.fn().mockResolvedValueOnce({ ok: false, reason: "newer" });
+  render({ setAntigravityReuse: save });
+  click(reuseSwitch());
+  await settle({ preferences: preferences("newer") });
+  expect(save).toHaveBeenCalledWith(true);
+  expect(textIs(SAVE_ERROR)).toBeUndefined();
+  expect(all(tree).find(element => element.type === "button" && words(element.props.children) === "Retry")).toBeUndefined();
+  expect(liveText()).toBe("");
+  expect(reuseSwitch().props.disabled).toBe(true);
+});
+
+test("Retry passes the pressed button to useRetry so focus returns to the switch on success", async () => {
+  signedIn(dto("antigravity", true));
+  const switchControl = { focus: vi.fn(() => { doc.activeElement = switchControl; }) };
+  const rowScope = { isConnected: true, querySelector: vi.fn(() => switchControl) };
+  const pressedRetry = { isConnected: true, matches: () => false, getAttribute: () => null, closest: (selector: string) => selector === ".doan-preference-row" ? rowScope : null };
+  const save = vi.fn().mockResolvedValueOnce({ ok: false, reason: "write_failed" }).mockImplementationOnce(async () => {
+    await Promise.resolve();
+    pressedRetry.isConnected = false;
+    doc.activeElement = doc.body;
+    return { ok: true, snapshot: preferences(null, true) };
+  });
+  render({ setAntigravityReuse: save });
+  click(reuseSwitch());
+  await settle();
+  doc.activeElement = pressedRetry;
+  (byLabel(SWITCH_LABEL)!.props.onFocus as (event: unknown) => void)({ target: pressedRetry });
+  const retry = all(tree).find(element => element.type === "button" && words(element.props.children) === "Retry")!;
+  (retry.props.onClick as (event: { currentTarget: unknown }) => void)({ currentTarget: pressedRetry });
+  feed({ ...snap(), antigravity: { enabled: true, configState: "ok", servers: [], configPath: CONFIG_PATH } });
+  await settle({ preferences: preferences(null, true) });
+  expect(switchControl.focus).toHaveBeenCalledTimes(1);
+  expect(doc.activeElement).toBe(switchControl);
+  expect(nodes.get('[data-mcp-row="antigravity:reuse"]')).toBeUndefined();
+});
+
 test("a deferred change shows an inline running-turn notice that disappears when the turn ends", () => {
   signedIn(dto("antigravity", true));
   render({ antigravityTurnDeferred: true });

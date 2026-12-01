@@ -105,6 +105,10 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
       announce(`Antigravity MCP server reuse is ${enabled ? "on" : "off"}.`);
       return true;
     }
+    if (reply?.reason === "newer") {
+      setFailedReuse(null);
+      return false;
+    }
     const failed = antigravityMcpSectionView(null, current, preferences, enabled)?.saveError;
     if (failed) announce(failed.body);
     setFailedReuse({ generation: status.generation, enabled });
@@ -297,7 +301,7 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
             {saveError && <div className="doan-preference-row-extra settings-msg-row">
               <p className="settings-msg error" id="settings-mcp-reuse-error"><AlertIcon /><span>{saveError.body}</span></p>
               {cloneElement(retryButton({ running: savingReuse.running, variant: "subtle", describedBy: "settings-mcp-reuse-error",
-                onRetry: () => savingReuse.run(() => saveReuse(saveError.retryValue)) }), {
+                onRetry: pressed => savingReuse.run(() => saveReuse(saveError.retryValue), pressed) }), {
                 disabled: saveError.action.disabled, "aria-label": saveError.action.ariaLabel,
               })}
             </div>}
