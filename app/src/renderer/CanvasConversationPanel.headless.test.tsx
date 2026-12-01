@@ -33,6 +33,7 @@ vi.mock("react", async original => {
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
     useEffect: effect, useLayoutEffect: effect,
     useId: () => "thread-id", useMemo: (create: () => unknown) => create(), useImperativeHandle: () => {},
+    useContext: (context: { _currentValue?: unknown }) => context._currentValue,
   };
 });
 
