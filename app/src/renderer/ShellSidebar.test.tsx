@@ -63,6 +63,26 @@ it("keeps no rules for the first shell's unrendered classes", async () => {
   expect(css).not.toMatch(/\.ob-field \.value \.meta\b|\.row \.d \{|\.side \.row \.(tw|two)\b/);
 });
 
+// Separate-folder source paths belong in Home's project picker and Project Settings, not sidebar rows (PRODUCT §5).
+it("renders a project with a linked source as a single-line sidebar row without a Source caption", async () => {
+  const { readFileSync } = await import("node:fs");
+  const linked: FolderEntry = { ...entry, source: { remote: "github.com/acme/storefront", state: "mapped", path: "/Users/ada/code/storefront", scope: [] } };
+  const html = renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [linked] }]} projects={{ common: { roots: ["/repo"], selectedRoot: "/repo", expanded: false } }} loaded={null} canvas={undefined} homeDirectory="/Users/ada" search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} />);
+  const rowTag = /<div class="shell-project-row row"[^>]*>/.exec(html)?.[0] ?? "";
+  expect(rowTag).not.toBe("");
+  expect(rowTag).not.toContain("aria-describedby");
+  expect(html).toContain('<span class="shell-project-name" data-state="closed" data-slot="tooltip-trigger">demo</span>');
+  expect(html).not.toContain("Source:");
+  expect(html).not.toContain("shell-source-name");
+  expect(html).not.toContain("source-row-title");
+  expect(html).not.toContain("source-row-caption");
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).not.toContain(".shell-source-name");
+  expect(css).not.toContain(".source-row-title");
+  expect(css).not.toContain(".source-row-caption");
+  expect(css).toContain(".source-menu-caption");
+});
+
 // PRODUCT §5: the chevron shows on hover or keyboard focus. A mouse click focuses the row (a treeitem), so :focus-within
 // kept the chevron after the pointer left; only focus-visible focus may show it.
 it("shows the project row's chevron on hover or keyboard focus, not on focus left by a click", async () => {
