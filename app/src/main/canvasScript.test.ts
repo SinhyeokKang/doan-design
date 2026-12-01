@@ -4180,3 +4180,245 @@ describe("canvasScript element-tree in a real DOM", { timeout: 60_000 }, () => {
     expect(treesOf(await posted(frame))).toHaveLength(1);
   });
 });
+
+describe("canvasScript selection drag", () => {
+  type T = ReturnType<typeof textCanvas>;
+  const at = (x: number, y: number, over: Partial<FakeEvent> = {}): Partial<FakeEvent> => ({ clientX: x, clientY: y, screenX: x + 1000, screenY: y + 1000, pointerId: 9, ...over });
+  const down = (t: T, target: unknown, x: number, y: number, over: Partial<FakeEvent> = {}) => { const e = input({ target, type: "pointerdown", ...at(x, y, over) }); t.canvas.fireWindow("pointerdown", e); return e; };
+  const move = (t: T, x: number, y: number, over: Partial<FakeEvent> = {}) => t.canvas.fireWindow("pointermove", input({ target: t.canvas.html, ...at(x, y, { buttons: 1, ...over }) }));
+  const up = (t: T, x: number, y: number) => t.canvas.fireWindow("pointerup", input({ target: t.canvas.html, ...at(x, y) }));
+  const docToken = (t: T): string => {
+    t.canvas.fromParent({ type: "measure" });
+    return (ofType(t.canvas, "layout").at(-1) as { document: string }).document;
+  };
+  const dragMsgs = (t: T) => t.canvas.posted.filter(m => {
+    const type = (m as { type?: string }).type;
+    return type === "selection-drag-start" || type === "selection-drag-move" || type === "selection-drag-end";
+  });
+  const selectHero = (t: T) => {
+    // Select hero frame via click on its non-text background (200, 60 has no text caret).
+    t.carets.set("200,60", null);
+    click(t.canvas, t.hero);
+    expect(ofType(t.canvas, "select")).toHaveLength(1);
+  };
+
+  test("moves >= 4 screen px on selected non-text area: captures pointer, sets grabbing cursor, posts start/move/end, eats trailing click, restores hover", () => {
+    const t = textCanvas();
+    const doc = docToken(t);
+    selectHero(t);
+    // Hover on side before drag so we can verify hover suppresses during drag and recovers on end.
+    t.canvas.fireWindow("pointermove", input({ target: t.side, ...at(310, 10, { buttons: 0 }) }));
+    t.canvas.runFrame();
+    expect(ofType(t.canvas, "hover").at(-1)).toMatchObject({ frame: expect.objectContaining({ id: "side" }) });
+
+    down(t, t.hero, 200, 60);
+    move(t, 203, 60);
+    expect(dragMsgs(t)).toEqual([]);
+    expect(t.captured.size).toBe(0);
+
+    move(t, 204, 60);
+    expect([...t.captured]).toEqual([9]);
+    expect(t.ours()).toContain("*{cursor:grabbing!important}");
+    expect(dragMsgs(t)).toEqual([{ type: "selection-drag-start", document: doc, x: 204, y: 60 }]);
+    expect(ofType(t.canvas, "hover").at(-1)).toMatchObject({ rect: null });
+
+    move(t, 420, 180);
+    t.canvas.runFrame();
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-move", document: doc, x: 420, y: 180 });
+    expect(ofType(t.canvas, "hover").at(-1)).toMatchObject({ rect: null });
+
+    t.pointAt.el = t.side;
+    up(t, 420, 180);
+    expect(t.captured.size).toBe(0);
+    expect(t.ours()).not.toContain("*{cursor:grabbing!important}");
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, x: 420, y: 180 });
+    // Hover recovered immediately at release point via lastHover = "" + elementFromPoint.
+    expect(ofType(t.canvas, "hover").at(-1)).toMatchObject({ frame: expect.objectContaining({ id: "side" }) });
+
+    // Trailing click is consumed without changing selection.
+    const beforeSelect = ofType(t.canvas, "select").length;
+    const ev = click(t.canvas, t.side);
+    expect([ev.prevented, ev.stopped]).toEqual([true, true]);
+    expect(ofType(t.canvas, "select")).toHaveLength(beforeSelect);
+    expect(ofType(t.canvas, "clear")).toHaveLength(0);
+  });
+
+  test("movement < 4 px does not capture or start drag, preserving normal click step-in", () => {
+    const t = textCanvas();
+    selectHero(t);
+    t.carets.set("150,50", null);
+    down(t, t.two, 150, 50);
+    move(t, 152, 52); // hypot(2, 2) = 2.83 < 4
+    expect(t.captured.size).toBe(0);
+    expect(dragMsgs(t)).toEqual([]);
+    up(t, 152, 52);
+    expect(dragMsgs(t)).toEqual([]);
+    // Following click still steps into child element `two`.
+    click(t.canvas, t.two);
+    expect(ofType(t.canvas, "select")).toHaveLength(2);
+  });
+
+  test("text drag takes priority over selection drag when pressing on text inside the selected element", () => {
+    const t = textCanvas();
+    selectHero(t);
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    t.canvas.runFrame();
+    up(t, 110, 5);
+    expect(dragMsgs(t)).toEqual([]);
+    expect(t.ranges().at(-1)).toMatchObject({ text: "world" });
+  });
+
+  test("does not start on unselected element, outside every frame, empty frame id, reanchoring pending, picking, spaceHeld, or modified/non-primary press", () => {
+    // 1. Unselected element (hero selected, press on side)
+    const t = textCanvas();
+    selectHero(t);
+    t.carets.set("350,60", null);
+    down(t, t.side, 350, 60);
+    move(t, 380, 60);
+    up(t, 380, 60);
+    expect(dragMsgs(t)).toEqual([]);
+
+    // 2. Modifiers, non-primary, untrusted
+    for (const over of [{ button: 2 }, { button: 1 }, { shiftKey: true }, { metaKey: true }, { altKey: true }, { ctrlKey: true }, { isTrusted: false }]) {
+      down(t, t.hero, 200, 60, over);
+      move(t, 230, 60, over);
+      up(t, 230, 60);
+      expect([over, dragMsgs(t)]).toEqual([over, []]);
+    }
+
+    // 3. Outside every frame (`note`)
+    const u = textCanvas();
+    u.carets.set("200,105", null);
+    click(u.canvas, u.note);
+    down(u, u.note, 200, 105);
+    move(u, 230, 105);
+    up(u, 230, 105);
+    expect(dragMsgs(u)).toEqual([]);
+
+    // 4. Empty data-doan-frame=""
+    const v = textCanvas();
+    v.hero.attrs["data-doan-frame"] = "";
+    v.carets.set("200,60", null);
+    click(v.canvas, v.hero);
+    down(v, v.hero, 200, 60);
+    move(v, 230, 60);
+    up(v, 230, 60);
+    expect(dragMsgs(v)).toEqual([]);
+
+    // 5. Reanchoring (`pending !== null`)
+    const w = textCanvas();
+    selectHero(w);
+    w.canvas.fromParent({ type: "select-anchor", seq: 10, selector: "#missing-for-now" });
+    down(w, w.hero, 200, 60);
+    move(w, 230, 60);
+    up(w, 230, 60);
+    expect(dragMsgs(w)).toEqual([]);
+
+    // 6. Picking active
+    const p = textCanvas();
+    const pDoc = docToken(p);
+    selectHero(p);
+    p.canvas.fromParent({ type: "pick-start", seq: 1, document: pDoc });
+    down(p, p.hero, 200, 60);
+    move(p, 230, 60);
+    up(p, 230, 60);
+    expect(dragMsgs(p)).toEqual([]);
+
+    // 7. Space held
+    const s = textCanvas();
+    selectHero(s);
+    s.canvas.fireWindow("keydown", input({ target: s.canvas.body, key: " ", code: "Space" }));
+    down(s, s.hero, 200, 60);
+    move(s, 230, 60);
+    up(s, 230, 60);
+    expect(dragMsgs(s)).toEqual([]);
+  });
+
+  test("blocks contextmenu during drag, cancels on (buttons & 1) === 0, Escape, blur, pointercancel, and selection-drag-cancel", () => {
+    const t = textCanvas();
+    const doc = docToken(t);
+    selectHero(t);
+
+    // Start drag and verify contextmenu is blocked + (buttons & 1) === 0 cancels
+    down(t, t.hero, 200, 60);
+    move(t, 220, 60);
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-start", document: doc, x: 220, y: 60 });
+
+    const ctx = input({ target: t.hero, button: 2, buttons: 3 });
+    t.canvas.fireWindow("contextmenu", ctx);
+    expect([ctx.prevented, ctx.stopped]).toEqual([true, true]);
+    expect(ofType(t.canvas, "context")).toEqual([]);
+
+    // Release primary button while right button stays held -> buttons === 2 -> (buttons & 1) === 0
+    move(t, 240, 60, { buttons: 2 });
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, cancelled: true });
+    expect(t.captured.size).toBe(0);
+
+    // Escape in iframe cancels drag without forwarding key: Escape
+    down(t, t.hero, 200, 60);
+    move(t, 220, 60);
+    const keysBefore = ofType(t.canvas, "key").length;
+    const esc = input({ target: t.canvas.body, key: "Escape", code: "Escape" });
+    t.canvas.fireWindow("keydown", esc);
+    expect(esc.prevented).toBe(true);
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, cancelled: true });
+    expect(ofType(t.canvas, "key")).toHaveLength(keysBefore);
+
+    // blur cancels drag
+    down(t, t.hero, 200, 60);
+    move(t, 220, 60);
+    t.canvas.fireWindow("blur", input({}));
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, cancelled: true });
+
+    // pointercancel cancels drag
+    down(t, t.hero, 200, 60);
+    move(t, 220, 60);
+    t.canvas.fireWindow("pointercancel", input({ ...at(220, 60) }));
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, cancelled: true });
+
+    // selection-drag-cancel command cleans up without echoing selection-drag-end
+    down(t, t.hero, 200, 60);
+    move(t, 220, 60);
+    const countBefore = dragMsgs(t).length;
+    t.canvas.fromParent({ type: "selection-drag-cancel", document: doc });
+    expect(t.captured.size).toBe(0);
+    expect(t.ours()).not.toContain("*{cursor:grabbing!important}");
+    expect(dragMsgs(t)).toHaveLength(countBefore);
+  });
+
+  test("applies selection-drag-cursor commands (grabbing/copy/default) for current document only and ignores shortcuts during drag", () => {
+    const t = textCanvas();
+    const doc = docToken(t);
+    selectHero(t);
+
+    down(t, t.hero, 200, 60);
+    move(t, 220, 60);
+    expect(t.ours()).toContain("*{cursor:grabbing!important}");
+
+    t.canvas.fromParent({ type: "selection-drag-cursor", document: "wrong-doc", cursor: "copy" });
+    expect(t.ours()).toContain("*{cursor:grabbing!important}");
+
+    t.canvas.fromParent({ type: "selection-drag-cursor", document: doc, cursor: "copy" });
+    expect(t.ours()).toContain("*{cursor:copy!important}");
+
+    t.canvas.fromParent({ type: "selection-drag-cursor", document: doc, cursor: "default" });
+    expect(t.ours()).toContain("*{cursor:default!important}");
+
+    t.canvas.fromParent({ type: "selection-drag-cursor", document: doc, cursor: "not-allowed" });
+    expect(t.ours()).toContain("*{cursor:default!important}");
+
+    // Shortcuts V/H/Space/Alt are suppressed during drag
+    const keysBefore = ofType(t.canvas, "key").length;
+    for (const ev of [
+      { key: "v", code: "KeyV" },
+      { key: "h", code: "KeyH" },
+      { key: " ", code: "Space" },
+      { key: "Alt", code: "AltLeft" },
+    ]) t.canvas.fireWindow("keydown", input({ target: t.canvas.body, ...ev }));
+    expect(ofType(t.canvas, "key")).toHaveLength(keysBefore);
+
+    up(t, 220, 60);
+    expect(t.ours().filter(s => s.includes("cursor:"))).toEqual([]);
+  });
+});
