@@ -103,7 +103,7 @@ beforeEach(() => {
   nodes = new Map();
   const node = (selector: string) => {
     if (!nodes.has(selector)) {
-      const created = { focus: vi.fn(() => { doc.activeElement = created; }), scrollIntoView: vi.fn(), isConnected: true, matches: () => false, getAttribute: () => null };
+      const created = { focus: vi.fn(() => { doc.activeElement = created; }), scrollIntoView: vi.fn(), isConnected: true, matches: () => false, getAttribute: () => null, querySelector: () => null };
       nodes.set(selector, created);
     }
     return nodes.get(selector)!;
@@ -256,6 +256,7 @@ test("a failed save keeps the saved switch value and focus, announces once, and 
   expect(reuseSwitch().props["aria-checked"]).toBe(false);
   expect(doc.activeElement).toBe(node);
   expect(textIs(SAVE_ERROR)).toBeDefined();
+  expect(all(tree).find(element => element.props.id === "settings-mcp-reuse-error")?.props.className).toBe("settings-msg error selectable");
   expect(liveRegions()).toHaveLength(0);
   expect(liveText()).toBe(SAVE_ERROR);
   click(all(tree).find(element => element.type === "button" && words(element.props.children) === "Retry"));
@@ -281,11 +282,19 @@ test("a newer-preferences refusal clears save failure without showing Retry or a
 
 test("Retry passes the pressed button to useRetry so focus returns to the switch on success", async () => {
   signedIn(dto("antigravity", true));
-  const switchControl = { focus: vi.fn(() => { doc.activeElement = switchControl; }) };
-  const rowScope = { isConnected: true, querySelector: vi.fn(() => switchControl) };
-  const pressedRetry = { isConnected: true, matches: () => false, getAttribute: () => null, closest: (selector: string) => selector === ".doan-preference-row" ? rowScope : null };
+  const switchControl = { isConnected: true, focus: vi.fn(() => { doc.activeElement = switchControl; }) };
+  const rowScope = { isConnected: true, focus: vi.fn(() => { doc.activeElement = rowScope; }), scrollIntoView: vi.fn(), matches: () => false, querySelector: vi.fn(() => switchControl) };
+  nodes.set('[data-mcp-row="antigravity:reuse"]', rowScope);
+  const pressedRetry = {
+    isConnected: true, matches: () => false,
+    getAttribute: (name: string) => name === "aria-disabled" || name === "aria-busy" ? (busy ? "true" : null) : null,
+    closest: (selector: string) => selector === ".doan-preference-row" ? rowScope : null,
+  };
+  let busy = false;
   const save = vi.fn().mockResolvedValueOnce({ ok: false, reason: "write_failed" }).mockImplementationOnce(async () => {
+    busy = true;
     await Promise.resolve();
+    busy = false;
     pressedRetry.isConnected = false;
     doc.activeElement = doc.body;
     return { ok: true, snapshot: preferences(null, true) };
@@ -296,12 +305,16 @@ test("Retry passes the pressed button to useRetry so focus returns to the switch
   doc.activeElement = pressedRetry;
   (byLabel(SWITCH_LABEL)!.props.onFocus as (event: unknown) => void)({ target: pressedRetry });
   const retry = all(tree).find(element => element.type === "button" && words(element.props.children) === "Retry")!;
+  // Queue rAFs instead of running synchronously so SettingsMcpConnectors' effect rAF runs before useRetry's rAF, as in Chromium.
+  const frames: (() => void)[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => { frames.push(cb); return frames.length; });
   (retry.props.onClick as (event: { currentTarget: unknown }) => void)({ currentTarget: pressedRetry });
   feed({ ...snap(), antigravity: { enabled: true, configState: "ok", servers: [], configPath: CONFIG_PATH } });
   await settle({ preferences: preferences(null, true) });
+  for (const cb of frames) cb();
   expect(switchControl.focus).toHaveBeenCalledTimes(1);
   expect(doc.activeElement).toBe(switchControl);
-  expect(nodes.get('[data-mcp-row="antigravity:reuse"]')).toBeUndefined();
+  expect(rowScope.focus).not.toHaveBeenCalled();
 });
 
 test("a deferred change shows an inline running-turn notice that disappears when the turn ends", () => {

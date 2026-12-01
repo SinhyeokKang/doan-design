@@ -39,7 +39,9 @@ const REUSE_ROW = "antigravity:reuse";
 const REUSE_LABEL = "Use your Antigravity MCP servers";
 const READ_FAILED = "Couldn’t read the MCP connectors.";
 // A control that can't act: gone, natively disabled, or aria-disabled (a busy section's Connect keeps focus that way).
-const unusable = (node: HTMLElement) => !node.isConnected || node.matches(":disabled") || node.getAttribute("aria-disabled") === "true";
+// A busy Retry (`aria-busy="true"`) keeps focus while its request runs (DESIGN 'Busy action').
+const unusable = (node: HTMLElement) => !node.isConnected || node.matches(":disabled")
+  || (node.getAttribute("aria-disabled") === "true" && node.getAttribute("aria-busy") !== "true");
 const snapshotReply = (value: unknown): value is McpSnapshot => typeof value === "object" && value !== null && "revision" in value;
 
 // Settings > MCP Connectors (PRODUCT §5 item 0 'MCP Connectors'). A control that goes away or is disabled hands focus to its row
@@ -161,8 +163,11 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
       }
       const group = rowGroup(watched.key);
       if (!group) return;
-      handFocus(() => rowGroup(watched.key)?.focus());
-      focusWatch.current = { ...watched, node: group, wasUnusable: false };
+      // When Retry unmounts after succeeding, return focus to the enabled switch rather than the row group.
+      const target = watched.key === REUSE_ROW && !node.isConnected
+        ? group.querySelector<HTMLElement>('[role="switch"]:not(:disabled)') ?? group : group;
+      handFocus(() => (target.isConnected ? target : rowGroup(watched.key))?.focus());
+      focusWatch.current = { ...watched, node: target, wasUnusable: false };
     });
   });
 
@@ -299,7 +304,7 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
               <div className="doan-notice"><AlertIcon /><span><span className="ob-notice-body">{runningNoticeText("antigravity")}</span></span></div>
             </div>}
             {saveError && <div className="doan-preference-row-extra settings-msg-row">
-              <p className="settings-msg error" id="settings-mcp-reuse-error"><AlertIcon /><span>{saveError.body}</span></p>
+              <p className="settings-msg error selectable" id="settings-mcp-reuse-error"><AlertIcon /><span>{saveError.body}</span></p>
               {cloneElement(retryButton({ running: savingReuse.running, variant: "subtle", describedBy: "settings-mcp-reuse-error",
                 onRetry: pressed => savingReuse.run(() => saveReuse(saveError.retryValue), pressed) }), {
                 disabled: saveError.action.disabled, "aria-label": saveError.action.ariaLabel,
