@@ -743,6 +743,11 @@ body:has(.shell-top) { background: transparent; }
 /* The sidebar row's drag image: drawn off screen for setDragImage, padded so the shadow is inside the snapshot. */
 .chip-drag-image { position: fixed; top: 0; left: -10000px; padding: var(--space-3); pointer-events: none; font-family: var(--type-family); font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
 .chip-drag-image .anchor-chip { margin: 0; box-shadow: var(--shadow-floating); }
+.chip-drag-ghost { position: fixed; top: 0; left: 0; z-index: 9999; padding: var(--space-3); pointer-events: none; font-family: var(--type-family); font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
+.chip-drag-ghost .anchor-chip { margin: 0; box-shadow: var(--shadow-floating); }
+html[data-selection-drag-cursor="grabbing"], html[data-selection-drag-cursor="grabbing"] * { cursor: grabbing !important; }
+html[data-selection-drag-cursor="copy"], html[data-selection-drag-cursor="copy"] * { cursor: copy !important; }
+html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="default"] * { cursor: default !important; }
 .composer-card.readonly .composer-input { color: var(--text-subtle); }
 .composer-count { align-self: flex-end; font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-metadata); }
 .composer-count.over { color: var(--text-danger); }

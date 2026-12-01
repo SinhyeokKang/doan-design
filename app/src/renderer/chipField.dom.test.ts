@@ -189,6 +189,21 @@ const probe = window.probe = {
   },
   menu(inputType) { return probe.input(inputType); },
   insertChip: anchor => field.insertChip(anchor),
+  pointerDropAt(unit, anchor, dx = 1) {
+    const r = field.view.coordsAtPos(Probe.posOf(field.view.state.doc, unit));
+    const pt = { x: r.left + dx, y: (r.top + r.bottom) / 2 };
+    field.showPointerDrop(pt);
+    const mark = el.querySelector(".drop-caret");
+    const shown = mark ? Probe.unitOf(field.view.state.doc, field.view.posAtDOM(mark, 0)) : null;
+    field.showPointerDrop(null);
+    const cleared = el.querySelector(".drop-caret") === null;
+    field.showPointerDrop(pt);
+    const result = field.dropPointerChip(anchor, pt);
+    return { shown, cleared, result, after: el.querySelector(".drop-caret") === null };
+  },
+  pointerDropCurrent(anchor) {
+    return field.dropPointerChip(anchor, null);
+  },
   // anchor: the chip the drag carries, a canvas row's by default.
   takeDrags(take, anchor = null) { dragHost.take = take; dragHost.anchor = anchor; },
   // A canvas renamed or moved: every canvas chip takes \`path\`.
@@ -1186,6 +1201,28 @@ test("a dropped frame label chip goes where it is dropped, with focus and the ca
     await press("Meta+z");
     expect(await text()).toBe("Make the cart look like and keep the totals");
   } finally { await call("takeDrags", true); }
+});
+
+test("pointer chip drop shows and clears caret bar, inserts with focus and caret after chip, and one undo removes it", { timeout: 60_000 }, async () => {
+  const ELEMENT = { frame: { id: "plans", title: "Plans" }, element: { selector: "#cta", tag: "button", text: "Continue" } };
+  await open("Make the cart look like and keep the totals");
+  await call("blur");
+  const out = await call<{ shown: number | null; cleared: boolean; result: string; after: boolean }>("pointerDropAt", 23, ELEMENT);
+  expect(out).toEqual({ shown: 23, cleared: true, result: "inserted", after: true });
+  expect(await call("segments")).toEqual([plain("Make the cart look like"), chip(ELEMENT), plain(" and keep the totals")]);
+  expect(await focused()).toBe("f");
+  expect(await sel()).toEqual({ anchor: 24, focus: 24 });
+  expect(await caretAfterChip()).toBe(true);
+  await press("Meta+z");
+  expect(await text()).toBe("Make the cart look like and keep the totals");
+
+  // Dropping with point=null (card padding/tool row) inserts at current caret and undoes in one step.
+  await call("place", 4);
+  expect(await call("pointerDropCurrent", ELEMENT)).toBe("inserted");
+  expect(await call("segments")).toEqual([plain("Make"), chip(ELEMENT), plain(" the cart look like and keep the totals")]);
+  expect(await sel()).toEqual({ anchor: 5, focus: 5 });
+  await press("Meta+z");
+  expect(await text()).toBe("Make the cart look like and keep the totals");
 });
 
 test("a drop at a list item's line start goes to the item's body, never before its marker", { timeout: 60_000 }, async () => {

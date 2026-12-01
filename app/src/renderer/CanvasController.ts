@@ -1,4 +1,4 @@
-import type { AnchorsMessage, PinGeometry, TargetCandidates, CanvasFrameRect, ContextMessage, PickedMessage, PickStartedMessage, TextRangeMessage, TextHitMessage, ElementTreeAnchor, ElementTreeMessage } from "./canvasMessage";
+import type { AnchorsMessage, PinGeometry, TargetCandidates, CanvasFrameRect, ContextMessage, PickedMessage, PickStartedMessage, TextRangeMessage, TextHitMessage, ElementTreeAnchor, ElementTreeMessage, SelectionDragStartMessage, SelectionDragMoveMessage, SelectionDragEndMessage } from "./canvasMessage";
 import type { Anchor } from "../main/conversation/types";
 import type { Selection } from "../formats/types";
 import type { ViewCommand } from "../main/index";
@@ -23,7 +23,9 @@ import { workFrameRect } from "./agentIndicator";
 import { measureLines } from "./measure";
 import { EMPTY_FOLLOW, followDecision, followedFrames, followStopped, markFollowed, type FollowMemory } from "./workFollow";
 import { labelParts, labelPlacement, labelPress, labelsMeasured, labelState, topFrames, type FrameLabel } from "./frameLabels";
-import { beginCanvasDrag, canvasDragging, endCanvasDrag } from "./canvasChipDrag";
+import { beginCanvasDrag, beginPointerChipDrag, cancelPointerChipDrag, canvasDragging, dropPointerChipDrag, endCanvasDrag, IMAGE_OFFSET, movePointerChipDrag, pointerDropTargetContains } from "./canvasChipDrag";
+import { chipNode } from "./chipField";
+import { boardPointToApp, canStartSelectionDrag, type PointerDragCursor } from "./selectionDrag";
 import { contextAllowed, contextOpens, keyboardMenuAt, type ContextOpenState } from "./boardMenu";
 import type { MenuPoint } from "./contextMenu";
 
@@ -321,6 +323,22 @@ export class CanvasController {
   private labelGesture: { dragged: boolean } | null = null;
   // A native label drag runs: its Esc is the drag's.
   private labelDrag = false;
+  private selectionDragTag = 0;
+  private selectionDropTag = 0;
+  private selectionDragCheck: {
+    tag: number;
+    asked: number;
+    document: string;
+    open: { folder: string; canvas: string };
+    anchor: Anchor;
+    point: Point;
+    ended: SelectionDragEndMessage | null;
+  } | null = null;
+  private selectionDrag: {
+    document: string;
+    ghost: HTMLElement | null;
+    cursor: PointerDragCursor;
+  } | null = null;
   // The board menu App renders: open while App has not reported it closed.
   private menuOpen = false;
   private contextTag = 0;
@@ -466,6 +484,7 @@ export class CanvasController {
   };
 
   dispose(): void {
+    this.endSelectionDrag(false, false);
     this.dropBubbleReturn();
     this.bubbleActivation();
     clearTimeout(this.workSlideTimer);
@@ -720,6 +739,7 @@ export class CanvasController {
 
   // Switching to Hand drops the selection; a held Space and a pick leave `tool` alone, so they keep it. Callers publish.
   private enterTool(tool: CanvasTool): void {
+    this.endSelectionDrag(true);
     const toHand = this.tool === "select" && tool === "hand";
     this.tool = tool;
     // The range stays: Hand drags and copies canvas text too.
@@ -858,6 +878,7 @@ export class CanvasController {
   // A new element ends the old document before resetting its measurement viewport.
   private load(row: CanvasRow, fresh: boolean, view?: View): void {
     this.stopDrag();
+    this.endSelectionDrag(false, false);
     this.spaceHeld = false;
     this.clearJump();
     // A reload of the same row before its first layout still owes the picked frame and element.
@@ -948,6 +969,7 @@ export class CanvasController {
     this.dropLabels();
     clearTimeout(this.followTimer);
     this.stopDrag();
+    this.endSelectionDrag(false, false);
     this.spaceHeld = false;
     this.endPick({ kind: "cancelled" });
     this.endCaptureWithBoard();
@@ -1011,6 +1033,9 @@ export class CanvasController {
     if (message.type === "text-range") { this.onTextRange(message); return; }
     if (message.type === "text-hit") { this.onTextHit(message); return; }
     if (message.type === "element-tree") { this.receiveElementTree(message); return; }
+    if (message.type === "selection-drag-start") { this.onSelectionDragStart(message); return; }
+    if (message.type === "selection-drag-move") { this.onSelectionDragMove(message); return; }
+    if (message.type === "selection-drag-end") { this.onSelectionDragEnd(message); return; }
     this.onSelectionMessage(message);
   };
 
@@ -1102,6 +1127,7 @@ export class CanvasController {
 
   // Does not publish: callers publish once with their other changes.
   private clearSelection(notice: boolean): void {
+    this.endSelectionDrag(true);
     this.dropContextWait();
     // The menu's target is gone; Radix returns focus to the canvas area as it closes.
     if (this.menuOpen) { this.menuOpen = false; this.boardMenu?.close(); }
@@ -1461,6 +1487,7 @@ export class CanvasController {
     if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || (event.defaultPrevented && !tooltipOnly)) return;
     // It cancels the native label drag; the selection is left as it was.
     if (this.labelDrag && canvasDragging()) { event.preventDefault(); return; }
+    if (this.selectionDragging()) { event.preventDefault(); this.endSelectionDrag(true); return; }
     // Esc while picking cancels only the pick, wherever focus is. Menus and the `/` list handle their Esc first.
     const step = this.escape(editableTarget(event.target), event.repeat);
     if (step === "cancelPick" || step === "cancelCapture" || step === "selectTool" || step === "clearText") event.preventDefault();
@@ -1511,7 +1538,7 @@ export class CanvasController {
     }
     if (ignored || this.state.picking || this.state.capturing) return false;
     // The key is still the canvas's, so nothing else acts on it.
-    if (this.textDragging) return true;
+    if (this.textDragging || this.selectionDragging()) return true;
     if (shortcut.kind === "tool") { this.toolChosen = true; this.applyTool(shortcut.tool); return true; }
     if (shortcut.kind === "zoomSelection") return this.zoomToSelection();
     if (shortcut.kind === "play") { this.playKey?.(); return true; }
@@ -1560,7 +1587,7 @@ export class CanvasController {
     const frame = this.frame;
     this.pointer().then(point => {
       if (point === null || frame !== this.frame || this.hoverRect !== null || this.loading || !this.onCanvasPage() || this.covered) return;
-      if (this.layerShown || this.captureShown || this.textDragging || this.overlayOpen()) return;
+      if (this.layerShown || this.captureShown || this.textDragging || this.selectionDragging() || this.overlayOpen()) return;
       const area = this.viewport.getBoundingClientRect();
       if (point.x < area.left || point.x >= area.right || point.y < area.top || point.y >= area.bottom) return;
       if (document.elementFromPoint(point.x, point.y) !== frame) return;
@@ -1579,6 +1606,7 @@ export class CanvasController {
   // stopDrag drops the drag before the lost capture reaches layerUp, so the canvas's drag is released here.
   private releaseInput(): void {
     this.spaceHeld = false;
+    this.endSelectionDrag(true);
     this.stopCaptureDrag();
     const hand = this.drag?.mode === "asking" || this.drag?.mode === "text";
     if (hand) this.post({ type: "text-release", epoch: this.textEpoch });
@@ -1615,6 +1643,9 @@ export class CanvasController {
   private pointerOnApp = (event: PointerEvent): void => {
     // The canvas holds the pointer through a Select drag, so the app hears one only once the button is up; the canvas's
     // own pointerup normally reports that first.
+    if ((event.buttons & 1) === 0 && this.selectionDragging()) {
+      this.endSelectionDrag(true);
+    }
     if ((event.buttons & 1) === 0 && this.selectTextDragging()) {
       this.post(this.selectRelease());
       this.textReleasedHere();
@@ -1701,7 +1732,7 @@ export class CanvasController {
     return {
       page: this.onCanvasPage() && !this.covered && this.boardShown(), overlay: this.overlayOpen(), selected: this.state.selection !== null,
       refinding: this.reanchor !== null || this.markHidden, tool: this.tool, spaceHeld: this.spaceHeld, picking: this.state.picking, capturing: this.captureHeld(),
-      textDragging: this.textDragging || this.selectTextDragging() || this.drag !== null, labelDragging: this.labelDrag,
+      textDragging: this.textDragging || this.selectTextDragging() || this.drag !== null, labelDragging: this.labelDrag || this.selectionDragging(),
     };
   }
 
@@ -1911,6 +1942,7 @@ export class CanvasController {
       this.textArea = null;
       // A held Space and a drag end with the document, even one the canvas replaced itself in the same iframe. Not on the
       // anchor document's change: the iframe's load event forgets that one while the document stays.
+      this.endSelectionDrag(false, false);
       if (this.spaceHeld || this.drag !== null) { this.spaceHeld = false; this.finishDrag(); }
       this.hoverResend = true;
     }
@@ -2270,7 +2302,7 @@ export class CanvasController {
   }
 
   private followBusy(): boolean {
-    return this.state.picking || this.state.capturing || this.drag !== null || this.captureDrag !== null || this.spaceHeld || this.textDragging || !this.onCanvasPage() || this.overlayOpen();
+    return this.state.picking || this.state.capturing || this.drag !== null || this.captureDrag !== null || this.spaceHeld || this.textDragging || this.selectionDragging() || !this.onCanvasPage() || this.overlayOpen();
   }
 
   // A view or selection change also stops every work turn on the open canvas (`stop`); a pointer move or typing does
@@ -2882,11 +2914,172 @@ export class CanvasController {
     endCanvasDrag();
   };
 
+  private selectionDragging(): boolean {
+    return this.selectionDrag !== null || (this.selectionDragCheck !== null && this.selectionDragCheck.ended === null);
+  }
+
+  private applySelectionDragCursor(cursor: PointerDragCursor | null): void {
+    if (typeof document === "undefined") return;
+    if (cursor === null) document.documentElement.removeAttribute("data-selection-drag-cursor");
+    else document.documentElement.setAttribute("data-selection-drag-cursor", cursor);
+  }
+
+  private mountSelectionDragGhost(anchor: Anchor): HTMLElement | null {
+    if (typeof document === "undefined") return null;
+    const body = (document as { body?: HTMLElement | null }).body;
+    if (!body) return null;
+    const ghost = document.createElement("span");
+    ghost.className = "chip-drag-ghost";
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.append(chipNode(anchor, document));
+    body.append(ghost);
+    return ghost;
+  }
+
+  private teardownSelectionDragUi(): void {
+    if (this.selectionDrag === null) return;
+    this.selectionDrag.ghost?.remove();
+    this.applySelectionDragCursor(null);
+  }
+
+  private endSelectionDrag(notifyCanvas: boolean, refind = true): void {
+    const doc = this.selectionDrag?.document ?? this.selectionDragCheck?.document ?? null;
+    const hadActive = this.selectionDrag !== null || this.selectionDragCheck !== null;
+    this.selectionDragTag++;
+    this.selectionDropTag++;
+    this.selectionDragCheck = null;
+    this.teardownSelectionDragUi();
+    this.selectionDrag = null;
+    cancelPointerChipDrag();
+    if (notifyCanvas && hadActive && doc !== null && doc === this.pickDocument) {
+      this.post({ type: "selection-drag-cancel", document: doc });
+    }
+    if (refind && hadActive && this.onCanvasPage() && !this.covered) this.refindHover();
+  }
+
+  private onSelectionDragStart(message: SelectionDragStartMessage): void {
+    if (message.document !== this.pickDocument) return;
+    const open = this.state.open;
+    const allowed = open !== null && this.onCanvasPage() && !this.covered && !this.overlayOpen() && canStartSelectionDrag({
+      tool: this.tool,
+      selection: this.state.selection,
+      picking: this.state.picking,
+      capturing: this.state.capturing,
+      reanchor: this.reanchor !== null,
+      markHidden: this.markHidden,
+      altHeld: this.altHeld,
+      spaceHeld: this.spaceHeld,
+    });
+    const anchor = allowed && this.state.selection !== null ? targetAnchor(this.state.selection) : null;
+    if (!allowed || anchor?.frame === undefined) {
+      this.post({ type: "selection-drag-cancel", document: message.document });
+      return;
+    }
+    this.endSelectionDrag(false);
+    const check = {
+      tag: ++this.selectionDragTag,
+      asked: Date.now(),
+      document: message.document,
+      open: { folder: open.folder, canvas: open.canvas },
+      anchor,
+      point: { x: message.x, y: message.y },
+      ended: null as SelectionDragEndMessage | null,
+    };
+    this.selectionDragCheck = check;
+    this.pointer().then(point => this.selectionDragStartChecked(check, point), (error: unknown) => {
+      console.error("pointer:get failed", error);
+      this.selectionDragStartChecked(check, null);
+    });
+  }
+
+  private selectionDragStartChecked(check: NonNullable<CanvasController["selectionDragCheck"]>, osPoint: Point | null): void {
+    if (check.tag !== this.selectionDragTag || this.selectionDragCheck !== check) return;
+    this.selectionDragCheck = null;
+    const area = this.viewport.getBoundingClientRect();
+    const insideArea = osPoint !== null && Date.now() - check.asked <= CLICK_CURSOR_MS &&
+      osPoint.x >= area.left && osPoint.x < area.right && osPoint.y >= area.top && osPoint.y < area.bottom;
+    if (!insideArea || check.document !== this.pickDocument) {
+      if (check.document === this.pickDocument) this.post({ type: "selection-drag-cancel", document: check.document });
+      return;
+    }
+    if (check.ended !== null && "cancelled" in check.ended) return;
+    const ghost = this.mountSelectionDragGhost(check.anchor);
+    this.selectionDrag = { document: check.document, ghost, cursor: "grabbing" };
+    this.applySelectionDragCursor("grabbing");
+    this.hoverRect = null;
+    this.drawMarks();
+    beginPointerChipDrag({ root: check.open.folder, path: check.open.canvas, anchor: check.anchor, onCancel: () => this.endSelectionDrag(true) });
+    this.updateSelectionDrag(check.point);
+    if (check.ended !== null) this.onSelectionDragEnd(check.ended);
+  }
+
+  private onSelectionDragMove(message: SelectionDragMoveMessage): void {
+    if (message.document !== this.pickDocument) return;
+    if (this.selectionDragCheck !== null && this.selectionDragCheck.document === message.document) {
+      this.selectionDragCheck.point = { x: message.x, y: message.y };
+      return;
+    }
+    if (this.selectionDrag === null || this.selectionDrag.document !== message.document) return;
+    this.personActive(false);
+    this.updateSelectionDrag({ x: message.x, y: message.y });
+  }
+
+  private updateSelectionDrag(boardPoint: Point): void {
+    const drag = this.selectionDrag;
+    if (drag === null) return;
+    const appPt = boardPointToApp(boardPoint, this.view, this.viewport.getBoundingClientRect());
+    if (drag.ghost !== null) {
+      drag.ghost.style.left = `${appPt.x - IMAGE_OFFSET.x}px`;
+      drag.ghost.style.top = `${appPt.y - IMAGE_OFFSET.y}px`;
+    }
+    const decision = movePointerChipDrag(appPt);
+    if (decision.cursor !== drag.cursor) {
+      drag.cursor = decision.cursor;
+      this.applySelectionDragCursor(decision.cursor);
+      if (drag.document === this.pickDocument) this.post({ type: "selection-drag-cursor", document: drag.document, cursor: decision.cursor });
+    }
+  }
+
+  private onSelectionDragEnd(message: SelectionDragEndMessage): void {
+    if (message.document !== this.pickDocument) return;
+    if (this.selectionDragCheck !== null && this.selectionDragCheck.document === message.document) {
+      if ("cancelled" in message) {
+        this.selectionDragTag++;
+        this.selectionDragCheck = null;
+      } else {
+        this.selectionDragCheck.ended = message;
+      }
+      return;
+    }
+    if (this.selectionDrag === null || this.selectionDrag.document !== message.document) return;
+    if ("cancelled" in message) {
+      this.endSelectionDrag(false);
+      return;
+    }
+    const doc = this.selectionDrag.document;
+    const appPt = boardPointToApp({ x: message.x, y: message.y }, this.view, this.viewport.getBoundingClientRect());
+    this.teardownSelectionDragUi();
+    this.selectionDrag = null;
+    const tag = ++this.selectionDropTag;
+    const asked = Date.now();
+    this.pointer().then(osPoint => {
+      if (tag !== this.selectionDropTag) return;
+      if (doc === this.pickDocument && osPoint !== null && Date.now() - asked <= CLICK_CURSOR_MS && pointerDropTargetContains(osPoint)) {
+        dropPointerChipDrag(appPt);
+      } else {
+        cancelPointerChipDrag();
+      }
+    }, (error: unknown) => {
+      console.error("pointer:get failed", error);
+      if (tag === this.selectionDropTag) cancelPointerChipDrag();
+    });
+  }
+
   // Outside the iframe so the canvas DOM, its MutationObserver and the anchors stay untouched; screen px so lines stay
   // 1px at any scale, while the size label reads canvas px.
   private drawMarks(): void {
     const measured = this.measured();
-    const hover = measured === null && (this.markHidden || this.altHeld || this.layerShown || this.captureShown || this.textDragging) ? null : this.treeHover ?? this.hoverRect;
+    const hover = measured === null && (this.markHidden || this.altHeld || this.layerShown || this.captureShown || this.textDragging || this.selectionDragging()) ? null : this.treeHover ?? this.hoverRect;
     const selected = this.markHidden ? null : this.selectedRect;
     if (this.marks === null) {
       if (hover === null && selected === null) { this.drawLabels(); return; }
@@ -2926,7 +3119,7 @@ export class CanvasController {
     const selected = this.selectedRect;
     const target = this.hoverRect;
     if (!this.altHeld || this.markHidden || selected === null || target === null) return null;
-    if (this.layerShown || this.captureShown || this.textDragging || this.state.picking || this.covered || this.overlayOpen()) return null;
+    if (this.layerShown || this.captureShown || this.textDragging || this.selectionDragging() || this.state.picking || this.covered || this.overlayOpen()) return null;
     return { selected, target };
   }
 

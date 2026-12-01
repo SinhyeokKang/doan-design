@@ -10,7 +10,7 @@ import { ADD_TO_MESSAGE_OUTSIDE_FRAMES, bubbleAddAvailability, targetAnchor } fr
 import { CanvasTools } from "./CanvasTools";
 import { TooltipContent } from "./components/ui/tooltip";
 import { drawnDocument, NOTHING_OPEN, OPEN_SURFACES } from "./drawnTarget.test-support";
-import { CANVAS_DRAG_TYPE, canvasDragging, canvasDragOf, endCanvasDrag } from "./canvasChipDrag";
+import { CANVAS_DRAG_TYPE, cancelPointerChipDrag, canvasDragging, canvasDragOf, endCanvasDrag, pointerChipDragging, registerChipComposer, type ChipComposer } from "./canvasChipDrag";
 import { EDGE_PAN_SPEED } from "./edgePan";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -203,7 +203,7 @@ function selectionHarness() {
         const captured = new Set<number>();
         const attributes = new Map<string, string>();
         // Children know their parent, so moving or removing one takes it out of the old parent's list as the DOM does.
-        const mark: FakeMark = Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, children: [] as FakeMark[], isConnected: true,
+        const mark: FakeMark = Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, dataset: {} as Record<string, string>, children: [] as FakeMark[], isConnected: true,
           append: (...children: FakeMark[]) => { for (const child of children) { detach(child); removed.delete(child); } for (const child of children) parents.set(child, mark); mark.children.push(...children); },
           prepend: (...children: FakeMark[]) => { for (const child of children) { detach(child); removed.delete(child); } for (const child of children) parents.set(child, mark); mark.children.unshift(...children); },
           setAttribute: vi.fn((key: string, value: string) => attributes.set(key, value)), getAttribute: (key: string) => attributes.get(key) ?? null,
@@ -9026,5 +9026,263 @@ describe("board menu", () => {
         expect(h.menu.open).toHaveBeenCalledOnce();
       } finally { h.controller.dispose(); }
     });
+  });
+});
+
+describe("selection element pointer drag", () => {
+  afterEach(() => { cancelPointerChipDrag(); endCanvasDrag(); vi.unstubAllGlobals(); });
+
+  const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+  function dragSetup(over: { reason?: string | null } = {}) {
+    const h = selectionHarness();
+    // Attach a fake body so CanvasController can mount and remove .chip-drag-ghost.
+    const bodyChildren: unknown[] = [];
+    const body = { append: vi.fn((node: unknown) => { bodyChildren.push(node); }) };
+    Object.assign(h.doc, { body });
+    const composerRootRect = { left: 900, top: 400, right: 1200, bottom: 560, x: 900, y: 400, width: 300, height: 160 };
+    const composerFieldRect = { left: 920, top: 420, right: 1180, bottom: 480, x: 920, y: 420, width: 260, height: 60 };
+    const fieldEl = {
+      getBoundingClientRect: () => composerFieldRect,
+      contains: (node: unknown) => node === fieldEl,
+    } as unknown as HTMLElement;
+    const rootEl = {
+      getBoundingClientRect: () => composerRootRect,
+      closest: () => null,
+      contains: (node: unknown) => node === rootEl || node === fieldEl,
+    } as unknown as HTMLElement;
+    const hit = { node: fieldEl as unknown };
+    h.doc.elementFromPoint = () => hit.node;
+    const showPointerDrop = vi.fn();
+    const dropPointerChip = vi.fn(() => "inserted" as const);
+    const setPointerRefusal = vi.fn();
+    const composer: ChipComposer = {
+      root: "/repo",
+      canvas: h.row.path,
+      canTake: () => over.reason ?? null,
+      insert: vi.fn(() => "inserted" as const),
+      focus: vi.fn(),
+      element: () => rootEl,
+      fieldElement: () => fieldEl,
+      showPointerDrop,
+      dropPointerChip,
+      setPointerRefusal,
+    };
+    const unregister = registerChipComposer("canvas", composer);
+    h.layout({ document: "doc-1" });
+    h.select(1);
+    const posted = () => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
+    const toBoard = (appX: number, appY: number) => screenToBoard(h.controller.currentView(), { x: appX, y: appY });
+    return { ...h, body, bodyChildren, rootEl, fieldEl, hit, composer, showPointerDrop, dropPointerChip, setPointerRefusal, unregister, posted, toBoard };
+  }
+
+  it("verifies pointer:get at start and drop, mounts ghost, keeps canvasDragging() false, and drops chip at composer text", async () => {
+    const s = dragSetup();
+    try {
+      // OS cursor is inside .area (0..800 x 0..600) at drag start.
+      s.cursor.at = { x: 200, y: 200 };
+      const startPt = s.toBoard(200, 200);
+      s.receive({ type: "selection-drag-start", document: "doc-1", x: startPt.x, y: startPt.y });
+      await flush();
+
+      expect(pointerChipDragging()).toBe(true);
+      // .board-shield uses canvasDragging(), which must remain false so iframe keeps pointer capture.
+      expect(canvasDragging()).toBe(false);
+      expect(s.body.append).toHaveBeenCalledOnce();
+      const ghost = s.bodyChildren[0] as { className: string; remove: ReturnType<typeof vi.fn>; getAttribute: (k: string) => string | null };
+      expect(ghost.className).toBe("chip-drag-ghost");
+      expect(ghost.getAttribute("aria-hidden")).toBe("true");
+      expect(s.doc.documentElement.hasAttribute("data-selection-drag-cursor")).toBe(true);
+
+      // Move over composer text -> cursor switches to copy and caret updates.
+      const textPt = s.toBoard(950, 440);
+      s.receive({ type: "selection-drag-move", document: "doc-1", x: textPt.x, y: textPt.y });
+      expect(s.showPointerDrop).toHaveBeenLastCalledWith({ x: expect.closeTo(950, 4), y: expect.closeTo(440, 4) });
+      expect(s.posted().filter(m => m.type === "selection-drag-cursor").at(-1)).toEqual({ type: "selection-drag-cursor", document: "doc-1", cursor: "copy" });
+
+      // Drop with OS cursor verified over composer -> inserts element anchor and cleans up ghost/cursor.
+      s.cursor.at = { x: 950, y: 440 };
+      s.receive({ type: "selection-drag-end", document: "doc-1", x: textPt.x, y: textPt.y });
+      await flush();
+
+      expect(s.dropPointerChip).toHaveBeenCalledWith(targetAnchor(s.target), { x: expect.closeTo(950, 4), y: expect.closeTo(440, 4) });
+      expect(pointerChipDragging()).toBe(false);
+      expect(ghost.remove).toHaveBeenCalled();
+      expect(s.doc.documentElement.hasAttribute("data-selection-drag-cursor")).toBe(false);
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
+  });
+
+  it("blocks forged selection-drag-start when OS cursor is outside .area or document token mismatches", async () => {
+    const s = dragSetup();
+    try {
+      // Wrong document token
+      s.cursor.at = { x: 200, y: 200 };
+      s.receive({ type: "selection-drag-start", document: "wrong-doc", x: 10, y: 10 });
+      await flush();
+      expect(pointerChipDragging()).toBe(false);
+
+      // OS cursor outside .area (e.g. already resting over composer) -> blocked and iframe cancelled
+      s.cursor.at = { x: 950, y: 440 };
+      s.receive({ type: "selection-drag-start", document: "doc-1", x: 10, y: 10 });
+      await flush();
+      expect(pointerChipDragging()).toBe(false);
+      expect(s.posted().at(-1)).toEqual({ type: "selection-drag-cancel", document: "doc-1" });
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
+  });
+
+  it("blocks forged selection-drag-end drop when OS cursor is outside composer even if coordinates spoof composer", async () => {
+    const s = dragSetup();
+    try {
+      s.cursor.at = { x: 200, y: 200 };
+      const startPt = s.toBoard(200, 200);
+      s.receive({ type: "selection-drag-start", document: "doc-1", x: startPt.x, y: startPt.y });
+      await flush();
+      expect(pointerChipDragging()).toBe(true);
+
+      // Forged drop coordinates inside composer, but real OS cursor is still over the board!
+      const spoofed = s.toBoard(950, 440);
+      s.cursor.at = { x: 250, y: 250 };
+      s.receive({ type: "selection-drag-end", document: "doc-1", x: spoofed.x, y: spoofed.y });
+      await flush();
+
+      expect(s.dropPointerChip).not.toHaveBeenCalled();
+      expect(pointerChipDragging()).toBe(false);
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
+  });
+
+  it("suppresses shortcuts, Following, and refindHover during drag, and Esc cancels only the drag keeping selection", async () => {
+    const s = dragSetup();
+    try {
+      s.cursor.at = { x: 200, y: 200 };
+      const startPt = s.toBoard(200, 200);
+      s.receive({ type: "selection-drag-start", document: "doc-1", x: startPt.x, y: startPt.y });
+      await flush();
+      expect(pointerChipDragging()).toBe(true);
+
+      // Tool shortcuts V/H/Space/Shift2/ShiftSpace are blocked during drag
+      const keyH = Object.assign(new Event("keydown", { cancelable: true }), { key: "h", code: "KeyH" });
+      s.host.dispatchEvent(keyH);
+      expect(keyH.defaultPrevented).toBe(true);
+      expect(s.state().tool).toBe("select");
+
+      const keySpace = Object.assign(new Event("keydown", { cancelable: true }), { key: " ", code: "Space" });
+      s.host.dispatchEvent(keySpace);
+      expect(keySpace.defaultPrevented).toBe(true);
+      expect(s.layer.hidden).toBe(true);
+
+      // Esc consumes only the drag and keeps selection intact (no select-parent posted)
+      const beforeSelectParent = s.posted().filter(m => m.type === "select-parent").length;
+      const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", code: "Escape" });
+      s.host.dispatchEvent(esc);
+      expect(esc.defaultPrevented).toBe(true);
+      expect(pointerChipDragging()).toBe(false);
+      expect(s.state().selection).not.toBeNull();
+      expect(s.posted().filter(m => m.type === "select-parent")).toHaveLength(beforeSelectParent);
+      expect(s.posted().at(-1)).toEqual({ type: "selection-drag-cancel", document: "doc-1" });
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
+  });
+
+  it("cancels and cleans up on same-URL reload, app blur, pointerOnApp buttons===0, and conversation switch", async () => {
+    const s = dragSetup();
+    try {
+      const startDrag = async (doc: string) => {
+        s.cursor.at = { x: 200, y: 200 };
+        const p = s.toBoard(200, 200);
+        s.receive({ type: "selection-drag-start", document: doc, x: p.x, y: p.y });
+        await flush();
+        expect(pointerChipDragging()).toBe(true);
+      };
+
+      // 1. Same-URL reload (new document token)
+      await startDrag("doc-1");
+      s.layout({ document: "doc-2" });
+      expect(pointerChipDragging()).toBe(false);
+      expect(s.doc.documentElement.hasAttribute("data-selection-drag-cursor")).toBe(false);
+
+      // Re-select after reload
+      s.select(2);
+
+      // 2. pointerOnApp with (buttons & 1) === 0 fallback
+      await startDrag("doc-2");
+      s.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0, altKey: false, metaKey: false }));
+      expect(pointerChipDragging()).toBe(false);
+      expect(s.posted().at(-1)).toEqual({ type: "selection-drag-cancel", document: "doc-2" });
+
+      // 3. app blur (Cmd+Tab)
+      await startDrag("doc-2");
+      const cancelsBefore = s.posted().filter(m => m.type === "selection-drag-cancel").length;
+      s.doc.hasFocus = () => false;
+      s.host.dispatchEvent(new Event("blur"));
+      s.doc.hasFocus = () => true;
+      expect(pointerChipDragging()).toBe(false);
+      expect(s.posted().filter(m => m.type === "selection-drag-cancel")).toHaveLength(cancelsBefore + 1);
+      expect(s.posted().filter(m => m.type === "selection-drag-cancel").at(-1)).toEqual({ type: "selection-drag-cancel", document: "doc-2" });
+
+      // 4. External cancel (conversation switch / composer unmount)
+      await startDrag("doc-2");
+      cancelPointerChipDrag();
+      expect(pointerChipDragging()).toBe(false);
+      expect(s.posted().at(-1)).toEqual({ type: "selection-drag-cancel", document: "doc-2" });
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
+  });
+
+  it("does not let pointerOnApp(buttons===0) cancel a fast drop waiting on start pointer:get", async () => {
+    const s = dragSetup();
+    try {
+      const pendingReads: ((point: { x: number; y: number } | null) => void)[] = [];
+      s.pointer.mockImplementation(() => new Promise<{ x: number; y: number } | null>(resolve => { pendingReads.push(resolve); }));
+      const startPt = s.toBoard(200, 200);
+      const dropPt = s.toBoard(950, 440);
+      s.receive({ type: "selection-drag-start", document: "doc-1", x: startPt.x, y: startPt.y });
+      s.receive({ type: "selection-drag-end", document: "doc-1", x: dropPt.x, y: dropPt.y });
+      // App hears a pointermove with buttons === 0 after iframe released capture, before start pointer:get answers.
+      s.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0, altKey: false, metaKey: false }));
+      // Resolve start pointer:get (inside .area), then drop pointer:get (inside composer).
+      pendingReads.shift()!({ x: 200, y: 200 });
+      await flush();
+      expect(pendingReads.length).toBeGreaterThan(0);
+      pendingReads.shift()!({ x: 950, y: 440 });
+      await flush();
+      expect(s.dropPointerChip).toHaveBeenCalledWith(targetAnchor(s.target), { x: expect.closeTo(950, 4), y: expect.closeTo(440, 4) });
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
+  });
+
+  it("recovers board hover via refindHover when Esc cancels an active selection drag", async () => {
+    const s = dragSetup();
+    try {
+      s.cursor.at = { x: 200, y: 200 };
+      const startPt = s.toBoard(200, 200);
+      s.receive({ type: "selection-drag-start", document: "doc-1", x: startPt.x, y: startPt.y });
+      await flush();
+      expect(pointerChipDragging()).toBe(true);
+
+      // Resting pointer is over the canvas iframe when Esc cancels the drag.
+      s.doc.elementFromPoint = () => s.current();
+      const hoverAtBefore = s.posted().filter(m => m.type === "hover-at").length;
+      s.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", code: "Escape" }));
+      await flush();
+      expect(s.posted().filter(m => m.type === "hover-at")).toHaveLength(hoverAtBefore + 1);
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
   });
 });

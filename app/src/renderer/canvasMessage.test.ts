@@ -783,3 +783,58 @@ describe("parseCanvasMessage: element-tree", () => {
     expect(parseCanvasMessage(tree({ nodes: nodes(MAX_TREE_NODES + 1) }))).toBeNull();
   });
 });
+
+describe("parseCanvasMessage: selection-drag", () => {
+  test("accepts selection-drag-start, move, and drop end with finite coordinates and drops unknown keys", () => {
+    for (const type of ["selection-drag-start", "selection-drag-move", "selection-drag-end"] as const) {
+      expect(parseCanvasMessage({ type, document: "doc-1", x: -12.5, y: 420, extra: "forged" })).toEqual({
+        type,
+        document: "doc-1",
+        x: -12.5,
+        y: 420,
+      });
+    }
+  });
+
+  test("accepts a cancelled selection-drag-end without coordinates and drops unknown keys", () => {
+    expect(parseCanvasMessage({ type: "selection-drag-end", document: "doc-1", cancelled: true, extra: 1 })).toEqual({
+      type: "selection-drag-end",
+      document: "doc-1",
+      cancelled: true,
+    });
+  });
+
+  test("rejects missing, empty, or over-limit document tokens", () => {
+    for (const type of ["selection-drag-start", "selection-drag-move", "selection-drag-end"] as const) {
+      for (const bad of [{ document: "" }, { document: undefined }, { document: 42 }, { document: "d".repeat(MAX_STRING + 1) }]) {
+        expect(parseCanvasMessage({ type, x: 10, y: 20, ...bad }), `${type} ${JSON.stringify(bad)}`).toBeNull();
+      }
+    }
+  });
+
+  test("rejects non-finite or non-numeric coordinates", () => {
+    for (const type of ["selection-drag-start", "selection-drag-move", "selection-drag-end"] as const) {
+      for (const bad of [
+        { x: Number.NaN, y: 0 },
+        { x: 0, y: Number.POSITIVE_INFINITY },
+        { x: Number.NEGATIVE_INFINITY, y: 0 },
+        { x: "10", y: 20 },
+        { x: 10 },
+        { y: 20 },
+      ]) {
+        expect(parseCanvasMessage({ type, document: "doc-1", ...bad }), `${type} ${JSON.stringify(bad)}`).toBeNull();
+      }
+    }
+  });
+
+  test("rejects malformed cancelled payloads on selection-drag-end", () => {
+    for (const bad of [
+      { cancelled: false },
+      { cancelled: "yes" },
+      { cancelled: true, x: 10, y: 20 },
+      { cancelled: true, x: 10 },
+    ]) {
+      expect(parseCanvasMessage({ type: "selection-drag-end", document: "doc-1", ...bad }), JSON.stringify(bad)).toBeNull();
+    }
+  });
+});
