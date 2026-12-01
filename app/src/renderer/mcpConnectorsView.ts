@@ -2,7 +2,8 @@ import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import type { AuthStatusDto } from "../main/agentAuth/types";
 import type { McpAddReply, McpFailure, McpRowDto, McpServerDto, McpSnapshot } from "../main/mcpConnectors/service";
 import type { ConnectorAction, ConnectorStatus } from "../main/mcpConnectors/state";
-import { MCP_PROVIDERS, type McpProvider } from "../main/mcpConnectors/presets";
+import { MCP_PROVIDERS, PRESETS, type McpProvider } from "../main/mcpConnectors/presets";
+import type { PreferencesNotice, PreferencesSnapshot } from "../main/preferences";
 import { PROVIDER_NAMES, type Button, type Notice } from "./agentAuthView";
 
 // States come from main (service.ts, state.ts connectorState), never re-judged here; this only words them.
@@ -22,8 +23,26 @@ export interface McpRowView {
 export interface McpSectionView { provider: McpProvider; title: string; header: { reason: string; action: Button<"openAgents"> } | null; rows: McpRowView[] }
 export interface McpPageView { notice: Notice<never> | null; addDisabled: boolean; sections: McpSectionView[] }
 
+export type AntigravityMcpConfigState = "ok" | "missing" | "empty" | "invalid";
+export type AntigravityMcpTransport = "http" | "stdio";
+export interface AntigravityMcpServerInfo { name: string; transport: AntigravityMcpTransport; target: string }
+export interface AntigravityMcpSnapshot { enabled: boolean; configState: AntigravityMcpConfigState | null; servers: AntigravityMcpServerInfo[]; configPath: string }
+
+interface AntigravityMcpSectionView {
+  enabled: boolean;
+  disabled: boolean;
+  header: McpSectionView["header"];
+  preferencesNotice: PreferencesNotice;
+  state: "off" | "ready" | Exclude<AntigravityMcpConfigState, "ok"> | null;
+  configPath: string;
+  configMessage: string | null;
+  servers: (AntigravityMcpServerInfo & { logo: string | null })[];
+  saveError: { body: string; retryValue: boolean; action: Button<"retry"> } | null;
+}
+
 // Sources are in public/mcp-logos/README.md. Relative, as the provider marks.
 const LOGOS: Record<string, string> = { "doan-notion": "mcp-logos/notion.png", "doan-atlassian": "mcp-logos/atlassian.svg", "doan-figma": "mcp-logos/figma.svg" };
+const PRESET_LOGOS = new Map(PRESETS.map(preset => [new URL(preset.url).hostname, LOGOS[preset.name]]));
 const STATUS: Record<ConnectorStatus, string> = {
   checking: "Checking", not_connected: "Not connected", connecting: "Connecting", connected: "Connected",
   disconnecting: "Disconnecting", removing: "Removing", reconnect_needed: "Reconnect needed", check_failed: "Couldn’t check",
@@ -33,12 +52,13 @@ export const OPEN_FAILED_TEXT = "Couldn’t open your browser. Try again.";
 export const BLOCKED_LINE = "Doan is still disconnecting the previous account. Try again later.";
 // URL servers are one list for every agent, so what happens to one is said for both.
 const BOTH = "Claude Code and Codex";
-export const MCP_HIDDEN_ANNOUNCEMENT = "MCP Connectors is available while Claude Code or Codex is signed in.";
+export const MCP_HIDDEN_ANNOUNCEMENT = "MCP Connectors is available while Claude Code, Codex or Antigravity is signed in.";
 
 // null: agent-auth not read yet. An unreadable account store (null) has nobody signed in.
 export function mcpAvailable(auth: AuthSnapshot | null | undefined): boolean | null {
   if (auth === undefined) return null;
-  return (auth?.providers ?? []).some(status => MCP_PROVIDERS.includes(status.provider as McpProvider) && status.account !== null);
+  return (auth?.providers ?? []).some(status => status.account !== null &&
+    (status.provider === "antigravity" || MCP_PROVIDERS.some(provider => provider === status.provider)));
 }
 
 function button(command: McpCommand, label: string, variant: Button["variant"], ariaLabel: string, disabled = false): McpButton {
@@ -63,13 +83,58 @@ export function mcpFailureText(failure: McpFailure, provider: McpProvider, label
   }
 }
 
-function headerReason(status: AuthStatusDto | undefined): string | null {
-  if (!status || status.readiness.ready || status.readiness.cause === "busy") return null;
+function sectionHeader(status: AuthStatusDto): McpSectionView["header"] {
+  if (status.readiness.ready || (status.provider !== "antigravity" && status.readiness.cause === "busy")) return null;
   const agent = PROVIDER_NAMES[status.provider], cause = status.readiness.cause;
-  if (cause === "reauth_required" && status.phase === "reauthRequired") return `${agent}’s sign-in expired. Sign in again to connect or disconnect its servers.`;
-  if (cause === "version_unsupported" || cause === "version_incompatible") return `${agent} needs an update. Update it to connect or disconnect its servers.`;
-  if (cause === "unverified") return `Doan hasn’t checked ${agent}’s connection yet. Check it in Agents to connect or disconnect its servers.`;
-  return `${agent} can’t run right now. Check it in Agents to connect or disconnect its servers.`;
+  const antigravity = status.provider === "antigravity";
+  const purpose = antigravity ? "reuse its MCP servers" : "connect or disconnect its servers";
+  let reason = `${agent} can’t run right now. Check it in Agents to ${purpose}.`;
+  if (cause === "reauth_required" && (antigravity || status.phase === "reauthRequired")) {
+    reason = `${agent}’s sign-in expired. Sign in again to ${purpose}.`;
+  } else if (cause === "version_unsupported" || cause === "version_incompatible") {
+    reason = `${agent} needs an update. Update it to ${purpose}.`;
+  } else if (cause === "unverified") {
+    reason = `Doan hasn’t checked ${agent}’s connection yet. Check it in Agents to ${purpose}.`;
+  }
+  return { reason, action: { command: "openAgents", label: "Open Agents settings", variant: "prominent", disabled: false, ariaLabel: `Open Agents settings for ${agent}` } };
+}
+
+export function antigravityMcpLogo({ transport, target }: Pick<AntigravityMcpServerInfo, "transport" | "target">): string | null {
+  const targets = transport === "http" ? [target] :
+    Array.from(target.matchAll(/(?:^|[\s"'=])(https?:\/\/[^\s"']+)/gi), match => match[1]!);
+  for (const candidate of targets) {
+    const url = URL.parse(candidate);
+    if (url?.protocol !== "https:" && url?.protocol !== "http:") continue;
+    const logo = PRESET_LOGOS.get(url.hostname);
+    if (logo) return logo;
+  }
+  return null;
+}
+
+export function antigravityMcpSectionView(snapshot: AntigravityMcpSnapshot | null | undefined, status: AuthStatusDto | undefined,
+  preferences: PreferencesSnapshot | null | undefined, failedValue: boolean | null = null): AntigravityMcpSectionView | null {
+  if (status?.provider !== "antigravity" || status.account === null) return null;
+  const header = sectionHeader(status);
+  const enabled = snapshot?.enabled ?? preferences?.preferences.antigravityReuseMcp ?? false;
+  const disabled = !preferences || preferences.notice === "newer" || !status.readiness.ready;
+  const configPath = snapshot?.configPath ?? "~/.gemini/config/mcp_config.json";
+  const configState = snapshot?.configState ?? null;
+  const savedServers = snapshot?.servers ?? [];
+  let state: AntigravityMcpSectionView["state"] = "off";
+  if (enabled) {
+    if (configState === "ok") state = savedServers.length > 0 ? "ready" : "empty";
+    else state = configState;
+  }
+  let configMessage: string | null = null;
+  if (state === "missing") configMessage = `No Antigravity MCP config found at ${configPath}. Add servers in Antigravity.`;
+  if (state === "empty") configMessage = `No enabled MCP servers in ${configPath}.`;
+  if (state === "invalid") configMessage = `Couldn’t read ${configPath}. Fix the file in Antigravity and reopen this page.`;
+  const servers = state === "ready" ? savedServers.map(server => ({ ...server, logo: antigravityMcpLogo(server) })) : [];
+  const saveError: AntigravityMcpSectionView["saveError"] = failedValue === null ? null : {
+    body: "Couldn’t save your setting. Try again.", retryValue: failedValue,
+    action: { command: "retry", label: "Retry", variant: "subtle", disabled, ariaLabel: "Retry saving Antigravity MCP reuse" },
+  };
+  return { enabled, disabled, header, preferencesNotice: preferences?.notice ?? null, state, configPath, configMessage, servers, saveError };
 }
 
 function busyReason(rows: readonly McpRowDto[], labels: ReadonlyMap<string, string>): string {
@@ -140,13 +205,12 @@ export function mcpPageView(snapshot: McpSnapshot | null, auth: AuthSnapshot | n
     const status = auth?.providers.find(item => item.provider === provider);
     const dto = snapshot.providers.find(item => item.provider === provider);
     if (!status || status.account === null || !dto) return [];
-    const reason = headerReason(status), busy = busyReason(dto.rows, labels);
+    const busy = busyReason(dto.rows, labels);
     const rows = snapshot.servers.flatMap(server => {
       const row = dto.rows.find(item => item.name === server.name);
       return row ? [rowView(provider, server, row, busy, remembered(provider, server.name), openFailed(provider, server.name))] : [];
     });
-    const header = reason ? { reason, action: { command: "openAgents" as const, label: "Open Agents settings", variant: "prominent" as const, disabled: false, ariaLabel: `Open Agents settings for ${PROVIDER_NAMES[provider]}` } } : null;
-    return [{ provider, title: PROVIDER_NAMES[provider], header, rows }];
+    return [{ provider, title: PROVIDER_NAMES[provider], header: sectionHeader(status), rows }];
   });
   // An unreadable file is not read as empty, and a newer one is never written.
   const notice: Notice<never> | null = snapshot.file === "broken"
@@ -234,6 +298,6 @@ export function mcpChangeText(change: McpChange): string | null {
   }
 }
 
-export function runningNoticeText(provider: McpProvider): string {
+export function runningNoticeText(provider: McpProvider | "antigravity"): string {
   return `Applies from ${PROVIDER_NAMES[provider]}’s next turn. The running turn keeps its current tools.`;
 }
