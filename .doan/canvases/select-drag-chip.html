@@ -40,10 +40,11 @@ body { padding: var(--space-8); background: var(--surface-inset); }
 .mf-title { font-size: var(--type-label-size); line-height: var(--type-label-line-height); font-weight: var(--type-weight-semibold); color: var(--mock-ink); }
 .mf-copy { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); color: var(--mock-ink-2); }
 .mf-copy .text-hl { background: color-mix(in srgb, var(--affordance-accent) 24%, transparent); border-radius: var(--radius-inline); padding: 0 var(--space-half); }
-.mf-cta { align-self: flex-start; padding: var(--space-2) var(--space-4); border-radius: var(--radius-control); background: var(--mock-brand); color: var(--mock-brand-ink); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); font-weight: var(--type-weight-medium); }
+.mf-cta { position: relative; align-self: flex-start; padding: var(--space-2) var(--space-4); border-radius: var(--radius-control); background: var(--mock-brand); color: var(--mock-brand-ink); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); font-weight: var(--type-weight-medium); }
 .frame-label { position: absolute; left: 48px; top: 30px; height: var(--type-caption-sm-line-height); padding: 0 var(--space-1); border-radius: var(--radius-inline); background: var(--surface-inset); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); }
 .mark-selected { position: absolute; border: 1.5px solid var(--text-accent); pointer-events: none; }
-.dims { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); height: var(--size-control-xs); border-radius: var(--radius-pill); background: var(--affordance-accent); color: var(--text-on-accent); box-shadow: var(--shadow-sm); font: var(--type-weight-regular) var(--type-caption-size)/var(--type-caption-line-height) var(--type-family); letter-spacing: var(--type-caption-letter-spacing); white-space: nowrap; }
+.mf-cta > .mark-selected { inset: -1.5px; }
+.dims { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-1) 0 var(--space-2); height: var(--size-control-xs); border-radius: var(--radius-pill); background: var(--affordance-accent); color: var(--text-on-accent); box-shadow: var(--shadow-sm); font: var(--type-weight-regular) var(--type-caption-size)/var(--type-caption-line-height) var(--type-family); letter-spacing: var(--type-caption-letter-spacing); white-space: nowrap; }
 .dims svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 
 /* Docked composer & chip drop marks (restated from styles.css) */
@@ -104,12 +105,9 @@ body { padding: var(--space-8); background: var(--surface-inset); }
           <div class="mf">
             <div class="mf-title">Order summary</div>
             <div class="mf-copy">Review your items before completing payment.</div>
-            <div class="mf-cta">Pay $42</div>
+            <div class="mf-cta">Pay $42<div class="mark-selected" data-doan-id="selected-el-mark"><div class="dims">92 × 36 <svg><use href="#ic-plus"/></svg></div></div></div>
           </div>
-          <div class="mark-selected" style="left: 68px; top: 158px; width: 92px; height: 36px;" data-doan-id="selected-el-mark">
-            <div class="dims">92 × 36 <svg><use href="#ic-plus"/></svg></div>
-          </div>
-          <div class="drag-trail" style="left: 118px; top: 176px; width: 250px; transform: rotate(8deg);"></div>
+          <div class="drag-trail" style="left: 118px; top: 184px; width: 250px; transform: rotate(6deg);"></div>
           <div class="chip-drag-ghost" style="left: 344px; top: 186px;" aria-hidden="true" data-doan-id="chip-drag-ghost">
             <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span>
           </div>
@@ -156,17 +154,17 @@ body { padding: var(--space-8); background: var(--surface-inset); }
   <div class="tiles">
     <div class="tile">
       <div class="tile-label">Over composer text · drop caret bar + cursor: copy</div>
-      <div class="panel-tile" data-doan-id="drop-over-text-tile">
+      <div class="panel-tile" style="padding-top: var(--space-8);" data-doan-id="drop-over-text-tile">
         <div class="docked">
           <div class="composer-card focus">
             <div class="composer-input">Make <span class="drop-caret" data-doan-id="drop-caret"></span> wider and keep one line</div>
             <div class="composer-tray"><span class="composer-send"><svg><use href="#ic-up"/></svg></span></div>
           </div>
         </div>
-        <div class="chip-drag-ghost" style="left: 68px; top: -8px;" aria-hidden="true">
+        <div class="chip-drag-ghost" style="left: 64px; top: var(--space-2);" aria-hidden="true">
           <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span>
         </div>
-        <div class="cursor-tag" style="left: 152px; top: -4px;">cursor: copy</div>
+        <div class="cursor-tag" style="left: 148px; top: var(--space-2);">cursor: copy</div>
       </div>
     </div>
 
