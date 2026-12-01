@@ -9,16 +9,21 @@ const failed = { status: "unavailable", reason: "read_failed", readAt: AT };
 describe("antigravityUsage", () => {
   const bucket = (over: Record<string, unknown> = {}) => ({ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.86, reset_time: "2026-12-07T01:04:40Z", ...over });
   const response = (buckets = [bucket()], name = "Gemini Models") => ({ status: "SUCCESS", command: { name: "usage", data: { groups: [{ name, buckets }] } } });
-  it("keeps the recorded groups and windows in order with their group headings", () => {
+  it("keeps the recorded groups in order and places 5-hour before Weekly within each group", () => {
     const result = antigravityUsage(fixture("antigravity"), AT);
     expect(result).toMatchObject({ status: "ok", readAt: AT, windows: [
       { id: "gemini-weekly", group: "Gemini", label: "Weekly", periodMins: 10080 },
-      { id: "3p-weekly", group: "Claude and GPT", label: "Weekly", periodMins: 10080, usedPercent: 0 },
       { id: "3p-5h", group: "Claude and GPT", label: "5-hour", periodMins: 300, usedPercent: 0 },
+      { id: "3p-weekly", group: "Claude and GPT", label: "Weekly", periodMins: 10080, usedPercent: 0 },
     ] });
     if (result.status !== "ok") throw Error("expected windows");
     expect(result.windows[0]!.usedPercent).toBeCloseTo((1 - fixture("antigravity").command.data.groups[0].buckets[0].remaining_fraction) * 100);
     expect(result.windows.slice(1).every(w => w.resetsAt === undefined && w.limited === undefined)).toBe(true);
+  });
+  it("preserves 5-hour before Weekly when already ordered and rejects duplicate bucket ids", () => {
+    const ordered = antigravityUsage(response([bucket({ id: "g-5h", window: "5h" }), bucket({ id: "g-weekly", window: "weekly" })]), AT);
+    expect(ordered.status === "ok" && ordered.windows.map(w => [w.id, w.label])).toEqual([["g-5h", "5-hour"], ["g-weekly", "Weekly"]]);
+    expect(antigravityUsage(response([bucket({ id: "dup", window: "weekly" }), bucket({ id: "dup", window: "5h" })]), AT)).toEqual(failed);
   });
   it("treats epoch resets as unstarted even with a nonzero used fraction", () => {
     expect(antigravityUsage(response([bucket({ remaining_fraction: 0.2, reset_time: "1970-01-01T00:00:00Z" })]), AT)).toMatchObject({ windows: [{ usedPercent: 0 }] });

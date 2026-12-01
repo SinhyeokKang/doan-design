@@ -46,16 +46,19 @@ export function antigravityUsage(response: unknown, readAt: number): UsageReadin
       if (typeof group.name !== "string" || !Array.isArray(group.buckets)) throw new Shape();
       const name = group.name.replace(/(?:^|\s+)models\s*$/i, "").trim();
       if (!name) throw new Shape();
+      const groupWindows: UsageWindow[] = [];
       for (const value of group.buckets) {
         const bucket = obj(value);
         if (typeof bucket.window !== "string") throw new Shape();
         if (bucket.window !== "weekly" && bucket.window !== "5h") continue;
-        if (typeof bucket.id !== "string" || !bucket.id || windows.some(w => w.id === bucket.id)) throw new Shape();
+        if (typeof bucket.id !== "string" || !bucket.id || windows.some(w => w.id === bucket.id) || groupWindows.some(w => w.id === bucket.id)) throw new Shape();
         const remaining = num(bucket.remaining_fraction), reset = isoTime(bucket.reset_time);
         // The epoch denotes a window that has not started, not an expired reading.
-        windows.push({ ...window(bucket.id, bucket.window === "weekly" ? "Weekly" : "5-hour", bucket.window === "weekly" ? WEEK_MINS : 300,
+        groupWindows.push({ ...window(bucket.id, bucket.window === "weekly" ? "Weekly" : "5-hour", bucket.window === "weekly" ? WEEK_MINS : 300,
           reset === 0 ? 0 : (1 - remaining) * 100, reset === 0 ? undefined : reset), group: name });
       }
+      groupWindows.sort((a, b) => (a.periodMins ?? Infinity) - (b.periodMins ?? Infinity));
+      windows.push(...groupWindows);
     }
     return ok(readAt, windows);
   });

@@ -23,7 +23,7 @@ describe("Antigravity usage read", () => {
     child.exited(0);
     child.output("diagnostic", "stderr"); child.output(response.slice(0, 50)); child.output(response.slice(50)); child.drained();
     expect(await pending).toMatchObject({ status: "ok", readAt: 1000, windows: [
-      { id: "gemini-weekly", group: "Gemini" }, { id: "3p-weekly", group: "Claude and GPT" }, { id: "3p-5h", group: "Claude and GPT" },
+      { id: "gemini-weekly", group: "Gemini" }, { id: "3p-5h", group: "Claude and GPT" }, { id: "3p-weekly", group: "Claude and GPT" },
     ] });
     expect(child.stop).toHaveBeenCalled();
   });
