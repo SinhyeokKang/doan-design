@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ConversationThreadProps } from "./ConversationThread";
+import { TooltipProvider } from "./components/ui/tooltip";
 import type { LiveTask } from "../main/conversation/types";
 import type { ThreadItem } from "./threadItems";
 import type { ThreadTurn } from "./turnStatus";
@@ -119,7 +120,7 @@ test("the line sits under the done turn's reply, in the indicator's place, with 
   expect(line()!.props.role).toBeUndefined();
   expect(status()).toBe("Background work is still running.");
   hooks.mocked = false;
-  const out = renderToStaticMarkup(<ConversationThread {...props} />);
+  const out = renderToStaticMarkup(<TooltipProvider><ConversationThread {...props} /></TooltipProvider>);
   expect(out.indexOf("The dev server is running")).toBeLessThan(out.indexOf(SENTENCE));
   expect(out).toContain('<div class="thread-item" data-item="background"><div class="bg-line"><span class="bg-lead">');
   expect(out).toContain('<button type="button" class="doan-button bg-stop" data-ui-size="xs" data-ui-variant="subtle" aria-label="Stop background work">');

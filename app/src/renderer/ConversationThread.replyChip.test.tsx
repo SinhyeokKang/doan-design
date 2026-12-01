@@ -84,5 +84,5 @@ test("the note sits under the reply block, not inside it, as a status that descr
   const out = renderToStaticMarkup(<TooltipProvider><ConversationThread conversationId="c1" items={items} provider="claude" project="acme" liveAfter={0} canvasListed={() => true} visibility={{ onWindowVisible: () => () => {} }} now={0}
     onAnswer={() => {}} onStop={() => {}} onEditAndResend={() => {}} onSignIn={() => {}} onRetry={() => {}} onOpenCanvas={() => {}} onOpenLink={() => {}}
     onCopy={async () => true} onReplyChip={async () => "missing"} openCanvasId="drafts" frames={[]} canvasRows={rows} /></TooltipProvider>);
-  expect(out).toMatch(/<div class="thread-item" data-item="m1"><div class="msg-agent md"><p>I removed <button [^>]*aria-describedby="k-missing"[^>]*>.*?<\/button>\.<\/p><\/div><span class="chip-missing" id="k-missing" role="status">No longer in the canvas<\/span><\/div>/);
+  expect(out).toMatch(/<div class="thread-item" data-item="m1"><div class="msg-agent md"><p>I removed <button [^>]*aria-describedby="k-missing"[^>]*>.*?<\/button>\.<\/p><\/div><span class="chip-missing" id="k-missing" role="status">No longer in the canvas<\/span><div class="msg-actions in-flow">/);
 });

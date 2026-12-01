@@ -31,6 +31,7 @@ import type { ReplaceDraftConfirm } from "./homeConversations";
 import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import type { ReplyAnchor } from "../main/conversation/replyAnchor";
 import { copyText } from "./copyText";
+import { appendQuoteToDraft } from "./threadCopy";
 import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
 import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedRequest } from "./DockedComposer";
@@ -124,7 +125,7 @@ const NO_ROWS: readonly CanvasRow[] = [];
 export function sameCanvas(a: Canvas, b: Canvas): boolean {
   return a.id !== undefined || b.id !== undefined ? a.id !== undefined && a.id === b.id : a.path === b.path;
 }
-const focusField = () => queueMicrotask(() => focusFieldEnd(document.querySelector<HTMLElement>(".ov-main .composer-input")));
+const focusField = () => queueMicrotask(() => { if (typeof document !== "undefined") focusFieldEnd(document.querySelector<HTMLElement>(".ov-main .composer-input")); });
 
 export function ProjectOverview(props: ProjectOverviewProps) {
   const { run, support, root, project, list } = props;
@@ -455,7 +456,8 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         onRetry={() => run.retryThread(conversationId)} retry={thread ? { running: thread.read === "retrying", failures: thread.failures ?? 0 } : undefined}
         onOpenCanvas={canvas => props.onOpenCanvas(canvas, conversationId)} onOpenHandoff={(canvas, id) => props.onOpenCanvas(canvas, id)}
         onOpenLink={url => void openReplyLink(target => window.doan.openLink(target), url, text => props.onNotice?.(text))}
-        onCopy={async text => { const ok = copyText(text); if (ok) props.onNotice?.("Copied code"); return ok; }}
+        onCopy={async (text, kind = "code") => { const ok = copyText(text); if (ok) props.onNotice?.(kind === "message" ? "Copied" : "Copied code"); return ok; }}
+        onQuote={quote => { run.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); }}
         {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} openCanvasId={null} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
         now={props.now} {...(props.thumbnailHub ? { thumbnails: { hub: props.thumbnailHub, root } } : {})}
         localSends={run.store.localSends(conversationId)} onSpendSends={marks => run.store.spendSends(conversationId, marks)} stopping={summary?.stopping === true} />

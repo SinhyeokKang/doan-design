@@ -243,7 +243,8 @@ describe("thread items", () => {
     expect(out).toContain('<span class="strip-text selectable"><b>gpt-6-astra isn’t available for this account.</b></span>');
     expect(out).not.toContain("changed files");
     expect(out).not.toContain("Edit and resend");
-    expect(out).not.toContain("<button");
+    const notice = out.match(/<div class="doan-notice error thread-notice">[\s\S]*?<\/div>/)?.[0] ?? "";
+    expect(notice).not.toContain("<button");
   });
 
   test("turn ends: Edit and resend only on the last turn's end; sign-in expiry adds Sign in again", () => {
