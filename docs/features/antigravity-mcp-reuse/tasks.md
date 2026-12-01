@@ -2,12 +2,11 @@
 
 ## 0. 선행 PoC (구현 전 필수)
 
-- [ ] **T0. 실제 Antigravity App OAuth 토큰·ACP 턴·백그라운드 프로세스 프로브**
-  - Antigravity App에서 OAuth 원격 MCP 서버 1개를 인증해 `~/.gemini/antigravity/mcp_oauth_tokens.json`을 만든 뒤, 격리된 임시 `HOME`·`userData`·`DOAN_RUNTIME` 환경과 Doan의 Antigravity Seatbelt fence로 `.scratch/antigravity-mcp-reuse/probe.mjs`를 실행해 다음을 확인한다:
-    1. `.gemini/antigravity-cli/mcp_oauth_tokens.json` 심링크를 통해 `agy acp` 실제 턴이 OAuth MCP 도구를 호출하고 ACP `session/request_permission`을 보내는지.
-    2. `agy`의 토큰 갱신이 in-place 쓰기인지 atomic rename인지(이에 따라 `fence.ts`의 `AGENT_WRITES.antigravity.files` 규칙 확정).
-    3. 프로필 `mcp_config.json`에 `stdio` 서버가 있을 때 `agy -p /usage`와 `agy acp` 상태 확인(`authenticate`)이 `stdio` 서버를 기동하는지.
-  - 검증: `node .scratch/antigravity-mcp-reuse/probe.mjs` (격리된 임시 `HOME`/`userData`/`DOAN_RUNTIME`, 실제 `~/.gemini/config/mcp_config.json` 무변경 확인; AGENTS.md Commands의 일회성 `.scratch/` 프로브).
+- [x] **T0. 실제 Antigravity OAuth 토큰·ACP 턴·백그라운드 프로세스 프로브** (2026-12-01 완료, `agy` 1.5.20, `.scratch/antigravity-mcp-reuse/probe.mjs`)
+  - 격리된 임시 `HOME`·`userData`·`DOAN_RUNTIME`과 Doan의 Antigravity Seatbelt fence로 실행해 3개 항목 모두 확정(실제 `~/.gemini/config/mcp_config.json`·`mcp_oauth_tokens.json` 무변경 확인):
+    1. 실제 Figma OAuth 토큰 심링크 + `antigravity-cli/mcp` dirs 허용 상태에서 `agy acp` 턴이 스키마 캐시 기록, ACP `session/request_permission`(`MCP Tool whoami`), 도구 호출 성공까지 확인.
+    2. 로컬 mock OAuth 서버로 만료 토큰 갱신 유발 시 `antigravity-cli/mcp_oauth_tokens.json`을 `AGENT_WRITES.antigravity.files`에 추가하지 않아도 심링크 유지 + 타깃 in-place 쓰기(`linkStillSymlink: true`, `targetInodeChanged: false`)로 갱신 성공 → `fence.ts`에는 `antigravity-cli/mcp`만 `dirs`에 추가 확정.
+    3. 프로필 `mcp_config.json`에 `stdio` 서버가 있으면 `agy -p /usage`와 `agy acp` `authenticate` 모두 `stdio` 서버를 기동(`spawnedCount: 1`) → 모든 `agy` 프로세스에 적용되는 `fencedEverywhere` fence로 격리됨을 확인하고 T7 `ARCHITECTURE.md`에 기록.
 
 --- (커밋 경계: PoC는 `.scratch/`에서만 실행, 커밋 없음) ---
 
@@ -30,7 +29,7 @@
   - 프로필 `.gemini/config/mcp_config.json` 기록 및 `.gemini/antigravity-cli/mcp_oauth_tokens.json` 심링크/해제 구현(`readRegularFileSync`, `realHomeDirectory()` 주입, 부모 경로·`userData` 바깥 검증).
   - 포스트모템 회귀 테스트: 프로필 파일 자리에 **내용이 들어 있는 디렉토리**가 심어진 경우 fence 밖 rename 후 안전 제거, 토큰 파일 지연 생성·삭제(dangling)·CLI→App 우선순위 전환 시 재동기화.
   - `app/src/main/agentAuth/providers.ts`의 `.gemini/config/mcp_config.json`을 기존 파일 미존재 시에만 생성하도록 조정.
-  - `app/src/main/agentAuth/fence.ts`의 `AGENT_WRITES.antigravity`에 `antigravity-cli/mcp`(및 T0 결과에 따른 토큰 규칙) 반영, `fence.test.ts`·`fence.seatbelt.test.ts`에 `.gemini/config/mcp_config.json` 쓰기 차단과 허용 경로 검증 추가.
+  - `app/src/main/agentAuth/fence.ts`의 `AGENT_WRITES.antigravity.dirs`에 `antigravity-cli/mcp`만 추가(`mcp_oauth_tokens.json`은 T0 결과대로 `files`에 추가하지 않음), `fence.test.ts`·`fence.seatbelt.test.ts`에 `.gemini/config/mcp_config.json` 및 `.gemini/antigravity-cli/mcp_oauth_tokens.json` 심링크 자체 쓰기 차단과 `antigravity-cli/mcp` 허용 검증 추가.
   - 검증: `npm --prefix app test -- antigravityConfig fence providers`
 - [ ] **T4. `McpService`, `index.ts`, `prepare.ts`/`acpRunner.ts` 연결 및 IPC 노출**
   - `app/src/main/index.ts`: `createPreferencesStore`를 `McpService`보다 먼저 생성하고, `mcp?.authChanged` 호출에 `"antigravity"` 포함.

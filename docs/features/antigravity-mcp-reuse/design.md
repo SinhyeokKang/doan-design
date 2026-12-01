@@ -8,7 +8,7 @@
   - `app/src/main/preferences.ts`: `antigravityReuseMcp` 선택적 불리언 필드(기본값 `false`) 읽기·쓰기.
   - `app/src/main/index.ts`: `createPreferencesStore`를 `McpService`보다 먼저 생성해 주입하고, `mcp?.authChanged` 호출에 `"antigravity"`를 포함.
   - `app/src/main/agentAuth/providers.ts`: `.gemini/config/mcp_config.json` 기본 설정을 파일이 없을 때만 빈 파일을 만드는 방식(`SettingMerge`)으로 조정해 백그라운드 `usage`/`check`/`listing`이 활성화된 재사용 설정을 덮어쓰는 레이스를 방지.
-  - `app/src/main/agentAuth/fence.ts`: `AGENT_WRITES.antigravity`에 스키마 캐시(`antigravity-cli/mcp`) 추가, `antigravity-cli/mcp_oauth_tokens.json`은 T0 결과(in-place vs atomic rename)에 따라 포함 여부 확정.
+  - `app/src/main/agentAuth/fence.ts`: `AGENT_WRITES.antigravity.dirs`에 스키마 캐시(`antigravity-cli/mcp`)만 추가한다. T0 프로브로 `agy`의 토큰 갱신이 심링크 타깃에 대한 in-place 쓰기임이 확인됐으므로 `antigravity-cli/mcp_oauth_tokens.json`은 `AGENT_WRITES.antigravity.files`에 추가하지 않는다(심링크 자체 교체 차단 유지).
   - `app/src/main/conversation/prepare.ts` 및 `app/src/main/conversation/acpRunner.ts`: Antigravity 턴 시작 준비 시점에 최신 사용자 `mcp_config.json`과 `mcp_oauth_tokens.json` 심링크를 프로필에 동기화(실행 중인 턴은 건드리지 않음).
   - `app/src/renderer/mcpConnectorsView.ts`, `SettingsMcpConnectors.tsx`, `SettingsPage.tsx`, `App.tsx`, `settingsSections.ts`: `mcpAvailable`·`MCP_HIDDEN_ANNOUNCEMENT`·`runningNoticeText`·`LEADS.mcp` 갱신, Antigravity 섹션 UI, `Add server by URL` 조건부 노출, 단일 라이브 리전·포커스 복구·`.selectable` 적용.
 - **CLI (Go) / Skills / Shared formats**: 변경 없음.
@@ -31,7 +31,7 @@
 - **JSONC 처리**: `agy` 1.5.x는 `mcp_config.json`의 `//`, `/* */` 주석, trailing comma, UTF-8 BOM을 허용한다. 문자열 리터럴 안의 `https://` 등을 주석으로 오인하지 않도록 문자열 상태를 추적하는 스트리퍼를 둔다.
 - **백그라운드 프로세스 덮어쓰기 방지**: `AuthManager.launch()`는 모든 Antigravity 프로세스(`usage`, `listing`, `acpStatus`, `acpSignIn`, `run`)마다 `PROVIDER_AUTH.antigravity.settings`를 쓴다. `.gemini/config/mcp_config.json`을 기존 파일이 없을 때만 빈 파일로 생성하도록 바꾸고, 대화 턴 준비(`prepare.ts`)를 프로필 MCP 동기화의 단일 소유 지점으로 둔다.
 - **실행 중 턴 보호**: 실행 중인 Antigravity 턴이 있는 동안 토글이 꺼져도 프로필의 `mcp_config.json`과 토큰 심링크를 즉시 지우지 않고, 다음 턴 시작 시점(`prepare.ts`)에 정리한다. 실행 중인 턴이 없을 때 토글을 끄면 즉시 정리한다.
-- **Seatbelt fence와 심링크**: `fence.ts`는 `USERDATA` 바깥 경로에 `(allow default)`이므로, 심링크 타깃인 `~/.gemini/antigravity/mcp_oauth_tokens.json`의 in-place 읽기/쓰기는 이미 허용된다. `AGENT_WRITES.antigravity.files`에 `antigravity-cli/mcp_oauth_tokens.json`을 넣으면 `agy`가 심링크 자체를 일반 파일로 교체할 수 있게 되므로, T0에서 `agy`의 갱신 방식(in-place vs atomic rename)을 확인한 뒤 규칙을 확정한다.
+- **Seatbelt fence와 심링크**: `fence.ts`는 `USERDATA` 바깥 경로에 `(allow default)`이므로, 심링크 타깃인 `~/.gemini/antigravity/mcp_oauth_tokens.json`(또는 `~/.gemini/antigravity-cli/mcp_oauth_tokens.json`)의 in-place 읽기/쓰기는 이미 허용된다. T0 프로브에서 `agy`의 토큰 갱신이 심링크를 유지한 채 타깃 파일에 in-place 쓰기(`linkStillSymlink: true`, `targetInodeChanged: false`)를 수행하고 `AGENT_WRITES.antigravity.files`에 `antigravity-cli/mcp_oauth_tokens.json`을 넣지 않아도 갱신이 성공함을 확인했다. 따라서 `antigravity-cli/mcp`만 `dirs`에 추가하고 `mcp_oauth_tokens.json`은 `files`에 추가하지 않는다.
 
 ### 2. 상태 저장 및 IPC 경계
 
@@ -94,8 +94,8 @@
 - **심링크 타깃 삭제·재생성 (`docs/postmortem/2026-12.md` 29줄)**:
   - 매 Antigravity 턴 준비(`prepare.ts`)마다 App/CLI 토큰 파일 존재 여부를 다시 확인해 dangling 링크를 정리하거나 새 타깃으로 갱신한다.
 
-### 7. PoC 의존성 (구현 전 선행 검증 필수, T0)
+### 7. PoC 검증 결과 (T0 완료, 2026-12-01, `agy` 1.5.20, `.scratch/antigravity-mcp-reuse/probe.mjs`)
 
-1. **실제 Antigravity App OAuth 토큰 호환성 및 갱신 방식**: Antigravity App에서 OAuth MCP 서버 1개를 인증해 생성된 `~/.gemini/antigravity/mcp_oauth_tokens.json`을 프로필의 `.gemini/antigravity-cli/mcp_oauth_tokens.json`으로 심링크했을 때 (a) `agy acp`가 동일 포맷으로 도구 호출에 성공하는지, (b) 토큰 갱신이 in-place 쓰기인지 atomic temp+rename인지 확인.
-2. **Seatbelt fence + ACP 권한 승인**: Doan의 Antigravity fence 안에서 실제 턴이 MCP 도구를 호출할 때 (a) 스키마 캐시(`antigravity-cli/mcp`)와 토큰 갱신이 fence에 막히지 않는지, (b) ACP `session/request_permission`이 Doan의 기존 `acpPermission` 카드로 정상 표시·승인되는지 확인.
-3. **백그라운드 프로세스의 `stdio` MCP 기동 여부**: 프로필 `.gemini/config/mcp_config.json`에 로컬 `stdio` 서버가 있을 때 `agy -p /usage`나 `agy acp` `authenticate`(상태 확인)가 해당 `stdio` 서버를 의도치 않게 기동하는지 확인.
+1. **실제 OAuth MCP 도구 호출·스키마 캐시·ACP 권한 승인**: 실제 Figma OAuth 토큰(`~/.gemini/antigravity-cli/mcp_oauth_tokens.json` 복사본)을 프로필 `.gemini/antigravity-cli/mcp_oauth_tokens.json`으로 심링크하고 Doan의 Antigravity Seatbelt fence(`antigravity-cli/mcp` dirs 허용) 안에서 `agy acp` 실제 턴을 실행한 결과, (a) `.gemini/antigravity-cli/mcp/figma/whoami.json` 스키마 캐시가 정상 기록됐고, (b) ACP `session/request_permission`(`MCP Tool whoami`, `kind: "execute"`)을 수신해 `allow_once` 승인 후 `whoami` 호출이 성공(`stopReason: "end_turn"`)했으며, (c) 토큰 심링크가 유지됐다. (참고: `agy` CLI `/mcp` 로그인 시 토큰은 `~/.gemini/antigravity-cli/mcp_oauth_tokens.json`에 생성되며 키는 서버 URL, 필드는 `auth_style`, `client_id`, `client_secret`, `token`, `token_url`.)
+2. **토큰 갱신 쓰기 방식 및 fence 규칙 확정**: 만료된 토큰과 로컬 mock OAuth MCP 서버로 갱신을 유발한 결과, `AGENT_WRITES.antigravity.files`에 `antigravity-cli/mcp_oauth_tokens.json`을 넣지 않은 상태에서도 `agy`가 `/token` 갱신을 수행하고 심링크를 유지한 채 타깃 파일에 in-place 쓰기(`linkStillSymlink: true`, `targetInodeChanged: false`, `refreshedInTarget: true`)로 갱신에 성공했다. 따라서 `fence.ts`는 `AGENT_WRITES.antigravity.dirs`에 `antigravity-cli/mcp`만 추가하고 `mcp_oauth_tokens.json`은 `files`에 넣지 않는다.
+3. **백그라운드 프로세스의 `stdio` MCP 기동 여부**: 프로필 `.gemini/config/mcp_config.json`에 로컬 `stdio` 서버가 있으면 `agy -p /usage --output-format json`(`exitCode: 0`, `spawnedCount: 1`)과 `agy acp` `authenticate`(`session/new` 없이도 `spawnedCount: 1`) 모두 시작 시 해당 `stdio` 서버를 기동한다. `usage`·`acpStatus`는 대화 턴과 프로필 디렉토리를 공유하므로 실행 중 턴 보호를 위해 `mcp_config.json`을 덮어쓰지 않고, 모든 Antigravity 프로세스에 적용되는 `fencedEverywhere("antigravity")` Seatbelt fence가 `stdio` 서버도 동일하게 격리한다(T7 `docs/ARCHITECTURE.md` 승격 시 이 동작을 함께 기록).
