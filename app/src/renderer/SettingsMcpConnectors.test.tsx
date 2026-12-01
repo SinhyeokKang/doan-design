@@ -84,6 +84,7 @@ let running: Set<McpProvider>;
 let signIn: { state: { auth: AuthSnapshot | null | undefined }; subscribe: ReturnType<typeof vi.fn> };
 let props: Parameters<typeof SettingsMcpConnectors>[0];
 let tree: ReactNode;
+let announcement: ReturnType<typeof vi.fn<(text: string) => void>>;
 let nodes: Map<string, { focus: ReturnType<typeof vi.fn>; scrollIntoView: ReturnType<typeof vi.fn>; isConnected: boolean; matches: (selector: string) => boolean }>;
 let doc: Record<string, unknown>;
 
@@ -118,8 +119,9 @@ beforeEach(() => {
   watch.start();
   feed(snap());
   signIn = { state: { auth: { revision: 1, providers: [dto("claude", true), dto("codex", true), dto("cursor", true)] } }, subscribe: vi.fn(() => () => {}) };
+  announcement = vi.fn<(text: string) => void>();
   props = { watch, signIn: signIn as never, onLock: vi.fn(), openAgents: vi.fn(), actions: {} as never,
-    preferences: preferences(), setAntigravityReuse: vi.fn(), antigravityTurnDeferred: false };
+    preferences: preferences(), setAntigravityReuse: vi.fn(), antigravityTurnDeferred: false, onAnnouncement: announcement };
 });
 // The page shares the main window's preload, so nothing here may start or send a conversation.
 afterEach(() => {
@@ -153,6 +155,7 @@ const click = (element: ReactElement<Record<string, unknown>> | undefined) => (e
 const textIs = (text: string) => all(tree).find(element => words(element.props.children) === text);
 const reuseSwitch = () => all(tree).find(element => element.props.role === "switch" && element.props["aria-label"] === SWITCH_LABEL)!;
 const liveRegions = () => all(tree).filter(element => element.props.role === "status" || element.props.role === "alert" || element.props["aria-live"]);
+const liveText = () => announcement.mock.lastCall?.[0] ?? "";
 const signedIn = (...providers: AuthStatusDto[]) => { signIn.state.auth = { revision: 2, providers }; };
 
 test("Antigravity alone gets a reuse switch and no Add button, and appears after Claude Code and Codex when they sign in", () => {
@@ -161,7 +164,8 @@ test("Antigravity alone gets a reuse switch and no Add button, and appears after
   expect(reuseSwitch().props).toMatchObject({ "aria-checked": false, disabled: false });
   expect(textIs(`Reuse enabled servers from ${CONFIG_PATH}.`)).toBeDefined();
   expect(textIs("Add server by URL")).toBeUndefined();
-  expect(liveRegions().map(element => words(element.props.children))).toEqual([""]);
+  expect(liveRegions()).toHaveLength(0);
+  expect(liveText()).toBe("");
   signedIn(dto("antigravity", true), dto("codex", true), dto("claude", true));
   render();
   expect(all(tree).filter(element => element.type === "h2").map(element => words(element.props.children))).toEqual(["Claude Code", "Codex", "Antigravity"]);
@@ -203,7 +207,8 @@ test.each([
   render();
   expect(textIs(message)).toBeDefined();
   expect(all(tree).filter(element => String(element.props.className).includes("selectable")).map(element => words(element.props.children))).toEqual([CONFIG_PATH, CONFIG_PATH]);
-  expect(liveRegions().map(element => words(element.props.children))).toEqual([""]);
+  expect(liveRegions()).toHaveLength(0);
+  expect(liveText()).toBe("");
 });
 
 test("readiness and storage guard the switch, and a newly disabled switch returns focus to its row", () => {
@@ -227,14 +232,15 @@ test("readiness and storage guard the switch, and a newly disabled switch return
   expect(row.focus).toHaveBeenCalledTimes(1);
   render({ preferences: preferences() });
   focusSwitch();
-  signedIn(dto("antigravity", true, { ready: false, cause: "reauth_required" }));
+  signedIn(dto("antigravity", true, { ready: false, cause: "reauth_required", action: "reauth" }));
   render();
   expect(reuseSwitch().props.disabled).toBe(true);
   expect(row.focus).toHaveBeenCalledTimes(2);
   expect(textIs("Antigravity’s sign-in expired. Sign in again to reuse its MCP servers.")).toBeDefined();
   click(byLabel("Open Agents settings for Antigravity"));
   expect(props.openAgents).toHaveBeenCalledWith("antigravity");
-  expect(liveRegions().map(element => words(element.props.children))).toEqual([""]);
+  expect(liveRegions()).toHaveLength(0);
+  expect(liveText()).toBe("");
 });
 
 test("a failed save keeps the saved switch value and focus, announces once, and Retry resends the same value", async () => {
@@ -250,13 +256,14 @@ test("a failed save keeps the saved switch value and focus, announces once, and 
   expect(reuseSwitch().props["aria-checked"]).toBe(false);
   expect(doc.activeElement).toBe(node);
   expect(textIs(SAVE_ERROR)).toBeDefined();
-  expect(liveRegions().map(element => words(element.props.children))).toEqual([SAVE_ERROR]);
+  expect(liveRegions()).toHaveLength(0);
+  expect(liveText()).toBe(SAVE_ERROR);
   click(all(tree).find(element => element.type === "button" && words(element.props.children) === "Retry"));
   feed({ ...snap(), antigravity: { enabled: true, configState: "ok", servers: [], configPath: CONFIG_PATH } });
   await settle({ preferences: preferences(null, true) });
   expect(save).toHaveBeenNthCalledWith(2, true);
   expect(reuseSwitch().props["aria-checked"]).toBe(true);
-  expect(liveRegions().map(element => words(element.props.children).replaceAll("\u200b", ""))).toEqual(["Antigravity MCP server reuse is on."]);
+  expect(liveText()).toBe("Antigravity MCP server reuse is on.");
 });
 
 test("a deferred change shows an inline running-turn notice that disappears when the turn ends", () => {
@@ -265,7 +272,7 @@ test("a deferred change shows an inline running-turn notice that disappears when
   const row = all(byLabel(SWITCH_LABEL));
   const extra = row.find(element => element.props.className === "doan-preference-row-extra");
   expect(all(extra).some(element => words(element.props.children) === RUNNING_NOTICE)).toBe(true);
-  expect(liveRegions()).toHaveLength(1);
+  expect(liveRegions()).toHaveLength(0);
   render({ antigravityTurnDeferred: false });
   expect(textIs(RUNNING_NOTICE)).toBeUndefined();
 });
@@ -278,7 +285,7 @@ test("entering the page reads the statuses once; sections are groups named by th
   expect(sections.map(section => section.props.role)).toEqual(["group", "group"]);
   const titles = all(tree).filter(element => typeof element.props.id === "string" && sections.some(section => section.props["aria-labelledby"] === element.props.id));
   expect(titles.map(title => words(title.props.children))).toEqual(["Claude Code", "Codex"]);
-  expect(all(tree).filter(element => element.props.className === "ob-live")).toHaveLength(1);
+  expect(liveText()).toBe("");
   const group = byLabel("Notion for Codex")!;
   // Settings' shared preference row in a settings group.
   expect(group.props).toMatchObject({ role: "group", tabIndex: -1, className: "doan-preference-row", "data-has-icon": "" });
@@ -417,7 +424,7 @@ test("after Add, focus goes to the new item's row group in the first section, sc
   const group = nodes.get('[data-mcp-row="claude:doan-new-example-com"]')!;
   expect(group.focus).toHaveBeenCalled();
   expect(group.scrollIntoView).toHaveBeenCalled();
-  expect(words(all(tree).find(element => element.props.className === "ob-live")?.props.children).replace(/\u200b/g, "")).toBe("new.example.com added for Claude Code and Codex");
+  expect(liveText().replace(/\u200b/g, "")).toBe("new.example.com added for Claude Code and Codex");
 });
 
 // Main reads the new server's status after Add (McpService.add); the page shows Checking until that read publishes, then the
@@ -565,9 +572,6 @@ test("an unreadable connectors file disables Add server by URL and shows the sto
 // Rows with a failure, as main sends them.
 const failing = (snapshot: McpSnapshot, provider: McpProvider, name: string, failure: McpSnapshot["providers"][number]["rows"][number]["failure"]): McpSnapshot =>
   ({ ...snapshot, providers: snapshot.providers.map(p => p.provider !== provider ? p : { ...p, rows: p.rows.map(r => r.name === name ? { ...r, failure } : r) }) });
-const live = () => all(tree).filter(element => element.props.className === "ob-live");
-const liveRoles = () => all(tree).filter(element => element.props.role === "status" || element.props.role === "alert" || element.props["aria-live"] !== undefined);
-
 // The page live region is the only announcement channel.
 test("row notices, the running notice and the file notice keep their look but carry no live role", async () => {
   running.add("claude");
@@ -578,11 +582,11 @@ test("row notices, the running notice and the file notice keep their look but ca
   const notices = all(tree).filter(element => typeof element.props.className === "string" && (element.props.className as string).startsWith("doan-notice"));
   expect(notices.length).toBeGreaterThanOrEqual(5);
   expect(notices.some(element => element.props.className === "doan-notice error")).toBe(true);
-  expect(liveRoles()).toEqual(live());
+  expect(liveRegions()).toHaveLength(0);
   feed({ ...snap({}, SERVERS.slice(0, 3)), file: "broken" });
   render();
   expect(all(tree).some(element => element.props.className === "doan-notice error")).toBe(true);
-  expect(liveRoles()).toEqual(live());
+  expect(liveRegions()).toHaveLength(0);
 });
 
 // A repeated identical message changes the live region each time and is read once each time.
@@ -591,13 +595,13 @@ test("two identical failures in a row each change the page live region once", as
   feed(snap({ codex: { "doan-notion": "connecting" } }));
   feed(failing(snap(), "codex", "doan-notion", "failed"));
   render();
-  const first = words(live()[0]!.props.children);
+  const first = liveText();
   feed(snap({ codex: { "doan-notion": "connecting" } }));
   render();
-  expect(words(live()[0]!.props.children)).toBe(first);
+  expect(liveText()).toBe(first);
   feed(failing(snap(), "codex", "doan-notion", "failed"));
   render();
-  const second = words(live()[0]!.props.children);
+  const second = liveText();
   expect(second).not.toBe(first);
   for (const text of [first, second]) expect(text.replace(/​/g, "")).toBe("Codex couldn’t connect to Notion");
 });
@@ -754,7 +758,7 @@ test("a failed Open again shows the alert with Open browser and reads it; a work
   const text = shown();
   expect(text).toContain("Couldn’t open your browser. Try again.");
   expect(text).not.toContain("Finish connecting to Notion");
-  expect(words(live()[0]?.props.children).replace(/​/g, "")).toBe("Couldn’t open your browser. Try again.");
+  expect(liveText().replace(/\u200b/g, "")).toBe("Couldn’t open your browser. Try again.");
   const again = byLabel("Open browser to connect Notion for Claude Code");
   expect(again).toBeDefined();
   // A second failure is read again: the live region changes for it.

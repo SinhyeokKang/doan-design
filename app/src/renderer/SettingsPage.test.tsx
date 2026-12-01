@@ -244,10 +244,17 @@ test("MCP Connectors is listed between Agents and Notifications only while the c
   expect(nav(false).map(button => words(button.props.children))).toEqual(["General", "Agents", "Notifications", "About"]);
 });
 
-test("the page reads a given announcement in its own live region", () => {
+test("the page uses the same live region for connector updates and the switch to Agents", () => {
+  render({ section: "mcp" }); effects();
+  const region = () => all(tree).filter(element => element.props.className === "ob-live" && element.props.role === "status");
+  expect(region().map(element => words(element.props.children))).toEqual([""]);
+  const mcp = all(tree).find(element => element.type === SettingsMcpConnectors)!;
+  (mcp.props.onAnnouncement as (text: string) => void)("Antigravity MCP server reuse is on.");
+  render({ section: "mcp" }); effects();
+  expect(region().map(element => words(element.props.children))).toEqual(["Antigravity MCP server reuse is on."]);
   render({ announcement: "MCP Connectors is available while Claude Code, Codex or Antigravity is signed in." });
-  const regions = all(tree).filter(element => element.props.className === "ob-live" && element.props.role === "status");
-  expect(regions.map(element => words(element.props.children))).toEqual(["MCP Connectors is available while Claude Code, Codex or Antigravity is signed in."]);
+  expect(region().map(element => words(element.props.children))).toEqual(["MCP Connectors is available while Claude Code, Codex or Antigravity is signed in."]);
+  effects();
   render();
   expect(all(tree).some(element => element.props.className === "ob-live")).toBe(false);
 });

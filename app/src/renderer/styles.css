@@ -1087,6 +1087,10 @@ body:has(.shell-top) { background: transparent; }
 .mcp-agent-title { display: flex; align-items: center; gap: var(--space-1h); }
 .mcp-more { color: var(--text-subtle); }
 .mcp-section-notice { margin-top: var(--space-3); }
+.mcp-agent .doan-preference-row-label, .mcp-target { overflow-wrap: anywhere; }
+.mcp-transport { display: inline-flex; align-items: center; height: var(--size-icon-lg); padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--surface-inset); color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-medium); text-transform: uppercase; }
+.mcp-empty-row { padding: var(--space-3) 0; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+.mcp-path { color: var(--text-standard); }
 
 .settings-menu-link { display: flex; gap: var(--space-2); align-items: center; }
 .settings-menu-link svg { width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
