@@ -1,4 +1,4 @@
-import { isValidElement, type Context, type ReactElement, type ReactNode } from "react";
+import { isValidElement, type Context, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ConversationThreadProps } from "./ConversationThread";
 import type { ThreadItem } from "./threadItems";
@@ -60,9 +60,9 @@ function expand(node: ReactNode): RenderedNode[] {
   if (Array.isArray(node)) return node.flatMap(expand);
   if (!isValidElement<Record<string, unknown>>(node)) return [];
   const type = node.type as unknown;
-  // Context Provider
-  if (type && typeof type === "object" && "$$typeof" in type && (type as { _context?: unknown })._context) {
-    const ctx = (type as { _context: unknown })._context;
+  // Context Provider (React 19 renders Context itself as Provider, React 18 used Provider._context)
+  if (type && typeof type === "object" && "$$typeof" in type && ("_context" in type || "Provider" in type)) {
+    const ctx = (type as { _context?: unknown })._context ?? type;
     const stack = runtime.contexts.get(ctx) ?? [];
     stack.push(node.props.value);
     runtime.contexts.set(ctx, stack);
@@ -85,8 +85,8 @@ function expand(node: ReactNode): RenderedNode[] {
     }
     return expand((type as (p: Record<string, unknown>) => ReactNode)(node.props));
   }
-  if (type && typeof type === "object" && "render" in type && typeof (type as { render: unknown }).render === "function") {
-    const renderFn = (type as { render: (p: Record<string, unknown>, r: null) => ReactNode }).render;
+  if (type === ConversationThread) {
+    const renderFn = (type as unknown as { render: (p: Record<string, unknown>, r: null) => ReactNode }).render;
     return expand(renderFn(node.props, null));
   }
   return [{ type, props: node.props, children: expand(node.props.children as ReactNode) }];
@@ -181,7 +181,7 @@ test("copy preserves focus on mousedown, shows data-copied for 1.5s, switches A 
   const onCopy = vi.fn(async () => true);
   const items: ThreadItem[] = [
     { kind: "user", key: "u1", seq: 1, parts: [{ text: "User text" }], anchors: [], preset: null, attachments: [] },
-    { kind: "agent", key: "a1", seq: 2, text: "Agent reply", streaming: false },
+    { kind: "agent", key: "a1", messageId: "m1", text: "Agent reply", streaming: false },
   ];
   let tree = renderThread(items, { onCopy });
   const userCopy = findButton(findItem(tree, "u1"), "Copy message")!;
@@ -220,7 +220,7 @@ test("copy failure shows inline alert with re-announcement on repeat and clears 
   const onCopy = vi.fn(async () => ok);
   const items: ThreadItem[] = [
     { kind: "user", key: "u1", seq: 1, parts: [{ text: "User text" }], anchors: [], preset: null, attachments: [] },
-    { kind: "agent", key: "a1", seq: 2, text: "Agent reply", streaming: false },
+    { kind: "agent", key: "a1", messageId: "m1", text: "Agent reply", streaming: false },
   ];
   let tree = renderThread(items, { onCopy });
   (findButton(findItem(tree, "a1"), "Copy message")!.props.onClick as () => void)();
@@ -250,7 +250,7 @@ test("copy failure shows inline alert with re-announcement on repeat and clears 
 
 test("Quote formats reply text and respects quoteDisabled", () => {
   const onQuote = vi.fn();
-  const items: ThreadItem[] = [{ kind: "agent", key: "a1", seq: 1, text: "Line 1\n\nLine 2", streaming: false }];
+  const items: ThreadItem[] = [{ kind: "agent", key: "a1", messageId: "m1", text: "Line 1\n\nLine 2", streaming: false }];
   let tree = renderThread(items, { onQuote, quoteDisabled: false });
   (findButton(findItem(tree, "a1"), "Quote in message")!.props.onClick as () => void)();
   expect(onQuote).toHaveBeenCalledWith("> Line 1\n>\n> Line 2\n\n");

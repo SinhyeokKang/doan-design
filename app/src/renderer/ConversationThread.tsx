@@ -2,7 +2,7 @@ import { createContext, forwardRef, Fragment, memo, useContext, useEffect, useId
 import { flushSync } from "react-dom";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
 import type { Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
 import { editHeadName, editLinesLabel } from "./editLinesLabel";
@@ -34,6 +34,7 @@ import { AnswerPopover, popoverCramped, popoverFloor, type AskItem } from "./Ans
 import { useActivationFocus } from "./activationFocus";
 import type { VisibleCalls } from "./visibleClock";
 import { anchorParts, pendingAsks, questionLines, sameItem, scrollFollow, waitsForPerson, type ActivityStep, type MessagePart, type ThreadItem, type TurnEnd } from "./threadItems";
+import { formatAgentCopyText, formatQuoteText, formatUserCopyText } from "./threadCopy";
 import { entering, FOLLOW_START, followBand, followResize, followStep, judgedBehind, nextFollow, revealBoundary, revealStep, timeMs, WHEEL_HOLD_MS, type FollowEvent, type FollowState, type LocalSend, type RevealPhase } from "./threadMotion";
 import { bubbleBlocks, type BubbleList } from "./composerLists";
 import { activityRun, backgroundLine, drawingCards, elapsedText, nextAnnouncement, settle, SETTLE_MS, turnAnnouncement, turnText, type Announcement, type Settled, type ThreadTurn, type TurnStatus } from "./turnStatus";
@@ -234,13 +235,24 @@ export async function openReplyLink(open: (url: string) => Promise<boolean>, url
   if (!opened) notice(`Couldn’t open the link in your browser. Try again, or open it at ${url}`);
 }
 
-// copy: `reply` is the reply whose code block was copied, where a failed copy says so.
-interface ThreadActions { openLink(url: string): void; copy(text: string, reply: string | null): void; replyChip(link: ReplyAnchor): Promise<LocateOutcome | null> | null }
-const Actions = createContext<ThreadActions>({ openLink: () => {}, copy: () => {}, replyChip: () => null });
-// The reply a code block sits in, and the reply whose last Copy failed (thread state, so another reply's success clears it).
+// copy: `target` is the reply or bubble whose code block or message was copied, where a failed copy says so.
+interface ThreadActions {
+  openLink(url: string): void;
+  copy(text: string, target: string | null, kind?: "code" | "message"): void;
+  replyChip(link: ReplyAnchor): Promise<LocateOutcome | null> | null;
+  quote(text: string): void;
+}
+const Actions = createContext<ThreadActions>({ openLink: () => {}, copy: () => {}, replyChip: () => null, quote: () => {} });
+// The reply a code block sits in, and the message whose last Copy failed or just succeeded (thread state, so another copy clears it).
 const ReplyId = createContext<string | null>(null);
-const CopyFailed = createContext<string | null>(null);
-const COPY_FAILED_TEXT = "Couldn’t copy the code. Select it and copy it yourself.";
+interface CopyFailure { target: string; kind: "code" | "message"; seq: number }
+const CopyFailed = createContext<CopyFailure | null>(null);
+const CopyFeedback = createContext<string | null>(null);
+const COPY_FEEDBACK_MS = 1500;
+const COPY_CODE_FAILED_TEXT = "Couldn’t copy the code. Select it and copy it yourself.";
+const COPY_MESSAGE_FAILED_TEXT = "Couldn’t copy the message. Select it and copy it yourself.";
+interface QuoteState { enabled: boolean; disabled: boolean; reason: string | null }
+const QuoteContext = createContext<QuoteState>({ enabled: false, disabled: false, reason: null });
 // What names and enables a reply chip. A context of its own, apart from the stable Actions, so a change of the open
 // canvas, its frames or the list redraws the chips inside a memoized reply.
 interface ReplyCanvas { openCanvasId: string | null; frames: readonly FrameName[] | undefined; rows: readonly CanvasRow[]; disabled: boolean; pressable: boolean }
@@ -493,21 +505,47 @@ function useReveal(text: string, streaming: boolean, flush: boolean, start: numb
   return { length: Math.min(state.shown, text.length), runs: state.runs, now: state.at ?? 0 };
 }
 // A reply, and under it a reply chip's "No longer in the canvas" note. className and children: the received handoff's
-// bubble is the same Markdown under its meta line. flush: show what arrived whole.
-function AgentMessage({ text, streaming, flush = false, start = text.length, className = "msg-agent md", children }: { text: string; streaming: boolean; flush?: boolean; start?: number; className?: string; children?: ReactNode }) {
+// bubble is the same Markdown under its meta line (actions=false). flush: show what arrived whole.
+function AgentMessage({ text, streaming, flush = false, start = text.length, className = "msg-agent md", actions = true, children }: { text: string; streaming: boolean; flush?: boolean; start?: number; className?: string; actions?: boolean; children?: ReactNode }) {
   const host = useRef<HTMLDivElement | null>(null);
   const reveal = useReveal(text, streaming, flush, start, host), prefix = useId();
   const [noted, show] = useLocateNote();
   const [chip, setChip] = useState<string | null>(null);
   const shownFor = noted ? chip : null;
   const note = useMemo(() => ({ shownFor, show: (key: string) => { setChip(key); show(); } }), [shownFor]);
-  const copyFailed = useContext(CopyFailed) === prefix;
+  const { copy, quote } = useContext(Actions);
+  const replyCanvas = useContext(ReplyCanvasContext);
+  const quoteState = useContext(QuoteContext);
+  const copyFailed = useContext(CopyFailed);
+  const failure = copyFailed?.target === prefix ? copyFailed : null;
+  const copied = useContext(CopyFeedback) === prefix;
+  const copyText = actions && !streaming && !reveal ? formatAgentCopyText(text, replyCanvas) : null;
+  const inFlow = !!shownFor || !!failure;
   return <ReplyId.Provider value={prefix}><ReplyNote.Provider value={note}>
     {/* One tree whether or not it reveals: a changed parent would remount the Markdown and drop a selection in it. */}
     <div className={className} ref={host}>{children}<Received.Provider value={reveal ? text : null}>
       <MarkdownText text={reveal ? text.slice(0, reveal.length) : text} prefix={prefix} streaming={streaming} runs={reveal?.runs ?? NO_RUNS} now={reveal?.now ?? 0} /></Received.Provider></div>
     {shownFor && <span className="chip-missing" id={`${shownFor}-missing`} role="status">{LOCATE_MISSING_TEXT}</span>}
-    {copyFailed && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{COPY_FAILED_TEXT}</span></p>}
+    {failure && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{announcedAgain(failure.kind === "message" ? COPY_MESSAGE_FAILED_TEXT : COPY_CODE_FAILED_TEXT, failure.seq - 1)}</span></p>}
+    {copyText !== null && <div className={inFlow ? "msg-actions in-flow" : "msg-actions"} data-copied={copied ? "true" : undefined}>
+      <Tooltip><TooltipTrigger asChild>
+        <button type="button" className="doan-icon-button" data-ui-size="xs" aria-label="Copy message"
+          onMouseDown={event => event.preventDefault()} onClick={() => copy(copyText, prefix, "message")}>
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </button>
+      </TooltipTrigger><TooltipContent>Copy</TooltipContent></Tooltip>
+      {quoteState.enabled && <>
+        <Tooltip><TooltipTrigger asChild>
+          <button type="button" className="doan-icon-button" data-ui-size="xs" aria-label="Quote in message"
+            aria-disabled={quoteState.disabled || undefined} data-disabled={quoteState.disabled ? "" : undefined}
+            aria-describedby={quoteState.disabled && quoteState.reason ? `${prefix}-quote-reason` : undefined}
+            onClick={() => { if (!quoteState.disabled) quote(formatQuoteText(copyText)); }}>
+            <Quote aria-hidden="true" />
+          </button>
+        </TooltipTrigger><TooltipContent>{quoteState.disabled && quoteState.reason ? quoteState.reason : "Quote in message"}</TooltipContent></Tooltip>
+        {quoteState.disabled && quoteState.reason && <span className="sr-only" id={`${prefix}-quote-reason`}>{quoteState.reason}</span>}
+      </>}
+    </div>}
   </ReplyNote.Provider></ReplyId.Provider>;
 }
 
@@ -611,7 +649,13 @@ function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fi
     <span className="bubble-item-body" data-depth={depth} data-mark={mark}>{inline(item.parts)}</span>
     {item.children.map((child, n) => <Fragment key={n}>{list(child, depth + 1)}</Fragment>)}
   </div>)}</div>;
-  return <div className={enter ? "msg-user thread-enter" : "msg-user"} style={enter && entryAge ? { animationDelay: `-${entryAge}ms` } : undefined}>
+  const { copy } = useContext(Actions);
+  const copyFailed = useContext(CopyFailed);
+  const failure = copyFailed?.target === base ? copyFailed : null;
+  const copied = useContext(CopyFeedback) === base;
+  const copyText = entry.sending ? null : formatUserCopyText(entry, frames, rows);
+  const inFlow = !!shownFor || !!failure;
+  return <><div className={enter ? "msg-user thread-enter" : "msg-user"} style={enter && entryAge ? { animationDelay: `-${entryAge}ms` } : undefined}>
     <div className="bubble">{entry.preset && <span className="bubble-preset"><PencilSparkles aria-hidden="true" />{entry.preset.title}</span>}{entry.preset && entry.parts.length > 0 && !listed && "\n"}
       {listed ? blocks.map((block, i) => block.kind === "list" ? <Fragment key={i}>{list(block, 0)}</Fragment>
         : <span key={i} className="bubble-text">{inline(block.parts)}{i < blocks.length - 1 && endsInBlankLine(block.parts) && "\n"}</span>)
@@ -624,7 +668,16 @@ function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fi
     })}</div>}
     {entry.sending && <span className="msg-sending"><span className="doan-spinner" aria-hidden="true" />Sending</span>}
     {shownFor && <span className="chip-missing" id={`${shownFor}-missing`} role="status">{chip?.text}</span>}
-  </div>;
+    {failure && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{announcedAgain(COPY_MESSAGE_FAILED_TEXT, failure.seq - 1)}</span></p>}
+  </div>
+  {copyText !== null && <div className={inFlow ? "msg-actions end in-flow" : "msg-actions end"} data-copied={copied ? "true" : undefined}>
+    <Tooltip><TooltipTrigger asChild>
+      <button type="button" className="doan-icon-button" data-ui-size="xs" aria-label="Copy message"
+        onMouseDown={event => event.preventDefault()} onClick={() => copy(copyText, base, "message")}>
+        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      </button>
+    </TooltipTrigger><TooltipContent>Copy</TooltipContent></Tooltip>
+  </div>}</>;
 }
 
 // role="img" names the run without the name entering copied text, as an sr-only span would.
@@ -785,7 +838,7 @@ export function HandoffBubble({ entry, project, now, timeId, canvasListed, conve
   const open = view.open === null ? null : source ? onOpen && (() => onOpen(source, conversationId)) : onOpenOverview && (() => onOpenOverview(conversationId));
   const Kind = view.kind === "canvas" ? PanelsTopLeft : LayoutGrid, time = view.time;
   return <div className="msg-user" role="group" aria-label={view.label} aria-describedby={time ? timeId : undefined} tabIndex={-1} data-entry="">
-    <AgentMessage text={entry.text} streaming={false} className="bubble md from-agent">
+    <AgentMessage text={entry.text} streaming={false} actions={false} className="bubble md from-agent">
       <div className="ho-meta">{logo ? <img className="logo" src={providerLogo(logo)} alt="" /> : <Forward aria-hidden="true" />}<Kind aria-hidden="true" /><MetaName name={view.name} title={time?.title ?? null} />
         <span className="sep" aria-hidden="true">·</span>
         {time ? <Tooltip><TooltipTrigger asChild><time dateTime={time.dateTime} aria-hidden="true">{time.text}</time></TooltipTrigger><TooltipContent>{time.title}</TooltipContent></Tooltip>
@@ -1028,7 +1081,15 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   const [jumpFits, setJumpFits] = useState(true);
   const setBehind = (value: boolean) => { if (behindNow.current !== value) { behindNow.current = value; setBehindState(value); } };
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [copyFailed, setCopyFailed] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState<CopyFailure | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const copyCall = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; clearTimeout(copiedTimer.current); };
+  }, []);
   // From the hub at once: a thread remounted for another conversation draws its banners with the images already there.
   const [images, setImages] = useState<ReadonlyMap<string, ThumbnailState>>(() => props.thumbnails?.hub.items(props.thumbnails.root) ?? NO_IMAGES);
   // The card last answered, skipped or stopped here and the focusAfter rule for it: once that card folds, by any
@@ -1486,19 +1547,40 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   }), []);
 
   // The Markdown is memoized, so its links and Copy buttons read the latest callbacks through one stable context value.
-  const actions = useRef<ThreadActions>({ openLink: () => {}, copy: () => {}, replyChip: () => null });
+  const actions = useRef<ThreadActions>({ openLink: () => {}, copy: () => {}, replyChip: () => null, quote: () => {} });
   actions.current.openLink = url => props.onOpenLink(url);
   actions.current.replyChip = link => props.onReplyChip?.(link) ?? null;
-  actions.current.copy = (text, reply) => {
-    void props.onCopy(text).catch(() => false).then(ok => {
-      if (!ok) { setCopyFailed(reply); return; }
+  actions.current.quote = text => props.onQuote?.(text);
+  actions.current.copy = (text, target, kind = "code") => {
+    const call = ++copyCall.current;
+    void props.onCopy(text, kind).catch(() => false).then(ok => {
+      if (!mounted.current || call !== copyCall.current) return;
+      if (!ok) {
+        clearTimeout(copiedTimer.current);
+        setCopiedTarget(null);
+        setCopyFailed(prev => target === null ? null : { target, kind, seq: prev && prev.target === target && prev.kind === kind ? prev.seq + 1 : 1 });
+        return;
+      }
       setCopyFailed(null);
+      if (kind === "message" && target !== null) {
+        clearTimeout(copiedTimer.current);
+        setCopiedTarget(target);
+        copiedTimer.current = setTimeout(() => { setCopiedTarget(null); }, COPY_FEEDBACK_MS);
+      }
     });
   };
-  const context = useRef<ThreadActions>({ openLink: url => actions.current.openLink(url), copy: (text, reply) => actions.current.copy(text, reply), replyChip: link => actions.current.replyChip(link) }).current;
+  const context = useRef<ThreadActions>({
+    openLink: url => actions.current.openLink(url),
+    copy: (text, target, kind) => actions.current.copy(text, target, kind),
+    replyChip: link => actions.current.replyChip(link),
+    quote: text => actions.current.quote(text),
+  }).current;
   const pressable = props.onReplyChip !== undefined, disabled = !!props.locateDisabled, openCanvasId = props.openCanvasId ?? null;
   const replyCanvas = useMemo<ReplyCanvas>(() => ({ openCanvasId, frames: props.frames, rows: props.canvasRows ?? [], disabled, pressable }),
     [openCanvasId, props.frames, props.canvasRows, disabled, pressable]);
+  const quoteEnabled = props.onQuote !== undefined, quoteDisabled = !!props.quoteDisabled, quoteReason = props.quoteDisabledReason ?? null;
+  const quoteState = useMemo<QuoteState>(() => ({ enabled: quoteEnabled, disabled: quoteDisabled, reason: quoteReason }),
+    [quoteEnabled, quoteDisabled, quoteReason]);
 
   if (items === "error") return <div className="conversation-thread">
     <div className="doan-notice error thread-notice" role="alert"><AlertIcon /><span className="strip-text selectable" id={`thread-read-error-${props.conversationId}`}><b>Doan couldn’t read this conversation</b><span>{announcedAgain("Try again. If it keeps failing, start a new conversation.", (props.retry ?? LIST_RETRY_IDLE).failures)}</span></span>
@@ -1624,7 +1706,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     }
   };
 
-  return <Actions.Provider value={context}><ReplyCanvasContext.Provider value={replyCanvas}><CopyFailed.Provider value={copyFailed}><Motion.Provider value={motion}><div className="conversation-thread" ref={root}>
+  return <Actions.Provider value={context}><ReplyCanvasContext.Provider value={replyCanvas}><QuoteContext.Provider value={quoteState}><CopyFailed.Provider value={copyFailed}><CopyFeedback.Provider value={copiedTarget}><Motion.Provider value={motion}><div className="conversation-thread" ref={root}>
     {props.thumbnails && <CardThumbnails hub={props.thumbnails.hub} root={props.thumbnails.root} banners={cardBanners(drawn, rows, props.canvasListed, card => canvasCardText(card, { project: props.project, provider, listed: props.canvasListed }).icon === "spinner")} scroller={scroller} onImages={setImages} />}
     <div className="thread-scroll doan-scroll" ref={scroller} onScroll={onScroll}>
       <div className="thread">{stacks(drawn.filter(entry => !waitsForPerson(entry))).map(run => !stacked(run[0])
@@ -1654,6 +1736,6 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       onCollapse={() => collapse("bar")} onExpand={() => expand(ask.key)} onEscape={() => collapse("composer")} />}
     {/* Task ends go in a node of their own, so another end with the same sentence is still a change to read. */}
     <div className="sr-only" role="status">{announcement.id.startsWith("ends:") ? <span key={announcement.id}>{announcement.text}</span> : announcement.text}</div>
-  </div></Motion.Provider></CopyFailed.Provider></ReplyCanvasContext.Provider></Actions.Provider>;
+  </div></Motion.Provider></CopyFeedback.Provider></CopyFailed.Provider></QuoteContext.Provider></ReplyCanvasContext.Provider></Actions.Provider>;
 };
 

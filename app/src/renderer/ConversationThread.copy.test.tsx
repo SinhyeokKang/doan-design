@@ -103,16 +103,16 @@ test("message action bars appear only on completed non-empty user and agent mess
     quoteDisabledReason: "This canvas isn’t in acme-web.",
     items: [
       { kind: "user", key: "u-done", seq: 1, parts: [{ text: "Tighten spacing." }], anchors: [], preset: null, attachments: [] },
-      { kind: "agent", key: "a-done", seq: 2, text: "Updated padding to 16 px.", streaming: false },
-      { kind: "agent", key: "a-partial", seq: 3, text: "Partial reply before stop.", streaming: false },
+      { kind: "agent", key: "a-done", messageId: "m2", text: "Updated padding to 16 px.", streaming: false },
+      { kind: "agent", key: "a-partial", messageId: "m3", text: "Partial reply before stop.", streaming: false },
       { kind: "end", key: "e-stop", seq: 4, end: { kind: "interrupted", reason: "user" } },
-      { kind: "agent", key: "a-stream", seq: 5, text: "Still streaming…", streaming: true },
-      { kind: "agent", key: "a-blank", seq: 6, text: "   \n  ", streaming: false },
+      { kind: "agent", key: "a-stream", messageId: "m5", text: "Still streaming…", streaming: true },
+      { kind: "agent", key: "a-blank", messageId: "m6", text: "   \n  ", streaming: false },
       { kind: "user", key: "u-sending", seq: 7, parts: [{ text: "Sending now" }], anchors: [], preset: null, attachments: [], sending: true },
       { kind: "user", key: "u-attach", seq: 8, parts: [], anchors: [], preset: null, attachments: [{ kind: "file", name: "spec.md", size: 10, path: "/tmp/spec.md" }] },
       { kind: "user", key: "u-preset", seq: 9, parts: [], anchors: [], preset: { id: "p1", title: "Audit" }, attachments: [] },
       { kind: "handoffCard", key: "h-1", seq: 10, text: "From overview", at: "2026-11-01T14:58:00Z", origin: { kind: "handoff", conversationId: "c0" } },
-      { kind: "noReply", key: "nr-1", seq: 11 },
+      { kind: "noReply", key: "nr-1" },
     ],
   };
   const frame = await dom.load(`<style>${css}</style>${renderToStaticMarkup(<TooltipProvider><ConversationThread {...props} /></TooltipProvider>)}`);
