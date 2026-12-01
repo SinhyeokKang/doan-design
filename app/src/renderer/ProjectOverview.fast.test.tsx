@@ -64,7 +64,7 @@ function render(list: ListView, current: string | null, patch: Partial<ProjectOv
   effects.length = 0; docked.props = null;
   renderToStaticMarkup(<TooltipProvider><ProjectOverview {...props} /></TooltipProvider>);
   for (const run of effects.splice(0)) run();
-  return { support, composer: docked.props! as { picker: ModelPickerView; onSend(request: unknown): Promise<unknown>; onPickFast(on: boolean): void; onPickModel(provider: Provider, value: string | null): void; onPickEffort(value: string): void } };
+  return { run, support, composer: docked.props! as { picker: ModelPickerView; onSend(request: unknown): Promise<unknown>; onPickFast(on: boolean): void; onPickModel(provider: Provider, value: string | null): void; onPickEffort(value: string): void } };
 }
 const REQUEST = { text: "Go", anchors: [], attachments: [] };
 const KEY = `conversation:${A}`;
@@ -235,9 +235,26 @@ for (const ok of [true, false]) {
     expect(clipboard.copy).toHaveBeenLastCalledWith("const value = 1;");
     expect(onNotice.mock.calls).toEqual(ok ? [["Copied code"]] : []);
   });
+  test(`message copy returns ${ok} and only success notifies "Copied" in the Overview host`, async () => {
+    const onNotice = vi.fn();
+    clipboard.copy.mockReturnValue(ok);
+    render([summary()], A, { onNotice });
+    expect(await thread.props!.onCopy("Full reply", "message")).toBe(ok);
+    expect(clipboard.copy).toHaveBeenLastCalledWith("Full reply");
+    expect(onNotice.mock.calls).toEqual(ok ? [["Copied"]] : []);
+  });
 }
 test("code copy succeeds in an Overview without an optional notice callback", async () => {
   clipboard.copy.mockReturnValue(true);
   render([summary()], A);
   expect(await thread.props!.onCopy("code")).toBe(true);
+});
+test("Overview appends quotes to the current draft without a toast and keeps Quote enabled while unavailable", () => {
+  const onNotice = vi.fn();
+  const { run } = render([summary()], A, { onNotice, unavailable: "This folder isn’t available." });
+  expect(thread.props!.quoteDisabled).toBeFalsy();
+  run.setDrafts(drafts => new Map(drafts).set(KEY, { segments: [{ kind: "text", text: "Notes" }], preset: null, attachments: [], shape: "capsule" }));
+  thread.props!.onQuote!("> Overview reply\n\n");
+  expect(run.drafts.get(KEY)?.segments).toEqual([{ kind: "text", text: "Notes\n\n> Overview reply\n\n" }]);
+  expect(onNotice).not.toHaveBeenCalled();
 });
