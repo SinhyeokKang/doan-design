@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
+  constants,
+  fstatSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
+  readSync,
   readlinkSync,
   realpathSync,
   renameSync,
@@ -15,7 +18,6 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { removePlaintextFile } from "../agentAuth/storage";
-import { readRegularFileSync } from "../regularFile";
 import { relInside } from "../serve/path";
 
 export const ANTIGRAVITY_USER_CONFIG_REL = ".gemini/config/mcp_config.json";
@@ -23,6 +25,10 @@ export const ANTIGRAVITY_PROFILE_CONFIG_REL = ".gemini/config/mcp_config.json";
 export const ANTIGRAVITY_PROFILE_TOKENS_REL = ".gemini/antigravity-cli/mcp_oauth_tokens.json";
 export const ANTIGRAVITY_APP_TOKENS_REL = ".gemini/antigravity/mcp_oauth_tokens.json";
 export const ANTIGRAVITY_CLI_TOKENS_REL = ".gemini/antigravity-cli/mcp_oauth_tokens.json";
+
+const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
+// macOS O_NOFOLLOW_ANY rejects symlinks at every path component, as in serve/server.ts.
+const O_NOFOLLOW_ANY = 0x20000000;
 
 export type AntigravityMcpConfigState = "ok" | "missing" | "empty" | "invalid";
 export type AntigravityMcpTransport = "http" | "stdio";
@@ -192,11 +198,28 @@ function resolveUserDataDir(userDataDir: string): string {
   }
 }
 
-export function readAntigravityMcpConfig(configPath: string, userDataDir?: string): ParsedAntigravityMcpConfig {
+function readResolvedConfig(path: string): string {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | O_NOFOLLOW_ANY);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_CONFIG_BYTES) throw new Error("Invalid Antigravity MCP config file");
+    const bytes = Buffer.alloc(stat.size);
+    let offset = 0;
+    // Read at most the observed size even if the file grows after fstat.
+    while (offset < bytes.length) {
+      const count = readSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (count === 0) break;
+      offset += count;
+    }
+    return bytes.toString("utf8", 0, offset);
+  } finally { closeSync(fd); }
+}
+
+export function readAntigravityMcpConfig(configPath: string, userDataDir: string): ParsedAntigravityMcpConfig {
   let text: string;
   try {
-    const path = userDataDir === undefined ? configPath : resolveOutsideUserData(configPath, resolveUserDataDir(userDataDir));
-    text = readRegularFileSync(path);
+    const path = resolveOutsideUserData(configPath, resolveUserDataDir(userDataDir));
+    text = readResolvedConfig(path);
   } catch (error) {
     return emptyConfig(error instanceof Error && "code" in error && error.code === "ENOENT" ? "missing" : "invalid");
   }

@@ -1,8 +1,8 @@
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { constants, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import * as regularFile from "../regularFile";
 import {
   buildProfileMcpConfig,
   clearAntigravityMcpProfile,
@@ -135,10 +135,13 @@ describe("parseAntigravityMcpConfig", () => {
 describe("readAntigravityMcpConfig", () => {
   let directory: string;
   let path: string;
+  let userDataDir: string;
 
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "doan-antigravity-mcp-"));
     path = join(directory, "mcp_config.json");
+    userDataDir = join(directory, "userData");
+    mkdirSync(userDataDir);
   });
 
   afterEach(() => {
@@ -149,57 +152,66 @@ describe("readAntigravityMcpConfig", () => {
   test("reads an existing regular file", () => {
     const text = '{"mcpServers":{"remote":{"url":"https://example.test/mcp"}}}';
     writeFileSync(path, text);
-    expect(readAntigravityMcpConfig(path)).toEqual(parseAntigravityMcpConfig(text));
+    expect(readAntigravityMcpConfig(path, userDataDir)).toEqual(parseAntigravityMcpConfig(text));
   });
 
   test("reports a missing file", () => {
-    expect(readAntigravityMcpConfig(path).configState).toBe("missing");
+    expect(readAntigravityMcpConfig(path, userDataDir).configState).toBe("missing");
   });
 
   test("reports a corrupted file as invalid", () => {
     writeFileSync(path, '{"mcpServers":');
-    expect(readAntigravityMcpConfig(path).configState).toBe("invalid");
+    expect(readAntigravityMcpConfig(path, userDataDir).configState).toBe("invalid");
   });
 
   test("reports a directory in the file's place as invalid", () => {
     mkdirSync(path);
-    expect(readAntigravityMcpConfig(path).configState).toBe("invalid");
+    expect(readAntigravityMcpConfig(path, userDataDir).configState).toBe("invalid");
   });
 
-  test("reads a symlinked config file pointing to a regular file", () => {
+  test("opens the resolved external dotfile without following any symlinks", () => {
     const target = join(directory, "real-mcp_config.json");
-    const userDataDir = join(directory, "userData");
-    mkdirSync(userDataDir);
     const text = '{"mcpServers":{"remote":{"url":"https://example.test/mcp"}}}';
     writeFileSync(target, text);
     symlinkSync(target, path);
+    const open = vi.spyOn(fs, "openSync");
+
     expect(readAntigravityMcpConfig(path, userDataDir)).toEqual(parseAntigravityMcpConfig(text));
+    expect(open).toHaveBeenCalledExactlyOnceWith(realpathSync.native(target), constants.O_RDONLY | constants.O_NONBLOCK | 0x20000000);
   });
 
   test("rejects a config symlink into userData without reading its target", () => {
-    const userDataDir = join(directory, "userData");
     const userDataAlias = join(directory, "userData-alias");
     const target = join(userDataDir, "mcp_config.json");
-    mkdirSync(userDataDir);
     symlinkSync(userDataDir, userDataAlias);
     writeFileSync(target, '{"mcpServers":{"remote":{"url":"https://example.test/mcp"}}}');
     symlinkSync(target, path);
-    const read = vi.spyOn(regularFile, "readRegularFileSync");
+    const open = vi.spyOn(fs, "openSync");
 
     expect(readAntigravityMcpConfig(path, userDataAlias)).toEqual({ configState: "invalid", servers: [], activeServers: {} });
-    expect(read).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
   });
 
   test("reports a dangling symlink config file as missing", () => {
     symlinkSync(join(directory, "nonexistent.json"), path);
-    expect(readAntigravityMcpConfig(path).configState).toBe("missing");
+    expect(readAntigravityMcpConfig(path, userDataDir).configState).toBe("missing");
   });
 
-  test("reports a read denied by the filesystem as invalid", () => {
-    vi.spyOn(regularFile, "readRegularFileSync").mockImplementationOnce(() => {
-      throw Object.assign(new Error("Permission denied"), { code: "EACCES" });
+  test.each(["EACCES", "ELOOP"])("reports a config open refused with %s as invalid", code => {
+    writeFileSync(path, '{"mcpServers":{}}');
+    vi.spyOn(fs, "openSync").mockImplementationOnce(() => {
+      throw Object.assign(new Error("Open refused"), { code });
     });
-    expect(readAntigravityMcpConfig(path)).toEqual({ configState: "invalid", servers: [], activeServers: {} });
+    expect(readAntigravityMcpConfig(path, userDataDir)).toEqual({ configState: "invalid", servers: [], activeServers: {} });
+  });
+
+  test("rejects a config over the size cap before reading its bytes", () => {
+    writeFileSync(path, "");
+    truncateSync(path, 16 * 1024 * 1024 + 1);
+    const read = vi.spyOn(fs, "readSync");
+
+    expect(readAntigravityMcpConfig(path, userDataDir).configState).toBe("invalid");
+    expect(read).not.toHaveBeenCalled();
   });
 });
 
