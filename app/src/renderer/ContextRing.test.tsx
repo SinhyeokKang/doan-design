@@ -93,6 +93,28 @@ describe("ContextDrawerPanel", () => {
     expect(body.indexOf("Context window")).toBeLessThan(body.indexOf(">5h<"));
   });
 
+  it("renders Antigravity model groups in order with 5-hour before Weekly after Context window", () => {
+    const ag: UsageEntry = {
+      provider: "antigravity",
+      reading: {
+        status: "ok",
+        readAt: NOW - 2 * MIN,
+        windows: [
+          win({ id: "gemini-weekly", group: "Gemini", label: "Weekly", periodMins: 10080, usedPercent: 52 }),
+          win({ id: "3p-5h", group: "Claude and GPT", label: "5-hour", periodMins: 300, usedPercent: 10 }),
+          win({ id: "3p-weekly", group: "Claude and GPT", label: "Weekly", periodMins: 10080, usedPercent: 30 }),
+        ],
+      },
+      inFlight: false,
+    };
+    const markup = html(<ContextDrawerPanel {...props({ provider: "antigravity" }, [ag])} />);
+    expect(markup).toContain('<div class="usage-group"><span class="usage-group-name">Gemini</span>');
+    expect(markup).toContain('<div class="usage-group"><span class="usage-group-name">Claude and GPT</span>');
+    expect(markup.indexOf("Context window")).toBeLessThan(markup.indexOf(">Gemini<"));
+    expect(markup.indexOf(">Gemini<")).toBeLessThan(markup.indexOf(">Claude and GPT<"));
+    expect(markup.indexOf(">5-hour<")).toBeLessThan(markup.lastIndexOf(">Weekly<"));
+  });
+
   it("draws the Context window bar in the ring's band", () => {
     expect(html(<ContextDrawerPanel {...props({ context: { value: 78, percent: 78, used: 156_000, size: 200_000 } })} />))
       .toContain('<span class="usage-window-label">Context window</span><span class="usage-window-text">78% used · 156K of 200K</span></div><span class="usage-bar" data-band="full" aria-hidden="true"><i style="width:78%"></i></span>');
