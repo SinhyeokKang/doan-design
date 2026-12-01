@@ -9,13 +9,13 @@ import {
   openSync,
   readSync,
   readlinkSync,
-  realpathSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
   writeSync,
 } from "node:fs";
+import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ANTIGRAVITY_MCP_REUSE_MARKER } from "../agentAuth/fence";
 import { validAuthId } from "../agentAuth/metadata";
