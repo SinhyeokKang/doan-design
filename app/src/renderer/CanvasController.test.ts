@@ -9240,4 +9240,49 @@ describe("selection element pointer drag", () => {
       s.controller.dispose();
     }
   });
+
+  it("does not let pointerOnApp(buttons===0) cancel a fast drop waiting on start pointer:get", async () => {
+    const s = dragSetup();
+    try {
+      const pendingReads: ((point: { x: number; y: number } | null) => void)[] = [];
+      s.pointer.mockImplementation(() => new Promise<{ x: number; y: number } | null>(resolve => { pendingReads.push(resolve); }));
+      const startPt = s.toBoard(200, 200);
+      const dropPt = s.toBoard(950, 440);
+      s.receive({ type: "selection-drag-start", document: "doc-1", x: startPt.x, y: startPt.y });
+      s.receive({ type: "selection-drag-end", document: "doc-1", x: dropPt.x, y: dropPt.y });
+      // App hears a pointermove with buttons === 0 after iframe released capture, before start pointer:get answers.
+      s.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0, altKey: false, metaKey: false }));
+      // Resolve start pointer:get (inside .area), then drop pointer:get (inside composer).
+      pendingReads.shift()!({ x: 200, y: 200 });
+      await flush();
+      expect(pendingReads.length).toBeGreaterThan(0);
+      pendingReads.shift()!({ x: 950, y: 440 });
+      await flush();
+      expect(s.dropPointerChip).toHaveBeenCalledWith(targetAnchor(s.target), { x: expect.closeTo(950, 4), y: expect.closeTo(440, 4) });
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
+  });
+
+  it("recovers board hover via refindHover when Esc cancels an active selection drag", async () => {
+    const s = dragSetup();
+    try {
+      s.cursor.at = { x: 200, y: 200 };
+      const startPt = s.toBoard(200, 200);
+      s.receive({ type: "selection-drag-start", document: "doc-1", x: startPt.x, y: startPt.y });
+      await flush();
+      expect(pointerChipDragging()).toBe(true);
+
+      // Resting pointer is over the canvas iframe when Esc cancels the drag.
+      s.doc.elementFromPoint = () => s.current();
+      const hoverAtBefore = s.posted().filter(m => m.type === "hover-at").length;
+      s.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", code: "Escape" }));
+      await flush();
+      expect(s.posted().filter(m => m.type === "hover-at")).toHaveLength(hoverAtBefore + 1);
+    } finally {
+      s.unregister();
+      s.controller.dispose();
+    }
+  });
 });

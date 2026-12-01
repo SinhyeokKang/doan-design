@@ -484,7 +484,7 @@ export class CanvasController {
   };
 
   dispose(): void {
-    this.endSelectionDrag(false);
+    this.endSelectionDrag(false, false);
     this.dropBubbleReturn();
     this.bubbleActivation();
     clearTimeout(this.workSlideTimer);
@@ -878,7 +878,7 @@ export class CanvasController {
   // A new element ends the old document before resetting its measurement viewport.
   private load(row: CanvasRow, fresh: boolean, view?: View): void {
     this.stopDrag();
-    this.endSelectionDrag(false);
+    this.endSelectionDrag(false, false);
     this.spaceHeld = false;
     this.clearJump();
     // A reload of the same row before its first layout still owes the picked frame and element.
@@ -969,7 +969,7 @@ export class CanvasController {
     this.dropLabels();
     clearTimeout(this.followTimer);
     this.stopDrag();
-    this.endSelectionDrag(false);
+    this.endSelectionDrag(false, false);
     this.spaceHeld = false;
     this.endPick({ kind: "cancelled" });
     this.endCaptureWithBoard();
@@ -1942,7 +1942,7 @@ export class CanvasController {
       this.textArea = null;
       // A held Space and a drag end with the document, even one the canvas replaced itself in the same iframe. Not on the
       // anchor document's change: the iframe's load event forgets that one while the document stays.
-      this.endSelectionDrag(false);
+      this.endSelectionDrag(false, false);
       if (this.spaceHeld || this.drag !== null) { this.spaceHeld = false; this.finishDrag(); }
       this.hoverResend = true;
     }
@@ -2915,7 +2915,7 @@ export class CanvasController {
   };
 
   private selectionDragging(): boolean {
-    return this.selectionDrag !== null || this.selectionDragCheck !== null;
+    return this.selectionDrag !== null || (this.selectionDragCheck !== null && this.selectionDragCheck.ended === null);
   }
 
   private applySelectionDragCursor(cursor: PointerDragCursor | null): void {
@@ -2942,7 +2942,7 @@ export class CanvasController {
     this.applySelectionDragCursor(null);
   }
 
-  private endSelectionDrag(notifyCanvas: boolean): void {
+  private endSelectionDrag(notifyCanvas: boolean, refind = true): void {
     const doc = this.selectionDrag?.document ?? this.selectionDragCheck?.document ?? null;
     const hadActive = this.selectionDrag !== null || this.selectionDragCheck !== null;
     this.selectionDragTag++;
@@ -2954,6 +2954,7 @@ export class CanvasController {
     if (notifyCanvas && hadActive && doc !== null && doc === this.pickDocument) {
       this.post({ type: "selection-drag-cancel", document: doc });
     }
+    if (refind && hadActive && this.onCanvasPage() && !this.covered) this.refindHover();
   }
 
   private onSelectionDragStart(message: SelectionDragStartMessage): void {
