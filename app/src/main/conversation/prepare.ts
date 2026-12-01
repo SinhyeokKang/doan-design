@@ -115,15 +115,22 @@ export function acpSessionExists(profileDir: string, sessions: string, id: strin
 export interface VersionRecords {
   versionRead(provider: Provider, installed: string): void; incompatible(provider: Provider, installed: string): void; compatible(provider: Provider, installed: string): void;
 }
-// What a Claude or Codex run needs from the MCP connectors, read when the run asks so a reused Codex server sees later
-// changes: the generation a Connect, Disconnect or Remove raises, and the connector names by doan- name.
-export interface McpConnectorFacts { generation(provider: McpProvider): number; labels(): Readonly<Record<string, string>> }
+// Read when the run asks: Claude and Codex need live connector facts, and Antigravity prepares its shared profile before a run.
+export interface McpConnectorFacts {
+  generation(provider: McpProvider): number;
+  labels(): Readonly<Record<string, string>>;
+  beginAntigravityTurn?(profileDir: string): (() => void) | undefined;
+}
 // Before the connectors service is wired in: nothing changes, and the presets are the only connectors.
 const NO_CONNECTORS: McpConnectorFacts = { generation: () => 0, labels: () => connectorLabels([]) };
 // The connectors service as main has it when a run asks; the defaults while there is none (agent sign-in storage
 // unreadable).
 export function connectorFacts(current: () => McpConnectorFacts | undefined): McpConnectorFacts {
-  return { generation: provider => (current() ?? NO_CONNECTORS).generation(provider), labels: () => (current() ?? NO_CONNECTORS).labels() };
+  return {
+    generation: provider => (current() ?? NO_CONNECTORS).generation(provider),
+    labels: () => (current() ?? NO_CONNECTORS).labels(),
+    beginAntigravityTurn: profileDir => current()?.beginAntigravityTurn?.(profileDir),
+  };
 }
 // Where a Doan-connection run's fence comes from: the app's userData, and for tests another sandbox-exec; without it no
 // run is fenced. socket: the app socket's path, whose directory a Codex permission profile allows.
@@ -244,11 +251,20 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
       const connection = recheck(), ran = installed;
       const mcp: McpRun | undefined = (MCP_PROVIDERS as readonly Provider[]).includes(provider) ? { generation: () => connectors.generation(provider as McpProvider), labels: () => connectors.labels() } : undefined;
       const runArgs = provider === "claude" || provider === "codex" ? RUN_ARGS[provider] : adapter.acp!.args;
+      // ACP opens a fresh process for each turn, so use the run lease to cover startup through process exit.
+      let endMcpTurn = provider === "antigravity" && use === "run" ? connectors.beginAntigravityTurn?.(lease.profileDir) : undefined;
+      const release = endMcpTurn ? async () => {
+        try { await lease.release(); }
+        finally {
+          endMcpTurn?.();
+          endMcpTurn = undefined;
+        }
+      } : lease.release;
       return {
         runtime: provider, command: lease.command, args: [...adapter.args, ...runArgs], configDir, cwd,
         env: { ...lease.env, PATH: `${dirname(cli)}:${lease.env.PATH}`, ...(provider === "claude" ? promptSuggestionEnv(lease.promptSuggestion) : {}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}),
         owner: { kind: "doan", provider, connectionId: connection.connectionId, accountId: connection.account.id, workspaceId: connection.account.workspace, profile: connection.profile },
-        release: lease.release, ...(lease.quiet ? { quiet: lease.quiet } : {}), recheck: () => { recheck(); },
+        release, ...(lease.quiet ? { quiet: lease.quiet } : {}), recheck: () => { recheck(); },
         ...(adapter.acp?.authenticate ? { authenticate: adapter.acp.authenticate } : {}),
         ...(adapter.verifyByRun ? { confirm: () => auth.confirm(provider, connection.connectionId) } : {}),
         signInLost: () => { void auth.check(provider).catch((error: unknown) => console.error("doan: the connection check after a lost sign-in failed", error)); },

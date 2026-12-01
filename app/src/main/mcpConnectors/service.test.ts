@@ -12,6 +12,7 @@ import { ConnectorStore } from "./store";
 import { createPreferencesStore } from "../preferences";
 import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_CLI_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "./antigravityConfig";
 import { MCP_CHANNELS, McpIpc } from "./ipc";
+import * as antigravityConfig from "./antigravityConfig";
 
 const LINK = readFileSync(new URL("./fixtures/link-notion.txt", import.meta.url), "utf8").trim();
 const realTimeout = setTimeout;
@@ -21,7 +22,7 @@ async function until<T>(read: () => T | undefined | null | false, what = "condit
   throw new Error(`timed out waiting for ${what}`);
 }
 
-let dir: string, cli: FakeCli, store: ConnectorStore, states: Record<McpProvider | "antigravity", AuthState>, refusals: Partial<Record<McpProvider, string>>;
+let base: string, dir: string, cli: FakeCli, store: ConnectorStore, states: Record<McpProvider | "antigravity", AuthState>, refusals: Partial<Record<McpProvider, string>>;
 let launched: { provider: McpProvider; profileDir: string }[], settling: Record<McpProvider, boolean>;
 let held: Record<McpProvider, number>, acquired: { provider: McpProvider; use: string; added: Record<string, string> }[];
 let opened: string[], hook: ((raw: string) => void) | null, hooks: number, published: McpSnapshot[], readiness: Record<McpProvider, Readiness>;
@@ -31,7 +32,7 @@ const connected = (provider: Provider, connectionId = "c1", accountId: string | 
   connection: { provider, connectionId, profile: provider, account: { id: accountId, workspace: null } },
 });
 let preferences: ReturnType<typeof createPreferencesStore>;
-const realHome = () => join(dir, "home");
+const realHome = () => join(base, "home");
 const prefsFile = () => join(dir, "preferences.json");
 const agyProfile = () => profile("antigravity");
 const agyConfig = () => join(agyProfile(), ANTIGRAVITY_PROFILE_CONFIG_REL);
@@ -78,7 +79,8 @@ const login = (provider: McpProvider) => until(() => cli.logins(provider)[0], `$
 const fileJson = () => JSON.parse(readFileSync(join(dir, "mcp-connectors.json"), "utf8"));
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "doan-mcp-service-"));
+  base = realpathSync(mkdtempSync(join(tmpdir(), "doan-mcp-service-")));
+  dir = join(base, "userData");
   for (const provider of ["claude", "codex", "antigravity"] as const) mkdirSync(profile(provider), { recursive: true });
   mkdirSync(join(dir, "tmp"));
   cli = new FakeCli(); store = new ConnectorStore(dir);
@@ -87,7 +89,7 @@ beforeEach(() => {
   held = { claude: 0, codex: 0 }; acquired = []; launched = []; settling = { claude: false, codex: false }; opened = []; hook = null; hooks = 0; published = [];
   readiness = { claude: { ready: true }, codex: { ready: true } };
 });
-afterEach(() => { vi.useRealTimers(); rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); rmSync(base, { recursive: true, force: true }); });
 
 describe("connect", () => {
   describe("failure diagnostics", () => {
@@ -1235,11 +1237,13 @@ describe("Antigravity MCP reuse", () => {
 
   it("rereads on toggle, page entry and Antigravity auth changes, publishing each snapshot", async () => {
     readiness = { claude: { ready: false, cause: "not_connected", action: "signIn" }, codex: { ready: false, cause: "not_connected", action: "signIn" } };
+    const read = vi.spyOn(antigravityConfig, "readAntigravityMcpConfig");
     const s = service(), ipc = new McpIpc(s);
     const last = () => published.at(-1)?.antigravity;
     userServer("on");
     s.authChanged("antigravity");
     expect(last()).toEqual(off);
+    expect(read).not.toHaveBeenCalled();
     expect(await s.setAntigravityReuse(true)).toMatchObject({ ok: true });
     expect(last()?.servers.map(server => server.name)).toEqual(["on"]);
 
@@ -1251,6 +1255,7 @@ describe("Antigravity MCP reuse", () => {
     userServer("auth");
     s.authChanged("antigravity");
     expect(last()?.servers.map(server => server.name)).toEqual(["auth"]);
+    expect(read.mock.calls).toEqual(Array.from({ length: 3 }, () => [join(realHome(), ANTIGRAVITY_USER_CONFIG_REL), dir]));
     expect(published.map(snapshot => snapshot.revision)).toEqual([1, 2, 3, 4]);
   });
 
@@ -1268,6 +1273,10 @@ describe("Antigravity MCP reuse", () => {
     write(app, "app");
     await s.setAntigravityReuse(false);
     expect(s.snapshot().antigravity).toEqual(off);
+    await s.setAntigravityReuse(true);
+    expect(readFileSync(agyConfig(), "utf8")).toBe(original);
+    expect(readlinkSync(agyTokens())).toBe(realpathSync(cli));
+    await s.setAntigravityReuse(false);
     const endOverlap = s.beginAntigravityTurn(agyProfile());
     endFirst();
     expect(readFileSync(agyConfig(), "utf8")).toBe(original);
@@ -1280,6 +1289,16 @@ describe("Antigravity MCP reuse", () => {
     await s.setAntigravityReuse(true);
     s.beginAntigravityTurn(agyProfile())();
     expect(readFileSync(agyConfig(), "utf8")).toContain('"later"');
+    expect(readlinkSync(agyTokens())).toBe(realpathSync(app));
+
+    rmSync(app);
+    rmSync(cli);
+    userServer("updated");
+    s.beginAntigravityTurn(agyProfile())();
+    expect(readFileSync(agyConfig(), "utf8")).toContain('"updated"');
+    expect(existsSync(agyTokens())).toBe(false);
+    write(app, "app");
+    s.beginAntigravityTurn(agyProfile())();
     expect(readlinkSync(agyTokens())).toBe(realpathSync(app));
     await s.setAntigravityReuse(false);
     expect(existsSync(agyConfig())).toBe(false);

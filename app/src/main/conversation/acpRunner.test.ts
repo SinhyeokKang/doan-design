@@ -660,9 +660,10 @@ it("prepares Antigravity MCP before opening the ACP runner on each turn, and ski
   const run = async () => {
     const prepared = await prepare({ ...request, anchors: [] });
     try {
+      const configAtStart = readFileSync(profileConfig, "utf8");
       const runner = await openAcp(prepared, () => {}, () => {}, () => {});
       try { await runner.send("hi", "turn"); } finally { await runner.close(); }
-      return readFileSync(profileConfig, "utf8");
+      return configAtStart;
     } finally { await prepared.release?.(); }
   };
   expect(await run()).toBe("{}");

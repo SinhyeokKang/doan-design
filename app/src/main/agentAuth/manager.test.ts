@@ -2,14 +2,14 @@ import { execFileSync, spawn as spawnChild } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
 import { AuthManager, hookLinks, removeStaleLinkDirs, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { createPreferencesStore } from "../preferences";
-import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL } from "../mcpConnectors/antigravityConfig";
+import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "../mcpConnectors/antigravityConfig";
 import { McpService } from "../mcpConnectors/service";
 import { ConnectorStore } from "../mcpConnectors/store";
 import { AuthStorage, type Cipher } from "./storage";
@@ -2256,18 +2256,23 @@ describe("MCP connector steps", () => {
     expect(mcpLogout).not.toHaveBeenCalled();
   });
   it.each(["cancel", "replace", "signOut"] as const)("applies Antigravity MCP cleanup only after the auth decision: %s", async action => {
-    const userDataDir = dirname(root), realHome = join(userDataDir, "home");
+    const userDataDir = dirname(root), realHome = mkdtempSync(join(tmpdir(), "doan-auth-mcp-home-"));
+    onTestFinished(() => rmSync(realHome, { recursive: true, force: true }));
     const preferences = createPreferencesStore(join(userDataDir, "preferences.json"));
     const provider = "antigravity", profileDir = storage.profileDir(provider);
     const config = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL), link = join(profileDir, ANTIGRAVITY_PROFILE_TOKENS_REL);
     const target = join(realHome, ANTIGRAVITY_APP_TOKENS_REL);
-    for (const path of [config, link, target]) mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(config, '{"mcpServers":{"one":{"url":"https://example.test/mcp"}}}');
+    const source = join(realHome, ANTIGRAVITY_USER_CONFIG_REL);
+    for (const path of [config, link, target, source]) mkdirSync(dirname(path), { recursive: true });
+    const configText = '{"mcpServers":{"one":{"url":"https://example.test/mcp"}}}';
+    writeFileSync(config, configText);
+    writeFileSync(source, configText);
     writeFileSync(target, "external-token");
     symlinkSync(target, link);
     await preferences.update({ antigravityReuseMcp: true });
     const logout = vi.fn((p: Provider, request: McpLogoutRequest) => mcp.logoutForAuth(p, request));
-    const auth = manager({ mcpLogout: logout });
+    let stopTurn: (() => Promise<void>) | undefined;
+    const auth = manager({ mcpLogout: logout, stopRuns: async () => { await stopTurn?.(); } });
     const mcp = new McpService({
       auth, preferences, realHome, userDataDir, antigravityProfileDir: () => profileDir, store: new ConnectorStore(userDataDir),
       readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }), spawn, spawnPty: spawn, openExternal: async () => {}, publish: () => {},
@@ -2280,12 +2285,23 @@ describe("MCP connector steps", () => {
     expect(before?.account.id).toBe("first");
     expect(logout).not.toHaveBeenCalled();
 
+    if (action !== "cancel") {
+      const lease = await auth.acquire(provider);
+      const endMcpTurn = mcp.beginAntigravityTurn(profileDir);
+      stopTurn = async () => {
+        expect(existsSync(config)).toBe(true);
+        expect(readlinkSync(link)).toBe(realpathSync(target));
+        expect(logout).not.toHaveBeenCalled();
+        endMcpTurn();
+        await lease.release();
+      };
+    }
     if (action === "signOut") {
-      const out = started(await auth.signOut(provider));
+      const out = started(await auth.signOut(provider, { stop: true }));
       await finish("status", 0);
       expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
     } else {
-      const replacement = started(await auth.signIn(provider, 7));
+      const replacement = started(await auth.signIn(provider, 7, { stop: action === "replace" }));
       await next("login");
       if (action === "cancel") await auth.cancel(provider, replacement.attemptId, 7);
       else {
