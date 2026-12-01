@@ -1,0 +1,371 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="doan:canvas" content="thread-message-actions">
+<meta name="doan:width" content="1440">
+<title>thread-message-actions — Hover copy and quote actions on thread messages</title>
+<link rel="stylesheet" href="../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../assets/ds-canvas.css">
+<link rel="stylesheet" href="../assets/mock.css">
+<style>
+/* ── Board layout for this canvas only ── */
+body { padding: var(--space-8); background: var(--surface-inset); }
+.intro { max-width: 1120px; padding: var(--space-4) 0 var(--space-10); }
+.intro h1 { font-size: var(--type-title-size); line-height: var(--type-title-line-height); letter-spacing: var(--type-title-letter-spacing); font-weight: var(--type-weight-medium); }
+.intro p { margin-top: var(--space-3); color: var(--text-subtle); }
+.intro ul { margin-top: var(--space-2); color: var(--text-subtle); list-style: disc; padding-left: var(--space-5); }
+.intro li + li { margin-top: var(--space-1); }
+.draft-pill { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-half) var(--space-2); border-radius: var(--radius-pill); background: var(--surface-accent-subtle); color: var(--text-accent-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-medium); vertical-align: middle; }
+.specimen + .specimen { margin-top: var(--space-10); }
+.caption { display: grid; grid-template-columns: var(--space-10) 1fr; gap: var(--space-1) var(--space-2); margin-bottom: var(--space-4); max-width: 1120px; }
+.caption > span { color: var(--text-metadata); padding-top: var(--space-1); }
+.caption h2 { font-size: var(--type-body-size); line-height: var(--type-body-line-height); letter-spacing: var(--type-body-letter-spacing); font-weight: var(--type-weight-medium); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.caption p { grid-column: 2; color: var(--text-subtle); }
+.tiles { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: flex-start; }
+.tile { display: grid; gap: var(--space-2); justify-items: start; }
+.tile-label { max-width: 347px; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.tile-label.wide { max-width: 768px; }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ── Restated from app/src/renderer/styles.css as shipped (thread-polish.html & docs/design/canvas-conversation.md) ── */
+.panel-tile { position: relative; display: flex; flex-direction: column; width: 347px; border-radius: var(--radius-container); background: var(--surface-panel); box-shadow: var(--shadow-panel); overflow: hidden; }
+.panel-tile.narrow { width: 280px; }
+.ov-tile { position: relative; width: 768px; padding: var(--space-4) var(--space-6) var(--space-6); border-radius: var(--radius-container); background: var(--surface-panel); box-shadow: var(--shadow-panel); }
+.doan-conv-head { display: flex; align-items: center; min-height: var(--size-chrome); padding: 0 var(--space-2) 0 var(--space-4); }
+.doan-conv-title { flex: 1; min-width: 0; font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); font-weight: var(--type-weight-medium); color: var(--text-standard); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread-scroll { padding: var(--space-2) var(--space-4) var(--space-8); }
+.conversation-thread { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.conversation-thread .thread { display: flex; flex-direction: column; gap: var(--space-5); }
+.ov-tile .conversation-thread .thread { max-width: 720px; width: 100%; margin-inline: auto; gap: var(--space-6); }
+.conversation-thread .thread-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.conversation-thread .msg-user { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1h); max-width: 92%; min-width: 0; }
+.ov-tile .conversation-thread .msg-user { max-width: 80%; }
+.conversation-thread .bubble { padding: var(--space-2) var(--space-4); border-radius: var(--radius-row); background: var(--surface-accent-subtle); color: var(--text-standard); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.ov-tile .conversation-thread .bubble, .ov-tile .conversation-thread .md { font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
+.conversation-thread .bubble.from-agent { max-width: 100%; white-space: normal; display: flex; flex-direction: column; gap: var(--space-2); }
+.ho-meta { display: flex; align-items: center; gap: var(--space-1h); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.ho-meta svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
+.ho-meta .ho-name { color: var(--text-standard); font-weight: var(--type-weight-medium); }
+.conversation-thread .msg-agent { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.conversation-thread .md { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); }
+.conversation-thread .md p { overflow-wrap: anywhere; }
+.conversation-thread .anchor-chip { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-1h); margin: 0 var(--space-half); border-radius: var(--radius-word); background: var(--surface-accent-subtle); color: var(--text-accent-subtle); font-weight: var(--type-weight-medium); vertical-align: bottom; white-space: nowrap; }
+.conversation-thread .bubble .anchor-chip { background: var(--surface-panel); }
+.conversation-thread .anchor-chip svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
+.conversation-thread .msg-files { display: flex; flex-wrap: wrap; gap: var(--space-1h); justify-content: flex-end; }
+.conversation-thread .attach-chip { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1h) var(--space-3) var(--space-1h) var(--space-2); border-radius: var(--radius-chip); background: var(--surface-inset); color: var(--text-standard); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.conversation-thread .attach-chip svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-subtle); flex: none; }
+.conversation-thread .chip-missing { margin-top: var(--space-1h); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.conversation-thread .settings-msg.error { display: flex; align-items: flex-start; gap: var(--space-1h); margin-top: var(--space-1h); color: var(--text-danger); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+.conversation-thread .settings-msg.error svg { width: var(--size-icon); height: var(--size-icon); flex: none; margin-top: var(--space-half); color: var(--text-danger); }
+.conversation-thread .msg-sending { display: inline-flex; align-items: center; gap: var(--space-1h); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.conversation-thread .msg-sending .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.stream-caret { display: inline-block; width: var(--space-1h); height: var(--space-1h); margin-left: var(--space-1); border-radius: var(--radius-pill); background: var(--text-metadata); vertical-align: baseline; }
+
+/* Docked composer (restated from styles.css) */
+.cp-foot { padding: 0 var(--space-3) var(--space-3); }
+.composer-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-3) var(--space-3) var(--space-4); border-radius: var(--radius-container); background: var(--surface-panel); box-shadow: var(--shadow-xs), 0 0 0 1px var(--border-standard); }
+.composer-card.focus { box-shadow: var(--shadow-sm), 0 0 0 1px var(--border-field-focus); }
+.composer-input { font-family: var(--type-family); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 112px; overflow-y: auto; }
+.composer-input .muted { color: var(--text-metadata); }
+.composer-input .caret { display: inline-block; width: 1px; height: 1em; background: var(--text-standard); vertical-align: -2px; }
+.composer-tray { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.composer-send { width: var(--size-control-sm); height: var(--size-control-sm); border-radius: var(--radius-pill); background: var(--affordance-prominent); color: var(--text-on-prominent); display: inline-grid; place-items: center; }
+.composer-send.off { background: var(--affordance-disabled); color: var(--text-disabled); }
+.composer-send svg { width: var(--size-icon); height: var(--size-icon); }
+.composer-reason { margin-top: var(--space-2); padding-inline: var(--space-4); color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+
+/* Shared tooltip & toast stand-ins (docs/DESIGN.md) */
+.tip-wrap { position: relative; display: inline-flex; }
+.static-tip { position: absolute; left: 50%; bottom: calc(100% + var(--space-1)); transform: translateX(-50%); padding: var(--space-1) var(--space-2); border-radius: var(--radius-chip); background: var(--affordance-prominent); color: var(--text-on-prominent); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); white-space: nowrap; pointer-events: none; z-index: 4; }
+.static-tip.start { left: 0; transform: none; }
+.static-tip.end { left: auto; right: 0; transform: none; }
+.static-tip.wrap { white-space: normal; max-width: 220px; }
+.toast-stage { position: relative; width: 420px; height: 96px; border-radius: var(--radius-container); background: var(--surface-panel); box-shadow: var(--shadow-panel); overflow: hidden; }
+.toast-mock { position: absolute; right: var(--space-4); bottom: var(--space-4); width: 384px; padding: var(--space-3); border-radius: var(--radius-container); background: var(--surface-elevated-glass); box-shadow: var(--shadow-floating); color: var(--text-standard); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+
+/* ── New, not in code: thread message hover action bar (proposed for app/src/renderer/styles.css) ── */
+/* Bottom overlay anchored under .thread-item so resting 20px thread gap never shifts on hover, focus, or reveal end.
+   Transparent 4px top padding bridges the gap from message body to buttons so :hover never drops mid-move. */
+.msg-actions { position: absolute; top: 100%; left: 0; display: flex; align-items: center; gap: var(--space-1); padding-top: var(--space-1); opacity: 0; pointer-events: none; transition: opacity var(--time-state) var(--ease-state); z-index: 2; }
+.msg-actions.end { left: auto; right: 0; }
+.msg-actions.shown, .msg-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
+/* When .chip-missing or .copy-failed sits under the message, .msg-actions drops into flow below the notice so they never overlap. */
+.msg-actions.in-flow { position: static; padding-top: var(--space-1); }
+.msg-actions.in-flow.end { align-self: flex-end; }
+.msg-actions .doan-icon-button { color: var(--text-subtle); }
+.msg-actions .doan-icon-button:not(:disabled, [data-disabled]):hover, .msg-actions .doan-icon-button.hover { background: var(--affordance-backdrop-hover); color: var(--text-standard); }
+.msg-actions .doan-icon-button[data-disabled] { color: var(--text-disabled); background: transparent; cursor: default; }
+.msg-actions .doan-icon-button.focus { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.msg-actions .doan-icon-button svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.msg-user .copy-failed { align-self: flex-end; justify-content: flex-end; text-align: right; }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="ic-quote" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/></symbol>
+  <symbol id="ic-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+  <symbol id="ic-frame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" x2="2" y1="6" y2="6"/><line x1="22" x2="2" y1="18" y2="18"/><line x1="6" x2="6" y1="2" y2="22"/><line x1="18" x2="18" y1="2" y2="22"/></symbol>
+  <symbol id="ic-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+  <symbol id="ic-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="ic-forward" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></symbol>
+</svg>
+
+<header class="intro">
+  <h1>thread-message-actions <span class="draft-pill">Not in code</span></h1>
+  <p>Hover and focus-within action bar under completed conversation messages: <b>Copy</b> on user bubbles, <b>Copy</b> + <b>Quote in message</b> on agent replies. Shared across the canvas conversation panel, the prototype window panel, and Project Overview.</p>
+  <ul>
+    <li><b>New frames for /design-sync:</b> <code>panel-hover</code>, <code>copy-feedback</code>, <code>quote-states</code>, <code>narrow-and-overview</code>.</li>
+    <li><b>Copied from shipped screens:</b> thread layout, bubbles, reply Markdown, chips, inline copy-failed alert, docked composer, shared tooltip, and toast from <code>app/src/renderer/styles.css</code>, <code>docs/DESIGN.md</code>, and <code>docs/design/canvas-conversation.md</code> (checked directly against code).</li>
+    <li><b>Key layout rule:</b> <code>.msg-actions</code> sits as a bottom overlay (<code>top: 100%</code>) inside the existing <code>.thread-item</code> so resting 20 px thread gaps never shift. When <code>.chip-missing</code> or <code>.copy-failed</code> appears under a message, the bar sits in flow below the alert so nothing overlaps.</li>
+  </ul>
+</header>
+
+<section class="specimen" data-doan-frame="panel-hover" data-doan-title="01 Hover, focus and excluded rows" data-doan-implements="app/src/renderer/ConversationThread.tsx">
+  <div class="caption">
+    <span>01</span>
+    <h2>Hover, keyboard focus, and excluded rows <span class="draft-pill">New</span></h2>
+    <p>Action bars appear on hover or <code>:focus-within</code> using 24 px <code>doan-icon-button[data-ui-size="xs"]</code> (4 px gap). Streaming replies, sending bubbles, attachment-only bubbles, and <code>handoffCard</code> bubbles never show the bar.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-label">Canvas panel (347 px) · hovered user bubble &amp; hovered agent reply</div>
+      <div class="panel-tile" data-doan-id="panel-hover-tile">
+        <div class="doan-conv-head"><span class="doan-conv-title">Tighten checkout spacing</span></div>
+        <div class="thread-scroll"><div class="conversation-thread"><div class="thread">
+          <div class="thread-item" data-doan-id="user-hovered">
+            <div class="msg-user">
+              <div class="bubble">Tighten the card padding in <span class="anchor-chip"><svg><use href="#ic-frame"/></svg>Hero</span> and keep the CTA on one line.</div>
+            </div>
+            <div class="msg-actions end shown" data-doan-id="user-actions">
+              <span class="tip-wrap">
+                <button type="button" class="doan-icon-button hover" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+                <span class="static-tip end">Copy</span>
+              </span>
+            </div>
+          </div>
+          <div class="thread-item" data-doan-id="agent-hovered">
+            <div class="msg-agent md">
+              <p>Updated <span class="anchor-chip"><svg><use href="#ic-frame"/></svg>Hero</span> to 16 px padding and prevented the primary button label from wrapping at 320 px.</p>
+            </div>
+            <div class="msg-actions shown" data-doan-id="agent-actions">
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+              <span class="tip-wrap">
+                <button type="button" class="doan-icon-button hover" data-ui-size="xs" aria-label="Quote in message"><svg><use href="#ic-quote"/></svg></button>
+                <span class="static-tip start">Quote in message</span>
+              </span>
+            </div>
+          </div>
+          <div class="thread-item" data-doan-id="agent-focused">
+            <div class="msg-agent md">
+              <p>Keyboard focus reveals the bar with the shared 2 px focus ring.</p>
+            </div>
+            <div class="msg-actions shown">
+              <button type="button" class="doan-icon-button focus" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Quote in message"><svg><use href="#ic-quote"/></svg></button>
+            </div>
+          </div>
+        </div></div></div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">Excluded rows · no action bar on handoffCard, attachment-only, sending, or streaming</div>
+      <div class="panel-tile" data-doan-id="excluded-rows-tile">
+        <div class="doan-conv-head"><span class="doan-conv-title">Excluded states</span></div>
+        <div class="thread-scroll"><div class="conversation-thread"><div class="thread">
+          <div class="thread-item" data-doan-id="handoff-excluded">
+            <div class="msg-user">
+              <div class="bubble from-agent">
+                <div class="ho-meta"><svg><use href="#ic-forward"/></svg><span class="ho-name">overview</span><span>· 2m ago</span></div>
+                <div class="md"><p>Continue the pricing table alignment on this canvas.</p></div>
+              </div>
+            </div>
+          </div>
+          <div class="thread-item" data-doan-id="attach-only-excluded">
+            <div class="msg-user">
+              <div class="msg-files"><span class="attach-chip"><svg><use href="#ic-file"/></svg><span>spec-notes.md</span></span></div>
+            </div>
+          </div>
+          <div class="thread-item" data-doan-id="sending-excluded">
+            <div class="msg-user">
+              <div class="bubble">Check the mobile breakpoints next.</div>
+              <span class="msg-sending"><span class="doan-spinner"></span>Sending</span>
+            </div>
+          </div>
+          <div class="thread-item" data-doan-id="streaming-excluded">
+            <div class="msg-agent md">
+              <p>Checking the 320 px breakpoint layout<span class="stream-caret"></span></p>
+            </div>
+          </div>
+        </div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="specimen" data-doan-frame="copy-feedback" data-doan-title="02 Copy worked, failed, and toast" data-doan-implements="app/src/renderer/ConversationThread.tsx">
+  <div class="caption">
+    <span>02</span>
+    <h2>Copy feedback · worked, failed, and shared toast <span class="draft-pill">New</span></h2>
+    <p>Success switches the pressed icon to <code>Check</code> for 1.5 s (keeping the bar visible even if the pointer leaves) and shows the shared <code>Copied</code> toast. Failure shows an inline <code>role="alert"</code> under the message—left-aligned for agent replies, right-aligned for user bubbles—with the bar shifted into flow below it.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-label">Worked · Check icon stays visible for 1.5 s</div>
+      <div class="panel-tile" data-doan-id="copy-worked-tile">
+        <div class="doan-conv-head"><span class="doan-conv-title">Copy worked</span></div>
+        <div class="thread-scroll"><div class="conversation-thread"><div class="thread">
+          <div class="thread-item">
+            <div class="msg-agent md"><p>Reduced the header gap to 8 px and kept the action row aligned to the baseline.</p></div>
+            <div class="msg-actions" data-copied="true" data-doan-id="copy-checked-bar">
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-check"/></svg></button>
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Quote in message"><svg><use href="#ic-quote"/></svg></button>
+            </div>
+          </div>
+        </div></div></div>
+      </div>
+      <div class="tile-label">Shared bottom-right toast (message copy reads "Copied"; code blocks keep "Copied code")</div>
+      <div class="toast-stage" data-doan-id="copy-toast-stage">
+        <div class="toast-mock" role="status">Copied</div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">Failed · agent (left) &amp; user bubble (right), action bar in flow below alert</div>
+      <div class="panel-tile" data-doan-id="copy-failed-tile">
+        <div class="doan-conv-head"><span class="doan-conv-title">Copy failed</span></div>
+        <div class="thread-scroll"><div class="conversation-thread"><div class="thread">
+          <div class="thread-item">
+            <div class="msg-user">
+              <div class="bubble">Keep the secondary button subtle on white.</div>
+              <p class="settings-msg error copy-failed" role="alert" data-doan-id="user-copy-failed"><svg><use href="#ic-alert"/></svg><span>Couldn’t copy the message. Select it and copy it yourself.</span></p>
+            </div>
+            <div class="msg-actions end shown in-flow">
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+            </div>
+          </div>
+          <div class="thread-item">
+            <div class="msg-agent md"><p>Switched the secondary button to <code>subtle</code> with standard ink.</p></div>
+            <p class="settings-msg error copy-failed" role="alert" data-doan-id="agent-copy-failed"><svg><use href="#ic-alert"/></svg><span>Couldn’t copy the message. Select it and copy it yourself.</span></p>
+            <div class="msg-actions shown in-flow">
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Quote in message"><svg><use href="#ic-quote"/></svg></button>
+            </div>
+          </div>
+        </div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="specimen" data-doan-frame="quote-states" data-doan-title="03 Quote inserted and locked composer" data-doan-implements="app/src/renderer/CanvasConversationPanel.tsx">
+  <div class="caption">
+    <span>03</span>
+    <h2>Quote in message · inserted into composer &amp; locked composer <span class="draft-pill">New</span></h2>
+    <p>Quote appends the reply as Markdown blockquote lines (<code>&gt; ...</code> + blank line) to the current draft and moves focus to the end of the composer (no toast). When the canvas composer is locked (<code>props.blocked</code>), Quote is <code>aria-disabled="true"</code> + <code>data-disabled</code> with the host's unavailable reason.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-label">After pressing Quote · appended blockquote, caret at end</div>
+      <div class="panel-tile" data-doan-id="quote-inserted-tile">
+        <div class="doan-conv-head"><span class="doan-conv-title">Tighten checkout spacing</span></div>
+        <div class="thread-scroll"><div class="conversation-thread"><div class="thread">
+          <div class="thread-item">
+            <div class="msg-agent md"><p>Updated <span class="anchor-chip"><svg><use href="#ic-frame"/></svg>Hero</span> to 16 px padding and kept the CTA on one line.</p></div>
+          </div>
+        </div></div></div>
+        <div class="cp-foot">
+          <div class="composer-card focus" data-doan-id="quote-composer-card">
+            <div class="composer-input">&gt; Updated Hero to 16 px padding and kept the CTA on one line.
+
+<span class="caret"></span></div>
+            <div class="composer-tray"><span class="composer-send"><svg><use href="#ic-up"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">Locked canvas composer · Quote uses data-disabled ink &amp; reason tooltip</div>
+      <div class="panel-tile" data-doan-id="quote-locked-tile">
+        <div class="doan-conv-head"><span class="doan-conv-title">Tighten checkout spacing</span></div>
+        <div class="thread-scroll"><div class="conversation-thread"><div class="thread">
+          <div class="thread-item">
+            <div class="msg-agent md"><p>Updated <span class="anchor-chip"><svg><use href="#ic-frame"/></svg>Hero</span> to 16 px padding.</p></div>
+            <div class="msg-actions shown" data-doan-id="quote-locked-bar">
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+              <span class="tip-wrap">
+                <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Quote in message" aria-disabled="true" data-disabled=""><svg><use href="#ic-quote"/></svg></button>
+                <span class="static-tip start wrap">This canvas isn’t in acme-web.</span>
+              </span>
+            </div>
+          </div>
+        </div></div></div>
+        <div class="cp-foot">
+          <div class="composer-card">
+            <div class="composer-input"><span class="muted">Reply…</span></div>
+            <div class="composer-tray"><span class="composer-send off"><svg><use href="#ic-up"/></svg></span></div>
+          </div>
+          <div class="composer-reason">This canvas isn’t in acme-web.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="specimen" data-doan-frame="narrow-and-overview" data-doan-title="04 Narrow 280 panel and Overview 720" data-doan-implements="app/src/renderer/ProjectOverview.tsx">
+  <div class="caption">
+    <span>04</span>
+    <h2>Narrow 280 px panel (prototype window) &amp; 720 px Overview <span class="draft-pill">New</span></h2>
+    <p>At the 280 px minimum width the 24 px buttons fit with room to spare and long quoted blocks scroll inside the composer. In Project Overview, Quote stays enabled even when sending is unavailable because the draft remains editable.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-label">280 px panel · hovered reply + long quote in composer</div>
+      <div class="panel-tile narrow" data-doan-id="narrow-panel-tile">
+        <div class="doan-conv-head"><span class="doan-conv-title">Prototype flow</span></div>
+        <div class="thread-scroll"><div class="conversation-thread"><div class="thread">
+          <div class="thread-item">
+            <div class="msg-agent md"><p>Linked the Continue button to the confirmation frame and kept the back target on the header arrow.</p></div>
+            <div class="msg-actions shown">
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Quote in message"><svg><use href="#ic-quote"/></svg></button>
+            </div>
+          </div>
+        </div></div></div>
+        <div class="cp-foot">
+          <div class="composer-card focus">
+            <div class="composer-input">&gt; Linked the Continue button to the confirmation frame and kept the back target on the header arrow.
+
+Make Back return to step 1 instead.<span class="caret"></span></div>
+            <div class="composer-tray"><span class="composer-send"><svg><use href="#ic-up"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label wide">Project Overview (720 px thread column) · user &amp; agent action bars</div>
+      <div class="ov-tile" data-doan-id="overview-tile">
+        <div class="conversation-thread"><div class="thread">
+          <div class="thread-item">
+            <div class="msg-user"><div class="bubble">Summarize the spacing changes across the three checkout canvases.</div></div>
+            <div class="msg-actions end shown">
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+            </div>
+          </div>
+          <div class="thread-item">
+            <div class="msg-agent md"><p>All three canvases now use 16 px card padding, 8 px header gaps, and single-line primary CTAs. Ready to verify in the app.</p></div>
+            <div class="msg-actions shown">
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Copy message"><svg><use href="#ic-copy"/></svg></button>
+              <button type="button" class="doan-icon-button" data-ui-size="xs" aria-label="Quote in message"><svg><use href="#ic-quote"/></svg></button>
+            </div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</section>
+</body></html>
