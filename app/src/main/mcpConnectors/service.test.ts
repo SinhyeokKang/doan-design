@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1259,7 +1259,7 @@ describe("Antigravity MCP reuse", () => {
     expect(published.map(snapshot => snapshot.revision)).toEqual([1, 2, 3, 4]);
   });
 
-  it("preserves the profile until the first turn without overlap and clears it immediately when idle", async () => {
+  it("preserves the profile through the last overlapping turn and clears it at release or when idle", async () => {
     userServer("initial");
     const app = join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), cli = join(realHome(), ANTIGRAVITY_CLI_TOKENS_REL);
     write(cli, "cli");
@@ -1282,9 +1282,7 @@ describe("Antigravity MCP reuse", () => {
     expect(readFileSync(agyConfig(), "utf8")).toBe(original);
     expect(readlinkSync(agyTokens())).toBe(realpathSync(cli));
     endOverlap();
-
-    s.beginAntigravityTurn(agyProfile())();
-    expect(readFileSync(agyConfig(), "utf8")).toBe("{}");
+    expect(existsSync(agyConfig())).toBe(false);
     expect(existsSync(agyTokens())).toBe(false);
     await s.setAntigravityReuse(true);
     s.beginAntigravityTurn(agyProfile())();
@@ -1330,6 +1328,7 @@ describe("Antigravity MCP reuse", () => {
     symlinkSync(outside, join(agyProfile(), ".gemini"));
     expect(await s.logoutForAuth("antigravity", request("signOut"))).toEqual({ failed: [] });
     expect(published.at(-1)?.antigravity).toEqual(off);
+    expect(existsSync(join(agyProfile(), ".doan-mcp-reuse"))).toBe(false);
     expect(readFileSync(join(outside, "keep"), "utf8")).toBe("keep");
   });
 
@@ -1340,15 +1339,68 @@ describe("Antigravity MCP reuse", () => {
     const s = service();
     await s.setAntigravityReuse(true);
     s.beginAntigravityTurn(agyProfile())();
-    update.mockRejectedValueOnce(new Error("save refused"));
+    update.mockRejectedValue(new Error("save refused"));
     const revision = s.snapshot().revision;
     expect(await s.logoutForAuth("antigravity", request("replace"))).toEqual({ failed: [] });
     expect(existsSync(agyConfig())).toBe(false);
     expect(existsSync(agyTokens())).toBe(false);
     expect(preferences.read().preferences.antigravityReuseMcp).toBe(true);
     expect(published.at(-1)).toMatchObject({ revision: revision + 1, antigravity: off });
-    s.beginAntigravityTurn(agyProfile())();
+    const end = s.beginAntigravityTurn(agyProfile());
     expect(readFileSync(agyConfig(), "utf8")).toBe("{}");
     expect(existsSync(agyTokens())).toBe(false);
+    end();
+    await s.idle();
+  });
+
+  it("rejects a linked marker even when its contents match the connection", async () => {
+    userServer("one");
+    write(prefsFile(), '{"v":1,"antigravityReuseMcp":true}');
+    const outside = join(realHome(), "keep");
+    write(outside, "c1\n");
+    symlinkSync(outside, join(agyProfile(), ".doan-mcp-reuse"));
+    const s = service();
+    expect(s.snapshot().antigravity).toEqual(off);
+    await s.idle();
+    expect(preferences.read().preferences.antigravityReuseMcp).toBe(false);
+    expect(readFileSync(outside, "utf8")).toBe("c1\n");
+  });
+
+  it("ignores a retained marker from another connection even if a turn starts before the first snapshot", async () => {
+    userServer("one");
+    write(join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), "token");
+    expect(await service().setAntigravityReuse(true)).toMatchObject({ ok: true });
+    expect(readFileSync(join(agyProfile(), ".doan-mcp-reuse"), "utf8")).toBe("c1\n");
+    states.antigravity = connected("antigravity", "c2");
+    const restartedPreferences = createPreferencesStore(prefsFile());
+    const restarted = service({ preferences: restartedPreferences });
+    expect(restartedPreferences.read().preferences.antigravityReuseMcp).toBe(true);
+    const end = restarted.beginAntigravityTurn(agyProfile());
+    expect(readFileSync(agyConfig(), "utf8")).toBe("{}");
+    expect(existsSync(agyTokens())).toBe(false);
+    end();
+    await restarted.idle();
+    expect(restartedPreferences.read().preferences.antigravityReuseMcp).toBe(false);
+  });
+
+  it("cannot release a second turn twice or throw when idle profile cleanup fails", async () => {
+    userServer("one");
+    write(join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), "token");
+    const s = service();
+    await s.setAntigravityReuse(true);
+    const end = s.beginAntigravityTurn(agyProfile());
+    const overlap = s.beginAntigravityTurn(agyProfile());
+    await s.setAntigravityReuse(false);
+    overlap();
+    overlap();
+    expect(existsSync(agyTokens())).toBe(true);
+
+    rmSync(agyConfig());
+    rmdirSync(dirname(agyConfig()));
+    symlinkSync(realHome(), dirname(agyConfig()));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(end).not.toThrow();
+    expect(existsSync(agyTokens())).toBe(false);
+    expect(log).toHaveBeenCalledWith("doan: Antigravity MCP profile cleanup failed");
   });
 });

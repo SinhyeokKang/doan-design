@@ -16,8 +16,11 @@ import {
   symlinkSync,
   writeSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { ANTIGRAVITY_MCP_REUSE_MARKER } from "../agentAuth/fence";
+import { validAuthId } from "../agentAuth/metadata";
 import { removePlaintextFile } from "../agentAuth/storage";
+import { readRegularFileNoFollowSync } from "../regularFile";
 import { relInside } from "../serve/path";
 
 export const ANTIGRAVITY_USER_CONFIG_REL = ".gemini/config/mcp_config.json";
@@ -231,16 +234,35 @@ function assertSafeProfileDirectory(dir: string): void {
   if (stat && !stat.isDirectory()) throw new Error(`Unsafe symlinked or non-directory profile parent: ${dir}`);
 }
 
-function profilePaths({ profileDir, userDataDir }: ClearAntigravityMcpProfileOptions) {
+function profileRoot({ profileDir, userDataDir }: ClearAntigravityMcpProfileOptions) {
   const base = resolve(profileDir);
   const authRoot = join(resolve(userDataDir), "agent-auth");
   const profiles = join(authRoot, "profiles");
   if (dirname(base) !== profiles) throw new Error("Antigravity profile must be under agent-auth/profiles");
-  const configPath = join(base, ANTIGRAVITY_PROFILE_CONFIG_REL);
-  const tokensPath = join(base, ANTIGRAVITY_PROFILE_TOKENS_REL);
-  // Check shared parents before inspecting either entry's own parent.
-  for (const dir of [authRoot, profiles, base, join(base, ".gemini")]) assertSafeProfileDirectory(dir);
-  return { authRoot, configPath, tokensPath };
+  const name = basename(base);
+  if (name !== "antigravity" && !(name.startsWith("antigravity-") && validAuthId(name))) throw new Error("Invalid Antigravity profile name");
+  for (const dir of [authRoot, profiles, base]) assertSafeProfileDirectory(dir);
+  return { authRoot, base, markerPath: join(base, ANTIGRAVITY_MCP_REUSE_MARKER) };
+}
+
+function profilePaths(options: ClearAntigravityMcpProfileOptions) {
+  const root = profileRoot(options), { base } = root;
+  return {
+    ...root, geminiDir: join(base, ".gemini"), configPath: join(base, ANTIGRAVITY_PROFILE_CONFIG_REL),
+    tokensPath: join(base, ANTIGRAVITY_PROFILE_TOKENS_REL),
+  };
+}
+
+export function hasAntigravityMcpOptIn(options: ClearAntigravityMcpProfileOptions, connectionId: string): boolean {
+  try {
+    const { markerPath } = profileRoot(options);
+    return readRegularFileNoFollowSync(markerPath, 129).toString("utf8") === `${connectionId}\n`;
+  } catch { return false; }
+}
+
+export function writeAntigravityMcpOptIn(options: ClearAntigravityMcpProfileOptions, connectionId: string): void {
+  const { authRoot, markerPath } = profileRoot(options);
+  writeProfileFileAtomic(markerPath, authRoot, `${connectionId}\n`);
 }
 
 function writeProfileFileAtomic(path: string, authRoot: string, text: string): void {
@@ -289,11 +311,14 @@ function resolveTokenCandidate(candidatePath: string, realUserData: string): str
   }
 }
 
-function cleanProfileEntries({ authRoot, configPath, tokensPath }: ReturnType<typeof profilePaths>, resetConfig: boolean): void {
+function cleanProfileEntries({ authRoot, configPath, tokensPath, markerPath, geminiDir }: ReturnType<typeof profilePaths>, resetConfig: boolean): void {
   const errors: unknown[] = [];
-  for (const path of [tokensPath, configPath]) {
+  for (const path of resetConfig ? [tokensPath, configPath] : [markerPath, tokensPath, configPath]) {
     try {
-      assertSafeProfileDirectory(dirname(path));
+      if (path !== markerPath) {
+        assertSafeProfileDirectory(geminiDir);
+        assertSafeProfileDirectory(dirname(path));
+      }
       if (path === configPath && resetConfig) writeProfileFileAtomic(path, authRoot, "{}");
       else removePlaintextFile(path, authRoot);
     } catch (error) { errors.push(error); }
@@ -315,7 +340,8 @@ export function syncAntigravityMcpProfile(options: SyncAntigravityMcpProfileOpti
     return { parsed, tokenSource: null };
   }
 
-  const { authRoot, configPath, tokensPath } = paths;
+  const { authRoot, configPath, tokensPath, geminiDir } = paths;
+  assertSafeProfileDirectory(geminiDir);
   assertSafeProfileDirectory(dirname(configPath));
   assertSafeProfileDirectory(dirname(tokensPath));
   mkdirSync(authRoot, { recursive: true, mode: 0o700 });

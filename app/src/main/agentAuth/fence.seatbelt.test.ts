@@ -170,7 +170,7 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
       `${a}/installation_id`, `${a}/jetbox_summaries_proto.pb`, `${a}/jetski_state.pbtxt`, ".npm/_cacache/a",
     ], [...HOME_STORES, `${a}/skills/x/SKILL.md`, `${a}/settings.json`, `${a}/hooks.json`, `${a}/mcp_oauth_tokens.json`, `${a}/x`, `${a}/updater/a`,
       ".gemini/config/projects/a", ".gemini/config/mcp_config.json", ".gemini/config/skills/a/SKILL.md",
-      ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x"]);
+      ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x", ".doan-mcp-reuse"]);
   });
 
   // T0 PoC confirmed agy refreshes OAuth tokens in-place through the symlink; keeping the symlink path itself closed
@@ -185,6 +185,8 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     symlinkSync(realTokens, profileTokens);
     const profileConfig = join(profile, ".gemini/config/mcp_config.json");
     writeFileSync(profileConfig, '{"mcpServers":{}}');
+    const marker = join(profile, ".doan-mcp-reuse");
+    writeFileSync(marker, "connection");
 
     const paths = resolveFencePaths({ provider: "antigravity", userData, profileDir: profile, attachments: [] }, path => realpathSync.native(path))!;
     const args = fenceArgs("antigravity", paths);
@@ -198,6 +200,10 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(readFileSync(profileConfig, "utf8")).toBe('{"mcpServers":{}}');
     expect(run("fs.unlinkSync(process.argv[1]);", profileTokens).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
     expect(run("fs.renameSync(process.argv[1], process.argv[2]);", replacement, profileTokens).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.writeFileSync(process.argv[1], 'changed');", marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.unlinkSync(process.argv[1]);", marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.renameSync(process.argv[1], process.argv[2]);", replacement, marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(readFileSync(marker, "utf8")).toBe("connection");
     const before = statSync(realTokens);
     expect(run("fs.writeFileSync(process.argv[1], process.argv[2]);", profileTokens, '{"token":"v2"}').status).toBe(0);
     expect(lstatSync(profileTokens).isSymbolicLink()).toBe(true);

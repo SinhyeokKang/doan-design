@@ -2823,7 +2823,9 @@ describe("settings page", () => {
     });
     const config = await import("./mcpConnectors/antigravityConfig");
     const read = vi.spyOn(config, "readAntigravityMcpConfig").mockReturnValue({ configState: "missing", servers: [], activeServers: {} });
-    onTestFinished(() => { auth.mockRestore(); read.mockRestore(); });
+    const writeOptIn = vi.spyOn(config, "writeAntigravityMcpOptIn").mockImplementation(() => {});
+    const hasOptIn = vi.spyOn(config, "hasAntigravityMcpOptIn").mockReturnValue(true);
+    onTestFinished(() => { auth.mockRestore(); read.mockRestore(); writeOptIn.mockRestore(); hasOptIn.mockRestore(); });
     contents.send.mockClear();
     expect(await invoke("preferences:write", contents, null, { antigravityReuseMcp: true, updates: { autoCheck: false } }))
       .toMatchObject({ ok: false, reason: "invalid" });
@@ -2837,6 +2839,9 @@ describe("settings page", () => {
     expect(await invoke("mcp-connectors:set-antigravity-reuse", contents, null, { enabled: true }))
       .toEqual({ ok: true, snapshot: saved });
     expect(mocks.preferences.update).toHaveBeenCalledExactlyOnceWith({ antigravityReuseMcp: true });
+    expect(writeOptIn).toHaveBeenCalledExactlyOnceWith({
+      profileDir: "/tmp/doan-index-test/agent-auth/profiles/antigravity", userDataDir: "/tmp/doan-index-test",
+    }, "agy-test");
     expect(contents.send.mock.calls.filter(([channel]) => channel === "mcp-connectors:changed")).toContainEqual([
       "mcp-connectors:changed", expect.objectContaining({ antigravity: { enabled: true, configState: "missing", servers: [], configPath: "~/.gemini/config/mcp_config.json" } }),
     ]);

@@ -43,9 +43,10 @@ describe("fencePolicy", () => {
     expect(fencePolicy("copilot")).toBe(BASE + COPILOT);
     expect(fencePolicy("codex")).toBe(BASE + CODEX);
   });
-  it("adds the browser hook for Claude and the open shim for Antigravity", () => {
+  it("adds the browser hooks and protects Antigravity's opt-in marker", () => {
     expect(fencePolicy("claude")).toBe(BASE + CLAUDE + HOOK);
-    expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK);
+    expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK +
+      '(deny file-write* (subpath (string-append (param "PROFILE") "/.doan-mcp-reuse")))\n');
   });
   it("is the same text with no pasted image or one", () => {
     for (const provider of ["cursor", "claude", "antigravity"] as Provider[]) expect(fencePolicy(provider, 1)).toBe(fencePolicy(provider, 0));

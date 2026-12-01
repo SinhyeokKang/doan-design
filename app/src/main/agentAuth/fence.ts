@@ -64,6 +64,7 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
 // Other agents' folders, which Copilot and Cursor load from a dedicated HOME as the person's own skills and settings.
 // Each whole folder is closed, so none can be moved into place either.
 const HOME_STORES = [".agents", ".claude", ".codex", ".grok"];
+export const ANTIGRAVITY_MCP_REUSE_MARKER = ".doan-mcp-reuse";
 function agentRule(provider: Provider): string {
   const { folder, dirs, files, pattern } = AGENT_WRITES[provider];
   const reopen = [...dirs.map((_, i) => ` (subpath (param "AGENT_DIR_${i + 1}"))`), ...files.map((_, i) => ` (prefix (param "AGENT_FILE_${i + 1}"))`)].join("");
@@ -99,6 +100,9 @@ const codexSettingsFiles = (profile: string) => [`${profile}/config.toml`, `${pr
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
 export function fencePolicy(provider: Provider, attachments = 0): string {
   let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (hooked(provider) ? HOOK : "");
+  if (provider === "antigravity") {
+    text += `(deny file-write* (subpath (string-append (param "PROFILE") "/${ANTIGRAVITY_MCP_REUSE_MARKER}")))\n`;
+  }
   for (let n = 2; n <= attachments; n++) text += `(allow file-read* (subpath (param "ATTACHMENTS_${n}")))\n`;
   return text;
 }

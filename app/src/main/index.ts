@@ -1171,7 +1171,7 @@ async function start(): Promise<void> {
     const auth = agentAuth;
     mcp = new McpService({
       store: new ConnectorStore(userData), auth, preferences, realHome: realHomeDirectory(), userDataDir: userData,
-      antigravityProfileDir: profile => authStorage.profileDir("antigravity", profile),
+      antigravityProfileDir: profile => join(authStorage.root, "profiles", profile),
       readiness: provider => authIpc?.latest().providers.find(status => status.provider === provider)?.readiness ?? { ready: false, cause: "not_connected", action: "signIn" },
       spawn: spawnAuthProcess, spawnPty: ptySpawner({ packaged: app.isPackaged }),
       openExternal: url => electronShell.openExternal(url),

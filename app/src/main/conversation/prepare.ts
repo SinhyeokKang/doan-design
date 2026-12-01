@@ -254,11 +254,11 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
       // ACP opens a fresh process for each turn, so use the run lease to cover startup through process exit.
       let endMcpTurn = provider === "antigravity" && use === "run" ? connectors.beginAntigravityTurn?.(lease.profileDir) : undefined;
       const release = endMcpTurn ? async () => {
-        try { await lease.release(); }
-        finally {
-          endMcpTurn?.();
-          endMcpTurn = undefined;
-        }
+        const end = endMcpTurn;
+        endMcpTurn = undefined;
+        // The process group is gone. Clear stale tools before releasing the profile to other operations.
+        try { end?.(); }
+        finally { await lease.release(); }
       } : lease.release;
       return {
         runtime: provider, command: lease.command, args: [...adapter.args, ...runArgs], configDir, cwd,
