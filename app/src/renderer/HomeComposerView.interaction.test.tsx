@@ -1415,3 +1415,10 @@ test("a returned start that waited out a send turns the other root's chips into 
   await vi.waitFor(() => expect(box.current.segments).toEqual(textSegments("Follow cart for the layout.\n\nDraw a pricing page.")));
   expect(box.current).toMatchObject({ root: ENTRY.path, chipRoot: ENTRY.path, chipNotice: "1 canvas chip became plain text. Its canvas is in another project." });
 });
+
+test("project picker shows Source: <path> caption for a project with a linked source", () => {
+  const linked: FolderEntry = { ...ENTRY, source: { remote: "github.com/acme/storefront", state: "mapped", path: "/Users/ada/code/storefront", scope: [] } };
+  const { render } = setup({}, { entries: [linked], homeDirectory: "/Users/ada" });
+  const captions = render().filter(props => props.className === "source-menu-caption");
+  expect(captions.map(words)).toEqual(["Source: ~/code/storefront"]);
+});
