@@ -36,6 +36,7 @@ import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChip
 import { dropAttachment, steerPhaseOf, type ConversationStore, type ListView, type QueuedMessage } from "./conversationStore";
 import type { PanelArrival } from "./rightPanelOpen";
 import { copyText } from "./copyText";
+import { appendQuoteToDraft } from "./threadCopy";
 import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
 import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedPicker, type DockedRequest } from "./DockedComposer";
@@ -566,7 +567,9 @@ export function CanvasConversation(props: CanvasConversationProps) {
         onOpenCanvas={() => {}} {...(props.onOpenHandoff ? { onOpenHandoff: props.onOpenHandoff } : {})} {...(props.onOpenOverview ? { onOpenOverview: props.onOpenOverview } : {})}
         {...(props.conversationListed ? { conversationListed: props.conversationListed } : {})} {...(props.conversationTitle ? { conversationTitle: props.conversationTitle } : {})}
         onOpenLink={url => void openReplyLink(target => calls.openLink(target), url, props.onNotice)}
-        onCopy={async text => { const ok = copyText(text); if (ok) props.onNotice("Copied code"); return ok; }}
+        onCopy={async (text, kind = "code") => { const ok = copyText(text); if (ok) props.onNotice(kind === "message" ? "Copied" : "Copied code"); return ok; }}
+        onQuote={quote => { store.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); }}
+        quoteDisabled={unavailable !== null} quoteDisabledReason={unavailable}
         onLocate={props.onLocate} locateDisabled={props.locateDisabled} frames={props.frames}
         {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} fitCanvasId={fitCanvasId} openCanvasId={target.canvas.id ?? null} openCanvasPath={target.canvas.path} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
         now={props.now} {...(props.thumbnailHub ? { thumbnails: { hub: props.thumbnailHub, root } } : {})}

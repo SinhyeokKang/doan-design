@@ -1147,7 +1147,7 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 /* The answer popover's height, kept clear after the last item. A spacer, not the scroller's padding: padding would set the
    scroller's least height and run it past a short thread area's bottom, under the composer. */
 .conversation-thread .thread-end { flex: none; height: var(--ap-inset, 0px); }
-.conversation-thread .thread-item { display: flex; flex-direction: column; min-width: 0; }
+.conversation-thread .thread-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
 /* One line tall and top-aligned, so it never makes the last line taller and the reply does not shrink when it goes. */
 .conversation-thread .caret { display: inline-block; width: 1px; height: 1lh; margin: 0 1px; vertical-align: top; background: var(--text-standard); animation: thread-caret 1s steps(1) infinite; }
 @keyframes thread-caret { 50% { opacity: 0; } }
@@ -1329,6 +1329,7 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
   .conversation-thread .caret { animation: none; }
   .conversation-thread .activity-head .chev { transition: none; }
   .conversation-thread .ti-shimmer { animation: none; background: none; color: var(--text-metadata); }
+  .conversation-thread .msg-actions { transition: none; }
 }
 /* The background line is deliberately still and without the provider logo, so it does not read as a running turn. Stop takes its own row, so
    Stopping never changes the item's height. */
@@ -1723,6 +1724,23 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .anchor-chip span.chip-canvas { white-space: pre; margin-left: calc(-1 * var(--space-1)); max-width: calc(100cqw - 2 * var(--space-1h) - var(--size-icon-sm) - var(--space-1) - 1em); }
 .conversation-thread .thread-item > .msg-agent + .chip-missing { margin-top: var(--space-1h); }
 .conversation-thread .thread-item > .copy-failed { margin: var(--space-1h) 0 0; }
+.conversation-thread .msg-user .copy-failed { align-self: flex-end; justify-content: flex-end; text-align: right; margin: 0; }
+/* Bottom overlay under .thread-item so resting 20px/24px thread gaps never shift on hover, focus, or reveal end.
+   -2px top offset with 2px bridge keeps the 24px bar clear of the next line's glyphs; -4px inline margin aligns the icon glyph with the message edge. */
+.conversation-thread .msg-actions { position: absolute; top: calc(100% - var(--space-half)); left: 0; display: flex; align-items: center; gap: var(--space-1); padding-top: var(--space-half); margin-left: calc(-1 * var(--space-1)); opacity: 0; pointer-events: none; transition: opacity var(--time-state) var(--ease-state); z-index: 2; }
+.conversation-thread .msg-actions.end { left: auto; right: 0; margin-left: 0; margin-right: calc(-1 * var(--space-1)); }
+.conversation-thread .thread-item:hover > .msg-actions,
+.conversation-thread .thread-item:focus-within > .msg-actions,
+.conversation-thread .msg-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
+.conversation-thread .msg-actions.in-flow { position: static; padding-top: var(--space-1); }
+.conversation-thread .msg-actions.in-flow.end { align-self: flex-end; }
+.conversation-thread .msg-actions .doan-icon-button:not(:disabled, [data-disabled]) { color: var(--text-subtle); }
+@media (hover: hover) and (pointer: fine) {
+  .conversation-thread .msg-actions .doan-icon-button:not(:disabled, [data-disabled]):hover { background: var(--affordance-backdrop-hover); color: var(--text-standard); }
+}
+.conversation-thread .msg-actions .doan-icon-button[data-disabled] { color: var(--text-disabled); background: transparent; cursor: default; }
+@media (forced-colors: active) { .conversation-thread .msg-actions .doan-icon-button[data-disabled] { color: GrayText; } }
+.conversation-thread .msg-actions .doan-icon-button svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .mark.jump-highlight.jump-point { border-radius: 50%; }
 /* .moving enables the slide only for 220ms after the working frame changes, as screen-px pan and zoom must not lag.
    No fade. .still: the conversation waits for an answer. */

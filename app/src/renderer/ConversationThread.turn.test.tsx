@@ -208,7 +208,7 @@ describe("settle and the screen reader's status", () => {
     expect(indicator(run())?.props.text).toBe("Claude Code is working");
     p = props([user, running], at({ kind: "tool", activity: "command", text: "Running a command", step: "s3" }));
     // The row waits with the indicator, so the two never disagree.
-    const head = (tree: ReactNode) => renderToStaticMarkup(<>{tree}</>).match(/class="activity-head"[^>]*>(.*?)<svg/)?.[1];
+    const head = (tree: ReactNode) => renderToStaticMarkup(<TooltipProvider>{tree}</TooltipProvider>).match(/class="activity-head"[^>]*>(.*?)<svg/)?.[1];
     const shown = run();
     expect(indicator(shown)?.props.text).toBe("Claude Code is working");
     expect(head(shown)).toBe("<span>1 step</span>");
