@@ -2,7 +2,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from "rea
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FolderEntry } from "../main/view";
 import { CANVAS_CHIP_COMPOSING, CANVAS_CHIP_PICKING, CANVAS_CHIP_SENDING, canvasChipTarget } from "./canvasChip";
-import { beginCanvasDrag, CANVAS_DRAG_TYPE, chipComposer, endCanvasDrag } from "./canvasChipDrag";
+import { beginCanvasDrag, beginPointerChipDrag, CANVAS_DRAG_TYPE, cancelPointerChipDrag, chipComposer, dropPointerChipDrag, endCanvasDrag, movePointerChipDrag, pointerChipDragging } from "./canvasChipDrag";
 import { ADD_TO_MESSAGE_CAPTURING, ANCHOR_LIMIT_TEXT } from "./canvasPicker";
 import type { Anchor } from "../main/conversation/types";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
@@ -1750,5 +1750,129 @@ describe("a canvas row dragged onto the composer", () => {
       expect(field.insertChip).not.toHaveBeenCalled();
       endCanvasDrag();
     }
+  });
+
+  describe("pointer chip drag from a selected element", () => {
+    const ELEMENT: Anchor = { frame: { id: "plans", title: "Plans" }, element: { selector: "#cta", tag: "button", text: "Continue" } };
+    const pointerSetup = (over: { patch?: Partial<DockedComposerProps>; initial?: DockedDraft; composing?: boolean; inert?: boolean } = {}) => {
+      hooks.states = []; hooks.refs = []; hooks.effects = [];
+      const res = setup({ canvasChips: FRAME_CHIPS, ...(over.patch ?? {}) }, [["conversation:a", over.initial ?? draft("Make the cart look like")]]);
+      res.draw();
+      const showPointerDrop = vi.fn();
+      const dropPointerChip = vi.fn(() => "inserted" as const);
+      const fieldEl = {
+        getBoundingClientRect: () => ({ left: 920, top: 620, right: 1180, bottom: 680, x: 920, y: 620, width: 260, height: 60 }),
+        contains: (node: unknown) => node === fieldEl,
+      };
+      const rootEl = {
+        getBoundingClientRect: () => ({ left: 900, top: 600, right: 1200, bottom: 760, x: 900, y: 600, width: 300, height: 160 }),
+        closest: (sel: string) => (sel === "[inert]" && over.inert ? rootEl : null),
+        contains: (node: unknown) => node === rootEl || node === fieldEl,
+      };
+      const fieldHandle = { ...handle(over.composing ?? false), element: () => fieldEl, showPointerDrop, dropPointerChip };
+      hooks.refs[2]!.current = fieldHandle;
+      hooks.refs[4]!.current = rootEl;
+      const cleanups: (() => void)[] = [];
+      for (const eff of hooks.effects.splice(0)) {
+        const stop = eff();
+        if (typeof stop === "function") cleanups.push(stop as () => void);
+      }
+      const cleanup = () => { cancelPointerChipDrag(); for (const stop of cleanups.splice(0)) stop(); };
+      return { ...res, fieldHandle, fieldEl, rootEl, showPointerDrop, dropPointerChip, cleanup };
+    };
+
+    test("shows caret over text, clears caret over card padding, drops without file drop cover", () => {
+      const s = pointerSetup();
+      const hit = { current: s.fieldEl as unknown };
+      vi.stubGlobal("document", { elementFromPoint: () => hit.current });
+      try {
+        beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+        expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "caret", cursor: "copy", action: "insertAtCaret", reason: null });
+        expect(s.showPointerDrop).toHaveBeenLastCalledWith({ x: 960, y: 640 });
+        expect(lineText(s.render())).toBeNull();
+        // File drop cover ("Drop to attach") must never activate for pointer chip drag.
+        expect(JSON.stringify(s.render())).not.toContain("Drop to attach");
+
+        // Move off text onto card padding -> caret bar clears immediately.
+        hit.current = s.rootEl;
+        expect(movePointerChipDrag({ x: 960, y: 720 })).toEqual({ display: "card", cursor: "copy", action: "insertAtCurrent", reason: null });
+        expect(s.showPointerDrop).toHaveBeenLastCalledWith(null);
+
+        // Drop on card padding -> dropPointerChip(ELEMENT, null), focus called.
+        expect(dropPointerChipDrag({ x: 960, y: 720 })).toEqual({ inserted: true });
+        expect(s.dropPointerChip).toHaveBeenCalledWith(ELEMENT, null);
+        expect(s.fieldHandle.focus).toHaveBeenCalled();
+
+        // Drop on text -> dropPointerChip(ELEMENT, point).
+        hit.current = s.fieldEl;
+        beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+        expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: true });
+        expect(s.dropPointerChip).toHaveBeenLastCalledWith(ELEMENT, { x: 960, y: 640 });
+      } finally {
+        s.cleanup();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    test("refuses 32-place limit, locked/unlisted, sending, and IME with dashed outline + reason line and preserves focus", () => {
+      const unlisted = "This canvas isn’t listed in doan-web, so its conversation can’t continue.";
+      const full = Array.from({ length: 32 }, (_, i) => ({ kind: "chip" as const, anchor: { frame: { id: `f${i}` } } }));
+      const cases: [string, { patch?: Partial<DockedComposerProps>; initial?: DockedDraft; composing?: boolean }, string][] = [
+        ["IME", { composing: true }, CANVAS_CHIP_COMPOSING],
+        ["locked/unlisted", { patch: { unavailable: unlisted, locked: true } }, unlisted],
+        ["32-place limit", { initial: { ...EMPTY_DRAFT, segments: full, shape: "box" } }, ANCHOR_LIMIT_TEXT],
+      ];
+      for (const [name, cfg, reason] of cases) {
+        const s = pointerSetup(cfg);
+        vi.stubGlobal("document", { elementFromPoint: () => s.fieldEl });
+        try {
+          beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+          expect(movePointerChipDrag({ x: 960, y: 640 }), name).toEqual({ display: "refused", cursor: "default", action: "none", reason });
+          const tree = s.render();
+          expect((tree as ReactElement<{ "data-chip-refused"?: string }>).props["data-chip-refused"], name).toBe("");
+          expect(lineText(tree), name).toBe(reason);
+          expect(dropPointerChipDrag({ x: 960, y: 640 }), name).toEqual({ inserted: false });
+          expect(s.dropPointerChip, name).not.toHaveBeenCalled();
+          expect(s.fieldHandle.focus, name).not.toHaveBeenCalled();
+          expect(lineText(s.render()), name).toBeNull();
+        } finally {
+          s.cleanup();
+          vi.unstubAllGlobals();
+        }
+      }
+
+      // Sending state refusal
+      const sending = pointerSetup({ patch: { onSend: vi.fn(() => new Promise<DockedOutcome>(() => {})) } });
+      vi.stubGlobal("document", { elementFromPoint: () => sending.fieldEl });
+      try {
+        (field(sending.render()).onKeyDown as (event: unknown) => void)(enter());
+        beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+        expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "refused", cursor: "default", action: "none", reason: CANVAS_CHIP_SENDING });
+        expect(lineText(sending.render())).toBe(CANVAS_CHIP_SENDING);
+        expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: false });
+        expect(sending.dropPointerChip).not.toHaveBeenCalled();
+        expect(sending.fieldHandle.focus).not.toHaveBeenCalled();
+      } finally {
+        sending.cleanup();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    test("treats collapsed panel ([inert]) as outside without reason line and without moving focus", () => {
+      const s = pointerSetup({ inert: true });
+      vi.stubGlobal("document", { elementFromPoint: () => s.fieldEl });
+      try {
+        beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+        expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "outside", cursor: "grabbing", action: "none", reason: null });
+        expect(lineText(s.render())).toBeNull();
+        expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: false });
+        expect(s.dropPointerChip).not.toHaveBeenCalled();
+        expect(s.fieldHandle.focus).not.toHaveBeenCalled();
+        expect(pointerChipDragging()).toBe(false);
+      } finally {
+        s.cleanup();
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });
