@@ -175,4 +175,8 @@ describe("context ring CSS", () => {
     expect(css).toContain(".context-drawer-body { grid-column: 1 / -1; grid-row: 2; outline: none; }");
     expect(css).toContain(".context-drawer-refresh { grid-column: 2; grid-row: 1; margin-block: calc(-1 * var(--space-1h)); margin-inline-end: calc(-1 * var(--space-1h)); }");
   });
+
+  it("separates a model group from Context window as well as from a preceding group", () => {
+    expect(css).toMatch(/:is\(\.usage-window, \.usage-group\) \+ \.usage-group \{[^}]*margin-top: var\(--space-1\);[^}]*\}/);
+  });
 });
