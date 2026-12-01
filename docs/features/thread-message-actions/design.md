@@ -46,7 +46,7 @@
 
 ## 레이아웃·상호작용 구조
 - **컨테이너와 `HandoffBubble` 분리**: `HandoffBubble`은 `<AgentMessage actions={false} ... />`로 호출해 `handoffCard`에 액션 바가 절대 노출되지 않게 한다.
-- **오버레이 배치**: `.thread-item`에 `position: relative`를 두고, 메시지 액션 바(`.msg-actions`)를 하단 오버레이(`position: absolute`, `top: 100%`, 24 px `doan-icon-button[data-ui-size="xs"]`, gap 4 px, 투명 상단 브리지 패딩으로 본문→버튼 이동 시 `:hover` 유지)로 배치한다. `agent`는 좌측 정렬, `user`는 우측 정렬한다.
+- **오버레이 배치**: `.thread-item`에 `position: relative`를 두고, 메시지 액션 바(`.msg-actions`)를 하단 오버레이(`position: absolute`, `top: calc(100% - var(--space-half))`, 24 px `doan-icon-button[data-ui-size="xs"]`, gap 4 px, `padding-top: var(--space-half)` 투명 브리지로 본문→버튼 이동 시 `:hover` 유지, `-4 px` 인라인 광학 정렬로 아이콘을 본문 시작/끝선에 맞춤)로 배치한다. Overview(`24 px` gap)에서는 0 px, 캔버스 패널(`20 px` gap)에서는 아래 줄 상단 리딩 안에서 처리되어 글자와 겹치지 않는다. `agent`는 좌측 정렬, `user`는 우측 정렬한다.
 - **상태 노출**: 평소 `opacity: 0; pointer-events: none`으로 숨기고, `.thread-item:hover`, `.thread-item:focus-within`, 또는 `.msg-actions[data-copied="true"]`(복사 완료 `1.5초` 유지)일 때 `opacity: 1; pointer-events: auto`로 표시한다.
 - **인라인 노트·오류와의 겹침 방지**: `.chip-missing`이나 `.copy-failed`가 표시된 메시지에서는 액션 바를 아래 흐름으로 내리거나(또는 오류 블록 아래에 오도록) 겹침을 방지한다. `user` 버블의 `.copy-failed`는 우측 정렬(`align-self: flex-end`)하며 수직 순서는 `.bubble` → `.msg-files` → `.chip-missing` → `.copy-failed`이다.
 - **복사 완료·실패 상태**: 클릭한 버튼의 `Check` 아이콘은 `1.5초` 타이머 후 복귀하며, 언마운트·`conversationId` 전환 시 타이머와 `CopyFailed` 상태를 초기화한다. 연속 실패 시 `CopyFailed.seq`를 증가시키고 `announcedAgain` 패턴으로 스크린 리더가 오류를 다시 읽게 한다.
