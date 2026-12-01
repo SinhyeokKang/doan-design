@@ -8,7 +8,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 let dom: ElectronDom;
 beforeAll(async () => { dom = await launchElectronDom(); }, 30_000);
 afterAll(async () => { await dom?.close(); }, 30_000);
-const css = ["tokens.css", "styles.css"].map(file => readFileSync(new URL(file, import.meta.url), "utf8").replace(/^@import .*;$/gm, "")).join("\n");
+const css = ["tokens.css", "ds/controls.css", "styles.css"].map(file => readFileSync(new URL(file, import.meta.url), "utf8").replace(/^@import .*;$/gm, "")).join("\n");
 const noop = () => {};
 
 for (const pressable of [false, true]) {
@@ -80,3 +80,83 @@ for (const state of [{ drawing: true, drawn: false }, { drawing: false, drawn: t
     expect(markup).toContain('class="doan-button cc-open" data-ui-size="sm" data-ui-variant="subtle"');
   });
 }
+
+test("message action bars appear only on completed non-empty user and agent messages and preserve disabled Quote ink", async () => {
+  const props: ConversationThreadProps = {
+    conversationId: "actions",
+    provider: "claude",
+    project: "acme-web",
+    liveAfter: 0,
+    canvasListed: () => true,
+    visibility: { onWindowVisible: () => noop },
+    now: Date.parse("2026-11-01T15:00:00Z"),
+    onAnswer: noop,
+    onStop: noop,
+    onEditAndResend: noop,
+    onSignIn: noop,
+    onRetry: noop,
+    onOpenCanvas: noop,
+    onOpenLink: noop,
+    onCopy: async () => true,
+    onQuote: noop,
+    quoteDisabled: true,
+    quoteDisabledReason: "This canvas isn’t in acme-web.",
+    items: [
+      { kind: "user", key: "u-done", seq: 1, parts: [{ text: "Tighten spacing." }], anchors: [], preset: null, attachments: [] },
+      { kind: "agent", key: "a-done", seq: 2, text: "Updated padding to 16 px.", streaming: false },
+      { kind: "agent", key: "a-partial", seq: 3, text: "Partial reply before stop.", streaming: false },
+      { kind: "end", key: "e-stop", seq: 4, end: { kind: "interrupted", reason: "user" } },
+      { kind: "agent", key: "a-stream", seq: 5, text: "Still streaming…", streaming: true },
+      { kind: "agent", key: "a-blank", seq: 6, text: "   \n  ", streaming: false },
+      { kind: "user", key: "u-sending", seq: 7, parts: [{ text: "Sending now" }], anchors: [], preset: null, attachments: [], sending: true },
+      { kind: "user", key: "u-attach", seq: 8, parts: [], anchors: [], preset: null, attachments: [{ kind: "file", name: "spec.md", size: 10, path: "/tmp/spec.md" }] },
+      { kind: "user", key: "u-preset", seq: 9, parts: [], anchors: [], preset: { id: "p1", title: "Audit" }, attachments: [] },
+      { kind: "handoffCard", key: "h-1", seq: 10, text: "From overview", at: "2026-11-01T14:58:00Z", origin: { kind: "handoff", conversationId: "c0" } },
+      { kind: "noReply", key: "nr-1", seq: 11 },
+    ],
+  };
+  const frame = await dom.load(`<style>${css}</style>${renderToStaticMarkup(<TooltipProvider><ConversationThread {...props} /></TooltipProvider>)}`);
+  const report = await frame.evaluate(() => {
+    const byItem = (key: string) => {
+      const item = document.querySelector(`[data-item="${key}"]`);
+      const bar = item?.querySelector(":scope > .msg-actions");
+      const labels = bar ? [...bar.querySelectorAll("button")].map(btn => btn.getAttribute("aria-label")) : [];
+      return { hasBar: !!bar, end: bar?.classList.contains("end") ?? false, labels };
+    };
+    const quoteBtn = document.querySelector('[data-item="a-done"] button[aria-label="Quote in message"]') as HTMLElement | null;
+    const describedBy = quoteBtn?.getAttribute("aria-describedby") ?? null;
+    const reasonText = describedBy ? document.getElementById(describedBy)?.textContent ?? null : null;
+    const probe = document.createElement("span");
+    probe.style.color = "var(--text-disabled)";
+    document.body.appendChild(probe);
+    const disabledColor = getComputedStyle(probe).color;
+    probe.remove();
+    return {
+      uDone: byItem("u-done"),
+      aDone: byItem("a-done"),
+      aPartial: byItem("a-partial"),
+      eStop: byItem("e-stop"),
+      aStream: byItem("a-stream"),
+      aBlank: byItem("a-blank"),
+      uSending: byItem("u-sending"),
+      uAttach: byItem("u-attach"),
+      uPreset: byItem("u-preset"),
+      handoff: byItem("h-1"),
+      noReply: byItem("nr-1"),
+      quoteAriaDisabled: quoteBtn?.getAttribute("aria-disabled") ?? null,
+      quoteDataDisabled: quoteBtn?.hasAttribute("data-disabled") ?? false,
+      quoteReason: reasonText,
+      quoteColorMatchesDisabled: quoteBtn ? getComputedStyle(quoteBtn).color === disabledColor : false,
+    };
+  });
+  expect(report.uDone).toEqual({ hasBar: true, end: true, labels: ["Copy message"] });
+  expect(report.aDone).toEqual({ hasBar: true, end: false, labels: ["Copy message", "Quote in message"] });
+  expect(report.aPartial).toEqual({ hasBar: true, end: false, labels: ["Copy message", "Quote in message"] });
+  for (const excluded of [report.eStop, report.aStream, report.aBlank, report.uSending, report.uAttach, report.uPreset, report.handoff, report.noReply]) {
+    expect(excluded.hasBar).toBe(false);
+  }
+  expect(report.quoteAriaDisabled).toBe("true");
+  expect(report.quoteDataDisabled).toBe(true);
+  expect(report.quoteReason).toBe("This canvas isn’t in acme-web.");
+  expect(report.quoteColorMatchesDisabled).toBe(true);
+});
