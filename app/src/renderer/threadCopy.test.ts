@@ -12,10 +12,8 @@ import {
 const row = (id: string, path: string, frames: { id: string; title?: string }[] = []): CanvasRow => ({
   id,
   path,
-  title: path.replace(/^.*\//, "").replace(/\.html$/, ""),
   frames,
-  modifiedAt: 0,
-  kind: "canvas",
+  url: `http://127.0.0.1/${path}`,
 });
 
 describe("formatAgentCopyText", () => {
@@ -41,7 +39,7 @@ describe("formatAgentCopyText", () => {
         "Updated [old](doan:checkout/frame/hero) and [btn](doan:checkout/element/cta-btn).",
         canvas,
       ),
-    ).toBe("Updated Renamed Hero and cta-btn.");
+    ).toBe("Updated Renamed Hero and element cta-btn.");
   });
 
   it("replaces valid other-canvas doan links with label and canvas name", () => {
@@ -214,8 +212,8 @@ describe("appendQuoteToDraft", () => {
   });
 
   it("preserves existing chips, attachments, preset, and shape", () => {
-    const preset = { id: "p1", title: "Preset", summary: "Summary", prompt: "Prompt", scope: "canvas" as const };
-    const attachment = { key: "k1", path: "/tmp/a.png", name: "a.png", kind: "file" as const };
+    const preset = { id: "p1", title: "Preset", description: "Description", scope: "canvas" };
+    const attachment = { key: "k1", path: "/tmp/a.png", name: "a.png", kind: "file" as const, pasted: false, status: "ready" as const };
     const draft: DockedDraft = {
       segments: [{ kind: "text", text: "See " }, { kind: "chip", anchor: chip }],
       preset,
