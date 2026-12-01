@@ -91,7 +91,11 @@ export interface ConversationThreadProps {
   conversationTitle?(conversationId: string): string | null;
   // Only https links reach this; main checks again.
   onOpenLink(url: string): void;
-  onCopy(text: string): Promise<boolean>;
+  onCopy(text: string, kind?: "code" | "message"): Promise<boolean>;
+  // Appends a quoted agent reply to the current conversation's composer draft and moves focus to its end.
+  onQuote?(text: string): void;
+  quoteDisabled?: boolean;
+  quoteDisabledReason?: string | null;
   // Shortens a sent folder's path in its tooltip to ~; null or absent shows it whole.
   homeDirectory?: string | null;
   // The canvas panel's: a sent message's chips show their target on the canvas; without it they are plain chips. Settles with
