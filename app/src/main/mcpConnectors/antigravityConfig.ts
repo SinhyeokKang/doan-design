@@ -175,14 +175,37 @@ export function pickAntigravityTokenSource({ app, cli }: { app: boolean; cli: bo
   return cli ? "cli" : null;
 }
 
-export function readAntigravityMcpConfig(configPath: string): ParsedAntigravityMcpConfig {
+function resolveOutsideUserData(path: string, realUserData: string): string {
+  const real = realpathSync.native(path);
+  if (relInside(realUserData, real) !== null) {
+    throw new Error(`Antigravity MCP path resolves inside userDataDir: ${path}`);
+  }
+  return real;
+}
+
+function resolveUserDataDir(userDataDir: string): string {
+  try { return realpathSync.native(userDataDir); }
+  catch (error) {
+    // First sync can run before Doan has created userData.
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return resolve(userDataDir);
+    throw error;
+  }
+}
+
+export function readAntigravityMcpConfig(configPath: string, userDataDir?: string): ParsedAntigravityMcpConfig {
   let text: string;
   try {
-    text = readRegularFileSync(configPath);
+    const path = userDataDir === undefined ? configPath : resolveOutsideUserData(configPath, resolveUserDataDir(userDataDir));
+    text = readRegularFileSync(path);
   } catch (error) {
     return emptyConfig(error instanceof Error && "code" in error && error.code === "ENOENT" ? "missing" : "invalid");
   }
   return parseAntigravityMcpConfig(text);
+}
+
+function assertSafeProfileDirectory(dir: string): void {
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  if (stat && !stat.isDirectory()) throw new Error(`Unsafe symlinked or non-directory profile parent: ${dir}`);
 }
 
 function profilePaths({ profileDir, userDataDir }: ClearAntigravityMcpProfileOptions) {
@@ -192,11 +215,8 @@ function profilePaths({ profileDir, userDataDir }: ClearAntigravityMcpProfileOpt
   if (dirname(base) !== profiles) throw new Error("Antigravity profile must be under agent-auth/profiles");
   const configPath = join(base, ANTIGRAVITY_PROFILE_CONFIG_REL);
   const tokensPath = join(base, ANTIGRAVITY_PROFILE_TOKENS_REL);
-  // Check outer parents first, so even lstat on a descendant cannot follow a symlinked parent.
-  for (const dir of [authRoot, profiles, base, join(base, ".gemini"), dirname(configPath), dirname(tokensPath)]) {
-    const stat = lstatSync(dir, { throwIfNoEntry: false });
-    if (stat && !stat.isDirectory()) throw new Error(`Unsafe symlinked or non-directory profile parent: ${dir}`);
-  }
+  // Check shared parents before inspecting either entry's own parent.
+  for (const dir of [authRoot, profiles, base, join(base, ".gemini")]) assertSafeProfileDirectory(dir);
   return { authRoot, configPath, tokensPath };
 }
 
@@ -238,10 +258,7 @@ function replaceSymlinkAtomic(target: string, linkPath: string, authRoot: string
 
 function resolveTokenCandidate(candidatePath: string, realUserData: string): string | null {
   try {
-    const real = realpathSync.native(candidatePath);
-    if (relInside(realUserData, real) !== null) {
-      throw new Error(`Antigravity MCP token source resolves inside userDataDir: ${candidatePath}`);
-    }
+    const real = resolveOutsideUserData(candidatePath, realUserData);
     return statSync(real).isFile() ? real : null;
   } catch (error) {
     if (absent(error)) return null;
@@ -249,22 +266,35 @@ function resolveTokenCandidate(candidatePath: string, realUserData: string): str
   }
 }
 
+function cleanProfileEntries({ authRoot, configPath, tokensPath }: ReturnType<typeof profilePaths>, resetConfig: boolean): void {
+  const errors: unknown[] = [];
+  for (const path of [tokensPath, configPath]) {
+    try {
+      assertSafeProfileDirectory(dirname(path));
+      if (path === configPath && resetConfig) writeProfileFileAtomic(path, authRoot, "{}");
+      else removePlaintextFile(path, authRoot);
+    } catch (error) { errors.push(error); }
+  }
+  if (errors.length > 1) throw new AggregateError(errors, "Could not clean Antigravity MCP profile entries");
+  if (errors.length === 1) throw errors[0];
+}
+
 export function clearAntigravityMcpProfile(options: ClearAntigravityMcpProfileOptions): void {
-  const { authRoot, configPath, tokensPath } = profilePaths(options);
-  removePlaintextFile(configPath, authRoot);
-  removePlaintextFile(tokensPath, authRoot);
+  cleanProfileEntries(profilePaths(options), false);
 }
 
 export function syncAntigravityMcpProfile(options: SyncAntigravityMcpProfileOptions): SyncAntigravityMcpProfileResult {
   const { realHome, userDataDir, enabled } = options;
-  const { authRoot, configPath, tokensPath } = profilePaths(options);
-  const parsed = enabled ? readAntigravityMcpConfig(antigravityUserConfigPath(realHome)) : null;
+  const paths = profilePaths(options);
+  const parsed = enabled ? readAntigravityMcpConfig(antigravityUserConfigPath(realHome), userDataDir) : null;
   if (parsed?.configState !== "ok") {
-    removePlaintextFile(tokensPath, authRoot);
-    writeProfileFileAtomic(configPath, authRoot, "{}");
+    cleanProfileEntries(paths, true);
     return { parsed, tokenSource: null };
   }
 
+  const { authRoot, configPath, tokensPath } = paths;
+  assertSafeProfileDirectory(dirname(configPath));
+  assertSafeProfileDirectory(dirname(tokensPath));
   mkdirSync(authRoot, { recursive: true, mode: 0o700 });
   const realUserData = realpathSync.native(userDataDir);
   const appReal = resolveTokenCandidate(join(realHome, ANTIGRAVITY_APP_TOKENS_REL), realUserData);

@@ -168,10 +168,26 @@ describe("readAntigravityMcpConfig", () => {
 
   test("reads a symlinked config file pointing to a regular file", () => {
     const target = join(directory, "real-mcp_config.json");
+    const userDataDir = join(directory, "userData");
+    mkdirSync(userDataDir);
     const text = '{"mcpServers":{"remote":{"url":"https://example.test/mcp"}}}';
     writeFileSync(target, text);
     symlinkSync(target, path);
-    expect(readAntigravityMcpConfig(path)).toEqual(parseAntigravityMcpConfig(text));
+    expect(readAntigravityMcpConfig(path, userDataDir)).toEqual(parseAntigravityMcpConfig(text));
+  });
+
+  test("rejects a config symlink into userData without reading its target", () => {
+    const userDataDir = join(directory, "userData");
+    const userDataAlias = join(directory, "userData-alias");
+    const target = join(userDataDir, "mcp_config.json");
+    mkdirSync(userDataDir);
+    symlinkSync(userDataDir, userDataAlias);
+    writeFileSync(target, '{"mcpServers":{"remote":{"url":"https://example.test/mcp"}}}');
+    symlinkSync(target, path);
+    const read = vi.spyOn(regularFile, "readRegularFileSync");
+
+    expect(readAntigravityMcpConfig(path, userDataAlias)).toEqual({ configState: "invalid", servers: [], activeServers: {} });
+    expect(read).not.toHaveBeenCalled();
   });
 
   test("reports a dangling symlink config file as missing", () => {
@@ -252,7 +268,21 @@ describe("syncAntigravityMcpProfile & clearAntigravityMcpProfile", () => {
     expect(realpathSync(profileTokenPath())).toBe(realpathSync(appTokens));
   });
 
-  test("handles delayed token creation, CLI-to-App priority switch, and token deletion (dangling symlink cleanup)", () => {
+  test.each(["inside", "outside"])("sync handles a user config symlink %s userData", location => {
+    const config = { mcpServers: { remote: { url: "https://example.test/mcp" } } };
+    const target = join(location === "inside" ? userDataDir : root, "dotfiles-mcp.json");
+    writeFileSync(target, JSON.stringify(config));
+    mkdirSync(dirname(userConfigPath()), { recursive: true });
+    symlinkSync(target, userConfigPath());
+
+    const result = syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true });
+
+    expect(result.parsed?.configState).toBe(location === "inside" ? "invalid" : "ok");
+    expect(JSON.parse(readFileSync(profileConfigPath(), "utf8"))).toEqual(location === "inside" ? {} : config);
+    expect(readFileSync(target, "utf8")).toBe(JSON.stringify(config));
+  });
+
+  test("handles delayed token creation, CLI-to-App priority, and token deletion and recreation", () => {
     writeUserConfig('{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}');
 
     // 1. No token files yet: config synced, no token symlink created.
@@ -281,6 +311,12 @@ describe("syncAntigravityMcpProfile & clearAntigravityMcpProfile", () => {
     const fourth = syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true });
     expect(fourth.tokenSource).toBeNull();
     expect(lstatSync(profileTokenPath(), { throwIfNoEntry: false })).toBeUndefined();
+
+    const recreatedTokens = writeToken("app", '{"app":"recreated"}');
+    const fifth = syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true });
+    expect(fifth.tokenSource).toBe("app");
+    expect(lstatSync(profileTokenPath()).isSymbolicLink()).toBe(true);
+    expect(realpathSync(profileTokenPath())).toBe(realpathSync(recreatedTokens));
   });
 
   test("safely renames outside the fence and removes non-empty planted directories at profile config and token paths", () => {
@@ -346,6 +382,41 @@ describe("syncAntigravityMcpProfile & clearAntigravityMcpProfile", () => {
     expect(() => clearAntigravityMcpProfile({ profileDir, userDataDir })).toThrow(/symlink/);
     expect(readFileSync(userConfigPath(), "utf8")).toBe(rawConfig);
     expect(readFileSync(realTokens, "utf8")).toBe('{"cli":true}');
+  });
+
+  test.each([
+    ["clear", "config"],
+    ["clear", "tokens"],
+    ["disable", "config"],
+    ["disable", "tokens"],
+  ])("%s cleans the safe entry and propagates a validation error on %s", (operation, blocked) => {
+    writeUserConfig('{"mcpServers":{"remote":{"url":"https://example.test/mcp"}}}');
+    const realTokens = writeToken("app", '{"app":true}');
+    const options = { profileDir, realHome, userDataDir, enabled: true };
+    syncAntigravityMcpProfile(options);
+
+    const blockedPath = blocked === "config" ? profileConfigPath() : profileTokenPath();
+    const blockedParent = dirname(blockedPath);
+    const outside = join(root, "external");
+    const externalFile = join(outside, blocked === "config" ? "mcp_config.json" : "mcp_oauth_tokens.json");
+    mkdirSync(outside);
+    writeFileSync(externalFile, "external contents");
+    rmSync(blockedParent, { recursive: true });
+    symlinkSync(outside, blockedParent);
+
+    const cleanup = operation === "clear"
+      ? () => clearAntigravityMcpProfile(options)
+      : () => syncAntigravityMcpProfile({ ...options, enabled: false });
+    expect(cleanup).toThrow(`Unsafe symlinked or non-directory profile parent: ${blockedParent}`);
+    if (blocked === "config") {
+      expect(lstatSync(profileTokenPath(), { throwIfNoEntry: false })).toBeUndefined();
+    } else if (operation === "disable") {
+      expect(readFileSync(profileConfigPath(), "utf8")).toBe("{}");
+    } else {
+      expect(lstatSync(profileConfigPath(), { throwIfNoEntry: false })).toBeUndefined();
+    }
+    expect(readFileSync(externalFile, "utf8")).toBe("external contents");
+    expect(readFileSync(realTokens, "utf8")).toBe('{"app":true}');
   });
 
   test("rejects a token source whose realpath resolves inside userDataDir", () => {
