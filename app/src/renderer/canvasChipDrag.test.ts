@@ -3,7 +3,8 @@ import type { Anchor } from "../main/conversation/types";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import { canvasChipTarget, type CanvasChipComposer } from "./canvasChip";
 import {
-  beginCanvasDrag, CANVAS_DRAG_TYPE, canvasDragging, canvasDragOf, canvasDropDecision, chipComposer, endCanvasDrag, onCanvasChips, registerChipComposer,
+  beginCanvasDrag, beginPointerChipDrag, CANVAS_DRAG_TYPE, cancelPointerChipDrag, canvasDragging, canvasDragOf, canvasDropDecision, chipComposer,
+  dropPointerChipDrag, endCanvasDrag, movePointerChipDrag, onCanvasChips, pointerChipDragging, pointerDropTargetContains, registerChipComposer,
   type CanvasRowDrag, type ChipComposer,
 } from "./canvasChipDrag";
 
@@ -31,7 +32,7 @@ const entries: FolderEntry[] = [
 const drag = (root = WEB): CanvasRowDrag => ({ root, path: checkout.path, id: "checkout", judge: composer => canvasChipTarget({ root, canvas: checkout, entries }, "canvas", composer) });
 const composer = (root: string, reason: string | null = null, canvas: string | null = null): ChipComposer => ({ root, canvas, canTake: () => reason, insert: vi.fn(() => "inserted" as const), focus: vi.fn() });
 
-afterEach(() => endCanvasDrag());
+afterEach(() => { endCanvasDrag(); cancelPointerChipDrag(); });
 
 describe("the sidebar drag", () => {
   it("puts only Doan's marker on the transfer, copy only: no root, path or plain text", () => {
@@ -189,5 +190,167 @@ describe("a frame label drag", () => {
     beginCanvasDrag(drag(), asTransfer(transfer()));
     expect(canvasDropDecision(over(), composer(WEB), "canvas")).toEqual({ anchor: { canvas: { path: checkout.path, id: "checkout" } } });
     expect(canvasDropDecision(over(), composer(WEB), "overview")).toEqual({ anchor: { canvas: { path: checkout.path, id: "checkout" } } });
+  });
+});
+
+describe("pointer chip drag (separate from HTML5 canvasDragging)", () => {
+  const ELEMENT: Anchor = { frame: { id: "plans", title: "Plans" }, element: { selector: "#cta", tag: "button", text: "Continue" } };
+  const makeTarget = (over: {
+    root?: string;
+    canvas?: string | null;
+    reason?: string | null;
+    inert?: boolean;
+    rootRect?: { left: number; top: number; right: number; bottom: number };
+    fieldRect?: { left: number; top: number; right: number; bottom: number };
+  } = {}) => {
+    const r = over.rootRect ?? { left: 900, top: 600, right: 1200, bottom: 760 };
+    const f = over.fieldRect ?? { left: 920, top: 620, right: 1180, bottom: 680 };
+    const fieldNode = {
+      getBoundingClientRect: () => ({ ...f, x: f.left, y: f.top, width: f.right - f.left, height: f.bottom - f.top }),
+      contains: (node: unknown) => node === fieldNode,
+    } as unknown as HTMLElement;
+    const rootNode = {
+      getBoundingClientRect: () => ({ ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }),
+      closest: (sel: string) => (sel === "[inert]" && over.inert ? rootNode : null),
+      contains: (node: unknown) => node === rootNode || node === fieldNode,
+    } as unknown as HTMLElement;
+    const showPointerDrop = vi.fn();
+    const dropPointerChip = vi.fn(() => "inserted" as const);
+    const setPointerRefusal = vi.fn();
+    const insert = vi.fn(() => "inserted" as const);
+    const focus = vi.fn();
+    const comp: ChipComposer = {
+      root: over.root ?? WEB,
+      canvas: over.canvas === undefined ? checkout.path : over.canvas,
+      canTake: () => over.reason ?? null,
+      insert,
+      focus,
+      element: () => rootNode,
+      fieldElement: () => fieldNode,
+      showPointerDrop,
+      dropPointerChip,
+      setPointerRefusal,
+    };
+    return { comp, rootNode, fieldNode, showPointerDrop, dropPointerChip, setPointerRefusal, insert, focus };
+  };
+
+  it("keeps canvasDragging() false so .board-shield never covers the iframe", () => {
+    beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+    expect(pointerChipDragging()).toBe(true);
+    expect(canvasDragging()).toBe(false);
+    cancelPointerChipDrag();
+    expect(pointerChipDragging()).toBe(false);
+  });
+
+  it("tracks caret over text, clears caret over card padding, and drops at the matching position", () => {
+    const t = makeTarget();
+    const stop = registerChipComposer("canvas", t.comp);
+    const hitNode = { current: t.fieldNode as unknown };
+    vi.stubGlobal("document", { elementFromPoint: () => hitNode.current });
+    try {
+      beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+
+      // Over text field
+      expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "caret", cursor: "copy", action: "insertAtCaret", reason: null });
+      expect(t.showPointerDrop).toHaveBeenLastCalledWith({ x: 960, y: 640 });
+      expect(t.setPointerRefusal).toHaveBeenLastCalledWith(null);
+      expect(pointerDropTargetContains({ x: 960, y: 640 })).toBe(true);
+
+      // Move to card padding (inside root, outside field) -> clears caret bar immediately
+      hitNode.current = t.rootNode;
+      expect(movePointerChipDrag({ x: 960, y: 720 })).toEqual({ display: "card", cursor: "copy", action: "insertAtCurrent", reason: null });
+      expect(t.showPointerDrop).toHaveBeenLastCalledWith(null);
+
+      // Drop on card padding -> inserts at current caret (point = null)
+      expect(dropPointerChipDrag({ x: 960, y: 720 })).toEqual({ inserted: true });
+      expect(t.dropPointerChip).toHaveBeenCalledWith(ELEMENT, null);
+      expect(pointerChipDragging()).toBe(false);
+
+      // Drop on text -> inserts at point
+      hitNode.current = t.fieldNode;
+      beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+      expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: true });
+      expect(t.dropPointerChip).toHaveBeenLastCalledWith(ELEMENT, { x: 960, y: 640 });
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows refusal reason with default cursor and refuses drop without inserting", () => {
+    const reason = "A message can point at up to 32 places. Remove one to add another.";
+    const t = makeTarget({ reason });
+    const stop = registerChipComposer("canvas", t.comp);
+    vi.stubGlobal("document", { elementFromPoint: () => t.fieldNode });
+    try {
+      beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+      expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "refused", cursor: "default", action: "none", reason });
+      expect(t.showPointerDrop).toHaveBeenLastCalledWith(null);
+      expect(t.setPointerRefusal).toHaveBeenLastCalledWith(reason);
+
+      expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: false });
+      expect(t.dropPointerChip).not.toHaveBeenCalled();
+      expect(t.insert).not.toHaveBeenCalled();
+      expect(t.setPointerRefusal).toHaveBeenLastCalledWith(null);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("treats collapsed panel ([inert]), modal occlusion (elementFromPoint outside root), and other canvas as outside", () => {
+    const inertTarget = makeTarget({ inert: true });
+    let stop = registerChipComposer("canvas", inertTarget.comp);
+    vi.stubGlobal("document", { elementFromPoint: () => inertTarget.fieldNode });
+    try {
+      beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+      expect(pointerDropTargetContains({ x: 960, y: 640 })).toBe(false);
+      expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "outside", cursor: "grabbing", action: "none", reason: null });
+      expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: false });
+      expect(inertTarget.setPointerRefusal).toHaveBeenLastCalledWith(null);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+
+    // Covered by modal
+    const modal = {} as Element;
+    const activeTarget = makeTarget();
+    stop = registerChipComposer("canvas", activeTarget.comp);
+    vi.stubGlobal("document", { elementFromPoint: () => modal });
+    try {
+      beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+      expect(pointerDropTargetContains({ x: 960, y: 640 })).toBe(false);
+      expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "outside", cursor: "grabbing", action: "none", reason: null });
+      expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: false });
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+
+    // Other canvas -> silent refusal treated as outside (no reason line, grabbing cursor)
+    const otherCanvasTarget = makeTarget({ canvas: ".doan/canvases/other.html" });
+    stop = registerChipComposer("canvas", otherCanvasTarget.comp);
+    vi.stubGlobal("document", { elementFromPoint: () => otherCanvasTarget.fieldNode });
+    try {
+      beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+      expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "outside", cursor: "grabbing", action: "none", reason: null });
+      expect(otherCanvasTarget.setPointerRefusal).toHaveBeenLastCalledWith(null);
+      expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: false });
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("cancels active pointer drag and notifies onCancel when the canvas composer unmounts", () => {
+    const t = makeTarget();
+    const stop = registerChipComposer("canvas", t.comp);
+    const onCancel = vi.fn();
+    beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT, onCancel });
+    expect(pointerChipDragging()).toBe(true);
+    stop();
+    expect(pointerChipDragging()).toBe(false);
+    expect(onCancel).toHaveBeenCalledOnce();
   });
 });
