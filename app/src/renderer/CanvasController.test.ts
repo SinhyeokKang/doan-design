@@ -203,7 +203,7 @@ function selectionHarness() {
         const captured = new Set<number>();
         const attributes = new Map<string, string>();
         // Children know their parent, so moving or removing one takes it out of the old parent's list as the DOM does.
-        const mark: FakeMark = Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, children: [] as FakeMark[], isConnected: true,
+        const mark: FakeMark = Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, dataset: {} as Record<string, string>, children: [] as FakeMark[], isConnected: true,
           append: (...children: FakeMark[]) => { for (const child of children) { detach(child); removed.delete(child); } for (const child of children) parents.set(child, mark); mark.children.push(...children); },
           prepend: (...children: FakeMark[]) => { for (const child of children) { detach(child); removed.delete(child); } for (const child of children) parents.set(child, mark); mark.children.unshift(...children); },
           setAttribute: vi.fn((key: string, value: string) => attributes.set(key, value)), getAttribute: (key: string) => attributes.get(key) ?? null,
@@ -9222,11 +9222,13 @@ describe("selection element pointer drag", () => {
 
       // 3. app blur (Cmd+Tab)
       await startDrag("doc-2");
+      const cancelsBefore = s.posted().filter(m => m.type === "selection-drag-cancel").length;
       s.doc.hasFocus = () => false;
       s.host.dispatchEvent(new Event("blur"));
       s.doc.hasFocus = () => true;
       expect(pointerChipDragging()).toBe(false);
-      expect(s.posted().at(-1)).toEqual({ type: "selection-drag-cancel", document: "doc-2" });
+      expect(s.posted().filter(m => m.type === "selection-drag-cancel")).toHaveLength(cancelsBefore + 1);
+      expect(s.posted().filter(m => m.type === "selection-drag-cancel").at(-1)).toEqual({ type: "selection-drag-cancel", document: "doc-2" });
 
       // 4. External cancel (conversation switch / composer unmount)
       await startDrag("doc-2");
