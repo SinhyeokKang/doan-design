@@ -261,6 +261,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Picker default labels | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Permission run mode | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Composer field lists | [design/canvas-conversation.md](design/canvas-conversation.md) |
+| Thread message actions | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Canvas text range | [design/canvas.md](design/canvas.md) |
 | Canvas inspector | [design/canvas.md](design/canvas.md) |
 | Canvas distance measurement | [design/canvas.md](design/canvas.md) |
