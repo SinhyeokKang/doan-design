@@ -203,6 +203,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 - Antigravity commands on `agy acp` 1.5.21 (PRODUCT §5 item 1 'Built-in commands'): `/compact` is in the allowlist and `/plan`, `/schedule` and `/browser` are cards; `/goal`, `/grill-me`, `/learn`, `/teamwork`, `/boost` and `/swarm` stay passthrough (multi-agent `/swarm` workers do not outlive Doan's per-turn process).
 - Cancelling a replacement Antigravity sign-in: a signed-in row offers only Sign out, so the cancel path was not reached in the real app.
 - Antigravity's own sign-in from a conversation, with a token that is invalid or expired: in the real app (agy 1.5.20, isolated profile) the run ended `not_logged_in` about 4.6 s after the send, the composer said the sign-in had expired and the Settings row asked to sign in again. That the person's browser stayed closed was read from the `open` shim (which only records Google OAuth links) and agy's exit 87 ms after its sign-in line, not watched on screen.
+- Multi-source repositories (PRODUCT §5 'Unavailable sources', Project Settings 'Source repositories', PR #479): an isolated real-app probe on develop d0a36adce saw two linked sources served, a missing source cover the project and a playing prototype window with the problem overlay and a locked composer, and the overlay and source rows fit at 960 × 600 with the conversation panel at 280. Not seen: the native folder sheet behind Add repository, Locate folder and Change, and linking a source through a real clone.
 
 ## Known defects
 
