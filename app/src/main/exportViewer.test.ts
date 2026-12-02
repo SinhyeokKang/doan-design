@@ -2111,8 +2111,7 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(Math.abs(top.x - x)).toBeLessThan(16);
   });
 
-  // The canvas's wheel point (a document point) goes back as the range's end once the board moved, and the canvas takes
-  // its own scroll off it once.
+  // The canvas's wheel point (a viewport point) goes back as the range's end once the board moved.
   test("a wheel during a Select drag in a canvas document scrolled sideways ends the range under the pointer", async () => {
     const frame = await openEdge(edgeLines, 320);
     const iframe = (await frame.locator("#canvas").boundingBox())!;
@@ -2392,8 +2391,7 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     } finally { await mouse.up(); }
   });
 
-  // The wheel's document point is turned into the canvas's viewport before the zoom, so its scroll is not scaled. The
-  // point the canvas reads for the wheel's end is checked itself: Chromium's own move after the zoom would extend the
+  // The point the canvas reads for the wheel's end is checked itself: Chromium's own move after the zoom would extend the
   // range to the pointer again and hide a wrong end.
   test("a zoom during a Select drag in a canvas document scrolled sideways ends the range under the pointer", async () => {
     const frame = await openEdge(edgeLines, 320);
