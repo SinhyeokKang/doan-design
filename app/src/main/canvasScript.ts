@@ -1558,7 +1558,7 @@ export function canvasScript(lib: CanvasLib): void {
     dragClick = true;
     if (notify) {
       if (cancelled || point === null) post({ type: "selection-drag-end", document: documentToken, cancelled: true });
-      else post({ type: "selection-drag-end", document: documentToken, x: point.x, y: point.y });
+      else post({ type: "selection-drag-end", document: documentToken, x: point.x + scrollX, y: point.y + scrollY });
     }
     // Clear the hover dedupe key so a pointer resting over a board element gets its hover outline back at once.
     lastHover = "";
@@ -1620,10 +1620,10 @@ export function canvasScript(lib: CanvasLib): void {
           try { document.documentElement.setPointerCapture(sdrag.pointerId); } catch { /* the pointer is already up */ }
           setSelectionDragCursor("grabbing");
           postHover();
-          post({ type: "selection-drag-start", document: documentToken, x: event.clientX, y: event.clientY });
+          post({ type: "selection-drag-start", document: documentToken, x: event.clientX + scrollX, y: event.clientY + scrollY });
           return;
         }
-        post({ type: "selection-drag-move", document: documentToken, x: event.clientX, y: event.clientY });
+        post({ type: "selection-drag-move", document: documentToken, x: event.clientX + scrollX, y: event.clientY + scrollY });
         return;
       }
       const drag = textDrag;
