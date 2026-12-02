@@ -2,8 +2,8 @@ import { createContext, forwardRef, Fragment, memo, useContext, useEffect, useId
 import { flushSync } from "react-dom";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
-import type { Provider } from "../main/agentAuth/types";
+import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
+import type { StoredProvider } from "../main/agentAuth/types";
 import type { Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
 import { editHeadName, editLinesLabel } from "./editLinesLabel";
 import type { QuestionAnswerInput } from "../main/conversation/question";
@@ -13,13 +13,14 @@ import { canvasChipTip, chipIcon } from "./anchorField";
 import { parseReplyAnchor, type ReplyAnchor } from "../main/conversation/replyAnchor";
 import type { CanvasRow } from "../main/view";
 import { skillWords, skillTextParts } from "./skillWords";
-import { PROVIDER_NAMES } from "./agentAuthView";
+import { storedProviderName } from "./agentAuthView";
 import { AlertIcon } from "./AlertIcon";
 import { retryButton } from "./ListRetryButton";
 import { announcedAgain, LIST_RETRY_IDLE, type ListRetry } from "./listRetry";
-import { canvasCardMeta, canvasCardText, middleCut, newCanvasesText, trailingCards, type CanvasCardMeta } from "./canvasCardText";
+import { canvasCardMeta, canvasCardText, fileName, middleCut, newCanvasesText, trailingCards, type CanvasCardMeta } from "./canvasCardText";
+import { reportsEveryEdit, turnChanges, type TurnChanges } from "./turnChanges";
 import { sameCanvas } from "./canvasConversationRows";
-import { canvasLabel, canvasStem } from "./canvasTree";
+import { canvasStem } from "./canvasTree";
 import { focusAfter, type FocusAction } from "./composerRules";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { isCut, NameTip } from "./NameTip";
@@ -34,6 +35,8 @@ import { AnswerPopover, popoverCramped, popoverFloor, type AskItem } from "./Ans
 import { useActivationFocus } from "./activationFocus";
 import type { VisibleCalls } from "./visibleClock";
 import { anchorParts, pendingAsks, questionLines, sameItem, scrollFollow, waitsForPerson, type ActivityStep, type MessagePart, type ThreadItem, type TurnEnd } from "./threadItems";
+import { formatAgentCopyText, formatQuoteText, formatUserCopyText, replyChipView } from "./threadCopy";
+export { replyChipView };
 import { entering, FOLLOW_START, followBand, followResize, followStep, judgedBehind, nextFollow, revealBoundary, revealStep, timeMs, WHEEL_HOLD_MS, type FollowEvent, type FollowState, type LocalSend, type RevealPhase } from "./threadMotion";
 import { bubbleBlocks, type BubbleList } from "./composerLists";
 import { activityRun, backgroundLine, drawingCards, elapsedText, nextAnnouncement, settle, SETTLE_MS, turnAnnouncement, turnText, type Announcement, type Settled, type ThreadTurn, type TurnStatus } from "./turnStatus";
@@ -47,7 +50,7 @@ export interface ConversationThreadProps {
   conversationId: string;
   // null while the history is read; "error" when main could not read it.
   items: readonly ThreadItem[] | null | "error";
-  provider: Provider;
+  provider: StoredProvider;
   project: string;
   // The window's native visibility (`window.doan`, or the prototype window's calls), which pauses the turn timer.
   visibility: VisibleCalls;
@@ -91,7 +94,11 @@ export interface ConversationThreadProps {
   conversationTitle?(conversationId: string): string | null;
   // Only https links reach this; main checks again.
   onOpenLink(url: string): void;
-  onCopy(text: string): Promise<boolean>;
+  onCopy(text: string, kind?: "code" | "message"): Promise<boolean>;
+  // Appends a quoted agent reply to the current conversation's composer draft and moves focus to its end.
+  onQuote?(text: string): void;
+  quoteDisabled?: boolean;
+  quoteDisabledReason?: string | null;
   // Shortens a sent folder's path in its tooltip to ~; null or absent shows it whole.
   homeDirectory?: string | null;
   // The canvas panel's: a sent message's chips show their target on the canvas; without it they are plain chips. Settles with
@@ -195,21 +202,23 @@ export function useLocateNote(scroller?: () => EventTarget | null): [shown: bool
 
 // Codes without their own copy read as an unexpected stop. resend: false when the turn never began (body "" draws no second
 // line). resets: the live usage-limit reset, last turn only; it wins over the time Claude's detail names.
-export function endView(end: TurnEnd, provider: Provider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
-  const p = PROVIDER_NAMES[provider];
+export function endView(end: TurnEnd, provider: StoredProvider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
+  const p = storedProviderName(provider);
+  const retired = provider === "cursor";
   if (end.kind === "interrupted") return { title: "Stopped", body: end.reason === "user" ? "You stopped the agent." : "The agent stopped before it finished.", tone: null, signIn: false };
   // The provider had no such model for this account; the turn did no work, so no file warning.
   if (end.code === "model_unavailable" && end.model) return { title: `${end.model} isn’t available for this account.`, body: "", tone: "error", signIn: false, resend: false };
-  if (end.code === "not_logged_in") return { title: `${p}’s sign-in expired`, body: "Sign in again, then resend your request.", tone: "error", signIn: true };
+  if (end.code === "not_logged_in") return { title: `${p}’s sign-in expired`, body: retired ? "" : "Sign in again, then resend your request.", tone: "error", signIn: !retired };
   if (end.code === "rate_limited") {
+    if (retired) return { title: `${p} reached a usage limit`, body: "", tone: "error", signIn: false };
     if (resets) return { title: `${p} reached a usage limit`, body: `Resets ${resets}. Messages you send now go out then.`, tone: "error", signIn: false };
     const when = end.detail ? RESETS.exec(end.detail.trim())?.[1] : undefined;
     return { title: `${p} reached a usage limit`, body: when ? `Resets ${when}. Send again after that.` : "Send again after it resets.", tone: "error", signIn: false };
   }
   // The session could not be taken up again, so the turn ended before it did any work; the strip says the same.
-  if (end.code === "session_unavailable" || end.code === "session_in_use") return { title: `${p} couldn’t continue`, body: "Edit your request and send it again.", tone: "error", signIn: false };
+  if (end.code === "session_unavailable" || end.code === "session_in_use") return { title: `${p} couldn’t continue`, body: retired ? "" : "Edit your request and send it again.", tone: "error", signIn: false };
   // The prompt was never read, so the message stays in the thread and Edit and resend brings it back.
-  if (end.code === "prompt_unread") return { title: `${p} didn’t pick up your message`, body: "Send it again.", tone: "error", signIn: false };
+  if (end.code === "prompt_unread") return { title: `${p} didn’t pick up your message`, body: retired ? "" : "Send it again.", tone: "error", signIn: false };
   return { title: `${p} stopped unexpectedly`, body: "It may have changed files before it stopped.", tone: "error", signIn: false };
 }
 // Only Claude's recorded wording is read ("You've hit your weekly limit · resets Nov 11 at 2pm (Asia/Seoul)"); the time is
@@ -230,13 +239,24 @@ export async function openReplyLink(open: (url: string) => Promise<boolean>, url
   if (!opened) notice(`Couldn’t open the link in your browser. Try again, or open it at ${url}`);
 }
 
-// copy: `reply` is the reply whose code block was copied, where a failed copy says so.
-interface ThreadActions { openLink(url: string): void; copy(text: string, reply: string | null): void; replyChip(link: ReplyAnchor): Promise<LocateOutcome | null> | null }
-const Actions = createContext<ThreadActions>({ openLink: () => {}, copy: () => {}, replyChip: () => null });
-// The reply a code block sits in, and the reply whose last Copy failed (thread state, so another reply's success clears it).
+// copy: `target` is the reply or bubble whose code block or message was copied, where a failed copy says so.
+interface ThreadActions {
+  openLink(url: string): void;
+  copy(text: string, target: string | null, kind?: "code" | "message"): void;
+  replyChip(link: ReplyAnchor): Promise<LocateOutcome | null> | null;
+  quote(text: string): void;
+}
+const Actions = createContext<ThreadActions>({ openLink: () => {}, copy: () => {}, replyChip: () => null, quote: () => {} });
+// The reply a code block sits in, and the message whose last Copy failed or just succeeded (thread state, so another copy clears it).
 const ReplyId = createContext<string | null>(null);
-const CopyFailed = createContext<string | null>(null);
-const COPY_FAILED_TEXT = "Couldn’t copy the code. Select it and copy it yourself.";
+interface CopyFailure { target: string; kind: "code" | "message"; seq: number }
+const CopyFailed = createContext<CopyFailure | null>(null);
+const CopyFeedback = createContext<string | null>(null);
+const COPY_FEEDBACK_MS = 1500;
+const COPY_CODE_FAILED_TEXT = "Couldn’t copy the code. Select it and copy it yourself.";
+const COPY_MESSAGE_FAILED_TEXT = "Couldn’t copy the message. Select it and copy it yourself.";
+interface QuoteState { enabled: boolean; disabled: boolean; reason: string | null }
+const QuoteContext = createContext<QuoteState>({ enabled: false, disabled: false, reason: null });
 // What names and enables a reply chip. A context of its own, apart from the stable Actions, so a change of the open
 // canvas, its frames or the list redraws the chips inside a memoized reply.
 interface ReplyCanvas { openCanvasId: string | null; frames: readonly FrameName[] | undefined; rows: readonly CanvasRow[]; disabled: boolean; pressable: boolean }
@@ -282,21 +302,6 @@ function Link({ href, children }: { href: string | undefined; children?: ReactNo
   return <a href={url} onClick={event => { event.preventDefault(); openLink(url); }}>{children}</a>;
 }
 const CHIP_ICONS = { frame: Frame, element: SquareMousePointer, point: MapPin, canvas: PanelsTopLeft, ds: SwatchBook } as const;
-
-// The link's text is agent output and never names the chip. A chip into the open canvas takes its frame titles while it has a
-// layout; otherwise the titles of the one list row with the link's canvas id, else the id itself.
-export function replyChipView(link: ReplyAnchor, canvas: Pick<ReplyCanvas, "openCanvasId" | "frames" | "rows">): {
-  kind: "frame" | "element"; label: string; title: string; canvasName: string | null; ariaLabel: string; same: boolean } {
-  const same = canvas.openCanvasId !== null && canvas.openCanvasId === link.canvas;
-  const rows = canvas.rows.filter(row => row.id !== undefined && row.id === link.canvas);
-  const row = rows.length === 1 ? rows[0] : undefined;
-  const frames = same && canvas.frames !== undefined ? canvas.frames : row?.frames ?? [];
-  const view = chipLabel(link.kind === "frame" ? { frame: { id: link.id } } : { element: { doanId: link.id } }, frames);
-  const kind = view.kind === "frame" ? "frame" : "element";
-  if (same) return { kind, label: view.label, title: view.title, canvasName: null, ariaLabel: `Show ${view.label} on canvas`, same };
-  const canvasName = row ? canvasLabel(row) : link.canvas;
-  return { kind, label: view.label, title: view.title, canvasName, ariaLabel: `Open ${canvasName} and show ${view.label}`, same };
-}
 
 // A `doan:` link in a reply: a chip when it parses, else its text alone. No `doan:` href is ever put on an `<a>`.
 function ReplyLink({ href, children }: { href: string; children?: ReactNode }) {
@@ -489,21 +494,50 @@ function useReveal(text: string, streaming: boolean, flush: boolean, start: numb
   return { length: Math.min(state.shown, text.length), runs: state.runs, now: state.at ?? 0 };
 }
 // A reply, and under it a reply chip's "No longer in the canvas" note. className and children: the received handoff's
-// bubble is the same Markdown under its meta line. flush: show what arrived whole.
-function AgentMessage({ text, streaming, flush = false, start = text.length, className = "msg-agent md", children }: { text: string; streaming: boolean; flush?: boolean; start?: number; className?: string; children?: ReactNode }) {
+// bubble is the same Markdown under its meta line (actions=false). flush: show what arrived whole.
+function AgentMessage({ text, streaming, flush = false, start = text.length, className = "msg-agent md", actions = true, children }: { text: string; streaming: boolean; flush?: boolean; start?: number; className?: string; actions?: boolean; children?: ReactNode }) {
   const host = useRef<HTMLDivElement | null>(null);
   const reveal = useReveal(text, streaming, flush, start, host), prefix = useId();
   const [noted, show] = useLocateNote();
   const [chip, setChip] = useState<string | null>(null);
   const shownFor = noted ? chip : null;
   const note = useMemo(() => ({ shownFor, show: (key: string) => { setChip(key); show(); } }), [shownFor]);
-  const copyFailed = useContext(CopyFailed) === prefix;
+  const { copy, quote } = useContext(Actions);
+  const replyCanvas = useContext(ReplyCanvasContext);
+  const quoteState = useContext(QuoteContext);
+  const copyFailed = useContext(CopyFailed);
+  const failure = copyFailed?.target === prefix ? copyFailed : null;
+  const copied = useContext(CopyFeedback) === prefix;
+  const copyText = useMemo(
+    () => (actions && !streaming && !reveal ? formatAgentCopyText(text, replyCanvas) : null),
+    [actions, streaming, reveal, text, replyCanvas],
+  );
+  const inFlow = !!shownFor || !!failure;
   return <ReplyId.Provider value={prefix}><ReplyNote.Provider value={note}>
     {/* One tree whether or not it reveals: a changed parent would remount the Markdown and drop a selection in it. */}
     <div className={className} ref={host}>{children}<Received.Provider value={reveal ? text : null}>
       <MarkdownText text={reveal ? text.slice(0, reveal.length) : text} prefix={prefix} streaming={streaming} runs={reveal?.runs ?? NO_RUNS} now={reveal?.now ?? 0} /></Received.Provider></div>
     {shownFor && <span className="chip-missing" id={`${shownFor}-missing`} role="status">{LOCATE_MISSING_TEXT}</span>}
-    {copyFailed && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{COPY_FAILED_TEXT}</span></p>}
+    {failure && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{announcedAgain(failure.kind === "message" ? COPY_MESSAGE_FAILED_TEXT : COPY_CODE_FAILED_TEXT, failure.seq - 1)}</span></p>}
+    {copyText !== null && <div className={inFlow ? "msg-actions in-flow" : "msg-actions"} data-copied={copied ? "true" : undefined}>
+      <Tooltip><TooltipTrigger asChild>
+        <button type="button" className="doan-icon-button" data-ui-size="xs" aria-label="Copy message"
+          onMouseDown={event => event.preventDefault()} onClick={() => copy(copyText, prefix, "message")}>
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </button>
+      </TooltipTrigger><TooltipContent>Copy</TooltipContent></Tooltip>
+      {quoteState.enabled && <>
+        <Tooltip><TooltipTrigger asChild>
+          <button type="button" className="doan-icon-button" data-ui-size="xs" aria-label="Quote in message"
+            aria-disabled={quoteState.disabled || undefined} data-disabled={quoteState.disabled ? "" : undefined}
+            aria-describedby={quoteState.disabled && quoteState.reason ? `${prefix}-quote-reason` : undefined}
+            onClick={() => { if (!quoteState.disabled) quote(formatQuoteText(copyText)); }}>
+            <Quote aria-hidden="true" />
+          </button>
+        </TooltipTrigger><TooltipContent>{quoteState.disabled && quoteState.reason ? quoteState.reason : "Quote in message"}</TooltipContent></Tooltip>
+        {quoteState.disabled && quoteState.reason && <span className="sr-only" id={`${prefix}-quote-reason`}>{quoteState.reason}</span>}
+      </>}
+    </div>}
   </ReplyNote.Provider></ReplyId.Provider>;
 }
 
@@ -607,7 +641,13 @@ function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fi
     <span className="bubble-item-body" data-depth={depth} data-mark={mark}>{inline(item.parts)}</span>
     {item.children.map((child, n) => <Fragment key={n}>{list(child, depth + 1)}</Fragment>)}
   </div>)}</div>;
-  return <div className={enter ? "msg-user thread-enter" : "msg-user"} style={enter && entryAge ? { animationDelay: `-${entryAge}ms` } : undefined}>
+  const { copy } = useContext(Actions);
+  const copyFailed = useContext(CopyFailed);
+  const failure = copyFailed?.target === base ? copyFailed : null;
+  const copied = useContext(CopyFeedback) === base;
+  const copyText = entry.sending ? null : formatUserCopyText(entry, frames, rows);
+  const inFlow = !!shownFor || !!failure;
+  return <><div className={enter ? "msg-user thread-enter" : "msg-user"} style={enter && entryAge ? { animationDelay: `-${entryAge}ms` } : undefined}>
     <div className="bubble">{entry.preset && <span className="bubble-preset"><PencilSparkles aria-hidden="true" />{entry.preset.title}</span>}{entry.preset && entry.parts.length > 0 && !listed && "\n"}
       {listed ? blocks.map((block, i) => block.kind === "list" ? <Fragment key={i}>{list(block, 0)}</Fragment>
         : <span key={i} className="bubble-text">{inline(block.parts)}{i < blocks.length - 1 && endsInBlankLine(block.parts) && "\n"}</span>)
@@ -620,7 +660,16 @@ function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fi
     })}</div>}
     {entry.sending && <span className="msg-sending"><span className="doan-spinner" aria-hidden="true" />Sending</span>}
     {shownFor && <span className="chip-missing" id={`${shownFor}-missing`} role="status">{chip?.text}</span>}
-  </div>;
+    {failure && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{announcedAgain(COPY_MESSAGE_FAILED_TEXT, failure.seq - 1)}</span></p>}
+  </div>
+  {copyText !== null && <div className={inFlow ? "msg-actions end in-flow" : "msg-actions end"} data-copied={copied ? "true" : undefined}>
+    <Tooltip><TooltipTrigger asChild>
+      <button type="button" className="doan-icon-button" data-ui-size="xs" aria-label="Copy message"
+        onMouseDown={event => event.preventDefault()} onClick={() => copy(copyText, base, "message")}>
+        {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      </button>
+    </TooltipTrigger><TooltipContent>Copy</TooltipContent></Tooltip>
+  </div>}</>;
 }
 
 // role="img" names the run without the name entering copied text, as an sr-only span would.
@@ -667,7 +716,7 @@ function CardMeta({ meta, keep }: { meta: CanvasCardMeta; keep: boolean }) {
 }
 // A canvas of a turn. The status changes in place (the card's key holds), so focus on Open stays. No live region: the
 // thread's status line says the new canvases once the turn ends.
-export function CanvasCard({ entry, context, project, provider, canvasListed, conversationListed, conversationTitle, onOpen }: { entry: Extract<ThreadItem, { kind: "canvasCard" }>; context: CardContext; project: string; provider: Provider;
+export function CanvasCard({ entry, context, project, provider, canvasListed, conversationListed, conversationTitle, onOpen }: { entry: Extract<ThreadItem, { kind: "canvasCard" }>; context: CardContext; project: string; provider: StoredProvider;
   canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined; conversationTitle?: ((conversationId: string) => string | null) | undefined;
   onOpen?: ((canvas: Canvas, conversationId?: string) => void) | undefined }) {
   const view = canvasCardText({ ...entry, canvas: withRowId(entry.canvas, context.rows) }, { project, provider, listed: canvasListed,
@@ -737,6 +786,22 @@ function CardName({ name }: { name: string }) {
   return <span className="cc-title" ref={title}><PanelsTopLeft className="cc-kind" aria-hidden="true" />
     {shown === name ? label : <Tooltip><TooltipTrigger asChild>{label}</TooltipTrigger><TooltipContent>{name}</TooltipContent></Tooltip>}</span>;
 }
+// A turn-end card row's file name, cut in the middle as a card's name is; the tooltip is the full shown path. The name's
+// box is sized by the row, not by its text, so measuring it never loops. A cut name stays whole for screen readers.
+export function RowName({ name, path }: { name: string; path: string }) {
+  const box = useRef<HTMLSpanElement | null>(null);
+  const [keep, setKeep] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setKeep(fitKeep(name, node.getBoundingClientRect().width, text => textWidth(text, getComputedStyle(node)))));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [name]);
+  return <Tooltip><TooltipTrigger asChild><span className="tec-name" ref={box}>
+    {keep === null ? name : <><span aria-hidden="true">{middleCut(name, keep)}</span><span className="sr-only">{name}</span></>}</span></TooltipTrigger>
+    <TooltipContent>{path}</TooltipContent></Tooltip>;
+}
 // The meta name's cut: none while its box is as wide as the whole name's laid-out text (whole), since the measured width
 // is rounded up and the box's down, and a name that fits by a fraction would otherwise be cut. The slack is under one
 // 1/64 px layout step.
@@ -775,14 +840,15 @@ export function HandoffBubble({ entry, project, now, timeId, canvasListed, conve
   timeId: string; canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined;
   conversationTitle?: ((conversationId: string) => string | null) | undefined;
   onOpen?: ((canvas: Canvas, conversationId: string) => void) | undefined; onOpenOverview?: ((conversationId: string) => void) | undefined }) {
-  const source = entry.origin.canvas, conversationId = entry.origin.conversationId, logo = entry.origin.via === "send" ? entry.origin.provider : undefined;
+  const source = entry.origin.canvas, conversationId = entry.origin.conversationId;
+  const logo = entry.origin.via === "send" || entry.origin.provider === "cursor" ? entry.origin.provider : undefined;
   const view = handoffMetaView(entry.origin, project, source ? canvasListed(source) : conversationListed?.(conversationId) ?? null, entry.at, now,
     { listed: conversationListed?.(conversationId) ?? null, title: conversationTitle?.(conversationId) ?? null });
   const open = view.open === null ? null : source ? onOpen && (() => onOpen(source, conversationId)) : onOpenOverview && (() => onOpenOverview(conversationId));
   const Kind = view.kind === "canvas" ? PanelsTopLeft : LayoutGrid, time = view.time;
   return <div className="msg-user" role="group" aria-label={view.label} aria-describedby={time ? timeId : undefined} tabIndex={-1} data-entry="">
-    <AgentMessage text={entry.text} streaming={false} className="bubble md from-agent">
-      <div className="ho-meta">{logo ? <img className="logo" src={providerLogo(logo)} alt="" /> : <Forward aria-hidden="true" />}<Kind aria-hidden="true" /><MetaName name={view.name} title={time?.title ?? null} />
+    <AgentMessage text={entry.text} streaming={false} actions={false} className="bubble md from-agent">
+      <div className="ho-meta">{logo ? <img className="logo" src={providerLogo(logo)} alt={logo === "cursor" ? storedProviderName(logo) : ""} /> : <Forward aria-hidden="true" />}<Kind aria-hidden="true" /><MetaName name={view.name} title={time?.title ?? null} />
         <span className="sep" aria-hidden="true">·</span>
         {time ? <Tooltip><TooltipTrigger asChild><time dateTime={time.dateTime} aria-hidden="true">{time.text}</time></TooltipTrigger><TooltipContent>{time.title}</TooltipContent></Tooltip>
           : <span className="ho-gone">{view.reason}</span>}
@@ -869,8 +935,8 @@ function lastEnd(items: readonly ThreadItem[]): { key: string; resend: boolean }
 // Changes only with the settled stage kind. It alone announces the background line (the line has no live region), once
 // as it appears: its key stays while its count or Stopping changes. `ended`: history's cards, since a Stop ends their
 // spinners before the turn's end arrives, and the count waits for it. background: the line's task count, null without it.
-function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: Provider, shown: TurnStatus, background: number | null): { key: string; text: string } {
-  const p = PROVIDER_NAMES[provider];
+function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: StoredProvider, shown: TurnStatus, background: number | null): { key: string; text: string } {
+  const p = storedProviderName(provider);
   const say = (text: string) => ({ key: text, text });
   if (items.some(waitsForPerson)) return say(`${p} needs your answer`);
   const stage = turnAnnouncement(shown, p);
@@ -909,7 +975,7 @@ function useSecondClock(starts: readonly number[], visibility: VisibleCalls): vo
 }
 
 // The turn indicator has no live region or focus.
-export function TurnIndicator({ text, at, provider, visibility }: { text: string; at: string; provider: Provider; visibility: VisibleCalls }) {
+export function TurnIndicator({ text, at, provider, visibility }: { text: string; at: string; provider: StoredProvider; visibility: VisibleCalls }) {
   useSecondClock([Date.parse(at)], visibility);
   return <div className="ti ti-reply"><img className="logo" src={providerLogo(provider)} alt="" />
     <span className="ti-text ti-shimmer">{text}</span><span className="ti-time" aria-hidden="true">{elapsedText(Date.now() - Date.parse(at))}</span></div>;
@@ -983,13 +1049,35 @@ function focusedItem(root: HTMLElement | null): string | null {
 // The current frame's time, which a ResizeObserver callback shares with that frame's rAF callbacks.
 const frameTime = () => typeof document !== "undefined" ? document.timeline.currentTime : null;
 const NO_SENDS: readonly LocalSend[] = [];
-const JUMP_ROOM = 56;
+// Jump to latest (32) with 12 on either side, plus the 12 the thread area runs under the composer foot (styles.css).
+const JUMP_ROOM = 68;
 // Keys that edit text or press a control there rather than scroll the thread.
 const OWN_KEYS = "input, textarea, select, button, [contenteditable]";
 
 export const ConversationThread = forwardRef<ConversationThreadHandle, ConversationThreadProps>(function ConversationThread(props, ref) {
   return <ThreadBody key={props.conversationId} {...props} handle={ref} />;
 });
+
+// The turn-end card: the head opens every row. A canvas row opens its canvas as a sent canvas chip does, with the chip's
+// note when it is gone; other rows are no control.
+function turnCard(changes: TurnChanges, { id, open, onToggle, onCanvas, noteFor, note }: { id: string; open: boolean; onToggle: () => void;
+  onCanvas: ((path: string) => void) | undefined; noteFor: string | null; note: string }): ReactNode {
+  const count = `${changes.files.length} ${changes.files.length === 1 ? "file" : "files"} changed`;
+  return <div className="tec" role="group" aria-label="Files changed this turn">
+    <button type="button" className="tec-chead" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={changes.lines && `${count}, ${editLinesLabel(changes.lines).name}`} onClick={onToggle}>
+      <span className="tec-count">{count}</span>{changes.lines && <><span className="head-sep" aria-hidden="true">·</span><EditLinesRun lines={changes.lines} /></>}<ChevronDown className="chev" aria-hidden="true" /></button>
+    {open && <div className="tec-body" id={id}><ul className="tec-rows">{changes.files.map(file => {
+      const name = fileName(file.path), noteId = `${id}-${file.path}`;
+      const inner = <>{file.canvas ? <PanelsTopLeft className="tec-kind" aria-hidden="true" /> : <FileText className="tec-kind" aria-hidden="true" />}<RowName name={name} path={file.path} />{file.lines && <EditLinesRun lines={file.lines} />}</>;
+      if (!file.canvas || !onCanvas) return <li key={file.path} className="tec-item"><div className="tec-row selectable">{inner}</div></li>;
+      return <li key={file.path} className="tec-item">
+        <button type="button" className="tec-row tec-target" aria-label={file.lines ? `Open ${name}, ${editLinesLabel(file.lines).text} lines` : `Open ${name}`}
+          aria-describedby={noteFor === noteId ? `${noteId}-missing` : undefined} onClick={() => onCanvas(file.path)}>{inner}</button>
+        {noteFor === noteId && <span className="chip-missing" id={`${noteId}-missing`} role="status">{note}</span>}
+      </li>;
+    })}</ul></div>}
+  </div>;
+}
 
 // The host re-renders the thread on every streamed delta, so an item draws again only when its data or deps (compared by
 // value) changed. `draw` is left out: a kept item's handlers reach the host through ThreadBody's `latest`.
@@ -998,7 +1086,13 @@ export const ThreadEntry = memo(function ThreadEntry({ entry, draw }: { entry: T
 }, (a, b) => sameItem(a.deps, b.deps) && sameItem(a.entry, b.entry));
 
 const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationThreadProps & { handle: Ref<ConversationThreadHandle> }) {
-  const { items, provider } = props;
+  const { provider } = props;
+  const legacy = provider === "cursor";
+  const items = useMemo(() => {
+    if (!legacy || props.items === null || props.items === "error") return props.items;
+    return props.items.map((item): ThreadItem => waitsForPerson(item) ? { ...item, status: "expired" } : item);
+  }, [legacy, props.items]);
+  const turn = legacy ? null : props.turn;
   const latest = useRef(props);
   latest.current = props;
   const base = useId();
@@ -1024,7 +1118,18 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   const [jumpFits, setJumpFits] = useState(true);
   const setBehind = (value: boolean) => { if (behindNow.current !== value) { behindNow.current = value; setBehindState(value); } };
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [copyFailed, setCopyFailed] = useState<string | null>(null);
+  // A turn-end card's canvas row whose canvas is gone, by `<card id>-<path>`, shown as a sent chip's note is.
+  const [rowNoted, showRowNote] = useLocateNote(() => scroller.current);
+  const [noteRow, setNoteRow] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState<CopyFailure | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const copyCall = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; clearTimeout(copiedTimer.current); };
+  }, []);
   // From the hub at once: a thread remounted for another conversation draws its banners with the images already there.
   const [images, setImages] = useState<ReadonlyMap<string, ThumbnailState>>(() => props.thumbnails?.hub.items(props.thumbnails.root) ?? NO_IMAGES);
   // The card last answered, skipped or stopped here and the focusAfter rule for it: once that card folds, by any
@@ -1088,7 +1193,8 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     const body = node.querySelector<HTMLElement>(":scope > .ap-body"), style = body ? getComputedStyle(body) : null;
     const chrome = [...node.querySelectorAll<HTMLElement>(":scope > .ap-head, :scope > .ap-actions, :scope > .ap-error, :scope > .ap-bar")].map(part => part.offsetHeight);
     const panel = node.closest(".doan-conv-panel, .ov-main"), area = node.parentElement;
-    const room = panel && area ? area.getBoundingClientRect().bottom - panel.getBoundingClientRect().top : Infinity;
+    // The popover's bottom stands above the strip the thread area runs under the composer foot.
+    const room = panel && area ? area.getBoundingClientRect().bottom - (Number.parseFloat(getComputedStyle(node).bottom) || 0) - panel.getBoundingClientRect().top : Infinity;
     const fit = { chrome, bodyPadding: style ? Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom) : 0, room };
     const value = `${popoverFloor(fit)}px`, cramped = popoverCramped(fit);
     if (node.style.minHeight !== value) node.style.minHeight = value;
@@ -1148,9 +1254,9 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   };
   // The stage after settle is derived while rendering, so the indicator shows from the render the message enters. It belongs to
   // one turn: a next turn starts from nothing even when no render showed the earlier one's end.
-  const turnId = props.turn?.turnId ?? null;
+  const turnId = turn?.turnId ?? null;
   const [held, setHeld] = useState<{ turnId: string | null; settled: Settled } | null>(null);
-  const settled = settle(held?.turnId === turnId ? held.settled : null, props.turn?.status ?? NO_TURN, Date.now());
+  const settled = settle(held?.turnId === turnId ? held.settled : null, turn?.status ?? NO_TURN, Date.now());
   if (settled !== held?.settled) setHeld({ turnId, settled });
   const [, wake] = useState(0);
   useEffect(() => {
@@ -1170,9 +1276,9 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   }
   // The line belongs to its done turn while that is the thread's last: the person's next message (a Send now in flight
   // too) or a turn still running takes the place in the render it enters.
-  const line = Array.isArray(items) ? backgroundLine({
+  const line = !legacy && Array.isArray(items) ? backgroundLine({
     background: props.background,
-    sending: props.turn?.turnId !== props.background?.turnId || props.turn?.status.kind !== "none" || items.some(item => item.kind === "user" && item.sending === true),
+    sending: turn?.turnId !== props.background?.turnId || turn?.status.kind !== "none" || items.some(item => item.kind === "user" && item.sending === true),
     stopping: stoppingTurn !== null && stoppingTurn === props.background?.turnId,
   }) : null;
   const tasks = props.tasks ?? NO_TASKS;
@@ -1482,19 +1588,42 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   }), []);
 
   // The Markdown is memoized, so its links and Copy buttons read the latest callbacks through one stable context value.
-  const actions = useRef<ThreadActions>({ openLink: () => {}, copy: () => {}, replyChip: () => null });
+  const actions = useRef<ThreadActions>({ openLink: () => {}, copy: () => {}, replyChip: () => null, quote: () => {} });
   actions.current.openLink = url => props.onOpenLink(url);
   actions.current.replyChip = link => props.onReplyChip?.(link) ?? null;
-  actions.current.copy = (text, reply) => {
-    void props.onCopy(text).catch(() => false).then(ok => {
-      if (!ok) { setCopyFailed(reply); return; }
+  actions.current.quote = text => props.onQuote?.(text);
+  actions.current.copy = (text, target, kind = "code") => {
+    const call = ++copyCall.current;
+    void props.onCopy(text, kind).catch(() => false).then(ok => {
+      if (!mounted.current || call !== copyCall.current) return;
+      if (!ok) {
+        clearTimeout(copiedTimer.current);
+        setCopiedTarget(null);
+        setCopyFailed(prev => target === null ? null : { target, kind, seq: prev && prev.target === target && prev.kind === kind ? prev.seq + 1 : 1 });
+        return;
+      }
       setCopyFailed(null);
+      clearTimeout(copiedTimer.current);
+      if (kind === "message" && target !== null) {
+        setCopiedTarget(target);
+        copiedTimer.current = setTimeout(() => { setCopiedTarget(null); }, COPY_FEEDBACK_MS);
+      } else {
+        setCopiedTarget(null);
+      }
     });
   };
-  const context = useRef<ThreadActions>({ openLink: url => actions.current.openLink(url), copy: (text, reply) => actions.current.copy(text, reply), replyChip: link => actions.current.replyChip(link) }).current;
+  const context = useRef<ThreadActions>({
+    openLink: url => actions.current.openLink(url),
+    copy: (text, target, kind) => actions.current.copy(text, target, kind),
+    replyChip: link => actions.current.replyChip(link),
+    quote: text => actions.current.quote(text),
+  }).current;
   const pressable = props.onReplyChip !== undefined, disabled = !!props.locateDisabled, openCanvasId = props.openCanvasId ?? null;
   const replyCanvas = useMemo<ReplyCanvas>(() => ({ openCanvasId, frames: props.frames, rows: props.canvasRows ?? [], disabled, pressable }),
     [openCanvasId, props.frames, props.canvasRows, disabled, pressable]);
+  const quoteEnabled = !legacy && props.onQuote !== undefined, quoteDisabled = !!props.quoteDisabled, quoteReason = props.quoteDisabledReason ?? null;
+  const quoteState = useMemo<QuoteState>(() => ({ enabled: quoteEnabled, disabled: quoteDisabled, reason: quoteReason }),
+    [quoteEnabled, quoteDisabled, quoteReason]);
 
   if (items === "error") return <div className="conversation-thread">
     <div className="doan-notice error thread-notice" role="alert"><AlertIcon /><span className="strip-text selectable" id={`thread-read-error-${props.conversationId}`}><b>Doan couldn’t read this conversation</b><span>{announcedAgain("Try again. If it keeps failing, start a new conversation.", (props.retry ?? LIST_RETRY_IDLE).failures)}</span></span>
@@ -1502,11 +1631,12 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   </div>;
   if (items === null) return <ConversationLoading />;
 
-  const p = PROVIDER_NAMES[provider];
+  const p = storedProviderName(provider);
+  const legacyMark = legacy ? <img className="logo" src={providerLogo(provider)} alt={p} /> : null;
   const last = lastEnd(items);
   // The last activity row reads the indicator's settled status, so the two say the same in every render. Only Claude
   // Code and Codex write an activity as its tool starts; the ACP agents write it once the tool completed.
-  const drawn = drawingCards(activityRun(items, settled.shown, provider !== "claude" && provider !== "codex" ? props.turn?.status ?? NO_TURN : null), settled.shown);
+  const drawn = drawingCards(activityRun(items, settled.shown, provider !== "claude" && provider !== "codex" ? turn?.status ?? NO_TURN : null), settled.shown);
   // A kept item's handlers read the host's latest callbacks (ThreadEntry); its deps name what it draws from outside its data.
   const locate: ConversationThreadProps["onLocate"] = anchor => latest.current.onLocate!(anchor);
   const canvasChip: CanvasChipPress = canvas => latest.current.onCanvasChip!(canvas);
@@ -1543,6 +1673,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       }
       case "marker": return [props.project, props.canvasListed(entry.canvas), openCanvasId, props.openCanvasPath];
       case "task": return [expanded.has(entry.key), provider];
+      case "turnChanges": return [expanded.has(entry.key), provider, !!props.onCanvasChip, props.project, rows, rowNoted ? noteRow : null];
       default: return [];
     }
   };
@@ -1573,19 +1704,19 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       // A waiting request is the popover's; the thread keeps its folded line once it ends.
       case "permission": {
         if (entry.status === "pending") return null;
-        return <div className="activity"><div className="activity-head ask-answered"><span className="selectable">
+        return <div className="activity"><div className="activity-head ask-answered">{legacyMark}<span className="selectable">
           {entry.status === "answered" ? `${entry.answer ? ANSWERED[entry.answer.kind] : "Answered"} · ${entry.summary}` : `Expired without an answer · ${entry.summary}`}</span></div></div>;
       }
       case "question":
         if (entry.status === "pending") return null;
         return <div className="q-folded">{questionLines(entry).map((line, i) =>
-          <div key={i} className="activity"><div className="activity-head ask-answered"><NameTip text={line}><span className="selectable">{line}</span></NameTip></div></div>)}</div>;
+          <div key={i} className="activity"><div className="activity-head ask-answered">{legacyMark}<NameTip text={line}><span className="selectable">{line}</span></NameTip></div></div>)}</div>;
       case "end": {
         const isLast = entry.key === last?.key;
         const view = endView(entry.end, provider, isLast ? props.limitResets ?? null : null);
-        const resend = isLast && last.resend && view.resend !== false && !props.resendHidden;
+        const resend = !legacy && isLast && last.resend && view.resend !== false && !props.resendHidden;
         return <div className={`doan-notice${view.tone ? ` ${view.tone}` : ""} thread-notice`}>
-          {view.tone ? <AlertIcon /> : <CircleStop className="doan-alert-icon" aria-hidden="true" />}
+          {legacyMark ?? (view.tone ? <AlertIcon /> : <CircleStop className="doan-alert-icon" aria-hidden="true" />)}
           <span className="strip-text selectable"><b>{view.title}</b>{view.body && <span>{view.body}</span>}</span>
           {isLast && (view.signIn || resend) && <span className="strip-actions">
             {view.signIn && <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="panel" onClick={() => latest.current.onSignIn()}>Sign in again</button>}
@@ -1610,6 +1741,19 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
           {open && <dl className="task-facts selectable" id={id}>{expandedFacts(task, provider).map(fact => <Fragment key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></Fragment>)}</dl>}
         </div>;
       }
+      case "turnChanges": {
+        const changes = turnChanges(entry.edits, reportsEveryEdit(provider)), id = `${base}-${entry.key}`;
+        // An edit records only the path; a chip goes by the canvas ID, so it is the listed row's. No row reads as a gone
+        // canvas (a renamed one too); a row without an ID has no chip and opens as a marker's Open does.
+        const press = (path: string) => {
+          const row = rows.find(row => row.path === path), missing = () => { setNoteRow(`${id}-${path}`); showRowNote(); };
+          if (!row) missing();
+          else if (row.id === undefined) latest.current.onOpenCanvas({ path });
+          else void canvasChip({ path, id: row.id }).then(outcome => { if (outcome === "missing") missing(); });
+        };
+        return changes && turnCard(changes, { id, open: expanded.has(entry.key), onToggle: () => toggle(entry.key), onCanvas: props.onCanvasChip && press,
+          noteFor: rowNoted ? noteRow : null, note: `No longer in ${props.project}` });
+      }
       case "marker": {
         const canvas = entry.canvas, listed = props.canvasListed(canvas), name = canvasStem(canvas.path);
         // On the panel of the canvas it moved to, "Moved to" and Open would point at the screen already shown.
@@ -1620,15 +1764,15 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     }
   };
 
-  return <Actions.Provider value={context}><ReplyCanvasContext.Provider value={replyCanvas}><CopyFailed.Provider value={copyFailed}><Motion.Provider value={motion}><div className="conversation-thread" ref={root}>
+  return <Actions.Provider value={context}><ReplyCanvasContext.Provider value={replyCanvas}><QuoteContext.Provider value={quoteState}><CopyFailed.Provider value={copyFailed}><CopyFeedback.Provider value={copiedTarget}><Motion.Provider value={motion}><div className="conversation-thread" ref={root}>
     {props.thumbnails && <CardThumbnails hub={props.thumbnails.hub} root={props.thumbnails.root} banners={cardBanners(drawn, rows, props.canvasListed, card => canvasCardText(card, { project: props.project, provider, listed: props.canvasListed }).icon === "spinner")} scroller={scroller} onImages={setImages} />}
     <div className="thread-scroll doan-scroll" ref={scroller} onScroll={onScroll}>
-      <div className="thread">{stacks(drawn.filter(entry => !waitsForPerson(entry))).map(run => !stacked(run[0])
+      <div className="thread">{stacks(drawn.filter(entry => !waitsForPerson(entry) && (entry.kind !== "turnChanges" || turnChanges(entry.edits, reportsEveryEdit(provider)) !== null))).map(run => !stacked(run[0])
         ? <ThreadEntry key={run[0]!.key} entry={run[0]!} deps={depsOf(run[0]!)} draw={item} />
         // A run of cards, or of ended task rows, stacks closer than thread items do; each stays its own item.
         : <div key={`stack:${run[0]!.key}`} className="thread-item"><div className={run[0]!.kind === "task" ? "task-stack" : "canvas-cards"}>{run.map(card => <ThreadEntry key={card.key} entry={card} deps={depsOf(card)} draw={item} />)}</div></div>)}
-        {props.turn && settled.shown.kind !== "none" && settled.shown.kind !== "waiting" &&
-          <div className="thread-item"><div className="ti-area"><TurnIndicator text={props.turn.label ?? turnText(settled.shown, p)} at={props.turn.at} provider={provider} visibility={props.visibility} />
+        {turn && settled.shown.kind !== "none" && settled.shown.kind !== "waiting" &&
+          <div className="thread-item"><div className="ti-area"><TurnIndicator text={turn.label ?? turnText(settled.shown, p)} at={turn.at} provider={provider} visibility={props.visibility} />
             {tasks.length > 0 && <TaskIndicators tasks={tasks} visibility={props.visibility} />}</div></div>}
         {props.card && <div className="thread-item"><CommandCardNotice card={props.card} onAction={target => latest.current.onCardAction?.(target)} onDismiss={() => latest.current.onCardDismiss?.()} /></div>}
         {line && <div className="thread-item" data-item={BACKGROUND_KEY}><div className={tasks.length > 0 ? "bg-line has-tasks" : "bg-line"}>
@@ -1650,6 +1794,6 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       onCollapse={() => collapse("bar")} onExpand={() => expand(ask.key)} onEscape={() => collapse("composer")} />}
     {/* Task ends go in a node of their own, so another end with the same sentence is still a change to read. */}
     <div className="sr-only" role="status">{announcement.id.startsWith("ends:") ? <span key={announcement.id}>{announcement.text}</span> : announcement.text}</div>
-  </div></Motion.Provider></CopyFailed.Provider></ReplyCanvasContext.Provider></Actions.Provider>;
+  </div></Motion.Provider></CopyFeedback.Provider></CopyFailed.Provider></QuoteContext.Provider></ReplyCanvasContext.Provider></Actions.Provider>;
 };
 

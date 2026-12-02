@@ -8,9 +8,9 @@ import { canonicalDirectory, claudeOccupancy, claudeProjectFind, codexOccupancy,
 import { PROVIDER_AUTH } from "../agentAuth/providers";
 import { insideRoot, parseCliVersion, pickSession, versionStatus } from "./sessions";
 import { judgeConnection } from "../agentAuth/connection";
-import { cursorWorkerDir, fenceDenied, fencedEverywhere, fenceListingDirs, profileFencedCommand, resolveFencePaths, sandboxRefused, type FenceEntry, type FencePaths } from "../agentAuth/fence";
+import { fenceDenied, fencedEverywhere, fenceListingDirs, profileFencedCommand, resolveFencePaths, sandboxRefused, type FenceEntry, type FencePaths } from "../agentAuth/fence";
 import type { Lease, Started } from "../agentAuth/manager";
-import type { AuthState, ConnectionJudgment, Provider } from "../agentAuth/types";
+import { validProvider, type AuthState, type ConnectionJudgment, type Provider } from "../agentAuth/types";
 import type { McpRun, Prepare, Prepared, StartRequest } from "./service";
 import { connectorLabels, MCP_PROVIDERS, type McpProvider } from "../mcpConnectors/presets";
 import { externalConversation, type ConversationMetadata, type ExternalSession } from "./store";
@@ -100,14 +100,21 @@ export function judgmentCode(judgment: Exclude<ConnectionJudgment, { decision: "
 // Codex runs tool commands through a login shell whose profile puts the user's own doan first on PATH again;
 // allow_login_shell=false (official config key) keeps the PATH prepared below.
 const RUN_ARGS: Record<"claude" | "codex", string[]> = { claude: [], codex: ["-c", "allow_login_shell=false"] };
-// A stored ACP session is a directory or <id>.<ext> file in the provider's sessions directory; session/load is the
-// final admission. Cursor .cursor/acp-sessions/<id>/, Copilot .copilot/session-state/<id>/.
+// A stored ACP session is a directory or <id>.<ext> file in the provider's sessions directory (or one level deeper under
+// a workspace folder, as Grok stores .grok/sessions/<encoded-cwd>/<id>/); session/load is the final admission.
 export function acpSessionExists(profileDir: string, sessions: string, id: string): boolean {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return false;
   try {
     const dir = join(profileDir, sessions);
     if (canonicalDirectory(dir) !== dir) return false;
-    return readdirSync(dir).some(name => name === id || name.startsWith(`${id}.`));
+    const entries = readdirSync(dir, { withFileTypes: true });
+    if (entries.some(entry => entry.name === id || entry.name.startsWith(`${id}.`))) return true;
+    return entries.some(entry => {
+      if (!entry.isDirectory()) return false;
+      try {
+        return readdirSync(join(dir, entry.name)).some(name => name === id || name.startsWith(`${id}.`));
+      } catch { return false; }
+    });
   } catch { return false; }
 }
 // The run-time incompatibility records readiness shows (AuthIpc). versionRead: the installed version a run read, which
@@ -115,15 +122,22 @@ export function acpSessionExists(profileDir: string, sessions: string, id: strin
 export interface VersionRecords {
   versionRead(provider: Provider, installed: string): void; incompatible(provider: Provider, installed: string): void; compatible(provider: Provider, installed: string): void;
 }
-// What a Claude or Codex run needs from the MCP connectors, read when the run asks so a reused Codex server sees later
-// changes: the generation a Connect, Disconnect or Remove raises, and the connector names by doan- name.
-export interface McpConnectorFacts { generation(provider: McpProvider): number; labels(): Readonly<Record<string, string>> }
+// Read when the run asks: Claude and Codex need live connector facts, and Antigravity prepares its shared profile before a run.
+export interface McpConnectorFacts {
+  generation(provider: McpProvider): number;
+  labels(): Readonly<Record<string, string>>;
+  beginAntigravityTurn?(profileDir: string): (() => void) | undefined;
+}
 // Before the connectors service is wired in: nothing changes, and the presets are the only connectors.
 const NO_CONNECTORS: McpConnectorFacts = { generation: () => 0, labels: () => connectorLabels([]) };
 // The connectors service as main has it when a run asks; the defaults while there is none (agent sign-in storage
 // unreadable).
 export function connectorFacts(current: () => McpConnectorFacts | undefined): McpConnectorFacts {
-  return { generation: provider => (current() ?? NO_CONNECTORS).generation(provider), labels: () => (current() ?? NO_CONNECTORS).labels() };
+  return {
+    generation: provider => (current() ?? NO_CONNECTORS).generation(provider),
+    labels: () => (current() ?? NO_CONNECTORS).labels(),
+    beginAntigravityTurn: profileDir => current()?.beginAntigravityTurn?.(profileDir),
+  };
 }
 // Where a Doan-connection run's fence comes from: the app's userData, and for tests another sandbox-exec; without it no
 // run is fenced. socket: the app socket's path, whose directory a Codex permission profile allows.
@@ -170,8 +184,10 @@ export function wireAccountPrepare(account: AccountPrepare, ready: () => boolean
 // missing, too old or unreadable, so launch readiness facts may be stale.
 export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFailed: (provider: Provider) => void = () => {}, versions?: VersionRecords, connectors: McpConnectorFacts = NO_CONNECTORS, fence?: FenceSetup): AccountPrepare {
   return async (request, stored, use = "run", reusing = false) => {
-    const provider = stored ? stored.session.runtime : request.runtime;
-    if (!provider) throw new Error("no_agent");
+    const rawProvider = stored ? stored.session.runtime : request.runtime;
+    if (!rawProvider) throw new Error("no_agent");
+    if (!validProvider(rawProvider)) throw new Error("session_unavailable");
+    const provider: Provider = rawProvider;
     if (!isAbsolute(cli) || basename(cli) !== "doan") throw new Error("cli_missing");
     const adapter = PROVIDER_AUTH[provider];
     // Stored metadata loads unverified; the first run checks it, or waits for a check another caller started.
@@ -200,8 +216,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
     let installed: string | undefined;
     try {
       recheck();
-      // Copilot's and Cursor's --version load code from caches in the profile, like their other processes
-      // (fencedEverywhere), so it runs in the outer fence; one that cannot be built starts nothing.
+      // The dedicated profile's version check uses the same fence as its other commands when required.
       const fencedCheck = fence !== undefined && fencedEverywhere(provider);
       const check = fencedCheck ? profileFencedCommand(provider, fence, lease.profileDir, lease.command, ["--version"]) : { command: lease.command, args: ["--version"] };
       if (!check) throw new Error("unknown");
@@ -235,20 +250,23 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
       // Fenced: every run (pasted files differ per turn) and every list read but Codex's. Claude's starts repo hooks and MCP
       // servers, an ACP one those its turn-writable profile names; Codex's loads neither (closed settings, untrusted .codex/).
       const fenced = fence && !reusing && (use === "run" || provider !== "codex") ? runFence(fence, provider, configDir, request.attachments ?? []) : undefined;
-      // The fence keeps a Cursor process from making its worker socket folder inside .cursor (cursorWorkerDir), so Doan
-      // makes it, empty, first; if Doan cannot, the start fails with the CLI's own mkdir error logged.
-      if (fenced && provider === "cursor") {
-        const home = lease.env.HOME ?? lease.profileDir, dir = cursorWorkerDir({ home, cwd, tmpdir: lease.env.TMPDIR });
-        if (dir.startsWith(`${join(home, ".cursor")}/`)) try { mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch { /* reported by the CLI */ }
-      }
       const connection = recheck(), ran = installed;
       const mcp: McpRun | undefined = (MCP_PROVIDERS as readonly Provider[]).includes(provider) ? { generation: () => connectors.generation(provider as McpProvider), labels: () => connectors.labels() } : undefined;
       const runArgs = provider === "claude" || provider === "codex" ? RUN_ARGS[provider] : adapter.acp!.args;
+      // ACP opens a fresh process for each turn, so use the run lease to cover startup through process exit.
+      let endMcpTurn = provider === "antigravity" && use === "run" ? connectors.beginAntigravityTurn?.(lease.profileDir) : undefined;
+      const release = endMcpTurn ? async () => {
+        const end = endMcpTurn;
+        endMcpTurn = undefined;
+        // The process group is gone. Clear stale tools before releasing the profile to other operations.
+        try { end?.(); }
+        finally { await lease.release(); }
+      } : lease.release;
       return {
         runtime: provider, command: lease.command, args: [...adapter.args, ...runArgs], configDir, cwd,
         env: { ...lease.env, PATH: `${dirname(cli)}:${lease.env.PATH}`, ...(provider === "claude" ? promptSuggestionEnv(lease.promptSuggestion) : {}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}),
         owner: { kind: "doan", provider, connectionId: connection.connectionId, accountId: connection.account.id, workspaceId: connection.account.workspace, profile: connection.profile },
-        release: lease.release, ...(lease.quiet ? { quiet: lease.quiet } : {}), recheck: () => { recheck(); },
+        release, ...(lease.quiet ? { quiet: lease.quiet } : {}), recheck: () => { recheck(); },
         ...(adapter.acp?.authenticate ? { authenticate: adapter.acp.authenticate } : {}),
         ...(adapter.verifyByRun ? { confirm: () => auth.confirm(provider, connection.connectionId) } : {}),
         signInLost: () => { void auth.check(provider).catch((error: unknown) => console.error("doan: the connection check after a lost sign-in failed", error)); },

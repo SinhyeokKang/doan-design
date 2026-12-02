@@ -22,6 +22,8 @@ type CSSRef struct {
 	State                State
 	Direct               bool
 }
+// Script is a served local script a canvas runs.
+type Script struct{ Path, Text string }
 type TokenCSS struct {
 	Configured     bool
 	Path, RealPath string
@@ -33,12 +35,13 @@ type Input struct {
 	Reach      map[string][]CSSRef
 	CSS        map[string]canvas.Scan
 	// CustomCSS holds, by real path, what each reached stylesheet does with custom properties.
-	CustomCSS         map[string]canvas.CustomText
-	TokenCSS          TokenCSS
-	Served            func(string) bool
-	Implements        map[string]State
-	SourceUnavailable bool
-	UnmappedSources   map[string]bool
+	CustomCSS  map[string]canvas.CustomText
+	TokenCSS   TokenCSS
+	Served     func(string) bool
+	Implements map[string]State
+	// UnavailableSources holds the virtual root of each configured source that is not mapped.
+	UnavailableSources []string
+	UnmappedSources    map[string]bool
 
 	// MiscasedCanvases are files under a canvas directory whose .html is in another case; they are not canvases.
 	MiscasedCanvases []string
@@ -49,6 +52,9 @@ type Input struct {
 
 	// Scope holds the canvas paths whose findings are reported; nil reports the whole repo.
 	Scope map[string]bool
+
+	// Scripts holds, by canvas path, the served local scripts of each canvas with no playable frame.
+	Scripts map[string][]Script
 }
 type Finding struct {
 	Severity string `json:"severity"`
@@ -101,8 +107,8 @@ func Run(in Input) []Finding {
 		}
 	}
 	inScope := func(path string) bool { return in.Scope == nil || in.Scope[path] }
-	if in.SourceUnavailable {
-		add(Finding{Severity: "warning", Code: "source_not_mapped", Path: ".doan/source/", Message: "Source files cannot be checked until the source repository is linked on this Mac."})
+	for _, prefix := range in.UnavailableSources {
+		add(Finding{Severity: "warning", Code: "source_not_mapped", Path: prefix, Message: "Source files cannot be checked until the source repository is linked on this Mac."})
 	}
 	if in.Scope == nil && len(in.Canvases)+len(in.Unparsable) == 0 {
 		add(Finding{Severity: "warning", Code: "no_canvases", Path: ".doan/canvases/", Message: "No canvases found under .doan/canvases/ or .doan/ds/. Write a canvas, then run doan check again."})
@@ -267,6 +273,7 @@ func Run(in Input) []Finding {
 				report("goto_outside_prototype", "is not inside a frame that can play; put it inside a frame marked with data-doan-prototype.")
 			}
 		}
+		boardClickControls(c, in.Scripts[c.Path], add)
 		for _, frame := range c.Frames {
 			if frame.Implements == nil {
 				continue
@@ -416,6 +423,54 @@ func Run(in Input) []Finding {
 		return false
 	})
 	return findings
+}
+
+const boardClickSentence = "board clicks only select, so this click control does nothing on the board; move the click behavior into a frame marked with data-doan-prototype or draw each state as its own frame."
+
+// boardClickControls reports what a user would try to click on the board (PRODUCT §5 item 4).
+func boardClickControls(c canvas.Canvas, scripts []Script, add func(Finding)) {
+	report := func(frame, value, where string) {
+		add(Finding{Severity: "warning", Code: "board_click_control", Path: c.Path, Canvas: c.ID, Frame: frame, Value: value, Message: value + where + ": " + boardClickSentence})
+	}
+	for _, name := range c.BoardControls {
+		report("", name, " outside every frame")
+	}
+	playable := false
+	for _, f := range c.Frames {
+		if canvas.Playable(c, f.ID) {
+			playable = true
+		}
+	}
+	for _, h := range c.ClickHandlers {
+		inside := false
+		for _, id := range h.Frames {
+			if canvas.Playable(c, id) {
+				inside = true
+				break
+			}
+		}
+		if !inside {
+			frame := ""
+			if len(h.Frames) > 0 {
+				frame = h.Frames[len(h.Frames)-1]
+			}
+			report(frame, h.Attr, " outside every playable frame")
+		}
+	}
+	// Scripts are not read for meaning, so a listener may well be scoped to a playable frame.
+	if playable {
+		return
+	}
+	for _, text := range c.InlineScripts {
+		for _, e := range canvas.ScriptListeners(text) {
+			report("", e+" listener in an inline script", ", with no playable frame in the canvas")
+		}
+	}
+	for _, s := range scripts {
+		for _, e := range canvas.ScriptListeners(s.Text) {
+			report("", e+" listener in "+s.Path, ", with no playable frame in the canvas")
+		}
+	}
 }
 
 // ambiguousURLs reports each custom-property url() its users' folders resolve to different paths. check reaches every stylesheet

@@ -48,6 +48,12 @@ type Canvas struct {
 	StrayPrototypes []string
 	// Gotos holds each data-doan-goto element in document order.
 	Gotos []Goto
+	// BoardControls names each control outside every frame, in document order.
+	BoardControls []string
+	ClickHandlers []ClickHandler
+	// InlineScripts and ScriptSrcs hold the scripts the browser runs as JavaScript: the text of those without
+	// src, and the src of the others as written.
+	InlineScripts, ScriptSrcs []string
 }
 
 // IDPattern is the form of a <meta name="doan:canvas"> id (ARCHITECTURE §1 convention 2).
@@ -115,7 +121,7 @@ func words(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r < 128 && asciiSpace(byte(r)) })
 }
 func Parse(path string, data []byte) (Canvas, error) {
-	c := Canvas{Path: path, BodyMeta: map[string]bool{}, Frames: []Frame{}, StrayPrototypes: []string{}, Gotos: []Goto{}, DoanIDs: []string{}, Links: []string{}, ExternalURLs: []string{}, Styles: Scan{Defs: map[string]bool{}},
+	c := Canvas{Path: path, BodyMeta: map[string]bool{}, Frames: []Frame{}, StrayPrototypes: []string{}, Gotos: []Goto{}, BoardControls: []string{}, ClickHandlers: []ClickHandler{}, InlineScripts: []string{}, ScriptSrcs: []string{}, DoanIDs: []string{}, Links: []string{}, ExternalURLs: []string{}, Styles: Scan{Defs: map[string]bool{}},
 		Custom: CustomText{Uses: newCustomUse()}}
 	// Parser resource limits can fail even when the reader cannot.
 	root, err := html.Parse(bytes.NewReader(data))
@@ -200,6 +206,21 @@ func Parse(path string, data []byte) (Canvas, error) {
 				// Copied: siblings append to the same parent stack, so a shared backing array would let a
 				// later sibling overwrite this link's frames.
 				c.Gotos = append(c.Gotos, Goto{Value: v, Frames: append([]string{}, frames...)})
+			}
+			if n.Namespace == "" && len(frames) == 0 {
+				if name, ok := isBoardControl(n.Data, attrs); ok {
+					c.BoardControls = append(c.BoardControls, name)
+				}
+			}
+			for _, a := range clickHandlerAttrs(attrs) {
+				c.ClickHandlers = append(c.ClickHandlers, ClickHandler{Attr: a, Frames: append([]string{}, frames...)})
+			}
+			if n.Data == "script" && n.Namespace == "" && isScriptType(attrs["type"]) {
+				if src, ok := attrs["src"]; ok {
+					c.ScriptSrcs = append(c.ScriptSrcs, src)
+				} else {
+					c.InlineScripts = append(c.InlineScripts, textContent(n))
+				}
 			}
 			if id, ok := attrs["data-doan-id"]; ok {
 				c.DoanIDs = append(c.DoanIDs, id)

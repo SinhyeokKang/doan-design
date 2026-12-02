@@ -17,7 +17,7 @@ import { electronCipher } from "./agentAuth/cipher";
 import { removeLegacyAntigravity } from "./agentAuth/antigravity";
 import { AUTH_CHANNELS, AuthIpc } from "./agentAuth/ipc";
 import { sharedShell, toolFacts } from "./agentAuth/facts";
-import { readCursorSummary, readUsage } from "./agentAuth/usageRead";
+import { readUsage } from "./agentAuth/usageRead";
 import { UsageService, withTurnUsage } from "./agentAuth/usageService";
 import { clockArgument, clockHour12 } from "./clockHourCycle";
 import { USAGE_CHANNELS, usageRequest } from "./agentAuth/usageIpc";
@@ -55,6 +55,7 @@ import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSki
 import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
 import { createConfigBridge, storageWrite, type ConfigBridge } from "./configBridge";
+import { linkedSources } from "./source";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
 import { PROVIDERS } from "./agentAuth/types";
 import { MCP_CHANNELS, McpIpc } from "./mcpConnectors/ipc";
@@ -716,7 +717,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   const reread = createThrottle(60_000);
   window.on("focus", () => {
     if (reread()) shell?.rereadAll();
-    else if (shell) shell.reread(shell.entries().flatMap(entry => entry.kind === "list" && entry.source ? [entry.path] : []));
+    else if (shell) shell.reread(shell.entries().flatMap(entry => entry.kind === "list" && entry.sources ? [entry.path] : []));
   });
   window.on("close", (event) => {
     if (quitting) return;
@@ -1113,7 +1114,9 @@ async function start(): Promise<void> {
 
   removeStaleLinkDirs();
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
-  const auth = new AuthManager({ storage: new AuthStorage(join(userData, "agent-auth"), electronCipher), spawn: spawnAuthProcess, inherited: process.env, appRuntime: join(userData, CONVERSATION_RUNTIME), fence: { userData }, locate: shellLocator(process.env),
+  const preferences = createPreferencesStore(join(userData, "preferences.json"));
+  const authStorage = new AuthStorage(join(userData, "agent-auth"), electronCipher);
+  const auth = new AuthManager({ storage: authStorage, spawn: spawnAuthProcess, inherited: process.env, appRuntime: join(userData, CONVERSATION_RUNTIME), fence: { userData }, locate: shellLocator(process.env),
     // The onboarding tap comes after AuthIpc stored the link, so the link it opens is this prompt's.
     onChange: () => authIpc?.changed(), onPrompt: prompt => { authIpc?.prompted(prompt); onboarding?.prompted(prompt); },
     // A sign-out or replacement also stops the provider's usage read, whose lease it waits for like a run's.
@@ -1140,7 +1143,7 @@ async function start(): Promise<void> {
       probe: provider => toolFacts(provider, { shell: shellForFacts, run: runProcess, executable, inherited: process.env, cli }),
       // MCP Connectors follows every auth change: readiness, a new verified connection (pending logouts, reconcile and
       // status reads) or a lost one. Claude's prompt suggestions go with a signed-out or replaced Claude connection.
-      publish: snapshot => { send(AUTH_CHANNELS.changed, snapshot); prototype.send(PROTOTYPE_CHANNELS.authChanged, prototypeAuthSnapshot(snapshot)); onboarding?.authChanged(snapshot); for (const provider of MCP_PROVIDERS) mcp?.authChanged(provider); usage?.authChanged(); for (const provider of ["claude", "codex"] as const) conversations?.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId); },
+      publish: snapshot => { send(AUTH_CHANNELS.changed, snapshot); prototype.send(PROTOTYPE_CHANNELS.authChanged, prototypeAuthSnapshot(snapshot)); onboarding?.authChanged(snapshot); for (const provider of [...MCP_PROVIDERS, "antigravity"] as const) mcp?.authChanged(provider); usage?.authChanged(); for (const provider of ["claude", "codex"] as const) conversations?.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId); },
       prompt: (owner, event) => { if (win && !win.isDestroyed() && win.webContents.id === owner) send(AUTH_CHANNELS.prompt, event); },
     });
   }
@@ -1168,7 +1171,8 @@ async function start(): Promise<void> {
   if (agentAuth) {
     const auth = agentAuth;
     mcp = new McpService({
-      store: new ConnectorStore(userData), auth,
+      store: new ConnectorStore(userData), auth, preferences, realHome: realHomeDirectory(), userDataDir: userData,
+      antigravityProfileDir: profile => join(authStorage.root, "profiles", profile),
       readiness: provider => authIpc?.latest().providers.find(status => status.provider === provider)?.readiness ?? { ready: false, cause: "not_connected", action: "signIn" },
       spawn: spawnAuthProcess, spawnPty: ptySpawner({ packaged: app.isPackaged }),
       openExternal: url => electronShell.openExternal(url),
@@ -1176,11 +1180,11 @@ async function start(): Promise<void> {
     });
   }
   const mcpIpc = mcp ? new McpIpc(mcp) : null;
-  for (const channel of [MCP_CHANNELS.list, MCP_CHANNELS.add, MCP_CHANNELS.connect, MCP_CHANNELS.disconnect, MCP_CHANNELS.remove, MCP_CHANNELS.cancel, MCP_CHANNELS.openLink]) {
+  for (const channel of [MCP_CHANNELS.list, MCP_CHANNELS.add, MCP_CHANNELS.connect, MCP_CHANNELS.disconnect, MCP_CHANNELS.remove, MCP_CHANNELS.cancel, MCP_CHANNELS.openLink, MCP_CHANNELS.setAntigravityReuse]) {
     const refused = channel === MCP_CHANNELS.list ? null : { ok: false, reason: "invalid" };
     handle(channel, refused, (_event, value) => mcpIpc ? mcpIpc.handle(channel, value) : refused);
   }
-  for (const provider of MCP_PROVIDERS) mcp?.authChanged(provider);
+  for (const provider of [...MCP_PROVIDERS, "antigravity"] as const) mcp?.authChanged(provider);
   // Without readable account storage every auth call is refused like a forged one; reads answer null.
   for (const channel of [AUTH_CHANNELS.read, AUTH_CHANNELS.check, AUTH_CHANNELS.signIn, AUTH_CHANNELS.cancel, AUTH_CHANNELS.submitCode, AUTH_CHANNELS.openLink, AUTH_CHANNELS.signOut]) {
     const refused = channel === AUTH_CHANNELS.read ? null : { ok: false, reason: "invalid" };
@@ -1342,17 +1346,17 @@ async function start(): Promise<void> {
   const accountPrepare = createAccountPrepare(auth, cli, provider => void authIpc?.refreshTools(provider), authIpc, connectorFacts(() => mcp), { userData, socket: () => runtime?.socket });
   // Without readable account storage a doan-account run is refused; it never falls back to the external profile.
   const prepareBase = routePrepare(createPrepare(userData, join(userData, CONVERSATION_RUNTIME), process.env),
-    wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage, profileDir => readCursorSummary(profileDir)) : prepared));
-  const sourcePath = (root: string) => {
+    wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage) : prepared));
+  const sources = (root: string) => {
     const entry = ready.entries().find(item => item.path === root);
-    return entry?.kind === "list" && entry.source?.state === "mapped" ? entry.source.path : undefined;
+    return linkedSources(entry?.kind === "list" ? entry.sources : undefined);
   };
   const prepareConversation: Prepare = async (request, stored, use, reusing) => {
     const prepared = await prepareBase(request, stored, use, reusing);
-    const path = use === "listing" ? undefined : sourcePath(request.root);
-    return path && realOrNull(path) === path ? { ...prepared, sourcePath: path } : prepared;
+    // A source whose folder moved since the listing is left out until the next read; the others still go.
+    const linked = use === "listing" ? [] : sources(request.root).filter(source => realOrNull(source.path) === source.path);
+    return linked.length ? { ...prepared, sources: linked } : prepared;
   };
-  const preferences = createPreferencesStore(join(userData, "preferences.json"));
   const notify = createNotifyService({
     preferences: () => preferences.current().notifications,
     visibility: () => ({
@@ -1401,9 +1405,11 @@ async function start(): Promise<void> {
     const list = message.channel === "conversation:event" || message.channel === "conversation:stage" || message.channel === "conversation:boundary" || message.channel === "conversation:tasks" ? knownFor(message.value.conversationId) : known ?? [];
     if (prototypeReceives(message, prototype.controller.playing(), list)) prototype.send(message.channel, message.value);
   };
-  const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas) => {
+  const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas, start) => {
     const project = ready.entries().find(entry => entry.path === root);
     if (!project) throw new Error("project_not_open");
+    // Every new start, a handoff's or doan send's included, is refused while a source is unavailable; sends are not.
+    if (start && project.kind === "list" && project.sources?.some(source => source.state !== "mapped")) throw new Error("project_not_open");
     if (canvas) {
       if (project.kind !== "list") throw new Error("canvas_not_found");
       return resolveListedCanvas(canvas, project.canvases);
@@ -1412,7 +1418,7 @@ async function start(): Promise<void> {
     const project = ready.entries().find(entry => entry.path === root);
     return project?.kind === "list" ? project.canvases : [];
   // A send or start before acceptance holds Restart to Update without an event, so the gate is asked on list changes too.
-  }, root => { broadcast({ channel: "conversation:listChanged", value: { root } }); updates?.conversationsChanged(); }, { sourcePath, drafts: conversationDrafts, files: queueFiles(attachments), defaultEffort: (root, provider, model) => modelCatalog?.defaultEffort(root, provider, model), fast: (root, provider, model) => modelCatalog?.fast(root, provider, model) === true,
+  }, root => { broadcast({ channel: "conversation:listChanged", value: { root } }); updates?.conversationsChanged(); }, { sources, drafts: conversationDrafts, files: queueFiles(attachments), defaultEffort: (root, provider, model) => modelCatalog?.defaultEffort(root, provider, model), fast: (root, provider, model) => modelCatalog?.fast(root, provider, model) === true,
     limitWindows: (provider, connectionId) => usage ? usage.limitWindows(provider, connectionId) : Promise.resolve([]), resumed: listener => { powerMonitor.on("resume", listener); }, notice: event => notify.event(event) }, id => notify.close(id),
   // A stage is a live signal beside the events, never one of them: its own channel, sent to the same windows as events.
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
@@ -1636,6 +1642,9 @@ async function start(): Promise<void> {
     setMenu();
   });
   handle("preferences:write", null, async (_event, value: unknown) => {
+    if (typeof value === "object" && value !== null && "antigravityReuseMcp" in value) {
+      return { ok: false, reason: "invalid", snapshot: preferences.read() };
+    }
     const reply = await preferences.update(value);
     // The choice in effect, which a refused or failed write leaves as it was.
     updates?.setAutoCheck(reply.snapshot.preferences.updates.autoCheck);
@@ -1825,7 +1834,7 @@ async function start(): Promise<void> {
   handle("onboarding:choose-folder", null, (event, value: unknown) => fromWindow(event) ? chooseFolder(value) : null);
 
   const bridge = createConfigBridge({
-    sourcePath,
+    sources,
     run: (root, args, env) => env === undefined ? runConfig(command, root, args) : runConfig(command, root, args, env),
     gitEnv,
     // Every worktree of the project shows the mode, and an unset-up one's Not set up notice depends on it.

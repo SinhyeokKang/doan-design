@@ -16,6 +16,22 @@ describe("parsePreferences", () => {
     expect(parsePreferences(null)).toEqual({ preferences: DEFAULT_PREFERENCES, notice: null });
   });
 
+  test("Antigravity MCP reuse is opt-in and only accepts booleans", () => {
+    for (const text of [null, JSON.stringify(FULL)]) {
+      expect(parsePreferences(text).preferences.antigravityReuseMcp ?? false).toBe(false);
+    }
+    for (const antigravityReuseMcp of [true, false]) {
+      const preferences = { ...FULL, antigravityReuseMcp };
+      expect(parsePreferences(JSON.stringify(preferences))).toEqual({ preferences, notice: null });
+      expect(parsePreferencesPatch({ antigravityReuseMcp })).toEqual({ antigravityReuseMcp });
+    }
+    for (const antigravityReuseMcp of ["true", 0, null, {}, [true]]) {
+      expect(parsePreferences(JSON.stringify({ ...FULL, antigravityReuseMcp }))).toEqual({ preferences: DEFAULT_PREFERENCES, notice: "broken" });
+      expect(parsePreferencesPatch({ antigravityReuseMcp })).toBeNull();
+    }
+    expect(parsePreferencesPatch({ antigravityReuseMcp: undefined })).toBeNull();
+  });
+
   test("reads every field of a v1 file", () => {
     expect(parsePreferences(JSON.stringify(FULL))).toEqual({ preferences: FULL, notice: null });
     const lastUsed = { ...FULL, newConversation: null };
@@ -25,9 +41,15 @@ describe("parsePreferences", () => {
   });
 
   test("ignores unknown fields, and a known field left out takes its default", () => {
-    const read = parsePreferences(JSON.stringify({ v: 1, theme: "dark", notifications: { approval: false, sound: "ping" }, newConversation: { provider: "cursor", color: 1 } }));
-    expect(read).toEqual({ preferences: { v: 1, notifications: { enabled: true, approval: false, finished: true, failed: true }, newConversation: { provider: "cursor" }, updates: { autoCheck: true } }, notice: null });
+    const read = parsePreferences(JSON.stringify({ v: 1, theme: "dark", notifications: { approval: false, sound: "ping" }, newConversation: { provider: "grok", color: 1 } }));
+    expect(read).toEqual({ preferences: { v: 1, notifications: { enabled: true, approval: false, finished: true, failed: true }, newConversation: { provider: "grok" }, updates: { autoCheck: true } }, notice: null });
     expect(parsePreferences(JSON.stringify({ v: 1 }))).toEqual({ preferences: DEFAULT_PREFERENCES, notice: null });
+  });
+
+  test("falls back legacy cursor newConversation preference to Last used (null) instead of broken", () => {
+    const read = parsePreferences(JSON.stringify({ ...FULL, newConversation: { provider: "cursor", model: "default[]" } }));
+    expect(read).toEqual({ preferences: { ...FULL, newConversation: null }, notice: null });
+    expect(parsePreferencesPatch({ newConversation: { provider: "cursor" } })).toBeNull();
   });
 
   // A file written before the switch existed keeps checking automatically.
@@ -110,6 +132,36 @@ describe("preferences store", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
   const onDisk = () => JSON.parse(readFileSync(file, "utf8")) as unknown;
   const names = () => readdirSync(dir).sort();
+
+  test("persists Antigravity MCP reuse through other changes and can turn it off again", async () => {
+    writeFileSync(file, JSON.stringify(FULL));
+    const store = createPreferencesStore(file);
+    expect(await store.update({ antigravityReuseMcp: true })).toMatchObject({ ok: true });
+    expect(await store.update({ updates: { autoCheck: true } })).toMatchObject({ ok: true });
+    expect(createPreferencesStore(file).current().antigravityReuseMcp).toBe(true);
+    expect(await store.update({ antigravityReuseMcp: "false" })).toMatchObject({ ok: false, reason: "invalid" });
+    expect(onDisk()).toEqual({ ...FULL, updates: { autoCheck: true }, antigravityReuseMcp: true });
+    expect(await store.update({ antigravityReuseMcp: false })).toMatchObject({ ok: true });
+    expect(createPreferencesStore(file).current().antigravityReuseMcp).toBe(false);
+  });
+
+  test("refuses Antigravity MCP reuse writes to a newer file and backs up a broken file", async () => {
+    const newer = JSON.stringify({ ...FULL, v: 2, antigravityReuseMcp: true });
+    writeFileSync(file, newer);
+    expect(await createPreferencesStore(file, { now }).update({ antigravityReuseMcp: false })).toMatchObject({ ok: false, reason: "newer" });
+    expect(readFileSync(file, "utf8")).toBe(newer);
+    expect(names()).toEqual(["preferences.json"]);
+
+    const broken = JSON.stringify({ ...FULL, antigravityReuseMcp: "true" });
+    writeFileSync(file, broken);
+    const store = createPreferencesStore(file, { now });
+    expect(store.read().notice).toBe("broken");
+    expect(await store.update({ antigravityReuseMcp: true })).toMatchObject({ ok: true, snapshot: { notice: null } });
+    const backup = "preferences.json.broken-2026-10-30T10-15-00-123Z";
+    expect(names()).toEqual(["preferences.json", backup]);
+    expect(readFileSync(join(dir, backup), "utf8")).toBe(broken);
+    expect(onDisk()).toEqual({ ...DEFAULT_PREFERENCES, antigravityReuseMcp: true });
+  });
 
   test("starts from the defaults without a file and writes the first change", async () => {
     const store = createPreferencesStore(file, { now });

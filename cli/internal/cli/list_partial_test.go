@@ -136,7 +136,7 @@ func TestRepoCommandsNameTheConfigTheyFailedOn(t *testing.T) {
 		setup      func(t *testing.T, root string)
 	}{
 		{"broken", "invalid_config", func(t *testing.T, root string) { putFile(t, root, ".doan/config.json", `{`) }},
-		{"unsupported version", "unsupported_version", func(t *testing.T, root string) { putFile(t, root, ".doan/config.json", `{"v":3}`) }},
+		{"unsupported version", "unsupported_version", func(t *testing.T, root string) { putFile(t, root, ".doan/config.json", `{"v":4}`) }},
 		{"directory", "invalid_config", func(t *testing.T, root string) {
 			if e := os.Remove(filepath.Join(root, ".doan/config.json")); e != nil {
 				t.Fatal(e)

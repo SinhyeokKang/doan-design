@@ -139,11 +139,11 @@ test("overlay CSS: the right column (Overview list or canvas conversations) keep
   expect(block(".workspace > .problem-overlay")).toMatch(/font-size: var\(--type-body-sm-size\);[^}]*line-height: var\(--type-body-sm-line-height\);/);
 });
 
-test("the old status band's rules are gone; the hidden sidebar's margin and motion rules cover the overlay; the sidebar's problem icon is subtle", () => {
+test("the old status band's rules are gone; the hidden sidebar's margin and motion rules cover the overlay; the sidebar's problem icon takes the warning ink", () => {
   expect(css).not.toMatch(/\.ws-(recovery|status|detail)|with-status/);
   expect(css).toMatch(/:root\[data-sidebar="hidden"\] :is\([^)]*\.workspace > \.problem-overlay[^)]*\) \{ margin-left: 0; \}/);
   expect(css).toMatch(/:root\[data-sidebar-motion\] :is\([^)]*\.workspace > \.problem-overlay[^)]*\) \{ transition: margin-left/);
-  expect(block(".row-slot.problem")).toMatch(/color: var\(--text-subtle\);/);
+  expect(block(".row-slot.problem")).toMatch(/color: var\(--text-warning\);/);
   // The shared rules still serve other screens.
   expect(css).toContain(".shell-empty");
 });

@@ -49,6 +49,21 @@ describe("index version interpretation", () => {
   it("reads the v2 fixture with both owner kinds", () => {
     expect(parseIndex(fixture("index-v2.json"))).toEqual({ ok: true, entries: JSON.parse(fixture("index-v2.json")).conversations.map(({ state: _s, ...rest }: { state: string }) => rest) });
   });
+  it("reads legacy cursor conversations in v3 index without failing", () => {
+    const legacyCursor = {
+      v: 3,
+      conversations: [{
+        conversationId: "cursor-old-1",
+        root: "/repo",
+        canvas: { path: ".doan/canvases/a.html", id: "a" },
+        title: "Past Cursor chat",
+        owner: { kind: "doan", provider: "cursor", connectionId: "conn-cursor-1", accountId: "acct-cursor-1", workspaceId: null, profile: "cursor" },
+        session: { runtime: "cursor", origin: "new", sessionId: "session-old", configDir: "/profiles/cursor", cwd: "/repo" },
+      }],
+    };
+    const parsed = parseIndex(JSON.stringify(legacyCursor));
+    expect(parsed).toEqual({ ok: true, entries: legacyCursor.conversations });
+  });
   it("separates unknown versions from corrupt and invalid indexes", () => {
     const v2 = JSON.parse(fixture("index-v2.json"));
     expect(parseIndex(JSON.stringify({ ...v2, v: 4 }))).toEqual({ ok: false, code: "unknown_version" });

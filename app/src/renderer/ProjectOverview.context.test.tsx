@@ -59,6 +59,16 @@ function setup(list: ListView) {
   return { run, render, html };
 }
 
+test("a Cursor history rejects a send before adding a pending bubble", async () => {
+  const { run, html } = setup([{ ...summary(A), provider: "cursor" }]);
+  run.select(ROOT, A);
+  html();
+  expect(composer.props?.mode).toEqual({ kind: "existing", conversationId: A, provider: "cursor" });
+  const message = { text: "Continue the layout", anchors: [], attachments: [] };
+  expect(await composer.props?.onSend(message)).toEqual({ error: "session_unavailable" });
+  expect(run.store.sending(A)).toEqual([]);
+});
+
 test("the shown conversation's last value, a live one, another conversation's own, and none before a thread or for a new one", async () => {
   const { run, render } = setup([summary(A), summary(B)]);
   run.select(ROOT, A);

@@ -107,10 +107,10 @@ test("successful code copy clears its reply failure without announcing success i
   const [actions] = run(props) as [{ copy(text: string, reply: string): void }];
   actions.copy("code", "m1");
   await Promise.resolve(); await Promise.resolve();
-  expect(run(props)[2]).toBe("m1");
+  expect(run(props)[3]).toEqual({ target: "m1", kind: "code", seq: 1 });
   ok = true;
   actions.copy("code", "m1");
   await Promise.resolve(); await Promise.resolve();
-  expect(run(props)[2]).toBeNull();
+  expect(run(props)[3]).toBeNull();
   expect(statusText(lastBody)).not.toContain("Copied");
 });

@@ -289,6 +289,24 @@ test("a late send reply does not bring back a conversation the person left for N
   expect(h.state.remembered).toEqual({ [ROOT]: B });
 });
 
+test("opening a Cursor history leaves its returned draft in main while Grok can take its own", async () => {
+  const h = harness();
+  h.state.remembered = { [ROOT]: A };
+  histories.set(A, ended(A));
+  histories.set(B, ended(B));
+  doan.takeConversationDraft!.mockResolvedValue({ text: "Returned prompt", anchors: [], attachments: [], reason: "stopped" });
+  h.run.show(ROOT);
+  h.answer(ROOT, [summary(A, { provider: "cursor", returnedDraft: true }), summary(B, { provider: "grok", returnedDraft: true })]);
+  expect(h.run.view(ROOT)).toEqual({ kind: "conversation", conversationId: A });
+  await vi.waitFor(() => expect(h.run.thread(A)?.read).toBe("ready"));
+  expect(doan.takeConversationDraft).not.toHaveBeenCalled();
+  expect(h.run.drafts.has(`conversation:${A}`)).toBe(false);
+
+  h.run.select(ROOT, B);
+  await vi.waitFor(() => expect(textOf(h.run.drafts.get(`conversation:${B}`))).toBe("Returned prompt"));
+  expect(doan.takeConversationDraft!.mock.calls).toEqual([[{ conversationId: B }]]);
+});
+
 // Queued messages main handed back come into the open conversation's draft without a switch.
 test("a returned queue is taken into the open conversation's draft once, after what the person typed", async () => {
   const h = harness();

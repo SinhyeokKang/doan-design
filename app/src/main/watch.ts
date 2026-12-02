@@ -33,9 +33,12 @@ export interface Refresher {
   close(): void;
 }
 
+// `configured`: the source's token CSS and serve paths from the config, relative to its root, watched even while unserved.
+export type WatchedSource = ProjectSource & { configured?: readonly string[] };
+
 export interface FolderWatch {
   // The serving scope from the latest `doan ls`; called on every re-read.
-  setScope(scope: readonly string[], source?: ProjectSource, configuredSourcePaths?: readonly string[]): void;
+  setScope(scope: readonly string[], sources?: readonly WatchedSource[]): void;
   close(): void;
 }
 
@@ -127,7 +130,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   let gitTarget: Target | undefined;
   let served: Target[] = [];
   let sourceGit = new Map<string, Set<string>>();
-  let sourceBase: string | undefined;
+  let sourceBases: string[] = [];
   // Served files directly in the root go through the root watcher.
   let rootNames = new Set<string>();
   let closed = false;
@@ -144,8 +147,19 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       return rootNames.has(filename) ? SERVED : REREAD;
     }
     if (path === join(root, ".doan") && (filename === null || doanDirs.has(filename))) return BOTH;
-    const target = targets().find((candidate) => candidate.path === path);
-    if (target === undefined) return undefined;
+    // Sources side by side share a parent: each one's target there names only its own entry.
+    let change: Change | undefined;
+    for (const target of targets()) {
+      if (target.path !== path) continue;
+      const own = classifyTarget(target, filename);
+      if (!own) continue;
+      const names = change?.names !== undefined ? change.names : own.names;
+      change = !change ? own : { reread: change.reread || own.reread, served: change.served || own.served, ...(change.git || own.git ? { git: true } : {}), ...(names === undefined ? {} : { names }) };
+    }
+    return change;
+  };
+
+  const classifyTarget = (target: Target, filename: string | null): Change | undefined => {
     if (target.names && filename !== null && !target.names.has(filename)) return undefined;
     // Names are judged only here, never on the root watcher: the root's own deletion arrives there under the root's name.
     if (target.canvasDir !== undefined) return { ...REREAD, names: filename === null ? null : [`${target.canvasDir}/${filename}`] };
@@ -187,15 +201,20 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
     const gitDir = gitDirOf(root);
     if (gitDir !== gitTarget?.path) gitTarget = gitDir === null ? undefined : { path: gitDir, recursive: false, change: GIT, names: GIT_NAMES };
     const wanted = targets();
+    const seen = new Set<string>();
     for (const target of wanted) {
-      const { path, recursive } = target;
+      const { path } = target;
+      if (seen.has(path)) continue;
+      seen.add(path);
+      const same = wanted.filter(candidate => candidate.path === path);
+      const recursive = same.some(candidate => candidate.recursive);
       let ino: number | undefined;
       // lstat: `doan ls` does not follow a symlinked canvas directory, and a
       // recursive watch through `doan -> .` would cover the whole repo.
       try {
         // The gitdir is git's, reached as git reaches it: through a link too. It lies outside `.doan`.
-        if (sourceBase && inside(path, sourceBase) && realpathSync.native(path) !== path) throw new Error("Source path changed");
-        const stat = target === gitTarget ? statSync(path)
+        if (sourceBases.some(base => inside(path, base)) && realpathSync.native(path) !== path) throw new Error("Source path changed");
+        const stat = gitTarget && same.includes(gitTarget) ? statSync(path)
           : path.startsWith(join(root, ".doan") + "/") && !lstatSync(join(root, ".doan")).isDirectory() ? undefined : lstatSync(path);
         if (stat?.isDirectory()) ino = stat.ino;
       } catch {
@@ -205,10 +224,10 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       if (current && current.ino === ino && current.recursive === recursive) continue;
       // A served path replaced or removed changed what is served, even when the
       // event that got here was a root event classified as a re-read only.
-      if (current && current.ino !== ino && served.includes(target)) refresher.trigger(SERVED);
+      if (current && current.ino !== ino && same.some(candidate => served.includes(candidate))) refresher.trigger(SERVED);
       // A canvas or asset directory replaced or removed came and went. `.doan`'s own event for it can be lost: libuv
       // recreates its shared FSEvents stream from "now" whenever this re-arm opens or closes a watcher.
-      if (current && current.ino !== ino && (target === assetsDir || canvasDirs.includes(target))) refresher.trigger(BOTH);
+      if (current && current.ino !== ino && same.some(candidate => candidate === assetsDir || canvasDirs.includes(candidate))) refresher.trigger(BOTH);
       current?.watcher.close();
       armed.delete(path);
       if (ino === undefined) continue;
@@ -226,12 +245,13 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   rearm();
 
   return {
-    setScope(scope, source, configuredSourcePaths = []) {
+    setScope(scope, sources = []) {
       if (closed) return;
       ({ targets: served, rootNames } = servedTargets(root, scope));
-      sourceBase = source?.path;
+      sourceBases = sources.flatMap(source => source.path ? [source.path] : []);
       sourceGit = new Map();
-      if (source?.path) {
+      for (const source of sources) {
+        if (!source.path) continue;
         const path = source.path;
         let child = path;
         while (dirname(child) !== child) {
@@ -240,11 +260,12 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
           try { if (lstatSync(parent).isDirectory()) break; } catch { /* watch the first existing ancestor */ }
           child = parent;
         }
+        // Sources can include files from one directory, so their entries there are a union.
         if (source.state !== "missing") {
-          sourceGit = sourceGitTargets(path);
+          for (const [dir, names] of sourceGitTargets(path)) sourceGit.set(dir, new Set([...sourceGit.get(dir) ?? [], ...names]));
         }
         if (source.state === "mapped") {
-          const external = servedTargets(path, source.scope, true, configuredSourcePaths);
+          const external = servedTargets(path, source.scope, true, source.configured);
           for (const target of external.targets) served.push(target);
           served.push({ path, recursive: false, change: BOTH, names: new Set([...external.rootNames, ".git"]) });
         }

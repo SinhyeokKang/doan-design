@@ -68,6 +68,16 @@ test("the header names the project, its selector for one worktree, and the conve
   expect(html).not.toContain("ov-suggestions");
 });
 
+test("an untitled Cursor history opens with its first prompt as title and a static composer", () => {
+  const html = render([summary({ title: "", provider: "cursor" })], {}, run => {
+    run.store.event({ v: 1, conversationId: A, seq: 1, turnId: "t", at: "2026-10-30T00:00:00.000Z",
+      type: "user.message", text: "Review the checkout", anchors: [] });
+  });
+  expect(html).toMatch(/class="ov-title doan-button"[^>]*>.*<span>Review the checkout<\/span>/);
+  expect(html).toContain("Cursor was replaced by Grok Build, so this conversation can’t continue.");
+  expect(html).not.toContain('aria-label="Send"');
+});
+
 test("with two worktrees the branch chip opens the worktree menu", () => {
   const html = render([summary()], { worktrees: [entry(ROOT, []), entry(WT, [], "feat-checkout")] });
   expect(html).toMatch(/<button[^>]*class="doan-chip shell-branch wt-chip"[^>]*aria-label="Worktree: main"/);
@@ -237,9 +247,9 @@ test("thread spacing, and the suggestion rows right above the composer on the Ov
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toContain(".conversation-thread .thread { display: flex; flex-direction: column; gap: var(--space-6); }");
-  // 32 under the last item: the docked buddy stands 56px over the card's top edge.
-  expect(css).toContain(".ov-main .thread-scroll { padding: var(--space-2) var(--space-6) var(--space-8); }");
-  expect(css).toContain(".doan-conv-panel .thread-scroll { padding: var(--space-2) var(--space-4) var(--space-8); }");
+  // 32 under the last item, plus the 12 it runs under the composer foot: the docked buddy stands 56px over the card's top edge.
+  expect(css).toContain(".ov-main .thread-scroll { padding: var(--space-2) var(--space-6) calc(var(--space-8) + var(--space-3)); }");
+  expect(css).toContain(".doan-conv-panel .thread-scroll { padding: var(--space-2) var(--space-4) calc(var(--space-8) + var(--space-3)); }");
   expect(css).toContain(".doan-conv-panel .conversation-thread .thread { gap: var(--space-5); }");
   // 32 under the suggestions as well: the docked buddy stays on the card while they show, and the last row must clear it.
   expect(css).toContain(".ov-suggestions { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-8); }");

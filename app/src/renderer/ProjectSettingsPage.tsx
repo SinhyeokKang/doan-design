@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, File as FileIcon, Folder as FolderIcon, GitBranch } from "lucide-react";
-import type { ConfigChoice, ConfigKind, ConfigReply } from "../main/configBridge";
+import { Check, CircleAlert, Copy, File as FileIcon, Folder as FolderIcon, GitBranch } from "lucide-react";
+import type { ConfigChoice, ConfigKind, ConfigReply, ConfiguredSource } from "../main/configBridge";
 import type { FolderFocus } from "../main/shell";
 import { homeOrAbove, projectKeepsLocal } from "../main/storage";
 import type { FolderEntry } from "../main/view";
@@ -19,15 +19,21 @@ import {
 import { SettingsDialog } from "./SettingsDialog";
 import { needsRepositoryChoice } from "../main/onboarding/repository";
 import { SourceRepositoryMenu } from "./SourceRepositoryMenu";
-import { sourceStatusText, sourceWriteError } from "./sourcePresentation";
+import {
+  alreadyLinked, configuredFor, linkedRepositories, removeSourceCopy, repoName, sameSource, sourceActionLabels, sourceId, sourceRowView, sourceWriteError, type SourceRow,
+} from "./sourcePresentation";
 import { projectHue, projectInitial } from "./shellNavigation";
 import { StorageDescription } from "./StorageChoice";
 import { STORAGE_LABELS, storageSectionView, storedNote, switchNote, type StorageChoice, type SwitchNote } from "./storageRules";
 
 type Config = Extract<ConfigReply, { kind: "config" }>;
 type PickedPath = Extract<ConfigChoice, { kind: "selected" }>;
-// The mode a listed worktree reports, to notice a change made outside Doan; null for a row that is not a list.
-const listedStorage = (entry: FolderEntry | undefined): string | null => entry?.kind === "list" ? `${entry.storage ?? ""}:${entry.storageReason ?? ""}` : null;
+// The mode and sources a listed worktree reports, to notice a change made outside Doan; null for a row that is not a list.
+// main checks a source write's target against the last read, so a sources change is read again too.
+const listedStorage = (entry: FolderEntry | undefined): string | null => entry?.kind === "list"
+  ? JSON.stringify([entry.storage ?? "", entry.storageReason ?? "", (entry.sources ?? []).map(source => [source.name ?? null, source.remote])]) : null;
+// Add repository, or Change and Locate folder on one configured source.
+type SourceTarget = { kind: "add" } | { kind: "set"; row: SourceRow };
 // A config section that writes: the two path settings, and where the Doan files are kept.
 type Section = ConfigKind | "storage";
 const STORAGE_CHOICES: StorageChoice[] = ["repo", "local"];
@@ -80,7 +86,10 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const [choice, setChoice] = useState<{ choiceId: string; path: string } | null>(null);
   const [sourcePick, setSourcePick] = useState<PickedPath | null>(null);
-  const [removingSource, setRemovingSource] = useState(false);
+  // The source whose Remove is being confirmed, as its name and repository when Remove was pressed.
+  const [removingSource, setRemovingSource] = useState<ConfiguredSource | null>(null);
+  // The first source's name after a write moved it under `.doan/sources/<name>/`; kept until Dismiss or leaving the page.
+  const [guidance, setGuidance] = useState<string | null>(null);
   // Keep out of Git pressed outside Git: the confirmation to create the repository is open.
   const [creating, setCreating] = useState(false);
   // Details expands the config error in place, and a recovery's feedback shows under the notice.
@@ -91,7 +100,8 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const generation = useRef(0), gone = useRef(false), lastEntry = useRef<FolderEntry | undefined>(initial);
   const heading = useRef<HTMLHeadingElement | null>(null), tokenButton = useRef<HTMLButtonElement | null>(null), addButton = useRef<HTMLButtonElement | null>(null);
   const removeButtons = useRef(new Map<string, HTMLButtonElement>()), storageInputs = useRef(new Map<StorageChoice, HTMLInputElement>());
-  const sourceButton = useRef<HTMLButtonElement>(null), sourceErrorLine = useRef<HTMLParagraphElement>(null);
+  const sourceAdd = useRef<HTMLButtonElement | null>(null), sourceErrorLine = useRef<HTMLParagraphElement>(null);
+  const sourceRemoveButtons = useRef(new Map<string, HTMLButtonElement>());
   const returnFocus = useRef<{ button: HTMLButtonElement | HTMLInputElement; section: Section; removed?: { path: string; before: readonly string[] } } | null>(null);
   const reported = useRef(false), arrived = useRef(0), config$ = useRef<Config | null>(null), listedMode = useRef(listedStorage(initial));
   // A listed mode change that arrived while a write ran: the write's end reads the settings, success or not.
@@ -101,10 +111,10 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const found = entries.find(item => item.path === root);
   if (found) lastEntry.current = found;
   const entry = found ?? lastEntry.current;
-  const source = entry?.kind === "list" ? entry.source : undefined;
-  const sourceRef = useRef(source);
-  sourceRef.current = source;
-  const confirming = !!choice || creating || !!sourcePick || removingSource;
+  const listedSources = entry?.kind === "list" ? entry.sources ?? [] : [];
+  // Config order and membership come from the last read; state and folder from the listing.
+  const sourceRows: SourceRow[] = (config?.sources ?? []).map(item => ({ ...listedSources.find(listed => sameSource(listed, item)), ...item }));
+  const confirming = !!choice || creating || !!sourcePick || removingSource !== null;
   const locked = projectSettingsLocked({ picking, confirming, writing: !!busy });
   const home = homeDirectory !== null && homeOrAbove(root, homeDirectory);
 
@@ -172,7 +182,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
     if (next.kind === "leave") {
       // An open confirmation is cancelled by the page going; a picker or read answering before App unmounts the page is
       // for a worktree that is gone, so it opens nothing.
-      if (!gone.current) { gone.current = true; epoch.current++; generation.current++; setChoice(null); setCreating(false); setSourcePick(null); setRemovingSource(false); onGone(); }
+      if (!gone.current) { gone.current = true; epoch.current++; generation.current++; setChoice(null); setCreating(false); setSourcePick(null); setRemovingSource(null); onGone(); }
       return;
     }
     // The read in flight is dropped (its epoch is stale), so it can no longer end the reading state itself.
@@ -180,36 +190,38 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
     const rerooted = next.root !== root;
     setView({ root: next.root, view: next.view });
     setDetails(false); setNotice(null);
-    if (rerooted) { setConfig(null); setError(null); setSaved(null); }
+    if (rerooted) { setConfig(null); setError(null); setSaved(null); setGuidance(null); }
     // A problem shows no settings; ones kept from before would show again while the healthy worktree is read anew.
     else if (next.view === "problem") setConfig(null);
     if (next.cancelConfirm) {
       if (confirming || picking) focusTitle();
-      setChoice(null); setCreating(false); setSourcePick(null); setRemovingSource(false);
+      setChoice(null); setCreating(false); setSourcePick(null); setRemovingSource(null);
     }
     if (rerooted) onRerooted(next.root, next.origin);
     if (next.reread) void read(next.root);
   }, [entries, reroot?.seq]);
 
-  function rememberFocus(section: ConfigKind, removed?: string) {
+  // removed: what a Remove takes out, among the section's items before it (paths, or source ids).
+  function rememberFocus(section: ConfigKind, removed?: { path: string; before: readonly string[] }) {
     const button = document.activeElement;
     if (button instanceof HTMLButtonElement && !button.closest('dialog[role="alertdialog"]'))
-      returnFocus.current = { button, section, ...(removed === undefined ? {} : { removed: { path: removed, before: config$.current?.serve ?? [] } }) };
+      returnFocus.current = { button, section, ...(removed === undefined ? {} : { removed }) };
   }
   async function write(request: ConfigWrite, section: ConfigKind, removed?: string) {
-    rememberFocus(section, removed);
+    rememberFocus(section, removed === undefined ? undefined : { path: removed, before: config$.current?.serve ?? [] });
     await send(request, section);
   }
-  async function send(request: ConfigWrite, section: Section, pickedPath?: string) {
+  // picked: a source folder write's folder, with the source it relinks and the configured source an add would repeat.
+  async function send(request: ConfigWrite, section: Section, picked?: { path: string; target?: SourceRow; linked?: SourceRow }) {
     const stale = generation.current, before = config$.current?.storage;
     setBusy(section); setError(null); setSaved(null); setSwitched(null);
     changedDuringWrite.current = false;
     try {
       const reply = await window.doan.writeConfig(request);
       if (!live.current || stale !== generation.current) return;
-      if (reply.kind === "config") { setConfig(reply); setSaved(section); if (section === "storage") setSwitched(switchNote(before, reply.storage, reply.repositoryCreated === true)); changedDuringWrite.current = false; await read(request.root, section === "source"); }
+      if (reply.kind === "config") { setConfig(reply); setSaved(section); if (section === "source" && reply.guidance && reply.sources?.[0]?.name) setGuidance(reply.sources[0].name); if (section === "storage") setSwitched(switchNote(before, reply.storage, reply.repositoryCreated === true)); changedDuringWrite.current = false; await read(request.root, section === "source"); }
       else {
-        setError({ section, message: pickedPath && reply.kind === "error" ? sourceWriteError(reply.message, pickedPath, homeDirectory, source) : writeErrorMessage(section, reply, title) });
+        setError({ section, message: picked && reply.kind === "error" ? sourceWriteError(reply.message, picked.path, homeDirectory, picked.target, picked.linked) : writeErrorMessage(section, reply, title, sourceRows.length > 0) });
         // A failed creation may have left its .git: the folder is read again, and a repository found takes the reason
         // and the confirmation away while the error stays.
         if ("gitInit" in request) await read(request.root, true);
@@ -240,15 +252,16 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   // confirmation goes and the next press switches at once.
   const asks = !!config && !!storageSectionView(config, null, home)?.createsRepository;
   useEffect(() => { if (creating && !asks) setCreating(false); }, [creating, asks]);
-  useEffect(() => { if (removingSource && !source) setRemovingSource(false); }, [removingSource, source]);
-  useEffect(() => { if (sourcePick && source) setSourcePick(null); }, [sourcePick, source]);
+  // A source removed elsewhere closes its confirmation; focus then follows the Remove rule (returnFocus).
+  const removingGone = removingSource !== null && !sourceRows.some(row => sameSource(row, removingSource));
+  useEffect(() => { if (removingGone) setRemovingSource(null); }, [removingGone]);
   function copyCommand() { setCopied(copyText(UNTRACK_COMMAND) ? "copied" : "failed"); }
   useEffect(() => {
     if (copied !== "copied") return;
     const timer = setTimeout(() => setCopied("idle"), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
-  async function choose(kind: ConfigKind) {
+  async function choose(kind: ConfigKind, target: SourceTarget = { kind: "add" }) {
     // The confirmation counts: its controls are drawn enabled and only the modal dialog keeps a press from getting here.
     if (busy || picking || reading || confirming) return;
     rememberFocus(kind);
@@ -260,17 +273,35 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
       if (!live.current || stale !== generation.current) return;
       if (selected.kind === "selected") {
         if (kind === "source") {
-          if (!sourceRef.current && needsRepositoryChoice(selected)) setSourcePick(selected);
-          else await linkSource(selected);
+          const configured = config$.current?.sources ?? [];
+          const only = selected.repositories?.length === 1 && !selected.uncertain ? configuredFor(selected.repositories[0]!.remote, configured) : undefined;
+          // The pressed row is sent by its repository, which main pins; a row that changed meanwhile is dropped like a
+          // vanished one.
+          if (target.kind === "set") { if (configured.some(item => sameSource(item, target.row))) await send({ root, op: "setSource", choiceId: selected.choiceId, remote: target.row.remote }, "source", { path: selected.path, target: target.row }); }
+          else if (only) setError({ section: "source", message: alreadyLinked(only) });
+          else if (needsRepositoryChoice(selected)) setSourcePick(selected);
+          else await addSource(selected);
         } else if (kind === "serve") setChoice(selected);
         else await write({ root, op: "setTokenCss", choiceId: selected.choiceId }, kind);
-      } else if (selected.kind === "unavailable") setError({ section: kind, message: writeErrorMessage(kind, selected, title) });
+      } else if (selected.kind === "unavailable") setError({ section: kind, message: writeErrorMessage(kind, selected, title, sourceRows.length > 0) });
     } catch (failure) { if (live.current && stale === generation.current) setError({ section: kind, message: failure instanceof Error ? failure.message : String(failure) }); }
     finally { if (live.current) setPicking(false); }
   }
-  function linkSource(pick: PickedPath, remote?: string) {
+  function addSource(pick: PickedPath, remote?: string) {
     setSourcePick(null);
-    return send({ root, op: "setSource", choiceId: pick.choiceId, ...(remote ? { remote } : {}) }, "source", pick.path);
+    const repository = remote ?? (pick.repositories?.length === 1 ? pick.repositories[0]!.remote : undefined);
+    const linked = repository === undefined ? undefined : configuredFor(repository, config$.current?.sources ?? []);
+    return send({ root, op: "addSource", choiceId: pick.choiceId, ...(remote ? { remote } : {}) }, "source", { path: pick.path, ...(linked ? { linked } : {}) });
+  }
+  function removeSource(row: SourceRow) {
+    if (confirming) return;
+    const ids = sourceRows.map(sourceId);
+    rememberFocus("source", { path: sourceId(row), before: ids });
+    setRemovingSource({ ...(row.name === undefined ? {} : { name: row.name }), remote: row.remote });
+  }
+  function dismissGuidance() {
+    setGuidance(null);
+    requestAnimationFrame(() => handFocus(() => sourceAdd.current?.focus()));
   }
   // The controls behind an open confirmation stay drawn enabled: the modal dialog already makes the page inert, and the lock is
   // `locked`, not this.
@@ -292,10 +323,13 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
       const find = () => {
         const target = projectSettingsFocusAfter({
           section: origin.section, pressedAlive: origin.button.isConnected && !origin.button.disabled,
-          ...(origin.removed ? { removed: { path: origin.removed.path, before: origin.removed.before, after: config$.current?.serve ?? [] } } : {}),
+          ...(origin.removed ? { removed: { path: origin.removed.path, before: origin.removed.before,
+            after: origin.section === "source" ? (config$.current?.sources ?? []).map(sourceId) : config$.current?.serve ?? [] } } : {}),
         });
         const chosen = target.kind === "storageChosen" && config$.current ? storageSectionView(config$.current, null)?.checked : null;
-        return origin.section === "source" ? sourceErrorLine.current ?? sourceButton.current
+        return origin.section === "source" && sourceErrorLine.current ? sourceErrorLine.current
+          : target.kind === "sourceRemove" ? sourceRemoveButtons.current.get(target.path) ?? sourceAdd.current
+          : target.kind === "sourceAdd" ? sourceAdd.current
           : target.kind === "storageChosen" ? (chosen ? storageInputs.current.get(chosen) : undefined)
           : target.kind === "pressed" ? origin.button : target.kind === "tokenPrimary" ? tokenButton.current : target.kind === "sharedRemove" ? removeButtons.current.get(target.path) ?? addButton.current : addButton.current;
       };
@@ -339,10 +373,32 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const status = (section: Section) => busy === section ? <span className="settings-saved pending" role="status">Saving</span>
     : saved === section ? <span className="settings-saved" role="status"><Check aria-hidden="true" />Saved</span> : null;
   const message = (section: Section) => error?.section === section && <div className="doan-preference-row-extra settings-msg-row project-settings-msg"><p className="settings-msg error selectable" role="alert"><AlertIcon /><span>{withChips(error.message, [`${root}/.git`])}</span></p></div>;
-  const shared = choice && sharedPathLabel(root, choice.path);
-  const sourceProblem = sourceStatusText(source, homeDirectory);
-  const sourcePrimary = <button ref={sourceButton} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled} onClick={() => void choose("source")}>
-    {!source ? "Choose folder" : sourceProblem ? "Locate folder" : "Change"}</button>;
+  const shared = choice && sharedPathLabel(root, choice.path, listedSources);
+  const addButton$ = <button ref={sourceAdd} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled} onClick={() => void choose("source")}>Add repository</button>;
+  const sourceAddControl = sourcePick ? <SourceRepositoryMenu repositories={sourcePick.repositories ?? []} linked={linkedRepositories(sourcePick.repositories ?? [], config?.sources ?? [])} open trigger={addButton$}
+    onOpenChange={open => { if (!open) setSourcePick(null); }} choose={remote => void addSource(sourcePick, remote)} /> : addButton$;
+  const sourceRow = (row: SourceRow) => {
+    const id = sourceId(row), view = sourceRowView(row, homeDirectory), names = sourceActionLabels(row);
+    // One element for Change and Locate folder, so focus stays on it when a relink turns the row healthy.
+    const actions = <>
+      <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-label={view.problem ? names.locate : names.change} disabled={disabled}
+        onClick={() => void choose("source", { kind: "set", row })}>{view.problem ? "Locate folder" : "Change"}</button>
+      <button type="button" className="doan-button" data-ui-variant="ghost" data-ui-size="sm" aria-label={names.remove} disabled={disabled}
+        ref={node => { if (node) sourceRemoveButtons.current.set(id, node); else sourceRemoveButtons.current.delete(id); }} onClick={() => removeSource(row)}>Remove</button>
+    </>;
+    if (view.name !== undefined) return <div className="project-settings-token" key={id}>
+      {view.problem ? <CircleAlert className="source-row-icon warn" aria-hidden="true" /> : <FolderIcon className="source-row-icon" aria-hidden="true" />}
+      <span className="source-row-copy selectable"><span className="source-row-name">{view.name}</span><span className={`source-row-sub${view.problem ? " warn" : ""}`}>{view.line}</span></span>
+      <span className="source-row-actions">{actions}</span>
+    </div>;
+    return <div className="project-settings-token" key={id}>
+      {view.problem ? <p className="source-problem selectable"><AlertIcon /><span>{view.line}</span></p>
+        : <><FolderIcon aria-hidden="true" /><span className="project-settings-token-name selectable">{repoName(row.remote)}{row.path && <> <span className="source-path">· {displayPath(row.path, homeDirectory)}</span></>}</span><span className="project-settings-grow" /></>}
+      {actions}
+    </div>;
+  };
+  const removing = removingSource === null ? undefined : sourceRows.find(row => sameSource(row, removingSource));
+  const removeCopy = removing && config && removeSourceCopy(removing, config);
   const storage = config && storageSectionView(config, writingStorage, home);
   // The settings radio rows, as the thread draws them.
   const storageSection = storage && <section>
@@ -422,22 +478,21 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
         {page && page.body !== "reading" && <div className="settings-sections">
           {page.body === "sections" && config && <>
             <section>
-              <div className="settings-section-header"><div>
-                <h2 className="settings-section-title">Source repository</h2>
-                <p className="settings-section-description">Each Mac links its own copy of this repository.</p>
-              </div></div>
+              <div className="settings-section-header"><div className="settings-header-copy">
+                <h2 className="settings-section-title">Source repositories</h2>
+                <p className="settings-section-description">Canvases can use token CSS and assets from these repositories. Each Mac links its own copy.</p>
+              </div>
+              {sourceRows.length > 0 && <div className="settings-header-actions">{status("source")}{sourceAddControl}</div>}</div>
               <div className="doan-settings-group" data-layout="rows">
-                <div className="project-settings-token source-settings-row">
-                  {sourceError ? <p ref={sourceErrorLine} className="source-problem source-refused selectable" role="alert" tabIndex={-1}><AlertIcon /><span>{sourceError}</span></p>
-                    : sourceProblem ? <p className="source-problem selectable"><AlertIcon /><span>{sourceProblem}</span></p>
-                    : source ? <><FolderIcon aria-hidden="true" /><span className="project-settings-token-name selectable">{source.remote.replace(/^github\.com\//, "")}{source.path && <> <span className="source-path">· {displayPath(source.path, homeDirectory)}</span></>}</span><span className="project-settings-grow" /></>
-                    : <span className="project-settings-empty project-settings-grow">No source repository.</span>}
-                  {status("source")}
-                  {sourcePick ? <SourceRepositoryMenu repositories={sourcePick.repositories ?? []} open trigger={sourcePrimary}
-                    onOpenChange={open => { if (!open) setSourcePick(null); }} choose={remote => void linkSource(sourcePick, remote)} /> : sourcePrimary}
-                  {source && <button type="button" className="doan-button" data-ui-variant="ghost" data-ui-size="sm" aria-label="Remove the source repository" disabled={disabled}
-                    onClick={() => { if (!confirming) { rememberFocus("source"); setRemovingSource(true); } }}>Remove</button>}
-                </div>
+                {sourceRows.length > 0 ? sourceRows.map(sourceRow) : <div className="doan-preference-row">
+                  <div className="doan-preference-row-content"><span className="project-settings-empty">No source repositories.</span></div>
+                  <div className="doan-preference-row-trailing">{status("source")}{sourceAddControl}</div>
+                </div>}
+                {sourceError && <div className="doan-preference-row-extra settings-msg-row project-settings-msg">
+                  <p ref={sourceErrorLine} className="settings-msg error selectable" role="alert" tabIndex={-1}><AlertIcon /><span>{sourceError}</span></p></div>}
+                {guidance !== null && <div className="doan-preference-row-extra settings-msg-row project-settings-msg">
+                  <p className="doan-notice selectable" role="status"><span className="grow-text">Source paths are now under <code>{`.doan/sources/${guidance}/`}</code>. Token CSS and Shared with canvases were updated. Canvases still use <code>../source/</code> and <code>.doan/source/</code>; change them to <code>{`../sources/${guidance}/`}</code> and <code>{`.doan/sources/${guidance}/`}</code>.</span>
+                    <button type="button" className="doan-button" data-ui-variant="panel" data-ui-size="sm" disabled={disabled} onClick={dismissGuidance}>Dismiss</button></p></div>}
               </div>
             </section>
             <section>
@@ -490,8 +545,8 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
         {creating && entry && <SettingsDialog title={<>Create a Git repository in <code>{displayPath(entry.path, homeDirectory)}</code>?</>} label={`Create a Git repository in ${displayPath(entry.path, homeDirectory)}?`} verb="Create repository"
           description={withChips("Keep out of Git needs a Git repository. Doan will run git init here, then keep .doan/ out of it. Doan makes no commit, branch or remote, and the repository stays if you switch back to Include in Git.")}
           answer={createRepository} />}
-        {removingSource && <SettingsDialog title="Remove the source repository?" verb="Remove" description="Canvases will no longer load source files. The folder on disk stays."
-          answer={allow => { setRemovingSource(false); if (allow) void send({ root, op: "clearSource" }, "source"); }} />}
+        {removing && removeCopy && <SettingsDialog title={removeCopy.title} verb="Remove" description={removeCopy.description}
+          answer={allow => { setRemovingSource(null); if (allow) void send({ root, op: "removeSource", source: sourceId(removing) }, "source"); }} />}
       </div>
     </main>
   </div>;

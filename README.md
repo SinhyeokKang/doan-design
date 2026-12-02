@@ -7,12 +7,12 @@
   <a href="https://github.com/SinhyeokKang/doan-design/releases/latest"><img src="https://img.shields.io/github/v/release/SinhyeokKang/doan-design?style=flat-square&color=7c3aed&label=release" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/license-Apache--2.0-7c3aed?style=flat" alt="License: Apache-2.0" />
   <img src="https://img.shields.io/badge/macOS-Apple%20silicon-7c3aed?style=flat-square" alt="Supported platform: macOS on Apple silicon" />
-  <img src="https://img.shields.io/badge/Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Antigravity%20%C2%B7%20Copilot-supported-7c3aed?style=flat-square" alt="Supported agent CLIs: Claude Code, Codex, Cursor, Antigravity and GitHub Copilot" />
+  <img src="https://img.shields.io/badge/Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Grok%20Build%20%C2%B7%20Antigravity%20%C2%B7%20Copilot-supported-7c3aed?style=flat-square" alt="Supported agent CLIs: Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot" />
 </p>
 
 <p align="center">
   <strong>The agent draws; you view and point.</strong><br/>
-  A Mac app and CLI where Claude Code, Codex, Cursor, Antigravity or GitHub Copilot writes design drafts as HTML canvases inside your code repo, and you talk to the agent about them, pointing at frames and elements.
+  A Mac app and CLI where Claude Code, Codex, Grok Build, Antigravity or GitHub Copilot writes design drafts as HTML canvases inside your code repo, and you talk to the agent about them, pointing at frames and elements.
 </p>
 
 <h3 align="center"><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>Download for macOS (Apple silicon)</ins></a></h3>
@@ -25,7 +25,7 @@
 
 - **Design first, then let the agent build.** Doan is a design app made for vibe coding with agents. Settle the screens on a canvas before any code, and the agent implements a design you already agreed on: results become predictable, revision rounds shrink, and fewer tokens go to rework.
 - **Drafts live in your repo.** A canvas is an HTML file next to the code, versioned with it unless you keep Doan's files out of Git, not a page in someone else's service that can shut down.
-- **Every agent can read it.** Claude Code, Codex, Cursor, Antigravity and GitHub Copilot read the same file through the same `doan` skill, with no upload step.
+- **Every agent can read it.** Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot read the same file through the same `doan` skill, with no upload step.
 - **It knows your code.** Canvases use the repo's real token CSS, frames name the files that implement them, and `doan check` flags convention, token and external-resource problems.
 - **Point instead of describing.** Put the exact frame, element or spot into your message, and the agent gets it as an anchor.
 - **Share without the repo.** Export a canvas as one HTML file that a reviewer opens in a browser.
@@ -74,7 +74,7 @@ Start from Home with a project, an agent, a model and a permission mode. Queue m
 
 ### Your agents, your accounts
 
-Sign in to Claude Code, Codex, Cursor, Antigravity and GitHub Copilot with their official logins, separate from your terminal's, and see each account's usage (all but Antigravity).
+Sign in to Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot with their official logins, separate from your terminal's, and see account usage for Claude Code, Codex, Antigravity and GitHub Copilot.
 
 </td>
 <td width="50%">
@@ -181,7 +181,7 @@ Twenty design briefs, adapted from [Impeccable](https://github.com/pbakaus/impec
 |---|---|---|---|
 | Claude Code | ✓ | ✓ | ✓ |
 | Codex | ✓ | ✓ | ✓ |
-| Cursor | ✓ | ✓ | — |
+| Grok Build | ✓ | ✓ | — |
 | Antigravity | ✓ | ✓ | — |
 | GitHub Copilot | ✓ | ✓ | — |
 

@@ -97,6 +97,6 @@ When deriving OKLCH ramps, vary lightness and reduce chroma near white and black
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, file `skill/reference/colorize.md`, under the Apache License 2.0. Doan modified it: replaced the additional-context note with a "Before you start" section, replaced visitor modes with surface types, removed the identity-replacement routing, the design file loader step, the closing hand-off to the upstream `polish` command, and the live-mode parameter section; and added token CSS use, token proposals, rules for unverified contrast, and target selection, review-only, canvas, and verification rules for Doan.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, file `skill/reference/colorize.md`, under the Apache License 2.0. Doan modified it: replaced the additional-context note with a "Before you start" section, replaced visitor modes with surface types, removed the identity-replacement routing, the design file loader step, the closing hand-off to the upstream `polish` command, and the live-mode parameter section; and added token CSS use, token proposals, rules for unverified contrast, and target selection, review-only, canvas, and verification rules for Doan.
 
 [doan:design-skill] end of preset colorize

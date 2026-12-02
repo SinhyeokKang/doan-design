@@ -1,13 +1,14 @@
 import type { AuthReason, AuthSnapshot } from "../main/agentAuth/ipc";
-import type { AuthAttempt, AuthErrorCode, AuthStatusDto, Provider } from "../main/agentAuth/types";
+import type { AuthAttempt, AuthErrorCode, AuthStatusDto, Provider, StoredProvider } from "../main/agentAuth/types";
 import type { InstallResult } from "../main/installCommand";
 import type { SettingsTarget } from "./settingsSections";
 
 // Shared by onboarding, Settings, Home and conversations. States come from agent-auth DTOs only, never re-judged here.
-export const PROVIDER_NAMES: Record<Provider, string> = { claude: "Claude Code", codex: "Codex", cursor: "Cursor", antigravity: "Antigravity", copilot: "GitHub Copilot" };
-const VENDORS: Record<Provider, string> = { claude: "Anthropic", codex: "OpenAI", cursor: "Cursor", antigravity: "Google", copilot: "GitHub" };
+export const PROVIDER_NAMES: Record<Provider, string> = { claude: "Claude Code", codex: "Codex", grok: "Grok Build", antigravity: "Antigravity", copilot: "GitHub Copilot" };
+export function storedProviderName(provider: StoredProvider): string { return provider === "cursor" ? "Cursor" : PROVIDER_NAMES[provider]; }
+const VENDORS: Record<Provider, string> = { claude: "Anthropic", codex: "OpenAI", grok: "xAI", antigravity: "Google", copilot: "GitHub" };
 // The sign-in CLIs of these providers open the default browser themselves.
-const OPENS_OWN_BROWSER: readonly Provider[] = ["codex", "cursor", "copilot"];
+const OPENS_OWN_BROWSER: readonly Provider[] = ["codex", "grok", "copilot"];
 export const MAX_PASTE = 16384;
 
 export type AuthCommand = "install" | "update" | "installPage" | "signIn" | "reauth" | "signOut" | "check" | "cancel" | "openLink" | "pasteAddress" | "submitCode" | "read" | "dismiss";

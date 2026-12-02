@@ -13,7 +13,7 @@ describe("device-local auth metadata v1", () => {
     const result = parseAuthMetadata(fixture);
     expect(result).toEqual({ ok: true, metadata: valid() });
     if (!result.ok) throw new Error(result.code);
-    expect(result.metadata.accounts.map(c => [c.provider, c.connectionId, c.profile])).toEqual([["claude", "conn-claude-1", "claude"], ["cursor", "conn-cursor-1", "cursor"]]);
+    expect(result.metadata.accounts.map(c => [c.provider, c.connectionId, c.profile])).toEqual([["claude", "conn-claude-1", "claude"], ["grok", "conn-grok-1", "grok"]]);
   });
   it("round-trips through serialization", () => {
     const text = serializeAuthMetadata(valid());
@@ -24,14 +24,26 @@ describe("device-local auth metadata v1", () => {
     const result = parseAuthMetadata(failedFixture);
     expect(result).toEqual({ ok: true, metadata: JSON.parse(failedFixture) });
     if (!result.ok) throw new Error(result.code);
-    expect(result.metadata.signOutFailed).toEqual(["cursor"]);
+    expect(result.metadata.signOutFailed).toEqual(["grok"]);
     expect(parseAuthMetadata(serializeAuthMetadata(result.metadata))).toEqual(result);
   });
+  it("drops legacy cursor accounts and signOutFailed entries while keeping other providers", () => {
+    const withCursor = {
+      v: 1,
+      accounts: [
+        valid().accounts[0],
+        { provider: "cursor", connectionId: "conn-cursor-1", profile: "cursor", account: { id: "acct-cursor-1", workspace: null } },
+      ],
+      signOutFailed: ["cursor"],
+    };
+    const result = parse(withCursor);
+    expect(result).toEqual({ ok: true, metadata: { v: 1, accounts: [valid().accounts[0]] }, retiredCursor: true });
+  });
   it.each([
-    ["not a list", { signOutFailed: "cursor" }],
+    ["not a list", { signOutFailed: "grok" }],
     ["unknown provider", { signOutFailed: ["gemini"] }],
     ["provider without a connection", { signOutFailed: ["copilot"] }],
-    ["duplicate provider", { signOutFailed: ["cursor", "cursor"] }],
+    ["duplicate provider", { signOutFailed: ["grok", "grok"] }],
   ])("rejects a failed sign-out list that is %s", (_name, over) => {
     const metadata = { ...valid(), ...over };
     expect(parse(metadata)).toEqual({ ok: false, code: "invalid" });

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,10 +11,18 @@ import { PROVIDERS } from "./types";
 
 const run = (code: number | null, stdout = "", stderr = "") => ({ code, stdout, stderr, profileDir: "/data/profiles/x" });
 
-// Shapes of cursor-agent "status --format json" (personal values replaced).
-const cursorSignedIn = { status: "authenticated", isAuthenticated: true, hasAccessToken: true, hasRefreshToken: true,
-  userInfo: { email: "ada@example.com", userId: 384452313, firstName: "Ada", lastName: "Lovelace", createdAt: "2026-07-13T14:35:33.123Z" } };
-const cursorSignedOut = { status: "unauthenticated", isAuthenticated: false, hasAccessToken: false, hasRefreshToken: false, message: "Not logged in" };
+// Shapes of grok auth.json OIDC record (personal values replaced).
+const grokAuth = {
+  "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": {
+    key: "jwt-placeholder",
+    user_id: "user-grok-1",
+    team_id: "team-grok-1",
+    first_name: "Ada",
+    last_name: "Lovelace",
+    email: "ada@example.com",
+    refresh_token: "refresh-placeholder",
+  },
+};
 
 describe("provider auth adapters", () => {
   it("covers every provider and keeps credentials in the vault or the OS keychain, never both", () => {
@@ -25,16 +33,16 @@ describe("provider auth adapters", () => {
       for (const rel of [...(auth.vault ?? []), ...auth.plaintext]) expect(rel.startsWith("/") || rel.split("/").includes("..")).toBe(false);
     }
   });
-  it("forces Codex onto the OS keyring and Cursor onto its official file store", () => {
+  it("forces Codex onto the OS keyring and Grok onto its dedicated HOME file store", () => {
     // Every Codex process gets both, conversation app-servers included: a token refresh during a conversation also
     // stores MCP OAuth tokens, and "auto" could silently write a file (ARCHITECTURE §7 'MCP connectors').
     expect(PROVIDER_AUTH.codex.args).toEqual(["-c", 'cli_auth_credentials_store="keyring"', "-c", 'mcp_oauth_credentials_store="keyring"']);
     expect(PROVIDER_AUTH.codex.plaintext).toEqual(["auth.json"]);
-    expect(PROVIDER_AUTH.cursor.env).toEqual({ AGENT_CLI_CREDENTIAL_STORE: "file" });
+    expect(PROVIDER_AUTH.grok).toMatchObject({ command: "grok", login: ["login", "--oauth"], status: ["models"], vault: [".grok/auth.json"], acp: { args: ["agent", "stdio"], authenticate: null, sessions: ".grok/sessions" } });
   });
   it("marks only Codex as a login that clears the profile's existing login before it starts (0.164.0 login.rs)", () => {
     expect(PROVIDER_AUTH.codex.loginClears).toBe(true);
-    for (const provider of ["claude", "cursor", "antigravity", "copilot"] as const) expect(PROVIDER_AUTH[provider].loginClears).toBe(false);
+    for (const provider of ["claude", "grok", "antigravity", "copilot"] as const) expect(PROVIDER_AUTH[provider].loginClears).toBe(false);
   });
   it("signs Copilot out locally instead of relying on its logout command", () => {
     expect(PROVIDER_AUTH.copilot.logout).toBeNull();
@@ -69,12 +77,40 @@ describe("provider auth adapters", () => {
         account: { id: "acct-1", workspace: "org-1", displayName: "Ada", email: "ada@example.com" } });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
-  it("reads Cursor's account from its JSON status", () => {
-    expect(PROVIDER_AUTH.cursor.parseStatus(run(0, JSON.stringify(cursorSignedIn)))).toEqual({ status: "connected",
-      account: { id: "384452313", workspace: null, displayName: "Ada Lovelace", email: "ada@example.com" } });
-    expect(PROVIDER_AUTH.cursor.parseStatus(run(0, JSON.stringify(cursorSignedOut)))).toEqual({ status: "disconnected" });
-    expect(PROVIDER_AUTH.cursor.parseStatus(run(0, JSON.stringify({ ...cursorSignedOut, hasRefreshToken: true })))).toEqual({ status: "expired" });
-    expect(PROVIDER_AUTH.cursor.parseStatus(run(1, "Error"))).toEqual({ status: "failed", code: "check_failed" });
+  it("reads Grok's status from grok models and account from .grok/auth.json", () => {
+    const dir = mkdtempSync(join(tmpdir(), "doan-grok-profile-"));
+    try {
+      expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are not authenticated.\n"), profileDir: dir })).toEqual({ status: "disconnected" });
+      expect(PROVIDER_AUTH.grok.parseStatus({ ...run(1, "Error"), profileDir: dir })).toEqual({ status: "failed", code: "check_failed" });
+      mkdirSync(join(dir, ".grok"));
+      writeFileSync(join(dir, ".grok/auth.json"), JSON.stringify(grokAuth));
+      expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are logged in with grok.com.\n\nDefault model: grok-4.7\n"), profileDir: dir })).toEqual({
+        status: "connected",
+        account: { id: "user-grok-1", workspace: "team-grok-1", displayName: "Ada Lovelace", email: "ada@example.com" },
+      });
+      expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are not authenticated.\n"), profileDir: dir })).toEqual({ status: "expired" });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("uses only Grok Build's production OIDC record and refuses linked account files", () => {
+    const dir = mkdtempSync(join(tmpdir(), "doan-grok-profile-"));
+    try {
+      const read = (code = 0, stdout = "You are logged in with grok.com.") => PROVIDER_AUTH.grok.parseStatus({ ...run(code, stdout), profileDir: dir });
+      const profile = join(dir, ".grok"), auth = join(profile, "auth.json"), other = join(dir, "other.json");
+      const foreign = { "https://example.invalid::other": { user_id: "foreign", refresh_token: "foreign" } };
+      mkdirSync(profile);
+      writeFileSync(auth, JSON.stringify({ ...foreign, ...grokAuth }));
+      expect(read()).toMatchObject({ status: "connected", account: { id: "user-grok-1" } });
+      writeFileSync(auth, JSON.stringify(foreign));
+      expect(read(0, "You are not authenticated.")).toEqual({ status: "disconnected" });
+      writeFileSync(other, JSON.stringify(grokAuth));
+      rmSync(auth); symlinkSync(other, auth);
+      expect(read()).toEqual({ status: "connected", account: { id: null, workspace: null } });
+      rmSync(profile, { recursive: true }); symlinkSync(dir, profile);
+      writeFileSync(join(dir, "auth.json"), JSON.stringify(grokAuth));
+      expect(read()).toEqual({ status: "connected", account: { id: null, workspace: null } });
+      expect(read(1, "You are not authenticated.")).toEqual({ status: "failed", code: "check_failed" });
+      expect(read(0, "You are logged in with another method.")).toEqual({ status: "failed", code: "check_failed" });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it("reads Antigravity's sign-in state from the exit of doan's ACP status call", () => {
     expect(PROVIDER_AUTH.antigravity.parseStatus(run(2, ""))).toEqual({ status: "disconnected" });
@@ -86,7 +122,7 @@ describe("provider auth adapters", () => {
     expect(PROVIDER_AUTH.antigravity).toMatchObject({ command: "agy", vault: [".gemini/antigravity-cli/antigravity-oauth-token"], acpAuth: { method: "oauth-personal", agent: "Antigravity ACP Server" } });
     expect(PROVIDER_AUTH.antigravity.env).toEqual({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true", AGY_CLI_DISABLE_AUTO_UPDATE: "true" });
     expect(PROVIDER_AUTH.copilot.verifyByRun).toBe(true);
-    for (const provider of ["claude", "codex", "cursor", "antigravity"] as const) expect(PROVIDER_AUTH[provider].verifyByRun).toBe(false);
+    for (const provider of ["claude", "codex", "grok", "antigravity"] as const) expect(PROVIDER_AUTH[provider].verifyByRun).toBe(false);
   });
   it("reads Copilot's login from a tool-free print run and its account from config.json", () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-copilot-profile-"));
@@ -135,15 +171,18 @@ describe("provider auth adapters", () => {
     const prompts = Object.entries(PROVIDER_AUTH.codex.settings).filter(([name]) => name.endsWith(".rules"))
       .flatMap(([, text]) => [...String(text).matchAll(/^prefix_rule\(pattern=(\[.*\]), decision="prompt"\)$/gm)].map(([, pattern]) => pattern));
     expect(prompts).toEqual(['["doan", "handoff"]']);
-    for (const provider of ["claude", "cursor", "antigravity", "copilot"] as const) {
+    for (const provider of ["claude", "grok", "antigravity", "copilot"] as const) {
       expect(Object.keys(PROVIDER_AUTH[provider].settings).some(name => name.includes("handoff")), provider).toBe(false);
     }
   });
   it("gives every dedicated profile the same stub bytes as the shared machine install", () => {
     const stub = readFileSync(join(__dirname, "../onboarding/SKILL.md"), "utf8");
-    const stubs = (["claude", "codex", "cursor", "antigravity", "copilot"] as const).map(provider =>
+    const stubs = (["claude", "codex", "grok", "antigravity", "copilot"] as const).map(provider =>
       Object.entries(PROVIDER_AUTH[provider].settings).filter(([rel]) => rel.endsWith("skills/doan/SKILL.md")).map(([, text]) => text));
     expect(stubs).toEqual([[stub], [stub], [stub], [stub], [stub]]);
+  });
+  it("puts the Grok stub where grok reads skills", () => {
+    expect(Object.keys(PROVIDER_AUTH.grok.settings)).toContain(".grok/skills/doan/SKILL.md");
   });
   it("puts the Antigravity stub where its ACP server reads skills", () => {
     expect(Object.keys(PROVIDER_AUTH.antigravity.settings)).toContain(".gemini/config/skills/doan/SKILL.md");
@@ -203,6 +242,29 @@ describe("Doan-connected profile allowances", () => {
       const storage = new AuthStorage(root, fakeCipher());
       apply(storage, "codex");
       expect(readFileSync(join(storage.profileDir("codex"), "rules/doan.rules"), "utf8")).toBe(codexRuleText());
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("creates Antigravity mcp_config.json only when absent so background launches preserve a synced MCP config", () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-auth-agy-mcp-"));
+    try {
+      const storage = new AuthStorage(root, fakeCipher());
+      const applyAntigravity = () => {
+        for (const [rel, text] of Object.entries(PROVIDER_AUTH.antigravity.settings)) storage.writeSetting("antigravity", rel, text);
+      };
+      const configPath = join(storage.profileDir("antigravity"), ".gemini/config/mcp_config.json");
+
+      // Missing initially: created empty for agy sign-in inside the fence.
+      applyAntigravity();
+      expect(readFileSync(configPath, "utf8")).toBe("");
+
+      // Active synced MCP config: later background launches must not overwrite it.
+      const synced = '{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}';
+      writeFileSync(configPath, synced);
+      const beforeMtime = statSync(configPath).mtimeMs;
+      applyAntigravity();
+      expect(readFileSync(configPath, "utf8")).toBe(synced);
+      expect(statSync(configPath).mtimeMs).toBe(beforeMtime);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

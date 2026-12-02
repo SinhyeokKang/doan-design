@@ -788,6 +788,8 @@ describe("the target canvas row in the view", () => {
     expect(prototypeView(state, w.resolve)?.canvasRow).toBe("gone");
     w.set(A, { kind: "absent", duplicate: true });
     expect(prototypeView(state, w.resolve)?.canvasRow).toBe("duplicate");
+    w.set(A, { kind: "absent", source: true });
+    expect(prototypeView(state, w.resolve)?.canvasRow).toBe("source");
   });
 
   test("a frame the run lost leaves the row present", () => {

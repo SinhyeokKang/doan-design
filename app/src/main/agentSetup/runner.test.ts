@@ -162,7 +162,7 @@ describe("runAgentSetup", () => {
     expect(blocked.items).toEqual([{ target: "current", path: join(share(), "current"), providers: ALL, reason: "write-failed", cause: "blocked-parent", at: share(), code: "ENOTDIR" }]);
     rmSync(join(home, ".local/share/doan"));
     const readOnly = await runAgentSetup(options());
-    expect(readOnly.items).toEqual([{ target: "agents-skill", path: join(home, ".agents/skills/doan"), providers: ["codex", "cursor", "copilot"], reason: "write-failed", cause: "permission", at: join(home, ".agents/skills"), code: "EACCES" }]);
+    expect(readOnly.items).toEqual([{ target: "agents-skill", path: join(home, ".agents/skills/doan"), providers: ["codex", "grok", "copilot"], reason: "write-failed", cause: "permission", at: join(home, ".agents/skills"), code: "EACCES" }]);
     expect(actions(readOnly)).toMatchObject({ current: "create", "agents-skill": "skip:write-failed", "claude-skill": "create" });
   });
 

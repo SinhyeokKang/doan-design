@@ -1,4 +1,4 @@
-import { validProvider, type AccountConnection, type AccountIdentity, type AuthMetadata, type ConversationOwner } from "./types";
+import { validProvider, validStoredProvider, type AccountConnection, type AccountIdentity, type AuthMetadata, type ConversationOwner } from "./types";
 function object(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 // Exact keys keep tokens or credential locations from riding along in stored documents.
 function keys(value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean {
@@ -20,7 +20,7 @@ export function validConnection(value: unknown): value is AccountConnection {
 export function validOwner(value: unknown): value is ConversationOwner {
   if (!object(value)) return false;
   if (value.kind === "legacy-external") return keys(value, ["kind"]);
-  return value.kind === "doan" && keys(value, ["kind", "provider", "connectionId", "accountId", "workspaceId", "profile"]) && validProvider(value.provider) &&
+  return value.kind === "doan" && keys(value, ["kind", "provider", "connectionId", "accountId", "workspaceId", "profile"]) && validStoredProvider(value.provider) &&
     validAuthId(value.connectionId) && nullableLabel(value.accountId) && nullableLabel(value.workspaceId) && validAuthId(value.profile);
 }
 function validMetadata(value: Record<string, unknown>): value is Record<string, unknown> & AuthMetadata {
@@ -31,13 +31,29 @@ function validMetadata(value: Record<string, unknown>): value is Record<string, 
   // One account per provider; profiles and connection IDs must not alias across providers.
   return (["provider", "connectionId", "profile"] as const).every(k => new Set(accounts.map(a => a[k])).size === accounts.length);
 }
-export type MetadataRead = { ok: true; metadata: AuthMetadata } | { ok: false; code: "corrupt" | "unknown_version" | "invalid" };
+export type MetadataRead = { ok: true; metadata: AuthMetadata; retiredCursor?: true } | { ok: false; code: "corrupt" | "unknown_version" | "invalid" };
 export function parseAuthMetadata(text: string): MetadataRead {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return { ok: false, code: "corrupt" }; }
   if (!object(raw)) return { ok: false, code: "corrupt" };
   if (raw.v !== 1) return { ok: false, code: "unknown_version" };
-  return validMetadata(raw) ? { ok: true, metadata: raw } : { ok: false, code: "invalid" };
+  // Drop retired Cursor entries on read while keeping the remaining providers intact.
+  const cleaned: Record<string, unknown> = { ...raw };
+  let retiredCursor = false;
+  if (Array.isArray(raw.accounts)) {
+    const accounts = raw.accounts.filter(entry => !(object(entry) && entry.provider === "cursor"));
+    cleaned.accounts = accounts;
+    retiredCursor = accounts.length !== raw.accounts.length;
+  }
+  if (Array.isArray(raw.signOutFailed)) {
+    const kept = raw.signOutFailed.filter(p => p !== "cursor");
+    if (kept.length !== raw.signOutFailed.length) {
+      retiredCursor = true;
+      if (kept.length > 0) cleaned.signOutFailed = kept;
+      else delete cleaned.signOutFailed;
+    }
+  }
+  return validMetadata(cleaned) ? { ok: true, metadata: cleaned, ...(retiredCursor ? { retiredCursor: true } : {}) } : { ok: false, code: "invalid" };
 }
 export function serializeAuthMetadata(metadata: unknown): string {
   if (!object(metadata) || metadata.v !== 1 || !validMetadata(metadata)) throw new Error("Invalid auth metadata");

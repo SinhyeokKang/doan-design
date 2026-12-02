@@ -15,6 +15,12 @@ test("the bundled stub says what to do when `doan skill` fails", () => {
   for (const text of ["If `doan skill` fails", "were not applied", "open Doan from Applications", "Settings… > About", "other Doan binaries", "Doan's source files", "Doan app's conversation instructions"]) expect(BUNDLED_STUB).toContain(text);
   expect(BUNDLED_STUB.split("\n").length).toBeLessThanOrEqual(20);
 });
+// Another skill or workflow can drive a .doan/ edit, so the description must name the files, not only the tool.
+test("the bundled stub describes any .doan edit as its trigger", () => {
+  expect(BUNDLED_STUB).toContain(
+    "description: Create and revise design canvases with the doan CLI and app. Use it whenever you create or edit files under .doan/ (canvases, design systems, assets), even when another skill or workflow drives the work.\n",
+  );
+});
 test("the bundled stub reaches Doan only through the shell", () => {
   expect(BUNDLED_STUB.toLowerCase()).not.toContain("mcp");
 });

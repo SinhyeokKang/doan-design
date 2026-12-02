@@ -167,3 +167,37 @@ describe("Doan files writes", () => {
     expect(projectSettingsPageView({ path: "/w/x", kind: "uninitialized" }, { kind: "ready" }).notice?.text).toBe("This folder isn’t set up for Doan yet, so it has no settings to change.");
   });
 });
+
+describe("multi-source rules", () => {
+  test("after a source write: the pressed button while it stays, else the next row's Remove, else Add repository", () => {
+    expect(projectSettingsFocusAfter({ section: "source", pressedAlive: true })).toEqual({ kind: "pressed" });
+    expect(projectSettingsFocusAfter({ section: "source", pressedAlive: false })).toEqual({ kind: "sourceAdd" });
+    const before = ["web", "mobile", "tokens"];
+    expect(projectSettingsFocusAfter({ section: "source", pressedAlive: false, removed: { path: "web", before, after: ["mobile", "tokens"] } })).toEqual({ kind: "sourceRemove", path: "mobile" });
+    expect(projectSettingsFocusAfter({ section: "source", pressedAlive: false, removed: { path: "tokens", before, after: ["web", "mobile"] } })).toEqual({ kind: "sourceAdd" });
+    expect(projectSettingsFocusAfter({ section: "source", pressedAlive: false, removed: { path: "web", before: ["web"], after: [] } })).toEqual({ kind: "sourceAdd" });
+  });
+
+  test("a refused path names the linked source folders too once the project has a source", () => {
+    expect(writeErrorMessage("tokenCss", { kind: "error", message: "Config path is outside the repository" }, "shop-doan", true))
+      .toBe("Config path is outside the repository. Choose a CSS file inside shop-doan or a linked source folder.");
+    expect(writeErrorMessage("serve", { kind: "error", message: "Config path is outside the repository" }, "shop-doan", true))
+      .toBe("Config path is outside the repository. Choose a file or folder inside shop-doan or a linked source folder.");
+    expect(writeErrorMessage("serve", { kind: "error", message: "Config path is outside the repository" }, "shop-doan", false))
+      .toBe("Config path is outside the repository. Choose a file or folder inside shop-doan.");
+  });
+
+  test("a path picked inside a mapped source shows as its virtual path", () => {
+    const sources = [
+      { name: "web", remote: "github.com/acme/web", state: "mapped" as const, path: "/code/web", scope: [] },
+      { name: "mobile", remote: "github.com/acme/mobile", state: "mapped" as const, path: "/code/mobile", scope: [] },
+      { name: "gone", remote: "github.com/acme/gone", state: "missing" as const, path: "/code/gone", scope: [] },
+    ];
+    expect(sharedPathLabel("/w/a", "/code/mobile/assets/icons", sources)).toBe(".doan/sources/mobile/assets/icons");
+    expect(sharedPathLabel("/w/a", "/code/web", sources)).toBe("/code/web");
+    expect(sharedPathLabel("/w/a", "/code/webapp/x", sources)).toBe("/code/webapp/x");
+    expect(sharedPathLabel("/w/a", "/code/gone/x", sources)).toBe("/code/gone/x");
+    expect(sharedPathLabel("/w/a", "/code/web/x", [{ remote: "github.com/acme/web", state: "mapped", path: "/code/web", scope: [] }])).toBe(".doan/source/x");
+    expect(sharedPathLabel("/w/a", "/w/a/design", sources)).toBe("design");
+  });
+});

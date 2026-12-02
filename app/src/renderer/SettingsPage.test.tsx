@@ -39,6 +39,7 @@ const { SettingsAbout } = await import("./SettingsAbout");
 const { SettingsGeneral } = await import("./SettingsGeneral");
 const { SettingsMcpConnectors } = await import("./SettingsMcpConnectors");
 const { ShellSidebar } = await import("./ShellSidebar");
+const { stopDialog } = await import("./agentAuthView");
 
 beforeEach(() => {
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
@@ -59,7 +60,7 @@ const buddy: PageProps["buddy"] = { shown: "doany", failure: null, saving: false
 let tree: ReactNode;
 function render(props: Partial<PageProps> = {}) {
   hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = [];
-  tree = SettingsPage({ header: null, sidebar: null, section: "agents", arrival: null, onState: vi.fn(), agents, buddy, mcp: { watch: {} as never, openAgents: vi.fn() }, ...props });
+  tree = SettingsPage({ header: null, sidebar: null, section: "agents", arrival: null, onState: vi.fn(), agents, buddy, mcp: { watch: {} as never, openAgents: vi.fn(), setAntigravityReuse: vi.fn(), antigravityTurnDeferred: false }, ...props });
   return tree;
 }
 function effects() { const pending = hooks.pending; hooks.pending = []; for (const run of pending) run(); }
@@ -69,7 +70,7 @@ test("the body is the scrolling white panel with a 48rem column, the category ti
   const leads = {
     general: "Choices that apply across Doan on this Mac.",
     agents: "Doan signs in to each agent with its own connection, separate from your terminal. One account per agent. Agents you run in a terminal use Doan without any setup.",
-    mcp: "MCP servers that Claude Code and Codex can use in Doan conversations, connected separately from your terminal. Claude Code also uses the servers connected to your claude.ai account. Cursor, Antigravity and GitHub Copilot can’t use these servers yet.",
+    mcp: "MCP servers that Claude Code and Codex can use in Doan conversations, connected separately from your terminal. Claude Code also uses the servers connected to your claude.ai account. Antigravity can optionally reuse the MCP servers configured in your Antigravity app. Grok Build and GitHub Copilot can’t use MCP servers yet.",
     notifications: "macOS notifications for when an agent needs you while you work in another app.",
     about: "Versions on this Mac, for checking an update or reporting a problem.",
   };
@@ -243,11 +244,23 @@ test("MCP Connectors is listed between Agents and Notifications only while the c
   expect(nav(false).map(button => words(button.props.children))).toEqual(["General", "Agents", "Notifications", "About"]);
 });
 
-test("the page reads a given announcement in its own live region", () => {
-  render({ announcement: "MCP Connectors is available while Claude Code or Codex is signed in." });
-  expect(words(all(tree).find(element => element.props.className === "ob-live" && element.props.role === "status")?.props.children)).toBe("MCP Connectors is available while Claude Code or Codex is signed in.");
+test("the page uses the same live region for connector updates and the switch to Agents", () => {
+  render({ section: "mcp" }); effects();
+  const region = () => all(tree).filter(element => element.props.className === "ob-live" && element.props.role === "status");
+  expect(region().map(element => words(element.props.children))).toEqual([""]);
+  const mcp = all(tree).find(element => element.type === SettingsMcpConnectors)!;
+  (mcp.props.onAnnouncement as (text: string) => void)("Antigravity MCP server reuse is on.");
+  render({ section: "mcp" }); effects();
+  expect(region().map(element => words(element.props.children))).toEqual(["Antigravity MCP server reuse is on."]);
+  render({ announcement: "MCP Connectors is available while Claude Code, Codex or Antigravity is signed in." });
+  expect(region().map(element => words(element.props.children))).toEqual(["MCP Connectors is available while Claude Code, Codex or Antigravity is signed in."]);
+  effects();
   render();
   expect(all(tree).some(element => element.props.className === "ob-live")).toBe(false);
+});
+
+test("Antigravity’s running-turn sign-out dialog only describes stopping conversations", () => {
+  expect(stopDialog("antigravity", "signOut").body).toBe("Signing out stops every running Antigravity conversation. Your conversation history stays.");
 });
 
 test("while the page is locked the other categories and Search show as unavailable", () => {

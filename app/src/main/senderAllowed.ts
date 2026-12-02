@@ -55,6 +55,7 @@ const mainOnly = new Set([
   "agent-usage:read",
   // Settings > MCP Connectors; mcp-connectors:changed is an event main sends, not a request.
   "mcp-connectors:list", "mcp-connectors:add", "mcp-connectors:connect", "mcp-connectors:disconnect", "mcp-connectors:remove", "mcp-connectors:cancel", "mcp-connectors:open-link",
+  "mcp-connectors:set-antigravity-reuse",
   "config:read", "config:write", "config:choose",
   // The sidebar's canvas row menu; Show in Finder takes only an id main gave for a file it wrote.
   "canvas:trashPlan", "canvas:trash", "canvas:export", "canvas:revealExport",

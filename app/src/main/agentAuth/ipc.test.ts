@@ -4,11 +4,11 @@ import { initialAuthState, transition } from "./state";
 import { PROVIDERS, type AccountConnection, type AuthEvent, type AuthState, type Provider, type ToolFacts } from "./types";
 
 const ready: ToolFacts = { cli: "found", version: "supported", tools: "ready" };
-const cursor: AccountConnection = { provider: "cursor", connectionId: "conn-secret", profile: "cursor", account: { id: "acct-secret", workspace: null, email: "ada@example.com" } };
+const grok: AccountConnection = { provider: "grok", connectionId: "conn-secret", profile: "grok", account: { id: "acct-secret", workspace: null, email: "ada@example.com" } };
 
 // Backend states change only through the real transitions, so the IPC layer sees what AuthManager would publish.
 function backend() {
-  const states = new Map<Provider, AuthState>(PROVIDERS.map(p => [p, initialAuthState(p, p === "cursor" ? cursor : null)]));
+  const states = new Map<Provider, AuthState>(PROVIDERS.map(p => [p, initialAuthState(p, p === "grok" ? grok : null)]));
   const apply = (provider: Provider, event: AuthEvent) => { const result = transition(states.get(provider)!, event); if (result.ok) states.set(provider, result.state); return result; };
   const started = (provider: Provider, event: AuthEvent) => {
     const result = apply(provider, event);
@@ -17,7 +17,7 @@ function backend() {
   const api: AuthBackend = {
     state: provider => states.get(provider)!,
     check: vi.fn(async provider => { const r = started(provider, { type: "check", attemptId: "check-1" }); return r.ok ? { ...r, outcome: Promise.resolve("ok" as const) } : r; }),
-    signIn: vi.fn(async (provider, owner, options) => options.stop || provider !== "cursor" ? started(provider, { type: "signIn", attemptId: "sign-1", owner }) : { ok: false as const, reason: "stop_required" as const, state: states.get(provider)! }),
+    signIn: vi.fn(async (provider, owner, options) => options.stop || provider !== "grok" ? started(provider, { type: "signIn", attemptId: "sign-1", owner }) : { ok: false as const, reason: "stop_required" as const, state: states.get(provider)! }),
     cancel: vi.fn(async (provider, attemptId, owner) => apply(provider, { type: "cancel", attemptId, owner })),
     submitCode: vi.fn(() => ({ ok: true as const })),
     signOut: vi.fn(async (provider, options) => started(provider, { type: "signOut", attemptId: "out-1", running: true, stop: options.stop === true })),
@@ -38,7 +38,7 @@ describe("agent auth IPC", () => {
     const t = ipc();
     const snapshot = await t.ipc.read();
     expect(snapshot.providers.map(p => p.provider)).toEqual([...PROVIDERS]);
-    expect(snapshot.providers.find(p => p.provider === "cursor")).toMatchObject({ phase: "connected", account: { email: "ada@example.com" }, readiness: { ready: false, cause: "unverified" } });
+    expect(snapshot.providers.find(p => p.provider === "grok")).toMatchObject({ phase: "connected", account: { email: "ada@example.com" }, readiness: { ready: false, cause: "unverified" } });
     expect(JSON.stringify(snapshot)).not.toMatch(/conn-secret|acct-secret|"profile"/);
     await t.ipc.read();
     expect(t.options.probe).toHaveBeenCalledTimes(PROVIDERS.length);
@@ -61,17 +61,17 @@ describe("agent auth IPC", () => {
   });
   it.each([
     [AUTH_CHANNELS.check, { provider: "gemini" }],
-    [AUTH_CHANNELS.check, { provider: "cursor", extra: 1 }],
-    [AUTH_CHANNELS.signIn, { provider: "cursor", stop: "yes" }],
-    [AUTH_CHANNELS.signIn, "cursor"],
-    [AUTH_CHANNELS.cancel, { provider: "cursor", attemptId: "../x" }],
-    [AUTH_CHANNELS.cancel, { provider: "cursor", attemptId: 7 }],
+    [AUTH_CHANNELS.check, { provider: "grok", extra: 1 }],
+    [AUTH_CHANNELS.signIn, { provider: "grok", stop: "yes" }],
+    [AUTH_CHANNELS.signIn, "grok"],
+    [AUTH_CHANNELS.cancel, { provider: "grok", attemptId: "../x" }],
+    [AUTH_CHANNELS.cancel, { provider: "grok", attemptId: 7 }],
     [AUTH_CHANNELS.submitCode, { provider: "antigravity", attemptId: "a1", code: "x".repeat(16385) }],
     [AUTH_CHANNELS.submitCode, { provider: "antigravity", attemptId: "a1" }],
-    [AUTH_CHANNELS.openLink, { provider: "cursor", attemptId: "a1", url: "https://example.com" }],
-    [AUTH_CHANNELS.signOut, { provider: "cursor", stop: 1 }],
+    [AUTH_CHANNELS.openLink, { provider: "grok", attemptId: "a1", url: "https://example.com" }],
+    [AUTH_CHANNELS.signOut, { provider: "grok", stop: 1 }],
     [AUTH_CHANNELS.signOut, null],
-    ["agent-auth:delete", { provider: "cursor" }],
+    ["agent-auth:delete", { provider: "grok" }],
   ])("refuses %s with %j before reaching the backend", async (channel, value) => {
     const t = ipc();
     expect(await t.ipc.handle(channel, value, 7)).toEqual({ ok: false, reason: "invalid" });
@@ -80,19 +80,19 @@ describe("agent auth IPC", () => {
   });
   it("binds sign-in, cancel and pasted addresses to the sending window and never returns state", async () => {
     const t = ipc();
-    expect(await t.ipc.handle(AUTH_CHANNELS.signIn, { provider: "cursor" }, 7)).toEqual({ ok: false, reason: "stop_required" });
-    expect(await t.ipc.handle(AUTH_CHANNELS.signIn, { provider: "cursor", stop: true }, 7)).toEqual({ ok: true, attemptId: "sign-1" });
-    expect(t.api.signIn).toHaveBeenLastCalledWith("cursor", 7, { stop: true });
-    expect(await t.ipc.handle(AUTH_CHANNELS.cancel, { provider: "cursor", attemptId: "sign-1" }, 8)).toEqual({ ok: false, reason: "not_owner" });
-    expect(await t.ipc.handle(AUTH_CHANNELS.submitCode, { provider: "cursor", attemptId: "sign-1", code: "http://127.0.0.1:5/?code=c&state=s" }, 7)).toEqual({ ok: true });
-    expect(t.api.submitCode).toHaveBeenCalledWith("cursor", "sign-1", 7, "http://127.0.0.1:5/?code=c&state=s");
-    expect(await t.ipc.handle(AUTH_CHANNELS.cancel, { provider: "cursor", attemptId: "sign-1" }, 7)).toEqual({ ok: true });
+    expect(await t.ipc.handle(AUTH_CHANNELS.signIn, { provider: "grok" }, 7)).toEqual({ ok: false, reason: "stop_required" });
+    expect(await t.ipc.handle(AUTH_CHANNELS.signIn, { provider: "grok", stop: true }, 7)).toEqual({ ok: true, attemptId: "sign-1" });
+    expect(t.api.signIn).toHaveBeenLastCalledWith("grok", 7, { stop: true });
+    expect(await t.ipc.handle(AUTH_CHANNELS.cancel, { provider: "grok", attemptId: "sign-1" }, 8)).toEqual({ ok: false, reason: "not_owner" });
+    expect(await t.ipc.handle(AUTH_CHANNELS.submitCode, { provider: "grok", attemptId: "sign-1", code: "http://127.0.0.1:5/?code=c&state=s" }, 7)).toEqual({ ok: true });
+    expect(t.api.submitCode).toHaveBeenCalledWith("grok", "sign-1", 7, "http://127.0.0.1:5/?code=c&state=s");
+    expect(await t.ipc.handle(AUTH_CHANNELS.cancel, { provider: "grok", attemptId: "sign-1" }, 7)).toEqual({ ok: true });
   });
   it("passes an explicit stop to sign-out and refreshes tool facts on a check", async () => {
     const t = ipc();
     await t.ipc.read();
-    expect(await t.ipc.handle(AUTH_CHANNELS.signOut, { provider: "cursor", stop: true }, 7)).toEqual({ ok: true, attemptId: "out-1" });
-    expect(t.api.signOut).toHaveBeenCalledWith("cursor", { stop: true });
+    expect(await t.ipc.handle(AUTH_CHANNELS.signOut, { provider: "grok", stop: true }, 7)).toEqual({ ok: true, attemptId: "out-1" });
+    expect(t.api.signOut).toHaveBeenCalledWith("grok", { stop: true });
     expect(await t.ipc.handle(AUTH_CHANNELS.check, { provider: "claude" }, 7)).toEqual({ ok: true, attemptId: "check-1" });
     await vi.waitFor(() => expect(t.options.probe).toHaveBeenCalledTimes(PROVIDERS.length + 1));
     expect(t.options.probe).toHaveBeenLastCalledWith("claude");
@@ -101,14 +101,14 @@ describe("agent auth IPC", () => {
     let facts = ready;
     const t = ipc(async () => facts);
     await t.ipc.read(); t.options.publish.mockClear();
-    await t.ipc.refreshTools("cursor");
-    expect(t.options.probe).toHaveBeenLastCalledWith("cursor");
+    await t.ipc.refreshTools("grok");
+    expect(t.options.probe).toHaveBeenLastCalledWith("grok");
     expect(t.options.publish).not.toHaveBeenCalled();
     facts = { cli: "found", version: "unsupported", tools: "ready" };
-    await t.ipc.refreshTools("cursor");
+    await t.ipc.refreshTools("grok");
     expect(t.options.probe).toHaveBeenCalledTimes(PROVIDERS.length + 2);
     expect(t.options.publish).toHaveBeenCalledOnce();
-    expect(t.options.publish.mock.calls[0]![0].providers.find(p => p.provider === "cursor")?.readiness).toMatchObject({ cause: "version_unsupported", action: "update" });
+    expect(t.options.publish.mock.calls[0]![0].providers.find(p => p.provider === "grok")?.readiness).toMatchObject({ cause: "version_unsupported", action: "update" });
   });
   it("keeps answering reads when a facts probe breaks its never-throws contract", async () => {
     let fail = true;
@@ -130,17 +130,17 @@ describe("agent auth IPC", () => {
     t.options.probe
       .mockImplementationOnce(() => new Promise(resolve => { finishOlder = resolve; }))
       .mockImplementationOnce(() => new Promise(resolve => { finishRetry = resolve; }));
-    const older = t.ipc.refreshTools("cursor");
-    expect(await t.ipc.handle(AUTH_CHANNELS.check, { provider: "cursor" }, 7)).toEqual({ ok: true });
+    const older = t.ipc.refreshTools("grok");
+    expect(await t.ipc.handle(AUTH_CHANNELS.check, { provider: "grok" }, 7)).toEqual({ ok: true });
     finishRetry(ready);
     await vi.waitFor(() => expect(t.options.publish).toHaveBeenCalledOnce());
     const retry = t.ipc.latest();
     expect(retry.revision).toBeGreaterThan(initial.revision);
-    expect(t.ipc.toolFacts("cursor")).toEqual(ready);
+    expect(t.ipc.toolFacts("grok")).toEqual(ready);
 
     finishOlder(missing);
     await older;
-    expect(t.ipc.toolFacts("cursor")).toEqual(ready);
+    expect(t.ipc.toolFacts("grok")).toEqual(ready);
     expect(t.ipc.latest()).toEqual(retry);
     expect(t.options.publish).toHaveBeenCalledOnce();
   });
@@ -150,7 +150,7 @@ describe("agent auth IPC", () => {
     t.ipc.prompted({ provider: "copilot", attemptId: "sign-1", owner: 7, url: "https://github.com/login/oauth/authorize?state=s" });
     expect(t.options.prompt).toHaveBeenCalledWith(7, { provider: "copilot", attemptId: "sign-1", url: "https://github.com/login/oauth/authorize?state=s" });
     expect(await t.ipc.handle(AUTH_CHANNELS.openLink, { provider: "copilot", attemptId: "sign-1" }, 8)).toEqual({ ok: false, reason: "not_owner" });
-    expect(await t.ipc.handle(AUTH_CHANNELS.openLink, { provider: "cursor", attemptId: "sign-1" }, 7)).toEqual({ ok: false, reason: "stale" });
+    expect(await t.ipc.handle(AUTH_CHANNELS.openLink, { provider: "grok", attemptId: "sign-1" }, 7)).toEqual({ ok: false, reason: "stale" });
     expect(await t.ipc.handle(AUTH_CHANNELS.openLink, { provider: "copilot", attemptId: "sign-1" }, 7)).toEqual({ ok: true });
     expect(t.options.openExternal).toHaveBeenCalledWith("https://github.com/login/oauth/authorize?state=s");
     t.options.openExternal.mockRejectedValueOnce(new Error("no browser"));
@@ -208,10 +208,10 @@ describe("run-time version incompatibility records", () => {
     expect(status(t.options.publish.mock.calls[0]![0], "copilot").readiness).not.toMatchObject({ cause: "version_incompatible" });
   });
   it("only reads the tool facts again on a check while readiness has a version cause, so Copilot's paid check is not run", async () => {
-    const facts: Partial<Record<Provider, ToolFacts>> = { copilot, claude: { cli: "found", version: "unknown", tools: "ready" }, cursor: { cli: "found", version: "unsupported", installed: "2026.10.21", tools: "ready" } };
+    const facts: Partial<Record<Provider, ToolFacts>> = { copilot, claude: { cli: "found", version: "unknown", tools: "ready" }, grok: { cli: "found", version: "unsupported", installed: "2026.10.21", tools: "ready" } };
     const t = ipc(async provider => facts[provider] ?? ready);
     await t.ipc.read(); t.ipc.incompatible("copilot", "1.0.105");
-    for (const provider of ["copilot", "claude", "cursor"] as const) {
+    for (const provider of ["copilot", "claude", "grok"] as const) {
       t.options.probe.mockClear();
       expect(await t.ipc.handle(AUTH_CHANNELS.check, { provider }, 7)).toEqual({ ok: true });
       expect(t.options.probe).toHaveBeenCalledWith(provider);
@@ -272,8 +272,8 @@ it("reports a provider whose replacement is settling as busy", async () => {
   const t = ipc();
   let settling = true;
   const settled = new AuthIpc({ ...t.options, backend: { ...t.api, settling: () => settling } });
-  t.apply("cursor", { type: "runConfirmed", connectionId: "conn-secret", account: cursor.account });
-  expect((await settled.read()).providers.find(p => p.provider === "cursor")?.readiness).toEqual({ ready: false, cause: "busy", action: "wait" });
+  t.apply("grok", { type: "runConfirmed", connectionId: "conn-secret", account: grok.account });
+  expect((await settled.read()).providers.find(p => p.provider === "grok")?.readiness).toEqual({ ready: false, cause: "busy", action: "wait" });
   settling = false;
-  expect(settled.latest().providers.find(p => p.provider === "cursor")?.readiness).toEqual({ ready: true });
+  expect(settled.latest().providers.find(p => p.provider === "grok")?.readiness).toEqual({ ready: true });
 });

@@ -7,7 +7,9 @@ import { profileFencedCommand } from "../agentAuth/fence";
 import { PROVIDER_AUTH } from "../agentAuth/providers";
 import { removePlaintextFile } from "../agentAuth/storage";
 import type { AuthState, Provider, Readiness } from "../agentAuth/types";
+import type { createPreferencesStore, PreferencesSnapshot } from "../preferences";
 import { readRegularFileSync } from "../regularFile";
+import { ANTIGRAVITY_USER_CONFIG_REL, antigravityUserConfigPath, clearAntigravityMcpProfile, hasAntigravityMcpOptIn, readAntigravityMcpConfig, syncAntigravityMcpProfile, writeAntigravityMcpOptIn, type AntigravityMcpSnapshot } from "./antigravityConfig";
 import { mcpAuthLink } from "./authLink";
 import { CONNECTOR_NAME, connectorName, connectorWithUrl, parseConnectorUrl, type UrlRejection } from "./names";
 import { codexServerToml, mcpLogoutOutcome, mcpLogoutPlan, plaintextLeftovers, reconcilePlan, staleUrl, type McpLogoutInput } from "./plans";
@@ -22,6 +24,9 @@ import type { ConnectorStore } from "./store";
 export type McpFailure = "busy" | "not_ready" | "pending_logout" | "no_link" | "approval_timeout" | "storage_failed" | "failed" | "disconnect_failed";
 export type McpRefusal = "invalid" | "busy" | "not_found" | "file_unreadable" | "stale" | "open_failed";
 export type McpReply = { ok: true } | { ok: false; reason: McpRefusal };
+export type McpAntigravityReuseReply =
+  | { ok: true; snapshot: PreferencesSnapshot }
+  | { ok: false; reason: "invalid" | "busy" | "not_ready" | "newer" | "write_failed" | "cleanup_failed"; snapshot?: PreferencesSnapshot };
 // duplicate names the display label of the preset or server that already has the URL ("Already added as <name>.").
 export type McpAddReply = { ok: true; name: string } | { ok: false; reason: UrlRejection | "duplicate" | "file_unreadable" | "write_failed"; name?: string };
 // removable: no provider runs an attempt (Doan runs one provider CLI command chain per profile at a time).
@@ -33,7 +38,7 @@ export interface McpRowDto { name: string; view: ConnectorView; failure: McpFail
 export interface McpProviderDto { provider: McpProvider; rows: McpRowDto[]; lastChanged: string | null; generation: number }
 // One revision for the whole snapshot, as agent-auth: a reader keeps the newest. file: the connectors file; while it
 // is broken or newer, URL servers cannot be added or removed, and a newer file's servers are not listed.
-export interface McpSnapshot { revision: number; file: "ok" | "broken" | "newer"; servers: McpServerDto[]; providers: McpProviderDto[] }
+export interface McpSnapshot { revision: number; file: "ok" | "broken" | "newer"; servers: McpServerDto[]; providers: McpProviderDto[]; antigravity: AntigravityMcpSnapshot }
 
 // What conversations need from the connectors: the generation a Codex runner compares before a turn to send
 // config/mcpServer/reload, and the doan- name → label map for permission summaries.
@@ -41,14 +46,17 @@ export interface McpConversationFacts { generation(provider: McpProvider): numbe
 
 export interface McpAuth {
   acquire(provider: McpProvider, use: "mcp", added?: Record<string, string>): Promise<Lease>;
-  state(provider: McpProvider): AuthState;
+  state(provider: McpProvider | "antigravity"): AuthState;
   // A command in a Doan-owned directory outside the profiles (a pending Codex logout's temporary CODEX_HOME).
   environment(provider: McpProvider, profileDir: string): Promise<{ command: string; env: Record<string, string> }>;
   // A committed replacement still running its MCP step: the new connection is not ready yet.
-  settling(provider: McpProvider): boolean;
+  settling(provider: McpProvider | "antigravity"): boolean;
 }
 export interface McpServiceOptions {
   store: ConnectorStore; auth: McpAuth;
+  preferences: Pick<ReturnType<typeof createPreferencesStore>, "read" | "update">;
+  realHome: string; userDataDir: string;
+  antigravityProfileDir(profile: string): string;
   readiness(provider: McpProvider): Readiness;
   // spawn: detached child processes (spawnAuthProcess); spawnPty: Claude's login, which needs a terminal.
   spawn: Spawn; spawnPty: Spawn;
@@ -106,6 +114,9 @@ const COMMANDS = {
 // queue (ARCHITECTURE §7 'MCP connectors'). Status reads run beside it: they never rewrite the config.
 export class McpService implements McpConversationFacts {
   private revision = 0;
+  private antigravity?: AntigravityMcpSnapshot;
+  private readonly antigravityTurns = new Set<symbol>();
+  private repairingAntigravityOptIn = false;
   private attempts = new Map<McpProvider, Attempt>();
   private reads = new Map<McpProvider, Owner>();
   private checks = new Map<McpProvider, Map<string, CheckOutcome>>();
@@ -118,7 +129,7 @@ export class McpService implements McpConversationFacts {
   // Pending retries and reconciles, owned like attempts and reads so a sign-out (stopProvider) and quit stop them.
   private chores = new Map<McpProvider, Set<Owner>>();
   private started = new Set<McpProvider>();
-  private queues = new Map<McpProvider, Promise<void>>();
+  private queues = new Map<McpProvider | "antigravity", Promise<void>>();
   private pending = new Set<Promise<unknown>>();
   // Each attempt's and read's own work, for a stop that waits for exactly those.
   private works = new Map<Owner, Promise<unknown>>();
@@ -141,6 +152,7 @@ export class McpService implements McpConversationFacts {
     const busy = this.attempts.size > 0;
     return {
       revision: this.revision, file: read.ok ? "ok" : read.code,
+      antigravity: this.antigravity ??= this.readAntigravity(),
       servers: servers.map(server => ({
         name: server.name, label: server.label, url: server.url, preset: server.preset,
         removable: !server.preset && read.ok && !busy, removeFailed: this.removeFailures.has(server.name),
@@ -171,14 +183,130 @@ export class McpService implements McpConversationFacts {
   // Status commands use the network, so they run on entering the page, after an Add or an attempt, on Retry and when
   // the provider's sign-in changes, never on a timer (ARCHITECTURE §7 'MCP connectors').
   refresh(provider?: McpProvider): void {
+    if (this.closed) return;
+    if (provider === undefined) this.refreshAntigravity();
     for (const each of provider ? [provider] : MCP_PROVIDERS) {
-      if (this.closed || !this.options.readiness(each).ready) continue;
+      if (!this.options.readiness(each).ready) continue;
       // A read already running may have started before the change this refresh is for: read once more after it.
       if (this.reads.has(each)) { this.again.add(each); continue; }
       const owner: Owner = { stopped: false, processes: new Set() };
       this.reads.set(each, owner);
       this.work(owner, this.read(each, owner));
     }
+  }
+
+  setAntigravityReuse(enabled: boolean): Promise<McpAntigravityReuseReply> {
+    return this.exclusive("antigravity", async () => {
+      const { auth, preferences, userDataDir, antigravityProfileDir } = this.options;
+      const { connection, attempt } = auth.state("antigravity");
+      // A sign-out or replacement must win over a toggle from the section it is closing.
+      if (this.closed || (attempt && attempt.kind !== "check") || auth.settling("antigravity")) return { ok: false, reason: "busy" };
+      if (!connection) return { ok: false, reason: "not_ready" };
+      const reply = await preferences.update({ antigravityReuseMcp: enabled });
+      if (!reply.ok) return reply;
+
+      const profileDir = antigravityProfileDir(connection.profile);
+      try {
+        if (enabled) {
+          try { writeAntigravityMcpOptIn({ profileDir, userDataDir }, connection.connectionId); }
+          catch (error) {
+            console.error(`doan: could not write Antigravity MCP opt-in: ${message(error)}`);
+            await this.resetAntigravityPreference();
+            return { ok: false, reason: "write_failed", snapshot: preferences.read() };
+          }
+        } else if (this.antigravityTurns.size === 0 && !this.clearAntigravityProfile(profileDir)) {
+          return { ok: false, reason: "cleanup_failed", snapshot: reply.snapshot };
+        }
+        return reply;
+      } finally { this.refreshAntigravity(); }
+    });
+  }
+
+  // The profile is shared across conversations. A turn that overlaps an open ACP process uses its existing settings.
+  beginAntigravityTurn(profileDir: string): () => void {
+    const { realHome, userDataDir } = this.options;
+    if (this.antigravityTurns.size === 0) {
+      const optIn = this.antigravityOptIn(profileDir);
+      if (optIn === "off") this.repairAntigravityOptIn();
+      const enabled = optIn === "on";
+      // A failed sync never stops the turn: it runs without reused servers (POSTMORTEM 2026-11-26).
+      try { syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled }); }
+      catch (error) {
+        console.error(`doan: Antigravity MCP profile sync failed: ${message(error)}`);
+        if (enabled) {
+          try { syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: false }); }
+          catch (cleared) { console.error(`doan: Antigravity MCP profile could not be cleared: ${message(cleared)}`); }
+        }
+      }
+    }
+    const turn = Symbol();
+    this.antigravityTurns.add(turn);
+    return () => {
+      if (!this.antigravityTurns.delete(turn) || this.antigravityTurns.size !== 0) return;
+      if (this.antigravityOptIn(profileDir) === "off") this.clearAntigravityProfile(profileDir);
+    };
+  }
+
+  private clearAntigravityProfile(profileDir: string): boolean {
+    try {
+      clearAntigravityMcpProfile({ profileDir, userDataDir: this.options.userDataDir });
+      return true;
+    } catch (error) {
+      console.error(`doan: Antigravity MCP profile cleanup failed: ${message(error)}`);
+      return false;
+    }
+  }
+
+  // "unknown": the marker could not be read. Reuse stays off for now, but nothing resets the saved switch or the marker.
+  private antigravityOptIn(profileDir?: string): "on" | "off" | "unknown" {
+    const { auth, preferences, userDataDir, antigravityProfileDir } = this.options;
+    const { connection } = auth.state("antigravity");
+    if (!connection || preferences.read().preferences.antigravityReuseMcp !== true) return "off";
+    try {
+      return hasAntigravityMcpOptIn({ profileDir: profileDir ?? antigravityProfileDir(connection.profile), userDataDir }, connection.connectionId) ? "on" : "off";
+    } catch (error) {
+      console.error(`doan: Antigravity MCP opt-in could not be read: ${message(error)}`);
+      return "unknown";
+    }
+  }
+
+  private async resetAntigravityPreference(): Promise<void> {
+    try {
+      const reply = await this.options.preferences.update({ antigravityReuseMcp: false });
+      if (!reply.ok) console.error(`doan: could not reset Antigravity MCP reuse (${reply.reason})`);
+    } catch { console.error("doan: could not reset Antigravity MCP reuse"); }
+  }
+
+  private repairAntigravityOptIn(): void {
+    if (this.closed || this.repairingAntigravityOptIn || !this.options.auth.state("antigravity").connection ||
+      this.options.preferences.read().preferences.antigravityReuseMcp !== true) return;
+    this.repairingAntigravityOptIn = true;
+    // A toggle can install its marker after saving. Recheck after that operation has completed.
+    void this.track(this.exclusive("antigravity", async () => {
+      const { auth, preferences } = this.options;
+      const { connection, attempt } = auth.state("antigravity");
+      if (!this.closed && connection && (!attempt || attempt.kind === "check") && !auth.settling("antigravity") &&
+        preferences.read().preferences.antigravityReuseMcp === true && this.antigravityOptIn() === "off") {
+        await this.resetAntigravityPreference();
+      }
+    }).finally(() => { this.repairingAntigravityOptIn = false; }));
+  }
+
+  private readAntigravity(): AntigravityMcpSnapshot {
+    const configPath = `~/${ANTIGRAVITY_USER_CONFIG_REL}`;
+    const optIn = this.antigravityOptIn();
+    if (optIn !== "on") {
+      if (optIn === "off") this.repairAntigravityOptIn();
+      return { enabled: false, configState: null, servers: [], configPath };
+    }
+    const { realHome, userDataDir } = this.options;
+    const { configState, servers } = readAntigravityMcpConfig(antigravityUserConfigPath(realHome), userDataDir);
+    return { enabled: true, configState, servers, configPath };
+  }
+
+  private refreshAntigravity(): void {
+    this.antigravity = this.readAntigravity();
+    this.changed();
   }
 
   add(text: string): McpAddReply {
@@ -193,7 +321,7 @@ export class McpService implements McpConversationFacts {
     if (!written.ok) return { ok: false, reason: written.code === "write_failed" ? "write_failed" : "file_unreadable" };
     this.changed();
     // The new server has no status yet, so it reads as Checking with Connect disabled until a read answers for it.
-    this.refresh();
+    for (const provider of MCP_PROVIDERS) this.refresh(provider);
     return { ok: true, name };
   }
 
@@ -248,6 +376,10 @@ export class McpService implements McpConversationFacts {
   // Every agent-auth change. A provider whose verified connection is new (app start, sign-in, replacement commit)
   // retries its pending logouts, reconciles and reads its statuses; one that lost its connection forgets its reads.
   authChanged(provider: Provider): void {
+    if (provider === "antigravity") {
+      if (!this.closed) this.refreshAntigravity();
+      return;
+    }
     if (!mcpProvider(provider)) return;
     const state = this.options.auth.state(provider);
     // A Claude without a Doan connection signed out with `claude auth logout`, which clears its MCP tokens.
@@ -293,6 +425,17 @@ export class McpService implements McpConversationFacts {
   // The MCP step of an agent-auth sign-out or replacement. Server names come from the provider's own list, so a broken
   // connectors file does not stop it; a failed Codex logout is recorded and blocks Connect until a retry succeeds.
   async logoutForAuth(provider: Provider, request: McpLogoutRequest): Promise<{ failed: string[] }> {
+    if (provider === "antigravity") {
+      // The auth manager invokes this after draining runs, and only for sign-out or a committed replacement.
+      return this.exclusive(provider, async () => {
+        try { this.clearAntigravityProfile(request.profileDir); }
+        finally {
+          await this.resetAntigravityPreference();
+          this.refreshAntigravity();
+        }
+        return { failed: [] };
+      });
+    }
     if (!mcpProvider(provider)) return { failed: [] };
     const { previousAccountId, nextAccountId } = request;
     if (request.kind === "signOut" || (previousAccountId !== null && nextAccountId !== null && previousAccountId !== nextAccountId)) {
@@ -769,7 +912,7 @@ export class McpService implements McpConversationFacts {
     const read = this.options.store.connectors();
     return [...PRESETS.map(preset => ({ ...preset, preset: true })), ...(read.ok ? read.file.servers.map(server => ({ ...server, label: connectorLabel(server), preset: false })) : [])];
   }
-  private exclusive<T>(provider: McpProvider, step: () => Promise<T>): Promise<T> {
+  private exclusive<T>(provider: McpProvider | "antigravity", step: () => Promise<T>): Promise<T> {
     const next = (this.queues.get(provider) ?? Promise.resolve()).then(step);
     this.queues.set(provider, next.then(() => {}, () => {}));
     return next;

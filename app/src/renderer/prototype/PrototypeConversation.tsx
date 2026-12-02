@@ -30,7 +30,8 @@ export function PrototypeConversationPanel({ run, calls, now, onNotice = () => {
   const named = entry.kind === "list" ? entry.git?.main ?? view.root : view.root;
   const project = named.split("/").filter(Boolean).at(-1) ?? named;
   const settings = run.settings();
-  const blocked = target.lost === "gone" ? canvasUnlistedText(project) : target.lost === "duplicate" ? DUPLICATE_CANVAS_TEXT : null;
+  const blocked = target.lost === "gone" ? canvasUnlistedText(project) : target.lost === "duplicate" ? DUPLICATE_CANVAS_TEXT
+    : target.lost === "source" ? `A source repository of ${project} isn’t available on this Mac. Fix it in Project Settings in the main window.` : null;
   const reveal = (request: RevealPayload) => { void calls.reveal(request).catch(console.error); };
   // A chip names the conversation it was sent in; in the new conversation state there is none for main to check.
   const shownId = () => { const shown = run.run.view(); return shown?.kind === "conversation" ? shown.conversationId : null; };

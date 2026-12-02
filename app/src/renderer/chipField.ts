@@ -641,12 +641,29 @@ export class ChipField {
   }
 
   // Never inside a list item's marker or before it: a drop at the item's line start goes to its body.
-  private dropUnit(event: DragEvent): number | null {
-    const hit = this.view.posAtCoords({ left: event.clientX, top: event.clientY });
+  private dropUnitAt(left: number, top: number): number | null {
+    const hit = this.view.posAtCoords({ left, top });
     if (!hit) return null;
     const unit = unitFromPos(this.view.state.doc, hit.pos);
     const item = fieldListItems(this.segments).find(entry => unit >= entry.start && unit < entry.start + entry.body);
     return item ? item.start + item.body : unit;
+  }
+
+  private dropUnit(event: DragEvent): number | null {
+    return this.dropUnitAt(event.clientX, event.clientY);
+  }
+
+  showPointerDrop(point: { x: number; y: number } | null): void {
+    this.showDrop(point === null ? null : this.dropUnitAt(point.x, point.y));
+  }
+
+  dropPointerChip(anchor: Anchor, point: { x: number; y: number } | null): ChipInsert {
+    const at = point === null ? null : this.dropUnitAt(point.x, point.y);
+    this.showDrop(null);
+    if (at !== null) this.placeCaret({ anchor: at, focus: at });
+    const result = this.insertChip(anchor);
+    if (result === "inserted") this.focus(false);
+    return result;
   }
 
   private showDrop(unit: number | null): void {

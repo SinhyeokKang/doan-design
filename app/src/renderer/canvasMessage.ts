@@ -193,7 +193,11 @@ export interface ActivityMessage { type: "activity" }
 // canvas.
 export interface ContextMessage { type: "context"; href: string; document: string; seq: number; viewport: number }
 
-export type CanvasMessage = LayoutMessage | WheelMessage | SelectionMessage | AnchorsMessage | PickedMessage | PickStartedMessage | PressMessage | ActivityMessage | ContextMessage | TextRangeMessage | TextHitMessage | ElementTreeMessage;
+export interface SelectionDragStartMessage { type: "selection-drag-start"; document: string; x: number; y: number }
+export interface SelectionDragMoveMessage { type: "selection-drag-move"; document: string; x: number; y: number }
+export type SelectionDragEndMessage = { type: "selection-drag-end"; document: string } & ({ x: number; y: number } | { cancelled: true });
+
+export type CanvasMessage = LayoutMessage | WheelMessage | SelectionMessage | AnchorsMessage | PickedMessage | PickStartedMessage | PressMessage | ActivityMessage | ContextMessage | TextRangeMessage | TextHitMessage | ElementTreeMessage | SelectionDragStartMessage | SelectionDragMoveMessage | SelectionDragEndMessage;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -262,6 +266,7 @@ export function parseCanvasMessage(data: unknown): CanvasMessage | null {
     return { type: "text-hit", document, probe, hit };
   }
   if (data.type === "element-tree") return parseElementTree(data);
+  if (data.type === "selection-drag-start" || data.type === "selection-drag-move" || data.type === "selection-drag-end") return parseSelectionDrag(data);
   if (data.type === "hover" || data.type === "select" || data.type === "clear" || data.type === "key") return parseSelectionMessage(data);
   return null;
 }
@@ -362,6 +367,20 @@ function parseElementTree(data: Record<string, unknown>): ElementTreeMessage | n
     kept.push(node);
   }
   return { type: "element-tree", href, document, seq, viewport, nodes: kept, truncated };
+}
+
+function parseSelectionDrag(data: Record<string, unknown>): SelectionDragStartMessage | SelectionDragMoveMessage | SelectionDragEndMessage | null {
+  const { type, document, x, y, cancelled } = data;
+  if (!within(document, MAX_STRING) || !document) return null;
+  if (type === "selection-drag-end" && cancelled !== undefined) {
+    if (cancelled !== true || x !== undefined || y !== undefined) return null;
+    return { type, document, cancelled: true };
+  }
+  if (!finite(x) || !finite(y)) return null;
+  if (type === "selection-drag-start") return { type, document, x, y };
+  if (type === "selection-drag-move") return { type, document, x, y };
+  if (type === "selection-drag-end") return { type, document, x, y };
+  return null;
 }
 
 function parsePickStarted(data: Record<string, unknown>): PickStartedMessage | null {

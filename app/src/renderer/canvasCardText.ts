@@ -1,4 +1,4 @@
-import type { Provider } from "../main/agentAuth/types";
+import type { StoredProvider } from "../main/agentAuth/types";
 import type { Canvas } from "../main/conversation/types";
 import { CANVAS_DIRS } from "../formats/canvasPath";
 import type { CanvasRow } from "../main/view";
@@ -41,7 +41,7 @@ const SAYS_GONE = new Set(["not_listed", "canvas_not_found"]);
 
 // conversationTitle: null while unknown (a list still loading, the prototype window). conversationListed: false once the
 // conversation is gone; absent, it counts as there.
-export function canvasCardText(card: CanvasCard, ctx: { project: string; provider: Provider; listed(canvas: Canvas): boolean;
+export function canvasCardText(card: CanvasCard, ctx: { project: string; provider: StoredProvider; listed(canvas: Canvas): boolean;
   conversationTitle?(conversationId: string): string | null; conversationListed?(conversationId: string): boolean }): CanvasCardView {
   const name = fileName(card.canvas.path), handoff = card.handoff, send = handoff?.via === "send";
   const view = (icon: CanvasCardView["icon"], status: string, open: CanvasCardView["open"]): CanvasCardView => ({ icon, name, status, label: `${name}, ${status}`, open });
@@ -73,7 +73,7 @@ export function canvasCardText(card: CanvasCard, ctx: { project: string; provide
     case "refused": {
       const reason = handoff.reason;
       // Home's refusal wording, so no second wording exists for a code.
-      const status = `${lead} ${Object.hasOwn(REASONS, reason) ? REASONS[reason]!(ctx.project) : send ? SEND_REASONS[reason] ?? SEND_REFUSED : startErrorView(reason, ctx.provider, ctx.project).text}`;
+      const status = `${lead} ${Object.hasOwn(REASONS, reason) ? REASONS[reason]!(ctx.project) : send ? SEND_REASONS[reason] ?? SEND_REFUSED : ctx.provider === "cursor" ? "Cursor was replaced by Grok Build." : startErrorView(reason, ctx.provider, ctx.project).text}`;
       if (SAYS_GONE.has(reason)) return view(ban, status, null);
       return gone(ban, status, reason === "same_canvas" ? null : own);
     }
@@ -160,12 +160,14 @@ export function middleCut(name: string, keep: number): string {
   return `${name.slice(0, head)}…${name.slice(name.length - tail)}`;
 }
 
-// An earlier build's "moved to" marker is no part of a turn, so one written after the cards does not hide them.
+// An earlier build's "moved to" marker is no part of a turn, so one written after the cards does not hide them. The
+// turn-end card above the canvas cards counts with them, so the item before them is still the turn's end.
 export function trailingCards(items: readonly ThreadItem[]): { start: number; end: number } {
   let end = items.length;
   while (end > 0 && items[end - 1]!.kind === "marker") end--;
   let start = end;
   while (start > 0 && items[start - 1]!.kind === "canvasCard") start--;
+  if (start > 0 && items[start - 1]!.kind === "turnChanges") start--;
   return start === end ? { start: items.length, end: items.length } : { start, end };
 }
 

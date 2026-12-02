@@ -1,3 +1,4 @@
+import { projectKey } from "../renderer/homeCards";
 import type { FolderEntry } from "./view";
 
 // Where a project's .doan/ is kept (ARCHITECTURE §12 'Storage'); "unknown": the Git metadata could not be read. The
@@ -28,10 +29,10 @@ export function projectKeepsLocal(entries: readonly FolderEntry[], path: string)
   return entries.some(entry => entry.path !== path && entry.kind === "list" && entry.storage === "local" && !!entry.git?.worktrees.includes(path));
 }
 
-// The stored roots of `root`'s project group: the sidebar's card (`git.common`, or the last one seen for a row that is
+// The stored roots of `root`'s project group: the sidebar's card (`projectKey`, or the last one seen for a row that is
 // not a list) plus any stored worktree a listed root names. A mode written for one root is read again for all of them.
 export function groupRoots(entries: readonly FolderEntry[], root: string): string[] {
-  const common = (entry: FolderEntry) => entry.kind === "list" ? entry.git?.common : entry.lastCommon;
+  const common = (entry: FolderEntry) => entry.kind === "list" ? entry.git && projectKey(entry.git) : entry.lastCommon;
   const own = entries.find(entry => entry.path === root);
   const key = own && common(own);
   const named = new Set(entries.flatMap(entry => entry.kind === "list" && entry.git?.worktrees.includes(root) ? entry.git.worktrees : []));

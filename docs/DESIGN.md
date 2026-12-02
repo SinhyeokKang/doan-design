@@ -261,6 +261,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Picker default labels | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Permission run mode | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Composer field lists | [design/canvas-conversation.md](design/canvas-conversation.md) |
+| Thread message actions | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Canvas text range | [design/canvas.md](design/canvas.md) |
 | Canvas inspector | [design/canvas.md](design/canvas.md) |
 | Canvas distance measurement | [design/canvas.md](design/canvas.md) |
@@ -276,6 +277,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Canvas frame labels | [design/canvas.md](design/canvas.md) |
 | Board context menu | [design/canvas.md](design/canvas.md) |
 | Answer popover | [design/conversation.md](design/conversation.md) |
+| Composer fade | [design/conversation.md](design/conversation.md) |
 | Permission request | [design/conversation.md](design/conversation.md) |
 | Canvas handoff | [design/conversation.md](design/conversation.md) |
 | Canvas message | [design/conversation.md](design/conversation.md) |
@@ -284,6 +286,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Turn indicator | [design/conversation.md](design/conversation.md) |
 | Thread motion | [design/conversation.md](design/conversation.md) |
 | Edit line counts | [design/conversation.md](design/conversation.md) |
+| Turn-end card | [design/conversation.md](design/conversation.md) |
 | Older model disclosure | [design/conversation.md](design/conversation.md) |
 | Project skill drawer | [design/conversation.md](design/conversation.md) |
 | Folder attachments | [design/conversation.md](design/conversation.md) |

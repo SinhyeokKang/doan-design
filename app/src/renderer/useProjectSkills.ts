@@ -18,14 +18,20 @@ export function useProjectSkills(calls: SkillsCalls, root: string | null, provid
   // The pending reply may predate the skill a just-ended turn made, so one more read runs after it.
   const pending = useRef(new Map<string, { again: boolean }>());
   const fixedTable = provider === "claude" || provider === "codex";
+  const prelisted = fixedTable || provider === "antigravity";
   const conversation = fixedTable ? null : conversationId ?? null;
+  const baseKey = JSON.stringify([root, provider, generation, null]);
   const key = JSON.stringify([root, provider, generation, conversation]);
-  const supported = fixedTable || conversation !== null;
+  const supported = prelisted || conversation !== null;
   const fetch = (root: string, provider: Provider, key: string) => {
     const entry = { again: false };
     pending.current.set(key, entry);
     void calls.listConversationSkills({ root, provider, ...(conversation !== null ? { conversationId: conversation } : {}) }).then(reply => {
-      if ("skills" in reply) setLists(current => ({ ...current, [key]: { skills: reply.skills, passthrough: reply.passthrough ?? NONE } }));
+      if ("skills" in reply) setLists(current => ({
+        ...current,
+        [key]: { skills: reply.skills, passthrough: reply.passthrough ?? NONE },
+        ...(prelisted && key !== baseKey ? { [baseKey]: { skills: reply.skills, passthrough: NONE } } : {}),
+      }));
     }).catch(error => console.error("Could not read project skills", error)).finally(() => {
       pending.current.delete(key);
       if (entry.again) fetch(root, provider, key);
@@ -43,5 +49,6 @@ export function useProjectSkills(calls: SkillsCalls, root: string | null, provid
     previous.current = { key, turn };
   }, [key, turn]);
   const listed = supported ? lists[key] : undefined;
-  return { skills: listed?.skills ?? EMPTY, passthrough: listed?.passthrough ?? NONE, read };
+  const fallbackSkills = prelisted ? lists[baseKey]?.skills : undefined;
+  return { skills: listed?.skills ?? fallbackSkills ?? EMPTY, passthrough: listed?.passthrough ?? NONE, read };
 }

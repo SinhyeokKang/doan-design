@@ -4,8 +4,7 @@ import { connectionLine, PROVIDER_NAMES } from "./agentAuthView";
 
 const MIN = 60_000;
 const passed = (w: UsageWindow, now: number) => w.resetsAt !== undefined && w.resetsAt <= now;
-// One window class (PRODUCT §5 item 0 'Agent usage'): the overall weekly window, else the longest. Cursor and Copilot
-// give no period, so all of theirs tie.
+// One window class (PRODUCT §5 item 0 'Agent usage'): the overall weekly window, else the longest. Windows without a period tie.
 function ringWindows(windows: readonly UsageWindow[]): UsageWindow[] {
   const weekly = windows.filter(w => w.label === "Weekly" && w.group === undefined);
   if (weekly.length > 0) return weekly;

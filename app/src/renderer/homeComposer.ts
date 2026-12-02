@@ -3,7 +3,7 @@ import { requestLines, splitRequestLines } from "../main/conversation/requestLin
 import { skillWords } from "./skillWords";
 import { trimBlankLines } from "./composerLists";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
-import { PROVIDERS, type AuthStatusDto, type Provider, type ReadinessCause } from "../main/agentAuth/types";
+import { PROVIDERS, type AuthStatusDto, type Provider, type ReadinessCause, type StoredProvider } from "../main/agentAuth/types";
 import type { AcpModes, PermissionModeId } from "../main/conversation/permissionMode";
 import { LIMITS } from "../main/conversation/messageText";
 import type { AttachmentRecord, FastUnusedReason, SkillSummary } from "../main/conversation/types";
@@ -17,7 +17,7 @@ import { hasContent, toMessage, type FieldSegment } from "./anchorField";
 import { canvasLabel } from "./canvasTree";
 import { groupProjects } from "./homeCards";
 import { displayPath } from "./projectDisplay";
-import { projectReadingLine, projectUnavailableLine } from "./problemView";
+import { projectReadingLine, projectUnavailableLine, sourcesUnavailable } from "./problemView";
 
 // `group` is optional: an older CLI on PATH lists presets without it.
 export type PresetSummary = DesignPresetSummary & { group?: string };
@@ -86,7 +86,7 @@ export function sendAvailability(input: SendInput): { enabled: boolean; reason: 
   if (input.projects === 0 || !input.root) return off({ kind: "noProject", text: "Add a project to send." });
   // A project still being read has nothing to fix in its sidebar menu, so the line sends nobody there.
   if (input.root.kind === "loading") return off({ kind: "projectUnavailable", text: projectReadingLine(input.projectName) });
-  if (input.root.kind !== "list") return off({ kind: "projectUnavailable", text: projectUnavailableLine(input.projectName) });
+  if (input.root.kind !== "list" || sourcesUnavailable(input.root).length) return off({ kind: "projectUnavailable", text: projectUnavailableLine(input.projectName) });
   const agent = agentProblem(input.auth, input.provider);
   if (agent) return off(agent);
   // Home keeps its suggestions until something is typed.
@@ -176,8 +176,8 @@ export function rootForProject(rows: readonly FolderEntry[], remembered: string 
 }
 
 // Relative, so the packaged app's file URL resolves them (public/provider-logos/README.md).
-const LOGOS: Record<Provider, string> = { claude: "claude.png", codex: "codex.png", cursor: "cursor.svg", antigravity: "antigravity.svg", copilot: "copilot.svg" };
-export function providerLogo(provider: Provider): string { return `provider-logos/${LOGOS[provider]}`; }
+const LOGOS: Record<Provider, string> = { claude: "claude.png", codex: "codex.png", grok: "grok.svg", antigravity: "antigravity.svg", copilot: "copilot.svg" };
+export function providerLogo(provider: StoredProvider): string { return provider === "cursor" ? "provider-logos/cursor.svg" : `provider-logos/${LOGOS[provider]}`; }
 
 // In agent-auth's order.
 function connectedProviders(auth: AuthSnapshot | null | undefined): AuthStatusDto[] {

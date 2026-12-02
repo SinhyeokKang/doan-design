@@ -1,18 +1,22 @@
-import { FileWarning, FolderCog, FolderX, SquareTerminal, type LucideIcon } from "lucide-react";
+import { FileWarning, FolderCog, FolderX, SquareTerminal, Unlink, type LucideIcon } from "lucide-react";
+import type { ProjectSource } from "../main/source";
 import type { FolderEntry } from "../main/view";
 import type { OpenCanvas } from "./canvasView";
 import type { RowAction } from "./homeCards";
 import type { SidebarSlot } from "./canvasNotice";
 import { displayPath } from "./projectDisplay";
+import { repoName } from "./sourcePresentation";
 
 // Pure; the shell owns timers, focus and inert (PRODUCT §5 items 1 and 3).
 
-export type ProblemKind = "notFound" | "uninitialized" | "error" | "cliError";
+// source: a listed root with a source that isn't available on this Mac; only the app blocks it, the CLI does not.
+export type ProblemKind = "notFound" | "uninitialized" | "error" | "cliError" | "source";
 export type ActionVariant = "prominent" | "subtle" | "ghost";
 export interface ProblemAction { name: RowAction; variant: ActionVariant }
 
-// `newer`: kept so a Retry's read shows the same line.
-export type ShownOverlay = { kind: "problem"; entryKind: ProblemKind; newer?: true } | { kind: "reading" } | null;
+// `newer`: kept so a Retry's read shows the same line. A source scene keeps its heading and line, which a `loading`
+// entry no longer carries.
+export type ShownOverlay = { kind: "problem"; entryKind: ProblemKind; newer?: true; heading?: string; line?: { text: string } } | { kind: "reading" } | null;
 
 export type ProblemOverlayView =
   | { kind: "reading"; label: string }
@@ -33,13 +37,35 @@ const READING_LABEL = "Reading project";
 const prominent = (name: RowAction): ProblemAction => ({ name, variant: "prominent" });
 const ghost = (name: RowAction): ProblemAction => ({ name, variant: "ghost" });
 
-function isProblem(entry: FolderEntry): entry is FolderEntry & { kind: ProblemKind } {
+function isProblem(entry: FolderEntry): entry is FolderEntry & { kind: Exclude<ProblemKind, "source"> } {
   return entry.kind !== "list" && entry.kind !== "loading";
+}
+
+export function sourcesUnavailable(entry: FolderEntry): ProjectSource[] {
+  return entry.kind === "list" ? (entry.sources ?? []).filter(source => source.state !== "mapped") : [];
+}
+
+function sourceScene(name: string, sources: readonly ProjectSource[], home: string | null): Scene {
+  const label = (source: ProjectSource) => source.name === undefined ? repoName(source.remote) : `${source.name} (${repoName(source.remote)})`;
+  const heading = `${name} needs its source ${sources.length === 1 ? "repository" : "repositories"}`;
+  let text: string;
+  if (sources.length === 1) {
+    const source = sources[0]!, path = source.path ? displayPath(source.path, home) : "";
+    text = source.state === "missing" ? `The folder for ${label(source)} isn’t at ${path}. Locate it in Project Settings.`
+      : source.state === "mismatch" ? `${path} is a different repository than ${repoName(source.remote)}. Choose its folder in Project Settings.`
+      : `${label(source)} isn’t linked on this Mac. Link it in Project Settings.`;
+  } else if (sources.length > 3) text = `${sources.length} source repositories aren’t available on this Mac. Fix them in Project Settings.`;
+  else {
+    const labels = sources.map(label), list = `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)!}`;
+    text = sources.every(source => source.state === "not_mapped") ? `${list} aren’t linked on this Mac. Link them in Project Settings.`
+      : `${list} aren’t available on this Mac. Fix them in Project Settings.`;
+  }
+  return { icon: Unlink, heading, line: { text }, actions: [prominent("projectSettings")] };
 }
 
 interface Scene { icon: LucideIcon; heading: string; line: { path?: string; text: string }; actions: ProblemAction[] }
 
-function scene(kind: ProblemKind, name: string, path: string, home: string | null, newer = false): Scene {
+function scene(kind: Exclude<ProblemKind, "source">, name: string, path: string, home: string | null, newer = false): Scene {
   switch (kind) {
     case "notFound":
       return { icon: FolderX, heading: `${name} is missing`, line: { path: displayPath(path, home), text: "was moved or deleted." }, actions: [prominent("locate"), ghost("remove")] };
@@ -55,10 +81,17 @@ function scene(kind: ProblemKind, name: string, path: string, home: string | nul
 // A `loading` that follows a problem scene keeps that scene with its buttons busy, whatever `slow` says (PRODUCT §5
 // item 3 'Problem states').
 export function problemView(entry: FolderEntry, name: string, homeDirectory: string | null, state: { slow: boolean; shown: ShownOverlay }): ProblemOverlayView | null {
-  if (entry.kind === "list") return null;
+  if (entry.kind === "list") {
+    const sources = sourcesUnavailable(entry);
+    return sources.length ? { kind: "problem", entryKind: "source", ...sourceScene(name, sources, homeDirectory), busy: false } : null;
+  }
   if (entry.kind === "loading") {
     const { shown } = state;
-    if (shown?.kind === "problem") return { kind: "problem", entryKind: shown.entryKind, ...(shown.newer ? { newer: true } : {}), ...scene(shown.entryKind, name, entry.path, homeDirectory, shown.newer), busy: true };
+    if (shown?.kind === "problem") {
+      const kind = shown.entryKind;
+      if (kind === "source") return { kind: "problem", entryKind: kind, icon: Unlink, heading: shown.heading ?? "", line: shown.line ?? { text: "" }, actions: [prominent("projectSettings")], busy: true };
+      return { kind: "problem", entryKind: kind, ...(shown.newer ? { newer: true } : {}), ...scene(kind, name, entry.path, homeDirectory, shown.newer), busy: true };
+    }
     return shown?.kind === "reading" || state.slow ? { kind: "reading", label: READING_LABEL } : null;
   }
   return {
@@ -86,6 +119,8 @@ export function sidebarSlot(entry: FolderEntry, name: string, conversationSlot: 
     const { icon, heading } = scene(entry.kind, name, entry.path, null);
     return { kind: "problem", icon, label: heading };
   }
+  const sources = sourcesUnavailable(entry);
+  if (sources.length) return { kind: "problem", icon: Unlink, label: sourceScene(name, sources, null).heading };
   if (entry.kind === "loading" && slow) return { kind: "reading", label: `Reading ${name}` };
   return conversationSlot;
 }

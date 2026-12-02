@@ -1,24 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROMPT_MS, withFifo } from "../fifo.fixture";
 import { spawnAuthProcess } from "./manager";
-import { CURSOR_USAGE_URL, readCursorSummary, readUsage, type UsageReadOptions } from "./usageRead";
-
-// Runs a hook once, right after the first lstat or open of a chosen path returns: the moment a check-then-read could
-// be raced by the provider process replacing the file.
-const fsHook = vi.hoisted(() => ({ path: "", after: null as null | (() => void) }));
-vi.mock("node:fs", async original => {
-  const real = await original<typeof import("node:fs")>();
-  const looked = (path: unknown) => { const after = fsHook.after; if (after && path === fsHook.path) { fsHook.after = null; after(); } };
-  return {
-    ...real,
-    lstatSync: ((...args: Parameters<typeof real.lstatSync>) => { const result = real.lstatSync(...args); looked(args[0]); return result; }) as typeof real.lstatSync,
-    openSync: ((...args: Parameters<typeof real.openSync>) => { const result = real.openSync(...args); looked(args[0]); return result; }) as typeof real.openSync,
-  };
-});
-afterEach(() => { fsHook.after = null; });
+import { parseUsage, readUsage, type UsageReadOptions } from "./usageRead";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}-usage.json`, import.meta.url), "utf8");
 let root: string, profileDir: string, log: string;
@@ -241,107 +226,17 @@ describe("Claude usage read", () => {
   }, 30_000);
 });
 
-describe("Cursor usage read", () => {
-  const SUB = "auth0|user_abc123";
-  const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const TOKEN = `${b64({ alg: "HS256" })}.${b64({ sub: SUB, exp: 9_999_999_999 })}.secret-signature-q9z`;
-  const REFRESH = "refresh-secret-r7y";
-  const authFile = () => join(profileDir, ".cursor", "auth.json");
-  function writeAuth(content: unknown = { accessToken: TOKEN, refreshToken: REFRESH }) { mkdirSync(join(profileDir, ".cursor"), { recursive: true }); writeFileSync(authFile(), JSON.stringify(content)); }
-  // Response's url and redirected are prototype getters: an instance property stands in for what fetch would set.
-  const reply = (status: number, body: string, over: Record<string, unknown> = {}) => {
-    const response = new Response(body, { status, headers: { "content-type": "application/json" } });
-    for (const [key, value] of Object.entries(over)) Object.defineProperty(response, key, { value });
-    return response;
-  };
-  let errors: ReturnType<typeof vi.spyOn>[] = [];
-  beforeEach(() => { errors = (["error", "warn", "log", "info", "debug"] as const).map(name => vi.spyOn(console, name).mockImplementation(() => {})); });
-  afterEach(() => { for (const spy of errors) spy.mockRestore(); });
-  const printed = () => JSON.stringify(errors.flatMap(spy => spy.mock.calls));
-  const read = (fetch: typeof globalThis.fetch, over: Partial<UsageReadOptions> = {}) => readUsage("cursor", lease("/bin/cursor-agent"), options({ fetch, ...over }));
-
-  it("sends one GET to the fixed address with the session cookie, refusing redirects", async () => {
-    writeAuth();
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => reply(200, fixture("cursor")));
-    const reading = await read(fetch);
-    expect(reading).toMatchObject({ status: "ok", readAt: 1_000, windows: [{ id: "auto" }, { id: "api" }] });
-    expect(fetch).toHaveBeenCalledOnce();
-    const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe("https://cursor.com/api/usage-summary");
-    expect(CURSOR_USAGE_URL).toBe("https://cursor.com/api/usage-summary");
-    expect(init).toMatchObject({ method: "GET", redirect: "error", credentials: "omit" });
-    expect(init!.signal).toBeInstanceOf(AbortSignal);
-    expect(init!.headers).toEqual({ Cookie: `WorkosCursorSessionToken=${encodeURIComponent(SUB)}%3A%3A${TOKEN}`, Accept: "application/json", Origin: "https://cursor.com", Referer: "https://cursor.com/dashboard" });
-    expect(JSON.parse(readFileSync(authFile(), "utf8"))).toEqual({ accessToken: TOKEN, refreshToken: REFRESH });
-  });
-  it("reads the summary body from a run's own profile folder, and throws in Doan's words when it cannot", async () => {
-    writeAuth();
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => reply(200, fixture("cursor")));
-    expect(await readCursorSummary(profileDir, { fetch })).toEqual(JSON.parse(fixture("cursor")));
-    expect(fetch.mock.calls[0]![1]!.headers).toMatchObject({ Cookie: `WorkosCursorSessionToken=${encodeURIComponent(SUB)}%3A%3A${TOKEN}` });
-    const refused = await readCursorSummary(profileDir, { fetch: async () => reply(401, `{"error":"${TOKEN}"}`) }).then(() => null, (error: Error) => error);
-    expect(refused?.message).toBe("the request answered 401");
-  });
+describe("Grok Build usage read", () => {
   it.each([
-    ["a 401 for an expired token", () => reply(401, '{"error":"not_authenticated"}')],
-    ["a followed redirect", () => reply(200, fixture("cursor"), { redirected: true })],
-    ["an answer from another host", () => reply(200, fixture("cursor"), { url: "https://evil.example/api/usage-summary" })],
-    ["a body over the size limit", () => reply(200, `{"pad":"${"x".repeat(200_000)}"}`)],
-    ["a body that is not JSON", () => reply(200, "<html>")],
-  ])("reads %s as read_failed, never refreshing the token", async (_label, answer) => {
-    writeAuth();
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => answer());
-    expect(await read(fetch)).toEqual({ status: "unavailable", reason: "read_failed", readAt: 1_000 });
-    expect(fetch).toHaveBeenCalledOnce();
-    expect(JSON.parse(readFileSync(authFile(), "utf8"))).toEqual({ accessToken: TOKEN, refreshToken: REFRESH });
+    ["session usage", { usage: { inputTokens: 12_000, totalTokens: 12_500, costUsdTicks: 120 } }],
+    ["the retired Cursor endpoint", JSON.parse(readFileSync(new URL("./fixtures/cursor-usage.json", import.meta.url), "utf8"))],
+  ])("does not infer account allowance from %s", (_name, result: unknown) => {
+    expect(parseUsage("grok", result, 1_000)).toEqual({ status: "unavailable", reason: "not_supported", readAt: 1_000 });
   });
-  it("gives up at its time limit and aborts the request", async () => {
-    writeAuth();
-    let signal: AbortSignal | undefined;
-    const fetch = vi.fn<typeof globalThis.fetch>((_url, init) => new Promise((_resolve, reject) => { signal = init!.signal!; signal.addEventListener("abort", () => reject(new Error("aborted"))); }));
-    expect(await read(fetch, { readMs: 100 })).toMatchObject({ status: "unavailable", reason: "read_failed" });
-    expect(signal?.aborted).toBe(true);
-  });
-  it.each([
-    ["no credential file", () => {}],
-    ["a credential file that is a link", () => { mkdirSync(join(profileDir, ".cursor")); writeFileSync(join(root, "elsewhere.json"), JSON.stringify({ accessToken: TOKEN })); symlinkSync(join(root, "elsewhere.json"), authFile()); }],
-    ["a token that is not a JWT", () => writeAuth({ accessToken: "opaque" })],
-    ["no access token", () => writeAuth({ refreshToken: REFRESH })],
-  ])("sends nothing with %s", async (_label, prepare) => {
-    prepare();
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    expect(await read(fetch)).toMatchObject({ status: "unavailable", reason: "read_failed" });
-    expect(fetch).not.toHaveBeenCalled();
-  });
-  it("refuses a FIFO credential file without blocking", async () => {
-    mkdirSync(join(profileDir, ".cursor"));
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    const result = await withFifo(authFile(), () => read(fetch));
-    expect(result.value).toMatchObject({ status: "unavailable", reason: "read_failed" });
-    expect(result.ms).toBeLessThan(PROMPT_MS);
-    expect(fetch).not.toHaveBeenCalled();
-  });
-  it("never sends another file's token when the credential file becomes a link after it was first looked at", async () => {
-    writeAuth();
-    const OTHER = `${b64({ alg: "HS256" })}.${b64({ sub: "auth0|someone_else", exp: 9_999_999_999 })}.other-signature`;
-    writeFileSync(join(root, "elsewhere.json"), JSON.stringify({ accessToken: OTHER }));
-    fsHook.path = authFile();
-    fsHook.after = () => { rmSync(authFile()); symlinkSync(join(root, "elsewhere.json"), authFile()); };
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => reply(200, fixture("cursor")));
-    await read(fetch);
-    expect(fsHook.after).toBeNull();
-    expect(JSON.stringify(fetch.mock.calls.map(call => call[1]?.headers))).not.toContain("other-signature");
-  });
-  it("keeps the token out of its result, its logs and its errors, whatever the request throws", async () => {
-    writeAuth();
-    const results: unknown[] = [];
-    for (const failure of [new TypeError(`fetch failed: redirect to https://cursor.com/x?t=${TOKEN}`), Object.assign(new Error(`cookie ${TOKEN}`), { cause: { header: TOKEN, refresh: REFRESH } })]) {
-      const fetch = vi.fn<typeof globalThis.fetch>(async () => { throw failure; });
-      results.push(await read(fetch));
-    }
-    results.push(await read(vi.fn<typeof globalThis.fetch>(async () => reply(500, JSON.stringify({ echo: TOKEN })))));
-    results.push(await read(vi.fn<typeof globalThis.fetch>(async () => reply(200, JSON.stringify({ isUnlimited: TOKEN })))));
-    for (const value of [JSON.stringify(results), printed()]) for (const secret of [TOKEN, REFRESH, "secret-signature", SUB, encodeURIComponent(SUB)]) expect(value).not.toContain(secret);
-    expect(results.every(r => (r as { reason?: string }).reason === "read_failed")).toBe(true);
+  it("reports not_supported without spawning a process", async () => {
+    const spawn = vi.fn<UsageReadOptions["spawn"]>();
+    const reading = await readUsage("grok", lease("/bin/grok"), options({ spawn }));
+    expect(reading).toEqual({ status: "unavailable", reason: "not_supported", readAt: 1_000 });
+    expect(spawn).not.toHaveBeenCalled();
   });
 });

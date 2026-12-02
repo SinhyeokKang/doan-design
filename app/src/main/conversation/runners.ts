@@ -10,7 +10,7 @@ import { afterTurnCleanup, listProcesses, OwnedGroup, ownProtocolProcess } from 
 import { readRegularFileNoFollowSync } from "../regularFile";
 import { object } from "./sessions";
 import { applyClaudeFastUnavailable, parseClaudeModels, parseCodexModels } from "./models";
-import { allowedCommands, parseClaudeCommands, parseClaudeSkills, parseCodexSkills } from "./skills";
+import { allowedCommands, parseClaudeCommands, parseClaudeSkills, parseCodexSkills, scanAntigravityProjectSkills } from "./skills";
 import { claudeBoundary } from "./commandRecords";
 import { commandName, commandRequest } from "./providerCommands";
 import { CodexStartupWatch, codexProfileServers } from "./mcpStartup";
@@ -39,8 +39,13 @@ export const listModels: ReadModels = async (input, exited, registerStop) => {
   try { return await runner.models!(); } finally { await runner.close(); }
 };
 // The same prompt-free read for the folder's project skills, then the built-in commands Doan runs at the installed
-// version (skills.ts allowedCommands). ACP command lists name no source or no skills, and come only with a session.
+// version (skills.ts allowedCommands). Antigravity scans .agents/skills directly without spawning a server; other ACP
+// command lists come only with a session.
 export const listSkills: ReadListing<SkillSummary[]> = async (input, exited, registerStop) => {
+  if (input.runtime === "antigravity") {
+    try { return [...scanAntigravityProjectSkills(input.cwd), ...allowedCommands("antigravity", input.installed)]; }
+    finally { exited(); }
+  }
   if (input.runtime !== "claude" && input.runtime !== "codex") throw new Error("runtime_unsupported");
   const runner = await (input.runtime === "claude" ? openClaude : openCodexList)(input, () => {}, exited, registerStop);
   try { return await runner.skills!(); } finally { await runner.close(); }
@@ -110,7 +115,7 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   // A profile server without its listing would deny nothing, so it does not start.
   if (input.fence && mechanism === "codex-profile" && (!input.fence.denied || !input.fence.socket)) throw new Error("unknown");
   const launch = input.fence && mechanism === "fence" ? fencedCommand(input.command, [...input.args ?? [], "app-server"], fenceArgs("codex", input.fence.paths), input.fence.exec)
-    : { command: input.command, args: [...input.args ?? [], ...input.fence ? codexProfileArgs(input.fence.paths, input.fence.denied ?? [], dirname(input.fence.socket ?? ""), input.sourcePath) : [], "app-server"] };
+    : { command: input.command, args: [...input.args ?? [], ...input.fence ? codexProfileArgs(input.fence.paths, input.fence.denied ?? [], dirname(input.fence.socket ?? ""), (input.sources ?? []).map(source => source.path)) : [], "app-server"] };
   const child = spawn(launch.command, launch.args, { cwd: input.cwd, env: input.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
   let startingTurn = false; const queued: unknown[] = [];
   // starting: the current send until turn/start answered; a Stop then marks that send, never the runner. latest: the
@@ -194,7 +199,7 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
       defaults = read;
       // Accept edits carries the configured network access and roots; without config/read it sends the narrower bare policy.
       workspace = codexWorkspace(config);
-      if (input.sourcePath && !mechanism) workspace.writableRoots = [...new Set([...(workspace.writableRoots ?? []), input.sourcePath])];
+      if (input.sources?.length && !mechanism) workspace.writableRoots = [...new Set([...(workspace.writableRoots ?? []), ...input.sources.map(source => source.path)])];
     }
     if (ending()) throw new Error("process_exited");
   // oxlint-disable-next-line typescript/no-unnecessary-condition -- the child exit callback sets this while the thread opens
@@ -411,7 +416,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     wake?.();
   };
   const q = query({ prompt: messages(), options: {
-    ...(input.sourcePath ? { additionalDirectories: agentDirectories("claude", input.permissionMode ?? "default", input.sourcePath) } : {}),
+    ...(input.sources?.length ? { additionalDirectories: agentDirectories("claude", input.permissionMode ?? "default", input.sources.map(source => source.path)) } : {}),
     cwd: input.cwd, env: input.env, pathToClaudeCodeExecutable: input.command, settingSources: ["user", "project", "local"], includePartialMessages: true,
     // Every Claude run asks for the next-message suggestion; whether one comes is the CLI's and the environment's call
     // (environment.ts promptSuggestionEnv). It arrives after the turn's result, so the loop below keeps reading.

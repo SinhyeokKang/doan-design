@@ -31,6 +31,7 @@ import type { ReplaceDraftConfirm } from "./homeConversations";
 import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import type { ReplyAnchor } from "../main/conversation/replyAnchor";
 import { copyText } from "./copyText";
+import { appendQuoteToDraft } from "./threadCopy";
 import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
 import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedRequest } from "./DockedComposer";
@@ -53,7 +54,6 @@ import { threadItems, withSending } from "./threadItems";
 import { stopBackground, threadTurn, turnOf } from "./turnStatus";
 import { commandTurnLabel, firstTitleMessage, threadCommands } from "./commandView";
 import { CommandCardNotice, focusPicker } from "./ComposerParts";
-import { ProjectSourceNotice } from "./ProjectSourceNotice";
 import type { ComposerChoice } from "./rememberChoice";
 import { defaultPermission, permissionChoices, permissionPickerView } from "./permissionPicker";
 import { dropAttachment } from "./conversationStore";
@@ -108,7 +108,6 @@ export interface ProjectOverviewProps {
   onProjectSettings(root: string): void;
   onSettings(target: SettingsTarget): void;
   onNotice?(text: string): void;
-  onSourceBusy?(busy: boolean): void;
   // A row's Delete in the title menu: the host asks for confirmation and returns focus to `trigger`. False
   // when it does not open the alert (another modal, a locked page), so the closing menu returns focus as usual.
   onDeleteConversation?(target: DeleteTarget, trigger: HTMLElement | null): boolean;
@@ -124,7 +123,7 @@ const NO_ROWS: readonly CanvasRow[] = [];
 export function sameCanvas(a: Canvas, b: Canvas): boolean {
   return a.id !== undefined || b.id !== undefined ? a.id !== undefined && a.id === b.id : a.path === b.path;
 }
-const focusField = () => queueMicrotask(() => focusFieldEnd(document.querySelector<HTMLElement>(".ov-main .composer-input")));
+const focusField = () => queueMicrotask(() => { if (typeof document !== "undefined") focusFieldEnd(document.querySelector<HTMLElement>(".ov-main .composer-input")); });
 
 export function ProjectOverview(props: ProjectOverviewProps) {
   const { run, support, root, project, list } = props;
@@ -150,7 +149,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     if (run.thread(conversationId) !== drawnThread.current) redrawThread(n => n + 1);
     return stop;
   }, [run, conversationId]);
-  const provider: Provider | null = conversationId ? summary?.provider ?? run.providerOf(conversationId) : null;
+  const provider = conversationId ? summary?.provider ?? run.providerOf(conversationId) : null;
   const mode: DockedMode = conversationId && provider ? { kind: "existing", conversationId, provider } : { kind: "new", root };
   const key = draftKey(mode);
   const draft = run.drafts.get(key) ?? EMPTY_DRAFT;
@@ -168,7 +167,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   // provider and starts from its own model.
   const auth = support.auth;
   const pick = support.picks[key] ?? {};
-  const chosen = mode.kind === "new" ? pick.provider ?? defaultProvider(auth, props.prefs?.lastProvider, props.defaults ?? null) : mode.provider;
+  const chosen: Provider | null = mode.kind === "new" ? pick.provider ?? defaultProvider(auth, props.prefs?.lastProvider, props.defaults ?? null) : mode.provider === "cursor" ? null : mode.provider;
   const fixed = mode.kind === "new" && chosen ? fixedPreference(props.defaults ?? null, chosen) : null;
   const lists: Partial<Record<Provider, ModelsState>> = Object.fromEntries((auth?.providers ?? []).map(status => [status.provider, support.models[modelsKey(root, status.provider, status.generation)]]));
   const listState = chosen ? lists[chosen] : undefined;
@@ -210,9 +209,9 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   const started = draft.segments.length > 0 || draft.preset !== null || draft.attachments.length > 0;
 
   const handle = useRef<ConversationThreadHandle | null>(null);
-  const commands = conversationId && provider && thread ? threadCommands(provider, thread.events, run.store.boundaries(conversationId)) : null;
-  const source = props.entry.kind === "list" ? props.entry.source : undefined;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? run.store.taskStarts(conversationId) : undefined, source?.path), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const commands = conversationId && provider && provider !== "cursor" && thread ? threadCommands(provider, thread.events, run.store.boundaries(conversationId)) : null;
+  const sources = props.entry.kind === "list" ? props.entry.sources : undefined;
+  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? run.store.taskStarts(conversationId) : undefined, sources), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
   const lastTurn = thread ? turnOf(thread.events, live) : null;
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
@@ -336,6 +335,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
       }
       return "ok" in outcome ? { ok: true } : outcome;
     }
+    if (mode.provider === "cursor") return { error: "session_unavailable" };
     const revision = run.revision(root);
     // A message that waits for the usage limit's reset carries no picker change; the picks stay for the next send.
     const waits = waitsForReset(summary);
@@ -357,6 +357,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   };
   const queue = async (request: DockedRequest): Promise<DockedOutcome> => {
     if (mode.kind === "new") return { error: "not_running" };
+    if (mode.provider === "cursor") return { error: "session_unavailable" };
     const reply = await window.doan.queueConversation({ conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors], ...(request.attachments.length ? { attachments: request.attachments } : {}) }).catch(() => ({ error: "unknown" as const }));
     if ("error" in reply) return sendRefusal(reply);
     // The row keeps the request's text; the request itself is kept for the thread, where Send now moves it.
@@ -436,10 +437,9 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         <TooltipContent>New conversation</TooltipContent></Tooltip>
     </header>
     {props.notice && <div className="doan-notice ov-notice" role="status"><AlertIcon /><span className="grow-text selectable">{props.notice}</span></div>}
-    <ProjectSourceNotice root={root} source={source} home={props.homeDirectory} {...(props.onSourceBusy ? { onBusy: props.onSourceBusy } : {})} />
     <div className="ov-scroll">
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={window.doan} homeDirectory={props.homeDirectory}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId), run.store.tasksOf(conversationId), source?.path) : null}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, run.store.tasksOf(conversationId), sources) : null}
         tasks={run.store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => window.doan.interruptConversation(request)).then(failed => { if (failed) props.onNotice?.(failed); return failed === null; })} canvasListed={canvasListed}
         conversationListed={id => listedGrace.current!.listed(root, props.list, id, run.listReads(root))} conversationTitle={id => listedTitle(props.list, id)}
@@ -451,11 +451,12 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         onStop={() => void window.doan.interruptConversation({ conversationId }).catch(console.error)}
         limitResets={liveReset(summary?.limitResetsAt, props.now, localClock())} resendHidden={run.store.resendHidden(conversationId)}
         onEditAndResend={() => editAndResend(conversationId)}
-        onSignIn={() => props.onSettings({ section: "agents", provider })}
+        onSignIn={() => props.onSettings({ section: "agents", ...(provider !== "cursor" ? { provider } : {}) })}
         onRetry={() => run.retryThread(conversationId)} retry={thread ? { running: thread.read === "retrying", failures: thread.failures ?? 0 } : undefined}
         onOpenCanvas={canvas => props.onOpenCanvas(canvas, conversationId)} onOpenHandoff={(canvas, id) => props.onOpenCanvas(canvas, id)}
         onOpenLink={url => void openReplyLink(target => window.doan.openLink(target), url, text => props.onNotice?.(text))}
-        onCopy={async text => { const ok = copyText(text); if (ok) props.onNotice?.("Copied code"); return ok; }}
+        onCopy={async (text, kind = "code") => { const ok = copyText(text); if (ok) props.onNotice?.(kind === "message" ? "Copied" : "Copied code"); return ok; }}
+        {...(provider === "cursor" ? {} : { onQuote: (quote: string) => { run.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); } })}
         {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} openCanvasId={null} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
         now={props.now} {...(props.thumbnailHub ? { thumbnails: { hub: props.thumbnailHub, root } } : {})}
         localSends={run.store.localSends(conversationId)} onSpendSends={marks => run.store.spendSends(conversationId, marks)} stopping={summary?.stopping === true} />
@@ -469,7 +470,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     <div className="ov-foot"><div className="ov-col">
       <DockedComposer {...(props.composerLink ? { link: props.composerLink } : {})} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => run.store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={props.homeDirectory} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined}
         drafts={run.drafts} onDrafts={update => run.setDrafts(update)} canvasChips={{ place: "overview", root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS }} onCanvasChip={props.onCanvasChip}
-        auth={auth} picker={picker} provider={chosen} effort={effort} sourceMapped={source?.state === "mapped"}
+        auth={auth} picker={picker} provider={chosen} effort={effort} mappedSources={sources?.filter(source => source.state === "mapped").length ?? 0}
         onPickerOpen={() => { if (healthy) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
         onPickModel={(picked, value) => support.pick(key, { ...(mode.kind === "new" ? { provider: picked } : {}), ...(picked !== chosen ? { permissionMode: undefined, fast: undefined } : {}),
           // A picked level belongs to the model it was picked for (Home keeps one per provider and model).
@@ -487,7 +488,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         agentQueue={summary?.agentQueue}
         // Rows waiting for the usage limit's reset have no Send now: nothing runs to take them.
         limitResetsAt={summary?.limitResetsAt ?? null} scheduledFor={summary?.scheduledAt ?? null}
-        sendNow={!!conversationId && !!provider && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
+        sendNow={!!conversationId && !!provider && provider !== "cursor" && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
         onSendQueuedNow={itemId => conversationId ? run.store.sendQueuedNow(conversationId, itemId) : Promise.resolve({ error: "not_running" })}
         onSend={send} onQueue={queue}
         // A conversation another sign-in owns leaves for a new one in this project, taking the refused draft along.

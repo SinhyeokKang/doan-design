@@ -1,6 +1,4 @@
-import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { realpathSync } from "node:fs";
 import { codexPermission, type CodexDefaults, type CodexWorkspace, type PermissionModeId } from "../conversation/permissionMode";
 import { MAX_SLUG } from "../mcpConnectors/names";
 import { CONVERSATION_RUNTIME } from "../runtime";
@@ -38,6 +36,9 @@ const CLAUDE_REFRESH = `(let ((account-lock (string-append (param "AGENT_FOLDER"
   (allow file-write* (literal account-lock) (literal (string-append account-lock ".owner")) (prefix (string-append account-lock ".owner.tmp."))))
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(MAX_SLUG - 1)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
+// grok writes auth.json (sign-in, sign-out) to .<pid>.<n>.tmp beside it and renames it into place.
+const GROK_REPLACE = `(allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")))
+`;
 
 // The agent's folder is closed but for this allowlist (ARCHITECTURE §7 'Fence'). dirs open whole subtrees; files are
 // PREFIX rules (lock, temp, backup, WAL names), so a short entry opens its siblings too. pattern: a regex inside the folder.
@@ -53,21 +54,27 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
     files: [".tmp", "installation_id", ".sandbox_migration", "models_cache.json", "auth.json.lock", "auth.lock"], pattern: "\\.sqlite[^/]*$" },
   // What Copilot writes for status, an ACP session and a signed-in profile.
   copilot: { folder: ".copilot", dirs: ["session-state", "logs", "plugin-data"], files: ["config.json", "settings.json", "session-store.db"] },
-  // cli-config.json stays closed: it holds the permission allow list later conversations run under, so Doan sets the model
-  // in acp-config.json from outside instead (acpRunner.ts). projects/ stays closed too (cursorWorkerDir).
-  cursor: { folder: ".cursor", dirs: ["acp-sessions", "ai-tracking"], files: ["statsig-cache.json", "agent-cli-state.json", "auth.json"] },
+  // config.toml, skills/, hooks/, bundled/ and installed-plugins/ stay closed so an agent cannot alter permissions or load code.
+  grok: { folder: ".grok", dirs: ["logs", "sessions"],
+    files: ["auth.json", ".config-init.lock", ".metadata_version", "agent_id", "experiments_remote.json", "managed_config.lock", "models_cache.json", "settings_cache.json", "worktrees.db"] },
   // What agy acp writes under antigravity-cli/. The folder itself stays closed (it holds the token working copy), and so
-  // do skills/ and settings.json, which a later conversation reads as its skills and settings.
-  antigravity: { folder: ".gemini", dirs: ["annotations", "bin", "brain", "builtin", "cache", "conversations", "crashes", "implicit", "log"].map(dir => `antigravity-cli/${dir}`),
+  // do skills/, settings.json and mcp_oauth_tokens.json (symlink target is updated in-place outside userData).
+  antigravity: { folder: ".gemini", dirs: ["annotations", "bin", "brain", "builtin", "cache", "conversations", "crashes", "implicit", "log", "mcp"].map(dir => `antigravity-cli/${dir}`),
     files: ["antigravity-oauth-token", "conversation_summaries.db", "installation_id", "jetbox_summaries_proto.pb", "jetski_state.pbtxt"].map(file => `antigravity-cli/${file}`) },
 };
-// Other agents' folders, which Copilot and Cursor load from a dedicated HOME as the person's own skills and settings.
+// Other agents' folders, which Copilot and Grok load from a dedicated HOME as the person's own skills and settings.
 // Each whole folder is closed, so none can be moved into place either.
 const HOME_STORES = [".agents", ".claude", ".codex", ".grok"];
+export const ANTIGRAVITY_MCP_REUSE_MARKER = ".doan-mcp-reuse";
+function otherHomeStores(folder: string): string[] {
+  if (folder === ".grok") return [...HOME_STORES.filter(store => store !== folder), ".cursor"];
+  return folder ? HOME_STORES : [];
+}
 function agentRule(provider: Provider): string {
   const { folder, dirs, files, pattern } = AGENT_WRITES[provider];
   const reopen = [...dirs.map((_, i) => ` (subpath (param "AGENT_DIR_${i + 1}"))`), ...files.map((_, i) => ` (prefix (param "AGENT_FILE_${i + 1}"))`)].join("");
-  const stores = folder ? `(deny file-write*${HOME_STORES.map((_, i) => ` (subpath (param "HOME_STORE_${i + 1}"))`).join("")})\n` : "";
+  const others = otherHomeStores(folder);
+  const stores = others.length ? `(deny file-write*${others.map((_, i) => ` (subpath (param "HOME_STORE_${i + 1}"))`).join("")})\n` : "";
   return `(deny file-write* (subpath (param "AGENT_FOLDER")))
 ${stores}(allow file-write*${reopen})
 ${pattern ? `(allow file-write* (require-all (subpath (param "AGENT_FOLDER")) (regex #"${pattern}")))\n` : ""}`;
@@ -75,18 +82,8 @@ ${pattern ? `(allow file-write* (require-all (subpath (param "AGENT_FOLDER")) (r
 function agentParams(provider: Provider, profile: string): [string, string][] {
   const { folder: name, dirs, files } = AGENT_WRITES[provider];
   const folder = name ? `${profile}/${name}` : profile;
-  return [["AGENT_FOLDER", folder], ...(name ? HOME_STORES.map((store, i): [string, string] => [`HOME_STORE_${i + 1}`, `${profile}/${store}`]) : []), ...dirs.map((dir, i): [string, string] => [`AGENT_DIR_${i + 1}`, `${folder}/${dir}`]), ...files.map((file, i): [string, string] => [`AGENT_FILE_${i + 1}`, `${folder}/${file}`])];
-}
-// cursor-agent's worker socket folder can sit under projects/, beside MCP approvals a later run reads, and Seatbelt cannot
-// tell a mkdir from a rename, so Doan creates it outside the fence (prepare.ts). The path rule mirrors the CLI's, cut and hash included.
-export function cursorWorkerDir(at: { home: string; cwd: string; tmpdir: string | undefined }, exists: (path: string) => boolean = existsSync): string {
-  const data = join(at.home, ".cursor"), tmp = (at.tmpdir || "/tmp").replace(/(.)\/$/, "$1");
-  const base = [join(data, "projects"), data, join(tmp, ".cursor")].find(path => path.length <= 83) ?? "/tmp/.cursor";
-  let workspace = at.cwd;
-  for (let dir = at.cwd; dirname(dir) !== dir; dir = dirname(dir)) if (exists(join(dir, ".git"))) { workspace = dir; break; }
-  const slug = workspace.replace(/[^a-zA-Z0-9]/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
-  const path = join(base, slug);
-  return path.length > 91 ? `${path.slice(0, 83)}-${createHash("sha256").update(path).digest("hex").slice(0, 7)}` : path;
+  const others = otherHomeStores(name);
+  return [["AGENT_FOLDER", folder], ...others.map((store, i): [string, string] => [`HOME_STORE_${i + 1}`, `${profile}/${store}`]), ...dirs.map((dir, i): [string, string] => [`AGENT_DIR_${i + 1}`, `${folder}/${dir}`]), ...files.map((file, i): [string, string] => [`AGENT_FILE_${i + 1}`, `${folder}/${file}`])];
 }
 // Every Codex process loads <CODEX_HOME>/.env, which decides what its unsandboxed children run, so the agent must not
 // write it and AuthManager removes one before any Codex process starts.
@@ -98,7 +95,10 @@ const codexSettingsFiles = (profile: string) => [`${profile}/config.toml`, `${pr
 
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
 export function fencePolicy(provider: Provider, attachments = 0): string {
-  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (hooked(provider) ? HOOK : "");
+  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (provider === "grok" ? GROK_REPLACE : "") + (hooked(provider) ? HOOK : "");
+  if (provider === "antigravity") {
+    text += `(deny file-write* (subpath (string-append (param "PROFILE") "/${ANTIGRAVITY_MCP_REUSE_MARKER}")))\n`;
+  }
   for (let n = 2; n <= attachments; n++) text += `(allow file-read* (subpath (param "ATTACHMENTS_${n}")))\n`;
   return text;
 }
@@ -121,9 +121,9 @@ export function sandboxRefused(run: { exitCode: number | null; stderr: string })
 export function fencedCommand(command: string, args: readonly string[], fence?: readonly string[], exec = SANDBOX_EXEC): { command: string; args: string[] } {
   return fence ? { command: exec, args: [...fence, command, ...args] } : { command, args: [...args] };
 }
-// Copilot runs unsigned JavaScript from its profile package cache, and Cursor's Node runs any compile-cache entry with a
-// matching header. agy runs its own writable helpers and plugins. All three need the outer fence.
-export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "cursor" || provider === "antigravity";
+// Copilot runs unsigned JavaScript from its profile package cache, agy runs its own writable helpers and plugins, and
+// Grok keeps bundled skills/plugins under its profile. All three need the outer fence.
+export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "grok" || provider === "antigravity";
 // Outside conversations: processes that start agent-writable MCP servers (.claude.json; for the usage read also any
 // .mcp.json above its cwd), and processes covered by fencedEverywhere. null: no fence can be built, so do not start.
 export function profileFencedCommand(provider: Provider, setup: { userData: string; exec?: string }, profileDir: string, command: string, args: readonly string[], realpath: (path: string) => string = path => realpathSync.native(path)): { command: string; args: string[] } | null {
@@ -193,13 +193,14 @@ export function fenceDenied(paths: FencePaths, listing: FenceListing): FenceEntr
 }
 // Codex permission profiles: deny entries are what sandboxed commands and approved escalations keep. denied is listed
 // at server start, so a later entry is not denied for its life (ARCHITECTURE §7 'Fence').
-export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[], socketDir: string, source?: string): string[] {
+export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[], socketDir: string, sources: readonly string[] = []): string[] {
   // TOML basic strings take JSON's escapes.
   const q = (text: string) => JSON.stringify(text);
   const entries = `{${[...denied.map(entry => entry.path), ...codexSettingsFiles(paths.profile)].map(path => `${q(path)}="deny"`).concat(`${q(paths.profile)}="read"`, `${q(`${paths.userData}/${CONVERSATION_RUNTIME}`)}="read"`, `${q(`${paths.userData}/attachments`)}="read"`).join(",")}}`;
-  // Profile filesystem keys may contain patterns. Only a literal source path can name a writable root.
-  const workspace = source && usable(source) && !PATTERN.test(source) && relInside(paths.userData, source) === null && relInside(source, paths.userData) === null
-    ? entries.slice(0, -1) + "," + q(source) + '="write"}' : entries;
+  // Profile filesystem keys may contain patterns. Only a literal source path can name a writable root; the others are
+  // left out rather than dropping the profile, which would lose the userData fence.
+  const writable = sources.filter(source => usable(source) && !PATTERN.test(source) && relInside(paths.userData, source) === null && relInside(source, paths.userData) === null);
+  const workspace = writable.length ? entries.slice(0, -1) + writable.map(source => "," + q(source) + '="write"').join("") + "}" : entries;
   const network = `network={enabled=true,unix_sockets={${q(socketDir)}="allow"}}`;
   return ["-c", 'default_permissions="doan"', "-c", `permissions.doan={extends=":read-only",filesystem=${entries},${network}}`,
     "-c", `permissions.doan-workspace={extends=":workspace",filesystem=${workspace},${network}}`];

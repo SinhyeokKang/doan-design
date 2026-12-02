@@ -14,7 +14,7 @@ export interface SettingsArrival { focus: ReturnType<typeof settingsArrival>["fo
 const LEADS: Record<SettingsSection, string> = {
   general: "Choices that apply across Doan on this Mac.",
   agents: "Doan signs in to each agent with its own connection, separate from your terminal. One account per agent. Agents you run in a terminal use Doan without any setup.",
-  mcp: "MCP servers that Claude Code and Codex can use in Doan conversations, connected separately from your terminal. Claude Code also uses the servers connected to your claude.ai account. Cursor, Antigravity and GitHub Copilot can’t use these servers yet.",
+  mcp: "MCP servers that Claude Code and Codex can use in Doan conversations, connected separately from your terminal. Claude Code also uses the servers connected to your claude.ai account. Antigravity can optionally reuse the MCP servers configured in your Antigravity app. Grok Build and GitHub Copilot can’t use MCP servers yet.",
   notifications: "macOS notifications for when an agent needs you while you work in another app.",
   about: "Versions on this Mac, for checking an update or reporting a problem.",
 };
@@ -28,13 +28,15 @@ export function SettingsPage({ header, sidebar, section, arrival, onState, agent
   agents: Omit<SettingsAgentsProps, "arrival" | "onLock">;
   // General's Buddy group: App's buddy selection, shared with first run and Home.
   buddy: BuddySelection;
-  mcp?: Pick<SettingsMcpConnectorsProps, "watch" | "openAgents">;
+  mcp?: Pick<SettingsMcpConnectorsProps, "watch" | "openAgents" | "setAntigravityReuse" | "antigravityTurnDeferred">;
   // Read once by the page: MCP Connectors turning into Agents while shown.
   announcement?: string | undefined;
 }) {
   const heading = useRef<HTMLHeadingElement | null>(null);
   // The header's actions slot (Copy details): the category that owns the action renders it there.
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
+  const [mcpAnnouncement, setMcpAnnouncement] = useState("");
+  useEffect(() => { if (section !== "mcp") setMcpAnnouncement(""); }, [section]);
   const onLock = (locked: boolean) => onState({ locked });
   // Arrival and ⌘, on the page focus the title; a category picked in the sidebar brings no arrival, so focus stays on
   // its row. A frame later, after the menu or picker that led here has returned its own focus. Main shows a hidden
@@ -60,11 +62,13 @@ export function SettingsPage({ header, sidebar, section, arrival, onState, agent
         <div className="settings-sections">
           {section === "general" && <SettingsGeneral key="general" preferences={agents.preferences} buddy={buddy} onLock={onLock} />}
           {section === "agents" && <SettingsAgents key="agents" {...agents} arrival={provider} onLock={onLock} />}
-          {section === "mcp" && mcp && <SettingsMcpConnectors key="mcp" watch={mcp.watch} openAgents={mcp.openAgents} signIn={agents.signIn} onLock={onLock} actions={actions} />}
+          {section === "mcp" && mcp && <SettingsMcpConnectors key="mcp" {...mcp} signIn={agents.signIn} preferences={agents.preferences}
+            onLock={onLock} actions={actions} onAnnouncement={setMcpAnnouncement} />}
           {section === "notifications" && <SettingsNotifications key="notifications" preferences={agents.preferences} save={agents.save} />}
           {section === "about" && <SettingsAbout key="about" actions={actions} preferences={agents.preferences} save={agents.save} />}
         </div>
-        {announcement !== undefined && <p className="ob-live" role="status">{announcement}</p>}
+        {/* Keep the live region mounted when a sign-out replaces MCP Connectors with Agents. */}
+        {(section === "mcp" || announcement !== undefined) && <p className="ob-live" role="status">{announcement ?? mcpAnnouncement}</p>}
       </div>
     </main>
   </div>;

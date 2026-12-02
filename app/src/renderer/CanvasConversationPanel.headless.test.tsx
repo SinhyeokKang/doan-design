@@ -33,6 +33,7 @@ vi.mock("react", async original => {
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
     useEffect: effect, useLayoutEffect: effect,
     useId: () => "thread-id", useMemo: (create: () => unknown) => create(), useImperativeHandle: () => {},
+    useContext: (context: { _currentValue?: unknown }) => context._currentValue,
   };
 });
 
@@ -96,10 +97,10 @@ function fakeCalls() {
   };
 }
 
-async function headless(calls: ReturnType<typeof fakeCalls>) {
+async function headless(calls: ReturnType<typeof fakeCalls>, list: ListView = []) {
   const { authStatus } = await import("../main/agentAuth/state");
-  const store = new ConversationStore({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
-  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, calls);
+  const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, calls);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -108,12 +109,29 @@ async function headless(calls: ReturnType<typeof fakeCalls>) {
   support.models = { [modelsKey(ROOT, "claude", 1)]: { models: [{ id: "opus", label: "Opus", default: true, efforts: ["high"] }] } };
   // No Pick, no Capture area and no field link: the prototype window has no board.
   const panel = () => CanvasConversation({
-    calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list: [], seen: new Set(),
+    calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
     onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(), work: [],
   });
   return { run, store, support, panel };
 }
+
+test("the canvas panel used by the prototype refuses to send or queue in a Cursor history", async () => {
+  const calls = fakeCalls();
+  const { run, store, panel } = await headless(calls, [{
+    conversationId: "legacy", provider: "cursor", owner: "doan", canvas: CANVAS, title: "Checkout",
+    fromHome: false, phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00Z", preview: "",
+  }]);
+  run.select("legacy");
+  const composer = dockedProps(render(panel))! as unknown as import("./DockedComposer").DockedComposerProps;
+  expect(composer.mode).toEqual({ kind: "existing", provider: "cursor", conversationId: "legacy" });
+  const message = { text: "Continue the layout", anchors: [], attachments: [] };
+  expect(await composer.onSend(message)).toEqual({ error: "session_unavailable" });
+  expect(await composer.onQueue(message)).toEqual({ error: "session_unavailable" });
+  expect(calls.sendConversation).not.toHaveBeenCalled();
+  expect(calls.queueConversation).not.toHaveBeenCalled();
+  expect(store.queue("legacy")).toEqual([]);
+});
 
 // The open canvas's chips Fit in place in the main window's panel; with canvasChipFits false (the prototype window) every
 // canvas chip opens, so none takes the path-only tooltip.
@@ -172,7 +190,7 @@ test("the store reads a thread and takes a returned draft through the call objec
 });
 
 // An existing conversation's composer: its send, queue and attachment paths, still without window.doan.
-async function existing(calls: ReturnType<typeof fakeCalls>, onNotice = vi.fn()) {
+async function existing(calls: ReturnType<typeof fakeCalls>, onNotice = vi.fn(), blocked: string | null = null) {
   const list: ListView = [{ conversationId: "c1", canvas: CANVAS, title: "Ideas", owner: "doan", provider: "claude", fromHome: false,
     phase: "running", unseen: false, queued: 0, working: true, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" }];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
@@ -183,7 +201,7 @@ async function existing(calls: ReturnType<typeof fakeCalls>, onNotice = vi.fn())
   const support = new DockedSupport(() => {}, calls);
   const tree = render(() => CanvasConversation({
     calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
-    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
+    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
     onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice, work: [],
   }));
   expect(run.view()).toMatchObject({ kind: "conversation", conversationId: "c1" });
@@ -421,18 +439,46 @@ test("a recorded pasted text reaches the mounted sent bubble with its lines, too
   expect(drawn.some(element => element.props["aria-description"] === "Checkout spec")).toBe(true);
 });
 
-function copyHandler(node: ReactNode): ((text: string) => Promise<boolean>) | null {
-  if (Array.isArray(node)) { for (const child of node) { const found = copyHandler(child); if (found) return found; } return null; }
-  if (!isValidElement<{ onCopy?: (text: string) => Promise<boolean>; children?: ReactNode }>(node)) return null;
-  return node.props.onCopy ?? copyHandler(node.props.children);
+function threadProps(node: ReactNode): import("./ConversationThread").ConversationThreadProps | null {
+  if (Array.isArray(node)) { for (const child of node) { const found = threadProps(child); if (found) return found; } return null; }
+  if (!isValidElement<{ onCopy?: unknown; conversationId?: unknown; children?: ReactNode }>(node)) return null;
+  if (typeof node.props.onCopy === "function" && typeof node.props.conversationId === "string") {
+    return node.props as unknown as import("./ConversationThread").ConversationThreadProps;
+  }
+  return threadProps(node.props.children);
 }
 for (const ok of [true, false]) {
   test(`code copy returns ${ok} and only success notifies the canvas host`, async () => {
     const onNotice = vi.fn();
     clipboard.copy.mockReturnValue(ok);
     const { tree } = await existing(fakeCalls(), onNotice);
-    expect(await copyHandler(tree)!("const value = 1;")).toBe(ok);
+    expect(await threadProps(tree)!.onCopy("const value = 1;")).toBe(ok);
     expect(clipboard.copy).toHaveBeenLastCalledWith("const value = 1;");
     expect(onNotice.mock.calls).toEqual(ok ? [["Copied code"]] : []);
   });
+  test(`message copy returns ${ok} and only success notifies "Copied" in the canvas host`, async () => {
+    const onNotice = vi.fn();
+    clipboard.copy.mockReturnValue(ok);
+    const { tree } = await existing(fakeCalls(), onNotice);
+    expect(await threadProps(tree)!.onCopy("Full reply", "message")).toBe(ok);
+    expect(clipboard.copy).toHaveBeenLastCalledWith("Full reply");
+    expect(onNotice.mock.calls).toEqual(ok ? [["Copied"]] : []);
+  });
 }
+
+test("canvas host appends quotes to the current conversation draft without a toast and forwards blocked lock state", async () => {
+  const onNotice = vi.fn();
+  const { store, tree } = await existing(fakeCalls(), onNotice);
+  const props = threadProps(tree)!;
+  expect(props.quoteDisabled).toBe(false);
+  expect(props.quoteDisabledReason).toBeNull();
+  store.setDrafts(drafts => new Map(drafts).set("conversation:c1", { ...importedEmpty(), segments: [{ kind: "text", text: "Existing" }] }));
+  props.onQuote!("> Quoted reply\n\n");
+  expect(store.drafts.get("conversation:c1")?.segments).toEqual([{ kind: "text", text: "Existing\n\n> Quoted reply\n\n" }]);
+  expect(onNotice).not.toHaveBeenCalled();
+
+  const locked = await existing(fakeCalls(), vi.fn(), "This canvas isn’t in acme-web.");
+  const lockedProps = threadProps(locked.tree)!;
+  expect(lockedProps.quoteDisabled).toBe(true);
+  expect(lockedProps.quoteDisabledReason).toBe("This canvas isn’t in acme-web.");
+});

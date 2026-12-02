@@ -196,7 +196,9 @@ test("a requestId returns its original operation and refuses other arguments", (
 test("a sign-in waits for the user in the browser and blocks a second one", () => {
   const ask = session({ providers: [notConnected("claude"), unverified("copilot")], changes: CHANGES, readyAfterCheck: ["copilot"] });
   assert.deepEqual(ask({ op: "start" }).result.agents, { revision: 1, providers: [signedOutDto("claude"), { provider: "copilot", phase: "connected", readiness: { ready: false, cause: "unverified", action: "retry" }, error: null, actions: ["retry", "signOut"] }] });
-  assert.equal(ask({ op: "sign_in", ...S, requestId: "x", provider: "cursor" }).error.code, "bad_request", "the script has no cursor state");
+  assert.deepEqual(ask({ op: "sign_in", ...S, requestId: "x", provider: "grok" }).error, {
+    code: "bad_request", message: "The eval fake app has no state for this provider.",
+  });
   assert.equal(ask({ op: "check", ...S, requestId: "y", provider: "claude" }).error.code, "not_connected");
   const signIn = ask({ op: "sign_in", ...S, requestId: "a1", provider: "claude" }).result.operation;
   assert.equal(signIn.state, "pending");

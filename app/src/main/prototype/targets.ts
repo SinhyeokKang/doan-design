@@ -13,11 +13,12 @@ export interface PrototypeTarget {
 
 export type CanvasRef = Pick<PrototypeTarget, "root" | "canvas">;
 
-// `unknown`: the root's list is being read. `absent` covers a gone row, a shared ID (`duplicate`), an unregistered root
-// and a failed list: none is replaced by a guess. `source` changes whenever the served document may have changed.
+// `unknown`: the root's list is being read. `absent` covers a gone row, a shared ID (`duplicate`), a project with an
+// unavailable source repository (`source`, blocked in every window), an unregistered root and a failed list: none is
+// replaced by a guess. A present `source` changes whenever the served document may have changed.
 export type Resolution =
   | { kind: "unknown" }
-  | { kind: "absent"; duplicate?: true }
+  | { kind: "absent"; duplicate?: true; source?: true }
   | { kind: "present"; url: string; source: string; error: boolean; frames: { id: string; title?: string }[]; label: string; path: string };
 
 function sameKey(a: CanvasKey, b: CanvasKey): boolean {
@@ -60,6 +61,7 @@ export function resolveTarget(ref: CanvasRef, entries: readonly FolderEntry[], l
   if (entry === undefined) return { kind: "absent" };
   if (entry.kind === "loading") return { kind: "unknown" };
   if (entry.kind !== "list") return { kind: "absent" };
+  if (entry.sources?.some(source => source.state !== "mapped")) return { kind: "absent", source: true };
   const row = findRow(ref.canvas, entry.canvases, lastPath);
   if (row === null) return { kind: "absent" };
   if (row === "duplicate") return { kind: "absent", duplicate: true };

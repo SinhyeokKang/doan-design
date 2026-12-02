@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, inject, onTestFinished, test, vi } from "vitest";
+import { projectKey } from "../renderer/homeCards";
 import { canvasMtimes, startShell, type FolderFocus, type Shell, type ShellHooks } from "./shell";
 import type { FolderState } from "./folderState";
 import type { FolderEntry } from "./view";
@@ -867,6 +868,10 @@ if [ "$(cat '${modeFile}')" = git ]; then
   printf '{"v":1,"ok":true,"result":{"root":"%s","scope":[".doan/canvases"],"canvases":[],"git":{"common":"/c/.git","branch":"main","worktrees":["%s"]}}}\\n' "$4" "$4"
   exit 0
 fi
+if [ "$(cat '${modeFile}')" = rel ]; then
+  printf '{"v":1,"ok":true,"result":{"root":"%s","scope":[".doan/canvases"],"canvases":[],"git":{"common":"/c/.git","rel":"apps/a","worktrees":["%s"]}}}\\n' "$4" "$4"
+  exit 0
+fi
 if [ "$(cat '${modeFile}')" = unreadable ]; then
   echo '{"v":1,"ok":false,"error":{"code":"internal_error","message":"canvases unreadable","nextSteps":[]}}'
   exit 1
@@ -1013,6 +1018,21 @@ describe("storing, removing and restoring", () => {
     git.mode("error");
     shell.rereadAll();
     await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "error", message: "bad config", config: join(root, ".doan/config.json"), lastCommon: "/c/.git" }), until);
+  });
+
+  // PRODUCT §5 item 1: the group is the common dir and the Doan root's path inside the repository, so a failing row
+  // stays in its own subfolder's project.
+  test("a folder that stops listing keeps its last project key, path inside the repository included", async () => {
+    const git = gitCli();
+    git.mode("rel");
+    const root = dir();
+    const { shell } = await start(git.path);
+    await shell.store([root]);
+    const key = projectKey({ common: "/c/.git", rel: "apps/a" });
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "list", lastCommon: key }), until);
+    git.mode("error");
+    shell.rereadAll();
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "error", lastCommon: key }), until);
   });
 
   // A failure that names no config file is a CLI error, not a Config error.
@@ -1260,11 +1280,36 @@ test("restoring a token with a dot-prefixed config path updates the live source 
   await shell.open(root);
   const scope = () => {
     const entry = shell.entries()[0];
-    return entry?.kind === "list" ? entry.source?.scope : undefined;
+    return entry?.kind === "list" ? entry.sources?.[0]?.scope : undefined;
   };
   await vi.waitFor(() => expect(scope()).toEqual(["tokens.css"]), until);
   unlinkSync(token);
   await vi.waitFor(() => expect(scope()).toEqual([]), until);
   writeFileSync(token, "b{}");
   await vi.waitFor(() => expect(scope()).toEqual(["tokens.css"]), until);
+}, 20_000);
+
+test("restoring a token in the second of two named sources updates that source's live scope", async () => {
+  const web = dir(), mobile = dir();
+  const sources = [{ name: "web", remote: "github.com/acme/web" }, { name: "mobile", remote: "github.com/acme/mobile" }];
+  const root = writeRepo(dir(), JSON.stringify({ v: 3, sources, tokenCss: ".doan/sources/web/tokens.css", serve: [".doan/sources/mobile/tokens.css"] }));
+  for (const [path, remote] of [[web, "acme/web"], [mobile, "acme/mobile"]] as const) {
+    mkdirSync(join(path, ".git"));
+    writeFileSync(join(path, ".git/config"), `[remote "origin"]\nurl=https://github.com/${remote}\n`);
+    writeFileSync(join(path, "tokens.css"), "a{}");
+  }
+  mkdirSync(join(root, ".git/info"), { recursive: true });
+  writeFileSync(join(root, ".git/config"), "[core]\nrepositoryformatversion=0\n");
+  writeFileSync(join(root, ".git/info/doan-source"), JSON.stringify({ v: 2, sources: [{ remote: sources[0]!.remote, path: web }, { remote: sources[1]!.remote, path: mobile }] }));
+  const { shell } = await start();
+  await shell.open(root);
+  const scopes = () => {
+    const entry = shell.entries()[0];
+    return entry?.kind === "list" ? entry.sources?.map(source => [source.name, source.state, source.scope]) : undefined;
+  };
+  await vi.waitFor(() => expect(scopes()).toEqual([["web", "mapped", ["tokens.css"]], ["mobile", "mapped", ["tokens.css"]]]), until);
+  unlinkSync(join(mobile, "tokens.css"));
+  await vi.waitFor(() => expect(scopes()).toEqual([["web", "mapped", ["tokens.css"]], ["mobile", "mapped", []]]), until);
+  writeFileSync(join(mobile, "tokens.css"), "b{}");
+  await vi.waitFor(() => expect(scopes()).toEqual([["web", "mapped", ["tokens.css"]], ["mobile", "mapped", ["tokens.css"]]]), until);
 }, 20_000);

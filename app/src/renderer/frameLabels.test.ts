@@ -238,4 +238,15 @@ describe("frameDrop", () => {
   ])("gives the canvas chip's reason during %s", (_, over, reason) => {
     expect(frameDrop(drag, "canvas", composer(over))).toEqual({ refused: reason });
   });
+
+  it("accepts an element anchor inside a frame on the same canvas", () => {
+    const elementAnchor: Anchor = { frame: { id: "cart", title: "Cart" }, element: { selector: "#buy", tag: "button", text: "Buy" } };
+    expect(frameDrop({ root: "/repo", path: "a.html", anchor: elementAnchor }, "canvas", composer())).toEqual({ take: elementAnchor });
+  });
+
+  it("matches by open canvas path even when canvas ids are absent or duplicated across files", () => {
+    const elementAnchor: Anchor = { frame: { id: "card" }, element: { selector: ".cta", tag: "button" } };
+    expect(frameDrop({ root: "/repo", path: "dup/first.html", anchor: elementAnchor }, "canvas", composer({}, { canvas: "dup/first.html" }))).toEqual({ take: elementAnchor });
+    expect(frameDrop({ root: "/repo", path: "dup/first.html", anchor: elementAnchor }, "canvas", composer({}, { canvas: "dup/second.html" }))).toEqual({ refused: null });
+  });
 });

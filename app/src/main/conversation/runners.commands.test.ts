@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listSkills, openRunner } from "./runners";
@@ -138,6 +138,23 @@ describe("listSkills with commands", () => {
         { kind: "command", name: "compact", description: "Summarize the conversation to free up context." },
         { kind: "command", name: "review", description: "Review the current changes." }]);
       expect(await listSkills(input("0.166.0"), () => {}, () => {})).toEqual([{ kind: "skill", name: "migrate", description: "Run migrations." }]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+  it("lists Antigravity's repository skills and /compact on 1.5.21+ without spawning a process, calling exited", async () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-agy-commands-"));
+    try {
+      mkdirSync(join(root, ".agents", "skills", "ship"), { recursive: true });
+      writeFileSync(join(root, ".agents", "skills", "ship", "SKILL.md"), "---\nname: ship\ndescription: Ship changes.\n---\n");
+      const exited = vi.fn();
+      const input = (installed?: string) => ({ command: "/nonexistent/agy", runtime: "antigravity" as const, cwd: root, configDir: root, env: {}, ...(installed ? { installed } : {}) });
+      expect(await listSkills(input("1.5.21"), exited, () => {})).toEqual([
+        { kind: "skill", name: "ship", description: "Ship changes." },
+        { kind: "command", name: "compact", description: "Compact the conversation now (summarize history to free up the context window)." },
+      ]);
+      expect(exited).toHaveBeenCalledOnce();
+      expect(await listSkills(input("1.5.20"), exited, () => {})).toEqual([{ kind: "skill", name: "ship", description: "Ship changes." }]);
+      expect(await listSkills(input(), exited, () => {})).toEqual([{ kind: "skill", name: "ship", description: "Ship changes." }]);
+      expect(exited).toHaveBeenCalledTimes(3);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

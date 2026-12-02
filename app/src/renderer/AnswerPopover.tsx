@@ -1,8 +1,8 @@
 import { Fragment, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { ChevronDown, ChevronUp, CircleStop } from "lucide-react";
-import type { Provider } from "../main/agentAuth/types";
+import type { StoredProvider } from "../main/agentAuth/types";
 import { QUESTION_LIMITS, type Question } from "../main/conversation/question";
-import { PROVIDER_NAMES } from "./agentAuthView";
+import { storedProviderName } from "./agentAuthView";
 import { AlertIcon } from "./AlertIcon";
 import { SKIP_FAILED_TEXT } from "./conversationStrip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
@@ -15,7 +15,7 @@ export type AskItem = Extract<ThreadItem, { kind: "permission" | "question" }>;
 export interface AnswerPopoverProps {
   // The earliest waiting request; count: how many wait, this one included.
   item: AskItem;
-  provider: Provider;
+  provider: StoredProvider;
   count: number;
   // Prefix of the popover's ids and radio names, unique in the thread.
   base: string;
@@ -44,7 +44,7 @@ export interface AnswerPopoverProps {
 export const ANSWER_FIRST_TEXT = "Choose or type an answer first.";
 
 // The popover's least height: its head and button rows (or the bar) and the body's padding, so they always show and the body
-// shrinks first. room: from the thread area's bottom up to the conversation panel's top, which it never passes.
+// shrinks first. room: from the popover's own bottom up to the conversation panel's top, which it never passes.
 export function popoverFloor({ chrome, bodyPadding, room }: { chrome: readonly number[]; bodyPadding: number; room: number }): number {
   return Math.max(0, Math.min(chrome.reduce((sum, height) => sum + height, bodyPadding), room));
 }
@@ -68,7 +68,7 @@ const composing = (event: KeyboardEvent) => event.nativeEvent.isComposing || eve
 // are the thread's, and focus finds `data-entry`.
 export function AnswerPopover(props: AnswerPopoverProps) {
   const { item, provider, count, base, collapsed } = props;
-  const title = `${PROVIDER_NAMES[provider]} needs your answer`, order = count > 1 ? `1 of ${count} requests` : null;
+  const title = `${storedProviderName(provider)} needs your answer`, order = count > 1 ? `1 of ${count} requests` : null;
   const regionId = `${base}-ap`, titleId = `${regionId}-title`;
   const locked = item.kind === "question" ? props.draft.sending !== null : props.pressed !== null;
   const logo = <span className="strip-agent"><img className="logo" src={providerLogo(provider)} alt="" /></span>;

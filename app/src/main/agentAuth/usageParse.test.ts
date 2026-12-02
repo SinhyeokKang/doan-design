@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, cursorUsage, usageNotSupported } from "./usageParse";
+import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, usageNotSupported } from "./usageParse";
 
 const fixture = (name: string): any => JSON.parse(readFileSync(new URL(`./fixtures/${name}-usage.json`, import.meta.url), "utf8"));
 const AT = Date.parse("2026-11-05T05:00:00Z");
@@ -9,16 +9,21 @@ const failed = { status: "unavailable", reason: "read_failed", readAt: AT };
 describe("antigravityUsage", () => {
   const bucket = (over: Record<string, unknown> = {}) => ({ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.86, reset_time: "2026-12-07T01:04:40Z", ...over });
   const response = (buckets = [bucket()], name = "Gemini Models") => ({ status: "SUCCESS", command: { name: "usage", data: { groups: [{ name, buckets }] } } });
-  it("keeps the recorded groups and windows in order with their group headings", () => {
+  it("keeps the recorded groups in order and places 5-hour before Weekly within each group", () => {
     const result = antigravityUsage(fixture("antigravity"), AT);
     expect(result).toMatchObject({ status: "ok", readAt: AT, windows: [
       { id: "gemini-weekly", group: "Gemini", label: "Weekly", periodMins: 10080 },
-      { id: "3p-weekly", group: "Claude and GPT", label: "Weekly", periodMins: 10080, usedPercent: 0 },
       { id: "3p-5h", group: "Claude and GPT", label: "5-hour", periodMins: 300, usedPercent: 0 },
+      { id: "3p-weekly", group: "Claude and GPT", label: "Weekly", periodMins: 10080, usedPercent: 0 },
     ] });
     if (result.status !== "ok") throw Error("expected windows");
     expect(result.windows[0]!.usedPercent).toBeCloseTo((1 - fixture("antigravity").command.data.groups[0].buckets[0].remaining_fraction) * 100);
     expect(result.windows.slice(1).every(w => w.resetsAt === undefined && w.limited === undefined)).toBe(true);
+  });
+  it("preserves 5-hour before Weekly when already ordered and rejects duplicate bucket ids", () => {
+    const ordered = antigravityUsage(response([bucket({ id: "g-5h", window: "5h" }), bucket({ id: "g-weekly", window: "weekly" })]), AT);
+    expect(ordered.status === "ok" && ordered.windows.map(w => [w.id, w.label])).toEqual([["g-5h", "5-hour"], ["g-weekly", "Weekly"]]);
+    expect(antigravityUsage(response([bucket({ id: "dup", window: "weekly" }), bucket({ id: "dup", window: "5h" })]), AT)).toEqual(failed);
   });
   it("treats epoch resets as unstarted even with a nonzero used fraction", () => {
     expect(antigravityUsage(response([bucket({ remaining_fraction: 0.2, reset_time: "1970-01-01T00:00:00Z" })]), AT)).toMatchObject({ windows: [{ usedPercent: 0 }] });
@@ -175,25 +180,6 @@ describe("copilotUsage", () => {
     ["a reset date that is not a date", { quotaSnapshots: { chat: { isUnlimitedEntitlement: false, entitlementRequests: 5, remainingPercentage: 5, resetDate: "later" } } }],
   ])("reads a response with %s as read_failed", (_, response) => {
     expect(copilotUsage(response, AT)).toEqual(failed);
-  });
-});
-
-describe("cursorUsage", () => {
-  it("reads the PoC response's Auto and API shares of the billing cycle", () => {
-    const end = Date.parse("2026-11-13T14:35:33.128Z");
-    expect(cursorUsage(fixture("cursor"), AT)).toEqual({ status: "ok", readAt: AT, windows: [
-      { id: "auto", label: "Auto", usedPercent: 100, resetsAt: end }, { id: "api", label: "API", usedPercent: 0, resetsAt: end },
-    ] });
-  });
-  it("reads an unlimited account as unlimited with no windows", () => {
-    expect(cursorUsage({ ...fixture("cursor"), isUnlimited: true }, AT)).toEqual({ status: "ok", windows: [], unlimited: true, readAt: AT });
-  });
-  it.each([
-    ["an error body", { error: "not_authenticated", description: "The user does not have an active session or is not authenticated" }],
-    ["no plan", { isUnlimited: false, billingCycleEnd: "2026-11-13T14:35:33.128Z", individualUsage: {} }],
-    ["a share that is not a number", { isUnlimited: false, individualUsage: { plan: { autoPercentUsed: "100", apiPercentUsed: 0 } } }],
-  ])("reads %s as read_failed", (_, response) => {
-    expect(cursorUsage(response, AT)).toEqual(failed);
   });
 });
 

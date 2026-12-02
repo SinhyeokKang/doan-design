@@ -269,8 +269,8 @@ test("sends agent account calls with only a provider, an attempt ID and an expli
   const calls: [() => Promise<unknown>, unknown[]][] = [
     [() => api.readAgentAuth(), ["agent-auth:read"]],
     [() => api.checkAgentAuth("copilot"), ["agent-auth:check", { provider: "copilot" }]],
-    [() => api.signInAgent("cursor"), ["agent-auth:sign-in", { provider: "cursor" }]],
-    [() => api.signInAgent("cursor", { stop: true }), ["agent-auth:sign-in", { provider: "cursor", stop: true }]],
+    [() => api.signInAgent("grok"), ["agent-auth:sign-in", { provider: "grok" }]],
+    [() => api.signInAgent("grok", { stop: true }), ["agent-auth:sign-in", { provider: "grok", stop: true }]],
     [() => api.signOutAgent("codex"), ["agent-auth:sign-out", { provider: "codex" }]],
     [() => api.signOutAgent("codex", { stop: true }), ["agent-auth:sign-out", { provider: "codex", stop: true }]],
     [() => api.cancelAgentSignIn("antigravity", "a1"), ["agent-auth:cancel", { provider: "antigravity", attemptId: "a1" }]],
@@ -860,6 +860,7 @@ const auth: Record<Exclude<keyof typeof AUTH_CHANNELS, "changed" | "prompt">, Ca
 const mcp: Record<Exclude<keyof typeof MCP_CHANNELS, "changed">, Call> = {
   list: a => a.readMcpConnectors(), add: a => a.addMcpServer("https://mcp.example.com"), connect: a => a.connectMcpServer("claude", "n"),
   disconnect: a => a.disconnectMcpServer("claude", "n"), remove: a => a.removeMcpServer("n"), cancel: a => a.cancelMcpConnect("claude", "n"), openLink: a => a.openMcpLink("claude", "n"),
+  setAntigravityReuse: a => a.setAntigravityReuseMcp(true),
 };
 // check is the CLI's, over the app socket; no window calls it.
 const onboarding: Record<Exclude<keyof typeof ONBOARDING_CHANNELS, "check" | "changed">, Call> = {

@@ -49,6 +49,7 @@ func TestValidationFixtures(t *testing.T) {
 	}{
 		{"config", ValidateConfig},
 		{"config-v2", ValidateConfig},
+		{"config-v3", ValidateConfig},
 		{"cli-envelope", ValidateEnvelope},
 		{"runtime", ValidateRuntimeFile},
 		{"sessions", ValidateSessionRecord},

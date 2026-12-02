@@ -1,7 +1,7 @@
 import { Info, RotateCw } from "lucide-react";
 import { describe, expect, test } from "vitest";
 import type { CanvasRow, FolderEntry, GitInfo } from "../main/view";
-import { cardRow, chipClass, groupProjects, groupRoots, ROW_ACTION_ICONS, ROW_ACTION_LABELS } from "./homeCards";
+import { cardRow, chipClass, groupProjects, groupRoots, projectKey, ROW_ACTION_ICONS, ROW_ACTION_LABELS } from "./homeCards";
 import type { SelectionView } from "./selection";
 
 const canvas = (): CanvasRow => ({ path: ".doan/canvases/a.html", url: "u" });
@@ -38,6 +38,29 @@ describe("groupProjects", () => {
       ["acme", ["/code/acme", "/code/acme-feat"]],
       ["solo", ["/code/solo"]],
     ]);
+  });
+
+  // PRODUCT §5 item 1 (#462): Doan roots in different subfolders of one repository are separate projects; worktrees
+  // of one subfolder stay together.
+  test("splits Doan roots of one repository by their path inside it", () => {
+    const at = (rel: string, worktrees: string[]): GitInfo => ({ common: "/mono/.git", main: `/mono/${rel}`, rel, worktrees });
+    const entries = [listRow("/mono/a", at("a", ["/mono/a", "/mono-wt/a"])), listRow("/mono/b", at("b", ["/mono/b"])), listRow("/mono-wt/a", at("a", ["/mono/a", "/mono-wt/a"]))];
+    expect(groupProjects(entries, new Map()).map((card) => [card.name, card.rows.map((row) => row.path)])).toEqual([
+      ["a", ["/mono/a", "/mono-wt/a"]],
+      ["b", ["/mono/b"]],
+    ]);
+  });
+
+  test("a problem row stays in its own subfolder's card", () => {
+    const b = { common: "/mono/.git", rel: "b", worktrees: ["/mono/b"] };
+    const entries = [listRow("/mono/a", { common: "/mono/.git", rel: "a", worktrees: ["/mono/a"] }), { path: "/mono/b", kind: "loading" } as FolderEntry];
+    expect(groupProjects(entries, new Map([["/mono/b", projectKey(b)]])).map((card) => card.rows.map((row) => row.path))).toEqual([["/mono/a"], ["/mono/b"]]);
+  });
+
+  // An older CLI sends no `rel`, so the app keeps grouping by the common dir alone.
+  test("groups by the common dir alone when the CLI sends no path inside the repository", () => {
+    const entries = [listRow("/mono/a", { common: "/mono/.git", worktrees: ["/mono/a"] }), listRow("/mono/b", { common: "/mono/.git", worktrees: ["/mono/b"] })];
+    expect(groupProjects(entries, new Map()).map((card) => card.rows.map((row) => row.path))).toEqual([["/mono/a", "/mono/b"]]);
   });
 
   test("keeps the saved order of cards and rows", () => {
@@ -150,6 +173,6 @@ describe("cardRow", () => {
 
 // One label table serves every recovery surface, without a trailing ellipsis.
 test("recovery labels drop the ellipsis, and Remove is Remove from Doan everywhere", () => {
-  expect(ROW_ACTION_LABELS).toEqual({ setUp: "Set up", locate: "Locate", remove: "Remove from Doan", showInFinder: "Show in Finder", retry: "Retry", details: "Details" });
+  expect(ROW_ACTION_LABELS).toEqual({ setUp: "Set up", locate: "Locate", remove: "Remove from Doan", showInFinder: "Show in Finder", retry: "Retry", details: "Details", projectSettings: "Project Settings" });
   for (const label of Object.values(ROW_ACTION_LABELS)) expect(label).not.toMatch(/…|\.\.\.$/);
 });

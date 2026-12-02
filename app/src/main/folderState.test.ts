@@ -171,7 +171,8 @@ describe("folderState", () => {
   test("passes a well-formed git field through", () => {
     const branch = { common: "/repo/.git", main: "/repo", branch: "main", worktrees: ["/repo", "/wt"] };
     const detached = { common: "/repo/.git", detached: "a".repeat(40), worktrees: ["/wt"] };
-    for (const git of [branch, detached]) {
+    const subfolder = { common: "/repo/.git", rel: "apps/a", worktrees: ["/repo/apps/a"] };
+    for (const git of [branch, detached, subfolder]) {
       const state = folderState(run({ stdout: envelope({ v: 1, ok: true, result: { ...listResult, git } }) }));
       expect(state).toEqual({ kind: "list", root: "/repo", scope: [".doan/canvases", "tokens.css"], canvases, git });
     }
@@ -201,6 +202,7 @@ describe("folderState", () => {
       { common: "/c", worktrees: [], branch: 1 },
       { common: "/c", worktrees: [], main: null },
       { common: "/c", worktrees: [], detached: false },
+      { common: "/c", worktrees: [], rel: 1 },
     ];
     for (const git of bad) {
       const state = folderState(run({ stdout: envelope({ v: 1, ok: true, result: { ...listResult, git } }) }));

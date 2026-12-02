@@ -30,7 +30,7 @@ func Scope(root string, config Config) ([]string, error) {
 		return nil, err
 	}
 	for _, p := range append(defaults, config.Serve...) {
-		if len(config.Sources) > 0 && IsSourcePath(p) {
+		if config.IsSourcePath(p) {
 			continue
 		}
 		// `doan check` reports an entry withheld by its written name too
@@ -46,7 +46,7 @@ func Scope(root string, config Config) ([]string, error) {
 			add(real)
 		}
 	}
-	if config.TokenCSS != "" && !(len(config.Sources) > 0 && IsSourcePath(config.TokenCSS)) {
+	if config.TokenCSS != "" && !config.IsSourcePath(config.TokenCSS) {
 		state, real, err := Resolve(root, root, config.TokenCSS)
 		if err != nil {
 			return nil, err

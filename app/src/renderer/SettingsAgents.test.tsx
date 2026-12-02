@@ -510,12 +510,12 @@ test("a Terminal that would not open puts the alert on its row with Open install
 test.each(["newer first", "older first"])("Settings: an older Install result never replaces the newer one (%s)", async order => {
   const { AgentStepSession } = await import("./agentStep");
   const command = vi.spyOn(AgentStepSession.prototype, "command");
-  auth = { revision: 1, providers: [dto("claude"), dto("codex", { account: false, facts: { cli: "missing" } }), dto("cursor", { account: false, facts: { cli: "missing" } })] };
+  auth = { revision: 1, providers: [dto("claude"), dto("codex", { account: false, facts: { cli: "missing" } }), dto("grok", { account: false, facts: { cli: "missing" } })] };
   const held: ((result: string) => void)[] = [];
   api.openInstall = vi.fn(() => new Promise<string>(resolve => { held.push(resolve); }));
   await settle();
   try {
-    click("codex", "install"); click("cursor", "install");
+    click("codex", "install"); click("grok", "install");
     // POSTMORTEM 2026-10-25: a fixed pause can pass before a stale failure is consumed, so the real command promises are observed even
     // though React's click handlers return void.
     const consumed = command.mock.results.map(result => {
@@ -528,12 +528,12 @@ test.each(["newer first", "older first"])("Settings: an older Install result nev
       await finish(1, "terminal");
       await finish(0, "failed");
       expect(alerts()).toEqual([]);
-      expect(all(row("cursor")).some(element => words(element.props.children) === "Terminal is open with the install command. Press Return there, then come back to Doan.")).toBe(true);
+      expect(all(row("grok")).some(element => words(element.props.children) === "Terminal is open with the install command. Press Return there, then come back to Doan.")).toBe(true);
     } else {
       await finish(0, "failed");
       expect(alerts()).toEqual([]);
       await finish(1, "failed");
-      expect(alerts()).toEqual(["Couldn’t open Terminal to install Cursor. Open the install page to install it yourself."]);
+      expect(alerts()).toEqual(["Couldn’t open Terminal to install Grok Build. Open the install page to install it yourself."]);
     }
   } finally { command.mockRestore(); }
 });

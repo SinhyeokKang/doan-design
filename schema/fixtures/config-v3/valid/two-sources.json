@@ -1,0 +1,13 @@
+{
+  "v": 3,
+  "sources": [
+    {
+      "name": "web",
+      "remote": "github.com/acme/web"
+    },
+    {
+      "name": "mobile",
+      "remote": "github.com/acme/mobile"
+    }
+  ]
+}

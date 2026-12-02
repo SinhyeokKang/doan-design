@@ -7,13 +7,13 @@ import { frameTitle } from "../canvasTree";
 import { openButtonBadge } from "../rightPanelOpen";
 
 // lost: main cannot name the target's canvas row; the panel then takes no message.
-export interface PrototypeConversationTarget { root: string; canvas: Canvas; lost?: "gone" | "duplicate" }
+export interface PrototypeConversationTarget { root: string; canvas: Canvas; lost?: "gone" | "duplicate" | "source" }
 export type PrototypeShown =
   | { kind: "conversation"; conversationId: string }
   | { kind: "new" }
   | { kind: "list_loading" }
   | { kind: "list_error" }
-  | { kind: "blocked"; reason: "gone" | "duplicate" };
+  | { kind: "blocked"; reason: "gone" | "duplicate" | "source" };
 
 // The window's own canvas run, so the two windows may show different conversations.
 export function prototypeShown(view: CanvasView | null, target: PrototypeConversationTarget, rowLoading = false): PrototypeShown {

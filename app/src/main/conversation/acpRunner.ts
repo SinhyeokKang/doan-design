@@ -1,6 +1,6 @@
 import { agentDirectories } from "../source";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { constants, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { constants } from "node:fs";
 import { join } from "node:path";
 import { open, realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -8,6 +8,7 @@ import { StringDecoder } from "node:string_decoder";
 import { hookLinks } from "../agentAuth/manager";
 import { AGY_SIGN_IN_PREFIX } from "../agentAuth/antigravity";
 import { ACP_PROTOCOL_VERSION, AcpConnection, acpEnded, acpFailureCode, acpPermission, acpPromptDone, acpPromptFailed, initialAcp, normalizeAcp, type AcpChoice, type AcpTransport } from "./acp";
+import { antigravityCompacted } from "./commandRecords";
 import { acpInitialize, acpSessionNew, type HandshakeVerdict } from "./handshake";
 import { listProcesses, ownProtocolProcess } from "./process";
 import { object } from "./sessions";
@@ -26,7 +27,6 @@ const EARLY_SESSIONS = 4;
 // One server per turn: it is opened for a prompt, resumes the session with session/load and is stopped when the turn
 // ends, so the account lease (and the plaintext working credential) never outlives a running turn.
 export async function openAcp(input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void): Promise<Runner> {
-  if (input.runtime === "cursor" && input.env.HOME) chooseCursorModel(input.env.HOME, input.model);
   // agy hands its own sign-in to `open` (the lease's shim records it): the run ends as a sign-in to renew at once, rather
   // than waiting out an authenticate that never answers, and the connection is checked again.
   let lost = false;
@@ -40,7 +40,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   let child: ChildProcessWithoutNullStreams;
   try { child = spawn(launch.command, launch.args, { cwd: input.cwd, env: { ...input.env, ...hooked?.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] }); }
   catch (error) { hooked?.close(); throw error; }
-  let dead = false, failure = "", prompting = false, finished = false, loadRefused = false;
+  let dead = false, failure = "", prompting = false, finished = false;
   let state: AcpTransport = initialAcp(randomUUID());
   const permissions = new Map<string, { rpc: string | number; choices: AcpChoice[] }>();
   let settle: (() => void) | undefined;
@@ -58,7 +58,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   };
   const acp = new AcpConnection(line => write(line), (params, rpc) => {
     const requestId = randomUUID();
-    const live = prompting && !state.terminal && params.sessionId === sessionId;
+    const live = prompting && !state.terminal && !state.stop && params.sessionId === sessionId;
     const request = live ? acpPermission(params, requestId, input.cwd) : null;
     // Outside a running turn, or with no option doan can offer, the request is answered as cancelled (ACP's reply for a
     // turn that is no longer running) rather than left blocking the agent.
@@ -109,24 +109,28 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
       await acp.request("authenticate", { methodId: input.authenticate }, OPEN_TIMEOUT_MS);
     }
     let current: unknown;
-    const paths = agentDirectories(input.runtime, input.permissionMode ?? "default", input.sourcePath);
+    const paths = agentDirectories(input.runtime, input.permissionMode ?? "default", (input.sources ?? []).map(source => source.path));
     const directories = paths.length ? { additionalDirectories: paths } : {};
-    if (input.sessionId) current = await acp.request("session/load", { sessionId: input.sessionId, cwd: input.cwd, mcpServers: [], ...directories }, OPEN_TIMEOUT_MS).catch((error: unknown) => { loadRefused = true; throw error; });
+    if (input.sessionId) current = await acp.request("session/load", { sessionId: input.sessionId, cwd: input.cwd, mcpServers: [], ...directories }, OPEN_TIMEOUT_MS);
     else {
       const created = await acp.request("session/new", { cwd: input.cwd, mcpServers: [], ...directories }, OPEN_TIMEOUT_MS);
       judge(acpSessionNew(input.runtime, { result: created }));
       if (!object(created) || typeof created.sessionId !== "string" || !created.sessionId || created.sessionId.length > 512) throw new Error("session_unavailable");
-      sessionId = created.sessionId; models = parseAcpModels(created); modes = parseAcpModes(created); current = created;
+      sessionId = created.sessionId; models = parseAcpModels(created, input.runtime); modes = parseAcpModes(created, input.runtime); current = created;
       if (early.has(sessionId)) input.acpCommands?.(early.get(sessionId));
       early.clear();
     }
     // session/load comes back on the default model (Antigravity), so the choice is set again after every open,
     // unless the session already runs it: the setter is unverified for Copilot's only model.
     const running = object(current) && object(current.models) ? current.models.currentModelId : undefined;
-    if (input.model && input.model !== running) await acp.request("session/set_config_option", { sessionId, configId: "model", value: input.model }, OPEN_TIMEOUT_MS);
+    const modelChanged = !!input.model && input.model !== running;
+    if (modelChanged) await acp.request("session/set_config_option", { sessionId, configId: "model", value: input.model }, OPEN_TIMEOUT_MS);
+    if (input.runtime === "grok" && input.effort && (modelChanged || input.effort !== acpOption(current, "reasoning_effort")?.currentValue)) {
+      await acp.request("session/set_config_option", { sessionId, configId: "reasoning_effort", value: input.effort }, OPEN_TIMEOUT_MS);
+    }
     // A session keeps its last mode (and Copilot its allow_all) across session/load, so the chosen mode is set after every
     // open unless the session has it; a mode this provider cannot take sets Default, so no wider earlier mode stays.
-    const acpModes = parseAcpModes(current), chosen = acpModeFor(input.runtime, input.permissionMode ?? "default", acpModes);
+    const acpModes = parseAcpModes(current, input.runtime), chosen = acpModeFor(input.runtime, input.permissionMode ?? "default", acpModes);
     for (const setting of chosen.length ? chosen : acpModeFor(input.runtime, "default", acpModes)) {
       if (setting.value !== acpCurrent(current, setting.configId)) await acp.request("session/set_config_option", { sessionId, configId: setting.configId, value: setting.value }, OPEN_TIMEOUT_MS);
     }
@@ -147,10 +151,6 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
       const tail = stderrTail(recent.length === RECENT_STDERR ? recent.slice(recent.indexOf("\n") + 1) : recent);
       console.error(`doan: ${input.runtime} ACP server exited before it was ready (exit ${child.exitCode ?? child.signalCode ?? "unknown"})${tail ? `; stderr tail:\n  ${tail.split("\n").join("\n  ")}` : "; no stderr"}`);
     }
-    // Cursor answers a plan-limited first turn as completed and saves no session, so the next load finds none; usage tells
-    // that apart. The lease goes once the group is gone, so the read takes the credential before its first await.
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- the session/load rejection sets loadRefused while the session opens
-    if (code === "session_unavailable" && loadRefused && /not found/i.test(detail) && input.limitReached && await input.limitReached().catch(() => false)) throw new Error("rate_limited");
     throw new Error(code);
   }
   const stopTurn = async (reason: "user" | "appQuit") => {
@@ -173,7 +173,8 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
         const root = input.fence ? join(input.fence.paths.userData, "attachments") : undefined;
         const textBlocks = input.runtime === "antigravity" && root ? (await Promise.all(pastedTextAttachments(attachments, root).map(attachment => pastedTextBlock(attachment, root)))).flat() : [];
         const result = await acp.request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }, ...blocks, ...textBlocks] }, null);
-        apply(acpPromptDone(state, result));
+        if (input.runtime === "antigravity" && antigravityCompacted(result, state.segment > 0 || state.text.trim().length > 0)) input.boundary?.("compacted");
+        apply(acpPromptDone(state, result, input.runtime !== "grok"));
         // A prompt the agent ran to a stop is the provider accepting the dedicated login (Copilot's status costs a
         // request). A cancel or a malformed answer can come before any model request, so it proves nothing.
         if (object(result) && typeof result.stopReason === "string" && RAN.has(result.stopReason)) input.confirm?.();
@@ -192,19 +193,8 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
     close: () => stopTurn("appQuit"),
   };
 }
-// Cursor's set_config_option writes cli-config.json, which the fence keeps closed (it holds the permission allow list), so
-// Doan writes acp-config.json's selectedModelVariantId from outside; no choice removes it (ARCHITECTURE §7 'Agent authentication').
-function chooseCursorModel(home: string, model: string | undefined): void {
-  const dir = join(home, ".cursor"), file = join(dir, "acp-config.json"), temp = `${file}.${randomUUID()}.tmp`;
-  if (!model) { try { rmSync(file, { force: true }); } catch { /* the server then opens on the earlier choice */ } return; }
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(temp, JSON.stringify({ selectedModelVariantId: model }, null, 2), { mode: 0o600, flag: "wx" });
-    renameSync(temp, file);
-  } catch { try { rmSync(temp, { force: true }); } catch { /* the write already failed */ } }
-}
 const RECENT_STDERR = 16384, TAIL_LINES = 6, TAIL_LINE = 300, TAIL_TEXT = 1000;
-// Credential shapes a CLI may print when it fails: a JWT (Cursor's tokens), an Authorization scheme's value, a URL's
+// Credential shapes a CLI may print when it fails: a JWT, an Authorization scheme's value, a URL's
 // query and fragment, a value named like a secret, and any long opaque run. Order matters: the scheme before the name.
 const REDACTIONS: [RegExp, string][] = [
   [/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?/g, "[redacted]"],

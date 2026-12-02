@@ -21,7 +21,7 @@ export async function defaultDoanFolder(path: string, remote: string, deps: Pick
     if (!await present(folder)) return folder;
     if (await canonicalFolder(folder) !== folder) continue;
     const state = await deps.ls({ repo: folder });
-    if (state.kind === "list" && state.source?.remote === "github.com/" + remote) return folder;
+    if (state.kind === "list" && state.sources?.some(source => source.remote === "github.com/" + remote)) return folder;
   }
 }
 
@@ -43,8 +43,9 @@ export async function previewSeparate(path: string, folder: string | undefined, 
     return { ...candidates, error: "Choose a Doan folder separate from the app folder." };
   const state = await deps.ls({ cwd: newFolder ? parent : doanFolder });
   if (state.kind === "list" && (newFolder || state.root !== doanFolder)) return { ...candidates, error: "This folder is inside a Doan project." };
-  if (state.kind === "list" && (!state.source || !repositories.some(r => state.source?.remote === "github.com/" + r.remote) || (remote && state.source.remote !== "github.com/" + remote)))
-    return { ...candidates, error: `${doanFolder} already has Doan files${state.source ? ", linked to " + state.source.remote.replace(/^github\.com\//, "") : " with no source repository"}. Choose a folder without Doan files.` };
+  const linked = state.kind === "list" ? state.sources ?? [] : [];
+  if (state.kind === "list" && !linked.some(source => repositories.some(r => source.remote === "github.com/" + r.remote) && (!remote || source.remote === "github.com/" + remote)))
+    return { ...candidates, error: `${doanFolder} already has Doan files${linked.length ? ", linked to " + linked.map(source => source.remote.replace(/^github\.com\//, "")).join(", ") : " with no source repository"}. Choose a folder without Doan files.` };
   if (state.kind !== "list" && state.kind !== "uninitialized") return { ...candidates, error: "Doan couldn’t read this project." };
   const changes = await plannedChanges(doanFolder, state);
   if ((state.kind === "uninitialized" && state.notGit) || (state.kind === "list" && state.storageReason === "not_git")) changes.push(".git/");

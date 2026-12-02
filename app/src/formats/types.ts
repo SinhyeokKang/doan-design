@@ -31,7 +31,7 @@ export type SocketResponse =
   | { v: 1; ok: true; result: { selection?: Selection } }
   | { v: 1; ok: false; error: { code: SocketErrorCode; message: string } };
 
-export type OnboardingProvider = "claude" | "codex" | "cursor" | "antigravity" | "copilot";
+export type OnboardingProvider = "claude" | "codex" | "grok" | "antigravity" | "copilot";
 
 interface OnboardingRequestBase { v: 2; token: string }
 interface OnboardingWriteBase extends OnboardingRequestBase { sessionId: string; requestId: string }
@@ -156,7 +156,7 @@ export type WorkRequest = { v: 3; token: string; root: string } &
     | (WorkSession & ({ action: "start"; path: string } | { action: "done"; path?: never }))
     | ({ action: "update"; path: string; frame?: string; note?: string } & (WorkSession | { conversation: string; session?: never; provider?: never }))
   );
-export type WorkOtherProvider = "claude" | "codex" | "cursor" | "antigravity" | "copilot";
+export type WorkOtherProvider = "claude" | "codex" | "grok" | "antigravity" | "copilot";
 export type WorkOther = { kind: "terminal" | "conversation"; provider?: WorkOtherProvider; frame?: string; note?: string };
 export type WorkResponse = { v: 3; ok: true; others?: WorkOther[] } | { v: 3; ok: false; error: { code: "bad_request" | "bad_token" | "project_not_open"; message: string } };
 

@@ -59,7 +59,7 @@ test("a fixed Settings default takes the picked mode, with or without a model", 
   expect(preferenceAfterPick({ provider: "codex", permissionMode: "plan" }, { provider: "claude", model: "opus", effort: null, permissionMode: "acceptEdits", modelPicked: true })).toEqual({ provider: "claude", model: "opus", permissionMode: "acceptEdits" });
   // A model pick without a picker keeps the saved mode of the same provider, and does not carry it to another.
   expect(preferenceAfterPick({ provider: "claude", permissionMode: "plan" }, { provider: "claude", model: "opus", effort: null, modelPicked: true })).toEqual({ provider: "claude", model: "opus", permissionMode: "plan" });
-  expect(preferenceAfterPick({ provider: "claude", permissionMode: "plan" }, { provider: "cursor", model: "auto", effort: null, modelPicked: true })).toEqual({ provider: "cursor", model: "auto" });
+  expect(preferenceAfterPick({ provider: "claude", permissionMode: "plan" }, { provider: "grok", model: "auto", effort: null, modelPicked: true })).toEqual({ provider: "grok", model: "auto" });
   // Nothing to write: unchanged, Last used, or another provider whose models are not read.
   expect(preferenceAfterPick({ provider: "claude", permissionMode: "plan" }, { provider: "claude", model: null, effort: null, permissionMode: "plan" })).toBeUndefined();
   expect(preferenceAfterPick(null, { provider: "claude", model: null, effort: null, permissionMode: "plan" })).toBeUndefined();

@@ -22,6 +22,8 @@ Look in the target area for:
 - **Type styles:** repeated combinations of font size, weight, and line height.
 - **Motion patterns:** repeated easing, duration, or keyframe combinations.
 
+Read intent, not a property list: group colors by role, not by hue; merge near-identical values (`#333` and `#2C2C2C`) into one candidate; read density and color temperature from the root background and the spacing unit.
+
 Extract only what is used three or more times with the same intent. Premature abstraction is worse than duplication. Two elements that look alike but serve different purposes stay separate.
 
 ## Plan the extraction
@@ -76,6 +78,6 @@ Visual parity after a code refactor needs the screens rendered. If you could not
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, file `skill/reference/extract.md`, under the Apache License 2.0. Doan modified it: made a proposal the default outcome and app code refactoring depend on a separate request; included canvases as a source of patterns and a place to apply tokens; replaced the documentation step with the `document` preset and Doan's canvas rules; removed the template placeholder; and added target selection, scope, and verification rules for Doan.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, file `skill/reference/extract.md`, under the Apache License 2.0. Doan modified it: made a proposal the default outcome and app code refactoring depend on a separate request; included canvases as a source of patterns and a place to apply tokens; replaced the documentation step with the `document` preset and Doan's canvas rules; removed the template placeholder; and added target selection, scope, and verification rules for Doan.
 
 [doan:design-skill] end of preset extract

@@ -45,8 +45,8 @@ export function runInit(cli: string, folder: string, tokenCss: string | null, st
   return runCli(cli, args, undefined, options.timeoutMs ?? CLI_TIMEOUT_MS, options.env);
 }
 
-// `args` holds only absolute paths, so the CLI's root-relative rule never
-// meets a path the app spelled relative to something else.
+// Paths in `args` are absolute or virtual source paths (`.doan/source/…`, `.doan/sources/<name>/…`); the app spells
+// nothing relative to another folder, so the CLI's root-relative rule never misreads one.
 export function runConfig(cli: string, root: string, args: readonly string[], env: CliEnv = {}, timeoutMs = CLI_TIMEOUT_MS): Promise<CliRun> {
   return runCli(cli, ["config", "--json", "--repo", root, ...args], undefined, timeoutMs, env);
 }

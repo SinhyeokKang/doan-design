@@ -2,7 +2,7 @@ import type { ConversationSummary } from "../main/conversation/summary";
 import type { Canvas } from "../main/conversation/types";
 import type { FolderEntry } from "../main/view";
 import type { WorkItem } from "../main/workState";
-import { PROVIDER_NAMES } from "./agentAuthView";
+import { PROVIDER_NAMES, storedProviderName } from "./agentAuthView";
 import { slotKey, type Slot } from "./homeConversations";
 import { localClock, scheduledSlot, type Clock } from "./limitReset";
 
@@ -18,7 +18,7 @@ export const UNSEEN_LABEL = "Conversation finished — unread";
 // conversation counts: the sidebar's own callers keep their fromHome filter.
 export function conversationWork(c: ConversationSummary, seen: ReadonlySet<string>, scheduled: Slot | null = null): Slot | null {
   if (c.readError) return null;
-  const p = PROVIDER_NAMES[c.provider];
+  const p = storedProviderName(c.provider);
   if (c.phase === "waiting") return { kind: "permission", label: `${p} needs your answer` };
   // main's working also covers handoffs still to settle and a queue about to go out, as Delete reads it, so a row never
   // reads finished while its Delete says the agent is working.

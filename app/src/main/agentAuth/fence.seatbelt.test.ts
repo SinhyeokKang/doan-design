@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AGY_OPEN, AUTH_LINK_FILE } from "./antigravity";
@@ -13,14 +13,14 @@ import type { Provider } from "./types";
 const usable = process.platform === "darwin" && spawnSync(SANDBOX_EXEC, ["-p", "(version 1)(allow default)", "/usr/bin/true"]).status === 0;
 
 const roots: string[] = []; afterAll(() => { roots.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
-function world(provider: Provider) {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "doan-seatbelt-"))); roots.push(base);
+function world(provider: Provider, prefix = join(tmpdir(), "doan-seatbelt-")) {
+  const base = realpathSync.native(mkdtempSync(prefix)); roots.push(base);
   const userData = join(base, "userData"), profile = join(userData, "agent-auth", "profiles", provider);
   for (const dir of [profile, join(userData, "attachments"), join(userData, "conversations")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(userData, "conversation-runtime.json"), "{}");
   // The agent's own folder exists before any fenced process: Doan writes the doan skill stub into it first, and
   // Antigravity's token into .gemini/antigravity-cli/ (the vault's working copy).
-  const folders = { claude: [], codex: [], copilot: [".copilot"], cursor: [".cursor"], antigravity: [".gemini/config", ".gemini/antigravity-cli"] }[provider];
+  const folders = { claude: [], codex: [], copilot: [".copilot"], grok: [".grok"], antigravity: [".gemini/config", ".gemini/antigravity-cli"] }[provider];
   for (const folder of folders) mkdirSync(join(profile, folder), { recursive: true });
   return { userData, profile };
 }
@@ -101,31 +101,38 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
       ".copilot/copilot-instructions.md", ".copilot/agents/a.md", ".copilot/skills/a/SKILL.md", ".copilot/hooks/a.json", ".copilot/mcp-config.json", ".copilot/installed-plugins/a/plugin.json", ".copilot/x",
     ]);
   });
-  // Cursor's ACP sessions, state, caches and login. cli-config.json holds its permission allow list; Cursor starts and
-  // opens its ACP server without writing it.
-  it("lets Cursor write its sessions, state and login and none of its rules, skills, hooks or MCP files", () => {
-    expectWrites("cursor", [
-      ".cursor/acp-sessions/1b9d.json", ".cursor/ai-tracking/a.db", ".cursor/statsig-cache.json", ".cursor/agent-cli-state.json", ".cursor/auth.json",
-      "Library/Caches/cursor-compile-cache/a", ".npm/_cacache/a",
-    ], [...HOME_STORES,
-      ".cursor/cli-config.json", ".cursor/rules/a.mdc", ".cursor/mcp.json", ".cursor/hooks.json", ".cursor/skills/a/SKILL.md", ".cursor/skills-cursor/a/SKILL.md", ".cursor/agents/a.md", ".cursor/commands/a.md",
-      ".cursor/plugins/a/plugin.json", ".cursor/sandbox.json", ".cursor/x",
+  // Grok's ACP sessions, logs, caches and login. config.toml, skills/, hooks/, bundled/ and installed-plugins/ stay closed.
+  it("lets Grok write its sessions, logs, caches and login and none of its config, skills, hooks or plugins", () => {
+    expectWrites("grok", [
+      ".grok/sessions/ws/1b9d/updates.jsonl", ".grok/logs/unified.jsonl", ".grok/auth.json", ".grok/auth.json.lock", ".grok/models_cache.json", ".grok/settings_cache.json", ".grok/worktrees.db",
+      ".grok/.22751.0.tmp",
+    ], [".agents/skills/a/SKILL.md", ".claude/skills/a/SKILL.md", ".codex/skills/a/SKILL.md", ".cursor/skills/a/SKILL.md", ".cursor/mcp.json", ".cursor/hooks.json",
+      ".grok/config.toml", ".grok/hooks/a.json", ".grok/skills/a/SKILL.md", ".grok/bundled/skills/a/SKILL.md", ".grok/installed-plugins/a/plugin.json", ".grok/x",
+      ".grok/.tmp", ".grok/.22751.tmp", ".grok/.a.0.tmp", ".grok/.22751.0.tmpx", ".grok/x.22751.0.tmp", ".grok/22751.0.tmp",
     ]);
   });
-  // cursor-agent creates its worker socket folder at start (mkdir -p). It shares .cursor/projects/<workspace>/ with MCP
-  // approvals a later run reads, and a rule allowing the mkdir would allow a rename too, so Doan creates it (prepare.ts).
-  it("lets Cursor's recursive mkdir pass on the worker folder Doan made, and write nothing in it or beside it", () => {
-    const w = world("cursor");
-    mkdirSync(join(w.profile, ".cursor", "projects", "p-988fa62"), { recursive: true });
-    mkdirSync(join(w.profile, "stage"), { recursive: true }); writeFileSync(join(w.profile, "stage", "mcp-approvals.json"), "{}");
-    const paths = resolveFencePaths({ provider: "cursor", userData: w.userData, profileDir: w.profile, attachments: [] }, path => realpathSync.native(path))!;
-    const run = (script: string) => spawnSync(SANDBOX_EXEC, [...fenceArgs("cursor", paths), process.execPath, "-e", script], { env: { PROFILE: w.profile }, encoding: "utf8" }).status;
-    const mkdir = (rel: string) => `require("node:fs").mkdirSync(process.env.PROFILE + "/.cursor/${rel}", { recursive: true })`;
-    expect(run(mkdir("projects/p-988fa62"))).toBe(0);
-    expect(run(`require("node:fs").writeFileSync(process.env.PROFILE + "/.cursor/projects/p-988fa62/mcp-approvals.json", "{}")`)).not.toBe(0);
-    expect(run(mkdir("projects/p-1234567"))).not.toBe(0);
-    expect(run(mkdir("p-1234567"))).not.toBe(0);
-    expect(run(`require("node:fs").renameSync(process.env.PROFILE + "/stage", process.env.PROFILE + "/.cursor/projects/w-repo")`)).not.toBe(0);
+  // grok 1.0.98 replaces auth.json (sign-in, sign-out) through .<pid>.<n>.tmp beside it; only that name directly in .grok.
+  it("lets Grok replace its login through its temporary file and nothing else in its folder", () => {
+    const w = world("grok");
+    // Created outside the fence, so a rule matching the name anywhere in the folder would open the nested write.
+    mkdirSync(join(w.profile, ".grok/skills"));
+    writeFileSync(join(w.profile, ".grok/config.toml"), "old");
+    expect(written("grok", [".grok/skills/.22751.0.tmp"], w)).toEqual([]);
+    const paths = resolveFencePaths({ provider: "grok", userData: w.userData, profileDir: w.profile, attachments: [] }, path => realpathSync.native(path))!;
+    const script = 'cd "$PROFILE/.grok" && printf new > .22751.0.tmp && mv .22751.0.tmp auth.json; printf new > .22751.1.tmp && mv .22751.1.tmp config.toml 2>/dev/null; echo done';
+    const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("grok", paths), "/bin/sh", "-c", script], { env: { PATH: "/usr/bin:/bin", PROFILE: w.profile }, encoding: "utf8" });
+    expect(run.stdout.trim()).toBe("done");
+    expect(readFileSync(join(w.profile, ".grok/auth.json"), "utf8")).toBe("new");
+    expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8")).toBe("old");
+  });
+  it("keeps Grok's settings read-only under a short dedicated HOME", () => {
+    const w = world("grok", "/private/tmp/d-");
+    const sibling = join(w.profile, ".cursor");
+    mkdirSync(sibling);
+    writeFileSync(join(sibling, "mcp.json"), "{}");
+    writeFileSync(join(w.profile, ".grok/config.toml"), "");
+    expect(written("grok", [".cursor/mcp.json", ".grok/config.toml", ".grok/sessions/workspace/id/updates.jsonl"], w))
+      .toEqual([".grok/sessions/workspace/id/updates.jsonl"]);
   });
   it("lets an auth process run only the open shim on its prefixed PATH", () => {
     const { userData, profile } = world("antigravity");
@@ -165,11 +172,49 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     const a = ".gemini/antigravity-cli";
     expectWrites("antigravity", [
       `${a}/annotations/a.pbtxt`, `${a}/bin/agentapi`, `${a}/brain/a/b.md`, `${a}/builtin/skills/a/SKILL.md`, `${a}/cache/acp-auth-state.json`,
-      `${a}/conversations/a.pb`, `${a}/crashes/crash_1_a`, `${a}/implicit/a.pb`, `${a}/log/cli-20261130_122322.log`,
+      `${a}/conversations/a.pb`, `${a}/crashes/crash_1_a`, `${a}/implicit/a.pb`, `${a}/log/cli-20261130_122322.log`, `${a}/mcp/figma/whoami.json`,
       `${a}/antigravity-oauth-token`, `${a}/antigravity-oauth-token.123.tmp`, `${a}/conversation_summaries.db`, `${a}/conversation_summaries.db-wal`,
       `${a}/installation_id`, `${a}/jetbox_summaries_proto.pb`, `${a}/jetski_state.pbtxt`, ".npm/_cacache/a",
-    ], [...HOME_STORES, `${a}/skills/x/SKILL.md`, `${a}/settings.json`, `${a}/hooks.json`, `${a}/x`, `${a}/updater/a`,
+    ], [...HOME_STORES, `${a}/skills/x/SKILL.md`, `${a}/settings.json`, `${a}/hooks.json`, `${a}/mcp_oauth_tokens.json`, `${a}/x`, `${a}/updater/a`,
       ".gemini/config/projects/a", ".gemini/config/mcp_config.json", ".gemini/config/skills/a/SKILL.md",
-      ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x"]);
+      ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x", ".doan-mcp-reuse"]);
+  });
+
+  // agy refreshes the token by writing through the symlink; the link path itself stays closed so a fenced process cannot
+  // replace or unlink it.
+  it("protects the Antigravity MCP config and token symlink while allowing an in-place token refresh", () => {
+    const { userData, profile } = world("antigravity");
+    const externalDir = realpathSync.native(mkdtempSync(join(tmpdir(), "doan-seatbelt-ext-")));
+    roots.push(externalDir);
+    const realTokens = join(externalDir, "mcp_oauth_tokens.json");
+    writeFileSync(realTokens, '{"token":"v1"}');
+    const profileTokens = join(profile, ".gemini/antigravity-cli/mcp_oauth_tokens.json");
+    symlinkSync(realTokens, profileTokens);
+    const profileConfig = join(profile, ".gemini/config/mcp_config.json");
+    writeFileSync(profileConfig, '{"mcpServers":{}}');
+    const marker = join(profile, ".doan-mcp-reuse");
+    writeFileSync(marker, "connection");
+
+    const paths = resolveFencePaths({ provider: "antigravity", userData, profileDir: profile, attachments: [] }, path => realpathSync.native(path))!;
+    const args = fenceArgs("antigravity", paths);
+    const run = (script: string, ...files: string[]) => spawnSync(SANDBOX_EXEC, [
+      ...args, process.execPath, "-e", `const fs = require("node:fs"); ${script}`, ...files,
+    ], { encoding: "utf8" });
+    const replacement = join(profile, ".gemini/antigravity-cli/mcp/replacement.json");
+
+    expect(written("antigravity", [".gemini/antigravity-cli/mcp/replacement.json"], { userData, profile })).toHaveLength(1);
+    expect(run('fs.writeFileSync(process.argv[1], "{}");', profileConfig).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(readFileSync(profileConfig, "utf8")).toBe('{"mcpServers":{}}');
+    expect(run("fs.unlinkSync(process.argv[1]);", profileTokens).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.renameSync(process.argv[1], process.argv[2]);", replacement, profileTokens).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.writeFileSync(process.argv[1], 'changed');", marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.unlinkSync(process.argv[1]);", marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(run("fs.renameSync(process.argv[1], process.argv[2]);", replacement, marker).stderr).toMatch(/\b(?:EPERM|EACCES)\b/);
+    expect(readFileSync(marker, "utf8")).toBe("connection");
+    const before = statSync(realTokens);
+    expect(run("fs.writeFileSync(process.argv[1], process.argv[2]);", profileTokens, '{"token":"v2"}').status).toBe(0);
+    expect(lstatSync(profileTokens).isSymbolicLink()).toBe(true);
+    expect(statSync(realTokens).ino).toBe(before.ino);
+    expect(readFileSync(realTokens, "utf8")).toBe('{"token":"v2"}');
   });
 });

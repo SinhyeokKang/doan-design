@@ -19,15 +19,17 @@ export const COMMAND_ALLOWLIST: Record<Provider, { version: string; commands: re
     { name: "compact", description: "Summarize the conversation to free up context." },
     { name: "review", description: "Review the current changes." },
   ] },
-  cursor: { version: "2026.10.22", commands: [{ name: "copy-request-id", description: "" }] },
+  grok: { version: "1.0.98", commands: [] },
   copilot: { version: "1.0.105", commands: ["compact", "context", "init", "rename", "review", "session", "usage"].map(name => ({ name, description: "" })) },
-  antigravity: { version: "1.5.20", commands: [] },
+  antigravity: { version: "1.5.21", commands: [
+    { name: "compact", description: "Compact the conversation now (summarize history to free up the context window)." },
+  ] },
 };
 
 // Other names a provider runs one of its allowed commands under. They are not listed (only the command is), but typed
 // they run as the command does: Claude's /reset and /new clear the context and change the session id as /clear does.
 export const COMMAND_ALIASES: Record<Provider, Readonly<Record<string, string>>> = {
-  claude: { new: "clear", reset: "clear" }, codex: {}, cursor: {}, copilot: {}, antigravity: {},
+  claude: { new: "clear", reset: "clear" }, codex: {}, grok: {}, copilot: {}, antigravity: {},
 };
 
 // Built-ins never sent: Doan shows a card and gives the text back. Terminal-only commands Doan has UI for, ones the model
@@ -38,9 +40,9 @@ const notAllowed = (provider: Provider) => CANDIDATES.filter(name => !COMMAND_AL
 export const UNSUPPORTED_COMMANDS: Record<Provider, readonly string[]> = {
   claude: TERMINAL_ONLY,
   codex: [...TERMINAL_ONLY, ...notAllowed("codex")],
-  cursor: [...TERMINAL_ONLY, ...notAllowed("cursor")],
+  grok: [...TERMINAL_ONLY, ...notAllowed("grok")],
   copilot: TERMINAL_ONLY,
-  antigravity: [...TERMINAL_ONLY, ...notAllowed("antigravity"), "plan"],
+  antigravity: [...TERMINAL_ONLY, ...notAllowed("antigravity"), "plan", "schedule", "browser"],
 };
 
 // Codex runs its commands only as app-server requests: text "/compact" reaches the model, which claims it compacted.

@@ -24,3 +24,8 @@ export function claudeBoundary(value: unknown): BoundaryKind | null {
 export function copilotCompacted(text: string): boolean {
   return text.startsWith("Compacted conversation history");
 }
+
+// Antigravity's /compact emits no compaction event or assistant text; it finishes the turn with stopReason "end_turn".
+export function antigravityCompacted(result: unknown, hadText: boolean): boolean {
+  return !hadText && record(result) && result.stopReason === "end_turn";
+}

@@ -1,0 +1,337 @@
+{
+ "source": "Grok Build 1.0.98: normalized live P0 initialize and single-model config shapes, with synthetic tool text, IDs and transcript",
+ "initialize": {
+  "protocolVersion": 1,
+  "agentCapabilities": {
+   "loadSession": true,
+   "promptCapabilities": {
+    "image": true,
+    "audio": false,
+    "embeddedContext": true
+   },
+   "mcpCapabilities": {
+    "http": true,
+    "sse": true
+   },
+   "sessionCapabilities": {
+    "list": {},
+    "resume": {},
+    "close": {}
+   }
+  },
+  "authMethods": [
+   {
+    "id": "cached_token",
+    "name": "cached_token",
+    "description": "Cached token from ~/.grok/auth.json"
+   },
+   {
+    "id": "grok.com",
+    "name": "Grok",
+    "description": "Sign in with Grok"
+   }
+  ]
+ },
+ "sessionNew": {
+  "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+  "models": {
+   "currentModelId": "grok-4.7",
+   "availableModels": [
+    {
+     "modelId": "grok-4.7",
+     "name": "Grok 4.7",
+     "description": "SpaceXAI's latest frontier model"
+    }
+   ]
+  },
+  "configOptions": [
+   {
+    "id": "model",
+    "name": "Model",
+    "category": "model",
+    "type": "select",
+    "currentValue": "grok-4.7",
+    "options": [
+     {
+      "value": "grok-4.7",
+      "name": "Grok 4.7"
+     }
+    ]
+   },
+   {
+    "id": "reasoning_effort",
+    "name": "Reasoning Effort",
+    "category": "thought_level",
+    "type": "select",
+    "currentValue": "high",
+    "options": [
+     {
+      "value": "xhigh",
+      "name": "Extra High"
+     },
+     {
+      "value": "high",
+      "name": "High"
+     },
+     {
+      "value": "medium",
+      "name": "Medium"
+     },
+     {
+      "value": "low",
+      "name": "Low"
+     }
+    ]
+   }
+  ]
+ },
+ "turn": [
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "agent_thought_chunk",
+     "content": {
+      "type": "text",
+      "text": "Checking the requested file."
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "edit-1",
+     "kind": "edit",
+     "title": "search_replace",
+     "status": "pending",
+     "locations": [
+      {
+       "path": "/repo/hello.txt"
+      }
+     ],
+     "content": [
+      {
+       "type": "diff",
+       "path": "/repo/hello.txt",
+       "oldText": "old\nkeep\n",
+       "newText": "new\nkeep\nextra\n"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "id": "permission-edit",
+   "method": "session/request_permission",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "toolCall": {
+     "toolCallId": "edit-1",
+     "kind": "edit",
+     "title": "search_replace",
+     "status": "pending",
+     "locations": [
+      {
+       "path": "/repo/hello.txt"
+      }
+     ],
+     "content": [
+      {
+       "type": "diff",
+       "path": "/repo/hello.txt",
+       "oldText": "old\nkeep\n",
+       "newText": "new\nkeep\nextra\n"
+      }
+     ]
+    },
+    "options": [
+     {
+      "optionId": "allow_once",
+      "kind": "allow_once",
+      "name": "Allow once"
+     },
+     {
+      "optionId": "allow_always",
+      "kind": "allow_always",
+      "name": "Always allow"
+     },
+     {
+      "optionId": "reject_once",
+      "kind": "reject_once",
+      "name": "Deny"
+     }
+    ]
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "edit-1",
+     "status": "completed"
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "cmd-1",
+     "kind": "execute",
+     "title": "Run command",
+     "status": "pending",
+     "rawInput": {
+      "command": "printf doan"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "id": "permission-command",
+   "method": "session/request_permission",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "toolCall": {
+     "toolCallId": "cmd-1",
+     "kind": "execute",
+     "title": "Run command",
+     "status": "pending",
+     "rawInput": {
+      "command": "printf doan"
+     }
+    },
+    "options": [
+     {
+      "optionId": "allow_once",
+      "kind": "allow_once",
+      "name": "Allow once"
+     },
+     {
+      "optionId": "allow_always",
+      "kind": "allow_always",
+      "name": "Always allow"
+     },
+     {
+      "optionId": "reject_once",
+      "kind": "reject_once",
+      "name": "Deny"
+     }
+    ]
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "cmd-1",
+     "status": "completed"
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "id": "question",
+   "method": "_x.ai/ask_user_question",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "toolCallId": "question-1",
+    "mode": "single",
+    "questions": [
+     {
+      "question": "Continue?"
+     }
+    ]
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "agent_message_chunk",
+     "content": {
+      "type": "text",
+      "text": "OK"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "_x.ai/session_notification",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "kind": "response_completed",
+     "usage": {
+      "input_tokens": 12000,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 14,
+      "output_tokens": 10,
+      "reasoning_tokens": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "available_commands_update",
+     "availableCommands": [
+      {
+       "name": "compact",
+       "description": "Compress conversation history to save context window",
+       "input": null
+      },
+      {
+       "name": "context",
+       "description": "Show context window usage and session stats",
+       "input": null
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "result": {
+  "stopReason": "end_turn"
+ },
+ "load": [
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "agent_message_chunk",
+     "content": {
+      "type": "text",
+      "text": "Old history."
+     }
+    }
+   }
+  }
+ ]
+}

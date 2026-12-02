@@ -1,13 +1,18 @@
 import { execFileSync, spawn as spawnChild } from "node:child_process";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { writeFile as writeAsync } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
 import { AuthManager, hookLinks, removeStaleLinkDirs, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
+import { createPreferencesStore } from "../preferences";
+import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "../mcpConnectors/antigravityConfig";
+import { McpService } from "../mcpConnectors/service";
+import { ConnectorStore } from "../mcpConnectors/store";
 import { AuthStorage, type Cipher } from "./storage";
 import { fakeCipher } from "./fixtures/cipher";
 import { PROVIDERS, type AuthState, type CheckResult, type Provider } from "./types";
@@ -65,7 +70,7 @@ function openLink(process: FakeProcess, url: string): void {
   expect(bin).toBe(join(storage.root, "agy-bin"));
   execFileSync(join(bin, "open"), [url], { env: process.env, stdio: "ignore" });
 }
-const withAcp = () => ({ claude: keychainProvider(() => keychain), codex: keychainProvider(() => keychain), cursor: fileProvider(tokenAccount), antigravity: acpProvider(), copilot: fileProvider(tokenAccount) });
+const withAcp = () => ({ claude: keychainProvider(() => keychain), codex: keychainProvider(() => keychain), grok: fileProvider(tokenAccount), antigravity: acpProvider(), copilot: fileProvider(tokenAccount) });
 const keychainProvider = (status: () => CheckResult): ProviderAuth => ({
   command: "fake-cli", args: ["-c", "store=keyring"], env: {}, login: ["login"], status: ["status"], logout: ["logout"],
   vault: null, plaintext: ["auth.json"], settings: {}, acpAuth: null, acp: null, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: run => run.code === 0 ? status() : { status: "failed", code: "check_failed" },
@@ -80,7 +85,7 @@ const tokenAccount = (dir: string): CheckResult => {
 let root: string, storage: AuthStorage, processes: FakeProcess[], spawn: ReturnType<typeof vi.fn<Spawn>>, keychain: CheckResult, ids: number;
 let cipher: Cipher;
 function manager(over: Partial<ConstructorParameters<typeof AuthManager>[0]> = {}, useFence = true) {
-  const adapters = { claude: keychainProvider(() => keychain), codex: keychainProvider(() => keychain), cursor: fileProvider(tokenAccount), antigravity: fileProvider(tokenAccount), copilot: fileProvider(tokenAccount) };
+  const adapters = { claude: keychainProvider(() => keychain), codex: keychainProvider(() => keychain), grok: fileProvider(tokenAccount), antigravity: fileProvider(tokenAccount), copilot: fileProvider(tokenAccount) };
   return new AuthManager({
     ...(useFence && over.adapters?.antigravity.acpAuth ? { fence: { userData: dirname(root), exec: "/test/sandbox-exec" } } : {}),
     storage, spawn, adapters, appRuntime: "/data/runtime.json", statusTimeoutMs: 1000,
@@ -105,7 +110,7 @@ function writeToken(p: FakeProcess, token: object): void {
 }
 function started<T extends { ok: boolean }>(result: T): Extract<T, { ok: true }> { if (!result.ok) throw new Error(JSON.stringify(result)); return result as Extract<T, { ok: true }>; }
 async function signedInCursor(m: AuthManager, id = "u1") {
-  const run = started(await m.signIn("cursor", 7));
+  const run = started(await m.signIn("grok", 7));
   await finish("login", 0, p => writeToken(p, { id }));
   await finish("status", 0);
   return run.done;
@@ -126,22 +131,22 @@ describe("sign-in", () => {
   it("stores an encrypted connection, writes metadata and leaves no plaintext working file", async () => {
     const m = manager(); await m.load();
     const state = await signedInCursor(m);
-    expect(state).toMatchObject({ phase: "connected", verified: true, connection: { provider: "cursor", profile: "cursor", account: { id: "u1" } } });
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
-    expect(await storage.loadVault("cursor")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1" })) });
+    expect(state).toMatchObject({ phase: "connected", verified: true, connection: { provider: "grok", profile: "grok", account: { id: "u1" } } });
+    expect(existsSync(tokenFile("grok"))).toBe(false);
+    expect(await storage.loadVault("grok")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1" })) });
     expect(storage.readMetadata().accounts).toEqual([state.connection]);
     const login = processes[0]!;
-    expect(login.cwd).toBe(storage.profileDir("cursor"));
-    expect(login.env).toMatchObject({ HOME: storage.profileDir("cursor"), PATH: "/verified/bin", DOAN_RUNTIME: "/data/runtime.json", FAKE_STORE: "file" });
+    expect(login.cwd).toBe(storage.profileDir("grok"));
+    expect(login.env).toMatchObject({ HOME: storage.profileDir("grok"), PATH: "/verified/bin", DOAN_RUNTIME: "/data/runtime.json", FAKE_STORE: "file" });
     for (const name of ["GH_TOKEN", "ANTHROPIC_API_KEY", "CODEX_HOME"]) expect(login.env).not.toHaveProperty(name);
     expect(readFileSync(join(login.cwd, "conf/settings.json"), "utf8")).toBe('{"storeTokenPlaintext":true}');
   });
   it("mints a fresh attempt ID for every attempt and connection", async () => {
     const m = manager(); await m.load();
     const first = await signedInCursor(m);
-    const second = started(await m.signIn("cursor", 7));
+    const second = started(await m.signIn("grok", 7));
     expect(second.attemptId).not.toBe("id-1");
-    expect(await m.cancel("cursor", "id-1", 7)).toEqual(expect.objectContaining({ ok: false, reason: "stale" }));
+    expect(await m.cancel("grok", "id-1", 7)).toEqual(expect.objectContaining({ ok: false, reason: "stale" }));
     await finish("login", 0, p => writeToken(p, { id: "u1" })); await finish("status", 0);
     const replaced = await second.done;
     expect(replaced.connection?.connectionId).not.toBe(first.connection?.connectionId);
@@ -594,7 +599,7 @@ describe("sign-in", () => {
     const copilot = { ...fileProvider(tokenAccount), verifyByRun: true };
     const m = manager({ adapters: { ...withAcp(), copilot } });
     storage.writeMetadata({ v: 1, accounts: [{ provider: "copilot", connectionId: "c-1", profile: "copilot", account: { id: "octo", workspace: null } },
-      { provider: "cursor", connectionId: "c-2", profile: "cursor", account: { id: "u1", workspace: null } }] });
+      { provider: "grok", connectionId: "c-2", profile: "grok", account: { id: "u1", workspace: null } }] });
     await storage.saveVault("copilot", { "creds/token.json": Buffer.from(JSON.stringify({ id: "octo" })) });
     await m.load();
     expect(m.state("copilot").verified).toBe(false);
@@ -606,7 +611,7 @@ describe("sign-in", () => {
     expect(m.state("copilot")).toMatchObject({ verified: true, phase: "connected" });
     await lease.release();
     // Every other provider still needs a check before a run.
-    await expect(m.acquire("cursor")).rejects.toThrow("unverified");
+    await expect(m.acquire("grok")).rejects.toThrow("unverified");
     // A run that logged in as someone else writes that login back; its confirmation reads it without a request.
     const next = await m.acquire("copilot");
     writeFileSync(tokenFile("copilot"), JSON.stringify({ id: "someone-else" }));
@@ -707,30 +712,30 @@ describe("sign-in", () => {
   });
   it("refuses a code for a login that reads no input", async () => {
     const m = manager(); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     await next("login");
-    expect(m.submitCode("cursor", run.attemptId, 7, "4/abc")).toEqual({ ok: false, reason: "invalid" });
+    expect(m.submitCode("grok", run.attemptId, 7, "4/abc")).toEqual({ ok: false, reason: "invalid" });
   });
   it("routes the login URL and device code only through the attempt's prompt", async () => {
     const prompts: unknown[] = [];
     const m = manager({ onPrompt: prompt => prompts.push(prompt) }); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     (await next("login")).print("Open https://example.com/device?x=1 and enter ABCD-1234\nListening on http://localhost:1455.\n");
-    expect(prompts).toEqual([{ provider: "cursor", attemptId: run.attemptId, owner: 7, url: "https://example.com/device?x=1" },
-      { provider: "cursor", attemptId: run.attemptId, owner: 7, url: "http://localhost:1455" }]);
+    expect(prompts).toEqual([{ provider: "grok", attemptId: run.attemptId, owner: 7, url: "https://example.com/device?x=1" },
+      { provider: "grok", attemptId: run.attemptId, owner: 7, url: "http://localhost:1455" }]);
   });
   it("allows one sign-in or sign-out write across all providers but still allows checks", async () => {
     const m = manager(); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     expect(await m.signIn("claude", 8)).toEqual(expect.objectContaining({ ok: false, reason: "busy" }));
-    expect(await m.signIn("cursor", 8)).toEqual(expect.objectContaining({ ok: false, reason: "busy" }));
+    expect(await m.signIn("grok", 8)).toEqual(expect.objectContaining({ ok: false, reason: "busy" }));
     const check = started(await m.check("claude"));
     // Left running, both would write the profile after the test removed its folder.
     await m.quit(); await run.done; await check.done;
   });
   it("reports a spawn failure or missing CLI as a failed sign-in and releases the write lock", async () => {
     const m = manager({ locate: async () => null }); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     expect(await run.done).toMatchObject({ phase: "error", error: { code: "sign_in_failed" } });
     spawn.mockImplementationOnce(() => { throw new Error("EACCES"); });
     const m2 = manager(); await m2.load();
@@ -753,7 +758,7 @@ describe("sign-in", () => {
     const m = manager(); await m.load();
     const state = await signedInCursor(m);
     expect(state).toMatchObject({ connection: null, error: { code: "storage_failed" } });
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(existsSync(tokenFile("grok"))).toBe(false);
     expect(storage.readMetadata().accounts).toEqual([]);
   });
   it("removes the orphaned vault when the metadata write fails for a first connection", async () => {
@@ -762,8 +767,8 @@ describe("sign-in", () => {
     const state = await signedInCursor(m);
     write.mockRestore();
     expect(state).toMatchObject({ connection: null, error: { code: "storage_failed" } });
-    expect(await storage.loadVault("cursor")).toBeNull();
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(await storage.loadVault("grok")).toBeNull();
+    expect(existsSync(tokenFile("grok"))).toBe(false);
   });
   it("cleans a keychain orphan with the official logout when a first sign-in fails", async () => {
     const m = manager(); await m.load();
@@ -785,12 +790,12 @@ describe("sign-in", () => {
   it("keeps the previous vault as the live, still verified profile when a replacement fails", async () => {
     const m = manager(); await m.load();
     const first = await signedInCursor(m, "u1");
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     await finish("login", 1, p => writeToken(p, { id: "u2" }));
     const state = await run.done;
     expect(state).toMatchObject({ connection: first.connection, verified: true, error: { code: "sign_in_failed" } });
-    expect(await storage.loadVault("cursor")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1" })) });
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(await storage.loadVault("grok")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1" })) });
+    expect(existsSync(tokenFile("grok"))).toBe(false);
   });
 });
 
@@ -802,12 +807,12 @@ describe("a replacement that does not finish", () => {
     const first = await signedInCursor(m, "u1");
     keychain = { status: "connected", account: { id: "c1", workspace: null } };
     const claude = started(await m.signIn("claude", 7)); await finish("login", 0); await finish("status", 0); await claude.done;
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     await next("login");
-    await m.cancel("cursor", run.attemptId, 7);
+    await m.cancel("grok", run.attemptId, 7);
     expect(await run.done).toMatchObject({ phase: "connected", connection: first.connection, verified: true, error: null, attempt: null });
-    expect(await storage.loadVault("cursor")).toEqual(vaultU1);
-    expect(storage.readMetadata().accounts.find(a => a.provider === "cursor")).toEqual(first.connection);
+    expect(await storage.loadVault("grok")).toEqual(vaultU1);
+    expect(storage.readMetadata().accounts.find(a => a.provider === "grok")).toEqual(first.connection);
     expect(m.state("claude")).toMatchObject({ phase: "connected", verified: true });
   });
   it("does not store the new login in the vault before its last cancellation point", async () => {
@@ -818,28 +823,28 @@ describe("a replacement that does not finish", () => {
     const m = manager(); await m.load();
     const first = await signedInCursor(m, "u1");
     gated = true;
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     await finish("login", 0, p => writeToken(p, { id: "u2" }));
     await finish("status", 0);
     await vi.waitFor(() => expect(hold).toBeDefined());
     // The user cancels while the new login is being sealed, after the provider reported it connected.
-    await m.cancel("cursor", run.attemptId, 7);
+    await m.cancel("grok", run.attemptId, 7);
     hold!();
     expect(await run.done).toMatchObject({ phase: "connected", connection: first.connection, verified: true });
-    expect(await storage.loadVault("cursor")).toEqual(vaultU1);
+    expect(await storage.loadVault("grok")).toEqual(vaultU1);
     expect(storage.readMetadata().accounts).toEqual([first.connection]);
   });
   it("restores the previous vault when the new login's metadata cannot be written", async () => {
     const m = manager(); await m.load();
     const first = await signedInCursor(m, "u1");
     const write = vi.spyOn(storage, "writeMetadata").mockImplementation(() => { throw new Error("disk full"); });
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     await finish("login", 0, p => writeToken(p, { id: "u2" }));
     await finish("status", 0);
     const state = await run.done;
     write.mockRestore();
     expect(state).toMatchObject({ connection: first.connection, verified: true, error: { code: "storage_failed" } });
-    expect(await storage.loadVault("cursor")).toEqual(vaultU1);
+    expect(await storage.loadVault("grok")).toEqual(vaultU1);
   });
   // Nothing that can fail runs after the vault and metadata name the new login.
   it("keeps the previous connection, vault and metadata when the working copy cannot be removed before the commit", async () => {
@@ -847,15 +852,15 @@ describe("a replacement that does not finish", () => {
     const first = await signedInCursor(m, "u1");
     const scrub = storage.scrub.bind(storage); let calls = 0;
     const spy = vi.spyOn(storage, "scrub").mockImplementation((provider, rels) => { if (++calls === 2) throw new Error("EACCES"); scrub(provider, rels); });
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     await finish("login", 0, p => writeToken(p, { id: "u2" }));
     await finish("status", 0);
     const state = await run.done;
     spy.mockRestore();
     expect(state).toMatchObject({ connection: first.connection, verified: true, error: { code: "storage_failed" } });
     expect(storage.readMetadata().accounts).toEqual([first.connection]);
-    expect(await storage.loadVault("cursor")).toEqual(vaultU1);
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(await storage.loadVault("grok")).toEqual(vaultU1);
+    expect(existsSync(tokenFile("grok"))).toBe(false);
   });
   it("stores nothing for a first sign-in whose working copy cannot be removed before the commit", async () => {
     const m = manager(); await m.load();
@@ -865,7 +870,7 @@ describe("a replacement that does not finish", () => {
     spy.mockRestore();
     expect(state).toMatchObject({ connection: null, error: { code: "storage_failed" } });
     expect(storage.readMetadata().accounts).toEqual([]);
-    expect(await storage.loadVault("cursor")).toBeNull();
+    expect(await storage.loadVault("grok")).toBeNull();
   });
   it("unverifies the previous connection when the previous vault cannot be restored after a failed metadata write", async () => {
     const m = manager(); await m.load();
@@ -873,7 +878,7 @@ describe("a replacement that does not finish", () => {
     const write = vi.spyOn(storage, "writeMetadata").mockImplementation(() => { throw new Error("disk full"); });
     const store = storage.storeSealed.bind(storage); let calls = 0;
     const restore = vi.spyOn(storage, "storeSealed").mockImplementation((provider, sealed) => { if (++calls === 2) throw new Error("EIO"); store(provider, sealed); });
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     await finish("login", 0, p => writeToken(p, { id: "u2" }));
     await finish("status", 0);
     const state = await run.done;
@@ -1092,25 +1097,25 @@ describe("a replacement that does not finish", () => {
 describe("attempt lifetime", () => {
   it("lets only the owner cancel, and blocks a late success after cancellation", async () => {
     const m = manager(); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     const login = await next("login");
-    expect(await m.cancel("cursor", run.attemptId, 8)).toEqual(expect.objectContaining({ ok: false, reason: "not_owner" }));
+    expect(await m.cancel("grok", run.attemptId, 8)).toEqual(expect.objectContaining({ ok: false, reason: "not_owner" }));
     stopReleases = false;
-    expect((await m.cancel("cursor", run.attemptId, 7)).ok).toBe(true);
+    expect((await m.cancel("grok", run.attemptId, 7)).ok).toBe(true);
     expect(login.stopped).toBe(true);
     writeToken(login, { id: "late" });
     await flush();
-    expect(m.state("cursor")).toMatchObject({ phase: "signingIn", attempt: { cancelled: true } });
+    expect(m.state("grok")).toMatchObject({ phase: "signingIn", attempt: { cancelled: true } });
     login.release();
     expect(await run.done).toMatchObject({ phase: "disconnected", connection: null, attempt: null });
     expect(processes.filter(p => p.step === "status")).toEqual([]);
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(existsSync(tokenFile("grok"))).toBe(false);
     expect(storage.readMetadata().accounts).toEqual([]);
     expect((await m.signIn("claude", 7)).ok).toBe(true);
   });
   it("reports a result only after the attempt's whole process group is gone", async () => {
     const m = manager(); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     let resolved = false; void run.done.then(() => { resolved = true; });
     const login = await next("login"); writeToken(login, { id: "u1" }); settledSet.add(login); login.finish(0, false);
     await flush(); await flush();
@@ -1122,10 +1127,10 @@ describe("attempt lifetime", () => {
   });
   it("cancels only the closed window's sign-in", async () => {
     const m = manager(); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     await next("login");
     await m.ownerClosed(8);
-    expect(m.state("cursor").attempt?.cancelled).toBe(false);
+    expect(m.state("grok").attempt?.cancelled).toBe(false);
     await m.ownerClosed(7);
     expect(await run.done).toMatchObject({ phase: "disconnected", attempt: null });
   });
@@ -1145,12 +1150,12 @@ describe("attempt lifetime", () => {
   });
   it("cancels attempts and waits for their processes on quit", async () => {
     const m = manager(); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     const login = await next("login");
     await m.quit();
     expect(login.stopped).toBe(true);
     expect(await run.done).toMatchObject({ attempt: null, connection: null });
-    expect(await m.signIn("cursor", 7)).toEqual(expect.objectContaining({ ok: false, reason: "busy" }));
+    expect(await m.signIn("grok", 7)).toEqual(expect.objectContaining({ ok: false, reason: "busy" }));
   });
 });
 
@@ -1166,14 +1171,14 @@ describe("stop before spawn", () => {
     return { locate, paused };
   }
   const stoppers: [string, (m: AuthManager, attemptId: string) => Promise<unknown>][] = [
-    ["cancel", (m, attemptId) => m.cancel("cursor", attemptId, 7)],
+    ["cancel", (m, attemptId) => m.cancel("grok", attemptId, 7)],
     ["owner window close", m => m.ownerClosed(7)],
     ["quit", m => m.quit()],
   ];
   it.each(stoppers)("leaves no login running when %s lands while the CLI is being located", async (_name, stopIt) => {
     const { locate, paused } = pausedLocate();
     const m = manager({ locate }); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     const resume = await paused();
     const stopping = stopIt(m, run.attemptId);
     resume(); await stopping;
@@ -1185,7 +1190,7 @@ describe("stop before spawn", () => {
     let seen: AbortSignal | undefined;
     const m = manager({ locate: (_provider, signal) => { seen = signal; return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(new Error("cancelled")))); } });
     await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     for (let i = 0; i < 50 && !seen; i++) await flush();
     await stopIt(m, run.attemptId);
     expect(seen?.aborted).toBe(true);
@@ -1194,22 +1199,22 @@ describe("stop before spawn", () => {
   it("releases the write lock for other providers after a cancel before spawn", async () => {
     const { locate, paused } = pausedLocate();
     const m = manager({ locate }); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     const resume = await paused();
-    await m.cancel("cursor", run.attemptId, 7);
+    await m.cancel("grok", run.attemptId, 7);
     resume(); await run.done;
     expect((await m.signIn("codex", 7)).ok).toBe(true);
   });
   // A process that ignores the first stop request is still the attempt's and must be stopped again.
   it("stops a lingering login again on a repeated cancel or window close of an already cancelled attempt", async () => {
     const m = manager(); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     const login = await next("login");
     stopReleases = false;
-    await m.cancel("cursor", run.attemptId, 7);
+    await m.cancel("grok", run.attemptId, 7);
     expect(login.stopped).toBe(true);
     login.stopped = false;
-    expect(await m.cancel("cursor", run.attemptId, 7)).toMatchObject({ ok: true, outcome: "unchanged" });
+    expect(await m.cancel("grok", run.attemptId, 7)).toMatchObject({ ok: true, outcome: "unchanged" });
     expect(login.stopped).toBe(true);
     login.stopped = false;
     await m.ownerClosed(7);
@@ -1219,10 +1224,10 @@ describe("stop before spawn", () => {
   it("sends no login prompt once the attempt is cancelled", async () => {
     const prompts: unknown[] = [];
     const m = manager({ onPrompt: prompt => prompts.push(prompt) }); await m.load();
-    const run = started(await m.signIn("cursor", 7));
+    const run = started(await m.signIn("grok", 7));
     const login = await next("login");
     stopReleases = false;
-    await m.cancel("cursor", run.attemptId, 7);
+    await m.cancel("grok", run.attemptId, 7);
     login.print("Open https://example.com/device?x=1\n");
     expect(prompts).toEqual([]);
     login.release(); await run.done;
@@ -1247,20 +1252,20 @@ describe("check", () => {
   it("materializes the vault for the status process and absorbs a runtime refresh", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const check = started(await m.check("cursor"));
+    const check = started(await m.check("grok"));
     await finish("status", 0, p => {
       expect(JSON.parse(readFileSync(join(p.cwd, "creds/token.json"), "utf8"))).toEqual({ id: "u1" });
       writeToken(p, { id: "u1", refreshed: true });
     });
     expect(await check.done).toMatchObject({ phase: "connected", verified: true });
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
-    expect(await storage.loadVault("cursor")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", refreshed: true })) });
+    expect(existsSync(tokenFile("grok"))).toBe(false);
+    expect(await storage.loadVault("grok")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", refreshed: true })) });
   });
   it("marks an expired login for reauthentication and keeps the connection", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    await storage.saveVault("cursor", { "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", expired: true })) });
-    const check = started(await m.check("cursor"));
+    await storage.saveVault("grok", { "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", expired: true })) });
+    const check = started(await m.check("grok"));
     await finish("status", 0);
     expect(await check.done).toMatchObject({ phase: "reauthRequired", expired: true, connection: { account: { id: "u1" } } });
   });
@@ -1278,10 +1283,10 @@ describe("check", () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
     vi.spyOn(cipher, "decrypt").mockImplementation(async () => { throw new Error("key changed"); });
-    const check = started(await m.check("cursor"));
+    const check = started(await m.check("grok"));
     // A failed check keeps the verified connection and shows the error beside it.
     expect(await check.done).toMatchObject({ phase: "connected", error: { code: "check_failed" }, connection: { account: { id: "u1" } } });
-    expect(existsSync(join(root, "vault", "cursor.bin"))).toBe(true);
+    expect(existsSync(join(root, "vault", "grok.bin"))).toBe(true);
   });
 });
 
@@ -1291,7 +1296,7 @@ describe("the login shell's prompt suggestion setting", () => {
   it.each([["set", "false"], ["unset", undefined]] as const)("rides on the lease when the shell %s it", async (_name, value) => {
     const m = manager({ locate: async () => ({ command: "/bin/fake-cli", path: "/verified/bin", ...(value === undefined ? {} : { promptSuggestion: value }) }) }); await m.load();
     await signedInCursor(m, "u1");
-    const lease = await m.acquire("cursor");
+    const lease = await m.acquire("grok");
     if (value === undefined) expect(lease).not.toHaveProperty("promptSuggestion"); else expect(lease.promptSuggestion).toBe(value);
     expect(lease.env).not.toHaveProperty("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION");
     await lease.release();
@@ -1302,11 +1307,11 @@ describe("sign-out", () => {
   it("requires running work to stop first", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const lease = await m.acquire("cursor");
-    expect(await m.signOut("cursor")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
-    expect(await m.signIn("cursor", 7)).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    const lease = await m.acquire("grok");
+    expect(await m.signOut("grok")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    expect(await m.signIn("grok", 7)).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
     await lease.release();
-    const out = started(await m.signOut("cursor"));
+    const out = started(await m.signOut("grok"));
     await finish("status", 0);
     expect(await out.done).toMatchObject({ phase: "disconnected" });
   });
@@ -1314,11 +1319,11 @@ describe("sign-out", () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
     expect(await m.signOut("copilot")).toEqual(expect.objectContaining({ ok: false, reason: "not_connected" }));
-    const run = started(await m.signOut("cursor"));
+    const run = started(await m.signOut("grok"));
     await finish("status", 0, p => expect(existsSync(join(p.cwd, "creds/token.json"))).toBe(false));
     expect(await run.done).toMatchObject({ phase: "disconnected", connection: null });
     expect(processes.filter(p => p.step === "logout")).toEqual([]);
-    expect(await storage.loadVault("cursor")).toBeNull();
+    expect(await storage.loadVault("grok")).toBeNull();
     expect(storage.readMetadata().accounts).toEqual([]);
   });
   it("runs the official logout for keychain providers and fails when the profile is still signed in", async () => {
@@ -1338,9 +1343,9 @@ describe("sign-out", () => {
   it("signs out a provider whose settings file a fenced run replaced with a folder", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const settings = join(storage.profileDir("cursor"), "conf/settings.json");
+    const settings = join(storage.profileDir("grok"), "conf/settings.json");
     rmSync(settings, { force: true }); mkdirSync(join(settings, "nested"), { recursive: true });
-    const run = started(await m.signOut("cursor"));
+    const run = started(await m.signOut("grok"));
     await finish("status", 0);
     expect(await run.done).toMatchObject({ phase: "disconnected", connection: null, error: null });
     expect(readFileSync(settings, "utf8")).toBe('{"storeTokenPlaintext":true}');
@@ -1379,10 +1384,10 @@ describe("sign-out", () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
     chmodSync(join(root, "vault"), 0o500);
-    const run = started(await m.signOut("cursor"));
+    const run = started(await m.signOut("grok"));
     expect(await run.done).toMatchObject({ phase: "error", error: { code: "sign_out_failed" } });
     expect(storage.readMetadata().accounts).toHaveLength(1);
-    await expect(m.acquire("cursor")).rejects.toThrow("sign_out_failed");
+    await expect(m.acquire("grok")).rejects.toThrow("sign_out_failed");
   });
 });
 
@@ -1398,39 +1403,39 @@ describe("stopping runs for sign-out and replacement", () => {
     const m = manager({ stopRuns: provider => stopRuns(provider) }); await m.load();
     await signedInCursor(m, "u1");
     const r = runs(m); stopRuns = r.stopRuns;
-    await r.take("cursor"); await r.take("cursor");
-    expect(await m.signOut("cursor")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    await r.take("grok"); await r.take("grok");
+    expect(await m.signOut("grok")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
     expect(r.stopRuns).not.toHaveBeenCalled();
-    const out = started(await m.signOut("cursor", { stop: true }));
-    expect(m.state("cursor").phase).toBe("signingOut");
-    await expect(m.acquire("cursor")).rejects.toThrow("busy");
-    expect(r.stopRuns).toHaveBeenCalledWith("cursor");
+    const out = started(await m.signOut("grok", { stop: true }));
+    expect(m.state("grok").phase).toBe("signingOut");
+    await expect(m.acquire("grok")).rejects.toThrow("busy");
+    expect(r.stopRuns).toHaveBeenCalledWith("grok");
     const status = await next("status");
     expect(r.leases).toEqual([]);
     settledSet.add(status); status.finish(0);
     expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
-    expect(await storage.loadVault("cursor")).toBeNull();
+    expect(await storage.loadVault("grok")).toBeNull();
   });
   it("fails the sign-out without touching the credential when a stopped run's group lingers", async () => {
     let stopRuns!: ReturnType<typeof runs>["stopRuns"];
     const m = manager({ stopRuns: provider => stopRuns(provider), drainTimeoutMs: 30 }); await m.load();
     await signedInCursor(m, "u1");
     const r = runs(m, true); stopRuns = r.stopRuns;
-    await r.take("cursor");
-    const out = started(await m.signOut("cursor", { stop: true }));
+    await r.take("grok");
+    const out = started(await m.signOut("grok", { stop: true }));
     expect(await out.done).toMatchObject({ phase: "error", error: { code: "sign_out_failed" }, connection: { account: { id: "u1" } } });
     expect(processes.filter(p => p.step === "status")).toHaveLength(1);
-    expect(existsSync(tokenFile("cursor"))).toBe(true);
-    expect(await storage.loadVault("cursor")).not.toBeNull();
-    expect(storage.readMetadata()).toMatchObject({ accounts: [{ provider: "cursor" }], signOutFailed: ["cursor"] });
+    expect(existsSync(tokenFile("grok"))).toBe(true);
+    expect(await storage.loadVault("grok")).not.toBeNull();
+    expect(storage.readMetadata()).toMatchObject({ accounts: [{ provider: "grok" }], signOutFailed: ["grok"] });
     await r.leases[0]!.release();
-    await expect(m.acquire("cursor")).rejects.toThrow("sign_out_failed");
+    await expect(m.acquire("grok")).rejects.toThrow("sign_out_failed");
   });
   it("ends the drain at its deadline even when stopping the runs never settles", async () => {
     const m = manager({ stopRuns: () => new Promise<void>(() => {}), drainTimeoutMs: 30 }); await m.load();
     await signedInCursor(m, "u1");
-    await m.acquire("cursor");
-    const out = started(await m.signOut("cursor", { stop: true }));
+    await m.acquire("grok");
+    const out = started(await m.signOut("grok", { stop: true }));
     expect(await out.done).toMatchObject({ phase: "error", error: { code: "sign_out_failed" }, connection: { account: { id: "u1" } } });
   }, 2000);
   // Home lists models right after a sign-in. A list read holds a lease but is not a conversation, so
@@ -1440,9 +1445,9 @@ describe("stopping runs for sign-out and replacement", () => {
     const m = manager({ stopRuns: provider => stopRuns(provider) }); await m.load();
     await signedInCursor(m, "u1");
     const r = runs(m); stopRuns = r.stopRuns;
-    r.leases.push(await m.acquire("cursor", "listing"));
-    const out = started(await m.signOut("cursor"));
-    expect(r.stopRuns).toHaveBeenCalledWith("cursor");
+    r.leases.push(await m.acquire("grok", "listing"));
+    const out = started(await m.signOut("grok"));
+    expect(r.stopRuns).toHaveBeenCalledWith("grok");
     const status = await next("status");
     expect(r.leases).toEqual([]);
     settledSet.add(status); status.finish(0);
@@ -1451,8 +1456,8 @@ describe("stopping runs for sign-out and replacement", () => {
   it("a conversation run still needs stop when a model list read is also running", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    await m.acquire("cursor", "listing"); await m.acquire("cursor");
-    expect(await m.signOut("cursor")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    await m.acquire("grok", "listing"); await m.acquire("grok");
+    expect(await m.signOut("grok")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
   });
   // A conversation run whose turn ended done while its background work goes on is not a running conversation: a sign-out
   // needs no stop for it, stops its group (stopRuns) and waits for its lease as for a list read.
@@ -1461,12 +1466,12 @@ describe("stopping runs for sign-out and replacement", () => {
     const m = manager({ stopRuns: provider => stopRuns(provider) }); await m.load();
     await signedInCursor(m, "u1");
     const r = runs(m); stopRuns = r.stopRuns;
-    const lease = await m.acquire("cursor"); r.leases.push(lease);
+    const lease = await m.acquire("grok"); r.leases.push(lease);
     lease.quiet!(false);
-    expect(await m.signOut("cursor")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    expect(await m.signOut("grok")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
     lease.quiet!(true); lease.quiet!(true);
-    const out = started(await m.signOut("cursor"));
-    expect(r.stopRuns).toHaveBeenCalledWith("cursor");
+    const out = started(await m.signOut("grok"));
+    expect(r.stopRuns).toHaveBeenCalledWith("grok");
     const status = await next("status");
     expect(r.leases).toEqual([]);
     settledSet.add(status); status.finish(0);
@@ -1475,24 +1480,24 @@ describe("stopping runs for sign-out and replacement", () => {
   it("a quiet run released later does not count off a conversation twice", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const quiet = await m.acquire("cursor"); quiet.quiet!(true);
-    const running = await m.acquire("cursor");
+    const quiet = await m.acquire("grok"); quiet.quiet!(true);
+    const running = await m.acquire("grok");
     await quiet.release();
-    expect(await m.signOut("cursor")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    expect(await m.signOut("grok")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
     await running.release();
   });
   it("keeps a failed sign-out blocking runs and sign-ins after a restart until a sign-out succeeds", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
     chmodSync(join(root, "vault"), 0o500);
-    expect(await started(await m.signOut("cursor")).done).toMatchObject({ error: { code: "sign_out_failed" } });
-    expect(storage.readMetadata().signOutFailed).toEqual(["cursor"]);
+    expect(await started(await m.signOut("grok")).done).toMatchObject({ error: { code: "sign_out_failed" } });
+    expect(storage.readMetadata().signOutFailed).toEqual(["grok"]);
     chmodSync(join(root, "vault"), 0o700);
     const restarted = manager(); await restarted.load();
-    expect(restarted.state("cursor")).toMatchObject({ phase: "error", error: { code: "sign_out_failed" } });
-    await expect(restarted.acquire("cursor")).rejects.toThrow("sign_out_failed");
-    expect(await restarted.signIn("cursor", 7)).toEqual(expect.objectContaining({ ok: false, reason: "sign_out_failed" }));
-    const retry = started(await restarted.signOut("cursor"));
+    expect(restarted.state("grok")).toMatchObject({ phase: "error", error: { code: "sign_out_failed" } });
+    await expect(restarted.acquire("grok")).rejects.toThrow("sign_out_failed");
+    expect(await restarted.signIn("grok", 7)).toEqual(expect.objectContaining({ ok: false, reason: "sign_out_failed" }));
+    const retry = started(await restarted.signOut("grok"));
     await finish("status", 0);
     expect(await retry.done).toMatchObject({ phase: "disconnected", error: null });
     expect(storage.readMetadata()).toEqual({ v: 1, accounts: [] });
@@ -1502,23 +1507,23 @@ describe("stopping runs for sign-out and replacement", () => {
     await signedInCursor(m, "u1");
     const copilot = started(await m.signIn("copilot", 7)); await finish("login", 0, p => writeToken(p, { id: "gh" })); await finish("status", 0); await copilot.done;
     chmodSync(join(root, "vault"), 0o500);
-    await started(await m.signOut("cursor")).done;
+    await started(await m.signOut("grok")).done;
     chmodSync(join(root, "vault"), 0o700);
     const again = started(await m.signIn("copilot", 7)); await finish("login", 0, p => writeToken(p, { id: "gh" })); await finish("status", 0); await again.done;
-    expect(storage.readMetadata().signOutFailed).toEqual(["cursor"]);
+    expect(storage.readMetadata().signOutFailed).toEqual(["grok"]);
   });
   it("replaces the account only after the provider's runs have stopped", async () => {
     let stopRuns!: ReturnType<typeof runs>["stopRuns"];
     const m = manager({ stopRuns: provider => stopRuns(provider) }); await m.load();
     await signedInCursor(m, "u1");
     const r = runs(m); stopRuns = r.stopRuns;
-    await r.take("cursor");
-    expect(await m.signIn("cursor", 7)).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
-    const replace = started(await m.signIn("cursor", 7, { stop: true }));
-    await expect(m.acquire("cursor")).rejects.toThrow("busy");
+    await r.take("grok");
+    expect(await m.signIn("grok", 7)).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    const replace = started(await m.signIn("grok", 7, { stop: true }));
+    await expect(m.acquire("grok")).rejects.toThrow("busy");
     const login = await next("login");
     expect(r.leases).toEqual([]);
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(existsSync(tokenFile("grok"))).toBe(false);
     settledSet.add(login); writeToken(login, { id: "u2" }); login.finish(0);
     await finish("status", 0);
     expect(await replace.done).toMatchObject({ phase: "connected", verified: true, connection: { account: { id: "u2" } } });
@@ -1528,17 +1533,17 @@ describe("stopping runs for sign-out and replacement", () => {
     const m = manager({ stopRuns: provider => stopRuns(provider), drainTimeoutMs: 30 }); await m.load();
     await signedInCursor(m, "u1");
     const r = runs(m, true); stopRuns = r.stopRuns;
-    await r.take("cursor");
-    const lingering = started(await m.signIn("cursor", 7, { stop: true }));
+    await r.take("grok");
+    const lingering = started(await m.signIn("grok", 7, { stop: true }));
     const logins = () => processes.filter(p => p.step === "login").length, signedIn = logins();
     expect(await lingering.done).toMatchObject({ phase: "connected", connection: { account: { id: "u1" } }, error: { code: "sign_in_failed" } });
     expect(logins()).toBe(signedIn);
-    expect(existsSync(tokenFile("cursor"))).toBe(true);
-    const cancelled = started(await m.signIn("cursor", 7, { stop: true }));
-    await m.cancel("cursor", cancelled.attemptId, 7);
+    expect(existsSync(tokenFile("grok"))).toBe(true);
+    const cancelled = started(await m.signIn("grok", 7, { stop: true }));
+    await m.cancel("grok", cancelled.attemptId, 7);
     expect(await cancelled.done).toMatchObject({ attempt: null, connection: { account: { id: "u1" } } });
     expect(logins()).toBe(signedIn);
-    expect(existsSync(tokenFile("cursor"))).toBe(true);
+    expect(existsSync(tokenFile("grok"))).toBe(true);
   });
   it("disconnects Copilot by deleting doan's copy and a fresh failed request, never its /logout", async () => {
     const { PROVIDER_AUTH } = await import("./providers");
@@ -1559,27 +1564,27 @@ describe("leases and recovery", () => {
   it("shares one working copy between concurrent runs and absorbs it when the last one ends", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const a = await m.acquire("cursor"), b = await m.acquire("cursor");
-    expect(a.env).toMatchObject({ HOME: storage.profileDir("cursor"), FAKE_STORE: "file", PATH: "/verified/bin" });
+    const a = await m.acquire("grok"), b = await m.acquire("grok");
+    expect(a.env).toMatchObject({ HOME: storage.profileDir("grok"), FAKE_STORE: "file", PATH: "/verified/bin" });
     expect(a.command).toBe("/bin/fake-cli");
-    writeFileSync(tokenFile("cursor"), JSON.stringify({ id: "u1", refreshed: 2 }));
+    writeFileSync(tokenFile("grok"), JSON.stringify({ id: "u1", refreshed: 2 }));
     await a.release();
-    expect(existsSync(tokenFile("cursor"))).toBe(true);
+    expect(existsSync(tokenFile("grok"))).toBe(true);
     await b.release(); await b.release();
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
-    expect(await storage.loadVault("cursor")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", refreshed: 2 })) });
+    expect(existsSync(tokenFile("grok"))).toBe(false);
+    expect(await storage.loadVault("grok")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", refreshed: 2 })) });
   });
   // A lease whose group outlived quit's wait is released later, when the group is observed gone.
   it("keeps the credential quit absorbed when a lease is released after quit", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const a = await m.acquire("cursor"), b = await m.acquire("cursor");
-    writeFileSync(tokenFile("cursor"), JSON.stringify({ id: "u1", refreshed: 3 }));
+    const a = await m.acquire("grok"), b = await m.acquire("grok");
+    writeFileSync(tokenFile("grok"), JSON.stringify({ id: "u1", refreshed: 3 }));
     await m.quit();
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(existsSync(tokenFile("grok"))).toBe(false);
     await a.release(); await b.release();
-    expect(await storage.loadVault("cursor")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", refreshed: 3 })) });
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(await storage.loadVault("grok")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", refreshed: 3 })) });
+    expect(existsSync(tokenFile("grok"))).toBe(false);
   });
   it("refuses a lease when a sign-in starts while the CLI is being located", async () => {
     let locating = false, resume!: () => void;
@@ -1587,45 +1592,45 @@ describe("leases and recovery", () => {
     await m.load();
     await signedInCursor(m, "u1");
     locating = true;
-    const lease = m.acquire("cursor");
+    const lease = m.acquire("grok");
     await flush();
     locating = false;
-    expect((await m.signIn("cursor", 7)).ok).toBe(true);
+    expect((await m.signIn("grok", 7)).ok).toBe(true);
     resume();
     await expect(lease).rejects.toThrow("busy");
   });
   it("refuses sign-out until a released lease has written its refresh back, so the vault is never recreated", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const lease = await m.acquire("cursor");
-    writeFileSync(tokenFile("cursor"), JSON.stringify({ id: "u1", refreshed: true }));
+    const lease = await m.acquire("grok");
+    writeFileSync(tokenFile("grok"), JSON.stringify({ id: "u1", refreshed: true }));
     let unblock: (() => void) | null = null;
     vi.spyOn(cipher, "encrypt").mockImplementationOnce(async text => { await new Promise<void>(resolve => { unblock = resolve; }); return fakeCipher().encrypt(text); });
     const released = lease.release();
     for (let i = 0; i < 50 && !unblock; i++) await flush();
-    expect(await m.signOut("cursor")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
-    expect(await m.signIn("cursor", 7)).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    expect(await m.signOut("grok")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    expect(await m.signIn("grok", 7)).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
     unblock!(); await released;
-    const out = started(await m.signOut("cursor"));
+    const out = started(await m.signOut("grok"));
     await finish("status", 0);
     expect(await out.done).toMatchObject({ phase: "disconnected" });
-    expect(await storage.loadVault("cursor")).toBeNull();
+    expect(await storage.loadVault("grok")).toBeNull();
   });
   it("unverifies the connection with a storage error when a lease's refresh cannot be written back", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const lease = await m.acquire("cursor");
-    writeFileSync(tokenFile("cursor"), JSON.stringify({ id: "u1", refreshed: true }));
+    const lease = await m.acquire("grok");
+    writeFileSync(tokenFile("grok"), JSON.stringify({ id: "u1", refreshed: true }));
     vi.spyOn(cipher, "encrypt").mockRejectedValueOnce(new Error("user denied keychain access"));
     await lease.release();
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
-    expect(m.state("cursor")).toMatchObject({ phase: "connected", verified: false, error: { code: "storage_failed" } });
-    await expect(m.acquire("cursor")).rejects.toThrow("unverified");
+    expect(existsSync(tokenFile("grok"))).toBe(false);
+    expect(m.state("grok")).toMatchObject({ phase: "connected", verified: false, error: { code: "storage_failed" } });
+    await expect(m.acquire("grok")).rejects.toThrow("unverified");
   });
   it("reports a check whose refresh cannot be written back as a storage error, not a verified connection", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const check = started(await m.check("cursor"));
+    const check = started(await m.check("grok"));
     vi.spyOn(cipher, "encrypt").mockRejectedValueOnce(new Error("user denied keychain access"));
     await finish("status", 0, p => writeToken(p, { id: "u1", refreshed: true }));
     expect(await check.done).toMatchObject({ phase: "connected", verified: false, error: { code: "storage_failed" } });
@@ -1635,57 +1640,57 @@ describe("leases and recovery", () => {
   it("reports each check's own outcome, apart from errors the state keeps", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const ok = started(await m.check("cursor"));
+    const ok = started(await m.check("grok"));
     await finish("status", 0, p => writeToken(p, { id: "u1" }));
     expect(await ok.outcome).toBe("ok");
-    const other = started(await m.check("cursor"));
+    const other = started(await m.check("grok"));
     await finish("status", 0, p => writeToken(p, { id: "u2" }));
     expect(await other.outcome).toBe("account_mismatch");
     // A failed sign-out stays the shown error; a check that then fails is still a failed check.
     const metadata = storage.readMetadata();
-    storage.writeMetadata({ ...metadata, signOutFailed: ["cursor"] });
+    storage.writeMetadata({ ...metadata, signOutFailed: ["grok"] });
     const restarted = manager(); await restarted.load();
-    expect(restarted.state("cursor").error).toEqual({ code: "sign_out_failed" });
-    const failing = started(await restarted.check("cursor"));
+    expect(restarted.state("grok").error).toEqual({ code: "sign_out_failed" });
+    const failing = started(await restarted.check("grok"));
     await finish("status", 1);
     expect(await failing.outcome).toBe("check_failed");
-    expect(restarted.state("cursor").error).toEqual({ code: "sign_out_failed" });
+    expect(restarted.state("grok").error).toEqual({ code: "sign_out_failed" });
   });
   it("refuses a lease without a verified connection", async () => {
     const m = manager(); await m.load();
-    await expect(m.acquire("cursor")).rejects.toThrow("not_connected");
+    await expect(m.acquire("grok")).rejects.toThrow("not_connected");
   });
   it("recovers plaintext left by a crash: absorbs it for a stored connection and deletes orphans", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    mkdirSync(dirname(tokenFile("cursor")), { recursive: true });
-    writeFileSync(tokenFile("cursor"), JSON.stringify({ id: "u1", refreshed: "crash" }));
+    mkdirSync(dirname(tokenFile("grok")), { recursive: true });
+    writeFileSync(tokenFile("grok"), JSON.stringify({ id: "u1", refreshed: "crash" }));
     mkdirSync(dirname(tokenFile("copilot")), { recursive: true });
     writeFileSync(tokenFile("copilot"), JSON.stringify({ id: "orphan" }));
     await storage.saveVault("copilot", { "creds/token.json": Buffer.from("orphan") });
     const restarted = manager(); await restarted.load();
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
-    expect(await storage.loadVault("cursor")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", refreshed: "crash" })) });
+    expect(existsSync(tokenFile("grok"))).toBe(false);
+    expect(await storage.loadVault("grok")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1", refreshed: "crash" })) });
     expect(existsSync(tokenFile("copilot"))).toBe(false);
     expect(await storage.loadVault("copilot")).toBeNull();
-    expect(restarted.state("cursor")).toMatchObject({ phase: "connected", verified: false });
+    expect(restarted.state("grok")).toMatchObject({ phase: "connected", verified: false });
   });
   it("keeps the stored credential when a crash left only an interrupted temporary write", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    mkdirSync(dirname(tokenFile("cursor")), { recursive: true });
-    writeFileSync(`${tokenFile("cursor")}.abc.tmp`, "partial");
+    mkdirSync(dirname(tokenFile("grok")), { recursive: true });
+    writeFileSync(`${tokenFile("grok")}.abc.tmp`, "partial");
     const restarted = manager(); await restarted.load();
-    expect(await storage.loadVault("cursor")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1" })) });
-    expect(existsSync(`${tokenFile("cursor")}.abc.tmp`)).toBe(false);
+    expect(await storage.loadVault("grok")).toEqual({ "creds/token.json": Buffer.from(JSON.stringify({ id: "u1" })) });
+    expect(existsSync(`${tokenFile("grok")}.abc.tmp`)).toBe(false);
   });
   it("deletes crash leftovers without encrypting them when the key is unavailable", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    mkdirSync(dirname(tokenFile("cursor")), { recursive: true }); writeFileSync(tokenFile("cursor"), "refreshed");
+    mkdirSync(dirname(tokenFile("grok")), { recursive: true }); writeFileSync(tokenFile("grok"), "refreshed");
     storage = new AuthStorage(root, fakeCipher({ available: async () => false }));
     const restarted = manager(); await restarted.load();
-    expect(existsSync(tokenFile("cursor"))).toBe(false);
+    expect(existsSync(tokenFile("grok"))).toBe(false);
   });
 });
 
@@ -1695,7 +1700,7 @@ describe("status", () => {
     const m = manager({ onChange: (state, revision) => changes.push([state.provider, revision]) }); await m.load();
     await signedInCursor(m, "u1");
     expect(changes.map(([, revision]) => revision)).toEqual([...changes.keys()].map(i => i + 1));
-    expect(JSON.stringify(m.status("cursor", { cli: "found", version: "supported", tools: "ready" }))).not.toMatch(/token|connectionId|id-\d/);
+    expect(JSON.stringify(m.status("grok", { cli: "found", version: "supported", tools: "ready" }))).not.toMatch(/token|connectionId|id-\d/);
   });
 });
 
@@ -1763,10 +1768,10 @@ describe("a planted Codex .env", () => {
   });
   it("is left alone in another provider's profile", async () => {
     const m = manager(); await m.load();
-    mkdirSync(storage.profileDir("cursor"), { recursive: true });
-    writeFileSync(join(storage.profileDir("cursor"), ".env"), "A=1\n");
+    mkdirSync(storage.profileDir("grok"), { recursive: true });
+    writeFileSync(join(storage.profileDir("grok"), ".env"), "A=1\n");
     await signedInCursor(m);
-    expect(readFileSync(join(storage.profileDir("cursor"), ".env"), "utf8")).toBe("A=1\n");
+    expect(readFileSync(join(storage.profileDir("grok"), ".env"), "utf8")).toBe("A=1\n");
   });
 });
 
@@ -1809,16 +1814,16 @@ describe("stale sign-in link directories", () => {
 
 describe("profile doan stub", () => {
   it("rewrites a stale or edited stub with the bundled bytes on every run", async () => {
-    const settings = PROVIDER_AUTH.cursor.settings, rel = ".cursor/skills/doan/SKILL.md";
+    const settings = PROVIDER_AUTH.grok.settings, rel = ".grok/skills/doan/SKILL.md";
     const bundled = readFileSync(join(__dirname, "../onboarding/SKILL.md"), "utf8");
     expect(settings).toEqual({ [rel]: bundled });
-    const m = manager({ adapters: { ...withAcp(), cursor: { ...fileProvider(tokenAccount), settings } } }); await m.load();
-    const path = join(storage.profileDir("cursor"), rel); mkdirSync(dirname(path), { recursive: true });
+    const m = manager({ adapters: { ...withAcp(), grok: { ...fileProvider(tokenAccount), settings } } }); await m.load();
+    const path = join(storage.profileDir("grok"), rel); mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, readFileSync(join(__dirname, "../onboarding/fixtures/SKILL-c994913.md")));
     await signedInCursor(m, "u1");
     expect(readFileSync(join(processes[0]!.cwd, rel), "utf8")).toBe(bundled);
     writeFileSync(path, "edited");
-    const check = started(await m.check("cursor"));
+    const check = started(await m.check("grok"));
     await finish("status", 0, p => expect(readFileSync(join(p.cwd, rel), "utf8")).toBe(bundled));
     await check.done;
   });
@@ -1859,7 +1864,7 @@ describe("account identity lookup", () => {
   const logged = () => [...errors.mock.calls, ...warnings.mock.calls].map((call: unknown[]) => call.map(String).join(" ")).join("\n");
 
   it("looks up only Codex and Antigravity", () => {
-    expect(Object.fromEntries(PROVIDERS.map(p => [p, PROVIDER_AUTH[p].identity]))).toEqual({ claude: null, codex: "codex-app-server", cursor: null, antigravity: "profile-token", copilot: null });
+    expect(Object.fromEntries(PROVIDERS.map(p => [p, PROVIDER_AUTH[p].identity]))).toEqual({ claude: null, codex: "codex-app-server", grok: null, antigravity: "profile-token", copilot: null });
   });
 
   describe("Codex", () => {
@@ -2110,7 +2115,7 @@ describe("account identity lookup", () => {
       const check = started(await m.check("claude")); await finish("status", 0);
       expect(await check.outcome).toBe("ok");
       expect(m.state("claude").connection!.account).toEqual(keychain.account);
-      for (const provider of ["cursor", "copilot"] as const) {
+      for (const provider of ["grok", "copilot"] as const) {
         const run = started(await m.signIn(provider, 7));
         await finish("login", 0, p => writeToken(p, { id: provider })); await finish("status", 0);
         expect((await run.done).connection!.account).toEqual({ id: provider, workspace: null, email: `${provider}@example.com` });
@@ -2138,11 +2143,11 @@ describe("MCP connector steps", () => {
     const leases: Awaited<ReturnType<AuthManager["acquire"]>>[] = [];
     const m = manager({ stopRuns }); await m.load();
     await signedInCursor(m, "u1");
-    const lease = await m.acquire("cursor", "mcp", { DOAN_AUTH_LINK: "/tmp/doan-auth-link-1/links" });
+    const lease = await m.acquire("grok", "mcp", { DOAN_AUTH_LINK: "/tmp/doan-auth-link-1/links" });
     expect(lease.env.DOAN_AUTH_LINK).toBe("/tmp/doan-auth-link-1/links");
     leases.push(lease);
-    const out = started(await m.signOut("cursor"));
-    expect(stopRuns).toHaveBeenCalledWith("cursor");
+    const out = started(await m.signOut("grok"));
+    expect(stopRuns).toHaveBeenCalledWith("grok");
     const status = await next("status");
     expect(leases).toEqual([]);
     settledSet.add(status); status.finish(0);
@@ -2211,7 +2216,7 @@ describe("MCP connector steps", () => {
     expect(await run.done).toMatchObject({ phase: "connected" });
     await signedInCursor(m);
     expect(spawn.mock.calls.slice(-2).map(call => call[0])).toEqual(["/fence/sandbox-exec", "/fence/sandbox-exec"]);
-    expect(spawn.mock.calls.at(-2)![1]).toContain(`PROFILE=${realpathSync.native(storage.profileDir("cursor"))}`);
+    expect(spawn.mock.calls.at(-2)![1]).toContain(`PROFILE=${realpathSync.native(storage.profileDir("grok"))}`);
   });
   it("starts no Copilot process when its fence cannot be built", async () => {
     const m = manager({ fence: { userData: join(root, "elsewhere") } }); await m.load();
@@ -2250,6 +2255,100 @@ describe("MCP connector steps", () => {
     await finish("login", 1);
     await failed.done;
     expect(mcpLogout).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["cancel", false], ["replace", false], ["signOut", false], ["replace", true], ["signOut", true],
+  ] as const)("applies Antigravity MCP cleanup after %s with a reset write failure: %s", async (action, resetFails) => {
+    const userDataDir = dirname(root), realHome = mkdtempSync(join(tmpdir(), "doan-auth-mcp-home-"));
+    onTestFinished(() => rmSync(realHome, { recursive: true, force: true }));
+    const preferencesPath = join(userDataDir, "preferences.json");
+    let denySave = false;
+    const preferences = createPreferencesStore(preferencesPath, { fs: {
+      writeFile: async (path, data) => {
+        if (denySave) throw new Error("reset write failed");
+        await writeAsync(path, data, { flag: "wx" });
+      },
+    } });
+    const provider = "antigravity", profileDir = storage.profileDir(provider);
+    const config = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL), link = join(profileDir, ANTIGRAVITY_PROFILE_TOKENS_REL);
+    const target = join(realHome, ANTIGRAVITY_APP_TOKENS_REL);
+    const source = join(realHome, ANTIGRAVITY_USER_CONFIG_REL);
+    for (const path of [config, link, target, source]) mkdirSync(dirname(path), { recursive: true });
+    const configText = '{"mcpServers":{"one":{"url":"https://example.test/mcp"}}}';
+    writeFileSync(source, configText);
+    writeFileSync(target, "external-token");
+    const logout = vi.fn((p: Provider, request: McpLogoutRequest) => mcp.logoutForAuth(p, request));
+    let stopTurn: (() => Promise<void>) | undefined;
+    const auth = manager({ mcpLogout: logout, stopRuns: async () => { await stopTurn?.(); } });
+    const connectors = (prefs = preferences) => new McpService({
+      auth, preferences: prefs, realHome, userDataDir, antigravityProfileDir: () => profileDir, store: new ConnectorStore(userDataDir),
+      readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }), spawn, spawnPty: spawn, openExternal: async () => {}, publish: () => {},
+    });
+    const mcp = connectors();
+    await auth.load();
+    const first = started(await auth.signIn(provider, 7));
+    await finish("login", 0, p => writeToken(p, { id: "first" }));
+    await finish("status", 0);
+    const before = (await first.done).connection;
+    expect(before?.account.id).toBe("first");
+    expect(logout).not.toHaveBeenCalled();
+    expect(await mcp.setAntigravityReuse(true)).toMatchObject({ ok: true });
+    denySave = resetFails;
+    const endMcpTurn = mcp.beginAntigravityTurn(profileDir);
+
+    if (action === "cancel") endMcpTurn();
+    else {
+      const lease = await auth.acquire(provider);
+      stopTurn = async () => {
+        expect(existsSync(config)).toBe(true);
+        expect(readlinkSync(link)).toBe(realpathSync(target));
+        expect(logout).not.toHaveBeenCalled();
+        endMcpTurn();
+        await lease.release();
+      };
+    }
+    if (action === "signOut") {
+      const out = started(await auth.signOut(provider, { stop: true }));
+      await finish("status", 0);
+      expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
+    } else {
+      const replacement = started(await auth.signIn(provider, 7, { stop: action === "replace" }));
+      await next("login");
+      if (action === "cancel") await auth.cancel(provider, replacement.attemptId, 7);
+      else {
+        await finish("login", 0, p => writeToken(p, { id: "second" }));
+        await finish("status", 0);
+      }
+      expect((await replacement.done).connection?.account.id).toBe(action === "cancel" ? "first" : "second");
+    }
+    await mcp.idle();
+    expect(preferences.read().preferences.antigravityReuseMcp).toBe(action === "cancel" || resetFails);
+    expect(existsSync(config)).toBe(action === "cancel");
+    expect(logout).toHaveBeenCalledTimes(action === "cancel" ? 0 : 1);
+    if (action === "cancel") {
+      expect(readlinkSync(link)).toBe(realpathSync(target));
+      expect(connectors(createPreferencesStore(preferencesPath)).snapshot().antigravity.enabled).toBe(true);
+    } else expect(existsSync(link)).toBe(false);
+
+    if (resetFails) {
+      if (action === "signOut") {
+        const signedIn = started(await auth.signIn(provider, 7));
+        await finish("login", 0, p => writeToken(p, { id: "second" }));
+        await finish("status", 0);
+        expect((await signedIn.done).connection?.account.id).toBe("second");
+      }
+      const restartedPreferences = createPreferencesStore(preferencesPath);
+      expect(restartedPreferences.read().preferences.antigravityReuseMcp).toBe(true);
+      const restarted = connectors(restartedPreferences);
+      expect(restarted.snapshot().antigravity.enabled).toBe(false);
+      const end = restarted.beginAntigravityTurn(profileDir);
+      expect(readFileSync(config, "utf8")).toBe("{}");
+      expect(existsSync(link)).toBe(false);
+      end();
+      await restarted.idle();
+      expect(restartedPreferences.read().preferences.antigravityReuseMcp).toBe(false);
+    }
+    expect(readFileSync(target, "utf8")).toBe("external-token");
   });
   it("a staged Codex replacement logs out from the previous profile and hands over the staging profile, before that profile goes", async () => {
     let request: McpLogoutRequest | undefined;
@@ -2364,9 +2463,9 @@ describe("usage leases", () => {
     const stopRuns = vi.fn(async (_provider: Provider) => { for (const lease of leases.splice(0)) setTimeout(() => void lease.release(), 5); });
     const m = manager({ stopRuns }); await m.load();
     await signedInCursor(m, "u1");
-    leases.push(await m.acquire("cursor", "usage"));
-    const out = started(await m.signOut("cursor"));
-    expect(stopRuns).toHaveBeenCalledWith("cursor");
+    leases.push(await m.acquire("grok", "usage"));
+    const out = started(await m.signOut("grok"));
+    expect(stopRuns).toHaveBeenCalledWith("grok");
     const status = await next("status");
     expect(leases).toEqual([]);
     settledSet.add(status); status.finish(0);
@@ -2375,10 +2474,10 @@ describe("usage leases", () => {
   it("does not keep a conversation from taking its own lease while a usage read holds one", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
-    const usage = await m.acquire("cursor", "usage");
-    const run = await m.acquire("cursor", "run");
+    const usage = await m.acquire("grok", "usage");
+    const run = await m.acquire("grok", "run");
     expect(run.profileDir).toBe(usage.profileDir);
-    expect(await m.signOut("cursor")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
+    expect(await m.signOut("grok")).toEqual(expect.objectContaining({ ok: false, reason: "stop_required" }));
     await run.release();
     await usage.release();
   });

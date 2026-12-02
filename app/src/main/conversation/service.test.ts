@@ -52,6 +52,59 @@ it("tells prepare when a send reuses the conversation's live Codex server", asyn
   await h.service.send(id, "after exit", []);
   expect(h.prepare.mock.calls[2]?.[3]).toBeFalsy();
 });
+it("labels a relative or unnormalized activity path by the source it reaches from the conversation folder", async () => {
+  const h = fixture();
+  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/code/doan", sessionId: "same-session", command: "/fake", env: {},
+    sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }));
+  const id = (await h.service.start(request)).conversationId;
+  for (const path of ["../mobile/src/a.css", "/code/web/../mobile/b.css", "src/c.css"]) h.service.receive(id, { type: "activity", kind: "edit", summary: path, path });
+  const activities = h.store.read(id).filter(e => e.type === "activity");
+  expect(activities.map(e => e.type === "activity" ? [e.summary, e.path] : [])).toEqual([
+    ["sources/mobile/src/a.css", "../mobile/src/a.css"], ["sources/mobile/b.css", "/code/web/../mobile/b.css"], ["src/c.css", "src/c.css"]]);
+});
+it("labels an activity path by the linked source it falls in and keeps the provider path", async () => {
+  const h = fixture();
+  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {},
+    sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }));
+  const id = (await h.service.start(request)).conversationId;
+  h.service.receive(id, { type: "activity", kind: "read", summary: "/code/mobile/src/a.css", path: "/code/mobile/src/a.css" });
+  h.service.receive(id, { type: "activity", kind: "read", summary: "/code/other/b.css", path: "/code/other/b.css" });
+  const activities = h.store.read(id).filter(e => e.type === "activity");
+  expect(activities.map(e => e.type === "activity" ? [e.summary, e.path] : [])).toEqual([["sources/mobile/src/a.css", "/code/mobile/src/a.css"], ["/code/other/b.css", "/code/other/b.css"]]);
+});
+// The source list can change while a send prepares (a relink elsewhere), after switchCodexServer judged the idle server.
+it("replaces an idle Codex server whose sources changed while the send prepared, and sends the prompt once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-service-")); paths.push(dir);
+  const store = new ConversationStore(dir); const runners: Runner[] = []; const exits: (() => void)[] = [];
+  const open = vi.fn<OpenRunner>(async (input, _emit, exited) => {
+    exits.push(exited);
+    const runner: Runner = { sessionId: input.sessionId ?? "new-session", send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) };
+    runners.push(runner); return runner;
+  });
+  const web = { name: "web", path: "/code/web" }, mobile = { name: "mobile", path: "/code/mobile" }, moved = { name: "mobile", path: "/code/mobile-2" };
+  let current = [web, mobile];
+  let held: (() => void) | undefined;
+  const prepare = vi.fn<Prepare>(async () => {
+    if (held === undefined && prepare.mock.calls.length === 2) await new Promise<void>(resolve => { held = resolve; });
+    return { runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {}, sources: current };
+  });
+  const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, undefined, { sources: () => current });
+  const id = (await service.start({ ...request, permissionMode: "acceptEdits" })).conversationId;
+  service.receive(id, { type: "turn.done" });
+  const sending = service.send(id, "again", []);
+  await vi.waitFor(() => expect(held).toBeDefined());
+  current = [web, moved];
+  held!();
+  await vi.waitFor(() => expect(runners[0]?.close).toHaveBeenCalledOnce());
+  exits[0]?.();
+  await sending;
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(open.mock.calls[1]?.[0].sources).toEqual([web, moved]);
+  expect(runners[0]?.send).toHaveBeenCalledOnce();
+  expect(runners[1]?.send).toHaveBeenCalledOnce();
+  expect(vi.mocked(runners[1]!.send).mock.calls[0]![0]).toContain("again");
+  expect(store.read(id).filter(e => e.type === "user.message").map(e => e.type === "user.message" ? e.text : "")).toEqual(["hello", "again"]);
+});
 // A reused Codex server reloads its MCP servers before the next turn when a Connect, Disconnect,
 // Remove or replacement changed the provider's connectors since it opened.
 describe("Codex MCP reload", () => {
@@ -647,7 +700,7 @@ function listingFixture() {
 }
 it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its handshake and frees the lease once the group is gone", async how => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   let exited!: () => void; const stop = vi.fn(async () => {});
   const reading = h.service.readListing(input, async (_input, gone, registerStop) => {
     exited = gone; registerStop(stop);
@@ -655,7 +708,7 @@ it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its
     return { models: [] };
   });
   await vi.waitFor(() => expect(exited).toBeDefined());
-  await (how === "quit" ? h.service.quit() : h.service.stopRuns("cursor"));
+  await (how === "quit" ? h.service.quit() : h.service.stopRuns("grok"));
   expect(stop).toHaveBeenCalledOnce();
   await expect(reading).rejects.toThrow("process_exited");
   // A stop request is not disappearance: the lease stays until the group is gone.
@@ -664,12 +717,12 @@ it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its
 });
 it("prepares a model-list read as a listing, not a conversation run, so a sign-out does not ask to stop it", async () => {
   const h = listingFixture();
-  await h.service.prepareListing("/repo", "cursor");
-  expect(h.prepare).toHaveBeenCalledWith(expect.objectContaining({ runtime: "cursor" }), undefined, "listing");
+  await h.service.prepareListing("/repo", "grok");
+  expect(h.prepare).toHaveBeenCalledWith(expect.objectContaining({ runtime: "grok" }), undefined, "listing");
 });
 it("keeps a model-list read of another provider running on a sign-out", async () => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   const stop = vi.fn(async () => {});
   void h.service.readListing(input, async (_input, _gone, registerStop) => { registerStop(stop); return new Promise(() => {}); });
   await vi.waitFor(() => expect(h.prepare).toHaveBeenCalled());
@@ -685,23 +738,23 @@ it("keeps the lease of a model-list group that never disappears, even after its 
 });
 it("stops a model-list process that spawns after its provider was stopped", async () => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   let spawn!: () => void; const stop = vi.fn(async () => {});
   const reading = h.service.readListing(input, async (_input, _gone, registerStop) => { await new Promise<void>(resolve => { spawn = resolve; }); registerStop(stop); return { models: [] }; });
   await vi.waitFor(() => expect(spawn).toBeDefined());
-  await h.service.stopRuns("cursor");
+  await h.service.stopRuns("grok");
   spawn(); await reading;
   expect(stop).toHaveBeenCalledOnce();
 });
 it("refuses a model-list read stopped during its preparation and frees the lease without spawning", async () => {
   const h = listingFixture(); const open = h.holdPrepare();
-  const preparing = h.service.prepareListing("/repo", "cursor");
+  const preparing = h.service.prepareListing("/repo", "grok");
   await vi.waitFor(() => expect(h.prepare).toHaveBeenCalled());
-  await h.service.stopRuns("cursor"); open();
+  await h.service.stopRuns("grok"); open();
   await expect(preparing).rejects.toThrow("busy");
   await vi.waitFor(() => expect(h.release).toHaveBeenCalledOnce());
   await h.service.quit();
-  await expect(h.service.prepareListing("/repo", "cursor")).rejects.toThrow("busy");
+  await expect(h.service.prepareListing("/repo", "grok")).rejects.toThrow("busy");
 });
 it("frees the lease at once when a model-list read fails before anything spawned", async () => {
   const h = listingFixture();
@@ -1152,6 +1205,32 @@ describe("queue", () => {
     const restarted = new ConversationService(h.store, h.prepare, h.open, () => {}, () => {}, 10_000, () => [], () => {}, { drafts: new DraftStore(join(h.dir, "conversations")) });
     expect(restarted.list("/repo")[0]).toMatchObject({ queued: 0, returnedDraft: true });
     expect(restarted.takeDraft(id)).toMatchObject({ text: "one", reason: "restarted" });
+  });
+  it("preserves a retired Cursor draft across open and restart while handing off an active draft", async () => {
+    const h = homeFixture();
+    const active = (await h.service.start(canvasStart)).conversationId;
+    const retired = "retired-cursor";
+    h.store.save([...h.store.list(), {
+      conversationId: retired, root: "/repo", title: "Older conversation",
+      owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
+      session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
+    }]);
+    const draft = { text: "Retired draft", anchors: [], attachments: [file(0)] };
+    h.drafts.add(retired, { itemId: "q-old", ...draft });
+    h.service.queue(active, { text: "Active draft", anchors: [] });
+    const dir = join(h.dir, "conversations"), path = join(dir, "drafts.json");
+    const restart = () => new ConversationService(h.store, h.prepare, h.open, () => {}, undefined, undefined, undefined, undefined, { drafts: new DraftStore(dir) });
+    const opened = restart();
+    expect(opened.list("/repo").find(row => row.conversationId === retired)).toMatchObject({ returnedDraft: true });
+    const before = readFileSync(path, "utf8");
+    expect(opened.takeDraft(retired)).toBeNull();
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(opened.takeDraft(active)).toMatchObject({ text: "Active draft", reason: "restarted" });
+    const reopened = restart();
+    expect(reopened.takeDraft(active)).toBeNull();
+    expect(new DraftStore(dir).returned(retired)).toEqual({ ...draft, reason: "restarted" });
+    reopened.delete(retired);
+    expect(new DraftStore(dir).returned(retired)).toBeUndefined();
   });
 });
 

@@ -89,7 +89,7 @@ export class UsageService {
   }
 
   // A Doan-account turn's end, read on the run's own connection (no lease, no process). limit: the usage limit stopped the
-  // turn (or a Cursor session/load answered "not found"), so the 5-minute rule does not hold it back.
+  // turn, so the 5-minute rule does not hold it back.
   async turnEnd(provider: Provider, connectionId: string, read: () => Promise<unknown>, limit?: true): Promise<void> {
     if (this.closed || provider === "antigravity" || this.connections.get(provider) !== connectionId) return;
     if (!shouldRead(this.scheduled(provider), this.now(), { kind: "turnEnd", owner: "doan", ...(limit ? { limit } : {}) }, this.options.visible())) return;
@@ -195,6 +195,8 @@ export class UsageService {
       }
       // A check stopped by a sign-out or quit leaves nothing to read.
       if (signal.aborted || auth.state(provider).connection?.connectionId !== connectionId) return failed();
+      // Once ready, Grok's unsupported allowance needs neither a provider read nor a working credential.
+      if (provider === "grok") return this.options.readiness(provider).ready ? parseUsage(provider, undefined, this.now()) : failed();
       const organization = provider === "claude" ? auth.state(provider).connection?.account.workspace : null;
       let lease: Lease;
       try { lease = await auth.acquire(provider, "usage"); }
@@ -223,13 +225,9 @@ export class UsageService {
 }
 
 // Doan-account Claude and Codex runs read at turn end; a legacy external run (the person's own profile) and ACP runs do not.
-// A Cursor run reads only when session/load answers "not found", to tell its plan limit from a gone session; "used up" is a window at 100 %.
-export function withTurnUsage(prepared: Prepared, usage: Pick<UsageService, "turnEnd" | "limitWindows">, cursorSummary: (profileDir: string) => Promise<unknown>): Prepared {
+export function withTurnUsage(prepared: Prepared, usage: Pick<UsageService, "turnEnd" | "limitWindows">): Prepared {
   const owner = prepared.owner;
-  if (owner && prepared.runtime === "cursor") return { ...prepared, limitReached: async () => {
-    await usage.turnEnd("cursor", owner.connectionId, () => cursorSummary(prepared.configDir), true);
-    return (await usage.limitWindows("cursor", owner.connectionId)).some(window => window.usedPercent >= 100);
-  } };
   if (!owner || (prepared.runtime !== "claude" && prepared.runtime !== "codex")) return prepared;
-  return { ...prepared, usageAtTurnEnd: (read, limit) => limit ? usage.turnEnd(owner.provider, owner.connectionId, read, limit) : usage.turnEnd(owner.provider, owner.connectionId, read) };
+  const runtime = prepared.runtime;
+  return { ...prepared, usageAtTurnEnd: (read, limit) => limit ? usage.turnEnd(runtime, owner.connectionId, read, limit) : usage.turnEnd(runtime, owner.connectionId, read) };
 }

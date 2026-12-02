@@ -190,12 +190,12 @@ describe("ACP", () => {
     writeFileSync(path, JSON.stringify({ ...copilot, turn }));
     return path;
   }
-  async function run(runtime: "copilot" | "cursor", path: string) {
+  async function run(runtime: "copilot" | "grok", path: string) {
     const events: EventPayload[] = [];
     let runner: Awaited<ReturnType<typeof openAcp>> | undefined;
-    runner = await openAcp({ runtime, command: process.execPath, args: [SERVER, path], cwd: tmpdir(), configDir: "/profile", env: { PATH: process.env.PATH ?? "" }, ...(runtime === "cursor" ? { authenticate: "cursor_login" } : {}) }, e => {
+    runner = await openAcp({ runtime, command: process.execPath, args: [SERVER, path], cwd: tmpdir(), configDir: "/profile", env: { PATH: process.env.PATH ?? "" } }, e => {
       events.push(e);
-      if (e.type === "permission.request") setTimeout(() => runner?.answer(e.requestId, "allow"), 5);
+      if (e.type === "permission.request") queueMicrotask(() => runner?.answer(e.requestId, "allow"));
     }, () => {}, () => {});
     await runner.send("hi", "turn-1");
     return events;
@@ -204,8 +204,8 @@ describe("ACP", () => {
     const events = await run("copilot", fixture(acpContext.copilotTool));
     expect(events.slice(-2)).toEqual([{ type: "context.usage", used: 15162, size: 272000 }, { type: "turn.done" }]);
   });
-  it("emits no value for Cursor's recorded turn", async () => {
-    const events = await run("cursor", join(__dirname, "fixtures", "acp-cursor.json"));
+  it("does not treat Grok session token totals as context occupancy", async () => {
+    const events = await run("grok", join(__dirname, "fixtures", "acp-grok.json"));
     expect(ends(events)).toEqual(["turn.done"]);
   });
 });

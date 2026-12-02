@@ -1,6 +1,6 @@
 ---
 name: doan
-description: Create and revise design canvases with the doan CLI and app.
+description: Create and revise design canvases with the doan CLI and app. Use it whenever you create or edit files under .doan/ (canvases, design systems, assets), even when another skill or workflow drives the work.
 ---
 
 This is a discovery stub. Run `doan skill` and follow the returned guide.

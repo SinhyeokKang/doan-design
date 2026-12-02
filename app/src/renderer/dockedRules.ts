@@ -1,5 +1,5 @@
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
-import type { Provider } from "../main/agentAuth/types";
+import type { Provider, StoredProvider } from "../main/agentAuth/types";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { Anchor, Canvas, ConversationEvent } from "../main/conversation/types";
 import { hasContent, sameSegments, toMessage, typedText, type FieldSegment } from "./anchorField";
@@ -12,9 +12,11 @@ import {
 
 // The docked composer's rules: its host owns the conversation, lists and calls to main; these only decide.
 
+export const LEGACY_CURSOR_NOTICE = "Cursor was replaced by Grok Build, so this conversation can’t continue.";
+
 // resume: Send continues the canvas's terminal session, whose provider, model and effort are its own.
 export type DockedMode =
-  | { kind: "existing"; conversationId: string; provider: Provider }
+  | { kind: "existing"; conversationId: string; provider: StoredProvider }
   | { kind: "new"; root: string; canvas?: Canvas }
   | { kind: "resume"; root: string; canvas: Canvas; provider: Provider };
 
@@ -81,10 +83,12 @@ export function waitReason(asks: DockedInput["asks"]): string {
 export function dockedAvailability(input: DockedInput): { enabled: boolean; reason: DockedReason | null } {
   const { draft, mode } = input;
   const off = (reason: DockedReason | null) => ({ enabled: false, reason });
+  const existing = mode.kind === "existing" ? mode.provider : null;
+  if (existing === "cursor") return off({ text: LEGACY_CURSOR_NOTICE });
   if (input.sending) return off(null);
   if (input.unavailable) return off({ text: input.unavailable });
   // A terminal session runs on the terminal's own sign-in, so Doan's accounts do not decide whether it can be sent to.
-  const agent = mode.kind === "new" ? agentProblem(input.auth, input.provider) : mode.kind === "resume" || input.external ? null : providerProblem(input.auth, mode.provider);
+  const agent = mode.kind === "new" ? agentProblem(input.auth, input.provider) : existing === null || input.external ? null : providerProblem(input.auth, existing);
   if (agent) return off({ text: agent.text, ...("kind" in agent && agent.kind === "noAgent" ? { tipOnly: true as const } : {}), ...("action" in agent ? { action: agent.action } : {}) });
   if (input.turn === "waiting") return off({ text: waitReason(input.asks), tipOnly: true });
   if (!hasContent(draft.segments) && !draft.preset && draft.attachments.length === 0) return off(null);
@@ -144,9 +148,6 @@ export function dockedRefusal(code: string, mode: DockedMode, provider: Provider
   const p = PROVIDER_NAMES[provider];
   // Retry never runs a conversation another sign-in owns, so the notice offers a new conversation instead.
   if (Object.hasOwn(OTHER_SIGN_IN, code)) return { kind: "notice", text: OTHER_SIGN_IN[code]!(p), startNew: true };
-  // Cursor keeps no session for a first turn its plan limit stopped, so sending again after the reset would not help
-  // (ARCHITECTURE §7 'Agent usage'). Composer notices carry no action, so the line says where to go.
-  if (code === "rate_limited" && provider === "cursor") return { kind: "notice", text: "Cursor reached a usage limit, so this conversation can’t continue. Start a new conversation after the limit resets." };
   // Sending again gets the same refusal (a session the CLI cannot open, or a CLI below the minimum), so no retry.
   if (code === "session_unavailable") return { kind: "notice", text: "This conversation’s session isn’t available, so it can’t continue here.", startNew: true };
   const text = SEND_ERRORS[code]?.(p) ?? "Couldn’t send your message. Try again.";
@@ -204,7 +205,7 @@ export function canvasGoneText(project: string): string {
 
 // The picker lists only that provider's models and names the model with the provider in brackets.
 export function dockedPicker(view: ModelPickerView, mode: DockedMode): ModelPickerView {
-  if (mode.kind === "new") return view;
+  if (mode.kind === "new" || mode.provider === "cursor") return view;
   const name = PROVIDER_NAMES[mode.provider];
   const mine = view.trigger.provider === mode.provider && !view.trigger.placeholder;
   const trigger = mine

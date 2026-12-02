@@ -1,6 +1,7 @@
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { codexRuleText, mergeClaudeAllow } from "../agentSetup/plan";
-import { readRegularFileSync } from "../regularFile";
+import { readRegularFileNoFollowSync, readRegularFileSync } from "../regularFile";
 import stub from "../onboarding/SKILL.md?raw";
 import { validLabel } from "./metadata";
 import type { SettingMerge } from "./storage";
@@ -75,15 +76,26 @@ function claudeLink(raw: string): string | null {
       !Number.isInteger(port) || port < 1024 || port > 65535 || redirect.pathname !== "/callback" || redirect.username || redirect.password) return null;
   return raw;
 }
-function cursorStatus(run: StatusRun): CheckResult {
-  const status = json(run.stdout);
-  if (!status || typeof status.isAuthenticated !== "boolean") return failed;
-  if (!status.isAuthenticated) return { status: status.hasRefreshToken === true ? "expired" : "disconnected" };
-  const user = typeof status.userInfo === "object" && status.userInfo !== null ? status.userInfo as Record<string, unknown> : {};
-  const name = [user.firstName, user.lastName].filter(part => typeof part === "string" && part).join(" ");
-  // userId may be numeric; identity compares strings.
-  const id = typeof user.userId === "number" && Number.isSafeInteger(user.userId) ? String(user.userId) : user.userId;
-  return { status: "connected", account: account(id, null, name, user.email) };
+const GROK_OIDC_ENTRY = "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828";
+function grokAuthEntry(profileDir: string): Record<string, unknown> | null {
+  try {
+    const dir = join(profileDir, ".grok");
+    if (!lstatSync(dir).isDirectory()) return null;
+    const entry: unknown = json(readRegularFileNoFollowSync(join(dir, "auth.json"), 1024 * 1024).toString("utf8"))?.[GROK_OIDC_ENTRY];
+    return typeof entry === "object" && entry !== null && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
+  } catch { return null; }
+}
+// `grok models` reports login state on stdout; ~/.grok/auth.json holds the OIDC user_id, team_id, name and email.
+function grokStatus(run: StatusRun): CheckResult {
+  if (run.code !== 0) return failed;
+  if (/^You are not authenticated\.[ \t]*\r?$/m.test(run.stdout)) {
+    const entry = grokAuthEntry(run.profileDir);
+    return { status: typeof entry?.refresh_token === "string" && entry.refresh_token.length > 0 ? "expired" : "disconnected" };
+  }
+  if (!/^You are logged in with grok\.com\.[ \t]*\r?$/m.test(run.stdout)) return failed;
+  const entry = grokAuthEntry(run.profileDir) ?? {};
+  const name = [entry.first_name, entry.last_name].filter(part => typeof part === "string" && part).join(" ");
+  return { status: "connected", account: account(entry.user_id, entry.team_id, name, entry.email) };
 }
 // The ACP status call reports in its exit: 0 after authenticate succeeded, 2 when the server asked for a new sign-in.
 // The server exposes no account; such a connection resumes only on its own connection.
@@ -122,7 +134,10 @@ const CLAUDE_PROFILE_ALLOW: SettingMerge = current => {
   const merged = mergeClaudeAllow(current);
   return merged.kind === "write" ? merged.text : null;
 };
-// Personal skill directories under the dedicated HOME: Cursor ~/.cursor/skills, Copilot ~/.copilot/skills,
+// Create an empty file only when absent so background launches (usage, status, listing) do not overwrite an active
+// Antigravity MCP reuse config synced for a conversation turn.
+const CREATE_EMPTY_IF_MISSING: SettingMerge = current => (current === null ? "" : null);
+// Personal skill directories under the dedicated HOME: Grok ~/.grok/skills, Copilot ~/.copilot/skills,
 // Antigravity reads ~/.gemini/config/skills.
 const HOME_STUB = (dir: string) => ({ [`${dir}/skills/doan/SKILL.md`]: stub });
 // rules/doan.rules (codexRuleText) allows only the read and signal commands, so every other `doan` command follows the
@@ -138,16 +153,15 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
   // tokens are forced into the keyring the same way, on every Codex process: a conversation's token refresh stores too.
   codex: { command: "codex", args: ["-c", 'cli_auth_credentials_store="keyring"', "-c", 'mcp_oauth_credentials_store="keyring"'], env: {}, login: ["login"], status: ["login", "status"], logout: ["logout"],
     vault: null, plaintext: ["auth.json"], settings: { ...SKILL_STUB, "rules/doan.rules": codexRuleText(), "rules/doan-handoff.rules": CODEX_HANDOFF_RULE }, ...CLI_RUN, loginClears: true, identity: "codex-app-server", parseStatus: codexStatus },
-  // AGENT_CLI_CREDENTIAL_STORE=file is Cursor's official switch; the default macOS Keychain item is shared by every profile.
-  // On macOS the file store is ~/.cursor/auth.json (getAuthFilePath).
-  // Conversations: official `agent acp` (https://cursor.com/docs/cli/acp); it needs authenticate("cursor_login").
-  cursor: { command: "cursor-agent", args: [], env: { AGENT_CLI_CREDENTIAL_STORE: "file" }, login: ["login"], status: ["status", "--format", "json"], logout: null,
-    vault: [".cursor/auth.json"], plaintext: [], settings: HOME_STUB(".cursor"), acpAuth: null,
-    acp: { args: ["acp"], authenticate: "cursor_login", sessions: ".cursor/acp-sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: cursorStatus },
+  // Grok Build stores OIDC credentials in ~/.grok/auth.json under a dedicated HOME; --oauth forces browser loopback
+  // login in non-TTY runs. ACP already reads the cached login during session/new and session/load.
+  grok: { command: "grok", args: [], env: {}, login: ["login", "--oauth"], status: ["models"], logout: null,
+    vault: [".grok/auth.json"], plaintext: [], settings: HOME_STUB(".grok"), acpAuth: null,
+    acp: { args: ["agent", "stdio"], authenticate: null, sessions: ".grok/sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: grokStatus },
   antigravity: { command: "agy", args: [], env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }, login: [], status: [], logout: null,
     // agy cannot initialize these config files inside the fence, and sign-in needs them.
     vault: [".gemini/antigravity-cli/antigravity-oauth-token"], plaintext: [], settings: { ...HOME_STUB(".gemini/config"),
-      ".gemini/config/config.json": '{"plugins":{"swarm":{"enabled":true}}}', ".gemini/config/mcp_config.json": "", ".gemini/config/.migrated": "" },
+      ".gemini/config/config.json": '{"plugins":{"swarm":{"enabled":true}}}', ".gemini/config/mcp_config.json": CREATE_EMPTY_IF_MISSING, ".gemini/config/.migrated": "" },
     acpAuth: { method: "oauth-personal", agent: "Antigravity ACP Server" },
     acp: { args: ["acp"], authenticate: "oauth-personal", sessions: ".gemini/antigravity-cli/conversations" }, verifyByRun: false, hookLink: null, loginClears: false, identity: "profile-token", parseStatus: antigravityStatus },
   // storeTokenPlaintext (official setting) keeps the token in config.json, which

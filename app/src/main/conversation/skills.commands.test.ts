@@ -17,19 +17,27 @@ const CLAUDE_ROWS = [
 ];
 
 describe("allowedCommands", () => {
-  it("lists Claude's and Codex's fixed table at the confirmed version and later", () => {
+  it("lists Claude's, Codex's, and Antigravity's fixed table at the confirmed version and later", () => {
     expect(allowedCommands("claude", "2.1.326")).toEqual(CLAUDE_ROWS);
     expect(allowedCommands("claude", "2.2.0")).toEqual(CLAUDE_ROWS);
     expect(allowedCommands("codex", "0.167.1")).toEqual([
       command("compact", "Summarize the conversation to free up context."),
       command("review", "Review the current changes."),
     ]);
+    expect(allowedCommands("antigravity", "1.5.21")).toEqual([
+      command("compact", "Compact the conversation now (summarize history to free up the context window)."),
+    ]);
+    expect(allowedCommands("antigravity", "1.5.21+build.3")).toEqual([
+      command("compact", "Compact the conversation now (summarize history to free up the context window)."),
+    ]);
   });
   it("lists no commands below the confirmed version", () => {
     expect(allowedCommands("claude", "2.1.325")).toEqual([]);
     expect(allowedCommands("codex", "0.167.0")).toEqual([]);
     expect(allowedCommands("copilot", "1.0.104", new Map([["compact", ""]]))).toEqual([]);
-    expect(allowedCommands("cursor", "2026.10.21", new Map([["copy-request-id", ""]]))).toEqual([]);
+    expect(allowedCommands("grok", "2026.10.21", new Map([["copy-request-id", ""]]))).toEqual([]);
+    expect(allowedCommands("antigravity", "1.5.20")).toEqual([]);
+    expect(allowedCommands("antigravity", "1.5.20+build.1")).toEqual([]);
   });
   it("compares the version core, so a build suffix does not hide the commands", () => {
     expect(allowedCommands("claude", "2.1.326+build.7")).toEqual(CLAUDE_ROWS);
@@ -38,14 +46,14 @@ describe("allowedCommands", () => {
   });
   // A provider that is not connected has no run that read its version: there is nothing to list.
   it("lists no commands for a provider whose version was not read", () => {
-    for (const p of ["claude", "codex", "cursor", "copilot"] as const) expect(allowedCommands(p, undefined, new Map([["compact", ""]])), p).toEqual([]);
+    for (const p of ["claude", "codex", "grok", "copilot", "antigravity"] as const) expect(allowedCommands(p, undefined, new Map([["compact", ""]])), p).toEqual([]);
     expect(allowedCommands("claude", "not a version")).toEqual([]);
   });
   it("lists an ACP command only when the server reported it, with the server's description", () => {
     const reported = new Map([["compact", "Shrink the history."], ["plan", "Plan first."], ["usage", ""]]);
     expect(allowedCommands("copilot", "1.0.105", reported)).toEqual([command("compact", "Shrink the history."), command("usage", "")]);
     expect(allowedCommands("copilot", "1.0.105")).toEqual([]);
-    expect(allowedCommands("cursor", "2026.10.22-27dcf5f", new Map([["copy-request-id", "Copy the last request ID."]]))).toEqual([command("copy-request-id", "Copy the last request ID.")]);
+    expect(allowedCommands("grok", "1.0.98", new Map([["compact", "Compact the context."]]))).toEqual([]);
     expect(allowedCommands("antigravity", "1.3.0", new Map([["plan", ""], ["logout", ""]]))).toEqual([]);
   });
   // Claude's SDK list lacks /review (an alias of code-review), which runs, so the list only lends descriptions.
@@ -80,7 +88,7 @@ describe("parseAcpCommands", () => {
     expect(parseAcpCommands("copilot", acpUpdate("usage", "model", "compact", "plan", "review"), "1.0.105")).toEqual([
       command("compact", "Server compact."), command("review", "Server review."), command("usage", "Server usage."),
     ]);
-    expect(parseAcpCommands("cursor", acpUpdate("rename-chat", "copy-request-id", "statusline"), "2026.10.22")).toEqual([command("copy-request-id", "Server copy-request-id.")]);
+    expect(parseAcpCommands("grok", acpUpdate("rename-chat", "compact", "statusline"), "1.0.98")).toEqual([]);
     expect(parseAcpCommands("antigravity", acpUpdate("plan", "logout"), undefined)).toEqual([]);
   });
   it("skips rows it cannot read and keeps a description's first line", () => {

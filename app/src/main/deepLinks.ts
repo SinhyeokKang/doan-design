@@ -28,7 +28,7 @@ export function parseOpenLink(text: string): OpenLink | null {
 interface LinkFolder {
   path: string; kind: string; lastCommon?: string;
   canvases?: readonly { path: string }[];
-  git?: { common: string; main?: string };
+  git?: { common: string; rel?: string; main?: string };
 }
 // The checks a doan:// link and a `doan open` request share (ARCHITECTURE §7 'Deep links' 'Security boundary'). A root
 // still loading is not a list refusal; the caller decides. `project` is the sidebar card name.

@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { sameCanvas } from "./sessions";
-import type { Provider } from "../agentAuth/types";
+import type { Provider, StoredProvider } from "../agentAuth/types";
 import type { Canvas, HandoffOrigin, HandoffResolution, HandoffVia } from "./types";
 // The renderer imports this module's notice types with `import type` only: its value imports reach Node modules
 // (POSTMORTEM 2026-10-30).
@@ -69,7 +69,7 @@ export function handoffGuidanceFor(metadata: { owner: { kind: string }; canvas?:
   return turn.step === 0 ? "person" : "received";
 }
 // An origin as written, an earlier build's read as a handoff whose chain is its sender alone.
-export function originLink(origin: HandoffOrigin): { via: HandoffVia; chain: string[]; provider?: Provider } {
+export function originLink(origin: HandoffOrigin): { via: HandoffVia; chain: string[]; provider?: StoredProvider } {
   return { via: origin.via ?? "handoff", chain: origin.chain ? [...origin.chain] : [origin.conversationId], ...(origin.provider ? { provider: origin.provider } : {}) };
 }
 // The origin a request of the sender's turn carries: that turn's chain (empty at step 0) and the sender.

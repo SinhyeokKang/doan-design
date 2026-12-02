@@ -686,7 +686,7 @@ export function HeroComposer(props: HeroComposerProps) {
   const branchOf = (row: FolderEntry) => cardRow(row, null, null).summary?.branch ?? null;
   const branch = entry ? branchOf(entry) : null;
   const hasProjects = cards.length > 0;
-  const sourceNote = sourceProviderNote(provider, entry?.kind === "list" && entry.source?.state === "mapped", permissionMode);
+  const sourceNote = sourceProviderNote(provider, entry?.kind === "list" ? entry.sources?.filter(source => source.state === "mapped").length ?? 0 : 0, permissionMode);
 
   return <HomeStage>
     <Buddy buddy={props.buddy ?? "doany"} size={114} ref={doany} />
@@ -707,7 +707,8 @@ export function HeroComposer(props: HeroComposerProps) {
               const noteId = `${listId}-project-note-${index}`;
               const preferred = rootForProject(item.rows, props.shellProjects[item.key]?.selectedRoot);
               const row = item.rows.find(entry => entry.path === preferred);
-              const sourcePath = row?.kind === "list" ? row.source?.path : undefined;
+              const sources = row?.kind === "list" ? row.sources ?? [] : [];
+              const sourcePath = sources.length === 1 ? sources[0]!.path : undefined;
               return <Fragment key={item.key}>
                 <DropdownMenu.RadioItem value={item.key} className="doan-menu-item project-item" {...(down ? { "aria-disabled": true, "aria-label": item.name, "aria-describedby": noteId } : {})}
                   onSelect={event => { if (down) event.preventDefault(); }}>

@@ -1,0 +1,1 @@
+Use this repository's state-drafts skill to draw the file upload screen in three states: the default empty drop zone, uploading with progress, and a failed upload with an error message. Make it ready for review.

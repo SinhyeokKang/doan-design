@@ -85,7 +85,7 @@ describe("sendDecision", () => {
     expect(sendDecision({ ...base, limit: NOW })).toBe("send");
   });
   it("refuses an ACP provider's, a legacy external conversation's and a new conversation's send while the limit holds", () => {
-    for (const provider of ["cursor", "antigravity", "copilot"] as const) expect(sendDecision({ ...base, provider, limit: NOW + HOUR })).toBe("refuse");
+    for (const provider of ["grok", "antigravity", "copilot"] as const) expect(sendDecision({ ...base, provider, limit: NOW + HOUR })).toBe("refuse");
     expect(sendDecision({ ...base, owner: "legacy-external", limit: NOW + HOUR })).toBe("refuse");
     expect(sendDecision({ ...base, start: true, limit: NOW + HOUR })).toBe("refuse");
     expect(sendDecision({ ...base, start: true })).toBe("send");

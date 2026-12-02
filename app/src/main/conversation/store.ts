@@ -9,7 +9,7 @@ import { validAuthId, validOwner } from "../agentAuth/metadata";
 import { claudeRunModeId, permissionModeId, type ClaudeRunMode, type PermissionModeId } from "./permissionMode";
 import { QUESTION_LIMITS } from "./question";
 import { CANVAS_ID } from "./replyAnchor";
-import { validProvider, type ConversationOwner, type Provider } from "../agentAuth/types";
+import { validStoredProvider, type ConversationOwner, type StoredProvider } from "../agentAuth/types";
 import { CHAIN_STEPS } from "./handoff";
 import { FAILURE_CODES, FAST_UNUSED_REASONS, INTERRUPT_REASONS, TASK_STATUSES, type AttachmentRecord, type Canvas, type ConversationEvent, type EventPayload, type HandoffOrigin, type Runtime } from "./types";
 interface SessionBinding<R> { runtime: R; origin: "resumed" | "new" | "newDesign"; sessionId: string; configDir: string; cwd: string }
@@ -23,7 +23,7 @@ interface MetadataBase {
 // Legacy-external conversations keep the shared two-runtime session; doan-owned ones run on an app provider.
 export type ConversationMetadata = MetadataBase & (
   | { owner: { kind: "legacy-external" }; session: ExternalSession }
-  | { owner: Extract<ConversationOwner, { kind: "doan" }>; session: SessionBinding<Provider> });
+  | { owner: Extract<ConversationOwner, { kind: "doan" }>; session: SessionBinding<StoredProvider> });
 export function externalConversation(m: ConversationMetadata): m is MetadataBase & { owner: { kind: "legacy-external" }; session: ExternalSession } { return m.owner.kind === "legacy-external"; }
 export const validId = validAuthId;
 function str(value: unknown): value is string { return typeof value === "string" && value.length <= 1_048_576 && !value.includes("\0"); }
@@ -171,7 +171,7 @@ export function validAttachment(value: unknown): value is AttachmentRecord {
 export function validOrigin(value: unknown): value is HandoffOrigin {
   if (!object(value) || value.kind !== "handoff" || !bounded(value.conversationId, LIMITS.label) || (value.canvas !== undefined && !validCanvas(value.canvas))) return false;
   const chain = value.chain;
-  return via(value.via) && (value.provider === undefined || validProvider(value.provider)) && (chain === undefined ||
+  return via(value.via) && (value.provider === undefined || validStoredProvider(value.provider)) && (chain === undefined ||
     (Array.isArray(chain) && chain.length >= 1 && chain.length <= CHAIN_STEPS && chain.every(id => bounded(id, LIMITS.label)) && chain.at(-1) === value.conversationId));
 }
 function via(value: unknown): boolean { return value === undefined || value === "handoff" || value === "send"; }

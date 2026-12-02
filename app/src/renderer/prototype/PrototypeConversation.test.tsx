@@ -216,6 +216,21 @@ describe("the conversation the panel shows", () => {
     expect(calls.takeConversationDraft).toHaveBeenCalledWith({ conversationId: "c1" });
   });
 
+  test("unfolding the prototype panel on a Cursor history leaves its returned draft in main", async () => {
+    await playing({ panel: { open: false, width: null } }, [
+      summary({ conversationId: "legacy", provider: "cursor", returnedDraft: true }),
+      summary({ conversationId: "active", provider: "claude", returnedDraft: true, lastActivityAt: "2026-11-01T11:00:00.000Z" }),
+    ]);
+    expect(run.run.view()).toEqual({ kind: "conversation", conversationId: "legacy" });
+    run.setView(view());
+    expect(calls.takeConversationDraft).not.toHaveBeenCalled();
+    expect(run.store.drafts.has("conversation:legacy")).toBe(false);
+
+    run.run.select("active");
+    await vi.waitFor(() => expect(run.store.drafts.get("conversation:active")?.segments).toEqual([{ kind: "text", text: "Returned" }]));
+    expect(calls.takeConversationDraft!.mock.calls).toEqual([[{ conversationId: "active" }]]);
+  });
+
   test("a canvas row read again while the folder reloads reads the list again once it is back", async () => {
     await playing();
     const before = calls.listConversations!.mock.calls.length;
@@ -241,6 +256,8 @@ describe("the conversation the panel shows", () => {
     expect(run.shown()).toEqual({ kind: "blocked", reason: "gone" });
     run.setView(view({ canvasRow: "duplicate" }));
     expect(run.shown()).toEqual({ kind: "blocked", reason: "duplicate" });
+    run.setView(view({ canvasRow: "source" }));
+    expect(run.shown()).toEqual({ kind: "blocked", reason: "source" });
   });
 
   test("a frame unavailable still shows the canvas's conversation", async () => {

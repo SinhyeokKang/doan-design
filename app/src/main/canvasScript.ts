@@ -458,7 +458,10 @@ export function canvasScript(lib: CanvasLib): void {
   const setPicking = (next: number | null) => {
     picking = next;
     // A pick takes the canvas's clicks: a text range or drag in progress ends without a read.
-    if (next !== null) dropText();
+    if (next !== null) {
+      dropText();
+      endSelectionDrag(true, null, false);
+    }
     crosshair = cursorSheet(crosshair, next !== null, "crosshair");
     // A pick hovers what is under the pointer, Select its next step: the resting pointer's hover changes with it.
     postHover();
@@ -637,7 +640,7 @@ export function canvasScript(lib: CanvasLib): void {
   };
   const postHover = () => {
     const over = hoverEl;
-    const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta);
+    const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" || selectionDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta);
     const rect = el !== null && el !== selected ? rectOf(el) : null;
     const frame = el === null ? undefined : listedFrame(el);
     const key = JSON.stringify(frame === undefined ? [hoverSeq, rect] : [hoverSeq, rect, frame]);
@@ -659,6 +662,7 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   const drop = () => {
+    endSelectionDrag(true, null, false);
     selected = null;
     anchor = null;
     pending = null;
@@ -1000,6 +1004,7 @@ export function canvasScript(lib: CanvasLib): void {
     const type = (data as { type?: unknown }).type;
     if (type === "measure") send();
     else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release" || type === "text-area" || type === "text-edge") textCommand(data as Record<string, unknown>);
+    else if (type === "selection-drag-cancel" || type === "selection-drag-cursor") selectionDragCommand(data as Record<string, unknown>);
     else if (type === "element-tree") treeCommand(data as Record<string, unknown>);
     else command(data as Record<string, unknown>);
   });
@@ -1029,7 +1034,7 @@ export function canvasScript(lib: CanvasLib): void {
       const zoom = event.ctrlKey || event.metaKey;
       if (!zoom && scrollsFurther(event.target, event.deltaX, event.deltaY)) return;
       event.preventDefault();
-      post({ type: "wheel", dx: event.deltaX, dy: event.deltaY, ctrl: event.ctrlKey, meta: event.metaKey, deltaMode: event.deltaMode, x: event.clientX + scrollX, y: event.clientY + scrollY });
+      post({ type: "wheel", dx: event.deltaX, dy: event.deltaY, ctrl: event.ctrlKey, meta: event.metaKey, deltaMode: event.deltaMode, x: event.clientX, y: event.clientY });
     },
     { passive: false, capture: true },
   );
@@ -1137,6 +1142,7 @@ export function canvasScript(lib: CanvasLib): void {
       // most once a second, without an animation frame, which an off-screen frame never gets.
       const now = performance.now();
       if (now - activityAt >= 1000) { activityAt = now; post({ type: "activity" }); }
+      if (selectionDrag?.state === "drag") return;
       if (alt !== event.altKey) postSelection("key", { key: "Alt", alt: event.altKey, seq: hoverSeq });
       alt = event.altKey;
       meta = event.metaKey;
@@ -1167,6 +1173,14 @@ export function canvasScript(lib: CanvasLib): void {
   addEventListener(
     "keydown",
     (event: KeyboardEvent) => {
+      if (selectionDrag?.state === "drag") {
+        if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
+          event.preventDefault();
+          endSelectionDrag(true, null);
+        }
+        return;
+      }
+      if (event.key === "Escape" && selectionDrag !== null) selectionDrag = null;
       if (event.key === "Alt") {
         alt = true;
         postSelection("key", { key: "Alt", alt, seq: hoverSeq });
@@ -1496,9 +1510,71 @@ export function canvasScript(lib: CanvasLib): void {
       return;
     }
     // The board moved under a resting pointer after this canvas's own wheel: the app sends where the pointer is now, in
-    // the canvas's document coordinates, as the wheel message gives them.
+    // viewport px, as the wheel message gives them.
     if (textDrag?.state !== "drag") return;
-    extendText(x - scrollX, y - scrollY);
+    extendText(x, y);
+  };
+
+  type SelectionDrag = { pointerId: number; screen: { x: number; y: number }; state: TextDragState };
+  let selectionDrag: SelectionDrag | null = null;
+  let selectionDragCursorSheet: CSSStyleSheet | null = null;
+  const setSelectionDragCursor = (cursor: "grabbing" | "copy" | "default" | null) => {
+    if (cursor === null) {
+      selectionDragCursorSheet = cursorSheet(selectionDragCursorSheet, false, "grabbing");
+      return;
+    }
+    try {
+      if (selectionDragCursorSheet !== null) {
+        selectionDragCursorSheet.replaceSync(`*{cursor:${cursor}!important}`);
+        return;
+      }
+    } catch {
+      // Fall back to recreating the adopted stylesheet.
+    }
+    selectionDragCursorSheet = cursorSheet(selectionDragCursorSheet, true, cursor);
+  };
+  const withinSelection = (sel: Element, target: Element): boolean => {
+    for (let node: Element | null = target; node !== null; node = node.parentElement) if (node === sel) return true;
+    return false;
+  };
+  const hasValidFrame = (el: Element): boolean => {
+    const frameEl = framesOf(el).at(-1);
+    return frameEl !== undefined && (frameEl.getAttribute("data-doan-frame") ?? "") !== "";
+  };
+  const endSelectionDrag = (cancelled: boolean, point: { x: number; y: number } | null, notify = true) => {
+    const drag = selectionDrag;
+    if (drag === null) {
+      if (selectionDragCursorSheet !== null) setSelectionDragCursor(null);
+      return;
+    }
+    selectionDrag = null;
+    try {
+      if (document.documentElement.hasPointerCapture(drag.pointerId)) document.documentElement.releasePointerCapture(drag.pointerId);
+    } catch {
+      // The pointer is already gone.
+    }
+    if (drag.state !== "drag") return;
+    setSelectionDragCursor(null);
+    dragClick = true;
+    if (notify) {
+      if (cancelled || point === null) post({ type: "selection-drag-end", document: documentToken, cancelled: true });
+      else post({ type: "selection-drag-end", document: documentToken, x: point.x, y: point.y });
+    }
+    // Clear the hover dedupe key so a pointer resting over a board element gets its hover outline back at once.
+    lastHover = "";
+    hoverEl = point === null ? null : document.elementFromPoint(point.x, point.y);
+    postHover();
+  };
+  const selectionDragCommand = (data: Record<string, unknown>) => {
+    if (data.document !== documentToken) return;
+    if (data.type === "selection-drag-cancel") {
+      endSelectionDrag(true, null, false);
+      return;
+    }
+    if (data.type === "selection-drag-cursor" && selectionDrag?.state === "drag") {
+      const cursor = data.cursor;
+      if (cursor === "grabbing" || cursor === "copy" || cursor === "default") setSelectionDragCursor(cursor);
+    }
   };
 
   addEventListener(
@@ -1506,6 +1582,7 @@ export function canvasScript(lib: CanvasLib): void {
     (event: PointerEvent) => {
       // Every primary press ends the last range, ⌥ and ⌘ included; right and Ctrl presses keep it.
       if (!event.isTrusted || event.button !== 0 || event.ctrlKey) return;
+      if (selectionDrag !== null) endSelectionDrag(true, null);
       dragClick = false;
       if (textRange !== null || textDrag !== null) {
         dropText();
@@ -1516,6 +1593,12 @@ export function canvasScript(lib: CanvasLib): void {
       if (start !== null) {
         rangePress = ++pressCount;
         textDrag = { ...start, state: "press", remote: false, press: rangePress };
+        return;
+      }
+      if (pending !== null) return;
+      const sel = current();
+      if (sel !== null && isElement(event.target) && withinSelection(sel, event.target) && hasValidFrame(sel)) {
+        selectionDrag = { pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY }, state: "press" };
       }
     },
     { capture: true },
@@ -1523,6 +1606,26 @@ export function canvasScript(lib: CanvasLib): void {
   addEventListener(
     "pointermove",
     (event: PointerEvent) => {
+      const sdrag = selectionDrag;
+      if (event.isTrusted && sdrag !== null && event.pointerId === sdrag.pointerId) {
+        if ((event.buttons & 1) === 0) {
+          if (sdrag.state === "press") selectionDrag = null;
+          else endSelectionDrag(true, { x: event.clientX, y: event.clientY });
+          return;
+        }
+        const was = sdrag.state;
+        sdrag.state = lib.textDragState(was, sdrag.screen, { x: event.screenX, y: event.screenY }, TEXT_DRAG_PX);
+        if (sdrag.state !== "drag") return;
+        if (was !== "drag") {
+          try { document.documentElement.setPointerCapture(sdrag.pointerId); } catch { /* the pointer is already up */ }
+          setSelectionDragCursor("grabbing");
+          postHover();
+          post({ type: "selection-drag-start", document: documentToken, x: event.clientX, y: event.clientY });
+          return;
+        }
+        post({ type: "selection-drag-move", document: documentToken, x: event.clientX, y: event.clientY });
+        return;
+      }
       const drag = textDrag;
       if (!event.isTrusted || drag === null || drag.remote || event.pointerId !== drag.pointerId) return;
       // No pointerup comes for a release outside the frame before the capture was taken, nor for a primary release
@@ -1545,11 +1648,20 @@ export function canvasScript(lib: CanvasLib): void {
     },
     { capture: true, passive: true },
   );
-  addEventListener("pointerup", (event: PointerEvent) => { if (event.pointerId === textDrag?.pointerId) endTextDrag(true, { x: event.clientX, y: event.clientY }); }, { capture: true });
+  addEventListener("pointerup", (event: PointerEvent) => {
+    if (event.pointerId === selectionDrag?.pointerId) endSelectionDrag(false, { x: event.clientX, y: event.clientY });
+    if (event.pointerId === textDrag?.pointerId) endTextDrag(true, { x: event.clientX, y: event.clientY });
+  }, { capture: true });
   for (const type of ["pointercancel", "lostpointercapture"] as const) {
-    addEventListener(type, (event: PointerEvent) => { if (event.pointerId === textDrag?.pointerId) endTextDrag(true, null); }, { capture: true });
+    addEventListener(type, (event: PointerEvent) => {
+      if (event.pointerId === selectionDrag?.pointerId) endSelectionDrag(true, null);
+      if (event.pointerId === textDrag?.pointerId) endTextDrag(true, null);
+    }, { capture: true });
   }
-  addEventListener("blur", () => { endTextDrag(true, null); });
+  addEventListener("blur", () => {
+    endSelectionDrag(true, null);
+    endTextDrag(true, null);
+  });
   // A right (or Ctrl) press tells a pointer's contextmenu from a keyboard's, which a canvas field focused by an ⌥-click
   // may get; only a pointer's targets a node.
   let contextPress: "right" | "ctrl" | null = null;
@@ -1568,7 +1680,7 @@ export function canvasScript(lib: CanvasLib): void {
       const pointer = contextPress;
       contextPress = null;
       // macOS fires a Ctrl-click's contextmenu with its own primary press still down; that press holds no drag.
-      const held = textDrag !== null || ((event.buttons & 1) !== 0 && pointer !== "ctrl") || spaceHeld;
+      const held = textDrag !== null || selectionDrag?.state === "drag" || ((event.buttons & 1) !== 0 && pointer !== "ctrl") || spaceHeld;
       if (!held && (pointer === null || (event.altKey && picking === null))) return;
       event.preventDefault();
       event.stopPropagation();

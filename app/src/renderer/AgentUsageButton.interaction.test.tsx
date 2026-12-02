@@ -286,7 +286,7 @@ test("a press in the canvas closes it and keeps focus in the canvas", () => {
 });
 
 test("folds when the header's free end is too narrow for every ring", () => {
-  render(); deliver([ok("claude"), ok("codex"), ok("cursor"), ok("copilot")]);
+  render(); deliver([ok("claude"), ok("codex"), ok("grok"), ok("copilot")]);
   let view = render()!;
   expect(view.folded).toBe(false);
   mountButton(view, 952 - 8 - 100);
@@ -303,7 +303,7 @@ test("the fold leaves room for the header's update button and re-measures when i
   const targets: unknown[] = [];
   vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { observed = run; } observe(target: unknown) { targets.push(target); } disconnect() { observed = null; } });
   vi.stubGlobal("getComputedStyle", (element: { margin?: string }) => ({ paddingRight: "8px", marginLeft: element.margin ?? "0px" }));
-  render(); deliver([ok("claude"), ok("codex"), ok("cursor"), ok("copilot")]);
+  render(); deliver([ok("claude"), ok("codex"), ok("grok"), ok("copilot")]);
   let view = render()!;
   // Four rings need 8 + 4·24 + 3·4 + 8 = 124 beside the tabs; the header's end leaves 952 − 8 − 800 = 144. An empty
   // anchor (no update) takes no room.

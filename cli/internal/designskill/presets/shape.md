@@ -37,6 +37,7 @@ Ask only about gaps that the request and the repository do not already answer. A
 - Use a structured question tool when available; otherwise ask and wait.
 - Ask two or three related questions per round. One round is the default; add a second only when the answers expose a material gap.
 - Do not dump a questionnaire, repeat settled facts, or turn obvious facts into menus. State the likely reading and invite correction.
+- On a new or replacement world, ask product questions only and propose no look of your own inside them: a direction named in a question is the one the answer confirms.
 
 **Purpose, people, and outcome** (choose the two or three that most change the result):
 
@@ -95,6 +96,6 @@ Report anything you could not check, such as how a sketch renders at a width you
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, files `skill/reference/shape.md`, `skill/reference/new-work.md` (sections 1 to 3: what is already true, what to ask, how much to invent), `skill/reference/mode-operate.md`, `skill/reference/mode-persuade.md`, and `skill/reference/mode-read.md` (surface-mode questions and constraints), and `skill/SKILL.src.md` ("Modes"), under the Apache License 2.0. Doan modified them: removed the concept seed, decision page, direction contract, comp-led build, finish review, image generation, script commands, and fixed product and design file paths; replaced the hand-off to new visual work with open decisions in the brief; made recording the brief and drawing a sketch depend on the user's request; and added target selection, design system, canvas, and verification rules for Doan.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/shape.md`, `skill/reference/new-work.md` (sections 1 to 3: what is already true, what to ask, how much to invent), `skill/reference/mode-operate.md`, `skill/reference/mode-persuade.md`, and `skill/reference/mode-read.md` (surface-mode questions and constraints), and `skill/SKILL.src.md` ("Modes"), under the Apache License 2.0. Doan modified them: removed the concept seed, decision page, direction contract, comp-led build, finish review, image generation, script commands, and fixed product and design file paths; replaced the hand-off to new visual work with open decisions in the brief; made recording the brief and drawing a sketch depend on the user's request; and added target selection, design system, canvas, and verification rules for Doan.
 
 [doan:design-skill] end of preset shape

@@ -443,6 +443,23 @@ test("a popover turning cramped with focus inside brings the focused control int
   expect(focused.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
 });
 
+// The popover stands its bottom offset above the thread area's bottom (the strip under the composer foot), so its
+// rise is measured from there.
+test("the popover's floor and cramped state count only the room above its own bottom offset", () => {
+  draw([permission("a")]);
+  const surface = {
+    style: { overflow: "", minHeight: "" }, attributes: new Set<string>(),
+    hasAttribute(name: string) { return this.attributes.has(name); }, toggleAttribute(name: string, on: boolean) { if (on) this.attributes.add(name); else this.attributes.delete(name); return on; },
+    querySelector: () => null, querySelectorAll: (selector: string) => selector.includes(":scope") ? [{ offsetHeight: 85 }, { offsetHeight: 85 }] : [],
+    closest: () => ({ getBoundingClientRect: () => ({ top: 0 }) }), parentElement: { getBoundingClientRect: () => ({ bottom: 172 }) }, contains: () => false,
+  };
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "", paddingTop: "0px", paddingBottom: "0px", bottom: "12px" }));
+  (popover()!.props.rootRef as (node: unknown) => void)(surface);
+  draw([permission("a")]);
+  expect(surface.style.minHeight).toBe("160px");
+  expect(surface.attributes.has("data-cramped")).toBe(true);
+});
+
 // The surface's motion with stand-in animations: finished and cancel events arrive only when the test says, as a browser
 // dispatches them on a later frame.
 describe("the popover's motion", () => {

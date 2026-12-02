@@ -11,7 +11,7 @@ import type { BoundarySignal } from "./types";
 const paths: string[] = []; afterEach(() => { paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 // Canonical, as a profile directory always is (macOS tmpdir goes through the /var link).
 const temp = (prefix: string) => { const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix))); paths.push(dir); return dir; };
-const VERSION: Record<Provider, string> = { claude: "2.1.326", codex: "0.167.1", cursor: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.20" };
+const VERSION: Record<Provider, string> = { claude: "2.1.326", codex: "0.167.1", grok: "1.0.98", copilot: "1.0.105", antigravity: "1.5.21" };
 function fixture(provider: Provider = "codex") {
   const dir = temp("doan-commands-"), profile = temp("doan-commands-profile-"), cwd = temp("doan-commands-work-");
   const store = new ConversationStore(dir); const runners: (Runner & { send: ReturnType<typeof vi.fn> })[] = []; const inputs: Prepared[] = []; const exits: (() => void)[] = [];
@@ -55,7 +55,7 @@ describe("sending a command", () => {
     expect(h.prompts()).toHaveLength(1);
   });
   // The composer shows a card instead; main refuses one that reaches it anyway, and nothing goes to the provider.
-  it.each([["claude", "/model opus"], ["codex", "/clear"], ["antigravity", "/logout"]] as const)("never sends %s's %s", async (provider, text) => {
+  it.each([["claude", "/model opus"], ["codex", "/clear"], ["antigravity", "/logout"], ["antigravity", "/schedule every 5m"], ["antigravity", "/browser open example.com"], ["antigravity", "/plan add file"]] as const)("never sends %s's %s", async (provider, text) => {
     const h = fixture(provider);
     await expect(h.start(text)).rejects.toThrow("bad_request");
     expect(h.open).not.toHaveBeenCalled(); expect(h.store.list()).toEqual([]);
@@ -277,7 +277,7 @@ describe("ACP command lists", () => {
     const id = await h.start("hello");
     h.inputs[0]!.acpCommands!(update(["compact"]));
     expect(h.service.acpCommands(id, "/other", "copilot")).toEqual([]);
-    expect(h.service.acpCommands(id, "/repo", "cursor")).toEqual([]);
+    expect(h.service.acpCommands(id, "/repo", "grok")).toEqual([]);
     h.service.connectionChanged("copilot", "conn-2");
     expect(h.service.acpCommands(id, "/repo", "copilot")).toEqual([]);
   });
@@ -395,5 +395,21 @@ describe("commands held until acceptance", () => {
     await expect(h.service.send(id, "/review", [])).rejects.toThrow("command_mode_stale");
     await expect(h.service.send(id, "/clear", [])).rejects.toThrow("bad_request");
     expect(h.restart().takeDraft(id)).toBeNull();
+  });
+});
+
+describe("Antigravity /compact", () => {
+  it("sends /compact as text, records live compacted boundary and rebuilds it on restart", async () => {
+    const h = fixture("antigravity");
+    const id = await h.start("hello");
+    h.service.receive(id, { type: "turn.done" }); h.exits[0]!();
+    await h.service.send(id, "/compact", []);
+    const turnId = h.service.read(id).events.filter(e => e.type === "user.message").at(-1)!.turnId;
+    expect(h.prompts().at(-1)).toBe("/compact");
+    h.inputs[1]!.boundary!("compacted");
+    h.service.receive(id, { type: "turn.done" }); h.exits[1]!();
+    expect(h.signals).toEqual([{ conversationId: id, turnId, kind: "compacted" }]);
+    expect(h.service.read(id).commands.boundaries).toEqual([{ turnId, kind: "compacted" }]);
+    expect(h.restart().read(id).commands.boundaries).toEqual([{ turnId, kind: "compacted" }]);
   });
 });

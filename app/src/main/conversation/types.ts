@@ -44,7 +44,7 @@ export type HandoffVia = "handoff" | "send";
 // reads as a handoff whose chain is its sender alone (handoff.ts originLink). chain: 1 to 5 conversation ids from the
 // step-0 conversation to the sender, so its length is the receiving turn's step. provider: the sender's, for its logo.
 // An earlier build reads only an origin with a canvas.
-export interface HandoffOrigin { kind: "handoff"; conversationId: string; canvas?: Canvas; via?: HandoffVia; chain?: string[]; provider?: import("../agentAuth/types").Provider }
+export interface HandoffOrigin { kind: "handoff"; conversationId: string; canvas?: Canvas; via?: HandoffVia; chain?: string[]; provider?: import("../agentAuth/types").StoredProvider }
 // reason: a judgement's reason (handoff.ts HandoffReason) or the refused start's code. target sits in its own object
 // because the event's envelope already has a conversationId, the history's own. sent: a send reached target, at once or
 // queued behind its turn; target.title: that conversation's title at delivery (absent when it had none), which names it

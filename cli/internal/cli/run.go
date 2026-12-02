@@ -53,6 +53,9 @@ type Outcome struct {
 type Flags struct {
 	SourceFolder          string
 	SourceRemote          string
+	SourceName            string
+	AddSource             string
+	RemoveSource          string
 	ClearSource           bool
 	Storage               string
 	JSON                  bool
@@ -86,7 +89,7 @@ var Version = "dev"
 
 const usage = `Usage: doan <command> [--repo <path>] [--json]
   init [--token-css <path>] [--storage local|repo] [--git-init] [--source-folder <path> [--source-remote <owner/repo>]]
-  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]... [--source-folder <path> [--source-remote <owner/repo>] | --clear-source]
+  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]... [--add-source <path> [--source-remote <owner/repo>] [--source-name <name>] | --source-folder <path> [--source-remote <owner/repo> | --source-name <name>] | --remove-source <name|owner/repo> | --clear-source]
   ls
   check [<path>...]
   active
@@ -119,7 +122,8 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   design-skill [<id>]
   help
 Storage: repo = Include in Git; local = Keep out of Git (this Mac only).
---source-remote: choose a GitHub repository when the source folder has more than one on first connection.
+--source-remote: choose a GitHub repository when the source folder has more than one; with --source-folder, the source to relink.
+--source-name: a source's folder name under .doan/sources/; with --source-folder, the source to relink.
 --git-init: with --storage local or init --source-folder, create a Git repository in a folder outside one; only after the user agrees.
 `
 
@@ -183,6 +187,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&f.TokenCSS, "token-css", "", "")
 	fs.StringVar(&f.SourceFolder, "source-folder", "", "")
 	fs.StringVar(&f.SourceRemote, "source-remote", "", "")
+	fs.StringVar(&f.SourceName, "source-name", "", "")
+	fs.StringVar(&f.AddSource, "add-source", "", "")
+	fs.StringVar(&f.RemoveSource, "remove-source", "", "")
 	fs.BoolVar(&f.ClearSource, "clear-source", false, "")
 	fs.BoolVar(&f.ClearTokenCSS, "clear-token-css", false, "")
 	fs.Func("add-serve", "", func(s string) error { f.AddServe = append(f.AddServe, s); return nil })
@@ -224,6 +231,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case "config":
 			allowed["source-folder"] = true
 			allowed["source-remote"] = true
+			allowed["source-name"] = true
+			allowed["add-source"] = true
+			allowed["remove-source"] = true
 			allowed["clear-source"] = true
 			allowed["storage"] = true
 			allowed["git-init"] = true

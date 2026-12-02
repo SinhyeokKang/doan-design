@@ -189,7 +189,7 @@ export function plannedTargets(home: string, resources: string, providerDirs: re
     { target: "skill", path: skill, want: `${share}/current/skills/doan`, root: home, providers: all, after: ["current"] },
     { target: "cli", path: `${home}/.local/bin/doan`, want: cli, root: home, providers: all, after: ["current"] },
     ...(systemLink ? [{ target: "system-cli", path: `${systemBin}/doan`, want: cli, root: "/", providers: all, after: ["current"] } satisfies PlannedTarget] : []),
-    skillLink("agents-skill", ".agents", "skills", ["codex", "cursor", "copilot"]),
+    skillLink("agents-skill", ".agents", "skills", ["codex", "grok", "copilot"]),
     ...(providerDirs.includes("claude") ? [skillLink("claude-skill", ".claude", "skills", ["claude"])] : []),
     ...(providerDirs.includes("gemini") ? [skillLink("gemini-skill", ".gemini", "config/skills", ["antigravity"])] : []),
     // The rule lets the `doan` an agent finds on PATH run unsandboxed, so it waits for Doan's links on that PATH.

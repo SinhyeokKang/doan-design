@@ -83,10 +83,10 @@ describe("others", () => {
   });
   test("a conversation update carries the others without itself, whatever its root", async () => {
     const service = state(), at = 1_000_000;
-    const turns = new Map([["c1", { root, turnId: "t1", running: true, provider: "codex" as const, canvas: { path } }], ["c2", { root, turnId: "u1", running: true, provider: "cursor" as const, canvas: { path } }]]);
+    const turns = new Map([["c1", { root, turnId: "t1", running: true, provider: "codex" as const, canvas: { path } }], ["c2", { root, turnId: "u1", running: true, provider: "grok" as const, canvas: { path } }]]);
     service.workOthers.mockImplementation(value => value.action === "done" ? [] : othersOnCanvas({ request: value, now: at, work: [], conversationWork: [], liveTurns: turns }));
     const conversation = { v: 3, token, root, action: "update", path, conversation: "c1" };
-    expect(valid(await answerLine(JSON.stringify(conversation), token, service))).toEqual({ v: 3, ok: true, others: [{ kind: "conversation", provider: "cursor" }] });
+    expect(valid(await answerLine(JSON.stringify(conversation), token, service))).toEqual({ v: 3, ok: true, others: [{ kind: "conversation", provider: "grok" }] });
     expect(valid(await answerLine(JSON.stringify({ ...conversation, root: "/closed" }), token, service))).toEqual({ v: 3, ok: true });
     expect(service.conversationWork).toHaveBeenCalledTimes(2);
     expect(service.isOpen).not.toHaveBeenCalled();

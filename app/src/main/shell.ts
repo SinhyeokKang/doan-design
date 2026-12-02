@@ -1,6 +1,7 @@
 import type { ResponseRecord } from "./document/bindings";
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { projectKey } from "../renderer/homeCards";
 import { pruneAuto } from "./autoFolders";
 import { readFolder, runLs, runConfig, runInit, type CliEnv } from "./cli";
 import { configReply } from "./configBridge";
@@ -12,7 +13,8 @@ import { folderState, homeOrAbove, initOutcome, reconcileFolders, type FolderSta
 import { startServer, type LocalServer } from "./serve/server";
 import type { StorageMode, StorageReason } from "./storage";
 import { folderEntry, openDecision, type FolderEntry } from "./view";
-import { watchFolder, type Change, type FolderWatch } from "./watch";
+import { watchFolder, type Change, type FolderWatch, type WatchedSource } from "./watch";
+import { sourcePrefix } from "./source";
 
 export interface FolderFocus { from: string; root: string }
 export type ProjectInitResult = InitOutcome | { kind: "rerooted"; root: string; message: string } | { kind: "unavailable"; message: string };
@@ -70,7 +72,7 @@ interface Folder {
   canvasRevs: Map<string, number>;
   // The scope last given to the server.
   scope: string[];
-  // The last `git.common` seen; memory only.
+  // The last project key seen; memory only.
   common: string | undefined;
 }
 
@@ -192,19 +194,23 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       }
     }
     if (view.kind === "uninitialized" && view.notGit && homeOrAbove(folder.path, hooks?.home ?? "")) view = { kind: "uninitialized" };
-    let configuredSourcePaths: string[] = [];
-    if (view.kind === "list" && view.source?.state === "mapped") {
+    let watched: WatchedSource[] = view.kind === "list" ? view.sources ?? [] : [];
+    if (view.kind === "list" && view.sources?.some(source => source.state === "mapped")) {
       const config = configReply(view.root, await runConfig(cli, view.root, []));
       if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
       if (config.kind === "config") {
-        const prefix = ".doan/source/";
-        configuredSourcePaths = [...config.serve, config.tokenCss ?? ""].flatMap(path => {
+        const configured = [...config.serve, config.tokenCss ?? ""].flatMap(path => {
           const parts = path.split("/");
           if (path.startsWith("/") || path.includes("\0") || parts.includes("..")) return [];
-          const clean = parts.filter(part => part !== "" && part !== ".").join("/");
-          if (!clean.startsWith(prefix)) return [];
-          const rel = clean.slice(prefix.length);
-          return withheld(rel) || sourceMetadata(rel) ? [] : [rel];
+          return [parts.filter(part => part !== "" && part !== ".").join("/")];
+        });
+        watched = watched.map(source => {
+          const prefix = sourcePrefix(source);
+          return { ...source, configured: configured.flatMap(path => {
+            if (!path.startsWith(prefix)) return [];
+            const rel = path.slice(prefix.length);
+            return withheld(rel) || sourceMetadata(rel) ? [] : [rel];
+          }) };
         });
       }
     }
@@ -215,19 +221,19 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
         return typeof path === "string" ? [path] : [];
       }));
       if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
-      if (view.git) folder.common = view.git.common;
+      if (view.git) folder.common = projectKey(view.git);
     }
     // Only a listed folder serves anything; scope follows every re-read.
     const scope = view.kind === "list" ? view.scope : [];
-    const source = view.kind === "list" ? view.source : undefined;
-    const previous = folder.entry.kind === "list" ? folder.entry.source : undefined;
-    server.updateFolder(folder.key, { root: folder.path, scope, ...(source ? { source } : {}) });
+    const sources = view.kind === "list" ? view.sources : undefined;
+    const previous = folder.entry.kind === "list" ? folder.entry.sources : undefined;
+    server.updateFolder(folder.key, { root: folder.path, scope, ...(sources ? { sources } : {}) });
     // After the server update, so the reload this triggers is served from the new scope.
-    if (!sameScope(scope, folder.scope) || JSON.stringify(previous) !== JSON.stringify(source)) {
+    if (!sameScope(scope, folder.scope) || JSON.stringify(previous) !== JSON.stringify(sources)) {
       folder.scope = scope;
       folder.servedRev++;
     }
-    folder.watch?.setScope(scope, source, configuredSourcePaths);
+    folder.watch?.setScope(scope, watched);
     folder.entry = withAuto(withCommon(folder, withRevs(folder, folderEntry(folder.path, view, baseUrl(folder.key), folder.servedRev, mtimes))));
     if (view.kind === "notFound") {
       // A watcher on a deleted root is dead and is never re-armed (watch.ts);
@@ -262,8 +268,8 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     folders.set(path, folder);
     if (read) {
       folder.scope = read.scope;
-      server.updateFolder(folder.key, { root: path, scope: read.scope, ...(read.source ? { source: read.source } : {}) });
-      if (read.git) folder.common = read.git.common;
+      server.updateFolder(folder.key, { root: path, scope: read.scope, ...(read.sources ? { sources: read.sources } : {}) });
+      if (read.git) folder.common = projectKey(read.git);
       folder.entry = withAuto(withCommon(folder, folderEntry(path, read, baseUrl(folder.key), folder.servedRev)));
     }
     // A listed entry stays listed while this re-read fills in the mtimes.

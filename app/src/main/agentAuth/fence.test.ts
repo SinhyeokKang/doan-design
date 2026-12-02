@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codexMechanism, codexProfileArgs, cursorWorkerDir, codexRestart, codexTurnPermission, fenceArgs, fenceDenied, fencedCommand, fenceListingDirs, fencePolicy, fencedEverywhere, profileFencedCommand, resolveFencePaths, SANDBOX_EXEC, sandboxRefused, type FenceListing, type FencePaths } from "./fence";
+import { codexMechanism, codexProfileArgs, codexRestart, codexTurnPermission, fenceArgs, fenceDenied, fencedCommand, fenceListingDirs, fencePolicy, fencedEverywhere, profileFencedCommand, resolveFencePaths, SANDBOX_EXEC, sandboxRefused, type FenceListing, type FencePaths } from "./fence";
 import { PERMISSION_MODES } from "../conversation/permissionMode";
 import type { Provider } from "./types";
 
@@ -16,15 +16,16 @@ const HOOK = `(allow file-read* (literal (param "BROWSER_HOOK")))
 `;
 // The agent's own folder closed to writes, then what its CLI writes there reopened (fence.seatbelt.test.ts holds the
 // lists path by path).
-const agent = (dirs: number, files: number, pattern = "", home = false) => `(deny file-write* (subpath (param "AGENT_FOLDER")))
-${home ? '(deny file-write* (subpath (param "HOME_STORE_1")) (subpath (param "HOME_STORE_2")) (subpath (param "HOME_STORE_3")) (subpath (param "HOME_STORE_4")))\n' : ""}(allow file-write*${Array.from({ length: dirs }, (_, i) => ` (subpath (param "AGENT_DIR_${i + 1}"))`).join("")}${Array.from({ length: files }, (_, i) => ` (prefix (param "AGENT_FILE_${i + 1}"))`).join("")})
+const agent = (dirs: number, files: number, pattern = "", homeStores = 0) => `(deny file-write* (subpath (param "AGENT_FOLDER")))
+${homeStores > 0 ? `(deny file-write*${Array.from({ length: homeStores }, (_, i) => ` (subpath (param "HOME_STORE_${i + 1}"))`).join("")})\n` : ""}(allow file-write*${Array.from({ length: dirs }, (_, i) => ` (subpath (param "AGENT_DIR_${i + 1}"))`).join("")}${Array.from({ length: files }, (_, i) => ` (prefix (param "AGENT_FILE_${i + 1}"))`).join("")})
 ${pattern ? `(allow file-write* (require-all (subpath (param "AGENT_FOLDER")) (regex #"${pattern}")))
 ` : ""}`;
 const CLAUDE = agent(14, 7) + `(let ((account-lock (string-append (param "AGENT_FOLDER") "/.oauth_refresh.lock")))
   (allow file-write* (literal account-lock) (literal (string-append account-lock ".owner")) (prefix (string-append account-lock ".owner.tmp."))))
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(15)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
-const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", true), CURSOR = agent(2, 3, "", true), GEMINI = agent(9, 5, "", true);
+const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", 4), GROK = agent(2, 9, "", 4) + `(allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")))
+`, GEMINI = agent(10, 5, "", 4);
 
 const U = "/Users/ada/Library/Application Support/doan";
 const P = `${U}/agent-auth/profiles/claude`;
@@ -39,16 +40,17 @@ describe("fencePolicy", () => {
   // A later conversation reads the agent's folder as its instructions, settings, skills and hooks, so a fenced run
   // writes there only what its CLI needs to.
   it("closes the agent's own folder to writes and reopens what its CLI writes", () => {
-    expect(fencePolicy("cursor")).toBe(BASE + CURSOR);
+    expect(fencePolicy("grok")).toBe(BASE + GROK);
     expect(fencePolicy("copilot")).toBe(BASE + COPILOT);
     expect(fencePolicy("codex")).toBe(BASE + CODEX);
   });
-  it("adds the browser hook for Claude and the open shim for Antigravity", () => {
+  it("adds the browser hooks and protects Antigravity's opt-in marker", () => {
     expect(fencePolicy("claude")).toBe(BASE + CLAUDE + HOOK);
-    expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK);
+    expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK +
+      '(deny file-write* (subpath (string-append (param "PROFILE") "/.doan-mcp-reuse")))\n');
   });
   it("is the same text with no pasted image or one", () => {
-    for (const provider of ["cursor", "claude", "antigravity"] as Provider[]) expect(fencePolicy(provider, 1)).toBe(fencePolicy(provider, 0));
+    for (const provider of ["grok", "claude", "antigravity"] as Provider[]) expect(fencePolicy(provider, 1)).toBe(fencePolicy(provider, 0));
   });
   it("appends one read rule per further pasted image and leaves the rest unchanged", () => {
     expect(fencePolicy("claude", 3)).toBe(BASE + CLAUDE + HOOK + `(allow file-read* (subpath (param "ATTACHMENTS_2")))
@@ -69,18 +71,23 @@ describe("fenceArgs", () => {
   // Claude Code and Codex keep their whole state in the profile (CLAUDE_CONFIG_DIR, CODEX_HOME); the HOME-profile
   // providers keep theirs in one folder of it, and the rest is the HOME their agent's own commands write to.
   it("names the agent's own folder: the profile for Claude and Codex, the CLI's folder in the dedicated HOME otherwise", () => {
-    for (const [provider, folder] of [["claude", ""], ["codex", ""], ["copilot", "/.copilot"], ["cursor", "/.cursor"], ["antigravity", "/.gemini"]] as const) {
+    for (const [provider, folder] of [["claude", ""], ["codex", ""], ["copilot", "/.copilot"], ["grok", "/.grok"], ["antigravity", "/.gemini"]] as const) {
       const profile = `${U}/agent-auth/profiles/${provider}`;
       expect(params(fenceArgs(provider, paths({ profile }))).AGENT_FOLDER).toBe(profile + folder);
     }
   });
-  // Copilot reads ~/.agents/skills and Cursor .agents, .claude, .codex and .grok in its HOME as the person's own skills,
+  // Copilot reads ~/.agents/skills and Grok .agents, .claude, .codex and .cursor in its HOME as the person's own skills,
   // commands and settings; the whole folders close, so none can be moved into place either.
   it("closes other agents' folders in a dedicated HOME and names none for Claude or Codex", () => {
-    for (const provider of ["copilot", "cursor", "antigravity"] as const) {
+    for (const provider of ["copilot", "antigravity"] as const) {
       const profile = `${U}/agent-auth/profiles/${provider}`;
-      expect(params(fenceArgs(provider, paths({ profile })))).toMatchObject({ HOME_STORE_1: `${profile}/.agents`, HOME_STORE_2: `${profile}/.claude`, HOME_STORE_3: `${profile}/.codex`, HOME_STORE_4: `${profile}/.grok` });
+      const actual = params(fenceArgs(provider, paths({ profile })));
+      expect(actual).toMatchObject({ HOME_STORE_1: `${profile}/.agents`, HOME_STORE_2: `${profile}/.claude`, HOME_STORE_3: `${profile}/.codex`, HOME_STORE_4: `${profile}/.grok` });
+      expect(actual).not.toHaveProperty("HOME_STORE_5");
     }
+    const grokProfile = `${U}/agent-auth/profiles/grok`;
+    expect(params(fenceArgs("grok", paths({ profile: grokProfile })))).toMatchObject({ HOME_STORE_1: `${grokProfile}/.agents`, HOME_STORE_2: `${grokProfile}/.claude`, HOME_STORE_3: `${grokProfile}/.codex`, HOME_STORE_4: `${grokProfile}/.cursor` });
+    expect(Object.keys(params(fenceArgs("grok", paths({ profile: grokProfile }))))).not.toContain("HOME_STORE_5");
     for (const provider of ["claude", "codex"] as const) expect(Object.keys(params(fenceArgs(provider, paths())))).not.toContain("HOME_STORE_1");
   });
   it("reopens only Copilot's sessions, logs, plugin data, login and settings", () => {
@@ -94,12 +101,16 @@ describe("fenceArgs", () => {
     expect(args[1]).toBe(fencePolicy("antigravity"));
     expect(params(args)).toMatchObject({ AGENT_DIR_1: `${a}/annotations`, AGENT_DIR_2: `${a}/bin`, AGENT_DIR_3: `${a}/brain`, AGENT_DIR_4: `${a}/builtin`,
       AGENT_DIR_5: `${a}/cache`, AGENT_DIR_6: `${a}/conversations`, AGENT_DIR_7: `${a}/crashes`, AGENT_DIR_8: `${a}/implicit`, AGENT_DIR_9: `${a}/log`,
+      AGENT_DIR_10: `${a}/mcp`,
       AGENT_FILE_1: `${a}/antigravity-oauth-token`, AGENT_FILE_2: `${a}/conversation_summaries.db`, AGENT_FILE_3: `${a}/installation_id`,
       AGENT_FILE_4: `${a}/jetbox_summaries_proto.pb`, AGENT_FILE_5: `${a}/jetski_state.pbtxt`, BROWSER_HOOK: `${U}/agent-auth/agy-bin/open` });
-    expect(Object.values(params(args))).not.toContain(`${a}/`);
+    const values = Object.values(params(args));
+    expect(values).not.toContain(`${a}/`);
+    expect(values).not.toContain(`${a}/mcp_oauth_tokens.json`);
+    expect(values).not.toContain(`${profile}/.gemini/config/mcp_config.json`);
   });
   it("re-allows the profile as the attachment parameter when the turn has no pasted image", () => {
-    expect(params(fenceArgs("cursor", paths({ profile: `${U}/agent-auth/profiles/cursor` }))).ATTACHMENTS).toBe(`${U}/agent-auth/profiles/cursor`);
+    expect(params(fenceArgs("grok", paths({ profile: `${U}/agent-auth/profiles/grok` }))).ATTACHMENTS).toBe(`${U}/agent-auth/profiles/grok`);
   });
   it("names every further pasted image directory and only those", () => {
     const a = [1, 2, 3].map(n => `${U}/attachments/${n}`);
@@ -115,7 +126,7 @@ describe("fenceArgs", () => {
   });
   it("keeps a path with quotes, spaces and parentheses as one argument", () => {
     const odd = `/tmp/a "b" (c)`;
-    expect(params(fenceArgs("cursor", { userData: odd, profile: `${odd}/agent-auth/profiles/cursor`, attachments: [] })).USERDATA).toBe(odd);
+    expect(params(fenceArgs("grok", { userData: odd, profile: `${odd}/agent-auth/profiles/grok`, attachments: [] })).USERDATA).toBe(odd);
   });
 });
 
@@ -195,7 +206,7 @@ describe("profileFencedCommand", () => {
 });
 
 it("fences every Copilot, Cursor and Antigravity process", () => {
-  expect((["claude", "codex", "cursor", "antigravity", "copilot"] as const).filter(fencedEverywhere)).toEqual(["cursor", "antigravity", "copilot"]);
+  expect((["claude", "codex", "grok", "antigravity", "copilot"] as const).filter(fencedEverywhere)).toEqual(["grok", "antigravity", "copilot"]);
 });
 
 // sandbox-exec exits 65 for a policy error and 71 when it cannot exec the command, each with its own "sandbox-exec:"
@@ -269,13 +280,24 @@ describe("codexProfileArgs", () => {
     ]);
   });
   it("adds a literal linked source only to the workspace profile", () => {
-    const args = codexProfileArgs(codex, denied, sock, "/work/source");
+    const args = codexProfileArgs(codex, denied, sock, ["/work/source"]);
     expect(args.slice(0, -1)).toEqual(codexProfileArgs(codex, denied, sock).slice(0, -1));
     expect(args.at(-1)).toContain('"/work/source"="write"');
-    expect(codexProfileArgs(codex, denied, sock, "/work/[sample]")).toEqual(codexProfileArgs(codex, denied, sock));
-    expect(codexProfileArgs(codex, denied, sock, "/")).toEqual(codexProfileArgs(codex, denied, sock));
-    expect(codexProfileArgs(codex, denied, sock, U)).toEqual(codexProfileArgs(codex, denied, sock));
-    expect(codexProfileArgs(codex, denied, sock, `${U}/sub`)).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, ["/work/[sample]"])).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, ["/"])).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, [U])).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, [`${U}/sub`])).toEqual(codexProfileArgs(codex, denied, sock));
+  });
+  it("adds every literal linked source and omits only the ones a profile key cannot name", () => {
+    const args = codexProfileArgs(codex, denied, sock, ["/code/web", "/code/[mobile]", "/code/tokens", U]);
+    expect(args.slice(0, -1)).toEqual(codexProfileArgs(codex, denied, sock).slice(0, -1));
+    const workspace = args.at(-1)!;
+    expect(workspace).toContain('"/code/web"="write"');
+    expect(workspace).toContain('"/code/tokens"="write"');
+    expect(workspace).not.toContain("[mobile]");
+    expect(workspace).not.toContain(`"${U}"="write"`);
+    // The userData fence stays: its deny entries are still in the workspace profile.
+    expect(workspace).toContain(`"${U}/conversations"="deny"`);
   });
   // <CODEX_HOME>/.env sets every Codex process's environment, and config.toml's MCP servers and notify run outside the Codex
   // sandbox; an escalated command keeps only deny entries, so these files are denied rather than read-only.
@@ -351,36 +373,5 @@ describe("codexTurnPermission", () => {
   it("keeps today's legacy policy for a run with no fence", () => {
     expect(codexTurnPermission("acceptEdits", defaults, { networkAccess: true }, undefined)).toEqual({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite", networkAccess: true } });
     expect(codexTurnPermission("default", defaults, {}, undefined)).toEqual({ approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } });
-  });
-});
-
-// cursor-agent creates its local worker's socket folder when acp starts. The expected paths are the ones the real CLI
-// created (or was refused, the last one with EPERM).
-describe("cursorWorkerDir", () => {
-  const none = () => false;
-  it("names the folder under .cursor/projects by the workspace slug when the path is short", () => {
-    expect(cursorWorkerDir({ home: "/h", cwd: "/r/my.repo", tmpdir: "/var/folders/x/T/" }, none)).toBe("/h/.cursor/projects/r-my-repo");
-  });
-  it("cuts a long path at 83 characters and adds the first 7 hex digits of its SHA-256, as the CLI did", () => {
-    expect(cursorWorkerDir({ home: "/private/tmp/acp-poc2-AJrUff/userData/agent-auth/profiles/cursor", cwd: "/private/tmp/acp-poc2-repo-a4DDvo", tmpdir: "/var/folders/x/T" }, none))
-      .toBe("/private/tmp/acp-poc2-AJrUff/userData/agent-auth/profiles/cursor/.cursor/projects/p-988fa62");
-    expect(cursorWorkerDir({ home: "/private/tmp/cfp-probe-VjCgW4/u2/agent-auth/profiles/cursor", cwd: "/private/tmp/cfp-probe-VjCgW4/repo", tmpdir: "/x" }, none))
-      .toBe("/private/tmp/cfp-probe-VjCgW4/u2/agent-auth/profiles/cursor/.cursor/projects/privat-17deeb0");
-  });
-  it("falls back to the .cursor folder itself, then a sibling of it, when projects/ is over 83 characters", () => {
-    expect(cursorWorkerDir({ home: "/private/tmp/cfp-probe-VjCgW4/userdata-sevencc/agent-auth/profiles/cursor", cwd: "/private/tmp/cfp-probe-VjCgW4/repo", tmpdir: "/x" }, none))
-      .toBe("/private/tmp/cfp-probe-VjCgW4/userdata-sevencc/agent-auth/profiles/cursor/.cursor/p-2497593");
-    expect(cursorWorkerDir({ home: "/private/tmp/cfp-probe-VjCgW4/userdata-seven-cha/agent-auth/profiles/cursor", cwd: "/private/tmp/cfp-probe-VjCgW4/repo", tmpdir: "/x" }, none))
-      .toBe("/private/tmp/cfp-probe-VjCgW4/userdata-seven-cha/agent-auth/profiles/cursor/.cursor-cec846d");
-  });
-  it("falls back to TMPDIR, without its trailing slash, and then /tmp when .cursor is over 83 characters", () => {
-    const home = "/Users/a-long-user-name/Library/Application Support/doan/agent-auth/profiles/cursor";
-    expect(cursorWorkerDir({ home, cwd: "/r", tmpdir: "/var/folders/x/T/" }, none)).toBe("/var/folders/x/T/.cursor/r");
-    expect(cursorWorkerDir({ home, cwd: "/r", tmpdir: undefined }, none)).toBe("/tmp/.cursor/r");
-    expect(cursorWorkerDir({ home, cwd: "/r", tmpdir: `/${"t".repeat(90)}` }, none)).toBe("/tmp/.cursor/r");
-  });
-  it("names the workspace by the nearest folder above the working directory that holds .git, and never the file system root", () => {
-    expect(cursorWorkerDir({ home: "/h", cwd: "/w/repo/app/src", tmpdir: "/t" }, path => path === "/w/repo/.git")).toBe("/h/.cursor/projects/w-repo");
-    expect(cursorWorkerDir({ home: "/h", cwd: "/w/repo", tmpdir: "/t" }, path => path === "/.git")).toBe("/h/.cursor/projects/w-repo");
   });
 });

@@ -1,4 +1,4 @@
-import type { Provider } from "../main/agentAuth/types";
+import type { StoredProvider } from "../main/agentAuth/types";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { Canvas } from "../main/conversation/types";
 import { deleteAvailability, type DeleteAvailability } from "./conversationDelete";
@@ -42,7 +42,7 @@ export function conversationStatus(c: ConversationSummary, seen: ReadonlySet<str
 
 // The same component draws both.
 export interface ConversationLine {
-  conversationId: string; provider: Provider; status: ConversationStatus | null; time: ShortTime | null; preview: string;
+  conversationId: string; provider: StoredProvider; status: ConversationStatus | null; time: ShortTime | null; preview: string;
 }
 export const UNREADABLE_CONVERSATION = "Can’t read this conversation";
 

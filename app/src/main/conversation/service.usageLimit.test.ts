@@ -156,7 +156,7 @@ describe("a send while the limit holds", () => {
     expect(h.texts(id)).toEqual(["make a page", "make a page"]);
   });
   it("leaves a legacy external, an ACP provider's and a new conversation's send as before", async () => {
-    for (const provider of ["cursor", "copilot", "antigravity"] as const) {
+    for (const provider of ["grok", "copilot", "antigravity"] as const) {
       const h = fixture({ provider }); h.limit(RESET); const id = await h.start(); await h.limited(id, false);
       expect(h.service.scheduling(id)).toBe(false);
       expect(h.summary(id)).not.toHaveProperty("limitResetsAt");

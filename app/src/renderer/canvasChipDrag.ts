@@ -4,6 +4,7 @@ import type { CanvasChipComposer } from "./canvasChip";
 import { chipNode, type ChipInsert } from "./chipField";
 import type { ComposerFieldHandle } from "./ComposerParts";
 import { frameDrop, type FrameChipComposer } from "./frameLabels";
+import { pointerDropAction, type PointerDropDecision } from "./selectionDrag";
 
 // A sidebar canvas row or a board frame label dragged toward a composer. The transfer carries only this marker: Chromium
 // shows no data during dragover, and a drop on the canvas iframe must not hand the absolute root to the canvas's script
@@ -17,9 +18,27 @@ export interface FrameLabelDrag { root: string; path: string; frame: Anchor }
 export type CanvasDrag = CanvasRowDrag | FrameLabelDrag;
 export type ChipComposerPlace = "canvas" | "overview" | "home";
 // focus: the row menu's, once the menu has closed (a modal menu takes back focus moved while it is open).
-export interface ChipComposer extends FrameChipComposer { insert(anchor: Anchor): ChipInsert; focus(): void }
+// Optional pointer-drop hooks belong to the docked canvas composer during a Select pointer chip drag.
+export interface ChipComposer extends FrameChipComposer {
+  insert(anchor: Anchor): ChipInsert;
+  focus(): void;
+  element?: () => HTMLElement | null;
+  fieldElement?: () => HTMLElement | null;
+  showPointerDrop?: (point: { x: number; y: number } | null) => void;
+  dropPointerChip?: (anchor: Anchor, point: { x: number; y: number } | null) => ChipInsert;
+  setPointerRefusal?: (reason: string | null) => void;
+}
+
+export interface PointerChipDrag {
+  root: string;
+  path: string;
+  anchor: Anchor;
+  onCancel?: () => void;
+}
 
 let current: CanvasDrag | null = null;
+let pointerDrag: PointerChipDrag | null = null;
+let pointerTarget: ChipComposer | null = null;
 const listeners = new Set<() => void>();
 const composers: { place: ChipComposerPlace; composer: ChipComposer }[] = [];
 const notify = () => { for (const listener of [...listeners]) listener(); };
@@ -31,6 +50,95 @@ export function onCanvasChips(listener: () => void): () => void {
 }
 
 export function canvasDragging(): boolean { return current !== null; }
+
+export function pointerChipDragging(): boolean { return pointerDrag !== null; }
+
+function pointInRect(point: { x: number; y: number }, rect: { left: number; top: number; right: number; bottom: number; width: number; height: number }): boolean {
+  return rect.width > 0 && rect.height > 0 && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom;
+}
+
+function hitComposer(target: ChipComposer | null, point: { x: number; y: number }): { overComposer: boolean; overText: boolean } {
+  const rootEl = target?.element?.() ?? null;
+  if (target === null || rootEl === null) return { overComposer: false, overText: false };
+  if (typeof rootEl.closest === "function" && rootEl.closest("[inert]") !== null) return { overComposer: false, overText: false };
+  if (!pointInRect(point, rootEl.getBoundingClientRect())) return { overComposer: false, overText: false };
+  let top: Element | null | undefined;
+  if (typeof document !== "undefined" && typeof document.elementFromPoint === "function") {
+    top = document.elementFromPoint(point.x, point.y);
+    if (top === null || !rootEl.contains(top)) return { overComposer: false, overText: false };
+  }
+  const fieldEl = target.fieldElement?.() ?? null;
+  if (fieldEl === null) return { overComposer: true, overText: false };
+  const overText = top !== undefined ? fieldEl.contains(top) : pointInRect(point, fieldEl.getBoundingClientRect());
+  return { overComposer: true, overText };
+}
+
+export function pointerDropTargetContains(point: { x: number; y: number }): boolean {
+  return hitComposer(chipComposer("canvas"), point).overComposer;
+}
+
+function clearPointerTarget(target: ChipComposer | null): void {
+  target?.showPointerDrop?.(null);
+  target?.setPointerRefusal?.(null);
+}
+
+export function beginPointerChipDrag(drag: PointerChipDrag): void {
+  if (pointerDrag !== null) cancelPointerChipDrag();
+  pointerDrag = drag;
+}
+
+export function movePointerChipDrag(point: { x: number; y: number }): PointerDropDecision {
+  if (pointerDrag === null) return { display: "outside", cursor: "grabbing", action: "none", reason: null };
+  const target = chipComposer("canvas");
+  if (pointerTarget !== null && pointerTarget !== target) clearPointerTarget(pointerTarget);
+  const hit = hitComposer(target, point);
+  const decision = frameDrop({ root: pointerDrag.root, path: pointerDrag.path, anchor: pointerDrag.anchor }, "canvas", target);
+  const action = pointerDropAction(hit.overComposer, hit.overText, decision);
+  if (target !== null) {
+    pointerTarget = target;
+    if (action.display === "caret") {
+      target.setPointerRefusal?.(null);
+      target.showPointerDrop?.(point);
+    } else if (action.display === "card") {
+      target.setPointerRefusal?.(null);
+      target.showPointerDrop?.(null);
+    } else if (action.display === "refused") {
+      target.showPointerDrop?.(null);
+      target.setPointerRefusal?.(action.reason);
+    } else {
+      clearPointerTarget(target);
+    }
+  } else {
+    pointerTarget = null;
+  }
+  return action;
+}
+
+export function dropPointerChipDrag(point: { x: number; y: number }): { inserted: boolean } {
+  if (pointerDrag === null) return { inserted: false };
+  const drag = pointerDrag;
+  const target = chipComposer("canvas");
+  const hit = hitComposer(target, point);
+  const decision = frameDrop({ root: drag.root, path: drag.path, anchor: drag.anchor }, "canvas", target);
+  const action = pointerDropAction(hit.overComposer, hit.overText, decision);
+  pointerDrag = null;
+  clearPointerTarget(pointerTarget);
+  if (target !== pointerTarget) clearPointerTarget(target);
+  pointerTarget = null;
+  if (target === null || action.action === "none") return { inserted: false };
+  const dropPoint = action.action === "insertAtCaret" ? point : null;
+  const result = target.dropPointerChip ? target.dropPointerChip(drag.anchor, dropPoint) : target.insert(drag.anchor);
+  return { inserted: result === "inserted" };
+}
+
+export function cancelPointerChipDrag(): void {
+  if (pointerDrag === null) return;
+  const drag = pointerDrag;
+  pointerDrag = null;
+  clearPointerTarget(pointerTarget);
+  pointerTarget = null;
+  drag.onCancel?.();
+}
 
 // A row removed mid-drag never gets its dragend, and a drop that misses every target sends no drop, so the window's
 // dragend, a drop anywhere, and the next press or move end the drag too (Chromium sends no moves while a drag runs); a
@@ -89,6 +197,7 @@ export function registerChipComposer(place: ChipComposerPlace, composer: ChipCom
     const at = composers.indexOf(entry);
     if (at < 0) return;
     composers.splice(at, 1);
+    if (entry.place === "canvas" && pointerDrag !== null) cancelPointerChipDrag();
     notify();
   };
 }
@@ -98,7 +207,7 @@ export function chipComposer(place: ChipComposerPlace): ChipComposer | null {
 }
 
 // The chip as it will land, lifted. setDragImage snapshots a rendered element, so it is drawn off screen for the call.
-const IMAGE_OFFSET = { x: 20, y: 23 };
+export const IMAGE_OFFSET = { x: 20, y: 23 };
 function setChipImage(doc: Document, data: DataTransfer, anchor: Anchor): void {
   const image = doc.createElement("span");
   image.className = "chip-drag-image";
@@ -114,6 +223,8 @@ function setChipImage(doc: Document, data: DataTransfer, anchor: Anchor): void {
 export function useCanvasChipDrop(input: {
   place: ChipComposerPlace | null; root: string | null; canvas?: string | null;
   field: RefObject<ComposerFieldHandle | null>;
+  rootElement?: RefObject<HTMLElement | null>;
+  draftKey?: string;
   takes(anchor: Anchor): string | null;
   onLimit(): void;
 }): { handlers: Record<"onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop", (event: DragEvent<HTMLElement>) => void>; refusal: string | null; fieldDrag(data: DataTransfer): Anchor | "refused" | null } {
@@ -133,9 +244,21 @@ export function useCanvasChipDrop(input: {
       return result;
     },
     focus: () => latest.current.field.current?.focus(),
+    element: () => latest.current.rootElement?.current ?? null,
+    fieldElement: () => latest.current.field.current?.element() ?? null,
+    showPointerDrop: point => { latest.current.field.current?.showPointerDrop?.(point); },
+    dropPointerChip: (anchor, point) => {
+      const field = latest.current.field.current;
+      const result = field?.dropPointerChip ? field.dropPointerChip(anchor, point) : (field?.insertChip(anchor) ?? "refused");
+      if (result === "inserted") field?.focus();
+      else if (result === "limit") latest.current.onLimit();
+      return result;
+    },
+    setPointerRefusal: reason => { setRefusal(prev => prev === reason ? prev : reason); },
   }));
-  const { place, root } = input;
+  const { place, root, draftKey } = input;
   useEffect(() => place && root ? registerChipComposer(place, composer) : undefined, [place, root, composer]);
+  useEffect(() => place === "canvas" ? () => { cancelPointerChipDrag(); } : undefined, [place, draftKey]);
   useEffect(() => onCanvasChips(() => { if (!canvasDragging()) { depth.current = 0; setRefusal(null); } }), []);
   const decide = (data: Pick<DataTransfer, "types"> | null) => canvasDropDecision(data, latest.current.root ? composer : null, latest.current.place);
   const onText = (event: DragEvent<HTMLElement>) => event.target instanceof Node && !!latest.current.field.current?.element()?.contains(event.target);

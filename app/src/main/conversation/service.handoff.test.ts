@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConversationStore } from "./store";
+import { ConversationStore, type ConversationMetadata } from "./store";
 import { HANDOFF_GUIDANCE, RECEIVED_GUIDANCE } from "./prompt";
 import { ConversationService, resolveListedCanvas, type OpenRunner, type Prepare, type QueueFiles, type QueueOptions, type Runner, type StartRequest } from "./service";
 import { foldConversation } from "./state";
-import { DraftStore } from "./drafts";
+import { DraftStore, type QueuedItem } from "./drafts";
 import type { ConversationHandoffNotice } from "./handoff";
 import type { Canvas, ConversationEvent, EventPayload } from "./types";
 
@@ -30,7 +30,12 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
   const drafts = new DraftStore(options.draftsDir ?? null);
   const notices: ConversationHandoffNotice[] = [];
   const published: ConversationEvent[] = [];
-  const admit = (_root: string, canvas?: Canvas) => canvas ? resolveListedCanvas(canvas, listed) : undefined;
+  // unavailable: a source of the project is not mapped, which refuses every new start (index.ts admit).
+  const sources = { unavailable: false };
+  const admit = (_root: string, canvas?: Canvas, start?: true) => {
+    if (start && sources.unavailable) throw new Error("project_not_open");
+    return canvas ? resolveListedCanvas(canvas, listed) : undefined;
+  };
   const service = new ConversationService(store, prepare, open, e => published.push(e), admit, options.exitWaitMs ?? 10_000, () => listed, () => {}, { drafts, ...(options.files ? { files: options.files } : {}), ...(options.fast ? { fast: options.fast } : {}), ...(options.defaultEffort ? { defaultEffort: options.defaultEffort } : {}), ...(options.limitWindows ? { limitWindows: options.limitWindows } : {}) }, undefined, undefined, notice => notices.push(notice));
   const sourceRequest: StartRequest = { root: "/repo", mode: "new", runtime: provider, canvas: a, text: "Make a checkout page", anchors: [], model: "gpt-x", effort: "high", permissionMode: "acceptEdits" };
   const key = (runner: number) => open.mock.calls[runner]![0].env.DOAN_HANDOFF;
@@ -57,7 +62,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
   const edit = (id: string, path: string) => service.receive(id, { type: "activity", kind: "edit", path, summary: "Edit" });
   // Lets a released start run to its end: its prepare, then the checks and the refusal after it.
   const drained = async (call: number) => { await prepare.mock.results[call]!.value; for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
-  return { dir, drained, service, store, runners, open, prepare, listed, drafts, notices, published, key, ask, send, prompt, entry, on, all, last, turnOf, start, settled, resolutions, missed, texts, edit };
+  return { dir, drained, sources, service, store, runners, open, prepare, listed, drafts, notices, published, key, ask, send, prompt, entry, on, all, last, turnOf, start, settled, resolutions, missed, texts, edit };
 }
 
 describe("the handoff key", () => {
@@ -637,6 +642,47 @@ describe("a project conversation's handoff", () => {
 });
 // A project Remove stops the root's project conversations: a request still waiting for its judgement or its start is
 // cancelled with it, so no conversation starts in a root on its way out (as a deletion cancels it).
+// PRODUCT §5 'Unavailable sources': no conversation starts in a project while any of its sources is not mapped.
+describe("a project with an unavailable source", () => {
+  it("refuses a handoff that would start a new conversation", async () => {
+    const h = fixture({ listed: [a, b] }); const id = await h.start();
+    expect(h.ask(h.key(0), b.path)).toBeNull();
+    h.sources.unavailable = true;
+    h.service.receive(id, { type: "turn.done" });
+    await h.settled();
+    expect(h.last(id)).toMatchObject({ type: "handoff.resolved", outcome: "refused", reason: "project_not_open" });
+    expect(h.on(b)).toBeUndefined();
+    expect(h.open).toHaveBeenCalledOnce();
+  });
+  it("refuses a send to a canvas with no conversation", async () => {
+    const h = fixture({ listed: [a, b] }); const id = await h.start();
+    expect(h.send(h.key(0), b.path)).toBeNull();
+    h.sources.unavailable = true;
+    h.service.receive(id, { type: "turn.done" });
+    await h.settled();
+    expect(h.last(id)).toMatchObject({ type: "handoff.resolved", via: "send", outcome: "refused", reason: "project_not_open" });
+    expect(h.on(b)).toBeUndefined();
+    expect(h.open).toHaveBeenCalledOnce();
+  });
+  it("still sends to a canvas's existing conversation", async () => {
+    const h = fixture({ listed: [a, b] });
+    const x = await h.start({ canvas: b, text: "mine" }); h.service.receive(x, { type: "turn.done" });
+    const s = await h.start();
+    expect(h.send(h.key(1), b.path)).toBeNull();
+    h.sources.unavailable = true;
+    h.service.receive(s, { type: "turn.done" });
+    await h.settled();
+    expect(h.last(s)).toMatchObject({ type: "handoff.resolved", via: "send", outcome: "sent", target: { conversationId: x } });
+  });
+  it("refuses a start of any mode", async () => {
+    const h = fixture(); h.sources.unavailable = true;
+    await expect(h.start()).rejects.toThrow("project_not_open");
+    await expect(h.start({ mode: "newDesign" }, ["canvas"])).rejects.toThrow("project_not_open");
+    await expect(h.start({ mode: "resume" }, ["runtime"])).rejects.toThrow("project_not_open");
+    expect(h.prepare).not.toHaveBeenCalled();
+  });
+});
+
 describe("a project removal", () => {
   it("cancels a handoff waiting for its judgement and returns once the conversation stops working", async () => {
     const h = fixture({ provider: "claude" }); const id = await h.start({ mode: "newDesign", text: "Draw b" }, ["canvas"]);
@@ -1316,6 +1362,13 @@ describe("a send", () => {
   const d = { path: ".doan/canvases/d.html", id: "d" };
   const agentRows = (h: ReturnType<typeof fixture>, id: string) => h.drafts.queued(id).filter(item => item.origin);
   const userMessages = (h: ReturnType<typeof fixture>, id: string) => h.store.read(id).flatMap(e => e.type === "user.message" ? [e] : []);
+  const retired = (id: string): ConversationMetadata => ({
+    conversationId: id, root: "/repo", canvas: b, title: "Older Cursor conversation",
+    owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
+    session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
+  });
+  const heldRow: QueuedItem = { itemId: "held", text: "Already queued", anchors: [], attachments: [],
+    origin: { kind: "handoff", via: "send", conversationId: "earlier" } };
   // x: the receiving conversation on b (runner 0), resting unless busy; s: the sender on a (runner 1).
   async function pair(options: { busy?: boolean; provider?: "claude" | "codex"; draftsDir?: string } = {}) {
     const h = fixture({ listed: [a, b, c], ...options });
@@ -1324,6 +1377,52 @@ describe("a send", () => {
     const s = await h.start();
     return { h, x, s };
   }
+  it("skips the latest retired Cursor recipient and sends to the earlier active conversation", async () => {
+    const { h, x, s } = await pair();
+    const old = retired("retired");
+    h.store.save([...h.store.list(), old]);
+    vi.setSystemTime(new Date(Date.parse(h.last(x).at) + 1_000));
+    h.store.append(old.conversationId, "t", { type: "user.message", text: "Latest message", anchors: [] });
+    expect(h.send(h.key(1), b.path)).toBeNull();
+    h.service.receive(s, { type: "turn.done" });
+    await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(1));
+    expect(h.last(s)).toMatchObject({ outcome: "sent", target: { conversationId: x }, queued: false });
+    expect(h.texts(x)).toEqual(["mine", "Use the new price on the summary."]);
+    expect(h.texts(old.conversationId)).toEqual(["Latest message"]);
+  });
+  it.each([false, true])("starts a new recipient when only a retired Cursor conversation exists (held row: %s)", async held => {
+    const h = fixture({ listed: [a, b] }), old = retired("retired");
+    h.store.save([old]);
+    h.store.append(old.conversationId, "t", { type: "user.message", text: "Older conversation", anchors: [] });
+    if (held) h.drafts.add(old.conversationId, heldRow);
+    const before = agentRows(h, old.conversationId);
+    const s = await h.start();
+    expect(h.send(h.key(0), b.path)).toBeNull();
+    h.service.receive(s, { type: "turn.done" });
+    await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(1));
+    const newRecipient = h.all(b).find(id => id !== old.conversationId);
+    expect(newRecipient).toBeDefined();
+    expect(h.last(s)).toMatchObject({ outcome: "sent", target: { conversationId: newRecipient, canvas: b }, queued: false });
+    expect(agentRows(h, old.conversationId)).toEqual(before);
+  });
+  it("refuses a recipient whose stored provider became retired before queue admission", async () => {
+    const { h, x, s } = await pair();
+    expect(h.ask(h.key(1), c.path)).toBeNull();
+    expect(h.send(h.key(1), b.path)).toBeNull();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const prepare = h.prepare.getMockImplementation()!;
+    h.prepare.mockImplementationOnce(async (...args) => { await gate; return prepare(...args); });
+    h.service.receive(s, { type: "turn.done" });
+    try {
+      await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(3));
+      h.store.save(h.store.list().map(entry => entry.conversationId === x ? retired(x) : entry));
+      h.drafts.add(x, heldRow);
+    } finally { release(); }
+    await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(2));
+    expect(h.last(s)).toMatchObject({ via: "send", outcome: "refused", reason: "session_unavailable" });
+    expect(agentRows(h, x)).toEqual([heldRow]);
+  });
   // Claude Code's report turns and the open input are for work a person's message (or a report turn after one) started.
   it("tells a Claude run that a turn the agent's message started takes no report turn", async () => {
     const { h, x, s } = await pair({ provider: "claude" });

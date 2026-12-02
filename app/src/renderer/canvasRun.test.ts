@@ -100,6 +100,25 @@ test("the person's choice shows any of the canvas's conversations, and the view 
   expect(h.run.composerKey()).toBe(`conversation:${B}`);
 });
 
+test("refreshing the open Cursor history leaves its returned draft in main", async () => {
+  const h = harness();
+  histories.set(A, ended(A));
+  histories.set(B, ended(B));
+  const legacy = summary(A, { provider: "cursor", lastActivityAt: at(2) });
+  const active = summary(B, { provider: "codex", returnedDraft: true });
+  doan.takeConversationDraft!.mockResolvedValue({ text: "Returned prompt", anchors: [], attachments: [], reason: "stopped" });
+  h.run.show(checkout);
+  h.answer([legacy, active]);
+  expect(h.run.view()).toEqual({ kind: "conversation", conversationId: A });
+  await vi.waitFor(() => expect(h.store.thread(A)?.read).toBe("ready"));
+  h.answer([{ ...legacy, returnedDraft: true }, active]);
+  expect(doan.takeConversationDraft).not.toHaveBeenCalled();
+
+  h.run.select(B);
+  await vi.waitFor(() => expect(h.store.drafts.get(`conversation:${B}`)).toEqual(writing("Returned prompt")));
+  expect(doan.takeConversationDraft!.mock.calls).toEqual([[{ conversationId: B }]]);
+});
+
 test("with nothing shown yet: a conversation waiting for an answer, else the one last seen here, else the most recent", () => {
   const waits = harness();
   waits.state.remembered = A;

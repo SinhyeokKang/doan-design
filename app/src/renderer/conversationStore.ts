@@ -165,7 +165,7 @@ export class ConversationStore {
     const queue = this.queues.get(conversationId), provider = this.providerOf(conversationId) ?? this.summaryOf(conversationId)?.provider;
     const items = (queue?.items ?? []).filter(item => item.pressed === undefined).map(item => ({ ...item.message ?? { text: item.text, anchors: [], attachments: [] }, command: item.command === true }));
     // main's asIs: the provider's table, or an ACP command the composer marked as it queued it.
-    if (items.length) this.queueMarks.set(conversationId, { text: queuedText(items, item => item.command || (provider !== undefined && commandName(provider, item.text) !== null)), after: this.lastSeq(conversationId) });
+    if (items.length) this.queueMarks.set(conversationId, { text: queuedText(items, item => item.command || (provider !== undefined && provider !== "cursor" && commandName(provider, item.text) !== null)), after: this.lastSeq(conversationId) });
     else this.queueMarks.delete(conversationId);
   }
   private summaryOf(conversationId: string): ConversationSummary | undefined {
@@ -533,7 +533,8 @@ export class ConversationStore {
     if (this.host.takesDrafts?.() === false) return;
     const list = this.host.list(root);
     const c = Array.isArray(list) ? list.find(item => item.conversationId === conversationId) : undefined;
-    if (!c?.returnedDraft || this.taking.has(conversationId)) return;
+    // Taking removes the saved copy, and a retired conversation has no editable draft.
+    if (!c?.returnedDraft || c.provider === "cursor" || this.taking.has(conversationId)) return;
     const took = this.taken.get(conversationId);
     if (took !== undefined && this.host.readsApplied(root) <= took) return;
     this.taking.add(conversationId);

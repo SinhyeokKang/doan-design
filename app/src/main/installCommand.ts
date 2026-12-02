@@ -9,12 +9,12 @@ import { INSTALL_URLS } from "./settings";
 export type TerminalChoice = { kind: "terminal"; action: "install" | "update"; command: string; title: string; url: string };
 export type InstallChoice = TerminalChoice | { kind: "page" };
 
-// Each provider's install page command (Copilot's needs no Node or Homebrew; Cursor runs as cursor-agent). No Copilot
+// Each provider's install page command (Copilot's needs no Node or Homebrew). No Copilot
 // update: `copilot update` also replaces a cached package that Doan's Copilot (HOME=<profileDir>) never selects.
 const COMMANDS: Record<Provider, { install: string; update: { command: string; floor: string } | null }> = {
   claude: { install: "curl -fsSL https://claude.ai/install.sh | bash", update: { command: "claude update", floor: "2.0.67" } },
   codex: { install: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", update: { command: "codex update", floor: "0.126.0" } },
-  cursor: { install: "curl https://cursor.com/install -fsS | bash", update: { command: "cursor-agent update", floor: "2026.10.22" } },
+  grok: { install: "curl -fsSL https://x.ai/cli/install.sh | bash", update: { command: "grok update", floor: "1.0.98" } },
   antigravity: { install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", update: { command: "agy update", floor: "1.5.0" } },
   copilot: { install: "curl -fsSL https://gh.io/copilot-install | bash", update: null },
 };

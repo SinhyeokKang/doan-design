@@ -407,8 +407,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Why the open canvas was closed (its ID now shared by another canvas), shown on its project's Overview until another
   // canvas opens or the Overview is left, so the person learns why the canvas page went away.
   const [overviewNotice, setOverviewNotice] = useState<{ root: string; text: string } | null>(null);
-  const [sourceLocating, setSourceLocating] = useState(false);
-  const sourceLocatingRef = useRef(false);
   // The saved ui state until the restore is applied, then "done"; null while it is read.
   const [restore, setRestore] = useState<{ state: UiState | null; started: number } | "done" | null>(null);
   const restoreCancelled = useRef(false);
@@ -776,12 +774,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // While a page selects, clones, or holds a picker, confirmation or write, every move away is ignored here, in one
   // place: marking the controls alone would leak through toasts and keyboard activation.
   const locked = () => (currentScreen.current === "addProjects" && pageRef.current.locked) || (currentScreen.current === "settings" && settingsRef.current.locked)
-    || (currentScreen.current === "projectSettings" && projectSettingsRef.current.locked) || sourceLocatingRef.current;
-  const sourceLocateBusy = (busy: boolean) => {
-    sourceLocatingRef.current = busy;
-    setSourceLocating(busy);
-    if (busy) { navigationIntent.current++; controller.current?.cancelWorkspaceOpen(); }
-  };
+    || (currentScreen.current === "projectSettings" && projectSettingsRef.current.locked);
   const home = () => {
     if (locked()) return;
     cancelRestore();
@@ -1088,7 +1081,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const projectLabelRef = useRef(projectLabel); projectLabelRef.current = projectLabel;
   useEffect(() => {
     if (!foldersSeen || restore !== "done") return;
-    // Loading may not yet expose git.common; preserve membership until classification settles. A hidden auto-registered
+    // Loading may not yet expose a project key; preserve membership until classification settles. A hidden auto-registered
     // worktree still loading counts too, or a restart would drop it as the group's saved selection.
     if (allEntries.some(entry => entry.kind === "loading")) return;
     updateShellProjects(previous => {
@@ -1537,7 +1530,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, []);
   // A notice goes once its agent's running turn has ended; the conversation lists redraw App when that changes.
   useEffect(() => { mcpWatch.current!.runningChanged(); });
-  // While neither Claude Code nor Codex is signed in, a shown or restored MCP Connectors becomes Agents; on the page
+  // Once the last supported agent signs out, a shown or restored MCP Connectors becomes Agents; on the page
   // focus goes to the Agents title and the page says why once.
   useEffect(() => {
     if (mcpShown !== false || settingsRef.current.section !== "mcp") return;
@@ -1556,6 +1549,17 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const savePreferences = async (patch: PreferencesPatch) => {
     const reply = await window.doan.savePreferences(patch).catch(() => null);
     if (reply) setPreferences(reply.snapshot);
+    return reply;
+  };
+  const [antigravityMcpDeferred, setAntigravityMcpDeferred] = useState(false);
+  const antigravityTurnDeferred = antigravityMcpDeferred && homeRun.current.runningProviders().has("antigravity");
+  useEffect(() => {
+    if (antigravityMcpDeferred && !antigravityTurnDeferred) setAntigravityMcpDeferred(false);
+  }, [antigravityMcpDeferred, antigravityTurnDeferred]);
+  const setAntigravityReuse = async (enabled: boolean) => {
+    const reply = await window.doan.setAntigravityReuseMcp(enabled).catch(() => null);
+    if (reply?.snapshot) setPreferences(reply.snapshot);
+    if (reply?.ok && homeRun.current.runningProviders().has("antigravity")) setAntigravityMcpDeferred(true);
     return reply;
   };
   // The buddy shows the latest pick at once, else the snapshot; every snapshot re-applies it, so a reloaded renderer
@@ -1858,6 +1862,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     else if (name === "setUp") { rememberFocus(); setupSeq.current = rerootSeq.current; setSetup(root); }
     else if (name === "remove") void remove([root]);
     else if (name === "showInFinder") void window.doan.revealProject(root).catch(console.error);
+    else if (name === "projectSettings") openProjectSettings(root);
     else if (name === "retry") return window.doan.reopenFolder(root).catch(console.error).finally(() => settled?.());
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- keeps a new RowAction from falling into the locate branch
     else if (name === "locate") {
@@ -1883,10 +1888,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     });
   }), []);
   const onPage = screen === "addProjects", onSettings = screen === "settings", onProjectSettings = screen === "projectSettings";
-  const pageLocked = (onPage && page.locked) || (onSettings && settings.locked) || (onProjectSettings && projectSettings.locked) || sourceLocating;
+  const pageLocked = (onPage && page.locked) || (onSettings && settings.locked) || (onProjectSettings && projectSettings.locked);
   // What an aria-disabled Back or sidebar button says in its tooltip while the page holds every move.
   const lockReason = onPage && page.locked ? blockedReason("add_projects") : onSettings && settings.locked ? blockedReason("settings")
-    : onProjectSettings && projectSettings.locked ? blockedReason("project_settings") : sourceLocating ? "Finish locating the source folder first." : null;
+    : onProjectSettings && projectSettings.locked ? blockedReason("project_settings") : null;
   const command = (name: ViewCommand) => controller.current?.command(name);
   // What the workspace shows now, for a pick of the conversation already on screen.
   function shownConversation(): ShownConversation {
@@ -2201,7 +2206,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     { slow: slowRoot !== null && slowRoot === loadingRoot, shown: lastOverlay.current.root === loadedRoot ? lastOverlay.current.shown : null }) : null;
   const retryPending = loadedRoot !== null && overlayRetries.current.has(loadedRoot);
   const problem = retryPending && folderProblem?.kind === "problem" ? { ...folderProblem, busy: true } : folderProblem;
-  lastOverlay.current = { root: loadedRoot, shown: problem === null ? null : problem.kind === "reading" ? { kind: "reading" } : { kind: "problem", entryKind: problem.entryKind, ...(problem.newer ? { newer: true } : {}) } };
+  lastOverlay.current = { root: loadedRoot, shown: problem === null ? null : problem.kind === "reading" ? { kind: "reading" } : { kind: "problem", entryKind: problem.entryKind, ...(problem.newer ? { newer: true } : {}), ...(problem.entryKind === "source" ? { heading: problem.heading, line: problem.line } : {}) } };
   const scene = problem?.kind === "problem" ? problem : null;
   const overlaid = problem !== null;
   const sceneKey = scene ? `${loadedRoot}\n${scene.entryKind}` : null, sceneHeading = scene?.heading ?? "";
@@ -2838,7 +2843,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const fastOffFor = (conversationId: string, seenAt: number): boolean => {
     const provider = [...homeRun.current.lists.values()].flat().find(c => c.conversationId === conversationId)?.provider
       ?? homeRun.current.conversations.find(c => c.conversationId === conversationId)?.provider;
-    if (!provider) return false;
+    if (!provider || provider === "cursor") return false;
     if ((fastSwitchedAt.current.get(provider) ?? 0) < seenAt) {
       if (!memoryRead.current) fastBeforeRead.current.set(provider, false);
       setHomeMemory(previous => previous ? rememberFast(previous, provider, false) : previous);
@@ -2979,7 +2984,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     defaults={preferences ? preferences.preferences.newConversation : undefined} openSettings={openSettings} onRemember={rememberPick} onCanvasChip={canvasChip} buddy={buddySelection.shown} />}
   {onSettings && <SettingsPage header={topBar(true)} sidebar={sidebar(true)} section={settings.section} arrival={settings.arrival} onState={settingsReport}
     agents={{ signIn: agentSignIn(), preferences, save: savePreferences, project: settingsProject }} buddy={buddySelection}
-    mcp={{ watch: mcpWatch.current, openAgents: provider => openSettings({ section: "agents", provider }) }} announcement={settingsAnnouncement} />}
+    mcp={{ watch: mcpWatch.current, openAgents: provider => openSettings({ section: "agents", provider }), setAntigravityReuse,
+      antigravityTurnDeferred }} announcement={settingsAnnouncement} />}
   {onProjectSettings && <ProjectSettingsPage key={projectSettings.key} header={topBar(true)} sidebar={sidebar(true)} root={projectSettings.root} entries={entries} reroot={reroot}
     origin={page.origin} homeDirectory={homeDirectory} arrival={projectSettings.arrival} onState={projectSettingsReport} onGone={() => leavePage({ kind: "gone" })}
     onRerooted={projectSettingsRerooted} onAction={(name, root, notice) => void action(name, root, notice)}
@@ -2995,7 +3001,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     {strip}
     <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, slots: shellSlots, worktree: switchCanvasWorktree } : null}
       viewport={viewport} board={board} overlay={overlay} dragLayer={dragLayer} state={state} view={canvasView.current} command={command} covered={overview !== null || overlaid} overlaid={overlaid}
-      sourceUnavailable={entry?.kind === "list" && state.open?.folder === entry.path && !!entry.source && entry.source.state !== "mapped"}
       zoomTo={scale => controller.current?.zoomTo(scale)} onToolbarEscape={event => controller.current?.toolbarEscape(event)} selectFrame={(index, id) => controller.current?.selectFrame(index, id)} conversation={{ open: rightPanel.open, show: showPanel, badge: panelBadge }}
       inspector={{ open: inspectorPanel.open, fits: canvasPanels.inspectorFits, show: () => foldInspector(true), focused: node => { inspectorShowFocused.current = node; } }}
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
@@ -3021,7 +3026,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       onSendConversation={(provider, request) => run.send(overview.path, provider, request)}
       onAction={(name, root) => action(name, root)}
       onProjectSettings={root => openProjectSettings(root)}
-      onSettings={target => openSettings(target)} onNotice={text => toast.show(text)} onDeleteConversation={openDelete} onSourceBusy={sourceLocateBusy} />}
+      onSettings={target => openSettings(target)} onNotice={text => toast.show(text)} onDeleteConversation={openDelete} />}
     {overview && <ResizeHandle className="doan-overview-handle" label="Resize conversations" width={shownOverviewPanel} bounds={panelLimits} preview={previewPanel}
       onResize={width => { overviewTouched.current = true; setOverviewSaved(width); }} />}
     {overview ? <div className="right-stack" inert={overlaid}><CanvasConversations key={overview.path} list={canvasList} current={overviewShown?.kind === "conversation" ? overviewShown.conversationId : null}
@@ -3137,10 +3142,10 @@ export function CanvasLoading() {
 // The window draws one canvas pane, so the failure line's id is fixed.
 const CANVAS_FAILED_ID = "doan-canvas-failed";
 
-function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, sourceUnavailable, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
+function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
   navigation: CanvasHeaderNavigation | null; viewport: RefObject<HTMLDivElement | null>; board: RefObject<HTMLDivElement | null>; overlay: RefObject<HTMLDivElement | null>; dragLayer: RefObject<HTMLDivElement | null>;
   // covered: the Overview or a problem's overlay is over the pane. overlaid: the overlay, which names the problem itself.
-  state: CanvasState; view: CanvasViewStore; command: (name: ViewCommand) => void; covered: boolean; overlaid: boolean; sourceUnavailable: boolean;
+  state: CanvasState; view: CanvasViewStore; command: (name: ViewCommand) => void; covered: boolean; overlaid: boolean;
   zoomTo(scale: number): void; onToolbarEscape(event: KeyboardEvent): void; selectFrame(index: number, id: string): void; conversation: { open: boolean; show(): void; badge: CanvasSignal | null }; inspector: { open: boolean; fits: boolean; show(): void; focused(node: Element): void }; agent: AgentProps;
   // A sidebar canvas row is dragged: the board takes no drop, and the canvas never sees the drag.
   shield: boolean;
@@ -3163,7 +3168,6 @@ function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, vi
     <div className="board-shield" hidden={!shield} />
     {/* The agent notice comes first, the canvas notices stack under it. */}
     <CanvasAgent {...agent}>
-      {sourceUnavailable && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">Source files can’t load until the source is linked.</span></div>}
       {state.error && !overlaid && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">{state.error}</span></div>}
       {state.unlisted && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">This page is not a listed canvas. Choose a canvas from the Sidebar.</span></div>}
     </CanvasAgent>

@@ -55,6 +55,6 @@ Report anything you could not check, such as contrast you could not measure or a
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, file `skill/reference/bolder.md`, under the Apache License 2.0. Doan modified it: replaced the additional-context note and the direction-round paragraph with a "Before you start" section and pointers to the `shape` and `generate` presets, replaced the ask placeholder with a plain instruction to ask, added a short list of moves that usually work or fail and a contrast check, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, review-only, canvas, and verification rules for Doan.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, file `skill/reference/bolder.md`, under the Apache License 2.0. Doan modified it: replaced the additional-context note and the direction-round paragraph with a "Before you start" section and pointers to the `shape` and `generate` presets, replaced the ask placeholder with a plain instruction to ask, added a short list of moves that usually work or fail and a contrast check, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, review-only, canvas, and verification rules for Doan.
 
 [doan:design-skill] end of preset bolder

@@ -61,7 +61,7 @@ import type { UpdateSnapshot, UpdateState } from "../main/update/types";
 
 const READ: AboutRead = { version: "0.1.0", cli: { path: "/Applications/Doan.app/Contents/Resources/bin/doan", version: "0.1.0" }, tools: [
   { provider: "claude", cli: "found", installed: "2.1.330", support: "supported" }, { provider: "codex", cli: "found", installed: "0.157.0", support: "unsupported" },
-  { provider: "cursor", cli: "missing", installed: null, support: "unknown" }, { provider: "antigravity", cli: "missing", installed: null, support: "unknown" },
+  { provider: "grok", cli: "missing", installed: null, support: "unknown" }, { provider: "antigravity", cli: "missing", installed: null, support: "unknown" },
   { provider: "copilot", cli: "found", installed: null, support: "unknown" }], setup: { home: "/Users/you", items: [] } };
 let doan: Record<string, ReturnType<typeof vi.fn>>;
 let windowListeners: Record<string, () => void>;
@@ -142,7 +142,7 @@ test("Copy details asks main to copy, then reads Copied for a moment", async () 
 });
 
 // The setup notice sits in the doan command row, as static text with selectable paths.
-const ALL = ["claude", "codex", "cursor", "antigravity", "copilot"] as const;
+const ALL = ["claude", "codex", "grok", "antigravity", "copilot"] as const;
 const notice = () => all(row("cli").props.children as ReactNode).find(element => String(element.props.className).includes("doan-notice"));
 const extra = () => all(row("cli").props.children as ReactNode).find(element => element.props.className === "doan-preference-row-extra" && element !== undefined);
 

@@ -13,7 +13,7 @@ import type { AccountConnection, AuthState, Provider } from "../agentAuth/types"
 const paths: string[] = [];
 afterEach(() => { vi.clearAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 function temp() { const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-prepare-mcp-"))); paths.push(dir); return dir; }
-const VERSION: Partial<Record<Provider, string>> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", cursor: "2026.10.22-27dcf5f\n" };
+const VERSION: Partial<Record<Provider, string>> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", grok: "grok 1.0.98 (11c359439e88)\n" };
 const CLI = "/Applications/doan.app/Contents/Resources/bin/doan";
 
 // A signed-in, verified account whose lease hands out a profile directory.
@@ -50,8 +50,8 @@ it("defaults to generation 0 and the presets without the connectors service", as
   expect(run.mcp?.labels()).toEqual({ "doan-notion": "Notion", "doan-atlassian": "Atlassian", "doan-figma": "Figma" });
 });
 it("gives no connector facts to a provider that cannot use the servers", async () => {
-  const h = account("cursor");
-  const run = await createAccountPrepare(h.runtime, CLI, undefined, undefined, { generation: () => 9, labels: () => ({}) })({ root: h.root, mode: "new", runtime: "cursor", text: "x", anchors: [] });
+  const h = account("grok");
+  const run = await createAccountPrepare(h.runtime, CLI, undefined, undefined, { generation: () => 9, labels: () => ({}) })({ root: h.root, mode: "new", runtime: "grok", text: "x", anchors: [] });
   expect(run.mcp).toBeUndefined();
 });
 

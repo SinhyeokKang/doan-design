@@ -46,7 +46,7 @@ Decide before editing:
 - Use fewer colors more deliberately. Let neutrals do most of the work and keep color as an accent, roughly 10% of the surface.
 - Keep high contrast only where it matters most; text still meets its contrast floor.
 - Prefer warm or cool tinted grays to pure gray.
-- Gray text on a colored background usually looks dull; prefer a darker shade of that color or transparency, unless the system's neutrals are deliberate. Either way, it must meet its contrast floor.
+- Gray text on a colored background usually looks dull; prefer a darker shade of that color, not transparency, unless the system's neutrals are deliberate; transparency ties contrast to whatever sits behind the text. Either way, it must meet its contrast floor.
 - Work through the token CSS. If the calmer tone does not exist as a token, propose the token change instead of writing a raw value.
 
 ### Visual weight
@@ -116,6 +116,6 @@ Report anything you could not check, such as contrast you could not measure, mot
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, files `skill/reference/quieter.md` and `skill/reference/operate.md` (Operate and Read depth: slop test, typography, color, motion, product constraints), under the Apache License 2.0. Doan modified them: renamed the visitor modes as surface types, replaced the ask placeholder with a "Before you start" section, routed color changes through token CSS, condensed the Operate depth into calming guidance for product and reading surfaces and dropped its layout, component-state, and permission notes and rule tags, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, review-only, canvas, and verification rules for Doan. Doan also turned the upstream bans on gray text over color, bounce and elastic easing, and page-load sequences into defaults the established system can justify.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/quieter.md` and `skill/reference/operate.md` (Operate and Read depth: slop test, typography, color, motion, product constraints), under the Apache License 2.0. Doan modified them: renamed the visitor modes as surface types, replaced the ask placeholder with a "Before you start" section, routed color changes through token CSS, condensed the Operate depth into calming guidance for product and reading surfaces and dropped its layout, component-state, and permission notes and rule tags, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, review-only, canvas, and verification rules for Doan. Doan also turned the upstream bans on gray text over color, bounce and elastic easing, and page-load sequences into defaults the established system can justify.
 
 [doan:design-skill] end of preset quieter
