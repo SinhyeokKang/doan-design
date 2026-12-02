@@ -21,7 +21,9 @@ export const COMMAND_ALLOWLIST: Record<Provider, { version: string; commands: re
   ] },
   cursor: { version: "2026.10.22", commands: [{ name: "copy-request-id", description: "" }] },
   copilot: { version: "1.0.105", commands: ["compact", "context", "init", "rename", "review", "session", "usage"].map(name => ({ name, description: "" })) },
-  antigravity: { version: "1.5.20", commands: [] },
+  antigravity: { version: "1.5.21", commands: [
+    { name: "compact", description: "Compact the conversation now (summarize history to free up the context window)." },
+  ] },
 };
 
 // Other names a provider runs one of its allowed commands under. They are not listed (only the command is), but typed
@@ -40,7 +42,7 @@ export const UNSUPPORTED_COMMANDS: Record<Provider, readonly string[]> = {
   codex: [...TERMINAL_ONLY, ...notAllowed("codex")],
   cursor: [...TERMINAL_ONLY, ...notAllowed("cursor")],
   copilot: TERMINAL_ONLY,
-  antigravity: [...TERMINAL_ONLY, ...notAllowed("antigravity"), "plan"],
+  antigravity: [...TERMINAL_ONLY, ...notAllowed("antigravity"), "plan", "schedule", "browser"],
 };
 
 // Codex runs its commands only as app-server requests: text "/compact" reaches the model, which claims it compacted.

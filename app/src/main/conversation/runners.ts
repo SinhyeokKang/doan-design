@@ -10,7 +10,7 @@ import { afterTurnCleanup, listProcesses, OwnedGroup, ownProtocolProcess } from 
 import { readRegularFileNoFollowSync } from "../regularFile";
 import { object } from "./sessions";
 import { applyClaudeFastUnavailable, parseClaudeModels, parseCodexModels } from "./models";
-import { allowedCommands, parseClaudeCommands, parseClaudeSkills, parseCodexSkills } from "./skills";
+import { allowedCommands, parseClaudeCommands, parseClaudeSkills, parseCodexSkills, scanAntigravityProjectSkills } from "./skills";
 import { claudeBoundary } from "./commandRecords";
 import { commandName, commandRequest } from "./providerCommands";
 import { CodexStartupWatch, codexProfileServers } from "./mcpStartup";
@@ -39,8 +39,13 @@ export const listModels: ReadModels = async (input, exited, registerStop) => {
   try { return await runner.models!(); } finally { await runner.close(); }
 };
 // The same prompt-free read for the folder's project skills, then the built-in commands Doan runs at the installed
-// version (skills.ts allowedCommands). ACP command lists name no source or no skills, and come only with a session.
+// version (skills.ts allowedCommands). Antigravity scans .agents/skills directly without spawning a server; other ACP
+// command lists come only with a session.
 export const listSkills: ReadListing<SkillSummary[]> = async (input, exited, registerStop) => {
+  if (input.runtime === "antigravity") {
+    try { return [...scanAntigravityProjectSkills(input.cwd), ...allowedCommands("antigravity", input.installed)]; }
+    finally { exited(); }
+  }
   if (input.runtime !== "claude" && input.runtime !== "codex") throw new Error("runtime_unsupported");
   const runner = await (input.runtime === "claude" ? openClaude : openCodexList)(input, () => {}, exited, registerStop);
   try { return await runner.skills!(); } finally { await runner.close(); }

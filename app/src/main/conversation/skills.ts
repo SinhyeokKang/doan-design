@@ -1,4 +1,7 @@
+import { lstatSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import type { Provider } from "../agentAuth/types";
+import { readRegularFileNoFollowSync } from "../regularFile";
 import { COMMAND_ALLOWLIST } from "./providerCommands";
 import type { Prepared } from "./service";
 import { parseCliVersion, storedVersionAtLeast } from "./sessions";
@@ -41,16 +44,94 @@ export function parseCodexSkills(result: unknown): SkillSummary[] {
     .filter(s => s.scope === "repo" && s.enabled !== false && s.pluginId == null && name(s.name))
     .map(s => ({ kind: "skill" as const, name: s.name as string, description: typeof s.description === "string" ? firstLine(s.description) : "" })));
 }
+const MAX_SKILL_BYTES = 64 * 1024;
+const MAX_SKILL_DIRS = ROWS * 2;
+function unquoteYaml(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length >= 2 && ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+function parseFrontmatter(content: string): { name?: string; description: string } | null {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
+  if (!match) return null;
+  const lines = match[1]!.split(/\r?\n/);
+  let skillName: string | undefined;
+  let description = "";
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const nameMatch = /^name\s*:\s*(.*)$/.exec(line);
+    if (nameMatch) {
+      const parsed = unquoteYaml(nameMatch[1]!);
+      if (parsed) skillName = parsed;
+      continue;
+    }
+    const descMatch = /^description\s*:\s*(.*)$/.exec(line);
+    if (descMatch) {
+      const rest = descMatch[1]!.trim();
+      if (/^[|>][-+]?$/.test(rest)) {
+        for (let j = i + 1; j < lines.length; j++) {
+          const next = lines[j]!;
+          if (!/^[ \t]/.test(next)) break;
+          const trimmed = next.trim();
+          if (trimmed) { description = trimmed; break; }
+        }
+      } else {
+        description = unquoteYaml(rest);
+      }
+    }
+  }
+  return { ...(skillName !== undefined ? { name: skillName } : {}), description };
+}
+// Antigravity's ACP available_commands_update mixes built-ins and skills with no source field, so Doan scans the
+// repository's .agents/skills/<dir>/SKILL.md directly (PRODUCT §3 exception) with the same untrusted-text limits.
+export function parseAntigravitySkills(entries: readonly { dir: string; content: string }[]): SkillSummary[] {
+  const rows: SkillSummary[] = [];
+  for (const entry of entries) {
+    const fm = parseFrontmatter(entry.content);
+    if (!fm) continue;
+    const candidate = fm.name ?? entry.dir;
+    if (!name(candidate) || candidate === "doan") continue;
+    rows.push({ kind: "skill", name: candidate, description: firstLine(fm.description) });
+  }
+  return limited(rows);
+}
+export function scanAntigravityProjectSkills(root: string): SkillSummary[] {
+  const agents = join(root, ".agents");
+  let agentsStat;
+  try { agentsStat = lstatSync(agents); } catch { return []; }
+  if (!agentsStat.isDirectory() || agentsStat.isSymbolicLink()) return [];
+  const dir = join(agents, "skills");
+  let stat;
+  try { stat = lstatSync(dir); } catch { return []; }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) return [];
+  let children;
+  try { children = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  const dirs = children
+    .filter(entry => !entry.isSymbolicLink() && entry.isDirectory())
+    .map(entry => entry.name)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, MAX_SKILL_DIRS);
+  const entries: { dir: string; content: string }[] = [];
+  for (const sub of dirs) {
+    try {
+      const content = readRegularFileNoFollowSync(join(dir, sub, "SKILL.md"), MAX_SKILL_BYTES).toString("utf8");
+      entries.push({ dir: sub, content });
+    } catch { /* missing, symlinked, or oversized SKILL.md is skipped */ }
+  }
+  return parseAntigravitySkills(entries);
+}
 
-// The provider's built-in commands Doan runs (providerCommands.ts), only from the confirmed version on. Claude and Codex
-// list the whole table, with `reported` lending descriptions; an ACP row needs the server to report it.
+// The provider's built-in commands Doan runs (providerCommands.ts), only from the confirmed version on. Claude, Codex
+// and Antigravity list the whole table, with `reported` lending descriptions; other ACP rows need the server to report them.
 const PLACEHOLDER = "Built-in command.";
 export function allowedCommands(provider: Provider, installed: string | undefined, reported?: ReadonlyMap<string, string>): SkillSummary[] {
   const table = COMMAND_ALLOWLIST[provider];
   // `installed` keeps a +build suffix, which a stored version never has: only the core is compared.
   if (!storedVersionAtLeast(installed && parseCliVersion(installed)?.core, table.version)) return [];
-  const acp = provider !== "claude" && provider !== "codex";
-  return table.commands.filter(c => !acp || reported?.has(c.name)).map(c => {
+  const fixed = provider === "claude" || provider === "codex" || provider === "antigravity";
+  return table.commands.filter(c => fixed || reported?.has(c.name)).map(c => {
     const said = reported?.get(c.name);
     return { kind: "command" as const, name: c.name, description: said && said !== PLACEHOLDER ? said : c.description };
   });
@@ -90,14 +171,14 @@ function free(input: Prepared): void {
 // Skills change in the repository while the app runs, so unlike ModelCatalog this keeps a list only briefly: a key is
 // read at most once in this window, and every list opening asks again after it.
 const FRESH_MS = 30_000;
-// Lists for Claude and Codex; other providers get an empty list. Every request prepares under its own lease, keying the
-// list by connection and version (POSTMORTEM 2026-11-06); a failure records no time, so the next request reads again.
+// Lists for Claude, Codex and Antigravity; other providers get an empty list. Every request prepares under its own lease,
+// keying the list by connection and version (POSTMORTEM 2026-11-06); a failure records no time, so the next request reads again.
 export class SkillCatalog {
   private last = new Map<string, { skills: SkillSummary[]; at: number }>();
   private reading = new Map<string, Promise<SkillSummary[]>>();
   constructor(private prepare: (root: string, provider: Provider) => Promise<Prepared>, private list: (input: Prepared) => Promise<SkillSummary[]>, private now: () => number = Date.now) {}
   async skills(root: string, provider: Provider): Promise<{ skills: SkillSummary[] }> {
-    if (provider !== "claude" && provider !== "codex") return { skills: [] };
+    if (provider !== "claude" && provider !== "codex" && provider !== "antigravity") return { skills: [] };
     const input = await this.prepare(root, provider);
     const key = JSON.stringify([root, provider, input.owner?.connectionId ?? "", input.installed ?? ""]);
     const last = this.last.get(key);

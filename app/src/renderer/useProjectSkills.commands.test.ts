@@ -69,3 +69,43 @@ test("another conversation's list is not shown while its own is read", async () 
   expect(other.skills).toEqual([]);
   expect(other.passthrough).toEqual([]);
 });
+
+test("Antigravity reads project skills and fixed commands without a conversation, and passes conversationId once one exists", async () => {
+  list.mockResolvedValueOnce({
+    skills: [
+      { kind: "skill", name: "deploy", description: "Ship." },
+      { kind: "command", name: "compact", description: "Compact." },
+    ],
+  });
+  const pre = await render("antigravity");
+  expect(list).toHaveBeenCalledWith({ root: "/code/doan", provider: "antigravity" });
+  expect(pre.skills).toEqual([
+    { kind: "skill", name: "deploy", description: "Ship." },
+    { kind: "command", name: "compact", description: "Compact." },
+  ]);
+  expect(pre.passthrough).toEqual([]);
+
+  // Transitioning from null to c1 keeps the root skills/commands while c1's read is still pending (no flicker).
+  let resolveC1!: (reply: { skills: { kind: "skill" | "command"; name: string; description: string }[]; passthrough: string[] }) => void;
+  list.mockImplementationOnce(() => new Promise(resolve => { resolveC1 = resolve; }));
+  hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = [];
+  const pendingC1 = useProjectSkills({ listConversationSkills: list }, "/code/doan", "antigravity", "idle", 0, "c1");
+  for (const run of hooks.pending) run();
+  expect(list).toHaveBeenLastCalledWith({ root: "/code/doan", provider: "antigravity", conversationId: "c1" });
+  expect(pendingC1.skills).toEqual(pre.skills);
+  expect(pendingC1.passthrough).toEqual([]);
+
+  resolveC1({ skills: pre.skills as { kind: "skill" | "command"; name: string; description: string }[], passthrough: ["goal", "learn"] });
+  await settle();
+  hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = [];
+  const loadedC1 = useProjectSkills({ listConversationSkills: list }, "/code/doan", "antigravity", "idle", 0, "c1");
+  expect(loadedC1.skills).toEqual(pre.skills);
+  expect(loadedC1.passthrough).toEqual(["goal", "learn"]);
+
+  // Switching to c2 keeps root skills/commands while dropping c1's passthrough until c2 answers.
+  list.mockImplementationOnce(() => new Promise(() => {}));
+  hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = [];
+  const pendingC2 = useProjectSkills({ listConversationSkills: list }, "/code/doan", "antigravity", "idle", 0, "c2");
+  expect(pendingC2.skills).toEqual(pre.skills);
+  expect(pendingC2.passthrough).toEqual([]);
+});

@@ -8,6 +8,7 @@ import { StringDecoder } from "node:string_decoder";
 import { hookLinks } from "../agentAuth/manager";
 import { AGY_SIGN_IN_PREFIX } from "../agentAuth/antigravity";
 import { ACP_PROTOCOL_VERSION, AcpConnection, acpEnded, acpFailureCode, acpPermission, acpPromptDone, acpPromptFailed, initialAcp, normalizeAcp, type AcpChoice, type AcpTransport } from "./acp";
+import { antigravityCompacted } from "./commandRecords";
 import { acpInitialize, acpSessionNew, type HandshakeVerdict } from "./handshake";
 import { listProcesses, ownProtocolProcess } from "./process";
 import { object } from "./sessions";
@@ -173,6 +174,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
         const root = input.fence ? join(input.fence.paths.userData, "attachments") : undefined;
         const textBlocks = input.runtime === "antigravity" && root ? (await Promise.all(pastedTextAttachments(attachments, root).map(attachment => pastedTextBlock(attachment, root)))).flat() : [];
         const result = await acp.request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }, ...blocks, ...textBlocks] }, null);
+        if (input.runtime === "antigravity" && antigravityCompacted(result, state.segment > 0 || state.text.trim().length > 0)) input.boundary?.("compacted");
         apply(acpPromptDone(state, result));
         // A prompt the agent ran to a stop is the provider accepting the dedicated login (Copilot's status costs a
         // request). A cancel or a malformed answer can come before any model request, so it proves nothing.

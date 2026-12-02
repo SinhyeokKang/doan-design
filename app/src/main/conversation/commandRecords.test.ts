@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudeBoundary, copilotCompacted } from "./commandRecords";
+import { antigravityCompacted, claudeBoundary, copilotCompacted } from "./commandRecords";
 import context from "./fixtures/claude-context.json";
 
 // Recorded provider shapes and the session lines Claude Code writes (`type: "system", subtype: "local_command"`).
@@ -34,5 +34,18 @@ describe("copilotCompacted", () => {
   });
   it("reads nothing from other text", () => {
     for (const text of ["", "I compacted the conversation history.", "Context compacted.", " Compacted conversation history"]) expect(copilotCompacted(text), text).toBe(false);
+  });
+});
+
+describe("antigravityCompacted", () => {
+  it("recognizes a silent end_turn prompt result as compaction", () => {
+    expect(antigravityCompacted({ stopReason: "end_turn", usage: { inputTokens: 3093, outputTokens: 364 } }, false)).toBe(true);
+    expect(antigravityCompacted({ stopReason: "end_turn" }, false)).toBe(true);
+  });
+  it("rejects turns that emitted assistant text or ended without end_turn", () => {
+    expect(antigravityCompacted({ stopReason: "end_turn" }, true)).toBe(false);
+    for (const result of [{ stopReason: "cancelled" }, { stopReason: "max_tokens" }, { stopReason: "refusal" }, {}, null, undefined, "end_turn"]) {
+      expect(antigravityCompacted(result, false), JSON.stringify(result)).toBe(false);
+    }
   });
 });

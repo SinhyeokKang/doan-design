@@ -198,6 +198,31 @@ it("adds an ACP conversation's commands to conversation:skills when the request 
     expect(await handle(true, "skills", { root: "/repo", provider: "copilot", conversationId: "not an id" })).toEqual({ error: "bad_request" });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+it("does not duplicate Antigravity fixed commands with acpCommands while keeping acpPassthrough", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
+  try {
+    const prepare = vi.fn<Prepare>(async request => ({ runtime: request.runtime ?? "antigravity", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, installed: "1.5.21" }));
+    const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
+    const acp = vi.spyOn(service, "acpCommands").mockReturnValue([{ kind: "command", name: "compact", description: "Server compact." }]);
+    const pass = vi.spyOn(service, "acpPassthrough").mockReturnValue(["goal", "learn"]);
+    const list = vi.fn(async () => [
+      { kind: "skill" as const, name: "deploy", description: "Ship." },
+      { kind: "command" as const, name: "compact", description: "Compact." },
+    ]);
+    const skills = new SkillCatalog((root, provider) => prepare({ root, mode: "new", runtime: provider, text: "", anchors: [] }), list);
+    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
+    const id = "6190301c-24ce-42a9-8a51-ad4fdf91835e";
+    expect(await handle(true, "skills", { root: "/repo", provider: "antigravity", conversationId: id })).toEqual({
+      skills: [
+        { kind: "skill", name: "deploy", description: "Ship." },
+        { kind: "command", name: "compact", description: "Compact." },
+      ],
+      passthrough: ["goal", "learn"],
+    });
+    expect(acp).not.toHaveBeenCalled();
+    expect(pass).toHaveBeenCalledWith(id, "/repo", "antigravity");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 it("answers conversation:skills with the start code when the provider cannot be read", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
   try {
