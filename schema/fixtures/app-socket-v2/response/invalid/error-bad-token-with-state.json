@@ -24,7 +24,7 @@
           ]
         },
         {
-          "provider": "cursor",
+          "provider": "grok",
           "phase": "disconnected",
           "readiness": {
             "ready": false,

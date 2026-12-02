@@ -8,7 +8,7 @@
       "requestId": "req-1",
       "kind": "sign_in",
       "state": "cancelled",
-      "provider": "cursor"
+      "provider": "grok"
     }
   }
 }

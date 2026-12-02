@@ -178,7 +178,7 @@
                     "enum": [
                       "claude",
                       "codex",
-                      "cursor",
+                      "grok",
                       "antigravity",
                       "copilot"
                     ]

@@ -330,3 +330,35 @@ describe("merged profile settings", () => {
   });
 });
 
+describe("legacy cursor storage cleanup", () => {
+  it("drops legacy cursor entries from cleanup.json while keeping other providers", () => {
+    const storage = new AuthStorage(root, fakeCipher());
+    writeFileSync(join(root, "cleanup.json"), JSON.stringify({
+      v: 1,
+      profiles: [{ provider: "cursor", profile: "cursor" }, { provider: "codex", profile: "codex-1" }],
+    }));
+    expect(storage.pendingCleanup()).toEqual([{ provider: "codex", profile: "codex-1" }]);
+  });
+  it("removes orphan cursor vault and profile directory when reading metadata", () => {
+    const storage = new AuthStorage(root, fakeCipher());
+    mkdirSync(join(root, "vault"), { recursive: true });
+    writeFileSync(join(root, "vault", "cursor.bin"), "orphan");
+    mkdirSync(join(root, "profiles", "cursor"), { recursive: true });
+    writeFileSync(join(root, "profiles", "cursor", "state"), "x");
+    writeFileSync(join(root, "metadata.json"), JSON.stringify({
+      v: 1,
+      accounts: [
+        { provider: "claude", connectionId: "c1", profile: "claude", account: { id: "a", workspace: null } },
+        { provider: "cursor", connectionId: "c2", profile: "cursor", account: { id: "b", workspace: null } },
+      ],
+      signOutFailed: ["cursor"],
+    }));
+    expect(storage.readMetadata()).toEqual({
+      v: 1,
+      accounts: [{ provider: "claude", connectionId: "c1", profile: "claude", account: { id: "a", workspace: null } }],
+    });
+    expect(existsSync(join(root, "vault", "cursor.bin"))).toBe(false);
+    expect(existsSync(join(root, "profiles", "cursor"))).toBe(false);
+  });
+});
+

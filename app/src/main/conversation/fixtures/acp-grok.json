@@ -1,0 +1,118 @@
+{
+ "source": "grok 1.0.98 ACP traffic recorded by the Task 0 live PoC probe",
+ "initialize": {
+  "protocolVersion": 1,
+  "agentCapabilities": {
+   "loadSession": true,
+   "promptCapabilities": {
+    "image": true,
+    "audio": false,
+    "embeddedContext": true
+   },
+   "mcpCapabilities": {
+    "http": true,
+    "sse": true
+   },
+   "sessionCapabilities": {
+    "list": {},
+    "resume": {},
+    "close": {}
+   }
+  },
+  "authMethods": [
+   {
+    "id": "cached_token",
+    "name": "cached_token",
+    "description": "Cached token from ~/.grok/auth.json"
+   },
+   {
+    "id": "grok.com",
+    "name": "Grok",
+    "description": "Sign in with Grok"
+   }
+  ]
+ },
+ "sessionNew": {
+  "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+  "models": {
+   "currentModelId": "grok-4.7",
+   "availableModels": [
+    {
+     "modelId": "grok-4.7",
+     "name": "Grok 4.7",
+     "description": "SpaceXAI's latest frontier model"
+    },
+    {
+     "modelId": "grok-4.6",
+     "name": "Grok 4.6",
+     "description": "Balanced model"
+    }
+   ]
+  },
+  "configOptions": [
+   {
+    "id": "model",
+    "name": "Model",
+    "category": "model",
+    "type": "select",
+    "currentValue": "grok-4.7",
+    "options": [
+     { "value": "grok-4.7", "name": "Grok 4.7" },
+     { "value": "grok-4.6", "name": "Grok 4.6" }
+    ]
+   },
+   {
+    "id": "reasoning_effort",
+    "name": "Reasoning Effort",
+    "category": "thought_level",
+    "type": "select",
+    "currentValue": "high",
+    "options": [
+     { "value": "xhigh", "name": "Extra High" },
+     { "value": "high", "name": "High" },
+     { "value": "medium", "name": "Medium" },
+     { "value": "low", "name": "Low" }
+    ]
+   }
+  ]
+ },
+ "turn": [
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "agent_thought_chunk",
+     "content": { "type": "text", "text": "Checking the requested file." }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "agent_message_chunk",
+     "content": { "type": "text", "text": "OK" }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "sessionUpdate": "available_commands_update",
+     "availableCommands": [
+      { "name": "compact", "description": "Compress conversation history to save context window", "input": null },
+      { "name": "context", "description": "Show context window usage and session stats", "input": null }
+     ]
+    }
+   }
+  }
+ ],
+ "result": { "stopReason": "end_turn" }
+}
