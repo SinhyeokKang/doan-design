@@ -39,3 +39,4 @@
 - 배치 C 6커밋 통합(`81004f833`), 통합 HEAD typecheck·app 테스트 19,932건 통과. 지휘자 판단 — C 리뷰는 계획의 Opus 대신 Codex `gpt-6.2-sol` `high`로 했다(C 워커가 이미 Opus 서브에이전트 리뷰를 했으므로 교차 패밀리로).
 - C 리뷰: 🔴 2 / 🟡 4 / 🟢 2. 지휘자 판단 — 🟡2(심볼릭 링크 선택의 확인창 표시 경로 차이)만 한계로 남기고 나머지는 수정. 드래프트는 결정대로 갱신(`ProblemOverlay.tsx` implements, sm 버튼, `owner/repo`, Cursor 문장 삭제). 리뷰의 'Home 선택기 표시' 결정 항목은 새 표시를 추가하지 않으므로 결정이 필요 없다(보내기 차단 유지).
 - Task 7 `/agent-eval` W20·H5를 C 수정과 병렬로 시작했다(Claude Sonnet `medium`, `msr-eval`). CLI·skill.md는 A에서 확정돼 C 수정과 무관하다.
+- Task 7 1회차(`261202-multi-source`): W20·H5 × claude·codex 4/4 통과, runner exit 1(실제 `sessions.jsonl` 변경: 실행 중인 Doan.app과 C 워커의 `doan check`). skill.md의 v2 `../source/` 예시 삭제는 영향 없음(W20 두 에이전트 모두 `../source/styles/tokens.css`를 올바르게 씀). 사용자 결정 — C 수정이 끝나고 다른 `doan check`가 없을 때 지휘자가 Doan.app을 종료하고 재실행한다.
