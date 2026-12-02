@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-const { USER_DATA }: typeof import("./real-state") = await import(new URL("./real-state.ts", import.meta.url).href);
+const { USER_DATA, keychainItems, keychainState }: typeof import("./real-state") = await import(new URL("./real-state.ts", import.meta.url).href);
 
 for (const relative of ["agent-setup.json", "sessions.jsonl", "conversations/index.json", "conversations/start-undo.json", "conversations/nested/session.jsonl", "agent-auth/vault/cursor.bin",
   "preferences.json", "auto-folders.json", "canvas-seen.json", "mcp-connectors.json", "mcp-connectors-pending.json", "star-prompt.json", "attachments/0f4e/pasted.png",
@@ -39,33 +39,89 @@ await assert.rejects(assertRealState(before), /real onboarding state changed/);
   }
 }
 
-for (const relative of [".cursor/auth.json", ".codex/auth.json", ".copilot/config.json", ".local/bin/agy"]) {
-  test(`real-state detects a provider file change at ~/${relative} without reading it`, async () => {
+// Agents and judges run on the person's sign-ins, so a token refresh rewrites these in place: only presence and kind count.
+for (const [relative, grokHome] of [[".claude/.credentials.json", undefined], [".codex/auth.json", undefined], [".grok/auth.json", undefined],
+  ["grok-profile/auth.json", "grok-profile"], [".grok/auth.json", "grok-profile"], [".copilot/config.json", undefined], [".local/bin/agy", undefined]] as const) {
+  test(`real-state compares only presence and kind of the provider file ~/${relative}${grokHome ? " with GROK_HOME set" : ""}`, async () => {
     const home = await mkdtemp(join(tmpdir(), "doan-state-fixture-"));
     try {
       const source = join(home, "fixture.mjs");
       await writeFile(source, `
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { realState, assertRealState } from ${JSON.stringify(new URL("./real-state.ts", import.meta.url).href)};
 const path = join(process.env.HOME, ${JSON.stringify(relative)});
 await mkdir(dirname(path), {recursive:true});
+const absent = await realState();
 await writeFile(path, 'secret-before');
+await assert.rejects(assertRealState(absent), /real onboarding state changed/);
 const before = await realState();
 assert.ok(!JSON.stringify(before).includes('secret-before'));
+await writeFile(path + '.tmp', 'secret-after-longer');
+await rename(path + '.tmp', path);
 await assertRealState(before);
-await writeFile(path, 'secret-after-longer');
+await rm(path);
+await assert.rejects(assertRealState(before), /real onboarding state changed/);
+await mkdir(path);
+await assert.rejects(assertRealState(before), /real onboarding state changed/);
+await rm(path, {recursive:true});
+await symlink(join(process.env.HOME, 'elsewhere'), path);
 await assert.rejects(assertRealState(before), /real onboarding state changed/);
 `);
       const result = await promisify(execFile)(process.execPath, [source], {
-        env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex") },
+        env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"), GROK_HOME: grokHome ? join(home, grokHome) : "" },
         timeout: 15_000,
       });
       assert.equal(result.stderr, "");
     } finally { await rm(home, { recursive: true, force: true }); }
   });
 }
+
+// One `security dump-keychain` block, attributes only.
+const item = (service: string, account: string, modified: string) => `keychain: "/Users/someone/Library/Keychains/login.keychain-db"
+version: 512
+class: "genp"
+attributes:
+    "acct"<blob>="${account}"
+    "mdat"<timedate>=0x32303236313230333030303030305A00  "${modified}Z\\000"
+    "svce"<blob>="${service}"
+`;
+const base = [item("Claude Code-credentials", "someone", "20261201000000"), item("Codex MCP Credentials", "notion|0a1b", "20261201000000"),
+  item("doan Safe Storage", "doan Key", "20261201000000")];
+const compared = (items: string[]) => keychainState(items.join(""));
+
+test("keychainItems reads the service, account and modification date of each dump block", () => {
+  assert.deepEqual(keychainItems(item("Codex Auth", "cli|0a1b", "20261201000000") + `keychain: "/Library/Keychains/System.keychain"
+class: "genp"
+attributes:
+    "acct"<blob>=<NULL>
+    "svce"<blob>="AirPort"
+`), [{ service: "Codex Auth", account: "cli|0a1b", modified: "20261201000000Z" }, { service: "AirPort", account: undefined, modified: undefined }]);
+  assert.deepEqual(keychainItems(""), []);
+});
+
+for (const [label, after, changed] of [
+  ["a provider item's modification date moving", [item("Claude Code-credentials", "someone", "20261203120000"), item("Codex MCP Credentials", "notion|0a1b", "20261203120000"), base[2]!], false],
+  ["the dump listing the items in another order", [...base].reverse(), false],
+  ["an unrelated item appearing", [...base, item("AirPort", "home", "20261203120000")], false],
+  ["a retired Cursor item appearing", [...base, item("cursor-access-token", "cursor-user", "20261203120000")], false],
+  ["a provider item appearing", [...base, item("Claude Code-credentials-0a1b2c3d", "someone", "20261203120000")], true],
+  ["a provider item disappearing", base.slice(1), true],
+  ["a provider item's account changing", [item("Claude Code-credentials", "other", "20261201000000"), ...base.slice(1)], true],
+  ["a doan item appearing", [...base, item("doan Other Storage", "doan Key", "20261203120000")], true],
+  ["a doan item's modification date moving", [...base.slice(0, 2), item("doan Safe Storage", "doan Key", "20261203120000")], true],
+  ["a doan item disappearing", base.slice(0, 2), true],
+] as const) {
+  test(`real-state Keychain comparison ${changed ? "detects" : "ignores"} ${label}`, () => {
+    assert[changed ? "notDeepEqual" : "deepEqual"](compared([...after]), compared(base));
+  });
+}
+
+test("real-state compares the modification date of a service in both classes by its doan prefix", () => {
+  assert.notDeepEqual(compared([item("Doan claude token", "someone", "20261203120000")]), compared([item("Doan claude token", "someone", "20261201000000")]));
+  assert.deepEqual(compared([item("claude doan token", "someone", "20261203120000")]), compared([item("claude doan token", "someone", "20261201000000")]));
+});
 
 // Launching the packaged app writes agent setup into HOME, so a probe that misses isolation must fail on these too.
 for (const relative of [".local/share/doan/current", ".codex/rules/doan.rules", ".gemini/config/skills/doan"]) {

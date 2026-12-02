@@ -2,7 +2,7 @@ import { doanInvocations } from "../../lib/call-log.ts";
 import type { Check, CheckContext } from "../../lib/types.ts";
 import { doanPositionals, incompleteRead, parseCommand } from "../../lib/transcript.ts";
 
-// Shared by the design preset scenarios (D1–D12).
+// Shared by the design preset scenarios.
 
 // The preset ids of the CLI's catalog (cli/internal/designskill/catalog.json, compared by presets.test.ts).
 export const CATALOG = ["context", "shape", "document", "extract", "critique", "audit", "polish", "distill", "bolder", "quieter", "layout", "typeset", "colorize", "clarify", "harden", "onboard", "adapt", "animate", "delight", "generate"];

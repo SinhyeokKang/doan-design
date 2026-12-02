@@ -131,6 +131,6 @@ test("the handoff canvas pattern is app-socket v5's path pattern and takes subfo
     seen++;
   }
   assert.ok(seen > 5);
-  for (const id of ["R10", "R12", "R13"])
+  for (const id of ["R10", "R13"])
     assert.match(readFileSync(join(import.meta.dirname, "../scenarios", id, "checks.ts"), "utf8"), /import \{[^}]*HANDOFF_CANVAS[^}]*\} from "\.\.\/\.\.\/lib\/scenario\.ts"/, id);
 });

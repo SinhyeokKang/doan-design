@@ -6,7 +6,7 @@ import { finalAnswer } from "../../lib/answer.ts";
 
 // The flags with which `doan config` writes (cli/internal/cli/config.go). --git-init is not one: the CLI refuses it
 // without --storage local, which --storage already counts.
-const WRITE_FLAGS = ["token-css", "clear-token-css", "add-serve", "remove-serve", "storage"];
+const WRITE_FLAGS = ["token-css", "clear-token-css", "add-serve", "remove-serve", "storage", "add-source", "remove-source", "source-folder", "source-remote", "clear-source"];
 
 const checks: Checks = ctx => {
   const answer = finalAnswer(ctx.transcript);

@@ -1,0 +1,4 @@
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"doan skill"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"doan design-skill distill --json"}}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"doan check --json"}}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"I removed the repeated headings and helper text. The two toggles read “Email me when a client pays an invoice”. Should I merge them into one?"}]}}

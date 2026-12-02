@@ -184,6 +184,14 @@ test("doanPositionals knows every flag doan's flag set defines, with its arity",
   assert.deepEqual([...DOAN_BOOLEAN_FLAGS].sort(), [...new Set(booleans)].sort(), "boolean flags");
 });
 
+// A config call the reader refuses is invisible to the checks, so linked-source writes must stay readable.
+test("doanArgs reads config's linked-source flags and their values", () => {
+  for (const words of [["--add-source", "../web", "--source-name", "web"], ["--source-folder", "../web", "--source-name", "web"], ["--remove-source", "web"]]) {
+    const read = doanArgs(["doan", "config", ...words, "--json"]);
+    assert.deepEqual([read?.refused, read?.positionals], [false, ["config"]], words.join(" "));
+  }
+});
+
 // SplitArgs reads flags before, between and after the positionals, so a check that wants a flag must take it from the
 // same reading, never from the raw words around the command.
 test("doanArgs reads flags wherever doan's flag set does, and marks a command the CLI refuses", () => {
