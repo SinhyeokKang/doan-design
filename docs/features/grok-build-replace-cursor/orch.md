@@ -26,7 +26,7 @@
 | M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 통합 `9e48619b5`부터 `6f9095365`까지 7개. M 검증 로그·인계 보존 |
 | U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 통합 `bc162f794`, `1ddafcfe8`. M 통합 뒤 권한 선택 테스트와 타입 검사 재실행 |
 | V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 실행 `ctx_4bb9394e43a4`. 합성 실앱 검증 통과, 실제 OAuth는 사용자 응답 대기 |
-| CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Astra medium — 저장 호환·인증·대화·UI 경계를 함께 검토 | 보고 전용, 🔴 0까지 담당자 수정 | 1차 즉시 수정 2건·권고 2건 통합. 재리뷰 진행 중 |
+| CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Astra medium — 저장 호환·인증·대화·UI 경계를 함께 검토 | 보고 전용, 🔴 0까지 담당자 수정 | 1차 즉시 수정 2건·권고 2건 해소. 재검토 미해소 0건 |
 | E | agent-eval, `docs/usability-eval/`, `docs/USABILITY-EVAL.md`, 필요시 postmortem | CR | Sol high — 실제 에이전트 평가·기록 | packaged CLI·실제 Claude/Codex 평가·상태 보존 | 대기 |
 | D | Task 6 전체: PRODUCT·ARCHITECTURE·BACKLOG 등 문서 승격·피처 삭제 | E | conductor 문서 커밋 | 참조·잔여 검색, shared verify, clean status | 대기 |
 | G | 통합 HEAD 검증·push·develop 대상 PR | D | conductor | shared verify·필요시 eval self-test·검증 증거·PR | 대기 |
@@ -65,3 +65,6 @@ R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소�
 - CR 1차의 반환 초안 보존·Send 수신자 선택·미지원 사용량 lease·온보딩 평가 입력을 M/U 및 평가 담당자가 수정했다. 통합 커밋은 `952f5ede4`, `dd5f1b62b`, `74d3f809f`~`f916c4737`이다. 평가 담당은 Sol medium으로 fixture와 rubric을 대조했다.
 - 첫 전체 게이트는 `db3a10935`에서 앱 테스트 4건 실패로 중단됐다. 탐색 위치 cursor를 읽도록 복원한 `5f38c518f`와 테스트용 Grok이 기본 모드 RPC에 응답하도록 고친 `c7e92ecfc`를 통합했다. 후자는 관련 테스트 151개와 타입 검사를 통과했다.
 - V는 수정된 제품 코드의 영향 범위를 격리 실앱에서 재검증한다. CR 재검토 대상은 `e069013cb`이며 이후 전체 게이트에는 평가 수정도 포함한다.
+- V 후속: `5f38c518f`에서 Cursor 반환 초안의 재시작 보존, 활성 초안 1회 복원, Send 수신자 선택·신규 대화, Grok 사용량 미지원이 통과했다. 종료·정리·실제 상태 지문도 확인했다. 독립 재리뷰는 `e069013cb`에서 미해소 0건이다.
+- `7c022a6e6` 통합 검사에서 앱 테스트 19,826개와 평가 자체 검사 63개가 통과했다. 같은 시간 별도 체크아웃에서 실제 에이전트 평가를 준비했고, 마지막 실제 상태 검사에서 provider Keychain 항목의 지문이 달라 전체 명령은 종료 1이었다. 동시 실행이 원인인지는 미확정이다. 두 실행을 분리해 확인한다.
+- 실제 평가 `ctx_7d06a95770a9`가 진행 중이다. 독립 리뷰 및 평가 입력 수정 체크아웃은 증거 복사와 미통합 커밋 부재를 확인한 뒤 해제·제거했고 브랜치는 보존했다.
