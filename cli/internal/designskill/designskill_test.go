@@ -388,7 +388,7 @@ func TestValidID(t *testing.T) {
 // tokens are blanked first and every remaining "impeccable" is caught.
 var (
 	engineAllowed = []string{
-		"pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860",
+		"pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86",
 		"`skill/agents/impeccable-documenter.md`",
 		"`skill/agents/impeccable-finish-reviewer.md`",
 	}
@@ -419,7 +419,7 @@ func TestEngineCheckPattern(t *testing.T) {
 			t.Errorf("missed %q", text)
 		}
 	}
-	for _, text := range append(engineAllowed, "Source: pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, `skill/agents/impeccable-finish-reviewer.md`.") {
+	for _, text := range append(engineAllowed, "Source: pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, `skill/agents/impeccable-finish-reviewer.md`.") {
 		if got := engineLeftovers(text); got != nil {
 			t.Errorf("flagged allowed %q: %v", text, got)
 		}

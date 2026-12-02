@@ -126,6 +126,6 @@ Completion rate, skip rate, time to value, and comprehension need real users and
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, files `skill/reference/onboard.md` and `skill/reference/harden.md` (empty states), under the Apache License 2.0. Doan modified them: replaced the additional-context note with a "Before you start" section, removed tooltip and tour library recommendations, the storage and analytics code, and the closing hand-off to the upstream `polish` command and its template placeholder, turned user-testing metrics into unverified checks, and added the rule against invented product facts, target selection, state frames, review-only, and canvas rules for Doan.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/onboard.md` and `skill/reference/harden.md` (empty states), under the Apache License 2.0. Doan modified them: replaced the additional-context note with a "Before you start" section, removed tooltip and tour library recommendations, the storage and analytics code, and the closing hand-off to the upstream `polish` command and its template placeholder, turned user-testing metrics into unverified checks, and added the rule against invented product facts, target selection, state frames, review-only, and canvas rules for Doan.
 
 [doan:design-skill] end of preset onboard
