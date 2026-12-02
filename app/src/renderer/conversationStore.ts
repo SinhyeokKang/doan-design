@@ -533,7 +533,8 @@ export class ConversationStore {
     if (this.host.takesDrafts?.() === false) return;
     const list = this.host.list(root);
     const c = Array.isArray(list) ? list.find(item => item.conversationId === conversationId) : undefined;
-    if (!c?.returnedDraft || this.taking.has(conversationId)) return;
+    // Taking removes the saved copy, and a retired conversation has no editable draft.
+    if (!c?.returnedDraft || c.provider === "cursor" || this.taking.has(conversationId)) return;
     const took = this.taken.get(conversationId);
     if (took !== undefined && this.host.readsApplied(root) <= took) return;
     this.taking.add(conversationId);
