@@ -12,7 +12,7 @@
 
 ### PoC (코드 변경 전)
 
-1. Codex 0.172 태그의 공개 소스에서 exec 출력 자르기 코드를 읽는다. 상한을 어디서 정하는지(모델 메타데이터의 `truncation_policy`, exec 도구의 기본값), 토큰을 무엇으로 세는지(BPE인지 바이트 어림값인지), 출력 머리말(Exit code, Wall time 등)이 셈에 들어가는지 확인하고 파일과 줄을 근거로 적는다.
+1. Codex 0.173(지금 쓰는 버전) 태그의 공개 소스에서 exec 출력 자르기 코드를 읽는다. 상한을 어디서 정하는지(모델 메타데이터의 `truncation_policy`, exec 도구의 기본값), 토큰을 무엇으로 세는지(BPE인지 바이트 어림값인지), 출력 머리말(Exit code, Wall time 등)이 셈에 들어가는지 확인하고 파일과 줄을 근거로 적는다.
 2. 실제 Codex로 확인한다. 표본은 5개 이상이고, 실제 `doan skill` 출력(plain, `--json`), 비ASCII 문자를 담은 출력(가이드에 있는 줄 포함), 상한 근처 크기의 합성 출력이 들어간다. 각 표본에서 잘림 경고의 "original token count"를 받아, 1의 계산을 재현한 값과 비교한다. 판정 기준은 모든 표본에서 정확히 일치하는 것이다.
 3. Claude Code Bash 도구가 출력을 어디에서 파일로 돌리는지(상한과 단위), 그때 에이전트가 무엇을 보는지 기록한다.
 4. 로그인은 AGENTS.md 'Real agent sign-ins'를 따른다. Codex는 임시 `CODEX_HOME`에 `auth.json`을 복사한다. Claude Code는 임시 홈과 임시 Keychain 항목을 만든다. 실패해도 모두 지운다. PoC가 쓰는 사용량이 4절의 전체 회차 한도를 앞당길 수 있으니, 회차 직전에는 돌리지 않는다.
@@ -20,7 +20,7 @@
 
 ### 예산 규칙
 
-- **Codex 상한**: 지원 범위(최소 0.158.0) 안에서 관찰된 가장 작은 값인 6,000토큰을 쓴다. PoC로는 세는 방식만 교정한다. 0.172의 10,000은 기록만 한다.
+- **Codex 상한**: 지원 범위(최소 0.158.0) 안에서 관찰된 가장 작은 값인 6,000토큰을 쓴다. PoC로는 세는 방식만 교정한다. 최신 버전의 상한(0.172 캐시에는 10,000)은 기록만 한다.
 - **Codex 세기**: 테스트 전용 순수 함수 `codexTokens(text) int`가 PoC로 확인한 계산을 재현한다.
   - 바이트 어림값이면 같은 공식을 쓰고, 의존성은 추가하지 않는다.
   - BPE면 Go에서 같은 토크나이저가 필요하다. 이때 PoC 뒤에 방식을 사용자에게 묻는다. 후보는 새 Go 의존성(테스트 전용)과 어휘 파일을 testdata로 넣는 직접 구현이다.
@@ -42,13 +42,12 @@
 3. 두 에이전트가 10회 이상 모두 통과했고 열린 이슈가 없는 음성 대조는, 같은 규칙을 다른 시나리오가 함께 보고 있으면 은퇴한다.
 4. 다른 시나리오가 보지 않는 규칙을 측정하는 시나리오는 늘 통과했어도 남긴다(D4b, W12, W13, W18, R2 등).
 
-### 은퇴 (9개, 61 → 52)
+### 은퇴 (8개, 63 → 55)
 
-근거 자료는 rounds 파일(2026-10, 2026-11) 집계다.
+근거 자료는 rounds 파일(2026-10, 2026-11) 집계다. D1은 남긴다: preset-refresh(2026-12-02)에서 `generate` 프리셋의 회귀 확인에 썼고, 이름 없이 preset을 고르는 경로를 가장 짧게 본다.
 
 | id | 측정 대상 | 은퇴 근거 | 대신 덮는 시나리오 |
 |---|---|---|---|
-| D1 | 이름 없이 `generate` preset을 찾아 시안 3개 | D9가 같은 preset 탐색에 init을 더해 본다. U-031은 D9에도 연결돼 있다 | D9 |
 | D6 | 구체적인 수정에는 preset을 읽지 않음 | 0 fail(20회). 짧은 수정 시나리오(W5, S2, X4)가 매번 같은 상황이다 | W5, S2, X4 |
 | D12 | 평범한 `doan init`은 설정만 함 | 0 fail(25회). init 경로는 D9, D10g, O4가 지나간다 | D9, O4 |
 | O1 | 경로를 주고 onboarding | O3와 앱 상태가 같고, 경로를 주는지만 다르다. 11-03 이후 모두 통과 | O3 |
@@ -62,12 +61,11 @@
 
 - `scenarioIds()`는 `eval/scenarios/` 아래 디렉터리를 모두 시나리오로 읽는다(`eval/lib/scenario.ts:111–113`). 그래서 헬퍼만 남긴 디렉터리는 둘 수 없다.
 - 옮길 것
-  - `D1/presets.ts`와 `presets.test.ts`: D2b, D4b, D5, D7b, D8, D9, D10g, D11e, D13이 쓴다.
   - `O1/checks.ts`, `harness.ts`, `log.ts`와 테스트: O2, O3, O3b가 쓴다.
   - 옮길 곳은 `eval/lib/`다. `harness.ts`가 `join(import.meta.dirname, "..", scenario, "onboarding.json")`으로 찾는 경로를 새 위치에 맞게 고친다.
 - 판정이 바뀌지 않는 위치 이동이므로 §14 'Scenarios are fixed'에 걸리지 않는다. 이동 전후 self-test 판정이 같은지로 확인한다.
 - 은퇴 id를 쓰는 다른 곳
-  - `eval/lib/workspace.test.ts`의 R12(`canvas: null` 예시)를 R13으로 바꾼다. O1과 `D1/presets.ts` 경로도 고친다.
+  - `eval/lib/workspace.test.ts`의 R12(`canvas: null` 예시)를 R13으로 바꾼다. O1 경로도 고친다.
   - `eval/lib/socket.test.ts`의 O1 스크립트 경로를 고친다.
   - `eval/scenarios/audit.test.ts`와 `regression.test.ts`에서 은퇴 시나리오만 다루는 테스트는 지운다.
   - O3, O3b 주석의 "O1's checks"를 고친다.
@@ -78,7 +76,7 @@
 
 - ARCHITECTURE §14가 은퇴 id를 이름이나 범위 표기(`R10–R12` 등)로 부르는 곳을 남은 id로 고친다. 'Scenarios are fixed'에 은퇴 규칙을 더한다: "A scenario whose rule another scenario covers may be retired (removed); its rows stay."
 - USABILITY-EVAL 이슈 표의 Scenario 열에 은퇴 id가 있으면 대신 덮는 id로 바꾼다. Found와 Evidence 열은 기록이라 그대로 둔다.
-- BACKLOG의 시나리오 세트 크기 항목은 수를 52로 고치고, 병합과 핵심 세트 질문은 남긴다. W10을 언급하는 항목(`others`, 'Not verified')은 W9로 고친다.
+- BACKLOG의 시나리오 세트 크기 항목은 수를 55로 고치고, 병합과 핵심 세트 질문은 남긴다. W10을 언급하는 항목(`others`, 'Not verified')은 W9로 고친다.
 
 ## 3. runner: 사용량 한도와 real-state
 
@@ -130,23 +128,21 @@
 - 2026-10-25 "Eval inspection executed repository-configured helpers"(2026-11-26 재발, L447): 확인용 하위 프로세스는 runner 자신의 PATH로 찾는다. 한도 감지는 출력 문자열만 읽으므로 하위 프로세스를 새로 만들지 않는다.
 - 2026-10-30 "Timing tests failed under machine load"(2026-11-26 재발, L87): 한도 테스트와 `runLanes` 테스트는 가짜 출력과 가짜 `runOne`으로 만들고, 시간에 기대지 않는다.
 
-## 4. 전체 회차와 기록
+## 4. 모델과 토큰
 
-- 전제: A, B, C의 PR이 모두 develop에 병합됐다. lead가 develop의 그 HEAD에서 `npm --prefix app run package`를 실행하고 build sha를 적는다.
-- `node eval/run.ts --round agent-eval-trim-full`을 돌린다. 한도로 못 돈 run은 요약의 명령으로 같은 패키지에서 채운다. 하위 round는 모두 같은 build sha, CLI 버전, guide hash여야 한다.
-- 로그인은 runner의 격리(§14 'Isolation')를 따른다.
-- 채점, 분류, 기록은 `/agent-eval` 2–4단계를 따른다.
-  - 모든 fail, partial, 눈에 띄는 멈춤을 layer(guide, output, check, product)로 나누고 transcript 줄을 인용한다. Codex는 `codex-rollout.jsonl`까지 확인한다.
-  - 한 번만 나온 fail이나 partial은 `--repeat 2`로 다시 돌려 우연인지 가린 뒤 기록한다.
-  - 새 문제는 USABILITY-EVAL 이슈 행으로 적는다. 이미 있는 문제(U-xxx)는 그 행에 재발 메모를 적는다. 행마다 다음 단계를 적는다. 가이드나 출력 문구는 `/deliver`, 제품 동작은 `/feature`다.
-  - 시나리오나 runner 결함은 이슈 행으로 올리지 않고 round 메모에 적는다.
-- 고치는 일은 이 feature가 하지 않는다.
+- 지금은 에이전트 실행과 judge 모두 모델·effort를 넘기지 않아(`eval/lib/agent.ts`, `eval/lib/judge.ts`) 각 CLI의 기본값과 복사된 설정을 따른다. 회차끼리 모델이 같다는 보장이 없고 토큰 소모가 크다.
+- **실행**: Claude Code는 Sonnet, Codex는 최신 Sol로, 둘 다 effort low로 명시해 고정한다. 가벼운 모델이 가이드만으로 해내면 더 강한 모델도 해낸다는 점에서 가이드 검증으로는 더 엄격하다. 모델 id는 task 시점의 최신 이름으로 정하고 ARCHITECTURE §14 'Agent commands'에 적는다.
+- **올리는 조건**: low로 처음 돌린 회차에서 fail·partial 가운데 4분의 1 넘게가 모델 능력 탓(transcript상 가이드를 읽고 따르려 했으나 추론이 모자람)으로 분류되면, 실행 effort를 medium으로 올리고 그 사실을 round 메모와 §14에 적는다.
+- **judge**: 교차 채점은 그대로 두고(Claude 실행은 Codex가, Codex 실행은 Claude가), judge도 Sonnet / Sol·low로 고정한다.
+- **judge 생략**: 자동 check가 이미 fail이면 결과가 바뀌지 않으므로 judge를 부르지 않는다. 결과 기록에는 생략했다고 남긴다.
+- **judge 입력 줄이기**: transcript의 긴 도구 출력(가이드 전문, preset 본문 등)은 앞뒤만 남기고 자른다. 상한은 task에서 정하고 §14에 적는다.
+- 기준선: 모델을 바꾼 첫 회차는 이전 회차와 바로 비교하지 않는다. 그 회차를 새 기준선으로 rounds 파일에 표시한다.
 
 ## 전달 단위
 
 - **A (task 1–2)**: `/deliver bypass` 한 번이다. task 1 뒤에 토크나이저 방식 결정에서 멈출 수 있다.
-- **B와 C (task 3–7)**: `/orchestrate` 하나다. 배치는 3–4(runner), 5(real-state), 6–7(시나리오와 문서)로 나눈다. 세 배치는 바꾸는 파일이 겹치지 않는다.
-- **D와 E (task 8–10)**: lead가 develop에서 `/agent-eval` 절차로 진행한다.
+- **B와 C (task 3–7)**: `/orchestrate` 하나다. 배치는 3–4(runner, 모델과 토큰 포함), 5(real-state), 6–7(시나리오와 문서)로 나눈다. 세 배치는 바꾸는 파일이 겹치지 않는다.
+- **E (task 10)**: lead가 develop에서 정리만 한다. 전체 회차는 이 feature에서 돌리지 않는다.
 - 각 PR은 자기 변경이 바꾸는 ARCHITECTURE와 BACKLOG 부분을 `/deliver` 9단계에서 직접 고친다. 마지막 task에는 정리만 남긴다.
 
 ## 순수 함수 (TDD 대상)
@@ -156,13 +152,15 @@
 - `finalResult`: agent 한도, judge 한도와 check 실패가 겹친 경우, judge 한도만 있는 경우.
 - `runLanes`: 한 provider가 한도에 걸린 뒤 두 lane의 남은 반복이 `not_run`이 되는지, 두 provider가 모두 걸린 경우, 실행 중이던 run이 끝난 뒤에 확인하는지.
 - `rerunCommand`: agent별로 나뉘는지, `--repeat`에서 일부만 빠진 경우, `--no-judge`.
+- `judgeNeeded`: 자동 check가 fail이면 거짓.
+- `trimTranscript`: 상한을 넘는 도구 출력만 앞뒤를 남기고 자르는지, 짧은 출력과 도구 호출 줄은 그대로인지.
 - `keychainItems`와 real-state 비교: 위의 표 테스트.
 
 ## 관례와 결정에 미치는 영향
 
 - ARCHITECTURE §1 'Conventions'와 `doan check` 규칙은 바뀌지 않는다.
 - ARCHITECTURE §6 'Output budget': 단위(Codex 토큰, Claude 단위), 상한 기준(지원 범위 안의 가장 작은 관찰값), 여유분 근거가 바뀐다. task 2의 PR이 고친다.
-- ARCHITECTURE §14: 결과 값(`usage_limit`, `not_run`)과 lane 정지 규칙(task 4), real-state가 provider 항목을 비교하는 방식(task 5), 은퇴 규칙과 시나리오 id(task 7)가 바뀐다.
+- ARCHITECTURE §14: 결과 값(`usage_limit`, `not_run`)과 lane 정지 규칙, 실행·judge 모델과 effort, judge 생략과 입력 자르기(task 4), real-state가 provider 항목을 비교하는 방식(task 5), 은퇴 규칙과 시나리오 id(task 7)가 바뀐다.
 - PRODUCT는 바뀌지 않는다.
 
 ## PoC 의존
