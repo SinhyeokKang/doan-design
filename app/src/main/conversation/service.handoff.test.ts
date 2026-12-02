@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConversationStore } from "./store";
+import { ConversationStore, type ConversationMetadata } from "./store";
 import { HANDOFF_GUIDANCE, RECEIVED_GUIDANCE } from "./prompt";
 import { ConversationService, resolveListedCanvas, type OpenRunner, type Prepare, type QueueFiles, type QueueOptions, type Runner, type StartRequest } from "./service";
 import { foldConversation } from "./state";
-import { DraftStore } from "./drafts";
+import { DraftStore, type QueuedItem } from "./drafts";
 import type { ConversationHandoffNotice } from "./handoff";
 import type { Canvas, ConversationEvent, EventPayload } from "./types";
 
@@ -1316,6 +1316,13 @@ describe("a send", () => {
   const d = { path: ".doan/canvases/d.html", id: "d" };
   const agentRows = (h: ReturnType<typeof fixture>, id: string) => h.drafts.queued(id).filter(item => item.origin);
   const userMessages = (h: ReturnType<typeof fixture>, id: string) => h.store.read(id).flatMap(e => e.type === "user.message" ? [e] : []);
+  const retired = (id: string): ConversationMetadata => ({
+    conversationId: id, root: "/repo", canvas: b, title: "Older Cursor conversation",
+    owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
+    session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
+  });
+  const heldRow: QueuedItem = { itemId: "held", text: "Already queued", anchors: [], attachments: [],
+    origin: { kind: "handoff", via: "send", conversationId: "earlier" } };
   // x: the receiving conversation on b (runner 0), resting unless busy; s: the sender on a (runner 1).
   async function pair(options: { busy?: boolean; provider?: "claude" | "codex"; draftsDir?: string } = {}) {
     const h = fixture({ listed: [a, b, c], ...options });
@@ -1324,6 +1331,52 @@ describe("a send", () => {
     const s = await h.start();
     return { h, x, s };
   }
+  it("skips the latest retired Cursor recipient and sends to the earlier active conversation", async () => {
+    const { h, x, s } = await pair();
+    const old = retired("retired");
+    h.store.save([...h.store.list(), old]);
+    vi.setSystemTime(new Date(Date.parse(h.last(x).at) + 1_000));
+    h.store.append(old.conversationId, "t", { type: "user.message", text: "Latest message", anchors: [] });
+    expect(h.send(h.key(1), b.path)).toBeNull();
+    h.service.receive(s, { type: "turn.done" });
+    await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(1));
+    expect(h.last(s)).toMatchObject({ outcome: "sent", target: { conversationId: x }, queued: false });
+    expect(userMessages(h, x)).toEqual(["mine", "Use the new price on the summary."]);
+    expect(userMessages(h, old.conversationId)).toEqual(["Latest message"]);
+  });
+  it.each([false, true])("starts a new recipient when only a retired Cursor conversation exists (held row: %s)", async held => {
+    const h = fixture({ listed: [a, b] }), old = retired("retired");
+    h.store.save([old]);
+    h.store.append(old.conversationId, "t", { type: "user.message", text: "Older conversation", anchors: [] });
+    if (held) h.drafts.add(old.conversationId, heldRow);
+    const before = agentRows(h, old.conversationId);
+    const s = await h.start();
+    expect(h.send(h.key(0), b.path)).toBeNull();
+    h.service.receive(s, { type: "turn.done" });
+    await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(1));
+    const newRecipient = h.all(b).find(id => id !== old.conversationId);
+    expect(newRecipient).toBeDefined();
+    expect(h.last(s)).toMatchObject({ outcome: "sent", target: { conversationId: newRecipient, canvas: b }, queued: false });
+    expect(agentRows(h, old.conversationId)).toEqual(before);
+  });
+  it("refuses a recipient whose stored provider became retired before queue admission", async () => {
+    const { h, x, s } = await pair();
+    expect(h.ask(h.key(1), c.path)).toBeNull();
+    expect(h.send(h.key(1), b.path)).toBeNull();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const prepare = h.prepare.getMockImplementation()!;
+    h.prepare.mockImplementationOnce(async (...args) => { await gate; return prepare(...args); });
+    h.service.receive(s, { type: "turn.done" });
+    try {
+      await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(3));
+      h.store.save(h.store.list().map(entry => entry.conversationId === x ? retired(x) : entry));
+      h.drafts.add(x, heldRow);
+    } finally { release(); }
+    await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(2));
+    expect(h.last(s)).toMatchObject({ via: "send", outcome: "refused", reason: "session_unavailable" });
+    expect(agentRows(h, x)).toEqual([heldRow]);
+  });
   // Claude Code's report turns and the open input are for work a person's message (or a report turn after one) started.
   it("tells a Claude run that a turn the agent's message started takes no report turn", async () => {
     const { h, x, s } = await pair({ provider: "claude" });

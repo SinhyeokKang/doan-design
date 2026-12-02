@@ -6,6 +6,7 @@ import { UsageService, withTurnUsage, type UsageAuth } from "./usageService";
 import type { UsageEntry, UsageReading } from "./usageTypes";
 import type { Prepared } from "../conversation/service";
 import { PROVIDERS, type AuthState, type Provider, type Readiness } from "./types";
+import { readiness } from "./state";
 
 const claudeFixture: unknown = JSON.parse(readFileSync(new URL("./fixtures/claude-usage.json", import.meta.url), "utf8"));
 const codexFixture: unknown = JSON.parse(readFileSync(new URL("./fixtures/codex-usage.json", import.meta.url), "utf8"));
@@ -74,6 +75,34 @@ describe("UsageService entries", () => {
 });
 
 describe("UsageService reads", () => {
+  it("settles Grok usage as unsupported on refresh without acquiring a lease", async () => {
+    const h = setup();
+    h.auth.states.set("grok", connected("grok", "g1"));
+    const acquire = vi.spyOn(h.auth, "acquire").mockRejectedValue(new Error("vault unavailable"));
+    const usage = h.make();
+    usage.trigger({ kind: "refresh" }); await usage.settled();
+    expect(usage.entries()).toEqual([{ provider: "grok", inFlight: false, reading: { status: "unavailable", reason: "not_supported", readAt: h.now() } }]);
+    expect(acquire).not.toHaveBeenCalled();
+    expect(h.auth.checks).toEqual([]);
+    expect(h.read).not.toHaveBeenCalled();
+  });
+  it("keeps Grok readiness ahead of unsupported usage when a pending check requires reauthentication", async () => {
+    const h = setup({ readiness: provider => readiness(h.auth.state(provider), { cli: "found", version: "supported", tools: "ready" }) });
+    h.auth.states.set("grok", connected("grok", "g1", { verified: false }));
+    const acquire = vi.spyOn(h.auth, "acquire");
+    vi.spyOn(h.auth, "check").mockImplementation(async provider => {
+      const expired = connected(provider, "g1", { verified: false, expired: true, phase: "reauthRequired" });
+      h.auth.states.set(provider, expired);
+      return { ok: true, attemptId: "check-1", done: Promise.resolve(expired), outcome: Promise.resolve("ok") };
+    });
+    const usage = h.make();
+    usage.trigger({ kind: "start" }); await usage.settled();
+    expect(h.auth.check).toHaveBeenCalledWith("grok");
+    expect(usage.entries()[0]?.blocked?.readiness).toMatchObject({ cause: "reauth_required" });
+    expect(usage.entries()[0]?.reading).toEqual(failed(h.now()));
+    expect(acquire).not.toHaveBeenCalled();
+    expect(h.read).not.toHaveBeenCalled();
+  });
   it("reads Antigravity at start, open, refresh and visibility with spacing, never at turn end", async () => {
     let visible = true;
     const h = setup({ visible: () => visible });

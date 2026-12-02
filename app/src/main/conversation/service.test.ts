@@ -1153,6 +1153,32 @@ describe("queue", () => {
     expect(restarted.list("/repo")[0]).toMatchObject({ queued: 0, returnedDraft: true });
     expect(restarted.takeDraft(id)).toMatchObject({ text: "one", reason: "restarted" });
   });
+  it("preserves a retired Cursor draft across open and restart while handing off an active draft", async () => {
+    const h = homeFixture();
+    const active = (await h.service.start(canvasStart)).conversationId;
+    const retired = "retired-cursor";
+    h.store.save([...h.store.list(), {
+      conversationId: retired, root: "/repo", title: "Older conversation",
+      owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
+      session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
+    }]);
+    const draft = { text: "Retired draft", anchors: [], attachments: [file(0)] };
+    h.drafts.add(retired, { itemId: "q-old", ...draft });
+    h.service.queue(active, { text: "Active draft", anchors: [] });
+    const dir = join(h.dir, "conversations"), path = join(dir, "drafts.json");
+    const restart = () => new ConversationService(h.store, h.prepare, h.open, () => {}, undefined, undefined, undefined, undefined, { drafts: new DraftStore(dir) });
+    const opened = restart();
+    expect(opened.list("/repo").find(row => row.conversationId === retired)).toMatchObject({ returnedDraft: true });
+    const before = readFileSync(path, "utf8");
+    expect(opened.takeDraft(retired)).toBeNull();
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(opened.takeDraft(active)).toMatchObject({ text: "Active draft", reason: "restarted" });
+    const reopened = restart();
+    expect(reopened.takeDraft(active)).toBeNull();
+    expect(new DraftStore(dir).returned(retired)).toEqual({ ...draft, reason: "restarted" });
+    reopened.delete(retired);
+    expect(new DraftStore(dir).returned(retired)).toBeUndefined();
+  });
 });
 
 // Refused sends with a queue, crashes and stops while holding.
