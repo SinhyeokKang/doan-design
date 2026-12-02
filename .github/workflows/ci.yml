@@ -24,7 +24,7 @@ jobs:
   # as one job per Vitest shard; shard 1 also runs every other step once.
   shard:
     name: shard ${{ matrix.shard }}/3
-    runs-on: macos-26
+    runs-on: macos-latest
     # About twice the measured shard 1 time.
     timeout-minutes: 15
     strategy:
