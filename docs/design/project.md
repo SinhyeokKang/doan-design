@@ -157,8 +157,8 @@ Reference in `.doan/canvases/external-source.html`, frames `setup-separate`, `se
 | Repository URL setup and clone | The read-only URL field is 40 px high, with a 20 px radius, a 1 px border and 14 px type. The action row is right-aligned with a 12 px gap and 16 px above it. The following line is 1 px `--border-standard` with 24 px above it. The URL determines the source for both paths. |
 | Source repository row in Separate folder | The row uses an 8 px gap and a 1 px `--border-standard` divider with 12 px between the divider and the contents. The offered repositories keep the Git config order and list their remote names. The trigger reads “Choose source repository” and is described by the remote count before selection. Add project is disabled until a repository is chosen. The enabled button is 40 px high with 24 px side padding and the prominent fill. |
 | Menu | The folder and remote menus keep the shared 24 px radius, 4 px inset and glass surface. Their leading folder and branch icons are 16 × 16 px. The two-line remote rows use 6 px vertical padding and an 8 px gap. In Project Settings, the first-link source repository menu aligns to the trigger's end and opens 4 px below. The shared menu can open above the trigger near the bottom of the viewport. |
-| Project Settings | The Source repository section reuses the Token CSS row with 8 px vertical padding and gap. Empty and linked rows keep the 48 px row rhythm. The section description and Saving and Saved labels use 12 / 16 px type. The status sentence uses 14 / 20 px warning ink, or 14 / 20 px danger ink after refusal. The first-link menu reads “Source repository.” Escape cancels the choice and restores focus to Choose folder. A refused folder focuses its error. The Remove alert uses the compact dialog's 32 px padding, 28 px radius and 16 px gap. |
-| Source notices | Overview uses 12 / 16 px padding, a 16 px radius, 6 px gap and `--surface-inset`. The Locate folder button is a 32 px panel button. A refusal replaces the warning text with an alert in danger ink and leaves its button focused. The canvas notice shares its column's white panel and measures 420 × 44 px. The open canvas stays visible when the source is missing and reloads when it returns. |
+| Project Settings | Source repositories: below. |
+| Source notices | No notice: a project with an unavailable source is covered by the problem overlay ([onboarding.md](onboarding.md) 'Projects home'), measured below. |
 
 The measured comparison covers the selected light-mode styles and the exercised states, with computed typography and fixed control sizes. Measuring intrinsic text widths and line wrapping requires a fixture with the draft's local Geist asset. The outcome path can wrap in the app to keep long paths inside the nested card.
 
@@ -166,7 +166,38 @@ The integrated Add Projects probe on `1e3532d67` confirmed the refusal for an oc
 
 Native picker presentation, first-run focus through agent sign-in, reuse of an already set-up Doan folder for the same source, a live GitHub Separate folder clone, narrow-window and dark-mode variants and new Doan-account turns remain unverified. Provider coverage is recorded in [BACKLOG.md](../BACKLOG.md#not-verified-in-the-real-app).
 
-`projectStep.test.ts` pins Separate folder consent, local remote selection and clone payloads. `ProjectSettingsPage.test.tsx` pins the first-source menu's choice and cancellation. `CanvasAgent.test.tsx` pins the canvas notice and its icon, and `threadItems.test.ts` pins the recorded source-path label.
+`projectStep.test.ts` pins Separate folder consent, local remote selection and clone payloads. `threadItems.test.ts` pins the recorded `source/` and `sources/<name>/` path labels.
+
+### Source repositories and unavailable sources
+
+Reference in `.doan/canvases/multi-source-repositories.html`, frames `settings-sources`, `settings-add`, `remove-confirm` and `source-notices`. Draft and implementation were read with `getComputedStyle` in isolated Electron at 1440 × 900 CSS px in light mode (`.scratch/design-sync/multi-source-repositories/measure.mjs`), with a fixture Doan folder linking two GitHub-remote checkouts through the CLI and the UI. 117 element pairs across 12 states; every style and size matched except the rows under 'Differences' below.
+
+| Part | Measured contract |
+|---|---|
+| Section header | Title and description as the other sections; the description is “Canvases can use token CSS and assets from these repositories. Each Mac links its own copy.” With one or more sources, Add repository (sm subtle) sits at the header's end in `.settings-header-actions`, centred on the header, with Saving or Saved before it (12 / 16); the description wraps to 32 px while Saved shows, as in the draft. With none, the empty row holds “No source repositories.” in `--text-subtle` and Add repository, as Token CSS's empty row. |
+| v3 row | 16 px folder icon aligned to the first line (2 px block margin), then a column with a 2 px gap: the name in 14 / 20 at weight 500, then `owner/repo · ~/path` in caption 12 / 16 `--text-subtle`; Change (subtle) and Remove (ghost) stay centred on the row with an 8 px gap. A not linked, missing or mismatched row swaps the icon for the alert in `--text-warning` and puts the state sentence after the repository in warning ink; Change becomes Locate folder on the same element. |
+| v2 row | The shipped one-line row (`acme/web · ~/code/web`); a problem row leads with the repository in `.source-problem`. |
+| Accessible names | “Change folder for <name>”, “Locate folder for <name>”, “Remove the <name> source” (v2: the repository). |
+| Section foot | A refused write is the shipped `.settings-msg.error` row with `role="alert"` and takes focus; it never covers a row. The v2 → v3 guidance is a `.doan-notice` without an icon, with `../source/` and `../sources/<name>/` as code chips and a panel Dismiss; it stays through later writes and refusals until Dismiss (focus to Add repository) or leaving the page. |
+| Add repository menu | The shipped `SourceRepositoryMenu`; a remote already in the project is disabled with “ · Already linked” after its remote names. Escape returns focus to Add repository. |
+| Remove | The compact `SettingsDialog`: “Remove the <name> source?”, “Canvases will no longer load files from <owner/repo>. The folder on disk stays.” plus one sentence when Token CSS or Shared with canvases paths point into it. Focus starts on Cancel; Cancel returns it to the pressed Remove. |
+| Overlay | The problem overlay's scene with the Unlink icon, “<project> needs its source repository” or “…repositories” and one prominent Project Settings action; Overview and canvas alike, heading focused on entry, the Overview, right column and canvas inert, and no canvas notice. |
+| Sidebar slot | The Unlink icon in the project row's problem slot, `aria-hidden`, the row described by the overlay heading. Every problem slot uses `--text-warning`. |
+
+Differences:
+
+| Part | Draft | App | Why |
+|---|---|---|---|
+| Overlay action | Default size, 40 px high, 8 / 24 padding | sm, 32 px, 6 / 16 | The draft's button lacks `data-ui-size`; the shipped overlay draws every action sm ('Projects home'), so the shared scene is kept. |
+| Add repository menu | 14 / 20 type, 274 px wide, `github.com/acme/web` | 13 px, 203 px, `acme/web` | The draft draws the menu inside the 14 px settings page; the app portals the shared menu to the body, and the shipped menu shows the repository as `owner/repo`. |
+| Remove dialog | 0 margins, −0.035 px tracking | centred, normal tracking | The draft draws the modal inside the page stand-in; the app opens it at the window's top layer. |
+| Overlay scene margins | 60.8 / 136 px | 302.8 / 318 px | The draft's 360 px stand-in versus the app's workspace column; the scene is centred by auto margins in both. |
+| Sidebar row | 264 px, at rest, the draft's hues, a branch chip on the Missing row | 204 px, the loaded row's selected fill, name-derived hues, no branch chip on a Missing row | Board width and fixture; a Missing root has no branch to show. |
+| Icons and selection | stroke 1, `user-select: auto` | stroke 2, `none` | The draft's sprite `<use>` and board body; the app's Lucide icons and app-wide selection rule. |
+
+Not verified: the menu's “every remote already linked” state, the long-value rows (`ss-5`), a mismatch row, the duplicate-remote refusal sentence (pinned in `ProjectSettingsPage.test.tsx` instead), dark mode, narrow windows and the canvas reload when the last source is linked.
+
+`ProjectSettingsPage.test.tsx` pins the rows, Add repository placement and menu, the refusals at the section foot, Remove's copy and target, and the guidance's lifetime; `problemView.test.ts` pins the overlay copy and the sidebar slot; `sourcePresentation.test.ts` and `projectSettingsRules.test.ts` pin the row copy, the Remove sentence and the focus rule.
 
 ## Where Doan files are kept
 
