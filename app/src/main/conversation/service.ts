@@ -1,3 +1,4 @@
+import { isAbsolute, normalize, resolve } from "node:path";
 import { sameLinkedSources, sourceLabel, type LinkedSource } from "../source";
 import { randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -198,7 +199,7 @@ interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runn
   // turn's done end (followSession).
   movedTo?: { sessionId: string; configDir: string };
   // What the runner's process was opened with: a Claude process applies these, and its connectors (mcp), only at its start.
-  sources?: readonly LinkedSource[]; run?: RunChoice; mcp?: McpRun;
+  sources?: readonly LinkedSource[]; cwd?: string; run?: RunChoice; mcp?: McpRun;
   // The current turn is a report turn Claude Code opened by itself.
   report?: true;
   // The runner's background line for this done turn, reported while a queue was going out (backgroundChanged).
@@ -484,6 +485,12 @@ export class ConversationService {
   }
   // pending: the send was let into the open Claude process (submit); the live entry becomes its turn's only at acceptance.
   private async submitTurn(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: { turnId: string; path: string } }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
+    for (;;) {
+      try { return await this.submitOnce(id, text, anchors, extras, attached, held, agent, pending); }
+      catch (error) { if (reason(error) !== "sources_changed") throw error; }
+    }
+  }
+  private async submitOnce(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: { turnId: string; path: string } }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
     const judged = this.handoffWait(id); if (judged) await judged;
     this.switchCodexServer(id, extras);
     const exiting = pending ? undefined : this.previousExit(id); if (exiting) await exiting;
@@ -528,6 +535,12 @@ export class ConversationService {
       // A reused Claude process keeps the lease it opened with; this preparation's goes after acceptance.
       if (!reused) { if (input.quiet) live.quiet = input.quiet; else delete live.quiet; }
       if (reused && !sameLinkedSources(input.sources, live.sources)) throw new Error("deferred");
+      // An idle Codex server keeps the directories it started with. Sources relinked while this send prepared: the server
+      // closes and the send starts over, waiting for its exit (previousExit).
+      if (!reused && runtime === "codex" && live.runner && !sameLinkedSources(input.sources, live.sources)) {
+        live.closed = true; void live.runner.close();
+        throw new Error("sources_changed");
+      }
       if (reused) this.checkReused(id, live, pending); else this.checkSend(id, live);
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the send awaits
       if (live.exited) throw new Error("process_exited");
@@ -604,7 +617,7 @@ export class ConversationService {
       // Messages queued behind a send that never ran have nothing left to follow; a queue's own send hands them back.
       // A send the person stopped hands them back as stopped.
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- stop() can set this while the send awaits
-      if (reason(error) !== "deferred" && reason(error) !== "behind" && !this.working(id)) this.giveBack(id, live.cancelled || pending?.cancelled ? "interrupted" : reason(error));
+      if (reason(error) !== "deferred" && reason(error) !== "behind" && reason(error) !== "sources_changed" && !this.working(id)) this.giveBack(id, live.cancelled || pending?.cancelled ? "interrupted" : reason(error));
       this.changedOf(id);
       // Closed, as switchCodexServer does: the next send waits for its exit instead of reusing it.
       if (opening && !this.closeRemovalRunner(live)) { live.closed = true; void live.runner?.close(); }
@@ -681,6 +694,7 @@ export class ConversationService {
     // A fenced Claude turn opened only the pasted files it started with (Codex opens the whole store, ACP has no steer).
     if (input.runtime === "claude" && input.fence) live.pastedStore = `${input.fence.paths.userData}/attachments/`; else delete live.pastedStore;
     if (input.sources?.length) live.sources = input.sources; else delete live.sources;
+    live.cwd = input.cwd;
     live.run = { ...choice(input), fast: input.fast === true, permissionMode: input.permissionMode ?? "default" };
     if (input.mcp) live.mcp = input.mcp; else delete live.mcp;
     const key = input.owner ? randomBytes(32).toString("hex") : undefined;
@@ -733,7 +747,10 @@ export class ConversationService {
         return;
       }
       if (event.type === "activity" && event.path && event.summary === event.path) {
-        event = { ...event, summary: sourceLabel(event.path, live.sources ?? []) };
+        // A provider may report a path relative to its folder (`../mobile/a.css`) or with `..` in it; only the label reads it resolved.
+        const reached = isAbsolute(event.path) ? normalize(event.path) : live.cwd ? resolve(live.cwd, event.path) : event.path;
+        const label = sourceLabel(reached, live.sources ?? []);
+        if (label !== reached) event = { ...event, summary: label };
       }
       const saved = this.append(id, live.turnId, event);
       const handoffTurn = this.handoffTurns.get(id);
