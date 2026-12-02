@@ -42,7 +42,7 @@ function account(provider: Provider, profileDir: string, id: string | null = "ac
   };
   return { runtime, leases, onAcquire, set: (next: Partial<AuthState>) => { state = { ...state, ...next }; }, get: () => state };
 }
-const VERSION_OUTPUT: Record<Provider, string> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", grok: "2026.10.22-27dcf5f\n", copilot: "GitHub Copilot CLI 1.0.105.\nRun 'copilot update' to check for updates.\n", antigravity: "1.5.20\n" };
+const VERSION_OUTPUT: Record<Provider, string> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", grok: "grok 1.0.98 (11c359439e88)\n", copilot: "GitHub Copilot CLI 1.0.105.\nRun 'copilot update' to check for updates.\n", antigravity: "1.5.20\n" };
 function version(provider: Provider) { mocks.run.mockResolvedValue({ exitCode: 0, timedOut: false, stdout: VERSION_OUTPUT[provider] }); }
 function harness(provider: Provider, id: string | null = "acct-1", versions?: VersionRecords) {
   const data = temp(), root = temp(), profile = join(temp(), "profile"); mkdirSync(profile);
@@ -89,6 +89,29 @@ it("acquires a conversation start as a run and a model-list read as a listing", 
   const input = await h.service.prepareListing(h.root, "claude");
   expect(h.auth.runtime.acquire).toHaveBeenLastCalledWith("claude", "listing");
   await input.release?.();
+});
+it("reads retired Cursor history and handoff origins without preparing a send or resume", async () => {
+  const h = harness("grok");
+  const old: ConversationMetadata = {
+    conversationId: "old-cursor", root: h.root, title: "Old design",
+    owner: { kind: "doan", provider: "cursor", profile: "cursor", connectionId: "old", accountId: "account", workspaceId: null },
+    session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: h.profile, cwd: h.root },
+  };
+  const target: ConversationMetadata = {
+    ...old, conversationId: "new-grok",
+    owner: { ...old.owner, kind: "doan", provider: "grok", profile: "grok", connectionId: "conn-1", accountId: "acct-1", workspaceId: null },
+    session: { ...old.session, runtime: "grok" },
+  };
+  h.store.save([old, target]);
+  const origin = { kind: "handoff", provider: "cursor", conversationId: old.conversationId, via: "send" } as const;
+  h.store.append(old.conversationId, "t", { type: "user.message", text: "Original", anchors: [] });
+  h.store.append(target.conversationId, "t", { type: "user.message", text: "Handoff", anchors: [], origin });
+  expect(h.service.read(old.conversationId).events[0]).toMatchObject({ text: "Original" });
+  expect(h.service.read(target.conversationId).events[0]).toMatchObject({ origin });
+  await expect(h.service.send(old.conversationId, "Continue", [])).rejects.toThrow(/^session_unavailable$/);
+  await expect(h.prepare({ root: h.root, mode: "resume", text: "Continue", anchors: [] }, old)).rejects.toThrow(/^session_unavailable$/);
+  expect(h.auth.runtime.acquire).not.toHaveBeenCalled();
+  expect(h.open).not.toHaveBeenCalled();
 });
 it("passes Codex's dedicated credential-store and non-login shell arguments to the runner", async () => {
   const h = harness("codex");
@@ -161,13 +184,13 @@ it("refuses an executable below the minimum version, an unreadable version and a
 
 it("asks for the provider's tool facts again when a run finds its CLI missing or its version below the minimum, and not for other refusals", async () => {
   const h = harness("grok");
-  mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: "2026.10.21-0aa1111\n" });
+  mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: "grok 1.0.97 (old)\n" });
   await expect(start(h, "grok")).rejects.toThrow("runtime_unsupported");
   expect(h.toolsFailed).toHaveBeenCalledWith("grok");
   const { conversationId } = await start(h, "grok"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
   acpSession(h.profile, "grok"); h.toolsFailed.mockClear();
   // A resume reads the same downgrade as session_unavailable; the facts are still what changed.
-  mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: "2026.10.21-0aa1111\n" });
+  mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: "grok 1.0.97 (old)\n" });
   await expect(h.service.send(conversationId, "after an update", [])).rejects.toThrow("session_unavailable");
   expect(h.toolsFailed).toHaveBeenCalledWith("grok"); h.toolsFailed.mockClear();
   (h.auth.runtime.acquire as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => { throw new Error("cli_missing"); });
@@ -289,7 +312,7 @@ it.each(["codex", "grok", "copilot", "antigravity"] as const)("gives a %s run no
   expect(h.open.mock.calls[0]![0].env).not.toHaveProperty("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION");
 });
 it.each([
-  ["grok", ["acp"], "grok.com"],
+  ["grok", ["agent", "stdio"], "grok.com"],
   ["copilot", ["--acp", "--stdio"], undefined],
   ["antigravity", [...PROVIDER_AUTH.antigravity.args, ...PROVIDER_AUTH.antigravity.acp!.args], "oauth-personal"],
 ] as [Provider, string[], string | undefined][])("starts a %s conversation on its ACP server with the bundled doan first on PATH", async (provider, args, authenticate) => {
@@ -302,12 +325,12 @@ it.each([
   expect(mocks.run).toHaveBeenCalledTimes(1);
 });
 
-it("refuses a Cursor or Copilot build below the minimum and runs a newer one", async () => {
-  for (const [provider, stdout] of [["grok", "2026.10.21-0aa1111\n"], ["copilot", "GitHub Copilot CLI 1.0.88.\n"]] as const) {
+it("refuses a Grok or Copilot build below the minimum and runs a newer one", async () => {
+  for (const [provider, stdout] of [["grok", "grok 1.0.97 (old)\n"], ["copilot", "GitHub Copilot CLI 1.0.88.\n"]] as const) {
     const h = harness(provider); mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout });
     await expect(start(h, provider)).rejects.toThrow("runtime_unsupported"); expect(h.auth.leases.open).toBe(0);
   }
-  for (const [provider, stdout] of [["grok", "2026.10.23-0aa1111\n"], ["copilot", "GitHub Copilot CLI 1.0.106.\n"]] as const) {
+  for (const [provider, stdout] of [["grok", "grok 1.0.99 (new)\n"], ["copilot", "GitHub Copilot CLI 1.0.106.\n"]] as const) {
     const h = harness(provider); mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout });
     await start(h, provider); expect(h.open).toHaveBeenCalledOnce();
   }
@@ -319,7 +342,7 @@ it("resumes an ACP conversation only when its stored session is in the dedicated
   await expect(h.service.send(conversationId, "no stored session", [])).rejects.toThrow("session_unavailable");
   acpSession(h.profile, "grok");
   await h.service.send(conversationId, "after restart", []);
-  expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0]).toMatchObject({ sessionId: ACP_SESSION, args: ["acp"], authenticate: "grok.com" });
+  expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0]).toMatchObject({ sessionId: ACP_SESSION, args: ["agent", "stdio"], authenticate: "grok.com" });
 });
 
 // Stated here apart from PROVIDER_AUTH: the installed agy runs as `agy acp` and keeps its sessions in its own folder.
@@ -450,7 +473,7 @@ it("checks the account again after waiting for the previous Claude process", asy
 });
 
 it("hands each new run closures bound to the installed version it read", async () => {
-  for (const [provider, installed] of [["codex", "0.164.0"], ["grok", "2026.10.22-27dcf5f"], ["copilot", "1.0.105"], ["antigravity", "1.5.20"]] as const) {
+  for (const [provider, installed] of [["codex", "0.164.0"], ["grok", "1.0.98"], ["copilot", "1.0.105"], ["antigravity", "1.5.20"]] as const) {
     const versions = { versionRead: vi.fn(), incompatible: vi.fn(), compatible: vi.fn() };
     const h = harness(provider, "acct-1", versions); await start(h, provider);
     expect(versions.versionRead).toHaveBeenCalledWith(provider, installed);
@@ -460,36 +483,36 @@ it("hands each new run closures bound to the installed version it read", async (
   }
 });
 
-it("shows a Cursor build a new session's handshake refused before the refusal returns, clears it on a passing run and on a self-update", async () => {
+it("shows a Grok build a new session's handshake refused before the refusal returns, clears it on a passing run and on a self-update", async () => {
   // The probe keeps naming the refused build throughout, so only the record decides the cause.
-  const facts: ToolFacts = { cli: "found", version: "supported", installed: "2026.10.22-27dcf5f", tools: "ready" };
+  const facts: ToolFacts = { cli: "found", version: "supported", installed: "1.0.98", tools: "ready" };
   const publish = vi.fn<(snapshot: AuthSnapshot) => void>();
   let h!: ReturnType<typeof harness>;
   const ipc = new AuthIpc({ backend: { state: p => p === "grok" ? h.auth.get() : initialAuthState(p, null), check: vi.fn(), signIn: vi.fn(), cancel: vi.fn(), submitCode: vi.fn(), signOut: vi.fn() },
     probe: async () => facts, openExternal: async () => {}, publish, prompt: () => {} });
   h = harness("grok", "acct-1", ipc);
   await ipc.read(); publish.mockClear();
-  const cursor = () => publish.mock.calls.at(-1)![0].providers.find(p => p.provider === "grok")!.readiness;
+  const readiness = () => publish.mock.calls.at(-1)![0].providers.find(p => p.provider === "grok")!.readiness;
   const refuse = () => h.open.mockImplementationOnce(async input => { input.incompatible?.(); throw new Error("runtime_unsupported"); });
   let publishedAtRefusal = 0;
   refuse();
   await expect(start(h, "grok").catch((error: unknown) => { publishedAtRefusal = publish.mock.calls.length; throw error; })).rejects.toThrow("runtime_unsupported");
-  expect(publishedAtRefusal).toBe(1); expect(cursor()).toMatchObject({ cause: "version_incompatible", action: "retry" });
+  expect(publishedAtRefusal).toBe(1); expect(readiness()).toMatchObject({ cause: "version_incompatible", action: "retry" });
   // The record does not block the next run on the same build; its passing handshake clears it.
   h.open.mockImplementationOnce(async (input, _emit, exited, registerStop) => {
     registerStop(async () => {}); h.exits.push(exited); input.compatible?.();
     return { sessionId: ACP_SESSION, send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) };
   });
   const { conversationId } = await start(h, "grok"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
-  expect(cursor()).toEqual({ ready: true });
+  expect(readiness()).toEqual({ ready: true });
   refuse();
   await expect(start(h, "grok")).rejects.toThrow("runtime_unsupported");
-  expect(cursor()).toMatchObject({ cause: "version_incompatible" });
-  // Cursor updated itself: the next run reads another build and the record goes.
-  publish.mockClear(); mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: "2026.10.23-0aa1111\n" });
+  expect(readiness()).toMatchObject({ cause: "version_incompatible" });
+  // Grok updated itself: the next run reads another build and the record goes.
+  publish.mockClear(); mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: "grok 1.0.99 (new)\n" });
   await start(h, "grok");
   await vi.waitFor(() => expect(publish).toHaveBeenCalled());
-  expect(cursor()).toEqual({ ready: true });
+  expect(readiness()).toEqual({ ready: true });
 });
 
 it.each(["claude", "codex", "grok", "copilot", "antigravity"] as Provider[])("sends a new %s conversation the fixed preset guidance", async provider => {

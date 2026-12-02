@@ -51,7 +51,7 @@ describe("aboutView", () => {
     expect(view.tools).toEqual([
       { id: "claude", label: "Claude Code", description: "Doan needs 2.1.284 or later.", value: "2.1.330", status: "Supported", tone: "ok", error: null },
       { id: "codex", label: "Codex", description: "Doan needs 0.158.0 or later.", value: "0.157.0", status: "Needs an update", tone: "warning", error: null },
-      { id: "grok", label: "Cursor", description: "Doan needs 2026.10.22 or later.", value: null, status: "Not installed", tone: "neutral", error: null },
+      { id: "grok", label: "Grok Build", description: "Doan needs 1.0.98 or later.", value: null, status: "Not installed", tone: "neutral", error: null },
       { id: "antigravity", label: "Antigravity", description: "Doan needs 1.5.20 or later.", value: "1.5.20", status: "Supported", tone: "ok", error: null },
       { id: "copilot", label: "GitHub Copilot", description: "Doan needs 1.0.89 or later.", value: "1.0.110", status: "Supported", tone: "ok", error: null },
     ]);
@@ -102,7 +102,7 @@ describe("aboutText", () => {
       `doan command 0.1.0 (${PATH})`,
       "Claude Code 2.1.330: Supported (Doan needs 2.1.284 or later)",
       "Codex 0.157.0: Needs an update (Doan needs 0.158.0 or later)",
-      "Cursor: Not installed (Doan needs 2026.10.22 or later)",
+      "Grok Build: Not installed (Doan needs 1.0.98 or later)",
       "Antigravity 1.5.20: Supported (Doan needs 1.5.20 or later)",
       "GitHub Copilot 1.0.110: Supported (Doan needs 1.0.89 or later)",
       "",

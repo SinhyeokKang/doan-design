@@ -52,6 +52,15 @@ describe("DraftStore", () => {
     expect(store.take(A)).toBeNull();
     expect(store.returned(A)).toBeUndefined();
   });
+  it("restores a queued handoff from a retired Cursor conversation", () => {
+    const dir = directory();
+    const handoff = { itemId: "q1", text: "Original {{1}}", anchors: [], attachments: [],
+      origin: { kind: "handoff", provider: "cursor", via: "send", conversationId: B, chain: [B] } };
+    writeFileSync(join(dir, "drafts.json"), JSON.stringify({ v: 1, queued: { [A]: [{ ...handoff, sending: true }] }, returned: {} }));
+    const store = new DraftStore(dir);
+    expect(store.queued(A)).toEqual([handoff]);
+    expect(store.returned(A)).toBeUndefined();
+  });
   it("reads a draft returned with workspace_changed back as it was saved", () => {
     const dir = directory();
     new DraftStore(dir).giveBack(A, { text: "one {{1}}", anchors: [anchor], attachments: [] }, "workspace_changed");

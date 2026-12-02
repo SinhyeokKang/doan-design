@@ -105,7 +105,7 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
   it("lets Grok write its sessions, logs, caches and login and none of its config, skills, hooks or plugins", () => {
     expectWrites("grok", [
       ".grok/sessions/ws/1b9d/updates.jsonl", ".grok/logs/unified.jsonl", ".grok/auth.json", ".grok/auth.json.lock", ".grok/models_cache.json", ".grok/settings_cache.json", ".grok/worktrees.db",
-    ], [".agents/skills/a/SKILL.md", ".claude/skills/a/SKILL.md", ".codex/skills/a/SKILL.md", ".cursor/skills/a/SKILL.md",
+    ], [".agents/skills/a/SKILL.md", ".claude/skills/a/SKILL.md", ".codex/skills/a/SKILL.md", ".cursor/skills/a/SKILL.md", ".cursor/mcp.json", ".cursor/hooks.json",
       ".grok/config.toml", ".grok/hooks/a.json", ".grok/skills/a/SKILL.md", ".grok/bundled/skills/a/SKILL.md", ".grok/installed-plugins/a/plugin.json", ".grok/x",
     ]);
   });

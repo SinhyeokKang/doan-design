@@ -277,6 +277,23 @@
   },
   {
    "jsonrpc": "2.0",
+   "method": "_x.ai/session_notification",
+   "params": {
+    "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",
+    "update": {
+     "kind": "response_completed",
+     "usage": {
+      "input_tokens": 12000,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 14,
+      "output_tokens": 10,
+      "reasoning_tokens": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
    "method": "session/update",
    "params": {
     "sessionId": "01a2349a-468c-71e3-9f81-8972fe508c1b",

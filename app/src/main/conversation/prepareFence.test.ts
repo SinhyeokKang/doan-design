@@ -12,7 +12,7 @@ import type { AccountConnection, AuthState, Provider } from "../agentAuth/types"
 import type { AttachmentRecord } from "./types";
 
 const roots: string[] = []; afterEach(() => { vi.clearAllMocks(); roots.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
-const VERSION: Partial<Record<Provider, string>> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", grok: "2026.10.22-27dcf5f", copilot: "GitHub Copilot CLI 1.0.105.", antigravity: "1.5.20\n" };
+const VERSION: Partial<Record<Provider, string>> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", grok: "grok 1.0.98 (11c359439e88)", copilot: "GitHub Copilot CLI 1.0.105.", antigravity: "1.5.20\n" };
 // A userData with two providers' profiles, Doan's own files and a pasted image, reached through an unresolved
 // /var path so the fence must resolve it (Seatbelt compares /private/var).
 function world(provider: Provider, profileName: string = provider) {
@@ -59,7 +59,7 @@ it("runs a Claude list read under the outer fence, even when the settings turn t
   const ready = await prepare("claude", w).run({ root: w.project, mode: "new", runtime: "claude", text: "", anchors: [] }, undefined, "listing");
   expect(ready.fence).toEqual({ paths: { userData: w.real, profile: realpathSync.native(w.profile), attachments: [] } });
 });
-// An ACP list read opens a session like a run, and Copilot's and Cursor's start the MCP servers the profile names.
+// An ACP list read opens a session like a run, and Grok and Copilot start MCP servers the profile names.
 it("runs the ACP providers' list reads under the outer fence", async () => {
   for (const provider of ["grok", "antigravity", "copilot"] as const) {
     const w = world(provider);
@@ -67,9 +67,8 @@ it("runs the ACP providers' list reads under the outer fence", async () => {
     expect(ready.fence).toEqual({ paths: { userData: w.real, profile: realpathSync.native(w.profile), attachments: [] } });
   }
 });
-// Copilot's --version imports a newer package from the profile's cache when one is there, and Cursor's runs Node with a
-// compile cache in the profile, so both run in the outer fence; Claude's and Codex's stay outside it.
-it("checks Copilot's and Cursor's version in the outer fence and Claude's outside it", async () => {
+// Version checks in a dedicated Grok or Copilot profile use the same fence as their status checks.
+it("checks Copilot's and Grok's version in the outer fence and Claude's outside it", async () => {
   for (const provider of ["copilot", "grok"] as const) {
     vi.clearAllMocks();
     const w = world(provider);
@@ -90,6 +89,8 @@ it("fences a Grok run and list read without creating a worker folder", async () 
     const w = world("grok");
     const ready = await prepare("grok", w).run({ root: w.project, mode: "new", runtime: "grok", text: "", anchors: [] }, undefined, use);
     expect(ready.fence).toBeDefined();
+    expect(existsSync(join(w.profile, ".cursor"))).toBe(false);
+    expect(readdirSync(w.profile)).toEqual([]);
   }
 });
 // sandbox-exec's own failure (missing, 65 for a policy error, 71) says nothing about the CLI's version.

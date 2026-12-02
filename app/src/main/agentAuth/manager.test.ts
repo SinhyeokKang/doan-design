@@ -1286,7 +1286,7 @@ describe("check", () => {
     const check = started(await m.check("grok"));
     // A failed check keeps the verified connection and shows the error beside it.
     expect(await check.done).toMatchObject({ phase: "connected", error: { code: "check_failed" }, connection: { account: { id: "u1" } } });
-    expect(existsSync(join(root, "vault", "cursor.bin"))).toBe(true);
+    expect(existsSync(join(root, "vault", "grok.bin"))).toBe(true);
   });
 });
 

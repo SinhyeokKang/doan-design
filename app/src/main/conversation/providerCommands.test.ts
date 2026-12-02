@@ -26,12 +26,12 @@ describe("COMMAND_ALLOWLIST", () => {
     expect(names).toEqual({
       claude: ["clear", "compact", "context", "init", "review", "usage"],
       codex: ["compact", "review"],
-      grok: ["copy-request-id"],
+      grok: [],
       copilot: ["compact", "context", "init", "rename", "review", "session", "usage"],
       antigravity: ["compact"],
     });
     expect(Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].version]))).toEqual({
-      claude: "2.1.326", codex: "0.167.1", grok: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.21",
+      claude: "2.1.326", codex: "0.167.1", grok: "1.0.98", copilot: "1.0.105", antigravity: "1.5.21",
     });
   });
   it("gives Codex's commands Doan copy, since app-server reports none", () => {

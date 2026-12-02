@@ -13,7 +13,7 @@ import type { AccountConnection, AuthState, Provider } from "../agentAuth/types"
 const paths: string[] = [];
 afterEach(() => { vi.clearAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 function temp() { const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-prepare-mcp-"))); paths.push(dir); return dir; }
-const VERSION: Partial<Record<Provider, string>> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", grok: "2026.10.22-27dcf5f\n" };
+const VERSION: Partial<Record<Provider, string>> = { claude: "2.1.312 (Claude Code)", codex: "codex-cli 0.164.0", grok: "grok 1.0.98 (11c359439e88)\n" };
 const CLI = "/Applications/doan.app/Contents/Resources/bin/doan";
 
 // A signed-in, verified account whose lease hands out a profile directory.

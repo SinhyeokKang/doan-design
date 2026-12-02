@@ -11,7 +11,7 @@ import type { BoundarySignal } from "./types";
 const paths: string[] = []; afterEach(() => { paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 // Canonical, as a profile directory always is (macOS tmpdir goes through the /var link).
 const temp = (prefix: string) => { const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix))); paths.push(dir); return dir; };
-const VERSION: Record<Provider, string> = { claude: "2.1.326", codex: "0.167.1", grok: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.21" };
+const VERSION: Record<Provider, string> = { claude: "2.1.326", codex: "0.167.1", grok: "1.0.98", copilot: "1.0.105", antigravity: "1.5.21" };
 function fixture(provider: Provider = "codex") {
   const dir = temp("doan-commands-"), profile = temp("doan-commands-profile-"), cwd = temp("doan-commands-work-");
   const store = new ConversationStore(dir); const runners: (Runner & { send: ReturnType<typeof vi.fn> })[] = []; const inputs: Prepared[] = []; const exits: (() => void)[] = [];

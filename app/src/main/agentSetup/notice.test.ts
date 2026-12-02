@@ -53,7 +53,7 @@ describe("aboutNotice", () => {
     ];
     expect(lines(aboutNotice(items, HOME))).toEqual([
       "All agents — Doan couldn’t write `~/.local/share/doan/current` because `~/.local/share` isn’t a folder. Remove or rename it, then reopen Doan.",
-      "Codex, Cursor and GitHub Copilot — `~/.agents/skills/doan` is a link Doan didn’t create, so Doan left it alone. Remove or rename it, then reopen Doan.",
+      "Codex, Grok Build and GitHub Copilot — `~/.agents/skills/doan` is a link Doan didn’t create, so Doan left it alone. Remove or rename it, then reopen Doan.",
     ]);
   });
 

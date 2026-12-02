@@ -33,15 +33,16 @@ it("starts a fenced ACP server under sandbox-exec with the policy, its parameter
   const root = temp(), exec = fakeExec(root);
   const events: EventPayload[] = []; const exited = vi.fn();
   let runner: Awaited<ReturnType<typeof openAcp>> | undefined;
-  // The recorded Cursor turn asks to run a command; it is allowed, as a person would.
-  runner = await openAcp(acpInput(root, { fence: { paths: paths("grok"), exec } }), e => { events.push(e); if (e.type === "permission.request") setTimeout(() => runner?.answer(e.requestId, "allow"), 5); }, exited, () => {});
+  // The test turn pauses at ACP permissions until Doan answers.
+  runner = await openAcp(acpInput(root, { fence: { paths: paths("grok"), exec } }), e => { events.push(e); if (e.type === "permission.request") queueMicrotask(() => runner?.answer(e.requestId, "allow")); }, exited, () => {});
   await runner.send("hi", "turn-1");
   expect(events.at(-1)).toEqual({ type: "turn.done" });
   const args = execArgs(root)!;
   // The recorded policy spans lines; the parameters and the command follow it.
   expect(args.join("\n")).toContain(`-p\n${fencePolicy("grok")}\n-D\nUSERDATA=/u\n`);
   expect(args).toContain("ATTACHMENTS=/u/agent-auth/profiles/grok");
-  expect(args.slice(-5)).toEqual(["-D", "AGENT_FILE_3=/u/agent-auth/profiles/grok/.grok/auth.json", process.execPath, SERVER, join(__dirname, "fixtures", "acp-grok.json")]);
+  expect(args).toContain("AGENT_FILE_1=/u/agent-auth/profiles/grok/.grok/auth.json");
+  expect(args.slice(-3)).toEqual([process.execPath, SERVER, join(__dirname, "fixtures", "acp-grok.json")]);
   await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
 });
 it("starts an unfenced ACP server (a list read) as before", async () => {

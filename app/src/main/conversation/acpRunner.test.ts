@@ -125,6 +125,7 @@ it("interrupts with session/cancel and expires a pending permission so a late an
   await runner.stop();
   await sent;
   expect(events).toContainEqual({ type: "permission.resolved", requestId: request.requestId, optionId: "expired" });
+  expect(events.filter(e => e.type === "permission.request")).toEqual([request]);
   expect(events.at(-1)).toEqual({ type: "interrupted", reason: "user" });
   expect(runner.answer(request.requestId, "allow")).toBe(false);
 });
@@ -350,11 +351,12 @@ function logged(log: string): { method?: string; params?: Record<string, unknown
   return readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { method?: string; params?: Record<string, unknown> });
 }
 function logFile(): string { return join(temp("doan-acp-log-"), "log.jsonl"); }
-it("lists an ACP provider's models from session/new without a prompt and reports the process gone", async () => {
+it("lists Grok's model, reasoning levels and supported modes without sending a prompt", async () => {
   const log = logFile(), release = vi.fn();
-  const models = await listModels(input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP_MODELS: JSON.stringify(MODELS), FAKE_ACP_LOG: log } }), release, () => {});
-  expect(models).toEqual({ models: [{ id: "gemini-3.8-flash-high", label: "Gemini 3.8 Flash (High)", default: true }, { id: "gemini-3.8-flash-low", label: "Gemini 3.8 Flash (Low)", default: false }] });
-  expect(logged(log).map(r => r.method)).toEqual(["initialize", "authenticate", "session/new"]);
+  const models = await listModels(input("grok", { env: { FAKE_ACP_LOG: log } }), release, () => {});
+  expect(models).toEqual({ models: [{ id: "grok-4.7", label: "Grok 4.7", default: true, efforts: ["xhigh", "high", "medium", "low"], defaultEffort: "high" }],
+    modes: { available: ["default", "plan"], allowAll: false } });
+  expect(logged(log).map(r => r.method)).toEqual(["initialize", "authenticate", "session/new", "session/set_config_option"]);
   await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
 });
 it("keeps a Grok turn with no saved session distinct from a rate limit", async () => {
@@ -381,13 +383,13 @@ it("sets the chosen model after session/new and again after session/load, before
     const runner = await openAcp(input("grok", { env, model: "gemini-3.8-flash-low", ...over }), () => {}, () => {}, () => {});
     await runner.send("hi", "turn");
   }
-  const requests = logged(log).filter(r => r.method && ["session/new", "session/load", "session/set_config_option", "session/prompt"].includes(r.method));
+  const requests = logged(log).filter(r => r.method && ["session/new", "session/load", "session/set_config_option", "session/prompt"].includes(r.method) && r.params?.configId !== "mode");
   expect(requests.map(r => r.method)).toEqual(["session/new", "session/set_config_option", "session/prompt", "session/load", "session/set_config_option", "session/prompt"]);
   for (const set of requests.filter(r => r.method === "session/set_config_option")) expect(set.params).toEqual({ sessionId: SESSION, configId: "model", value: "gemini-3.8-flash-low" });
   // Without a choice the provider's default stands.
   const plain = logFile();
   await (await openAcp(input("grok", { env: { ...env, FAKE_ACP_LOG: plain } }), () => {}, () => {}, () => {})).send("hi", "turn");
-  expect(logged(plain).some(r => r.method === "session/set_config_option")).toBe(false);
+  expect(logged(plain).some(r => r.params?.configId === "model")).toBe(false);
 });
 it("adds verified images up to 50 MB as ACP image blocks for Antigravity only", async () => {
   const dir = temp("doan-acp-images-");
@@ -422,7 +424,7 @@ it("does not set a model the opened session already runs", async () => {
   const log = logFile();
   const runner = await openAcp(input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log, FAKE_ACP_MODELS: JSON.stringify(MODELS) }, model: MODELS.currentModelId }), () => {}, () => {}, () => {});
   await runner.send("hi", "turn");
-  expect(logged(log).some(r => r.method === "session/set_config_option")).toBe(false);
+  expect(logged(log).some(r => r.params?.configId === "model")).toBe(false);
 });
 it.each(["quit", "stopRuns"] as const)("stops a real ACP model-list read hanging in its handshake on %s and frees the lease after the server is gone", async how => {
   const dir = temp("doan-acp-listing-"), log = logFile();
@@ -467,6 +469,12 @@ it("sets the selected reasoning effort and never passes additionalDirectories to
   await runner.send("hi", "turn");
   expect(logged(log).find(r => r.method === "session/new")?.params).toEqual({ cwd: CWD, mcpServers: [] });
   expect(logged(log).filter(r => r.method === "session/set_config_option").map(r => r.params)).toContainEqual({ sessionId: SESSION, configId: "reasoning_effort", value: "low" });
+});
+it("keeps the current Grok reasoning effort when only that effort was chosen", async () => {
+  const log = logFile();
+  const runner = await openAcp(input("grok", { env: { FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log }, effort: "high" }), () => {}, () => {}, () => {});
+  await runner.send("hi", "turn");
+  expect(logged(log).some(r => r.params?.configId === "reasoning_effort")).toBe(false);
 });
 
 it("sets Copilot's mode and allow_all together, and turns allow_all off again for Default", async () => {

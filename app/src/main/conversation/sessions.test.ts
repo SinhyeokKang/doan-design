@@ -65,7 +65,7 @@ describe("agent CLI versions", () => {
   it.each([
     ["claude", "2.1.283 (Claude Code)", "unsupported"], ["claude", "2.1.284 (Claude Code)", "supported"], ["claude", "2.1.400 (Claude Code)", "supported"], ["claude", "3.0.0", "supported"],
     ["codex", "codex-cli 0.157.0", "unsupported"], ["codex", "codex-cli 0.158.0", "supported"], ["codex", "codex-cli 0.170.0", "supported"], ["codex", "codex-cli 1.0.0", "supported"],
-    ["grok", "2026.10.21-0aa1111", "unsupported"], ["grok", "2026.10.22-0aa1111", "supported"], ["grok", "2026.10.23-0aa1111", "supported"], ["grok", "2026.10.22", "supported"],
+    ["grok", "grok 1.0.97", "unsupported"], ["grok", "grok 1.0.98 (11c359439e88)", "supported"], ["grok", "grok 1.0.99", "supported"],
     ["copilot", "GitHub Copilot CLI 1.0.88.", "unsupported"], ["copilot", "GitHub Copilot CLI 1.0.89.", "supported"], ["copilot", "GitHub Copilot CLI 1.0.90.", "supported"],
     ["codex", "codex-cli 0.99.0", "unsupported"], ["copilot", "1.0.9", "unsupported"], ["copilot", "1.0.1000", "supported"],
     ["claude", "2.1.283-beta.9", "unsupported"], ["claude", "2.1.284-beta.1", "supported"],
@@ -74,8 +74,8 @@ describe("agent CLI versions", () => {
   ] as const)("compares %s %j numerically with its minimum: %s", (provider, output, status) => {
     expect(versionStatus(provider, output)).toBe(status);
   });
-  it("keeps the verified minimums and floors where the session evidence needs them", () => {
-    expect(MINIMUM_VERSIONS).toEqual({ claude: "2.1.284", codex: "0.158.0", grok: "2026.10.22", copilot: "1.0.89", antigravity: "1.5.20" });
+  it("keeps the configured minimums and floors where the session evidence needs them", () => {
+    expect(MINIMUM_VERSIONS).toEqual({ claude: "2.1.284", codex: "0.158.0", grok: "1.0.98", copilot: "1.0.89", antigravity: "1.5.20" });
     // A floor never follows a raised minimum: raising one abandons conversations the older versions made.
     expect(storedVersionAtLeast(MINIMUM_VERSIONS.codex, CODEX_ROLLOUT_FLOOR)).toBe(true);
     expect(storedVersionAtLeast(MINIMUM_VERSIONS.claude, CLAUDE_REGISTRY_FLOOR)).toBe(true);

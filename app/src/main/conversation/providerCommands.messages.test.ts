@@ -9,7 +9,7 @@ describe("commandName", () => {
     expect(commandName("claude", "/compact keep the API notes")).toBe("compact");
     expect(commandName("codex", "/review look at\nthe parser")).toBe("review");
     expect(commandName("copilot", "/rename poc-renamed")).toBe("rename");
-    expect(commandName("grok", "/copy-request-id")).toBe("copy-request-id");
+    expect(commandName("grok", "/copy-request-id")).toBeNull();
   });
   it("reads Claude's /reset and /new as /clear, which they run as", () => {
     expect(commandName("claude", "/reset")).toBe("clear");
@@ -70,7 +70,7 @@ describe("passthroughCommands", () => {
   it("keeps the reported names that are neither in the table nor a card", () => {
     expect(passthroughCommands("copilot", ["compact", "model", "permissions", "fleet", "plan"])).toEqual(["fleet", "plan"]);
     expect(passthroughCommands("antigravity", ["plan", "logout"])).toEqual([]);
-    expect(passthroughCommands("grok", ["copy-request-id", "rename-chat", "rename-chat"])).toEqual(["rename-chat"]);
+    expect(passthroughCommands("grok", ["config", "rename-chat", "rename-chat"])).toEqual(["rename-chat"]);
   });
   it("lists none for Claude and Codex, whose tables are all Doan sends as commands", () => {
     expect(passthroughCommands("claude", ["fleet"])).toEqual([]);
