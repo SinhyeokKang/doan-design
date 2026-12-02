@@ -44,14 +44,16 @@
   - `grok` 프로필은 outer userData fence 안에 가두고, `GROK_HOME` 또는 전용 `HOME`으로 사용자 터미널 `~/.grok/`와 완전 분리한다.
   - `grok` 런타임이 프로필 안 캐시/코드를 로드하는지 decoy 프로브로 확인해 필요 시 `fencedEverywhere`에 포함한다.
 
-## PoC 의존성 (Task 0으로 먼저 검증 — 필수)
-- `grok` CLI가 현재 머신에 설치돼 있지 않고 모든 런타임 계약이 미검증 상태다. Task 0에서 격리된 임시 프로필로 아래를 실측한 뒤 `spec.md`·`design.md`·`tasks.md`를 확정한다:
-  1. `grok --version` 형식, 공식 설치 페이지 URL, `grok update` 유무 및 `MINIMUM_VERSIONS` 기준값.
-  2. `grok login`의 브라우저 자동 열기 여부(`OPENS_OWN_BROWSER`), `--device-auth` 필요 여부, `grok logout`·상태 확인 명령, 토큰 저장 경로(파일 vs 키체인), `GROK_HOME` 지원 여부.
-  3. `grok agent stdio` ACP 전체 라이프사이클(`initialize`, `authenticate`, `session/new`, `session/load`, `session/prompt`, 모든 `configId`의 `session/set_config_option`, `session/cancel`, 권한 요청, 질문 도구 유무, `usage_update`, 세션 파일 경로).
-  4. Seatbelt outer fence 내부 실행(`--version`, 목록 조회, 모델 변경, 권한 모드 전환, 짧은 `HOME` 경로, 런타임 캐시/훅 decoy 프로브, `~/.cursor/` 읽기 여부).
-  5. 사용량 조회 경로 및 한도 도달 시 응답·세션 저장 형태.
-  6. 연결 소스(Linked source) 접근 동작 및 실제 턴에서 `doan` 스킬 스텁 로드 경로.
+## Task 0 실측 계약 (Grok Build stable `1.0.98`, macOS arm64)
+
+- **인증·상태**. `grok models`는 연결된 상태에서 모델 목록에 앞서 `You are logged in with grok.com.`를 출력한다. 빈 프로필, 깨진 JSON, 만료·실패를 모사한 OIDC 파일은 모두 종료 코드 0과 `You are not authenticated.`를 반환한다. 연결 계정의 `user_id`, `team_id`, `email`, `first_name`, `last_name`은 `.grok/auth.json`의 issuer/client 범위 항목에 있다. 실제 갱신 성공과 네트워크 오류의 상태 분류는 미확인이다.
+- **브라우저 로그인**. 빈 프로필의 `grok login`은 디바이스 코드 안내를 보냈고 `grok login --oauth`는 `http://127.0.0.1:<port>/callback`을 발급했다. 브라우저를 열지 못하게 한 관측에서 두 명령 모두 열기 실패를 기록했다. 보관된 격리 디바이스 로그인 기록에는 브라우저 열기 실패 없이 인증 완료가 남아 있다. 기본 전송 방식은 원격 설정에도 영향을 받으므로 Doan에서 로컬 콜백을 요청하려면 `--oauth`를 명시한다. 앱에서의 브라우저 실행과 콜백 완료는 Task 5 검증에 남겨 둔다. [공식 로그인 소스](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-login/src/flow.rs)
+- **ACP 시작·저장**. `grok agent stdio`의 `initialize`는 `protocolVersion: 1`, `loadSession: true`, 이미지·내장 컨텍스트 지원 및 `cached_token`, `grok.com` 인증 방법을 반환한다. 저장된 인증으로 두 `authenticate` 요청이 성공했고 명시 인증 없이 `session/new`도 성공했다. `session/new`는 `sessionId`, `models`, `configOptions`, `_meta`를 반환했다. 턴의 `end_turn`과 Stop 후의 `cancelled`, `.grok/sessions/<cwd-key>/<session-id>/`의 `chat_history.jsonl`, `updates.jsonl`, `usage.json`을 확인했다. 새 프로세스의 `session/load`는 같은 세션의 대화 업데이트를 재생했고 `session/list`에도 같은 ID가 있었다.
+- **모델·권한**. `configOptions`에는 `model`과 `reasoning_effort`가 있다. 계정에 나온 모델은 `grok-4.7` 하나였고 같은 값 재설정은 성공했다. `reasoning_effort`의 `xhigh`, `high`, `medium`, `low`는 모두 반영됐다. `session/set_config_option`의 `permission_mode`는 `-32602`를 반환했다. `session/set_mode`와 목록에 없는 `session/set_config_option`의 `mode` 모두 `plan`과 `default` 전환을 `current_mode_update`로 보고했다. `mode: "ask"`는 성공 응답만 반환했다. `acceptEdits`와 `bypassPermissions`는 양쪽 요청에서 `-32602`를 반환했다. 별도 모델과 두 권한의 다른 전환 경로는 미확인이다.
+- **승인·질문·편집**. `session/request_permission`은 `sessionId`, `toolCall`, `options`를 보냈다. 명령에 `allow_once`로 답하면 명령이 실행됐다. 편집의 `tool_call`에는 `content[].type: "diff"`가 왔고, `reject_once` 뒤 파일은 그대로였으며 턴은 `cancelled`를 반환했다. 질문의 `_x.ai/ask_user_question`에는 `sessionId`, `toolCallId`, `mode`, `questions`가 왔다. `{ "outcome": "cancelled" }`로 답하면 질문을 건너뛰고 턴이 `end_turn`으로 끝났다.
+- **Seatbelt**. 상속된 `fenceArgs("grok", …)` 정책으로 49바이트 HOME과 80바이트 표준 Doan 프로필 형태를 확인했다. 두 경로에서 버전·모델 목록과 ACP 생성·턴·재개, 위 모델·reasoning·mode 설정이 동작했다. 다른 userData 경로와 프로필 스킬에는 쓰기를 거부하고 세션 경로에는 허용했다. `session/new`가 프로필의 SessionStart hook과 `.grok/config.toml`, `.cursor/mcp.json`의 MCP 테스트 프로세스를 실행했다. 이 자식들의 다른 userData 경로 쓰기도 거부됐다. `--version`, `models`, `inspect --json`은 해당 테스트 프로세스를 실행하지 않았다. 테스트한 실행 파일 캐시 경로에서도 실행을 관측하지 못했다. `inspect --json`과 ACP가 모두 `.cursor` 스킬을 읽었다.
+- **사용량**. 관측한 턴에는 표준 `usage_update`가 없었다. `_x.ai/session_notification`의 `params.update`에는 `response_completed`의 snake_case 사용량과 `turn_completed`의 camelCase 사용량이 왔다. `_x.ai/session/usage`는 `{ usage }`를, `grok usage <session-id>`는 `{ sessionId, updatedAt, session, turns }`를 반환했다. 계정 단위 `grok usage --json`은 종료 코드 1과 TUI 안내를 반환했다. 구독 한도 도달 시의 동작은 이 계정에서 관측하지 못했다.
+- **연결 소스·스킬**. `additionalDirectories`를 생략한 Ask first 세션이 외부 절대 경로를 읽고 실제 내용을 반환했다. `session/new`에 `additionalDirectories`를 넣으면 `-32602`를 반환했다. `available_commands_update`는 `.grok/skills/doan/SKILL.md`와 `.agents/skills/`, `.cursor/skills/`의 테스트 스킬 경로를 보고했다. `/doan` 턴이 실제 `doan skill`을 호출했다. 외부 파일 쓰기와 다른 모드의 경로 접근은 미확인이다.
 
 ## Postmortem 함정과 대응
 - **`docs/postmortem/2026-11.md:277` (vault 파일 경로에 `mkdir` 공격)**: Seatbelt 정책에서 에이전트가 vault/설정 파일 경로를 디렉터리로 만들지 못하도록 막고, 삭제·교체 시 안전 경로만 다룬다.
