@@ -1028,7 +1028,7 @@ describe("storing, removing and restoring", () => {
     const root = dir();
     const { shell } = await start(git.path);
     await shell.store([root]);
-    const key = projectKey({ common: "/c/.git", rel: "apps/a", worktrees: [root] });
+    const key = projectKey({ common: "/c/.git", rel: "apps/a" });
     await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "list", lastCommon: key }), until);
     git.mode("error");
     shell.rereadAll();

@@ -17,7 +17,7 @@ func TestListGit(t *testing.T) {
 	}
 	result := got["result"].(map[string]any)
 	git, ok := result["git"].(map[string]any)
-	if !ok || git["branch"] != "main" || git["main"] != result["root"] || git["common"] != filepath.Join(result["root"].(string), ".git") {
+	if !ok || git["branch"] != "main" || git["main"] != result["root"] || git["rel"] != "." || git["common"] != filepath.Join(result["root"].(string), ".git") {
 		t.Fatal(got)
 	}
 	if !reflect.DeepEqual(git["worktrees"], []any{result["root"]}) {

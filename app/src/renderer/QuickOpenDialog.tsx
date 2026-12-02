@@ -3,7 +3,7 @@ import { Hash, Layers, MessagesSquare, PanelsTopLeft, Search, SwatchBook } from 
 import { canvasDir } from "../formats/canvasPath";
 import type { FolderEntry } from "../main/view";
 import { tabKey } from "./ComposerParts";
-import { cardRow, groupProjects } from "./homeCards";
+import { cardRow, groupProjects, projectKey } from "./homeCards";
 import { conversationEntries, countMatches, emptyText, groupResults, readingCount, readingText, markRuns, matchPositions, outsideDialog, resultKey, resultParts, searchIndex, searchMatch, type ConversationLists, type RenderedSearchFrames, type ResultGroup, type SearchEntry, type SearchFolder, type SearchKind, type SearchResult } from "./quickOpen";
 import { projectHue, projectInitial } from "./shellNavigation";
 import { NameTip } from "./NameTip";
@@ -118,7 +118,7 @@ export function QuickOpen({ entries, conversations = NO_CONVERSATIONS, currentRo
   const canvasIndex = useMemo(() => searchIndex(entries as readonly SearchFolder[], rendered), [entries, rendered]);
   const talkIndex = useMemo(() => conversationIndex(entries, conversations), [entries, conversations]);
   const index = useMemo(() => [...canvasIndex, ...talkIndex], [canvasIndex, talkIndex]);
-  const commons = useMemo(() => new Map(entries.flatMap(entry => entry.kind === "list" && entry.git ? [[entry.path, entry.git.common]] : [])), [entries]);
+  const commons = useMemo(() => new Map(entries.flatMap(entry => entry.kind === "list" && entry.git ? [[entry.path, projectKey(entry.git)]] : [])), [entries]);
   const results = useMemo(() => searchMatch(index, query, currentRoot, root => commons.get(root), kind, rendered), [index, query, currentRoot, commons, kind, rendered]);
   const where = useMemo(() => projectWhere(entries), [entries]);
   const groups = useMemo(() => groupResults(results, where), [results, where]);
