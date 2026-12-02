@@ -198,7 +198,7 @@ func TestSkillConfigDistinguishesLinkedSourcePaths(t *testing.T) {
 		if !strings.HasPrefix(line, "- `doan config --json`") {
 			continue
 		}
-		for _, required := range []string{"paths in the Doan repo", "virtual path", "`--add-serve .doan/sources/web/styles`", "`--add-source <path>`", "`--remove-source <name>`", "`guidance`"} {
+		for _, required := range []string{"paths in the Doan repo", "virtual path", "`--add-serve .doan/sources/web/styles`", "`--add-source <path>`", "`--remove-source <name>`", "`--source-remote <owner/repo>`", "`--clear-source`", "`guidance`"} {
 			if !strings.Contains(line, required) {
 				t.Errorf("config path guidance misses %q", required)
 			}
@@ -391,9 +391,35 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 	}
 }
 
-// Codex's exec tool keeps at most 6,000 tokens of output (about 24,000 B at 4 B/token) and cuts the middle, which the end marker
-// cannot detect. The budget is 5,500 tokens (22,000 B), leaving room for denser tokenization, a longer bundle path and a release version.
-const skillOutputBudget = 22000
+// Codex cuts the middle of exec output past its cap, which the end marker cannot detect. 6,000 tokens is the smallest cap
+// observed in the supported range; 300 tokens of room cover a code-mode cell re-serializing the result as JSON (+2.6% measured).
+// Claude Code saves Bash output past 30,000 B to a file; 5,700 tokens is at most 22,800 B, so this one check covers both.
+const skillOutputBudget = 5700
+
+// Values are the "original token count" Codex 0.173 reported for real exec output of these sizes.
+func TestCodexTokens(t *testing.T) {
+	korean := strings.Repeat("디자인 캔버스를 확인한다 · 가이드 “따옴표” …\n", 500)
+	for _, c := range []struct {
+		name string
+		text string
+		want int
+	}{
+		{"empty", "", 0},
+		{"one byte", "a", 1},
+		{"four bytes", "abcd", 1},
+		{"five bytes", "abcde", 2},
+		{"guide plain size", strings.Repeat("a", 21637), 5410},
+		{"guide json size", strings.Repeat("a", 21833), 5459},
+		{"document preset size", strings.Repeat("a", 20679), 5170},
+		{"multibyte counts bytes, not characters", korean, 8625},
+		{"just over the default cap", strings.Repeat("a", 40005), 10002},
+		{"just under the default cap", strings.Repeat("a", 39991), 9998},
+	} {
+		if got := codexTokens(c.text); got != c.want {
+			t.Errorf("%s: %d bytes -> %d tokens, want %d", c.name, len(c.text), got, c.want)
+		}
+	}
+}
 
 // Measured as an agent reads it: the serialized output of each form, with a release version and the bundle note of each
 // supported install location (ARCHITECTURE §9), under a home folder longer than most.
@@ -412,8 +438,8 @@ func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 				if code := emit(o, nil, jsonMode, &out, &errout); code != 0 {
 					t.Fatalf("%s %q: exit %d %s", version, bundle, code, &errout)
 				}
-				if out.Len() > skillOutputBudget {
-					t.Errorf("version %s, bundle %q, json %v: %d bytes, budget %d", version, bundle, jsonMode, out.Len(), skillOutputBudget)
+				if n := codexTokens(out.String()); n > skillOutputBudget {
+					t.Errorf("version %s, bundle %q, json %v: %d tokens, budget %d", version, bundle, jsonMode, n, skillOutputBudget)
 				}
 			}
 		}
