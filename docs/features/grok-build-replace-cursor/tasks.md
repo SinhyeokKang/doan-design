@@ -11,6 +11,8 @@
   5. 연결 소스(Linked source) 접근 동작 및 실제 턴에서 `doan` 스킬 스텁 로드 경로 확인.
 - PoC 결과를 `spec.md`·`design.md`·`tasks.md`에 확정 반영한다(`--device-auth` UI가 필요하면 `/design-draft` 단계를 추가).
 - **검증**: `node .scratch/poc/grok-build-replace-cursor/probe.mjs` 종료 코드 0, 실측 기록 및 임시 프로필 정리 확인.
+- **실측 기록**. stable `1.0.98`의 ACP·CLI·도구 통합 프로브가 종료 코드 0을 반환했다. 관측 항목과 한계는 [spec.md](spec.md#task-0-관측-결과), [design.md](design.md#task-0-실측-계약-grok-build-stable-1098-macos-arm64)에 있다. 정규화한 실측 자료와 재실행 명령은 `.scratch/handoff-P0.md`에 적었다.
+- **남은 검증**. 한 계정이 모델을 하나만 제공해 다른 모델로 전환하지 못했다. 앱의 브라우저 열기와 콜백 완료, 계정 사용량의 구조화된 반환값, 실제 구독 한도에 도달한 턴과 세션 저장, 실제 갱신에 따른 인증 상태 전이는 후속 실측이 필요하다. 프로브 종료 코드 0은 이러한 미확인 항목을 통과했다는 뜻이 아니다.
 
 ## Task 1. 공유 스키마·픽스처, `"grok"` 타입 추가 및 레거시 `"cursor"` 호환 파서 (`/tdd` → 구현)
 - `app/src/main/agentAuth/types.ts`와 `app/src/formats/types.ts`에 `"grok"`을 추가(Task 4 완료 전까지 `"cursor"`와 임시 공존해 매 커밋 `typecheck` 통과)한다.
