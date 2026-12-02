@@ -21,7 +21,7 @@ export interface CliRun {
 }
 
 export type FolderState =
-  // `sources`: every configured source in config order, absent when none. `source`: the only one, for screens that read one.
+  // `sources`: every configured source in config order, absent when none; an older doan's single `source` is read as one.
   | ({ kind: "list"; root: string; scope: string[]; canvases: unknown[]; sources?: ProjectSource[]; git?: GitInfo } & StorageFacts)
   // `notGit`: ls's repo_not_found carried storageReason "not_git", so no Git repository holds the folder and Keep out of
   // Git there needs a new one (`--git-init`).

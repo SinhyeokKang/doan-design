@@ -221,10 +221,6 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         const inside = sources.flatMap(source => { const rel = relInside(source.path, chosenPath); return rel ? [sourcePrefix(source) + rel] : []; })[0];
         return call(target, [op === "setTokenCss" ? "--token-css" : "--add-serve", inside ?? choice.path]);
       }
-      if (op === "clearSource") {
-        const target = exact(value, ["root", "op"]) ? root(value) : null;
-        return target === null ? unavailable : sourceWrite(target, ["--clear-source"]);
-      }
       if (op === "addSource") {
         const target = sourceRequest(value, ["remote", "name"]);
         const remote: unknown = Reflect.get(value, "remote"), name: unknown = Reflect.get(value, "name");

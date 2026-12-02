@@ -59,14 +59,6 @@ export function sourceLabel(path: string, sources: ReadonlyArray<{ name?: string
   return sourcePrefix(best).slice(".doan/".length) + path.slice(best.path.length + 1);
 }
 
-export function sourceNoticeState(source?: ProjectSource): string | null {
-  if (!source || source.state === "mapped") return null;
-  const remote = source.remote.replace(/^github\.com\//, "");
-  if (source.state === "missing") return `Source folder not found at ${source.path}.`;
-  if (source.state === "mismatch") return `${source.path} is a different repository than ${remote}.`;
-  return `This project's source, ${remote}, isn't linked on this Mac.`;
-}
-
 // A Codex profile describes its Accept edits roots at server start; other modes select their own existing profiles.
 export function agentDirectories(provider: Provider, mode: PermissionModeId, paths: readonly string[]): string[] {
   // Grok rejects additionalDirectories. The prompt already carries the linked sources' absolute paths.

@@ -357,9 +357,7 @@ test("source choices are single-use, use the selected remote, and refresh the pr
   expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId, remote: "team/store" })).toMatchObject({ kind: "config" });
   expect(run).toHaveBeenCalledWith(ROOT, ["--source-folder", "/source", "--source-remote", "team/store"]);
   expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId })).toEqual({ kind: "unavailable" });
-  await bridge.write({ root: ROOT, op: "clearSource" });
-  expect(run).toHaveBeenLastCalledWith(ROOT, ["--clear-source"]);
-  expect(storageWritten).toHaveBeenCalledTimes(2);
+  expect(storageWritten).toHaveBeenCalledTimes(1);
 });
 
 test("canonicalizes symlinked source picks to .doan/source/ paths for tokenCss and serve", async () => {

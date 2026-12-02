@@ -61,7 +61,7 @@ export type FolderEntry = { path: string; lastCommon?: string; autoRegistered?: 
   // `servedRev` is bumped whenever a served file changed; the renderer reloads an open canvas on a new value. `changedAt`
   // is the newest canvas mtime; `storage`/`storageReason` are absent from an older doan.
   // `unreadableFolder`: `doan ls` could not read a folder, so the list may miss canvases below it.
-  // `sources`: every configured source in config order, absent when none; `source`: the only one, absent with two or more.
+  // `sources`: every configured source in config order, absent when none.
   | ({ kind: "list"; canvases: CanvasRow[]; servedRev: number; sources?: ProjectSource[]; git?: GitInfo; changedAt?: number; unreadableFolder?: true } & StorageFacts)
   // `notGit`: no Git repository holds the folder, so the Set Up form shows the .git/ Keep out of Git creates; never
   // for the home folder or above it (shell.ts).

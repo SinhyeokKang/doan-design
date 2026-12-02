@@ -65,13 +65,12 @@ test("labels source files by the longest matching source root without changing s
 });
 
 test("gives a provider every linked source directory once, sorted, under its permission policy", async () => {
-  const { agentDirectories, sourceNoticeState } = await import("./source");
+  const { agentDirectories } = await import("./source");
   expect(agentDirectories("codex", "plan", ["/src"])).toEqual([]);
   expect(agentDirectories("codex", "acceptEdits", ["/src"])).toEqual(["/src"]);
   expect(agentDirectories("claude", "default", ["/code/web", "/code/mobile", "/code/web"])).toEqual(["/code/mobile", "/code/web"]);
   expect(agentDirectories("antigravity", "default", [])).toEqual([]);
   for (const provider of ["grok", "copilot"] as const) expect(agentDirectories(provider, "default", ["/src", "/b"])).toEqual([]);
-  expect(sourceNoticeState({ remote: "github.com/demo/shop", state: "not_mapped", scope: [] })).toContain("demo/shop");
 });
 
 test("picks the mapped sources a run may use, with their names", async () => {

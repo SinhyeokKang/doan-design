@@ -58,7 +58,7 @@ type CopyResult = { kind: "success" } | { kind: "error"; message: string } | { k
 // The Project Settings page's config writes; a chosen path goes back only as the choice id main gave.
 export type ConfigWrite =
   | { root: string; op: "setTokenCss" | "addServe"; choiceId: string }
-  | { root: string; op: "clearTokenCss" | "clearSource" }
+  | { root: string; op: "clearTokenCss" }
   // remote: the picked folder's repository (`owner/repo`); name: the source's name, defaulted by the CLI when absent.
   | { root: string; op: "addSource"; choiceId: string; remote?: string; name?: string }
   // A first link may give the folder's repository; a relink names the configured source by remote or name, not both.
