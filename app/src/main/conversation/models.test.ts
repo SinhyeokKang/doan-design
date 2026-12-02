@@ -107,8 +107,8 @@ it("lists once per folder, provider and connection, and once for concurrent read
 it("does not keep a failed list and reports the preparation's code", async () => {
   const c = catalog();
   c.list.mockRejectedValueOnce(new Error("process_exited"));
-  expect(await c.models.models("/repo", "cursor")).toEqual({ error: "process_exited" });
-  expect(await c.models.models("/repo", "cursor")).toEqual({ models: LIST });
+  expect(await c.models.models("/repo", "grok")).toEqual({ error: "process_exited" });
+  expect(await c.models.models("/repo", "grok")).toEqual({ models: LIST });
   c.prepare.mockRejectedValueOnce(new Error("not_logged_in"));
   expect(await c.models.models("/repo", "copilot")).toEqual({ error: "not_logged_in" });
   c.prepare.mockRejectedValueOnce(new Error("something private"));
@@ -165,8 +165,8 @@ it("answers an ACP list's modes with its models, and none for a provider that li
   const c = catalog();
   const modes = { available: ["agent", "plan"], allowAll: false };
   c.list.mockResolvedValueOnce({ models: LIST, modes });
-  expect(await c.models.models("/repo", "cursor")).toEqual({ models: LIST, modes });
-  expect(await c.models.models("/repo", "cursor")).toEqual({ models: LIST, modes });
+  expect(await c.models.models("/repo", "grok")).toEqual({ models: LIST, modes });
+  expect(await c.models.models("/repo", "grok")).toEqual({ models: LIST, modes });
   expect(await c.models.models("/repo", "claude")).toEqual({ models: LIST });
 });
 
@@ -237,9 +237,9 @@ it("answers whether a model takes Fast from this run's list, the default row sta
   expect(c.models.fast("/repo", "claude", "default")).toBe(false);
   expect(c.models.fast("/repo", "claude", undefined)).toBe(false);
   c.list.mockResolvedValue({ models: [{ id: "plain", label: "Plain", default: false, fast: {} }] });
-  await c.models.models("/repo", "cursor");
+  await c.models.models("/repo", "grok");
   // No default row: a conversation without a stored model cannot be judged.
-  expect(c.models.fast("/repo", "cursor", undefined)).toBe(false);
+  expect(c.models.fast("/repo", "grok", undefined)).toBe(false);
 });
 
 // A provider's earlier generations are marked `older`, the menu folds them.

@@ -175,7 +175,7 @@ it("answers conversation:skills for an open project and refuses other windows, f
       expect(await handle(true, "skills", bad)).toEqual({ error: "bad_request" });
     expect(prepare).not.toHaveBeenCalled();
     expect(await handle(true, "skills", { root: "/repo", provider: "claude" })).toEqual({ skills: [{ kind: "skill", name: "deploy", description: "Ship." }] });
-    expect(await handle(true, "skills", { root: "/repo", provider: "cursor" })).toEqual({ skills: [] });
+    expect(await handle(true, "skills", { root: "/repo", provider: "grok" })).toEqual({ skills: [] });
     expect(list).toHaveBeenCalledOnce();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -243,7 +243,7 @@ it("answers conversation:models for an open project and refuses other windows, f
     expect(await h.handle(false, "models", { root: "/repo", runtime: "claude" })).toEqual({ error: "bad_request" });
     expect(await h.handle(true, "models", { root: "/missing", runtime: "claude" })).toEqual({ error: "project_not_open" });
     expect(await h.handle(true, "models", { root: "/repo", runtime: "gemini" })).toEqual({ error: "bad_request" });
-    expect(await h.handle(true, "models", { root: "/repo", runtime: "cursor" })).toEqual({ models: MODELS });
+    expect(await h.handle(true, "models", { root: "/repo", runtime: "grok" })).toEqual({ models: MODELS });
     // A refused window never reaches start either, whatever it names.
     expect(await h.handle(false, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x" })).toEqual({ error: "bad_request" });
     expect(h.prepare).toHaveBeenCalledOnce();
@@ -792,7 +792,7 @@ describe("fast", () => {
     fast: vi.fn((_root: string, runtime: string, model?: string) => (runtime === "claude" || runtime === "codex") && (model === undefined || model === "opus")),
   };
   const home = { models: catalog as unknown as ModelCatalog };
-  const check = (request: Record<string, unknown>, provider: "claude" | "codex" | "cursor" | "copilot" | "antigravity" = "claude", owner: "doan" | "legacy-external" = "doan", stored: { model?: string } = {}) => {
+  const check = (request: Record<string, unknown>, provider: "claude" | "codex" | "grok" | "copilot" | "antigravity" = "claude", owner: "doan" | "legacy-external" = "doan", stored: { model?: string } = {}) => {
     try { return validateSendExtras(request, "/repo", provider, owner, home, stored); } catch (error) { return { error: (error as Error).message }; }
   };
   it("accepts Fast on a doan Claude or Codex conversation when the judged model takes it, a Fast-only send included", () => {
@@ -812,7 +812,7 @@ describe("fast", () => {
     expect(validateSendExtras({ fast: false }, "/repo", "codex", "doan", {})).toEqual({ fast: false, ids: [] });
   });
   it("refuses Fast on ACP providers, legacy external conversations and in any shape but a boolean", () => {
-    for (const provider of ["cursor", "copilot", "antigravity"] as const) for (const fast of [true, false]) expect(check({ fast }, provider)).toEqual({ error: "bad_request" });
+    for (const provider of ["grok", "copilot", "antigravity"] as const) for (const fast of [true, false]) expect(check({ fast }, provider)).toEqual({ error: "bad_request" });
     for (const fast of [true, false]) expect(check({ fast }, "claude", "legacy-external")).toEqual({ error: "bad_request" });
     for (const fast of ["true", 1, null]) expect(check({ fast })).toEqual({ error: "bad_request" });
   });
@@ -901,7 +901,7 @@ describe("fast through the channels", () => {
       expect(await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x", model: "haiku", fast: true })).toEqual({ error: "bad_request" });
       for (const fast of [true, false]) {
         expect(await h.handle(true, "start", { root: "/repo", mode: "resume", canvas, text: "x", fast })).toEqual({ error: "bad_request" });
-        expect(await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "cursor", text: "x", fast })).toEqual({ error: "bad_request" });
+        expect(await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "grok", text: "x", fast })).toEqual({ error: "bad_request" });
       }
       expect(h.start).not.toHaveBeenCalled();
       expect(await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x", fast: true })).toHaveProperty("conversationId");

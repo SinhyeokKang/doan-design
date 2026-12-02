@@ -40,7 +40,7 @@ function fakeChild() {
   };
 }
 
-async function accepted(runtime: "codex" | "cursor" | "antigravity", text = "hello") {
+async function accepted(runtime: "codex" | "grok" | "antigravity", text = "hello") {
   const root = temp(), fake = fakeChild(), store = new ConversationStore(root);
   const release = vi.fn(async () => {});
   const service = new ConversationService(store, async () => ({
@@ -61,7 +61,7 @@ async function accepted(runtime: "codex" | "cursor" | "antigravity", text = "hel
   return { ...fake, promptId, release, service, conversationId, history: () => store.read(conversationId) };
 }
 
-it.each(["codex", "cursor"] as const)("records the last %s reply before releasing the accepted turn", async runtime => {
+it.each(["codex", "grok"] as const)("records the last %s reply before releasing the accepted turn", async runtime => {
   const run = await accepted(runtime);
   run.gone(); run.exit(0);
   await nextTurn();
@@ -83,7 +83,7 @@ it.each(["codex", "cursor"] as const)("records the last %s reply before releasin
   expect(run.history().filter(e => e.type === "turn.failed" || e.type === "turn.done")).toEqual([expect.objectContaining({ type: "turn.done" })]);
 });
 
-it.each(["codex", "cursor"] as const)("keeps the %s provider's final refusal on an accepted turn", async runtime => {
+it.each(["codex", "grok"] as const)("keeps the %s provider's final refusal on an accepted turn", async runtime => {
   const run = await accepted(runtime);
   run.gone(); run.exit(1);
   await nextTurn();
@@ -93,7 +93,7 @@ it.each(["codex", "cursor"] as const)("keeps the %s provider's final refusal on 
   expect(run.history().filter(e => e.type === "turn.failed")).toEqual([expect.objectContaining({ code: "not_logged_in" })]);
 });
 
-it.each(["codex", "cursor"] as const)("stops the %s group at leader exit and bounds a held pipe without releasing a live group", async runtime => {
+it.each(["codex", "grok"] as const)("stops the %s group at leader exit and bounds a held pipe without releasing a live group", async runtime => {
   const run = await accepted(runtime);
   vi.useFakeTimers();
   run.exit(1);
@@ -149,7 +149,7 @@ it.each(["turn/start", "thread/compact/start"])("consumes the final %s replies a
 it("reads a final ACP initialize error across the handshake deadline", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const run = fakeChild();
-  const opening = openRunner({ runtime: "cursor", command: "/fake", cwd: "/tmp", configDir: "/tmp", env: {} }, () => {}, () => {}, () => {})
+  const opening = openRunner({ runtime: "grok", command: "/fake", cwd: "/tmp", configDir: "/tmp", env: {} }, () => {}, () => {}, () => {})
     .then(() => "opened", (error: Error) => error.message);
   await vi.advanceTimersByTimeAsync(59_900);
   run.gone(); run.exit(1);

@@ -1,6 +1,6 @@
 import { agentDirectories } from "../source";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { constants, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { constants } from "node:fs";
 import { join } from "node:path";
 import { open, realpath } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -27,7 +27,6 @@ const EARLY_SESSIONS = 4;
 // One server per turn: it is opened for a prompt, resumes the session with session/load and is stopped when the turn
 // ends, so the account lease (and the plaintext working credential) never outlives a running turn.
 export async function openAcp(input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void): Promise<Runner> {
-  if (input.runtime === "cursor" && input.env.HOME) chooseCursorModel(input.env.HOME, input.model);
   // agy hands its own sign-in to `open` (the lease's shim records it): the run ends as a sign-in to renew at once, rather
   // than waiting out an authenticate that never answers, and the connection is checked again.
   let lost = false;
@@ -193,17 +192,6 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
     stop: () => stopTurn("user"),
     close: () => stopTurn("appQuit"),
   };
-}
-// Cursor's set_config_option writes cli-config.json, which the fence keeps closed (it holds the permission allow list), so
-// Doan writes acp-config.json's selectedModelVariantId from outside; no choice removes it (ARCHITECTURE §7 'Agent authentication').
-function chooseCursorModel(home: string, model: string | undefined): void {
-  const dir = join(home, ".cursor"), file = join(dir, "acp-config.json"), temp = `${file}.${randomUUID()}.tmp`;
-  if (!model) { try { rmSync(file, { force: true }); } catch { /* the server then opens on the earlier choice */ } return; }
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(temp, JSON.stringify({ selectedModelVariantId: model }, null, 2), { mode: 0o600, flag: "wx" });
-    renameSync(temp, file);
-  } catch { try { rmSync(temp, { force: true }); } catch { /* the write already failed */ } }
 }
 const RECENT_STDERR = 16384, TAIL_LINES = 6, TAIL_LINE = 300, TAIL_TEXT = 1000;
 // Credential shapes a CLI may print when it fails: a JWT (Cursor's tokens), an Authorization scheme's value, a URL's

@@ -60,7 +60,7 @@ it("a Codex sign-out stops a lease-free pending MCP logout before its own MCP st
   const stopRuns = vi.fn(async (_provider: Provider) => {});
   const m = new AuthManager({
     storage: new AuthStorage(join(root, "agent-auth"), fakeCipher()), spawn, inherited: { HOME: "/Users/ada", PATH: "/usr/bin" }, appRuntime: "/data/runtime.json",
-    adapters: { claude: codex, codex, cursor: codex, antigravity: codex, copilot: codex }, statusTimeoutMs: 60_000,
+    adapters: { claude: codex, codex, grok: codex, antigravity: codex, copilot: codex }, statusTimeoutMs: 60_000,
     locate: async () => ({ command: "/verified/bin/codex", path: "/verified/bin" }), stopRuns,
     stopMcp: provider => service?.stopProvider(provider) ?? Promise.resolve(),
     mcpLogout: (provider, request) => service?.logoutForAuth(provider, request) ?? Promise.resolve({ failed: [] }),

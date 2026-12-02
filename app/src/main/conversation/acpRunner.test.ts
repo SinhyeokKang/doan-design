@@ -29,11 +29,11 @@ function temp(prefix: string): string { const dir = realpathSync(mkdtempSync(joi
 afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const CWD = realpathSync(mkdtempSync(join(tmpdir(), "doan-acp-")));
 afterAll(() => rmSync(CWD, { recursive: true, force: true }));
-function input(provider: "cursor" | "copilot", over: Partial<Prepared> = {}, mode = ""): Prepared {
+function input(provider: "grok" | "copilot", over: Partial<Prepared> = {}, mode = ""): Prepared {
   return { runtime: provider, command: process.execPath, args: [SERVER, join(__dirname, "fixtures", `acp-${provider}.json`)], cwd: CWD, configDir: "/profile",
-    env: { PATH: process.env.PATH ?? "", FAKE_ACP: mode }, ...(provider === "cursor" ? { authenticate: "cursor_login" } : {}), ...over };
+    env: { PATH: process.env.PATH ?? "", FAKE_ACP: mode }, ...(provider === "grok" ? { authenticate: "grok.com" } : {}), ...over };
 }
-async function open(provider: "cursor" | "copilot", answer: "allow" | "deny" | null, over: Partial<Prepared> = {}, mode = "") {
+async function open(provider: "grok" | "copilot", answer: "allow" | "deny" | null, over: Partial<Prepared> = {}, mode = "") {
   const events: EventPayload[] = []; const exited = vi.fn(); let stop: (() => Promise<void>) | undefined;
   let runner: Awaited<ReturnType<typeof openAcp>> | undefined;
   const emit = (event: EventPayload) => {
@@ -45,7 +45,7 @@ async function open(provider: "cursor" | "copilot", answer: "allow" | "deny" | n
 }
 
 it("runs a recorded Cursor turn: streamed text, completed tool calls as activities, and an allowed shell command", async () => {
-  const { runner, events, exited } = await open("cursor", "allow");
+  const { runner, events, exited } = await open("grok", "allow");
   expect(runner.sessionId).toBe(SESSION);
   await runner.send("hi", "turn-1");
   const request = events.find(e => e.type === "permission.request");
@@ -62,8 +62,8 @@ it("runs a recorded Cursor turn: streamed text, completed tool calls as activiti
 
 // Only a Copilot run records lines from a completed edit's diff: Antigravity's diff is the proposal it asks about, and
 // Cursor's was never shown to be the applied change. The odd texts give +2 -1.
-it.each([["copilot", true], ["cursor", false], ["antigravity", false]] as const)("records edit lines from a completed diff for a %s run: %s", async (runtime, counts) => {
-  const { runner, events, exited } = await open("cursor", "allow", { runtime });
+it.each([["copilot", true], ["grok", false], ["antigravity", false]] as const)("records edit lines from a completed diff for a %s run: %s", async (runtime, counts) => {
+  const { runner, events, exited } = await open("grok", "allow", { runtime });
   await runner.send("hi", "turn-1");
   expect(events.at(-1)).toEqual({ type: "turn.done" });
   const results = events.filter(e => e.type === "activity.result");
@@ -89,10 +89,10 @@ it("reports a denied Copilot edit as no activity and still completes the turn", 
 it("resumes with session/load without replaying stored history as new events, and confirms the account after a completed prompt", async () => {
   const confirm = vi.fn();
   const events: EventPayload[] = [];
-  const runner = await openAcp(input("cursor", { sessionId: SESSION, confirm }), e => events.push(e), () => {}, () => {});
+  const runner = await openAcp(input("grok", { sessionId: SESSION, confirm }), e => events.push(e), () => {}, () => {});
   expect(events).toEqual([]);
   expect(runner.sessionId).toBe(SESSION);
-  await openAcp(input("cursor", { sessionId: "missing-session" }), () => {}, () => {}, () => {}).then(() => { throw new Error("opened"); }, error => expect(error.message).toBe("session_unavailable"));
+  await openAcp(input("grok", { sessionId: "missing-session" }), () => {}, () => {}, () => {}).then(() => { throw new Error("opened"); }, error => expect(error.message).toBe("session_unavailable"));
   setTimeout(() => { const request = events.find(e => e.type === "permission.request"); if (request) runner.answer(request.requestId, "allow"); }, 50);
   await runner.send("again", "turn-2");
   expect(confirm).toHaveBeenCalledOnce();
@@ -116,7 +116,7 @@ it("does not confirm the account after an interrupted prompt", async () => {
 });
 
 it("interrupts with session/cancel and expires a pending permission so a late answer is refused", async () => {
-  const { runner, events } = await open("cursor", null);
+  const { runner, events } = await open("grok", null);
   const sent = runner.send("hi", "turn-1");
   await vi.waitFor(() => expect(events.some(e => e.type === "permission.request")).toBe(true));
   const request = events.find(e => e.type === "permission.request") as { requestId: string };
@@ -150,7 +150,7 @@ it("ends a tool command the server runs in its own process group when the turn i
 });
 
 it("refuses to open when the agent does not offer the needed authenticate method", async () => {
-  await expect(openAcp(input("copilot", { authenticate: "cursor_login" }), () => {}, () => {}, () => {})).rejects.toThrow("runtime_unsupported");
+  await expect(openAcp(input("copilot", { authenticate: "grok.com" }), () => {}, () => {}, () => {})).rejects.toThrow("runtime_unsupported");
 });
 
 it("offers only the options the agent sent and prefers a one-time deny", () => {
@@ -258,7 +258,7 @@ it("fails the connection on output that is not JSON-RPC and rejects every pendin
   expect(failures).toEqual(["ACP output is not JSON"]);
 });
 
-async function handshake(provider: "cursor" | "copilot", over: Partial<Prepared>, mode: string) {
+async function handshake(provider: "grok" | "copilot", over: Partial<Prepared>, mode: string) {
   const order: string[] = [];
   const incompatible = vi.fn(() => { order.push("recorded"); }), compatible = vi.fn(() => { order.push("cleared"); });
   const opened = await openAcp(input(provider, { incompatible, compatible, ...over }, mode), () => {}, () => {}, () => {})
@@ -267,50 +267,50 @@ async function handshake(provider: "cursor" | "copilot", over: Partial<Prepared>
   return { opened, order };
 }
 it.each([
-  ["a Cursor initialize with another protocol version", "cursor", {}, "protocol:2", "runtime_unsupported"],
-  ["a Copilot initialize without the needed auth method", "copilot", { authenticate: "cursor_login" }, "", "runtime_unsupported"],
-  ["a Cursor session/new reply without a session ID", "cursor", {}, "no-session", "session_unavailable"],
+  ["a Cursor initialize with another protocol version", "grok", {}, "protocol:2", "runtime_unsupported"],
+  ["a Copilot initialize without the needed auth method", "copilot", { authenticate: "grok.com" }, "", "runtime_unsupported"],
+  ["a Cursor session/new reply without a session ID", "grok", {}, "no-session", "session_unavailable"],
 ] as const)("records a new ACP session's installed version as incompatible on %s before refusing with the unchanged code", async (_label, provider, over, mode, code) => {
   const h = await handshake(provider, over, mode);
   expect((h.opened as Error).message).toBe(code); expect(h.order).toEqual(["recorded", "refused"]);
 });
 it("clears an ACP record once a new session's session/new passes, or a resume's initialize offers loadSession", async () => {
   expect((await handshake("copilot", {}, "")).order).toEqual(["cleared"]);
-  expect((await handshake("cursor", { sessionId: SESSION }, "")).order).toEqual(["cleared"]);
+  expect((await handshake("grok", { sessionId: SESSION }, "")).order).toEqual(["cleared"]);
 });
 it("never records an ACP resume or a server exit at initialize", async () => {
-  expect((await handshake("cursor", { sessionId: SESSION }, "protocol:2")).order).toEqual(["refused"]);
-  const exited = await handshake("cursor", {}, "exit-init");
+  expect((await handshake("grok", { sessionId: SESSION }, "protocol:2")).order).toEqual(["refused"]);
+  const exited = await handshake("grok", {}, "exit-init");
   expect((exited.opened as Error).message).toBe("process_exited"); expect(exited.order).toEqual(["refused"]);
 });
 // agy is the person's own CLI now, judged like the others.
 it("records an agy whose initialize doan cannot read", async () => {
-  const antigravity = await handshake("cursor", { runtime: "antigravity" }, "protocol:2");
+  const antigravity = await handshake("grok", { runtime: "antigravity" }, "protocol:2");
   expect((antigravity.opened as Error).message).toBe("runtime_unsupported"); expect(antigravity.order).toEqual(["recorded", "refused"]);
 });
 
 // A server that exits before initialize answers leaves only process_exited; its stderr names the cause (cursor-agent
 // refused a mkdir by the fence: EPERM), so main logs a bounded, redacted tail of it.
-const EPERM = "Error: EPERM: operation not permitted, mkdir '/u/agent-auth/profiles/cursor/.cursor/projects/p-988fa62'";
+const EPERM = "Error: EPERM: operation not permitted, mkdir '/u/agent-auth/profiles/grok/.cursor/projects/p-988fa62'";
 it("logs a redacted stderr tail when an ACP server exits before it is ready, and nothing for another refusal", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     const env = { PATH: process.env.PATH ?? "", FAKE_ACP: "exit-init", FAKE_ACP_STDERR: `starting\nAuthorization: Bearer abc.def-ghi\n${EPERM}\n` };
-    await expect(openAcp(input("cursor", { env }), () => {}, () => {}, () => {})).rejects.toThrow(/^process_exited$/);
+    await expect(openAcp(input("grok", { env }), () => {}, () => {}, () => {})).rejects.toThrow(/^process_exited$/);
     expect(log).toHaveBeenCalledOnce();
     const line = String(log.mock.calls[0]![0]);
     expect(line).toContain("doan: cursor ACP server exited before it was ready");
     expect(line).toContain(EPERM);
     expect(line).not.toContain("abc.def-ghi");
     log.mockClear();
-    await expect(openAcp(input("cursor", {}, "protocol:2"), () => {}, () => {}, () => {})).rejects.toThrow(/^runtime_unsupported$/);
+    await expect(openAcp(input("grok", {}, "protocol:2"), () => {}, () => {}, () => {})).rejects.toThrow(/^runtime_unsupported$/);
     expect(log).not.toHaveBeenCalled();
   } finally { log.mockRestore(); }
 });
 describe("stderrTail", () => {
   it("keeps a short stderr as it is, without its trailing newline", () => {
     expect(stderrTail(`${EPERM}\n`)).toBe(EPERM);
-    const app = "Error: EPERM: operation not permitted, mkdir '/Users/ada/Library/Application Support/doan/agent-auth/profiles/cursor/.cursor/p-2497593'";
+    const app = "Error: EPERM: operation not permitted, mkdir '/Users/ada/Library/Application Support/doan/agent-auth/profiles/grok/.cursor/p-2497593'";
     expect(stderrTail(app)).toBe(app);
     expect(stderrTail("")).toBe("");
     expect(stderrTail("\n \n")).toBe("");
@@ -350,7 +350,7 @@ function logged(log: string): { method?: string; params?: Record<string, unknown
 function logFile(): string { return join(temp("doan-acp-log-"), "log.jsonl"); }
 it("lists an ACP provider's models from session/new without a prompt and reports the process gone", async () => {
   const log = logFile(), release = vi.fn();
-  const models = await listModels(input("cursor", { env: { PATH: process.env.PATH ?? "", FAKE_ACP_MODELS: JSON.stringify(MODELS), FAKE_ACP_LOG: log } }), release, () => {});
+  const models = await listModels(input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP_MODELS: JSON.stringify(MODELS), FAKE_ACP_LOG: log } }), release, () => {});
   expect(models).toEqual({ models: [{ id: "gemini-3.8-flash-high", label: "Gemini 3.8 Flash (High)", default: true }, { id: "gemini-3.8-flash-low", label: "Gemini 3.8 Flash (Low)", default: false }] });
   expect(logged(log).map(r => r.method)).toEqual(["initialize", "authenticate", "session/new"]);
   await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
@@ -363,15 +363,15 @@ it.each([
   ["a usage read that failed", async () => { throw new Error("read failed"); }, "session_unavailable"],
 ])("refuses a Cursor session/load that answers not found as %s reads", async (_name, limitReached, code) => {
   const hook = vi.fn(limitReached);
-  await openAcp(input("cursor", { sessionId: "missing-session", limitReached: hook }), () => {}, () => {}, () => {})
+  await openAcp(input("grok", { sessionId: "missing-session", limitReached: hook }), () => {}, () => {}, () => {})
     .then(() => { throw new Error("opened"); }, (error: Error) => expect(error.message).toBe(code));
   expect(hook).toHaveBeenCalledOnce();
 });
 it("reads no usage when session/load succeeds or when the failure is not session/load", async () => {
   const hook = vi.fn(async () => true);
-  const runner = await openAcp(input("cursor", { sessionId: SESSION, limitReached: hook }), () => {}, () => {}, () => {});
+  const runner = await openAcp(input("grok", { sessionId: SESSION, limitReached: hook }), () => {}, () => {}, () => {});
   await runner.close();
-  await openAcp(input("cursor", { limitReached: hook }, "no-session"), () => {}, () => {}, () => {}).then(() => { throw new Error("opened"); }, (error: Error) => expect(error.message).toBe("session_unavailable"));
+  await openAcp(input("grok", { limitReached: hook }, "no-session"), () => {}, () => {}, () => {}).then(() => { throw new Error("opened"); }, (error: Error) => expect(error.message).toBe("session_unavailable"));
   expect(hook).not.toHaveBeenCalled();
 });
 
@@ -379,7 +379,7 @@ it("sets the chosen model after session/new and again after session/load, before
   const log = logFile();
   const env = { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log };
   for (const over of [{}, { sessionId: SESSION }]) {
-    const runner = await openAcp(input("cursor", { env, model: "gemini-3.8-flash-low", ...over }), () => {}, () => {}, () => {});
+    const runner = await openAcp(input("grok", { env, model: "gemini-3.8-flash-low", ...over }), () => {}, () => {}, () => {});
     await runner.send("hi", "turn");
   }
   const requests = logged(log).filter(r => r.method && ["session/new", "session/load", "session/set_config_option", "session/prompt"].includes(r.method));
@@ -387,7 +387,7 @@ it("sets the chosen model after session/new and again after session/load, before
   for (const set of requests.filter(r => r.method === "session/set_config_option")) expect(set.params).toEqual({ sessionId: SESSION, configId: "model", value: "gemini-3.8-flash-low" });
   // Without a choice the provider's default stands.
   const plain = logFile();
-  await (await openAcp(input("cursor", { env: { ...env, FAKE_ACP_LOG: plain } }), () => {}, () => {}, () => {})).send("hi", "turn");
+  await (await openAcp(input("grok", { env: { ...env, FAKE_ACP_LOG: plain } }), () => {}, () => {}, () => {})).send("hi", "turn");
   expect(logged(plain).some(r => r.method === "session/set_config_option")).toBe(false);
 });
 // Cursor keeps a set_config_option model in cli-config.json, which the fence keeps closed, so that request fails in a
@@ -396,7 +396,7 @@ it("gives Cursor the chosen model through acp-config.json before the start and s
   const home = temp("doan-acp-home-"), config = join(home, ".cursor", "acp-config.json"), log = logFile();
   const env = { PATH: process.env.PATH ?? "", HOME: home, FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log, FAKE_ACP_CONFIG: "1" };
   for (const [model, over] of [["gemini-3.8-flash-low", {}], ["composer-2.5[fast=true]", { sessionId: SESSION }]] as const) {
-    const runner = await openAcp(input("cursor", { env, model, ...over }), () => {}, () => {}, () => {});
+    const runner = await openAcp(input("grok", { env, model, ...over }), () => {}, () => {}, () => {});
     expect(JSON.parse(readFileSync(config, "utf8"))).toEqual({ selectedModelVariantId: model });
     await runner.send("hi", "turn");
   }
@@ -405,7 +405,7 @@ it("gives Cursor the chosen model through acp-config.json before the start and s
   // model stands rather than an earlier conversation's.
   await (await openAcp(input("copilot", { env: { ...env, FAKE_ACP_CONFIG: "" }, model: "gpt-5" }), () => {}, () => {}, () => {})).send("hi", "turn");
   expect(JSON.parse(readFileSync(config, "utf8"))).toEqual({ selectedModelVariantId: "composer-2.5[fast=true]" });
-  await (await openAcp(input("cursor", { env }), () => {}, () => {}, () => {})).send("hi", "turn");
+  await (await openAcp(input("grok", { env }), () => {}, () => {}, () => {})).send("hi", "turn");
   expect(() => readFileSync(config)).toThrow();
 });
 it("adds verified images up to 50 MB as ACP image blocks for Antigravity only", async () => {
@@ -419,9 +419,9 @@ it("adds verified images up to 50 MB as ACP image blocks for Antigravity only", 
     // A folder goes by path alone, even one named like an image.
     { name: "folder.png", kind: "directory" as const, path: dir }];
   const prompts: Record<string, unknown[]> = {};
-  for (const runtime of ["antigravity", "cursor"] as const) {
+  for (const runtime of ["antigravity", "grok"] as const) {
     const log = logFile();
-    const runner = await openAcp({ ...input("cursor", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log } }), runtime }, () => {}, () => {}, () => {});
+    const runner = await openAcp({ ...input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log } }), runtime }, () => {}, () => {}, () => {});
     await runner.send("hi", "turn", attachments);
     prompts[runtime] = logged(log).find(r => r.method === "session/prompt")!.params!.prompt as unknown[];
   }
@@ -439,18 +439,18 @@ it("sends no image block to an Antigravity server that does not take images", as
 });
 it("does not set a model the opened session already runs", async () => {
   const log = logFile();
-  const runner = await openAcp(input("cursor", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log, FAKE_ACP_MODELS: JSON.stringify(MODELS) }, model: MODELS.currentModelId }), () => {}, () => {}, () => {});
+  const runner = await openAcp(input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log, FAKE_ACP_MODELS: JSON.stringify(MODELS) }, model: MODELS.currentModelId }), () => {}, () => {}, () => {});
   await runner.send("hi", "turn");
   expect(logged(log).some(r => r.method === "session/set_config_option")).toBe(false);
 });
 it.each(["quit", "stopRuns"] as const)("stops a real ACP model-list read hanging in its handshake on %s and frees the lease after the server is gone", async how => {
   const dir = temp("doan-acp-listing-"), log = logFile();
   const release = vi.fn(async () => {});
-  const service = new ConversationService(new ConversationStore(dir), async () => ({ ...input("cursor", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-init", FAKE_ACP_LOG: log } }), release }), vi.fn(), () => {});
+  const service = new ConversationService(new ConversationStore(dir), async () => ({ ...input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-init", FAKE_ACP_LOG: log } }), release }), vi.fn(), () => {});
   // Settled as soon as the stop ends the handshake, while quit still waits for the group.
-  const reading = service.readListing(await service.prepareListing(CWD, "cursor"), listModels).then(() => null, (error: Error) => error);
+  const reading = service.readListing(await service.prepareListing(CWD, "grok"), listModels).then(() => null, (error: Error) => error);
   await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("initialize"));
-  await (how === "quit" ? service.quit() : service.stopRuns("cursor"));
+  await (how === "quit" ? service.quit() : service.stopRuns("grok"));
   expect(await reading).toBeInstanceOf(Error);
   await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
 });
@@ -463,18 +463,18 @@ const copilotModes = (mode: string, allowAll: string) => ({
   configOptions: [{ type: "select", id: "mode", category: "mode", currentValue: `${COPILOT_MODE}${mode}`, options: [] },
     { type: "select", id: "allow_all", category: "permissions", currentValue: allowAll, options: [{ value: "on", name: "On" }, { value: "off", name: "Off" }] }],
 });
-async function modeRequests(provider: "cursor" | "copilot", session: object, over: Partial<Prepared>) {
+async function modeRequests(provider: "grok" | "copilot", session: object, over: Partial<Prepared>) {
   const log = logFile();
   const runner = await openAcp(input(provider, { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log, FAKE_ACP_SESSION: JSON.stringify(session) }, ...over }), () => {}, () => {}, () => {});
   await runner.send("hi", "turn");
   return logged(log).filter(r => r.method === "session/set_config_option" || r.method === "session/prompt").map(r => r.method === "session/prompt" ? "prompt" : r.params);
 }
 it("sets a Cursor session's mode after session/new and session/load before the prompt, unless it already runs it", async () => {
-  expect(await modeRequests("cursor", cursorModes("agent"), { permissionMode: "plan" })).toEqual([{ sessionId: SESSION, configId: "mode", value: "plan" }, "prompt"]);
-  expect(await modeRequests("cursor", cursorModes("agent"), {})).toEqual(["prompt"]);
+  expect(await modeRequests("grok", cursorModes("agent"), { permissionMode: "plan" })).toEqual([{ sessionId: SESSION, configId: "mode", value: "plan" }, "prompt"]);
+  expect(await modeRequests("grok", cursorModes("agent"), {})).toEqual(["prompt"]);
   // A session keeps its last mode across session/load, so Default is set back explicitly.
-  expect(await modeRequests("cursor", cursorModes("plan"), { sessionId: SESSION })).toEqual([{ sessionId: SESSION, configId: "mode", value: "agent" }, "prompt"]);
-  expect(await modeRequests("cursor", cursorModes("plan"), { sessionId: SESSION, permissionMode: "plan" })).toEqual(["prompt"]);
+  expect(await modeRequests("grok", cursorModes("plan"), { sessionId: SESSION })).toEqual([{ sessionId: SESSION, configId: "mode", value: "agent" }, "prompt"]);
+  expect(await modeRequests("grok", cursorModes("plan"), { sessionId: SESSION, permissionMode: "plan" })).toEqual(["prompt"]);
 });
 it("sets Copilot's mode and allow_all together, and turns allow_all off again for Default", async () => {
   expect(await modeRequests("copilot", copilotModes("agent", "off"), { permissionMode: "bypass" })).toEqual([{ sessionId: SESSION_OF.copilot, configId: "allow_all", value: "on" }, "prompt"]);
@@ -483,8 +483,8 @@ it("sets Copilot's mode and allow_all together, and turns allow_all off again fo
     { sessionId: SESSION_OF.copilot, configId: "mode", value: `${COPILOT_MODE}plan` }, { sessionId: SESSION_OF.copilot, configId: "allow_all", value: "off" }, "prompt"]);
 });
 it("sets no mode when the server lists none, or lists no mode the mapping table names", async () => {
-  expect(await modeRequests("cursor", {}, { permissionMode: "plan" })).toEqual(["prompt"]);
-  expect(await modeRequests("cursor", { modes: { currentModeId: "ask", availableModes: [{ id: "ask" }] } }, {})).toEqual(["prompt"]);
+  expect(await modeRequests("grok", {}, { permissionMode: "plan" })).toEqual(["prompt"]);
+  expect(await modeRequests("grok", { modes: { currentModeId: "ask", availableModes: [{ id: "ask" }] } }, {})).toEqual(["prompt"]);
 });
 // A loaded session keeps its last, possibly wider, mode, so a mode the provider cannot take falls back to Default
 // rather than leaving the session as it was.
@@ -492,7 +492,7 @@ it("sets Default when the chosen mode has no mapping for the provider", async ()
   expect(await modeRequests("copilot", copilotModes("agent", "on"), { sessionId: SESSION_OF.copilot, permissionMode: "acceptEdits" })).toEqual([{ sessionId: SESSION_OF.copilot, configId: "allow_all", value: "off" }, "prompt"]);
   const antigravityModes = { modes: { currentModeId: "accept-edits", availableModes: ["default", "accept-edits", "auto", "plan"].map(id => ({ id, name: id })) } };
   expect(await modeRequests("copilot", antigravityModes, { runtime: "antigravity", sessionId: SESSION_OF.copilot, permissionMode: "plan" })).toEqual([{ sessionId: SESSION_OF.copilot, configId: "mode", value: "default" }, "prompt"]);
-  expect(await modeRequests("cursor", cursorModes("plan"), { sessionId: SESSION, permissionMode: "bypass" })).toEqual([{ sessionId: SESSION, configId: "mode", value: "agent" }, "prompt"]);
+  expect(await modeRequests("grok", cursorModes("plan"), { sessionId: SESSION, permissionMode: "bypass" })).toEqual([{ sessionId: SESSION, configId: "mode", value: "agent" }, "prompt"]);
 });
 it("lists an ACP provider's modes with its models from the same session/new", async () => {
   const log = logFile();
@@ -605,7 +605,7 @@ it("keeps an authenticate timeout of another ACP provider a process exit", async
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   try {
     const log = logFile();
-    const opening = openAcp(input("cursor", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log } }), () => {}, () => {}, () => {});
+    const opening = openAcp(input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log } }), () => {}, () => {}, () => {});
     const refused = expect(opening).rejects.toThrow(/^process_exited$/);
     await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"));
     await vi.advanceTimersByTimeAsync(61_000);

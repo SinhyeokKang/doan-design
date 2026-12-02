@@ -19,7 +19,6 @@ const COPILOT = "https://agentclientprotocol.com/protocol/session-modes#";
 // Cursor `ask` and Copilot `#autopilot` have no common mode and are never set. allowAll: Copilot's allow_all value
 // for that mode; Default and Plan turn it off, because a session keeps the last value across session/load.
 const ACP: Partial<Record<Provider, Partial<Record<PermissionModeId, { mode: string; allowAll?: "on" | "off" }>>>> = {
-  cursor: { default: { mode: "agent" }, plan: { mode: "plan" } },
   // agy has no bypass mode: Full access runs the session in Default and starts agy with acpLaunchArgs.
   antigravity: { default: { mode: "default" }, acceptEdits: { mode: "accept-edits" }, bypass: { mode: "default" } },
   copilot: { default: { mode: `${COPILOT}agent`, allowAll: "off" }, plan: { mode: `${COPILOT}plan`, allowAll: "off" }, bypass: { mode: `${COPILOT}agent`, allowAll: "on" } },

@@ -647,7 +647,7 @@ function listingFixture() {
 }
 it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its handshake and frees the lease once the group is gone", async how => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   let exited!: () => void; const stop = vi.fn(async () => {});
   const reading = h.service.readListing(input, async (_input, gone, registerStop) => {
     exited = gone; registerStop(stop);
@@ -655,7 +655,7 @@ it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its
     return { models: [] };
   });
   await vi.waitFor(() => expect(exited).toBeDefined());
-  await (how === "quit" ? h.service.quit() : h.service.stopRuns("cursor"));
+  await (how === "quit" ? h.service.quit() : h.service.stopRuns("grok"));
   expect(stop).toHaveBeenCalledOnce();
   await expect(reading).rejects.toThrow("process_exited");
   // A stop request is not disappearance: the lease stays until the group is gone.
@@ -664,12 +664,12 @@ it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its
 });
 it("prepares a model-list read as a listing, not a conversation run, so a sign-out does not ask to stop it", async () => {
   const h = listingFixture();
-  await h.service.prepareListing("/repo", "cursor");
-  expect(h.prepare).toHaveBeenCalledWith(expect.objectContaining({ runtime: "cursor" }), undefined, "listing");
+  await h.service.prepareListing("/repo", "grok");
+  expect(h.prepare).toHaveBeenCalledWith(expect.objectContaining({ runtime: "grok" }), undefined, "listing");
 });
 it("keeps a model-list read of another provider running on a sign-out", async () => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   const stop = vi.fn(async () => {});
   void h.service.readListing(input, async (_input, _gone, registerStop) => { registerStop(stop); return new Promise(() => {}); });
   await vi.waitFor(() => expect(h.prepare).toHaveBeenCalled());
@@ -685,23 +685,23 @@ it("keeps the lease of a model-list group that never disappears, even after its 
 });
 it("stops a model-list process that spawns after its provider was stopped", async () => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   let spawn!: () => void; const stop = vi.fn(async () => {});
   const reading = h.service.readListing(input, async (_input, _gone, registerStop) => { await new Promise<void>(resolve => { spawn = resolve; }); registerStop(stop); return { models: [] }; });
   await vi.waitFor(() => expect(spawn).toBeDefined());
-  await h.service.stopRuns("cursor");
+  await h.service.stopRuns("grok");
   spawn(); await reading;
   expect(stop).toHaveBeenCalledOnce();
 });
 it("refuses a model-list read stopped during its preparation and frees the lease without spawning", async () => {
   const h = listingFixture(); const open = h.holdPrepare();
-  const preparing = h.service.prepareListing("/repo", "cursor");
+  const preparing = h.service.prepareListing("/repo", "grok");
   await vi.waitFor(() => expect(h.prepare).toHaveBeenCalled());
-  await h.service.stopRuns("cursor"); open();
+  await h.service.stopRuns("grok"); open();
   await expect(preparing).rejects.toThrow("busy");
   await vi.waitFor(() => expect(h.release).toHaveBeenCalledOnce());
   await h.service.quit();
-  await expect(h.service.prepareListing("/repo", "cursor")).rejects.toThrow("busy");
+  await expect(h.service.prepareListing("/repo", "grok")).rejects.toThrow("busy");
 });
 it("frees the lease at once when a model-list read fails before anything spawned", async () => {
   const h = listingFixture();

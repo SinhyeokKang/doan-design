@@ -27,21 +27,21 @@ const paths = (provider: string) => ({ userData: "/u", profile: `/u/agent-auth/p
 
 const SERVER = join(__dirname, "fixtures", "fake-acp-server.cjs");
 function acpInput(root: string, over: Partial<Prepared> = {}): Prepared {
-  return { runtime: "cursor", command: process.execPath, args: [SERVER, join(__dirname, "fixtures", "acp-cursor.json")], cwd: root, configDir: "/profile", env: { PATH: process.env.PATH ?? "" }, authenticate: "cursor_login", ...over };
+  return { runtime: "grok", command: process.execPath, args: [SERVER, join(__dirname, "fixtures", "acp-grok.json")], cwd: root, configDir: "/profile", env: { PATH: process.env.PATH ?? "" }, authenticate: "grok.com", ...over };
 }
 it("starts a fenced ACP server under sandbox-exec with the policy, its parameters and the original command line", async () => {
   const root = temp(), exec = fakeExec(root);
   const events: EventPayload[] = []; const exited = vi.fn();
   let runner: Awaited<ReturnType<typeof openAcp>> | undefined;
   // The recorded Cursor turn asks to run a command; it is allowed, as a person would.
-  runner = await openAcp(acpInput(root, { fence: { paths: paths("cursor"), exec } }), e => { events.push(e); if (e.type === "permission.request") setTimeout(() => runner?.answer(e.requestId, "allow"), 5); }, exited, () => {});
+  runner = await openAcp(acpInput(root, { fence: { paths: paths("grok"), exec } }), e => { events.push(e); if (e.type === "permission.request") setTimeout(() => runner?.answer(e.requestId, "allow"), 5); }, exited, () => {});
   await runner.send("hi", "turn-1");
   expect(events.at(-1)).toEqual({ type: "turn.done" });
   const args = execArgs(root)!;
   // The recorded policy spans lines; the parameters and the command follow it.
-  expect(args.join("\n")).toContain(`-p\n${fencePolicy("cursor")}\n-D\nUSERDATA=/u\n`);
-  expect(args).toContain("ATTACHMENTS=/u/agent-auth/profiles/cursor");
-  expect(args.slice(-5)).toEqual(["-D", "AGENT_FILE_3=/u/agent-auth/profiles/cursor/.cursor/auth.json", process.execPath, SERVER, join(__dirname, "fixtures", "acp-cursor.json")]);
+  expect(args.join("\n")).toContain(`-p\n${fencePolicy("grok")}\n-D\nUSERDATA=/u\n`);
+  expect(args).toContain("ATTACHMENTS=/u/agent-auth/profiles/grok");
+  expect(args.slice(-5)).toEqual(["-D", "AGENT_FILE_3=/u/agent-auth/profiles/grok/.grok/auth.json", process.execPath, SERVER, join(__dirname, "fixtures", "acp-grok.json")]);
   await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
 });
 it("starts an unfenced ACP server (a list read) as before", async () => {
@@ -54,7 +54,7 @@ it("fails a fenced ACP start as process_exited, never cli_missing, when sandbox-
   const root = temp();
   for (const exec of [join(root, "missing-sandbox-exec"), fakeExec(root, 65)]) {
     const exited = vi.fn();
-    const error = await openAcp(acpInput(root, { fence: { paths: paths("cursor"), exec } }), () => {}, exited, () => {}).then(() => null, (e: unknown) => e);
+    const error = await openAcp(acpInput(root, { fence: { paths: paths("grok"), exec } }), () => {}, exited, () => {}).then(() => null, (e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe("process_exited");
   }

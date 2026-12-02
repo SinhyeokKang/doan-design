@@ -4,7 +4,7 @@ import type { Provider } from "../agentAuth/types";
 import antigravity from "./fixtures/acp-antigravity.json";
 
 const rpc: HandshakeReply = { failed: "rpc" }, lost: HandshakeReply = { failed: "lost" };
-const init = (extra: Record<string, unknown> = {}): HandshakeReply => ({ result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, authMethods: [{ id: "cursor_login" }], ...extra } });
+const init = (extra: Record<string, unknown> = {}): HandshakeReply => ({ result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, authMethods: [{ id: "grok.com" }], ...extra } });
 
 describe("Codex handshake", () => {
   it("records a new session's initialize error or non-object result as incompatible", () => {
@@ -38,30 +38,30 @@ describe("ACP handshake", () => {
     expect(acpInitialize("antigravity", { result: antigravity.initialize }, "oauth-personal", true)).toBe("compatible");
     expect(acpSessionNew("antigravity", { result: { sessionId: "session-1", ...antigravity.session } })).toBe("compatible");
   });
-  it.each(["cursor", "copilot", "antigravity"] as const)("records %s initialize results doan cannot read as incompatible", provider => {
+  it.each(["grok", "copilot", "antigravity"] as const)("records %s initialize results doan cannot read as incompatible", provider => {
     for (const result of [null, "ok", [], {}, { protocolVersion: 2 }, { protocolVersion: "1" }]) expect(acpInitialize(provider, { result }, undefined, false)).toBe("incompatible");
     expect(acpInitialize(provider, init(), undefined, false)).toBeNull();
   });
   it("records a missing required auth method as incompatible", () => {
-    expect(acpInitialize("cursor", init(), "cursor_login", false)).toBeNull();
-    expect(acpInitialize("cursor", init({ authMethods: [{ id: "other" }] }), "cursor_login", false)).toBe("incompatible");
-    expect(acpInitialize("cursor", init({ authMethods: undefined }), "cursor_login", false)).toBe("incompatible");
+    expect(acpInitialize("grok", init(), "grok.com", false)).toBeNull();
+    expect(acpInitialize("grok", init({ authMethods: [{ id: "other" }] }), "grok.com", false)).toBe("incompatible");
+    expect(acpInitialize("grok", init({ authMethods: undefined }), "grok.com", false)).toBe("incompatible");
   });
-  it.each(["cursor", "copilot", "antigravity"] as const)("records a %s session/new result without a usable session ID as incompatible", provider => {
+  it.each(["grok", "copilot", "antigravity"] as const)("records a %s session/new result without a usable session ID as incompatible", provider => {
     for (const result of [null, {}, { sessionId: "" }, { sessionId: 3 }, { sessionId: "x".repeat(513) }]) expect(acpSessionNew(provider, { result })).toBe("incompatible");
     expect(acpSessionNew(provider, { result: { sessionId: "s-1" } })).toBe("compatible");
   });
   it("never records request errors, exits or timeouts", () => {
     for (const reply of [rpc, lost]) {
-      expect(acpInitialize("cursor", reply, undefined, false)).toBeNull();
+      expect(acpInitialize("grok", reply, undefined, false)).toBeNull();
       expect(acpSessionNew("copilot", reply)).toBeNull();
     }
   });
   it("records nothing incompatible for a resume, including a server without loadSession, and clears on a passing initialize", () => {
-    expect(acpInitialize("cursor", { result: null }, undefined, true)).toBeNull();
-    expect(acpInitialize("cursor", init({ agentCapabilities: {} }), undefined, true)).toBeNull();
-    expect(acpInitialize("cursor", init({ authMethods: [] }), "cursor_login", true)).toBeNull();
-    expect(acpInitialize("cursor", init(), "cursor_login", true)).toBe("compatible");
+    expect(acpInitialize("grok", { result: null }, undefined, true)).toBeNull();
+    expect(acpInitialize("grok", init({ agentCapabilities: {} }), undefined, true)).toBeNull();
+    expect(acpInitialize("grok", init({ authMethods: [] }), "grok.com", true)).toBeNull();
+    expect(acpInitialize("grok", init(), "grok.com", true)).toBe("compatible");
   });
   it.each(["claude", "codex"] as Provider[])("records nothing for %s, whose ACP or SDK handshake doan does not judge", provider => {
     expect(acpInitialize(provider, { result: null }, undefined, false)).toBeNull();

@@ -57,10 +57,10 @@ function setup(over: { visible?: () => boolean; readiness?: (provider: Provider)
 describe("UsageService entries", () => {
   it("lists every connected provider in PROVIDERS order", () => {
     const h = setup();
-    for (const provider of ["copilot", "antigravity", "claude", "cursor"] as const) h.auth.states.set(provider, connected(provider, `conn-${provider}`));
+    for (const provider of ["copilot", "antigravity", "claude", "grok"] as const) h.auth.states.set(provider, connected(provider, `conn-${provider}`));
     const usage = h.make();
-    expect(usage.entries().map(entry => entry.provider)).toEqual(["claude", "cursor", "antigravity", "copilot"]);
-    expect(usage.entries()).toEqual(["claude", "cursor", "antigravity", "copilot"].map(provider => ({ provider, inFlight: false })));
+    expect(usage.entries().map(entry => entry.provider)).toEqual(["claude", "grok", "antigravity", "copilot"]);
+    expect(usage.entries()).toEqual(["claude", "grok", "antigravity", "copilot"].map(provider => ({ provider, inFlight: false })));
   });
   it("sends no connection ID, profile, account ID, email or workspace to the window", async () => {
     const h = setup();
@@ -116,13 +116,13 @@ describe("UsageService reads", () => {
   it("joins a second trigger to the read in flight: one read, one result for both", async () => {
     const gate = deferred<UsageReading>();
     const h = setup({ read: () => gate.promise });
-    h.auth.states.set("cursor", connected("cursor", "u1"));
+    h.auth.states.set("grok", connected("grok", "u1"));
     const usage = h.make();
     usage.trigger({ kind: "refresh" }); usage.trigger({ kind: "refresh" }); usage.trigger({ kind: "open" });
     await flush();
     expect(h.read).toHaveBeenCalledOnce();
     gate.resolve(ok(h.now(), 77)); await usage.settled();
-    expect(usage.entries()).toEqual([{ provider: "cursor", inFlight: false, reading: ok(h.now(), 77) }]);
+    expect(usage.entries()).toEqual([{ provider: "grok", inFlight: false, reading: ok(h.now(), 77) }]);
   });
   it("keeps the 5-minute interval for start and turn ends, and lets refresh read at once", async () => {
     const h = setup();
@@ -247,18 +247,18 @@ describe("UsageService unusable connections", () => {
     const h = setup();
     h.auth.states.set("claude", connected("claude", "c1", { expired: true, verified: false, phase: "reauthRequired" }));
     h.auth.states.set("codex", connected("codex", "x1", { attempt: { id: "attempt-secret-1", kind: "signOut", owner: 7, cancelled: false }, phase: "signingOut" }));
-    h.auth.states.set("cursor", connected("cursor", "u1", { verified: false, error: { code: "check_failed", detail: "provider said secret-detail" } }));
+    h.auth.states.set("grok", connected("grok", "u1", { verified: false, error: { code: "check_failed", detail: "provider said secret-detail" } }));
     h.auth.states.set("copilot", connected("copilot", "p1"));
     const readiness = (provider: Provider): Readiness => provider === "claude" ? { ready: false, cause: "reauth_required", action: "reauth" }
       : provider === "codex" ? { ready: false, cause: "busy", action: "wait" }
-      : provider === "cursor" ? { ready: false, cause: "unverified", action: "retry" } : { ready: false, cause: "version_unknown", action: "retry" };
+      : provider === "grok" ? { ready: false, cause: "unverified", action: "retry" } : { ready: false, cause: "version_unknown", action: "retry" };
     const usage = new UsageService({ auth: h.auth, readiness, read: h.read, visible: () => true, publish: () => {}, now: h.now });
     usage.trigger({ kind: "start" }); usage.trigger({ kind: "refresh" }); await usage.settled();
     expect(h.read).not.toHaveBeenCalled();
     expect(usage.entries()).toEqual([
       { provider: "claude", inFlight: false, blocked: { readiness: { ready: false, cause: "reauth_required", action: "reauth" }, phase: "reauthRequired" } },
       { provider: "codex", inFlight: false, blocked: { readiness: { ready: false, cause: "busy", action: "wait" }, phase: "signingOut", attempt: "signOut" } },
-      { provider: "cursor", inFlight: false, blocked: { readiness: { ready: false, cause: "unverified", action: "retry" }, phase: "connected", error: "check_failed" } },
+      { provider: "grok", inFlight: false, blocked: { readiness: { ready: false, cause: "unverified", action: "retry" }, phase: "connected", error: "check_failed" } },
       { provider: "copilot", inFlight: false, blocked: { readiness: { ready: false, cause: "version_unknown", action: "retry" }, phase: "connected" } },
     ]);
     expect(JSON.stringify(usage.entries())).not.toMatch(/secret/);
@@ -272,14 +272,14 @@ describe("UsageService unusable connections", () => {
   });
   it("shows no connection as blocked before the first tool facts are read (the start trigger), only as a first read", () => {
     const h = setup({ readiness: () => ({ ready: false, cause: "version_unknown", action: "retry" }) });
-    h.auth.states.set("cursor", connected("cursor", "u1"));
+    h.auth.states.set("grok", connected("grok", "u1"));
     const usage = h.make();
     usage.trigger({ kind: "open" });
-    expect(usage.entries()).toEqual([{ provider: "cursor", inFlight: false }]);
+    expect(usage.entries()).toEqual([{ provider: "grok", inFlight: false }]);
     expect(h.published.flat().some(entry => entry.blocked)).toBe(false);
     expect(h.read).not.toHaveBeenCalled();
     usage.trigger({ kind: "start" });
-    expect(usage.entries()).toEqual([{ provider: "cursor", inFlight: false, blocked: { readiness: { ready: false, cause: "version_unknown", action: "retry" }, phase: "connected" } }]);
+    expect(usage.entries()).toEqual([{ provider: "grok", inFlight: false, blocked: { readiness: { ready: false, cause: "version_unknown", action: "retry" }, phase: "connected" } }]);
   });
 });
 
@@ -345,11 +345,11 @@ describe("UsageService connection changes", () => {
   it("stops the provider's read for a sign-out: the read is aborted and its lease released before stop resolves", async () => {
     let aborted = false;
     const h = setup({ read: (_provider, _lease, signal) => new Promise(resolve => signal.addEventListener("abort", () => { aborted = true; setTimeout(() => resolve(failed(0)), 5); })) });
-    h.auth.states.set("cursor", connected("cursor", "u1"));
+    h.auth.states.set("grok", connected("grok", "u1"));
     const usage = h.make();
     usage.trigger({ kind: "refresh" }); await flush(); await flush();
     expect(h.auth.held).toBe(1);
-    await usage.stop("cursor");
+    await usage.stop("grok");
     expect(aborted).toBe(true);
     expect(h.auth.held).toBe(0);
     expect(usage.entries()[0]?.inFlight).toBe(false);
@@ -459,43 +459,14 @@ describe("UsageService turn ends", () => {
     const usage = { turnEnd: vi.fn(async () => {}), limitWindows: vi.fn(async () => []) };
     const base: Prepared = { runtime: "claude", configDir: "/p", cwd: "/r", command: "/bin/claude", env: {} };
     const owner = (provider: Provider) => ({ kind: "doan" as const, provider, connectionId: `conn-${provider}`, accountId: null, workspaceId: null, profile: provider });
-    const summary = vi.fn(async () => ({}));
-    expect(withTurnUsage(base, usage, summary).usageAtTurnEnd).toBeUndefined();
-    expect(withTurnUsage({ ...base, runtime: "cursor", owner: owner("cursor") }, usage, summary).usageAtTurnEnd).toBeUndefined();
-    const hooked = withTurnUsage({ ...base, runtime: "codex", owner: owner("codex") }, usage, summary);
+    expect(withTurnUsage(base, usage).usageAtTurnEnd).toBeUndefined();
+    expect(withTurnUsage({ ...base, runtime: "grok", owner: owner("grok") }, usage).usageAtTurnEnd).toBeUndefined();
+    const hooked = withTurnUsage({ ...base, runtime: "codex", owner: owner("codex") }, usage);
     const read = async () => codexFixture;
     await hooked.usageAtTurnEnd!(read);
     expect(usage.turnEnd).toHaveBeenCalledExactlyOnceWith("codex", "conn-codex", read);
     await hooked.usageAtTurnEnd!(read, true);
     expect(usage.turnEnd).toHaveBeenLastCalledWith("codex", "conn-codex", read, true);
-  });
-});
-
-describe("withTurnUsage Cursor limit read", () => {
-  const owner = (provider: Provider) => ({ kind: "doan" as const, provider, connectionId: `conn-${provider}`, accountId: null, workspaceId: null, profile: provider });
-  const base: Prepared = { runtime: "cursor", configDir: "/profiles/cursor", cwd: "/r", command: "/bin/cursor-agent", env: {}, owner: owner("cursor") };
-  const window = (usedPercent: number) => ({ id: "auto", label: "Auto", usedPercent });
-  it("gives only a Doan-account Cursor run a limit read; Claude, Codex, Copilot and legacy external runs get none", () => {
-    const usage = { turnEnd: vi.fn(async () => {}), limitWindows: vi.fn(async () => []) }, summary = vi.fn(async () => ({}));
-    expect(withTurnUsage(base, usage, summary).limitReached).toBeTypeOf("function");
-    for (const provider of ["claude", "codex", "copilot"] as const) expect(withTurnUsage({ ...base, runtime: provider, owner: owner(provider) }, usage, summary).limitReached).toBeUndefined();
-    const { owner: _owner, ...external } = base;
-    expect(withTurnUsage(external, usage, summary).limitReached).toBeUndefined();
-  });
-  it("reads the run's own profile through the usage service, past the read interval, and answers whether a window is used up", async () => {
-    const usage = { turnEnd: vi.fn(async (_p: Provider, _c: string, read: () => Promise<unknown>) => { await read(); }), limitWindows: vi.fn(async () => [window(100), { ...window(0), id: "api" }]) };
-    const summary = vi.fn(async () => ({ isUnlimited: false }));
-    expect(await withTurnUsage(base, usage, summary).limitReached!()).toBe(true);
-    expect(usage.turnEnd).toHaveBeenCalledExactlyOnceWith("cursor", "conn-cursor", expect.any(Function), true);
-    expect(summary).toHaveBeenCalledExactlyOnceWith("/profiles/cursor");
-    expect(usage.limitWindows).toHaveBeenCalledExactlyOnceWith("cursor", "conn-cursor");
-  });
-  it.each([
-    ["every window under its limit", [window(99), { ...window(0), id: "api" }]],
-    ["no windows (another connection or a failed read)", []],
-  ])("answers no limit for %s", async (_name, windows) => {
-    const usage = { turnEnd: vi.fn(async () => {}), limitWindows: vi.fn(async () => windows) };
-    expect(await withTurnUsage(base, usage, vi.fn(async () => ({}))).limitReached!()).toBe(false);
   });
 });
 

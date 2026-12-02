@@ -43,11 +43,11 @@ describe("UsageStore", () => {
 
   it("forgets a provider that signs out", () => {
     const store = new UsageStore();
-    store.connect("cursor", "conn-1");
-    store.begin("cursor", "conn-1");
-    store.settle("cursor", "conn-1", reading(5));
-    store.connect("cursor", null);
-    expect(store.get("cursor")).toBeUndefined();
+    store.connect("grok", "conn-1");
+    store.begin("grok", "conn-1");
+    store.settle("grok", "conn-1", reading(5));
+    store.connect("grok", null);
+    expect(store.get("grok")).toBeUndefined();
   });
 
   it("drops a read that started under an old connectionId", () => {

@@ -223,13 +223,9 @@ export class UsageService {
 }
 
 // Doan-account Claude and Codex runs read at turn end; a legacy external run (the person's own profile) and ACP runs do not.
-// A Cursor run reads only when session/load answers "not found", to tell its plan limit from a gone session; "used up" is a window at 100 %.
-export function withTurnUsage(prepared: Prepared, usage: Pick<UsageService, "turnEnd" | "limitWindows">, cursorSummary: (profileDir: string) => Promise<unknown>): Prepared {
+export function withTurnUsage(prepared: Prepared, usage: Pick<UsageService, "turnEnd" | "limitWindows">): Prepared {
   const owner = prepared.owner;
-  if (owner && prepared.runtime === "cursor") return { ...prepared, limitReached: async () => {
-    await usage.turnEnd("cursor", owner.connectionId, () => cursorSummary(prepared.configDir), true);
-    return (await usage.limitWindows("cursor", owner.connectionId)).some(window => window.usedPercent >= 100);
-  } };
   if (!owner || (prepared.runtime !== "claude" && prepared.runtime !== "codex")) return prepared;
-  return { ...prepared, usageAtTurnEnd: (read, limit) => limit ? usage.turnEnd(owner.provider, owner.connectionId, read, limit) : usage.turnEnd(owner.provider, owner.connectionId, read) };
+  const runtime = prepared.runtime;
+  return { ...prepared, usageAtTurnEnd: (read, limit) => limit ? usage.turnEnd(runtime, owner.connectionId, read, limit) : usage.turnEnd(runtime, owner.connectionId, read) };
 }

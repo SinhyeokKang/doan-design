@@ -1,12 +1,10 @@
 import { spawn as spawnChild } from "node:child_process";
-import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { OwnedGroup } from "../conversation/process";
-import { readRegularFileNoFollowSync } from "../regularFile";
 import { profileFencedCommand } from "./fence";
 import type { AuthProcess, Lease, Spawn } from "./manager";
 import { PROVIDER_AUTH } from "./providers";
-import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, cursorUsage, usageNotSupported } from "./usageParse";
+import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, usageNotSupported } from "./usageParse";
 import type { UsageReading } from "./usageTypes";
 import type { Provider } from "./types";
 
@@ -15,12 +13,6 @@ export type UsageProvider = Provider;
 // its own bound and the read's limit starts at that answer.
 export const USAGE_OPEN_MS = 60_000;
 export const USAGE_READ_MS = 15_000;
-// The one address the Cursor read may reach (ARCHITECTURE §7 'Agent usage'): fixed host, no redirect.
-export const CURSOR_USAGE_URL = "https://cursor.com/api/usage-summary";
-const CURSOR_ORIGIN = "https://cursor.com";
-// The summary is under 1 KB and the credential file a few hundred bytes.
-const CURSOR_BODY_LIMIT = 64 * 1024;
-const CURSOR_FILE_LIMIT = 64 * 1024;
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 
 export interface UsageReadOptions {
@@ -36,8 +28,9 @@ class ReadFailure extends Error {}
 class Stopped extends Error {}
 
 export function parseUsage(provider: UsageProvider, response: unknown, readAt: number): UsageReading {
+  if (provider === "grok") return { status: "unavailable", reason: "not_supported", readAt };
   return provider === "claude" ? claudeUsage(response, readAt) : provider === "codex" ? codexUsage(response, readAt)
-    : provider === "copilot" ? copilotUsage(response, readAt) : provider === "antigravity" ? antigravityUsage(response, readAt) : cursorUsage(response, readAt);
+    : provider === "copilot" ? copilotUsage(response, readAt) : antigravityUsage(response, readAt);
 }
 
 // One usage read in a process opened only for it (start, sign-in, popover, refresh). Never throws, and resolves only
@@ -46,6 +39,8 @@ export async function readUsage(provider: UsageProvider, lease: Pick<Lease, "com
   const now = options.now ?? Date.now;
   try {
     if (signal?.aborted) throw new Stopped();
+    // `grok usage --json` does not report plan limits yet (Task 0 PoC); return not_supported without spawning.
+    if (provider === "grok") return { status: "unavailable", reason: "not_supported", readAt: now() };
     const response = provider === "claude" ? await claudeRead(lease, options, signal)
       : provider === "codex" ? await rpcRead(lease, options, signal, {
         args: [...PROVIDER_AUTH.codex.args, "app-server"], cwd: lease.profileDir, framed: false,
@@ -59,10 +54,10 @@ export async function readUsage(provider: UsageProvider, lease: Pick<Lease, "com
         open: ["connect", { supportedTaskKinds: ["agent", "client", "shell"] }], initialized: false,
         read: ["account.getQuota", {}],
       })
-      : provider === "antigravity" ? await antigravityRead(lease, options, signal) : await cursorRead(lease, options, signal);
+      : await antigravityRead(lease, options, signal);
     return parseUsage(provider, response, now());
   } catch (error) {
-    if (provider !== "cursor" && !(error instanceof ReadFailure) && usageNotSupported(error)) return { status: "unavailable", reason: "not_supported", readAt: now() };
+    if (!(error instanceof ReadFailure) && usageNotSupported(error)) return { status: "unavailable", reason: "not_supported", readAt: now() };
     if (!(error instanceof Stopped) && !signal?.aborted) console.error(`doan: ${provider} usage read failed: ${error instanceof ReadFailure ? error.message : "the read could not be completed"}`);
     return { status: "unavailable", reason: "read_failed", readAt: now() };
   }
@@ -235,64 +230,4 @@ async function claudeRead(lease: Pick<Lease, "command" | "env" | "profileDir"> &
   };
   try { return await Promise.race([exchange(), stop.promise]); }
   finally { stop.dispose(); controller.abort(); await group?.stop(); await gone; }
-}
-
-// The access token of the lease's working copy, read into this call only: never stored, logged, refreshed or returned.
-function cursorCookie(profileDir: string): string {
-  const path = join(profileDir, PROVIDER_AUTH.cursor.vault![0]!);
-  let bytes: Buffer;
-  // A link would let the read send another file's contents. ELOOP is the open refusing a link; an error without a
-  // code is a special or oversized file.
-  try { bytes = readRegularFileNoFollowSync(path, CURSOR_FILE_LIMIT); }
-  catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    throw new ReadFailure(code === undefined || code === "ELOOP" ? "the credential file is not one Doan reads" : "the credential file could not be read");
-  }
-  let token: unknown, sub: unknown;
-  try {
-    token = (JSON.parse(bytes.toString("utf8")) as { accessToken?: unknown }).accessToken;
-    const parts = typeof token === "string" ? token.split(".") : [];
-    sub = parts.length === 3 ? (JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as { sub?: unknown }).sub : undefined;
-  } catch { throw new ReadFailure("the credential file is not one Doan reads"); }
-  if (typeof token !== "string" || typeof sub !== "string" || !sub) throw new ReadFailure("the credential file is not one Doan reads");
-  return `WorkosCursorSessionToken=${encodeURIComponent(sub)}%3A%3A${token}`;
-}
-// The usage summary for a Doan-account Cursor run's own profile. The credential is read before the first await: the run's
-// lease, and the credential copy with it, goes once its stopped process group is gone (acpRunner.ts).
-export function readCursorSummary(profileDir: string, options: Pick<UsageReadOptions, "fetch" | "readMs"> = {}): Promise<unknown> {
-  return cursorRead({ profileDir }, options, undefined);
-}
-async function cursorRead(lease: Pick<Lease, "profileDir">, options: Pick<UsageReadOptions, "fetch" | "readMs">, signal: AbortSignal | undefined): Promise<unknown> {
-  const cookie = cursorCookie(lease.profileDir);
-  const controller = new AbortController(), abort = () => controller.abort();
-  if (signal?.aborted) throw new Stopped();
-  signal?.addEventListener("abort", abort, { once: true });
-  const limit = options.readMs ?? USAGE_READ_MS, timer = setTimeout(abort, limit);
-  try {
-    const fetch = options.fetch ?? globalThis.fetch;
-    let reply: Response;
-    // The headers this private endpoint is known to answer to.
-    try { reply = await fetch(CURSOR_USAGE_URL, { method: "GET", headers: { Cookie: cookie, Accept: "application/json", Origin: CURSOR_ORIGIN, Referer: `${CURSOR_ORIGIN}/dashboard` }, redirect: "error", credentials: "omit", signal: controller.signal }); }
-    catch { throw signal?.aborted ? new Stopped() : new ReadFailure(controller.signal.aborted ? `no answer within ${limit} ms` : "the request could not be completed"); }
-    if (reply.redirected || (reply.url && new URL(reply.url).origin !== CURSOR_ORIGIN)) throw new ReadFailure("the answer came from another address");
-    if (reply.status !== 200) throw new ReadFailure(`the request answered ${reply.status}`);
-    const text = await limitedText(reply, controller.signal);
-    try { return JSON.parse(text); } catch { throw new ReadFailure("the answer was not JSON"); }
-  } finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
-}
-async function limitedText(reply: Response, signal: AbortSignal): Promise<string> {
-  if (!reply.body) return "";
-  const reader = reply.body.getReader(), chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      if (signal.aborted) throw new ReadFailure("the answer did not arrive in time");
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > CURSOR_BODY_LIMIT) throw new ReadFailure("the answer was larger than Doan reads");
-      chunks.push(value);
-    }
-  } catch (error) { void reader.cancel().catch(() => {}); throw error instanceof ReadFailure ? error : new ReadFailure("the answer could not be read"); }
-  return Buffer.concat(chunks).toString("utf8");
 }

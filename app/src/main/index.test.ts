@@ -3064,7 +3064,7 @@ describe("settings page", () => {
 // Agent setup runs once per launch, beside the window, and About waits for its result.
 describe("agent setup on launch", () => {
   const LISTED = { exitCode: 0, timedOut: false, stderr: "", stdout: JSON.stringify({ v: 1, ok: true, result: { version: "1.2.3", presets: [] } }) };
-  const ALL = ["claude", "codex", "cursor", "antigravity", "copilot"];
+  const ALL = ["claude", "codex", "grok", "antigravity", "copilot"];
   const FOREIGN = { home: "/Users/you", steps: [], items: [{ target: "cli", path: "/Users/you/.local/bin/doan", providers: ALL, reason: "foreign", found: "file" }] };
   const settled = async (promise: unknown) => { let done = false; void Promise.resolve(promise).then(() => { done = true; }); for (let i = 0; i < 20; i++) await Promise.resolve(); return done; };
 

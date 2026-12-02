@@ -26,12 +26,12 @@ describe("COMMAND_ALLOWLIST", () => {
     expect(names).toEqual({
       claude: ["clear", "compact", "context", "init", "review", "usage"],
       codex: ["compact", "review"],
-      cursor: ["copy-request-id"],
+      grok: ["copy-request-id"],
       copilot: ["compact", "context", "init", "rename", "review", "session", "usage"],
       antigravity: ["compact"],
     });
     expect(Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].version]))).toEqual({
-      claude: "2.1.326", codex: "0.167.1", cursor: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.21",
+      claude: "2.1.326", codex: "0.167.1", grok: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.21",
     });
   });
   it("gives Codex's commands Doan copy, since app-server reports none", () => {
@@ -52,7 +52,7 @@ describe("UNSUPPORTED_COMMANDS", () => {
   });
   it("names the PoC candidates that did not run where they are not allowed", () => {
     expect(UNSUPPORTED_COMMANDS.codex).toEqual(expect.arrayContaining(["clear", "init", "context", "cost"]));
-    expect(UNSUPPORTED_COMMANDS.cursor).toEqual(expect.arrayContaining(["compact", "clear", "init", "review", "context", "cost"]));
+    expect(UNSUPPORTED_COMMANDS.grok).toEqual(expect.arrayContaining(["compact", "clear", "init", "review", "context", "cost"]));
     expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["clear", "init", "review", "context", "cost", "plan", "schedule", "browser", "logout"]));
   });
   it("never names an allowed command", () => {
@@ -61,13 +61,13 @@ describe("UNSUPPORTED_COMMANDS", () => {
   // An ACP command the server lists but no live check confirmed goes out as text for the server to handle, so it is not a card.
   it("leaves unconfirmed ACP commands out", () => {
     expect(UNSUPPORTED_COMMANDS.copilot).not.toContain("plan");
-    expect(UNSUPPORTED_COMMANDS.cursor).not.toContain("rename-chat");
+    expect(UNSUPPORTED_COMMANDS.grok).not.toContain("rename-chat");
   });
 });
 
 describe("commandRequest", () => {
   it("sends Claude and ACP commands as their text", () => {
-    for (const p of ["claude", "cursor", "copilot", "antigravity"] as const) {
+    for (const p of ["claude", "grok", "copilot", "antigravity"] as const) {
       expect(commandRequest(p, "/compact keep the API notes")).toEqual({ kind: "text", text: "/compact keep the API notes" });
     }
   });
