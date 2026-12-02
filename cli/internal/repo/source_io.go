@@ -318,8 +318,9 @@ func ReadSources(root, home, userData string, config Config) ([]*SourceInfo, err
 		info := &SourceInfo{Name: state.Name, Remote: state.Remote, State: state.State, Path: state.Path, Scope: []string{}}
 		if info.State == "mapped" {
 			info.resolver = NewResolver(info.Path)
+			// A scope that cannot be read makes only this source unavailable; its path stays known.
 			if info.Scope, err = info.resolver.sourceScope(config, config.Sources[i]); err != nil {
-				return nil, err
+				info.State, info.Scope, info.resolver = "not_mapped", []string{}, nil
 			}
 		}
 		result = append(result, info)

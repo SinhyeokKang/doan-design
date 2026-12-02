@@ -509,3 +509,28 @@ func TestCheckScopesUnmappedSourceCSSReachedByImport(t *testing.T) {
 		t.Fatal(scoped)
 	}
 }
+
+func TestUnreadableSourceScopeBlocksOnlyThatSource(t *testing.T) {
+	root, web, mobile := multiSourceProject(t)
+	result(t, root, 0, "config", "--add-source", web, "--source-name", "web")
+	result(t, root, 0, "config", "--add-source", mobile)
+	putFile(t, mobile, "shared/icons/a.svg", "<svg/>")
+	result(t, root, 0, "config", "--add-serve", ".doan/sources/web/tokens.css", "--add-serve", ".doan/sources/mobile/shared/icons", "--add-serve", ".doan/sources/mobile/tokens.css")
+	putFile(t, root, ".doan/canvases/web.html", sourceCanvas("web"))
+	putFile(t, root, ".doan/canvases/mobile.html", sourceCanvas("mobile"))
+	shared := filepath.Join(mobile, "shared")
+	if err := os.Chmod(shared, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(shared, 0755) })
+	rows := sourceRows(t, root)
+	if rows[0]["state"] != "mapped" || rows[1]["state"] != "not_mapped" || rows[1]["path"] != realPath(t, mobile) {
+		t.Fatal(rows)
+	}
+	check := result(t, root, 0, "check", ".doan/canvases/web.html")
+	if check["summary"].(map[string]any)["errors"] != float64(0) {
+		t.Fatal(check)
+	}
+	result(t, root, 0, "export", ".doan/canvases/web.html", "-o", filepath.Join(t.TempDir(), "web.html"))
+	failure(t, root, "export_refused", "export", ".doan/canvases/mobile.html", "-o", filepath.Join(t.TempDir(), "mobile.html"))
+}
