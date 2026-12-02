@@ -61,8 +61,8 @@ export type ConfigWrite =
   | { root: string; op: "clearTokenCss" | "clearSource" }
   // remote: the picked folder's repository (`owner/repo`); name: the source's name, defaulted by the CLI when absent.
   | { root: string; op: "addSource"; choiceId: string; remote?: string; name?: string }
-  // A first link may give the folder's repository; a relink names the configured source by remote or name, not both,
-  // and only one the last readConfig listed.
+  // A first link may give the folder's repository; a relink names the configured source by remote or name, not both.
+  // A name must be one the last readConfig listed; the CLI refuses a remote the config lacks.
   | { root: string; op: "setSource"; choiceId: string; remote?: string }
   | { root: string; op: "setSource"; choiceId: string; name: string }
   // source: the row's `name ?? remote` from the last readConfig.

@@ -436,7 +436,7 @@ test("relinks only a source the last read named, by name or repository", async (
   expect(run).toHaveBeenLastCalledWith(ROOT, ["--source-folder", "/code/mobile", "--source-name", "mobile"]);
   expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await choose(), remote: "acme/Mobile" })).toMatchObject({ kind: "config" });
   expect(run).toHaveBeenLastCalledWith(ROOT, ["--source-folder", "/code/mobile", "--source-remote", "acme/Mobile"]);
-  for (const target of [{ name: "tablet" }, { remote: "acme/tablet" }, { name: "web", remote: "acme/web" }, { name: 3 }]) {
+  for (const target of [{ name: "tablet" }, { name: "web", remote: "acme/web" }, { name: 3 }]) {
     expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await choose(), ...target }), JSON.stringify(target)).toEqual({ kind: "unavailable" });
   }
   expect(run).toHaveBeenCalledTimes(2);
@@ -503,4 +503,17 @@ test("writes a pick inside any linked source as that source's virtual path", asy
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+// remote is also a first link's repository choice, so main cannot tell a wrong target from a choice: the CLI judges it
+// and its message is what the page shows.
+test("a relink naming a repository the config lacks gets the CLI's own refusal", async () => {
+  run.mockResolvedValueOnce(ok({ repo: ROOT, serve: [], changed: false, sources: [{ remote: "github.com/acme/web" }] }));
+  await bridge.read({ root: ROOT });
+  pick.mockResolvedValue("/code/fork");
+  const choice = await bridge.choose({ root: ROOT, kind: "source" });
+  if (choice.kind !== "selected") throw new Error("not selected");
+  run.mockResolvedValueOnce(failed("usage_error", "--source-remote must match a configured repository"));
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId, remote: "someone/web" })).toEqual({ kind: "error", message: "--source-remote must match a configured repository" });
+  expect(run).toHaveBeenLastCalledWith(ROOT, ["--source-folder", "/code/fork", "--source-remote", "someone/web"]);
 });

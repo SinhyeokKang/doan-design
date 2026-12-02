@@ -68,12 +68,6 @@ const REPOSITORY_FAILURES: Record<string, (root: string) => string> = {
   cleanup_failed: root => `Couldn’t switch to Keep out of Git, and Doan couldn’t remove the Git repository it created at ${root}/.git. Remove it or keep it, then try again.`,
 };
 
-// The CLI takes `owner/repo` or `github.com/owner/repo`, in any letter case.
-function sameRemote(configured: string, given: string): boolean {
-  const key = (remote: string) => remote.toLowerCase().replace(/^github\.com\//, "");
-  return key(configured) === key(given);
-}
-
 // The CLI's own message is what the human reads; nextSteps are for agents.
 export function configReply(root: string, run: CliRun): ConfigReply {
   const error = (message: string): ConfigReply => ({ kind: "error", message });
@@ -209,13 +203,12 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         return sourceWrite(target, ["--add-source", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote]), ...(name === undefined ? [] : ["--source-name", name])]);
       }
       if (op === "setSource") {
-        // remote: the folder's repository for a first link, else the configured source to relink, as is name.
+        // name: a configured source from the last read. remote is also a first link's repository choice, so only the CLI
+        // can tell a wrong target, and its refusal is what the page shows.
         const target = sourceRequest(value, ["remote"]) ?? sourceRequest(value, ["name"]);
         const remote: unknown = Reflect.get(value, "remote"), name: unknown = Reflect.get(value, "name");
         if (target === null || (remote !== undefined && typeof remote !== "string") || (name !== undefined && typeof name !== "string")) return unavailable;
-        const configured = lastSources.get(target);
-        if (name !== undefined && !configured?.some(source => source.name === name)) return unavailable;
-        if (remote !== undefined && configured?.length && !configured.some(source => sameRemote(source.remote, remote))) return unavailable;
+        if (name !== undefined && !lastSources.get(target)?.some(source => source.name === name)) return unavailable;
         const choice = take(target, "source", Reflect.get(value, "choiceId"));
         if (!choice) return unavailable;
         return sourceWrite(target, ["--source-folder", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote]), ...(name === undefined ? [] : ["--source-name", name])]);
