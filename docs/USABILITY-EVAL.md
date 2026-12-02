@@ -6,11 +6,11 @@ How we find and fix places where coding agents struggle to write and read Doan d
 
 1. **Discover** — `/agent-eval` rounds (fixed scenarios in `eval/`, real Claude Code and Codex), and moments where an agent stalls while we use Doan ourselves (dogfooding).
 2. **Record** — one issue row below: how it was found, the layer, evidence.
-3. **Improve** — guide or output wording through `/deliver`; product changes through `/feature`.
+3. **Improve** — a full round first collects its improvements as child-feature candidates in one parent feature under `docs/features/` (`/agent-eval` step 4), not in BACKLOG; otherwise guide or output wording through `/deliver`, product changes through `/feature`.
 4. **Re-measure** — run the same scenario again with `/agent-eval <id>`.
 5. **Pin** — a fixed issue gets a scenario so a later round catches a regression. Scenarios stay fixed after their first recorded round (ARCHITECTURE §14 'Agent evaluation').
 
-Layers: `guide` (the `doan skill` body or the stub), `output` (CLI results, error messages, `nextSteps`; earlier rows also cover the removed MCP tool descriptions), `check` (`doan check` rules), `product` (app or CLI behavior).
+Layers: `guide` (the `doan skill` body or the stub), `output` (CLI results, error messages, `nextSteps`; earlier rows also cover the removed MCP tool descriptions), `check` (`doan check` rules), `product` (app or CLI behavior), `model` (the agent read the guide and tried to follow it but reasoned short).
 
 ## Issues
 
