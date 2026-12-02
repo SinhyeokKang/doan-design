@@ -1208,7 +1208,10 @@ export class ConversationService {
   // The draft queued messages came back as, handed over once. ids: per attachment, the id it was queued with in this
   // run, or null for one only its path can issue again (an earlier run's queue).
   takeDraft(id: string): TakenDraft | null {
-    const m = this.metadata(id), draft = this.drafts.take(id);
+    const m = this.metadata(id);
+    // A retired conversation has no composer to receive the draft.
+    if (!validProvider(m.session.runtime)) return null;
+    const draft = this.drafts.take(id);
     if (!draft) return null;
     const left = [...this.returnedHeld.get(id) ?? []]; this.returnedHeld.delete(id);
     const ids = draft.attachments.map(record => {
@@ -1255,7 +1258,8 @@ export class ConversationService {
   }
   // The connection a Doan conversation runs on now: the provider's current one once auth reported it.
   private connectionOf(owner: Extract<ConversationOwner, { kind: "doan" }>): string | undefined {
-    return validProvider(owner.provider) && this.connections.has(owner.provider) ? this.connections.get(owner.provider) : owner.connectionId;
+    if (!validProvider(owner.provider)) return undefined;
+    return this.connections.has(owner.provider) ? this.connections.get(owner.provider) : owner.connectionId;
   }
   // The reset of the limit a Doan Claude Code or Codex conversation's connection holds now, else null.
   private limitOf(m: ConversationMetadata): number | null {
@@ -1586,7 +1590,7 @@ export class ConversationService {
   // conversation whose usage limit holds takes it as a row too, never on a schedule. source: the asking turn and request,
   // checked again before acceptance; absent for a queued row going out.
   private async deliverMessage(id: string, origin: HandoffOrigin, text: string, source?: { turnId: string; path: string }): Promise<boolean> {
-    this.metadata(id);
+    this.sendTarget(id);
     if (source) this.checkHandoffSource(origin.conversationId, source.turnId, source.path);
     // Behind a running turn it goes after that turn; behind held rows or a usage limit it is held too (no overtaking).
     if (this.working(id) || this.replyWaiting(id)) { this.queueAgent(id, origin, text, true); return true; }
@@ -1644,6 +1648,8 @@ export class ConversationService {
   // A failed, stopped or limit-stopped turn, or a give-back: every agent row waits for the person's next done turn.
   private holdAgents(id: string): void { for (const [itemId, owner] of [...this.armedAgents]) if (owner === id) this.armedAgents.delete(itemId); }
   private queueAgent(id: string, origin: HandoffOrigin, text: string, armed: boolean): string {
+    // A failed submit may have waited since the earlier recipient check.
+    this.sendTarget(id);
     const itemId = randomUUID();
     this.drafts.add(id, { itemId, text, anchors: [], attachments: [], origin });
     if (armed) this.armedAgents.set(itemId, id);
@@ -1659,7 +1665,7 @@ export class ConversationService {
     return this.store.list().filter(m => m.root === root && !!m.canvas && sameCanvas(m.canvas, canvas)).map(m => {
       const row = { conversationId: m.conversationId, root: m.root, ...(m.canvas ? { canvas: m.canvas } : {}), owner: m.owner.kind,
         signedIn: m.owner.kind === "doan" && this.connectionOf(m.owner) !== undefined };
-      if (m.owner.kind !== "doan") return { ...row, lastActivityAt: "" };
+      if (!row.signedIn) return { ...row, lastActivityAt: "" };
       try { return { ...row, lastActivityAt: this.store.readRequired(m.conversationId).at(-1)?.at ?? "" }; }
       catch { return { ...row, lastActivityAt: "", readError: true as const }; }
     });

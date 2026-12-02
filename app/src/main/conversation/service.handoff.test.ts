@@ -1341,8 +1341,8 @@ describe("a send", () => {
     h.service.receive(s, { type: "turn.done" });
     await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(1));
     expect(h.last(s)).toMatchObject({ outcome: "sent", target: { conversationId: x }, queued: false });
-    expect(userMessages(h, x)).toEqual(["mine", "Use the new price on the summary."]);
-    expect(userMessages(h, old.conversationId)).toEqual(["Latest message"]);
+    expect(h.texts(x)).toEqual(["mine", "Use the new price on the summary."]);
+    expect(h.texts(old.conversationId)).toEqual(["Latest message"]);
   });
   it.each([false, true])("starts a new recipient when only a retired Cursor conversation exists (held row: %s)", async held => {
     const h = fixture({ listed: [a, b] }), old = retired("retired");
