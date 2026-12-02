@@ -264,13 +264,13 @@ func pathContains(root, path string) bool {
 	return err == nil && !outside(rel)
 }
 
-// CheckSourceDisjoint refuses a candidate folder, already canonical, that overlaps the Doan folder ("overlap"), lies in
+// CheckSourceDisjoint refuses a candidate folder, already canonical, that overlaps the Doan folder ("overlap") or
 // userData ("protected") or overlaps another source's folder ("source_overlap"); targetRemote's own folder is skipped.
 func CheckSourceDisjoint(doanRoot, userData string, existingMappedPaths map[string]string, targetRemote, candidate string) string {
 	if pathContains(doanRoot, candidate) || pathContains(candidate, doanRoot) {
 		return "overlap"
 	}
-	if userData != "" && pathContains(userData, candidate) {
+	if userData != "" && (pathContains(userData, candidate) || pathContains(candidate, userData)) {
 		return "protected"
 	}
 	for remote, folder := range existingMappedPaths {

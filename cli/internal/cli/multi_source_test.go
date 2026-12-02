@@ -288,7 +288,7 @@ func TestSameSnapshotSourceAdditionsKeepTheWinner(t *testing.T) {
 		t.Fatal(err)
 	}
 	mappingBefore := readFile(t, root, ".git/info/doan-source")
-	if _, problem := publishSource(root, home, &before.Config, next, mapping); problem == nil {
+	if _, problem := publishSource(root, home, "", &before.Config, next, mapping); problem == nil {
 		t.Fatal("a stale addition replaced the published sources")
 	}
 	if readFile(t, root, ".git/info/doan-source") != mappingBefore {
@@ -335,10 +335,10 @@ func TestOverlappingLinkPublishedMeanwhileIsRefused(t *testing.T) {
 	if _, err := repo.WriteSourceMapping(root, home, repo.SourceMapping{Remote: "github.com/acme/outer", Path: realPath(t, nested)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, problem := publishSource(root, home, &before.Config, other, mapping); problem == nil || !strings.Contains(problem.Message, "source_overlap") {
+	if _, problem := publishSource(root, home, "", &before.Config, other, mapping); problem == nil || !strings.Contains(problem.Message, "source_overlap") {
 		t.Fatalf("overlap published: %v", problem)
 	}
-	if _, problem := publishSource(root, home, &before.Config, next, mapping); problem != nil {
+	if _, problem := publishSource(root, home, "", &before.Config, next, mapping); problem != nil {
 		t.Fatalf("an unconfigured mapping blocked the link: %v", problem)
 	}
 }
@@ -421,5 +421,27 @@ func TestFailedSourceInitKeepsGitAdoptedByLocalInit(t *testing.T) {
 	}
 	if got := result(t, g.root, 0, "ls"); got["storage"] != "local" {
 		t.Fatal(got)
+	}
+}
+
+func TestSourceContainingUserDataIsRefusedAndNotMapped(t *testing.T) {
+	root, web, _ := multiSourceProject(t)
+	result(t, root, 0, "config", "--add-source", web)
+	for _, userData := range []string{filepath.Join(web, "app-data"), filepath.Join(web, "absent", "deeper")} {
+		if strings.HasSuffix(userData, "app-data") {
+			if err := os.MkdirAll(userData, 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("DOAN_RUNTIME", filepath.Join(userData, "runtime.json"))
+		if rows := sourceRows(t, root); rows[0]["state"] == "mapped" {
+			t.Fatalf("%s: a source holding userData is mapped: %v", userData, rows)
+		}
+		usageMessage(t, root, "Source folder refused: protected", "config", "--source-folder", web)
+		alias := filepath.Join(t.TempDir(), "alias")
+		if err := os.Symlink(web, alias); err != nil {
+			t.Fatal(err)
+		}
+		usageMessage(t, root, "Source folder refused: protected", "config", "--source-folder", alias)
 	}
 }

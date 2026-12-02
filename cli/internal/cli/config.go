@@ -121,9 +121,9 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			if promoted != "" {
 				guidance = sourcePromotionGuidance(promoted)
 			}
-			written, failure = publishSource(r.Root, ctx.Home, &r.Config, next, mapping)
+			written, failure = publishSource(r.Root, ctx.Home, sourceUserData(ctx), &r.Config, next, mapping)
 		} else {
-			written, failure = linkSource(r.Root, ctx.Home, &next, mapping, f.SourceName)
+			written, failure = linkSource(r.Root, ctx.Home, sourceUserData(ctx), &next, mapping, f.SourceName)
 		}
 		if failure != nil {
 			return Outcome{}, failure

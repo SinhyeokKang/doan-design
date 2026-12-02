@@ -180,7 +180,9 @@ func TestCheckSourceDisjoint(t *testing.T) {
 		{"github.com/acme/tokens", "/design", "overlap"},
 		{"github.com/acme/tokens", "/design/vendor/tokens", "overlap"},
 		{"github.com/acme/tokens", "/", "overlap"},
-		{"github.com/acme/tokens", "/userdata/clone", "protected"},
+		{"github.com/acme/tokens", "/users/me/userdata/clone", "protected"},
+		{"github.com/acme/tokens", "/users/me/userdata", "protected"},
+		{"github.com/acme/tokens", "/users", "protected"},
 		{"github.com/acme/tokens", "/code/web/packages/tokens", "source_overlap"},
 		{"github.com/acme/tokens", "/code", "source_overlap"},
 		{"github.com/acme/tokens", "/code/mobile", "source_overlap"},
@@ -188,7 +190,7 @@ func TestCheckSourceDisjoint(t *testing.T) {
 		{"github.com/acme/web", "/code/web/sub", ""},
 		{"github.com/acme/web", "/code/mobile/sub", "source_overlap"},
 	} {
-		if got := CheckSourceDisjoint("/design", "/userdata", existing, c.remote, c.candidate); got != c.want {
+		if got := CheckSourceDisjoint("/design", "/users/me/userdata", existing, c.remote, c.candidate); got != c.want {
 			t.Errorf("%s %s: %q", c.remote, c.candidate, got)
 		}
 	}

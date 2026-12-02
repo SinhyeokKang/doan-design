@@ -55,12 +55,8 @@ func PrepareSource(root, folder, home, userData, configured, selected string, ot
 	if err != nil {
 		return SourceMapping{}, errors.New("Source folder cannot be resolved")
 	}
-	if userData != "" {
-		if real, err := canonical(userData); err == nil {
-			userData = real
-		} else if !os.IsNotExist(err) {
-			return SourceMapping{}, err
-		}
+	if userData, err = canonicalProtected(userData); err != nil {
+		return SourceMapping{}, err
 	}
 	facts := sourceFacts(folder, home, userData)
 	if reason := sourceFolderRefusal(doanRoot, folder, facts); reason != "" {
@@ -294,12 +290,8 @@ func ReadSources(root, home, userData string, config Config) ([]*SourceInfo, err
 	if err != nil {
 		return nil, err
 	}
-	if userData != "" {
-		if real, err := canonical(userData); err == nil {
-			userData = real
-		} else if !os.IsNotExist(err) {
-			return nil, err
-		}
+	if userData, err = canonicalProtected(userData); err != nil {
+		return nil, err
 	}
 	canonicalMappings := SourceMappingFile{V: 2}
 	facts := map[string]SourceFolderFacts{}
@@ -336,12 +328,38 @@ func (s *SourceInfo) Prefix() string {
 	return Source{Name: s.Name, Remote: s.Remote}.Prefix()
 }
 
-// SourceOverlap rechecks, under the write lock, that mapping's folder is disjoint from the folders mappings records for
-// config's other sources.
-func SourceOverlap(root string, config Config, mappings SourceMappingFile, mapping SourceMapping) (bool, error) {
+// canonicalProtected resolves a protected folder that may not exist yet through its nearest existing ancestor, so a
+// source cannot be linked above where it will be created.
+func canonicalProtected(p string) (string, error) {
+	if p == "" {
+		return "", nil
+	}
+	rest := ""
+	for existing := filepath.Clean(p); ; existing = filepath.Dir(existing) {
+		real, err := canonical(existing)
+		if err == nil {
+			return filepath.Join(real, rest), nil
+		}
+		if !IsMissingPath(err) || filepath.Dir(existing) == existing {
+			return "", err
+		}
+		rest = filepath.Join(filepath.Base(existing), rest)
+	}
+}
+
+// SourceRefusal rechecks mapping's folder right before publication, resolved again, against the Doan folder, userData
+// and the folders mappings records for config's other sources. It returns CheckSourceDisjoint's reason.
+func SourceRefusal(root, userData string, config Config, mappings SourceMappingFile, mapping SourceMapping) (string, error) {
 	doanRoot, err := canonical(root)
 	if err != nil {
-		return false, err
+		return "", err
+	}
+	if userData, err = canonicalProtected(userData); err != nil {
+		return "", err
+	}
+	candidate, err := canonical(mapping.Path)
+	if err != nil {
+		return "missing", nil
 	}
 	others := map[string]string{}
 	for _, source := range config.Sources {
@@ -354,7 +372,7 @@ func SourceOverlap(root string, config Config, mappings SourceMappingFile, mappi
 			others[source.Remote] = folder
 		}
 	}
-	return CheckSourceDisjoint(doanRoot, "", others, mapping.Remote, mapping.Path) == "source_overlap", nil
+	return CheckSourceDisjoint(doanRoot, userData, others, mapping.Remote, candidate), nil
 }
 
 // MappedSourceFolders returns the folders of sources, by remote, that a new link must not overlap.

@@ -118,7 +118,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 				}
 				defer func() { failure = rollbackGit(claimed, failure) }()
 			}
-			written, failure := linkSource(root, ctx.Home, &c, mapping, "")
+			written, failure := linkSource(root, ctx.Home, sourceUserData(ctx), &c, mapping, "")
 			if failure != nil {
 				return Outcome{}, failure
 			}

@@ -242,8 +242,8 @@ func TestSourceUnreadableFolderKeepsRecordedPath(t *testing.T) {
 	if err != nil || info.Path != real || info.State == "mapped" {
 		t.Fatalf("%+v %v", info, err)
 	}
-	overlap, err := SourceOverlap(root, config, ReadSourceMappings(root, home), SourceMapping{Remote: "github.com/acme/inner", Path: filepath.Join(real, "inner")})
-	if err != nil || !overlap {
-		t.Fatalf("unreadable folder escaped the overlap check: %v %v", overlap, err)
+	reason, err := SourceRefusal(root, "", config, ReadSourceMappings(root, home), SourceMapping{Remote: "github.com/acme/inner", Path: locked})
+	if err != nil || reason != "source_overlap" {
+		t.Fatalf("unreadable folder escaped the overlap check: %q %v", reason, err)
 	}
 }

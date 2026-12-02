@@ -160,7 +160,7 @@ func sourceConfigPath(ctx Context, r repo.Repository, p string, token bool) (str
 }
 
 // linkSource publishes a first link, named when name is given, or a relink of the configured source.
-func linkSource(root, home string, config *repo.Config, mapping repo.SourceMapping, name string) ([]string, *Error) {
+func linkSource(root, home, userData string, config *repo.Config, mapping repo.SourceMapping, name string) ([]string, *Error) {
 	expected := *config
 	if len(config.Sources) == 0 {
 		next, _, err := repo.AddSource(*config, mapping.Remote, name)
@@ -169,12 +169,12 @@ func linkSource(root, home string, config *repo.Config, mapping repo.SourceMappi
 		}
 		*config = next
 	}
-	return publishSource(root, home, &expected, *config, mapping)
+	return publishSource(root, home, userData, &expected, *config, mapping)
 }
 
 // publishSource writes mapping and, when it differs from expected, next. expected nil means no config yet. Both are
 // rechecked under the locks, with the mappings other worktrees may have written meanwhile.
-func publishSource(root, home string, expected *repo.Config, next repo.Config, mapping repo.SourceMapping) ([]string, *Error) {
+func publishSource(root, home, userData string, expected *repo.Config, next repo.Config, mapping repo.SourceMapping) ([]string, *Error) {
 	written := []string{}
 	var publish func() error
 	if expected == nil || !reflect.DeepEqual(*expected, next) {
@@ -188,12 +188,12 @@ func publishSource(root, home string, expected *repo.Config, next repo.Config, m
 		if err := configPrecondition(root, expected)(); err != nil {
 			return err
 		}
-		overlap, err := repo.SourceOverlap(root, next, mappings, mapping)
+		reason, err := repo.SourceRefusal(root, userData, next, mappings, mapping)
 		if err != nil {
 			return err
 		}
-		if overlap {
-			return usageError("Source folder refused: source_overlap")
+		if reason != "" {
+			return usageError("Source folder refused: " + reason)
 		}
 		return nil
 	}
