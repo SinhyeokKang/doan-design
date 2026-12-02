@@ -194,7 +194,7 @@ describe("how the thread draws it", () => {
 
   test("opened, a canvas row is one button that opens the canvas through the canvas chip; other rows are no control", async () => {
     const onCanvasChip = vi.fn(async () => null);
-    const p = props(items(), { onCanvasChip });
+    const p = props(items(), { onCanvasChip, canvasRows: [{ path: ".doan/canvases/checkout-flow.html", id: "checkout-flow", url: "" }] });
     const head = (tree: ReactNode) => all(tree).find(element => element.type === "button" && element.props.className === "tec-chead")!;
     let tree = render(body(p));
     (head(tree).props.onClick as () => void)();
@@ -202,9 +202,26 @@ describe("how the thread draws it", () => {
     const buttons = all(tree).filter(element => element.type === "button" && String(element.props.className).includes("tec-row"));
     expect(buttons.map(button => button.props["aria-label"])).toEqual(["Open checkout-flow.html, +30 −8 lines"]);
     (buttons[0]!.props.onClick as () => void)();
-    expect(onCanvasChip).toHaveBeenCalledWith({ path: ".doan/canvases/checkout-flow.html" });
+    expect(onCanvasChip).toHaveBeenCalledWith({ path: ".doan/canvases/checkout-flow.html", id: "checkout-flow" });
     const plain = all(tree).filter(element => element.type === "div" && String(element.props.className).includes("tec-row"));
     expect(plain).toHaveLength(2);
+  });
+
+  test("a canvas row whose canvas is no longer listed shows the sent chip's note under it, and no chip is pressed", () => {
+    vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    const onCanvasChip = vi.fn(async () => null);
+    const p = props(items(), { onCanvasChip, canvasRows: [] });
+    const head = (tree: ReactNode) => all(tree).find(element => element.type === "button" && element.props.className === "tec-chead")!;
+    let tree = render(body(p));
+    (head(tree).props.onClick as () => void)();
+    tree = render(body(p));
+    const row = () => all(tree).find(element => element.type === "button" && String(element.props.className).includes("tec-target"))!;
+    (row().props.onClick as () => void)();
+    tree = render(body(p));
+    expect(onCanvasChip).not.toHaveBeenCalled();
+    const note = all(tree).find(element => element.props.className === "chip-missing")!;
+    expect(note.props.children).toBe("No longer in acme");
+    expect(row().props["aria-describedby"]).toBe(note.props.id);
   });
 
   test("opened rows show the file name, the full display path as its tooltip, and the counts; a row without counts has none", () => {
@@ -216,12 +233,10 @@ describe("how the thread draws it", () => {
     tree = render(body(p));
     const canvas = all(tree).find(element => element.type === "button" && String(element.props.className).includes("tec-target"))!;
     expect(canvas.props["aria-label"]).toBe("Open checkout-flow.html");
-    const texts = all(tree).map(element => element.props.children);
-    expect(texts).toContain("tokens.css");
-    expect(texts).toContain("/Users/dev/shared/brand/tokens.css");
-    expect(texts).toContain(".doan/canvases/checkout-flow.html");
-    const counts = all(tree).filter(element => element.props.role === "img").map(element => element.props["aria-label"]);
-    expect(counts).toEqual(["2 lines added, 0 removed", "2 lines added, 0 removed"]);
+    expect(all(tree).filter(element => typeof element.props.path === "string").map(element => [element.props.name, element.props.path])).toEqual([
+      ["checkout-flow.html", ".doan/canvases/checkout-flow.html"], ["tokens.css", "/Users/dev/shared/brand/tokens.css"]]);
+    // The activity head's total, the card head's, then the one row with counts.
+    expect(all(tree).filter(element => element.props.lines !== undefined).map(element => element.props.lines)).toEqual([{ added: 2, removed: 0 }, { added: 2, removed: 0 }, { added: 2, removed: 0 }]);
   });
 
   test("the card's markup does not change with time, so its height never does", () => {
