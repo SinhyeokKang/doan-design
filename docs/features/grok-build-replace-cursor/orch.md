@@ -23,8 +23,8 @@
 | R3 | Task 3 상속: conversation·usage·source·main wiring 및 관련 테스트 | R2 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `ee15a0279`, 구현 완료 아님 |
 | R4 | Task 4 상속: renderer·preload·restore 및 나머지 호환 테스트·로고 | R3 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `8b02c4af3`, 구현 완료 아님 |
 | P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Sol high — 사용자 제한 안에서 격리 실측 단계 수행 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | `ctx_6169109a28eb` 결과 통합 `7070a11f5`, `e960930d3`, `f9d372680`; 미검증 범위 아래 기록 |
-| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 대기 |
-| U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 대기 |
+| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 실행 `ctx_4355682056e2`, child `grok-main-recovery` |
+| U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 실행 `ctx_43fc4b002fd9`, child `grok-ui-recovery` |
 | V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 대기 |
 | CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Sol high — 사용자 제한 안에서 독립 리뷰 | 보고 전용, 🔴 0까지 담당자 수정 | 대기 |
 | E | agent-eval, `docs/usability-eval/`, `docs/USABILITY-EVAL.md`, 필요시 postmortem | CR | Sol high — 실제 에이전트 평가·기록 | packaged CLI·실제 Claude/Codex 평가·상태 보존 | 대기 |
@@ -47,3 +47,5 @@ R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소�
 - P0 Sol 시도 `ctx_6169109a28eb`: 실측 JSON의 failures 배열은 비었고, CLI/ACP/fence·도구 프로브가 exit 0이었다. 산출물·handoff를 통합 checkout에 복사하고 바이트 일치를 확인했다. 임시 인증·프로세스 삭제 영수증을 확인했고 두 Dispatch를 release했다.
 - P0 미검증: 다른 모델 전환, 앱 OAuth 완료, 실제 토큰 갱신, 버전 전환, 계정 허용량과 실제 한도 도달 시 세션 동작. exit 0이 이를 증명하지 않는다.
 - conductor's call — 실제 Grok 편집 거부 뒤 사용자 Stop 없이 온 `cancelled`는 PRODUCT §3의 거부·중단 구분에 따라 기존 provider failure로 처리한다. 거부 도구 카드는 유지하고 실제 Stop만 사용자 중단으로 표시한다. M이 Grok 관측 사례를 회귀로 고정한다.
+- P0 child는 clean status, `git cherry`의 `+` 없음과 증거 복사를 확인한 뒤 Orca에서 제거했다. 목록에서 사라졌고 브랜치 `SinhyeokKang/grok-p0-recovery`는 남았다.
+- M Task `task_315c7f2d23ea`, U Task `task_ceb5aedc6650`: 두 시작 영수증 모두 `gpt-6.2-sol`, `high`, `ready`다. M만 임시 backend 런타임 프로브를 실행할 수 있고 U는 GUI 프로브를 시작하지 않는다. 공용 전체 게이트는 통합 HEAD에서 conductor가 실행한다.
