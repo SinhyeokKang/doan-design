@@ -200,7 +200,7 @@ func onboardingRequest(name string, cmd onboardingCommand, f Flags) (map[string]
 		probe[k] = v
 	}
 	if formats.ValidateOnboardingRequest(probe) != nil {
-		return nil, usageError("Invalid onboarding arguments: ids use letters, digits, _ and - (at most 128), and --provider is claude, codex, cursor, antigravity or copilot")
+		return nil, usageError("Invalid onboarding arguments: ids use letters, digits, _ and - (at most 128), and --provider is claude, codex, grok, antigravity or copilot")
 	}
 	return request, nil
 }

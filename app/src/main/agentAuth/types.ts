@@ -1,7 +1,11 @@
 // App providers are not the shared sessions schema's runtimes (conversation/types.ts Runtime).
-export const PROVIDERS = ["claude", "codex", "cursor", "antigravity", "copilot"] as const;
+export const PROVIDERS = ["claude", "codex", "grok", "antigravity", "copilot"] as const;
 export type Provider = (typeof PROVIDERS)[number];
+// Retired providers kept read-only so past conversations and handoff origins still open without crashing.
+export type LegacyProvider = "cursor";
+export type StoredProvider = Provider | LegacyProvider;
 export function validProvider(value: unknown): value is Provider { return PROVIDERS.some(p => p === value); }
+export function validStoredProvider(value: unknown): value is StoredProvider { return validProvider(value) || value === "cursor"; }
 // Email and display name are shown, never compared: identity is the provider's id and workspace.
 export interface AccountIdentity { id: string | null; workspace: string | null; displayName?: string; email?: string }
 // profile is an opaque reference main resolves to a directory (providerEnv profileDir), never a credential location.
@@ -10,7 +14,7 @@ export interface AccountConnection { provider: Provider; connectionId: string; p
 export interface AuthMetadata { v: 1; accounts: AccountConnection[]; signOutFailed?: Provider[] }
 export type ConversationOwner =
   | { kind: "legacy-external" }
-  | { kind: "doan"; provider: Provider; connectionId: string; accountId: string | null; workspaceId: string | null; profile: string };
+  | { kind: "doan"; provider: StoredProvider; connectionId: string; accountId: string | null; workspaceId: string | null; profile: string };
 export type AuthPhase = "disconnected" | "checking" | "signingIn" | "connected" | "reauthRequired" | "signingOut" | "error";
 // Retained for older public error envelopes.
 export type AuthErrorCode = "sign_in_failed" | "network" | "storage_failed" | "check_failed" | "account_mismatch" | "sign_out_failed" | "cli_install_failed";

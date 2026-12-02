@@ -67,7 +67,10 @@ const CHOICE_KEYS = ["provider", "model", "effort", "permissionMode"];
 // file, an unknown mode reads as Default rather than breaking the file, since a later build may add modes.
 function newConversation(value: unknown, exact: boolean): NewConversationPreference | null | undefined {
   if (value === null) return null;
-  if (!record(value) || !validProvider(value.provider)) return undefined;
+  if (!record(value)) return undefined;
+  // Retired Cursor preference falls back to Last used on read rather than marking preferences.json broken.
+  if (!exact && value.provider === "cursor") return null;
+  if (!validProvider(value.provider)) return undefined;
   if (exact && Object.keys(value).some(key => !CHOICE_KEYS.includes(key))) return undefined;
   if ((value.model !== undefined && !id(value.model)) || (value.effort !== undefined && !id(value.effort))) return undefined;
   if (exact && value.permissionMode !== undefined && !permissionModeId(value.permissionMode)) return undefined;

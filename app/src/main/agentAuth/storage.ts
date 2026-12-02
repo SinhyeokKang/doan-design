@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { swapFile } from "../agentSetup/swap";
 import { readRegularFileNoFollowSync } from "../regularFile";
 import { parseAuthMetadata, serializeAuthMetadata, validAuthId } from "./metadata";
-import { validProvider, type AuthMetadata, type Provider } from "./types";
+import { validProvider, validStoredProvider, type AuthMetadata, type Provider } from "./types";
 
 // Electron safeStorage in the app; an OS-keyed cipher is the only thing allowed to touch credential bytes at rest.
 export interface Cipher { available(): Promise<boolean>; encrypt(text: string): Promise<Buffer>; decrypt(data: Buffer): Promise<string> }
@@ -45,9 +45,9 @@ export class AuthStorage {
     let doc: unknown;
     try { doc = JSON.parse(text); } catch { throw new StorageError("unreadable", "cleanup.json is not JSON"); }
     const profiles = typeof doc === "object" && doc !== null && (doc as { v?: unknown }).v === 1 ? (doc as { profiles?: unknown }).profiles : null;
-    if (!Array.isArray(profiles) || !profiles.every(r => typeof r === "object" && r !== null && Object.keys(r).length === 2 && validProvider(r.provider) &&
+    if (!Array.isArray(profiles) || !profiles.every(r => typeof r === "object" && r !== null && Object.keys(r).length === 2 && validStoredProvider(r.provider) &&
       typeof r.profile === "string" && (r.profile === r.provider || (r.profile.startsWith(`${r.provider}-`) && validAuthId(r.profile))))) throw new StorageError("unreadable", "invalid cleanup.json");
-    return profiles.map(r => ({ provider: r.provider, profile: r.profile }));
+    return profiles.filter((r): r is CleanupRecord => validProvider(r.provider)).map(r => ({ provider: r.provider, profile: r.profile }));
   }
   markCleanup(provider: Provider, profile: string): void {
     const records = this.pendingCleanup();
@@ -58,6 +58,7 @@ export class AuthStorage {
     if (records.some(r => r.profile === profile)) this.writeCleanup(records.filter(r => r.profile !== profile));
   }
   readMetadata(): AuthMetadata {
+    this.removeLegacyCursorOrphans();
     let text: string;
     try { text = readFileSync(join(this.root, "metadata.json"), "utf8"); }
     catch (error) { if (absent(error)) return { v: 1, accounts: [] }; throw new StorageError("unreadable", message(error)); }
@@ -65,6 +66,10 @@ export class AuthStorage {
     // Reading damage as "no accounts" would let the next save drop every other provider's connection.
     if (!read.ok) throw new StorageError("unreadable", read.code);
     return read.metadata;
+  }
+  private removeLegacyCursorOrphans(): void {
+    try { rmSync(join(this.root, "vault", "cursor.bin"), { force: true }); } catch { /* best effort */ }
+    try { rmSync(join(this.root, "profiles", "cursor"), { recursive: true, force: true }); } catch { /* best effort */ }
   }
   writeMetadata(metadata: AuthMetadata): void { this.replace(join(this.root, "metadata.json"), Buffer.from(serializeAuthMetadata(metadata))); }
   async saveVault(provider: Provider, files: VaultFiles): Promise<void> { this.replace(this.vaultPath(provider), await this.sealFiles(files)); }
