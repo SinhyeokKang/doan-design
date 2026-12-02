@@ -9,7 +9,7 @@ import { INSTALL_URLS } from "./settings";
 export type TerminalChoice = { kind: "terminal"; action: "install" | "update"; command: string; title: string; url: string };
 export type InstallChoice = TerminalChoice | { kind: "page" };
 
-// Each provider's install page command (Copilot's needs no Node or Homebrew; Cursor runs as cursor-agent). No Copilot
+// Each provider's install page command (Copilot's needs no Node or Homebrew). No Copilot
 // update: `copilot update` also replaces a cached package that Doan's Copilot (HOME=<profileDir>) never selects.
 const COMMANDS: Record<Provider, { install: string; update: { command: string; floor: string } | null }> = {
   claude: { install: "curl -fsSL https://claude.ai/install.sh | bash", update: { command: "claude update", floor: "2.0.67" } },

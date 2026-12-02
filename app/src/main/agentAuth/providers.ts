@@ -1,6 +1,7 @@
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { codexRuleText, mergeClaudeAllow } from "../agentSetup/plan";
-import { readRegularFileSync } from "../regularFile";
+import { readRegularFileNoFollowSync, readRegularFileSync } from "../regularFile";
 import stub from "../onboarding/SKILL.md?raw";
 import { validLabel } from "./metadata";
 import type { SettingMerge } from "./storage";
@@ -75,24 +76,23 @@ function claudeLink(raw: string): string | null {
       !Number.isInteger(port) || port < 1024 || port > 65535 || redirect.pathname !== "/callback" || redirect.username || redirect.password) return null;
   return raw;
 }
+const GROK_OIDC_ENTRY = "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828";
 function grokAuthEntry(profileDir: string): Record<string, unknown> | null {
   try {
-    const doc = json(readRegularFileSync(join(profileDir, ".grok/auth.json")));
-    if (!doc) return null;
-    for (const val of Object.values(doc)) {
-      if (typeof val === "object" && val !== null && !Array.isArray(val)) return val as Record<string, unknown>;
-    }
-    return null;
+    const dir = join(profileDir, ".grok");
+    if (!lstatSync(dir).isDirectory()) return null;
+    const entry: unknown = json(readRegularFileNoFollowSync(join(dir, "auth.json"), 1024 * 1024).toString("utf8"))?.[GROK_OIDC_ENTRY];
+    return typeof entry === "object" && entry !== null && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
   } catch { return null; }
 }
 // `grok models` reports login state on stdout; ~/.grok/auth.json holds the OIDC user_id, team_id, name and email.
 function grokStatus(run: StatusRun): CheckResult {
-  const out = `${run.stdout}\n${run.stderr}`;
-  if (/^You are not authenticated\b/m.test(out)) {
+  if (run.code !== 0) return failed;
+  if (/^You are not authenticated\.[ \t]*\r?$/m.test(run.stdout)) {
     const entry = grokAuthEntry(run.profileDir);
     return { status: typeof entry?.refresh_token === "string" && entry.refresh_token.length > 0 ? "expired" : "disconnected" };
   }
-  if (run.code !== 0 || !/^You are logged in\b/m.test(run.stdout)) return failed;
+  if (!/^You are logged in with grok\.com\.[ \t]*\r?$/m.test(run.stdout)) return failed;
   const entry = grokAuthEntry(run.profileDir) ?? {};
   const name = [entry.first_name, entry.last_name].filter(part => typeof part === "string" && part).join(" ");
   return { status: "connected", account: account(entry.user_id, entry.team_id, name, entry.email) };
@@ -137,7 +137,7 @@ const CLAUDE_PROFILE_ALLOW: SettingMerge = current => {
 // Create an empty file only when absent so background launches (usage, status, listing) do not overwrite an active
 // Antigravity MCP reuse config synced for a conversation turn.
 const CREATE_EMPTY_IF_MISSING: SettingMerge = current => (current === null ? "" : null);
-// Personal skill directories under the dedicated HOME: Cursor ~/.cursor/skills, Copilot ~/.copilot/skills,
+// Personal skill directories under the dedicated HOME: Grok ~/.grok/skills, Copilot ~/.copilot/skills,
 // Antigravity reads ~/.gemini/config/skills.
 const HOME_STUB = (dir: string) => ({ [`${dir}/skills/doan/SKILL.md`]: stub });
 // rules/doan.rules (codexRuleText) allows only the read and signal commands, so every other `doan` command follows the
@@ -154,10 +154,10 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
   codex: { command: "codex", args: ["-c", 'cli_auth_credentials_store="keyring"', "-c", 'mcp_oauth_credentials_store="keyring"'], env: {}, login: ["login"], status: ["login", "status"], logout: ["logout"],
     vault: null, plaintext: ["auth.json"], settings: { ...SKILL_STUB, "rules/doan.rules": codexRuleText(), "rules/doan-handoff.rules": CODEX_HANDOFF_RULE }, ...CLI_RUN, loginClears: true, identity: "codex-app-server", parseStatus: codexStatus },
   // Grok Build stores OIDC credentials in ~/.grok/auth.json under a dedicated HOME; --oauth forces browser loopback
-  // login in non-TTY runs. Conversations: `grok agent stdio` with authenticate("grok.com").
+  // login in non-TTY runs. ACP already reads the cached login during session/new and session/load.
   grok: { command: "grok", args: [], env: {}, login: ["login", "--oauth"], status: ["models"], logout: null,
     vault: [".grok/auth.json"], plaintext: [], settings: HOME_STUB(".grok"), acpAuth: null,
-    acp: { args: ["agent", "stdio"], authenticate: "grok.com", sessions: ".grok/sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: grokStatus },
+    acp: { args: ["agent", "stdio"], authenticate: null, sessions: ".grok/sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: grokStatus },
   antigravity: { command: "agy", args: [], env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }, login: [], status: [], logout: null,
     // agy cannot initialize these config files inside the fence, and sign-in needs them.
     vault: [".gemini/antigravity-cli/antigravity-oauth-token"], plaintext: [], settings: { ...HOME_STUB(".gemini/config"),

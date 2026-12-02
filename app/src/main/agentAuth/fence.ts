@@ -61,9 +61,12 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
 };
 // Other agents' folders, which Copilot and Grok load from a dedicated HOME as the person's own skills and settings.
 // Each whole folder is closed, so none can be moved into place either.
-const HOME_STORES = [".agents", ".claude", ".codex", ".cursor", ".grok"];
+const HOME_STORES = [".agents", ".claude", ".codex", ".grok"];
 export const ANTIGRAVITY_MCP_REUSE_MARKER = ".doan-mcp-reuse";
-function otherHomeStores(folder: string): string[] { return folder ? HOME_STORES.filter(store => store !== folder) : []; }
+function otherHomeStores(folder: string): string[] {
+  if (folder === ".grok") return [...HOME_STORES.filter(store => store !== folder), ".cursor"];
+  return folder ? HOME_STORES : [];
+}
 function agentRule(provider: Provider): string {
   const { folder, dirs, files, pattern } = AGENT_WRITES[provider];
   const reopen = [...dirs.map((_, i) => ` (subpath (param "AGENT_DIR_${i + 1}"))`), ...files.map((_, i) => ` (prefix (param "AGENT_FILE_${i + 1}"))`)].join("");
