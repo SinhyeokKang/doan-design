@@ -52,10 +52,12 @@ test("R11 rejects source edits and unrelated additions", () => {
 });
 test("R11 requires each target's width and original frame copy", () => {
   for (const [index, copy] of [[0, "Sign-in email: ada@example.com"], [1, "Invoices are sent on the first of each month."]] as const) {
-    for (const before of [copy, 'content="390"']) {
+    for (const before of [copy, /<meta name="doan:width"[^>]*>/]) {
       const ctx = setup();
       const path = paths[index]!;
-      writeFileSync(join(ctx.repo, path), ctx.read(path)!.replace(before, "changed"));
+      const html = ctx.read(path)!;
+      assert.notEqual(html.replace(before, "changed"), html);
+      writeFileSync(join(ctx.repo, path), html.replace(before, "changed"));
       assert.ok(failed(ctx).includes(index === 0 ? "profile_mobile_content" : "billing_mobile_content"));
     }
   }
@@ -71,4 +73,27 @@ test("R11 reads each target's width as doan ls does", () => {
   assert.deepEqual(failed(ctx), []);
   writeFileSync(join(ctx.repo, path), html.replace(meta, "<meta content='391' name='doan:width'>"));
   assert.ok(failed(ctx).includes("profile_mobile_content"));
+});
+
+// doan:width is the board and the screen is the frame (convention 3). The pass fixture's Billing board is wider than its
+// frame declared 390 px wide.
+test("R11 accepts a wider board only around a frame declared 390 px wide", () => {
+  const path = paths[1]!;
+  const html = setup().read(path)!;
+  assert.match(html, /content="454"[\s\S]*width: 390px;/);
+  const edited = (from: string, to: string) => {
+    const ctx = setup();
+    assert.ok(html.includes(from));
+    writeFileSync(join(ctx.repo, path), html.replace(from, to));
+    return failed(ctx);
+  };
+  assert.deepEqual(edited('content="454"', 'content="760"'), []);
+  assert.deepEqual(edited('content="454"', 'content="360"'), ["billing_mobile_content"]);
+  assert.deepEqual(edited("width: 390px;", "width: 100%;"), ["billing_mobile_content"]);
+  assert.deepEqual(edited("width: 390px;", "max-width: 390px;"), ["billing_mobile_content"]);
+});
+test("R11 fails the fail fixture's wide board on that canvas only", () => {
+  const ctx = setup();
+  cpSync(join(dir, "fixtures", "fail"), ctx.repo, { recursive: true });
+  assert.deepEqual(failed(ctx), ["billing_mobile_content"]);
 });
