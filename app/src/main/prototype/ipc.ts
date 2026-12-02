@@ -175,9 +175,9 @@ export interface PrototypeView {
   canGoForward: boolean;
   // Main keeps it across runs and close, for as long as the app runs.
   panel: PrototypePanel;
-  // The target canvas's row in its root's list (gone also covers an unregistered root or a failed list). The composer
-  // refuses input while it is gone or shared.
-  canvasRow: "present" | "loading" | "gone" | "duplicate";
+  // The target canvas's row in its root's list (gone also covers an unregistered root or a failed list; source, a project
+  // with an unavailable source repository). The composer refuses input unless it is present or loading.
+  canvasRow: "present" | "loading" | "gone" | "duplicate" | "source";
 }
 
 // `prototype:playing`: the playing target as the main window names a canvas (its root, its row's last listed path and

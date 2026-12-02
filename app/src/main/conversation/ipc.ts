@@ -19,7 +19,7 @@ export interface ConversationError { error: string; missing?: string[]; replaced
 // A send main took while its conversation's usage limit holds: the message waits as a queued item for the limit's reset
 // at `at` (ISO) and goes out shortly after it.
 export interface ScheduledSend { scheduled: { itemId: string; at: string } }
-interface Project { path: string; kind: string; canvases?: Canvas[] }
+interface Project { path: string; kind: string; canvases?: Canvas[]; sources?: { state: string }[] }
 function message(raw: Record<string, unknown>): { text: string; anchors: Anchor[] } | null {
   if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.length > LIMITS.text) return null;
   const anchors: unknown[] = raw.anchors === undefined ? [] : Array.isArray(raw.anchors) ? [...raw.anchors] : [undefined];
@@ -176,6 +176,9 @@ export function conversationHandler(service: ConversationService, prepare: Prepa
       if (["start", "resumeTarget"].includes(method)) {
         if (typeof raw.root !== "string" || raw.root.length > LIMITS.path) throw new Error("bad_request");
         const project = projects().find(p => p.path === raw.root); if (!project) throw new Error("project_not_open");
+        // The app blocks a project with an unavailable source in every window, so a late or other-window
+        // start is refused here too.
+        if (method === "start" && project.sources?.some(source => source.state !== "mapped")) throw new Error("project_not_open");
         const canvas = raw.canvas;
         if (!(method === "start" && raw.mode === "newDesign")) {
           if (!validCanvas(canvas)) throw new Error("bad_request");

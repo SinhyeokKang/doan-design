@@ -11,6 +11,8 @@ export type SourceRow = ConfiguredSource & Partial<ProjectSource>;
 export const repoName = (remote: string): string => remote.replace(/^github\.com\//, "");
 // main validates removeSource and setSource targets against this.
 export const sourceId = (source: { name?: string; remote: string }): string => source.name ?? source.remote;
+// A name can pass to another repository (removed, then another added under it), so a row is the pair.
+export const sameSource = (a: { name?: string; remote: string }, b: { name?: string; remote: string }): boolean => a.name === b.name && a.remote === b.remote;
 const title = (source: { name?: string; remote: string }) => source.name ?? repoName(source.remote);
 
 export function sourceRowView(source: SourceRow, home: string | null): { name?: string; line: string; problem: boolean } {

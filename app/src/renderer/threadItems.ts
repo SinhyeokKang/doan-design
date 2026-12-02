@@ -4,7 +4,6 @@ import { fastReason, splitRequest, type PresetRef } from "./homeComposer";
 import { boundaryLabel, type ThreadCommands } from "./commandView";
 import { PRESETS } from "../main/mcpConnectors/presets";
 import { stepCount } from "./editLinesLabel";
-import { sourceLabel } from "../main/source";
 
 // Every item has a key that stays the same while later events arrive.
 
@@ -71,15 +70,16 @@ export function anchorParts(text: string): MessagePart[] {
 
 // The agent sends absolute, relative, ./ or .. paths; one outside the root stays absolute. /tmp and /private/tmp name
 // the same folder on macOS.
+function normal(value: string): string[] {
+  const out: string[] = [];
+  for (const part of value.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop(); else out.push(part);
+  }
+  return out;
+}
+
 export function rootRelative(path: string, root: string): string {
-  const normal = (value: string) => {
-    const out: string[] = [];
-    for (const part of value.split("/")) {
-      if (part === "" || part === ".") continue;
-      if (part === "..") out.pop(); else out.push(part);
-    }
-    return out;
-  };
   const target = normal(path.startsWith("/") ? path : `${root}/${path}`);
   const roots = [root, root.startsWith("/private/") ? root.slice("/private".length) : `/private${root}`].map(normal);
   for (const base of roots) if (base.length <= target.length && base.every((part, i) => target[i] === part)) return target.slice(base.length).join("/") || ".";
@@ -100,12 +100,17 @@ type ActivityEvent = Extract<ConversationEvent, { type: "activity" }>;
 // mapping at the time.
 const SOURCE_LABEL = /^(?:source|sources\/[^/]+)(\/.+)$/;
 export function activityPath(path: string, root: string, sources: ReadonlyArray<{ name?: string; path?: string }> = [], summary?: string): string {
-  if (path.startsWith("/")) {
-    const recorded = summary ? SOURCE_LABEL.exec(summary) : null;
-    if (recorded && path.endsWith(recorded[1]!)) return summary!;
-    const label = sourceLabel(path, sources);
-    if (label !== path) return label;
+  const absolute = `/${normal(path.startsWith("/") ? path : `${root}/${path}`).join("/")}`;
+  const recorded = summary ? SOURCE_LABEL.exec(summary) : null;
+  if (recorded && absolute.endsWith(recorded[1]!)) return summary!;
+  // The deepest source holding the path, compared as rootRelative compares (. and .., macOS /private).
+  let best: { name?: string; length: number; rel: string } | undefined;
+  for (const source of sources) {
+    if (!source.path) continue;
+    const rel = rootRelative(absolute, source.path);
+    if (rel !== "." && !rel.startsWith("/") && (!best || source.path.length > best.length)) best = { ...(source.name === undefined ? {} : { name: source.name }), length: source.path.length, rel };
   }
+  if (best) return `${best.name === undefined ? "source" : `sources/${best.name}`}/${best.rel}`;
   return rootRelative(path, root);
 }
 

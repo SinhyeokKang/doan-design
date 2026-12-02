@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, CircleAlert, Copy, File as FileIcon, Folder as FolderIcon, GitBranch } from "lucide-react";
-import type { ConfigChoice, ConfigKind, ConfigReply } from "../main/configBridge";
+import type { ConfigChoice, ConfigKind, ConfigReply, ConfiguredSource } from "../main/configBridge";
 import type { FolderFocus } from "../main/shell";
 import { homeOrAbove, projectKeepsLocal } from "../main/storage";
 import type { FolderEntry } from "../main/view";
@@ -20,7 +20,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { needsRepositoryChoice } from "../main/onboarding/repository";
 import { SourceRepositoryMenu } from "./SourceRepositoryMenu";
 import {
-  alreadyLinked, configuredFor, linkedRepositories, removeSourceCopy, repoName, sourceActionLabels, sourceId, sourceRowView, sourceWriteError, type SourceRow,
+  alreadyLinked, configuredFor, linkedRepositories, removeSourceCopy, repoName, sameSource, sourceActionLabels, sourceId, sourceRowView, sourceWriteError, type SourceRow,
 } from "./sourcePresentation";
 import { projectHue, projectInitial } from "./shellNavigation";
 import { StorageDescription } from "./StorageChoice";
@@ -31,7 +31,7 @@ type PickedPath = Extract<ConfigChoice, { kind: "selected" }>;
 // The mode and sources a listed worktree reports, to notice a change made outside Doan; null for a row that is not a list.
 // main checks a source write's target against the last read, so a sources change is read again too.
 const listedStorage = (entry: FolderEntry | undefined): string | null => entry?.kind === "list"
-  ? JSON.stringify([entry.storage ?? "", entry.storageReason ?? "", (entry.sources ?? []).map(sourceId)]) : null;
+  ? JSON.stringify([entry.storage ?? "", entry.storageReason ?? "", (entry.sources ?? []).map(source => [source.name ?? null, source.remote])]) : null;
 // Add repository, or Change and Locate folder on one configured source.
 type SourceTarget = { kind: "add" } | { kind: "set"; row: SourceRow };
 // A config section that writes: the two path settings, and where the Doan files are kept.
@@ -86,8 +86,8 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const [choice, setChoice] = useState<{ choiceId: string; path: string } | null>(null);
   const [sourcePick, setSourcePick] = useState<PickedPath | null>(null);
-  // The `sourceId` of the source whose Remove is being confirmed.
-  const [removingSource, setRemovingSource] = useState<string | null>(null);
+  // The source whose Remove is being confirmed, as its name and repository when Remove was pressed.
+  const [removingSource, setRemovingSource] = useState<ConfiguredSource | null>(null);
   // The first source's name after a write moved it under `.doan/sources/<name>/`; kept until Dismiss or leaving the page.
   const [guidance, setGuidance] = useState<string | null>(null);
   // Keep out of Git pressed outside Git: the confirmation to create the repository is open.
@@ -113,7 +113,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const entry = found ?? lastEntry.current;
   const listedSources = entry?.kind === "list" ? entry.sources ?? [] : [];
   // Config order and membership come from the last read; state and folder from the listing.
-  const sourceRows: SourceRow[] = (config?.sources ?? []).map(item => ({ ...listedSources.find(listed => sourceId(listed) === sourceId(item)), ...item }));
+  const sourceRows: SourceRow[] = (config?.sources ?? []).map(item => ({ ...listedSources.find(listed => sameSource(listed, item)), ...item }));
   const confirming = !!choice || creating || !!sourcePick || removingSource !== null;
   const locked = projectSettingsLocked({ picking, confirming, writing: !!busy });
   const home = homeDirectory !== null && homeOrAbove(root, homeDirectory);
@@ -253,7 +253,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const asks = !!config && !!storageSectionView(config, null, home)?.createsRepository;
   useEffect(() => { if (creating && !asks) setCreating(false); }, [creating, asks]);
   // A source removed elsewhere closes its confirmation; focus then follows the Remove rule (returnFocus).
-  const removingGone = removingSource !== null && !sourceRows.some(row => sourceId(row) === removingSource);
+  const removingGone = removingSource !== null && !sourceRows.some(row => sameSource(row, removingSource));
   useEffect(() => { if (removingGone) setRemovingSource(null); }, [removingGone]);
   function copyCommand() { setCopied(copyText(UNTRACK_COMMAND) ? "copied" : "failed"); }
   useEffect(() => {
@@ -275,7 +275,9 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
         if (kind === "source") {
           const configured = config$.current?.sources ?? [];
           const only = selected.repositories?.length === 1 && !selected.uncertain ? configuredFor(selected.repositories[0]!.remote, configured) : undefined;
-          if (target.kind === "set") await send({ root, op: "setSource", choiceId: selected.choiceId, ...(target.row.name === undefined ? {} : { name: target.row.name }) }, "source", { path: selected.path, target: target.row });
+          // The pressed row is sent by its repository, which main pins; a row that changed meanwhile is dropped like a
+          // vanished one.
+          if (target.kind === "set") { if (configured.some(item => sameSource(item, target.row))) await send({ root, op: "setSource", choiceId: selected.choiceId, remote: target.row.remote }, "source", { path: selected.path, target: target.row }); }
           else if (only) setError({ section: "source", message: alreadyLinked(only) });
           else if (needsRepositoryChoice(selected)) setSourcePick(selected);
           else await addSource(selected);
@@ -295,7 +297,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
     if (confirming) return;
     const ids = sourceRows.map(sourceId);
     rememberFocus("source", { path: sourceId(row), before: ids });
-    setRemovingSource(sourceId(row));
+    setRemovingSource({ ...(row.name === undefined ? {} : { name: row.name }), remote: row.remote });
   }
   function dismissGuidance() {
     setGuidance(null);
@@ -395,7 +397,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
       {actions}
     </div>;
   };
-  const removing = removingSource === null ? undefined : sourceRows.find(row => sourceId(row) === removingSource);
+  const removing = removingSource === null ? undefined : sourceRows.find(row => sameSource(row, removingSource));
   const removeCopy = removing && config && removeSourceCopy(removing, config);
   const storage = config && storageSectionView(config, writingStorage, home);
   // The settings radio rows, as the thread draws them.
@@ -490,7 +492,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
                   <p ref={sourceErrorLine} className="settings-msg error selectable" role="alert" tabIndex={-1}><AlertIcon /><span>{sourceError}</span></p></div>}
                 {guidance !== null && <div className="doan-preference-row-extra settings-msg-row project-settings-msg">
                   <p className="doan-notice selectable" role="status"><span className="grow-text">Source paths are now under <code>{`.doan/sources/${guidance}/`}</code>. Token CSS and Shared with canvases were updated. Canvases still use <code>../source/</code> and <code>.doan/source/</code>; change them to <code>{`../sources/${guidance}/`}</code> and <code>{`.doan/sources/${guidance}/`}</code>.</span>
-                    <button type="button" className="doan-button" data-ui-variant="panel" data-ui-size="sm" onClick={dismissGuidance}>Dismiss</button></p></div>}
+                    <button type="button" className="doan-button" data-ui-variant="panel" data-ui-size="sm" disabled={disabled} onClick={dismissGuidance}>Dismiss</button></p></div>}
               </div>
             </section>
             <section>
