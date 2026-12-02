@@ -1,0 +1,31 @@
+# 다중 소스 리포지토리 — 지휘 기록 (orch)
+
+- 원본: [spec.md](./spec.md) · [design.md](./design.md) · [tasks.md](./tasks.md)
+- 시작 해시: `7907ae817`
+- 통합 브랜치: `feat/multi-source-repositories` (리드가 `origin/develop`에서 만들었다)
+- 모델 경계 교차: 사용자가 이번 세션에 Codex 워커를 Sol까지 허용했다(Astra 금지). 구현은 Claude, 독립 리뷰 일부를 Codex Sol로 섞는다.
+
+## 결정 로그
+
+- 지휘자 판단 — Task 4·5 직렬: 렌더러(`ProjectSettingsPage.tsx`, `sourcePresentation.ts`, `App.tsx`)가 `main/source`, `main/configBridge`, `main/view`, `preload` 타입을 직접 import한다. Task 4가 `ProjectSource`·`FolderEntry.sources`·`ConfigWrite`·`ConfigReply.guidance` 계약을 바꾸므로 Task 5는 Task 4 통합 뒤에 시작한다.
+- 지휘자 판단 — design.md '영향 받는 컴포넌트'의 `ProjectSourceNotice` 1개/N개 공지 설명은 같은 문서 '결정(클론 후 소스 미연결)'과 tasks.md Task 5로 대체됐다. problem overlay 규칙을 따른다.
+- 지휘자 판단 — `/agent-eval`은 W20·H5만, claude·codex로 돌린다(리드 지시).
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
+|---|---|---|---|---|---|---|
+| A | Task 1–3 | `schema/`, `cli/`, `app/src/formats/validate.ts`(+테스트) | 없음 | Claude Opus `medium` — 락·스냅샷 재검증·롤백 경합과 경로 격리가 틀리면 데이터가 깨진다 | `go test ./...`, `go vet ./...`, `npm --prefix app test -- validate`, `npm --prefix app run typecheck` | 대기 |
+| B | Task 4 | `app/src/main/**`, `app/src/preload/**` | A 통합 | Claude Opus `medium` — 서빙 보안 범위, 감시, 에이전트 fence | Task 4 테스트 명령, `typecheck` | 대기 |
+| C | Task 5 (+ `/design-sync`) | `app/src/renderer/**`, `docs/design/` | B 통합 | Claude Opus `medium` — 다중 상태 UI, 포커스 규칙, 드래프트 대조 | Task 5 테스트 명령, `typecheck`, `lint` | 대기 |
+| 리뷰 | 각 배치 diff `/code-review` | 보고만 | 해당 배치 완료 | A·B: Codex `gpt-6.2-sol` `high` (교차 패밀리 판단 리뷰, Astra 불허라 Sol 최고치), C: Claude Opus `medium` | 🔴 0 | 대기 |
+| 통합 | Task 6 (`/runtime-test`, `/verify`), Task 7 (`/agent-eval` W20,H5), Task 8 (문서 승격·디렉터리 삭제) | 통합 브랜치 | A·B·C 통합 | Task 6·7은 워커, Task 8은 지휘자 문서 커밋 | 각 Task 검증 | 대기 |
+
+## 파일 겹침과 순서
+
+- A → B → C 직렬. A는 Go·스키마, B는 main/preload, C는 renderer로 파일은 겹치지 않지만 B·C는 타입 계약으로 이어진다.
+- `cli/internal/cli/skill.md` 변경은 A가 소유한다. Task 7에서 사용성 수정이 나오면 그 수정은 별도 Task로 보낸다.
+
+## 리뷰·통합 기록
+
+(진행하며 추가)
