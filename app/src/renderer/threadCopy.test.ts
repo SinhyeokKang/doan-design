@@ -108,6 +108,27 @@ describe("formatAgentCopyText", () => {
     );
   });
 
+  it("does not rewrite doan links inside fences in a block quote or indented in a list item", () => {
+    const canvas = { openCanvasId: "checkout", frames: undefined, rows };
+    const quoted = "> ~~~\n> [q](doan:checkout/frame/hero)\n> ~~~\n\nout [o](doan:checkout/frame/hero)";
+    expect(formatAgentCopyText(quoted, canvas)).toBe("> ~~~\n> [q](doan:checkout/frame/hero)\n> ~~~\n\nout Hero");
+    const listed = "1. item\n\n    ~~~\n    [l](doan:checkout/frame/hero)\n    ~~~\n\nout [o](doan:checkout/frame/hero)";
+    expect(formatAgentCopyText(listed, canvas)).toBe("1. item\n\n    ~~~\n    [l](doan:checkout/frame/hero)\n    ~~~\n\nout Hero");
+    // An unquoted line ends the quote, and the fence with it.
+    expect(formatAgentCopyText("> ~~~\n> code\nlazy [z](doan:checkout/frame/hero)", canvas)).toBe("> ~~~\n> code\nlazy Hero");
+  });
+
+  it("rewrites reference-style and angle-bracket doan links the reply shows as chips", () => {
+    const canvas = { openCanvasId: "checkout", frames: undefined, rows };
+    expect(
+      formatAgentCopyText("See [r][hero] and [hero] and [Hero][].\n\n[hero]: doan:checkout/frame/hero", canvas),
+    ).toBe("See Hero and Hero and Hero.\n\n[hero]: doan:checkout/frame/hero");
+    expect(formatAgentCopyText("See [a](<doan:checkout/frame/hero>) and <doan:checkout/frame/hero>.", canvas)).toBe("See Hero and Hero.");
+    // Not a definition inside a fence, and an undefined reference stays text.
+    expect(formatAgentCopyText("```\n[k]: doan:checkout/frame/hero\n```\n[k] and [x][nope]", canvas))
+      .toBe("```\n[k]: doan:checkout/frame/hero\n```\n[k] and [x][nope]");
+  });
+
   it("handles CRLF fenced code blocks and balanced parentheses in doan links", () => {
     const canvas = {
       openCanvasId: "checkout",

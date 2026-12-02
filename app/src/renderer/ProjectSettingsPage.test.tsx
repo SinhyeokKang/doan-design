@@ -1521,6 +1521,18 @@ test("Dismiss is unavailable while a write runs, and after the write focus goes 
   expect(button("Dismiss").props.disabled).toBe(false);
 });
 
+test("a storage switch in a v3 project shows its own line, not the v2→v3 guidance", async () => {
+  const v3 = { storage: "repo", sources: [{ name: "web", remote: WEB.remote }] };
+  doan.readConfig!.mockImplementation(withStorage(v3));
+  await open({ entries: [withSources(WEB)] });
+  doan.writeConfig!.mockResolvedValueOnce({ ...CONFIG, root: ROOT, changed: true, ...v3, storage: "local", guidance: "Doan files are now kept out of Git…" });
+  doan.readConfig!.mockImplementation(withStorage({ ...v3, storage: "local" }));
+  press(1);
+  await flush(); render({ entries: [withSources(WEB)] }); await flush(); render({ entries: [withSources(WEB)] });
+  expect(text()).toContain("’s lines stay in .gitattributes.");
+  expect(text()).not.toContain("Source paths are now under");
+});
+
 test("v2→v3 guidance stays through the next write until Dismiss, which returns focus to Add repository", async () => {
   doan.readConfig!.mockImplementation(configured({ remote: WEB.remote }));
   const v2 = { remote: WEB.remote, state: "mapped" as const, path: WEB.path, scope: [] };
