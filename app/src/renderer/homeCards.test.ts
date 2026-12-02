@@ -173,6 +173,6 @@ describe("cardRow", () => {
 
 // One label table serves every recovery surface, without a trailing ellipsis.
 test("recovery labels drop the ellipsis, and Remove is Remove from Doan everywhere", () => {
-  expect(ROW_ACTION_LABELS).toEqual({ setUp: "Set up", locate: "Locate", remove: "Remove from Doan", showInFinder: "Show in Finder", retry: "Retry", details: "Details" });
+  expect(ROW_ACTION_LABELS).toEqual({ setUp: "Set up", locate: "Locate", remove: "Remove from Doan", showInFinder: "Show in Finder", retry: "Retry", details: "Details", projectSettings: "Project Settings" });
   for (const label of Object.values(ROW_ACTION_LABELS)) expect(label).not.toMatch(/…|\.\.\.$/);
 });
