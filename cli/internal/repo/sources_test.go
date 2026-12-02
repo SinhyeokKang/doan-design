@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -375,6 +376,20 @@ func TestSourceResolverKeepsSourcesApart(t *testing.T) {
 		if err != nil || state != c.state || real != c.real {
 			t.Errorf("%s from %s: %s %q %v", c.p, c.base, state, real, err)
 		}
+	}
+	// A Doan-folder file whose real path lands in an active source namespace would be read from the source instead.
+	put(t, doan, ".doan/sources/web/tokens.css", "local copy")
+	if err := os.MkdirAll(filepath.Join(doan, ".doan/assets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../sources/web/tokens.css", filepath.Join(doan, ".doan/assets/link.css")); err != nil {
+		t.Fatal(err)
+	}
+	if state, real, err := r.Resolve(doan, ".doan/assets/link.css"); err != nil || state != Outside {
+		t.Fatalf("colliding local file: %s %q %v", state, real, err)
+	}
+	if state, _, err := NewResolver(doan).Resolve(doan, ".doan/assets/link.css"); err != nil || state != Inside {
+		t.Fatalf("without sources: %s %v", state, err)
 	}
 	if root, rel := r.FileLocation(".doan/sources/web/css/a.css"); root != web || rel != "css/a.css" {
 		t.Fatal(root, rel)

@@ -186,6 +186,10 @@ func (r *Resolver) Resolve(base, p string) (State, string, error) {
 		}
 		return "", "", err
 	}
+	// The identity would name a source's file, so FileLocation would read the source instead of this one.
+	if r.config.IsSourcePath(filepath.ToSlash(rel)) {
+		return Outside, "", nil
+	}
 	return Inside, filepath.ToSlash(rel), nil
 }
 
