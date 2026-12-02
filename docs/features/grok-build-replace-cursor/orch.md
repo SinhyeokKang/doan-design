@@ -23,7 +23,7 @@
 | R3 | Task 3 상속: conversation·usage·source·main wiring 및 관련 테스트 | R2 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `ee15a0279`, 구현 완료 아님 |
 | R4 | Task 4 상속: renderer·preload·restore 및 나머지 호환 테스트·로고 | R3 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `8b02c4af3`, 구현 완료 아님 |
 | P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Sol high — 사용자 제한 안에서 격리 실측 단계 수행 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | `ctx_6169109a28eb` 결과 통합 `7070a11f5`, `e960930d3`, `f9d372680`; 미검증 범위 아래 기록 |
-| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 재개 `ctx_5f8016ebd4a0`, child `grok-main-recovery` |
+| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 통합 `9e48619b5`부터 `6f9095365`까지 7개. M 검증 로그·인계 보존 |
 | U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 통합 `bc162f794`, `1ddafcfe8`. M 통합 뒤 권한 선택 테스트와 타입 검사 재실행 |
 | V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 대기 |
 | CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Sol high — 사용자 제한 안에서 독립 리뷰 | 보고 전용, 🔴 0까지 담당자 수정 | 대기 |
@@ -55,3 +55,4 @@ R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소�
 - 새 Run `run_7a4bb48bf811`. 기존 M/U 배정은 Orca에서 stopped로 확인했다. 기존 체크아웃마다 Sol high 한 명이 이어서 작업한다.
 - M은 `c9a5afb93`과 수정 파일 25개, U는 공통 기반 `db9c5ca79`와 수정 파일 19개 및 미추적 테스트 2개다. 원본 patch·테스트·scratch 사본은 통합 체크아웃의 `.scratch/resume/{M,U}/`에 있다.
 - U 배정 `ctx_2eacf3fd4f45` 완료. 지정 테스트 1,572/1,573, 추가 테스트 1,018개 통과. 남은 실패는 Grok 권한 선택 테스트와 main 테스트의 미사용 import 두 개다. 인계·증거 사본은 원본과 일치한다. 독립 리뷰 후속 수정을 위해 U 체크아웃을 유지한다.
+- M과 U를 합친 구현 기준은 `6f9095365`이다. V가 이 코드로 실앱을 검증한다. M과 U는 독립 리뷰에서 확인한 결함을 수정할 때까지 유지한다.
