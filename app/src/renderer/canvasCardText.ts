@@ -160,12 +160,14 @@ export function middleCut(name: string, keep: number): string {
   return `${name.slice(0, head)}…${name.slice(name.length - tail)}`;
 }
 
-// An earlier build's "moved to" marker is no part of a turn, so one written after the cards does not hide them.
+// An earlier build's "moved to" marker is no part of a turn, so one written after the cards does not hide them. The
+// turn-end card above the canvas cards counts with them, so the item before them is still the turn's end.
 export function trailingCards(items: readonly ThreadItem[]): { start: number; end: number } {
   let end = items.length;
   while (end > 0 && items[end - 1]!.kind === "marker") end--;
   let start = end;
   while (start > 0 && items[start - 1]!.kind === "canvasCard") start--;
+  if (start > 0 && items[start - 1]!.kind === "turnChanges") start--;
   return start === end ? { start: items.length, end: items.length } : { start, end };
 }
 

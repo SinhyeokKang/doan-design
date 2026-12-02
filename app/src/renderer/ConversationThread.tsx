@@ -17,7 +17,8 @@ import { storedProviderName } from "./agentAuthView";
 import { AlertIcon } from "./AlertIcon";
 import { retryButton } from "./ListRetryButton";
 import { announcedAgain, LIST_RETRY_IDLE, type ListRetry } from "./listRetry";
-import { canvasCardMeta, canvasCardText, middleCut, newCanvasesText, trailingCards, type CanvasCardMeta } from "./canvasCardText";
+import { canvasCardMeta, canvasCardText, fileName, middleCut, newCanvasesText, trailingCards, type CanvasCardMeta } from "./canvasCardText";
+import { reportsEveryEdit, turnChanges, type TurnChanges } from "./turnChanges";
 import { sameCanvas } from "./canvasConversationRows";
 import { canvasStem } from "./canvasTree";
 import { focusAfter, type FocusAction } from "./composerRules";
@@ -785,6 +786,22 @@ function CardName({ name }: { name: string }) {
   return <span className="cc-title" ref={title}><PanelsTopLeft className="cc-kind" aria-hidden="true" />
     {shown === name ? label : <Tooltip><TooltipTrigger asChild>{label}</TooltipTrigger><TooltipContent>{name}</TooltipContent></Tooltip>}</span>;
 }
+// A turn-end card row's file name, cut in the middle as a card's name is; the tooltip is the full shown path. The name's
+// box is sized by the row, not by its text, so measuring it never loops. A cut name stays whole for screen readers.
+export function RowName({ name, path }: { name: string; path: string }) {
+  const box = useRef<HTMLSpanElement | null>(null);
+  const [keep, setKeep] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setKeep(fitKeep(name, node.getBoundingClientRect().width, text => textWidth(text, getComputedStyle(node)))));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [name]);
+  return <Tooltip><TooltipTrigger asChild><span className="tec-name" ref={box}>
+    {keep === null ? name : <><span aria-hidden="true">{middleCut(name, keep)}</span><span className="sr-only">{name}</span></>}</span></TooltipTrigger>
+    <TooltipContent>{path}</TooltipContent></Tooltip>;
+}
 // The meta name's cut: none while its box is as wide as the whole name's laid-out text (whole), since the measured width
 // is rounded up and the box's down, and a name that fits by a fraction would otherwise be cut. The slack is under one
 // 1/64 px layout step.
@@ -1041,6 +1058,27 @@ export const ConversationThread = forwardRef<ConversationThreadHandle, Conversat
   return <ThreadBody key={props.conversationId} {...props} handle={ref} />;
 });
 
+// The turn-end card: the head opens every row. A canvas row opens its canvas as a sent canvas chip does, with the chip's
+// note when it is gone; other rows are no control.
+function turnCard(changes: TurnChanges, { id, open, onToggle, onCanvas, noteFor, note }: { id: string; open: boolean; onToggle: () => void;
+  onCanvas: ((path: string) => void) | undefined; noteFor: string | null; note: string }): ReactNode {
+  const count = `${changes.files.length} ${changes.files.length === 1 ? "file" : "files"} changed`;
+  return <div className="tec" role="group" aria-label="Files changed this turn">
+    <button type="button" className="tec-chead" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={changes.lines && `${count}, ${editLinesLabel(changes.lines).name}`} onClick={onToggle}>
+      <span className="tec-count">{count}</span>{changes.lines && <><span className="head-sep" aria-hidden="true">·</span><EditLinesRun lines={changes.lines} /></>}<ChevronDown className="chev" aria-hidden="true" /></button>
+    {open && <div className="tec-body" id={id}><ul className="tec-rows">{changes.files.map(file => {
+      const name = fileName(file.path), noteId = `${id}-${file.path}`;
+      const inner = <>{file.canvas ? <PanelsTopLeft className="tec-kind" aria-hidden="true" /> : <FileText className="tec-kind" aria-hidden="true" />}<RowName name={name} path={file.path} />{file.lines && <EditLinesRun lines={file.lines} />}</>;
+      if (!file.canvas || !onCanvas) return <li key={file.path} className="tec-item"><div className="tec-row selectable">{inner}</div></li>;
+      return <li key={file.path} className="tec-item">
+        <button type="button" className="tec-row tec-target" aria-label={file.lines ? `Open ${name}, ${editLinesLabel(file.lines).text} lines` : `Open ${name}`}
+          aria-describedby={noteFor === noteId ? `${noteId}-missing` : undefined} onClick={() => onCanvas(file.path)}>{inner}</button>
+        {noteFor === noteId && <span className="chip-missing" id={`${noteId}-missing`} role="status">{note}</span>}
+      </li>;
+    })}</ul></div>}
+  </div>;
+}
+
 // The host re-renders the thread on every streamed delta, so an item draws again only when its data or deps (compared by
 // value) changed. `draw` is left out: a kept item's handlers reach the host through ThreadBody's `latest`.
 export const ThreadEntry = memo(function ThreadEntry({ entry, draw }: { entry: ThreadItem; deps: readonly unknown[]; draw: (entry: ThreadItem) => ReactNode }) {
@@ -1080,6 +1118,9 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   const [jumpFits, setJumpFits] = useState(true);
   const setBehind = (value: boolean) => { if (behindNow.current !== value) { behindNow.current = value; setBehindState(value); } };
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // A turn-end card's canvas row whose canvas is gone, by `<card id>-<path>`, shown as a sent chip's note is.
+  const [rowNoted, showRowNote] = useLocateNote(() => scroller.current);
+  const [noteRow, setNoteRow] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState<CopyFailure | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1632,6 +1673,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       }
       case "marker": return [props.project, props.canvasListed(entry.canvas), openCanvasId, props.openCanvasPath];
       case "task": return [expanded.has(entry.key), provider];
+      case "turnChanges": return [expanded.has(entry.key), provider, !!props.onCanvasChip, props.project, rows, rowNoted ? noteRow : null];
       default: return [];
     }
   };
@@ -1699,6 +1741,19 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
           {open && <dl className="task-facts selectable" id={id}>{expandedFacts(task, provider).map(fact => <Fragment key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></Fragment>)}</dl>}
         </div>;
       }
+      case "turnChanges": {
+        const changes = turnChanges(entry.edits, reportsEveryEdit(provider)), id = `${base}-${entry.key}`;
+        // An edit records only the path; a chip goes by the canvas ID, so it is the listed row's. No row reads as a gone
+        // canvas (a renamed one too); a row without an ID has no chip and opens as a marker's Open does.
+        const press = (path: string) => {
+          const row = rows.find(row => row.path === path), missing = () => { setNoteRow(`${id}-${path}`); showRowNote(); };
+          if (!row) missing();
+          else if (row.id === undefined) latest.current.onOpenCanvas({ path });
+          else void canvasChip({ path, id: row.id }).then(outcome => { if (outcome === "missing") missing(); });
+        };
+        return changes && turnCard(changes, { id, open: expanded.has(entry.key), onToggle: () => toggle(entry.key), onCanvas: props.onCanvasChip && press,
+          noteFor: rowNoted ? noteRow : null, note: `No longer in ${props.project}` });
+      }
       case "marker": {
         const canvas = entry.canvas, listed = props.canvasListed(canvas), name = canvasStem(canvas.path);
         // On the panel of the canvas it moved to, "Moved to" and Open would point at the screen already shown.
@@ -1712,7 +1767,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   return <Actions.Provider value={context}><ReplyCanvasContext.Provider value={replyCanvas}><QuoteContext.Provider value={quoteState}><CopyFailed.Provider value={copyFailed}><CopyFeedback.Provider value={copiedTarget}><Motion.Provider value={motion}><div className="conversation-thread" ref={root}>
     {props.thumbnails && <CardThumbnails hub={props.thumbnails.hub} root={props.thumbnails.root} banners={cardBanners(drawn, rows, props.canvasListed, card => canvasCardText(card, { project: props.project, provider, listed: props.canvasListed }).icon === "spinner")} scroller={scroller} onImages={setImages} />}
     <div className="thread-scroll doan-scroll" ref={scroller} onScroll={onScroll}>
-      <div className="thread">{stacks(drawn.filter(entry => !waitsForPerson(entry))).map(run => !stacked(run[0])
+      <div className="thread">{stacks(drawn.filter(entry => !waitsForPerson(entry) && (entry.kind !== "turnChanges" || turnChanges(entry.edits, reportsEveryEdit(provider)) !== null))).map(run => !stacked(run[0])
         ? <ThreadEntry key={run[0]!.key} entry={run[0]!} deps={depsOf(run[0]!)} draw={item} />
         // A run of cards, or of ended task rows, stacks closer than thread items do; each stays its own item.
         : <div key={`stack:${run[0]!.key}`} className="thread-item"><div className={run[0]!.kind === "task" ? "task-stack" : "canvas-cards"}>{run.map(card => <ThreadEntry key={card.key} entry={card} deps={depsOf(card)} draw={item} />)}</div></div>)}
