@@ -39,12 +39,13 @@
    - **Project Settings > Source repositories**:
      - 소스가 0개일 때는 빈 상태와 `Add repository` 버튼을 표시한다.
      - 연결된 각 소스 행은 `v3`에서 `name`·`remote`·상태/로컬 경로(`v2`는 기존처럼 `remote`·상태/로컬 경로)를 표시하고, 행별 버튼(`Change` / `Locate folder` / `Remove`, 각각 대상 소스를 명시한 `aria-label` 포함)을 제공한다. `not_mapped`/`missing`/`mismatch` 행에서도 `name`과 `remote`가 유지된다.
-     - 하단에 `Add repository` 버튼을 두며, 여러 GitHub 리모트가 있거나 탐색이 불완전할 때는 기존 `SourceRepositoryMenu`를 그대로 사용한다(이미 연결된 리모트는 비활성 또는 제외 표시).
-     - 쓰기 오류는 행을 덮지 않고 섹션 하단 `role="alert"` 영역에 표시한다. `Saving`/`Saved` 상태와 `v2`→`v3` 승격 후 `guidance`(기존 캔버스의 `../source/` 링크를 `../sources/<first-name>/`로 갱신 안내)도 섹션 하단에 표시한다.
+     - `Add repository` 버튼은 소스가 0개면 빈 상태 행에, 1개 이상이면 섹션 제목·설명 영역의 오른쪽 끝에 둔다. 여러 GitHub 리모트가 있거나 탐색이 불완전할 때는 기존 `SourceRepositoryMenu`를 그대로 사용한다(이미 연결된 리모트는 비활성 또는 제외 표시).
+     - 쓰기 오류는 행을 덮지 않고 섹션 하단 `role="alert"` 영역에 표시한다. `Saving`/`Saved`는 `Add repository` 앞에 표시한다. `v2`→`v3` 승격 후 `guidance`(기존 캔버스의 `../source/`·`.doan/source/` 경로를 `../sources/<first-name>/`·`.doan/sources/<first-name>/`로 바꾸라는 안내)는 섹션 하단에 표시하고, `Dismiss`를 누르거나 페이지를 떠날 때까지 남는다.
      - `Remove` 확인 다이얼로그는 대상 소스(`name`·`remote`)를 명시하고 해당 소스의 파일만 더 이상 불러오지 않으며 디스크 폴더는 유지된다고 안내한다. 작업 중 페이지 락과 완료/취소/대상 소멸 시 포커스 복귀를 보장한다.
    - **Token CSS / Shared with canvases**: 파일·폴더 선택 시 Doan 폴더와 매핑된 모든 소스 폴더 안의 경로를 선택해 가상 경로로 저장할 수 있으며, 확인 다이얼로그와 오류 안내가 소스 경로를 올바르게 표시한다.
-   - **Overview 공지(`ProjectSourceNotice`)**: 사용할 수 없는 소스가 1개면 기존처럼 해당 소스의 사유와 `Locate folder` 버튼을 보여주고, 2개 이상이면 요약 문구와 `Project Settings` 이동 버튼을 제공한다.
-   - **캔버스 페이지 배너(`App.tsx`)**: 기존 읽기 전용 배너를 유지하되, 1개 이상 소스가 미매핑·누락·불일치 상태일 때 표시한다(2개 이상이면 복수 문구).
+   - **사용할 수 없는 소스가 있는 프로젝트 차단**: 협업자가 소스 없이 작업하지 않도록, 소스가 1개 이상 `not_mapped`/`missing`/`mismatch`이면 앱은 그 프로젝트를 Missing 폴더처럼 problem overlay로 덮는다. Overview와 모든 캔버스가 비활성이 되고 대화를 시작할 수 없으며, 헤더와 사이드바는 쓸 수 있다. overlay의 행동은 소스 수와 관계없이 `Project Settings` 하나다. 마지막 소스가 연결되면 overlay가 사라지고 캔버스를 다시 불러온다. 기존 Overview 공지(`ProjectSourceNotice`)와 캔버스 페이지 배너는 이 overlay로 대체한다.
+   - **사이드바**: 같은 조건에서 프로젝트 행의 상태 칸에 경고 아이콘을 danger 색으로 표시한다. 툴팁과 행 설명은 overlay 제목이다.
+   - **CLI는 그대로**: `doan check`의 `source_not_mapped` 경고와 `doan export`의 거부 규칙은 바꾸지 않는다. 차단은 앱 화면에서만 한다.
    - **파일 감시(`watch.ts`)**: 매핑된 모든 소스의 서빙 에셋과 모든 알려진 소스의 Git 메타데이터·일반 include 파일(끊긴 심볼릭 링크 타깃 포함)을 감시하며, 같은 부모 디렉터리를 공유하는 여러 소스의 이벤트를 빠뜨리지 않고 `ls`와 캔버스 서빙을 갱신한다.
 5. **에이전트 대화 런타임**
    - 매핑된 모든 소스의 정규화된 경로를 프로바이더 정책에 따라 전달한다(Claude Code `additionalDirectories`, Antigravity ACP `additionalDirectories`, Codex Accept edits `doan-workspace` 프로필 — Doan 연결은 `userData` fence를 유지하고 리터럴 인코딩 불가 경로만 생략, 레거시 외부 실행은 `writableRoots`; Cursor·Copilot은 기존 정책 유지).

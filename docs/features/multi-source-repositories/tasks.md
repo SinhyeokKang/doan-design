@@ -46,8 +46,8 @@
 - `app/src/renderer/sourcePresentation.ts` 및 신규 `sourcePresentation.test.ts`: 다중 소스 상태·`source_overlap`/중복 `remote` 오류 매핑·`sourceProviderNote` 단/복수 문구.
 - `app/src/renderer/projectSettingsRules.ts`: 다중 소스 행 포커스 복귀 규칙(`Change`/`Locate`/`Remove`·`Add repository`·대상 소멸) 및 `Shared with canvases` 소스 경로 표시·오류 문구.
 - `app/src/renderer/ProjectSettingsPage.tsx`: `Source repositories` 빈 상태·소스 목록(`v3` `name`+`remote`, `v2` `remote`, 문제 행에서도 `name`/`remote` 유지, 행별 `aria-label`), `Add repository`, `SourceRepositoryMenu`(기존 소스 존재 시 유지, 기연결 리모트 비활성 표시), 섹션 하단 `Saving`/`Saved`·`role="alert"` 오류·`v2`→`v3` `guidance`, 대상 식별자(`name ?? remote`) 기반 `Remove` 확인 다이얼로그, 페이지 락.
-- `app/src/renderer/{ProjectSourceNotice,ProjectOverview,App,CanvasConversationPanel,HomeComposerView}.tsx`: Overview 문제 소스 1개(`Locate folder`) / 2개 이상(요약 + `Project Settings` 이동), 캔버스 페이지 읽기 전용 배너 복수 대응, `entry.sources` 전환.
-- **검증**: `npm --prefix app test -- sourcePresentation projectSettingsRules ProjectSettingsPage ProjectSourceNotice ProjectOverview HomeComposerView DockedComposer CanvasConversationPanel App`, `npm --prefix app run typecheck`, `npm --prefix app run lint` 통과.
+- `app/src/renderer/{problemView.ts,ProblemOverlay,ShellSidebar,ProjectSourceNotice,ProjectOverview,App,CanvasConversationPanel,HomeComposerView}.tsx`: 사용할 수 없는 소스가 있으면 프로젝트 전체를 problem overlay로 덮고(`Project Settings` 하나, 대화 시작 차단), 사이드바 프로젝트 행 상태 칸에 danger 경고 아이콘, 기존 Overview 공지와 캔버스 배너 제거, `entry.sources` 전환.
+- **검증**: `npm --prefix app test -- sourcePresentation projectSettingsRules ProjectSettingsPage problemView ProblemOverlay ShellSidebar ProjectOverview HomeComposerView DockedComposer CanvasConversationPanel App`, `npm --prefix app run typecheck`, `npm --prefix app run lint` 통과.
 - **커밋 경계**: `feat(multi-source): add multi-source management UI in Project Settings and notices`
 
 ## Task 6. 격리 실앱 검증 및 전체 게이트 (`/runtime-test` → `/verify`)
