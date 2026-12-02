@@ -280,13 +280,24 @@ describe("codexProfileArgs", () => {
     ]);
   });
   it("adds a literal linked source only to the workspace profile", () => {
-    const args = codexProfileArgs(codex, denied, sock, "/work/source");
+    const args = codexProfileArgs(codex, denied, sock, ["/work/source"]);
     expect(args.slice(0, -1)).toEqual(codexProfileArgs(codex, denied, sock).slice(0, -1));
     expect(args.at(-1)).toContain('"/work/source"="write"');
-    expect(codexProfileArgs(codex, denied, sock, "/work/[sample]")).toEqual(codexProfileArgs(codex, denied, sock));
-    expect(codexProfileArgs(codex, denied, sock, "/")).toEqual(codexProfileArgs(codex, denied, sock));
-    expect(codexProfileArgs(codex, denied, sock, U)).toEqual(codexProfileArgs(codex, denied, sock));
-    expect(codexProfileArgs(codex, denied, sock, `${U}/sub`)).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, ["/work/[sample]"])).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, ["/"])).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, [U])).toEqual(codexProfileArgs(codex, denied, sock));
+    expect(codexProfileArgs(codex, denied, sock, [`${U}/sub`])).toEqual(codexProfileArgs(codex, denied, sock));
+  });
+  it("adds every literal linked source and omits only the ones a profile key cannot name", () => {
+    const args = codexProfileArgs(codex, denied, sock, ["/code/web", "/code/[mobile]", "/code/tokens", U]);
+    expect(args.slice(0, -1)).toEqual(codexProfileArgs(codex, denied, sock).slice(0, -1));
+    const workspace = args.at(-1)!;
+    expect(workspace).toContain('"/code/web"="write"');
+    expect(workspace).toContain('"/code/tokens"="write"');
+    expect(workspace).not.toContain("[mobile]");
+    expect(workspace).not.toContain(`"${U}"="write"`);
+    // The userData fence stays: its deny entries are still in the workspace profile.
+    expect(workspace).toContain(`"${U}/conversations"="deny"`);
   });
   // <CODEX_HOME>/.env sets every Codex process's environment, and config.toml's MCP servers and notify run outside the Codex
   // sandbox; an escalated command keeps only deny entries, so these files are denied rather than read-only.

@@ -610,7 +610,7 @@ describe("watchFolder classifies changes", () => {
     });
     const included = join(source, ".git", "remotes.inc");
     const w = await watchScope(root, []);
-    open!.setScope([], { path: source, remote: "github.com/acme/demo", state: "mapped", scope: [] });
+    open!.setScope([], [{ path: source, remote: "github.com/acme/demo", state: "mapped", scope: [] }]);
     await settle(() => w.calls().length);
     await expectChange(w, () => atomicSave(included, '[remote "origin"]\nurl=https://github.com/acme/other'), BOTH);
     open!.setScope([]);
@@ -627,10 +627,10 @@ describe("watchFolder classifies changes", () => {
     });
     const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: [] };
     const w = await watchScope(root, []);
-    open!.setScope([], mapped);
+    open!.setScope([], [mapped]);
     await settle(() => w.calls().length);
     await expectChange(w, () => unlinkSync(target), BOTH);
-    open!.setScope([], { ...mapped, state: "not_mapped" });
+    open!.setScope([], [{ ...mapped, state: "not_mapped" }]);
     await settle(() => w.calls().length);
     await expectChange(w, () => writeFileSync(target, remote), BOTH);
   });
@@ -644,11 +644,11 @@ describe("watchFolder classifies changes", () => {
     const config = join(source, ".git/config"), asset = join(source, "tokens.css");
     const w = await watchScope(root, []);
     const unavailable = { remote: "github.com/acme/demo", state: "not_mapped" as const, scope: [] };
-    open!.setScope([], { ...unavailable, path: source }, ["tokens.css"]);
+    open!.setScope([], [{ ...unavailable, path: source, configured: ["tokens.css"] }]);
     await settle(() => w.calls().length);
     await expectQuiet(w, () => atomicSave(asset, "b{}"));
     await expectChange(w, () => atomicSave(config, '[remote "origin"]\nurl=https://github.com/acme/demo'), BOTH);
-    open!.setScope([], unavailable, ["tokens.css"]);
+    open!.setScope([], [{ ...unavailable, configured: ["tokens.css"] }]);
     await expectQuiet(w, () => atomicSave(config, "[incomplete"));
   });
 
@@ -662,13 +662,13 @@ describe("watchFolder classifies changes", () => {
     const configured = ["theme", "theme/tokens.css"];
     const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: configured };
     const w = await watchScope(root, []);
-    open!.setScope([], mapped, configured);
+    open!.setScope([], [{ ...mapped, configured }]);
     await settle(() => w.calls().length);
     await expectChange(w, () => writeFileSync(asset, "b{}"), SERVED);
     await expectChange(w, () => rmSync(token), BOTH);
-    open!.setScope([], { ...mapped, scope: ["theme"] }, configured);
+    open!.setScope([], [{ ...mapped, scope: ["theme"], configured }]);
     await expectChange(w, () => writeFileSync(token, "b{}"), BOTH);
-    open!.setScope([], { ...mapped, scope: ["theme"] }, ["theme"]);
+    open!.setScope([], [{ ...mapped, scope: ["theme"], configured: ["theme"] }]);
     await expectChange(w, () => writeFileSync(token, "c{}"), SERVED);
     open!.setScope([]);
     await expectQuiet(w, () => writeFileSync(asset, "c{}"));
@@ -682,13 +682,85 @@ describe("watchFolder classifies changes", () => {
     const path = join(source, rel);
     const mapped = { path: source, remote: "github.com/acme/demo", state: "mapped" as const, scope: [rel] };
     const w = await watchScope(root, []);
-    open!.setScope([], mapped, [rel]);
+    open!.setScope([], [{ ...mapped, configured: [rel] }]);
     await settle(() => w.calls().length);
     await expectChange(w, () => rmSync(path), BOTH);
-    open!.setScope([], { ...mapped, scope: [] }, [rel]);
+    open!.setScope([], [{ ...mapped, scope: [], configured: [rel] }]);
     await expectChange(w, () => writeFileSync(path, "b{}"), BOTH);
-    open!.setScope([], { ...mapped, scope: [] }, []);
+    open!.setScope([], [{ ...mapped, scope: [], configured: [] }]);
     await expectQuiet(w, () => writeFileSync(path, "c{}"));
+  });
+
+  // Two sources side by side, as checkouts usually are (`~/code/web`, `~/code/mobile`): each one's entries in the
+  // shared parent must stay observable, not only the first source's.
+  function siblingSources(build: (parent: string) => void): { web: string; mobile: string } {
+    const parent = repo({ design: false, doan: false }, build);
+    return { web: join(parent, "web"), mobile: join(parent, "mobile") };
+  }
+
+  test("two mapped sources in one parent each serve their own token edits", async () => {
+    const root = repo();
+    const { web, mobile } = siblingSources(p => {
+      for (const name of ["web", "mobile"]) { mkdirSync(join(p, name)); writeFileSync(join(p, name, "tokens.css"), "a{}"); }
+    });
+    const w = await watchScope(root, []);
+    open!.setScope([], [
+      { name: "web", path: web, remote: "github.com/acme/web", state: "mapped", scope: ["tokens.css"], configured: ["tokens.css"] },
+      { name: "mobile", path: mobile, remote: "github.com/acme/mobile", state: "mapped", scope: ["tokens.css"], configured: ["tokens.css"] },
+    ]);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => atomicSave(join(web, "tokens.css"), "b{}"), SERVED);
+    await expectChange(w, () => atomicSave(join(mobile, "tokens.css"), "b{}"), SERVED);
+  });
+
+  test("the second of two sibling sources coming back re-reads the listing", async () => {
+    const root = repo();
+    const { web, mobile } = siblingSources(p => { mkdirSync(join(p, "web")); mkdirSync(join(p, "mobile")); });
+    const away = `${mobile}-away`;
+    const sources = [
+      { name: "web", path: web, remote: "github.com/acme/web", state: "mapped" as const, scope: [] },
+      { name: "mobile", path: mobile, remote: "github.com/acme/mobile", state: "missing" as const, scope: [] },
+    ];
+    renameSync(mobile, away);
+    const w = await watchScope(root, []);
+    open!.setScope([], sources);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => renameSync(away, mobile), BOTH);
+  });
+
+  test("sibling sources including files from one directory keep both includes observable", async () => {
+    const remote = (name: string) => `[remote "origin"]\nurl=https://github.com/acme/${name}`;
+    const root = repo();
+    const { web, mobile } = siblingSources(p => {
+      for (const name of ["web", "mobile"]) {
+        mkdirSync(join(p, name, ".git"), { recursive: true });
+        writeFileSync(join(p, name, ".git", "config"), `[include]\npath=../../${name}.inc`);
+        writeFileSync(join(p, `${name}.inc`), remote(name));
+      }
+    });
+    const w = await watchScope(root, []);
+    open!.setScope([], [
+      { name: "web", path: web, remote: "github.com/acme/web", state: "not_mapped", scope: [] },
+      { name: "mobile", path: mobile, remote: "github.com/acme/mobile", state: "not_mapped", scope: [] },
+    ]);
+    await settle(() => w.calls().length);
+    await expectChange(w, () => atomicSave(join(web, "..", "web.inc"), remote("other")), BOTH);
+    await expectChange(w, () => atomicSave(join(mobile, "..", "mobile.inc"), remote("other")), BOTH);
+  });
+
+  test("an asset edit in an unavailable source stays quiet while another source serves", async () => {
+    const root = repo();
+    const { web, mobile } = siblingSources(p => {
+      for (const name of ["web", "mobile"]) { mkdirSync(join(p, name)); writeFileSync(join(p, name, "tokens.css"), "a{}"); }
+    });
+    const w = await watchScope(root, []);
+    open!.setScope([], [
+      { name: "web", path: web, remote: "github.com/acme/web", state: "mapped", scope: ["tokens.css"], configured: ["tokens.css"] },
+      { name: "mobile", path: mobile, remote: "github.com/acme/mobile", state: "mismatch", scope: [], configured: ["tokens.css"] },
+    ]);
+    await settle(() => w.calls().length);
+    await expectQuiet(w, () => atomicSave(join(mobile, "tokens.css"), "b{}"));
+    await expectChange(w, () => atomicSave(join(web, "tokens.css"), "b{}"), SERVED);
   });
 
   test("a path that leaves the scope is no longer watched", async () => {

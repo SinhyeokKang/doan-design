@@ -52,6 +52,16 @@ it("tells prepare when a send reuses the conversation's live Codex server", asyn
   await h.service.send(id, "after exit", []);
   expect(h.prepare.mock.calls[2]?.[3]).toBeFalsy();
 });
+it("labels an activity path by the linked source it falls in and keeps the provider path", async () => {
+  const h = fixture();
+  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {},
+    sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }));
+  const id = (await h.service.start(request)).conversationId;
+  h.service.receive(id, { type: "activity", kind: "read", summary: "/code/mobile/src/a.css", path: "/code/mobile/src/a.css" });
+  h.service.receive(id, { type: "activity", kind: "read", summary: "/code/other/b.css", path: "/code/other/b.css" });
+  const activities = h.store.read(id).filter(e => e.type === "activity");
+  expect(activities.map(e => e.type === "activity" ? [e.summary, e.path] : [])).toEqual([["sources/mobile/src/a.css", "/code/mobile/src/a.css"], ["/code/other/b.css", "/code/other/b.css"]]);
+});
 // A reused Codex server reloads its MCP servers before the next turn when a Connect, Disconnect,
 // Remove or replacement changed the provider's connectors since it opened.
 describe("Codex MCP reload", () => {

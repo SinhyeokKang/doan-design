@@ -483,10 +483,16 @@ it("filters Grok mode options advertised by the config setter", async () => {
 });
 it("sets the selected reasoning effort and never passes additionalDirectories to Grok", async () => {
   const log = logFile();
-  const runner = await openAcp(input("grok", { env: { FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log }, sourcePath: "/source", model: "grok-4.7", effort: "low" }), () => {}, () => {}, () => {});
+  const runner = await openAcp(input("grok", { env: { FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log }, sources: [{ path: "/source" }], model: "grok-4.7", effort: "low" }), () => {}, () => {}, () => {});
   await runner.send("hi", "turn");
   expect(logged(log).find(r => r.method === "session/new")?.params).toEqual({ cwd: CWD, mcpServers: [] });
   expect(logged(log).filter(r => r.method === "session/set_config_option").map(r => r.params)).toContainEqual({ sessionId: SESSION, configId: "reasoning_effort", value: "low" });
+});
+it("passes every linked source directory to Antigravity once, sorted", async () => {
+  const log = logFile();
+  const runner = await openAcp(input("antigravity", { env: { FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log }, sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }), () => {}, () => {}, () => {});
+  await runner.send("hi", "turn");
+  expect(logged(log).find(r => r.method === "session/new")?.params).toEqual({ cwd: CWD, mcpServers: [], additionalDirectories: ["/code/mobile", "/code/web"] });
 });
 it("keeps the current Grok reasoning effort when only that effort was chosen", async () => {
   const log = logFile();

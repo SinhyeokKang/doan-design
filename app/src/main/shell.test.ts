@@ -1288,3 +1288,28 @@ test("restoring a token with a dot-prefixed config path updates the live source 
   writeFileSync(token, "b{}");
   await vi.waitFor(() => expect(scope()).toEqual(["tokens.css"]), until);
 }, 20_000);
+
+test("restoring a token in the second of two named sources updates that source's live scope", async () => {
+  const web = dir(), mobile = dir();
+  const sources = [{ name: "web", remote: "github.com/acme/web" }, { name: "mobile", remote: "github.com/acme/mobile" }];
+  const root = writeRepo(dir(), JSON.stringify({ v: 3, sources, tokenCss: ".doan/sources/web/tokens.css", serve: [".doan/sources/mobile/tokens.css"] }));
+  for (const [path, remote] of [[web, "acme/web"], [mobile, "acme/mobile"]] as const) {
+    mkdirSync(join(path, ".git"));
+    writeFileSync(join(path, ".git/config"), `[remote "origin"]\nurl=https://github.com/${remote}\n`);
+    writeFileSync(join(path, "tokens.css"), "a{}");
+  }
+  mkdirSync(join(root, ".git/info"), { recursive: true });
+  writeFileSync(join(root, ".git/config"), "[core]\nrepositoryformatversion=0\n");
+  writeFileSync(join(root, ".git/info/doan-source"), JSON.stringify({ v: 2, sources: [{ remote: sources[0]!.remote, path: web }, { remote: sources[1]!.remote, path: mobile }] }));
+  const { shell } = await start();
+  await shell.open(root);
+  const scopes = () => {
+    const entry = shell.entries()[0];
+    return entry?.kind === "list" ? entry.sources?.map(source => [source.name, source.state, source.scope]) : undefined;
+  };
+  await vi.waitFor(() => expect(scopes()).toEqual([["web", "mapped", ["tokens.css"]], ["mobile", "mapped", ["tokens.css"]]]), until);
+  unlinkSync(join(mobile, "tokens.css"));
+  await vi.waitFor(() => expect(scopes()).toEqual([["web", "mapped", ["tokens.css"]], ["mobile", "mapped", []]]), until);
+  writeFileSync(join(mobile, "tokens.css"), "b{}");
+  await vi.waitFor(() => expect(scopes()).toEqual([["web", "mapped", ["tokens.css"]], ["mobile", "mapped", ["tokens.css"]]]), until);
+}, 20_000);

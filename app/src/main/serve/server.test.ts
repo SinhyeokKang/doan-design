@@ -393,11 +393,62 @@ test("serves only the mapped source scope under its virtual prefix", async () =>
   writeFileSync(join(root, "styles", ".env"), "synthetic");
   symlinkSync(join(repo, ".doan/canvases/a.html"), join(root, "styles", "other.html"));
   const source = { path: root, state: "mapped" as const, remote: "github.com/acme/store", scope: ["tokens.css", "styles"] };
-  const folder = server.addFolder({ root: repo, scope: [], source });
+  const folder = server.addFolder({ root: repo, scope: [], sources: [source] });
   const url = `/t/${server.token}/${folder}/.doan/source/`;
   expect((await send(server.port, url + "tokens.css")).body).toBe("body{}");
   for (const path of ["styles/.git/config", "styles/.env", "styles/other.html", "outside.css"]) expectNotFound(await send(server.port, url + path));
   server.updateFolder(folder, { root: repo, scope: [] });
   expectNotFound(await send(server.port, url + "tokens.css"));
   server.removeFolder(folder);
+});
+
+test("serves each named source from its own root and scope, and nothing for an unavailable one", async () => {
+  const web = join(tmp, "multi-web"), mobile = join(tmp, "multi-mobile");
+  for (const dir of [web, mobile]) mkdirSync(join(dir, "public"), { recursive: true });
+  writeFileSync(join(web, "tokens.css"), "web{}");
+  writeFileSync(join(web, "public", "logo.svg"), "<svg/>");
+  writeFileSync(join(web, ".env"), "synthetic");
+  mkdirSync(join(web, ".doan"), { recursive: true });
+  writeFileSync(join(web, ".doan", "config.json"), "{}");
+  writeFileSync(join(mobile, "tokens.css"), "mobile{}");
+  // A link out of one source into another reaches the other's files only through that other's own prefix.
+  symlinkSync(join(mobile, "tokens.css"), join(web, "public", "mobile.css"));
+  const sources = [
+    { name: "web", path: web, state: "mapped" as const, remote: "github.com/acme/web", scope: ["tokens.css", "public", ".env", ".doan"] },
+    { name: "mobile", path: mobile, state: "mapped" as const, remote: "github.com/acme/mobile", scope: ["tokens.css"] },
+  ];
+  const folder = server.addFolder({ root: repo, scope: [".doan/canvases"], sources });
+  const base = `/t/${server.token}/${folder}/`;
+  expect((await send(server.port, base + ".doan/sources/web/tokens.css")).body).toBe("web{}");
+  expect((await send(server.port, base + ".doan/sources/web/public/logo.svg")).body).toBe("<svg/>");
+  expect((await send(server.port, base + ".doan/sources/mobile/tokens.css")).body).toBe("mobile{}");
+  for (const path of [
+    ".doan/sources/web/.env", ".doan/sources/web/.doan/config.json", ".doan/sources/web/public/mobile.css",
+    ".doan/sources/mobile/public/logo.svg", ".doan/sources/other/tokens.css", ".doan/sources/Web/tokens.css",
+    ".doan/source/tokens.css", ".doan/sources/web", ".doan/sources/",
+  ]) expectNotFound(await send(server.port, base + path));
+  server.updateFolder(folder, { root: repo, scope: [".doan/canvases"], sources: [sources[0]!, { ...sources[1]!, state: "missing" }] });
+  expect((await send(server.port, base + ".doan/sources/web/tokens.css")).body).toBe("web{}");
+  expectNotFound(await send(server.port, base + ".doan/sources/mobile/tokens.css"));
+  server.updateFolder(folder, { root: repo, scope: [".doan/canvases"], sources: [{ ...sources[0]!, path: mobile }] });
+  // A source whose recorded root differs from its real folder serves nothing.
+  expectNotFound(await send(server.port, base + ".doan/sources/web/tokens.css"));
+  server.removeFolder(folder);
+});
+
+test("keeps the Doan folder's own files out of a source namespace", async () => {
+  const web = join(tmp, "alias-web");
+  mkdirSync(web);
+  writeFileSync(join(web, "tokens.css"), "web{}");
+  mkdirSync(join(repo, ".doan", "sources", "web"), { recursive: true });
+  writeFileSync(join(repo, ".doan", "sources", "web", "tokens.css"), "doan{}");
+  symlinkSync(join(repo, ".doan", "sources", "web", "tokens.css"), join(repo, ".doan", "canvases", "alias.css"));
+  const source = { name: "web", path: web, state: "mapped" as const, remote: "github.com/acme/web", scope: ["tokens.css"] };
+  const folder = server.addFolder({ root: repo, scope: [".doan/canvases", ".doan/sources"], sources: [source] });
+  const base = `/t/${server.token}/${folder}/`;
+  expect((await send(server.port, base + ".doan/sources/web/tokens.css")).body).toBe("web{}");
+  expectNotFound(await send(server.port, base + ".doan/canvases/alias.css"));
+  server.removeFolder(folder);
+  rmSync(join(repo, ".doan", "sources"), { recursive: true });
+  unlinkSync(join(repo, ".doan", "canvases", "alias.css"));
 });
