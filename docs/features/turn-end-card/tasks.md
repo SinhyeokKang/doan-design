@@ -15,6 +15,7 @@
 
 ## Task 2. 렌더러 카드 (`/tdd` → 구현, 드래프트 기준)
 - `threadItems.ts`가 턴 끝에 `turnChanges` 아이템을 만들고, `ConversationThread.tsx`가 확정된 드래프트대로 그린다. 캔버스 행은 `canvasChip` 경로로 보내고, 캔버스가 아닌 파일 행은 버튼이 아니다.
+- 접힌 활동 행 머리의 합계(`.activity-head .lines`)를 caption 크기로 바꿔 스레드의 diff 개수를 통일한다. `docs/design/conversation.md`의 'Folded head' 측정값도 갱신 대상이다.
 - 케이스(새 테스트 파일 `TurnChangesCard.test.tsx`): 편집이 없는 턴(카드 없음), 도는 턴(카드 없음), 두 턴이 같은 파일을 고침(턴마다 따로), 다음 턴이 돌 때 앞 턴 카드 유지, 처음 접힌 상태, 머리 펼치기·접기(`aria-expanded`, 포커스 유지), 펼치면 모든 행, 카드 높이가 시간에 따라 바뀌지 않음, 접근 가능한 이름.
 - **검증**: `npm --prefix app test -- TurnChangesCard threadItems.test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` 통과.
 - **커밋 경계**: `feat(thread): show a turn-end card of changed files`

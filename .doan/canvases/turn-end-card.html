@@ -117,6 +117,8 @@ code{font-size:var(--type-caption-size)}
 .tec-target:is(:hover,.is-hover){background:var(--affordance-backdrop-hover)}
 .tec-target.is-focus{outline:2px solid var(--border-focus);outline-offset:-2px}
 .tec-target:focus-visible{outline-offset:-2px}
+/* New: every diff count in the thread uses the caption size, the folded activity head included (shipped: body-sm). */
+.conversation-thread .activity-head .lines{font-family:var(--type-family);font-size:var(--type-caption-size);line-height:var(--type-caption-line-height);letter-spacing:var(--type-caption-letter-spacing)}
 </style></head><body>
 <svg class="sprite" aria-hidden="true">
 <!-- source: Lucide icons as copied in existing drafts (chevron-down, panels-top-left, file-text, check, circle-alert, circle-stop) -->
@@ -136,7 +138,7 @@ code{font-size:var(--type-caption-size)}
 <li>It starts folded; opened, it lists every row. The open state lasts while the card is on screen and is not saved. There is no Show all.</li>
 <li>The head is the accordion toggle: one native button across the card, with <code>aria-expanded</code> and the shipped backdrop hover. The chevron sits at the head’s right edge. The total follows the words inline (“3 files changed · +42 −10”), at the row counts’ caption size; the words keep body-sm.</li>
 <li>File rows only (no frames). A canvas row (<code>.html</code> under <code>.doan/canvases/</code> or <code>.doan/ds/</code>) is one whole-row button that opens the canvas, the canvas card’s Open path (<code>canvasChip</code>), in standard ink with the backdrop hover and the shipped focus ring. Other files are plain rows in subtle ink with no hover; their text is selectable, so the app-wide right-click Copy copies it (PRODUCT §5 ‘Text edit menu’), with no click-to-copy. No Open button.</li>
-<li>Each row’s counts end-align in one tabular column; the name takes the rest, cut in the middle before the counts. Counts are the shipped green and red <code>+30 −8</code>, as on activity steps.</li>
+<li>Every diff count in the thread uses the caption size: the card’s head and rows, the activity steps, and the folded activity head (a change to the shipped head, which used body-sm). Each row’s counts end-align in one tabular column; the name takes the rest, cut in the middle before the counts. Counts are the shipped green and red <code>+30 −8</code>, as on activity steps.</li>
 <li>Icons on every row, 14 px in metadata ink: the shipped canvas icon (<code>panels-top-left</code>) and Lucide <code>file-text</code> for other files (new in the thread).</li>
 </ul>
 <h2>Fixed by the feature documents</h2>
