@@ -127,8 +127,8 @@ async function snapshot(): Promise<Record<string, string>> {
   result[`${join(support, "doan*")}:names`] = await siblings(support);
   for (const path of new Set([join(home, ".claude/settings.json"), ...(process.env.CLAUDE_CONFIG_DIR ? [join(process.env.CLAUDE_CONFIG_DIR, "settings.json")] : [])]))
     result[`${path}:permissions.allow(doan)`] = await claudeAllow(path);
-  const grokAuth = join(process.env.GROK_HOME || join(home, ".grok"), "auth.json");
-  for (const path of [...AUTH_FILES.map(rel => join(home, rel)), grokAuth]) result[`${path}:kind`] = await kind(path);
+  const grokAuth = [join(home, ".grok/auth.json"), ...(process.env.GROK_HOME ? [join(process.env.GROK_HOME, "auth.json")] : [])];
+  for (const path of new Set([...AUTH_FILES.map(rel => join(home, rel)), ...grokAuth])) result[`${path}:kind`] = await kind(path);
   result["keychain:provider-items"] = await keychain();
   result["keychain:codex-mcp-accounts"] = hash(JSON.stringify(await codexMcpAccounts()));
   for (const path of new Set([join(home, ".claude.json"), ...(process.env.CLAUDE_CONFIG_DIR ? [join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")] : [])])) {
