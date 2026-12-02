@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="upload-states">
+<meta name="doan:width" content="1320">
+<title>Upload states</title>
+<link rel="stylesheet" href="../assets/tokens.css">
+<style>
+  body { margin: 0; padding: var(--space-6); background: var(--color-canvas); font-family: var(--font-sans); color: var(--color-text); display: flex; gap: var(--space-6); }
+  [data-doan-frame] { width: 400px; padding: var(--space-6); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius); }
+  .zone { padding: var(--space-6); border: 1px dashed var(--color-border); border-radius: var(--radius); color: var(--color-muted); text-align: center; }
+  .bar { height: 8px; background: var(--color-border); border-radius: var(--radius); }
+  .bar span { display: block; width: 60%; height: 100%; background: var(--color-primary); border-radius: var(--radius); }
+  .error { color: var(--color-primary); }
+</style>
+</head>
+<body>
+<div class="draft-actions"><button data-preview="default">Default</button><button data-preview="progress">Uploading</button><button data-preview="error">Failed</button></div>
+<section data-doan-frame="upload-default" data-doan-title="Upload — default">
+  <h2>Upload files</h2>
+  <div class="zone">Drop files here or choose from your computer</div>
+</section>
+<section data-doan-frame="upload-progress" data-doan-title="Upload — uploading">
+  <h2>Upload files</h2>
+  <p>quarterly-report.pdf — 60%</p>
+  <div class="bar"><span></span></div>
+</section>
+<section data-doan-frame="upload-error" data-doan-title="Upload — failed">
+  <h2>Upload files</h2>
+  <p class="error">quarterly-report.pdf could not be uploaded. The file is larger than 25 MB.</p>
+  <div class="zone">Drop a smaller file here</div>
+</section>
+<script src="../assets/preview.js"></script>
+</body>
+</html>
