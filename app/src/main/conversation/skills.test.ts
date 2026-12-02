@@ -204,7 +204,7 @@ describe("scanAntigravityProjectSkills", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
-  it("skips .agents/skills when it is a symlink", () => {
+  it("skips .agents/skills when .agents or .agents/skills is a symlink", () => {
     const root = mkdtempSync(join(tmpdir(), "doan-agy-skills-link-"));
     try {
       const target = join(root, "real-skills");
@@ -213,6 +213,14 @@ describe("scanAntigravityProjectSkills", () => {
       mkdirSync(join(root, ".agents"), { recursive: true });
       symlinkSync(target, join(root, ".agents", "skills"));
       expect(scanAntigravityProjectSkills(root)).toEqual([]);
+
+      const repo2 = join(root, "repo2");
+      const externalAgents = join(root, "external-agents");
+      mkdirSync(repo2, { recursive: true });
+      mkdirSync(join(externalAgents, "skills", "escaped"), { recursive: true });
+      writeFileSync(join(externalAgents, "skills", "escaped", "SKILL.md"), "---\nname: escaped\ndescription: Outside.\n---\n");
+      symlinkSync(externalAgents, join(repo2, ".agents"));
+      expect(scanAntigravityProjectSkills(repo2)).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

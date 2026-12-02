@@ -98,7 +98,11 @@ export function parseAntigravitySkills(entries: readonly { dir: string; content:
   return limited(rows);
 }
 export function scanAntigravityProjectSkills(root: string): SkillSummary[] {
-  const dir = join(root, ".agents", "skills");
+  const agents = join(root, ".agents");
+  let agentsStat;
+  try { agentsStat = lstatSync(agents); } catch { return []; }
+  if (!agentsStat.isDirectory() || agentsStat.isSymbolicLink()) return [];
+  const dir = join(agents, "skills");
   let stat;
   try { stat = lstatSync(dir); } catch { return []; }
   if (!stat.isDirectory() || stat.isSymbolicLink()) return [];
