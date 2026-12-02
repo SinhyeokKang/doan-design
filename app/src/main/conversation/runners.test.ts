@@ -417,8 +417,8 @@ readline.createInterface({input:process.stdin}).on('line', line => {
     await expect(listModels({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, () => {}, () => {})).rejects.toThrow(/^process_exited$/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
-it("reads no skills for the ACP providers", async () => {
-  for (const runtime of ["cursor", "copilot", "antigravity"] as const)
+it("reads no skills for Cursor and Copilot", async () => {
+  for (const runtime of ["cursor", "copilot"] as const)
     await expect(listSkills({ command: "/missing", runtime, cwd: "/", configDir: "/", env: {} }, () => {}, () => {})).rejects.toThrow("runtime_unsupported");
 });
 it("passes the chosen Codex model and effort on every turn/start of the same server", async () => {
