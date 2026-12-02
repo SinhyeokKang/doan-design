@@ -2432,6 +2432,29 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     } finally { await mouse.up(); }
   });
 
+  // The shell anchors the zoom at the wheel's point as a board point, which is the canvas's viewport point: a document
+  // point anchored it the canvas's scroll × the zoom change off the pointer. The canvas is wider than the board, so the
+  // stage is not centred.
+  test("a ⌘-wheel zoom in a canvas document scrolled sideways keeps the point under the pointer", async () => {
+    const frame = await openEdge(`<style>html{overflow:hidden}</style><section data-doan-frame="f" style="width:2400px;height:600px"></section>`, 900);
+    const canvasFrame = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    const sideways = await scrollSideways(frame, 180);
+    const before = (await frame.locator("#canvas").boundingBox())!;
+    const at = { x: before.x + 300, y: before.y + 220 };
+    const mouse = frame.page().mouse;
+    await mouse.move(at.x, at.y, { steps: 4 });
+    await frame.page().keyboard.down("Control");
+    await mouse.wheel(0, -60);
+    await frame.page().keyboard.up("Control");
+    const stage = frame.locator("#stage");
+    await expect.poll(() => stage.evaluate(el => el.style.transform)).toBe("scale(1.25)");
+    expect(await sideways()).toBe(180);
+    expect(await canvasFrame.evaluate(() => scrollX)).toBe(180);
+    const after = (await frame.locator("#canvas").boundingBox())!;
+    expect(Math.abs((at.x - after.x) / 1.25 - (at.x - before.x))).toBeLessThan(1);
+    expect(Math.abs((at.y - after.y) / 1.25 - (at.y - before.y))).toBeLessThan(1);
+  });
+
   // A wheel pan during the drag combines with the edge pan: the end follows the board the wheel moved.
   test("a wheel pan during a Hand text drag ends the range under the pointer", async () => {
     const frame = await openEdge(edgeTall, 1000);
