@@ -193,7 +193,7 @@ export class PrototypeConversationRun {
   target(): PrototypeConversationTarget | null {
     const view = this.view;
     if (!view) return null;
-    const lost = view.canvasRow === "gone" || view.canvasRow === "duplicate" ? view.canvasRow : null;
+    const lost = view.canvasRow === "gone" || view.canvasRow === "duplicate" || view.canvasRow === "source" ? view.canvasRow : null;
     return { root: view.root, canvas: view.canvasId ? { path: view.path, id: view.canvasId } : { path: view.path }, ...(lost ? { lost } : {}) };
   }
   list(): ListView { return this.listView; }

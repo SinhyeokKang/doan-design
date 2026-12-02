@@ -1,5 +1,6 @@
 import type { ConfigKind } from "../main/configBridge";
 import type { FolderFocus } from "../main/shell";
+import { sourcePrefix, type ProjectSource } from "../main/source";
 import type { FolderEntry } from "../main/view";
 import type { AddPageOrigin } from "./addProjectsNav";
 
@@ -88,24 +89,30 @@ export function projectSettingsPageView(entry: FolderEntry, read: ReadState, kep
 
 // An unavailable reply (the config session or the worktree's epoch changed) is not a failure of the path, so it asks
 // to choose again. A failed mode write shows the CLI's message as it is.
-export function writeErrorMessage(section: ConfigKind | "storage", reply: { kind: "error"; message: string } | { kind: "unavailable" }, name: string): string {
+// linked: the project has a source, whose folders take paths too.
+export function writeErrorMessage(section: ConfigKind | "storage", reply: { kind: "error"; message: string } | { kind: "unavailable" }, name: string, linked = false): string {
   if (reply.kind === "unavailable") return "This worktree changed. Choose again.";
   if (section === "storage" || section === "source") return reply.message;
   if (!/outside|CSS|not found|does not exist/i.test(reply.message)) return reply.message;
-  const guidance = section === "tokenCss" ? `Choose a CSS file inside ${name}.` : `Choose a file or folder inside ${name}.`;
+  const inside = linked ? `${name} or a linked source folder` : name;
+  const guidance = section === "tokenCss" ? `Choose a CSS file inside ${inside}.` : `Choose a file or folder inside ${inside}.`;
   return `${reply.message.replace(/\.?$/, ".")} ${guidance}`;
 }
 
-// main's picker answers an absolute path, while the config stores one inside the worktree repo-relative; a path outside
-// stays as picked (the config refuses it).
-export function sharedPathLabel(root: string, path: string): string {
-  return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+// main's picker answers an absolute path, while the config stores one inside the worktree repo-relative and one inside a
+// mapped source as its virtual path; a path outside stays as picked (the config refuses it).
+export function sharedPathLabel(root: string, path: string, sources: readonly ProjectSource[] = []): string {
+  if (path.startsWith(`${root}/`)) return path.slice(root.length + 1);
+  const source = sources.find(item => item.state === "mapped" && item.path && path.startsWith(`${item.path}/`));
+  return source?.path ? sourcePrefix(source) + path.slice(source.path.length + 1) : path;
 }
 
 // storageChosen: its options are disabled while Saving, so focus would otherwise fall to <body> (ARCHITECTURE §7
 // 'Settings IPC').
-export type FocusAfterWrite = { kind: "pressed" } | { kind: "tokenPrimary" } | { kind: "sharedAdd" } | { kind: "sharedRemove"; path: string } | { kind: "storageChosen" };
-// The pressed button while it is still there, else its section's main button (Clear removes itself).
+// A removed source's `path` is its `name ?? remote`.
+export type FocusAfterWrite = { kind: "pressed" } | { kind: "tokenPrimary" } | { kind: "sharedAdd" } | { kind: "sharedRemove"; path: string } | { kind: "storageChosen" }
+  | { kind: "sourceAdd" } | { kind: "sourceRemove"; path: string };
+// The pressed button while it is still there, else the next row's Remove, else its section's main button.
 export function projectSettingsFocusAfter(done: { section: ConfigKind | "storage"; pressedAlive: boolean; removed?: { path: string; before: readonly string[]; after: readonly string[] } }): FocusAfterWrite {
   if (done.section === "storage") return { kind: "storageChosen" };
   if (done.pressedAlive) return { kind: "pressed" };
@@ -113,7 +120,7 @@ export function projectSettingsFocusAfter(done: { section: ConfigKind | "storage
   if (done.removed) {
     const { path, before, after } = done.removed;
     const next = before.slice(before.indexOf(path) + 1).find(item => after.includes(item));
-    if (next !== undefined) return { kind: "sharedRemove", path: next };
+    if (next !== undefined) return done.section === "source" ? { kind: "sourceRemove", path: next } : { kind: "sharedRemove", path: next };
   }
-  return { kind: "sharedAdd" };
+  return done.section === "source" ? { kind: "sourceAdd" } : { kind: "sharedAdd" };
 }

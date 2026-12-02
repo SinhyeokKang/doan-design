@@ -290,6 +290,6 @@ export function prototypeView(state: PrototypeState, resolve: Resolve): Prototyp
     gen: state.gen, root: state.target.root, path: resolved.kind === "present" ? resolved.path : state.path, ...("id" in state.target.canvas ? { canvasId: state.target.canvas.id } : {}), frame, title, canvas: resolved.kind === "present" ? resolved.label : state.label, phase: state.phase, ...(state.detail === undefined ? {} : { detail: state.detail }),
     run: state.run, mode: state.mode, previousStopped: state.previousStopped, frames: [...state.frames], gotos: state.gotos.map(link => ({ value: link.value, frames: [...link.frames] })), canGoBack: canStep(state.history, "back", ok), canGoForward: canStep(state.history, "forward", ok),
     panel: { ...state.panel },
-    canvasRow: resolved.kind === "present" ? "present" : resolved.kind === "unknown" ? "loading" : resolved.duplicate ? "duplicate" : "gone",
+    canvasRow: resolved.kind === "present" ? "present" : resolved.kind === "unknown" ? "loading" : resolved.duplicate ? "duplicate" : resolved.source ? "source" : "gone",
   };
 }

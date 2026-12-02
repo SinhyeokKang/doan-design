@@ -345,8 +345,8 @@ export function CanvasConversation(props: CanvasConversationProps) {
   // The thread, and an entry's request, which opens the answer popover.
   const handle = useRef<ConversationThreadHandle | null>(null);
   const commands = conversationId && provider && provider !== "cursor" && thread ? threadCommands(provider, thread.events, store.boundaries(conversationId)) : null;
-  const source = props.entry.kind === "list" ? props.entry.source : undefined;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? store.taskStarts(conversationId) : undefined, source?.path), conversationId ? store.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const sources = props.entry.kind === "list" ? props.entry.sources : undefined;
+  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? store.taskStarts(conversationId) : undefined, sources), conversationId ? store.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
   const lastTurn = thread ? turnOf(thread.events, live) : null;
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
@@ -550,7 +550,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   return <div className="doan-conv-content" ref={body}>
     <div className={`cp-scroll${conversationId ? "" : " end"}`}>
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={calls}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, store.tasksOf(conversationId), source?.path) : null}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, store.tasksOf(conversationId), sources) : null}
         tasks={store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => calls.interruptConversation(request)).then(failed => { if (failed) props.onNotice(failed); return failed === null; })} canvasListed={canvas => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row))}
         onAnswer={(requestId, optionId) => calls.answerConversationPermission({ conversationId, requestId, optionId })}
@@ -590,7 +590,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
       <DockedComposer skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={null} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined} chipScope={canvasScope(target)}
         {...(props.pick ? { pick: props.pick } : {})} capturing={!!props.capturing} canvasChips={{ place: "canvas", root: target.root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS, canvas: target.canvas.path }} {...(props.composerLink ? { link: props.composerLink } : {})} onLocate={props.onLocate} onCanvasChip={props.onCanvasChip} fitCanvasId={fitCanvasId} canvasPress={props.canvasPress}
         drafts={store.drafts} onDrafts={update => store.setDrafts(update)}
-        auth={auth} picker={picker} provider={chosen} effort={effort} sourceMapped={source?.state === "mapped"}
+        auth={auth} picker={picker} provider={chosen} effort={effort} mappedSources={sources?.filter(source => source.state === "mapped").length ?? 0}
         onPickerOpen={() => { if (healthy && !fixed) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
         onPickModel={(picked, value) => support.pick(key, { ...(mode.kind === "new" ? { provider: picked } : {}), ...(picked !== chosen ? { permissionMode: undefined, fast: undefined } : {}),
           // A picked level belongs to the model it was picked for (Home keeps one per provider and model).

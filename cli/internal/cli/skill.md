@@ -8,13 +8,11 @@ If your tool marks this output truncated (e.g. “tokens truncated”), it is in
 
 Keep project files in `.doan/`: `config.json`, `canvases/`, `ds/`, and `assets/`. Check `doan ls` `storage`: `repo`: commit to share designs across machines; do not ignore the whole directory; `local`: do not commit; `unknown`: ask the user to resolve `storageReason`. Settings are never served to canvases. Old `doan/` and `design/` directories are ignored, not migrated.
 
-For `.doan/canvases/home.html`, use `../assets/logo.svg` for `.doan/assets/logo.svg` and `../../styles/tokens.css` for that repository file. Recalculate relative links for nested or moved canvases. Config `tokenCss`, `serve` and `data-doan-implements` stay repository-relative.
+For `.doan/canvases/home.html`, use `../assets/logo.svg` for `.doan/assets/logo.svg`, `../../styles/tokens.css` for that repository file and `../sources/web/a.css` for `.doan/sources/web/a.css`. Recalculate relative links for nested or moved canvases. Config `tokenCss`, `serve` and `data-doan-implements` stay repository-relative.
 
-### Linked source repository
+### Linked source repositories
 
-Stay in the Doan folder. For file access, use `doan ls --json` → `source.path` if `source.state` is `mapped`. Get consent for access beyond the request and any required tool approval. Before source edits, read its `AGENTS.md` and `CLAUDE.md` if present. Leave its hooks and settings inactive.
-
-Use virtual `.doan/source/<path>` in config and `data-doan-implements`. From `.doan/canvases/home.html`, link served source CSS as `../source/styles/tokens.css`. Ask before changing mappings or serving scope. If unavailable, use Project Settings › Source repository.
+Stay in the Doan folder; for file access, use `doan ls --json` `sources[].path` where `state` is `mapped`, with consent for access beyond the request and any required tool approval. Before source edits, read its `AGENTS.md` and `CLAUDE.md` if present; leave its hooks and settings inactive. Source files' virtual path: `.doan/sources/<name>/<path>` (unnamed: `.doan/source/<path>`). If one is unavailable, use Project Settings › Source repositories.
 
 ## Canvas conventions
 
@@ -50,8 +48,8 @@ If a pasted instruction's root differs from your working directory, ask the user
 
 ## Commands
 
-- `doan config --json` reads `tokenCss`, `serve`, `storage`, optional `storageReason`. Writes: `--storage local|repo` (`guidance`), `--token-css <path>` or `--clear-token-css`, repeatable `--add-serve <path>` or `--remove-serve <path>`. Use absolute or relative paths in the Doan repo. Use virtual `.doan/source/<path>` for mapped sources (`--add-serve .doan/source/styles`). Config stores relative paths. Add existing serve paths except root, `.git` and `.doan/` metadata (serves `canvases/`, `ds/`, `assets/`). Remove stored paths even if missing. Change configuration with `config` only when the user asks.
-- `doan init --token-css styles/tokens.css --json`: create `.doan/canvases/` and `.doan/config.json` in cwd and, in repo mode, add `.doan/** linguist-documentation` to `.gitattributes`. Optional token CSS uses `config` paths. Valid config is kept. It installs no agent skills and does not add the project to Doan. Run it only when the user names `doan init`, asking for the token CSS path first, or when a repository setup cannot reach Doan.
+- `doan config --json` reads `tokenCss`, `serve`, `storage`, optional `storageReason`. Writes: `--storage local|repo` (`guidance`), `--token-css <path>` or `--clear-token-css`, repeatable `--add-serve <path>` or `--remove-serve <path>`. Use paths in the Doan repo (stored relative) or a source file's virtual path (`--add-serve .doan/sources/web/styles`). Sources: `--add-source <path>`, `--source-folder <path> [--source-name <name>]` to relink, `--remove-source <name>`; relay `guidance`. Add existing serve paths except root, `.git` and `.doan/` metadata (serves `canvases/`, `ds/`, `assets/`). Removal works on missing paths. Change configuration with `config` only when the user asks.
+- `doan init --token-css styles/tokens.css --json`: create `.doan/canvases/` and `.doan/config.json` in cwd and, in repo mode, add `.doan/** linguist-documentation` to `.gitattributes`. Token CSS is optional; valid config is kept. It installs no agent skills and does not add the project to Doan. Run it only when the user names `doan init`, asking for the token CSS path first, or when a repository setup cannot reach Doan.
 - `doan ls --json`: list canvases and frames. A row has `error` for an unreadable canvas or folder (`unreadable_folder`, not a canvas).
 - `doan check [<path>...] --json`: reports only canvases the paths affect. No paths, when a human asks for all: whole repo (`summary.canvases` 0: none written yet). Fix errors, review warnings, rerun.
 - `doan active --json`: read Doan's current `selection`: `{repo, selection?}`, with `selection` `{canvas: {path, id?}, frame?: {id, title?}, element?: {doanId?, selector, html, truncated?, text?}}`.

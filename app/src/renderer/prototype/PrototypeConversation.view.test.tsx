@@ -137,6 +137,8 @@ describe("the headless body in the prototype window", () => {
     expect(render().props.blocked).toBe("This canvas isn’t listed in acme, so its conversation can’t continue.");
     run.setView(view({ canvasRow: "duplicate" }));
     expect(render().props.blocked).toBe("Another canvas has the same ID, so this conversation can’t continue. Run doan check in a terminal to find it.");
+    run.setView(view({ canvasRow: "source" }));
+    expect(render().props.blocked).toBe("A source repository of acme isn’t available on this Mac. Fix it in Project Settings in the main window.");
   });
 
   // PRODUCT §5 item 1: a project group is named by its main worktree's folder, as the main window names it.

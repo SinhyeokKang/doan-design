@@ -109,7 +109,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
       await acp.request("authenticate", { methodId: input.authenticate }, OPEN_TIMEOUT_MS);
     }
     let current: unknown;
-    const paths = agentDirectories(input.runtime, input.permissionMode ?? "default", input.sourcePath);
+    const paths = agentDirectories(input.runtime, input.permissionMode ?? "default", (input.sources ?? []).map(source => source.path));
     const directories = paths.length ? { additionalDirectories: paths } : {};
     if (input.sessionId) current = await acp.request("session/load", { sessionId: input.sessionId, cwd: input.cwd, mcpServers: [], ...directories }, OPEN_TIMEOUT_MS);
     else {

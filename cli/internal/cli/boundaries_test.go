@@ -76,7 +76,7 @@ func TestRunRepositoryDiscoveryAndParsing(t *testing.T) {
 	if e := formats.ValidateEnvelope(env); e != nil || code != 0 || errout.Len() != 0 {
 		t.Fatal(env, e)
 	}
-	for _, tt := range []struct{ config, code string }{{`{"v":3}`, "unsupported_version"}, {`{"v":1e400}`, "unsupported_version"}, {`{`, "invalid_config"}} {
+	for _, tt := range []struct{ config, code string }{{`{"v":4}`, "unsupported_version"}, {`{"v":1e400}`, "unsupported_version"}, {`{`, "invalid_config"}} {
 		putFile(t, nested, ".doan/config.json", tt.config)
 		failure(t, nested, tt.code, "ls")
 	}

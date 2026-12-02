@@ -127,8 +127,10 @@ var ErrGitExists = errors.New(".git already exists")
 // ClaimedGit is the .git directory this run created, by identity, so a rollback never removes one another process
 // put in its place.
 type ClaimedGit struct {
-	Path     string
-	dev, ino uint64
+	Path string
+	// WroteExclude marks a storage pair this run wrote itself, which is no sign that another writer adopted the claim.
+	WroteExclude bool
+	dev, ino     uint64
 }
 
 func ClaimGitDir(root string) (ClaimedGit, error) {
@@ -177,8 +179,8 @@ func RollbackGit(c ClaimedGit) (bool, error) {
 	if !c.Owns(info) {
 		return false, nil
 	}
-	// A source publication in any worktree can adopt this claim while Git is initializing.
-	// Check its mapping under the common directory lock, held through removal.
+	// A source link or local init in any worktree can adopt this claim while Git is initializing.
+	// Check for their files under the common directory lock, held through removal.
 	lock, err := LockDirectory(c.Path)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -196,10 +198,42 @@ func RollbackGit(c ClaimedGit) (bool, error) {
 	} else if !IsMissingPath(err) {
 		return false, err
 	}
+	// A local init adopts it too: its exclude pair is published under the same lock (LockProjectAndCommon).
+	if adopted, err := localAdoption(c); err != nil || adopted {
+		return false, err
+	}
 	if err := os.RemoveAll(c.Path); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// localAdoption keeps the claim when a local init may rely on it: any Doan pair this run did not write (a nested
+// project's included), or this run's own pair once a config at the root uses it. An exclude that cannot be read keeps
+// it too, unless its place cannot hold a file Git reads (a directory, or info/ not being one), so no init wrote it.
+func localAdoption(c ClaimedGit) (bool, error) {
+	path := filepath.Join(c.Path, "info/exclude")
+	data, _, err := readExclude(path)
+	if err != nil {
+		info, statErr := os.Lstat(path)
+		if errors.Is(statErr, syscall.ENOTDIR) || (statErr == nil && info.IsDir()) {
+			return false, nil
+		}
+		return true, nil
+	}
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	own := StoragePattern(".")
+	for i := 0; i+1 < len(lines); i++ {
+		if lines[i] == storageMarker && lines[i+1] != "" && (lines[i+1] != own || !c.WroteExclude) {
+			return true, nil
+		}
+	}
+	if c.WroteExclude && HasStoragePair(data, own) {
+		if _, err := os.Lstat(filepath.Join(filepath.Dir(c.Path), ".doan/config.json")); err == nil || !IsMissingPath(err) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // GitInitError codes: git_missing and git_init_failed write nothing (a failed init is rolled back); cleanup_failed

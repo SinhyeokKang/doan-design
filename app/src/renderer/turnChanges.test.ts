@@ -13,7 +13,7 @@ const done = (turnId: string) => ev(turnId, { type: "turn.done" });
 const stopped = (turnId: string) => ev(turnId, { type: "interrupted", reason: "user" });
 const card = (items: readonly ThreadItem[]) => items.filter((item): item is Extract<ThreadItem, { kind: "turnChanges" }> => item.kind === "turnChanges");
 const edits = (events: readonly ConversationEvent[], source?: string): TurnEdit[] => {
-  const found = card(threadItems(events, ROOT, false, undefined, undefined, source));
+  const found = card(threadItems(events, ROOT, false, undefined, undefined, source ? [{ path: source }] : undefined));
   expect(found).toHaveLength(1);
   return found[0]!.edits;
 };

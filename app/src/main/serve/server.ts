@@ -5,12 +5,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname } from "node:path";
 import type { ResponseRecord } from "../document/bindings";
 import { fingerprintOf } from "../seenFingerprint";
-import type { ProjectSource } from "../source";
+import { sourcePrefix, type ProjectSource } from "../source";
 import { sourceMetadata, withheld, inScope, parseServePath, relInside } from "./path";
 
 export interface ServedFolder {
   root: string;
-  source?: ProjectSource;
+  sources?: readonly ProjectSource[];
   scope: readonly string[];
 }
 
@@ -75,10 +75,11 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
 
     // `fs.promises.realpath` returns the on-disk spelling (case, NFC/NFD), so the scope comparison needs no separate step.
     // The JS `fs.realpath`/`realpathSync` keep the request's spelling and must not be used.
-    const prefix = ".doan/source/";
-    const virtual = folder.source && parsed.rel.startsWith(prefix);
-    const source = virtual ? folder.source : undefined;
-    const requested = virtual ? parsed.rel.slice(prefix.length) : parsed.rel;
+    // With sources configured, both namespaces are theirs alone: a request there never falls through to the Doan folder.
+    const virtual = !!folder.sources?.length && sourceNamespace(parsed.rel);
+    const source = virtual ? folder.sources?.find(candidate => parsed.rel.startsWith(sourcePrefix(candidate))) : undefined;
+    const prefix = source ? sourcePrefix(source) : "";
+    const requested = parsed.rel.slice(prefix.length);
     if (virtual && (source?.state !== "mapped" || !source.path || withheld(requested) || sourceMetadata(requested))) return notFound(res);
     let realRoot: string;
     let realFile: string;
@@ -90,7 +91,7 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
       return notFound(res);
     }
     const rel = relInside(realRoot, realFile);
-    if (rel === null || (virtual && sourceMetadata(rel)) || !inScope(rel, source?.scope ?? folder.scope)) return notFound(res);
+    if (rel === null || (virtual && sourceMetadata(rel)) || (!virtual && !!folder.sources?.length && sourceNamespace(rel)) || !inScope(rel, source?.scope ?? folder.scope)) return notFound(res);
 
     // Everything after this works on the fd, so the file served is the one
     // opened here; ELOOP from a swapped link is a 404 like any other error.
@@ -197,6 +198,10 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
       });
     },
   };
+}
+
+function sourceNamespace(rel: string): boolean {
+  return rel.startsWith(".doan/source/") || rel.startsWith(".doan/sources/");
 }
 
 // One answer for every refusal, so a caller cannot tell a wrong token from a

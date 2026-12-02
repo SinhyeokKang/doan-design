@@ -1027,7 +1027,7 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .row-slot { display: inline-grid; place-items: center; width: var(--size-icon); height: var(--size-icon); flex: none; margin-left: auto; }
 .shell-project-row .row-slot { margin-left: 0; }
 .row-slot.permission { color: var(--text-accent); }
-.row-slot.problem { color: var(--text-subtle); }
+.row-slot.problem { color: var(--text-warning); }
 .row-slot svg { width: var(--size-icon); height: var(--size-icon); }
 .row-slot .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .row-slot.ended { color: var(--text-accent); }
@@ -1125,7 +1125,15 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .source-path { color: var(--text-subtle); }
 .source-problem { display: flex; align-items: flex-start; gap: var(--space-2); flex: 1; min-width: 0; color: var(--text-warning); overflow-wrap: anywhere; }
 .source-problem > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
-.source-refused { color: var(--text-danger); }
+/* A v3 source row: the name, then the repository and folder (or the state) in caption ink; the actions stay centred. */
+.project-settings-token > .source-row-icon { align-self: flex-start; margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
+.project-settings-token > .source-row-icon.warn { color: var(--text-warning); }
+.source-row-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-half); overflow-wrap: anywhere; }
+.source-row-name { font-weight: var(--type-weight-medium); }
+.source-row-sub { color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.source-row-sub.warn { color: var(--text-warning); }
+.source-row-actions { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+.settings-section-header > .settings-header-actions { align-items: center; align-self: center; }
 .project-settings-empty { color: var(--text-subtle); }
 .project-settings-path { display: flex; align-items: center; gap: var(--space-2); }
 .project-settings-notice-actions { flex: none; display: flex; gap: var(--space-2); }

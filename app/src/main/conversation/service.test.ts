@@ -52,6 +52,59 @@ it("tells prepare when a send reuses the conversation's live Codex server", asyn
   await h.service.send(id, "after exit", []);
   expect(h.prepare.mock.calls[2]?.[3]).toBeFalsy();
 });
+it("labels a relative or unnormalized activity path by the source it reaches from the conversation folder", async () => {
+  const h = fixture();
+  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/code/doan", sessionId: "same-session", command: "/fake", env: {},
+    sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }));
+  const id = (await h.service.start(request)).conversationId;
+  for (const path of ["../mobile/src/a.css", "/code/web/../mobile/b.css", "src/c.css"]) h.service.receive(id, { type: "activity", kind: "edit", summary: path, path });
+  const activities = h.store.read(id).filter(e => e.type === "activity");
+  expect(activities.map(e => e.type === "activity" ? [e.summary, e.path] : [])).toEqual([
+    ["sources/mobile/src/a.css", "../mobile/src/a.css"], ["sources/mobile/b.css", "/code/web/../mobile/b.css"], ["src/c.css", "src/c.css"]]);
+});
+it("labels an activity path by the linked source it falls in and keeps the provider path", async () => {
+  const h = fixture();
+  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {},
+    sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }));
+  const id = (await h.service.start(request)).conversationId;
+  h.service.receive(id, { type: "activity", kind: "read", summary: "/code/mobile/src/a.css", path: "/code/mobile/src/a.css" });
+  h.service.receive(id, { type: "activity", kind: "read", summary: "/code/other/b.css", path: "/code/other/b.css" });
+  const activities = h.store.read(id).filter(e => e.type === "activity");
+  expect(activities.map(e => e.type === "activity" ? [e.summary, e.path] : [])).toEqual([["sources/mobile/src/a.css", "/code/mobile/src/a.css"], ["/code/other/b.css", "/code/other/b.css"]]);
+});
+// The source list can change while a send prepares (a relink elsewhere), after switchCodexServer judged the idle server.
+it("replaces an idle Codex server whose sources changed while the send prepared, and sends the prompt once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-service-")); paths.push(dir);
+  const store = new ConversationStore(dir); const runners: Runner[] = []; const exits: (() => void)[] = [];
+  const open = vi.fn<OpenRunner>(async (input, _emit, exited) => {
+    exits.push(exited);
+    const runner: Runner = { sessionId: input.sessionId ?? "new-session", send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) };
+    runners.push(runner); return runner;
+  });
+  const web = { name: "web", path: "/code/web" }, mobile = { name: "mobile", path: "/code/mobile" }, moved = { name: "mobile", path: "/code/mobile-2" };
+  let current = [web, mobile];
+  let held: (() => void) | undefined;
+  const prepare = vi.fn<Prepare>(async () => {
+    if (held === undefined && prepare.mock.calls.length === 2) await new Promise<void>(resolve => { held = resolve; });
+    return { runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {}, sources: current };
+  });
+  const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, undefined, { sources: () => current });
+  const id = (await service.start({ ...request, permissionMode: "acceptEdits" })).conversationId;
+  service.receive(id, { type: "turn.done" });
+  const sending = service.send(id, "again", []);
+  await vi.waitFor(() => expect(held).toBeDefined());
+  current = [web, moved];
+  held!();
+  await vi.waitFor(() => expect(runners[0]?.close).toHaveBeenCalledOnce());
+  exits[0]?.();
+  await sending;
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(open.mock.calls[1]?.[0].sources).toEqual([web, moved]);
+  expect(runners[0]?.send).toHaveBeenCalledOnce();
+  expect(runners[1]?.send).toHaveBeenCalledOnce();
+  expect(vi.mocked(runners[1]!.send).mock.calls[0]![0]).toContain("again");
+  expect(store.read(id).filter(e => e.type === "user.message").map(e => e.type === "user.message" ? e.text : "")).toEqual(["hello", "again"]);
+});
 // A reused Codex server reloads its MCP servers before the next turn when a Connect, Disconnect,
 // Remove or replacement changed the provider's connectors since it opened.
 describe("Codex MCP reload", () => {

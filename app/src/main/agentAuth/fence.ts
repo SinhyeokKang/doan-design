@@ -193,13 +193,14 @@ export function fenceDenied(paths: FencePaths, listing: FenceListing): FenceEntr
 }
 // Codex permission profiles: deny entries are what sandboxed commands and approved escalations keep. denied is listed
 // at server start, so a later entry is not denied for its life (ARCHITECTURE §7 'Fence').
-export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[], socketDir: string, source?: string): string[] {
+export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[], socketDir: string, sources: readonly string[] = []): string[] {
   // TOML basic strings take JSON's escapes.
   const q = (text: string) => JSON.stringify(text);
   const entries = `{${[...denied.map(entry => entry.path), ...codexSettingsFiles(paths.profile)].map(path => `${q(path)}="deny"`).concat(`${q(paths.profile)}="read"`, `${q(`${paths.userData}/${CONVERSATION_RUNTIME}`)}="read"`, `${q(`${paths.userData}/attachments`)}="read"`).join(",")}}`;
-  // Profile filesystem keys may contain patterns. Only a literal source path can name a writable root.
-  const workspace = source && usable(source) && !PATTERN.test(source) && relInside(paths.userData, source) === null && relInside(source, paths.userData) === null
-    ? entries.slice(0, -1) + "," + q(source) + '="write"}' : entries;
+  // Profile filesystem keys may contain patterns. Only a literal source path can name a writable root; the others are
+  // left out rather than dropping the profile, which would lose the userData fence.
+  const writable = sources.filter(source => usable(source) && !PATTERN.test(source) && relInside(paths.userData, source) === null && relInside(source, paths.userData) === null);
+  const workspace = writable.length ? entries.slice(0, -1) + writable.map(source => "," + q(source) + '="write"').join("") + "}" : entries;
   const network = `network={enabled=true,unix_sockets={${q(socketDir)}="allow"}}`;
   return ["-c", 'default_permissions="doan"', "-c", `permissions.doan={extends=":read-only",filesystem=${entries},${network}}`,
     "-c", `permissions.doan-workspace={extends=":workspace",filesystem=${workspace},${network}}`];

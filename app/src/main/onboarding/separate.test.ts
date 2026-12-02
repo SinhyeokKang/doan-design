@@ -29,8 +29,21 @@ test("numbers an unrelated existing folder and reuses a project with matching id
   const folder = join(root, "store-doan");
   mkdirSync(folder);
   expect(await defaultDoanFolder(source, "me/store", deps)).toBe(folder + "-2");
-  const matching: ProjectDeps["ls"] = () => Promise.resolve({ kind: "list", root: folder, scope: [], canvases: [], source: { remote: "github.com/me/store", state: "not_mapped", scope: [] } });
+  const matching: ProjectDeps["ls"] = () => Promise.resolve({ kind: "list", root: folder, scope: [], canvases: [], sources: [{ remote: "github.com/me/store", state: "not_mapped", scope: [] }] });
   expect((await previewSeparate(source, undefined, "me/store", { ...deps, ls: matching })).plan).toMatchObject({ doanFolder: folder, newFolder: false, changes: [".git/info/doan-source"] });
+});
+
+test("reuses a multi-source project whose second source is the selected repository, and names every source when none is", async () => {
+  const folder = join(root, "design-doan");
+  mkdirSync(folder);
+  const listing = (remotes: string[]): ProjectDeps["ls"] => () => Promise.resolve({ kind: "list", root: folder, scope: [], canvases: [],
+    sources: remotes.map((remote, i) => ({ name: `s${i}`, remote: `github.com/${remote}`, state: "not_mapped" as const, scope: [] })) });
+  const matching = listing(["acme/web", "team/design"]);
+  expect(await defaultDoanFolder(source, "team/design", { ...deps, ls: matching })).toBe(folder);
+  expect((await previewSeparate(source, folder, "team/design", { ...deps, ls: matching })).plan).toMatchObject({ doanFolder: folder, newFolder: false });
+  const unrelated = await previewSeparate(source, folder, "team/design", { ...deps, ls: listing(["acme/web", "acme/mobile"]) });
+  expect(unrelated.plan).toBeUndefined();
+  expect(unrelated.error).toBe(`${folder} already has Doan files, linked to acme/web, acme/mobile. Choose a folder without Doan files.`);
 });
 
 test("an inspection cannot create after the destination or selected remote changes", async () => {

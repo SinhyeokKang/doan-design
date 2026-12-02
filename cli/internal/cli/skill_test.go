@@ -198,7 +198,7 @@ func TestSkillConfigDistinguishesLinkedSourcePaths(t *testing.T) {
 		if !strings.HasPrefix(line, "- `doan config --json`") {
 			continue
 		}
-		for _, required := range []string{"paths in the Doan repo", "virtual `.doan/source/<path>`", "`--add-serve .doan/source/styles`"} {
+		for _, required := range []string{"paths in the Doan repo", "virtual path", "`--add-serve .doan/sources/web/styles`", "`--add-source <path>`", "`--remove-source <name>`", "`guidance`"} {
 			if !strings.Contains(line, required) {
 				t.Errorf("config path guidance misses %q", required)
 			}

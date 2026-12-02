@@ -94,7 +94,7 @@ export interface DockedComposerProps {
   // The host's modelPickerView for this conversation's provider, or for a new conversation the picker Home shows.
   picker: ModelPickerView;
   provider: Provider | null; effort: string | null;
-  sourceMapped?: boolean;
+  mappedSources?: number;
   onPickerOpen(): void; onPickModel(provider: Provider, value: string | null): void; onPickEffort(value: string): void; onPickFast(on: boolean): void;
   // The permission mode picker after Effort; null or absent: the provider offers no
   // choice. A terminal session (`fixed`) shows its fixed trigger instead.
@@ -596,7 +596,7 @@ export function DockedComposer(props: DockedComposerProps) {
   // Only an id drawn below; the live reason shows with an older notice rather than behind it.
   // A locked field takes no message, so the frame it would send no longer describes it.
   const playingShown = playing !== null && !locked;
-  const sourceNote = sourceProviderNote(commandProvider, props.sourceMapped === true, props.permission?.mode);
+  const sourceNote = sourceProviderNote(commandProvider, props.mappedSources ?? 0, props.permission?.mode);
   const describedBy = [reason && !reason.tipOnly ? reasonId : null, placeholder.suggestion !== null ? hintId : null, playingShown ? playingId : null].filter(Boolean).join(" ") || undefined;
   // A canvas row drag is never a file drag, so each set leaves the other's events alone.
   const dragHandlers = Object.fromEntries((["onDragEnter", "onDragOver", "onDragLeave", "onDrop"] as const).map(name => [name, (event: DragEvent<HTMLDivElement>) => { drop.handlers[name](event); chipDrop.handlers[name](event); }]));

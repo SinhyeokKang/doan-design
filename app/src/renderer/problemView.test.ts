@@ -1,10 +1,11 @@
-import { FileWarning, FolderCog, FolderX, SquareTerminal } from "lucide-react";
+import { FileWarning, FolderCog, FolderX, SquareTerminal, Unlink } from "lucide-react";
+import type { ProjectSource } from "../main/source";
 import { describe, expect, test } from "vitest";
 import type { FolderEntry } from "../main/view";
 import { cardRow } from "./homeCards";
 import type { SidebarSlot } from "./canvasNotice";
 import type { Slot } from "./homeConversations";
-import { problemView, resolvedFocus, sidebarSlot, workspaceBody } from "./problemView";
+import { problemView, resolvedFocus, sidebarSlot, sourcesUnavailable, workspaceBody } from "./problemView";
 
 const root = "/Users/me/code/acme";
 const home = "/Users/me";
@@ -202,5 +203,55 @@ describe("resolvedFocus", () => {
   test("the Overview focuses the composer, the canvas page its area", () => {
     expect(resolvedFocus("overview")).toBe("composer");
     expect(resolvedFocus("canvas")).toBe("canvasArea");
+  });
+});
+
+describe("unavailable sources block the project", () => {
+  const source = (name: string | undefined, state: ProjectSource["state"], path?: string): ProjectSource =>
+    ({ ...(name ? { name } : {}), remote: `github.com/acme/${name ?? "web"}`, state, ...(path ? { path } : {}), scope: [] });
+  const withSources = (...sources: ProjectSource[]): FolderEntry => ({ ...list, sources });
+  const settings = [{ name: "projectSettings", variant: "prominent" }];
+
+  test("every source mapped, or none configured, shows no overlay", () => {
+    expect(problemView(withSources(source("web", "mapped", "/Users/me/code/web")), "acme", home, fast)).toBeNull();
+    expect(problemView(list, "acme", home, fast)).toBeNull();
+    expect(sourcesUnavailable(list)).toEqual([]);
+    expect(sourcesUnavailable(problems.notFound)).toEqual([]);
+  });
+
+  test("one source: the singular heading and that source's state, with Project Settings as the one action", () => {
+    const missing = withSources(source("web", "mapped", "/Users/me/code/web"), source("mobile", "missing", "/Users/me/code/mobile"));
+    expect(sourcesUnavailable(missing).map(item => item.name)).toEqual(["mobile"]);
+    expect(problem(missing)).toEqual({
+      kind: "problem", entryKind: "source", icon: Unlink, heading: "acme needs its source repository",
+      line: { text: "The folder for mobile (acme/mobile) isn’t at ~/code/mobile. Locate it in Project Settings." }, actions: settings, busy: false,
+    });
+    expect(problem(withSources(source("mobile", "not_mapped"))).line.text).toBe("mobile (acme/mobile) isn’t linked on this Mac. Link it in Project Settings.");
+    expect(problem(withSources(source("mobile", "mismatch", "/Users/me/code/mobile"))).line.text).toBe("~/code/mobile is a different repository than acme/mobile. Choose its folder in Project Settings.");
+    // A v2 source has no name: the repository alone.
+    expect(problem(withSources(source(undefined, "not_mapped"))).line.text).toBe("acme/web isn’t linked on this Mac. Link it in Project Settings.");
+  });
+
+  test("two or three: the plural heading lists them; mixed states say unavailable; four or more give a count", () => {
+    const two = problem(withSources(source("web", "not_mapped"), source("mobile", "not_mapped")));
+    expect(two.heading).toBe("acme needs its source repositories");
+    expect(two.line.text).toBe("web (acme/web) and mobile (acme/mobile) aren’t linked on this Mac. Link them in Project Settings.");
+    expect(problem(withSources(source("web", "not_mapped"), source("mobile", "missing", "/m"), source("tokens", "mapped", "/t"), source("ios", "mismatch", "/i"))).line.text)
+      .toBe("web (acme/web), mobile (acme/mobile) and ios (acme/ios) aren’t available on this Mac. Fix them in Project Settings.");
+    expect(problem(withSources(source("a", "not_mapped"), source("b", "not_mapped"), source("c", "not_mapped"), source("d", "not_mapped"))).line.text)
+      .toBe("4 source repositories aren’t available on this Mac. Fix them in Project Settings.");
+  });
+
+  test("a read after the source scene keeps it, busy", () => {
+    const shown = problem(withSources(source("web", "not_mapped")));
+    const again = problemView(loading, "acme", home, { slow: false, shown: { kind: "problem", entryKind: "source", line: shown.line, heading: shown.heading } });
+    expect(again).toMatchObject({ kind: "problem", entryKind: "source", heading: shown.heading, line: shown.line, busy: true, actions: settings });
+  });
+
+  test("the sidebar slot shows the unlink icon with the heading; a permission request keeps its slot", () => {
+    const blocked = withSources(source("web", "not_mapped"), source("mobile", "not_mapped"));
+    expect(sidebarSlot(blocked, "acme", { kind: "working", label: "Working" }, false)).toEqual({ kind: "problem", icon: Unlink, label: "acme needs its source repositories" });
+    const permission: Slot = { kind: "permission", label: "Waiting for your answer" };
+    expect(sidebarSlot(blocked, "acme", permission, false)).toBe(permission);
   });
 });

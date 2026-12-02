@@ -7,48 +7,6 @@ import (
 	"testing"
 )
 
-func TestSourceMappingRoundTripAndRefusals(t *testing.T) {
-	mapping := SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: "/tmp/source"}
-	data, err := formatSourceMapping(mapping)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := parseSourceMapping(data)
-	if err != nil || got != mapping {
-		t.Fatalf("%+v %v", got, err)
-	}
-	for _, data := range []string{`broken`, `{"v":2,"remote":"github.com/acme/studio","path":"/tmp/source"}`, `{"v":1,"remote":"github.com/acme/studio","path":"source"}`, `{"v":1,"remote":"https://github.com/acme/studio","path":"/tmp/source"}`, `{"v":1,"remote":"github.com/acme/studio","path":"/tmp/source","extra":true}`, `{"v":1,"remote":"github.com/acme/studio","path":"/tmp/source"} {}`} {
-		if _, err := parseSourceMapping([]byte(data)); err == nil {
-			t.Fatalf("accepted %s", data)
-		}
-	}
-}
-
-func TestSourceStates(t *testing.T) {
-	config := Config{V: 2, Sources: []Source{{Remote: "github.com/acme/studio"}}}
-	mapping := SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: "/tmp/source"}
-	facts := SourceFolderFacts{Exists: true, GitTop: true, Remotes: []string{"github.com/other/repo", "github.com/acme/studio"}}
-	if got := sourceState(config, nil, facts); got != "not_mapped" {
-		t.Fatal(got)
-	}
-	if got := sourceState(config, &mapping, facts); got != "mapped" {
-		t.Fatal(got)
-	}
-	facts.Exists = false
-	if got := sourceState(config, &mapping, facts); got != "missing" {
-		t.Fatal(got)
-	}
-	facts.Exists = true
-	facts.Remotes = []string{"github.com/other/repo"}
-	if got := sourceState(config, &mapping, facts); got != "mismatch" {
-		t.Fatal(got)
-	}
-	mapping.Remote = "github.com/another/repo"
-	if got := sourceState(config, &mapping, facts); got != "not_mapped" {
-		t.Fatal(got)
-	}
-}
-
 func TestSourceFolderRefusal(t *testing.T) {
 	facts := SourceFolderFacts{Exists: true, GitTop: true, UserData: "/private/userdata"}
 	for _, c := range []struct{ root, folder, want string }{
@@ -88,13 +46,13 @@ func TestSourceVirtualPathsAndScope(t *testing.T) {
 		{".doan/source/escape", Outside, ""}, {".doan/source/.env", Outside, ""},
 		{".doan/source/.git/config", Outside, ""}, {".doan/source/linked-env", Outside, ""},
 	} {
-		state, real, err := NewSourceResolver(doan, &SourceInfo{State: "mapped", Path: source}).Resolve(doan, c.p)
+		state, real, err := NewSourceResolver(doan, []*SourceInfo{{State: "mapped", Path: source}}).Resolve(doan, c.p)
 		if err != nil || state != c.state || real != c.real {
 			t.Fatalf("%s: %s %s %v", c.p, state, real, err)
 		}
 	}
-	config := Config{V: 2, TokenCSS: ".doan/source/tokens.css", Serve: []string{".doan/source/public", ".doan/source/.env", ".doan/source/escape", "local"}}
-	scope, err := NewResolver(source).sourceScope(config)
+	config := Config{V: 2, Sources: v2Sources, TokenCSS: ".doan/source/tokens.css", Serve: []string{".doan/source/public", ".doan/source/.env", ".doan/source/escape", "local"}}
+	scope, err := NewResolver(source).sourceScope(config, v2Sources[0])
 	if err != nil || !reflect.DeepEqual(scope, []string{"public", "tokens.css"}) {
 		t.Fatalf("scope %v %v", scope, err)
 	}
@@ -102,7 +60,7 @@ func TestSourceVirtualPathsAndScope(t *testing.T) {
 	if err := os.Symlink(source, alias); err != nil {
 		t.Fatal(err)
 	}
-	state, real, err := NewSourceResolver(doan, &SourceInfo{State: "mapped", Path: alias}).Resolve(doan, ".doan/source/tokens.css")
+	state, real, err := NewSourceResolver(doan, []*SourceInfo{{State: "mapped", Path: alias}}).Resolve(doan, ".doan/source/tokens.css")
 	if err != nil || state != Inside || real != ".doan/source/tokens.css" {
 		t.Fatalf("alias %s %s %v", state, real, err)
 	}
@@ -112,7 +70,7 @@ func TestSourceScopeMetadataParity(t *testing.T) {
 	source := t.TempDir()
 	put(t, source, ".doan/config.json", "{}")
 	put(t, source, ".doan/assets/example.css", "")
-	scope, err := NewResolver(source).sourceScope(Config{Serve: []string{SourcePrefix + ".doan/config.json", SourcePrefix + ".doan/assets"}})
+	scope, err := NewResolver(source).sourceScope(Config{V: 2, Sources: v2Sources, Serve: []string{SourcePrefix + ".doan/config.json", SourcePrefix + ".doan/assets"}}, v2Sources[0])
 	if err != nil || !reflect.DeepEqual(scope, []string{".doan/assets"}) {
 		t.Fatalf("source scope %v: %v", scope, err)
 	}
@@ -121,7 +79,7 @@ func TestSourceScopeMetadataParity(t *testing.T) {
 func TestSourceScopeDotSpelling(t *testing.T) {
 	source := t.TempDir()
 	put(t, source, "tokens.css", "")
-	scope, err := NewResolver(source).sourceScope(Config{TokenCSS: "./.doan/source/tokens.css"})
+	scope, err := NewResolver(source).sourceScope(Config{V: 2, Sources: v2Sources, TokenCSS: "./.doan/source/tokens.css"}, v2Sources[0])
 	if err != nil || !reflect.DeepEqual(scope, []string{"tokens.css"}) {
 		t.Fatalf("scope %v: %v", scope, err)
 	}
@@ -133,11 +91,11 @@ func TestSourceResolverDirectoryReads(t *testing.T) {
 	put(t, source, "css/b.css", "")
 	reads := map[string]int{}
 	physical := NewResolverWith(source, func(path string) ([]os.DirEntry, error) { reads[path]++; return os.ReadDir(path) })
-	scope, err := physical.sourceScope(Config{TokenCSS: SourcePrefix + "css/a.css"})
+	scope, err := physical.sourceScope(Config{V: 2, Sources: v2Sources, TokenCSS: SourcePrefix + "css/a.css"}, v2Sources[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := NewSourceResolver(root, &SourceInfo{State: "mapped", Path: source, Scope: scope, resolver: physical})
+	r := NewSourceResolver(root, []*SourceInfo{{State: "mapped", Path: source, Scope: scope, resolver: physical}})
 	for _, name := range []string{"a.css", "b.css"} {
 		state, _, err := r.Resolve(root, SourcePrefix+"css/"+name)
 		if state != Inside || err != nil {
@@ -158,12 +116,14 @@ func TestSourceScopeDirectoryHasIndependentRoles(t *testing.T) {
 	root := t.TempDir()
 	put(t, root, "styles/theme.css", "")
 	p := SourcePrefix + "styles"
-	got, err := NewResolver(root).sourceScope(Config{TokenCSS: p, Serve: []string{p}})
+	got, err := NewResolver(root).sourceScope(Config{V: 2, Sources: v2Sources, TokenCSS: p, Serve: []string{p}}, v2Sources[0])
 	if err != nil || !reflect.DeepEqual(got, []string{"styles"}) {
 		t.Fatal(got, err)
 	}
-	got, err = NewResolver(root).sourceScope(Config{TokenCSS: p})
+	got, err = NewResolver(root).sourceScope(Config{V: 2, Sources: v2Sources, TokenCSS: p}, v2Sources[0])
 	if err != nil || len(got) != 0 {
 		t.Fatal(got, err)
 	}
 }
+
+var v2Sources = []Source{{Remote: "github.com/acme/studio"}}

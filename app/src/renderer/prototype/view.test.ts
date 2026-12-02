@@ -27,6 +27,12 @@ describe("stateScene", () => {
     expect(stateScene(view({ phase: "prototype-unavailable" }))).toEqual({ icon: "support", heading: "Prototype unavailable", body: "This frame is no longer marked for prototyping. It reappears here when the mark is restored; to play another, choose one from the frame menu above.", failure: false });
   });
 
+  test("an unavailable source repository names Project Settings in the main window as the way back", () => {
+    const scene = { icon: "frame", heading: "Source repository unavailable", body: "A source repository of this project isn’t available on this Mac. Fix it in Project Settings in the main window, and the frame reappears here.", failure: false };
+    expect(stateScene(view({ phase: "frame-unavailable", frames: [], canvasRow: "source" }))).toEqual(scene);
+    expect(liveText(view({ phase: "frame-unavailable", frames: [], canvasRow: "source" }), true)).toBe(`${scene.heading}. ${scene.body}`);
+  });
+
   test("drops the frame menu clause when there is no frame to choose", () => {
     expect(stateScene(view({ phase: "frame-unavailable", frames: [] }))?.body).toBe("This frame is no longer available. It reappears here when the frame is restored.");
     expect(stateScene(view({ phase: "prototype-unavailable", frames: [] }))?.body).toBe("This frame is no longer marked for prototyping. It reappears here when the mark is restored.");

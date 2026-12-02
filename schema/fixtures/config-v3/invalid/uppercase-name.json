@@ -1,0 +1,9 @@
+{
+  "v": 3,
+  "sources": [
+    {
+      "name": "Web",
+      "remote": "github.com/acme/web"
+    }
+  ]
+}

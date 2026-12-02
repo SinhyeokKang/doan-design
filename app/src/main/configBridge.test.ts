@@ -357,9 +357,7 @@ test("source choices are single-use, use the selected remote, and refresh the pr
   expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId, remote: "team/store" })).toMatchObject({ kind: "config" });
   expect(run).toHaveBeenCalledWith(ROOT, ["--source-folder", "/source", "--source-remote", "team/store"]);
   expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: choice.choiceId })).toEqual({ kind: "unavailable" });
-  await bridge.write({ root: ROOT, op: "clearSource" });
-  expect(run).toHaveBeenLastCalledWith(ROOT, ["--clear-source"]);
-  expect(storageWritten).toHaveBeenCalledTimes(2);
+  expect(storageWritten).toHaveBeenCalledTimes(1);
 });
 
 test("canonicalizes symlinked source picks to .doan/source/ paths for tokenCss and serve", async () => {
@@ -370,7 +368,7 @@ test("canonicalizes symlinked source picks to .doan/source/ paths for tokenCss a
     mkdirSync(join(realSource, "assets"), { recursive: true });
     writeFileSync(join(realSource, "tokens.css"), ":root{}");
     symlinkSync(realSource, linkSource);
-    const linked = createConfigBridge({ run, pick, epoch: root => epochs.get(root) ?? null, sourcePath: () => realSource });
+    const linked = createConfigBridge({ run, pick, epoch: root => epochs.get(root) ?? null, sources: () => [{ path: realSource }] });
     pick.mockResolvedValueOnce(join(linkSource, "tokens.css"));
     const css = await linked.choose({ root: ROOT, kind: "tokenCss" });
     if (css.kind !== "selected") throw new Error("not selected");
@@ -384,4 +382,153 @@ test("canonicalizes symlinked source picks to .doan/source/ paths for tokenCss a
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+const TWO = ok({ repo: ROOT, serve: [".doan/sources/web/public"], tokenCss: ".doan/sources/web/tokens.css", changed: false,
+  sources: [{ name: "web", remote: "github.com/acme/web" }, { name: "mobile", remote: "github.com/acme/mobile" }] });
+
+test("passes on the configured sources and the CLI's guidance", async () => {
+  const guidance = "Sources now have their own folders; change canvas links from ../source/ to ../sources/web/.";
+  run.mockResolvedValueOnce(ok({ repo: ROOT, serve: [], changed: true, sources: [{ name: "web", remote: "github.com/acme/web" }, { name: "mobile", remote: "github.com/acme/mobile" }], guidance }));
+  expect(await bridge.read({ root: ROOT })).toEqual({ kind: "config", root: ROOT, tokenCss: null, serve: [], changed: true,
+    sources: [{ name: "web", remote: "github.com/acme/web" }, { name: "mobile", remote: "github.com/acme/mobile" }], guidance });
+  run.mockResolvedValueOnce(ok({ repo: ROOT, serve: [], changed: false, sources: [{ remote: "github.com/acme/web" }] }));
+  expect(await bridge.read({ root: ROOT })).toEqual({ kind: "config", root: ROOT, tokenCss: null, serve: [], changed: false, sources: [{ remote: "github.com/acme/web" }] });
+  for (const sources of ["web", [{ name: 1, remote: "github.com/acme/web" }], [{ name: "web" }]]) {
+    run.mockResolvedValueOnce(ok({ repo: ROOT, serve: [], changed: false, sources }));
+    expect(await bridge.read({ root: ROOT }), JSON.stringify(sources)).toEqual({ kind: "error", message: "doan config returned an unexpected result." });
+  }
+});
+
+test("adds a source from a single-use folder choice with its repository and name", async () => {
+  pick.mockResolvedValue("/code/mobile");
+  const choice = await bridge.choose({ root: ROOT, kind: "source" });
+  if (choice.kind !== "selected") throw new Error("not selected");
+  expect(await bridge.write({ root: ROOT, op: "addSource", choiceId: choice.choiceId, remote: "acme/mobile", name: "app" })).toMatchObject({ kind: "config" });
+  expect(run).toHaveBeenLastCalledWith(ROOT, ["--add-source", "/code/mobile", "--source-remote", "acme/mobile", "--source-name", "app"]);
+  expect(await bridge.write({ root: ROOT, op: "addSource", choiceId: choice.choiceId })).toEqual({ kind: "unavailable" });
+  const plain = await bridge.choose({ root: ROOT, kind: "source" });
+  if (plain.kind !== "selected") throw new Error("not selected");
+  await bridge.write({ root: ROOT, op: "addSource", choiceId: plain.choiceId });
+  expect(run).toHaveBeenLastCalledWith(ROOT, ["--add-source", "/code/mobile"]);
+  expect(storageWritten).toHaveBeenCalledTimes(2);
+  const forged = await bridge.choose({ root: ROOT, kind: "source" });
+  if (forged.kind !== "selected") throw new Error("not selected");
+  for (const extra of [{ remote: 1 }, { name: null }, { other: "x" }]) {
+    expect(await bridge.write({ root: ROOT, op: "addSource", choiceId: forged.choiceId, ...extra }), JSON.stringify(extra)).toEqual({ kind: "unavailable" });
+  }
+});
+
+test("removes a named source's serve path as the read spelled it", async () => {
+  run.mockResolvedValue(TWO);
+  await bridge.read({ root: ROOT });
+  await bridge.write({ root: ROOT, op: "removeServe", path: ".doan/sources/web/public" });
+  expect(run).toHaveBeenLastCalledWith(ROOT, ["--remove-serve", ".doan/sources/web/public"]);
+});
+
+test("writes a pick inside any linked source as that source's virtual path", async () => {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doan-cfgbridge-")));
+  try {
+    const web = join(tmp, "web"), mobile = join(tmp, "mobile"), v2 = join(tmp, "v2");
+    for (const dir of [web, mobile, v2]) { mkdirSync(join(dir, "assets"), { recursive: true }); writeFileSync(join(dir, "tokens.css"), ":root{}"); }
+    symlinkSync(mobile, join(tmp, "mobile-link"));
+    const linked = createConfigBridge({ run, pick, epoch: root => epochs.get(root) ?? null, sources: () => [{ name: "web", path: web }, { name: "mobile", path: mobile }] });
+    pick.mockResolvedValueOnce(join(tmp, "mobile-link", "tokens.css"));
+    const css = await linked.choose({ root: ROOT, kind: "tokenCss" });
+    if (css.kind !== "selected") throw new Error("not selected");
+    await linked.write({ root: ROOT, op: "setTokenCss", choiceId: css.choiceId });
+    expect(run).toHaveBeenLastCalledWith(ROOT, ["--token-css", ".doan/sources/mobile/tokens.css"]);
+    pick.mockResolvedValueOnce(join(web, "assets"));
+    const serve = await linked.choose({ root: ROOT, kind: "serve" });
+    if (serve.kind !== "selected") throw new Error("not selected");
+    await linked.write({ root: ROOT, op: "addServe", choiceId: serve.choiceId });
+    expect(run).toHaveBeenLastCalledWith(ROOT, ["--add-serve", ".doan/sources/web/assets"]);
+    pick.mockResolvedValueOnce(join(v2, "tokens.css"));
+    const outside = await linked.choose({ root: ROOT, kind: "tokenCss" });
+    if (outside.kind !== "selected") throw new Error("not selected");
+    await linked.write({ root: ROOT, op: "setTokenCss", choiceId: outside.choiceId });
+    expect(run).toHaveBeenLastCalledWith(ROOT, ["--token-css", join(v2, "tokens.css")]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// A relink or removal is pinned to a row of the last read, checked against a fresh read inside the root's queue: a name
+// reused for another repository meanwhile, or a source removed meanwhile, is never the one written.
+const ONE_ROW = ok({ repo: ROOT, serve: [], changed: false, sources: [{ remote: "github.com/acme/web" }] });
+async function sourceChoice(path = "/code/mobile"): Promise<string> {
+  pick.mockResolvedValue(path);
+  const choice = await bridge.choose({ root: ROOT, kind: "source" });
+  if (choice.kind !== "selected") throw new Error("not selected");
+  return choice.choiceId;
+}
+const writes = () => run.mock.calls.filter(([, args]) => args.length > 0).map(([, args]) => args);
+
+test("relinks a source the last read named by its confirmed repository, by name or repository", async () => {
+  run.mockResolvedValue(TWO);
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice(), name: "mobile" })).toEqual({ kind: "unavailable" });
+  await bridge.read({ root: ROOT });
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice(), name: "mobile" })).toMatchObject({ kind: "config" });
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice(), remote: "Acme/Mobile" })).toMatchObject({ kind: "config" });
+  for (const target of [{ name: "tablet" }, { name: "web", remote: "acme/web" }, { name: 3 }]) {
+    expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice(), ...target }), JSON.stringify(target)).toEqual({ kind: "unavailable" });
+  }
+  expect(writes()).toEqual([["--source-folder", "/code/mobile", "--source-remote", "acme/mobile"], ["--source-folder", "/code/mobile", "--source-remote", "acme/mobile"]]);
+});
+
+test("a relink naming a repository the last read lacks is refused in the CLI's words without a write", async () => {
+  run.mockResolvedValue(ONE_ROW);
+  await bridge.read({ root: ROOT });
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice("/code/fork"), remote: "someone/web" }))
+    .toEqual({ kind: "error", message: "--source-remote must match a configured repository" });
+  expect(writes()).toEqual([]);
+});
+
+test("a relink by a name another repository took since the last read writes nothing", async () => {
+  run.mockResolvedValue(TWO);
+  await bridge.read({ root: ROOT });
+  run.mockResolvedValue(ok({ repo: ROOT, serve: [], changed: false, sources: [{ name: "web", remote: "github.com/acme/web" }, { name: "mobile", remote: "github.com/acme/tablet" }] }));
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice(), name: "mobile" }))
+    .toEqual({ kind: "error", message: "No configured source has that name or repository" });
+  expect(writes()).toEqual([]);
+});
+
+test("a relink of a source removed since the last read does not link it again as a first source", async () => {
+  run.mockResolvedValue(ONE_ROW);
+  await bridge.read({ root: ROOT });
+  run.mockResolvedValue(config([]));
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice("/code/web"), remote: "acme/web" }))
+    .toEqual({ kind: "error", message: "No configured source has that name or repository" });
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice("/code/web") })).toMatchObject({ kind: "config" });
+  expect(writes()).toEqual([["--source-folder", "/code/web"]]);
+});
+
+test("removes a source the last read named by its confirmed repository, and has the group read again", async () => {
+  expect(await bridge.write({ root: ROOT, op: "removeSource", source: "web" })).toEqual({ kind: "unavailable" });
+  run.mockResolvedValue(TWO);
+  await bridge.read({ root: ROOT });
+  expect(await bridge.write({ root: ROOT, op: "removeSource", source: "mobile" })).toMatchObject({ kind: "config" });
+  expect(storageWritten).toHaveBeenCalledOnce();
+  run.mockResolvedValue(ONE_ROW);
+  await bridge.read({ root: ROOT });
+  expect(await bridge.write({ root: ROOT, op: "removeSource", source: "github.com/acme/web" })).toMatchObject({ kind: "config" });
+  for (const request of [{ source: "tablet" }, { source: 1 }, { source: "web", extra: 1 }]) {
+    expect(await bridge.write({ root: ROOT, op: "removeSource", ...request }), JSON.stringify(request)).toEqual({ kind: "unavailable" });
+  }
+  expect(writes()).toEqual([["--remove-source", "github.com/acme/mobile"], ["--remove-source", "github.com/acme/web"]]);
+});
+
+test("a removal by a name another repository took since the last read writes nothing", async () => {
+  run.mockResolvedValue(TWO);
+  await bridge.read({ root: ROOT });
+  run.mockResolvedValue(ok({ repo: ROOT, serve: [], changed: false, sources: [{ name: "web", remote: "github.com/acme/other" }] }));
+  expect(await bridge.write({ root: ROOT, op: "removeSource", source: "web" })).toEqual({ kind: "error", message: "No configured source has that name or repository" });
+  expect(writes()).toEqual([]);
+});
+
+test("a first link still takes the folder's repository when the fresh read finds no source", async () => {
+  run.mockResolvedValue(config([]));
+  await bridge.read({ root: ROOT });
+  expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice("/code/web"), remote: "acme/web" })).toMatchObject({ kind: "config" });
+  expect(writes()).toEqual([["--source-folder", "/code/web", "--source-remote", "acme/web"]]);
 });

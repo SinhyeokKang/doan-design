@@ -21,6 +21,42 @@ test("activity keeps the source label recorded for an earlier mapping", () => {
   expect(items[1]).toMatchObject({ kind: "activity", steps: [{ path: "source/styles.css" }, { path: "/code/shop/lib/index.ts" }] });
 });
 
+test("activity keeps main's v3 label and labels a path inside any mapped source by its name", () => {
+  const sources = [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }];
+  const items = threadItems([...turn("t1"),
+    ev("t1", { type: "activity", kind: "edit", path: "/old/web/a.css", summary: "sources/web/a.css" }),
+    ev("t1", { type: "activity", kind: "read", path: "/code/mobile/src/b.ts" }),
+    ev("t1", { type: "activity", kind: "read", path: "/old/web/c.css", summary: "sources/web/other.css" }),
+  ], ROOT, false, undefined, undefined, sources);
+  expect(items[1]).toMatchObject({ kind: "activity", steps: [{ path: "sources/web/a.css" }, { path: "sources/mobile/src/b.ts" }, { path: "/old/web/c.css" }] });
+});
+
+test("main's stored label is kept for a relative or un-normalized activity path", () => {
+  const sources = [{ name: "mobile", path: "/code/mobile" }];
+  const items = threadItems([...turn("t1"),
+    ev("t1", { type: "activity", kind: "read", path: "../mobile/src/a.css", summary: "sources/mobile/src/a.css" }),
+    ev("t1", { type: "activity", kind: "read", path: "/code/doan/../mobile/./src/b.css", summary: "sources/mobile/src/b.css" }),
+    // An earlier mapping's label stays even when no current source holds the path.
+    ev("t1", { type: "activity", kind: "edit", path: "../old/c.css", summary: "source/c.css" }),
+  ], "/code/doan", false, undefined, undefined, sources);
+  expect(items[1]).toMatchObject({ kind: "activity", steps: [{ path: "sources/mobile/src/a.css" }, { path: "sources/mobile/src/b.css" }, { path: "source/c.css" }] });
+});
+
+test("labelling from the current mappings resolves . and .. and the macOS /private alias", () => {
+  const items = threadItems([...turn("t1"),
+    ev("t1", { type: "activity", kind: "read", path: "/tmp/web/./src/../a.css" }),
+    ev("t1", { type: "activity", kind: "read", path: "/private/tmp/mobile/b.css" }),
+  ], "/code/doan", false, undefined, undefined, [{ path: "/private/tmp/web" }]);
+  expect(items[1]).toMatchObject({ kind: "activity", steps: [{ path: "source/a.css" }, { path: "/private/tmp/mobile/b.css" }] });
+  const v3 = threadItems([...turn("t1"), ev("t1", { type: "activity", kind: "read", path: "/tmp/mobile/b.css" })], "/code/doan", false, undefined, undefined, [{ name: "mobile", path: "/private/tmp/mobile" }]);
+  expect(v3[1]).toMatchObject({ kind: "activity", steps: [{ path: "sources/mobile/b.css" }] });
+});
+
+test("a v2 source still labels source/", () => {
+  const items = threadItems([...turn("t1"), ev("t1", { type: "activity", kind: "read", path: "/code/web/a.css" })], ROOT, false, undefined, undefined, [{ path: "/code/web" }]);
+  expect(items[1]).toMatchObject({ kind: "activity", steps: [{ path: "source/a.css" }] });
+});
+
 describe("threadItems", () => {
   test("joins deltas by message id and takes message.done's text; keys stay the same as events arrive", () => {
     seq = 0;

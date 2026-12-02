@@ -96,7 +96,11 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		}
 		if f.SourceFolder != "" {
 			var mapping repo.SourceMapping
-			mapping, failure = prepareSource(ctx, root, c, f)
+			var seen repo.SourceMappingFile
+			if len(c.Sources) > 1 && f.SourceRemote == "" {
+				return Outcome{}, usageError("This project has several sources; relink one with `doan config --source-folder <path> --source-name <name>`")
+			}
+			mapping, seen, failure = prepareSource(ctx, root, c, f, false)
 			if failure != nil {
 				return Outcome{}, failure
 			}
@@ -115,7 +119,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 				}
 				defer func() { failure = rollbackGit(claimed, failure) }()
 			}
-			written, failure := linkSource(root, ctx.Home, &c, mapping)
+			written, failure := linkSource(root, ctx.Home, sourceUserData(ctx), seen, &c, mapping, "")
 			if failure != nil {
 				return Outcome{}, failure
 			}
@@ -164,7 +168,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	config := repo.Config{V: 1}
 	var sourceMapping *repo.SourceMapping
 	if f.SourceFolder != "" {
-		mapping, failure := prepareSource(ctx, root, config, f)
+		mapping, _, failure := prepareSource(ctx, root, config, f, false)
 		if failure != nil {
 			return Outcome{}, failure
 		}
@@ -175,11 +179,11 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		config.V = 2
 		config.Sources = []repo.Source{{Remote: mapping.Remote}}
 	}
-	var sourceInfo *repo.SourceInfo
+	var sources []*repo.SourceInfo
 	if sourceMapping != nil {
-		sourceInfo = &repo.SourceInfo{Path: sourceMapping.Path, State: "mapped"}
+		sources = []*repo.SourceInfo{{Remote: sourceMapping.Remote, Path: sourceMapping.Path, State: "mapped"}}
 	}
-	resolver := repo.NewSourceResolver(root, sourceInfo)
+	resolver := repo.NewSourceResolver(root, sources)
 	if token != "" || f.TokenCSSSet {
 		if filepath.IsAbs(token) {
 			state, relative, err := repo.InsideRelative(root, token)
@@ -240,8 +244,8 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	}
 	created := []string{}
 	// The repository is the first write, after every check that can refuse; a later failure removes it again.
+	var claimed repo.ClaimedGit
 	if createGit {
-		var claimed repo.ClaimedGit
 		if claimed, failure = initGit(ctx, root); failure != nil {
 			return Outcome{}, failure
 		}
@@ -266,6 +270,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			}
 			if changed {
 				created = append(created, repo.ExcludeLabel)
+				claimed.WroteExclude = true
 			}
 		}
 		if !local {
@@ -294,9 +299,17 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	}
 	if sourceMapping != nil {
 		var mappingChanged bool
-		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, configPrecondition(root, nil), publish)
+		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, func(repo.SourceMappingFile) error { return configPrecondition(root, nil)() }, publish)
 		if mappingChanged {
 			created = append(created, repo.SourceMappingLabel)
+		}
+	} else if local {
+		var release func()
+		if release, e = repo.LockProjectAndCommon(root, ctx.Home); e == nil {
+			if e = configPrecondition(root, nil)(); e == nil {
+				e = publish()
+			}
+			release()
 		}
 	} else {
 		e = writeProjectConfig(root, nil, publish)

@@ -35,12 +35,13 @@ type Input struct {
 	Reach      map[string][]CSSRef
 	CSS        map[string]canvas.Scan
 	// CustomCSS holds, by real path, what each reached stylesheet does with custom properties.
-	CustomCSS         map[string]canvas.CustomText
-	TokenCSS          TokenCSS
-	Served            func(string) bool
-	Implements        map[string]State
-	SourceUnavailable bool
-	UnmappedSources   map[string]bool
+	CustomCSS  map[string]canvas.CustomText
+	TokenCSS   TokenCSS
+	Served     func(string) bool
+	Implements map[string]State
+	// UnavailableSources holds the virtual root of each configured source that is not mapped.
+	UnavailableSources []string
+	UnmappedSources    map[string]bool
 
 	// MiscasedCanvases are files under a canvas directory whose .html is in another case; they are not canvases.
 	MiscasedCanvases []string
@@ -106,8 +107,8 @@ func Run(in Input) []Finding {
 		}
 	}
 	inScope := func(path string) bool { return in.Scope == nil || in.Scope[path] }
-	if in.SourceUnavailable {
-		add(Finding{Severity: "warning", Code: "source_not_mapped", Path: ".doan/source/", Message: "Source files cannot be checked until the source repository is linked on this Mac."})
+	for _, prefix := range in.UnavailableSources {
+		add(Finding{Severity: "warning", Code: "source_not_mapped", Path: prefix, Message: "Source files cannot be checked until the source repository is linked on this Mac."})
 	}
 	if in.Scope == nil && len(in.Canvases)+len(in.Unparsable) == 0 {
 		add(Finding{Severity: "warning", Code: "no_canvases", Path: ".doan/canvases/", Message: "No canvases found under .doan/canvases/ or .doan/ds/. Write a canvas, then run doan check again."})

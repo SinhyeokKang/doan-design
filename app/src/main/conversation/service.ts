@@ -1,4 +1,5 @@
-import { sourceLabel } from "../source";
+import { isAbsolute, normalize, resolve } from "node:path";
+import { sameLinkedSources, sourceLabel, type LinkedSource } from "../source";
 import { randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { ConversationStore, refusesForGood, type ConversationMetadata, type JournalWrite } from "./store";
@@ -42,7 +43,8 @@ export interface HandoffStart { origin: HandoffOrigin; handoffText: string; turn
 // attachments were rechecked just now. defaultEffort: the first turn's level when its model has none; never stored.
 export interface StartRequest { root: string; mode: "resume" | "new" | "newDesign"; runtime?: Provider; canvas?: Canvas; text: string; anchors: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: AttachmentRecord[]; defaultEffort?: string }
 export interface Prepared {
-  sourcePath?: string;
+  // The project's mapped sources, given to the provider as extra directories.
+  sources?: readonly LinkedSource[];
   runtime: Provider; configDir: string; cwd: string; sessionId?: string; command: string; env: NodeJS.ProcessEnv; lastCheckAt?: string;
   // Doan-account runs only: arguments ahead of the runner's own, the account the run uses, the lease to release once the
   // spawned group is gone, and a recheck that throws when the account changed during an await.
@@ -135,7 +137,7 @@ export interface TranscriptReader { size(configDir: string, sessionId: string): 
 export interface ScheduleClock { now(): number; setTimer(run: () => void, ms: number): unknown; clearTimer(timer: unknown): void }
 // defaultEffort, fast: for the turns ipc does not judge (a start, a handoff's start, a queue flush). limitWindows: usage
 // after a limit-stopped turn; without it nothing is scheduled. resumed: Mac wake. notice: a deferred turn.failed notice.
-export interface QueueOptions { sourcePath?(root: string): string | undefined; transcripts?: TranscriptReader; drafts?: DraftStore; files?: QueueFiles; defaultEffort?: (root: string, provider: Provider, model: string) => string | undefined; fast?: (root: string, provider: Provider, model: string | undefined) => boolean;
+export interface QueueOptions { sources?(root: string): readonly LinkedSource[]; transcripts?: TranscriptReader; drafts?: DraftStore; files?: QueueFiles; defaultEffort?: (root: string, provider: Provider, model: string) => string | undefined; fast?: (root: string, provider: Provider, model: string | undefined) => boolean;
   limitWindows?: (provider: Provider, connectionId: string) => Promise<readonly UsageWindow[]>; clock?: ScheduleClock; resumed?: (listener: () => void) => void; notice?: (event: ConversationEvent) => void }
 export type OpenRunner = (input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void) => Promise<Runner>;
 // use "listing": a list read (models, project skills), which a sign-out stops without asking (agentAuth/manager.ts acquire).
@@ -197,7 +199,7 @@ interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runn
   // turn's done end (followSession).
   movedTo?: { sessionId: string; configDir: string };
   // What the runner's process was opened with: a Claude process applies these, and its connectors (mcp), only at its start.
-  sourcePath?: string; run?: RunChoice; mcp?: McpRun;
+  sources?: readonly LinkedSource[]; cwd?: string; run?: RunChoice; mcp?: McpRun;
   // The current turn is a report turn Claude Code opened by itself.
   report?: true;
   // The runner's background line for this done turn, reported while a queue was going out (backgroundChanged).
@@ -483,6 +485,12 @@ export class ConversationService {
   }
   // pending: the send was let into the open Claude process (submit); the live entry becomes its turn's only at acceptance.
   private async submitTurn(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: { turnId: string; path: string } }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
+    for (;;) {
+      try { return await this.submitOnce(id, text, anchors, extras, attached, held, agent, pending); }
+      catch (error) { if (reason(error) !== "sources_changed") throw error; }
+    }
+  }
+  private async submitOnce(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: { turnId: string; path: string } }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
     const judged = this.handoffWait(id); if (judged) await judged;
     this.switchCodexServer(id, extras);
     const exiting = pending ? undefined : this.previousExit(id); if (exiting) await exiting;
@@ -526,7 +534,13 @@ export class ConversationService {
       if (input.owner) live.provider = input.owner.provider;
       // A reused Claude process keeps the lease it opened with; this preparation's goes after acceptance.
       if (!reused) { if (input.quiet) live.quiet = input.quiet; else delete live.quiet; }
-      if (reused && input.sourcePath !== live.sourcePath) throw new Error("deferred");
+      if (reused && !sameLinkedSources(input.sources, live.sources)) throw new Error("deferred");
+      // An idle Codex server keeps the directories it started with. Sources relinked while this send prepared: the server
+      // closes and the send starts over, waiting for its exit (previousExit).
+      if (!reused && runtime === "codex" && live.runner && !sameLinkedSources(input.sources, live.sources)) {
+        live.closed = true; void live.runner.close();
+        throw new Error("sources_changed");
+      }
       if (reused) this.checkReused(id, live, pending); else this.checkSend(id, live);
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the send awaits
       if (live.exited) throw new Error("process_exited");
@@ -534,7 +548,7 @@ export class ConversationService {
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the runner opens
       if (live.exited) throw new Error("process_exited");
       if (live.runner.sessionId !== metadata.session.sessionId) throw new Error("session_unavailable");
-      if (reused && input.sourcePath !== live.sourcePath) throw new Error("deferred");
+      if (reused && !sameLinkedSources(input.sources, live.sources)) throw new Error("deferred");
       if (reused) this.checkReused(id, live, pending); else this.checkSend(id, live);
       input.recheck?.();
       metadata = this.refreshCanvas(this.metadata(id));
@@ -603,7 +617,7 @@ export class ConversationService {
       // Messages queued behind a send that never ran have nothing left to follow; a queue's own send hands them back.
       // A send the person stopped hands them back as stopped.
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- stop() can set this while the send awaits
-      if (reason(error) !== "deferred" && reason(error) !== "behind" && !this.working(id)) this.giveBack(id, live.cancelled || pending?.cancelled ? "interrupted" : reason(error));
+      if (reason(error) !== "deferred" && reason(error) !== "behind" && reason(error) !== "sources_changed" && !this.working(id)) this.giveBack(id, live.cancelled || pending?.cancelled ? "interrupted" : reason(error));
       this.changedOf(id);
       // Closed, as switchCodexServer does: the next send waits for its exit instead of reusing it.
       if (opening && !this.closeRemovalRunner(live)) { live.closed = true; void live.runner?.close(); }
@@ -616,7 +630,7 @@ export class ConversationService {
     const live = this.live.get(id), metadata = this.store.list().find(m => m.conversationId === id);
     if (!live?.runner || live.busy || live.closed || metadata?.session.runtime !== "codex") return;
     const next = extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode;
-    if (live.sourcePath === this.queueOptions.sourcePath?.(metadata.root) && !codexRestart(live.runner.mechanism, next ?? "default")) return;
+    if (sameLinkedSources(live.sources, this.queueOptions.sources?.(metadata.root)) && !codexRestart(live.runner.mechanism, next ?? "default")) return;
     live.closed = true; void live.runner.close();
   }
   // A finished turn's process may still be exiting, and its reservation keeps a second process off the session until
@@ -679,7 +693,8 @@ export class ConversationService {
     let spawned = false;
     // A fenced Claude turn opened only the pasted files it started with (Codex opens the whole store, ACP has no steer).
     if (input.runtime === "claude" && input.fence) live.pastedStore = `${input.fence.paths.userData}/attachments/`; else delete live.pastedStore;
-    if (input.sourcePath) live.sourcePath = input.sourcePath; else delete live.sourcePath;
+    if (input.sources?.length) live.sources = input.sources; else delete live.sources;
+    live.cwd = input.cwd;
     live.run = { ...choice(input), fast: input.fast === true, permissionMode: input.permissionMode ?? "default" };
     if (input.mcp) live.mcp = input.mcp; else delete live.mcp;
     const key = input.owner ? randomBytes(32).toString("hex") : undefined;
@@ -732,7 +747,10 @@ export class ConversationService {
         return;
       }
       if (event.type === "activity" && event.path && event.summary === event.path) {
-        event = { ...event, summary: sourceLabel(event.path, live.sourcePath) };
+        // A provider may report a path relative to its folder (`../mobile/a.css`) or with `..` in it; only the label reads it resolved.
+        const reached = isAbsolute(event.path) ? normalize(event.path) : live.cwd ? resolve(live.cwd, event.path) : event.path;
+        const label = sourceLabel(reached, live.sources ?? []);
+        if (label !== reached) event = { ...event, summary: label };
       }
       const saved = this.append(id, live.turnId, event);
       const handoffTurn = this.handoffTurns.get(id);
@@ -1136,7 +1154,7 @@ export class ConversationService {
   private needsNewProcess(id: string, m: ConversationMetadata, attachments: number): boolean {
     const live = this.live.get(id);
     if (!live?.runner || m.session.runtime !== "claude" || live.busy || live.closed || live.exited || !live.runner.inputOpen?.()) return false;
-    return live.sourcePath !== this.queueOptions.sourcePath?.(m.root) || attachments > 0 || !sameRun(live.run, { ...choice(m), ...mode(m.permissionMode) }, this.queueChoices(m)) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration);
+    return !sameLinkedSources(live.sources, this.queueOptions.sources?.(m.root)) || attachments > 0 || !sameRun(live.run, { ...choice(m), ...mode(m.permissionMode) }, this.queueChoices(m)) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration);
   }
   private addQueued(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }, first: boolean): { itemId: string } {
     const m = this.metadata(id), itemId = randomUUID();
@@ -2181,7 +2199,7 @@ export class ConversationService {
     const live = this.live.get(id), m = this.store.list().find(e => e.conversationId === id);
     if (!live?.runner || !m || m.session.runtime !== "claude" || live.busy || live.closed || live.failedPersistence || live.exited || !live.runner.inputOpen?.()) return "none";
     const chosen = { ...extras.model ? choice(extras) : choice(m), ...mode(extras.permissionMode !== undefined ? extras.permissionMode : m.permissionMode) };
-    if (live.sourcePath !== this.queueOptions.sourcePath?.(m.root) || this.hasFresh(id) || extras.attachments?.length || !sameRun(live.run, chosen, extras) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration)) return "defer";
+    if (!sameLinkedSources(live.sources, this.queueOptions.sources?.(m.root)) || this.hasFresh(id) || extras.attachments?.length || !sameRun(live.run, chosen, extras) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration)) return "defer";
     // The report bound alone needs no new process: a send that fits waits as a normal row, after the report turn if one
     // opens, else in a new process once this one ends.
     return live.runner.holdInput?.() === true ? "reuse" : "behind";

@@ -31,7 +31,9 @@ export const FIRST_READ_SCENE: Scene = { icon: "read", heading: "Couldn’t open
 const LOST_CLAUSE = "; to play another, choose one from the frame menu above";
 
 // A lost scene names the frame menu only while it has a frame to choose.
-export function stateScene(view: Pick<PrototypeView, "phase" | "detail" | "frames">): Scene | null {
+export function stateScene(view: Pick<PrototypeView, "phase" | "detail" | "frames"> & Partial<Pick<PrototypeView, "canvasRow">>): Scene | null {
+  if (view.phase === "frame-unavailable" && view.canvasRow === "source")
+    return { icon: "frame", heading: "Source repository unavailable", body: "A source repository of this project isn’t available on this Mac. Fix it in Project Settings in the main window, and the frame reappears here.", failure: false };
   const clause = view.frames.length > 0 ? LOST_CLAUSE : "";
   switch (view.phase) {
     case "read-failed":
@@ -48,7 +50,7 @@ export function stateScene(view: Pick<PrototypeView, "phase" | "detail" | "frame
 }
 
 // A restored frame or a reload needs no announcement of success.
-export function liveText(view: Pick<PrototypeView, "phase" | "detail" | "frames" | "title"> | null, readingShown: boolean, moved = false): string {
+export function liveText(view: (Pick<PrototypeView, "phase" | "detail" | "frames" | "title"> & Partial<Pick<PrototypeView, "canvasRow">>) | null, readingShown: boolean, moved = false): string {
   if (view === null) return "";
   if (view.phase === "loading") return readingShown ? LOADING_LABEL : "";
   if (view.phase === "ready") return moved ? view.title : "";

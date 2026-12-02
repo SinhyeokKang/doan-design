@@ -22,6 +22,22 @@ it("rejects wrong senders, unsaved roots, unlisted canvases and sparse anchors b
     expect(prepare).not.toHaveBeenCalled();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+// The app blocks a project with an unavailable source in every window, so main refuses its start whoever asks.
+it("refuses a start in a project with an unavailable source, and starts again once the source is linked", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-ipc-")); const prepare = vi.fn(() => Promise.reject(new Error("no_agent")));
+  try {
+    const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
+    let state = "missing";
+    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }], sources: [{ name: "web", remote: "github.com/acme/web", state, scope: [] }] }]);
+    const request = { root: "/repo", mode: "new", runtime: "claude", canvas: { path: ".doan/canvases/a.html" }, text: "hello" };
+    expect(await handle(true, "start", request)).toEqual({ error: "project_not_open" });
+    expect(await handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "hello" })).toEqual({ error: "project_not_open" });
+    expect(prepare).not.toHaveBeenCalled();
+    state = "mapped";
+    await handle(true, "start", request);
+    expect(prepare).toHaveBeenCalled();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 // A removed root's start draft must never reach a composer: the registered-root check stands before the service.
 it("answers conversation:takeStartDraft only for a registered root and a well-formed canvas", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-")); const prepare = vi.fn();

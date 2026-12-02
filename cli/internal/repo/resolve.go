@@ -33,27 +33,37 @@ func Resolve(root, base, p string) (State, string, error) {
 // Resolver resolves paths under one root for one command, reading each real directory at most once for its on-disk
 // spellings. A file created after its directory was read is Missing for that Resolver.
 type Resolver struct {
-	root           string
-	realRoot       string
-	rootInfo       os.FileInfo
-	spelling       spelling
-	source         *SourceInfo
-	sourceResolver *Resolver
+	root     string
+	realRoot string
+	rootInfo os.FileInfo
+	spelling spelling
+	config   Config // only its sources, which decide the virtual namespace
+	sources  map[string]*SourceInfo
 }
 
-func NewSourceResolver(root string, source *SourceInfo) *Resolver {
+// NewSourceResolver resolves the virtual paths of sources, as ReadSources returns them, in their own roots.
+func NewSourceResolver(root string, sources []*SourceInfo) *Resolver {
 	r := NewResolver(root)
-	r.source = source
-	if source != nil {
-		r.sourceResolver = source.resolver
+	r.sources = map[string]*SourceInfo{}
+	for _, source := range sources {
+		r.config.Sources = append(r.config.Sources, Source{Name: source.Name, Remote: source.Remote})
+		r.sources[source.Name] = source
 	}
 	return r
 }
 
+// owner returns the source whose virtual root holds the resolved identity real.
+func (r *Resolver) owner(real string) *SourceInfo {
+	if source, ok := r.config.sourceFor(real); ok {
+		return r.sources[source.Name]
+	}
+	return nil
+}
+
 // FileLocation translates a previously resolved virtual identity for filesystem reads.
 func (r *Resolver) FileLocation(real string) (string, string) {
-	if r.source != nil && r.source.State == "mapped" && strings.HasPrefix(real, SourcePrefix) {
-		return r.source.Path, strings.TrimPrefix(real, SourcePrefix)
+	if source := r.owner(real); source != nil && source.State == "mapped" {
+		return source.Path, strings.TrimPrefix(real, source.Prefix())
 	}
 	return r.root, real
 }
@@ -63,11 +73,18 @@ func (r *Resolver) FilePath(real string) string {
 	return filepath.Join(root, filepath.FromSlash(rel))
 }
 
+// IsSourcePath reports whether p is in this resolver's virtual source namespace.
+func (r *Resolver) IsSourcePath(p string) bool {
+	return r.config.IsSourcePath(p)
+}
+
 func (r *Resolver) SourceScope() []string {
 	paths := []string{}
-	if r.source != nil && r.source.State == "mapped" {
-		for _, p := range r.source.Scope {
-			paths = append(paths, SourcePrefix+p)
+	for _, source := range r.config.Sources {
+		if info := r.sources[source.Name]; info.State == "mapped" {
+			for _, p := range info.Scope {
+				paths = append(paths, info.Prefix()+p)
+			}
 		}
 	}
 	return paths
@@ -104,33 +121,36 @@ func (r *Resolver) Resolve(base, p string) (State, string, error) {
 	if outside(rel) {
 		return Outside, "", nil
 	}
-	if r.source != nil {
+	if len(r.sources) > 0 {
 		baseRel, err := filepath.Rel(absoluteRoot, base)
 		if err != nil {
 			return "", "", err
 		}
 		written := filepath.ToSlash(rel)
-		if written == strings.TrimSuffix(SourcePrefix, "/") {
+		// A relative reference from a source file stays in that source.
+		if from := r.owner(filepath.ToSlash(baseRel) + "/x"); from != nil && !strings.HasPrefix(written, from.Prefix()) {
 			return Outside, "", nil
 		}
-		if strings.HasPrefix(filepath.ToSlash(baseRel)+"/", SourcePrefix) && !strings.HasPrefix(written, SourcePrefix) {
-			return Outside, "", nil
-		}
-		if IsSourcePath(p) {
-			for _, part := range strings.Split(p, "/") {
-				if part == ".." {
-					return Outside, "", nil
-				}
+		if r.config.IsSourcePath(p) {
+			if _, _, _, ok := ParseVirtualSourcePath(p); !ok {
+				return Outside, "", nil
 			}
 		}
-		if strings.HasPrefix(written, SourcePrefix) || written == strings.TrimSuffix(SourcePrefix, "/") {
-			if r.source.State != "mapped" {
+		if r.config.IsSourcePath(written) {
+			if emptySegment(filepath.ToSlash(p)) {
+				return Outside, "", nil
+			}
+			source := r.owner(written)
+			if _, _, rel, _ := ParseVirtualSourcePath(written); source == nil || rel == "" {
+				return Outside, "", nil
+			}
+			if source.State != "mapped" {
 				return Unmapped, written, nil
 			}
-			if r.sourceResolver == nil {
-				r.sourceResolver = NewResolverWith(r.source.Path, r.spelling.readDir)
+			if source.resolver == nil {
+				source.resolver = NewResolverWith(source.Path, r.spelling.readDir)
 			}
-			return r.sourceResolver.resolveSourcePath(written)
+			return source.resolver.resolveSourcePath(written, source.Prefix())
 		}
 	}
 	resolved, err := filepath.EvalSymlinks(candidate)
@@ -166,7 +186,29 @@ func (r *Resolver) Resolve(base, p string) (State, string, error) {
 		}
 		return "", "", err
 	}
+	// The identity would name a source's file, so FileLocation would read the source instead of this one.
+	if r.config.IsSourcePath(filepath.ToSlash(rel)) {
+		return Outside, "", nil
+	}
 	return Inside, filepath.ToSlash(rel), nil
+}
+
+// ResolveURL resolves a reference from a canvas or stylesheet. Unlike a config path, a source URL ending in an empty
+// segment is outside: the app's server refuses it, so check and export must not accept it after cleaning.
+func (r *Resolver) ResolveURL(base, p string) (State, string, error) {
+	if len(r.sources) > 0 && strings.HasSuffix(p, "/") && !filepath.IsAbs(p) {
+		absoluteRoot, err := filepath.Abs(r.root)
+		if err != nil {
+			return "", "", err
+		}
+		if !filepath.IsAbs(base) {
+			base = filepath.Join(absoluteRoot, base)
+		}
+		if rel, err := filepath.Rel(absoluteRoot, filepath.Join(base, p)); err == nil && r.config.IsSourcePath(filepath.ToSlash(rel)) {
+			return Outside, "", nil
+		}
+	}
+	return r.Resolve(base, p)
 }
 
 // rootAlias returns resolved relative to the root when its leading segments name the root in another spelling, else "". It

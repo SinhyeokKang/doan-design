@@ -32,8 +32,8 @@ export function turnOf(events: readonly ConversationEvent[], live: boolean): Tur
 }
 
 // Main leaves the folder out of a Codex listFiles or search, which reads as "Reading files".
-function stageTool(stage: Extract<TurnStage, { kind: "tool" }>, root: string, source?: string): TurnStatus {
-  const path = stage.path ? activityPath(stage.path, root, source) : null;
+function stageTool(stage: Extract<TurnStage, { kind: "tool" }>, root: string, sources?: ReadonlyArray<{ name?: string; path?: string }>): TurnStatus {
+  const path = stage.path ? activityPath(stage.path, root, sources) : null;
   return { kind: "tool", activity: stage.activity, text: runningHead({ key: "", kind: stage.activity, verb: stage.summary, path }) };
 }
 const eventTool = (step: ActivityStep): TurnStatus => ({ kind: "tool", activity: step.kind, text: runningHead(step), step: step.key });
@@ -52,7 +52,7 @@ export const subagentCount = (turnId: string, tasks: readonly LiveTask[]) => tas
 // A stage counts only for this turn and only while no event of it came after. stopping: the indicator goes at once,
 // although main may hold the turn's end while it reads the transcript for steered messages.
 // subagents: subagentCount; main's subagents stage with none running reads as general.
-export function turnStatus(all: readonly ThreadItem[], turn: TurnInfo | null, stage: StageSignal | null, root: string, stopping = false, subagents = 0, source?: string): TurnStatus {
+export function turnStatus(all: readonly ThreadItem[], turn: TurnInfo | null, stage: StageSignal | null, root: string, stopping = false, subagents = 0, sources?: ReadonlyArray<{ name?: string; path?: string }>): TurnStatus {
   if (!turn || !turn.live || turn.ended || stopping) return { kind: "none" };
   const items = all.slice(0, ownEnd(all));
   if (items.some(waitsForPerson)) return { kind: "waiting" };
@@ -60,7 +60,7 @@ export function turnStatus(all: readonly ThreadItem[], turn: TurnInfo | null, st
   if (last?.kind === "agent" && last.streaming) return { kind: "reply" };
   if (stage && stage.turnId === turn.turnId && stage.seq >= turn.lastSeq) {
     if (stage.stage.kind === "subagents") return subagents > 0 ? { kind: "subagents", count: subagents } : { kind: "general" };
-    return stage.stage.kind === "tool" ? stageTool(stage.stage, root, source) : { kind: stage.stage.kind };
+    return stage.stage.kind === "tool" ? stageTool(stage.stage, root, sources) : { kind: stage.stage.kind };
   }
   const allowed = last?.kind === "permission" && last.status === "answered" && (last.answer?.kind === "allow" || last.answer?.kind === "allowAlways");
   const tool = last?.kind === "activity" ? last : allowed ? items.at(-2) : undefined;
@@ -97,11 +97,11 @@ export function drawingCards(items: readonly ThreadItem[], status: TurnStatus): 
 
 // The id lets the thread drop the settle state of an earlier turn. label: a command turn's own running words.
 export interface ThreadTurn { turnId: string; status: TurnStatus; at: string; label?: string }
-export function threadTurn(events: readonly ConversationEvent[], items: readonly ThreadItem[], live: boolean, stage: StageSignal | null, root: string, stopping = false, labelOf?: (turnId: string) => string | null, tasks: readonly LiveTask[] = [], source?: string): ThreadTurn | null {
+export function threadTurn(events: readonly ConversationEvent[], items: readonly ThreadItem[], live: boolean, stage: StageSignal | null, root: string, stopping = false, labelOf?: (turnId: string) => string | null, tasks: readonly LiveTask[] = [], sources?: ReadonlyArray<{ name?: string; path?: string }>): ThreadTurn | null {
   const turn = turnOf(events, live);
   if (!turn) return null;
   const label = labelOf?.(turn.turnId);
-  return { turnId: turn.turnId, status: turnStatus(items, turn, stage, root, stopping, subagentCount(turn.turnId, tasks), source), at: turn.at, ...(label ? { label } : {}) };
+  return { turnId: turn.turnId, status: turnStatus(items, turn, stage, root, stopping, subagentCount(turn.turnId, tasks), sources), at: turn.at, ...(label ? { label } : {}) };
 }
 
 // A read's reply and a push sent after it may arrive in either order, so within a turn the higher rev wins. `current`
