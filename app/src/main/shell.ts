@@ -1,6 +1,7 @@
 import type { ResponseRecord } from "./document/bindings";
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { projectKey } from "../renderer/homeCards";
 import { pruneAuto } from "./autoFolders";
 import { readFolder, runLs, runConfig, runInit, type CliEnv } from "./cli";
 import { configReply } from "./configBridge";
@@ -70,7 +71,7 @@ interface Folder {
   canvasRevs: Map<string, number>;
   // The scope last given to the server.
   scope: string[];
-  // The last `git.common` seen; memory only.
+  // The last project key seen; memory only.
   common: string | undefined;
 }
 
@@ -215,7 +216,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
         return typeof path === "string" ? [path] : [];
       }));
       if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
-      if (view.git) folder.common = view.git.common;
+      if (view.git) folder.common = projectKey(view.git);
     }
     // Only a listed folder serves anything; scope follows every re-read.
     const scope = view.kind === "list" ? view.scope : [];
@@ -263,7 +264,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     if (read) {
       folder.scope = read.scope;
       server.updateFolder(folder.key, { root: path, scope: read.scope, ...(read.source ? { source: read.source } : {}) });
-      if (read.git) folder.common = read.git.common;
+      if (read.git) folder.common = projectKey(read.git);
       folder.entry = withAuto(withCommon(folder, folderEntry(path, read, baseUrl(folder.key), folder.servedRev)));
     }
     // A listed entry stays listed while this re-read fills in the mtimes.

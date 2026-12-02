@@ -87,7 +87,7 @@ function isGitInfo(value: unknown): value is GitInfo {
   const common: unknown = Reflect.get(value, "common");
   const worktrees: unknown = Reflect.get(value, "worktrees");
   return typeof common === "string" && Array.isArray(worktrees) && worktrees.every((entry) => typeof entry === "string") &&
-    optional("main") && optional("branch") && optional("detached");
+    optional("rel") && optional("main") && optional("branch") && optional("detached");
 }
 
 function isEnvelope(value: unknown): value is Envelope {

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { groupRoots, projectKeepsLocal, storageFacts } from "./storage";
+import { projectKey } from "../renderer/homeCards";
 import type { FolderEntry } from "./view";
 
-const list = (path: string, git: { common: string; worktrees: string[] } | null, storage?: "repo" | "local" | "unknown"): FolderEntry =>
+const list = (path: string, git: { common: string; rel?: string; worktrees: string[] } | null, storage?: "repo" | "local" | "unknown"): FolderEntry =>
   ({ path, kind: "list", canvases: [], servedRev: 0, ...(git ? { git } : {}), ...(storage ? { storage } : {}) });
 
 describe("storage facts", () => {
@@ -47,6 +48,14 @@ describe("group roots", () => {
   test("are every stored worktree of the root's project", () => {
     expect(groupRoots(entries, "/code/studio-x")).toEqual(["/code/studio", "/code/studio-x", "/code/studio-y", "/code/studio-z"]);
     expect(groupRoots(entries, "/code/studio-y")).toEqual(["/code/studio", "/code/studio-x", "/code/studio-y"]);
+  });
+  // PRODUCT §5 item 1: another Doan root of the same checkout is another project, so a mode change never reaches it.
+  test("leave out another Doan root of the same repository", () => {
+    const at = (rel: string) => ({ common: "/mono/.git", rel, worktrees: [`/mono/${rel}`] });
+    const mono: FolderEntry[] = [list("/mono/a", at("a"), "local"), list("/mono/b", at("b"), "repo"),
+      { path: "/mono/b-gone", kind: "error", message: "m", config: "/mono/b-gone/.doan/config.json", lastCommon: projectKey(at("b")) }];
+    expect(groupRoots(mono, "/mono/a")).toEqual(["/mono/a"]);
+    expect(groupRoots(mono, "/mono/b")).toEqual(["/mono/b", "/mono/b-gone"]);
   });
   test("are only the root itself outside Git or when it is not stored", () => {
     expect(groupRoots(entries, "/notes")).toEqual(["/notes"]);
