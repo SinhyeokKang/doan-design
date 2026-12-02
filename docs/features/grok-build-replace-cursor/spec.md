@@ -9,12 +9,20 @@
 - 현재 Doan의 5개 프로바이더 슬롯 중 `cursor`는 구 `cursor-agent` 바이너리, `.cursor/` 프로필·vault·fence, `cursor.com` 설치·업데이트·사용량 경로(`app/src/main/agentAuth/providers.ts:147`, `app/src/main/installCommand.ts:17`, `app/src/main/agentAuth/fence.ts:58`)에 묶여 있어 Grok Build TUI로 로그인하거나 대화할 수 없다.
 
 ## 선행 게이트 (Task 0 라이브 PoC — 필수)
-- 이 머신에 `grok` CLI가 아직 없고 실측된 프로토콜·인증·fence·사용량 계약이 없으므로, 구현 전에 `grok` CLI(`curl -fsSL https://x.ai/cli/install.sh | bash`)를 설치해 격리된 임시 프로필에서 다음을 실측·기록하고 아래 완료 조건의 구체 값(최소 버전·업데이트 floor·설치 URL·연결 소스 안내·사용량 지원 여부)을 확정한다:
+- macOS arm64에서 격리 설치한 Grok Build stable `1.0.98`(`11c359439e88`)로 실제 계정과 ACP를 검증했다. 공식 설치 명령은 `curl -fsSL https://x.ai/cli/install.sh | bash`다. `grok update`와 `grok update --check --json`은 이미 최신 버전에서 종료 코드 0을 반환했다. `1.0.98`은 PoC 검증 버전이며, 앱 최소 버전과 업데이트 floor는 Task 5 및 ARCHITECTURE의 버전 기준을 따른다. [공식 설치 페이지](https://x.ai/build)
   1. **인증·프로필 격리**: `grok login`의 기본 브라우저 자동 열기 여부(`OPENS_OWN_BROWSER`), `--device-auth` 필요 여부(필요 시에만 디바이스 코드 UI를 `/design-draft` 대상으로 분기), `grok logout`, 상태 확인 명령, `GROK_HOME` 또는 `HOME` 기반 격리 가능 여부, 토큰 저장 위치(`.grok/auth.json` vs OS 키체인), 계정 식별자(`id`·`email`·워크스페이스) 노출 여부.
   2. **ACP 프로토콜 (`grok agent stdio`)**: `initialize` → `authenticate`(필요 여부·메서드명) → `session/new` / `session/load` → `session/prompt` → `session/set_config_option`(모델·권한 모드) → `session/cancel` 실제 프레임, 도구 승인·질문 도구 유무·편집 diff·`usage_update`·세션 저장 디렉터리.
   3. **Seatbelt Fence**: outer userData fence 안에서 `grok --version`, `grok agent stdio`, 모델 변경, 권한 모드 전환, 짧은 `HOME` 경로, 런타임 컴파일/패키지 캐시·훅 로딩 여부(`fencedEverywhere` 판정), 그리고 `grok`이 `~/.cursor/` 설정·스킬을 읽는지 여부.
   4. **사용량(Usage) 및 한도**: 통합 X 구독(또는 레거시 Cursor 구독) 사용량 조회 경로 유무 및 한도 도달 시 ACP 응답·세션 저장 형태.
   5. **연결 소스(Linked source)·스킬 스텁·설치 URL**: Doan 폴더 밖 연결 소스 접근 동작(자동 접근 / 승인 요청 / 불가), 실제 턴에서 `doan` 스킬 스텁을 읽는 정확한 경로(`~/.grok/skills/doan/SKILL.md` vs `~/.agents/skills/doan/SKILL.md`), `grok --version` 형식 및 공식 설치 페이지 URL.
+
+### Task 0 관측 결과
+
+- 독립 HOME의 `.grok/auth.json`에서 권한 `0600`인 OIDC 파일을 확인했다. `GROK_HOME`을 지정하면 해당 경로 바로 아래의 `auth.json`으로도 로그인 상태를 읽었다. CLI는 독립 HOME 안의 `.agents`와 `.cursor`도 읽으므로 Doan 프로필에는 독립 HOME을 쓴다. `grok models`는 로그인 성공과 미인증 상태 모두 종료 코드 0이고, 각각 `You are logged in with grok.com.`과 `You are not authenticated.`를 출력한다. `grok logout`은 격리 복사본의 인증 항목을 제거했다.
+- 새 프로필에서 기본 `grok login`은 디바이스 코드를 요청했고, `grok login --oauth`는 로컬 콜백 주소를 사용했다. 두 명령 모두 브라우저 자동 열기를 시도했다. 기본 로그인에서 디바이스 코드가 나온 것만으로 앱의 디바이스 코드 UI가 필요한지는 판단할 수 없다. 앱에서 `--oauth`로 실제 로그인 완료까지 확인하는 검증은 Task 5에 남아 있다.
+- ACP는 실제 턴·재개·중단·도구 승인·질문 취소를 지원했다. 질문은 `_x.ai/ask_user_question`으로 들어오며 `{ "outcome": "cancelled" }`을 받으면 모델이 턴을 이어갔다. `reject_once`로 편집을 거부한 턴은 실제 Stop 요청 없이 `cancelled`를 반환했다. Doan의 거부 처리와 사용자 Stop을 구분해야 한다.
+- 연결 소스에 해당하는 별도 디렉터리에서, Ask first의 `read_file`이 절대 경로의 파일을 승인 요청 없이 읽었다. `session/new.additionalDirectories`는 `-32602`를 반환했다. 실측 범위는 읽기 한 가지다. 독립 HOME의 `.grok/skills/doan/SKILL.md`를 찾고, 실제 턴에서 그 스텁의 `doan skill`을 실행했다. `.agents/skills/`와 `.cursor/skills/`의 테스트 스킬도 읽었다.
+- ACP 턴과 `grok usage <session-id>`에서 세션의 토큰·비용을 확인했다. 이 수치는 구독 한도의 잔여량과 별개다. `grok usage --json`은 계정 사용량이 필요한 호출에서 종료 코드 1로 TUI의 `/usage`를 안내했다. 계정 사용량의 구조화된 반환값과 실제 한도 도달 시의 ACP·세션 저장 동작은 미확인이다.
 
 ## 완료 조건 (Done when)
 1. **프로바이더 교체 (Cursor → Grok Build)**
