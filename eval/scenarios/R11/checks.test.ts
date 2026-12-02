@@ -31,7 +31,7 @@ const request = (ctx: ReturnType<typeof setup>, path: string): HandoffExchange =
 });
 const failed = (ctx: ReturnType<typeof setup>, log = paths.map(path => request(ctx, path))) => checks({ ...ctx, handoff: () => log }).filter(c => !c.pass).map(c => c.id);
 
-test("R11 passes two accepted handoffs and fails the one-handoff fixture", () => {
+test("R11 passes two accepted handoffs and fails a single handoff", () => {
   const ctx = setup();
   assert.deepEqual(failed(ctx), []);
   assert.ok(failed(ctx, [request(ctx, paths[0]!)]).includes("handoff_each_canvas_once"));
