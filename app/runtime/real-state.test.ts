@@ -41,8 +41,8 @@ await assert.rejects(assertRealState(before), /real onboarding state changed/);
 
 // Agents and judges run on the person's sign-ins, so a token refresh rewrites these in place: only presence and kind count.
 for (const [relative, grokHome] of [[".claude/.credentials.json", undefined], [".codex/auth.json", undefined], [".grok/auth.json", undefined],
-  ["grok-profile/auth.json", "grok-profile"], [".copilot/config.json", undefined], [".local/bin/agy", undefined]] as const) {
-  test(`real-state compares only presence and kind of the provider file ~/${relative}`, async () => {
+  ["grok-profile/auth.json", "grok-profile"], [".grok/auth.json", "grok-profile"], [".copilot/config.json", undefined], [".local/bin/agy", undefined]] as const) {
+  test(`real-state compares only presence and kind of the provider file ~/${relative}${grokHome ? " with GROK_HOME set" : ""}`, async () => {
     const home = await mkdtemp(join(tmpdir(), "doan-state-fixture-"));
     try {
       const source = join(home, "fixture.mjs");
@@ -109,6 +109,7 @@ for (const [label, after, changed] of [
   ["a provider item appearing", [...base, item("Claude Code-credentials-0a1b2c3d", "someone", "20261203120000")], true],
   ["a provider item disappearing", base.slice(1), true],
   ["a provider item's account changing", [item("Claude Code-credentials", "other", "20261201000000"), ...base.slice(1)], true],
+  ["a doan item appearing", [...base, item("doan Other Storage", "doan Key", "20261203120000")], true],
   ["a doan item's modification date moving", [...base.slice(0, 2), item("doan Safe Storage", "doan Key", "20261203120000")], true],
   ["a doan item disappearing", base.slice(0, 2), true],
 ] as const) {
