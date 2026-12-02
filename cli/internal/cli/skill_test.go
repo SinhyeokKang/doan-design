@@ -396,6 +396,9 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 // Claude Code saves Bash output past 30,000 B to a file; 5,700 tokens is at most 22,800 B, so this one check covers both.
 const skillOutputBudget = 5700
 
+// codexTokens is Codex's count for exec output: ceil(UTF-8 bytes / 4), not a tokenizer (ARCHITECTURE §6 'Output budget').
+func codexTokens(text string) int { return (len(text) + 3) / 4 }
+
 // Values are the "original token count" Codex 0.173 reported for real exec output of these sizes.
 func TestCodexTokens(t *testing.T) {
 	korean := strings.Repeat("디자인 캔버스를 확인한다 · 가이드 “따옴표” …\n", 500)
