@@ -214,7 +214,7 @@ describe("plan", () => {
     expect(actions(steps)).toEqual([
       ["current", "skip:foreign"], ["skill", "skip:current"], ["cli", "skip:current"], ["agents-skill", "skip:current"], ["claude-skill", "skip:current"], ["gemini-skill", "skip:current"], ["claude-allow", "skip:current"],
     ]);
-    expect(steps[0]).toMatchObject({ item: { target: "current", path: `${SHARE}/current`, reason: "foreign", found: "folder", providers: ["claude", "codex", "cursor", "antigravity", "copilot"] } });
+    expect(steps[0]).toMatchObject({ item: { target: "current", path: `${SHARE}/current`, reason: "foreign", found: "folder", providers: ["claude", "codex", "grok", "antigravity", "copilot"] } });
   });
 
   it("skips the skill links behind a foreign skill link, not the CLI", () => {
@@ -241,7 +241,7 @@ describe("plan", () => {
     const shared = `${HOME}/.agents/skills/doan`;
     const steps = plan(targets, settled({ "agents-skill": { kind: "directory", real: shared }, "claude-skill": { kind: "directory", real: shared } }), HOME);
     expect(actions(steps).slice(3, 5)).toEqual([["agents-skill", "skip:foreign"], ["claude-skill", "shared"]]);
-    expect(steps[3]).toMatchObject({ item: { providers: ["claude", "codex", "cursor", "copilot"] } });
+    expect(steps[3]).toMatchObject({ item: { providers: ["claude", "codex", "grok", "copilot"] } });
   });
 
 });

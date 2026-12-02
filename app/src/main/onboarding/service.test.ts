@@ -251,15 +251,15 @@ describe("sign-in through the session", () => {
     const id = await session(t);
     await t.ask({ op: "sign_in", sessionId: id, requestId: "r1", provider: "claude" });
     expect(await t.ask({ op: "sign_in", sessionId: id, requestId: "r2", provider: "codex" })).toMatchObject({ ok: false, error: { code: "busy" } });
-    t.b.running.add("cursor");
+    t.b.running.add("grok");
     t.b.apply("claude", { type: "cancel", attemptId: "sign-1", owner: MAIN }); t.b.apply("claude", { type: "settled", attemptId: "sign-1" });
-    expect(await t.ask({ op: "sign_in", sessionId: id, requestId: "r3", provider: "cursor" })).toMatchObject({ ok: false, error: { code: "stop_required" } });
+    expect(await t.ask({ op: "sign_in", sessionId: id, requestId: "r3", provider: "grok" })).toMatchObject({ ok: false, error: { code: "stop_required" } });
     const ops = state(await t.ask({ op: "status", sessionId: id })).operations;
     expect(ops.map(o => o.requestId)).toEqual(["r1"]);
     // A refused request keeps its answer; trying again takes a new requestId.
-    t.b.running.delete("cursor");
-    expect(await t.ask({ op: "sign_in", sessionId: id, requestId: "r3", provider: "cursor" })).toMatchObject({ ok: false, error: { code: "stop_required" } });
-    expect(operation(await t.ask({ op: "sign_in", sessionId: id, requestId: "r4", provider: "cursor" }))).toMatchObject({ provider: "cursor" });
+    t.b.running.delete("grok");
+    expect(await t.ask({ op: "sign_in", sessionId: id, requestId: "r3", provider: "grok" })).toMatchObject({ ok: false, error: { code: "stop_required" } });
+    expect(operation(await t.ask({ op: "sign_in", sessionId: id, requestId: "r4", provider: "grok" }))).toMatchObject({ provider: "grok" });
   });
 
   it("refuses a sign-in while there is no main window", async () => {
@@ -315,11 +315,11 @@ describe("sign-in through the session", () => {
     t.b.apply("claude", { type: "signedIn", attemptId: "sign-1", result: { status: "stored", connection: claude } });
     const failed = operation(await t.ask({ op: "sign_in", sessionId: id, requestId: "r2", provider: "codex" }));
     t.b.apply("codex", { type: "signedIn", attemptId: "sign-2", result: { status: "failed", code: "network", detail: "token=abc /Users/ada/.codex/auth.json ada@example.com" } });
-    const cancelled = operation(await t.ask({ op: "sign_in", sessionId: id, requestId: "r3", provider: "cursor" }));
+    const cancelled = operation(await t.ask({ op: "sign_in", sessionId: id, requestId: "r3", provider: "grok" }));
     // The renderer shares the owner, so it may cancel a CLI sign-in through agent-auth.
-    expect(await t.ipc.handle(AUTH_CHANNELS.cancel, { provider: "cursor", attemptId: "sign-3" }, MAIN)).toEqual({ ok: true });
+    expect(await t.ipc.handle(AUTH_CHANNELS.cancel, { provider: "grok", attemptId: "sign-3" }, MAIN)).toEqual({ ok: true });
     expect(state(await t.ask({ op: "status", sessionId: id, operationId: cancelled.operationId })).operations[0]).toMatchObject({ state: "running", cancelling: true });
-    t.b.apply("cursor", { type: "settled", attemptId: "sign-3" });
+    t.b.apply("grok", { type: "settled", attemptId: "sign-3" });
     const ops = state(await t.ask({ op: "status", sessionId: id })).operations;
     expect(ops.find(o => o.operationId === ok.operationId)).toEqual({ ...ok, state: "succeeded" });
     expect(ops.find(o => o.operationId === failed.operationId)).toMatchObject({ state: "failed", error: { code: "network" } });
@@ -347,7 +347,7 @@ describe("request identity", () => {
     expect(refused).toMatchObject({ ok: false, error: { code: "busy" } });
     t.b.apply("claude", { type: "cancel", attemptId: "sign-1", owner: MAIN }); t.b.apply("claude", { type: "settled", attemptId: "sign-1" });
     expect(await t.ask({ op: "sign_in", sessionId: id, requestId: "r2", provider: "codex" })).toEqual(refused);
-    expect(await t.ask({ op: "sign_in", sessionId: id, requestId: "r2", provider: "cursor" })).toMatchObject({ ok: false, error: { code: "request_conflict" } });
+    expect(await t.ask({ op: "sign_in", sessionId: id, requestId: "r2", provider: "grok" })).toMatchObject({ ok: false, error: { code: "request_conflict" } });
     expect(t.b.api.signIn).toHaveBeenCalledTimes(2);
   });
 });

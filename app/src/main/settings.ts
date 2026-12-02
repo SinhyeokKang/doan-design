@@ -13,7 +13,7 @@ export const INSTALL_URLS: Record<Provider, string> = {
   claude: "https://code.claude.com/docs/en/setup",
   codex: "https://learn.chatgpt.com/docs/codex/cli",
   // The providers' install pages also explain updating, so Install and Update share them.
-  cursor: "https://cursor.com/docs/cli/installation",
+  grok: "https://x.ai/grok-build",
   antigravity: "https://antigravity.google/docs/getting-started?tab=cli",
   copilot: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
 };

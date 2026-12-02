@@ -22,18 +22,18 @@ describe("provider child environment", () => {
   it("routes each provider to its dedicated profile and drops other credentials and session IDs", () => {
     expect(providerEnv(input("claude"))).toEqual({ ok: true, env: { ...kept, HOME: "/Users/ada", CLAUDE_CONFIG_DIR: "/data/profiles/claude" } });
     expect(providerEnv(input("codex"))).toEqual({ ok: true, env: { ...kept, HOME: "/Users/ada", CODEX_HOME: "/data/profiles/codex" } });
-    for (const provider of ["cursor", "copilot"] as const) {
+    for (const provider of ["grok", "copilot"] as const) {
       expect(providerEnv(input(provider))).toEqual({ ok: true, env: { ...kept, ...dedicated, HOME: `/data/profiles/${provider}` } });
     }
     expect(providerEnv(input("antigravity"))).toEqual({ ok: true, env: { ...kept, ...dedicated, HOME: "/data/profiles/antigravity" } });
   });
   it("leaves the ssh agent out when the user has none", () => {
     const { SSH_AUTH_SOCK: _sock, ...without } = inherited;
-    expect(providerEnv(input("cursor", { inherited: without }))).toEqual({ ok: true, env: { ...kept, GIT_CONFIG_GLOBAL: "/Users/ada/.gitconfig", HOME: "/data/profiles/cursor" } });
+    expect(providerEnv(input("grok", { inherited: without }))).toEqual({ ok: true, env: { ...kept, GIT_CONFIG_GLOBAL: "/Users/ada/.gitconfig", HOME: "/data/profiles/grok" } });
   });
   it("passes provider-required variables only to this child", () => {
-    const result = providerEnv(input("cursor", { extra: { AGENT_CLI_CREDENTIAL_STORE: "file" } }));
-    expect(result).toEqual({ ok: true, env: { ...kept, ...dedicated, HOME: "/data/profiles/cursor", AGENT_CLI_CREDENTIAL_STORE: "file" } });
+    const result = providerEnv(input("grok", { extra: { AGENT_CLI_CREDENTIAL_STORE: "file" } }));
+    expect(result).toEqual({ ok: true, env: { ...kept, ...dedicated, HOME: "/data/profiles/grok", AGENT_CLI_CREDENTIAL_STORE: "file" } });
     expect(inherited).not.toHaveProperty("AGENT_CLI_CREDENTIAL_STORE");
   });
   it("refuses extras that would replace the routed path, runtime or profile", () => {
@@ -46,13 +46,13 @@ describe("provider child environment", () => {
   });
   // The conversation id is added only by ConversationService.openRunner.
   it("never carries an inherited DOAN_CONVERSATION_ID", () => {
-    for (const provider of ["claude", "codex", "cursor", "antigravity", "copilot"] as const) {
+    for (const provider of ["claude", "codex", "grok", "antigravity", "copilot"] as const) {
       const result = providerEnv(input(provider, { inherited: { ...inherited, DOAN_CONVERSATION_ID: "other" } }));
       expect(result.ok && result.env).not.toHaveProperty("DOAN_CONVERSATION_ID");
     }
   });
   it("gives a terminal-launched app's sign-in what a Dock launch would", () => {
-    for (const provider of ["claude", "codex", "cursor", "antigravity", "copilot"] as const) {
+    for (const provider of ["claude", "codex", "grok", "antigravity", "copilot"] as const) {
       const fromTerminal = providerEnv(input(provider, { inherited: TERMINAL }));
       expect(fromTerminal).toEqual(providerEnv(input(provider, { inherited: DOCK })));
       for (const name of ["ORCA_TERMINAL_HANDLE", "ORCA_AGENT_HOOK_TOKEN", "CLAUDE_CODE_SESSION_ID", "TERM_PROGRAM", "TERM", "FOO"]) expect(fromTerminal.ok && fromTerminal.env).not.toHaveProperty(name);
