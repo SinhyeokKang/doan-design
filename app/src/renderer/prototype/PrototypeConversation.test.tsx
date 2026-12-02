@@ -256,6 +256,8 @@ describe("the conversation the panel shows", () => {
     expect(run.shown()).toEqual({ kind: "blocked", reason: "gone" });
     run.setView(view({ canvasRow: "duplicate" }));
     expect(run.shown()).toEqual({ kind: "blocked", reason: "duplicate" });
+    run.setView(view({ canvasRow: "source" }));
+    expect(run.shown()).toEqual({ kind: "blocked", reason: "source" });
   });
 
   test("a frame unavailable still shows the canvas's conversation", async () => {

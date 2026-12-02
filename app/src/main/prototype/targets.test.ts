@@ -102,3 +102,13 @@ describe("resolveTarget", () => {
     expect(resolveTarget(target, [{ path: "/r", kind: "loading" }])).toEqual({ kind: "unknown" });
   });
 });
+
+describe("an unavailable source repository", () => {
+  const source = (state: "mapped" | "missing") => ({ name: "web", remote: "github.com/acme/web", state, path: "/code/web", scope: [] });
+  test("leaves no canvas to play while any source is unavailable, and the canvas comes back once it is linked", () => {
+    const blocked: FolderEntry[] = [{ ...list("/r", [proto, loose]), sources: [source("mapped"), { ...source("missing"), name: "mobile", remote: "github.com/acme/mobile" }] } as FolderEntry];
+    expect(resolveTarget(target, blocked)).toEqual({ kind: "absent", source: true });
+    const linked: FolderEntry[] = [{ ...list("/r", [proto, loose]), sources: [source("mapped")] } as FolderEntry];
+    expect(resolveTarget(target, linked)).toMatchObject({ kind: "present", url: proto.url });
+  });
+});

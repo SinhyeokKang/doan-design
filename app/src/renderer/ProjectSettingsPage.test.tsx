@@ -1410,7 +1410,7 @@ test("a refused write shows its sentence at the section foot, never over a row",
   expect(text()).toContain("acme/web · ~/code/web");
 });
 
-test("Change on a v3 row relinks that source by name; on a v2 row with no target", async () => {
+test("Change and Locate folder relink the pressed row by its repository, in v3 and v2", async () => {
   doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
   doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "c1", path: "/Users/alex/code/mobile2", repositories: [{ remote: "acme/mobile", names: ["origin"] }, { remote: "acme/other", names: ["x"] }] });
   await open({ entries: [withSources(WEB, MOBILE)] });
@@ -1418,7 +1418,7 @@ test("Change on a v3 row relinks that source by name; on a v2 row with no target
   await flush();
   render({ entries: [withSources(WEB, MOBILE)] });
   expect(sourceMenu()).toBeUndefined();
-  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "c1", name: "mobile" });
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "c1", remote: MOBILE.remote });
 
   resetHooks();
   const v2 = { remote: "github.com/acme/web", state: "missing" as const, path: "/Users/alex/code/web", scope: [] };
@@ -1427,7 +1427,25 @@ test("Change on a v3 row relinks that source by name; on a v2 row with no target
   await open({ entries: [{ ...listed(), sources: [v2] } as FolderEntry] });
   click("Locate folder for acme/web");
   await flush();
-  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "c1" });
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "c1", remote: "github.com/acme/web" });
+});
+
+test("a Change whose source changed repository while the folder sheet was open writes nothing", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
+  let pick!: (value: unknown) => void;
+  doan.chooseConfigPath!.mockReturnValue(new Promise(resolve => { pick = resolve; }));
+  await open({ entries: [withSources(WEB, MOBILE)] });
+  click("Change folder for mobile");
+  // Elsewhere, mobile is removed and another repository is added under the same name.
+  const other = { ...MOBILE, remote: "github.com/other/mobile" };
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: other.remote }));
+  render({ entries: [withSources(WEB, other)] });
+  await flush();
+  render({ entries: [withSources(WEB, other)] });
+  pick({ kind: "selected", choiceId: "c2", path: "/Users/alex/code/mobile2", repositories: [{ remote: "acme/mobile", names: ["origin"] }] });
+  await flush();
+  render({ entries: [withSources(WEB, other)] });
+  expect(doan.writeConfig).not.toHaveBeenCalled();
 });
 
 test("Remove asks with the source named and the paths pointing into it, then removes it by its identifier", async () => {
@@ -1458,6 +1476,49 @@ test("the confirmation closes when its source disappears, and a remove click whi
   await flush();
   render({ entries: [withSources(WEB)] });
   expect(confirmation()).toBeUndefined();
+});
+
+test("the confirmation closes when another repository takes the source's name, and nothing is written", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
+  await open({ entries: [withSources(WEB, MOBILE)] });
+  click("Remove the mobile source");
+  render({ entries: [withSources(WEB, MOBILE)] });
+  expect(confirmation()).toBeDefined();
+  const other = { ...MOBILE, remote: "github.com/other/mobile" };
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: other.remote }));
+  render({ entries: [withSources(WEB, other)] });
+  render({ entries: [withSources(WEB, other)] });
+  await flush();
+  render({ entries: [withSources(WEB, other)] });
+  expect(confirmation()).toBeUndefined();
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  // The listing joins rows by name and repository: the new mobile row does not take the old one's folder.
+  expect(text()).toContain("other/mobile");
+});
+
+test("Dismiss is unavailable while a write runs, and after the write focus goes where the write's rule says", async () => {
+  doan.readConfig!.mockImplementation(configured({ remote: WEB.remote }));
+  const v2 = { remote: WEB.remote, state: "mapped" as const, path: WEB.path, scope: [] };
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s6", path: MOBILE.path, repositories: [{ remote: "acme/mobile", names: ["origin"] }] });
+  doan.writeConfig!.mockResolvedValueOnce({ ...CONFIG, root: ROOT, changed: true, sources: [{ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }], guidance: "moved" });
+  await open({ entries: [{ ...listed(), sources: [v2] } as FolderEntry] });
+  click("Add repository");
+  await flush();
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
+  render({ entries: [withSources(WEB, MOBILE)] });
+  await flush();
+  render({ entries: [withSources(WEB, MOBILE)] });
+  let reply!: (value: unknown) => void;
+  doan.writeConfig!.mockReturnValueOnce(new Promise(resolve => { reply = resolve; }));
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "c3", path: "/Users/alex/code/mobile2", repositories: [{ remote: "acme/mobile", names: ["origin"] }] });
+  click("Change folder for mobile");
+  await flush();
+  render({ entries: [withSources(WEB, MOBILE)] });
+  expect(button("Dismiss").props.disabled).toBe(true);
+  reply({ ...CONFIG, root: ROOT, changed: true, sources: [{ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }] });
+  await flush();
+  render({ entries: [withSources(WEB, MOBILE)] });
+  expect(button("Dismiss").props.disabled).toBe(false);
 });
 
 test("v2→v3 guidance stays through the next write until Dismiss, which returns focus to Add repository", async () => {
