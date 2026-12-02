@@ -352,7 +352,7 @@ Reference: `.doan/canvases/thread-edit-lines.html` (frames `steps`, `heads`, `wi
 | Element | Measured contract | Reason |
 |---|---|---|
 | Step counts | `.activity-steps .lines` after the path: one inline run `+N −M` with a real space, `flex: none`, `nowrap`, tabular figures, sans (`--type-family`, Geist) in the path's caption size 12/16 (0.16 px); `.add` `--text-diff-added` rgb(33,131,88), `.del` `--text-diff-removed` rgb(206,44,49). The minus is U+2212, thousands are grouped (`+12,345 −2,048`), zero shows (`+0 −0`) | The path ellipsizes first, so a count arriving after its step leaves the step one line. |
-| Folded head | The step count, `.head-sep` "·" (`flex: none`, −4 px inline margins, `--text-metadata` rgb(95,95,95), `aria-hidden`), then `.lines` in the head's body-sm 14/20 (−0.035 px), tabular figures; the head's hover fill covers the total too. A head with no known counts and a running head are as before (no separator, no total) | The step count gives way before the total. |
+| Folded head | The step count, `.head-sep` "·" (`flex: none`, −4 px inline margins, `--text-metadata` rgb(95,95,95), `aria-hidden`), then `.lines` in the step counts' caption 12/16 (0.16 px, Geist) while the step count keeps body-sm, so every diff count in the thread is one size; tabular figures; the head's hover fill covers the total too. A head with no known counts and a running head are as before (no separator, no total) | The step count gives way before the total. |
 | One line | Every step 20 high and every head 32 high at 347, 280 and 720; at 280 a long path falls to 46 px (`src/c…`) while `+12,345 −2,048` keeps 87.8 px | Arriving counts must not change the thread's height. |
 | Accessibility (CDP) | The head button's name is the whole line: "5 steps, 20 lines added, 6 removed", "1 step, 1 line added, 1 removed", "4 steps" without counts. Each run is `image` named "8 lines added, 3 removed" | Signs read as symbols otherwise. |
 | Copy | Selecting a step gives `Edited⏎<path>⏎+8 −3` (the verb, path and run are flex items, each its own line), never the spoken name; a step without counts copies as before | `role="img"` with `aria-label` keeps the name out of the selection, where an `sr-only` span would enter it. |
@@ -372,6 +372,37 @@ Context, not deviations: the draft page's board-only `:where(svg){flex:none}` on
 ### Regression pointers
 
 `threadItems.test.ts` (matching by call and exact stored path, adding up, other turns, totals), `turnStatus.test.ts` (results never age a stage; the last row keeps its total), `ConversationThread.test.tsx` (head and step markup, names), `ConversationThread.copy.test.tsx` (Electron selection of a step). Probe: `.scratch/design-sync/thread-edit-lines/measure.mjs`, `result.json`, `panel-347.png`, `panel-280.png`, `overview-720.png`.
+
+## Turn-end card
+
+Reference: `.doan/canvases/turn-end-card.html` (11 frames; `copy` is the wording reference). The draft was read in this repository's own canvas iframe, the implementation in a fixture repo `acme-web` with seeded histories (a Claude Code conversation bound to a canvas with a done, a stopped and a failed turn; a Grok Build project conversation without counts), both by `getComputedStyle` in one app build. Panel 448 (draft tiles 347), Overview 720, prototype window panel 280.
+
+### Measured contracts
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Card | `.tec`: `--surface-inset` fill, `--radius-row` corner, no border, `overflow: hidden`; fills the thread column (315 at 347, 720 in the Overview, 248 at 280). 20 px from the item above and from the canvas card below in the panel, 24 in the Overview (the thread's own gaps) | It stays quieter than the canvas card under it. |
+| Head | `.tec-chead`: a full-width native button, 40 high, padding 0 12 0 16, gap 8, `--text-subtle`, body-sm 14/20; hover `--affordance-backdrop-hover` rgba(0,0,0,0.06). Words, `.head-sep` "·" (−4 px inline margins, `--text-metadata`), the total in caption 12/16, then the chevron at the end (right 12, top 12), rotated −90° while folded and upright when open | The head is the whole accordion toggle; focus stays on it after a press. |
+| Rows | `.tec-body` padding 0 12 12 16, `.tec-rows` gap 2. Each `.tec-row` 24 high with 8 px side padding pulled out by −8 px margins, `--radius-control`; icon 14 px `--text-metadata` at left 16, name at left 38 taking the free width, counts in caption 12/16 tabular ending 12 from the card's edge | Names line up with the head's words and counts end-align in one column. |
+| Canvas row | A native button in `--text-standard` with the backdrop hover and the shared focus ring (2 px solid, −2 px offset); file rows stay `--text-subtle`, no hover, selectable text | Only a canvas row is a target. |
+| Name | Cut in the middle with its extension kept, by measured width (as the canvas card's name); the full shown path in the tooltip; a cut name stays whole in an `sr-only` copy | A long name gives way before the counts, which never shrink. |
+| Folded activity head total | `.activity-head .lines` caption 12/16 (see 'Edit line counts') | One diff count size across the thread. |
+| Gone canvas | A canvas row whose path is no longer listed shows the sent chip's note "No longer in <project>" under the row for 4 s, described by it (`aria-describedby`) | The chip's own behaviour, not a new notice. |
+
+### Documented differences from the draft
+
+- **Widths and rows.** The probe panel was 448 wide (card 415) with five rows; the tiles are 347 (card 315) with three. Every style and every offset from the card's edges is equal.
+
+Context, not deviations: `.tec`, `.tec-body` and `.tec-rows` inherit 14/20 on the board and 13/normal in the app; every child sets its own type, so no text renders at those levels. The app adds a list reset on `.tec-rows`, `flex: none` on the row icon and its own `.tec .head-sep` copy of the activity head's separator rule.
+
+### Not verified
+
+- The Overview was measured with rows without counts (Grok Build), so its count column was not compared there; the rules are the panel's.
+- The prototype window's panel: width (248 at 280) and a screenshot only, in the runtime probe; same component and rules as the canvas panel.
+
+### Regression pointers
+
+`turnChanges.test.ts` (rows, counts, which edits count per provider, paths), `TurnChangesCard.test.tsx` (placement, folded start, toggle, canvas row through the chip and the gone note, size rule). Probes: `.scratch/runtime-test/turn-end-card/drive.mjs` and `shots/`, `.scratch/design-sync/turn-end-card/measure.mjs`, `m.js`, `draft-open.json`, `impl-open.json`.
 
 ## Older model disclosure
 
