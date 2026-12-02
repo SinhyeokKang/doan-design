@@ -83,10 +83,11 @@
      - real-state 검사가 provider 토큰 갱신으로 실패하지 않는다. 실패하면 원인을 round 메모에 적는다.
 9. **결함 리포트**
    - 한 번만 나온 fail이나 partial은 `--repeat 2`로 가린다. lead가 fail·partial마다 layer(guide, output, check, product, model)를 정한다. `auto_fail` run도 실패한 check와 transcript로 layer를 정한다.
-   - 결과를 회차를 돌린 달의 rounds 파일에 적는다. 문제마다 USABILITY-EVAL 이슈 행(새 문제) 또는 재발 메모(기존 U-xxx)를 적고 layer, transcript 근거, 다음 단계(`/feature`)를 함께 적는다. 시나리오나 runner 결함은 round 메모에 적는다.
-   - effort를 올리는 조건을 판정한다: 분모는 이 회차의 fail+partial run, `model` layer가 25%를 넘으면 ARCHITECTURE §14의 실행 effort를 medium으로 바꾸는 후속 작업을 BACKLOG에 적는다(이 회차를 다시 돌리지는 않는다).
-   - 결함을 고치는 일은 이 feature에서 하지 않는다. 각각 `/feature` 단위로 다룬다.
-   - 검증: round write-up에 "fail/partial → 이슈 행, 재발 메모, round 메모" 대응표와 layer 집계(effort 조건 판정 포함)가 있고, 대응이 없는 fail이나 partial이 0건이다.
+   - 결과를 회차를 돌린 달의 rounds 파일에 적는다. 문제마다 USABILITY-EVAL 이슈 행(새 문제) 또는 재발 메모(기존 U-xxx)를 적고 layer, transcript 근거, 다음 단계(부모 feature의 child 항목)를 함께 적는다. 시나리오나 runner 결함은 round 메모에 적는다.
+   - effort를 올리는 조건을 판정한다: 분모는 이 회차의 fail+partial run, `model` layer가 25%를 넘으면 ARCHITECTURE §14의 실행 effort를 medium으로 바꾸는 후속 작업을 아래 부모 feature에 적는다(이 회차를 다시 돌리지는 않는다).
+   - 회차에서 나온 개선점은 BACKLOG가 아니라 부모 feature `docs/features/agent-eval-round-fixes/`에 정리한다(사용자 결정). 개선점마다 layer, transcript 근거, 관련 U-xxx를 적고, `tasks.md`에 child feature 후보로 나열한다. 각 child는 나중에 `/feature`로 설계한다.
+   - 결함을 고치는 일은 이 feature에서 하지 않는다.
+   - 검증: round write-up에 "fail/partial → 이슈 행, 재발 메모, round 메모" 대응표와 layer 집계(effort 조건 판정 포함)가 있고, 대응이 없는 fail이나 partial이 0건이다. `docs/features/agent-eval-round-fixes/`가 있고, 모든 개선점이 그 `tasks.md`의 child 항목에 대응한다.
 
 ---
 
@@ -94,5 +95,5 @@
 
 10. **정리와 삭제**
     - BACKLOG의 scoped `doan check` 미측정 항목을 8번 회차 결과로 정리한다(측정했으면 지운다). 시나리오 세트 크기 항목의 수가 55인지 확인한다.
-    - `docs/features/agent-eval-trim/`을 지운다. PoC 결과 가운데 확정된 사실(상한, 세는 방식)은 2번에서 이미 ARCHITECTURE §6에 들어갔는지 확인한다.
+    - `docs/features/agent-eval-trim/`을 지운다. `docs/features/agent-eval-round-fixes/`는 남긴다. PoC 결과 가운데 확정된 사실(상한, 세는 방식)은 2번에서 이미 ARCHITECTURE §6에 들어갔는지 확인한다.
     - 검증: `git ls-files docs/features/agent-eval-trim`이 빈 결과다. `rg -n 'skillOutputBudget|codexTokens' cli/internal/cli docs/ARCHITECTURE.md`에서 문서가 가리키는 이름과 단위가 코드와 같다. `rg -n 'Keychain false|keychain:provider-items' docs/BACKLOG.md`가 0건이다.

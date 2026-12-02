@@ -14,6 +14,8 @@
 - B3 추가 수정(conductor 판단, 워커 질문): `eval/lib/transcript.ts`에 `doan config`의 `add-source`·`remove-source`·`source-name`이 빠져 시작 커밋에서 eval 테스트 2개가 실패했다. B3이 `fix(eval)`로 고치고 postmortem 재발 메모를 남긴다. R13 rubric의 "R12에서 잰다"는 R10·R11로 고친다. H5 `WRITE_FLAGS`의 같은 누락도 B3 수정 회차에서 고친다.
 - B2 추가 수정(conductor 판단): `app/runtime/README.md`의 낡은 한 줄을 고친다.
 - 사용자 결정: R12 은퇴로 Home 대화 handoff의 자동 check가 사라지는 것과, W4 은퇴로 `doan open --frame`(socket v4) 자동 check가 사라지는 것을 받아들인다. 고아가 된 `openChecks`는 지운다.
+- 사용자 결정(task 8–10을 conductor가 맡은 뒤): 전체 회차의 개선점은 BACKLOG가 아니라 부모 feature `docs/features/agent-eval-round-fixes/` 하나에 정리한다. effort 조건의 후속 작업도 여기에 둔다.
+- lead 재배정: task 8–10을 lead 대신 conductor가 이 브랜치에서 맡는다(GitHub Actions 장애 중). 전제는 `origin/develop`을 병합한 브랜치 HEAD(`cb4c86932`)다.
 
 ## 배치
 
