@@ -75,7 +75,7 @@ export class AcpConnection {
     else this.fail(id, -32601, "Method not found");
   }
 }
-// error.data.message carries the provider's own wording (Cursor, Antigravity: "Authentication required...").
+// error.data.message carries the provider's own wording (Antigravity: "Authentication required...").
 export function acpErrorText(error: Record<string, unknown>): string {
   const data = object(error.data) && typeof error.data.message === "string" ? error.data.message : "";
   const message = typeof error.message === "string" ? error.message : "ACP error";
@@ -106,7 +106,7 @@ export function acpPermission(params: Record<string, unknown>, requestId: string
   return { event: { type: "permission.request", requestId, tool: typeof tool.kind === "string" ? storableText(tool.kind) : "other", summary, ...permissionReason(title, summary), options: choices.map(c => c.option) }, choices };
 }
 // What an ACP request lets run, when its tool call names it: the command (Copilot's title is a fixed phrase and the
-// command is only in rawInput), else every path it touches. Cursor's requests carry neither; their title is the command.
+// command is only in rawInput), else every path it touches.
 function acpOperation(tool: Record<string, unknown>, root: string): string {
   const input = object(tool.rawInput) ? tool.rawInput : {};
   const commands = Array.isArray(input.commands) ? input.commands.filter(c => typeof c === "string" && c) : [];
