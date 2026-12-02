@@ -25,8 +25,8 @@
 | P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Sol high — 사용자 제한 안에서 격리 실측 단계 수행 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | `ctx_6169109a28eb` 결과 통합 `7070a11f5`, `e960930d3`, `f9d372680`; 미검증 범위 아래 기록 |
 | M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 통합 `9e48619b5`부터 `6f9095365`까지 7개. M 검증 로그·인계 보존 |
 | U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 통합 `bc162f794`, `1ddafcfe8`. M 통합 뒤 권한 선택 테스트와 타입 검사 재실행 |
-| V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 실행 `ctx_4bb9394e43a4`. 실제 OAuth는 사용자 응답 대기 |
-| CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Sol high — 사용자 제한 안에서 독립 리뷰 | 보고 전용, 🔴 0까지 담당자 수정 | 대기 |
+| V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 실행 `ctx_4bb9394e43a4`. 합성 실앱 검증 통과, 실제 OAuth는 사용자 응답 대기 |
+| CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Astra medium — 저장 호환·인증·대화·UI 경계를 함께 검토 | 보고 전용, 🔴 0까지 담당자 수정 | 대기 |
 | E | agent-eval, `docs/usability-eval/`, `docs/USABILITY-EVAL.md`, 필요시 postmortem | CR | Sol high — 실제 에이전트 평가·기록 | packaged CLI·실제 Claude/Codex 평가·상태 보존 | 대기 |
 | D | Task 6 전체: PRODUCT·ARCHITECTURE·BACKLOG 등 문서 승격·피처 삭제 | E | conductor 문서 커밋 | 참조·잔여 검색, shared verify, clean status | 대기 |
 | G | 통합 HEAD 검증·push·develop 대상 PR | D | conductor | shared verify·필요시 eval self-test·검증 증거·PR | 대기 |
@@ -58,3 +58,4 @@ R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소�
 - M과 U를 합친 구현 기준은 `6f9095365`이다. V가 이 코드로 실앱을 검증한다. M과 U는 독립 리뷰에서 확인한 결함을 수정할 때까지 유지한다.
 - 통합 checkout에서 Task 4 지정 테스트 1,573개와 app·eval 타입 검사가 통과했다.
 - 병렬 브랜치 `fix/post-merge-review-464-469`가 `fence.seatbelt.test.ts`의 Antigravity T0 주석과 ARCHITECTURE §3 선택 요소 드래그 설명을 맡는다. MCP 테스트 등 후속 수정이 겹치면 리드에 알린다.
+- V의 독립 실행 항목이 끝나 읽기 전용 CR을 시작한다. 실제 OAuth와 실제 턴은 별도로 확인하며 리뷰에서 통과로 계산하지 않는다. 최종 합성 실행의 실제 상태 지문은 일치했다. 이전 시도의 지문 차이 원인은 미확정이다.
