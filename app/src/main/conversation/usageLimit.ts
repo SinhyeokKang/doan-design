@@ -39,8 +39,11 @@ export function sendDecision(input: { provider: Provider; owner: "doan" | "legac
 }
 
 // Claude Code's own words for a usage limit, which it writes as an assistant message of its own (model <synthetic>, no
-// model call; fixtures/claude-rate-limit-transcripts.json) and the transport reads as a message.
-const CLAUDE_LIMIT_NOTICE = /^You've hit your .+ limit\b/;
+// model call; fixtures/claude-rate-limit-transcripts.json) and the transport reads as a message. eval/lib/usage-limit.ts
+// reads it too, so this module keeps type-only imports.
+export const CLAUDE_LIMIT_NOTICE = /^You've hit your .+ limit\b/;
+// Codex's own words for a reached usage limit.
+export const CODEX_LIMIT_NOTICE = /hit your weekly limit|hit your usage limit/i;
 // Whether the agent did anything in one turn's events: a reply text or a tool step (an activity, a permission request or
 // a question). A message that is the turn's own failure notice is the provider's, not the agent's.
 export function turnHadActivity(events: readonly EventPayload[]): boolean {
