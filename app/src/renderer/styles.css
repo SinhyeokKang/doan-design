@@ -1695,9 +1695,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-conv-panel .conversation-thread .bg-line { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .doan-conv-panel .conversation-thread .bg-line .bg-icon { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon-sm)) / 2); }
 .cp-foot { flex: none; padding: var(--space-3); }
-/* The foot's top padding is a fade over the thread, which runs that far under it; the thread's end padding, the answer
-   popover and Jump to latest add it back, and content without a thread scroller keeps it clear. No z-index: the docked
-   buddy's slot must keep stacking against the popover. */
+/* The foot's top padding is a fade the thread runs under. No z-index: the docked buddy's slot must keep stacking
+   against the answer popover. */
 :is(.cp-foot, .ov-foot) { position: relative; margin-block-start: calc(-1 * var(--space-3)); background: linear-gradient(to bottom, transparent, var(--surface-panel) var(--space-3)); }
 :is(.cp-scroll, .ov-scroll):not(:has(> .conversation-thread > .thread-scroll)) { padding-block-end: var(--space-3); }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
@@ -1798,7 +1797,8 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .doan-agent.doan-picking { padding-right: var(--space-2); }
 .doan-picking-icon { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .area[data-picking] { cursor: crosshair; }
-/* The answer popover: over the thread area's bottom edge, clear of the composer foot's fade, as wide as the thread column, capped against the thread area above that fade.
+/* The answer popover: on the composer foot's top (12 px above the thread area's bottom), as wide as the thread column,
+   capped against the thread area above the foot.
    Its height comes back as the thread's end inset (--ap-inset), so the last item clears it. Under the composer's lists (z 2). */
 .conversation-thread .ap { position: absolute; z-index: 1; inset-inline: 0; bottom: var(--space-3); display: flex; flex-direction: column; min-height: 0; max-height: min(calc(0.7 * (100% - var(--space-3))), calc(100% - var(--space-3) - var(--space-10))); margin-inline: var(--space-4); background: var(--surface-panel); border-radius: var(--radius-container); box-shadow: var(--shadow-floating); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); animation: ap-enter var(--time-thread-enter) var(--ease-enter) both; }
 @keyframes ap-enter { from { translate: 0 var(--space-2); opacity: 0; } }
