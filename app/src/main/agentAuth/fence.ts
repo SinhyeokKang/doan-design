@@ -36,6 +36,9 @@ const CLAUDE_REFRESH = `(let ((account-lock (string-append (param "AGENT_FOLDER"
   (allow file-write* (literal account-lock) (literal (string-append account-lock ".owner")) (prefix (string-append account-lock ".owner.tmp."))))
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(MAX_SLUG - 1)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
+// grok writes auth.json (sign-in, sign-out) to .<pid>.<n>.tmp beside it and renames it into place.
+const GROK_REPLACE = `(allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")))
+`;
 
 // The agent's folder is closed but for this allowlist (ARCHITECTURE §7 'Fence'). dirs open whole subtrees; files are
 // PREFIX rules (lock, temp, backup, WAL names), so a short entry opens its siblings too. pattern: a regex inside the folder.
@@ -92,7 +95,7 @@ const codexSettingsFiles = (profile: string) => [`${profile}/config.toml`, `${pr
 
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
 export function fencePolicy(provider: Provider, attachments = 0): string {
-  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (hooked(provider) ? HOOK : "");
+  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (provider === "grok" ? GROK_REPLACE : "") + (hooked(provider) ? HOOK : "");
   if (provider === "antigravity") {
     text += `(deny file-write* (subpath (string-append (param "PROFILE") "/${ANTIGRAVITY_MCP_REUSE_MARKER}")))\n`;
   }
