@@ -1,6 +1,6 @@
 import { KNOWN_CONDITIONS } from "./known-conditions.ts";
-import type { Agent } from "./args.ts";
-import type { Judgement, Result } from "./judge.ts";
+import type { Agent, Options } from "./args.ts";
+import type { JudgeCell, Result } from "./judge.ts";
 import type { Check } from "./types.ts";
 
 export interface RunRecord {
@@ -10,7 +10,7 @@ export interface RunRecord {
   dir: string;
   result: Result;
   checks: Check[];
-  judge: Judgement | null | "skipped";
+  judge: JudgeCell;
   durationSec: number | null;
   exitCode: number | null;
   timedOut: boolean;
@@ -32,19 +32,32 @@ export function roundRow(meta: RoundMeta, runs: RunRecord[]): string {
   return `| ${meta.date} | ${agents} | ${meta.guideSha256.slice(0, 12)} | ${meta.cliVersion} | ${results} | |`;
 }
 
+const notMeasured = (run: RunRecord) => run.result === "usage_limit" || run.result === "not_run";
+
+// One command per agent for the runs a limit left unmeasured, as many repeats as the most any scenario is missing.
+export function rerunCommand(round: string, runs: RunRecord[], options: Pick<Options, "repeat" | "judge">): string[] {
+  const missing = runs.filter(notMeasured);
+  return [...new Set(missing.map(run => run.agent))].filter(agent => agent !== "fixture").map(agent => {
+    const mine = missing.filter(run => run.agent === agent);
+    const ids = [...new Set(mine.map(run => run.scenario))];
+    const repeat = options.repeat > 1 ? Math.max(...ids.map(id => mine.filter(run => run.scenario === id).length)) : 1;
+    return ["node eval/run.ts", `--scenarios ${ids.join(",")}`, `--agents ${agent}`, ...(repeat > 1 ? [`--repeat ${repeat}`] : []), ...(options.judge ? [] : ["--no-judge"]), `--round ${round}-rerun-${agent}`].join(" ");
+  });
+}
+
 const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
 
-export function summary(round: string, meta: RoundMeta, runs: RunRecord[]): string {
+export function summary(round: string, meta: RoundMeta, runs: RunRecord[], options: Pick<Options, "repeat" | "judge"> = { repeat: 1, judge: true }): string {
   const condition = (run: RunRecord) => {
     const failed = run.checks.filter(check => !check.pass);
     if (run.result !== "fail" || run.timedOut || failed.length === 0) return undefined;
     return KNOWN_CONDITIONS.find(entry => entry.scenario === run.scenario && entry.agent === run.agent
       && failed.every(check => entry.expectedFailedChecks.includes(check.id)));
   };
-  const judgeCell = (judge: RunRecord["judge"]) => judge === "skipped" ? "skipped" : judge === null ? "judge_error" : judge.verdict;
+  const judgeCell = (judge: RunRecord["judge"]) => typeof judge === "string" ? judge : judge === null ? "judge_error" : judge.verdict;
   const judgeOnlyPartial = (run: RunRecord) => run.result === "partial" && !run.timedOut
     && run.checks.length > 0 && run.checks.every(check => check.pass)
-    && run.judge && run.judge !== "skipped" && run.judge.verdict === "partial";
+    && typeof run.judge === "object" && run.judge?.verdict === "partial";
   const lines = [
     `# agent-eval round ${round}`, "",
     "Row for the results table in docs/usability-eval/rounds-<YYYY-MM>.md:", "",
@@ -57,18 +70,21 @@ export function summary(round: string, meta: RoundMeta, runs: RunRecord[]): stri
   ];
   for (const [heading, description, group] of [
     ["Judge-only partials", "All automatic checks passed; only the judge scored these runs partial. Results are retained for review.", runs.filter(judgeOnlyPartial)],
-    ["Issue candidates", "Every run that did not pass outside the known conditions and judge-only partials above, with what the checks and the judge saw. Confirm against the transcript before recording an issue.", runs.filter(run => run.result !== "pass" && !condition(run) && !judgeOnlyPartial(run))],
+    ["Issue candidates", "Every run that did not pass outside the known conditions and judge-only partials above, with what the checks and the judge saw. Confirm against the transcript before recording an issue.", runs.filter(run => run.result !== "pass" && !notMeasured(run) && !condition(run) && !judgeOnlyPartial(run))],
+    ["Not measured", "Runs a usage limit stopped (usage_limit) or kept from starting or from their judge (not_run). The round exits 1 while any is left; fill them from the same package with the commands below.", runs.filter(notMeasured)],
   ] as const) {
     lines.push("", `## ${heading}`, "", description, "");
     if (group.length === 0) lines.push("None.");
     for (const run of group) {
       lines.push(`- **${run.scenario} / ${run.agent} #${run.n}** (${run.result}) — \`${run.dir}\``);
       for (const check of run.checks.filter(c => !c.pass)) lines.push(`  - check \`${check.id}\`: ${cell(check.detail)}`);
-      if (run.judge && run.judge !== "skipped") {
+      if (typeof run.judge === "object" && run.judge) {
         for (const reason of run.judge.reasons) lines.push(`  - judge (${run.judge.layer}): ${cell(reason)}`);
         for (const stall of run.judge.stalls) lines.push(`  - stall: ${cell(stall)}`);
       }
     }
   }
+  const reruns = rerunCommand(round, runs, options);
+  if (reruns.length) lines.push("", "```", ...reruns, "```");
   return lines.join("\n") + "\n";
 }

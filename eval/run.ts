@@ -10,11 +10,13 @@ import { agentCommand, agentEnvironment, cliProvenance, isolateUserInstructions,
 import { LOG_BYTES, readArtifact } from "./lib/artifact.ts";
 import { parseArgs, type Agent, type Options } from "./lib/args.ts";
 import { createContext, judgeMaterial, sh } from "./lib/context.ts";
-import { buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, parseJudgement, type Judgement } from "./lib/judge.ts";
+import { buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, type JudgeCell, type Judgement } from "./lib/judge.ts";
+import { runLanes } from "./lib/lanes.ts";
 import { summary, type RoundMeta, type RunRecord } from "./lib/record.ts";
 import { loadScenario, renderPrompt, scenarioIds, selectIds, type LoadedScenario } from "./lib/scenario.ts";
 import type { Check, Checks } from "./lib/types.ts";
 import { fakeAppErrors } from "./lib/socket.ts";
+import { claudeFinal, lastErrorLine, usageLimitOf } from "./lib/usage-limit.ts";
 import { copyRepo, keepCodexSessions, keepOnboardingLog, outsideCodexSandbox, prepareWorkspace, type Workspace } from "./lib/workspace.ts";
 
 const ROOT = dirname(import.meta.dirname);
@@ -36,7 +38,19 @@ async function runChecks(scenario: LoadedScenario, ctx: ReturnType<typeof create
 }
 
 
-async function judge(agent: Agent, prompt: string, dir: string): Promise<{ judgement: Judgement | null; raw: string }> {
+// Whether a Claude or Codex process stopped at its usage limit, from the parts usageLimitOf reads; an unreadable log is no limit.
+function hitLimit(kind: Agent, exitCode: number | null, stdoutPath: string, stderrPath: string): boolean {
+  try {
+    const read = (path: string) => readArtifact(path, LOG_BYTES).toString("utf8");
+    return kind === "claude"
+      ? usageLimitOf({ kind, exitCode, finalEvent: claudeFinal(read(stdoutPath)) })
+      : usageLimitOf({ kind, exitCode, stderrTail: lastErrorLine(read(stderrPath)) });
+  } catch {
+    return false;
+  }
+}
+
+async function judge(agent: Agent, prompt: string, dir: string): Promise<{ judgement: Judgement | null | "usage_limit"; raw: string }> {
   const judgeAgent = judgeFor(agent);
   // The judge's Codex home holds links to the user's sign-in while the other lane's Codex agents run.
   const cwd = outsideCodexSandbox("doan-eval-judge-");
@@ -44,10 +58,15 @@ async function judge(agent: Agent, prompt: string, dir: string): Promise<{ judge
     const outFile = join(dir, "judge-last-message.txt");
     const { cmd, args } = judgeCommand(judgeAgent, prompt, outFile);
     const env = isolateUserInstructions(judgeAgent, agentEnvironment(process.env), join(cwd, "codex-home"));
-    const result = await runProcess({ cmd, args, cwd, env, timeoutSec: 600, stdoutPath: join(dir, "judge-stdout.log"), stderrPath: join(dir, "judge-stderr.log") });
-    const bytes = existsSync(outFile) ? readArtifact(outFile, 1 << 20) : readArtifact(join(dir, "judge-stdout.log"), LOG_BYTES);
+    const stdoutPath = join(dir, "judge-stdout.log"), stderrPath = join(dir, "judge-stderr.log");
+    const result = await runProcess({ cmd, args, cwd, env, timeoutSec: 600, stdoutPath, stderrPath });
+    const bytes = existsSync(outFile) ? readArtifact(outFile, 1 << 20) : readArtifact(stdoutPath, LOG_BYTES);
     const raw = bytes.toString("utf8");
-    return { judgement: result.timedOut ? null : parseJudgement(raw), raw };
+    // The Claude judge prints plain text, so its whole stdout is its result.
+    const limited = judgeAgent === "claude"
+      ? usageLimitOf({ kind: "claude", exitCode: result.code, finalEvent: { isError: result.code !== 0, text: readArtifact(stdoutPath, LOG_BYTES).toString("utf8") } })
+      : hitLimit("codex", result.code, stdoutPath, stderrPath);
+    return { judgement: limited ? "usage_limit" : result.timedOut ? null : parseJudgement(raw), raw };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -55,7 +74,8 @@ async function judge(agent: Agent, prompt: string, dir: string): Promise<{ judge
 
 export interface RoundSetup { options: Options; cli: string; stub: string; meta: RoundMeta; out: string }
 
-export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent: Agent, n: number): Promise<RunRecord> {
+// limited: the providers a usage limit has stopped this round (runLanes); checked again before the judge.
+export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent: Agent, n: number, limited: ReadonlySet<Agent> = new Set()): Promise<RunRecord> {
   const name = `${scenario.id}-${agent}${setup.options.repeat > 1 ? `-${n}` : ""}`;
   const dir = join(setup.out, name);
   mkdirSync(dir, { recursive: true });
@@ -72,6 +92,7 @@ export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent
     const startedAt = new Date().toISOString();
     const proc = await runProcess({ cmd, args, cwd: ws.cwd, env: ws.env, timeoutSec: scenario.timeoutSec, stdoutPath: join(dir, "stdout.log"), stderrPath: join(dir, "stderr.log") });
     await ws.stopCanvasWatch();
+    const agentLimited = hitLimit(agent, proc.code, join(dir, "stdout.log"), join(dir, "stderr.log"));
     let read: { evidence: ReturnType<typeof readAgentTranscript>; ctx: ReturnType<typeof createContext> } | null = null;
     let checks: Check[];
     // An unreadable record (an unfinished call log, say) fails the run; the process facts below still describe it.
@@ -85,13 +106,15 @@ export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent
     }
     checks.push(cliProvenance(resolutionPath, scenario.shellCli ? join(ws.base, "bin/doan") : null, join(dir, "resolved-doan.txt")), ...fakeAppErrors(ws.appErrorLog));
     writeFileSync(join(dir, "checks.json"), JSON.stringify(checks, null, 2) + "\n");
-    let judgement: Judgement | null | "skipped" = "skipped";
-    if (setup.options.judge && read) {
+    const needed = judgeNeeded(checks, setup.options.judge);
+    let judgement: JudgeCell = needed === true ? null : needed;
+    if (agentLimited || (needed === true && limited.size)) judgement = "not_run";
+    else if (needed === true && read) {
       const { evidence, ctx } = read;
       // An agent can leave a repo git cannot read (deleted .git, say); that is a judge_error, not a lost round.
       try {
         const { changed, diff } = judgeMaterial(ws, ctx);
-        const judged = await judge(agent, buildJudgePrompt({ rubric: scenario.rubric, prompt, checks, changed, diff, ...evidence, calls: ctx.calls }), dir);
+        const judged = await judge(agent, buildJudgePrompt({ rubric: scenario.rubric, prompt, checks, changed, diff, ...evidence, transcript: trimGuideBodies(evidence.transcript), calls: ctx.calls }), dir);
         judgement = judged.judgement;
         writeFileSync(join(dir, "judge.json"), JSON.stringify(judgement ?? { judge_error: true, raw: judged.raw }, null, 2) + "\n");
       } catch (error) {
@@ -104,7 +127,7 @@ export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent
       if (ws.cwd !== ws.repo) copyRepo(ws.cwd, join(dir, "worktree"));
     } catch (error) { writeFileSync(join(dir, "repo-copy-error.txt"), `${(error as Error).stack}\n`); }
     const inherited = agentEnvironment(process.env);
-    const record: RunRecord = { scenario: scenario.id, agent, n, dir: join(".scratch/agent-eval", setup.options.round, name), result: finalResult(checks, judgement), checks, judge: judgement, durationSec: proc.durationSec, exitCode: proc.code, timedOut: proc.timedOut };
+    const record: RunRecord = { scenario: scenario.id, agent, n, dir: join(".scratch/agent-eval", setup.options.round, name), result: finalResult(checks, judgement, agentLimited), checks, judge: judgement, durationSec: proc.durationSec, exitCode: proc.code, timedOut: proc.timedOut };
     writeFileSync(join(dir, "meta.json"), JSON.stringify({
       scenario: scenario.id, shellCli: scenario.shellCli, agent, n, agentVersion: setup.meta.versions[agent], judge: setup.options.judge ? judgeFor(agent) : null, argv: [cmd, ...args],
       // Configuration is inherited; session and Doan conversation identities are excluded by agentEnvironment, and the user's own
@@ -113,6 +136,7 @@ export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent
       agentConfig: { CODEX_HOME: ws.env.CODEX_HOME ?? null, CLAUDE_CODE_DISABLE_CLAUDE_MDS: ws.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null },
       guideSha256: setup.meta.guideSha256, cliVersion: setup.meta.cliVersion, cli: setup.cli, tempRepo: ws.repo, cwd: ws.cwd, startedAt,
       durationSec: proc.durationSec, exitCode: proc.code, signal: proc.signal, timedOut: proc.timedOut, result: record.result,
+      usageLimit: agentLimited ? agent : judgement === "usage_limit" ? judgeFor(agent) : null,
     }, null, 2) + "\n");
     console.log(`done  ${name}: ${record.result} (${proc.durationSec}s${proc.timedOut ? ", timed out" : ""})`);
     return record;
@@ -235,23 +259,7 @@ async function main(): Promise<number> {
           console.log(`self-test: ${scenario.id} ${kind} fixture -> ${run.record.result}${run.problems.length ? " (unexpected)" : ""}`);
         }
     } else {
-      // One lane per agent: runs of one agent are sequential, the two agents run side by side.
-      const lanes = await Promise.all(options.agents.map(async agent => {
-        const mine: RunRecord[] = [];
-        for (const scenario of scenarios)
-          for (let n = 1; n <= options.repeat; n++) {
-            if (interrupted) break;
-            // One broken run is recorded as a failure; the lane and the round go on.
-            try {
-              mine.push(await realRun(setup, scenario, agent, n));
-            } catch (error) {
-              console.error(`error ${scenario.id}-${agent}-${n}: ${(error as Error).message}`);
-              mine.push({ scenario: scenario.id, agent, n, dir: "", result: "fail", checks: [{ id: "runner_error", pass: false, detail: (error as Error).stack ?? String(error) }], judge: "skipped", durationSec: null, exitCode: null, timedOut: false });
-            }
-          }
-        return mine;
-      }));
-      records.push(...scenarios.flatMap(s => lanes.flat().filter(r => r.scenario === s.id)));
+      records.push(...await runLanes(scenarios, options.agents, options.repeat, (scenario, agent, n, limited) => realRun(setup, scenario, agent, n, limited), () => interrupted !== null));
     }
     if (interrupted) {
       console.error(`eval: ${interrupted}; the round has no results`);
@@ -259,10 +267,16 @@ async function main(): Promise<number> {
     }
 
     writeFileSync(join(out, "results.json"), JSON.stringify({ round: options.round, selfTest: options.selfTest, meta, runs: records, problems }, null, 2) + "\n");
-    writeFileSync(join(out, "summary.md"), summary(options.round, meta, records));
+    writeFileSync(join(out, "summary.md"), summary(options.round, meta, records, options));
     console.log(`results: ${join(out, "summary.md")}`);
     if (problems.length) {
       for (const problem of problems) console.error(`self-test FAIL ${problem}`);
+      return 1;
+    }
+    // A round a usage limit cut short is not a pass, even when every run it measured passed.
+    const unmeasured = records.filter(r => r.result === "usage_limit" || r.result === "not_run").length;
+    if (unmeasured) {
+      console.error(`eval: ${unmeasured} run${unmeasured === 1 ? "" : "s"} not measured (usage limit); see 'Not measured' in the summary`);
       return 1;
     }
     if (options.selfTest) console.log(`self-test PASS (${scenarios.length} scenario${scenarios.length === 1 ? "" : "s"})`);

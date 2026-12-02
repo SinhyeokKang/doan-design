@@ -1,4 +1,5 @@
 import { doanInvocations } from "./call-log.ts";
+import { MODELS } from "./agent.ts";
 import type { Agent } from "./args.ts";
 import type { Check } from "./types.ts";
 import { commandWords, doanCommand, doanPositionals, toolCalls, type ToolCalls } from "./transcript.ts";
@@ -6,7 +7,11 @@ import { commandWords, doanCommand, doanPositionals, toolCalls, type ToolCalls }
 export type Verdict = "pass" | "partial" | "fail";
 export type Layer = "guide" | "output" | "check" | "product" | "none";
 export interface Judgement { verdict: Verdict; reasons: string[]; stalls: string[]; layer: Layer }
-export type Result = Verdict | "judge_error";
+// usage_limit: the agent or the judge hit its provider's limit; not_run: a limit stopped the round before this run or its
+// judge (ARCHITECTURE §14 'Result').
+export type Result = Verdict | "judge_error" | "usage_limit" | "not_run";
+// What the judge column holds: a judgement, null for judge_error, or why there is none.
+export type JudgeCell = Judgement | null | "skipped" | "auto_fail" | "usage_limit" | "not_run";
 
 const VERDICTS = ["pass", "partial", "fail"];
 const LAYERS = ["guide", "output", "check", "product", "none"];
@@ -18,16 +23,26 @@ export function judgeFor(agent: Agent): Agent {
 
 export function judgeCommand(judge: Agent, prompt: string, outFile: string): { cmd: string; args: string[] } {
   return judge === "claude"
-    ? { cmd: "claude", args: ["-p", "--tools", "", "--", prompt] }
-    : { cmd: "codex", args: ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", outFile, prompt] };
+    ? { cmd: "claude", args: ["-p", "--model", MODELS.claude.model, "--effort", MODELS.claude.effort, "--tools", "", "--", prompt] }
+    : { cmd: "codex", args: ["exec", "-m", MODELS.codex.model, "-c", `model_reasoning_effort="${MODELS.codex.effort}"`, "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", outFile, prompt] };
+}
+
+const failedChecks = (checks: Check[]) => checks.length === 0 || checks.some(check => !check.pass);
+
+// A failed check already decides the result, so the judge is not called for it.
+export function judgeNeeded(checks: Check[], judge: boolean): true | "skipped" | "auto_fail" {
+  if (!judge) return "skipped";
+  return failedChecks(checks) ? "auto_fail" : true;
 }
 
 // The judge never turns a failed automatic check into a pass, and an empty check
-// list is a broken scenario, not a vacuous pass.
-export function finalResult(checks: Check[], judgement: Judgement | null | "skipped"): Result {
-  if (checks.length === 0 || checks.some(check => !check.pass)) return "fail";
+// list is a broken scenario, not a vacuous pass. An agent that hit its limit did no measurable work.
+export function finalResult(checks: Check[], judgement: JudgeCell, agentLimited = false): Result {
+  if (agentLimited) return "usage_limit";
+  if (failedChecks(checks)) return "fail";
   if (judgement === "skipped") return "pass";
-  if (judgement === null) return "judge_error";
+  if (judgement === "usage_limit" || judgement === "not_run") return judgement;
+  if (judgement === null || judgement === "auto_fail") return "judge_error";
   return judgement.verdict;
 }
 
@@ -48,6 +63,73 @@ export function fixtureProblem(kind: "pass" | "fail", checks: Check[], result: R
   if (kind === "pass" && result !== "pass") return `expected pass, got ${result}: ${checks.filter(c => !c.pass).map(c => `${c.id} (${c.detail})`).join("; ")}`;
   if (kind === "fail" && !checks.some(c => !c.pass)) return `expected at least one failed check, all ${checks.length} passed`;
   return null;
+}
+
+// Guide and preset bodies are what every run reads, not what it did; the judge keeps their head and tail.
+export const GUIDE_KEEP = { head: 1_000, tail: 1_000 };
+
+function cut(body: string): string {
+  if (body.length <= GUIDE_KEEP.head + GUIDE_KEEP.tail + 200) return body;
+  const omitted = body.length - GUIDE_KEEP.head - GUIDE_KEEP.tail;
+  return `${body.slice(0, GUIDE_KEEP.head)}\n[... ${omitted} characters of doan output cut for the judge ...]\n${body.slice(-GUIDE_KEEP.tail)}`;
+}
+
+// A command whose every part is `doan skill` or `doan design-skill`; a mixed one keeps its whole output.
+function guideOnly(command: string): boolean {
+  const words = commandWords(command);
+  return words.length > 0 && words.every(w => /^(?:.*\/)?doan$/.test(w[0] ?? "") && ["skill", "design-skill"].includes(doanCommand(w) ?? ""));
+}
+
+function trimContent(content: unknown): unknown {
+  if (typeof content === "string") return cut(content);
+  if (Array.isArray(content)) return content.map(part => typeof part?.text === "string" ? { ...part, text: cut(part.text) } : part);
+  return content;
+}
+
+// Codex prints each item under a header line; an exec's output runs to the next one.
+const CODEX_ITEM = /^(?:exec|codex|user|thinking|tokens used|apply patch|file update:?|hook: .*|mcp: .*|ERROR: .*|warning: .*)$/;
+const EXEC_STATUS = /^ [a-z]+(?: -?\d+)? in \d+(?:\.\d+)?m?s:$/;
+
+// Claude stream-json tool results and Codex stderr exec output of guide lookups; every other line stays as it was.
+export function trimGuideBodies(transcript: string): string {
+  const lines = transcript.split("\n");
+  const guideCalls = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    let event: { type?: unknown; message?: { content?: unknown } } | null = null;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (typeof parsed === "object" && parsed !== null) event = parsed;
+    } catch { /* Codex's stderr is text, not stream-json. */ }
+    const content = Array.isArray(event?.message?.content) ? event.message.content as Record<string, unknown>[] : undefined;
+    if (event && content) {
+      let changed = false;
+      for (const block of content) {
+        const input = block.input as { command?: unknown } | undefined;
+        if (event.type === "assistant" && block.type === "tool_use" && block.name === "Bash" && typeof input?.command === "string" && guideOnly(input.command)) guideCalls.add(String(block.id));
+        if (event.type === "user" && block.type === "tool_result" && guideCalls.has(String(block.tool_use_id))) {
+          block.content = trimContent(block.content);
+          changed = true;
+        }
+      }
+      out.push(changed ? JSON.stringify(event) : line);
+      continue;
+    }
+    out.push(line);
+    if (line !== "exec" || !/^\/\S+\s+-[a-z]*c\s/.test(lines[i + 1] ?? "")) continue;
+    const status = lines.findIndex((l, j) => j > i + 1 && (EXEC_STATUS.test(l) || CODEX_ITEM.test(l)));
+    if (status === -1 || !EXEC_STATUS.test(lines[status]!)) continue;
+    const header = lines.slice(i + 1, status).join("\n");
+    const at = header.lastIndexOf(" in /");
+    const end = lines.findIndex((l, j) => j > status && CODEX_ITEM.test(l));
+    const bodyEnd = end === -1 ? lines.length : end;
+    out.push(...lines.slice(i + 1, status + 1));
+    const body = lines.slice(status + 1, bodyEnd).join("\n");
+    out.push(...(at !== -1 && guideOnly(header.slice(0, at)) ? cut(body) : body).split("\n"));
+    i = bodyEnd - 1;
+  }
+  return out.join("\n");
 }
 
 export function truncate(text: string, limit: number, keep: "head" | "tail"): { text: string; truncated: boolean } {

@@ -34,6 +34,12 @@ export function isolateUserInstructions(agent: Agent, env: NodeJS.ProcessEnv, di
   return { ...env, CODEX_HOME: dir };
 }
 
+// Runs and judges both use these, so rounds compare like with like (ARCHITECTURE §14 'Agent commands').
+export const MODELS = {
+  claude: { model: "claude-sonnet-5-5", effort: "low" },
+  codex: { model: "gpt-6.2-sol", effort: "low" },
+} as const satisfies Record<Agent, { model: string; effort: string }>;
+
 // `codexServers` are the MCP servers the machine's Codex config registers (registeredCodexMcpServers).
 // `git` is the scenario's: false when the agent's folder is in no Git repository.
 export function agentCommand(agent: Agent, prompt: string, codexServers: readonly string[] = [], git = true): { cmd: string; args: string[] } {
@@ -41,10 +47,10 @@ export function agentCommand(agent: Agent, prompt: string, codexServers: readonl
   // put an installed doan ahead of the run's (ARCHITECTURE §14 'Agent commands').
   if (agent === "claude") {
     // --allowedTools is variadic, so `--` separates the prompt from tool names.
-    return { cmd: "claude", args: ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--allowedTools", "Bash Read Write Edit Glob Grep", "--", prompt] };
+    return { cmd: "claude", args: ["-p", "--model", MODELS.claude.model, "--effort", MODELS.claude.effort, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--allowedTools", "Bash Read Write Edit Glob Grep", "--", prompt] };
   }
   const doan = codexServers.includes("doan") ? ["-c", "mcp_servers.doan.enabled=false"] : [];
-  return { cmd: "codex", args: ["exec", "--sandbox", "workspace-write", ...(git ? [] : ["--skip-git-repo-check"]), "-c", "features.shell_snapshot=false", "-c", 'approval_policy="never"', "-c", "allow_login_shell=false", ...doan, prompt] };
+  return { cmd: "codex", args: ["exec", "-m", MODELS.codex.model, "-c", `model_reasoning_effort="${MODELS.codex.effort}"`, "--sandbox", "workspace-write", ...(git ? [] : ["--skip-git-repo-check"]), "-c", "features.shell_snapshot=false", "-c", 'approval_policy="never"', "-c", "allow_login_shell=false", ...doan, prompt] };
 }
 
 // Asks Codex itself, so project-level config and profiles count as well as $CODEX_HOME/config.toml.

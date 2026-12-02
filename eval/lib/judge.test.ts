@@ -284,7 +284,7 @@ test("doan skill and design-skill bodies in a Claude transcript keep only their 
 });
 
 test("doan skill and design-skill bodies in Codex stderr keep only their head and tail", () => {
-  const exec = (command: string, body: string) => `exec\n/bin/zsh -lc '${command}' in /private/tmp/doan-eval-x/repo\n succeeded in 12ms:\n${body}\n`;
+  const exec = (command: string, body: string) => `exec\n/bin/zsh -lc '${command}' in /private/tmp/doan-eval-x/repo\n succeeded in 12ms:\n${body}`;
   const stderr = [
     "OpenAI Codex v0.173.0", "user", "Do the task", "",
     exec("doan skill", GUIDE.replace(/g{100}/g, "$&\n")),

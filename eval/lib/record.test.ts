@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import type { Judgement } from "./judge.ts";
 import { KNOWN_CONDITIONS } from "./known-conditions.ts";
 import { rerunCommand, summary, roundRow, type RunRecord } from "./record.ts";
 
@@ -76,7 +77,7 @@ test("judge-only partials keep their evidence outside issue candidates without r
     { ...record, checks: [...record.checks, { id: "unexpected_edit", pass: false, detail: "changed tooling" }], result: "fail" as const },
     { ...record, checks: [] },
     { ...record, timedOut: true },
-    { ...record, judge: { ...record.judge as Exclude<RunRecord["judge"], null | "skipped">, verdict: "fail" as const }, result: "fail" as const },
+    { ...record, judge: { ...record.judge as Judgement, verdict: "fail" as const }, result: "fail" as const },
     { ...record, judge: null, result: "judge_error" as const },
     { ...record, judge: "skipped" as const },
   ]) {
@@ -97,7 +98,7 @@ test("known-condition table matches replace only the displayed layer", () => {
       const record = { ...run(scenario, "codex", 1, "fail"), checks: [{ id: checkId, pass: false, detail: "expected" }], judge };
       const before = JSON.stringify(record);
       const text = summary("round", meta, [record]);
-      const verdict = judge === null ? "judge_error" : judge === "skipped" ? "skipped" : judge.verdict;
+      const verdict = judge === null ? "judge_error" : typeof judge === "string" ? judge : judge.verdict;
       assert.ok(text.includes(`| ${scenario} | codex | 1 | fail | ${checkId} | ${verdict} | known |`));
       assert.equal(JSON.stringify(record), before);
 
