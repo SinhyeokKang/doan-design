@@ -404,12 +404,12 @@ describe("Antigravity /compact", () => {
     const id = await h.start("hello");
     h.service.receive(id, { type: "turn.done" }); h.exits[0]!();
     await h.service.send(id, "/compact", []);
-    const turnId = h.service.read(id).events.findLast(e => e.type === "user.message")!.turnId;
+    const turnId = h.service.read(id).events.filter(e => e.type === "user.message").at(-1)!.turnId;
     expect(h.prompts().at(-1)).toBe("/compact");
     h.inputs[1]!.boundary!("compacted");
     h.service.receive(id, { type: "turn.done" }); h.exits[1]!();
-    expect(h.boundaries).toEqual([{ conversationId: id, turnId, kind: "compacted" }]);
-    expect(h.service.read(id).boundaries).toEqual([{ turnId, kind: "compacted" }]);
-    expect(h.restart().read(id).boundaries).toEqual([{ turnId, kind: "compacted" }]);
+    expect(h.signals).toEqual([{ conversationId: id, turnId, kind: "compacted" }]);
+    expect(h.service.read(id).commands.boundaries).toEqual([{ turnId, kind: "compacted" }]);
+    expect(h.restart().read(id).commands.boundaries).toEqual([{ turnId, kind: "compacted" }]);
   });
 });

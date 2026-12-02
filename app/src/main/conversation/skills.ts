@@ -167,14 +167,14 @@ function free(input: Prepared): void {
 // Skills change in the repository while the app runs, so unlike ModelCatalog this keeps a list only briefly: a key is
 // read at most once in this window, and every list opening asks again after it.
 const FRESH_MS = 30_000;
-// Lists for Claude and Codex; other providers get an empty list. Every request prepares under its own lease, keying the
-// list by connection and version (POSTMORTEM 2026-11-06); a failure records no time, so the next request reads again.
+// Lists for Claude, Codex and Antigravity; other providers get an empty list. Every request prepares under its own lease,
+// keying the list by connection and version (POSTMORTEM 2026-11-06); a failure records no time, so the next request reads again.
 export class SkillCatalog {
   private last = new Map<string, { skills: SkillSummary[]; at: number }>();
   private reading = new Map<string, Promise<SkillSummary[]>>();
   constructor(private prepare: (root: string, provider: Provider) => Promise<Prepared>, private list: (input: Prepared) => Promise<SkillSummary[]>, private now: () => number = Date.now) {}
   async skills(root: string, provider: Provider): Promise<{ skills: SkillSummary[] }> {
-    if (provider !== "claude" && provider !== "codex") return { skills: [] };
+    if (provider !== "claude" && provider !== "codex" && provider !== "antigravity") return { skills: [] };
     const input = await this.prepare(root, provider);
     const key = JSON.stringify([root, provider, input.owner?.connectionId ?? "", input.installed ?? ""]);
     const last = this.last.get(key);
