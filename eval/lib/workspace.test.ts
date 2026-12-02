@@ -16,8 +16,8 @@ const root = mkdtempSync(join(tmpdir(), "doan-workspace-"));
 const cli = join(root, "doan");
 before(() => execFileSync("go", ["build", "-o", cli, "./cli/cmd/doan"]));
 after(() => rmSync(root, { recursive: true, force: true }));
-// D2b has a seed canvas and no selection; only `worktree` differs between the cases.
-const seeded = () => loadScenario(join(import.meta.dirname, "../scenarios"), "D2b");
+// D2c has a seed canvas and no selection; only `worktree` differs between the cases.
+const seeded = () => loadScenario(join(import.meta.dirname, "../scenarios"), "D2c");
 const git = (dir: string, args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
 
 test("isolated Claude project settings allow work signals without changing the real config", async () => {
