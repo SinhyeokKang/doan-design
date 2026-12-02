@@ -5,8 +5,7 @@
 // with that protocol version, "no-session" answers session/new without a session ID, "exit-init" exits at initialize, after writing FAKE_ACP_STDERR
 // (if set) to stderr.
 // FAKE_ACP_MODELS (JSON) is the `models` member of the session/new and session/load results, in the shape
-// a PoC recorded; FAKE_ACP_CONFIG reports $HOME/.cursor/acp-config.json's selectedModelVariantId, when there is one, as
-// the current model, as cursor-agent does; FAKE_ACP_LOG names a file that receives every client line; FAKE_ACP_NO_IMAGE answers
+// a PoC recorded; FAKE_ACP_LOG names a file that receives every client line; FAKE_ACP_NO_IMAGE answers
 // initialize with promptCapabilities.image false. FAKE_ACP_SESSION (JSON) adds members such as `modes` and
 // `configOptions` to the session/new and session/load results. FAKE_ACP_COMMANDS (JSON) is an availableCommands list the
 // server pushes as Copilot 1.0.105 did: once before the session/new answer and once right after it, and before the
@@ -21,11 +20,7 @@ const readline = require("node:readline");
 if (process.env.FAKE_ACP_ARGV) require("node:fs").writeFileSync(process.env.FAKE_ACP_ARGV, JSON.stringify(process.argv.slice(3)));
 const fixture = require(process.argv[2]);
 const mode = process.env.FAKE_ACP ?? "";
-const models = { ...(process.env.FAKE_ACP_MODELS ? { models: JSON.parse(process.env.FAKE_ACP_MODELS) } : {}), ...(process.env.FAKE_ACP_SESSION ? JSON.parse(process.env.FAKE_ACP_SESSION) : {}) };
-if (process.env.FAKE_ACP_CONFIG) {
-  let selected; try { selected = JSON.parse(require("node:fs").readFileSync(`${process.env.HOME}/.cursor/acp-config.json`, "utf8")).selectedModelVariantId; } catch { /* none */ }
-  if (selected) models.models = { ...models.models, currentModelId: selected };
-}
+const models = { ...fixture.sessionNew, ...(process.env.FAKE_ACP_MODELS ? { models: JSON.parse(process.env.FAKE_ACP_MODELS) } : {}), ...(process.env.FAKE_ACP_SESSION ? JSON.parse(process.env.FAKE_ACP_SESSION) : {}) };
 const sessionId = fixture.turn[0].params.sessionId;
 const send = value => process.stdout.write(JSON.stringify(value) + "\n");
 const commands = process.env.FAKE_ACP_COMMANDS ? JSON.parse(process.env.FAKE_ACP_COMMANDS) : null;
@@ -34,22 +29,36 @@ let waiting = null, rejected = new Set(), promptId = null, step = 0;
 function play() {
   while (step < fixture.turn.length) {
     const message = fixture.turn[step++];
-    if (message.method === "session/request_permission") { waiting = message; send(message); return; }
+    if (message.id !== undefined && message.method) { waiting = message; send(message); return; }
     if (message.result && "stopReason" in message.result) { send({ jsonrpc: "2.0", id: promptId, result: message.result }); promptId = null; return; }
     const update = message.params.update;
     if (rejected.has(update.toolCallId) && update.status === "completed") send({ ...message, params: { ...message.params, update: { ...update, status: "failed" } } });
     else send(message);
   }
+  if (fixture.result) { send({ jsonrpc: "2.0", id: promptId, result: fixture.result }); promptId = null; }
 }
 readline.createInterface({ input: process.stdin }).on("line", line => {
   const request = JSON.parse(line);
   if (process.env.FAKE_ACP_LOG) require("node:fs").appendFileSync(process.env.FAKE_ACP_LOG, line + "\n");
   if (!request.method) {
     if (waiting && request.id === waiting.id) {
-      const outcome = request.result.outcome;
+      const result = request.result;
+      const pending = waiting;
+      waiting = null;
+      if (pending.method === "_x.ai/ask_user_question") {
+        if (result?.outcome === "cancelled") play();
+        else { send({ jsonrpc: "2.0", id: promptId, error: { code: -32602, message: "Question cancellation missing" } }); promptId = null; }
+        return;
+      }
+      const outcome = result.outcome;
       process.stderr.write(`answered ${JSON.stringify(outcome)}\n`);
-      if (outcome.outcome !== "selected" || outcome.optionId.startsWith("reject")) rejected.add(waiting.params.toolCall.toolCallId);
-      waiting = null; if (promptId !== null) play();
+      if (outcome.outcome !== "selected" || outcome.optionId.startsWith("reject")) {
+        rejected.add(pending.params.toolCall.toolCallId);
+        if (mode === "grok-cancel-on-deny" && outcome.outcome === "selected") {
+          send({ jsonrpc: "2.0", id: promptId, result: { stopReason: "cancelled" } }); promptId = null;
+        }
+      }
+      if (promptId !== null) play();
     }
     return;
   }
@@ -71,7 +80,7 @@ readline.createInterface({ input: process.stdin }).on("line", line => {
       setTimeout(() => pushCommands(sessionId), 20); break;
     case "session/load":
       if (request.params.sessionId !== sessionId) { send({ jsonrpc: "2.0", id: request.id, error: { code: -32002, message: "Session not found" } }); break; }
-      for (const message of fixture.load) send(message);
+      for (const message of fixture.load ?? []) send(message);
       pushCommands(sessionId);
       send({ jsonrpc: "2.0", id: request.id, result: models }); break;
     case "session/set_config_option": send({ jsonrpc: "2.0", id: request.id, result: { configOptions: [] } }); break;

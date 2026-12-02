@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -89,6 +89,27 @@ describe("provider auth adapters", () => {
         account: { id: "user-grok-1", workspace: "team-grok-1", displayName: "Ada Lovelace", email: "ada@example.com" },
       });
       expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are not authenticated.\n"), profileDir: dir })).toEqual({ status: "expired" });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("uses only Grok Build's production OIDC record and refuses linked account files", () => {
+    const dir = mkdtempSync(join(tmpdir(), "doan-grok-profile-"));
+    try {
+      const read = (code = 0, stdout = "You are logged in with grok.com.") => PROVIDER_AUTH.grok.parseStatus({ ...run(code, stdout), profileDir: dir });
+      const profile = join(dir, ".grok"), auth = join(profile, "auth.json"), other = join(dir, "other.json");
+      const foreign = { "https://example.invalid::other": { user_id: "foreign", refresh_token: "foreign" } };
+      mkdirSync(profile);
+      writeFileSync(auth, JSON.stringify({ ...foreign, ...grokAuth }));
+      expect(read()).toMatchObject({ status: "connected", account: { id: "user-grok-1" } });
+      writeFileSync(auth, JSON.stringify(foreign));
+      expect(read(0, "You are not authenticated.")).toEqual({ status: "disconnected" });
+      writeFileSync(other, JSON.stringify(grokAuth));
+      rmSync(auth); symlinkSync(other, auth);
+      expect(read()).toEqual({ status: "connected", account: { id: null, workspace: null } });
+      rmSync(profile, { recursive: true }); symlinkSync(dir, profile);
+      writeFileSync(join(dir, "auth.json"), JSON.stringify(grokAuth));
+      expect(read()).toEqual({ status: "connected", account: { id: null, workspace: null } });
+      expect(read(1, "You are not authenticated.")).toEqual({ status: "failed", code: "check_failed" });
+      expect(read(0, "You are logged in with another method.")).toEqual({ status: "failed", code: "check_failed" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it("reads Antigravity's sign-in state from the exit of doan's ACP status call", () => {
