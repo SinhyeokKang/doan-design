@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -221,6 +221,55 @@ describe("scanAntigravityProjectSkills", () => {
       writeFileSync(join(externalAgents, "skills", "escaped", "SKILL.md"), "---\nname: escaped\ndescription: Outside.\n---\n");
       symlinkSync(externalAgents, join(repo2, ".agents"));
       expect(scanAntigravityProjectSkills(repo2)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("scanAntigravityProjectSkills read failures", () => {
+  // POSTMORTEM 2026-11-18: only absence is "no skills"; any other failure must reach SkillCatalog as a failed read,
+  // which stores no time and keeps the last list (PRODUCT §5 'Project skills').
+  it("throws when .agents/skills cannot be listed, instead of answering an empty list", () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-agy-skills-eacces-"));
+    const skills = join(root, ".agents", "skills");
+    try {
+      mkdirSync(join(skills, "alpha"), { recursive: true });
+      writeFileSync(join(skills, "alpha", "SKILL.md"), "---\nname: alpha\ndescription: Alpha.\n---\n");
+      chmodSync(skills, 0o000);
+      expect(() => scanAntigravityProjectSkills(root)).toThrow(expect.objectContaining({ code: "EACCES" }));
+    } finally {
+      chmodSync(skills, 0o700);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("throws when a SKILL.md cannot be read for a reason other than absence, a link or its size", () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-agy-skills-file-eacces-"));
+    const file = join(root, ".agents", "skills", "alpha", "SKILL.md");
+    try {
+      mkdirSync(join(root, ".agents", "skills", "alpha"), { recursive: true });
+      mkdirSync(join(root, ".agents", "skills", "no-file"), { recursive: true });
+      writeFileSync(file, "---\nname: alpha\ndescription: Alpha.\n---\n");
+      chmodSync(file, 0o000);
+      expect(() => scanAntigravityProjectSkills(root)).toThrow(expect.objectContaining({ code: "EACCES" }));
+      chmodSync(file, 0o600);
+      expect(scanAntigravityProjectSkills(root)).toEqual([{ kind: "skill", name: "alpha", description: "Alpha." }]);
+    } finally {
+      chmodSync(file, 0o600);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("answers an empty list when .agents or .agents/skills is absent or not a directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-agy-skills-absent-"));
+    try {
+      expect(scanAntigravityProjectSkills(root)).toEqual([]);
+      writeFileSync(join(root, ".agents"), "file");
+      expect(scanAntigravityProjectSkills(root)).toEqual([]);
+      rmSync(join(root, ".agents"));
+      mkdirSync(join(root, ".agents"));
+      expect(scanAntigravityProjectSkills(root)).toEqual([]);
+      writeFileSync(join(root, ".agents", "skills"), "file");
+      expect(scanAntigravityProjectSkills(root)).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

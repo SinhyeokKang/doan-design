@@ -4336,6 +4336,27 @@ describe("canvasScript selection drag", () => {
     expect(dragMsgs(s)).toEqual([]);
   });
 
+  // The app maps these points onto the iframe's box on the board, so they stay in the iframe's viewport even when the
+  // canvas document itself is scrolled; adding scrollX/scrollY moves the ghost chip and the drop by the scroll.
+  test("posts viewport coordinates in a scrolled document", () => {
+    const t = textCanvas();
+    const doc = docToken(t);
+    selectHero(t);
+    t.canvas.context.scrollX = 25;
+    const points: [number, number][] = [];
+    t.doc.elementFromPoint = (x: number, y: number) => { points.push([x, y]); return t.side; };
+    down(t, t.hero, 200, 60);
+    move(t, 220, 60);
+    move(t, 300, 90);
+    up(t, 310, 95);
+    expect(dragMsgs(t)).toEqual([
+      { type: "selection-drag-start", document: doc, x: 220, y: 60 },
+      { type: "selection-drag-move", document: doc, x: 300, y: 90 },
+      { type: "selection-drag-end", document: doc, x: 310, y: 95 },
+    ]);
+    expect(points.at(-1)).toEqual([310, 95]);
+  });
+
   test("blocks contextmenu during drag, cancels on (buttons & 1) === 0, Escape, blur, pointercancel, and selection-drag-cancel", () => {
     const t = textCanvas();
     const doc = docToken(t);

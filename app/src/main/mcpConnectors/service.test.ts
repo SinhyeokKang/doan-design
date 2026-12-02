@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1401,6 +1401,74 @@ describe("Antigravity MCP reuse", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(end).not.toThrow();
     expect(existsSync(agyTokens())).toBe(false);
-    expect(log).toHaveBeenCalledWith("doan: Antigravity MCP profile cleanup failed");
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^doan: Antigravity MCP profile cleanup failed: .+/));
+  });
+
+  // POSTMORTEM 2026-11-26: a profile sync failure must not stop the turn; it runs without reused servers.
+  it("starts the turn with a cleared profile when the opted-in sync throws", async () => {
+    userServer("one");
+    const tokensDir = dirname(join(realHome(), ANTIGRAVITY_APP_TOKENS_REL));
+    write(join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), "token");
+    const s = service();
+    await s.setAntigravityReuse(true);
+    s.beginAntigravityTurn(agyProfile())();
+    expect(readFileSync(agyConfig(), "utf8")).toContain('"one"');
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    chmodSync(tokensDir, 0o000);
+    try {
+      let end: (() => void) | undefined;
+      expect(() => { end = s.beginAntigravityTurn(agyProfile()); }).not.toThrow();
+      expect(readFileSync(agyConfig(), "utf8")).toBe("{}");
+      expect(existsSync(agyTokens())).toBe(false);
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/^doan: Antigravity MCP profile sync failed: .*EACCES/));
+      end?.();
+    } finally { chmodSync(tokensDir, 0o700); }
+    await s.idle();
+    expect(preferences.read().preferences.antigravityReuseMcp).toBe(true);
+  });
+
+  it("starts the turn when the profile cleanup for a turn without reuse throws", async () => {
+    const s = service();
+    mkdirSync(join(agyProfile(), ".gemini"), { recursive: true });
+    symlinkSync(realHome(), dirname(agyConfig()));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let end: (() => void) | undefined;
+    expect(() => { end = s.beginAntigravityTurn(agyProfile()); }).not.toThrow();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^doan: Antigravity MCP profile sync failed: .+/));
+    expect(end).not.toThrow();
+  });
+
+  // A marker that cannot be read for a passing reason (EACCES, EMFILE) is not a missing opt-in: the turn runs without
+  // reused servers, but the saved switch stays on.
+  it("keeps the switch on when the opt-in marker cannot be read, running that turn without reused servers", async () => {
+    userServer("one");
+    write(join(realHome(), ANTIGRAVITY_APP_TOKENS_REL), "token");
+    const s = service();
+    await s.setAntigravityReuse(true);
+    const marker = join(agyProfile(), ".doan-mcp-reuse");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    chmodSync(marker, 0o000);
+    try {
+      const end = s.beginAntigravityTurn(agyProfile());
+      expect(readFileSync(agyConfig(), "utf8")).toBe("{}");
+      expect(existsSync(agyTokens())).toBe(false);
+      end();
+      expect(existsSync(marker)).toBe(true);
+      s.refresh();
+      await s.idle();
+      expect(preferences.read().preferences.antigravityReuseMcp).toBe(true);
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/^doan: Antigravity MCP opt-in could not be read: .*EACCES/));
+    } finally { if (existsSync(marker)) chmodSync(marker, 0o600); }
+    s.beginAntigravityTurn(agyProfile())();
+    expect(readFileSync(agyConfig(), "utf8")).toContain('"one"');
+    s.refresh();
+    expect(s.snapshot().antigravity).toMatchObject({ enabled: true, configState: "ok" });
+  });
+
+  it("logs the reason when the opt-in marker cannot be written", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(antigravityConfig, "writeAntigravityMcpOptIn").mockImplementation(() => { throw new Error("disk full"); });
+    expect(await service().setAntigravityReuse(true)).toMatchObject({ ok: false, reason: "write_failed" });
+    expect(log).toHaveBeenCalledWith("doan: could not write Antigravity MCP opt-in: disk full");
   });
 });

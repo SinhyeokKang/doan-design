@@ -209,8 +209,8 @@ export class McpService implements McpConversationFacts {
       try {
         if (enabled) {
           try { writeAntigravityMcpOptIn({ profileDir, userDataDir }, connection.connectionId); }
-          catch {
-            console.error("doan: could not write Antigravity MCP opt-in");
+          catch (error) {
+            console.error(`doan: could not write Antigravity MCP opt-in: ${message(error)}`);
             await this.resetAntigravityPreference();
             return { ok: false, reason: "write_failed", snapshot: preferences.read() };
           }
@@ -226,15 +226,24 @@ export class McpService implements McpConversationFacts {
   beginAntigravityTurn(profileDir: string): () => void {
     const { realHome, userDataDir } = this.options;
     if (this.antigravityTurns.size === 0) {
-      const enabled = this.antigravityEnabled(profileDir);
-      if (!enabled) this.repairAntigravityOptIn();
-      syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled });
+      const optIn = this.antigravityOptIn(profileDir);
+      if (optIn === "off") this.repairAntigravityOptIn();
+      const enabled = optIn === "on";
+      // A failed sync never stops the turn: it runs without reused servers (POSTMORTEM 2026-11-26).
+      try { syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled }); }
+      catch (error) {
+        console.error(`doan: Antigravity MCP profile sync failed: ${message(error)}`);
+        if (enabled) {
+          try { syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: false }); }
+          catch (cleared) { console.error(`doan: Antigravity MCP profile could not be cleared: ${message(cleared)}`); }
+        }
+      }
     }
     const turn = Symbol();
     this.antigravityTurns.add(turn);
     return () => {
       if (!this.antigravityTurns.delete(turn) || this.antigravityTurns.size !== 0) return;
-      if (!this.antigravityEnabled(profileDir)) this.clearAntigravityProfile(profileDir);
+      if (this.antigravityOptIn(profileDir) === "off") this.clearAntigravityProfile(profileDir);
     };
   }
 
@@ -242,17 +251,23 @@ export class McpService implements McpConversationFacts {
     try {
       clearAntigravityMcpProfile({ profileDir, userDataDir: this.options.userDataDir });
       return true;
-    } catch {
-      console.error("doan: Antigravity MCP profile cleanup failed");
+    } catch (error) {
+      console.error(`doan: Antigravity MCP profile cleanup failed: ${message(error)}`);
       return false;
     }
   }
 
-  private antigravityEnabled(profileDir?: string): boolean {
+  // "unknown": the marker could not be read. Reuse stays off for now, but nothing resets the saved switch or the marker.
+  private antigravityOptIn(profileDir?: string): "on" | "off" | "unknown" {
     const { auth, preferences, userDataDir, antigravityProfileDir } = this.options;
     const { connection } = auth.state("antigravity");
-    return !!connection && preferences.read().preferences.antigravityReuseMcp === true &&
-      hasAntigravityMcpOptIn({ profileDir: profileDir ?? antigravityProfileDir(connection.profile), userDataDir }, connection.connectionId);
+    if (!connection || preferences.read().preferences.antigravityReuseMcp !== true) return "off";
+    try {
+      return hasAntigravityMcpOptIn({ profileDir: profileDir ?? antigravityProfileDir(connection.profile), userDataDir }, connection.connectionId) ? "on" : "off";
+    } catch (error) {
+      console.error(`doan: Antigravity MCP opt-in could not be read: ${message(error)}`);
+      return "unknown";
+    }
   }
 
   private async resetAntigravityPreference(): Promise<void> {
@@ -271,7 +286,7 @@ export class McpService implements McpConversationFacts {
       const { auth, preferences } = this.options;
       const { connection, attempt } = auth.state("antigravity");
       if (!this.closed && connection && (!attempt || attempt.kind === "check") && !auth.settling("antigravity") &&
-        preferences.read().preferences.antigravityReuseMcp === true && !this.antigravityEnabled()) {
+        preferences.read().preferences.antigravityReuseMcp === true && this.antigravityOptIn() === "off") {
         await this.resetAntigravityPreference();
       }
     }).finally(() => { this.repairingAntigravityOptIn = false; }));
@@ -279,8 +294,9 @@ export class McpService implements McpConversationFacts {
 
   private readAntigravity(): AntigravityMcpSnapshot {
     const configPath = `~/${ANTIGRAVITY_USER_CONFIG_REL}`;
-    if (!this.antigravityEnabled()) {
-      this.repairAntigravityOptIn();
+    const optIn = this.antigravityOptIn();
+    if (optIn !== "on") {
+      if (optIn === "off") this.repairAntigravityOptIn();
       return { enabled: false, configState: null, servers: [], configPath };
     }
     const { realHome, userDataDir } = this.options;

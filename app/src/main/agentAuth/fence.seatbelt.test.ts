@@ -164,8 +164,8 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
       ".gemini/GEMINI.md", ".gemini/antigravity-acp/settings.json", ".gemini/x", ".doan-mcp-reuse"]);
   });
 
-  // T0 PoC confirmed agy refreshes OAuth tokens in-place through the symlink; keeping the symlink path itself closed
-  // prevents a fenced process from replacing or unlinking the symlink in the profile.
+  // agy refreshes the token by writing through the symlink; the link path itself stays closed so a fenced process cannot
+  // replace or unlink it.
   it("protects the Antigravity MCP config and token symlink while allowing an in-place token refresh", () => {
     const { userData, profile } = world("antigravity");
     const externalDir = realpathSync.native(mkdtempSync(join(tmpdir(), "doan-seatbelt-ext-")));
