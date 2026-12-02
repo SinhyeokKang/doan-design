@@ -87,7 +87,7 @@ func PrepareSource(root, folder, home, userData, configured, selected string) (S
 		}
 		remote = facts.Remotes[0]
 	}
-	return SourceMapping{V: 1, Remote: remote, Path: folder}, nil
+	return SourceMapping{Remote: remote, Path: folder}, nil
 }
 
 func sourceMappingPath(root, home string) (string, error) {
@@ -167,11 +167,16 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate, publi
 			return false, err
 		}
 	}
-	next, err := formatSourceMapping(mapping)
+	before, info, err := readExclude(path)
 	if err != nil {
 		return false, err
 	}
-	before, info, err := readExclude(path)
+	// An unreadable earlier mapping is replaced, as a missing one would be: readers treat it as no mapping.
+	mappings, err := ParseSourceMappings(before)
+	if err != nil {
+		mappings = SourceMappingFile{V: 2}
+	}
+	next, err := FormatSourceMappings(mappings.Upsert(mapping))
 	if err != nil {
 		return false, err
 	}
@@ -237,8 +242,12 @@ func ReadSource(root, home, userData string, config Config) (*SourceInfo, error)
 	if err != nil {
 		return result, nil
 	}
-	mapping, err := parseSourceMapping(data)
-	if err != nil || mapping.Remote != result.Remote {
+	mappings, err := ParseSourceMappings(data)
+	if err != nil {
+		return result, nil
+	}
+	mapping, ok := mappings.Lookup(result.Remote)
+	if !ok {
 		return result, nil
 	}
 	result.Path = mapping.Path
@@ -261,11 +270,8 @@ func ReadSource(root, home, userData string, config Config) (*SourceInfo, error)
 		}
 	}
 	facts := sourceFacts(folder, home, userData)
-	if refusal := sourceFolderRefusal(doanRoot, folder, facts); refusal == "overlap" || refusal == "protected" {
-		result.Path = ""
-		return result, nil
-	}
-	result.State = sourceState(config, &mapping, facts)
+	state := ResolveSourceStates(doanRoot, Config{Sources: config.Sources[:1]}, SourceMappingFile{Sources: []SourceMapping{{Remote: mapping.Remote, Path: folder}}}, map[string]SourceFolderFacts{folder: facts})[0]
+	result.State, result.Path = state.State, state.Path
 	if result.State == "mapped" {
 		result.Path = folder
 		result.resolver = NewResolver(folder)

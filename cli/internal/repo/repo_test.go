@@ -60,7 +60,7 @@ func TestFind(t *testing.T) {
 	put(t, inner, ".doan/config.json", `{`)
 	_, err = Find(filepath.Join(inner, "sub"), "")
 	expectCode(t, err, "invalid_config")
-	put(t, inner, ".doan/config.json", `{"v":3}`)
+	put(t, inner, ".doan/config.json", `{"v":4}`)
 	_, err = Find(inner, "")
 	expectCode(t, err, "unsupported_version")
 	if err := os.Remove(filepath.Join(inner, ".doan/config.json")); err != nil {
@@ -329,7 +329,7 @@ func TestFindNamesTheConfigItFailedOn(t *testing.T) {
 		setup      func(t *testing.T, root string)
 	}{
 		{"broken", "invalid_config", func(t *testing.T, root string) { put(t, root, ".doan/config.json", `{`) }},
-		{"unsupported version", "unsupported_version", func(t *testing.T, root string) { put(t, root, ".doan/config.json", `{"v":3}`) }},
+		{"unsupported version", "unsupported_version", func(t *testing.T, root string) { put(t, root, ".doan/config.json", `{"v":4}`) }},
 		{"directory", "invalid_config", func(t *testing.T, root string) {
 			if err := os.MkdirAll(filepath.Join(root, ".doan/config.json"), 0755); err != nil {
 				t.Fatal(err)

@@ -13,7 +13,7 @@ func TestSourceConfigPublishRollback(t *testing.T) {
 	root := t.TempDir()
 	home := t.TempDir()
 	put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
-	mapping := SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: "/tmp/source"}
+	mapping := SourceMapping{Remote: "github.com/acme/studio", Path: "/tmp/source"}
 	refusal := errors.New("synthetic publish refusal")
 	if _, err := WriteSourceConfig(root, home, mapping, nil, func() error { return refusal }); !errors.Is(err, refusal) {
 		t.Fatal(err)
@@ -34,8 +34,8 @@ func TestSourceConfigPublishRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := parseSourceMapping(bytes)
-	if err != nil || got != previous {
+	got, err := ParseSourceMappings(bytes)
+	if err != nil || len(got.Sources) != 1 || got.Sources[0] != previous {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -152,7 +152,7 @@ func TestSourcePublishOwnsCommonDirectory(t *testing.T) {
 	worktree := t.TempDir()
 	put(t, root, ".git/worktrees/second/commondir", "../..\n")
 	put(t, worktree, ".git", "gitdir: "+filepath.Join(root, ".git/worktrees/second")+"\n")
-	_, err := WriteSourceConfig(worktree, home, SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: t.TempDir()}, nil, func() error {
+	_, err := WriteSourceConfig(worktree, home, SourceMapping{Remote: "github.com/acme/studio", Path: t.TempDir()}, nil, func() error {
 		for _, dir := range []string{worktree, filepath.Join(root, ".git")} {
 			f, err := os.Open(dir)
 			if err != nil {

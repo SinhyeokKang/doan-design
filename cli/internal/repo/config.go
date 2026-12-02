@@ -14,7 +14,9 @@ type Config struct {
 	Sources  []Source `json:"sources,omitempty"`
 }
 
+// Source names only a v3 entry; a v2 source has none and keeps the .doan/source/ prefix.
 type Source struct {
+	Name   string `json:"name,omitempty"`
 	Remote string `json:"remote"`
 }
 
@@ -35,7 +37,7 @@ func ParseConfig(data []byte) (Config, string) {
 	}
 	if n, ok := obj["v"].(json.Number); ok {
 		v, err := n.Float64()
-		if err != nil || (v != 1 && v != 2) {
+		if err != nil || (v != 1 && v != 2 && v != 3) {
 			return Config{}, "unsupported_version"
 		}
 		obj["v"] = v
@@ -53,8 +55,17 @@ func ParseConfig(data []byte) (Config, string) {
 		}
 	}
 	if sources, ok := obj["sources"].([]any); ok {
-		for _, source := range sources {
-			config.Sources = append(config.Sources, Source{Remote: source.(map[string]any)["remote"].(string)})
+		names, remotes := map[string]bool{}, map[string]bool{}
+		for _, item := range sources {
+			fields := item.(map[string]any)
+			source := Source{Remote: fields["remote"].(string)}
+			source.Name, _ = fields["name"].(string)
+			// The schema cannot refuse a repeated name or remote within the array.
+			if (source.Name != "" && names[source.Name]) || remotes[source.Remote] {
+				return Config{}, "invalid_config"
+			}
+			names[source.Name], remotes[source.Remote] = true, true
+			config.Sources = append(config.Sources, source)
 		}
 	}
 	return config, ""

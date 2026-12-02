@@ -7,48 +7,6 @@ import (
 	"testing"
 )
 
-func TestSourceMappingRoundTripAndRefusals(t *testing.T) {
-	mapping := SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: "/tmp/source"}
-	data, err := formatSourceMapping(mapping)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := parseSourceMapping(data)
-	if err != nil || got != mapping {
-		t.Fatalf("%+v %v", got, err)
-	}
-	for _, data := range []string{`broken`, `{"v":2,"remote":"github.com/acme/studio","path":"/tmp/source"}`, `{"v":1,"remote":"github.com/acme/studio","path":"source"}`, `{"v":1,"remote":"https://github.com/acme/studio","path":"/tmp/source"}`, `{"v":1,"remote":"github.com/acme/studio","path":"/tmp/source","extra":true}`, `{"v":1,"remote":"github.com/acme/studio","path":"/tmp/source"} {}`} {
-		if _, err := parseSourceMapping([]byte(data)); err == nil {
-			t.Fatalf("accepted %s", data)
-		}
-	}
-}
-
-func TestSourceStates(t *testing.T) {
-	config := Config{V: 2, Sources: []Source{{Remote: "github.com/acme/studio"}}}
-	mapping := SourceMapping{V: 1, Remote: "github.com/acme/studio", Path: "/tmp/source"}
-	facts := SourceFolderFacts{Exists: true, GitTop: true, Remotes: []string{"github.com/other/repo", "github.com/acme/studio"}}
-	if got := sourceState(config, nil, facts); got != "not_mapped" {
-		t.Fatal(got)
-	}
-	if got := sourceState(config, &mapping, facts); got != "mapped" {
-		t.Fatal(got)
-	}
-	facts.Exists = false
-	if got := sourceState(config, &mapping, facts); got != "missing" {
-		t.Fatal(got)
-	}
-	facts.Exists = true
-	facts.Remotes = []string{"github.com/other/repo"}
-	if got := sourceState(config, &mapping, facts); got != "mismatch" {
-		t.Fatal(got)
-	}
-	mapping.Remote = "github.com/another/repo"
-	if got := sourceState(config, &mapping, facts); got != "not_mapped" {
-		t.Fatal(got)
-	}
-}
-
 func TestSourceFolderRefusal(t *testing.T) {
 	facts := SourceFolderFacts{Exists: true, GitTop: true, UserData: "/private/userdata"}
 	for _, c := range []struct{ root, folder, want string }{
