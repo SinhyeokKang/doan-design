@@ -44,3 +44,5 @@
 - 사용자 지시로 지휘자가 Doan.app을 종료했고 Task 7을 `261202-multi-source-2`로 재실행한다.
 - Task 7 2회차(`-2`): 4/4 통과, exit 1(`~/.gemini/antigravity-cli`, keychain provider-items). 사용자 결정으로 Antigravity.app 종료 후 3회차(`-3`): Codex 사용 한도(23:57 재설정)로 codex 실행과 Codex 판정이 실패해 측정 불가, `antigravity-cli`는 앱이 없는데도 21:31에 다시 바뀌었다(실제 HOME에서 `session/list`를 부르는 ACP 서버가 주기적으로 뜬다; 호출자 추적 중). 한도 재설정 뒤 재실행한다.
 - Task 6 실앱 검증을 C 워커에 맡겼다(통합 브랜치를 병합한 뒤 진행).
+- Task 6 실앱 검증(C 워커, 통합 병합 HEAD `29500f818`): 22/22 통과, 결함 없음, real-state 가드 매 실행 통과, verify PASS. 미검증: 프로토타입 창 대화 패널 실앱(단위 테스트와 main start 거절만), 다크 모드·좁은 창·네이티브 폴더 시트·실제 clone.
+- Task 8 문서 승격을 C 워커에 맡겼다(디렉터리 삭제는 Task 7 기록 뒤 지휘자).
