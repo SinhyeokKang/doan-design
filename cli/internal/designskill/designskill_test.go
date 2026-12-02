@@ -649,6 +649,7 @@ func TestPresetsKeepRefreshedGuidance(t *testing.T) {
 		{"animate", "hover moves a child, not the hovered element", hover},
 		{"animate", "reduced motion is compared with the full motion", []string{"side by side with the full motion", "a shorter duration alone"}},
 		{"adapt", "hover moves a child, not the hovered element", hover},
+		{"adapt", "focus reveals stay off the board", []string{"a reveal that focus opens", "because the click focuses it", "data-doan-prototype"}},
 		{"typeset", "optical alignment of labels", opticalAlignment},
 		{"polish", "optical alignment of labels", opticalAlignment},
 		{"polish", "no side bars on rounded boxes", sideBar},
@@ -692,6 +693,8 @@ func TestMotionPresetsKeepClicksOffTheBoard(t *testing.T) {
 		"an ordinary click selects instead of reaching the canvas",
 		"when it belongs to an existing frame, mark that frame instead of drawing a copy",
 		"Put no replay button or other click trigger on the board.",
+		"a reveal that focus opens",
+		"because the click focuses it",
 	}, offer...)
 	for _, c := range []struct {
 		preset   string
