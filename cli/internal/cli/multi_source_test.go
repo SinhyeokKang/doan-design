@@ -490,3 +490,22 @@ func TestStaleRelinkAndSourcePathWriteAreRefused(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCheckScopesUnmappedSourceCSSReachedByImport(t *testing.T) {
+	root, web, mobile := multiSourceProject(t)
+	result(t, root, 0, "config", "--add-source", web)
+	result(t, root, 0, "config", "--add-source", mobile)
+	putFile(t, root, ".doan/assets/main.css", `@import "../sources/mobile/tokens.css";`)
+	putFile(t, root, ".doan/canvases/home.html", `<!doctype html><html><head><meta name="doan:canvas" content="home"><meta name="doan:width" content="800"><link rel="stylesheet" href="../assets/main.css"></head><body><div data-doan-frame="main"></div></body></html>`)
+	mappings := mappingFile(t, root)
+	mappings.Sources = withoutRemote(mappings.Sources, "github.com/acme/mobile")
+	data, err := repo.FormatSourceMappings(mappings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, root, ".git/info/doan-source", string(data))
+	scoped := result(t, root, 0, "check", ".doan/sources/mobile/tokens.css")
+	if scoped["summary"].(map[string]any)["canvases"] != float64(1) {
+		t.Fatal(scoped)
+	}
+}

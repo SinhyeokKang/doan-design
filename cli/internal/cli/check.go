@@ -305,7 +305,7 @@ func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, ar
 			found := false
 			for c, refs := range in.Reach {
 				for _, ref := range refs {
-					reached := (ref.State == check.In || (ref.State == check.Unmapped && ref.Direct)) && ref.RealPath == p
+					reached := (ref.State == check.In || ref.State == check.Unmapped) && ref.RealPath == p
 					if ref.State == check.Missing && ref.Direct {
 						// A deleted stylesheet has no real path; compare where the canvas's href would have put it.
 						href, _ := canvas.LocalPath(ref.Href)
