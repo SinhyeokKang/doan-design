@@ -18,11 +18,11 @@
 
 | 배치 | 태스크·소유 파일 | 선행 | 모델·effort 및 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|
-| R1 | Task 1 상속: 공유 타입·metadata·storage·preferences·store·CLI 및 관련 테스트 | 없음 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 점검·보존 중 |
-| R2 | Task 2 상속: auth·fence·setup·install·settings 및 관련 테스트 | R1 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 점검·보존 중 |
-| R3 | Task 3 상속: conversation·usage·source·main wiring 및 관련 테스트 | R2 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 점검·보존 중 |
-| R4 | Task 4 상속: renderer·preload·restore 및 나머지 호환 테스트·로고 | R3 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 점검·보존 중 |
-| P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Astra high — 인증·프로토콜·보안 경계 실측 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | 대기 |
+| R1 | Task 1 상속: 공유 타입·metadata·storage·preferences·store·CLI 및 관련 테스트 | 없음 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `98a17ec39`, 구현 완료 아님 |
+| R2 | Task 2 상속: auth·fence·setup·install·settings 및 관련 테스트 | R1 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `b12e22b79`, 구현 완료 아님 |
+| R3 | Task 3 상속: conversation·usage·source·main wiring 및 관련 테스트 | R2 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `ee15a0279`, 구현 완료 아님 |
+| R4 | Task 4 상속: renderer·preload·restore 및 나머지 호환 테스트·로고 | R3 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `8b02c4af3`, 구현 완료 아님 |
+| P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Astra high — 인증·프로토콜·보안 경계 실측 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | 실행 `ctx_f09f646c692b`, child `grok-p0-recovery` |
 | M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Astra high — 저장 호환·인증·런타임 경계 | 회귀 red→green, Go·영역 테스트·typecheck | 대기 |
 | U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 대기 |
 | V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 대기 |
@@ -39,5 +39,7 @@ R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소�
 
 - 원본: tracked 128개 변경 및 `grok.svg` 1개 untracked. `git diff --check` 통과.
 - PoC 스크립트의 설치·인증 경로가 사라졌으며 PATH에 `grok`이 없다. 실측 통과 근거가 아니다.
-- typecheck 상속 오류: `prepareFence.test.ts`의 미사용 import 2개(재실행 결과 확인 중).
+- `npm --prefix app run typecheck` 종료 1: `prepareFence.test.ts:2`의 미사용 `existsSync`, `readdirSync` 2개로 재현했다.
 - 리드가 인계 계획을 승인하고 이전 quota 중단 conductor 터미널을 닫았다고 메일로 확인했다.
+- 복구 뒤 원본 tracked patch와 `grok.svg`의 바이트 일치를 확인했다. dirty 변경 없이 worker가 커밋에서 분기했다.
+- Run `run_8913fc41c525`, P0 Task `task_a95ddce50a81`, Dispatch `ctx_f09f646c692b`, 모델 `gpt-6.2-astra`, effort `high`, 시작 영수증 `ready`.
