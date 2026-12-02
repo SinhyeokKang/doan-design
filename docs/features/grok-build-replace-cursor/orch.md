@@ -11,7 +11,7 @@
 - conductor's call — 원본 patch·상태·로고를 `.scratch/takeover/grok-build-replace-cursor/`에 보관하고, 상속 변경을 영역별 복구 커밋으로 먼저 보존한다. 이 커밋은 구현 완료나 검증 통과를 뜻하지 않는다. 상속 상태는 이미 Task 4의 타입 제거까지 적용돼 있어 Task 1~4의 원래 중간 typecheck 경계를 재구성하지 않는다.
 - conductor's call — 인증 명령, 최소 버전 `1.0.98`, fence 허용 경로, 사용량 `not_supported`, 연결 소스·스킬 경로는 상속 코드에만 있으며 라이브 증거가 없어 미확정이다. P0 결과와 대조해 수정한다.
 - conductor's call — 로고는 현재 비공식 출처다. UI 배치가 공식 출처와 실물 확인을 맡는다.
-- 모델 캐시에서 최신 Codex 모델은 `gpt-6.2-sol`, `gpt-6.2-astra`로 확인했다. 모델 계열 교차는 없다.
+- 사용자 모델 제한은 Sol high까지다. 모든 후속 배치는 `gpt-6.2-sol`, effort 최대 `high`로 실행한다. 모델 계열 교차는 없다.
 - 새 로그인에 사용자 상호작용이 필요하면 사용자에게 직접 요청한다. 실제 인증 상태와 비밀 값은 출력하지 않는다.
 
 ## 배치
@@ -22,11 +22,11 @@
 | R2 | Task 2 상속: auth·fence·setup·install·settings 및 관련 테스트 | R1 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `b12e22b79`, 구현 완료 아님 |
 | R3 | Task 3 상속: conversation·usage·source·main wiring 및 관련 테스트 | R2 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `ee15a0279`, 구현 완료 아님 |
 | R4 | Task 4 상속: renderer·preload·restore 및 나머지 호환 테스트·로고 | R3 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `8b02c4af3`, 구현 완료 아님 |
-| P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Astra high — 인증·프로토콜·보안 경계 실측 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | 실행 `ctx_f09f646c692b`, child `grok-p0-recovery` |
-| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Astra high — 저장 호환·인증·런타임 경계 | 회귀 red→green, Go·영역 테스트·typecheck | 대기 |
+| P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Sol high — 사용자 제한 안에서 격리 실측 단계 수행 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | Astra 시도 `ctx_f09f646c692b` 중단 확인, Sol 재배정 중 |
+| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 대기 |
 | U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 대기 |
 | V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 대기 |
-| CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Astra high — 다중 경계 독립 리뷰 | 보고 전용, 🔴 0까지 담당자 수정 | 대기 |
+| CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Sol high — 사용자 제한 안에서 독립 리뷰 | 보고 전용, 🔴 0까지 담당자 수정 | 대기 |
 | E | agent-eval, `docs/usability-eval/`, `docs/USABILITY-EVAL.md`, 필요시 postmortem | CR | Sol high — 실제 에이전트 평가·기록 | packaged CLI·실제 Claude/Codex 평가·상태 보존 | 대기 |
 | D | Task 6 전체: PRODUCT·ARCHITECTURE·BACKLOG 등 문서 승격·피처 삭제 | E | conductor 문서 커밋 | 참조·잔여 검색, shared verify, clean status | 대기 |
 | G | 통합 HEAD 검증·push·develop 대상 PR | D | conductor | shared verify·필요시 eval self-test·검증 증거·PR | 대기 |
@@ -43,3 +43,4 @@ R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소�
 - 리드가 인계 계획을 승인하고 이전 quota 중단 conductor 터미널을 닫았다고 메일로 확인했다.
 - 복구 뒤 원본 tracked patch와 `grok.svg`의 바이트 일치를 확인했다. dirty 변경 없이 worker가 커밋에서 분기했다.
 - Run `run_8913fc41c525`, P0 Task `task_a95ddce50a81`, Dispatch `ctx_f09f646c692b`, 모델 `gpt-6.2-astra`, effort `high`, 시작 영수증 `ready`.
+- 위 Astra 배정은 사용자 모델 제한을 잘못 적용한 실수다. 사용자 지적 뒤 `worker-stop`이 `state: stopped`, `ptyKilled: true`로 종료를 확인했다. 동일 Task를 Sol high로 재배정하며 기존 PoC 파일은 보존한다.
