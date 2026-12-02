@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Release
 
-`/release` is the only way code reaches `main` (AGENTS.md 'Commit conventions'); `/publish` brings public-facing documentation there between releases and merges `main` back into `develop`, so a release still starts from a `main` that `develop` contains. The maintainer's invocation approves everything the release needs: the `develop` → `main` merge, the `release` environment deployment of the release run, and publishing. The skill stops only on a failure and reports it.
+`/release` is the only way code reaches `main` (AGENTS.md 'Commit conventions'); `/publish` brings public-facing documentation there between releases. Both merge `main` back into `develop`, so the next release starts from a `main` that `develop` contains. The maintainer's invocation approves everything the release needs: the `develop` → `main` merge, the `release` environment deployment of the release run, publishing, and the back-merge into `develop`. The skill stops only on a failure and reports it.
 
 The workflow, its checks and the asset names are in ARCHITECTURE §9 'Signing in CI' and 'Release builds'. This skill calls only the names given there; the logic stays in the workflow and in `app/scripts/`.
 
@@ -26,7 +26,7 @@ Throughout, `R` is `gh repo view --json nameWithOwner --jq .nameWithOwner`, and 
 1. **Preflight.** Stop and report at the first failure.
    - The checkout is `develop`, the working tree is clean, and `HEAD` equals `origin/develop` after `git fetch origin`.
    - No chain is running: no `docs/features/chain-*/chain.md` whose '링크 상태' table has a link past 대기 (started, a PR, merged). A chain file written ahead whose links are all still 대기 does not block; name it in the report. List open pull requests against `develop` in the report; they are not blockers.
-   - `git rev-list --count --no-merges origin/develop..origin/main` is 0 (nothing reached `main` outside a release; each release's merge commit stays only on `main`, so merges are not counted).
+   - `git rev-list --count --no-merges origin/develop..origin/main` is 0 (nothing reached `main` outside a release; merge commits are not counted, so a missing back-merge alone does not block, but step 8 of the last release should have left none).
    - The `gate` check on `origin/develop`'s HEAD passed (`gh run list --workflow ci.yml --branch develop --event push --limit 1 --json headSha,conclusion`, with that `headSha`; `--event push` skips a release PR's own run, which can end cancelled).
    - `node app/scripts/checkReleaseVersion.mjs <version>` exits 0. On failure report its code (`bad_semver`, `published_exists`, `draft_exists`, `not_newer`) and stop, except that `draft_exists` for this `<version>` with the tag already pushed and its `release.yml` run succeeded (`gh run list --workflow release.yml --branch v<version> --json conclusion,headSha`) means a run finished before the session ended: continue from step 6 with that draft instead of stopping. With a failed run, follow the 'Tag exists, run failed or timed out' row.
    - If the state matches a row of 'Resume', continue from that row instead.
@@ -46,7 +46,8 @@ Throughout, `R` is `gh repo view --json nameWithOwner --jq .nameWithOwner`, and 
    - `git rev-parse v<version>^{commit}` is the merge sha. An rc draft is a prerelease; a stable one is not.
    - Any failure: do not publish; follow the 'Draft fails its checks' row.
 7. **Publish.** When every check in 6 passed, `gh release edit v<version> --notes-file notes.md --draft=false`. An rc stays a prerelease.
-8. **Report** (Korean): the version, the tag and its commit, the release PR, the workflow run, the assets and check results, the release URL, the notes, open pull requests left on `develop`, and anything not done.
+8. **Back to develop.** After publishing, `git switch develop && git pull --ff-only`, then `git merge --no-edit origin/main` (a fast-forward when `develop` has not moved since the release PR; otherwise a merge commit, and on a conflict `develop` wins with `-X ours`, because every change on `main` came from `develop`). Push `develop` directly (no PR). Then `git merge-base --is-ancestor origin/main origin/develop` must succeed. This puts the release merge commit and the bump on `develop`, so GitHub stops showing `develop` behind `main` and the next release PR has nothing to reconcile; never skip it.
+9. **Report** (Korean): the version, the tag and its commit, the release PR, the workflow run, the assets and check results, the release URL, the notes, the back-merge commit, open pull requests left on `develop`, and anything not done.
 
 ## Hotfix mode
 
@@ -60,7 +61,7 @@ Two invocations; never run `/deliver` inside one, because a broken session could
    - The notes are the titles of the PRs from `hotfix/<slug>` into `main`, under the same title and download line as step 3.
    - Merge the `/deliver` PR from `hotfix/<slug>` into `main` (`gh pr merge --merge` after its gate), then steps 5–7.
    - **Back to develop.** `gh pr create --base develop --head hotfix/<slug> --title "Merge hotfix <version> into develop"`; after its gate, `gh pr merge --merge`. If it conflicts, merge `origin/develop` into a local `hotfix/<slug>`: for `app/package.json` and `app/package-lock.json` keep the higher version; for any other conflicting file, abort the merge, stop and report the files.
-   - Report: step 8 plus the back-merge PR.
+   - Report: step 9 plus the back-merge PR (the hotfix back-merge replaces step 8).
 
 ## Resume
 
@@ -73,7 +74,8 @@ Calling `/release <version>` again resumes from the state preflight detects. Tag
 | Merged, no tag | `main` has the merge commit, `git ls-remote --tags origin v<version>` is empty | Continue from step 5 |
 | Tag exists, run failed or timed out | `gh run list --workflow release.yml --branch v<version>` | Delete a leftover draft first (`gh release delete v<version> --yes`, keeping the tag; otherwise the version check fails with `draft_exists`), then `gh run rerun <id> --failed` and continue from the approval in step 5 |
 | Draft fails its checks | Draft present, step 6 failed | Do not publish. Delete the draft (`gh release delete v<version> --yes`, keeping the tag) and report why. A code fix goes out as the next rc or patch |
-| Published | A published release for the tag | Stop and report; never overwrite it |
+| Published, back-merge not done | A published release for the tag; `git merge-base --is-ancestor origin/main origin/develop` fails | Run step 8 only, then report |
+| Published and back-merged | Both hold | Stop and report; never overwrite it |
 
 ## One-time setup (the human)
 
@@ -87,4 +89,5 @@ The human creates and renews the signing credentials (the `release` environment,
 - Approving any deployment other than this release's run after its sha check (tester builds and dry runs are approved by the maintainer).
 - Reading, printing or setting secrets or environment variables.
 - Publishing a draft that failed a check.
+- Skipping the back-merge into `develop` after a published release.
 - Changing the workflows, `app/scripts/` or build settings during a release; a fix goes through `/deliver` on `develop` and the next version.
