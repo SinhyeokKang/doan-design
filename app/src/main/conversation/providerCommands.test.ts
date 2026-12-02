@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { PROVIDERS } from "../agentAuth/types";
-import { COMMAND_ALLOWLIST, UNSUPPORTED_COMMANDS, commandRequest, passthroughCommands } from "./providerCommands";
+import { COMMAND_ALLOWLIST, UNSUPPORTED_COMMANDS, commandBoundary, commandName, commandRequest, passthroughCommands, unsupportedCommand } from "./providerCommands";
 import antigravity from "./fixtures/acp-antigravity.json";
 
-// agy acp 1.5.20's available_commands_update without /plan, which awaits an approval.
-const AGY_COMMANDS = ["goal", "compact", "schedule", "browser", "grill-me", "learn", "agy-customizations", "antigravity-guide", "doan", "run-workflow", "swarm"];
+// agy acp 1.5.20's available_commands_update without /plan, /schedule, /browser (blocked) and /compact (allowed).
+const AGY_PASSTHROUGH = ["goal", "grill-me", "learn", "agy-customizations", "antigravity-guide", "doan", "run-workflow", "swarm"];
 
 describe("COMMAND_ALLOWLIST", () => {
-  // No command ran live yet, so agy's reported commands go as text with no row or card, /compact stays a card and
-  // /plan stays refused (it awaits an approval).
-  it("lists none of Antigravity's reported commands until a live check confirms one", () => {
+  it("allows Antigravity /compact, blocks /plan /schedule /browser, and keeps other reported commands as passthrough", () => {
     const reported = antigravity.commands.map(c => c.name);
-    expect(reported.filter(name => name !== "plan")).toEqual(AGY_COMMANDS);
-    expect(passthroughCommands("antigravity", reported)).toEqual(AGY_COMMANDS.filter(name => name !== "compact"));
-    expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["compact", "plan"]));
+    expect(passthroughCommands("antigravity", reported)).toEqual(AGY_PASSTHROUGH);
+    expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["plan", "schedule", "browser"]));
+    expect(UNSUPPORTED_COMMANDS.antigravity).not.toContain("compact");
+    expect(commandName("antigravity", "/compact")).toBe("compact");
+    expect(commandName("antigravity", "/compact keep notes")).toBe("compact");
+    expect(commandName("antigravity", "/plan")).toBeNull();
+    expect(commandBoundary("antigravity", "compact")).toBe("compacted");
+    expect(unsupportedCommand("antigravity", "/schedule every 5m")).toBe("schedule");
+    expect(unsupportedCommand("antigravity", "/browser open example.com")).toBe("browser");
+    expect(unsupportedCommand("antigravity", "/plan add feature")).toBe("plan");
+    expect(unsupportedCommand("antigravity", "/compact")).toBeNull();
   });
   it("holds the commands and versions the PoC confirmed per provider", () => {
     const names = Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].commands.map(c => c.name)]));
@@ -22,10 +28,10 @@ describe("COMMAND_ALLOWLIST", () => {
       codex: ["compact", "review"],
       cursor: ["copy-request-id"],
       copilot: ["compact", "context", "init", "rename", "review", "session", "usage"],
-      antigravity: [],
+      antigravity: ["compact"],
     });
     expect(Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].version]))).toEqual({
-      claude: "2.1.326", codex: "0.167.1", cursor: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.20",
+      claude: "2.1.326", codex: "0.167.1", cursor: "2026.10.22", copilot: "1.0.105", antigravity: "1.5.21",
     });
   });
   it("gives Codex's commands Doan copy, since app-server reports none", () => {
@@ -46,8 +52,8 @@ describe("UNSUPPORTED_COMMANDS", () => {
   });
   it("names the PoC candidates that did not run where they are not allowed", () => {
     expect(UNSUPPORTED_COMMANDS.codex).toEqual(expect.arrayContaining(["clear", "init", "context", "cost"]));
-    for (const p of ["cursor", "antigravity"] as const) expect(UNSUPPORTED_COMMANDS[p], p).toEqual(expect.arrayContaining(["compact", "clear", "init", "review", "context", "cost"]));
-    expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["plan", "logout"]));
+    expect(UNSUPPORTED_COMMANDS.cursor).toEqual(expect.arrayContaining(["compact", "clear", "init", "review", "context", "cost"]));
+    expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["clear", "init", "review", "context", "cost", "plan", "schedule", "browser", "logout"]));
   });
   it("never names an allowed command", () => {
     for (const p of PROVIDERS) for (const c of COMMAND_ALLOWLIST[p].commands) expect(UNSUPPORTED_COMMANDS[p], `${p} ${c.name}`).not.toContain(c.name);

@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { parseClaudeSkills, parseCodexSkills, SkillCatalog } from "./skills";
+import { parseAntigravitySkills, parseClaudeSkills, parseCodexSkills, scanAntigravityProjectSkills, SkillCatalog } from "./skills";
 import type { Prepared } from "./service";
 import type { SkillSummary } from "./types";
 // Recorded answers from a probe repository, with generic rows: Claude initializationResult().commands and Codex
@@ -124,6 +127,95 @@ describe("parseCodexSkills", () => {
   });
   it("refuses an answer without a data list", () => {
     for (const answer of [undefined, null, [], { data: {} }, { skills: [] }]) expect(() => parseCodexSkills(answer)).toThrow("session_unavailable");
+  });
+});
+
+describe("parseAntigravitySkills", () => {
+  const md = (name: string | null, description?: string) => [
+    "---",
+    ...(name !== null ? [`name: ${name}`] : []),
+    ...(description !== undefined ? [`description: ${description}`] : []),
+    "---",
+    "Body text.",
+  ].join("\n");
+  it("parses YAML frontmatter skills, falls back to directory name when name is omitted, and strips quotes", () => {
+    expect(parseAntigravitySkills([
+      { dir: "deploy", content: md("deploy", "Ship the app.") },
+      { dir: "quoted", content: md('"quoted-skill"', "'Single quoted desc.'") },
+      { dir: "fallback-dir", content: md(null, "Uses folder name.") },
+      { dir: "block-desc", content: "---\nname: block-desc\ndescription: |\n  First block line.\n  Second block line.\n---\nBody" },
+      { dir: "no-desc", content: "---\nname: no-desc\n---\nBody" },
+    ])).toEqual([
+      { kind: "skill", name: "deploy", description: "Ship the app." },
+      { kind: "skill", name: "quoted-skill", description: "Single quoted desc." },
+      { kind: "skill", name: "fallback-dir", description: "Uses folder name." },
+      { kind: "skill", name: "block-desc", description: "First block line." },
+      { kind: "skill", name: "no-desc", description: "" },
+    ]);
+  });
+  it("drops the doan stub, invalid names, missing frontmatter, and duplicate names, and enforces row and length limits", () => {
+    expect(parseAntigravitySkills([
+      { dir: "doan", content: md("doan", "Doan stub.") },
+      { dir: "no-fm", content: "# Just markdown\nNo frontmatter." },
+      { dir: "bad-space", content: md("two words", "Space.") },
+      { dir: "bad-tick", content: md("tick`name", "Backtick.") },
+      { dir: "too-long", content: md(`${LONG}y`, "65 chars.") },
+      { dir: "first", content: md("dup", "First.") },
+      { dir: "second", content: md("dup", "Second.") },
+      { dir: "surrogate", content: md(LONG, `${"z".repeat(199)}😀`) },
+    ])).toEqual([
+      { kind: "skill", name: "dup", description: "First." },
+      { kind: "skill", name: LONG, description: "z".repeat(199) },
+    ]);
+    const many = Array.from({ length: 250 }, (_, i) => ({ dir: `s${i}`, content: md(`s${i}`, `${"d".repeat(250)}`) }));
+    const parsed = parseAntigravitySkills(many);
+    expect(parsed).toHaveLength(200);
+    expect(parsed[0]).toEqual({ kind: "skill", name: "s0", description: "d".repeat(200) });
+  });
+});
+
+describe("scanAntigravityProjectSkills", () => {
+  it("reads .agents/skills/<dir>/SKILL.md in sorted order and skips symlinks, non-directories, and oversized files", () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-agy-skills-"));
+    try {
+      const skills = join(root, ".agents", "skills");
+      mkdirSync(join(skills, "beta"), { recursive: true });
+      mkdirSync(join(skills, "alpha"), { recursive: true });
+      mkdirSync(join(skills, "doan"), { recursive: true });
+      mkdirSync(join(skills, "oversized"), { recursive: true });
+      mkdirSync(join(skills, "linked-file"), { recursive: true });
+      const outside = join(root, "outside");
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(join(outside, "SKILL.md"), "---\nname: escaped\ndescription: Outside.\n---\n");
+      writeFileSync(join(skills, "beta", "SKILL.md"), "---\nname: beta\ndescription: Beta skill.\n---\n");
+      writeFileSync(join(skills, "alpha", "SKILL.md"), "---\nname: alpha\ndescription: Alpha skill.\n---\n");
+      writeFileSync(join(skills, "doan", "SKILL.md"), "---\nname: doan\ndescription: Stub.\n---\n");
+      writeFileSync(join(skills, "oversized", "SKILL.md"), "---\nname: oversized\ndescription: Huge.\n---\n" + "x".repeat(70 * 1024));
+      writeFileSync(join(skills, "stray.md"), "---\nname: stray\n---\n");
+      symlinkSync(outside, join(skills, "linked-dir"));
+      symlinkSync(join(outside, "SKILL.md"), join(skills, "linked-file", "SKILL.md"));
+
+      expect(scanAntigravityProjectSkills(root)).toEqual([
+        { kind: "skill", name: "alpha", description: "Alpha skill." },
+        { kind: "skill", name: "beta", description: "Beta skill." },
+      ]);
+      expect(scanAntigravityProjectSkills(join(root, "missing"))).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("skips .agents/skills when it is a symlink", () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-agy-skills-link-"));
+    try {
+      const target = join(root, "real-skills");
+      mkdirSync(join(target, "demo"), { recursive: true });
+      writeFileSync(join(target, "demo", "SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n");
+      mkdirSync(join(root, ".agents"), { recursive: true });
+      symlinkSync(target, join(root, ".agents", "skills"));
+      expect(scanAntigravityProjectSkills(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

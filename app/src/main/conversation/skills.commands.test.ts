@@ -17,12 +17,18 @@ const CLAUDE_ROWS = [
 ];
 
 describe("allowedCommands", () => {
-  it("lists Claude's and Codex's fixed table at the confirmed version and later", () => {
+  it("lists Claude's, Codex's, and Antigravity's fixed table at the confirmed version and later", () => {
     expect(allowedCommands("claude", "2.1.326")).toEqual(CLAUDE_ROWS);
     expect(allowedCommands("claude", "2.2.0")).toEqual(CLAUDE_ROWS);
     expect(allowedCommands("codex", "0.167.1")).toEqual([
       command("compact", "Summarize the conversation to free up context."),
       command("review", "Review the current changes."),
+    ]);
+    expect(allowedCommands("antigravity", "1.5.21")).toEqual([
+      command("compact", "Compact the conversation now (summarize history to free up the context window)."),
+    ]);
+    expect(allowedCommands("antigravity", "1.5.21+build.3")).toEqual([
+      command("compact", "Compact the conversation now (summarize history to free up the context window)."),
     ]);
   });
   it("lists no commands below the confirmed version", () => {
@@ -30,6 +36,8 @@ describe("allowedCommands", () => {
     expect(allowedCommands("codex", "0.167.0")).toEqual([]);
     expect(allowedCommands("copilot", "1.0.104", new Map([["compact", ""]]))).toEqual([]);
     expect(allowedCommands("cursor", "2026.10.21", new Map([["copy-request-id", ""]]))).toEqual([]);
+    expect(allowedCommands("antigravity", "1.5.20")).toEqual([]);
+    expect(allowedCommands("antigravity", "1.5.20+build.1")).toEqual([]);
   });
   it("compares the version core, so a build suffix does not hide the commands", () => {
     expect(allowedCommands("claude", "2.1.326+build.7")).toEqual(CLAUDE_ROWS);
@@ -38,7 +46,7 @@ describe("allowedCommands", () => {
   });
   // A provider that is not connected has no run that read its version: there is nothing to list.
   it("lists no commands for a provider whose version was not read", () => {
-    for (const p of ["claude", "codex", "cursor", "copilot"] as const) expect(allowedCommands(p, undefined, new Map([["compact", ""]])), p).toEqual([]);
+    for (const p of ["claude", "codex", "cursor", "copilot", "antigravity"] as const) expect(allowedCommands(p, undefined, new Map([["compact", ""]])), p).toEqual([]);
     expect(allowedCommands("claude", "not a version")).toEqual([]);
   });
   it("lists an ACP command only when the server reported it, with the server's description", () => {
