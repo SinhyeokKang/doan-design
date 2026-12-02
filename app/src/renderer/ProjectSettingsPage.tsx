@@ -219,7 +219,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
     try {
       const reply = await window.doan.writeConfig(request);
       if (!live.current || stale !== generation.current) return;
-      if (reply.kind === "config") { setConfig(reply); setSaved(section); if (reply.guidance && reply.sources?.[0]?.name) setGuidance(reply.sources[0].name); if (section === "storage") setSwitched(switchNote(before, reply.storage, reply.repositoryCreated === true)); changedDuringWrite.current = false; await read(request.root, section === "source"); }
+      if (reply.kind === "config") { setConfig(reply); setSaved(section); if (section === "source" && reply.guidance && reply.sources?.[0]?.name) setGuidance(reply.sources[0].name); if (section === "storage") setSwitched(switchNote(before, reply.storage, reply.repositoryCreated === true)); changedDuringWrite.current = false; await read(request.root, section === "source"); }
       else {
         setError({ section, message: picked && reply.kind === "error" ? sourceWriteError(reply.message, picked.path, homeDirectory, picked.target, picked.linked) : writeErrorMessage(section, reply, title, sourceRows.length > 0) });
         // A failed creation may have left its .git: the folder is read again, and a repository found takes the reason

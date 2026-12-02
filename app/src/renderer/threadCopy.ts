@@ -67,8 +67,7 @@ function skipOptionalTitle(text: string, start: number): number {
   return -1;
 }
 
-function matchDoanLink(text: string, start: number): { end: number; label: string; href: string } | null {
-  if (text[start] !== "[") return null;
+function labelEnd(text: string, start: number): number {
   let i = start + 1;
   let bracketDepth = 0;
   while (i < text.length) {
@@ -76,16 +75,67 @@ function matchDoanLink(text: string, start: number): { end: number; label: strin
     if (ch === "\\" && i + 1 < text.length) { i += 2; continue; }
     if (ch === "[") { bracketDepth++; i++; continue; }
     if (ch === "]") {
-      if (bracketDepth === 0) break;
+      if (bracketDepth === 0) return i;
       bracketDepth--;
       i++;
       continue;
     }
     i++;
   }
-  if (i >= text.length || text[i] !== "]" || text[i + 1] !== "(") return null;
+  return -1;
+}
+
+const DEFINITION = /^ {0,3}\[([^\]]+)\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/;
+const referenceKey = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
+
+// Link reference definitions, first one per label; only `doan:` ones keep an href, so an earlier other link still wins.
+function doanDefinitions(text: string): Map<string, string | null> {
+  const definitions = new Map<string, string | null>();
+  let pos = 0;
+  while (pos < text.length) {
+    const fence = fenceEnd(text, pos);
+    if (fence !== -1) { pos = fence; continue; }
+    const nextNl = text.indexOf("\n", pos);
+    const row = text.slice(pos, nextNl === -1 ? text.length : nextNl);
+    const definition = DEFINITION.exec(row);
+    if (definition) {
+      const key = referenceKey(definition[1]!), href = definition[2] ?? definition[3]!;
+      if (key !== "" && !definitions.has(key)) definitions.set(key, href.startsWith("doan:") ? href : null);
+    }
+    pos = nextNl === -1 ? text.length : nextNl + 1;
+  }
+  return definitions;
+}
+
+function matchDoanLink(text: string, start: number, definitions: Map<string, string | null>): { end: number; label: string; href: string } | null {
+  if (text[start] !== "[") return null;
+  const i = labelEnd(text, start);
+  if (i === -1) return null;
   const label = text.slice(start + 1, i);
-  const hrefStart = i + 2;
+  if (text[i + 1] === "(") {
+    const inline = inlineDestination(text, i + 2);
+    if (inline) return { ...inline, label };
+  }
+  // Full [text][ref], collapsed [text][] and shortcut [text] references.
+  let key = label, end = i + 1;
+  if (text[i + 1] === "[") {
+    const refEnd = labelEnd(text, i + 1);
+    if (refEnd !== -1) {
+      if (refEnd > i + 2) key = text.slice(i + 2, refEnd);
+      end = refEnd + 1;
+    }
+  }
+  const href = definitions.get(referenceKey(key));
+  return href ? { end, label, href } : null;
+}
+
+function inlineDestination(text: string, hrefStart: number): { end: number; href: string } | null {
+  if (text.startsWith("<doan:", hrefStart)) {
+    const close = /^<([^<>\n]*)>/.exec(text.slice(hrefStart));
+    if (!close) return null;
+    const closeAt = skipOptionalTitle(text, hrefStart + close[0].length);
+    return closeAt === -1 ? null : { end: closeAt + 1, href: close[1]! };
+  }
   if (!text.startsWith("doan:", hrefStart)) return null;
   let j = hrefStart;
   let parenDepth = 0;
@@ -96,11 +146,11 @@ function matchDoanLink(text: string, start: number): { end: number; label: strin
       if (parenDepth !== 0) return null;
       const closeAt = skipOptionalTitle(text, j);
       if (closeAt === -1) return null;
-      return { end: closeAt + 1, label, href: text.slice(hrefStart, j) };
+      return { end: closeAt + 1, href: text.slice(hrefStart, j) };
     }
     if (ch === "(") { parenDepth++; j++; continue; }
     if (ch === ")") {
-      if (parenDepth === 0) return { end: j + 1, label, href: text.slice(hrefStart, j) };
+      if (parenDepth === 0) return { end: j + 1, href: text.slice(hrefStart, j) };
       parenDepth--;
       j++;
       continue;
@@ -110,33 +160,61 @@ function matchDoanLink(text: string, start: number): { end: number; label: strin
   return null;
 }
 
+const QUOTES = /^(?: {0,3}> ?)*/;
+const quoteDepth = (quotes: string) => quotes.split(">").length - 1;
+
+// Fences inside block quotes and list items render as code too. The quote markers must go on through the fence (fenced
+// code has no lazy lines); a fence indented 4+ (in a list item, or an indented code block) ends at a row indented under 2.
+function fenceEnd(text: string, start: number): number {
+  const lineEnd = text.indexOf("\n", start);
+  const line = text.slice(start, lineEnd === -1 ? text.length : lineEnd);
+  const quotes = QUOTES.exec(line)![0];
+  const open = /^( *)(`{3,}|~{3,})/.exec(line.slice(quotes.length));
+  if (!open) return -1;
+  const mark = open[2]!;
+  if (mark[0] === "`" && line.slice(quotes.length + open[0].length).includes("`")) return -1;
+  const depth = quoteDepth(quotes), deep = open[1]!.length >= 4;
+  let pos = lineEnd === -1 ? text.length : lineEnd + 1;
+  while (pos < text.length) {
+    const nextNl = text.indexOf("\n", pos);
+    const row = text.slice(pos, nextNl === -1 ? text.length : nextNl);
+    const rowQuotes = QUOTES.exec(row)![0];
+    const rest = row.slice(rowQuotes.length);
+    if (quoteDepth(rowQuotes) < depth || (deep && rest.trim() !== "" && rest.search(/\S/) < 2)) return pos;
+    pos = nextNl === -1 ? text.length : nextNl + 1;
+    const close = /^ *(`{3,}|~{3,})[ \t]*\r?$/.exec(rest)?.[1];
+    if (close && close[0] === mark[0] && close.length >= mark.length) break;
+  }
+  return pos;
+}
+
+function copyLink(href: string, label: string, canvas: CopyCanvas): string {
+  const parsed = parseReplyAnchor(href);
+  if (!parsed) return label;
+  const view = replyChipView(parsed, canvas);
+  return view.canvasName ? `${view.label} · ${view.canvasName}` : view.label;
+}
+
 export function formatAgentCopyText(text: string, canvas: CopyCanvas): string | null {
   if (text.trim() === "") return null;
   let out = "";
   let i = 0;
   let lineStart = true;
+  const definitions = doanDefinitions(text);
   while (i < text.length) {
     if (lineStart) {
-      const lineEnd = text.indexOf("\n", i);
-      const rowEnd = lineEnd === -1 ? text.length : lineEnd;
-      const afterLine = lineEnd === -1 ? text.length : lineEnd + 1;
-      const line = text.slice(i, rowEnd);
-      const fence = /^( {0,3})(`{3,}|~{3,})/.exec(line);
-      const info = fence ? line.slice(fence[0].length) : "";
-      if (fence && (fence[2]![0] === "~" || !info.includes("`"))) {
-        const mark = fence[2]!;
-        let pos = afterLine;
-        while (pos < text.length) {
-          const nextNl = text.indexOf("\n", pos);
-          const end = nextNl === -1 ? text.length : nextNl;
-          const row = text.slice(pos, end);
-          pos = nextNl === -1 ? text.length : nextNl + 1;
-          const close = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(row)?.[1];
-          if (close && close[0] === mark[0] && close.length >= mark.length) break;
-        }
-        out += text.slice(i, pos);
-        i = pos;
+      const end = fenceEnd(text, i);
+      if (end !== -1) {
+        out += text.slice(i, end);
+        i = end;
         lineStart = true;
+        continue;
+      }
+      // A definition line is not a link; it stays as written.
+      const lineEnd = text.indexOf("\n", i);
+      if (DEFINITION.test(text.slice(i, lineEnd === -1 ? text.length : lineEnd))) {
+        out += text.slice(i, lineEnd === -1 ? text.length : lineEnd + 1);
+        i = lineEnd === -1 ? text.length : lineEnd + 1;
         continue;
       }
     }
@@ -169,16 +247,18 @@ export function formatAgentCopyText(text: string, canvas: CopyCanvas): string | 
       }
       continue;
     }
+    // An autolink shows its address as the link text.
+    const autolink = ch === "<" ? /^<(doan:[^\s<>]*)>/.exec(text.slice(i)) : null;
+    if (autolink) {
+      out += copyLink(autolink[1]!, autolink[1]!, canvas);
+      lineStart = false;
+      i += autolink[0].length;
+      continue;
+    }
     if (ch === "[") {
-      const link = matchDoanLink(text, i);
+      const link = matchDoanLink(text, i, definitions);
       if (link) {
-        const parsed = parseReplyAnchor(link.href);
-        if (parsed) {
-          const view = replyChipView(parsed, canvas);
-          out += view.canvasName ? `${view.label} · ${view.canvasName}` : view.label;
-        } else {
-          out += link.label;
-        }
+        out += copyLink(link.href, link.label, canvas);
         lineStart = false;
         i = link.end;
         continue;
