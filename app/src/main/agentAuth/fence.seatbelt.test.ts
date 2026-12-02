@@ -105,9 +105,25 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
   it("lets Grok write its sessions, logs, caches and login and none of its config, skills, hooks or plugins", () => {
     expectWrites("grok", [
       ".grok/sessions/ws/1b9d/updates.jsonl", ".grok/logs/unified.jsonl", ".grok/auth.json", ".grok/auth.json.lock", ".grok/models_cache.json", ".grok/settings_cache.json", ".grok/worktrees.db",
+      ".grok/.22751.0.tmp",
     ], [".agents/skills/a/SKILL.md", ".claude/skills/a/SKILL.md", ".codex/skills/a/SKILL.md", ".cursor/skills/a/SKILL.md", ".cursor/mcp.json", ".cursor/hooks.json",
       ".grok/config.toml", ".grok/hooks/a.json", ".grok/skills/a/SKILL.md", ".grok/bundled/skills/a/SKILL.md", ".grok/installed-plugins/a/plugin.json", ".grok/x",
+      ".grok/.tmp", ".grok/.22751.tmp", ".grok/.a.0.tmp", ".grok/.22751.0.tmpx", ".grok/x.22751.0.tmp", ".grok/22751.0.tmp",
     ]);
+  });
+  // grok 1.0.98 replaces auth.json (sign-in, sign-out) through .<pid>.<n>.tmp beside it; only that name directly in .grok.
+  it("lets Grok replace its login through its temporary file and nothing else in its folder", () => {
+    const w = world("grok");
+    // Created outside the fence, so a rule matching the name anywhere in the folder would open the nested write.
+    mkdirSync(join(w.profile, ".grok/skills"));
+    writeFileSync(join(w.profile, ".grok/config.toml"), "old");
+    expect(written("grok", [".grok/skills/.22751.0.tmp"], w)).toEqual([]);
+    const paths = resolveFencePaths({ provider: "grok", userData: w.userData, profileDir: w.profile, attachments: [] }, path => realpathSync.native(path))!;
+    const script = 'cd "$PROFILE/.grok" && printf new > .22751.0.tmp && mv .22751.0.tmp auth.json; printf new > .22751.1.tmp && mv .22751.1.tmp config.toml 2>/dev/null; echo done';
+    const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("grok", paths), "/bin/sh", "-c", script], { env: { PATH: "/usr/bin:/bin", PROFILE: w.profile }, encoding: "utf8" });
+    expect(run.stdout.trim()).toBe("done");
+    expect(readFileSync(join(w.profile, ".grok/auth.json"), "utf8")).toBe("new");
+    expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8")).toBe("old");
   });
   it("keeps Grok's settings read-only under a short dedicated HOME", () => {
     const w = world("grok", "/private/tmp/d-");
