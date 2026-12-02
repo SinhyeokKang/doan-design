@@ -1,0 +1,43 @@
+# Grok Build 인계 복구·통합
+
+- 기준: [spec.md](spec.md), [design.md](design.md), [tasks.md](tasks.md).
+- 시작 커밋: `20571c8df3b04d1afb69aed5cd59d8d81da039e7` (기존 테스트 커밋 보존).
+- 통합 브랜치: `feat/grok-build-replace-cursor`. 리드가 PR을 검토·병합한다.
+- 리드 메일: `term_0d8d718e-7189-42fe-a982-0767a18e6d7e`.
+
+## 결정·복구 경계
+
+- 사용자 인계 승인: 기존 Neon 브랜치와 모든 미커밋 변경을 채택한다. 동시 편집자는 없다.
+- conductor's call — 원본 patch·상태·로고를 `.scratch/takeover/grok-build-replace-cursor/`에 보관하고, 상속 변경을 영역별 복구 커밋으로 먼저 보존한다. 이 커밋은 구현 완료나 검증 통과를 뜻하지 않는다. 상속 상태는 이미 Task 4의 타입 제거까지 적용돼 있어 Task 1~4의 원래 중간 typecheck 경계를 재구성하지 않는다.
+- conductor's call — 인증 명령, 최소 버전 `1.0.98`, fence 허용 경로, 사용량 `not_supported`, 연결 소스·스킬 경로는 상속 코드에만 있으며 라이브 증거가 없어 미확정이다. P0 결과와 대조해 수정한다.
+- conductor's call — 로고는 현재 비공식 출처다. UI 배치가 공식 출처와 실물 확인을 맡는다.
+- 모델 캐시에서 최신 Codex 모델은 `gpt-6.2-sol`, `gpt-6.2-astra`로 확인했다. 모델 계열 교차는 없다.
+- 새 로그인에 사용자 상호작용이 필요하면 사용자에게 직접 요청한다. 실제 인증 상태와 비밀 값은 출력하지 않는다.
+
+## 배치
+
+| 배치 | 태스크·소유 파일 | 선행 | 모델·effort 및 이유 | 검증 게이트 | 상태 |
+|---|---|---|---|---|---|
+| R1 | Task 1 상속: 공유 타입·metadata·storage·preferences·store·CLI 및 관련 테스트 | 없음 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 점검·보존 중 |
+| R2 | Task 2 상속: auth·fence·setup·install·settings 및 관련 테스트 | R1 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 점검·보존 중 |
+| R3 | Task 3 상속: conversation·usage·source·main wiring 및 관련 테스트 | R2 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 점검·보존 중 |
+| R4 | Task 4 상속: renderer·preload·restore 및 나머지 호환 테스트·로고 | R3 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 점검·보존 중 |
+| P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Astra high — 인증·프로토콜·보안 경계 실측 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | 대기 |
+| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Astra high — 저장 호환·인증·런타임 경계 | 회귀 red→green, Go·영역 테스트·typecheck | 대기 |
+| U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 대기 |
+| V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 대기 |
+| CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Astra high — 다중 경계 독립 리뷰 | 보고 전용, 🔴 0까지 담당자 수정 | 대기 |
+| E | agent-eval, `docs/usability-eval/`, `docs/USABILITY-EVAL.md`, 필요시 postmortem | CR | Sol high — 실제 에이전트 평가·기록 | packaged CLI·실제 Claude/Codex 평가·상태 보존 | 대기 |
+| D | Task 6 전체: PRODUCT·ARCHITECTURE·BACKLOG 등 문서 승격·피처 삭제 | E | conductor 문서 커밋 | 참조·잔여 검색, shared verify, clean status | 대기 |
+| G | 통합 HEAD 검증·push·develop 대상 PR | D | conductor | shared verify·필요시 eval self-test·검증 증거·PR | 대기 |
+
+## 순서와 파일 겹침
+
+R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소유 파일이 겹치지 않아 병렬 가능하다. 타입 계약 충돌은 통합 때 확인하고 후속 Task로 보낸다. V→CR→수정 반복→E→D→G는 직렬이다. 런타임 프로브와 전체 게이트는 동시에 실행하지 않는다. 각 Task의 모든 항목은 위 배치에 포함된다.
+
+## 확인한 증거
+
+- 원본: tracked 128개 변경 및 `grok.svg` 1개 untracked. `git diff --check` 통과.
+- PoC 스크립트의 설치·인증 경로가 사라졌으며 PATH에 `grok`이 없다. 실측 통과 근거가 아니다.
+- typecheck 상속 오류: `prepareFence.test.ts`의 미사용 import 2개(재실행 결과 확인 중).
+- 리드가 인계 계획을 승인하고 이전 quota 중단 conductor 터미널을 닫았다고 메일로 확인했다.
