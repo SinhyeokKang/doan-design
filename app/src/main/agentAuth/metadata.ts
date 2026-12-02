@@ -31,7 +31,7 @@ function validMetadata(value: Record<string, unknown>): value is Record<string, 
   // One account per provider; profiles and connection IDs must not alias across providers.
   return (["provider", "connectionId", "profile"] as const).every(k => new Set(accounts.map(a => a[k])).size === accounts.length);
 }
-export type MetadataRead = { ok: true; metadata: AuthMetadata } | { ok: false; code: "corrupt" | "unknown_version" | "invalid" };
+export type MetadataRead = { ok: true; metadata: AuthMetadata; retiredCursor?: true } | { ok: false; code: "corrupt" | "unknown_version" | "invalid" };
 export function parseAuthMetadata(text: string): MetadataRead {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return { ok: false, code: "corrupt" }; }
@@ -39,15 +39,21 @@ export function parseAuthMetadata(text: string): MetadataRead {
   if (raw.v !== 1) return { ok: false, code: "unknown_version" };
   // Drop retired Cursor entries on read while keeping the remaining providers intact.
   const cleaned: Record<string, unknown> = { ...raw };
+  let retiredCursor = false;
   if (Array.isArray(raw.accounts)) {
-    cleaned.accounts = raw.accounts.filter(entry => !(object(entry) && entry.provider === "cursor"));
+    const accounts = raw.accounts.filter(entry => !(object(entry) && entry.provider === "cursor"));
+    cleaned.accounts = accounts;
+    retiredCursor = accounts.length !== raw.accounts.length;
   }
   if (Array.isArray(raw.signOutFailed)) {
     const kept = raw.signOutFailed.filter(p => p !== "cursor");
-    if (kept.length > 0) cleaned.signOutFailed = kept;
-    else delete cleaned.signOutFailed;
+    if (kept.length !== raw.signOutFailed.length) {
+      retiredCursor = true;
+      if (kept.length > 0) cleaned.signOutFailed = kept;
+      else delete cleaned.signOutFailed;
+    }
   }
-  return validMetadata(cleaned) ? { ok: true, metadata: cleaned } : { ok: false, code: "invalid" };
+  return validMetadata(cleaned) ? { ok: true, metadata: cleaned, ...(retiredCursor ? { retiredCursor: true } : {}) } : { ok: false, code: "invalid" };
 }
 export function serializeAuthMetadata(metadata: unknown): string {
   if (!object(metadata) || metadata.v !== 1 || !validMetadata(metadata)) throw new Error("Invalid auth metadata");

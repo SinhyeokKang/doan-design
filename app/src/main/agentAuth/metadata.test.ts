@@ -37,7 +37,7 @@ describe("device-local auth metadata v1", () => {
       signOutFailed: ["cursor"],
     };
     const result = parse(withCursor);
-    expect(result).toEqual({ ok: true, metadata: { v: 1, accounts: [valid().accounts[0]] } });
+    expect(result).toEqual({ ok: true, metadata: { v: 1, accounts: [valid().accounts[0]] }, retiredCursor: true });
   });
   it.each([
     ["not a list", { signOutFailed: "grok" }],

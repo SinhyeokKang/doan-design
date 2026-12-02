@@ -47,7 +47,11 @@ export class AuthStorage {
     const profiles = typeof doc === "object" && doc !== null && (doc as { v?: unknown }).v === 1 ? (doc as { profiles?: unknown }).profiles : null;
     if (!Array.isArray(profiles) || !profiles.every(r => typeof r === "object" && r !== null && Object.keys(r).length === 2 && validStoredProvider(r.provider) &&
       typeof r.profile === "string" && (r.profile === r.provider || (r.profile.startsWith(`${r.provider}-`) && validAuthId(r.profile))))) throw new StorageError("unreadable", "invalid cleanup.json");
-    return profiles.filter((r): r is CleanupRecord => validProvider(r.provider)).map(r => ({ provider: r.provider, profile: r.profile }));
+    const kept = profiles.filter((r): r is CleanupRecord => validProvider(r.provider)).map(r => ({ provider: r.provider, profile: r.profile }));
+    if (kept.length !== profiles.length) {
+      try { this.writeCleanup(kept); } catch { /* retry on the next read without dropping the other pending cleanups */ }
+    }
+    return kept;
   }
   markCleanup(provider: Provider, profile: string): void {
     const records = this.pendingCleanup();
@@ -58,18 +62,26 @@ export class AuthStorage {
     if (records.some(r => r.profile === profile)) this.writeCleanup(records.filter(r => r.profile !== profile));
   }
   readMetadata(): AuthMetadata {
-    this.removeLegacyCursorOrphans();
     let text: string;
     try { text = readFileSync(join(this.root, "metadata.json"), "utf8"); }
-    catch (error) { if (absent(error)) return { v: 1, accounts: [] }; throw new StorageError("unreadable", message(error)); }
+    catch (error) {
+      if (!absent(error)) throw new StorageError("unreadable", message(error));
+      this.removeLegacyCursorOrphans();
+      return { v: 1, accounts: [] };
+    }
     const read = parseAuthMetadata(text);
     // Reading damage as "no accounts" would let the next save drop every other provider's connection.
     if (!read.ok) throw new StorageError("unreadable", read.code);
+    if (read.retiredCursor) {
+      try { this.writeMetadata(read.metadata); } catch { /* retry on the next read without blocking the other accounts */ }
+    }
+    this.removeLegacyCursorOrphans();
     return read.metadata;
   }
   private removeLegacyCursorOrphans(): void {
-    try { rmSync(join(this.root, "vault", "cursor.bin"), { force: true }); } catch { /* best effort */ }
-    try { rmSync(join(this.root, "profiles", "cursor"), { recursive: true, force: true }); } catch { /* best effort */ }
+    const vault = join(this.root, "vault"), profiles = join(this.root, "profiles");
+    try { if (lstatSync(vault).isDirectory()) rmSync(join(vault, "cursor.bin"), { force: true }); } catch { /* best effort */ }
+    try { if (lstatSync(profiles).isDirectory()) rmSync(join(profiles, "cursor"), { recursive: true, force: true }); } catch { /* best effort */ }
   }
   writeMetadata(metadata: AuthMetadata): void { this.replace(join(this.root, "metadata.json"), Buffer.from(serializeAuthMetadata(metadata))); }
   async saveVault(provider: Provider, files: VaultFiles): Promise<void> { this.replace(this.vaultPath(provider), await this.sealFiles(files)); }
