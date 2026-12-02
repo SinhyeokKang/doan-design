@@ -288,7 +288,7 @@ func TestSameSnapshotSourceAdditionsKeepTheWinner(t *testing.T) {
 		t.Fatal(err)
 	}
 	mappingBefore := readFile(t, root, ".git/info/doan-source")
-	if _, problem := publishSource(root, home, "", &before.Config, next, mapping); problem == nil {
+	if _, problem := publishSource(root, home, "", repo.SourceMappingFile{}, &before.Config, next, mapping); problem == nil {
 		t.Fatal("a stale addition replaced the published sources")
 	}
 	if readFile(t, root, ".git/info/doan-source") != mappingBefore {
@@ -335,10 +335,10 @@ func TestOverlappingLinkPublishedMeanwhileIsRefused(t *testing.T) {
 	if _, err := repo.WriteSourceMapping(root, home, repo.SourceMapping{Remote: "github.com/acme/outer", Path: realPath(t, nested)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, problem := publishSource(root, home, "", &before.Config, other, mapping); problem == nil || !strings.Contains(problem.Message, "source_overlap") {
+	if _, problem := publishSource(root, home, "", repo.SourceMappingFile{}, &before.Config, other, mapping); problem == nil || !strings.Contains(problem.Message, "source_overlap") {
 		t.Fatalf("overlap published: %v", problem)
 	}
-	if _, problem := publishSource(root, home, "", &before.Config, next, mapping); problem != nil {
+	if _, problem := publishSource(root, home, "", repo.SourceMappingFile{}, &before.Config, next, mapping); problem != nil {
 		t.Fatalf("an unconfigured mapping blocked the link: %v", problem)
 	}
 }
@@ -443,5 +443,50 @@ func TestSourceContainingUserDataIsRefusedAndNotMapped(t *testing.T) {
 			t.Fatal(err)
 		}
 		usageMessage(t, root, "Source folder refused: protected", "config", "--source-folder", alias)
+	}
+}
+
+func TestStaleRelinkAndSourcePathWriteAreRefused(t *testing.T) {
+	root, web, mobile := multiSourceProject(t)
+	result(t, root, 0, "config", "--add-source", web)
+	result(t, root, 0, "config", "--add-source", mobile)
+	r, err := repo.Find(root, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(t.TempDir(), "web-2")
+	putFile(t, moved, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/web\n")
+	other := filepath.Join(t.TempDir(), "web-3")
+	putFile(t, other, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/web\n")
+	home := t.TempDir()
+	seen := repo.ReadSourceMappings(root, home)
+	mapping, err := repo.PrepareSource(root, other, home, "", "github.com/acme/web", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result(t, root, 0, "config", "--source-folder", moved, "--source-name", "web")
+	if _, problem := linkSource(root, home, "", seen, &r.Config, mapping, ""); problem == nil {
+		t.Fatal("a stale relink replaced the published one")
+	}
+	if rows := sourceRows(t, root); rows[0]["path"] != realPath(t, moved) {
+		t.Fatal(rows)
+	}
+
+	// A token path resolved through the old link must not be published after the link moved.
+	putFile(t, web, "only-here.css", ":root{}")
+	result(t, root, 0, "config", "--source-folder", web, "--source-name", "web")
+	r, err = repo.Find(root, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen = repo.ReadSourceMappings(root, home)
+	next := r.Config
+	next.TokenCSS = ".doan/sources/web/only-here.css"
+	result(t, root, 0, "config", "--source-folder", moved, "--source-name", "web")
+	if failure := updateSourceConfig(r, next, home, seen); failure == nil {
+		t.Fatal("a source path resolved through a replaced link was published")
+	}
+	if got := result(t, root, 0, "config"); got["tokenCss"] != nil {
+		t.Fatal(got)
 	}
 }

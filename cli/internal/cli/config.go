@@ -41,6 +41,12 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if failure != nil {
 		return Outcome{}, failure
 	}
+	// Paths resolved through a source link are published only while that link stands.
+	var seen *repo.SourceMappingFile
+	if (f.TokenCSSSet && r.Config.IsSourcePath(f.TokenCSS)) || slices.ContainsFunc(f.AddServe, r.Config.IsSourcePath) {
+		mappings := repo.ReadSourceMappings(r.Root, ctx.Home)
+		seen = &mappings
+	}
 	ops := configOps{TokenCSSSet: f.TokenCSSSet, ClearTokenCSS: f.ClearTokenCSS}
 	if f.TokenCSSSet {
 		ops.TokenCSS, failure = sourceConfigPath(ctx, r, f.TokenCSS, true)
@@ -107,7 +113,7 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			return Outcome{}, usageError("A source connection requires a Git repository for the Doan project")
 		}
 		adding := f.Given["add-source"]
-		mapping, failure := prepareSource(ctx, r.Root, r.Config, f, adding)
+		mapping, seen, failure := prepareSource(ctx, r.Root, r.Config, f, adding)
 		if failure != nil {
 			return Outcome{}, failure
 		}
@@ -121,9 +127,9 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			if promoted != "" {
 				guidance = sourcePromotionGuidance(promoted)
 			}
-			written, failure = publishSource(r.Root, ctx.Home, sourceUserData(ctx), &r.Config, next, mapping)
+			written, failure = publishSource(r.Root, ctx.Home, sourceUserData(ctx), seen, &r.Config, next, mapping)
 		} else {
-			written, failure = linkSource(r.Root, ctx.Home, sourceUserData(ctx), &next, mapping, f.SourceName)
+			written, failure = linkSource(r.Root, ctx.Home, sourceUserData(ctx), seen, &next, mapping, f.SourceName)
 		}
 		if failure != nil {
 			return Outcome{}, failure
@@ -142,7 +148,11 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		if len(next.Sources) == 0 {
 			next.V = 1
 		}
-		if failure := updateConfig(r, next); failure != nil {
+		update := func() *Error { return updateConfig(r, next) }
+		if seen != nil {
+			update = func() *Error { return updateSourceConfig(r, next, ctx.Home, *seen) }
+		}
+		if failure := update(); failure != nil {
 			return Outcome{}, failure
 		}
 	}

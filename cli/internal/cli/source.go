@@ -92,8 +92,15 @@ func sourceTarget(config repo.Config, f Flags) (int, *Error) {
 	return i, nil
 }
 
-// prepareSource checks the folder for --source-folder (a first link or a relink) or, with adding, for a new source.
-func prepareSource(ctx Context, root string, config repo.Config, f Flags, adding bool) (repo.SourceMapping, *Error) {
+// prepareSource checks the folder for --source-folder (a first link or a relink) or, with adding, for a new source. It
+// returns the device mappings it decided from, which publication compares under the lock.
+func prepareSource(ctx Context, root string, config repo.Config, f Flags, adding bool) (repo.SourceMapping, repo.SourceMappingFile, *Error) {
+	seen := repo.ReadSourceMappings(root, ctx.Home)
+	mapping, failure := prepareSourceFolder(ctx, root, config, f, adding)
+	return mapping, seen, failure
+}
+
+func prepareSourceFolder(ctx Context, root string, config repo.Config, f Flags, adding bool) (repo.SourceMapping, *Error) {
 	folder := f.SourceFolder
 	if adding {
 		folder = f.AddSource
@@ -160,7 +167,7 @@ func sourceConfigPath(ctx Context, r repo.Repository, p string, token bool) (str
 }
 
 // linkSource publishes a first link, named when name is given, or a relink of the configured source.
-func linkSource(root, home, userData string, config *repo.Config, mapping repo.SourceMapping, name string) ([]string, *Error) {
+func linkSource(root, home, userData string, seen repo.SourceMappingFile, config *repo.Config, mapping repo.SourceMapping, name string) ([]string, *Error) {
 	expected := *config
 	if len(config.Sources) == 0 {
 		next, _, err := repo.AddSource(*config, mapping.Remote, name)
@@ -169,12 +176,13 @@ func linkSource(root, home, userData string, config *repo.Config, mapping repo.S
 		}
 		*config = next
 	}
-	return publishSource(root, home, userData, &expected, *config, mapping)
+	return publishSource(root, home, userData, seen, &expected, *config, mapping)
 }
 
 // publishSource writes mapping and, when it differs from expected, next. expected nil means no config yet. Both are
-// rechecked under the locks, with the mappings other worktrees may have written meanwhile.
-func publishSource(root, home, userData string, expected *repo.Config, next repo.Config, mapping repo.SourceMapping) ([]string, *Error) {
+// rechecked under the locks, with the mappings other worktrees may have written meanwhile: mapping's remote must still
+// map as it did in seen, unless it already maps to mapping.
+func publishSource(root, home, userData string, seen repo.SourceMappingFile, expected *repo.Config, next repo.Config, mapping repo.SourceMapping) ([]string, *Error) {
 	written := []string{}
 	var publish func() error
 	if expected == nil || !reflect.DeepEqual(*expected, next) {
@@ -187,6 +195,9 @@ func publishSource(root, home, userData string, expected *repo.Config, next repo
 	validate := func(mappings repo.SourceMappingFile) error {
 		if err := configPrecondition(root, expected)(); err != nil {
 			return err
+		}
+		if current, _ := mappings.Lookup(mapping.Remote); current != mapping && !sameMapping(seen, mappings, mapping.Remote) {
+			return staleLink()
 		}
 		reason, err := repo.SourceRefusal(root, userData, next, mappings, mapping)
 		if err != nil {
@@ -214,4 +225,44 @@ func publishSource(root, home, userData string, expected *repo.Config, next repo
 // sourcePromotionGuidance tells the person what moved when a second source made the project v3.
 func sourcePromotionGuidance(name string) string {
 	return "Sources now have their own folders, so the first source's files moved from .doan/source/ to .doan/sources/" + name + "/. Token CSS and shared paths were updated; change canvas links from ../source/ to ../sources/" + name + "/ and data-doan-implements paths from .doan/source/ to .doan/sources/" + name + "/."
+}
+
+func staleLink() *Error {
+	return usageError("Source link changed before publication; retry with the current link")
+}
+
+func sameMapping(a, b repo.SourceMappingFile, remote string) bool {
+	x, xok := a.Lookup(remote)
+	y, yok := b.Lookup(remote)
+	return xok == yok && x == y
+}
+
+// updateSourceConfig publishes next, which holds paths resolved through the links in seen, only while every configured
+// source still maps as it did then.
+func updateSourceConfig(r repo.Repository, next repo.Config, home string, seen repo.SourceMappingFile) *Error {
+	publish, failure := configPublisher(r.Root, next)
+	if failure != nil {
+		return failure
+	}
+	release, err := repo.LockProjectAndCommon(r.Root, home)
+	if err != nil {
+		return internal(err)
+	}
+	defer release()
+	if err := configPrecondition(r.Root, &r.Config)(); err != nil {
+		if problem, ok := err.(*Error); ok {
+			return problem
+		}
+		return internal(err)
+	}
+	current := repo.ReadSourceMappings(r.Root, home)
+	for _, source := range r.Config.Sources {
+		if !sameMapping(seen, current, source.Remote) {
+			return staleLink()
+		}
+	}
+	if err := publish(); err != nil {
+		return internal(err)
+	}
+	return nil
 }

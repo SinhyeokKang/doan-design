@@ -96,10 +96,11 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		}
 		if f.SourceFolder != "" {
 			var mapping repo.SourceMapping
+			var seen repo.SourceMappingFile
 			if len(c.Sources) > 1 && f.SourceRemote == "" {
 				return Outcome{}, usageError("This project has several sources; relink one with `doan config --source-folder <path> --source-name <name>`")
 			}
-			mapping, failure = prepareSource(ctx, root, c, f, false)
+			mapping, seen, failure = prepareSource(ctx, root, c, f, false)
 			if failure != nil {
 				return Outcome{}, failure
 			}
@@ -118,7 +119,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 				}
 				defer func() { failure = rollbackGit(claimed, failure) }()
 			}
-			written, failure := linkSource(root, ctx.Home, sourceUserData(ctx), &c, mapping, "")
+			written, failure := linkSource(root, ctx.Home, sourceUserData(ctx), seen, &c, mapping, "")
 			if failure != nil {
 				return Outcome{}, failure
 			}
@@ -167,7 +168,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	config := repo.Config{V: 1}
 	var sourceMapping *repo.SourceMapping
 	if f.SourceFolder != "" {
-		mapping, failure := prepareSource(ctx, root, config, f, false)
+		mapping, _, failure := prepareSource(ctx, root, config, f, false)
 		if failure != nil {
 			return Outcome{}, failure
 		}
