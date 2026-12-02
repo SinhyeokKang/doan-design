@@ -174,7 +174,7 @@ test("a background ready change with no page shown is told once in a toast when 
 test("a sign-in that fails while no page shows the rows offers Open Agents settings; a cancelled one says nothing", async () => {
   const h = harness();
   h.controller.start();
-  h.emit(snap(2, { codex: signingIn("sign-1"), cursor: signingIn("sign-2") }));
+  h.emit(snap(2, { codex: signingIn("sign-1"), grok: signingIn("sign-2") }));
   h.emit(snap(3, { codex: { error: "sign_in_failed" } }));
   expect(h.toasts).toEqual([{ text: "Codex sign-in didn’t finish.", action: { label: "Open Agents settings", target: { section: "agents", provider: "codex" } } }]);
 });

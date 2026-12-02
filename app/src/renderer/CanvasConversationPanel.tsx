@@ -264,7 +264,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
     if (store.thread(conversationId) !== drawnThread.current) redrawThread(n => n + 1);
     return stop;
   }, [store, conversationId]);
-  const provider: Provider | null = conversationId ? summary?.provider ?? store.providerOf(conversationId) : null;
+  const provider: import("../main/agentAuth/types").StoredProvider | null = conversationId ? summary?.provider ?? store.providerOf(conversationId) : null;
   // The terminal session still works in a terminal: its choice waits and a new conversation is the mode. A chosen
   // resume becomes new for good (the layout effect below), so it never comes back under a draft when the session ends.
   const held = view.kind === "new" && resumeHeld(view.resume, props.work);
@@ -300,7 +300,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   // keeps its provider and starts from its own model.
   const auth = support.auth;
   const pick = support.picks[key] ?? {};
-  const chosen = mode.kind === "new" ? pick.provider ?? defaultProvider(auth, props.prefs?.lastProvider, props.defaults ?? null) : mode.provider;
+  const chosen: Provider | null = mode.kind === "new" ? pick.provider ?? defaultProvider(auth, props.prefs?.lastProvider, props.defaults ?? null) : mode.provider === "cursor" ? null : mode.provider;
   const preference = mode.kind === "new" && chosen ? fixedPreference(props.defaults ?? null, chosen) : null;
   const lists: Partial<Record<Provider, ModelsState>> = Object.fromEntries((auth?.providers ?? []).map(status => [status.provider, support.models[modelsKey(root, status.provider, status.generation)]]));
   const listState = chosen ? lists[chosen] : undefined;
@@ -344,7 +344,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
 
   // The thread, and an entry's request, which opens the answer popover.
   const handle = useRef<ConversationThreadHandle | null>(null);
-  const commands = conversationId && provider && thread ? threadCommands(provider, thread.events, store.boundaries(conversationId)) : null;
+  const commands = conversationId && provider && provider !== "cursor" && thread ? threadCommands(provider, thread.events, store.boundaries(conversationId)) : null;
   const source = props.entry.kind === "list" ? props.entry.source : undefined;
   const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? store.taskStarts(conversationId) : undefined, source?.path), conversationId ? store.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
@@ -548,7 +548,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   return <div className="doan-conv-content" ref={body}>
     <div className={`cp-scroll${conversationId ? "" : " end"}`}>
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={calls}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && commandTurnLabel(provider, commands, turnId), store.tasksOf(conversationId), source?.path) : null}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, store.tasksOf(conversationId), source?.path) : null}
         tasks={store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => calls.interruptConversation(request)).then(failed => { if (failed) props.onNotice(failed); return failed === null; })} canvasListed={canvas => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row))}
         onAnswer={(requestId, optionId) => calls.answerConversationPermission({ conversationId, requestId, optionId })}
@@ -561,14 +561,14 @@ export function CanvasConversation(props: CanvasConversationProps) {
           const confirm = store.editAndResendConfirm(conversationId);
           if (confirm) setReplacing({ conversationId, confirm }); else editAndResend(conversationId);
         }}
-        onSignIn={() => props.onSettings({ section: "agents", provider })}
+        onSignIn={() => props.onSettings({ section: "agents", ...(provider !== "cursor" ? { provider } : {}) })}
         limitResets={liveReset(summary?.limitResetsAt, props.now, localClock())} resendHidden={store.resendHidden(conversationId)}
         onRetry={() => store.retryThread(conversationId)} retry={thread ? { running: thread.read === "retrying", failures: thread.failures ?? 0 } : undefined}
         onOpenCanvas={() => {}} {...(props.onOpenHandoff ? { onOpenHandoff: props.onOpenHandoff } : {})} {...(props.onOpenOverview ? { onOpenOverview: props.onOpenOverview } : {})}
         {...(props.conversationListed ? { conversationListed: props.conversationListed } : {})} {...(props.conversationTitle ? { conversationTitle: props.conversationTitle } : {})}
         onOpenLink={url => void openReplyLink(target => calls.openLink(target), url, props.onNotice)}
         onCopy={async (text, kind = "code") => { const ok = copyText(text); if (ok) props.onNotice(kind === "message" ? "Copied" : "Copied code"); return ok; }}
-        onQuote={quote => { store.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); }}
+        {...(provider === "cursor" ? {} : { onQuote: (quote: string) => { store.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); } })}
         quoteDisabled={unavailable !== null} quoteDisabledReason={unavailable}
         onLocate={props.onLocate} locateDisabled={props.locateDisabled} frames={props.frames}
         {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} fitCanvasId={fitCanvasId} openCanvasId={target.canvas.id ?? null} openCanvasPath={target.canvas.path} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
@@ -608,7 +608,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         agentQueue={summary?.agentQueue}
         // Rows waiting for the usage limit's reset have no Send now: nothing runs to take them.
         limitResetsAt={summary?.limitResetsAt ?? null} scheduledFor={summary?.scheduledAt ?? null}
-        sendNow={!!conversationId && !!provider && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
+        sendNow={!!conversationId && !!provider && provider !== "cursor" && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
         onSendQueuedNow={itemId => conversationId ? store.sendQueuedNow(conversationId, itemId) : Promise.resolve({ error: "not_running" })}
         onSend={send} onQueue={queue}
         onStop={() => { if (conversationId) void calls.interruptConversation({ conversationId }).catch(console.error); }}

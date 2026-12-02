@@ -157,7 +157,7 @@ const DRAFT = { segments: [{ kind: "text", text: "half a thought" }], preset: nu
 // What both removals must leave alike: sidebar projects, Home, forgotten canvases, Back/Forward history, conversation
 // memory as saved, and the Overview drafts.
 function windowState() {
-  const history = hooks.refs.map(ref => ref.current).find(value => typeof value === "object" && value !== null && Array.isArray(Reflect.get(value, "visits")) && typeof Reflect.get(value, "cursor") === "number");
+  const history = hooks.refs.map(ref => ref.current).find(value => typeof value === "object" && value !== null && Array.isArray(Reflect.get(value, "visits")) && typeof Reflect.get(value, "grok") === "number");
   const saved = doan.saveUiState!.mock.lastCall?.[0] as { conversationByRoot?: Record<string, string> } | undefined;
   return { projects: sidebar().projects, home: find(Home).length, remembered: [...new Set(remembered())].sort(), history, conversations: saved?.conversationByRoot ?? {}, drafts: [...overviewRun().drafts.keys()].sort() };
 }

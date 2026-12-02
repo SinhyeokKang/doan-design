@@ -27,18 +27,18 @@ const labels = (buttons: AuthButton[] | undefined) => (buttons ?? []).map(b => `
 function only(view: ProviderView) { return { detail: view.detail, button: view.button && labels([view.button])[0], notice: view.notice && { role: view.notice.role, spinner: view.notice.spinner, title: view.notice.title, body: view.notice.body, actions: labels(view.notice.actions) }, helper: view.helper }; }
 
 test("every provider has its draft name and vendor line before connecting", () => {
-  const vendors: Record<Provider, string> = { claude: "Anthropic", codex: "OpenAI", cursor: "Cursor", antigravity: "Google", copilot: "GitHub" };
+  const vendors: Record<Provider, string> = { claude: "Anthropic", codex: "OpenAI", grok: "Cursor", antigravity: "Google", copilot: "GitHub" };
   for (const provider of PROVIDERS) {
     const view = providerView(dto(provider));
     expect(view.name).toBe(PROVIDER_NAMES[provider]);
     expect(only(view)).toEqual({ detail: vendors[provider], button: "prominent:Sign in:signIn", notice: null, helper: null });
     expect(view.button?.ariaLabel).toBe(`Sign in to ${PROVIDER_NAMES[provider]}`);
   }
-  expect(PROVIDER_NAMES).toEqual({ claude: "Claude Code", codex: "Codex", cursor: "Cursor", antigravity: "Antigravity", copilot: "GitHub Copilot" });
+  expect(PROVIDER_NAMES).toEqual({ claude: "Claude Code", codex: "Codex", grok: "Cursor", antigravity: "Antigravity", copilot: "GitHub Copilot" });
 });
 
 test("readiness action install: Not installed with Install and the return check note", () => {
-  const status = dto("cursor", { facts: { cli: "missing" } });
+  const status = dto("grok", { facts: { cli: "missing" } });
   expect(status.readiness).toEqual({ ready: false, cause: "cli_missing", action: "install" });
   const view = providerView(status);
   expect(only(view)).toEqual({ detail: "Not installed", button: "prominent:Install:install", notice: null, helper: "After you install it, Doan checks again when you return." });
@@ -46,7 +46,7 @@ test("readiness action install: Not installed with Install and the return check 
 });
 
 test("readiness action update: below the minimum shows Update, even before sign-in", () => {
-  const status = dto("cursor", { facts: { version: "unsupported" } });
+  const status = dto("grok", { facts: { version: "unsupported" } });
   expect(status.readiness).toMatchObject({ action: "update" });
   const view = providerView(status);
   expect(only(view)).toEqual({ detail: "This version is older than Doan supports.", button: "prominent:Update:update", notice: null, helper: "After you update it, Doan checks again when you return." });
@@ -117,7 +117,7 @@ test("readiness action reauth: expiry, a missing Claude organization and a diffe
   expect(only(providerView(mismatch)).notice).toEqual({ role: "alert", spinner: false, title: undefined, body: "You signed in with a different Claude Code account or organization. Sign in again with the same account and organization, or sign out first.", actions: ["subtle:Sign out:signOut", "prominent:Sign in again:reauth"] });
   const host = dto("copilot", { account: ACCOUNT, verified: true, error: "account_mismatch", phase: "error" });
   expect(only(providerView(host)).notice?.body).toBe("You signed in with a different GitHub Copilot account or host. Sign in again with the same account and host, or sign out first.");
-  const plain = dto("cursor", { account: ACCOUNT, verified: true, error: "account_mismatch", phase: "error" });
+  const plain = dto("grok", { account: ACCOUNT, verified: true, error: "account_mismatch", phase: "error" });
   expect(only(providerView(plain)).notice?.body).toBe("You signed in with a different Cursor account. Sign in again with the same account, or sign out first.");
 });
 
@@ -125,8 +125,8 @@ test("readiness ready: only the account identifier under the name, or nothing, a
   const view = providerView(ready("claude"));
   expect(only(view)).toEqual({ detail: "ada@example.com", button: "prominent-disabled:Connected:signIn", notice: null, helper: null });
   expect(view.button?.ariaLabel).toBe("Connected to Claude Code");
-  expect(providerView(ready("cursor", { id: "c", workspace: "t", email: "only@example.com" })).detail).toBe("only@example.com");
-  expect(providerView(ready("cursor", { id: "c", workspace: "t", displayName: "Only Name" })).detail).toBe("Only Name");
+  expect(providerView(ready("grok", { id: "c", workspace: "t", email: "only@example.com" })).detail).toBe("only@example.com");
+  expect(providerView(ready("grok", { id: "c", workspace: "t", displayName: "Only Name" })).detail).toBe("Only Name");
   // Codex and Antigravity have no account display value: no line under the name.
   expect(providerView(ready("antigravity", { id: null, workspace: null })).detail).toBeNull();
   expect(providerView(ready("codex", { id: null, workspace: null })).detail).toBeNull();
@@ -137,7 +137,7 @@ test("readiness ready: only the account identifier under the name, or nothing, a
 test("every readiness action in the table is covered", () => {
   const seen = new Set<RecoveryAction>();
   for (const status of [
-    dto("cursor", { facts: { cli: "missing" } }), dto("cursor", { facts: { version: "unsupported" } }), dto("codex"), dto("codex", { account: ACCOUNT }),
+    dto("grok", { facts: { cli: "missing" } }), dto("grok", { facts: { version: "unsupported" } }), dto("codex"), dto("codex", { account: ACCOUNT }),
     dto("codex", { account: ACCOUNT, attempt: { kind: "signOut" } }), dto("codex", { account: ACCOUNT, error: "sign_out_failed" }), dto("codex", { account: ACCOUNT, expired: true }),
     dto("claude", { account: ACCOUNT, verified: true, facts: { tools: "missing" } }),
   ]) if (!status.readiness.ready) seen.add(status.readiness.action);
@@ -153,7 +153,7 @@ test("a running sign-in shows preparing, then waiting, with per-provider browser
   expect(only(providerView(signingIn("claude"), { prompt: "a1" })).notice).toEqual({
     role: "status", spinner: true, title: "Finish signing in to Claude Code", body: "Complete sign-in in your browser, then return here.", actions: ["subtle:Cancel:cancel", "subtle:Open again:openLink"],
   });
-  for (const provider of ["codex", "cursor", "copilot"] as const) {
+  for (const provider of ["codex", "grok", "copilot"] as const) {
     expect(only(providerView(signingIn(provider), { prompt: "a1" })).notice?.body).toBe("A browser tab may already be open. Complete sign-in there, then return here.");
   }
   const antigravity = providerView(signingIn("antigravity"), { prompt: "a1" });
@@ -221,7 +221,7 @@ test("reply stop_required opens a confirmation for sign-out and for sign-in", ()
   expect(stopDialog("codex", "signIn")).toMatchObject({ title: "Stop Codex conversations?", body: "Signing in again stops every running Codex conversation. Your conversation history stays.", confirm: { command: "signIn", label: "Stop and sign in again" } });
   // Only Claude Code and Codex have MCP connectors.
   expect(stopDialog("codex", "signOut").body).toBe("Signing out stops every running Codex conversation. Your conversation history stays. Its MCP connectors need connecting again.");
-  expect(stopDialog("cursor", "signOut").body).toBe("Signing out stops every running Cursor conversation. Your conversation history stays.");
+  expect(stopDialog("grok", "signOut").body).toBe("Signing out stops every running Cursor conversation. Your conversation history stays.");
 });
 
 test("current agent-auth errors map to their alerts and next actions", () => {
@@ -270,7 +270,7 @@ test("Project step: no ready agent is an alert with Back to agents; any ready ag
     actions: [{ command: "chooseFolder", label: "Choose another folder", variant: "subtle", disabled: false }, { command: "backToAgents", label: "Back to agents", variant: "prominent", disabled: false }],
   });
   expect(noAgentReadyNotice(null)).not.toBeNull();
-  expect(noAgentReadyNotice({ revision: 2, providers: [...none.providers, ready("cursor")] })).toBeNull();
+  expect(noAgentReadyNotice({ revision: 2, providers: [...none.providers, ready("grok")] })).toBeNull();
 });
 
 test("first ready announces once per provider; cancel announces without an error", () => {
@@ -311,7 +311,7 @@ test("Home's short status names why a connected provider can't run, with no acti
   expect(short(dto("claude"))).toBeNull();
   expect(short(dto("antigravity", { account: ACCOUNT }))).toBe("Checks your connection when you send.");
   expect(short(dto("codex", { account: ACCOUNT, expired: true }))).toBe("Sign-in expired");
-  expect(short(dto("cursor", { account: ACCOUNT, verified: true, facts: { version: "unsupported" } }))).toBe("Needs an update");
+  expect(short(dto("grok", { account: ACCOUNT, verified: true, facts: { version: "unsupported" } }))).toBe("Needs an update");
   expect(short(dto("codex", { account: ACCOUNT, verified: true, facts: { version: "incompatible" } }))).toBe("Incompatible version");
   expect(short(dto("copilot", { account: ACCOUNT, verified: true, facts: { cli: "missing" } }))).toBe("Not installed");
   for (const facts of [{ version: "unknown" }, { tools: "missing" }] as Partial<ToolFacts>[])
@@ -369,12 +369,12 @@ test("settings context: Sign out stays on every connected row unless the row alr
   expect(providerView(dto("codex", { account: ACCOUNT, verified: true, expired: true }), S).signOut).toBeNull();
   expect(providerView(dto("codex", { account: ACCOUNT, verified: true, error: "sign_out_failed", phase: "error" }), S).signOut).toBeNull();
   expect(signOutOf(providerView(dto("codex", { account: ACCOUNT, verified: true, facts: { version: "unknown" } }), S))).toBe("subtle:Sign out:signOut");
-  expect(signOutOf(providerView(dto("cursor", { account: ACCOUNT, verified: true, facts: { cli: "missing" } }), S))).toBe("subtle:Sign out:signOut");
+  expect(signOutOf(providerView(dto("grok", { account: ACCOUNT, verified: true, facts: { cli: "missing" } }), S))).toBe("subtle:Sign out:signOut");
   expect(providerView(dto("codex", { account: ACCOUNT, verified: true, attempt: { kind: "signOut" } }), S).signOut).toBeNull();
   expect(providerView(dto("codex", { account: ACCOUNT, verified: true, expired: true, attempt: { kind: "signIn" } }), S).signOut).toBeNull();
   // A running check disables the row, Sign out included.
   expect(signOutOf(providerView(dto("codex", { account: ACCOUNT, attempt: { kind: "check" } }), S))).toBe("subtle-disabled:Sign out:signOut");
-  expect(providerView(dto("cursor"), S).signOut).toBeNull();
+  expect(providerView(dto("grok"), S).signOut).toBeNull();
 });
 
 test("settings context: a sign-in owned elsewhere says to finish it where it started", () => {
@@ -385,12 +385,12 @@ test("settings context: a sign-in owned elsewhere says to finish it where it sta
 
 test("settings context: rows split into Connected (any saved account) and Not connected, and an empty section is hidden", () => {
   const auth: AuthSnapshot = { revision: 1, providers: [
-    ready("claude"), dto("codex", { account: ACCOUNT, verified: true, expired: true }), dto("cursor", { facts: { cli: "missing" } }),
+    ready("claude"), dto("codex", { account: ACCOUNT, verified: true, expired: true }), dto("grok", { facts: { cli: "missing" } }),
     dto("antigravity", { attempt: { kind: "signIn" } }), dto("copilot", { account: ACCOUNT }),
   ] };
   const view = agentsSettingsView(auth);
   expect(view.sections.map(s => [s.title, s.providers.map(p => p.provider)])).toEqual([
-    ["Connected", ["claude", "codex", "copilot"]], ["Not connected", ["cursor", "antigravity"]],
+    ["Connected", ["claude", "codex", "copilot"]], ["Not connected", ["grok", "antigravity"]],
   ]);
   expect(view.sections[0]!.providers[0]!.signOut?.command).toBe("signOut");
   expect(agentsSettingsView({ revision: 1, providers: [ready("claude")] }).sections.map(s => s.title)).toEqual(["Connected"]);
@@ -416,7 +416,7 @@ test("settings context: Home's picker offers one Settings action per group that 
   // Ready and unverified run (main checks on send); a provider without a connection is not in the picker.
   expect(pickerAction(ready("claude"))).toBeNull();
   expect(pickerAction(dto("codex", { account: ACCOUNT }))).toBeNull();
-  expect(pickerAction(dto("cursor"))).toBeNull();
+  expect(pickerAction(dto("grok"))).toBeNull();
 });
 
 test("settings context: the picker ends with Manage agents, or with no agent ready only Sign in to an agent", () => {
@@ -434,7 +434,7 @@ test("settings context: a connected row refused as busy keeps its account and a 
   expect(view.detail).toBe("Finish or cancel the Codex sign-in first.");
   expect(view.button).toBeNull();
   expect(signOutOf(view)).toBe("subtle-disabled:Sign out:signOut");
-  expect(only(providerView(dto("cursor"), { ...S, reply: "busy", busyWith: "codex" })).button).toBe("prominent-disabled:Sign in:signIn");
+  expect(only(providerView(dto("grok"), { ...S, reply: "busy", busyWith: "codex" })).button).toBe("prominent-disabled:Sign in:signIn");
 });
 
 test("installRowView: every install result before and after the return check, for Install and Update", () => {
@@ -462,10 +462,10 @@ test("installRowView: every install result before and after the return check, fo
 
 test("a row shows its install state through its context; another action's state is ignored and Copilot's Check again is free", () => {
   const install = (provider: Provider, action: InstallState["action"], result: InstallState["result"], checked = false): InstallState => ({ provider, action, result, checked });
-  expect(only(providerView(dto("cursor", { facts: { cli: "missing" } }), { install: install("cursor", "install", "terminal") })).helper)
+  expect(only(providerView(dto("grok", { facts: { cli: "missing" } }), { install: install("grok", "install", "terminal") })).helper)
     .toBe("Terminal is open with the install command. Press Return there, then come back to Doan.");
   // A state for Install on a row whose cause is now its version reads as before the click.
-  expect(only(providerView(dto("cursor", { facts: { version: "unsupported" } }), { install: install("cursor", "install", "terminal", true) })))
+  expect(only(providerView(dto("grok", { facts: { version: "unsupported" } }), { install: install("grok", "install", "terminal", true) })))
     .toEqual({ detail: "This version is older than Doan supports.", button: "prominent:Update:update", notice: null, helper: "After you update it, Doan checks again when you return." });
   const copilot = providerView(dto("copilot", { facts: { cli: "missing" } }), { install: install("copilot", "install", "page", true), settings: true });
   expect(only(copilot)).toMatchObject({ detail: "Not installed", button: "prominent:Check again:check" });

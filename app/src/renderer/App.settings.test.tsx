@@ -1111,7 +1111,7 @@ test("a workspace Locate or a Set Up reroot of the loaded root keeps the workspa
   expect(loadedOf(find(ShellSidebar)[0]!)).toBe("/w/a2");
 });
 
-const signedIn = (claude: boolean, codex: boolean, antigravity = false) => ({ revision: 1, providers: [["claude", claude], ["codex", codex], ["antigravity", antigravity], ["cursor", true]].map(([provider, account]) => ({ provider, account: account ? { email: "a@b.c" } : null })) });
+const signedIn = (claude: boolean, codex: boolean, antigravity = false) => ({ revision: 1, providers: [["claude", claude], ["codex", codex], ["antigravity", antigravity], ["grok", true]].map(([provider, account]) => ({ provider, account: account ? { email: "a@b.c" } : null })) });
 function signIns(claude: boolean, codex: boolean, antigravity = false) { harness.signIn.state.auth = signedIn(claude, codex, antigravity); harness.signIn.listener?.(); render(); }
 
 test.each([[false, true, false], [false, false, true]])("MCP Connectors opens for signed-in providers (%s, %s, %s) and falls back to Agents once", (claude, codex, antigravity) => {

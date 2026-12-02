@@ -14,8 +14,8 @@ const ok = (provider: UsageEntry["provider"], windows: UsageWindow[], over: Part
 
 describe("shownUsage", () => {
   it("keeps the fixed provider order including Antigravity alone", () => {
-    const entries: UsageEntry[] = ["copilot", "antigravity", "cursor", "codex", "claude"].map(provider => ({ provider, inFlight: false }) as UsageEntry);
-    expect(shownUsage(entries).map(entry => entry.provider)).toEqual(["claude", "codex", "cursor", "antigravity", "copilot"]);
+    const entries: UsageEntry[] = ["copilot", "antigravity", "grok", "codex", "claude"].map(provider => ({ provider, inFlight: false }) as UsageEntry);
+    expect(shownUsage(entries).map(entry => entry.provider)).toEqual(["claude", "codex", "grok", "antigravity", "copilot"]);
     expect(shownUsage([{ provider: "antigravity", inFlight: false }])).toEqual([{ provider: "antigravity", inFlight: false }]);
   });
 });
@@ -32,10 +32,10 @@ describe("ringViews", () => {
     const rings = ringViews([
       ok("claude", [win({ usedPercent: 42, periodMins: 300 }), win({ id: "seven_day", label: "Weekly", periodMins: 10080, usedPercent: 18 }), win({ id: "old", usedPercent: 95, resetsAt: NOW - MIN })]),
       { provider: "codex", inFlight: true },
-      { provider: "cursor", reading: { status: "unavailable", reason: "read_failed", readAt: NOW }, inFlight: false },
+      { provider: "grok", reading: { status: "unavailable", reason: "read_failed", readAt: NOW }, inFlight: false },
       { provider: "copilot", reading: { status: "ok", windows: [], unlimited: true, readAt: NOW }, inFlight: false },
     ], NOW);
-    expect(rings.map(ring => [ring.provider, ring.value, ring.full])).toEqual([["claude", 18, false], ["codex", null, false], ["cursor", null, false], ["copilot", null, false]]);
+    expect(rings.map(ring => [ring.provider, ring.value, ring.full])).toEqual([["claude", 18, false], ["codex", null, false], ["grok", null, false], ["copilot", null, false]]);
   });
 
   it("leaves a connection that can't be used empty", () => {
@@ -43,7 +43,7 @@ describe("ringViews", () => {
   });
 
   it("turns danger at 70% or at a reported limit, with no warning step", () => {
-    const [low, edge, limited] = ringViews([ok("claude", [win({ usedPercent: 69.9 })]), ok("codex", [win({ usedPercent: 70 })]), ok("cursor", [win({ usedPercent: 20, limited: true })])], NOW);
+    const [low, edge, limited] = ringViews([ok("claude", [win({ usedPercent: 69.9 })]), ok("codex", [win({ usedPercent: 70 })]), ok("grok", [win({ usedPercent: 20, limited: true })])], NOW);
     expect([low!.full, edge!.full, limited!.full]).toEqual([false, true, true]);
   });
 
@@ -70,9 +70,9 @@ describe("folding", () => {
   });
 
   it("keeps the highest value, a reported limit first, and counts the rest", () => {
-    const rings = ringViews([ok("claude", [win({ usedPercent: 42 })]), ok("codex", [win({ usedPercent: 30, limited: true })]), ok("cursor", [win({ usedPercent: 81 })]), { provider: "copilot", inFlight: true }], NOW);
+    const rings = ringViews([ok("claude", [win({ usedPercent: 42 })]), ok("codex", [win({ usedPercent: 30, limited: true })]), ok("grok", [win({ usedPercent: 81 })]), { provider: "copilot", inFlight: true }], NOW);
     expect(foldedRing(rings)).toEqual({ ring: rings[1], more: 3 });
-    const plain = ringViews([ok("claude", [win({ usedPercent: 42 })]), ok("cursor", [win({ usedPercent: 81 })])], NOW);
+    const plain = ringViews([ok("claude", [win({ usedPercent: 42 })]), ok("grok", [win({ usedPercent: 81 })])], NOW);
     expect(foldedRing(plain)).toEqual({ ring: plain[1], more: 1 });
     // The folded ring compares weekly values: Claude's full 5-hour window does not make it the highest.
     const weekly = ringViews([ok("claude", [win({ usedPercent: 99, periodMins: 300, limited: true }), win({ id: "seven_day", label: "Weekly", periodMins: 10080, usedPercent: 10 })]), ok("codex", [win({ id: "secondary", label: "Weekly", periodMins: 10080, usedPercent: 40 })])], NOW);
@@ -127,10 +127,10 @@ describe("rowView", () => {
     expect(note({ provider: "copilot", reading: { status: "ok", windows: [], unlimited: true, readAt: NOW }, inFlight: false })).toEqual([{ text: "Unlimited" }, "Updated just now", 0]);
     expect(note({ provider: "codex", reading: reading("not_supported"), inFlight: false })).toEqual([{ text: "Usage isn’t available for Codex." }, null, 0]);
     expect(note({ provider: "claude", reading: reading("no_plan_limits"), inFlight: false })).toEqual([{ text: "Claude Code isn’t on a plan with usage limits." }, null, 0]);
-    expect(note({ provider: "cursor", reading: reading("read_failed"), inFlight: false })).toEqual([{ text: "Couldn’t read usage. Doan tries again when you open this.", kind: "error" }, null, 0]);
+    expect(note({ provider: "grok", reading: reading("read_failed"), inFlight: false })).toEqual([{ text: "Couldn’t read usage. Doan tries again when you open this.", kind: "error" }, null, 0]);
     expect(note({ provider: "claude", reading: reading("read_failed"), inFlight: false, blocked: { readiness: { ready: false, cause: "reauth_required", action: "reauth" }, phase: "reauthRequired" } })).toEqual([{ text: "Your Claude Code sign-in expired. Sign in again.", kind: "warn" }, null, 0]);
     expect(note({ provider: "codex", inFlight: false, blocked: { readiness: { ready: false, cause: "version_unsupported", action: "update" }, phase: "connected" } })).toEqual([{ text: "This version is older than Doan supports.", kind: "warn" }, null, 0]);
-    expect(note({ provider: "cursor", inFlight: false, blocked: { readiness: { ready: false, cause: "unverified", action: "retry" }, phase: "connected", error: "check_failed" } })).toEqual([{ text: "Couldn’t check your connections.", kind: "warn" }, null, 0]);
+    expect(note({ provider: "grok", inFlight: false, blocked: { readiness: { ready: false, cause: "unverified", action: "retry" }, phase: "connected", error: "check_failed" } })).toEqual([{ text: "Couldn’t check your connections.", kind: "warn" }, null, 0]);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { Provider } from "../main/agentAuth/types";
+import type { StoredProvider } from "../main/agentAuth/types";
 import type { LiveTask, TaskKind, TaskStatus } from "../main/conversation/types";
 import type { EndedTask } from "./threadItems";
 import { elapsedText } from "./turnStatus";
@@ -32,7 +32,7 @@ export function endedFacts(task: EndedTask): TaskFacts {
   return { ...state ? { state } : {}, ...shared(task), ...task.durationMs !== undefined ? { time: elapsedText(task.durationMs) } : {} };
 }
 // Claude Code gives a description, Codex only the agent's name.
-export function expandedFacts(task: EndedTask, provider: Provider): { label: string; value: string }[] {
+export function expandedFacts(task: EndedTask, provider: StoredProvider): { label: string; value: string }[] {
   const type = task.kind === "command" ? "Command" : task.subagentType ? `${task.subagentType} subagent` : "Subagent";
   return [
     { label: provider === "codex" ? "Name" : "Task", value: taskName(task) },

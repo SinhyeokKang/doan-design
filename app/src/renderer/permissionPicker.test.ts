@@ -23,17 +23,17 @@ test("Claude and Codex offer the four modes whether or not their models were rea
 test("an ACP provider offers what its server listed and the table maps, and nothing before its list is read", () => {
   expect(permissionChoices("antigravity", { models: [], modes: { available: ["default", "accept-edits", "auto", "plan"], allowAll: false } })).toEqual(["default", "acceptEdits", "bypass"]);
   expect(permissionChoices("copilot", { models: [], modes: { available: [`${COPILOT}agent`, `${COPILOT}plan`], allowAll: true } })).toEqual(["default", "plan", "bypass"]);
-  expect(permissionChoices("cursor", undefined)).toEqual([]);
-  expect(permissionChoices("cursor", "loading")).toEqual([]);
-  expect(permissionChoices("cursor", { models: [] })).toEqual([]);
+  expect(permissionChoices("grok", undefined)).toEqual([]);
+  expect(permissionChoices("grok", "loading")).toEqual([]);
+  expect(permissionChoices("grok", { models: [] })).toEqual([]);
 });
 
 // A one-item picker offers no choice, so an ACP provider with only Default has none.
 test("the picker shows only with a choice to make", () => {
-  expect(permissionPickerView("cursor", { models: [], modes: { available: ["agent", "ask"], allowAll: false } }, "default")).toBeNull();
-  expect(permissionPickerView("cursor", undefined, "default")).toBeNull();
+  expect(permissionPickerView("grok", { models: [], modes: { available: ["agent", "ask"], allowAll: false } }, "default")).toBeNull();
+  expect(permissionPickerView("grok", undefined, "default")).toBeNull();
   expect(permissionPickerView(null, undefined, "default")).toBeNull();
-  expect(permissionPickerView("cursor", { models: [], modes: { available: ["agent", "plan"], allowAll: false } }, "plan")?.options.map(item => item.id)).toEqual(["default", "plan"]);
+  expect(permissionPickerView("grok", { models: [], modes: { available: ["agent", "plan"], allowAll: false } }, "plan")?.options.map(item => item.id)).toEqual(["default", "plan"]);
 });
 
 test("the menu is titled for its provider and describes each mode; the chosen one is checked", () => {
@@ -59,7 +59,7 @@ test("Ask first names the Default mode, with a line per provider", () => {
   const antigravity = permissionPickerView("antigravity", { models: [], modes: { available: ["default", "accept-edits"], allowAll: false } }, "default")!;
   expect(antigravity.options[0]!.description).toBe("Asks when Antigravity needs approval");
   // An ACP provider left with Ask first alone still offers no picker.
-  expect(permissionPickerView("cursor", { models: [], modes: { available: ["agent", "ask"], allowAll: false } }, "default")).toBeNull();
+  expect(permissionPickerView("grok", { models: [], modes: { available: ["agent", "ask"], allowAll: false } }, "default")).toBeNull();
 });
 
 // A mode the provider cannot offer reads as Default, without a notice.

@@ -200,7 +200,7 @@ describe("titles and queue rows", () => {
     const list = [...message("t1", "/compact"), done("t1"), ...message("t2", "Make it darker"), done("t2")];
     expect(firstTitleMessage("claude", list)).toMatchObject({ type: "user.message", text: "Make it darker" });
     expect(firstTitleMessage("claude", list.slice(0, 3))).toBeUndefined();
-    expect(firstTitleMessage("cursor", [...message("t1", "/compact")])).toMatchObject({ text: "/compact" });
+    expect(firstTitleMessage("grok", [...message("t1", "/compact")])).toMatchObject({ text: "/compact" });
   });
 
   test("a queued row is a command when its text is one the provider runs, or an unconfirmed ACP command", () => {

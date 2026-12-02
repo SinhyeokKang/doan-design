@@ -26,7 +26,7 @@ import {
 } from "./ComposerParts";
 import { composerAction, composerShape, focusAfter, steerAllPlan, type ComposerAction, type ComposerTurn, type FocusAction } from "./composerRules";
 import {
-  canvasGoneText, composerPlaceholder, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, sameDraft, settleSent, waitReason,
+  canvasGoneText, composerPlaceholder, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, LEGACY_CURSOR_NOTICE, sameDraft, settleSent, waitReason,
   type DockedDraft, type DockedMode, type DockedRefusal,
 } from "./dockedRules";
 import { slashKey, pasteAction } from "./HomeComposerView";
@@ -262,7 +262,8 @@ export function DockedComposer(props: DockedComposerProps) {
   const blocked = refusal?.kind === "blocked" ? refusal : null;
   const skillNames = new Set(props.skills.filter(skill => skill.kind !== "command").map(skill => skill.name));
   const matched = fieldSkillRuns(draft.segments, skillNames).map(run => run.name);
-  const commandProvider = mode.kind === "new" ? props.provider : mode.provider;
+  const legacyCursor = mode.kind === "existing" && mode.provider === "cursor";
+  const commandProvider = mode.kind === "new" ? props.provider : mode.provider === "cursor" ? null : mode.provider;
   const lists = commandProvider ? commandLists(commandProvider, props.skills, props.passthrough ?? []) : null;
   const commandNames = lists ? new Set([...lists.commands, ...lists.aliases.keys(), ...lists.unsupported]) : NO_NAMES;
   const commandFirst = isCommand(draft, lists);
@@ -489,7 +490,7 @@ export function DockedComposer(props: DockedComposerProps) {
     } else if (outcome.error === "command_mode_stale") {
       showCard({ ...STALE_MODE_CARD });
     } else {
-      const provider = mode.kind === "new" ? props.provider : mode.provider;
+      const provider = mode.kind === "new" ? props.provider : mode.provider === "cursor" ? null : mode.provider;
       const resets = outcome.resetsAt ? resetTimeText(outcome.resetsAt, Date.now(), localClock()) : null;
       const refused = provider ? (props.refuse ? props.refuse(outcome.error, provider, resets) : dockedRefusal(outcome.error, mode, provider, props.project, resets)) : null;
       const code = outcome.error;
@@ -574,7 +575,7 @@ export function DockedComposer(props: DockedComposerProps) {
   const canvasChips = props.canvasChips ?? null;
   const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, canvas: canvasChips?.canvas ?? null, field, rootElement: root, draftKey: key, onLimit: () => setLimitAt(shownKey.current),
     // A chip taken while sending would stay in the field after the send settles, as dropped files and pastes would.
-    takes: anchor => chipFieldTakes({ blocked: props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
+    takes: anchor => chipFieldTakes({ blocked: legacyCursor ? LEGACY_CURSOR_NOTICE : props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
       picking: !!props.pick?.pressed, composing: field.current?.composing() ?? false, segments: draft.segments, ...(reserved ? { reserved } : {}) }, anchor) });
   // A canvas renamed or moved since its chip went in: the chip follows it by id, in the field first so its caret and undo
   // history stay (a new value would rebuild it). While an IME composes the field refuses, and the commit's change comes
@@ -587,6 +588,7 @@ export function DockedComposer(props: DockedComposerProps) {
     onDrafts(drafts => { const current = drafts.get(key); return current?.segments === segments ? new Map(drafts).set(key, { ...current, segments: next }) : drafts; });
   }, [key, draft.segments, canvases, onDrafts]);
 
+  if (legacyCursor) return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{LEGACY_CURSOR_NOTICE}</span></div>;
   if (props.canvasGone || refusal?.kind === "gone") return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{canvasGoneText(props.project)}</span></div>;
   const reason = availability.reason;
   // Once the usage limit's state shows, the Queue tooltip says what an earlier usage-limit refusal said.
@@ -634,7 +636,7 @@ export function DockedComposer(props: DockedComposerProps) {
       {props.fixed ? <FixedTip label={CAPTURE_TERMINAL}><button type="button" className="doan-icon-button composer-attach" data-ui-size="xs" aria-label="Attach files or folders" aria-disabled="true"><Plus aria-hidden="true" /></button></FixedTip>
         : <AttachButton tray disabled={isSending || locked} onClick={() => props.onAttach(reportFor(key))} />}
       {props.pick && <PickButton pick={props.pick} />}
-      {props.fixed && fixedProvider ? <>
+      {props.fixed && fixedProvider && fixedProvider !== "cursor" ? <>
         <FixedTip label="Set in your terminal"><button type="button" className="composer-agent doan-button is-fixed" data-ui-size="xs" data-ui-variant="trigger" aria-disabled="true"
           aria-label={`Model: set by the terminal session (${PROVIDER_NAMES[fixedProvider]})`}><img className="logo" src={providerLogo(fixedProvider)} alt="" /><span className="label">Terminal session</span></button></FixedTip>
         <FixedTip label="Set in your terminal"><button type="button" className="composer-effort doan-button is-fixed" data-ui-size="xs" data-ui-variant="trigger" aria-disabled="true"
@@ -647,7 +649,7 @@ export function DockedComposer(props: DockedComposerProps) {
         {props.permission && <PermissionPicker size="xs" view={props.permission} disabled={isSending} onPick={mode => props.onPickPermission?.(mode)} />}
       </>}
       {/* Keyed by conversation: another conversation's ring is a new one, so an open drawer closes (ContextRing). */}
-      {props.context && <ContextRing key={mode.kind === "existing" ? mode.conversationId : ""} context={props.context} provider={mode.kind === "existing" ? mode.provider : null}
+      {props.context && <ContextRing key={mode.kind === "existing" ? mode.conversationId : ""} context={props.context} provider={mode.kind === "existing" && mode.provider !== "cursor" ? mode.provider : null}
         usage={props.usage} canvasPress={props.canvasPress} onLost={() => field.current?.focus()} />}
     </div>
     {chipDrop.refusal !== null && <div className="composer-reason docked-reason chip-drag-reason" role="status"><span>{chipDrop.refusal}</span></div>}

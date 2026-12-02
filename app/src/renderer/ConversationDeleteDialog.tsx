@@ -1,6 +1,6 @@
 import { DropdownMenu } from "radix-ui";
 import { Trash2 } from "lucide-react";
-import type { Provider } from "../main/agentAuth/types";
+import type { StoredProvider } from "../main/agentAuth/types";
 import { AlertIcon } from "./AlertIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { DELETE_TOOLTIP, deleteItemLabel, type DeleteAvailability } from "./conversationDelete";
@@ -9,7 +9,7 @@ import type { DockedDraft } from "./dockedRules";
 // From a title menu, the shown conversation's deletion focuses that screen's composer; from the Conversations list
 // (`canvasList`) focus goes to `after`; from the sidebar to the tree row `after`, else `canvasRow`.
 export type ListFocus = { kind: "row"; key: string } | { kind: "title" };
-export type DeleteTarget = { conversationId: string; root: string; title: string; provider: Provider }
+export type DeleteTarget = { conversationId: string; root: string; title: string; provider: StoredProvider }
   & ({ from: "overview" | "canvas" } | { from: "canvasList"; after: ListFocus } | { from: "sidebar"; after: string; canvasRow: string });
 
 // The title menu row's Delete, beside the row's radio item so pressing it never picks the row; unavailable, it keeps

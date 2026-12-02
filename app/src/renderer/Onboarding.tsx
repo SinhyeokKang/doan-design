@@ -29,7 +29,7 @@ import { preferencesNotice } from "./SettingsNotifications";
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
 // Sources are in public/provider-logos/README.md. Relative, so the packaged file:// renderer resolves them next to index.html.
-const LOGOS: Record<Provider, string> = { claude: "claude.png", codex: "codex.png", cursor: "cursor.svg", antigravity: "antigravity.svg", copilot: "copilot.svg" };
+const LOGOS: Record<Provider, string> = { claude: "claude.png", codex: "codex.png", grok: "grok.svg", antigravity: "antigravity.svg", copilot: "copilot.svg" };
 
 
 // The words on top and the buddies' group photo running off the bottom edge, the same whatever buddy is saved. A photo that

@@ -3,7 +3,7 @@ import type { ConversationSummary } from "../main/conversation/summary";
 import type { AttachmentResult } from "../main/attachments";
 import { toSee } from "../main/conversation/seenEvents";
 import type { Canvas, ConversationEvent } from "../main/conversation/types";
-import { PROVIDER_NAMES } from "./agentAuthView";
+import { storedProviderName } from "./agentAuthView";
 import { ConversationStore, type ListView, type QueuedMessage, type StoreCalls, type Thread } from "./conversationStore";
 import type { DockedDraft } from "./dockedRules";
 import { overviewAfterListChange, pickOverviewConversation, type DraftMove } from "./overviewConversation";
@@ -323,7 +323,7 @@ export class OverviewRun {
       if (c.phase !== "waiting") { this.asked.delete(c.conversationId); continue; }
       if (c.canvas || c.conversationId === shown || this.asked.get(c.conversationId) === c.preview) continue;
       this.asked.set(c.conversationId, c.preview);
-      this.host.toast(`${PROVIDER_NAMES[c.provider]} needs your answer in ${this.host.label(root)}.`, "Open", () => this.request(root, c.conversationId, "permission"));
+      this.host.toast(`${storedProviderName(c.provider)} needs your answer in ${this.host.label(root)}.`, "Open", () => this.request(root, c.conversationId, "permission"));
     }
   }
   // Scrolled up or not.

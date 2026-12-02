@@ -3,7 +3,7 @@ import { requestLines, splitRequestLines } from "../main/conversation/requestLin
 import { skillWords } from "./skillWords";
 import { trimBlankLines } from "./composerLists";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
-import { PROVIDERS, type AuthStatusDto, type Provider, type ReadinessCause } from "../main/agentAuth/types";
+import { PROVIDERS, type AuthStatusDto, type Provider, type ReadinessCause, type StoredProvider } from "../main/agentAuth/types";
 import type { AcpModes, PermissionModeId } from "../main/conversation/permissionMode";
 import { LIMITS } from "../main/conversation/messageText";
 import type { AttachmentRecord, FastUnusedReason, SkillSummary } from "../main/conversation/types";
@@ -176,8 +176,8 @@ export function rootForProject(rows: readonly FolderEntry[], remembered: string 
 }
 
 // Relative, so the packaged app's file URL resolves them (public/provider-logos/README.md).
-const LOGOS: Record<Provider, string> = { claude: "claude.png", codex: "codex.png", cursor: "cursor.svg", antigravity: "antigravity.svg", copilot: "copilot.svg" };
-export function providerLogo(provider: Provider): string { return `provider-logos/${LOGOS[provider]}`; }
+const LOGOS: Record<Provider, string> = { claude: "claude.png", codex: "codex.png", grok: "grok.svg", antigravity: "antigravity.svg", copilot: "copilot.svg" };
+export function providerLogo(provider: StoredProvider): string { return provider === "cursor" ? "provider-logos/cursor.svg" : `provider-logos/${LOGOS[provider]}`; }
 
 // In agent-auth's order.
 function connectedProviders(auth: AuthSnapshot | null | undefined): AuthStatusDto[] {

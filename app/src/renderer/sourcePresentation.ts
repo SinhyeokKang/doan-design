@@ -23,6 +23,5 @@ export function sourceWriteError(message: string, path: string, home: string | n
 export function sourceProviderNote(provider: Provider | null | undefined, mapped: boolean, permission?: PermissionModeId): string | null {
   if (!mapped) return null;
   if (provider === "copilot" && permission !== "bypass") return "GitHub Copilot may ask for approval when accessing the linked source folder.";
-  if (provider === "cursor") return "Automatic access to the linked source folder is unavailable in Cursor.";
   return null;
 }

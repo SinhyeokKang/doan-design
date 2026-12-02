@@ -244,7 +244,7 @@ test("connected providers that are ready or unverified can be chosen; others can
   expect(selectableProvider(dto("claude"))).toBe(true);
   expect(selectableProvider(dto("claude", { verified: false }))).toBe(true);
   expect(selectableProvider(dto("claude", { expired: true }))).toBe(false);
-  expect(selectableProvider(dto("cursor", { facts: { version: "unsupported" } }))).toBe(false);
+  expect(selectableProvider(dto("grok", { facts: { version: "unsupported" } }))).toBe(false);
   expect(selectableProvider(dto("codex", { connected: false }))).toBe(false);
 });
 
@@ -288,7 +288,7 @@ test("effort returns to the level last chosen for that model only when the model
 });
 
 test("the picker lists connected providers only, in order, with model rows and the Effort hint", () => {
-  const auth = snapshot(dto("claude"), dto("codex"), dto("cursor", { connected: false }), dto("copilot", { expired: true }));
+  const auth = snapshot(dto("claude"), dto("codex"), dto("grok", { connected: false }), dto("copilot", { expired: true }));
   const view = modelPickerView(auth, { claude: CLAUDE_MODELS }, { provider: "claude", model: "opus", effort: "high" });
   expect(view.groups.map(g => g.provider)).toEqual(["claude", "codex", "copilot"]);
   expect(view.groups[0]).toMatchObject({ name: "Claude Code", selectable: true, cause: null, note: null, read: false });
@@ -307,9 +307,9 @@ test("the picker lists connected providers only, in order, with model rows and t
 });
 
 test("a provider that cannot run is a disabled group with its readiness cause for the shared short status", () => {
-  const view = modelPickerView(snapshot(dto("claude"), dto("copilot", { expired: true }), dto("cursor", { facts: { version: "unsupported" } })), {}, { provider: "claude", model: null, effort: null });
+  const view = modelPickerView(snapshot(dto("claude"), dto("copilot", { expired: true }), dto("grok", { facts: { version: "unsupported" } })), {}, { provider: "claude", model: null, effort: null });
   expect(view.groups.find(g => g.provider === "copilot")).toMatchObject({ selectable: false, cause: "reauth_required", rows: [] });
-  expect(view.groups.find(g => g.provider === "cursor")).toMatchObject({ selectable: false, cause: "version_unsupported", rows: [] });
+  expect(view.groups.find(g => g.provider === "grok")).toMatchObject({ selectable: false, cause: "version_unsupported", rows: [] });
 });
 
 test("an unverified provider stays selectable and carries its cause", () => {
@@ -852,9 +852,9 @@ test("new conversation default: the fixed agent wins over the last one sent whil
 });
 
 test("new conversation default: a fixed agent that is not signed in or cannot run falls back to the last one sent, then the first ready", () => {
-  const auth = snapshot(dto("claude"), dto("codex", { expired: true }), dto("cursor", { connected: false }));
+  const auth = snapshot(dto("claude"), dto("codex", { expired: true }), dto("grok", { connected: false }));
   expect(defaultProvider(auth, "claude", { provider: "codex" })).toBe("claude");
-  expect(defaultProvider(auth, undefined, { provider: "cursor" })).toBe("claude");
+  expect(defaultProvider(auth, undefined, { provider: "grok" })).toBe("claude");
   expect(defaultProvider(snapshot(dto("codex", { expired: true })), "claude", { provider: "codex" })).toBeNull();
 });
 
@@ -906,7 +906,7 @@ test.each([["ArrowRight", 39], ["Tab", 9]])("takesSuggestion accepts only a plai
 const FAST_OPUS = { ...OPUS, fast: {} };
 const SOL = { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", default: true, efforts: ["low", "high"], fast: { description: "2x speed, increased usage" } };
 test("the switch row shows only for a Claude or Codex model with Fast and effort levels, and never in Settings", () => {
-  const auth = snapshot(dto("claude"), dto("codex"), dto("cursor"));
+  const auth = snapshot(dto("claude"), dto("codex"), dto("grok"));
   const claude: ModelsState = { models: [FAST_OPUS, SONNET, { ...HAIKU, fast: {} }] };
   // choice null: the composer offers no Fast (Settings), so the choice has no fast field.
   const fast = (provider: Provider, models: ModelsState, model: string | null, choice: boolean | null = true) =>
@@ -919,7 +919,7 @@ test("the switch row shows only for a Claude or Codex model with Fast and effort
   expect(fast("claude", claude, "sonnet")).toBeNull();
   expect(modelPickerView(auth, { claude: "loading" }, { provider: "claude", model: null, effort: null, fast: true }).effort).toBeNull();
   expect(fast("claude", claude, "haiku")).toBeUndefined();
-  expect(fast("cursor", { models: [{ id: "auto", label: "Auto", default: true, efforts: ["high"], fast: {} }] }, "auto")).toBeNull();
+  expect(fast("grok", { models: [{ id: "auto", label: "Auto", default: true, efforts: ["high"], fast: {} }] }, "auto")).toBeNull();
   expect(fast("claude", claude, "opus", null)).toBeNull();
 });
 
@@ -951,7 +951,7 @@ test("an existing conversation's send names an off always and an on only while i
   expect(fastToSend(true, "claude", null)).toEqual({});
   expect(fastToSend(true, "claude", { on: false, unavailable: "plan" })).toEqual({});
   expect(fastToSend(false, null, null)).toEqual({});
-  expect(fastToSend(false, "cursor", null)).toEqual({});
+  expect(fastToSend(false, "grok", null)).toEqual({});
 });
 
 const F_C55 = { id: "claude-opus-5-5", label: "Opus 5.5", default: true };

@@ -118,7 +118,7 @@ beforeEach(() => {
   watch = new McpConnectorsWatch({ api: api as never, running: provider => running.has(provider), pageShown: () => true, toast: vi.fn(), openPage: vi.fn() });
   watch.start();
   feed(snap());
-  signIn = { state: { auth: { revision: 1, providers: [dto("claude", true), dto("codex", true), dto("cursor", true)] } }, subscribe: vi.fn(() => () => {}) };
+  signIn = { state: { auth: { revision: 1, providers: [dto("claude", true), dto("codex", true), dto("grok", true)] } }, subscribe: vi.fn(() => () => {}) };
   announcement = vi.fn<(text: string) => void>();
   props = { watch, signIn: signIn as never, onLock: vi.fn(), openAgents: vi.fn(), actions: {} as never,
     preferences: preferences(), setAntigravityReuse: vi.fn(), antigravityTurnDeferred: false, onAnnouncement: announcement };

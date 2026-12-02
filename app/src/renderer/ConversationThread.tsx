@@ -3,7 +3,6 @@ import { flushSync } from "react-dom";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
-import type { Provider } from "../main/agentAuth/types";
 import type { Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
 import { editHeadName, editLinesLabel } from "./editLinesLabel";
 import type { QuestionAnswerInput } from "../main/conversation/question";
@@ -13,7 +12,7 @@ import { canvasChipTip, chipIcon } from "./anchorField";
 import { parseReplyAnchor, type ReplyAnchor } from "../main/conversation/replyAnchor";
 import type { CanvasRow } from "../main/view";
 import { skillWords, skillTextParts } from "./skillWords";
-import { PROVIDER_NAMES } from "./agentAuthView";
+import { storedProviderName } from "./agentAuthView";
 import { AlertIcon } from "./AlertIcon";
 import { retryButton } from "./ListRetryButton";
 import { announcedAgain, LIST_RETRY_IDLE, type ListRetry } from "./listRetry";
@@ -49,7 +48,7 @@ export interface ConversationThreadProps {
   conversationId: string;
   // null while the history is read; "error" when main could not read it.
   items: readonly ThreadItem[] | null | "error";
-  provider: Provider;
+  provider: import("../main/agentAuth/types").StoredProvider;
   project: string;
   // The window's native visibility (`window.doan`, or the prototype window's calls), which pauses the turn timer.
   visibility: VisibleCalls;
@@ -201,8 +200,8 @@ export function useLocateNote(scroller?: () => EventTarget | null): [shown: bool
 
 // Codes without their own copy read as an unexpected stop. resend: false when the turn never began (body "" draws no second
 // line). resets: the live usage-limit reset, last turn only; it wins over the time Claude's detail names.
-export function endView(end: TurnEnd, provider: Provider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
-  const p = PROVIDER_NAMES[provider];
+export function endView(end: TurnEnd, provider: import("../main/agentAuth/types").StoredProvider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
+  const p = storedProviderName(provider);
   if (end.kind === "interrupted") return { title: "Stopped", body: end.reason === "user" ? "You stopped the agent." : "The agent stopped before it finished.", tone: null, signIn: false };
   // The provider had no such model for this account; the turn did no work, so no file warning.
   if (end.code === "model_unavailable" && end.model) return { title: `${end.model} isn’t available for this account.`, body: "", tone: "error", signIn: false, resend: false };
@@ -713,7 +712,7 @@ function CardMeta({ meta, keep }: { meta: CanvasCardMeta; keep: boolean }) {
 }
 // A canvas of a turn. The status changes in place (the card's key holds), so focus on Open stays. No live region: the
 // thread's status line says the new canvases once the turn ends.
-export function CanvasCard({ entry, context, project, provider, canvasListed, conversationListed, conversationTitle, onOpen }: { entry: Extract<ThreadItem, { kind: "canvasCard" }>; context: CardContext; project: string; provider: Provider;
+export function CanvasCard({ entry, context, project, provider, canvasListed, conversationListed, conversationTitle, onOpen }: { entry: Extract<ThreadItem, { kind: "canvasCard" }>; context: CardContext; project: string; provider: import("../main/agentAuth/types").StoredProvider;
   canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined; conversationTitle?: ((conversationId: string) => string | null) | undefined;
   onOpen?: ((canvas: Canvas, conversationId?: string) => void) | undefined }) {
   const view = canvasCardText({ ...entry, canvas: withRowId(entry.canvas, context.rows) }, { project, provider, listed: canvasListed,
@@ -915,8 +914,8 @@ function lastEnd(items: readonly ThreadItem[]): { key: string; resend: boolean }
 // Changes only with the settled stage kind. It alone announces the background line (the line has no live region), once
 // as it appears: its key stays while its count or Stopping changes. `ended`: history's cards, since a Stop ends their
 // spinners before the turn's end arrives, and the count waits for it. background: the line's task count, null without it.
-function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: Provider, shown: TurnStatus, background: number | null): { key: string; text: string } {
-  const p = PROVIDER_NAMES[provider];
+function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: import("../main/agentAuth/types").StoredProvider, shown: TurnStatus, background: number | null): { key: string; text: string } {
+  const p = storedProviderName(provider);
   const say = (text: string) => ({ key: text, text });
   if (items.some(waitsForPerson)) return say(`${p} needs your answer`);
   const stage = turnAnnouncement(shown, p);
@@ -955,7 +954,7 @@ function useSecondClock(starts: readonly number[], visibility: VisibleCalls): vo
 }
 
 // The turn indicator has no live region or focus.
-export function TurnIndicator({ text, at, provider, visibility }: { text: string; at: string; provider: Provider; visibility: VisibleCalls }) {
+export function TurnIndicator({ text, at, provider, visibility }: { text: string; at: string; provider: import("../main/agentAuth/types").StoredProvider; visibility: VisibleCalls }) {
   useSecondClock([Date.parse(at)], visibility);
   return <div className="ti ti-reply"><img className="logo" src={providerLogo(provider)} alt="" />
     <span className="ti-text ti-shimmer">{text}</span><span className="ti-time" aria-hidden="true">{elapsedText(Date.now() - Date.parse(at))}</span></div>;
@@ -1579,7 +1578,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   </div>;
   if (items === null) return <ConversationLoading />;
 
-  const p = PROVIDER_NAMES[provider];
+  const p = storedProviderName(provider);
   const last = lastEnd(items);
   // The last activity row reads the indicator's settled status, so the two say the same in every render. Only Claude
   // Code and Codex write an activity as its tool starts; the ACP agents write it once the tool completed.

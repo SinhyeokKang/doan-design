@@ -280,7 +280,7 @@ export class HomeRun {
     if (!request) return;
     const summary = this.summary(conversationId);
     const provider = summary?.provider ?? this.conversations.find(item => item.conversationId === conversationId)?.provider;
-    if (!provider || moves !== this.moves) {
+    if (!provider || provider === "cursor" || moves !== this.moves) {
       for (const attachment of request.attachments) dropAttachment(window.doan, attachment);
       return;
     }
@@ -350,7 +350,7 @@ export class HomeRun {
   // Settings > MCP Connectors says a change applies from such an agent's next turn.
   runningProviders(): Set<Provider> {
     const providers = new Set<Provider>();
-    for (const list of this.merged().values()) for (const c of list) if (c.owner === "doan" && c.phase !== "ended") providers.add(c.provider);
+    for (const list of this.merged().values()) for (const c of list) if (c.owner === "doan" && c.phase !== "ended" && c.provider !== "cursor") providers.add(c.provider);
     return providers;
   }
   // Home reads its skills again once that work ends.
@@ -523,7 +523,7 @@ export class HomeRun {
     const before = this.lists.get(root);
     for (const c of list) {
       const was = before?.find(item => item.conversationId === c.conversationId);
-      if (was?.permissionMode === "plan" && c.permissionMode !== "plan") this.host.followedMode?.(c.provider, c.permissionMode ?? "default");
+      if (was?.permissionMode === "plan" && c.permissionMode !== "plan" && c.provider !== "cursor") this.host.followedMode?.(c.provider, c.permissionMode ?? "default");
     }
     this.lists = new Map(this.lists).set(root, this.withoutDropped(root, n, list));
     this.listErrors.delete(root);
@@ -565,6 +565,7 @@ export class HomeRun {
         if (!read || this.deletedIds.has(id) || this.conversations.some(item => item.conversationId === id)) return;
         this.events.set(id, mergeEvents(read.events, this.events.get(id) ?? [], id));
         this.claimed.add(id);
+        if (summary.provider === "cursor") return;
         this.conversations = [...this.conversations, { conversationId: id, root, provider: summary.provider, phase: "starting", ...(summary.canvas ? { canvas: summary.canvas.path } : {}) }];
         this.refresh(id);
       });

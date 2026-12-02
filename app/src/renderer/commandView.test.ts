@@ -64,7 +64,7 @@ describe("classifyFirstWord", () => {
   // A command the ACP server lists that no live check confirmed goes out as text, with no card.
   it("reads an unconfirmed ACP command as text", () => {
     expect(classifyFirstWord("/plan the page", commandLists("copilot", [command("compact")]))).toEqual({ kind: "text" });
-    expect(classifyFirstWord("/rename-chat new", commandLists("cursor", [command("copy-request-id")]))).toEqual({ kind: "text" });
+    expect(classifyFirstWord("/rename-chat new", commandLists("grok", [command("copy-request-id")]))).toEqual({ kind: "text" });
   });
 });
 
@@ -112,7 +112,7 @@ describe("commandRunningLabel", () => {
     expect(commandRunningLabel("codex", "review")).toBe("Reviewing…");
   });
   it("leaves every other command to the shipped turn progress", () => {
-    for (const [p, name] of [["claude", "review"], ["claude", "context"], ["claude", "init"], ["copilot", "review"], ["cursor", "copy-request-id"]] as const) {
+    for (const [p, name] of [["claude", "review"], ["claude", "context"], ["claude", "init"], ["copilot", "review"], ["grok", "copy-request-id"]] as const) {
       expect(commandRunningLabel(p, name), `${p} ${name}`).toBeNull();
     }
   });
@@ -136,7 +136,7 @@ describe("commandCard", () => {
     });
   });
   it("points /logout and /login to Settings > Agents and /permissions to the permission picker for every provider", () => {
-    for (const p of ["claude", "codex", "cursor", "copilot", "antigravity"] as const) {
+    for (const p of ["claude", "codex", "grok", "copilot", "antigravity"] as const) {
       expect(commandCard(p, "logout"), p).toEqual({ title: "/logout doesn’t run in Doan", body: "Sign out from Settings > Agents.", action: { label: "Open Agents settings", target: "agentsSettings" } });
       expect(commandCard(p, "login"), p).toEqual({ title: "/login doesn’t run in Doan", body: "Sign in from Settings > Agents.", action: { label: "Open Agents settings", target: "agentsSettings" } });
       expect(commandCard(p, "permissions"), p).toEqual({ title: "/permissions doesn’t run in Doan", body: "Choose permissions from the permission picker.", action: { label: "Open permission picker", target: "permissionPicker" } });
