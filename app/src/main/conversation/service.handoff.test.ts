@@ -30,7 +30,12 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
   const drafts = new DraftStore(options.draftsDir ?? null);
   const notices: ConversationHandoffNotice[] = [];
   const published: ConversationEvent[] = [];
-  const admit = (_root: string, canvas?: Canvas) => canvas ? resolveListedCanvas(canvas, listed) : undefined;
+  // unavailable: a source of the project is not mapped, which refuses every new start (index.ts admit).
+  const sources = { unavailable: false };
+  const admit = (_root: string, canvas?: Canvas, start?: true) => {
+    if (start && sources.unavailable) throw new Error("project_not_open");
+    return canvas ? resolveListedCanvas(canvas, listed) : undefined;
+  };
   const service = new ConversationService(store, prepare, open, e => published.push(e), admit, options.exitWaitMs ?? 10_000, () => listed, () => {}, { drafts, ...(options.files ? { files: options.files } : {}), ...(options.fast ? { fast: options.fast } : {}), ...(options.defaultEffort ? { defaultEffort: options.defaultEffort } : {}), ...(options.limitWindows ? { limitWindows: options.limitWindows } : {}) }, undefined, undefined, notice => notices.push(notice));
   const sourceRequest: StartRequest = { root: "/repo", mode: "new", runtime: provider, canvas: a, text: "Make a checkout page", anchors: [], model: "gpt-x", effort: "high", permissionMode: "acceptEdits" };
   const key = (runner: number) => open.mock.calls[runner]![0].env.DOAN_HANDOFF;
@@ -57,7 +62,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
   const edit = (id: string, path: string) => service.receive(id, { type: "activity", kind: "edit", path, summary: "Edit" });
   // Lets a released start run to its end: its prepare, then the checks and the refusal after it.
   const drained = async (call: number) => { await prepare.mock.results[call]!.value; for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
-  return { dir, drained, service, store, runners, open, prepare, listed, drafts, notices, published, key, ask, send, prompt, entry, on, all, last, turnOf, start, settled, resolutions, missed, texts, edit };
+  return { dir, drained, sources, service, store, runners, open, prepare, listed, drafts, notices, published, key, ask, send, prompt, entry, on, all, last, turnOf, start, settled, resolutions, missed, texts, edit };
 }
 
 describe("the handoff key", () => {
@@ -637,6 +642,47 @@ describe("a project conversation's handoff", () => {
 });
 // A project Remove stops the root's project conversations: a request still waiting for its judgement or its start is
 // cancelled with it, so no conversation starts in a root on its way out (as a deletion cancels it).
+// PRODUCT §5 'Unavailable sources': no conversation starts in a project while any of its sources is not mapped.
+describe("a project with an unavailable source", () => {
+  it("refuses a handoff that would start a new conversation", async () => {
+    const h = fixture({ listed: [a, b] }); const id = await h.start();
+    expect(h.ask(h.key(0), b.path)).toBeNull();
+    h.sources.unavailable = true;
+    h.service.receive(id, { type: "turn.done" });
+    await h.settled();
+    expect(h.last(id)).toMatchObject({ type: "handoff.resolved", outcome: "refused", reason: "project_not_open" });
+    expect(h.on(b)).toBeUndefined();
+    expect(h.open).toHaveBeenCalledOnce();
+  });
+  it("refuses a send to a canvas with no conversation", async () => {
+    const h = fixture({ listed: [a, b] }); const id = await h.start();
+    expect(h.send(h.key(0), b.path)).toBeNull();
+    h.sources.unavailable = true;
+    h.service.receive(id, { type: "turn.done" });
+    await h.settled();
+    expect(h.last(id)).toMatchObject({ type: "handoff.resolved", via: "send", outcome: "refused", reason: "project_not_open" });
+    expect(h.on(b)).toBeUndefined();
+    expect(h.open).toHaveBeenCalledOnce();
+  });
+  it("still sends to a canvas's existing conversation", async () => {
+    const h = fixture({ listed: [a, b] });
+    const x = await h.start({ canvas: b, text: "mine" }); h.service.receive(x, { type: "turn.done" });
+    const s = await h.start();
+    expect(h.send(h.key(1), b.path)).toBeNull();
+    h.sources.unavailable = true;
+    h.service.receive(s, { type: "turn.done" });
+    await h.settled();
+    expect(h.last(s)).toMatchObject({ type: "handoff.resolved", via: "send", outcome: "sent", target: { conversationId: x } });
+  });
+  it("refuses a start of any mode", async () => {
+    const h = fixture(); h.sources.unavailable = true;
+    await expect(h.start()).rejects.toThrow("project_not_open");
+    await expect(h.start({ mode: "newDesign" }, ["canvas"])).rejects.toThrow("project_not_open");
+    await expect(h.start({ mode: "resume" }, ["runtime"])).rejects.toThrow("project_not_open");
+    expect(h.prepare).not.toHaveBeenCalled();
+  });
+});
+
 describe("a project removal", () => {
   it("cancels a handoff waiting for its judgement and returns once the conversation stops working", async () => {
     const h = fixture({ provider: "claude" }); const id = await h.start({ mode: "newDesign", text: "Draw b" }, ["canvas"]);
