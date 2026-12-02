@@ -587,3 +587,20 @@ func TestFailedLocalInitKeepsGitWhosePairAnotherConfigUses(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSourceURLWithTrailingEmptySegmentIsOutside(t *testing.T) {
+	root, web, mobile := multiSourceProject(t)
+	result(t, root, 0, "config", "--add-source", web, "--source-name", "web")
+	result(t, root, 0, "config", "--add-source", mobile)
+	result(t, root, 0, "config", "--add-serve", ".doan/sources/web/public/", "--add-serve", ".doan/sources/web/tokens.css")
+	putFile(t, root, ".doan/canvases/web.html", strings.Replace(sourceCanvas("web"), `tokens.css">`, `tokens.css/">`, 1))
+	check := result(t, root, 4, "check", ".doan/canvases/web.html")
+	found := false
+	for _, f := range check["findings"].([]any) {
+		found = found || f.(map[string]any)["code"] == "path_outside_repo"
+	}
+	if !found {
+		t.Fatal(check)
+	}
+	failure(t, root, "export_refused", "export", ".doan/canvases/web.html", "-o", filepath.Join(t.TempDir(), "web.html"))
+}

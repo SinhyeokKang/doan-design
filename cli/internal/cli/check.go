@@ -127,7 +127,7 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 			if !ok {
 				return nil
 			}
-			state, real, e := resolver.Resolve(filepath.Join(r.Root, filepath.Dir(from)), p)
+			state, real, e := resolver.ResolveURL(filepath.Join(r.Root, filepath.Dir(from)), p)
 			if e != nil {
 				return e
 			}

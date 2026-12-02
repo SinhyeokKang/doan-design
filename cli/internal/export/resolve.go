@@ -50,7 +50,7 @@ func resolveAsset(resolver *repo.Resolver, root string, scope []string, base, hr
 	if !ok {
 		return resolved{State: assetMissing}, nil
 	}
-	state, real, err := resolver.Resolve(filepath.Join(root, filepath.FromSlash(base)), p)
+	state, real, err := resolver.ResolveURL(filepath.Join(root, filepath.FromSlash(base)), p)
 	if err != nil {
 		return resolved{}, err
 	}

@@ -391,6 +391,19 @@ func TestSourceResolverKeepsSourcesApart(t *testing.T) {
 	if state, _, err := NewResolver(doan).Resolve(doan, ".doan/assets/link.css"); err != nil || state != Inside {
 		t.Fatalf("without sources: %s %v", state, err)
 	}
+	// URLs from canvases and stylesheets keep a trailing empty segment, which the server refuses.
+	canvases := filepath.Join(doan, ".doan/canvases")
+	for _, c := range []struct {
+		p     string
+		state State
+	}{{"../sources/web/tokens.css", Inside}, {"../sources/web/tokens.css/", Outside}, {"../sources/web/tokens.css//", Outside}, {"../sources/mobile/tokens.css/", Outside}, {"../assets/", Inside}} {
+		if state, _, err := r.ResolveURL(canvases, c.p); err != nil || state != c.state {
+			t.Errorf("url %s: %s %v", c.p, state, err)
+		}
+	}
+	if state, _, err := r.Resolve(doan, ".doan/sources/web/css/"); err != nil || state != Inside {
+		t.Fatalf("a directory-style config path: %s %v", state, err)
+	}
 	if root, rel := r.FileLocation(".doan/sources/web/css/a.css"); root != web || rel != "css/a.css" {
 		t.Fatal(root, rel)
 	}

@@ -193,6 +193,24 @@ func (r *Resolver) Resolve(base, p string) (State, string, error) {
 	return Inside, filepath.ToSlash(rel), nil
 }
 
+// ResolveURL resolves a reference from a canvas or stylesheet. Unlike a config path, a source URL ending in an empty
+// segment is outside: the app's server refuses it, so check and export must not accept it after cleaning.
+func (r *Resolver) ResolveURL(base, p string) (State, string, error) {
+	if len(r.sources) > 0 && strings.HasSuffix(p, "/") && !filepath.IsAbs(p) {
+		absoluteRoot, err := filepath.Abs(r.root)
+		if err != nil {
+			return "", "", err
+		}
+		if !filepath.IsAbs(base) {
+			base = filepath.Join(absoluteRoot, base)
+		}
+		if rel, err := filepath.Rel(absoluteRoot, filepath.Join(base, p)); err == nil && r.config.IsSourcePath(filepath.ToSlash(rel)) {
+			return Outside, "", nil
+		}
+	}
+	return r.Resolve(base, p)
+}
+
 // rootAlias returns resolved relative to the root when its leading segments name the root in another spelling, else "". It
 // compares file identity, so it reads no directory outside the repo and a sibling such as repo beside Repo stays outside.
 func (r *Resolver) rootAlias(resolved string) (string, error) {
