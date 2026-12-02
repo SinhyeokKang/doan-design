@@ -82,6 +82,7 @@ A canvas is one HTML document with one viewport, so viewport media queries respo
 - Change only the requested target and contexts. Keep canvas, frame, and element ids unchanged, and leave the original frame and everything outside the request as they are unless the user asked to change them.
 - Reference token CSS variables for color and spacing; do not copy raw hex or rgb values.
 - When a layout, breakpoint, or component you draw is not in code yet, say so on the canvas, as the Doan guide requires.
+- On the board an ordinary click selects. A reveal that focus opens (`:focus`, `:focus-within`, or `tabindex` on an element that is not a control) also opens on a board click, because the click focuses it; draw keyboard and touch states side by side, or build the interaction in a `data-doan-prototype` frame (Doan guide convention 14).
 - If the user asked for a review only, report what breaks in each target context and the proposed changes without editing files.
 - After editing a canvas, make `doan check <edited canvas, CSS and config paths> --json` pass.
 - In your answer, list the contexts you adapted, what changed structurally in each, and what you left unchanged on purpose.

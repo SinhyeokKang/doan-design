@@ -693,7 +693,7 @@ func TestMotionPresetsKeepClicksOffTheBoard(t *testing.T) {
 		"an ordinary click selects instead of reaching the canvas",
 		"when it belongs to an existing frame, mark that frame instead of drawing a copy",
 		"Put no replay button or other click trigger on the board.",
-		"a reveal that focus opens",
+		"A reveal that focus opens",
 		"because the click focuses it",
 	}, offer...)
 	for _, c := range []struct {

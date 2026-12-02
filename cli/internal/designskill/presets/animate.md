@@ -110,7 +110,7 @@ States and contrast below are checkable defects. The other items are review defa
   - draw the key states (start, end, and any meaningful intermediate state) as elements or frames side by side;
   - on the board, implement the motion in canvas CSS as a looping animation or a `:hover` trigger (it works under the Select tool);
   - build motion that needs a click, runs once, or is scroll-driven in a frame marked `data-doan-prototype` (Doan guide convention 14); when it belongs to an existing frame, mark that frame instead of drawing a copy.
-- Put no replay button or other click trigger on the board.
+- Put no replay button or other click trigger on the board. A reveal that focus opens (`:focus`, `:focus-within`, or `tabindex` on an element that is not a control) also opens on a board click, because the click focuses it; build it in a `data-doan-prototype` frame like any click behavior, and keep a board-only reveal on `:hover`.
 - Use token CSS variables for colors and motion values; do not copy raw hex or rgb values.
 - When motion drawn on a canvas is not in code yet, say so on the canvas, as the Doan guide requires for anything drawn that is not in code. Edit implementation code only when the user asked for it.
 - If the user asked for a review only, report the findings and the proposed motion plan without editing files.
