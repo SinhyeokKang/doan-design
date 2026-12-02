@@ -3,7 +3,7 @@
 - 기준: [spec.md](spec.md), [design.md](design.md), [tasks.md](tasks.md).
 - 시작 커밋: `20571c8df3b04d1afb69aed5cd59d8d81da039e7` (기존 테스트 커밋 보존).
 - 통합 브랜치: `feat/grok-build-replace-cursor`. 리드가 PR을 검토·병합한다.
-- 리드 메일: `term_0d8d718e-7189-42fe-a982-0767a18e6d7e`.
+- 리드 메일: `term_3870068e-6b80-45cc-b444-ac816afd1a86`.
 
 ## 결정·복구 경계
 
@@ -11,7 +11,7 @@
 - conductor's call — 원본 patch·상태·로고를 `.scratch/takeover/grok-build-replace-cursor/`에 보관하고, 상속 변경을 영역별 복구 커밋으로 먼저 보존한다. 이 커밋은 구현 완료나 검증 통과를 뜻하지 않는다. 상속 상태는 이미 Task 4의 타입 제거까지 적용돼 있어 Task 1~4의 원래 중간 typecheck 경계를 재구성하지 않는다.
 - conductor's call — 인증 명령, 최소 버전 `1.0.98`, fence 허용 경로, 사용량 `not_supported`, 연결 소스·스킬 경로는 상속 코드에만 있으며 라이브 증거가 없어 미확정이다. P0 결과와 대조해 수정한다.
 - conductor's call — 로고는 현재 비공식 출처다. UI 배치가 공식 출처와 실물 확인을 맡는다.
-- 사용자 모델 제한은 Sol high까지다. 모든 후속 배치는 `gpt-6.2-sol`, effort 최대 `high`로 실행한다. 모델 계열 교차는 없다.
+- 사용자가 모델 선택을 위임했다. Astra는 medium, Sol은 high까지 사용한다. 모델 계열 교차는 없다.
 - 새 로그인에 사용자 상호작용이 필요하면 사용자에게 직접 요청한다. 실제 인증 상태와 비밀 값은 출력하지 않는다.
 
 ## 배치
@@ -23,8 +23,8 @@
 | R3 | Task 3 상속: conversation·usage·source·main wiring 및 관련 테스트 | R2 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `ee15a0279`, 구현 완료 아님 |
 | R4 | Task 4 상속: renderer·preload·restore 및 나머지 호환 테스트·로고 | R3 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `8b02c4af3`, 구현 완료 아님 |
 | P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Sol high — 사용자 제한 안에서 격리 실측 단계 수행 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | `ctx_6169109a28eb` 결과 통합 `7070a11f5`, `e960930d3`, `f9d372680`; 미검증 범위 아래 기록 |
-| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 실행 `ctx_4355682056e2`, child `grok-main-recovery` |
-| U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 실행 `ctx_43fc4b002fd9`, child `grok-ui-recovery` |
+| M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 인계: 기존 배정 중단, 새 M 단독 소유, child `grok-main-recovery` |
+| U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 인계: 기존 배정 중단, 새 U 단독 소유, child `grok-ui-recovery` |
 | V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 대기 |
 | CR | Task 1~5 독립 `/code-review`, 구현·handoff 주장 대조 | V | Sol high — 사용자 제한 안에서 독립 리뷰 | 보고 전용, 🔴 0까지 담당자 수정 | 대기 |
 | E | agent-eval, `docs/usability-eval/`, `docs/USABILITY-EVAL.md`, 필요시 postmortem | CR | Sol high — 실제 에이전트 평가·기록 | packaged CLI·실제 Claude/Codex 평가·상태 보존 | 대기 |
@@ -49,3 +49,8 @@ R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소�
 - conductor's call — 실제 Grok 편집 거부 뒤 사용자 Stop 없이 온 `cancelled`는 PRODUCT §3의 거부·중단 구분에 따라 기존 provider failure로 처리한다. 거부 도구 카드는 유지하고 실제 Stop만 사용자 중단으로 표시한다. M이 Grok 관측 사례를 회귀로 고정한다.
 - P0 child는 clean status, `git cherry`의 `+` 없음과 증거 복사를 확인한 뒤 Orca에서 제거했다. 목록에서 사라졌고 브랜치 `SinhyeokKang/grok-p0-recovery`는 남았다.
 - M Task `task_315c7f2d23ea`, U Task `task_ceb5aedc6650`: 두 시작 영수증 모두 `gpt-6.2-sol`, `high`, `ready`다. M만 임시 backend 런타임 프로브를 실행할 수 있고 U는 GUI 프로브를 시작하지 않는다. 공용 전체 게이트는 통합 HEAD에서 conductor가 실행한다.
+
+## 단독 conductor 재개
+
+- 새 Run `run_7a4bb48bf811`. 기존 M/U 배정은 Orca에서 stopped로 확인했다. 기존 체크아웃마다 Sol high 한 명이 이어서 작업한다.
+- M은 `c9a5afb93`과 수정 파일 25개, U는 공통 기반 `db9c5ca79`와 수정 파일 19개 및 미추적 테스트 2개다. 원본 patch·테스트·scratch 사본은 통합 체크아웃의 `.scratch/resume/{M,U}/`에 있다.
