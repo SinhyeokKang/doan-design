@@ -490,7 +490,8 @@ it("sets the selected reasoning effort and never passes additionalDirectories to
 });
 it("passes every linked source directory to Antigravity once, sorted", async () => {
   const log = logFile();
-  const runner = await openAcp(input("antigravity", { env: { FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log }, sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }), () => {}, () => {}, () => {});
+  const runner = await openAcp(input("grok", { runtime: "antigravity", args: [SERVER, join(__dirname, "fixtures", "acp-antigravity.json")], env: { FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log },
+    sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }), () => {}, () => {}, () => {});
   await runner.send("hi", "turn");
   expect(logged(log).find(r => r.method === "session/new")?.params).toEqual({ cwd: CWD, mcpServers: [], additionalDirectories: ["/code/mobile", "/code/web"] });
 });

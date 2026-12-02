@@ -29,7 +29,7 @@ test("numbers an unrelated existing folder and reuses a project with matching id
   const folder = join(root, "store-doan");
   mkdirSync(folder);
   expect(await defaultDoanFolder(source, "me/store", deps)).toBe(folder + "-2");
-  const matching: ProjectDeps["ls"] = () => Promise.resolve({ kind: "list", root: folder, scope: [], canvases: [], source: { remote: "github.com/me/store", state: "not_mapped", scope: [] } });
+  const matching: ProjectDeps["ls"] = () => Promise.resolve({ kind: "list", root: folder, scope: [], canvases: [], sources: [{ remote: "github.com/me/store", state: "not_mapped", scope: [] }] });
   expect((await previewSeparate(source, undefined, "me/store", { ...deps, ls: matching })).plan).toMatchObject({ doanFolder: folder, newFolder: false, changes: [".git/info/doan-source"] });
 });
 

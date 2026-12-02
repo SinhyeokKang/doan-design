@@ -709,8 +709,9 @@ describe("watchFolder classifies changes", () => {
       { name: "mobile", path: mobile, remote: "github.com/acme/mobile", state: "mapped", scope: ["tokens.css"], configured: ["tokens.css"] },
     ]);
     await settle(() => w.calls().length);
-    await expectChange(w, () => atomicSave(join(web, "tokens.css"), "b{}"), SERVED);
-    await expectChange(w, () => atomicSave(join(mobile, "tokens.css"), "b{}"), SERVED);
+    // A file at a source's root goes through its root entry, which also re-reads, as with one source.
+    await expectChange(w, () => atomicSave(join(web, "tokens.css"), "b{}"), BOTH);
+    await expectChange(w, () => atomicSave(join(mobile, "tokens.css"), "b{}"), BOTH);
   });
 
   test("the second of two sibling sources coming back re-reads the listing", async () => {
@@ -760,7 +761,7 @@ describe("watchFolder classifies changes", () => {
     ]);
     await settle(() => w.calls().length);
     await expectQuiet(w, () => atomicSave(join(mobile, "tokens.css"), "b{}"));
-    await expectChange(w, () => atomicSave(join(web, "tokens.css"), "b{}"), SERVED);
+    await expectChange(w, () => atomicSave(join(web, "tokens.css"), "b{}"), BOTH);
   });
 
   test("a path that leaves the scope is no longer watched", async () => {

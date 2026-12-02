@@ -430,8 +430,9 @@ test("serves each named source from its own root and scope, and nothing for an u
   server.updateFolder(folder, { root: repo, scope: [".doan/canvases"], sources: [sources[0]!, { ...sources[1]!, state: "missing" }] });
   expect((await send(server.port, base + ".doan/sources/web/tokens.css")).body).toBe("web{}");
   expectNotFound(await send(server.port, base + ".doan/sources/mobile/tokens.css"));
-  server.updateFolder(folder, { root: repo, scope: [".doan/canvases"], sources: [{ ...sources[0]!, path: mobile }] });
-  // A source whose recorded root differs from its real folder serves nothing.
+  symlinkSync(web, join(tmp, "multi-web-link"));
+  server.updateFolder(folder, { root: repo, scope: [".doan/canvases"], sources: [{ ...sources[0]!, path: join(tmp, "multi-web-link") }] });
+  // A source whose recorded root is not its real path serves nothing.
   expectNotFound(await send(server.port, base + ".doan/sources/web/tokens.css"));
   server.removeFolder(folder);
 });
