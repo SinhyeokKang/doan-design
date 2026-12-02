@@ -109,14 +109,16 @@ type SourceMapping struct {
 type SourceMappingFile struct {
 	V       int             `json:"v"`
 	Sources []SourceMapping `json:"sources"`
+	// unreadable keeps entries this version cannot use (another worktree's or a later Doan's) so a write keeps them.
+	unreadable []json.RawMessage
 }
 
 func ParseSourceMappings(data []byte) (SourceMappingFile, error) {
 	var raw struct {
-		V       int             `json:"v"`
-		Remote  *string         `json:"remote"`
-		Path    *string         `json:"path"`
-		Sources []SourceMapping `json:"sources"`
+		V       int               `json:"v"`
+		Remote  *string           `json:"remote"`
+		Path    *string           `json:"path"`
+		Sources []json.RawMessage `json:"sources"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -127,42 +129,63 @@ func ParseSourceMappings(data []byte) (SourceMappingFile, error) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return SourceMappingFile{}, errors.New("source mapping has trailing content")
 	}
-	file := SourceMappingFile{V: 2}
+	file := SourceMappingFile{V: 2, Sources: []SourceMapping{}}
 	switch {
 	case raw.V == 1 && raw.Remote != nil && raw.Path != nil && raw.Sources == nil:
-		file.Sources = []SourceMapping{{Remote: *raw.Remote, Path: *raw.Path}}
-	case raw.V == 2 && raw.Remote == nil && raw.Path == nil && raw.Sources != nil:
-		file.Sources = slices.Clone(raw.Sources)
-	default:
-		return SourceMappingFile{}, errors.New("invalid source mapping")
-	}
-	seen := map[string]bool{}
-	for _, mapping := range file.Sources {
-		if seen[mapping.Remote] || !filepath.IsAbs(mapping.Path) || strings.ContainsRune(mapping.Path, 0) || !validRemote(mapping.Remote) {
+		mapping := SourceMapping{Remote: *raw.Remote, Path: *raw.Path}
+		if !validMapping(mapping) {
 			return SourceMappingFile{}, errors.New("invalid source mapping")
 		}
-		seen[mapping.Remote] = true
+		file.Sources = append(file.Sources, mapping)
+	case raw.V == 2 && raw.Remote == nil && raw.Path == nil && raw.Sources != nil:
+		for _, entry := range raw.Sources {
+			var mapping SourceMapping
+			decoder := json.NewDecoder(bytes.NewReader(entry))
+			decoder.DisallowUnknownFields()
+			if decoder.Decode(&mapping) != nil || !validMapping(mapping) || slices.ContainsFunc(file.Sources, func(m SourceMapping) bool { return m.Remote == mapping.Remote }) {
+				file.unreadable = append(file.unreadable, entry)
+				continue
+			}
+			file.Sources = append(file.Sources, mapping)
+		}
+	default:
+		return SourceMappingFile{}, errors.New("invalid source mapping")
 	}
 	sortMappings(file.Sources)
 	return file, nil
 }
 
+func validMapping(mapping SourceMapping) bool {
+	return filepath.IsAbs(mapping.Path) && !strings.ContainsRune(mapping.Path, 0) && validRemote(mapping.Remote)
+}
+
 func FormatSourceMappings(file SourceMappingFile) ([]byte, error) {
-	file = SourceMappingFile{V: 2, Sources: slices.Clone(file.Sources)}
-	sortMappings(file.Sources)
-	data, err := json.MarshalIndent(file, "", "  ")
+	sources := slices.Clone(file.Sources)
+	sortMappings(sources)
+	entries := []json.RawMessage{}
+	for _, mapping := range sources {
+		entry, err := json.Marshal(mapping)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	data, err := json.MarshalIndent(struct {
+		V       int               `json:"v"`
+		Sources []json.RawMessage `json:"sources"`
+	}{2, append(entries, file.unreadable...)}, "", "  ")
 	if err != nil {
 		return nil, err
 	}
-	if _, err := ParseSourceMappings(data); err != nil {
-		return nil, err
+	if parsed, err := ParseSourceMappings(data); err != nil || len(parsed.Sources) != len(sources) {
+		return nil, errors.New("invalid source mapping")
 	}
 	return append(data, '\n'), nil
 }
 
 // Upsert returns a copy with remote's mapping replaced or added; other remotes stay for worktrees that still use them.
 func (f SourceMappingFile) Upsert(mapping SourceMapping) SourceMappingFile {
-	next := SourceMappingFile{V: 2, Sources: slices.DeleteFunc(slices.Clone(f.Sources), func(m SourceMapping) bool { return m.Remote == mapping.Remote })}
+	next := SourceMappingFile{V: 2, Sources: slices.DeleteFunc(slices.Clone(f.Sources), func(m SourceMapping) bool { return m.Remote == mapping.Remote }), unreadable: f.unreadable}
 	next.Sources = append(next.Sources, mapping)
 	sortMappings(next.Sources)
 	return next

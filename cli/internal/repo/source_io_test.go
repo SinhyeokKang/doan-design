@@ -189,3 +189,61 @@ func readFirstSource(root, home, userData string, config Config) (*SourceInfo, e
 	}
 	return sources[0], nil
 }
+
+func TestSourceMappingWriteKeepsOtherRemotesAndRefusesNewerFile(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+	path := filepath.Join(root, ".git/info/doan-source")
+	prior := `{"v":2,"sources":[{"remote":"github.com/acme/mobile","path":"/tmp/mobile"},{"remote":"github.com/acme/web","path":"/tmp/web"}]}`
+	put(t, root, ".git/info/doan-source", prior)
+	refusal := errors.New("synthetic publish refusal")
+	if _, err := WriteSourceConfig(root, home, SourceMapping{Remote: "github.com/acme/tokens", Path: "/tmp/tokens"}, nil, func() error { return refusal }); !errors.Is(err, refusal) {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != prior {
+		t.Fatalf("rollback lost mappings: %s", b)
+	}
+	if _, err := WriteSourceMapping(root, home, SourceMapping{Remote: "github.com/acme/tokens", Path: "/tmp/tokens"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadSourceMappings(root, home); len(got.Sources) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	newer := `{"v":3,"sources":{}}`
+	put(t, root, ".git/info/doan-source", newer)
+	if _, err := WriteSourceMapping(root, home, SourceMapping{Remote: "github.com/acme/web", Path: "/tmp/web"}); err == nil {
+		t.Fatal("replaced a newer mapping file")
+	}
+	if b, _ := os.ReadFile(path); string(b) != newer {
+		t.Fatalf("newer file changed: %s", b)
+	}
+}
+
+func TestSourceUnreadableFolderKeepsRecordedPath(t *testing.T) {
+	temp := t.TempDir()
+	root, home := filepath.Join(temp, "design"), filepath.Join(temp, "home")
+	locked := filepath.Join(temp, "locked")
+	folder := filepath.Join(locked, "web")
+	put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+	put(t, folder, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/web\n")
+	real, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteSourceMapping(root, home, SourceMapping{Remote: "github.com/acme/web", Path: real}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0755) })
+	config := Config{V: 3, Sources: []Source{{Name: "web", Remote: "github.com/acme/web"}, {Name: "inner", Remote: "github.com/acme/inner"}}}
+	info, err := readFirstSource(root, home, "", config)
+	if err != nil || info.Path != real || info.State == "mapped" {
+		t.Fatalf("%+v %v", info, err)
+	}
+	overlap, err := SourceOverlap(root, config, ReadSourceMappings(root, home), SourceMapping{Remote: "github.com/acme/inner", Path: filepath.Join(real, "inner")})
+	if err != nil || !overlap {
+		t.Fatalf("unreadable folder escaped the overlap check: %v %v", overlap, err)
+	}
+}

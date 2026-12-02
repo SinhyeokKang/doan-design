@@ -347,6 +347,10 @@ func TestPromotionWriteFailureRestoresMapping(t *testing.T) {
 	root, web, mobile := multiSourceProject(t)
 	result(t, root, 0, "config", "--add-source", web)
 	config, mapping := readFile(t, root, ".doan/config.json"), readFile(t, root, ".git/info/doan-source")
+	original, err := os.Stat(filepath.Join(root, ".git/info/doan-source"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	doan := filepath.Join(root, ".doan")
 	if err := os.Chmod(doan, 0555); err != nil {
 		t.Fatal(err)
@@ -358,6 +362,10 @@ func TestPromotionWriteFailureRestoresMapping(t *testing.T) {
 	}
 	if readFile(t, root, ".doan/config.json") != config || readFile(t, root, ".git/info/doan-source") != mapping {
 		t.Fatal("a failed promotion left a partial write")
+	}
+	// The mapping was replaced and then restored, so the failure came after the mapping write.
+	if restored, err := os.Stat(filepath.Join(root, ".git/info/doan-source")); err != nil || os.SameFile(original, restored) {
+		t.Fatalf("the mapping was never written: %v", err)
 	}
 }
 

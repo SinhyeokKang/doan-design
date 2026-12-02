@@ -35,7 +35,11 @@ func attachSource(ctx Context, r repo.Repository) (repo.Repository, *Error) {
 func sourceOperations(f Flags) []string {
 	ops := []string{}
 	for _, name := range []string{"add-source", "source-folder", "remove-source", "clear-source"} {
-		if f.Given[name] || (name == "source-folder" && f.SourceFolder != "") || (name == "clear-source" && f.ClearSource) {
+		given := f.Given[name] || (name == "source-folder" && f.SourceFolder != "")
+		if name == "clear-source" {
+			given = f.ClearSource
+		}
+		if given {
 			ops = append(ops, name)
 		}
 	}

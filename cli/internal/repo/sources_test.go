@@ -119,11 +119,11 @@ func TestSourceMappingFileRoundTrip(t *testing.T) {
 	}
 	got, err := ParseSourceMappings(data)
 	want := SourceMappingFile{V: 2, Sources: []SourceMapping{{Remote: "github.com/acme/mobile", Path: "/tmp/mobile"}, {Remote: "github.com/acme/web", Path: "/tmp/web"}}}
-	if err != nil || !reflect.DeepEqual(got, want) {
+	if err != nil || !reflect.DeepEqual(got.Sources, want.Sources) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	legacy, err := ParseSourceMappings([]byte(`{"v":1,"remote":"github.com/acme/web","path":"/tmp/web"}`))
-	if err != nil || !reflect.DeepEqual(legacy, SourceMappingFile{V: 2, Sources: []SourceMapping{{Remote: "github.com/acme/web", Path: "/tmp/web"}}}) {
+	if err != nil || legacy.V != 2 || !reflect.DeepEqual(legacy.Sources, []SourceMapping{{Remote: "github.com/acme/web", Path: "/tmp/web"}}) {
 		t.Fatalf("legacy %+v %v", legacy, err)
 	}
 	for _, data := range []string{
@@ -135,12 +135,20 @@ func TestSourceMappingFileRoundTrip(t *testing.T) {
 		`{"v":1,"remote":"github.com/acme/web","path":"/tmp/web"} {}`,
 		`{"v":1,"sources":[{"remote":"github.com/acme/web","path":"/tmp/web"}]}`,
 		`{"v":2,"remote":"github.com/acme/web","path":"/tmp/web"}`,
-		`{"v":2,"sources":[{"remote":"github.com/acme/web","path":"/tmp/web"},{"remote":"github.com/acme/web","path":"/tmp/other"}]}`,
-		`{"v":2,"sources":[{"remote":"github.com/acme/web","path":"/tmp/web","name":"web"}]}`,
-		`{"v":2,"sources":[{"remote":"github.com/acme/web","path":"/tmp/w\u0000eb"}]}`,
 	} {
 		if _, err := ParseSourceMappings([]byte(data)); err == nil {
 			t.Errorf("accepted %s", data)
+		}
+	}
+	// Entries this version cannot use are left out of Sources, not fatal to the others.
+	for _, data := range []string{
+		`{"v":2,"sources":[{"remote":"github.com/acme/web","path":"/tmp/web"},{"remote":"github.com/acme/web","path":"/tmp/other"}]}`,
+		`{"v":2,"sources":[{"remote":"github.com/acme/web","path":"/tmp/web"},{"remote":"github.com/acme/mobile","path":"/tmp/mobile","name":"web"}]}`,
+		`{"v":2,"sources":[{"remote":"github.com/acme/web","path":"/tmp/web"},{"remote":"github.com/acme/mobile","path":"/tmp/m\u0000obile"}]}`,
+	} {
+		file, err := ParseSourceMappings([]byte(data))
+		if err != nil || !reflect.DeepEqual(file.Sources, []SourceMapping{{Remote: "github.com/acme/web", Path: "/tmp/web"}}) {
+			t.Errorf("%s: %+v %v", data, file.Sources, err)
 		}
 	}
 }
@@ -327,6 +335,9 @@ func TestSourceResolverKeepsSourcesApart(t *testing.T) {
 	doan, web, mobile := t.TempDir(), t.TempDir(), t.TempDir()
 	put(t, web, "tokens.css", "")
 	put(t, web, "css/a.css", "")
+	put(t, web, ".env", "synthetic")
+	put(t, web, ".git/config", "synthetic")
+	put(t, web, ".doan/config.json", "{}")
 	put(t, mobile, "tokens.css", "")
 	sources := []*SourceInfo{{Name: "web", Remote: "github.com/acme/web", State: "mapped", Path: web}, {Name: "mobile", Remote: "github.com/acme/mobile", State: "not_mapped"}}
 	r := NewSourceResolver(doan, sources)
@@ -343,6 +354,9 @@ func TestSourceResolverKeepsSourcesApart(t *testing.T) {
 		{doan, ".doan/sources/Web/tokens.css", Outside, ""},
 		{doan, ".doan/sources/web/../mobile/tokens.css", Outside, ""},
 		{doan, ".doan/source/tokens.css", Missing, ""},
+		{doan, ".doan/sources/web/.env", Outside, ""},
+		{doan, ".doan/sources/web/.git/config", Outside, ""},
+		{doan, ".doan/sources/web/.doan/config.json", Outside, ""},
 		{filepath.Join(doan, ".doan/sources/web/css"), "../tokens.css", Inside, ".doan/sources/web/tokens.css"},
 		{filepath.Join(doan, ".doan/sources/web/css"), "../../mobile/tokens.css", Outside, ""},
 		{filepath.Join(doan, ".doan/sources/web"), "../../canvases/home.html", Outside, ""},
@@ -357,5 +371,26 @@ func TestSourceResolverKeepsSourcesApart(t *testing.T) {
 	}
 	if root, _ := r.FileLocation(".doan/sources/mobile/tokens.css"); root != doan {
 		t.Fatal(root)
+	}
+}
+
+func TestSourceMappingKeepsUnreadableEntries(t *testing.T) {
+	data := `{"v":2,"sources":[{"remote":"github.com/acme/web","path":"/tmp/web"},{"remote":"gitlab.com/acme/x","path":"/tmp/x"},{"remote":"github.com/acme/mobile","path":"relative"},{"remote":"github.com/acme/web","path":"/tmp/dup"}]}`
+	file, err := ParseSourceMappings([]byte(data))
+	if err != nil || !reflect.DeepEqual(file.Sources, []SourceMapping{{Remote: "github.com/acme/web", Path: "/tmp/web"}}) {
+		t.Fatalf("%+v %v", file.Sources, err)
+	}
+	out, err := FormatSourceMappings(file.Upsert(SourceMapping{Remote: "github.com/acme/tokens", Path: "/tmp/tokens"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kept := range []string{"gitlab.com/acme/x", `"relative"`, "/tmp/dup", "/tmp/tokens", "/tmp/web"} {
+		if !strings.Contains(string(out), kept) {
+			t.Errorf("write dropped %s: %s", kept, out)
+		}
+	}
+	again, err := ParseSourceMappings(out)
+	if err != nil || len(again.Sources) != 2 {
+		t.Fatalf("%+v %v", again, err)
 	}
 }

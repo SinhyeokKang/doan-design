@@ -2,6 +2,7 @@ package repo
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -190,9 +191,13 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate func(S
 	if err != nil {
 		return false, err
 	}
-	// An unreadable earlier mapping is replaced, as a missing one would be: readers treat it as no mapping.
+	// A broken earlier file is replaced, as a missing one would be: readers treat it as no mapping. A later Doan's file is kept.
 	mappings, err := ParseSourceMappings(before)
 	if err != nil {
+		var version struct{ V float64 }
+		if json.Unmarshal(before, &version) == nil && version.V > 2 {
+			return false, errors.New("Source mapping was written by a newer Doan; update Doan to change it")
+		}
 		mappings = SourceMappingFile{V: 2}
 	}
 	if validate != nil {
@@ -278,14 +283,12 @@ func ReadSources(root, home, userData string, config Config) ([]*SourceInfo, err
 		if !ok {
 			continue
 		}
-		// A recorded path that no longer resolves stays as recorded, so the state can report where it was.
+		// A recorded path that cannot be resolved stays as recorded and reads as missing, so the state shows where it was.
 		if folder, err := canonical(mapping.Path); err == nil {
 			mapping.Path = folder
 			if _, seen := facts[folder]; !seen {
 				facts[folder] = sourceFacts(folder, home, userData)
 			}
-		} else if !IsMissingPath(err) {
-			continue
 		}
 		canonicalMappings.Sources = append(canonicalMappings.Sources, mapping)
 	}
@@ -309,7 +312,7 @@ func (s *SourceInfo) Prefix() string {
 }
 
 // SourceOverlap rechecks, under the write lock, that mapping's folder is disjoint from the folders mappings records for
-// config's other sources. A recorded folder that no longer resolves cannot overlap.
+// config's other sources.
 func SourceOverlap(root string, config Config, mappings SourceMappingFile, mapping SourceMapping) (bool, error) {
 	doanRoot, err := canonical(root)
 	if err != nil {
@@ -318,9 +321,12 @@ func SourceOverlap(root string, config Config, mappings SourceMappingFile, mappi
 	others := map[string]string{}
 	for _, source := range config.Sources {
 		if other, ok := mappings.Lookup(source.Remote); ok && source.Remote != mapping.Remote {
-			if folder, err := canonical(other.Path); err == nil {
-				others[source.Remote] = folder
+			// An unresolvable folder is compared as recorded: it may come back.
+			folder, err := canonical(other.Path)
+			if err != nil {
+				folder = filepath.Clean(other.Path)
 			}
+			others[source.Remote] = folder
 		}
 	}
 	return CheckSourceDisjoint(doanRoot, "", others, mapping.Remote, mapping.Path) == "source_overlap", nil
