@@ -36,7 +36,7 @@ const (
 )
 
 // ParseVirtualSourcePath judges the namespace before cleaning, so a parent segment cannot erase the prefix. ok is false
-// for a path in a namespace with a parent segment or an invalid name; rel is "" for the source root itself.
+// for a path in a namespace with a parent or empty segment or an invalid name; rel is "" for the source root itself.
 func ParseVirtualSourcePath(p string) (VirtualSourceKind, string, string, bool) {
 	slashed := filepath.ToSlash(p)
 	prefix, _, _ := strings.Cut(slashed+"/", "/../")
@@ -56,7 +56,7 @@ func ParseVirtualSourcePath(p string) (VirtualSourceKind, string, string, bool) 
 	if kind == VirtualNone {
 		return VirtualNone, "", "", false
 	}
-	if slices.Contains(strings.Split(slashed, "/"), "..") {
+	if slices.Contains(strings.Split(slashed, "/"), "..") || emptySegment(slashed) {
 		return kind, "", "", false
 	}
 	if kind == VirtualSingle {
@@ -67,6 +67,11 @@ func ParseVirtualSourcePath(p string) (VirtualSourceKind, string, string, bool) 
 		return kind, "", "", false
 	}
 	return kind, name, rel, true
+}
+
+// emptySegment reports a "//" before the last segment; the app's server refuses such a URL, so the CLI does too.
+func emptySegment(p string) bool {
+	return strings.Contains(strings.TrimSuffix(p, "/"), "//")
 }
 
 var sourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)

@@ -16,7 +16,11 @@ func TestParseVirtualSourcePath(t *testing.T) {
 		ok        bool
 	}{
 		{".doan/source/tokens.css", VirtualSingle, "", "tokens.css", true},
-		{"./.doan/source//css/a.css", VirtualSingle, "", "css/a.css", true},
+		{"./.doan/source/css/a.css", VirtualSingle, "", "css/a.css", true},
+		{"./.doan/source//css/a.css", VirtualSingle, "", "", false},
+		{".doan/sources/web//tokens.css", VirtualNamed, "", "", false},
+		{".doan/sources//web/tokens.css", VirtualNamed, "", "", false},
+		{".doan//sources/web/tokens.css", VirtualNamed, "", "", false},
 		{".doan/source", VirtualSingle, "", "", true},
 		{".doan/source/", VirtualSingle, "", "", true},
 		{".doan/source/../outside.css", VirtualSingle, "", "", false},
@@ -362,6 +366,10 @@ func TestSourceResolverKeepsSourcesApart(t *testing.T) {
 		{filepath.Join(doan, ".doan/sources/web/css"), "../tokens.css", Inside, ".doan/sources/web/tokens.css"},
 		{filepath.Join(doan, ".doan/sources/web/css"), "../../mobile/tokens.css", Outside, ""},
 		{filepath.Join(doan, ".doan/sources/web"), "../../canvases/home.html", Outside, ""},
+		{filepath.Join(doan, ".doan/canvases"), "../sources/web/tokens.css", Inside, ".doan/sources/web/tokens.css"},
+		{filepath.Join(doan, ".doan/canvases"), "../sources/web//tokens.css", Outside, ""},
+		{filepath.Join(doan, ".doan/canvases"), "../sources//web/tokens.css", Outside, ""},
+		{filepath.Join(doan, ".doan/sources/web/css"), "..//tokens.css", Outside, ""},
 	} {
 		state, real, err := r.Resolve(c.base, c.p)
 		if err != nil || state != c.state || real != c.real {

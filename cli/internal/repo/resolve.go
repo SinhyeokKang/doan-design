@@ -137,6 +137,9 @@ func (r *Resolver) Resolve(base, p string) (State, string, error) {
 			}
 		}
 		if r.config.IsSourcePath(written) {
+			if emptySegment(filepath.ToSlash(p)) {
+				return Outside, "", nil
+			}
 			source := r.owner(written)
 			if _, _, rel, _ := ParseVirtualSourcePath(written); source == nil || rel == "" {
 				return Outside, "", nil
