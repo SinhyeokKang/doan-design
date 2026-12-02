@@ -635,6 +635,50 @@ func TestPresetsKeepAgentEvalFixes(t *testing.T) {
 	}
 }
 
+// Guidance folded in from later upstream revisions and from stitch-skills pins short concepts, like
+// TestDocumentPresetKeepsTuningConcepts, compared case-insensitively.
+func TestPresetsKeepRefreshedGuidance(t *testing.T) {
+	sideBar := []string{"a bar down one side of a rounded box", "a full border, a tint, or a leading icon"}
+	hover := []string{"never moves a neighbor or takes its pointer target", "let a child carry the motion", "wait for the pointer to settle"}
+	opticalAlignment := []string{"text-box: trim-both cap alphabetic", "size-adjust", "centered caps are not a centered word"}
+	emptyWeight := []string{"a first-use empty state", "a user-cleared state stays light", "a no-results state mostly needs a way out"}
+	systemIntent := []string{"intent, not a property list", "group colors by role", "merge near-identical values", "root background"}
+	for _, c := range []struct {
+		preset, issue string
+		phrases       []string
+	}{
+		{"animate", "hover moves a child, not the hovered element", hover},
+		{"animate", "reduced motion is compared with the full motion", []string{"side by side with the full motion", "a shorter duration alone"}},
+		{"adapt", "hover moves a child, not the hovered element", hover},
+		{"typeset", "optical alignment of labels", opticalAlignment},
+		{"polish", "optical alignment of labels", opticalAlignment},
+		{"polish", "no side bars on rounded boxes", sideBar},
+		{"critique", "no side bars on rounded boxes", sideBar},
+		{"audit", "no side bars on rounded boxes", sideBar},
+		{"generate", "no side bars on rounded boxes", sideBar},
+		{"audit", "RTL signals are checked, not assumed", []string{`dir="rtl"`, "a signal to check in the rendering, not a defect", "translatex(-50%)", "an rtl-script `lang` without `dir`"}},
+		{"quieter", "text on color uses a darker shade", []string{"a darker shade of that color, not transparency", "whatever sits behind"}},
+		{"distill", "semantic colors survive palette cuts", []string{"decorative or brand colors", "keep semantic colors", "a cue besides color"}},
+		{"onboard", "empty states weigh by type", emptyWeight},
+		{"harden", "empty states weigh by type", emptyWeight},
+		{"shape", "product questions propose no look", []string{"propose no look of your own", "a direction named in a question"}},
+		{"document", "a design system is recorded by intent", systemIntent},
+		{"extract", "a design system is extracted by intent", systemIntent},
+		{"generate", "placeholders look like placeholders", []string{"a placeholder reads as a placeholder"}},
+	} {
+		b, err := os.ReadFile(filepath.Join("presets", c.preset+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.ToLower(strings.Join(strings.Fields(string(b)), " "))
+		for _, p := range c.phrases {
+			if !strings.Contains(body, strings.ToLower(p)) {
+				t.Errorf("%s preset lost %s: missing %q", c.preset, c.issue, p)
+			}
+		}
+	}
+}
+
 // Ordinary clicks on the board select and never reach the canvas, so the motion presets' Doan sections keep the three
 // ways (still states, looping or :hover board motion, a prototype frame for the rest) and put no click trigger on the
 // board. The open offer is limited to frames `doan open` can find.
