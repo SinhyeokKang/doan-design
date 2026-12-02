@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FolderEntry } from "../main/view";
 import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
-import { elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, screenToBoard } from "./viewport";
+import { boardToScreen, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, screenToBoard } from "./viewport";
 import { unavailableCanvasMessage } from "./quickOpen";
 import { SELECTION_LOST } from "./selection";
 import { ADD_TO_MESSAGE_OUTSIDE_FRAMES, bubbleAddAvailability, targetAnchor } from "./canvasPicker";
@@ -6592,7 +6592,7 @@ describe("canvas text", () => {
     });
 
     // A point the app takes from the screen is a board (iframe viewport) point, sent as text-edge; the canvas's own
-    // wheel reports a document point, which goes back as text-point.
+    // wheel reports one too, which goes back as text-point.
     it("a wheel pan or pinch sends the pointer's new canvas point; outside a drag it sends none", async () => {
       const h = harness();
       const ends = () => posted(h).filter(m => m.type === "text-point" || m.type === "text-edge");
@@ -6606,9 +6606,31 @@ describe("canvas text", () => {
         h.controller.wheel({ dx: 0, dy: -3, ctrl: true, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
         expect(ends()).toHaveLength(2);
         expect(ends().at(-1)?.type).toBe("text-edge");
-        // The canvas's own wheel at a document point.
+        // The canvas's own wheel at a viewport point.
         h.receive({ type: "wheel", dx: 0, dy: 30, ctrl: false, meta: false, deltaMode: 0, x: 120, y: 90 });
         expect(ends().at(-1)).toEqual({ type: "text-point", epoch: 0, x: 120, y: 90 + 30 / h.controller.currentView().scale });
+        // A zoom keeps the board point under the pointer, so the end stays at the wheel's own point.
+        h.receive({ type: "wheel", dx: 0, dy: -100, ctrl: true, meta: false, deltaMode: 0, x: 450, y: 120 });
+        const end = ends().at(-1);
+        expect(end?.type).toBe("text-point");
+        expect(end?.x).toBeCloseTo(450, 6);
+        expect(end?.y).toBeCloseTo(120, 6);
+      } finally { h.controller.dispose(); }
+    });
+
+    // boardToScreen takes iframe viewport points, the space the canvas's wheel reports in.
+    it("a ⌘-wheel from the canvas zooms around the board point the wheel names", () => {
+      const h = harness();
+      try {
+        const at = { x: 450, y: 120 };
+        const view = h.controller.currentView();
+        const before = boardToScreen(view, at);
+        h.receive({ type: "wheel", dx: 0, dy: -100, ctrl: true, meta: false, deltaMode: 0, ...at });
+        h.receive({ type: "wheel", dx: 0, dy: -100, ctrl: true, meta: false, deltaMode: 0, ...at });
+        expect(h.controller.currentView().scale).toBeGreaterThan(view.scale);
+        const after = boardToScreen(h.controller.currentView(), at);
+        expect(after.x).toBeCloseTo(before.x, 6);
+        expect(after.y).toBeCloseTo(before.y, 6);
       } finally { h.controller.dispose(); }
     });
 
