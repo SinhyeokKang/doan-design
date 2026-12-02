@@ -1405,9 +1405,11 @@ async function start(): Promise<void> {
     const list = message.channel === "conversation:event" || message.channel === "conversation:stage" || message.channel === "conversation:boundary" || message.channel === "conversation:tasks" ? knownFor(message.value.conversationId) : known ?? [];
     if (prototypeReceives(message, prototype.controller.playing(), list)) prototype.send(message.channel, message.value);
   };
-  const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas) => {
+  const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas, start) => {
     const project = ready.entries().find(entry => entry.path === root);
     if (!project) throw new Error("project_not_open");
+    // Every new start, a handoff's or doan send's included, is refused while a source is unavailable; sends are not.
+    if (start && project.kind === "list" && project.sources?.some(source => source.state !== "mapped")) throw new Error("project_not_open");
     if (canvas) {
       if (project.kind !== "list") throw new Error("canvas_not_found");
       return resolveListedCanvas(canvas, project.canvases);
