@@ -1034,7 +1034,7 @@ export function canvasScript(lib: CanvasLib): void {
       const zoom = event.ctrlKey || event.metaKey;
       if (!zoom && scrollsFurther(event.target, event.deltaX, event.deltaY)) return;
       event.preventDefault();
-      post({ type: "wheel", dx: event.deltaX, dy: event.deltaY, ctrl: event.ctrlKey, meta: event.metaKey, deltaMode: event.deltaMode, x: event.clientX + scrollX, y: event.clientY + scrollY });
+      post({ type: "wheel", dx: event.deltaX, dy: event.deltaY, ctrl: event.ctrlKey, meta: event.metaKey, deltaMode: event.deltaMode, x: event.clientX, y: event.clientY });
     },
     { passive: false, capture: true },
   );
@@ -1510,9 +1510,9 @@ export function canvasScript(lib: CanvasLib): void {
       return;
     }
     // The board moved under a resting pointer after this canvas's own wheel: the app sends where the pointer is now, in
-    // the canvas's document coordinates, as the wheel message gives them.
+    // viewport px, as the wheel message gives them.
     if (textDrag?.state !== "drag") return;
-    extendText(x - scrollX, y - scrollY);
+    extendText(x, y);
   };
 
   type SelectionDrag = { pointerId: number; screen: { x: number; y: number }; state: TextDragState };

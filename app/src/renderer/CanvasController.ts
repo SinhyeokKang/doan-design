@@ -2201,7 +2201,7 @@ export class CanvasController {
   // `point` is on the screen, so a drag's end goes as a board (iframe viewport) point.
   wheel(input: WheelInput, point: Point): void { this.wheelAt(input, point, "text-edge"); }
 
-  // The canvas's own wheel gives a document point, and its end goes back as one (text-point): ARCHITECTURE §3.
+  // The canvas's own wheel gives an iframe viewport point, and its end goes back as one (text-point): ARCHITECTURE §3.
   private wheelAt(input: WheelInput, point: Point, end: "text-point" | "text-edge"): void {
     // The element under the cursor changes without a pointermove. An Option measurement keeps its target, a board rect
     // that applyView redraws where the board moved it.
@@ -2482,7 +2482,7 @@ export class CanvasController {
     this.view = next;
     this.applyView();
     // As for a wheel pan: the canvas never hears the board move under the pointer. Clamped, so hidden text stays out.
-    // A board point from the screen is an iframe viewport point, not text-point's document point (ARCHITECTURE §3).
+    // A board point from the screen is an iframe viewport point (ARCHITECTURE §3).
     const at = clampToArea(pointer, area);
     const board = screenToBoard(this.view, { x: at.x - area.left, y: at.y - area.top });
     this.post(this.textEdge(board));
