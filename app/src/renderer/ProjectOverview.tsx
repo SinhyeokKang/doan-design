@@ -151,7 +151,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     if (run.thread(conversationId) !== drawnThread.current) redrawThread(n => n + 1);
     return stop;
   }, [run, conversationId]);
-  const provider: import("../main/agentAuth/types").StoredProvider | null = conversationId ? summary?.provider ?? run.providerOf(conversationId) : null;
+  const provider = conversationId ? summary?.provider ?? run.providerOf(conversationId) : null;
   const mode: DockedMode = conversationId && provider ? { kind: "existing", conversationId, provider } : { kind: "new", root };
   const key = draftKey(mode);
   const draft = run.drafts.get(key) ?? EMPTY_DRAFT;
@@ -337,13 +337,13 @@ export function ProjectOverview(props: ProjectOverviewProps) {
       }
       return "ok" in outcome ? { ok: true } : outcome;
     }
+    if (mode.provider === "cursor") return { error: "session_unavailable" };
     const revision = run.revision(root);
     // A message that waits for the usage limit's reset carries no picker change; the picks stay for the next send.
     const waits = waitsForReset(summary);
     // A message that waits for the reset becomes a queued row instead.
     const settle = waits ? null : run.store.sendPending(mode.conversationId, { id: crypto.randomUUID(), text: request.text, anchors: request.anchors, attachments: request.files ?? [] });
     const unmark = waits ? null : run.store.markSent(mode.conversationId, request.text);
-    if (mode.provider === "cursor") return { error: "session_unavailable" };
     const reply = await props.onSendConversation(mode.provider, {
       conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors],
       ...(waits ? {} : { ...(changedModel && model ? { model, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
@@ -359,6 +359,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   };
   const queue = async (request: DockedRequest): Promise<DockedOutcome> => {
     if (mode.kind === "new") return { error: "not_running" };
+    if (mode.provider === "cursor") return { error: "session_unavailable" };
     const reply = await window.doan.queueConversation({ conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors], ...(request.attachments.length ? { attachments: request.attachments } : {}) }).catch(() => ({ error: "unknown" as const }));
     if ("error" in reply) return sendRefusal(reply);
     // The row keeps the request's text; the request itself is kept for the thread, where Send now moves it.
@@ -368,7 +369,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
 
   const menuItems = listed ? projectConversationMenu(listed, props.now, props.seen) : [];
   // A command does not name the conversation (main leaves one a command started untitled until a message).
-  const firstMessage = thread && provider && provider !== "cursor" ? firstTitleMessage(provider, thread.events) : undefined;
+  const firstMessage = thread && provider ? firstTitleMessage(provider, thread.events) : undefined;
   // The lists' "Conversation" stands in once the history shows only commands; while it is read the title stays empty.
   const untitled = thread?.events.some(event => event.type === "user.message") ? "Conversation" : "";
   const title = conversationId ? summary?.title || (firstMessage ? messageLine(requestTitleText(firstMessage.text), firstMessage.anchors) : untitled) : "New conversation";

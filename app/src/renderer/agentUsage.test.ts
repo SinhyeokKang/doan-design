@@ -108,10 +108,10 @@ describe("blocked wording", () => {
   it.each([
     ["claude", block("reauth_required", { phase: "reauthRequired" }), "Your Claude Code sign-in expired. Sign in again.", "Your Claude Code sign-in expired. Sign in again."],
     ["claude", block("reauth_required"), "Sign in to Claude Code again so Doan can confirm your organization.", "Sign in to Claude Code again so Doan can confirm your organization."],
-    ["grok", block("unverified", { error: "check_failed" }), "Couldn’t check your connections.", "Cursor: Couldn’t check your connections."],
+    ["grok", block("unverified", { error: "check_failed" }), "Couldn’t check your connections.", "Grok Build: Couldn’t check your connections."],
     ["copilot", block("unverified", { error: "network" }), "Couldn’t reach GitHub Copilot. Check your connection and try again.", "Couldn’t reach GitHub Copilot. Check your connection and try again."],
-    ["grok", block("unverified", { error: "sign_in_failed" }), "Sign-in didn’t finish. Try again.", "Cursor: Sign-in didn’t finish. Try again."],
-    ["grok", block("version_unknown"), "Couldn’t read the Cursor version.", "Couldn’t read the Cursor version."],
+    ["grok", block("unverified", { error: "sign_in_failed" }), "Sign-in didn’t finish. Try again.", "Grok Build: Sign-in didn’t finish. Try again."],
+    ["grok", block("version_unknown"), "Couldn’t read the Grok Build version.", "Couldn’t read the Grok Build version."],
     ["codex", block("version_incompatible"), "Doan can’t run this Codex version.", "Doan can’t run this Codex version."],
     ["codex", block("version_unsupported"), "This version is older than Doan supports.", "Codex: This version is older than Doan supports."],
     ["copilot", block("cli_missing"), "Not installed.", "GitHub Copilot: Not installed."],
@@ -141,7 +141,7 @@ describe("usageDescription", () => {
       { provider: "codex", reading: ok(w(100, { limited: true, resetsAt: NOW + DAY })), inFlight: false },
       { provider: "claude", reading: ok(w(42.4, { resetsAt: NOW + HOUR }), w(7)), inFlight: false },
     ];
-    expect(usageDescription(entries, NOW)).toBe("Claude Code 42% used. Codex limit reached. Cursor usage unavailable. GitHub Copilot reading usage.");
+    expect(usageDescription(entries, NOW)).toBe("Claude Code 42% used. Codex limit reached. Grok Build usage unavailable. GitHub Copilot reading usage.");
   });
   it("says unlimited, the Settings › Agents cause and a reset in progress", () => {
     const entries: UsageEntry[] = [
@@ -150,7 +150,7 @@ describe("usageDescription", () => {
       { provider: "codex", reading: ok(w(60, { resetsAt: NOW - MIN })), inFlight: true },
       { provider: "grok", reading: unavailable("no_plan_limits"), inFlight: false },
     ];
-    expect(usageDescription(entries, NOW)).toBe("Your Claude Code sign-in expired. Sign in again. Codex usage resetting. Cursor usage unavailable. GitHub Copilot unlimited.");
+    expect(usageDescription(entries, NOW)).toBe("Your Claude Code sign-in expired. Sign in again. Codex usage resetting. Grok Build usage unavailable. GitHub Copilot unlimited.");
   });
   it("does not report a limit whose reset time has passed", () => {
     const entries: UsageEntry[] = [{ provider: "codex", reading: ok(w(100, { limited: true, resetsAt: NOW - 1 }), w(20, { resetsAt: NOW + HOUR })), inFlight: false }];

@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
+import type { StoredProvider } from "../main/agentAuth/types";
 import type { Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
 import { editHeadName, editLinesLabel } from "./editLinesLabel";
 import type { QuestionAnswerInput } from "../main/conversation/question";
@@ -48,7 +49,7 @@ export interface ConversationThreadProps {
   conversationId: string;
   // null while the history is read; "error" when main could not read it.
   items: readonly ThreadItem[] | null | "error";
-  provider: import("../main/agentAuth/types").StoredProvider;
+  provider: StoredProvider;
   project: string;
   // The window's native visibility (`window.doan`, or the prototype window's calls), which pauses the turn timer.
   visibility: VisibleCalls;
@@ -200,21 +201,23 @@ export function useLocateNote(scroller?: () => EventTarget | null): [shown: bool
 
 // Codes without their own copy read as an unexpected stop. resend: false when the turn never began (body "" draws no second
 // line). resets: the live usage-limit reset, last turn only; it wins over the time Claude's detail names.
-export function endView(end: TurnEnd, provider: import("../main/agentAuth/types").StoredProvider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
+export function endView(end: TurnEnd, provider: StoredProvider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
   const p = storedProviderName(provider);
+  const retired = provider === "cursor";
   if (end.kind === "interrupted") return { title: "Stopped", body: end.reason === "user" ? "You stopped the agent." : "The agent stopped before it finished.", tone: null, signIn: false };
   // The provider had no such model for this account; the turn did no work, so no file warning.
   if (end.code === "model_unavailable" && end.model) return { title: `${end.model} isn’t available for this account.`, body: "", tone: "error", signIn: false, resend: false };
-  if (end.code === "not_logged_in") return { title: `${p}’s sign-in expired`, body: "Sign in again, then resend your request.", tone: "error", signIn: true };
+  if (end.code === "not_logged_in") return { title: `${p}’s sign-in expired`, body: retired ? "" : "Sign in again, then resend your request.", tone: "error", signIn: !retired };
   if (end.code === "rate_limited") {
+    if (retired) return { title: `${p} reached a usage limit`, body: "", tone: "error", signIn: false };
     if (resets) return { title: `${p} reached a usage limit`, body: `Resets ${resets}. Messages you send now go out then.`, tone: "error", signIn: false };
     const when = end.detail ? RESETS.exec(end.detail.trim())?.[1] : undefined;
     return { title: `${p} reached a usage limit`, body: when ? `Resets ${when}. Send again after that.` : "Send again after it resets.", tone: "error", signIn: false };
   }
   // The session could not be taken up again, so the turn ended before it did any work; the strip says the same.
-  if (end.code === "session_unavailable" || end.code === "session_in_use") return { title: `${p} couldn’t continue`, body: "Edit your request and send it again.", tone: "error", signIn: false };
+  if (end.code === "session_unavailable" || end.code === "session_in_use") return { title: `${p} couldn’t continue`, body: retired ? "" : "Edit your request and send it again.", tone: "error", signIn: false };
   // The prompt was never read, so the message stays in the thread and Edit and resend brings it back.
-  if (end.code === "prompt_unread") return { title: `${p} didn’t pick up your message`, body: "Send it again.", tone: "error", signIn: false };
+  if (end.code === "prompt_unread") return { title: `${p} didn’t pick up your message`, body: retired ? "" : "Send it again.", tone: "error", signIn: false };
   return { title: `${p} stopped unexpectedly`, body: "It may have changed files before it stopped.", tone: "error", signIn: false };
 }
 // Only Claude's recorded wording is read ("You've hit your weekly limit · resets Nov 11 at 2pm (Asia/Seoul)"); the time is
@@ -712,7 +715,7 @@ function CardMeta({ meta, keep }: { meta: CanvasCardMeta; keep: boolean }) {
 }
 // A canvas of a turn. The status changes in place (the card's key holds), so focus on Open stays. No live region: the
 // thread's status line says the new canvases once the turn ends.
-export function CanvasCard({ entry, context, project, provider, canvasListed, conversationListed, conversationTitle, onOpen }: { entry: Extract<ThreadItem, { kind: "canvasCard" }>; context: CardContext; project: string; provider: import("../main/agentAuth/types").StoredProvider;
+export function CanvasCard({ entry, context, project, provider, canvasListed, conversationListed, conversationTitle, onOpen }: { entry: Extract<ThreadItem, { kind: "canvasCard" }>; context: CardContext; project: string; provider: StoredProvider;
   canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined; conversationTitle?: ((conversationId: string) => string | null) | undefined;
   onOpen?: ((canvas: Canvas, conversationId?: string) => void) | undefined }) {
   const view = canvasCardText({ ...entry, canvas: withRowId(entry.canvas, context.rows) }, { project, provider, listed: canvasListed,
@@ -820,14 +823,15 @@ export function HandoffBubble({ entry, project, now, timeId, canvasListed, conve
   timeId: string; canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined;
   conversationTitle?: ((conversationId: string) => string | null) | undefined;
   onOpen?: ((canvas: Canvas, conversationId: string) => void) | undefined; onOpenOverview?: ((conversationId: string) => void) | undefined }) {
-  const source = entry.origin.canvas, conversationId = entry.origin.conversationId, logo = entry.origin.via === "send" ? entry.origin.provider : undefined;
+  const source = entry.origin.canvas, conversationId = entry.origin.conversationId;
+  const logo = entry.origin.via === "send" || entry.origin.provider === "cursor" ? entry.origin.provider : undefined;
   const view = handoffMetaView(entry.origin, project, source ? canvasListed(source) : conversationListed?.(conversationId) ?? null, entry.at, now,
     { listed: conversationListed?.(conversationId) ?? null, title: conversationTitle?.(conversationId) ?? null });
   const open = view.open === null ? null : source ? onOpen && (() => onOpen(source, conversationId)) : onOpenOverview && (() => onOpenOverview(conversationId));
   const Kind = view.kind === "canvas" ? PanelsTopLeft : LayoutGrid, time = view.time;
   return <div className="msg-user" role="group" aria-label={view.label} aria-describedby={time ? timeId : undefined} tabIndex={-1} data-entry="">
     <AgentMessage text={entry.text} streaming={false} actions={false} className="bubble md from-agent">
-      <div className="ho-meta">{logo ? <img className="logo" src={providerLogo(logo)} alt="" /> : <Forward aria-hidden="true" />}<Kind aria-hidden="true" /><MetaName name={view.name} title={time?.title ?? null} />
+      <div className="ho-meta">{logo ? <img className="logo" src={providerLogo(logo)} alt={logo === "cursor" ? storedProviderName(logo) : ""} /> : <Forward aria-hidden="true" />}<Kind aria-hidden="true" /><MetaName name={view.name} title={time?.title ?? null} />
         <span className="sep" aria-hidden="true">·</span>
         {time ? <Tooltip><TooltipTrigger asChild><time dateTime={time.dateTime} aria-hidden="true">{time.text}</time></TooltipTrigger><TooltipContent>{time.title}</TooltipContent></Tooltip>
           : <span className="ho-gone">{view.reason}</span>}
@@ -914,7 +918,7 @@ function lastEnd(items: readonly ThreadItem[]): { key: string; resend: boolean }
 // Changes only with the settled stage kind. It alone announces the background line (the line has no live region), once
 // as it appears: its key stays while its count or Stopping changes. `ended`: history's cards, since a Stop ends their
 // spinners before the turn's end arrives, and the count waits for it. background: the line's task count, null without it.
-function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: import("../main/agentAuth/types").StoredProvider, shown: TurnStatus, background: number | null): { key: string; text: string } {
+function phaseText(items: readonly ThreadItem[], ended: readonly ThreadItem[], provider: StoredProvider, shown: TurnStatus, background: number | null): { key: string; text: string } {
   const p = storedProviderName(provider);
   const say = (text: string) => ({ key: text, text });
   if (items.some(waitsForPerson)) return say(`${p} needs your answer`);
@@ -954,7 +958,7 @@ function useSecondClock(starts: readonly number[], visibility: VisibleCalls): vo
 }
 
 // The turn indicator has no live region or focus.
-export function TurnIndicator({ text, at, provider, visibility }: { text: string; at: string; provider: import("../main/agentAuth/types").StoredProvider; visibility: VisibleCalls }) {
+export function TurnIndicator({ text, at, provider, visibility }: { text: string; at: string; provider: StoredProvider; visibility: VisibleCalls }) {
   useSecondClock([Date.parse(at)], visibility);
   return <div className="ti ti-reply"><img className="logo" src={providerLogo(provider)} alt="" />
     <span className="ti-text ti-shimmer">{text}</span><span className="ti-time" aria-hidden="true">{elapsedText(Date.now() - Date.parse(at))}</span></div>;
@@ -1043,7 +1047,13 @@ export const ThreadEntry = memo(function ThreadEntry({ entry, draw }: { entry: T
 }, (a, b) => sameItem(a.deps, b.deps) && sameItem(a.entry, b.entry));
 
 const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationThreadProps & { handle: Ref<ConversationThreadHandle> }) {
-  const { items, provider } = props;
+  const { provider } = props;
+  const legacy = provider === "cursor";
+  const items = useMemo(() => {
+    if (!legacy || props.items === null || props.items === "error") return props.items;
+    return props.items.map((item): ThreadItem => waitsForPerson(item) ? { ...item, status: "expired" } : item);
+  }, [legacy, props.items]);
+  const turn = legacy ? null : props.turn;
   const latest = useRef(props);
   latest.current = props;
   const base = useId();
@@ -1201,9 +1211,9 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   };
   // The stage after settle is derived while rendering, so the indicator shows from the render the message enters. It belongs to
   // one turn: a next turn starts from nothing even when no render showed the earlier one's end.
-  const turnId = props.turn?.turnId ?? null;
+  const turnId = turn?.turnId ?? null;
   const [held, setHeld] = useState<{ turnId: string | null; settled: Settled } | null>(null);
-  const settled = settle(held?.turnId === turnId ? held.settled : null, props.turn?.status ?? NO_TURN, Date.now());
+  const settled = settle(held?.turnId === turnId ? held.settled : null, turn?.status ?? NO_TURN, Date.now());
   if (settled !== held?.settled) setHeld({ turnId, settled });
   const [, wake] = useState(0);
   useEffect(() => {
@@ -1223,9 +1233,9 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   }
   // The line belongs to its done turn while that is the thread's last: the person's next message (a Send now in flight
   // too) or a turn still running takes the place in the render it enters.
-  const line = Array.isArray(items) ? backgroundLine({
+  const line = !legacy && Array.isArray(items) ? backgroundLine({
     background: props.background,
-    sending: props.turn?.turnId !== props.background?.turnId || props.turn?.status.kind !== "none" || items.some(item => item.kind === "user" && item.sending === true),
+    sending: turn?.turnId !== props.background?.turnId || turn?.status.kind !== "none" || items.some(item => item.kind === "user" && item.sending === true),
     stopping: stoppingTurn !== null && stoppingTurn === props.background?.turnId,
   }) : null;
   const tasks = props.tasks ?? NO_TASKS;
@@ -1568,7 +1578,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   const pressable = props.onReplyChip !== undefined, disabled = !!props.locateDisabled, openCanvasId = props.openCanvasId ?? null;
   const replyCanvas = useMemo<ReplyCanvas>(() => ({ openCanvasId, frames: props.frames, rows: props.canvasRows ?? [], disabled, pressable }),
     [openCanvasId, props.frames, props.canvasRows, disabled, pressable]);
-  const quoteEnabled = props.onQuote !== undefined, quoteDisabled = !!props.quoteDisabled, quoteReason = props.quoteDisabledReason ?? null;
+  const quoteEnabled = !legacy && props.onQuote !== undefined, quoteDisabled = !!props.quoteDisabled, quoteReason = props.quoteDisabledReason ?? null;
   const quoteState = useMemo<QuoteState>(() => ({ enabled: quoteEnabled, disabled: quoteDisabled, reason: quoteReason }),
     [quoteEnabled, quoteDisabled, quoteReason]);
 
@@ -1579,10 +1589,11 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   if (items === null) return <ConversationLoading />;
 
   const p = storedProviderName(provider);
+  const legacyMark = legacy ? <img className="logo" src={providerLogo(provider)} alt={p} /> : null;
   const last = lastEnd(items);
   // The last activity row reads the indicator's settled status, so the two say the same in every render. Only Claude
   // Code and Codex write an activity as its tool starts; the ACP agents write it once the tool completed.
-  const drawn = drawingCards(activityRun(items, settled.shown, provider !== "claude" && provider !== "codex" ? props.turn?.status ?? NO_TURN : null), settled.shown);
+  const drawn = drawingCards(activityRun(items, settled.shown, provider !== "claude" && provider !== "codex" ? turn?.status ?? NO_TURN : null), settled.shown);
   // A kept item's handlers read the host's latest callbacks (ThreadEntry); its deps name what it draws from outside its data.
   const locate: ConversationThreadProps["onLocate"] = anchor => latest.current.onLocate!(anchor);
   const canvasChip: CanvasChipPress = canvas => latest.current.onCanvasChip!(canvas);
@@ -1649,19 +1660,19 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       // A waiting request is the popover's; the thread keeps its folded line once it ends.
       case "permission": {
         if (entry.status === "pending") return null;
-        return <div className="activity"><div className="activity-head ask-answered"><span className="selectable">
+        return <div className="activity"><div className="activity-head ask-answered">{legacyMark}<span className="selectable">
           {entry.status === "answered" ? `${entry.answer ? ANSWERED[entry.answer.kind] : "Answered"} · ${entry.summary}` : `Expired without an answer · ${entry.summary}`}</span></div></div>;
       }
       case "question":
         if (entry.status === "pending") return null;
         return <div className="q-folded">{questionLines(entry).map((line, i) =>
-          <div key={i} className="activity"><div className="activity-head ask-answered"><NameTip text={line}><span className="selectable">{line}</span></NameTip></div></div>)}</div>;
+          <div key={i} className="activity"><div className="activity-head ask-answered">{legacyMark}<NameTip text={line}><span className="selectable">{line}</span></NameTip></div></div>)}</div>;
       case "end": {
         const isLast = entry.key === last?.key;
         const view = endView(entry.end, provider, isLast ? props.limitResets ?? null : null);
-        const resend = isLast && last.resend && view.resend !== false && !props.resendHidden;
+        const resend = !legacy && isLast && last.resend && view.resend !== false && !props.resendHidden;
         return <div className={`doan-notice${view.tone ? ` ${view.tone}` : ""} thread-notice`}>
-          {view.tone ? <AlertIcon /> : <CircleStop className="doan-alert-icon" aria-hidden="true" />}
+          {legacyMark ?? (view.tone ? <AlertIcon /> : <CircleStop className="doan-alert-icon" aria-hidden="true" />)}
           <span className="strip-text selectable"><b>{view.title}</b>{view.body && <span>{view.body}</span>}</span>
           {isLast && (view.signIn || resend) && <span className="strip-actions">
             {view.signIn && <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="panel" onClick={() => latest.current.onSignIn()}>Sign in again</button>}
@@ -1703,8 +1714,8 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
         ? <ThreadEntry key={run[0]!.key} entry={run[0]!} deps={depsOf(run[0]!)} draw={item} />
         // A run of cards, or of ended task rows, stacks closer than thread items do; each stays its own item.
         : <div key={`stack:${run[0]!.key}`} className="thread-item"><div className={run[0]!.kind === "task" ? "task-stack" : "canvas-cards"}>{run.map(card => <ThreadEntry key={card.key} entry={card} deps={depsOf(card)} draw={item} />)}</div></div>)}
-        {props.turn && settled.shown.kind !== "none" && settled.shown.kind !== "waiting" &&
-          <div className="thread-item"><div className="ti-area"><TurnIndicator text={props.turn.label ?? turnText(settled.shown, p)} at={props.turn.at} provider={provider} visibility={props.visibility} />
+        {turn && settled.shown.kind !== "none" && settled.shown.kind !== "waiting" &&
+          <div className="thread-item"><div className="ti-area"><TurnIndicator text={turn.label ?? turnText(settled.shown, p)} at={turn.at} provider={provider} visibility={props.visibility} />
             {tasks.length > 0 && <TaskIndicators tasks={tasks} visibility={props.visibility} />}</div></div>}
         {props.card && <div className="thread-item"><CommandCardNotice card={props.card} onAction={target => latest.current.onCardAction?.(target)} onDismiss={() => latest.current.onCardDismiss?.()} /></div>}
         {line && <div className="thread-item" data-item={BACKGROUND_KEY}><div className={tasks.length > 0 ? "bg-line has-tasks" : "bg-line"}>

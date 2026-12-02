@@ -5,6 +5,7 @@ import type { Provider } from "../main/agentAuth/types";
 import type { OnboardingState } from "../formats/types";
 import { nextFocusIndex } from "./onboardingView";
 import { noAgentReadyNotice, type AuthCommand, type Button, type Notice, type ProviderView, type pasteDialog, type stopDialog } from "./agentAuthView";
+import { providerLogo } from "./homeComposer";
 import { AgentStepSession } from "./agentStep";
 import { agentSignIn } from "./agentSignIn";
 import { useActivationFocus } from "./activationFocus";
@@ -28,9 +29,6 @@ import { BuddyFailureNotice, BuddyFlow, focusChecked } from "./BuddyPicker";
 import { preferencesNotice } from "./SettingsNotifications";
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
-// Sources are in public/provider-logos/README.md. Relative, so the packaged file:// renderer resolves them next to index.html.
-const LOGOS: Record<Provider, string> = { claude: "claude.png", codex: "codex.png", grok: "grok.svg", antigravity: "antigravity.svg", copilot: "copilot.svg" };
-
 
 // The words on top and the buddies' group photo running off the bottom edge, the same whatever buddy is saved. A photo that
 // can't be read hides and leaves the words as they are.
@@ -84,7 +82,7 @@ export function NoticeView<C extends string = AuthCommand>({ notice, run, panel 
 export function ProviderRow({ view, run }: { view: ProviderView; run: (command: AuthCommand) => void }) {
   return <div className="ob-provider" data-provider={view.provider}>
     <div className="ob-provider-row">
-      <span className="ob-provider-mark" aria-hidden="true"><img src={`provider-logos/${LOGOS[view.provider]}`} alt="" /></span>
+      <span className="ob-provider-mark" aria-hidden="true"><img src={providerLogo(view.provider)} alt="" /></span>
       <div className="ob-provider-label"><strong>{view.name}</strong>{view.detail !== null && <span className="selectable" role={view.detailRole ?? undefined}>{view.detail}</span>}</div>
       {view.button && <ActionButton button={view.button} run={run} />}
     </div>

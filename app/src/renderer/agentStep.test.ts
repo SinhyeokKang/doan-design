@@ -148,7 +148,7 @@ test("sign-in success: links open automatically for Claude and Antigravity only,
   // Codex prints its local callback server, then its auth page, which codex login has already opened itself.
   h.prompt({ provider: "codex", attemptId: "sign-2", url: "http://localhost:1455" });
   h.prompt({ provider: "codex", attemptId: "sign-2", url: "https://auth.openai.com/oauth/authorize?x=1" });
-  h.prompt({ provider: "grok", attemptId: "sign-3", url: "https://cursor.com/loginDeepControl" });
+  h.prompt({ provider: "grok", attemptId: "sign-3", url: "http://127.0.0.1:8765/callback" });
   h.prompt({ provider: "antigravity", attemptId: "sign-4", url: "https://accounts.google.com/o/oauth2/auth" });
   h.prompt({ provider: "copilot", attemptId: "sign-5", url: "https://github.com/login/device" });
   await flush();
@@ -165,9 +165,9 @@ test("a prompt moves the waiting notice from Preparing to Finish signing in", as
   h.session.command("grok", "signIn");
   await flush();
   h.emit(snap(2, { grok: { attempt: { id: "sign-1", kind: "signIn" } } }));
-  expect(row(h, "grok").notice?.title).toBe("Preparing Cursor sign-in");
-  h.prompt({ provider: "grok", attemptId: "sign-1", url: "https://cursor.com/x" });
-  expect(row(h, "grok").notice?.title).toBe("Finish signing in to Cursor");
+  expect(row(h, "grok").notice?.title).toBe("Preparing Grok Build sign-in");
+  h.prompt({ provider: "grok", attemptId: "sign-1", url: "http://127.0.0.1:8765/callback" });
+  expect(row(h, "grok").notice?.title).toBe("Finish signing in to Grok Build");
   expect(row(h, "grok").notice?.body).toBe("A browser tab may already be open. Complete sign-in there, then return here.");
 });
 
@@ -758,7 +758,7 @@ test("the install notice is on the row of the provider whose Terminal did not op
   h.session.start(); h.session.enter();
   await flush();
   await h.session.command("grok", "install");
-  expect(row(h, "grok").notice?.body).toBe("Couldn’t open Terminal to install Cursor. Open the install page to install it yourself.");
+  expect(row(h, "grok").notice?.body).toBe("Couldn’t open Terminal to install Grok Build. Open the install page to install it yourself.");
   expect(row(h, "codex").notice).toBeNull();
 });
 

@@ -27,14 +27,15 @@ const labels = (buttons: AuthButton[] | undefined) => (buttons ?? []).map(b => `
 function only(view: ProviderView) { return { detail: view.detail, button: view.button && labels([view.button])[0], notice: view.notice && { role: view.notice.role, spinner: view.notice.spinner, title: view.notice.title, body: view.notice.body, actions: labels(view.notice.actions) }, helper: view.helper }; }
 
 test("every provider has its draft name and vendor line before connecting", () => {
-  const vendors: Record<Provider, string> = { claude: "Anthropic", codex: "OpenAI", grok: "Cursor", antigravity: "Google", copilot: "GitHub" };
+  const vendors: Record<Provider, string> = { claude: "Anthropic", codex: "OpenAI", grok: "xAI", antigravity: "Google", copilot: "GitHub" };
+  expect(PROVIDERS).toEqual(["claude", "codex", "grok", "antigravity", "copilot"]);
   for (const provider of PROVIDERS) {
     const view = providerView(dto(provider));
     expect(view.name).toBe(PROVIDER_NAMES[provider]);
     expect(only(view)).toEqual({ detail: vendors[provider], button: "prominent:Sign in:signIn", notice: null, helper: null });
     expect(view.button?.ariaLabel).toBe(`Sign in to ${PROVIDER_NAMES[provider]}`);
   }
-  expect(PROVIDER_NAMES).toEqual({ claude: "Claude Code", codex: "Codex", grok: "Cursor", antigravity: "Antigravity", copilot: "GitHub Copilot" });
+  expect(PROVIDER_NAMES).toEqual({ claude: "Claude Code", codex: "Codex", grok: "Grok Build", antigravity: "Antigravity", copilot: "GitHub Copilot" });
 });
 
 test("readiness action install: Not installed with Install and the return check note", () => {
@@ -42,7 +43,7 @@ test("readiness action install: Not installed with Install and the return check 
   expect(status.readiness).toEqual({ ready: false, cause: "cli_missing", action: "install" });
   const view = providerView(status);
   expect(only(view)).toEqual({ detail: "Not installed", button: "prominent:Install:install", notice: null, helper: "After you install it, Doan checks again when you return." });
-  expect(view.button?.ariaLabel).toBe("Install Cursor");
+  expect(view.button?.ariaLabel).toBe("Install Grok Build");
 });
 
 test("readiness action update: below the minimum shows Update, even before sign-in", () => {
@@ -50,7 +51,7 @@ test("readiness action update: below the minimum shows Update, even before sign-
   expect(status.readiness).toMatchObject({ action: "update" });
   const view = providerView(status);
   expect(only(view)).toEqual({ detail: "This version is older than Doan supports.", button: "prominent:Update:update", notice: null, helper: "After you update it, Doan checks again when you return." });
-  expect(view.button?.ariaLabel).toBe("Update Cursor");
+  expect(view.button?.ariaLabel).toBe("Update Grok Build");
 });
 
 test("readiness action retry for version causes: alerts in the tools-check format with a Check again that costs nothing", () => {
@@ -118,7 +119,7 @@ test("readiness action reauth: expiry, a missing Claude organization and a diffe
   const host = dto("copilot", { account: ACCOUNT, verified: true, error: "account_mismatch", phase: "error" });
   expect(only(providerView(host)).notice?.body).toBe("You signed in with a different GitHub Copilot account or host. Sign in again with the same account and host, or sign out first.");
   const plain = dto("grok", { account: ACCOUNT, verified: true, error: "account_mismatch", phase: "error" });
-  expect(only(providerView(plain)).notice?.body).toBe("You signed in with a different Cursor account. Sign in again with the same account, or sign out first.");
+  expect(only(providerView(plain)).notice?.body).toBe("You signed in with a different Grok Build account. Sign in again with the same account, or sign out first.");
 });
 
 test("readiness ready: only the account identifier under the name, or nothing, and a disabled Connected", () => {
@@ -221,7 +222,7 @@ test("reply stop_required opens a confirmation for sign-out and for sign-in", ()
   expect(stopDialog("codex", "signIn")).toMatchObject({ title: "Stop Codex conversations?", body: "Signing in again stops every running Codex conversation. Your conversation history stays.", confirm: { command: "signIn", label: "Stop and sign in again" } });
   // Only Claude Code and Codex have MCP connectors.
   expect(stopDialog("codex", "signOut").body).toBe("Signing out stops every running Codex conversation. Your conversation history stays. Its MCP connectors need connecting again.");
-  expect(stopDialog("grok", "signOut").body).toBe("Signing out stops every running Cursor conversation. Your conversation history stays.");
+  expect(stopDialog("grok", "signOut").body).toBe("Signing out stops every running Grok Build conversation. Your conversation history stays.");
 });
 
 test("current agent-auth errors map to their alerts and next actions", () => {

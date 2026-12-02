@@ -432,6 +432,19 @@ test("after a reload the strip reads the conversation the list names; a turn the
   expect(h.run.knows("c1")).toBe(true);
 });
 
+test("a Cursor history remains reachable from Home and cannot restore a prompt to send", async () => {
+  lists({ [ROOT]: [summary({ provider: "cursor", unseen: true })] });
+  doan.readConversation!.mockResolvedValue({ events: [event("c1", { type: "user.message", text: "Draw it", anchors: [] })], lastSeq: 1, turn: "idle" });
+  const h = harness();
+  h.run.entriesChanged();
+  await flush();
+  expect(h.run.listState(ROOT)).toEqual([expect.objectContaining({ conversationId: "c1", provider: "cursor" })]);
+  expect(h.run.openFound(ROOT, "c1", [])).toBe("opened");
+  await h.run.editOnHome("c1");
+  expect(doan.readConversation).not.toHaveBeenCalled();
+  expect(h.run.restore).toBeNull();
+});
+
 test("a failed history read does not keep the conversation off the strip: the next list reads it again", async () => {
   lists({ [ROOT]: [summary({ unseen: true })] });
   doan.readConversation!.mockResolvedValueOnce({ error: "unknown" }).mockRejectedValueOnce(new Error("gone"))

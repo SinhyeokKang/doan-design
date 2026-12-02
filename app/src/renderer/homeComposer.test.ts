@@ -983,7 +983,7 @@ test("no line before a list is read, after it failed, for an empty list or a lis
 });
 
 test("the line's accessible name starts with its visible label, then the provider and the count", () => {
-  expect(olderLabel("Cursor", 22)).toBe("Older models (Cursor), 22");
+  expect(olderLabel("Grok Build", 22)).toBe("Older models (Grok Build), 22");
 });
 
 test("opening, or a list arriving, unfolds only the groups whose checked row is older", () => {

@@ -83,11 +83,12 @@ export function waitReason(asks: DockedInput["asks"]): string {
 export function dockedAvailability(input: DockedInput): { enabled: boolean; reason: DockedReason | null } {
   const { draft, mode } = input;
   const off = (reason: DockedReason | null) => ({ enabled: false, reason });
+  const existing = mode.kind === "existing" ? mode.provider : null;
+  if (existing === "cursor") return off({ text: LEGACY_CURSOR_NOTICE });
   if (input.sending) return off(null);
   if (input.unavailable) return off({ text: input.unavailable });
-  if (mode.kind === "existing" && mode.provider === "cursor") return off({ text: LEGACY_CURSOR_NOTICE });
   // A terminal session runs on the terminal's own sign-in, so Doan's accounts do not decide whether it can be sent to.
-  const agent = mode.kind === "new" ? agentProblem(input.auth, input.provider) : mode.kind === "resume" || input.external ? null : providerProblem(input.auth, mode.provider as Provider);
+  const agent = mode.kind === "new" ? agentProblem(input.auth, input.provider) : existing === null || input.external ? null : providerProblem(input.auth, existing);
   if (agent) return off({ text: agent.text, ...("kind" in agent && agent.kind === "noAgent" ? { tipOnly: true as const } : {}), ...("action" in agent ? { action: agent.action } : {}) });
   if (input.turn === "waiting") return off({ text: waitReason(input.asks), tipOnly: true });
   if (!hasContent(draft.segments) && !draft.preset && draft.attachments.length === 0) return off(null);

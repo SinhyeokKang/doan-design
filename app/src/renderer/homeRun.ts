@@ -271,8 +271,9 @@ export class HomeRun {
 
   // A file that moved comes back as a missing chip. A move the person makes meanwhile wins.
   async editOnHome(conversationId: string): Promise<void> {
-    const root = this.conversations.find(item => item.conversationId === conversationId)?.root ?? this.summary(conversationId)?.root;
-    if (!root) return;
+    const listed = this.summary(conversationId);
+    const root = this.conversations.find(item => item.conversationId === conversationId)?.root ?? listed?.root;
+    if (!root || listed?.provider === "cursor") return;
     const kept = this.lastRequests.get(root);
     if (kept?.conversationId === conversationId) { this.restoreTo(kept); return; }
     const moves = this.moves;
@@ -555,6 +556,8 @@ export class HomeRun {
     const candidates = list.filter(c => c.fromHome && !c.readError && !known.has(c.conversationId) && !this.dismissed.has(c.conversationId) && !this.deletedIds.has(c.conversationId)
       && (c.phase !== "ended" || c.unseen));
     for (const summary of candidates) {
+      const provider = summary.provider;
+      if (provider === "cursor") continue;
       const id = summary.conversationId;
       if (this.claiming.has(id)) continue;
       this.claiming.add(id);
@@ -565,8 +568,7 @@ export class HomeRun {
         if (!read || this.deletedIds.has(id) || this.conversations.some(item => item.conversationId === id)) return;
         this.events.set(id, mergeEvents(read.events, this.events.get(id) ?? [], id));
         this.claimed.add(id);
-        if (summary.provider === "cursor") return;
-        this.conversations = [...this.conversations, { conversationId: id, root, provider: summary.provider, phase: "starting", ...(summary.canvas ? { canvas: summary.canvas.path } : {}) }];
+        this.conversations = [...this.conversations, { conversationId: id, root, provider, phase: "starting", ...(summary.canvas ? { canvas: summary.canvas.path } : {}) }];
         this.refresh(id);
       });
     }

@@ -21,6 +21,12 @@ describe("shownUsage", () => {
 });
 
 describe("ringViews", () => {
+  it("shows Grok Build without a usage value when account allowance is unsupported", () => {
+    const entry: UsageEntry = { provider: "grok", reading: { status: "unavailable", reason: "not_supported", readAt: NOW }, inFlight: false };
+    expect(ringViews([entry], NOW)).toEqual([{ provider: "grok", logo: "provider-logos/grok.svg", value: null, full: false, limited: false }]);
+    expect(rowView(entry, NOW)).toMatchObject({ name: "Grok Build", note: { text: "Usage isn’t available for Grok Build." }, windows: [], read: null });
+  });
+
   it("uses Antigravity's fullest weekly group rather than its fuller 5-hour window", () => {
     const windows = [win({ id: "g", group: "Gemini", label: "Weekly", periodMins: 10080, usedPercent: 14 }),
       win({ id: "c", group: "Claude and GPT", label: "Weekly", periodMins: 10080, usedPercent: 48 }),

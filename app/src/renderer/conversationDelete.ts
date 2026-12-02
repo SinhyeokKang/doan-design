@@ -1,6 +1,7 @@
 import type { StoredProvider } from "../main/agentAuth/types";
 import type { ConversationSummary } from "../main/conversation/summary";
 import { storedProviderName } from "./agentAuthView";
+import { providerLogo } from "./homeComposer";
 
 // main judges again when the person confirms.
 
@@ -28,14 +29,15 @@ export function deleteItemLabel(title: string): string {
 }
 
 // Drafts, returned queues and scheduled messages are discarded with it, so they never go out.
-export function deleteDialogView(title: string, provider: StoredProvider, hasDraft: boolean, queued = 0): { title: string; body: string } {
+export function deleteDialogView(title: string, provider: StoredProvider, hasDraft: boolean, queued = 0): { title: string; body: string; logo?: string } {
   const name = quoted(title);
   const body = `Doan deletes this conversation from this device. ${storedProviderName(provider)}’s own session files stay. You can’t undo this.`;
   const rows = queued === 1 ? "queued message" : "queued messages";
   const discarded = hasDraft && queued > 0 ? `Its unsent message and ${rows} are discarded too.`
     : queued > 0 ? `Its ${rows} ${queued === 1 ? "is" : "are"} discarded too.`
     : hasDraft ? "Its unsent message is discarded too." : null;
-  return { title: name ? `Delete ${name}?` : "Delete this conversation?", body: discarded ? `${body} ${discarded}` : body };
+  return { title: name ? `Delete ${name}?` : "Delete this conversation?", body: discarded ? `${body} ${discarded}` : body,
+    ...(provider === "cursor" ? { logo: providerLogo(provider) } : {}) };
 }
 
 // busy: it started working, or the app is quitting. Anything else is a failure to try again.

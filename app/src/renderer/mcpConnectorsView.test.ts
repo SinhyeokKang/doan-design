@@ -52,7 +52,7 @@ test("the category exists while Claude Code, Codex or Antigravity is signed in; 
   expect(mcpAvailable(auth(false, true))).toBe(true);
   expect(mcpAvailable({ revision: 1, providers: [status("antigravity")] })).toBe(true);
   expect(mcpAvailable({ revision: 1, providers: [status("antigravity", false)] })).toBe(false);
-  // Cursor's sign-in does not count: it can't use these servers yet.
+  // Grok Build's sign-in does not count: it can't use these servers yet.
   expect(mcpAvailable(auth(false, false))).toBe(false);
   // An unreadable account store signs nobody in.
   expect(mcpAvailable(null)).toBe(false);

@@ -533,7 +533,7 @@ test.each(["newer first", "older first"])("Settings: an older Install result nev
       await finish(0, "failed");
       expect(alerts()).toEqual([]);
       await finish(1, "failed");
-      expect(alerts()).toEqual(["Couldn’t open Terminal to install Cursor. Open the install page to install it yourself."]);
+      expect(alerts()).toEqual(["Couldn’t open Terminal to install Grok Build. Open the install page to install it yourself."]);
     }
   } finally { command.mockRestore(); }
 });

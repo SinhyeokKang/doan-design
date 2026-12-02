@@ -255,7 +255,11 @@ function NewConversations({ auth, preferences, save, project }: Pick<SettingsAge
         <div className="doan-preference-row-content"><span className="doan-preference-row-label">Agent</span><span className="doan-preference-row-description">{`Use ${lastUsedAgent}.`}</span></div>
         <div className="doan-preference-row-trailing">{trigger(provider ? name : "Last used", "Agent for new conversations",
           provider ? <><img className="logo" src={providerLogo(provider)} alt="" /><span>{name}</span></> : <span>Last used</span>, off,
-          <DropdownMenu.RadioGroup value={provider ?? LAST_USED} onValueChange={value => choose(value === LAST_USED ? null : { provider: value as Provider })}>
+          <DropdownMenu.RadioGroup value={provider ?? LAST_USED} onValueChange={value => {
+            if (value === LAST_USED) { choose(null); return; }
+            const selected = agents.find(item => item === value);
+            if (selected) choose({ provider: selected });
+          }}>
             {radio(LAST_USED, <span className="model-name">Last used</span>, provider === null)}
             {agents.map(item => radio(item, <><img className="logo" src={providerLogo(item)} alt="" /><span className="model-name">{PROVIDER_NAMES[item]}</span></>, item === provider))}
           </DropdownMenu.RadioGroup>)}</div>

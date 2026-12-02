@@ -70,7 +70,7 @@ test("the body is the scrolling white panel with a 48rem column, the category ti
   const leads = {
     general: "Choices that apply across Doan on this Mac.",
     agents: "Doan signs in to each agent with its own connection, separate from your terminal. One account per agent. Agents you run in a terminal use Doan without any setup.",
-    mcp: "MCP servers that Claude Code and Codex can use in Doan conversations, connected separately from your terminal. Claude Code also uses the servers connected to your claude.ai account. Antigravity can optionally reuse the MCP servers configured in your Antigravity app. Cursor and GitHub Copilot can’t use MCP servers yet.",
+    mcp: "MCP servers that Claude Code and Codex can use in Doan conversations, connected separately from your terminal. Claude Code also uses the servers connected to your claude.ai account. Antigravity can optionally reuse the MCP servers configured in your Antigravity app. Grok Build and GitHub Copilot can’t use MCP servers yet.",
     notifications: "macOS notifications for when an agent needs you while you work in another app.",
     about: "Versions on this Mac, for checking an update or reporting a problem.",
   };

@@ -22,6 +22,7 @@ export function sourceWriteError(message: string, path: string, home: string | n
 
 export function sourceProviderNote(provider: Provider | null | undefined, mapped: boolean, permission?: PermissionModeId): string | null {
   if (!mapped) return null;
+  if (provider === "grok" && (permission === undefined || permission === "default")) return "Grok Build can read files in the linked source folder by absolute path.";
   if (provider === "copilot" && permission !== "bypass") return "GitHub Copilot may ask for approval when accessing the linked source folder.";
   return null;
 }

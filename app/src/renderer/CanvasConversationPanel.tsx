@@ -264,7 +264,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
     if (store.thread(conversationId) !== drawnThread.current) redrawThread(n => n + 1);
     return stop;
   }, [store, conversationId]);
-  const provider: import("../main/agentAuth/types").StoredProvider | null = conversationId ? summary?.provider ?? store.providerOf(conversationId) : null;
+  const provider = conversationId ? summary?.provider ?? store.providerOf(conversationId) : null;
   // The terminal session still works in a terminal: its choice waits and a new conversation is the mode. A chosen
   // resume becomes new for good (the layout effect below), so it never comes back under a draft when the session ends.
   const held = view.kind === "new" && resumeHeld(view.resume, props.work);
@@ -496,6 +496,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
       const follows = view?.kind === "conversation" && view.conversationId === reply.conversationId;
       return { ok: true, ...(follows ? { conversationId: reply.conversationId } : {}) };
     }
+    if (mode.provider === "cursor") return { error: "session_unavailable" };
     // A message that waits for the usage limit's reset carries no picker change; the picks stay for the next send.
     const waits = waitsForReset(summary);
     const unmark = store.markSent(mode.conversationId, request.text);
@@ -513,6 +514,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   };
   const queue = async (request: DockedRequest): Promise<DockedOutcome> => {
     if (mode.kind !== "existing") return { error: "not_running" };
+    if (mode.provider === "cursor") return { error: "session_unavailable" };
     const reply = await calls.queueConversation({ conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors], ...(request.attachments.length ? { attachments: request.attachments } : {}) }).catch(() => ({ error: "unknown" as const }));
     if ("error" in reply) return sendRefusal(reply);
     store.queued(root, mode.conversationId, queuedMessage(reply.itemId, request));

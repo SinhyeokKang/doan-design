@@ -588,7 +588,7 @@ export function DockedComposer(props: DockedComposerProps) {
     onDrafts(drafts => { const current = drafts.get(key); return current?.segments === segments ? new Map(drafts).set(key, { ...current, segments: next }) : drafts; });
   }, [key, draft.segments, canvases, onDrafts]);
 
-  if (legacyCursor) return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{LEGACY_CURSOR_NOTICE}</span></div>;
+  if (legacyCursor) return <div className="doan-notice" role="status"><img className="logo" src={providerLogo("cursor")} alt="" /><span className="grow-text selectable">{LEGACY_CURSOR_NOTICE}</span></div>;
   if (props.canvasGone || refusal?.kind === "gone") return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{canvasGoneText(props.project)}</span></div>;
   const reason = availability.reason;
   // Once the usage limit's state shows, the Queue tooltip says what an earlier usage-limit refusal said.

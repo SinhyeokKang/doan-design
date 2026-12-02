@@ -40,7 +40,7 @@ export function unsentDraft(draft: DockedDraft | undefined): boolean {
 // The delete confirmation is found by `dialog[open]` and its role (POSTMORTEM 2026-10-30). While the request is out the alert refuses its cancel:
 // cancelling would stop nothing, and the store has one deleting mark per conversation.
 export function ConversationDeleteDialog({ view, reason, pending, cancel, confirm }: {
-  view: { title: string; body: string }; reason: string | null; pending: boolean; cancel(): void; confirm(): void;
+  view: { title: string; body: string; logo?: string }; reason: string | null; pending: boolean; cancel(): void; confirm(): void;
 }) {
   const confirmable = reason === null && !pending;
   const dismiss = () => { if (!pending) cancel(); };
@@ -49,7 +49,8 @@ export function ConversationDeleteDialog({ view, reason, pending, cancel, confir
     // A keyboard Delete opens the alert while its tooltip still exits, and that layer prevents the next Escape, so no cancel
     // event would follow. The keydown cancels, and preventing it keeps the native cancel from firing twice.
     onKeyDown={event => { if (event.key !== "Escape" || event.nativeEvent.isComposing) return; event.preventDefault(); dismiss(); }}>
-    <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="conversation-delete-title">{view.title}</h3><p className="doan-dialog-description" id="conversation-delete-body">{view.body}</p></div></div>
+    <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="conversation-delete-title">{view.title}</h3><p className="doan-dialog-description" id="conversation-delete-body">{view.body}</p></div>
+      {view.logo && <img className="logo" src={view.logo} alt="" />}</div>
     {reason && <p className="doan-notice" id="conversation-delete-reason"><AlertIcon /><span className="selectable">{reason}</span></p>}
     <div className="doan-dialog-actions">
       <button type="button" className="doan-button" data-ui-variant="subtle" autoFocus aria-disabled={pending || undefined} data-disabled={pending ? "" : undefined} onClick={dismiss}>Cancel</button>
