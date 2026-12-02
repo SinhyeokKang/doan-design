@@ -114,7 +114,7 @@ function matchDoanLink(text: string, start: number, definitions: Map<string, str
   const label = text.slice(start + 1, i);
   if (text[i + 1] === "(") {
     const inline = inlineDestination(text, i + 2);
-    if (inline) return { ...inline, label };
+    return inline ? { ...inline, label } : null;
   }
   // Full [text][ref], collapsed [text][] and shortcut [text] references.
   let key = label, end = i + 1;
@@ -188,6 +188,8 @@ function fenceEnd(text: string, start: number): number {
   return pos;
 }
 
+const AUTOLINK = /<(doan:[^\s<>]*)>/y;
+
 function copyLink(href: string, label: string, canvas: CopyCanvas): string {
   const parsed = parseReplyAnchor(href);
   if (!parsed) return label;
@@ -248,7 +250,8 @@ export function formatAgentCopyText(text: string, canvas: CopyCanvas): string | 
       continue;
     }
     // An autolink shows its address as the link text.
-    const autolink = ch === "<" ? /^<(doan:[^\s<>]*)>/.exec(text.slice(i)) : null;
+    AUTOLINK.lastIndex = i;
+    const autolink = ch === "<" ? AUTOLINK.exec(text) : null;
     if (autolink) {
       out += copyLink(autolink[1]!, autolink[1]!, canvas);
       lineStart = false;

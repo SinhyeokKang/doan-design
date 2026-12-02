@@ -124,6 +124,9 @@ describe("formatAgentCopyText", () => {
       formatAgentCopyText("See [r][hero] and [hero] and [Hero][].\n\n[hero]: doan:checkout/frame/hero", canvas),
     ).toBe("See Hero and Hero and Hero.\n\n[hero]: doan:checkout/frame/hero");
     expect(formatAgentCopyText("See [a](<doan:checkout/frame/hero>) and <doan:checkout/frame/hero>.", canvas)).toBe("See Hero and Hero.");
+    // An inline link is never a reference, even when a definition shares its text.
+    expect(formatAgentCopyText("[hero](https://example.com)\n\n[hero]: doan:checkout/frame/hero", canvas))
+      .toBe("[hero](https://example.com)\n\n[hero]: doan:checkout/frame/hero");
     // Not a definition inside a fence, and an undefined reference stays text.
     expect(formatAgentCopyText("```\n[k]: doan:checkout/frame/hero\n```\n[k] and [x][nope]", canvas))
       .toBe("```\n[k]: doan:checkout/frame/hero\n```\n[k] and [x][nope]");
