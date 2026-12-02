@@ -68,6 +68,21 @@ const REPOSITORY_FAILURES: Record<string, (root: string) => string> = {
   cleanup_failed: root => `Couldn’t switch to Keep out of Git, and Doan couldn’t remove the Git repository it created at ${root}/.git. Remove it or keep it, then try again.`,
 };
 
+// The CLI's own words for a target that is gone and for a link that changed meanwhile.
+const GONE: ConfigReply = { kind: "error", message: "No configured source has that name or repository" };
+const CHANGED: ConfigReply = { kind: "error", message: "Source link changed before publication; retry with the current link" };
+
+// `owner/repo`, as --source-remote takes it, from a config remote or a page's choice in any letter case.
+function repositoryOf(remote: string): string {
+  return remote.toLowerCase().replace(/^github\.com\//, "");
+}
+
+// A row of the last read still in the fresh read with the same name and repository, or the answer that it is gone: a
+// name another repository took meanwhile must not be the one written.
+function pinned(row: ConfiguredSource, fresh: readonly ConfiguredSource[]): ConfigReply | undefined {
+  return fresh.some(source => source.name === row.name && source.remote === row.remote) ? undefined : GONE;
+}
+
 // The CLI's own message is what the human reads; nextSteps are for agents.
 export function configReply(root: string, run: CliRun): ConfigReply {
   const error = (message: string): ConfigReply => ({ kind: "error", message });
@@ -105,7 +120,8 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
   const lastServe = new Map<string, string[]>();
   // The sources of each root's last good result: a relink or removal may name only these.
   const lastSources = new Map<string, ConfiguredSource[]>();
-  // `doan config` takes no lock, so calls for one root run one at a time.
+  // Calls for one root run one at a time, so a write is decided after the ones before it answered (the CLI's own locks:
+  // ARCHITECTURE §12 `doan config` and 'Linked source').
   const queues = new Map<string, Promise<unknown>>();
   // Bumped by clear(): reads, picker sheets and queued calls of an older session (a closed dialog or a replaced renderer)
   // must not touch the next one's choices or serve lists, nor answer it.
@@ -114,29 +130,44 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
   const root = (value: Record<string, unknown>): string | null =>
     typeof value.root === "string" && deps.epoch(value.root) !== null ? value.root : null;
 
-  // `ran` sees the reply of a run that happened, before an ended session discards it.
-  const call = (target: string, args: string[], ran?: (reply: ConfigReply) => void): Promise<ConfigReply> => {
+  // `ran` sees the reply of a run that happened, before an ended session discards it. A function for args is decided in
+  // the queue from a fresh read: an answer instead of args is returned without a write.
+  const call = (target: string, args: string[] | ((fresh: ConfiguredSource[]) => string[] | ConfigReply), ran?: (reply: ConfigReply) => void): Promise<ConfigReply> => {
     const epoch = deps.epoch(target);
     const generation = session;
     const current = () => generation === session && deps.epoch(target) === epoch;
+    const keep = (reply: ConfigReply) => {
+      if (reply.kind === "config" && current()) { lastServe.set(target, reply.serve); lastSources.set(target, reply.sources ?? []); }
+    };
     const next = (queues.get(target) ?? Promise.resolve()).then(async (): Promise<ConfigReply> => {
       // Read before the check below: the project may be removed or re-rooted while the login shell is read, and such a
       // project must get no repository.
-      const env = args.includes("--git-init") ? await deps.gitEnv?.() : undefined;
+      const env = Array.isArray(args) && args.includes("--git-init") ? await deps.gitEnv?.() : undefined;
       // The project may have been removed and re-added, or the dialog closed,
       // while this call waited behind a slower one.
       if (!current()) return { kind: "unavailable" };
-      const reply = configReply(target, await (env === undefined ? deps.run(target, args) : deps.run(target, args, env)));
+      let planned: string[];
+      if (Array.isArray(args)) planned = args;
+      else {
+        const fresh = configReply(target, await deps.run(target, []));
+        keep(fresh);
+        if (!current()) return { kind: "unavailable" };
+        if (fresh.kind !== "config") return fresh;
+        const plan = args(fresh.sources ?? []);
+        if (!Array.isArray(plan)) return plan;
+        planned = plan;
+      }
+      const reply = configReply(target, await (env === undefined ? deps.run(target, planned) : deps.run(target, planned, env)));
       ran?.(reply);
       if (generation !== session) return { kind: "unavailable" };
-      if (reply.kind === "config" && current()) { lastServe.set(target, reply.serve); lastSources.set(target, reply.sources ?? []); }
+      keep(reply);
       return reply;
     });
     queues.set(target, next.catch(() => undefined));
     return next;
   };
 
-  const sourceWrite = (target: string, args: string[]) => call(target, args, reply => {
+  const sourceWrite = (target: string, args: Parameters<typeof call>[1]) => call(target, args, reply => {
     if (reply.kind === "config") deps.storageWritten?.(target);
   });
 
@@ -203,22 +234,30 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         return sourceWrite(target, ["--add-source", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote]), ...(name === undefined ? [] : ["--source-name", name])]);
       }
       if (op === "setSource") {
-        // name: a configured source from the last read. remote is also a first link's repository choice, so only the CLI
-        // can tell a wrong target, and its refusal is what the page shows.
+        // With no source in the last read, remote is the folder's repository for a first link. Otherwise the relink
+        // targets a row of the last read, by name, by remote or as the only one, and the CLI gets that row's remote.
         const target = sourceRequest(value, ["remote"]) ?? sourceRequest(value, ["name"]);
         const remote: unknown = Reflect.get(value, "remote"), name: unknown = Reflect.get(value, "name");
         if (target === null || (remote !== undefined && typeof remote !== "string") || (name !== undefined && typeof name !== "string")) return unavailable;
-        if (name !== undefined && !lastSources.get(target)?.some(source => source.name === name)) return unavailable;
+        const rows = lastSources.get(target) ?? [];
+        if (name !== undefined && !rows.some(source => source.name === name)) return unavailable;
         const choice = take(target, "source", Reflect.get(value, "choiceId"));
         if (!choice) return unavailable;
-        return sourceWrite(target, ["--source-folder", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote]), ...(name === undefined ? [] : ["--source-name", name])]);
+        return sourceWrite(target, fresh => {
+          if (!rows.length) return fresh.length ? CHANGED : ["--source-folder", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote])];
+          const row = name !== undefined ? rows.find(source => source.name === name)
+            : remote !== undefined ? rows.find(source => repositoryOf(source.remote) === repositoryOf(remote)) : rows.length === 1 ? rows[0] : undefined;
+          if (!row) return remote !== undefined ? { kind: "error", message: "--source-remote must match a configured repository" } : { kind: "error", message: "Choose the source with --source-name <name> or --source-remote <owner/repo>" };
+          return pinned(row, fresh) ?? ["--source-folder", choice.path, "--source-remote", repositoryOf(row.remote)];
+        });
       }
       if (op === "removeSource") {
         const target = exact(value, ["root", "op", "source"]) ? root(value) : null;
         const source: unknown = Reflect.get(value, "source");
-        // The identifier is a row's `name ?? remote` from the last read; the CLI takes either.
-        if (target === null || typeof source !== "string" || !lastSources.get(target)?.some(item => (item.name ?? item.remote) === source)) return unavailable;
-        return sourceWrite(target, ["--remove-source", source]);
+        // The identifier is a row's `name ?? remote` from the last read; the CLI gets that row's remote.
+        const row = target === null ? undefined : lastSources.get(target)?.find(item => (item.name ?? item.remote) === source);
+        if (target === null || !row) return unavailable;
+        return sourceWrite(target, fresh => pinned(row, fresh) ?? ["--remove-source", row.remote]);
       }
       if (op === "setStorage") {
         // gitInit: Project Settings' confirmation to create the repository, only ever true and only with local.
