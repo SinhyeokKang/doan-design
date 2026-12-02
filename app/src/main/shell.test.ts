@@ -1280,7 +1280,7 @@ test("restoring a token with a dot-prefixed config path updates the live source 
   await shell.open(root);
   const scope = () => {
     const entry = shell.entries()[0];
-    return entry?.kind === "list" ? entry.source?.scope : undefined;
+    return entry?.kind === "list" ? entry.sources?.[0]?.scope : undefined;
   };
   await vi.waitFor(() => expect(scope()).toEqual(["tokens.css"]), until);
   unlinkSync(token);

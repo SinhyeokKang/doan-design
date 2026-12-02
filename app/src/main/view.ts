@@ -62,7 +62,7 @@ export type FolderEntry = { path: string; lastCommon?: string; autoRegistered?: 
   // is the newest canvas mtime; `storage`/`storageReason` are absent from an older doan.
   // `unreadableFolder`: `doan ls` could not read a folder, so the list may miss canvases below it.
   // `sources`: every configured source in config order, absent when none; `source`: the only one, absent with two or more.
-  | ({ kind: "list"; canvases: CanvasRow[]; servedRev: number; sources?: ProjectSource[]; source?: ProjectSource; git?: GitInfo; changedAt?: number; unreadableFolder?: true } & StorageFacts)
+  | ({ kind: "list"; canvases: CanvasRow[]; servedRev: number; sources?: ProjectSource[]; git?: GitInfo; changedAt?: number; unreadableFolder?: true } & StorageFacts)
   // `notGit`: no Git repository holds the folder, so the Set Up form shows the .git/ Keep out of Git creates; never
   // for the home folder or above it (shell.ts).
   | { kind: "uninitialized"; notGit?: true }
@@ -137,7 +137,7 @@ export function folderEntry(path: string, view: FolderView, baseUrl: string, ser
       }
       const changedAt = latestChange(canvases.map((row) => row.mtimeMs));
       const unreadableFolder = view.canvases.some((row) => typeof row === "object" && row !== null && isRowError(Reflect.get(row, "error")) && Reflect.get(row, "error").code === "unreadable_folder");
-      return { path, kind: "list", canvases, servedRev, ...(view.sources ? { sources: view.sources } : {}), ...(view.source ? { source: view.source } : {}), ...(view.git ? { git: view.git } : {}), ...(changedAt === undefined ? {} : { changedAt }), ...(unreadableFolder ? { unreadableFolder: true as const } : {}),
+      return { path, kind: "list", canvases, servedRev, ...(view.sources ? { sources: view.sources } : {}), ...(view.git ? { git: view.git } : {}), ...(changedAt === undefined ? {} : { changedAt }), ...(unreadableFolder ? { unreadableFolder: true as const } : {}),
         ...(view.storage ? { storage: view.storage } : {}), ...(view.storageReason ? { storageReason: view.storageReason } : {}) };
     }
     case "error":

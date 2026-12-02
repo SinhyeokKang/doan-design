@@ -17,7 +17,7 @@ import { hasContent, toMessage, type FieldSegment } from "./anchorField";
 import { canvasLabel } from "./canvasTree";
 import { groupProjects } from "./homeCards";
 import { displayPath } from "./projectDisplay";
-import { projectReadingLine, projectUnavailableLine } from "./problemView";
+import { projectReadingLine, projectUnavailableLine, sourcesUnavailable } from "./problemView";
 
 // `group` is optional: an older CLI on PATH lists presets without it.
 export type PresetSummary = DesignPresetSummary & { group?: string };
@@ -86,7 +86,7 @@ export function sendAvailability(input: SendInput): { enabled: boolean; reason: 
   if (input.projects === 0 || !input.root) return off({ kind: "noProject", text: "Add a project to send." });
   // A project still being read has nothing to fix in its sidebar menu, so the line sends nobody there.
   if (input.root.kind === "loading") return off({ kind: "projectUnavailable", text: projectReadingLine(input.projectName) });
-  if (input.root.kind !== "list") return off({ kind: "projectUnavailable", text: projectUnavailableLine(input.projectName) });
+  if (input.root.kind !== "list" || sourcesUnavailable(input.root).length) return off({ kind: "projectUnavailable", text: projectUnavailableLine(input.projectName) });
   const agent = agentProblem(input.auth, input.provider);
   if (agent) return off(agent);
   // Home keeps its suggestions until something is typed.

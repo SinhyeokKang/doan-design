@@ -6,7 +6,7 @@ import { sourceRepositories } from "./onboarding/repository";
 test("passes the CLI's two serving scopes and source state to the project entry", () => {
   const source = { remote: "github.com/acme/store", state: "mapped", path: "/src", scope: ["tokens.css"] };
   const view = folderState({ exitCode: 0, timedOut: false, stderr: "", stdout: JSON.stringify({ v: 1, ok: true, result: { root: "/design", scope: [], canvases: [], source } }) });
-  expect(folderEntry("/design", view, "", 0)).toMatchObject({ source });
+  expect(folderEntry("/design", view, "", 0)).toMatchObject({ sources: [source] });
 });
 
 test("groups GitHub remotes by identity and keeps the first-seen order and remote names", () => {
@@ -18,7 +18,7 @@ test("groups GitHub remotes by identity and keeps the first-seen order and remot
   ])).toEqual([{ remote: "acme/store", names: ["origin", "backup"] }, { remote: "team/store", names: ["upstream"] }]);
 });
 
-test("passes every configured source to the project entry and keeps the single v2 source", () => {
+test("passes every configured source to the project entry, a v2 listing's single source included", () => {
   const web = { name: "web", remote: "github.com/acme/web", state: "mapped", path: "/code/web", scope: ["tokens.css"] };
   const mobile = { name: "mobile", remote: "github.com/acme/mobile", state: "not_mapped", scope: [] };
   const list = (result: object) => folderState({ exitCode: 0, timedOut: false, stderr: "", stdout: JSON.stringify({ v: 1, ok: true, result: { root: "/design", scope: [], canvases: [], ...result } }) });
@@ -26,9 +26,8 @@ test("passes every configured source to the project entry and keeps the single v
   expect(many).toMatchObject({ sources: [web, mobile] });
   expect(many).not.toHaveProperty("source");
   const v2 = { remote: "github.com/acme/store", state: "mapped", path: "/src", scope: [] };
-  expect(folderEntry("/design", list({ sources: [v2], source: v2 }), "", 0)).toMatchObject({ sources: [v2], source: v2 });
-  // A v3 project with one source keeps `source` for screens that read one source.
-  expect(folderEntry("/design", list({ sources: [web] }), "", 0)).toMatchObject({ sources: [web], source: web });
+  expect(folderEntry("/design", list({ sources: [v2], source: v2 }), "", 0)).toMatchObject({ sources: [v2] });
+  expect(folderEntry("/design", list({ sources: [v2], source: v2 }), "", 0)).not.toHaveProperty("source");
   expect(folderEntry("/design", list({}), "", 0)).not.toHaveProperty("sources");
 });
 

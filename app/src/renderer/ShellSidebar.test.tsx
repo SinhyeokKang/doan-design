@@ -66,7 +66,7 @@ it("keeps no rules for the first shell's unrendered classes", async () => {
 // Separate-folder source paths belong in Home's project picker and Project Settings, not sidebar rows (PRODUCT §5).
 it("renders a project with a linked source as a single-line sidebar row without a Source caption", async () => {
   const { readFileSync } = await import("node:fs");
-  const linked: FolderEntry = { ...entry, source: { remote: "github.com/acme/storefront", state: "mapped", path: "/Users/ada/code/storefront", scope: [] } };
+  const linked: FolderEntry = { ...entry, sources: [{ remote: "github.com/acme/storefront", state: "mapped", path: "/Users/ada/code/storefront", scope: [] }] };
   const html = renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [linked] }]} projects={{ common: { roots: ["/repo"], selectedRoot: "/repo", expanded: false } }} loaded={null} canvas={undefined} homeDirectory="/Users/ada" search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} />);
   const rowTag = /<div class="shell-project-row row"[^>]*>/.exec(html)?.[0] ?? "";
   expect(rowTag).not.toBe("");

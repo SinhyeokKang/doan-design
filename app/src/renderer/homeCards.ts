@@ -43,9 +43,9 @@ export function groupRoots(all: readonly FolderEntry[], paths: readonly string[]
   return card ? card.rows.map(row => row.path) : [...paths];
 }
 
-export type RowAction = "setUp" | "locate" | "remove" | "showInFinder" | "retry" | "details";
+export type RowAction = "setUp" | "locate" | "remove" | "showInFinder" | "retry" | "details" | "projectSettings";
 // No trailing ellipsis, since each acts or opens its own surface at once.
-export const ROW_ACTION_LABELS: Record<RowAction, string> = { setUp: "Set up", locate: "Locate", remove: "Remove from Doan", showInFinder: "Show in Finder", retry: "Retry", details: "Details" };
+export const ROW_ACTION_LABELS: Record<RowAction, string> = { setUp: "Set up", locate: "Locate", remove: "Remove from Doan", showInFinder: "Show in Finder", retry: "Retry", details: "Details", projectSettings: "Project Settings" };
 // Set Up and Locate have none.
 export const ROW_ACTION_ICONS: Partial<Record<RowAction, LucideIcon>> = { retry: RotateCw, details: Info };
 

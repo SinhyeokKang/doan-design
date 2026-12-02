@@ -1417,7 +1417,7 @@ test("a returned start that waited out a send turns the other root's chips into 
 });
 
 test("project picker shows Source: <path> caption for a project with a linked source", () => {
-  const linked: FolderEntry = { ...ENTRY, source: { remote: "github.com/acme/storefront", state: "mapped", path: "/Users/ada/code/storefront", scope: [] } };
+  const linked: FolderEntry = { ...ENTRY, sources: [{ remote: "github.com/acme/storefront", state: "mapped", path: "/Users/ada/code/storefront", scope: [] }] };
   const { render } = setup({}, { entries: [linked], homeDirectory: "/Users/ada" });
   const captions = render().filter(props => props.className === "source-menu-caption");
   expect(captions.map(words)).toEqual(["Source: ~/code/storefront"]);

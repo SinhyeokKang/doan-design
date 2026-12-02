@@ -1327,7 +1327,7 @@ test("v3 rows: name, then repository and folder; Add repository moves to the hea
 test("v2 keeps the shipped one-line row with repository-named buttons", async () => {
   const v2 = { remote: "github.com/acme/web", state: "mapped" as const, path: "/Users/alex/code/web", scope: [] };
   doan.readConfig!.mockImplementation(configured({ remote: v2.remote }));
-  await open({ entries: [{ ...listed(), sources: [v2] }] });
+  await open({ entries: [{ ...listed(), sources: [v2] } as FolderEntry] });
   expect(text()).toContain("acme/web · ~/code/web");
   expect(hasButton("Change folder for acme/web")).toBe(true);
   expect(hasButton("Remove the acme/web source")).toBe(true);
@@ -1424,7 +1424,7 @@ test("Change on a v3 row relinks that source by name; on a v2 row with no target
   const v2 = { remote: "github.com/acme/web", state: "missing" as const, path: "/Users/alex/code/web", scope: [] };
   doan.readConfig!.mockImplementation(configured({ remote: v2.remote }));
   doan.writeConfig!.mockClear();
-  await open({ entries: [{ ...listed(), sources: [v2] }] });
+  await open({ entries: [{ ...listed(), sources: [v2] } as FolderEntry] });
   click("Locate folder for acme/web");
   await flush();
   expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "c1" });
@@ -1466,7 +1466,7 @@ test("v2→v3 guidance stays through the next write until Dismiss, which returns
   doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s5", path: MOBILE.path, repositories: [{ remote: "acme/mobile", names: ["origin"] }] });
   const promoted = { ...CONFIG, root: ROOT, changed: true, sources: [{ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }], guidance: "Sources now have their own folders…" };
   doan.writeConfig!.mockResolvedValueOnce(promoted);
-  await open({ entries: [{ ...listed(), sources: [v2] }] });
+  await open({ entries: [{ ...listed(), sources: [v2] } as FolderEntry] });
   click("Add repository");
   await flush();
   doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
