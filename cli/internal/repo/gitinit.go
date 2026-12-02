@@ -199,15 +199,41 @@ func RollbackGit(c ClaimedGit) (bool, error) {
 		return false, err
 	}
 	// A local init adopts it too: its exclude pair is published under the same lock (LockProjectAndCommon).
-	// Only a readable pair counts: an unreadable exclude was not written by an init.
-	exclude, _, err := readExclude(filepath.Join(c.Path, "info/exclude"))
-	if err == nil && !c.WroteExclude && HasStoragePair(exclude, StoragePattern(".")) {
-		return false, nil
+	if adopted, err := localAdoption(c); err != nil || adopted {
+		return false, err
 	}
 	if err := os.RemoveAll(c.Path); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// localAdoption keeps the claim when a local init may rely on it: any Doan pair this run did not write (a nested
+// project's included), or this run's own pair once a config at the root uses it. An exclude that cannot be read keeps
+// it too, unless its place cannot hold a file Git reads (a directory, or info/ not being one), so no init wrote it.
+func localAdoption(c ClaimedGit) (bool, error) {
+	path := filepath.Join(c.Path, "info/exclude")
+	data, _, err := readExclude(path)
+	if err != nil {
+		info, statErr := os.Lstat(path)
+		if errors.Is(statErr, syscall.ENOTDIR) || (statErr == nil && info.IsDir()) {
+			return false, nil
+		}
+		return true, nil
+	}
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	own := StoragePattern(".")
+	for i := 0; i+1 < len(lines); i++ {
+		if lines[i] == storageMarker && lines[i+1] != "" && (lines[i+1] != own || !c.WroteExclude) {
+			return true, nil
+		}
+	}
+	if c.WroteExclude && HasStoragePair(data, own) {
+		if _, err := os.Lstat(filepath.Join(filepath.Dir(c.Path), ".doan/config.json")); err == nil || !IsMissingPath(err) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // GitInitError codes: git_missing and git_init_failed write nothing (a failed init is rolled back); cleanup_failed

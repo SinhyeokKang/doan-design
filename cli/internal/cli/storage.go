@@ -71,7 +71,13 @@ func configStorage(ctx Context, root string, f Flags) (out Outcome, failure *Err
 		}
 	}
 	if before.Reason != "not_git" && before.Storage != storage {
+		// Under the lock Git rollback holds, so a rollback sees this pair before it decides.
+		release, err := repo.LockProjectAndCommon(root, ctx.Home)
+		if err != nil {
+			return Outcome{}, excludeFailure()
+		}
 		changed, err := repo.WriteStorage(root, ctx.Home, storage)
+		release()
 		if err != nil {
 			return Outcome{}, excludeFailure()
 		}

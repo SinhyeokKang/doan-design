@@ -534,3 +534,56 @@ func TestUnreadableSourceScopeBlocksOnlyThatSource(t *testing.T) {
 	result(t, root, 0, "export", ".doan/canvases/web.html", "-o", filepath.Join(t.TempDir(), "web.html"))
 	failure(t, root, "export_refused", "export", ".doan/canvases/mobile.html", "-o", filepath.Join(t.TempDir(), "mobile.html"))
 }
+
+// A nested project's local init adopts the Git a failing init created: its pair names another root.
+func TestFailedInitKeepsGitAdoptedByNestedLocalInit(t *testing.T) {
+	g := newGitInitFolder(t)
+	source := filepath.Join(g.base, "source")
+	putFile(t, source, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/demo\n")
+	nested := filepath.Join(g.root, "nested")
+	if err := os.MkdirAll(nested, 0755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := g.context(t)
+	run := ctx.Git.Run
+	ctx.Git.Run = func(git, dir string, args, env []string) error {
+		if err := run(git, dir, args, env); err != nil {
+			return err
+		}
+		result(t, nested, 0, "init", "--storage", "local")
+		return nil
+	}
+	flags := gitInitFlags(g.root, "repo", true)
+	flags.SourceFolder = source
+	if _, failure := initWithRename(ctx, flags, nil, func(string, string) error { return os.ErrPermission }); failure == nil {
+		t.Fatal("expected the publication failure")
+	}
+	if _, err := os.Lstat(filepath.Join(g.root, ".git")); err != nil {
+		t.Fatalf("the nested project's Git directory was removed: %v", err)
+	}
+	if got := result(t, nested, 0, "ls"); got["storage"] != "local" {
+		t.Fatal(got)
+	}
+}
+
+// A local init that wrote its own pair and then failed keeps the Git once another init published a config there
+// relying on that pair (a waiting init reuses the pair after this one releases its locks).
+func TestFailedLocalInitKeepsGitWhosePairAnotherConfigUses(t *testing.T) {
+	g := newGitInitFolder(t)
+	configPath := filepath.Join(g.root, ".doan/config.json")
+	_, failure := initWithRename(g.context(t), gitInitFlags(g.root, "local", true), nil, func(string, string) error {
+		if err := os.WriteFile(configPath, []byte(`{"v":1}`+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		return os.ErrPermission
+	})
+	if failure == nil {
+		t.Fatal("expected the publication failure")
+	}
+	if _, err := os.Lstat(filepath.Join(g.root, ".git")); err != nil {
+		t.Fatalf("the adopting init's Git directory was removed: %v", err)
+	}
+	if got := result(t, g.root, 0, "ls"); got["storage"] != "local" {
+		t.Fatal(got)
+	}
+}
