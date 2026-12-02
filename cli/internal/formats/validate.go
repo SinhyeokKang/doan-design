@@ -21,7 +21,7 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"config.v1", "config.v2", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "sessions.v1"}
+	files := []string{"config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "sessions.v1"}
 	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
 	for _, name := range files {
 		filename := name + ".schema.json"
@@ -40,6 +40,7 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	targets := map[string]string{
 		"config":              schemaBase + "config.v1.schema.json",
 		"config-v2":           schemaBase + "config.v2.schema.json",
+		"config-v3":           schemaBase + "config.v3.schema.json",
 		"cli-envelope":        schemaBase + "cli-envelope.v1.schema.json",
 		"runtime":             schemaBase + "runtime.v1.schema.json",
 		"sessions":            schemaBase + "sessions.v1.schema.json",
@@ -85,8 +86,13 @@ func validate(name string, value any) error {
 }
 
 func ValidateConfig(value any) error {
-	if obj, ok := value.(map[string]any); ok && obj["v"] == float64(2) {
-		return validate("config-v2", value)
+	if obj, ok := value.(map[string]any); ok {
+		switch obj["v"] {
+		case float64(2):
+			return validate("config-v2", value)
+		case float64(3):
+			return validate("config-v3", value)
+		}
 	}
 	return validate("config", value)
 }

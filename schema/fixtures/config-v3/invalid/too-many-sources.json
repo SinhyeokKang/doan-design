@@ -1,0 +1,137 @@
+{
+  "v": 3,
+  "sources": [
+    {
+      "name": "s0",
+      "remote": "github.com/acme/r0"
+    },
+    {
+      "name": "s1",
+      "remote": "github.com/acme/r1"
+    },
+    {
+      "name": "s2",
+      "remote": "github.com/acme/r2"
+    },
+    {
+      "name": "s3",
+      "remote": "github.com/acme/r3"
+    },
+    {
+      "name": "s4",
+      "remote": "github.com/acme/r4"
+    },
+    {
+      "name": "s5",
+      "remote": "github.com/acme/r5"
+    },
+    {
+      "name": "s6",
+      "remote": "github.com/acme/r6"
+    },
+    {
+      "name": "s7",
+      "remote": "github.com/acme/r7"
+    },
+    {
+      "name": "s8",
+      "remote": "github.com/acme/r8"
+    },
+    {
+      "name": "s9",
+      "remote": "github.com/acme/r9"
+    },
+    {
+      "name": "s10",
+      "remote": "github.com/acme/r10"
+    },
+    {
+      "name": "s11",
+      "remote": "github.com/acme/r11"
+    },
+    {
+      "name": "s12",
+      "remote": "github.com/acme/r12"
+    },
+    {
+      "name": "s13",
+      "remote": "github.com/acme/r13"
+    },
+    {
+      "name": "s14",
+      "remote": "github.com/acme/r14"
+    },
+    {
+      "name": "s15",
+      "remote": "github.com/acme/r15"
+    },
+    {
+      "name": "s16",
+      "remote": "github.com/acme/r16"
+    },
+    {
+      "name": "s17",
+      "remote": "github.com/acme/r17"
+    },
+    {
+      "name": "s18",
+      "remote": "github.com/acme/r18"
+    },
+    {
+      "name": "s19",
+      "remote": "github.com/acme/r19"
+    },
+    {
+      "name": "s20",
+      "remote": "github.com/acme/r20"
+    },
+    {
+      "name": "s21",
+      "remote": "github.com/acme/r21"
+    },
+    {
+      "name": "s22",
+      "remote": "github.com/acme/r22"
+    },
+    {
+      "name": "s23",
+      "remote": "github.com/acme/r23"
+    },
+    {
+      "name": "s24",
+      "remote": "github.com/acme/r24"
+    },
+    {
+      "name": "s25",
+      "remote": "github.com/acme/r25"
+    },
+    {
+      "name": "s26",
+      "remote": "github.com/acme/r26"
+    },
+    {
+      "name": "s27",
+      "remote": "github.com/acme/r27"
+    },
+    {
+      "name": "s28",
+      "remote": "github.com/acme/r28"
+    },
+    {
+      "name": "s29",
+      "remote": "github.com/acme/r29"
+    },
+    {
+      "name": "s30",
+      "remote": "github.com/acme/r30"
+    },
+    {
+      "name": "s31",
+      "remote": "github.com/acme/r31"
+    },
+    {
+      "name": "s32",
+      "remote": "github.com/acme/r32"
+    }
+  ]
+}

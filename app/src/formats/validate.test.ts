@@ -43,6 +43,7 @@ const fixtureFiles = (name: string, validity: string) =>
 const groups: { name: string; validate: Validate }[] = [
   { name: "config", validate: validateConfig },
   { name: "config-v2", validate: validateConfig },
+  { name: "config-v3", validate: validateConfig },
   { name: "cli-envelope", validate: validateEnvelope },
   { name: "runtime", validate: validateRuntimeFile },
   { name: "sessions", validate: validateSessionRecord },
@@ -82,6 +83,19 @@ for (const { name, validate } of groups) {
     }
   });
 }
+
+describe("config v3 source identities", () => {
+  const source = (name: string, remote: string) => ({ name, remote });
+  test("accepts distinct names and remotes", () => {
+    expect(validateConfig({ v: 3, sources: [source("web", "github.com/acme/web"), source("mobile", "github.com/acme/mobile")] })).toBe(true);
+  });
+  test("rejects a repeated name", () => {
+    expect(validateConfig({ v: 3, sources: [source("web", "github.com/acme/web"), source("web", "github.com/acme/mobile")] })).toBe(false);
+  });
+  test("rejects a repeated remote", () => {
+    expect(validateConfig({ v: 3, sources: [source("web", "github.com/acme/web"), source("site", "github.com/acme/web")] })).toBe(false);
+  });
+});
 
 describe("app-socket v3 stays apart from v1 and v2", () => {
   const others: { kind: string; label: string; dir: string; validate: Validate }[] = [
