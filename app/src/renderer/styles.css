@@ -1245,9 +1245,29 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .conversation-thread .activity-steps .lines { font-family: var(--type-family); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 /* The step count ellipsizes before the separator and the total. */
 .conversation-thread .activity-head .head-sep { flex: none; margin-inline: calc(-1 * var(--space-1)); color: var(--text-metadata); }
-.conversation-thread .activity-head .lines { overflow: visible; }
+.conversation-thread .activity-head .lines { overflow: visible; font-family: var(--type-family); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 .conversation-thread .activity-head .lines span { overflow: visible; }
 .conversation-thread .ask-answered { color: var(--text-subtle); }
+/* Turn-end card: the head's words keep body-sm while every count is caption. Rows pull 8px side padding out with a negative
+   margin, so their text stays on the head's start and a canvas row's hover reaches past it. No motion. */
+.tec { display: flex; flex-direction: column; min-width: 0; border-radius: var(--radius-row); background: var(--surface-inset); overflow: hidden; }
+.tec-chead { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--size-control); padding: 0 var(--space-3) 0 var(--space-4); color: var(--text-subtle); text-align: start; font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+.tec-chead:hover { background: var(--affordance-backdrop-hover); }
+.tec-count { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tec .head-sep { flex: none; margin-inline: calc(-1 * var(--space-1)); color: var(--text-metadata); }
+.tec-chead .chev { flex: none; margin-left: auto; }
+.tec-chead[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+.tec .lines { font-family: var(--type-family); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.tec-body { display: flex; flex-direction: column; min-width: 0; padding: 0 var(--space-3) var(--space-3) var(--space-4); }
+.tec-rows { display: flex; flex-direction: column; gap: var(--space-half); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.tec-item { display: flex; flex-direction: column; min-width: 0; }
+.tec-row { display: flex; align-items: center; gap: var(--space-2); width: calc(100% + 2 * var(--space-2)); min-width: 0; min-height: var(--size-control-xs); margin-inline: calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius-control); color: var(--text-subtle); text-align: start; font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+.tec-kind { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); }
+.tec-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tec-row .lines { flex: none; text-align: end; }
+.tec-target { color: var(--text-standard); }
+.tec-target:hover { background: var(--affordance-backdrop-hover); }
+.tec-target:focus-visible { outline-offset: -2px; }
 .conversation-thread .thread-notice, :is(.cp-scroll, .ov-new) > .thread-notice { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-1h); row-gap: var(--space-3); }
 .conversation-thread .thread-notice > .strip-actions, :is(.cp-scroll, .ov-new) > .thread-notice > .strip-actions { grid-column: 2; flex-wrap: wrap; margin-block: 0; align-self: start; }
 /* A bare lucide icon is 24px unless sized; AlertIcon and the agent mark size themselves. */

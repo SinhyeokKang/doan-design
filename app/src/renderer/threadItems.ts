@@ -4,6 +4,7 @@ import { fastReason, splitRequest, type PresetRef } from "./homeComposer";
 import { boundaryLabel, type ThreadCommands } from "./commandView";
 import { PRESETS } from "../main/mcpConnectors/presets";
 import { stepCount } from "./editLinesLabel";
+import type { TurnEdit } from "./turnChanges";
 
 // Every item has a key that stays the same while later events arrive.
 
@@ -46,7 +47,9 @@ export type ThreadItem =
   // In its launching turn's activity place. seq: its record's.
   | { kind: "task"; key: string; seq: number; task: EndedTask }
   // Before a turn the provider opened itself when this task ended, in place of a person's message.
-  | { kind: "report"; key: string; task: Pick<EndedTask, "kind" | "description" | "status"> };
+  | { kind: "report"; key: string; task: Pick<EndedTask, "kind" | "description" | "status"> }
+  // After an ended turn's end, above its canvas cards; which edits make rows is the provider's (turnChanges).
+  | { kind: "turnChanges"; key: string; edits: TurnEdit[] };
 
 // via: the request's record; absent in an earlier build's, which handed off only to new canvases.
 export type CardHandoff = ({ outcome: "pending" | "cancelled" | "missed" } | { outcome: "started"; target: { conversationId: string; canvas: Canvas } }
@@ -163,6 +166,8 @@ export function runningHead(last: ActivityStep): string {
   if (last.kind === "command") return "Running a command";
   return (last.kind === "read" || last.kind === "edit") && last.path ? `${RUNNING_VERB[last.kind]} ${last.path}` : last.verb;
 }
+// What the agent does after a tool ends: an edit followed by one of these is no longer running.
+const PROGRESS = new Set<ConversationEvent["type"]>(["message.delta", "message.done", "activity", "activity.result", "permission.request", "permission.resolved", "question.request", "question.resolved"]);
 // Re-exported where turnStatus.ts reads it; it lives beside the head's accessible name.
 export { stepCount };
 export function countHead(steps: readonly ActivityStep[]): { head: string; total?: EditLines } {
@@ -231,6 +236,14 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
     cards.set(id, item); turnCards.set(turnId, [...(turnCards.get(turnId) ?? []), item]);
     return item;
   };
+  // passed: an event of the turn other than an edit came after it, so it was no longer running at the turn's end.
+  const turnEdits = new Map<string, { step: ActivityStep; untracked: boolean; passed: boolean }[]>();
+  const changes = (turnId: string, stopped: boolean) => {
+    const list = turnEdits.get(turnId);
+    if (!list) return;
+    push({ kind: "turnChanges", key: `t${turnId}`, edits: list.map(({ step, untracked, passed }): TurnEdit => ({ path: step.path!, ...(step.lines ? { lines: { ...step.lines } } : {}),
+      ...(untracked ? { untracked: true as const } : {}), ...(stopped && !step.lines && !untracked && !passed ? { running: true as const } : {}) })) }, turnId);
+  };
   const lastOf = new Map<string, ThreadItem>();
   // keepReplies: only a turn that ended done keeps a question left for the next message, as main's fold does.
   const endTurn = (turnId: string, keepReplies = false) => {
@@ -247,6 +260,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
   const foldCrashed = (turnId: string) => {
     endTurn(turnId);
     push({ kind: "end", key: `x${turnId}`, seq: null, end: { kind: "interrupted", reason: "crashed" }, ...fromReport(turnId) }, turnId);
+    changes(turnId, true);
   };
 
   for (const event of events) {
@@ -318,6 +332,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
     }
     // Nothing after a turn's end counts, as in main's fold.
     if (event.turnId !== turn || ended.has(event.turnId)) continue;
+    if (PROGRESS.has(event.type) && !(event.type === "activity" && event.kind === "edit")) for (const edit of turnEdits.get(event.turnId) ?? []) edit.passed = true;
     switch (event.type) {
       case "message.delta": case "message.done": {
         // Message ids repeat across turns (Claude's default "assistant", transport.ts), so a message is keyed by its turn.
@@ -344,6 +359,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
           const id = `${event.turnId}\0${event.callId}`;
           edits.set(id, [...(edits.get(id) ?? []), { step: next, path: event.path }]);
         }
+        if (event.kind === "edit" && next.path !== null) turnEdits.set(event.turnId, [...(turnEdits.get(event.turnId) ?? []), { step: next, untracked: event.callId === undefined, passed: false }]);
         const previous = group?.turnId === event.turnId ? group.item.steps.at(-1) : undefined;
         if (previous && endsWaiting(previous, next)) group!.item.steps[group!.item.steps.length - 1] = next;
         else if (group && group.turnId === event.turnId) group.item.steps.push(next);
@@ -399,15 +415,18 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         const boundary = commands?.turns.has(event.turnId) ? commands.boundaries.get(event.turnId) : undefined;
         if (boundary) push({ kind: "boundary", key: `b${event.turnId}`, label: boundaryLabel(boundary) }, event.turnId);
         else if (!replied.has(event.turnId)) push({ kind: "noReply", key: `n${event.seq}` }, event.turnId);
+        changes(event.turnId, false);
         break;
       }
       case "turn.failed":
         endTurn(event.turnId);
         push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "failed", code: event.code, ...(event.model !== undefined ? { model: event.model } : {}), ...(event.code === "rate_limited" && event.detail !== undefined ? { detail: event.detail } : {}) }, ...fromReport(event.turnId) }, event.turnId);
+        changes(event.turnId, true);
         break;
       case "interrupted":
         endTurn(event.turnId);
         push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "interrupted", reason: event.reason }, ...fromReport(event.turnId) }, event.turnId);
+        changes(event.turnId, true);
         break;
     }
   }

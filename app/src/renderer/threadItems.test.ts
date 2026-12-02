@@ -167,7 +167,8 @@ describe("threadItems", () => {
     expect(threadItems(events, ROOT, true)[1]).toMatchObject({ key: "a3", running: false, head: "2 steps" });
     events.push(ev("t1", { type: "activity", kind: "read", path: "x.md", summary: "x.md" }), ev("t1", { type: "turn.done" }));
     const items = threadItems(events, ROOT, true);
-    expect(items.map(i => i.key)).toEqual(["u1", "a3", "mt1:m1", "a6"]);
+    // The turn's edit adds its turn-end card after the end.
+    expect(items.map(i => i.key)).toEqual(["u1", "a3", "mt1:m1", "a6", "tt1"]);
     expect(items[3]).toMatchObject({ running: false, head: "1 step" });
   });
 
@@ -534,7 +535,9 @@ describe("threadItems canvas cards", () => {
     expect(running.map(i => i.kind)).toEqual(["user", "activity", "agent", "canvasCard"]);
     expect(running[3]).toEqual({ kind: "canvasCard", key: `ct1:${CHECKOUT}`, canvas: { path: CHECKOUT, id: "checkout" }, drawing: true, drawn: true });
     events.push(ev("t1", { type: "turn.done" }));
-    expect(threadItems(events, ROOT, true)[3]).toEqual({ kind: "canvasCard", key: `ct1:${CHECKOUT}`, canvas: { path: CHECKOUT, id: "checkout" }, drawing: false, drawn: true });
+    // The turn-end card goes above the turn's canvas cards.
+    expect(threadItems(events, ROOT, true)[3]).toMatchObject({ kind: "turnChanges" });
+    expect(threadItems(events, ROOT, true)[4]).toEqual({ kind: "canvasCard", key: `ct1:${CHECKOUT}`, canvas: { path: CHECKOUT, id: "checkout" }, drawing: false, drawn: true });
   });
 
   test("N canvases are N cards in the order each first appeared, whichever event named it first", () => {
@@ -602,7 +605,7 @@ describe("threadItems canvas cards", () => {
     const events = [...turn("t1"), edit("t1", CHECKOUT), ask("t1", CHECKOUT), reply("t1"), ev("t1", { type: "turn.done" }),
       resolve("t1", { outcome: "started", target }), ev("t1", { type: "handoff.missed", canvas: { path: RECEIPT, id: "receipt" } })];
     const items = threadItems(events, ROOT, false);
-    expect(items.map(i => i.kind)).toEqual(["user", "activity", "agent", "canvasCard", "canvasCard"]);
+    expect(items.map(i => i.kind)).toEqual(["user", "activity", "agent", "turnChanges", "canvasCard", "canvasCard"]);
     expect(cards(items)).toEqual([
       { kind: "canvasCard", key: `ct1:${CHECKOUT}`, canvas: { path: CHECKOUT }, drawing: false, drawn: false, handoff: { outcome: "started", target } },
       { kind: "canvasCard", key: `ct1:${RECEIPT}`, canvas: { path: RECEIPT, id: "receipt" }, drawing: false, drawn: false, handoff: { outcome: "missed" } },
