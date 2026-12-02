@@ -1058,8 +1058,6 @@ export const ConversationThread = forwardRef<ConversationThreadHandle, Conversat
   return <ThreadBody key={props.conversationId} {...props} handle={ref} />;
 });
 
-// The host re-renders the thread on every streamed delta, so an item draws again only when its data or deps (compared by
-// value) changed. `draw` is left out: a kept item's handlers reach the host through ThreadBody's `latest`.
 // The turn-end card: the head opens every row. A canvas row opens its canvas as a sent canvas chip does, with the chip's
 // note when it is gone; other rows are no control.
 function turnCard(changes: TurnChanges, { id, open, onToggle, onCanvas, noteFor, note }: { id: string; open: boolean; onToggle: () => void;
@@ -1081,6 +1079,8 @@ function turnCard(changes: TurnChanges, { id, open, onToggle, onCanvas, noteFor,
   </div>;
 }
 
+// The host re-renders the thread on every streamed delta, so an item draws again only when its data or deps (compared by
+// value) changed. `draw` is left out: a kept item's handlers reach the host through ThreadBody's `latest`.
 export const ThreadEntry = memo(function ThreadEntry({ entry, draw }: { entry: ThreadItem; deps: readonly unknown[]; draw: (entry: ThreadItem) => ReactNode }) {
   return <div className="thread-item" data-item={entry.key}>{draw(entry)}</div>;
 }, (a, b) => sameItem(a.deps, b.deps) && sameItem(a.entry, b.entry));
