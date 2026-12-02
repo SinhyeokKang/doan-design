@@ -635,8 +635,7 @@ func TestPresetsKeepAgentEvalFixes(t *testing.T) {
 	}
 }
 
-// Guidance folded in from later upstream revisions and from stitch-skills pins short concepts, like
-// TestDocumentPresetKeepsTuningConcepts, compared case-insensitively.
+// Design guidance the presets share pins short concepts, like TestDocumentPresetKeepsTuningConcepts, case-insensitively.
 func TestPresetsKeepRefreshedGuidance(t *testing.T) {
 	sideBar := []string{"a bar down one side of a rounded box", "a full border, a tint, or a leading icon"}
 	hover := []string{"never moves a neighbor or takes its pointer target", "let a child carry the motion", "wait for the pointer to settle"}
