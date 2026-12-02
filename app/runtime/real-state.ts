@@ -59,30 +59,42 @@ async function siblings(support: string): Promise<string> {
   try { return hash(JSON.stringify((await readdir(support)).filter(name => /^doan/i.test(name)).sort())); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent"; throw error; }
 }
-// Provider credential stores are compared by metadata only; reading them would copy secrets into probe logs.
-const AUTH_FILES = [".claude/.credentials.json", ".codex/auth.json", ".cursor/auth.json", ".config/cursor/auth.json", ".copilot/config.json", ".copilot/settings.json",
+// Agents and judges run on the person's sign-ins, so a token refresh by them or another session rewrites these in place:
+// only presence and kind are compared, and nothing is read.
+const AUTH_FILES = [".claude/.credentials.json", ".codex/auth.json", ".copilot/config.json", ".copilot/settings.json",
   ".local/bin/agy", ".config/gh/hosts.yml", ".gemini/antigravity-cli", ".gemini/config"];
-async function meta(path: string): Promise<unknown> {
-  try { const info = await lstat(path); return { size: info.size, mtimeMs: info.mtimeMs, ino: info.ino, mode: info.mode }; }
+async function kind(path: string): Promise<string> {
+  try { const info = await lstat(path); return info.isSymbolicLink() ? "link" : info.isDirectory() ? "directory" : info.isFile() ? "file" : "other"; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent"; throw error; }
 }
-// Attributes only (no -d): service, account and modification date of provider and doan Keychain items.
+// Parses `security dump-keychain` without -d: attributes only, no secrets.
+export function keychainItems(dump: string): { service: string | undefined; account: string | undefined; modified: string | undefined }[] {
+  return dump.split(/^keychain: /m).filter(Boolean).map(block => ({ service: block.match(/"svce"<blob>="([^"]*)"/)?.[1],
+    account: block.match(/"acct"<blob>="([^"]*)"/)?.[1], modified: block.match(/"mdat"<timedate>=\S+\s+"([^"\\]*)/)?.[1] }));
+}
+// A provider item's modification date moves on every token refresh, so only a doan item's is compared.
+export function keychainState(dump: string): string[] {
+  return keychainItems(dump).flatMap(({ service = "", account, modified }) => {
+    if (/^doan/i.test(service)) return [[service, account, modified].join("|")];
+    return /claude|codex|gemini|antigravity|copilot|gh:/i.test(service) ? [[service, account].join("|")] : [];
+  }).sort();
+}
+async function dumpKeychain(): Promise<string> {
+  return (await promisify(execFile)("security", ["dump-keychain"], { timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024 })).stdout;
+}
 async function keychain(): Promise<string> {
   let dump: string;
-  try { dump = (await promisify(execFile)("security", ["dump-keychain"], { timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024 })).stdout; }
+  try { dump = await dumpKeychain(); }
   catch (error) { return `unavailable:${(error as NodeJS.ErrnoException).code ?? "error"}`; }
-  const items = dump.split(/^keychain: /m).map(block => [block.match(/"svce"<blob>="([^"]*)"/)?.[1], block.match(/"acct"<blob>="([^"]*)"/)?.[1], block.match(/"mdat"<timedate>=\S+\s+"([^"\\]*)/)?.[1]])
-    .filter(([svce]) => svce && /claude|codex|cursor|gemini|antigravity|copilot|gh:|doan/i.test(svce)).map(item => item.join("|")).sort();
-  return hash(JSON.stringify(items));
+  return hash(JSON.stringify(keychainState(dump)));
 }
 // Codex keys MCP tokens by `<server name>|<URL hash>`, not by profile, so a Doan server named like a terminal one would
 // share the person's token. Account names only, without modification dates: a terminal token refresh is not a change.
 export async function codexMcpAccounts(): Promise<string[] | string> {
   let dump: string;
-  try { dump = (await promisify(execFile)("security", ["dump-keychain"], { timeout: 5_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024 })).stdout; }
+  try { dump = await dumpKeychain(); }
   catch (error) { return `unavailable:${(error as NodeJS.ErrnoException).code ?? "error"}`; }
-  return dump.split(/^keychain: /m).filter(block => /"svce"<blob>="Codex MCP Credentials"/.test(block))
-    .map(block => block.match(/"acct"<blob>="([^"]*)"/)?.[1] ?? "").sort();
+  return keychainItems(dump).filter(item => item.service === "Codex MCP Credentials").map(item => item.account ?? "").sort();
 }
 // Every userData entry the app writes; real-state.test.ts fails when main joins a name to userData that is missing here.
 export const USER_DATA = ["folders.json", "auto-folders.json", "runtime.json", "conversation-runtime.json", "onboarding.json", "ui-state.json", "preferences.json", "canvas-seen.json", "star-prompt.json",
@@ -115,7 +127,8 @@ async function snapshot(): Promise<Record<string, string>> {
   result[`${join(support, "doan*")}:names`] = await siblings(support);
   for (const path of new Set([join(home, ".claude/settings.json"), ...(process.env.CLAUDE_CONFIG_DIR ? [join(process.env.CLAUDE_CONFIG_DIR, "settings.json")] : [])]))
     result[`${path}:permissions.allow(doan)`] = await claudeAllow(path);
-  for (const rel of AUTH_FILES) result[`${join(home, rel)}:meta`] = hash(JSON.stringify(await meta(join(home, rel))));
+  const grokAuth = join(process.env.GROK_HOME || join(home, ".grok"), "auth.json");
+  for (const path of [...AUTH_FILES.map(rel => join(home, rel)), grokAuth]) result[`${path}:kind`] = await kind(path);
   result["keychain:provider-items"] = await keychain();
   result["keychain:codex-mcp-accounts"] = hash(JSON.stringify(await codexMcpAccounts()));
   for (const path of new Set([join(home, ".claude.json"), ...(process.env.CLAUDE_CONFIG_DIR ? [join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")] : [])])) {
