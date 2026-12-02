@@ -960,8 +960,8 @@ describe("canvasScriptSource", () => {
       expect(event.prevented).toBe(true);
     }
     expect(canvas.posted.map((p) => (p as { message: { ctrl: boolean; meta: boolean } }).message)).toEqual([
-      { type: "wheel", dx: 0, dy: 10, ctrl: true, meta: false, deltaMode: 0, x: 10, y: 60 },
-      { type: "wheel", dx: 0, dy: 10, ctrl: false, meta: true, deltaMode: 0, x: 10, y: 60 },
+      { type: "wheel", dx: 0, dy: 10, ctrl: true, meta: false, deltaMode: 0, x: 10, y: 20 },
+      { type: "wheel", dx: 0, dy: 10, ctrl: false, meta: true, deltaMode: 0, x: 10, y: 20 },
     ]);
   });
 
@@ -981,7 +981,16 @@ describe("canvasScriptSource", () => {
     const event = wheelEvent({ target: atEnd, deltaY: 10, deltaX: -3, deltaMode: 1 });
     canvas.fireWindow("wheel", event);
     expect(event.prevented).toBe(true);
-    expect(canvas.posted).toEqual([{ message: { type: "wheel", dx: -3, dy: 10, ctrl: false, meta: false, deltaMode: 1, x: 10, y: 60 }, origin: "*" }]);
+    expect(canvas.posted).toEqual([{ message: { type: "wheel", dx: -3, dy: 10, ctrl: false, meta: false, deltaMode: 1, x: 10, y: 20 }, origin: "*" }]);
+  });
+
+  // The app anchors the zoom with boardToScreen, which takes iframe viewport points: a document point anchored a
+  // ⌘-wheel in a document scrolled 800 px sideways 800 px off the pointer.
+  test("posts the wheel's point in viewport px in a document scrolled sideways", () => {
+    const canvas = fakeCanvas();
+    canvas.context.scrollX = 800;
+    canvas.fireWindow("wheel", wheelEvent({ target: canvas.body, deltaY: -100, ctrlKey: true, clientX: 450, clientY: 120 }));
+    expect(canvas.posted).toEqual([{ message: { type: "wheel", dx: 0, dy: -100, ctrl: true, meta: false, deltaMode: 0, x: 450, y: 120 }, origin: "*" }]);
   });
 
   test("does not treat the document's own scrolling as an inner scroller", () => {
@@ -3269,9 +3278,10 @@ describe("canvasScript text drag", () => {
   test("text-point moves the end of a drag to where the pointer now is over the board", () => {
     const t = textCanvas();
     down(t, t.one, 60, 5); move(t, 80, 5);
-    // The board panned under a resting pointer: the app sends the new point in canvas coordinates (scrollY is 40).
-    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 40, y: 75 });
-    up(t, 40, 75);
+    // The board panned under a resting pointer: the app sends the new point in viewport px, as the wheel gave it
+    // (scrollY is 40, which the point must not lose again).
+    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 40, y: 35 });
+    up(t, 40, 35);
     expect(t.ranges().at(-1)).toMatchObject({ text: "Hello world\nSecond line".slice(6, 16) });
   });
 
@@ -3279,7 +3289,7 @@ describe("canvasScript text drag", () => {
     const t = textCanvas();
     dragWorld(t);
     const count = t.ranges().length;
-    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 40, y: 75 });
+    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 40, y: 35 });
     t.canvas.runFrame();
     expect(t.ranges()).toHaveLength(count);
   });
@@ -3288,7 +3298,7 @@ describe("canvasScript text drag", () => {
     const t = textCanvas();
     t.canvas.fromParent({ type: "clear-text", epoch: 3 });
     down(t, t.one, 60, 5); move(t, 80, 5);
-    for (const epoch of [2, 4]) t.canvas.fromParent({ type: "text-point", epoch, x: 40, y: 75 });
+    for (const epoch of [2, 4]) t.canvas.fromParent({ type: "text-point", epoch, x: 40, y: 35 });
     up(t, 40, 75);
     expect(t.ranges().at(-1)).toMatchObject({ epoch: 3, text: "wo" });
   });
@@ -3441,7 +3451,7 @@ describe("canvasScript text drag", () => {
     area(t);
     down(t, t.one, 60, 5);
     move(t, 70, 5);
-    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 110, y: 45 });
+    t.canvas.fromParent({ type: "text-point", epoch: 0, x: 110, y: 5 });
     t.canvas.fromParent({ type: "text-release", epoch: 0 });
     expect(t.ranges().at(-1)).toMatchObject({ dragging: false, text: "wo" });
   });
@@ -3542,7 +3552,7 @@ describe("canvasScript text drag", () => {
   });
 
   // The board draws the iframe's viewport, so what the app compares with the screen is in viewport px, as the range's
-  // rects are; text-point and the wheel's point are document px (scrollY is 40).
+  // rects are (scrollY is 40).
   test("a dragging range carries its boundary's box in viewport px, as its rects, where the app's edge pan stops; the released range does not", () => {
     const t = textCanvas();
     t.hero.rect = { left: 0, top: -10, width: 400, height: 120 };
