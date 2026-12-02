@@ -108,29 +108,6 @@ const holds = (container: ReactElement<Record<string, unknown>>, label: string) 
 const section = (title: string) => all(tree).find(element => element.type === "section" && all(element.props.children as ReactNode).some(child => child.type === "h2" && words(child.props.children) === title))!;
 const statusIn = (container: ReactElement<Record<string, unknown>>) => all(container.props.children as ReactNode).filter(element => classes(element).includes("settings-saved")).map(element => words(element.props.children));
 
-test("first source connection offers the named remotes, with no write until a repository is chosen", async () => {
-  const repositories = [{ remote: "mira/storefront", names: ["origin"] }, { remote: "acme/storefront", names: ["upstream"] }];
-  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "source1", path: "/source", repositories });
-  await open();
-  expect(text()).toContain("No source repository.");
-  click("Choose folder");
-  await flush();
-  render();
-  const menu = () => all(tree).find(element => element.props.open && element.props.repositories)!;
-  expect(menu().props.repositories).toEqual(repositories);
-  expect(doan.writeConfig).not.toHaveBeenCalled();
-  (menu().props.onOpenChange as (open: boolean) => void)(false);
-  render();
-  expect(menu()).toBeUndefined();
-  expect(doan.writeConfig).not.toHaveBeenCalled();
-  click("Choose folder");
-  await flush();
-  render();
-  (menu().props.choose as (remote: string) => void)("acme/storefront");
-  await flush();
-  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "source1", remote: "acme/storefront" });
-});
-
 test("a healthy worktree: header, Token CSS, Shared with canvases and Remove from Doan; no Root row and no Done; a config session spans the page", async () => {
   await open();
   expect(doan.startConfigSession).toHaveBeenCalledTimes(1);
@@ -921,7 +898,7 @@ const withStorage = (facts: object) => (root: string) => Promise.resolve({ ...CO
 test("the Doan files section sits above Remove from Doan and shows the mode on disk, with the shipped path line in Git", async () => {
   doan.readConfig!.mockImplementation(withStorage({ storage: "repo" }));
   await open();
-  expect(sectionTitles()).toEqual(["Source repository", "Token CSS", "Shared with canvases", "Doan files", "Remove from Doan"]);
+  expect(sectionTitles()).toEqual(["Source repositories", "Token CSS", "Shared with canvases", "Doan files", "Remove from Doan"]);
   expect(text()).toContain("Applies to every worktree of this project.");
   expect(text()).toContain("Include in Git");
   expect(text()).toContain("Keep out of Git (this Mac only)");
@@ -1319,65 +1296,199 @@ test("in the home folder, Keep out of Git stays closed with its own reason", asy
   expect(all(byClass("storage-reason")[0]!.props.children as ReactNode).some(element => element.type === AlertIcon)).toBe(true);
 });
 
-test("incomplete discovery offers a single confirmed remote for explicit selection", async () => {
-  const repositories = [{ remote: "acme/storefront", names: ["origin"] }];
-  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "source1", path: "/source", repositories, uncertain: true });
+// Multi-source: Source repositories (spec §4, design 'UX/UI').
+const WEB = { name: "web", remote: "github.com/acme/web", state: "mapped" as const, path: "/Users/alex/code/web", scope: [] };
+const MOBILE = { name: "mobile", remote: "github.com/acme/mobile", state: "mapped" as const, path: "/Users/alex/code/mobile", scope: [] };
+const withSources = (...sources: (typeof WEB | Omit<typeof WEB, "state" | "path"> & { state: "not_mapped" | "missing" | "mismatch" | "mapped"; path?: string })[]): FolderEntry =>
+  ({ ...listed(), ...(sources.length ? { sources } : {}) } as FolderEntry);
+const configured = (...sources: { name?: string; remote: string }[]) => (root: string) => Promise.resolve({ ...CONFIG, root, ...(sources.length ? { sources } : {}) });
+const sourceSection = () => section("Source repositories");
+const sourceMenu = () => all(tree).find(element => element.props.open && element.props.repositories);
+
+test("no source: the empty sentence and Add repository share one row, with the plural title and the new description", async () => {
   await open();
-  click("Choose folder");
+  expect(text()).toContain("No source repositories.");
+  expect(text()).toContain("Canvases can use token CSS and assets from these repositories. Each Mac links its own copy.");
+  expect(holds(byClass("doan-preference-row").find(row => holds(row, "Add repository"))!, "Add repository")).toBe(true);
+  expect(all(sourceSection().props.children as ReactNode).some(element => classes(element).includes("settings-section-header") && holds(element, "Add repository"))).toBe(false);
+});
+
+test("v3 rows: name, then repository and folder; Add repository moves to the header; buttons name their source", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
+  await open({ entries: [withSources(WEB, { ...MOBILE, state: "not_mapped", path: undefined } as never)] });
+  const header = all(sourceSection().props.children as ReactNode).find(element => classes(element).includes("settings-section-header"))!;
+  expect(holds(header, "Add repository")).toBe(true);
+  expect(text()).toContain("acme/web · ~/code/web");
+  expect(text()).toContain("acme/mobile · Not linked on this Mac.");
+  for (const label of ["Change folder for web", "Remove the web source", "Locate folder for mobile", "Remove the mobile source"]) expect(hasButton(label)).toBe(true);
+  expect(hasButton("Change folder for mobile")).toBe(false);
+});
+
+test("v2 keeps the shipped one-line row with repository-named buttons", async () => {
+  const v2 = { remote: "github.com/acme/web", state: "mapped" as const, path: "/Users/alex/code/web", scope: [] };
+  doan.readConfig!.mockImplementation(configured({ remote: v2.remote }));
+  await open({ entries: [{ ...listed(), sources: [v2] }] });
+  expect(text()).toContain("acme/web · ~/code/web");
+  expect(hasButton("Change folder for acme/web")).toBe(true);
+  expect(hasButton("Remove the acme/web source")).toBe(true);
+});
+
+test("Add repository with one repository adds it at once; Saving and Saved sit before it", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }));
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s1", path: "/Users/alex/code/mobile", repositories: [{ remote: "acme/mobile", names: ["origin"] }] });
+  let reply!: (value: unknown) => void;
+  doan.writeConfig!.mockReturnValue(new Promise(resolve => { reply = resolve; }));
+  await open({ entries: [withSources(WEB)] });
+  click("Add repository");
+  await flush();
+  render();
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "addSource", choiceId: "s1" });
+  const header = () => all(sourceSection().props.children as ReactNode).find(element => classes(element).includes("settings-section-header"))!;
+  expect(statusIn(header())).toEqual(["Saving"]);
+  reply({ ...CONFIG, root: ROOT, changed: true, sources: [{ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }] });
+  await flush();
+  render();
+  expect(statusIn(header())).toEqual(["Saved"]);
+});
+
+test("first source: Add repository on the empty row adds it", async () => {
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s1", path: "/source", repositories: [{ remote: "acme/web", names: ["origin"] }] });
+  await open();
+  click("Add repository");
+  await flush();
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "addSource", choiceId: "s1" });
+});
+
+test("several remotes open the menu, with remotes already in the project marked linked; a choice adds that remote", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }));
+  const repositories = [{ remote: "acme/web", names: ["origin"] }, { remote: "acme/web-legacy", names: ["legacy"] }];
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s2", path: "/Users/alex/code/web2", repositories });
+  await open({ entries: [withSources(WEB)] });
+  click("Add repository");
+  await flush();
+  render({ entries: [withSources(WEB)] });
+  expect(sourceMenu()?.props.repositories).toEqual(repositories);
+  expect(sourceMenu()?.props.linked).toEqual(["acme/web"]);
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  (sourceMenu()!.props.choose as (remote: string) => void)("acme/web-legacy");
+  await flush();
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "addSource", choiceId: "s2", remote: "acme/web-legacy" });
+});
+
+test("incomplete discovery opens the menu even for one known repository", async () => {
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s1", path: "/source", repositories: [{ remote: "acme/storefront", names: ["origin"] }], uncertain: true });
+  await open();
+  click("Add repository");
   await flush();
   render();
   expect(doan.writeConfig).not.toHaveBeenCalled();
-  const menu = all(tree).find(element => element.props.open && element.props.repositories);
-  expect(menu?.props.repositories).toEqual(repositories);
+  expect(sourceMenu()?.props.repositories).toEqual([{ remote: "acme/storefront", names: ["origin"] }]);
 });
 
-test("closes removingSource when source vanishes, closes sourcePick when source appears, and guards Clear/Remove with confirming", async () => {
-  const linkedSource = { remote: "github.com/acme/storefront", state: "mapped" as const, path: "/source", scope: [] };
-  const withSource = (source?: typeof linkedSource): FolderEntry => ({ path: ROOT, kind: "list", servedRev: 0, canvases: [], ...(source ? { source } : {}) });
-  await open({ entries: [withSource(linkedSource)] });
-
-  // Open removingSource confirmation; Token CSS Clear and Shared Remove must be blocked while confirming.
-  const removeSourceBtn = all(tree).find(el => el.type === "button" && el.props["aria-label"] === "Remove the source repository")!;
-  (removeSourceBtn.props.onClick as () => void)();
-  render({ entries: [withSource(linkedSource)] });
-  expect(all(tree).some(el => el.props.title === "Remove the source repository?")).toBe(true);
-  click("Clear");
-  const removeServeBtn = all(tree).find(el => el.type === "button" && el.props["aria-label"] === "Remove src/components/ui from Shared with canvases")!;
-  (removeServeBtn.props.onClick as () => void)();
+test("a folder whose only repository is already linked writes nothing and says so at the section foot", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }));
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s3", path: "/Users/alex/code/web-copy", repositories: [{ remote: "acme/web", names: ["origin"] }] });
+  await open({ entries: [withSources(WEB)] });
+  click("Add repository");
+  await flush();
+  render({ entries: [withSources(WEB)] });
   expect(doan.writeConfig).not.toHaveBeenCalled();
-
-  // Source disappears externally -> removingSource confirmation must close.
-  render({ entries: [withSource(undefined)] });
-  render({ entries: [withSource(undefined)] });
-  expect(all(tree).some(el => el.props.title === "Remove the source repository?")).toBe(false);
-
-  // Open sourcePick menu, then source appears externally -> sourcePick menu must close.
-  const repositories = [{ remote: "acme/storefront", names: ["origin"] }, { remote: "acme/other", names: ["upstream"] }];
-  doan.chooseConfigPath!.mockResolvedValueOnce({ kind: "selected", choiceId: "source2", path: "/source", repositories });
-  click("Choose folder");
-  await flush();
-  render({ entries: [withSource(undefined)] });
-  expect(all(tree).some(el => el.props.open && el.props.repositories)).toBe(true);
-  render({ entries: [withSource(linkedSource)] });
-  render({ entries: [withSource(linkedSource)] });
-  expect(all(tree).some(el => el.props.open && el.props.repositories)).toBe(false);
+  const alert = all(sourceSection().props.children as ReactNode).find(element => element.props.role === "alert")!;
+  expect(words(alert.props.children)).toBe("acme/web is already linked as web. To use another folder for it, choose Change on its row.");
 });
 
-test("reads latest entry.source after await chooseConfigPath before opening first-link menu", async () => {
-  const linkedSource = { remote: "github.com/acme/storefront", state: "mapped" as const, path: "/source", scope: [] };
-  const withSource = (source?: typeof linkedSource): FolderEntry => ({ path: ROOT, kind: "list", servedRev: 0, canvases: [], ...(source ? { source } : {}) });
-  const repositories = [{ remote: "acme/storefront", names: ["origin"] }, { remote: "acme/other", names: ["upstream"] }];
-  let resolvePick!: (v: unknown) => void;
-  doan.chooseConfigPath!.mockReturnValueOnce(new Promise(resolve => { resolvePick = resolve; }));
-  await open({ entries: [withSource(undefined)] });
-
-  click("Choose folder");
-  // While picker is open, source becomes linked externally.
-  render({ entries: [withSource(linkedSource)] });
-  resolvePick({ kind: "selected", choiceId: "source3", path: "/source", repositories });
+test("a refused write shows its sentence at the section foot, never over a row", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }));
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s4", path: "/Users/alex/code/web/app", repositories: [{ remote: "acme/app", names: ["origin"] }] });
+  doan.writeConfig!.mockResolvedValue({ kind: "error", message: "Source folder refused: source_overlap" });
+  await open({ entries: [withSources(WEB)] });
+  click("Add repository");
   await flush();
-  render({ entries: [withSource(linkedSource)] });
-  // Because source is now already linked, it should call linkSource instead of opening the first-link repository menu.
-  expect(all(tree).some(el => el.props.open && el.props.repositories)).toBe(false);
-  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "source3" });
+  render({ entries: [withSources(WEB)] });
+  const alert = all(sourceSection().props.children as ReactNode).find(element => element.props.role === "alert")!;
+  expect(words(alert.props.children)).toBe("The source folder can’t be inside another linked source folder or contain one.");
+  expect(text()).toContain("acme/web · ~/code/web");
+});
+
+test("Change on a v3 row relinks that source by name; on a v2 row with no target", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "c1", path: "/Users/alex/code/mobile2", repositories: [{ remote: "acme/mobile", names: ["origin"] }, { remote: "acme/other", names: ["x"] }] });
+  await open({ entries: [withSources(WEB, MOBILE)] });
+  click("Change folder for mobile");
+  await flush();
+  render({ entries: [withSources(WEB, MOBILE)] });
+  expect(sourceMenu()).toBeUndefined();
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "c1", name: "mobile" });
+
+  resetHooks();
+  const v2 = { remote: "github.com/acme/web", state: "missing" as const, path: "/Users/alex/code/web", scope: [] };
+  doan.readConfig!.mockImplementation(configured({ remote: v2.remote }));
+  doan.writeConfig!.mockClear();
+  await open({ entries: [{ ...listed(), sources: [v2] }] });
+  click("Locate folder for acme/web");
+  await flush();
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "setSource", choiceId: "c1" });
+});
+
+test("Remove asks with the source named and the paths pointing into it, then removes it by its identifier", async () => {
+  doan.readConfig!.mockImplementation(root => Promise.resolve({ ...CONFIG, root, tokenCss: ".doan/sources/mobile/tokens.css", serve: [".doan/sources/mobile/icons"], sources: [{ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }] }));
+  await open({ entries: [withSources(WEB, MOBILE)] });
+  click("Remove the mobile source");
+  render({ entries: [withSources(WEB, MOBILE)] });
+  expect(onState()).toContain(true);
+  const dialog = confirmation()!;
+  expect(dialog.props.title).toBe("Remove the mobile source?");
+  expect(dialog.props.description).toBe("Canvases will no longer load files from acme/mobile. The folder on disk stays. Token CSS and 1 shared path point into mobile; they will stop loading.");
+  (dialog.props.answer as (allow: boolean) => void)(true);
+  await flush();
+  expect(doan.writeConfig).toHaveBeenCalledWith({ root: ROOT, op: "removeSource", source: "mobile" });
+});
+
+test("the confirmation closes when its source disappears, and a remove click while it is open writes nothing", async () => {
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
+  await open({ entries: [withSources(WEB, MOBILE)] });
+  click("Remove the mobile source");
+  render({ entries: [withSources(WEB, MOBILE)] });
+  click("Clear");
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }));
+  // The config read again (a change elsewhere) no longer has it.
+  render({ entries: [withSources(WEB)] });
+  render({ entries: [withSources(WEB)] });
+  await flush();
+  render({ entries: [withSources(WEB)] });
+  expect(confirmation()).toBeUndefined();
+});
+
+test("v2→v3 guidance stays through the next write until Dismiss, which returns focus to Add repository", async () => {
+  doan.readConfig!.mockImplementation(configured({ remote: WEB.remote }));
+  const v2 = { remote: WEB.remote, state: "mapped" as const, path: WEB.path, scope: [] };
+  doan.chooseConfigPath!.mockResolvedValue({ kind: "selected", choiceId: "s5", path: MOBILE.path, repositories: [{ remote: "acme/mobile", names: ["origin"] }] });
+  const promoted = { ...CONFIG, root: ROOT, changed: true, sources: [{ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }], guidance: "Sources now have their own folders…" };
+  doan.writeConfig!.mockResolvedValueOnce(promoted);
+  await open({ entries: [{ ...listed(), sources: [v2] }] });
+  click("Add repository");
+  await flush();
+  doan.readConfig!.mockImplementation(configured({ name: "web", remote: WEB.remote }, { name: "mobile", remote: MOBILE.remote }));
+  render({ entries: [withSources(WEB, MOBILE)] });
+  await flush();
+  render({ entries: [withSources(WEB, MOBILE)] });
+  const guidance = () => text().includes("Source paths are now under .doan/sources/web/.");
+  expect(guidance()).toBe(true);
+  expect(text()).toContain("Canvases still use ../source/ and .doan/source/; change them to ../sources/web/ and .doan/sources/web/.");
+  // A later write in the section keeps it.
+  doan.writeConfig!.mockResolvedValueOnce({ ...promoted, guidance: undefined });
+  click("Remove the mobile source");
+  render({ entries: [withSources(WEB, MOBILE)] });
+  (confirmation()!.props.answer as (allow: boolean) => void)(true);
+  await flush();
+  render({ entries: [withSources(WEB, MOBILE)] });
+  expect(guidance()).toBe(true);
+  const add = node();
+  const addButton = all(tree).find(element => element.type === "button" && words(element.props.children) === "Add repository")!;
+  (addButton.props.ref as (value: unknown) => void | { current: unknown }) && (typeof addButton.props.ref === "function" ? (addButton.props.ref as (value: unknown) => void)(add) : ((addButton.props.ref as { current: unknown }).current = add));
+  click("Dismiss");
+  render({ entries: [withSources(WEB, MOBILE)] });
+  expect(guidance()).toBe(false);
+  expect(add.focus).toHaveBeenCalled();
 });

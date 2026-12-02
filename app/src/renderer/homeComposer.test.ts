@@ -1115,3 +1115,8 @@ test("the providers that offer Fast are the ones main's send accepts Fast for", 
     if (FAST_PROVIDERS.includes(provider)) expect(send()).toMatchObject({ fast: false }); else expect(send).toThrow("bad_request");
   }
 });
+
+test("a project with an unavailable source sends nowhere until it is linked", () => {
+  const blocked = { ...list("/r/doan-design"), sources: [{ name: "web", remote: "github.com/acme/web", state: "not_mapped" as const, scope: [] }] };
+  expect(sendAvailability(base({ root: blocked }))).toEqual({ enabled: false, reason: { kind: "projectUnavailable", text: "doan-design isn’t available. Fix it from its menu in the sidebar." } });
+});
