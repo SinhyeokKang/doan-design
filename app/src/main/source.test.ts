@@ -24,6 +24,6 @@ test("labels source files without changing sibling paths and keeps provider perm
   expect(sourceLabel("/src2/tokens.css", "/src")).toBe("/src2/tokens.css");
   expect(agentDirectories("codex", "plan", "/src")).toEqual([]);
   expect(agentDirectories("codex", "acceptEdits", "/src")).toEqual(["/src"]);
-  for (const provider of ["cursor", "copilot"] as const) expect(agentDirectories(provider, "default", "/src")).toEqual([]);
+  for (const provider of ["grok", "copilot"] as const) expect(agentDirectories(provider, "default", "/src")).toEqual([]);
   expect(sourceNoticeState({ remote: "github.com/demo/shop", state: "not_mapped", scope: [] })).toContain("demo/shop");
 });

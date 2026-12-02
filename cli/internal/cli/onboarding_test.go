@@ -204,7 +204,7 @@ func TestOnboardingArgumentsOnTheWire(t *testing.T) {
 		{"project_select", []string{"onboarding", "project", "select", "--session", "s_1", "--inspection", "i_1", "--path", "/Users/me/app", "--initialize", "--request", "r_1"}, map[string]any{"sessionId": "s_1", "inspectionId": "i_1", "path": "/Users/me/app", "initialize": true, "requestId": "r_1"}},
 		// false booleans are the same as leaving the flag off.
 		{"project_select", []string{"onboarding", "project", "select", "--session", "s_1", "--inspection", "i_1", "--path", "/Users/me/app", "--request", "r_1"}, map[string]any{"sessionId": "s_1", "inspectionId": "i_1", "path": "/Users/me/app", "requestId": "r_1"}},
-		{"check", []string{"onboarding", "check", "--session", "s_1", "--provider", "cursor", "--request", "r_1"}, map[string]any{"sessionId": "s_1", "provider": "cursor", "requestId": "r_1"}},
+		{"check", []string{"onboarding", "check", "--session", "s_1", "--provider", "grok", "--request", "r_1"}, map[string]any{"sessionId": "s_1", "provider": "grok", "requestId": "r_1"}},
 	}
 	for op, c := range onboardingCalls {
 		calls = append(calls, call{op, c.args, c.request})

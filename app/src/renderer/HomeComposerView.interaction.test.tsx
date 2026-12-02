@@ -1053,13 +1053,13 @@ test("exact skill Enter sends the displayed word and refreshes after a turn ends
   expect(doan.listConversationSkills!.mock.calls.length).toBeGreaterThan(before);
 });
 
-test("switching to Cursor removes skills from both the field and sent request", async () => {
+test("switching to Grok Build removes skills from both the field and sent request", async () => {
   vi.stubGlobal("document", { addEventListener: vi.fn(), removeEventListener: vi.fn(), hasFocus: () => true, querySelectorAll: () => [] });
   doan.listConversationSkills!.mockResolvedValue({ skills: [{ name: "deploy", description: "Deploy" }] });
-  const { render, box, start } = setup({ segments: textSegments("/deploy"), auth: { revision: 1, providers: [dto("claude"), dto("cursor")] } });
+  const { render, box, start } = setup({ segments: textSegments("/deploy"), auth: { revision: 1, providers: [dto("claude"), dto("grok")] } });
   render(); await runEffects(); await flush();
   expect(input(render()).skillNames).toEqual(new Set(["deploy"]));
-  box.current = { ...box.current, provider: "cursor" };
+  box.current = { ...box.current, provider: "grok" };
   const tree = render();
   expect(input(tree).skillNames).toEqual(new Set());
   call(field(tree), "onKeyDown", key("Enter")); await flush();

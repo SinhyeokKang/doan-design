@@ -1,6 +1,6 @@
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { Canvas } from "../main/conversation/types";
-import { PROVIDER_NAMES } from "./agentAuthView";
+import { storedProviderName } from "./agentAuthView";
 import { sameCanvas } from "./canvasConversationRows";
 
 // The label is the sidebar's own wording.
@@ -45,7 +45,7 @@ export function boardPresence(input: BoardInput): BoardPresence | null {
   });
   const present = (item: (typeof ranked)[number]): BoardPresence => ({
     root, conversationId: item.c.conversationId, kind: item.kind, canvas: item.canvas,
-    label: `${PROVIDER_NAMES[item.c.provider]} ${item.kind === "waiting" ? "needs your answer" : "is working"}`,
+    label: `${storedProviderName(item.c.provider)} ${item.kind === "waiting" ? "needs your answer" : "is working"}`,
   });
   const own = ranked.find(item => item.c.conversationId === input.shown);
   if (own) return present(own);

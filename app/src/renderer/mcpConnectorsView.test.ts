@@ -41,9 +41,9 @@ function snapshot(rows: Partial<Record<McpProvider, Record<string, ConnectorStat
 function status(provider: Provider, signedIn = true, readiness: Readiness = { ready: true }, phase: AuthStatusDto["phase"] = "connected"): AuthStatusDto {
   return { provider, revision: 1, generation: 1, phase, account: signedIn ? { email: "ada@example.com" } : null, attempt: null, readiness, error: null, actions: [] };
 }
-const AUTH: AuthSnapshot = { revision: 1, providers: [status("claude"), status("codex"), status("cursor"), status("copilot", false), status("antigravity", false)] };
+const AUTH: AuthSnapshot = { revision: 1, providers: [status("claude"), status("codex"), status("grok"), status("copilot", false), status("antigravity", false)] };
 const auth = (claude: boolean, codex: boolean, extra: Partial<Record<"claude" | "codex", AuthStatusDto>> = {}): AuthSnapshot =>
-  ({ revision: 1, providers: [extra.claude ?? status("claude", claude), extra.codex ?? status("codex", codex), status("cursor")] });
+  ({ revision: 1, providers: [extra.claude ?? status("claude", claude), extra.codex ?? status("codex", codex), status("grok")] });
 const find = (view: ReturnType<typeof mcpPageView>, provider: McpProvider, name: string): McpRowView =>
   view.sections.find(section => section.provider === provider)!.rows.find(row => row.name === name)!;
 
@@ -52,7 +52,7 @@ test("the category exists while Claude Code, Codex or Antigravity is signed in; 
   expect(mcpAvailable(auth(false, true))).toBe(true);
   expect(mcpAvailable({ revision: 1, providers: [status("antigravity")] })).toBe(true);
   expect(mcpAvailable({ revision: 1, providers: [status("antigravity", false)] })).toBe(false);
-  // Cursor's sign-in does not count: it can't use these servers yet.
+  // Grok Build's sign-in does not count: it can't use these servers yet.
   expect(mcpAvailable(auth(false, false))).toBe(false);
   // An unreadable account store signs nobody in.
   expect(mcpAvailable(null)).toBe(false);

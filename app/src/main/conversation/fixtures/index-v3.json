@@ -16,8 +16,8 @@
       "canvas": { "path": ".doan/canvases/a.html", "id": "a" },
       "title": "Second on the same canvas",
       "seenSeq": 0,
-      "owner": { "kind": "doan", "provider": "cursor", "connectionId": "conn-cursor-1", "accountId": "acct-cursor-1", "workspaceId": "team-1", "profile": "cursor" },
-      "session": { "runtime": "cursor", "origin": "new", "sessionId": "session-3", "configDir": "/profiles/cursor", "cwd": "/repo" }
+      "owner": { "kind": "doan", "provider": "grok", "connectionId": "conn-grok-1", "accountId": "acct-grok-1", "workspaceId": "team-1", "profile": "grok" },
+      "session": { "runtime": "grok", "origin": "new", "sessionId": "session-3", "configDir": "/profiles/grok", "cwd": "/repo" }
     },
     {
       "conversationId": "home-1",

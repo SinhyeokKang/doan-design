@@ -4,8 +4,8 @@ import { DOCK, TERMINAL } from "../launchEnv.fixture";
 
 const CLI = "/Applications/doan.app/Contents/Resources/bin/doan";
 function deps(over: Partial<FactsDeps> = {}): FactsDeps & { run: ReturnType<typeof vi.fn> } {
-  const run = vi.fn(async (command: string) => ({ exitCode: 0, timedOut: false, stdout: ({ "/bin/agy": "1.5.20", "/bin/claude": "2.1.284 (Claude Code)", "/bin/codex": "codex-cli 0.158.0", "/bin/cursor-agent": "2026.10.22-27dcf5f", "/bin/copilot": "GitHub Copilot CLI 1.0.89." } as Record<string, string>)[command] ?? "", stderr: "" }));
-  return { shell: async () => ({ ok: true, path: "/bin" }), run, executable: path => path === CLI || ["/bin/agy", "/bin/claude", "/bin/codex", "/bin/cursor-agent", "/bin/copilot"].includes(path), inherited: { HOME: "/Users/ada", PATH: "/usr/bin" }, cli: CLI, ...over } as FactsDeps & { run: ReturnType<typeof vi.fn> };
+  const run = vi.fn(async (command: string) => ({ exitCode: 0, timedOut: false, stdout: ({ "/bin/agy": "1.5.20", "/bin/claude": "2.1.284 (Claude Code)", "/bin/codex": "codex-cli 0.158.0", "/bin/grok": "grok 1.0.98 (11c359439e88)", "/bin/copilot": "GitHub Copilot CLI 1.0.89." } as Record<string, string>)[command] ?? "", stderr: "" }));
+  return { shell: async () => ({ ok: true, path: "/bin" }), run, executable: path => path === CLI || ["/bin/agy", "/bin/claude", "/bin/codex", "/bin/grok", "/bin/copilot"].includes(path), inherited: { HOME: "/Users/ada", PATH: "/usr/bin" }, cli: CLI, ...over } as FactsDeps & { run: ReturnType<typeof vi.fn> };
 }
 
 describe("tool facts", () => {
@@ -13,7 +13,7 @@ describe("tool facts", () => {
     ["antigravity", "1.5.20", "1.5.19", "1.6.0", "1.6.0"],
     ["claude", "2.1.284", "2.1.283 (Claude Code)", "2.1.400 (Claude Code)", "2.1.400"],
     ["codex", "0.158.0", "codex-cli 0.157.0", "codex-cli 0.170.0", "0.170.0"],
-    ["cursor", "2026.10.22-27dcf5f", "2026.10.21-0aa1111", "2026.10.23-0aa1111", "2026.10.23-0aa1111"],
+    ["grok", "1.0.98", "grok 1.0.97", "grok 1.0.99", "1.0.99"],
     ["copilot", "1.0.89", "GitHub Copilot CLI 1.0.88.", "GitHub Copilot CLI 1.0.106.", "1.0.106"],
   ] as const)("finds %s on the login shell's PATH and accepts its minimum version or newer", async (provider, installed, older, newer, newerInstalled) => {
     const d = deps();
@@ -25,11 +25,13 @@ describe("tool facts", () => {
     expect(await toolFacts(provider, d)).toEqual({ cli: "found", version: "supported", installed: newerInstalled, tools: "ready" });
   });
   it("reads a version answer without a version as unknown, not as a reason to update", async () => {
-    const d = deps(); d.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: "Claude Code", stderr: "" });
-    expect(await toolFacts("claude", d)).toEqual({ cli: "found", version: "unknown", tools: "ready" });
+    for (const [provider, stdout] of [["claude", "Claude Code"], ["grok", "Grok Build"]] as const) {
+      const d = deps(); d.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout, stderr: "" });
+      expect(await toolFacts(provider, d)).toEqual({ cli: "found", version: "unknown", tools: "ready" });
+    }
   });
   it("separates a missing CLI, an unanswered version and an unreadable shell", async () => {
-    expect(await toolFacts("cursor", deps({ executable: path => path === CLI }))).toEqual({ cli: "missing", version: "unknown", tools: "ready" });
+    expect(await toolFacts("grok", deps({ executable: path => path === CLI }))).toEqual({ cli: "missing", version: "unknown", tools: "ready" });
     const timedOut = deps(); timedOut.run.mockResolvedValue({ exitCode: null, timedOut: true, stdout: "", stderr: "" });
     expect(await toolFacts("codex", timedOut)).toMatchObject({ cli: "found", version: "unknown" });
     expect(await toolFacts("claude", deps({ shell: async () => ({ ok: false, reason: "no shell" }) }))).toMatchObject({ cli: "found", version: "unknown" });

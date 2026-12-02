@@ -432,6 +432,19 @@ test("after a reload the strip reads the conversation the list names; a turn the
   expect(h.run.knows("c1")).toBe(true);
 });
 
+test("a Cursor history remains reachable from Home and cannot restore a prompt to send", async () => {
+  lists({ [ROOT]: [summary({ provider: "cursor", unseen: true })] });
+  doan.readConversation!.mockResolvedValue({ events: [event("c1", { type: "user.message", text: "Draw it", anchors: [] })], lastSeq: 1, turn: "idle" });
+  const h = harness();
+  h.run.entriesChanged();
+  await flush();
+  expect(h.run.listState(ROOT)).toEqual([expect.objectContaining({ conversationId: "c1", provider: "cursor" })]);
+  expect(h.run.openFound(ROOT, "c1", [])).toBe("opened");
+  await h.run.editOnHome("c1");
+  expect(doan.readConversation).not.toHaveBeenCalled();
+  expect(h.run.restore).toBeNull();
+});
+
 test("a failed history read does not keep the conversation off the strip: the next list reads it again", async () => {
   lists({ [ROOT]: [summary({ unseen: true })] });
   doan.readConversation!.mockResolvedValueOnce({ error: "unknown" }).mockRejectedValueOnce(new Error("gone"))
@@ -1045,7 +1058,7 @@ test("late events of a deleted conversation do not crowd out another conversatio
 // Settings > MCP Connectors asks which agents have a Doan turn running anywhere.
 test("running providers are the agents with a Doan conversation running or waiting in any project; terminal ones and ended ones don't count", async () => {
   lists({
-    [ROOT]: [summary({ conversationId: "a", provider: "codex", phase: "waiting" }), summary({ conversationId: "b", provider: "cursor", phase: "ended" })],
+    [ROOT]: [summary({ conversationId: "a", provider: "codex", phase: "waiting" }), summary({ conversationId: "b", provider: "grok", phase: "ended" })],
     [OTHER]: [summary({ conversationId: "c", provider: "claude", phase: "running", owner: "legacy-external" }), summary({ conversationId: "d", provider: "copilot", phase: "running", canvas: { path: ".doan/canvases/x.html", id: "x" } })],
   });
   const h = harness([list(ROOT, ["a"]), list(OTHER, ["x"])]);

@@ -16,7 +16,7 @@ const ok = (provider: UsageEntry["provider"], windows: UsageWindow[], over: Part
 const four: UsageEntry[] = [
   ok("claude", [win()]),
   ok("codex", [win({ id: "primary", label: "30-day", usedPercent: 100, limited: true })]),
-  { provider: "cursor", reading: { status: "unavailable", reason: "read_failed", readAt: NOW }, inFlight: false },
+  { provider: "grok", reading: { status: "unavailable", reason: "read_failed", readAt: NOW }, inFlight: false },
   { provider: "copilot", inFlight: true },
 ];
 
@@ -49,11 +49,11 @@ describe("UsageView button", () => {
 
   it("draws one ring per provider in the fixed order, the logo inside each, and danger at a reported limit", () => {
     const markup = html(<UsageView {...props(four)} />);
-    expect([...markup.matchAll(/class="usage-ring" data-provider="(\w+)"/g)].map(match => match[1])).toEqual(["claude", "codex", "cursor", "copilot"]);
+    expect([...markup.matchAll(/class="usage-ring" data-provider="(\w+)"/g)].map(match => match[1])).toEqual(["claude", "codex", "grok", "copilot"]);
     expect(markup).toMatch(/data-provider="claude"><svg[^>]*><circle class="track" cx="12" cy="12" r="11"><\/circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="42 100"><\/circle><\/svg><img class="usage-logo" src="provider-logos\/claude.png" alt=""\/>/);
     expect(markup).toMatch(/data-provider="codex" data-band="full">/);
     // Reading, unavailable: the empty track only.
-    expect(markup).toMatch(/data-provider="cursor"><svg[^>]*><circle class="track"[^>]*><\/circle><\/svg><img/);
+    expect(markup).toMatch(/data-provider="grok"><svg[^>]*><circle class="track"[^>]*><\/circle><\/svg><img/);
   });
 
   it("includes Antigravity's ring and logo", () => {

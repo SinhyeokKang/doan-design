@@ -108,7 +108,7 @@
                 ]
               },
               {
-                "provider": "cursor",
+                "provider": "grok",
                 "phase": "disconnected",
                 "readiness": {
                   "ready": false,
@@ -281,7 +281,7 @@
             "requestId": "req-1",
             "kind": "sign_in",
             "state": "cancelled",
-            "provider": "cursor"
+            "provider": "grok"
           }
         }
       },

@@ -63,7 +63,7 @@ export interface OnboardingServiceOptions {
   quickReplyMs?: number;
 }
 
-// Codex, Cursor and Copilot open the browser themselves; opening again would show a second tab.
+// Codex, Grok and Copilot open the browser themselves; opening again would show a second tab.
 const AUTO_OPEN: ReadonlySet<Provider> = new Set(["claude", "antigravity"]);
 // Below the socket's 2 s limit, so a slow first tool probe still leaves time to answer.
 const SNAPSHOT_WAIT_MS = 1500;

@@ -2849,7 +2849,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const fastOffFor = (conversationId: string, seenAt: number): boolean => {
     const provider = [...homeRun.current.lists.values()].flat().find(c => c.conversationId === conversationId)?.provider
       ?? homeRun.current.conversations.find(c => c.conversationId === conversationId)?.provider;
-    if (!provider) return false;
+    if (!provider || provider === "cursor") return false;
     if ((fastSwitchedAt.current.get(provider) ?? 0) < seenAt) {
       if (!memoryRead.current) fastBeforeRead.current.set(provider, false);
       setHomeMemory(previous => previous ? rememberFast(previous, provider, false) : previous);

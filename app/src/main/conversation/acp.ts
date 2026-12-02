@@ -7,8 +7,7 @@ import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL
 import { clip, quoted } from "./cardText";
 import type { EventPayload, FailureCode, PermissionOption, TransportResult, TransportState, TurnStage } from "./types";
 
-// Agent Client Protocol (https://agentclientprotocol.com) over newline-delimited JSON-RPC 2.0 on stdio, as Cursor
-// (`agent acp`), Copilot (`copilot --acp --stdio`) and Antigravity (`agy acp`) speak it.
+// Agent Client Protocol (https://agentclientprotocol.com) over newline-delimited JSON-RPC 2.0 on stdio.
 export const ACP_PROTOCOL_VERSION = 1;
 export const ACP_LINE_LIMIT = 4 * 1024 * 1024;
 type Handler = (params: Record<string, unknown>, id: string | number) => void;
@@ -71,8 +70,7 @@ export class AcpConnection {
   }
   private onRequestOf(method: string, params: Record<string, unknown>, id: string | number): void {
     if (method === "session/request_permission") this.onRequest(params, id);
-    // Cursor's documented blocking extension: skipping lets the turn go on without a question UI.
-    else if (method === "cursor/ask_question") this.respond(id, { outcome: { outcome: "skipped" } });
+    else if (method === "_x.ai/ask_user_question") this.respond(id, { outcome: "cancelled" });
     // doan declares no fs or terminal capability, so every other client method is unsupported.
     else this.fail(id, -32601, "Method not found");
   }
@@ -264,9 +262,11 @@ function finishAcp(state: AcpTransport, event: EventPayload): TransportResult & 
   return { state: { ...rest, terminal: true }, events: [...flushed.events, ...contextBefore(state, terminal), terminal] };
 }
 // stopReason is end_turn | max_tokens | max_turn_requests | refusal | cancelled (ACP prompt-turn).
-export function acpPromptDone(state: AcpTransport, result: unknown): TransportResult & { state: AcpTransport } {
+export function acpPromptDone(state: AcpTransport, result: unknown, cancellationIsStop = true): TransportResult & { state: AcpTransport } {
   const reason = object(result) ? result.stopReason : undefined;
-  if (reason === "cancelled") return finishAcp({ ...state, stop: state.stop ?? "user" }, { type: "interrupted", reason: "user" });
+  if (reason === "cancelled") return cancellationIsStop
+    ? finishAcp(state, { type: "interrupted", reason: "user" })
+    : acpPromptFailed(state, "The provider cancelled the turn.");
   if (typeof reason !== "string") return finishAcp(state, { type: "turn.failed", code: "unknown", detail: "ACP prompt returned no stopReason" });
   const ended = finishAcp(state, { type: "turn.done" });
   // A question still open when the turn ran to its end waits past it, before the end so it belongs to this turn.
@@ -278,15 +278,12 @@ export function acpPromptDone(state: AcpTransport, result: unknown): TransportRe
   return asks.length ? { ...ended, events: [...ended.events.slice(0, -1), ...asks, ...ended.events.slice(-1)] } : ended;
 }
 // One reading of a failure's text whether the session was opening or a prompt ran, for the words a recorded provider
-// message or Doan itself backs. The rest of transportError's patterns have no recorded ACP answer, so opening keeps
-// its earlier reading of them: a Cursor rate_limited refusal comes only from its usage read (limitReached).
+// message or Doan itself backs. The rest of transportError's patterns have no recorded ACP open answer.
 export function acpFailureCode(detail: string, phase: "open" | "prompt"): FailureCode {
   // AcpConnection's own deadline for a request: "<method> timed out".
   if (/^(?:initialize|authenticate|session\/[\w-]+) timed out$/.test(detail)) return "process_exited";
-  // Cursor's and Antigravity's "Authentication required", Copilot CLI's "Please sign in".
   // "sign in" as whole words: "design in" or "assign in" is no sign-in.
   if (/authentication required|not logged in|unauthorized|\bsign in\b/i.test(detail)) return "not_logged_in";
-  // cursor-agent's session/load for a session it never saved: "Session not found".
   if (/session.*(not found|unavailable)/i.test(detail)) return "session_unavailable";
   if (phase === "prompt") return transportError(detail);
   return /timed out/i.test(detail) ? "process_exited" : "session_unavailable";

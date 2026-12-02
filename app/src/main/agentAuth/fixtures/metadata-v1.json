@@ -8,10 +8,10 @@
       "account": { "id": "acct-claude-1", "workspace": null, "displayName": "Ada", "email": "ada@example.com" }
     },
     {
-      "provider": "cursor",
-      "connectionId": "conn-cursor-1",
-      "profile": "cursor",
-      "account": { "id": "acct-cursor-1", "workspace": "team-1" }
+      "provider": "grok",
+      "connectionId": "conn-grok-1",
+      "profile": "grok",
+      "account": { "id": "acct-grok-1", "workspace": "team-1" }
     }
   ]
 }

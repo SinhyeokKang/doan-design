@@ -48,12 +48,12 @@ describe("aboutNotice", () => {
 
   it("puts current first and names the shared-skill agents", () => {
     const items: SetupItem[] = [
-      { target: "agents-skill", path: `${HOME}/.agents/skills/doan`, providers: ["codex", "cursor", "copilot"], reason: "foreign", found: "link" },
+      { target: "agents-skill", path: `${HOME}/.agents/skills/doan`, providers: ["codex", "grok", "copilot"], reason: "foreign", found: "link" },
       { target: "current", path: `${HOME}/.local/share/doan/current`, providers: [...ALL], reason: "write-failed", cause: "blocked-parent", at: `${HOME}/.local/share`, code: "ENOTDIR" },
     ];
     expect(lines(aboutNotice(items, HOME))).toEqual([
       "All agents — Doan couldn’t write `~/.local/share/doan/current` because `~/.local/share` isn’t a folder. Remove or rename it, then reopen Doan.",
-      "Codex, Cursor and GitHub Copilot — `~/.agents/skills/doan` is a link Doan didn’t create, so Doan left it alone. Remove or rename it, then reopen Doan.",
+      "Codex, Grok Build and GitHub Copilot — `~/.agents/skills/doan` is a link Doan didn’t create, so Doan left it alone. Remove or rename it, then reopen Doan.",
     ]);
   });
 

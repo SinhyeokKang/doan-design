@@ -647,7 +647,7 @@ function listingFixture() {
 }
 it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its handshake and frees the lease once the group is gone", async how => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   let exited!: () => void; const stop = vi.fn(async () => {});
   const reading = h.service.readListing(input, async (_input, gone, registerStop) => {
     exited = gone; registerStop(stop);
@@ -655,7 +655,7 @@ it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its
     return { models: [] };
   });
   await vi.waitFor(() => expect(exited).toBeDefined());
-  await (how === "quit" ? h.service.quit() : h.service.stopRuns("cursor"));
+  await (how === "quit" ? h.service.quit() : h.service.stopRuns("grok"));
   expect(stop).toHaveBeenCalledOnce();
   await expect(reading).rejects.toThrow("process_exited");
   // A stop request is not disappearance: the lease stays until the group is gone.
@@ -664,12 +664,12 @@ it.each(["quit", "stopRuns"] as const)("stops a model-list read on %s during its
 });
 it("prepares a model-list read as a listing, not a conversation run, so a sign-out does not ask to stop it", async () => {
   const h = listingFixture();
-  await h.service.prepareListing("/repo", "cursor");
-  expect(h.prepare).toHaveBeenCalledWith(expect.objectContaining({ runtime: "cursor" }), undefined, "listing");
+  await h.service.prepareListing("/repo", "grok");
+  expect(h.prepare).toHaveBeenCalledWith(expect.objectContaining({ runtime: "grok" }), undefined, "listing");
 });
 it("keeps a model-list read of another provider running on a sign-out", async () => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   const stop = vi.fn(async () => {});
   void h.service.readListing(input, async (_input, _gone, registerStop) => { registerStop(stop); return new Promise(() => {}); });
   await vi.waitFor(() => expect(h.prepare).toHaveBeenCalled());
@@ -685,23 +685,23 @@ it("keeps the lease of a model-list group that never disappears, even after its 
 });
 it("stops a model-list process that spawns after its provider was stopped", async () => {
   const h = listingFixture();
-  const input = await h.service.prepareListing("/repo", "cursor");
+  const input = await h.service.prepareListing("/repo", "grok");
   let spawn!: () => void; const stop = vi.fn(async () => {});
   const reading = h.service.readListing(input, async (_input, _gone, registerStop) => { await new Promise<void>(resolve => { spawn = resolve; }); registerStop(stop); return { models: [] }; });
   await vi.waitFor(() => expect(spawn).toBeDefined());
-  await h.service.stopRuns("cursor");
+  await h.service.stopRuns("grok");
   spawn(); await reading;
   expect(stop).toHaveBeenCalledOnce();
 });
 it("refuses a model-list read stopped during its preparation and frees the lease without spawning", async () => {
   const h = listingFixture(); const open = h.holdPrepare();
-  const preparing = h.service.prepareListing("/repo", "cursor");
+  const preparing = h.service.prepareListing("/repo", "grok");
   await vi.waitFor(() => expect(h.prepare).toHaveBeenCalled());
-  await h.service.stopRuns("cursor"); open();
+  await h.service.stopRuns("grok"); open();
   await expect(preparing).rejects.toThrow("busy");
   await vi.waitFor(() => expect(h.release).toHaveBeenCalledOnce());
   await h.service.quit();
-  await expect(h.service.prepareListing("/repo", "cursor")).rejects.toThrow("busy");
+  await expect(h.service.prepareListing("/repo", "grok")).rejects.toThrow("busy");
 });
 it("frees the lease at once when a model-list read fails before anything spawned", async () => {
   const h = listingFixture();
@@ -1152,6 +1152,32 @@ describe("queue", () => {
     const restarted = new ConversationService(h.store, h.prepare, h.open, () => {}, () => {}, 10_000, () => [], () => {}, { drafts: new DraftStore(join(h.dir, "conversations")) });
     expect(restarted.list("/repo")[0]).toMatchObject({ queued: 0, returnedDraft: true });
     expect(restarted.takeDraft(id)).toMatchObject({ text: "one", reason: "restarted" });
+  });
+  it("preserves a retired Cursor draft across open and restart while handing off an active draft", async () => {
+    const h = homeFixture();
+    const active = (await h.service.start(canvasStart)).conversationId;
+    const retired = "retired-cursor";
+    h.store.save([...h.store.list(), {
+      conversationId: retired, root: "/repo", title: "Older conversation",
+      owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
+      session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
+    }]);
+    const draft = { text: "Retired draft", anchors: [], attachments: [file(0)] };
+    h.drafts.add(retired, { itemId: "q-old", ...draft });
+    h.service.queue(active, { text: "Active draft", anchors: [] });
+    const dir = join(h.dir, "conversations"), path = join(dir, "drafts.json");
+    const restart = () => new ConversationService(h.store, h.prepare, h.open, () => {}, undefined, undefined, undefined, undefined, { drafts: new DraftStore(dir) });
+    const opened = restart();
+    expect(opened.list("/repo").find(row => row.conversationId === retired)).toMatchObject({ returnedDraft: true });
+    const before = readFileSync(path, "utf8");
+    expect(opened.takeDraft(retired)).toBeNull();
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(opened.takeDraft(active)).toMatchObject({ text: "Active draft", reason: "restarted" });
+    const reopened = restart();
+    expect(reopened.takeDraft(active)).toBeNull();
+    expect(new DraftStore(dir).returned(retired)).toEqual({ ...draft, reason: "restarted" });
+    reopened.delete(retired);
+    expect(new DraftStore(dir).returned(retired)).toBeUndefined();
   });
 });
 

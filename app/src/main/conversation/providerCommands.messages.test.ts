@@ -9,7 +9,7 @@ describe("commandName", () => {
     expect(commandName("claude", "/compact keep the API notes")).toBe("compact");
     expect(commandName("codex", "/review look at\nthe parser")).toBe("review");
     expect(commandName("copilot", "/rename poc-renamed")).toBe("rename");
-    expect(commandName("cursor", "/copy-request-id")).toBe("copy-request-id");
+    expect(commandName("grok", "/copy-request-id")).toBeNull();
   });
   it("reads Claude's /reset and /new as /clear, which they run as", () => {
     expect(commandName("claude", "/reset")).toBe("clear");
@@ -20,7 +20,7 @@ describe("commandName", () => {
     expect(commandName("codex", "/clear")).toBeNull();
     expect(commandName("copilot", "/clear")).toBeNull();
     expect(commandName("antigravity", "/plan ship it")).toBeNull();
-    expect(commandName("cursor", "/compact")).toBeNull();
+    expect(commandName("grok", "/compact")).toBeNull();
   });
   it("names nothing for text that is not a whole command message", () => {
     for (const text of ["/Users/me/project/a.html", "hello /compact", " /compact", "/compact해줘", "/compacting", "Use the project skill `compact`.\n\n/compact", "/", ""])
@@ -40,7 +40,7 @@ describe("unsupportedCommand", () => {
   });
   it("names the candidates a provider does not run and Antigravity's /plan", () => {
     expect(unsupportedCommand("codex", "/clear")).toBe("clear");
-    expect(unsupportedCommand("cursor", "/compact now")).toBe("compact");
+    expect(unsupportedCommand("grok", "/compact now")).toBe("compact");
     expect(unsupportedCommand("antigravity", "/plan ship it")).toBe("plan");
   });
   it("names nothing for commands that run, paths, later words and unknown names", () => {
@@ -60,7 +60,7 @@ describe("commandBoundary", () => {
     expect(commandBoundary("codex", "compact")).toBe("compacted");
     expect(commandBoundary("copilot", "compact")).toBe("compacted");
     expect(commandBoundary("claude", "clear")).toBe("cleared");
-    for (const [provider, name] of [["claude", "context"], ["codex", "review"], ["copilot", "rename"], ["cursor", "copy-request-id"]] as const)
+    for (const [provider, name] of [["claude", "context"], ["codex", "review"], ["copilot", "rename"], ["grok", "copy-request-id"]] as const)
       expect(commandBoundary(provider, name)).toBeNull();
   });
 });
@@ -70,7 +70,7 @@ describe("passthroughCommands", () => {
   it("keeps the reported names that are neither in the table nor a card", () => {
     expect(passthroughCommands("copilot", ["compact", "model", "permissions", "fleet", "plan"])).toEqual(["fleet", "plan"]);
     expect(passthroughCommands("antigravity", ["plan", "logout"])).toEqual([]);
-    expect(passthroughCommands("cursor", ["copy-request-id", "rename-chat", "rename-chat"])).toEqual(["rename-chat"]);
+    expect(passthroughCommands("grok", ["config", "rename-chat", "rename-chat"])).toEqual(["rename-chat"]);
   });
   it("lists none for Claude and Codex, whose tables are all Doan sends as commands", () => {
     expect(passthroughCommands("claude", ["fleet"])).toEqual([]);

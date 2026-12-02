@@ -51,7 +51,7 @@ describe("mcp-connectors.json", () => {
     ["two servers with one name", { v: 1, servers: [example, { ...example, url: "https://example.com/b" }], everConnected: {} }],
     ["two servers with one URL", { v: 1, servers: [example, { ...example, name: "doan-example-com-2" }], everConnected: {} }],
     ["everConnected for an unknown server", { v: 1, servers: [], everConnected: { "doan-example-com": ["codex"] } }],
-    ["everConnected for an unsupported provider", { v: 1, servers: [], everConnected: { "doan-notion": ["cursor"] } }],
+    ["everConnected for an unsupported provider", { v: 1, servers: [], everConnected: { "doan-notion": ["grok"] } }],
     ["everConnected with a repeated provider", { v: 1, servers: [], everConnected: { "doan-notion": ["codex", "codex"] } }],
     ["everConnected with no provider", { v: 1, servers: [], everConnected: { "doan-notion": [] } }],
   ])("%s is broken", (_, value) => {
@@ -130,7 +130,7 @@ describe("mcp-connectors-pending.json", () => {
     ["no logouts", file({ v: 1 })],
     ["an unknown field", file({ v: 1, logouts: [], extra: true })],
     ["an entry with an extra field", file({ v: 1, logouts: [{ ...notion, token: "x" }] })],
-    ["an unsupported provider", file({ v: 1, logouts: [{ ...notion, provider: "cursor" }] })],
+    ["an unsupported provider", file({ v: 1, logouts: [{ ...notion, provider: "grok" }] })],
     ["a name without doan-", file({ v: 1, logouts: [{ ...notion, name: "notion" }] })],
     ["an http URL", file({ v: 1, logouts: [{ ...notion, url: "http://mcp.notion.com/mcp" }] })],
     ["a URL with a newline", file({ v: 1, logouts: [{ ...notion, url: "https://mcp.notion.com/m\ncp" }] })],
@@ -155,7 +155,7 @@ describe("mcp-connectors-pending.json", () => {
   });
 
   test("a malformed entry is refused rather than recorded", () => {
-    for (const entry of [{ ...notion, name: "notion" }, { ...notion, provider: "cursor" }, { ...notion, url: "http://x" }])
+    for (const entry of [{ ...notion, name: "notion" }, { ...notion, provider: "grok" }, { ...notion, url: "http://x" }])
       expect(patchPendingLogouts(EMPTY_PENDING, { add: [entry as typeof notion] })).toBeNull();
   });
 });

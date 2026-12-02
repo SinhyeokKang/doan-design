@@ -150,18 +150,6 @@ export function copilotUsage(response: unknown, readAt: number): UsageReading {
   });
 }
 
-// Cursor GET /api/usage-summary body: the plan's Auto and API shares of the billing cycle. The private API reports no
-// reached limit, so neither window is ever limited.
-export function cursorUsage(response: unknown, readAt: number): UsageReading {
-  return reading(readAt, () => {
-    const root = obj(response);
-    if (root.isUnlimited === true) return unlimited(readAt);
-    if (root.isUnlimited !== false) throw new Shape();
-    const plan = obj(obj(root.individualUsage).plan), resetsAt = optional(root.billingCycleEnd, isoTime);
-    return ok(readAt, [window("auto", "Auto", undefined, num(plan.autoPercentUsed), resetsAt), window("api", "API", undefined, num(plan.apiPercentUsed), resetsAt)]);
-  });
-}
-
 // A CLI version without the read answers JSON-RPC -32601 (Codex, Copilot) or, for Claude, rejects the control request
 // as an unsupported subtype. Doan reads not_supported from that answer, not from the version number (ARCHITECTURE §7).
 export function usageNotSupported(error: unknown): boolean {

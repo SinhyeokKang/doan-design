@@ -62,7 +62,7 @@ const checked = (h: ReturnType<typeof harness>) => h.api.checkAgentAuth.mock.cal
 const row = (h: ReturnType<typeof harness>, provider: Provider) => h.session.view().providers.find(p => p.provider === provider)!;
 
 test("step entry checks connected, unverified and tool-check providers except Copilot", async () => {
-  const h = harness(snap(1, { claude: unverified, codex: { account: ACCOUNT, facts: { tools: "failed" } }, cursor: connected, antigravity: {}, copilot: unverified }));
+  const h = harness(snap(1, { claude: unverified, codex: { account: ACCOUNT, facts: { tools: "failed" } }, grok: connected, antigravity: {}, copilot: unverified }));
   h.session.start(); h.session.enter();
   await flush();
   expect(h.api.readAgentAuth).toHaveBeenCalledTimes(1);
@@ -96,21 +96,21 @@ test("a version-cause Retry checks without a cost; it still waits for the click"
 });
 
 test("returning from an install page reads, then checks each installed provider once (Copilot too while its CLI is missing)", async () => {
-  const h = harness(snap(1, { cursor: { facts: { cli: "missing" } }, copilot: { facts: { cli: "missing" } } }));
+  const h = harness(snap(1, { grok: { facts: { cli: "missing" } }, copilot: { facts: { cli: "missing" } } }));
   h.session.start(); h.session.enter();
   await flush();
-  h.session.command("cursor", "install");
+  h.session.command("grok", "install");
   h.session.command("copilot", "install");
   await flush();
-  expect(h.deps.openInstall).toHaveBeenCalledWith("cursor");
+  expect(h.deps.openInstall).toHaveBeenCalledWith("grok");
   expect(h.deps.openInstall).toHaveBeenCalledWith("copilot");
   h.session.windowFocused();
   await flush();
-  expect(checked(h)).toEqual(["cursor", "copilot"]);
+  expect(checked(h)).toEqual(["grok", "copilot"]);
   // The return is consumed: a later focus only reads.
   h.session.windowFocused();
   await flush();
-  expect(checked(h)).toEqual(["cursor", "copilot"]);
+  expect(checked(h)).toEqual(["grok", "copilot"]);
   expect(h.api.readAgentAuth).toHaveBeenCalledTimes(3);
 });
 
@@ -148,7 +148,7 @@ test("sign-in success: links open automatically for Claude and Antigravity only,
   // Codex prints its local callback server, then its auth page, which codex login has already opened itself.
   h.prompt({ provider: "codex", attemptId: "sign-2", url: "http://localhost:1455" });
   h.prompt({ provider: "codex", attemptId: "sign-2", url: "https://auth.openai.com/oauth/authorize?x=1" });
-  h.prompt({ provider: "cursor", attemptId: "sign-3", url: "https://cursor.com/loginDeepControl" });
+  h.prompt({ provider: "grok", attemptId: "sign-3", url: "http://127.0.0.1:8765/callback" });
   h.prompt({ provider: "antigravity", attemptId: "sign-4", url: "https://accounts.google.com/o/oauth2/auth" });
   h.prompt({ provider: "copilot", attemptId: "sign-5", url: "https://github.com/login/device" });
   await flush();
@@ -162,13 +162,13 @@ test("a prompt moves the waiting notice from Preparing to Finish signing in", as
   const h = harness();
   h.session.start(); h.session.enter();
   await flush();
-  h.session.command("cursor", "signIn");
+  h.session.command("grok", "signIn");
   await flush();
-  h.emit(snap(2, { cursor: { attempt: { id: "sign-1", kind: "signIn" } } }));
-  expect(row(h, "cursor").notice?.title).toBe("Preparing Cursor sign-in");
-  h.prompt({ provider: "cursor", attemptId: "sign-1", url: "https://cursor.com/x" });
-  expect(row(h, "cursor").notice?.title).toBe("Finish signing in to Cursor");
-  expect(row(h, "cursor").notice?.body).toBe("A browser tab may already be open. Complete sign-in there, then return here.");
+  h.emit(snap(2, { grok: { attempt: { id: "sign-1", kind: "signIn" } } }));
+  expect(row(h, "grok").notice?.title).toBe("Preparing Grok Build sign-in");
+  h.prompt({ provider: "grok", attemptId: "sign-1", url: "http://127.0.0.1:8765/callback" });
+  expect(row(h, "grok").notice?.title).toBe("Finish signing in to Grok Build");
+  expect(row(h, "grok").notice?.body).toBe("A browser tab may already be open. Complete sign-in there, then return here.");
 });
 
 test("an automatic open that fails shows Couldn’t open your browser until the attempt ends", async () => {
@@ -294,7 +294,7 @@ test("Continue cancels this window's own sign-in when another provider is ready"
   expect(await h.session.continue()).toBe(false);
   h.session.command("codex", "signIn");
   await flush();
-  h.emit(snap(2, { claude: connected, codex: { attempt: { id: "sign-1", kind: "signIn" } }, cursor: { attempt: { kind: "check", id: "chk" } } }));
+  h.emit(snap(2, { claude: connected, codex: { attempt: { id: "sign-1", kind: "signIn" } }, grok: { attempt: { kind: "check", id: "chk" } } }));
   expect(await h.session.continue()).toBe(true);
   expect(h.api.cancelAgentSignIn.mock.calls).toEqual([["codex", "sign-1"]]);
 });
@@ -312,11 +312,11 @@ test("Back cancels this window's own sign-in and keeps saved connections", async
   const h = harness();
   h.session.start(); h.session.enter();
   await flush();
-  h.session.command("cursor", "signIn");
+  h.session.command("grok", "signIn");
   await flush();
-  h.emit(snap(2, { claude: connected, cursor: { attempt: { id: "sign-1", kind: "signIn" } } }));
+  h.emit(snap(2, { claude: connected, grok: { attempt: { id: "sign-1", kind: "signIn" } } }));
   await h.session.back();
-  expect(h.api.cancelAgentSignIn.mock.calls).toEqual([["cursor", "sign-1"]]);
+  expect(h.api.cancelAgentSignIn.mock.calls).toEqual([["grok", "sign-1"]]);
   expect(h.api.signOutAgent).not.toHaveBeenCalled();
 });
 
@@ -753,12 +753,12 @@ test("a rejected read keeps the list already shown", async () => {
 });
 
 test("the install notice is on the row of the provider whose Terminal did not open", async () => {
-  const h = harness(snap(1, { cursor: { facts: { cli: "missing" } }, codex: { facts: { cli: "missing" } } }));
+  const h = harness(snap(1, { grok: { facts: { cli: "missing" } }, codex: { facts: { cli: "missing" } } }));
   vi.mocked(h.deps.openInstall).mockResolvedValueOnce("failed");
   h.session.start(); h.session.enter();
   await flush();
-  await h.session.command("cursor", "install");
-  expect(row(h, "cursor").notice?.body).toBe("Couldn’t open Terminal to install Cursor. Open the install page to install it yourself.");
+  await h.session.command("grok", "install");
+  expect(row(h, "grok").notice?.body).toBe("Couldn’t open Terminal to install Grok Build. Open the install page to install it yourself.");
   expect(row(h, "codex").notice).toBeNull();
 });
 

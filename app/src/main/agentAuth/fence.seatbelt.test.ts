@@ -13,14 +13,14 @@ import type { Provider } from "./types";
 const usable = process.platform === "darwin" && spawnSync(SANDBOX_EXEC, ["-p", "(version 1)(allow default)", "/usr/bin/true"]).status === 0;
 
 const roots: string[] = []; afterAll(() => { roots.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
-function world(provider: Provider) {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "doan-seatbelt-"))); roots.push(base);
+function world(provider: Provider, prefix = join(tmpdir(), "doan-seatbelt-")) {
+  const base = realpathSync.native(mkdtempSync(prefix)); roots.push(base);
   const userData = join(base, "userData"), profile = join(userData, "agent-auth", "profiles", provider);
   for (const dir of [profile, join(userData, "attachments"), join(userData, "conversations")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(userData, "conversation-runtime.json"), "{}");
   // The agent's own folder exists before any fenced process: Doan writes the doan skill stub into it first, and
   // Antigravity's token into .gemini/antigravity-cli/ (the vault's working copy).
-  const folders = { claude: [], codex: [], copilot: [".copilot"], cursor: [".cursor"], antigravity: [".gemini/config", ".gemini/antigravity-cli"] }[provider];
+  const folders = { claude: [], codex: [], copilot: [".copilot"], grok: [".grok"], antigravity: [".gemini/config", ".gemini/antigravity-cli"] }[provider];
   for (const folder of folders) mkdirSync(join(profile, folder), { recursive: true });
   return { userData, profile };
 }
@@ -101,31 +101,22 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
       ".copilot/copilot-instructions.md", ".copilot/agents/a.md", ".copilot/skills/a/SKILL.md", ".copilot/hooks/a.json", ".copilot/mcp-config.json", ".copilot/installed-plugins/a/plugin.json", ".copilot/x",
     ]);
   });
-  // Cursor's ACP sessions, state, caches and login. cli-config.json holds its permission allow list; Cursor starts and
-  // opens its ACP server without writing it.
-  it("lets Cursor write its sessions, state and login and none of its rules, skills, hooks or MCP files", () => {
-    expectWrites("cursor", [
-      ".cursor/acp-sessions/1b9d.json", ".cursor/ai-tracking/a.db", ".cursor/statsig-cache.json", ".cursor/agent-cli-state.json", ".cursor/auth.json",
-      "Library/Caches/cursor-compile-cache/a", ".npm/_cacache/a",
-    ], [...HOME_STORES,
-      ".cursor/cli-config.json", ".cursor/rules/a.mdc", ".cursor/mcp.json", ".cursor/hooks.json", ".cursor/skills/a/SKILL.md", ".cursor/skills-cursor/a/SKILL.md", ".cursor/agents/a.md", ".cursor/commands/a.md",
-      ".cursor/plugins/a/plugin.json", ".cursor/sandbox.json", ".cursor/x",
+  // Grok's ACP sessions, logs, caches and login. config.toml, skills/, hooks/, bundled/ and installed-plugins/ stay closed.
+  it("lets Grok write its sessions, logs, caches and login and none of its config, skills, hooks or plugins", () => {
+    expectWrites("grok", [
+      ".grok/sessions/ws/1b9d/updates.jsonl", ".grok/logs/unified.jsonl", ".grok/auth.json", ".grok/auth.json.lock", ".grok/models_cache.json", ".grok/settings_cache.json", ".grok/worktrees.db",
+    ], [".agents/skills/a/SKILL.md", ".claude/skills/a/SKILL.md", ".codex/skills/a/SKILL.md", ".cursor/skills/a/SKILL.md", ".cursor/mcp.json", ".cursor/hooks.json",
+      ".grok/config.toml", ".grok/hooks/a.json", ".grok/skills/a/SKILL.md", ".grok/bundled/skills/a/SKILL.md", ".grok/installed-plugins/a/plugin.json", ".grok/x",
     ]);
   });
-  // cursor-agent creates its worker socket folder at start (mkdir -p). It shares .cursor/projects/<workspace>/ with MCP
-  // approvals a later run reads, and a rule allowing the mkdir would allow a rename too, so Doan creates it (prepare.ts).
-  it("lets Cursor's recursive mkdir pass on the worker folder Doan made, and write nothing in it or beside it", () => {
-    const w = world("cursor");
-    mkdirSync(join(w.profile, ".cursor", "projects", "p-988fa62"), { recursive: true });
-    mkdirSync(join(w.profile, "stage"), { recursive: true }); writeFileSync(join(w.profile, "stage", "mcp-approvals.json"), "{}");
-    const paths = resolveFencePaths({ provider: "cursor", userData: w.userData, profileDir: w.profile, attachments: [] }, path => realpathSync.native(path))!;
-    const run = (script: string) => spawnSync(SANDBOX_EXEC, [...fenceArgs("cursor", paths), process.execPath, "-e", script], { env: { PROFILE: w.profile }, encoding: "utf8" }).status;
-    const mkdir = (rel: string) => `require("node:fs").mkdirSync(process.env.PROFILE + "/.cursor/${rel}", { recursive: true })`;
-    expect(run(mkdir("projects/p-988fa62"))).toBe(0);
-    expect(run(`require("node:fs").writeFileSync(process.env.PROFILE + "/.cursor/projects/p-988fa62/mcp-approvals.json", "{}")`)).not.toBe(0);
-    expect(run(mkdir("projects/p-1234567"))).not.toBe(0);
-    expect(run(mkdir("p-1234567"))).not.toBe(0);
-    expect(run(`require("node:fs").renameSync(process.env.PROFILE + "/stage", process.env.PROFILE + "/.cursor/projects/w-repo")`)).not.toBe(0);
+  it("keeps Grok's settings read-only under a short dedicated HOME", () => {
+    const w = world("grok", "/private/tmp/d-");
+    const sibling = join(w.profile, ".cursor");
+    mkdirSync(sibling);
+    writeFileSync(join(sibling, "mcp.json"), "{}");
+    writeFileSync(join(w.profile, ".grok/config.toml"), "");
+    expect(written("grok", [".cursor/mcp.json", ".grok/config.toml", ".grok/sessions/workspace/id/updates.jsonl"], w))
+      .toEqual([".grok/sessions/workspace/id/updates.jsonl"]);
   });
   it("lets an auth process run only the open shim on its prefixed PATH", () => {
     const { userData, profile } = world("antigravity");

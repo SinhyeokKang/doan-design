@@ -17,7 +17,7 @@
     },
     {
       "kind": "conversation",
-      "provider": "cursor"
+      "provider": "grok"
     }
   ]
 }

@@ -41,9 +41,15 @@ describe("parsePreferences", () => {
   });
 
   test("ignores unknown fields, and a known field left out takes its default", () => {
-    const read = parsePreferences(JSON.stringify({ v: 1, theme: "dark", notifications: { approval: false, sound: "ping" }, newConversation: { provider: "cursor", color: 1 } }));
-    expect(read).toEqual({ preferences: { v: 1, notifications: { enabled: true, approval: false, finished: true, failed: true }, newConversation: { provider: "cursor" }, updates: { autoCheck: true } }, notice: null });
+    const read = parsePreferences(JSON.stringify({ v: 1, theme: "dark", notifications: { approval: false, sound: "ping" }, newConversation: { provider: "grok", color: 1 } }));
+    expect(read).toEqual({ preferences: { v: 1, notifications: { enabled: true, approval: false, finished: true, failed: true }, newConversation: { provider: "grok" }, updates: { autoCheck: true } }, notice: null });
     expect(parsePreferences(JSON.stringify({ v: 1 }))).toEqual({ preferences: DEFAULT_PREFERENCES, notice: null });
+  });
+
+  test("falls back legacy cursor newConversation preference to Last used (null) instead of broken", () => {
+    const read = parsePreferences(JSON.stringify({ ...FULL, newConversation: { provider: "cursor", model: "default[]" } }));
+    expect(read).toEqual({ preferences: { ...FULL, newConversation: null }, notice: null });
+    expect(parsePreferencesPatch({ newConversation: { provider: "cursor" } })).toBeNull();
   });
 
   // A file written before the switch existed keeps checking automatically.

@@ -222,7 +222,7 @@ test("Check again disabled while its check runs hands focus to the row's notice"
 });
 
 test("Cancel disabled while cancelling hands focus to the row's notice", () => {
-  expect(firstUsable(row("cursor", { phase: "signingIn", attempt: { kind: "signIn", cancelled: true } }, { prompt: "a1" }))).toBe("notice");
+  expect(firstUsable(row("grok", { phase: "signingIn", attempt: { kind: "signIn", cancelled: true } }, { prompt: "a1" }))).toBe("notice");
 });
 
 test("after Stop and sign in, the new attempt's Cancel takes focus from the removed Sign in again", () => {

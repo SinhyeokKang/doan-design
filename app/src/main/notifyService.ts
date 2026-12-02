@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { PROVIDER_NAMES } from "../renderer/agentAuthView";
+import { storedProviderName } from "../renderer/agentAuthView";
 import { cardRow, groupProjects } from "../renderer/homeCards";
 import type { ConversationMetadata } from "./conversation/store";
 import type { ConversationEvent } from "./conversation/types";
@@ -34,7 +34,7 @@ export function conversationNames(conversations: readonly ConversationMetadata[]
   const conversation = conversations.find(candidate => candidate.conversationId === conversationId);
   if (!conversation) return null;
   const { root } = conversation;
-  const provider = PROVIDER_NAMES[conversation.owner.kind === "doan" ? conversation.owner.provider : conversation.session.runtime];
+  const provider = storedProviderName(conversation.owner.kind === "doan" ? conversation.owner.provider : conversation.session.runtime);
   const entry = entries.find(candidate => candidate.path === root);
   const card = entry && groupProjects(entries, new Map(entries.flatMap(e => e.lastCommon ? [[e.path, e.lastCommon]] : []))).find(c => c.rows.some(row => row.path === root));
   return { provider, root, project: card?.name ?? basename(root), branch: (entry && cardRow(entry, null, null).summary?.branch) ?? null };

@@ -15,7 +15,7 @@ describe("installChoice", () => {
   it.each([
     ["claude", "curl -fsSL https://claude.ai/install.sh | bash", "Install Claude Code"],
     ["codex", "curl -fsSL https://chatgpt.com/codex/install.sh | sh", "Install Codex"],
-    ["cursor", "curl https://cursor.com/install -fsS | bash", "Install Cursor"],
+    ["grok", "curl -fsSL https://x.ai/cli/install.sh | bash", "Install Grok Build"],
     ["copilot", "curl -fsSL https://gh.io/copilot-install | bash", "Install GitHub Copilot"],
   ] as const)("installs %s with its official script when the CLI is missing", (provider, command, title) => {
     expect(installChoice(provider, missing)).toEqual({ kind: "terminal", action: "install", command, title, url: INSTALL_URLS[provider] });
@@ -24,7 +24,7 @@ describe("installChoice", () => {
   it.each([
     ["claude", "claude update", "Update Claude Code", "2.0.66", "2.0.67", "2.0.68"],
     ["codex", "codex update", "Update Codex", "0.125.0", "0.126.0", "0.150.0"],
-    ["cursor", "cursor-agent update", "Update Cursor", "2026.10.21", "2026.10.22", "2026.10.23"],
+    ["grok", "grok update", "Update Grok Build", "1.0.97", "1.0.98", "1.0.99"],
   ] as const)("updates %s only from the first version that has the update subcommand", (provider, command, title, under, at, over) => {
     expect(installChoice(provider, below(under))).toEqual({ kind: "page" });
     for (const installed of [at, over]) {
@@ -32,7 +32,7 @@ describe("installChoice", () => {
     }
   });
 
-  it.each(["claude", "codex", "cursor", "copilot"] as const)("titles the %s Terminal window with the name the app shows", (provider) => {
+  it.each(["claude", "codex", "grok", "copilot"] as const)("titles the %s Terminal window with the name the app shows", (provider) => {
     expect(installChoice(provider, missing)).toMatchObject({ title: `Install ${PROVIDER_NAMES[provider]}` });
   });
 
@@ -45,8 +45,8 @@ describe("installChoice", () => {
   it("compares a suffixed version by its x.y.z", () => {
     expect(installChoice("codex", below("0.166.0-alpha.5.1"))).toMatchObject({ kind: "terminal", action: "update" });
     expect(installChoice("codex", below("0.125.9-alpha.5.1"))).toEqual({ kind: "page" });
-    expect(installChoice("cursor", below("2026.10.22-27dcf5f"))).toMatchObject({ kind: "terminal", action: "update" });
-    expect(installChoice("cursor", below("2026.10.21-27dcf5f"))).toEqual({ kind: "page" });
+    expect(installChoice("grok", below("1.0.98-alpha.1"))).toMatchObject({ kind: "terminal", action: "update" });
+    expect(installChoice("grok", below("1.0.97-alpha.1"))).toEqual({ kind: "page" });
   });
 
   it("opens the install page for a version it cannot place against the floor", () => {
@@ -191,7 +191,7 @@ describe("createInstallOpener", () => {
   it("leaves an earlier script for its window to read after a later open completed", async () => {
     const t = opener();
     expect(await t.open("codex", missing)).toBe("terminal");
-    expect(await t.open("cursor", missing)).toBe("terminal");
+    expect(await t.open("grok", missing)).toBe("terminal");
     const [first] = t.deps.openPath.mock.calls[0]!;
     expect(readFileSync(first, "utf8")).toBe(terminalScript(installChoice("codex", missing) as TerminalChoice, "Codex"));
   });
@@ -200,7 +200,7 @@ describe("createInstallOpener", () => {
     const t = opener();
     mkdirSync(t.dir, { recursive: true });
     writeFileSync(join(t.dir, "claude-old.command"), "old");
-    expect(await Promise.all([t.open("codex", missing), t.open("cursor", missing), t.open("copilot", missing)])).toEqual(["terminal", "terminal", "terminal"]);
+    expect(await Promise.all([t.open("codex", missing), t.open("grok", missing), t.open("copilot", missing)])).toEqual(["terminal", "terminal", "terminal"]);
     const opened = t.deps.openPath.mock.calls.map(([path]) => path);
     expect(opened).toHaveLength(3);
     for (const path of opened) expect(existsSync(path)).toBe(true);
@@ -233,8 +233,8 @@ describe("createInstallOpener", () => {
   it("opens the fixed install page when no command applies, and says when the page did not open", async () => {
     const t = opener();
     expect(await t.open("codex", below("0.125.0"))).toBe("page");
-    expect(await t.open("cursor", null)).toBe("page");
-    expect(t.deps.openExternal.mock.calls).toEqual([[INSTALL_URLS.codex], [INSTALL_URLS.cursor]]);
+    expect(await t.open("grok", null)).toBe("page");
+    expect(t.deps.openExternal.mock.calls).toEqual([[INSTALL_URLS.codex], [INSTALL_URLS.grok]]);
     expect(existsSync(t.dir)).toBe(false);
     expect(t.deps.openPath).not.toHaveBeenCalled();
     const failing = opener(undefined, async () => { throw new Error("no handler"); });

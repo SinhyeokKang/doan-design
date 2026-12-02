@@ -68,6 +68,16 @@ test("the header names the project, its selector for one worktree, and the conve
   expect(html).not.toContain("ov-suggestions");
 });
 
+test("an untitled Cursor history opens with its first prompt as title and a static composer", () => {
+  const html = render([summary({ title: "", provider: "cursor" })], {}, run => {
+    run.store.event({ v: 1, conversationId: A, seq: 1, turnId: "t", at: "2026-10-30T00:00:00.000Z",
+      type: "user.message", text: "Review the checkout", anchors: [] });
+  });
+  expect(html).toMatch(/class="ov-title doan-button"[^>]*>.*<span>Review the checkout<\/span>/);
+  expect(html).toContain("Cursor was replaced by Grok Build, so this conversation can’t continue.");
+  expect(html).not.toContain('aria-label="Send"');
+});
+
 test("with two worktrees the branch chip opens the worktree menu", () => {
   const html = render([summary()], { worktrees: [entry(ROOT, []), entry(WT, [], "feat-checkout")] });
   expect(html).toMatch(/<button[^>]*class="doan-chip shell-branch wt-chip"[^>]*aria-label="Worktree: main"/);

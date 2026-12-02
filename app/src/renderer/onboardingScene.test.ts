@@ -28,8 +28,8 @@ test("advancing needs one provider agent-auth judged ready; connected but not re
   expect(canAdvance(connectedNotReady)).toBe(false);
   expect(canAdvance(oneReady)).toBe(true);
   // readiness is never re-judged: phase, account and actions do not matter.
-  expect(canAdvance(snapshot(4, provider("cursor", READY, { phase: "checking", account: null, actions: ["retry"] })))).toBe(true);
-  expect(canAdvance(snapshot(5, provider("cursor", notConnected, { phase: "connected", account: { email: "a@example.com" } })))).toBe(false);
+  expect(canAdvance(snapshot(4, provider("grok", READY, { phase: "checking", account: null, actions: ["retry"] })))).toBe(true);
+  expect(canAdvance(snapshot(5, provider("grok", notConnected, { phase: "connected", account: { email: "a@example.com" } })))).toBe(false);
 });
 
 test("Welcome, Buddy, Agent, Project and Home follow the approved order", () => {
@@ -127,7 +127,7 @@ test("auth snapshots keep the newest revision whatever order replies and events 
 
 test("Continue cancels only the sign-ins this window owns", () => {
   const signingIn = (name: Provider, id: string) => provider(name, { ready: false, cause: "busy", action: "wait" }, { phase: "signingIn", attempt: { id, kind: "signIn", cancelling: false }, actions: ["cancel"] });
-  const auth = snapshot(6, provider("claude", READY), signingIn("codex", "a-own"), signingIn("cursor", "a-other"),
+  const auth = snapshot(6, provider("claude", READY), signingIn("codex", "a-own"), signingIn("grok", "a-other"),
     provider("copilot", unverified, { phase: "checking", attempt: { id: "a-check", kind: "check", cancelling: false } }),
     provider("antigravity", { ready: false, cause: "busy", action: "wait" }, { phase: "signingIn", attempt: { id: "a-gone", kind: "signIn", cancelling: true } }));
   expect(ownedSignIns(auth, ["a-own", "a-check", "a-gone", "a-stale"])).toEqual([{ provider: "codex", attemptId: "a-own" }]);

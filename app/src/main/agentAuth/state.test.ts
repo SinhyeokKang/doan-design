@@ -21,13 +21,13 @@ function connected(): AuthState {
 
 describe("providers", () => {
   it("fixes the five app providers apart from the two external session runtimes", () => {
-    expect(PROVIDERS).toEqual(["claude", "codex", "cursor", "antigravity", "copilot"]);
+    expect(PROVIDERS).toEqual(["claude", "codex", "grok", "antigravity", "copilot"]);
     expect(PROVIDERS.every(validProvider)).toBe(true);
     for (const value of ["gemini", "Claude", "", null, 1]) expect(validProvider(value)).toBe(false);
-    const provider: Provider = "cursor";
+    const provider: Provider = "grok";
     // @ts-expect-error A provider is not an external session runtime.
     const runtime: Runtime = provider;
-    expect(runtime).toBe("cursor");
+    expect(runtime).toBe("grok");
   });
 });
 
@@ -250,7 +250,7 @@ describe("readiness", () => {
     const orgless = step(signing, { type: "signedIn", attemptId: "a1", result: { status: "stored", connection: connection({ account: { id: "acct-1", workspace: null } }) } });
     expect(readiness(orgless, tools)).toEqual({ ready: false, cause: "reauth_required", action: "reauth" });
     expect(authStatus(orgless, tools, 0).actions).toEqual(["reauth", "signOut"]);
-    const cursor = step(step(initialAuthState("cursor", null), { type: "signIn", attemptId: "a1", owner: 1 }), { type: "signedIn", attemptId: "a1", result: { status: "stored", connection: connection({ provider: "cursor", account: { id: "acct-1", workspace: null } }) } });
+    const cursor = step(step(initialAuthState("grok", null), { type: "signIn", attemptId: "a1", owner: 1 }), { type: "signedIn", attemptId: "a1", result: { status: "stored", connection: connection({ provider: "grok", account: { id: "acct-1", workspace: null } }) } });
     expect(readiness(cursor, tools)).toEqual({ ready: true });
   });
   it("puts a recorded incompatibility after an unknown version and before every account cause", () => {
@@ -276,12 +276,12 @@ describe("readiness", () => {
 
 describe("status DTO", () => {
   it("offers retry for a version cause beside the account's own actions", () => {
-    expect(authStatus(initialAuthState("cursor", null), { ...tools, version: "incompatible" }, 0).actions).toEqual(["signIn", "retry"]);
-    expect(authStatus(initialAuthState("cursor", null), { ...tools, version: "unknown" }, 0).actions).toEqual(["signIn", "retry"]);
+    expect(authStatus(initialAuthState("grok", null), { ...tools, version: "incompatible" }, 0).actions).toEqual(["signIn", "retry"]);
+    expect(authStatus(initialAuthState("grok", null), { ...tools, version: "unknown" }, 0).actions).toEqual(["signIn", "retry"]);
     expect(authStatus(connected(), { ...tools, version: "incompatible" }, 0).actions).toEqual(["signOut", "retry"]);
     expect(authStatus(initialAuthState("claude", connection()), { ...tools, version: "unknown" }, 0).actions).toEqual(["retry", "signOut"]);
-    expect(authStatus(initialAuthState("cursor", null), { ...tools, version: "unsupported" }, 0).actions).toEqual(["signIn"]);
-    expect(authStatus(initialAuthState("cursor", null), tools, 0).actions).toEqual(["signIn"]);
+    expect(authStatus(initialAuthState("grok", null), { ...tools, version: "unsupported" }, 0).actions).toEqual(["signIn"]);
+    expect(authStatus(initialAuthState("grok", null), tools, 0).actions).toEqual(["signIn"]);
   });
   it("never publishes the installed version", () => {
     const dto = authStatus(connected(), { ...tools, installed: "2026.10.22-27dcf5f" }, 1);

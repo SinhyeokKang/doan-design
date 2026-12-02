@@ -289,7 +289,7 @@ describe("SkillCatalog", () => {
   }
   it("answers an empty list for Cursor and Copilot without opening anything, and reads Antigravity", async () => {
     const h = catalog();
-    for (const provider of ["cursor", "copilot"] as const) expect(await h.catalog.skills("/repo", provider)).toEqual({ skills: [] });
+    for (const provider of ["grok", "copilot"] as const) expect(await h.catalog.skills("/repo", provider)).toEqual({ skills: [] });
     expect(h.prepare).not.toHaveBeenCalled();
     expect(await h.catalog.skills("/repo", "antigravity")).toEqual({ skills: DEPLOY });
     expect(h.prepare).toHaveBeenCalledWith("/repo", "antigravity");

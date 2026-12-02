@@ -90,7 +90,7 @@ describe("a send after a project turn", () => {
     expect(h.texts(id)).toEqual(["make a page", "next"]);
   });
   it("goes once an ACP provider's group ended with the turn", async () => {
-    fake(); const h = fixture({ provider: "cursor" }); const id = await h.startProject();
+    fake(); const h = fixture({ provider: "grok" }); const id = await h.startProject();
     h.runs[0]!.emit({ type: "turn.done" }); h.runs[0]!.exited();
     await h.service.send(id, "next", []);
     expect(h.open).toHaveBeenCalledTimes(2);

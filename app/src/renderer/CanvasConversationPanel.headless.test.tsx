@@ -97,10 +97,10 @@ function fakeCalls() {
   };
 }
 
-async function headless(calls: ReturnType<typeof fakeCalls>) {
+async function headless(calls: ReturnType<typeof fakeCalls>, list: ListView = []) {
   const { authStatus } = await import("../main/agentAuth/state");
-  const store = new ConversationStore({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
-  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, calls);
+  const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, calls);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -109,12 +109,29 @@ async function headless(calls: ReturnType<typeof fakeCalls>) {
   support.models = { [modelsKey(ROOT, "claude", 1)]: { models: [{ id: "opus", label: "Opus", default: true, efforts: ["high"] }] } };
   // No Pick, no Capture area and no field link: the prototype window has no board.
   const panel = () => CanvasConversation({
-    calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list: [], seen: new Set(),
+    calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
     onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(), work: [],
   });
   return { run, store, support, panel };
 }
+
+test("the canvas panel used by the prototype refuses to send or queue in a Cursor history", async () => {
+  const calls = fakeCalls();
+  const { run, store, panel } = await headless(calls, [{
+    conversationId: "legacy", provider: "cursor", owner: "doan", canvas: CANVAS, title: "Checkout",
+    fromHome: false, phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00Z", preview: "",
+  }]);
+  run.select("legacy");
+  const composer = dockedProps(render(panel))! as unknown as import("./DockedComposer").DockedComposerProps;
+  expect(composer.mode).toEqual({ kind: "existing", provider: "cursor", conversationId: "legacy" });
+  const message = { text: "Continue the layout", anchors: [], attachments: [] };
+  expect(await composer.onSend(message)).toEqual({ error: "session_unavailable" });
+  expect(await composer.onQueue(message)).toEqual({ error: "session_unavailable" });
+  expect(calls.sendConversation).not.toHaveBeenCalled();
+  expect(calls.queueConversation).not.toHaveBeenCalled();
+  expect(store.queue("legacy")).toEqual([]);
+});
 
 // The open canvas's chips Fit in place in the main window's panel; with canvasChipFits false (the prototype window) every
 // canvas chip opens, so none takes the path-only tooltip.

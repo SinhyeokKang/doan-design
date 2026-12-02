@@ -1,7 +1,7 @@
 import { toSee } from "./seenEvents";
 import { foldConversation, type FoldedConversation } from "./state";
 import type { ConversationMetadata } from "./store";
-import type { Provider } from "../agentAuth/types";
+import type { StoredProvider } from "../agentAuth/types";
 import type { ClaudeRunMode, PermissionModeId } from "./permissionMode";
 import type { Canvas, ConversationEvent } from "./types";
 // One row of a project's conversation list (conversation:list). The renderer imports this type only.
@@ -9,7 +9,7 @@ export interface ConversationSummary {
   conversationId: string; canvas?: Canvas; title: string;
   // permissionMode: absent for Default; a Claude plan approval changes it too. claudeRunMode: doan-owned Claude only, the
   // last Ask first turn's settings mode; the trigger names it only while Ask first is (renderer permissionPicker.ts).
-  owner: "doan" | "legacy-external"; provider: Provider; model?: string; effort?: string; fast?: true; permissionMode?: PermissionModeId; claudeRunMode?: ClaudeRunMode; fromHome: boolean;
+  owner: "doan" | "legacy-external"; provider: StoredProvider; model?: string; effort?: string; fast?: true; permissionMode?: PermissionModeId; claudeRunMode?: ClaudeRunMode; fromHome: boolean;
   // waiting: an unanswered permission request or question. ended also covers a turn a restart folded as crashed.
   phase: "running" | "waiting" | "ended"; unseen: boolean; queued: number; lastActivityAt: string; preview: string;
   // ISO: while waiting, when the earliest request still unanswered was made. Output during the wait and an answer to
@@ -48,7 +48,7 @@ export interface ConversationSummary {
 // conversation and its canvas, named only to assistive technology. line: the message's one-line form, never read for
 // {{n}} markers. held: it goes only after a done turn a person's message starts in this conversation, else after the
 // next done turn. after: the person's waiting row it follows in send order (absent: before them all).
-export interface AgentQueueRow { itemId: string; provider?: Provider; source: { conversationId: string; canvas?: Canvas }; line: string; held: boolean; after?: string }
+export interface AgentQueueRow { itemId: string; provider?: StoredProvider; source: { conversationId: string; canvas?: Canvas }; line: string; held: boolean; after?: string }
 // Long enough for one line of a canvas row or conversation menu; the renderer still truncates to its width.
 export const PREVIEW_CHARS = 140;
 const COMMAND = "Running a command";

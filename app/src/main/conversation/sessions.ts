@@ -19,8 +19,7 @@ function atLeast(match: RegExpExecArray, minimum: string): boolean {
   for (let i = 0; i < 3; i++) { const part = Number(match[i + 1]); if (part !== floor[i]) return part > floor[i]!; }
   return true;
 }
-// The first x.y.z of --version output is the compared core; the installed version keeps any suffix (a Cursor build
-// hash), so another build of the same core is another install.
+// The first x.y.z of --version output is the compared core; the installed version also keeps any SemVer suffix.
 export function parseCliVersion(output: string): { core: string; installed: string } | null {
   const match = CLI_VERSION.exec(output); if (!match) return null;
   const core = `${match[1]}.${match[2]}.${match[3]}`;

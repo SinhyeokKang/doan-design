@@ -122,7 +122,7 @@ describe("ringButton", () => {
     expect(ringButton(CONTEXT, { statusLine: false, open: true })?.["aria-expanded"]).toBe(true);
   });
 
-  it("is absent with no recorded value (Cursor, a new conversation) and on a status line", () => {
+  it("is absent with no recorded value (Grok Build, a new conversation) and on a status line", () => {
     const cursor: ConversationEvent[] = [];
     expect(ringButton(contextRing(cursor), { statusLine: false, open: false })).toBeNull();
     expect(ringButton(null, { statusLine: false, open: true })).toBeNull();

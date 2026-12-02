@@ -11,7 +11,7 @@
       "verified": false
     },
     {
-      "provider": "cursor",
+      "provider": "grok",
       "cli": "missing",
       "connected": false,
       "verified": false

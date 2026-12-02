@@ -1,6 +1,6 @@
 import { DropdownMenu } from "radix-ui";
 import { Trash2 } from "lucide-react";
-import type { Provider } from "../main/agentAuth/types";
+import type { StoredProvider } from "../main/agentAuth/types";
 import { AlertIcon } from "./AlertIcon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { DELETE_TOOLTIP, deleteItemLabel, type DeleteAvailability } from "./conversationDelete";
@@ -9,7 +9,7 @@ import type { DockedDraft } from "./dockedRules";
 // From a title menu, the shown conversation's deletion focuses that screen's composer; from the Conversations list
 // (`canvasList`) focus goes to `after`; from the sidebar to the tree row `after`, else `canvasRow`.
 export type ListFocus = { kind: "row"; key: string } | { kind: "title" };
-export type DeleteTarget = { conversationId: string; root: string; title: string; provider: Provider }
+export type DeleteTarget = { conversationId: string; root: string; title: string; provider: StoredProvider }
   & ({ from: "overview" | "canvas" } | { from: "canvasList"; after: ListFocus } | { from: "sidebar"; after: string; canvasRow: string });
 
 // The title menu row's Delete, beside the row's radio item so pressing it never picks the row; unavailable, it keeps
@@ -40,7 +40,7 @@ export function unsentDraft(draft: DockedDraft | undefined): boolean {
 // The delete confirmation is found by `dialog[open]` and its role (POSTMORTEM 2026-10-30). While the request is out the alert refuses its cancel:
 // cancelling would stop nothing, and the store has one deleting mark per conversation.
 export function ConversationDeleteDialog({ view, reason, pending, cancel, confirm }: {
-  view: { title: string; body: string }; reason: string | null; pending: boolean; cancel(): void; confirm(): void;
+  view: { title: string; body: string; logo?: string }; reason: string | null; pending: boolean; cancel(): void; confirm(): void;
 }) {
   const confirmable = reason === null && !pending;
   const dismiss = () => { if (!pending) cancel(); };
@@ -49,7 +49,8 @@ export function ConversationDeleteDialog({ view, reason, pending, cancel, confir
     // A keyboard Delete opens the alert while its tooltip still exits, and that layer prevents the next Escape, so no cancel
     // event would follow. The keydown cancels, and preventing it keeps the native cancel from firing twice.
     onKeyDown={event => { if (event.key !== "Escape" || event.nativeEvent.isComposing) return; event.preventDefault(); dismiss(); }}>
-    <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="conversation-delete-title">{view.title}</h3><p className="doan-dialog-description" id="conversation-delete-body">{view.body}</p></div></div>
+    <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="conversation-delete-title">{view.title}</h3><p className="doan-dialog-description" id="conversation-delete-body">{view.body}</p></div>
+      {view.logo && <img className="logo" src={view.logo} alt="" />}</div>
     {reason && <p className="doan-notice" id="conversation-delete-reason"><AlertIcon /><span className="selectable">{reason}</span></p>}
     <div className="doan-dialog-actions">
       <button type="button" className="doan-button" data-ui-variant="subtle" autoFocus aria-disabled={pending || undefined} data-disabled={pending ? "" : undefined} onClick={dismiss}>Cancel</button>

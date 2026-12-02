@@ -47,7 +47,7 @@ test("an ACP conversation reads its commands and unconfirmed names by its id", a
 });
 
 test("an ACP agent without a conversation reads nothing and lists nothing", async () => {
-  const result = await render("cursor");
+  const result = await render("grok");
   expect(list).not.toHaveBeenCalled();
   expect(result.skills).toEqual([]);
   expect(result.passthrough).toEqual([]);

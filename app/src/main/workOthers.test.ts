@@ -69,7 +69,7 @@ describe("othersOnCanvas", () => {
       expect(others({ conversationWork: [work()] })).toEqual([]);
     });
     test("a conversation bound here without an update this turn is listed without frame or note", () => {
-      expect(others({ liveTurns: new Map([["c1", turn({ provider: "cursor", canvas: { path, id: "home" } })]]) })).toEqual([{ kind: "conversation", provider: "cursor" }]);
+      expect(others({ liveTurns: new Map([["c1", turn({ provider: "grok", canvas: { path, id: "home" } })]]) })).toEqual([{ kind: "conversation", provider: "grok" }]);
     });
     test("a conversation bound to another canvas without an update is not listed", () => {
       expect(others({ liveTurns: new Map([["c1", turn({ canvas: { path: ".doan/canvases/b.html" } })]]) })).toEqual([]);

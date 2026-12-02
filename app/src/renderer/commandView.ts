@@ -1,4 +1,4 @@
-import type { Provider } from "../main/agentAuth/types";
+import type { Provider, StoredProvider } from "../main/agentAuth/types";
 import type { BoundaryKind } from "../main/conversation/commandRecords";
 import { COMMAND_ALIASES, commandName, messageCommand, passthroughCommands, passthroughName, UNSUPPORTED_COMMANDS } from "../main/conversation/providerCommands";
 import type { ConversationEvent, SkillSummary } from "../main/conversation/types";
@@ -110,8 +110,9 @@ export function commandTurnLabel(provider: Provider, commands: ThreadCommands, t
 }
 
 // main leaves a conversation started by a command untitled until such a message.
-export function firstTitleMessage(provider: Provider, events: readonly ConversationEvent[]): Extract<ConversationEvent, { type: "user.message" }> | undefined {
-  return events.find((event): event is Extract<ConversationEvent, { type: "user.message" }> => event.type === "user.message" && messageCommand(provider, event) === null);
+export function firstTitleMessage(provider: StoredProvider, events: readonly ConversationEvent[]): Extract<ConversationEvent, { type: "user.message" }> | undefined {
+  return events.find((event): event is Extract<ConversationEvent, { type: "user.message" }> =>
+    event.type === "user.message" && (provider === "cursor" || messageCommand(provider, event) === null));
 }
 
 export function queuedCommand(provider: Provider, text: string, passthrough: readonly string[]): boolean {

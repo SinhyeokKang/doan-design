@@ -212,9 +212,9 @@ test("drops home fields one by one and keeps the rest", () => {
 // Each provider's last mode; an id this build does not know reads as Default
 // for that entry only, and Default is the same as no entry.
 test("keeps each provider's last permission mode and reads an unknown one as Default", () => {
-  const state = { screen: "home", expanded: {}, lastByRoot: {}, home: { ...home, permissions: { claude: "bypass", codex: "plan", cursor: "acceptEdits" } } };
+  const state = { screen: "home", expanded: {}, lastByRoot: {}, home: { ...home, permissions: { claude: "bypass", codex: "plan", grok: "acceptEdits" } } };
   expect(parse(state)).toEqual(state);
-  const read = parse({ screen: "home", home: { ...home, permissions: { claude: "auto", codex: "default", cursor: 3, copilot: "plan", nobody: "plan" } } });
+  const read = parse({ screen: "home", home: { ...home, permissions: { claude: "auto", codex: "default", grok: 3, cursor: "plan", copilot: "plan", nobody: "plan" } } });
   expect(read?.home).toEqual({ ...home, permissions: { copilot: "plan" } });
   for (const bad of [null, [], "plan", 1]) expect(parse({ screen: "home", home: { ...home, permissions: bad } })?.home).toEqual(home);
 });
