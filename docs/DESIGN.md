@@ -286,6 +286,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Turn indicator | [design/conversation.md](design/conversation.md) |
 | Thread motion | [design/conversation.md](design/conversation.md) |
 | Edit line counts | [design/conversation.md](design/conversation.md) |
+| Turn-end card | [design/conversation.md](design/conversation.md) |
 | Older model disclosure | [design/conversation.md](design/conversation.md) |
 | Project skill drawer | [design/conversation.md](design/conversation.md) |
 | Folder attachments | [design/conversation.md](design/conversation.md) |
