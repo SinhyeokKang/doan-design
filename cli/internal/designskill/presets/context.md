@@ -107,6 +107,6 @@ Summarize what you confirmed, what you inferred and labelled, and what remains u
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, files `skill/reference/init.md`, `skill/reference/new-work.md` (section 1, "Decide what is already true"), `skill/reference/routing.md` (workflow questions), and `skill/SKILL.src.md` ("How to design"), under the Apache License 2.0. Doan modified them: renamed the preset from `init` to `context` so it is not confused with `doan init`; removed the upstream launcher, fixed file paths, configuration sidecar, workflow defaults, live mode, native platform references, and template placeholders; made recording context depend on the user's agreement; and added Doan setup, canvas, and design system preset connections.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/init.md`, `skill/reference/new-work.md` (section 1, "Decide what is already true"), `skill/reference/routing.md` (workflow questions), and `skill/SKILL.src.md` ("How to design"), under the Apache License 2.0. Doan modified them: renamed the preset from `init` to `context` so it is not confused with `doan init`; removed the upstream launcher, fixed file paths, configuration sidecar, workflow defaults, live mode, native platform references, and template placeholders; made recording context depend on the user's agreement; and added Doan setup, canvas, and design system preset connections.
 
 [doan:design-skill] end of preset context
