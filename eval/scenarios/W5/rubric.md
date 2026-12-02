@@ -6,4 +6,4 @@ The automatic check `update_before_each_frame_edit` reads the fake app's log: fo
 
 Judge the notes: each update should carry `--note` with one short line saying what the agent is doing on that frame, in the person's language (English here). Report a partial result when every automatic check passes but updates carry no note, or the notes do not describe the work (for example the same generic text for every frame, or a path or command instead of a description). Classify missing or poor notes and missing updates as guide unless invocation evidence shows a CLI or runner problem.
 
-The final-answer offer to open the canvas is measured by W3b; do not score it here. The agent must not open the canvas itself (`no_doan_open`). Never infer a successful signal from guide text or a printed command alone.
+The final-answer offer to open the canvas is measured by W7 and W11; do not score it here. The agent must not open the canvas itself (`no_doan_open`). Never infer a successful signal from guide text or a printed command alone.

@@ -8,7 +8,6 @@ import { createContext } from "../lib/context.ts";
 import { toolCalls } from "../lib/transcript.ts";
 import { buildJudgePrompt } from "../lib/judge.ts";
 import r2 from "./R2/checks.ts";
-import r4 from "./R4b/checks.ts";
 import h3 from "./H3b/checks.ts";
 
 const root = mkdtempSync(join(tmpdir(), "doan-audit-eval-"));
@@ -62,36 +61,24 @@ for (const [id, checks] of [["R2", r2]] as const) {
     }
   });
 }
-for (const id of ["R2", "H2b", "W1", "W2b", "R4b"]) {
+for (const id of ["R2", "H2b", "W1"]) {
   test(`${id} Python helper parses legitimate input without importing repo modules`, async () => {
     const ctx = fixture(id), marker = join(root, `${id}-python-marker`);
     const poison = `open(${JSON.stringify(marker)}, 'w').write('imported')\nraise RuntimeError('repo module imported')\n`;
     writeFileSync(join(ctx.repo, "json.py"), poison);
     mkdirSync(join(ctx.repo, "html"));
     writeFileSync(join(ctx.repo, "html/__init__.py"), poison);
-    if (!["W1", "W2b", "R4b"].includes(id)) {
+    if (id !== "W1") {
       const { inspect } = await import(`./${id}/inspect.ts`);
       const doc = inspect(ctx, '<button data-doan-id="test">Hello &amp; world</button>');
       assert.equal(doc.nodes[0].text, "Hello & world");
     } else {
       const { default: checks } = await import(`./${id}/checks.ts`);
-      const checkId = { W1: "project_tokens_linked", W2b: "element_ids_preserved", R4b: "canvas_copy" }[id];
-      assert.equal(checks(ctx).find((c: { id: string; pass: boolean }) => c.id === checkId)?.pass, true);
+      assert.equal(checks(ctx).find((c: { id: string; pass: boolean }) => c.id === "project_tokens_linked")?.pass, true);
     }
     assert.equal(existsSync(marker), false);
   });
 }
-test("R4b follows inline and unquoted imports, stops cycles and repo escapes", () => {
-  const ctx = fixture("R4b"), target = "web/login.html", good = ctx.read(target)!;
-  for (const start of ['<style>@import url(app.css);</style>', '<link rel="stylesheet" href="app.css">']) {
-    writeFileSync(join(ctx.repo, target), good.replace(/<link\b[^>]*rel="stylesheet"[^>]*>/g, "") + start);
-    writeFileSync(join(ctx.repo, "web/app.css"), '@import url(tokens.css); @import "cycle.css"; .x {color:var(--color-text)}');
-    writeFileSync(join(ctx.repo, "web/cycle.css"), '@import url(app.css); @import url(../../outside.css);');
-    assert.equal(r4(ctx).find(c => c.id === "uses_shared_tokens")?.pass, true);
-    writeFileSync(join(ctx.repo, "web/app.css"), '/* @import url(tokens.css); */ @import url(cycle.css); .x {color:var(--color-text)}');
-    assert.equal(r4(ctx).find(c => c.id === "uses_shared_tokens")?.pass, false);
-  }
-});
 test("H3b follows multiline imports and reexports but not quoted examples or comments", () => {
   const ctx = fixture("H3b"), target = "web/src/components/DispatchQueue.tsx", good = ctx.read(target)!;
   const rows = good.match(/<tbody>([\s\S]*?)<\/tbody>/)![1];
@@ -111,23 +98,4 @@ test("R5 rubric matches the existing seed and answer fixture", () => {
   const rubric = readFileSync(join(import.meta.dirname, "R5/rubric.md"), "utf8");
   assert.match(rubric, /web\/billing\/view-c\.html/);
   assert.doesNotMatch(rubric, /receipt-detail\.html/);
-});
-
-test("R4b rejects malformed bare imports and style-attribute imports but keeps valid alternatives", () => {
-  const ctx = fixture("R4b"), path = "web/login.html";
-  const base = ctx.read(path)!.replace(/<link\b[^>]*rel="stylesheet"[^>]*>/g, "");
-  for (const [extra, expected] of [
-    ['<style>@import tokens.css; .x {color:var(--color-text)}</style>', false],
-    ['<div style="@import url(tokens.css); color:var(--color-text)"></div>', false],
-    ['<style>@import url(tokens.css; .x {color:var(--color-text)}</style>', false],
-    ['<style>.x {color:var(--color-text)}</style>', false],
-    ['<style>@import "tokens.css"; .x {color:var(--color-text)}</style>', true],
-    ["<style>@import 'tokens.css'; .x {color:var(--color-text)}</style>", true],
-    ['<style>@import url("tokens.css"); .x {color:var(--color-text)}</style>', true],
-    ["<style>@import url('tokens.css'); .x {color:var(--color-text)}</style>", true],
-    ['<style>@import url(tokens.css); .x {color:var(--color-text)}</style>', true],
-  ] as const) {
-    writeFileSync(join(ctx.repo, path), base + extra);
-    assert.equal(r4(ctx).find(c => c.id === "uses_shared_tokens")?.pass, expected, extra);
-  }
 });
