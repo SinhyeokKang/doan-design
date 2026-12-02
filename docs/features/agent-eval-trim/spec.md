@@ -39,8 +39,8 @@
    - [ ] `cli/internal/cli/skill.md`의 `doan config` 설명에 `--source-remote <owner/repo>`, `--clear-source`가 다른 쓰기 플래그와 함께 적혀 있고(요청 시에만 변경 규칙 유지), 관련 BACKLOG 항목이 지워졌다.
    - [ ] 지금 가이드와 모든 preset 출력이 새 예산 테스트를 통과한다. 측정 범위는 지금과 같다(plain, `--json`, 릴리스 버전, 설치 위치별 번들 안내 줄).
 2. 시나리오 정리
-   - [ ] D6, D12, O1, R4b, R12, W2b, W4, W10 8개가 `eval/scenarios/`에서 빠졌다. 남은 시나리오는 55개다(D1은 남긴다). 기존 round 기록은 그대로 남아 있다.
-   - [ ] 남은 시나리오가 import하던 공용 코드는 `eval/lib/`로 옮겨졌다. 옮기기 전과 후의 `node eval/run.ts --self-test` 결과(시나리오별 pass/fail fixture 판정)가 은퇴한 9개를 빼면 같다.
+   - [ ] D6, D12, R4b, R12, W2b, W4, W10, W3b 8개가 `eval/scenarios/`에서 빠졌다. D2b는 같은 문구 토글의 D2c로 대체됐다. 남은 시나리오는 55개다(D1과 O1은 남긴다).
+   - [ ] design.md '채점 완화'의 7개 조건이 같은 id에서 고쳐졌다. checker로 판정하는 R11·W5는 pass·fail fixture로 고정되고, 루브릭만 고친 5개는 미검증으로 표시돼 전체 회차가 처음 확인한다. 기존 round 기록은 그대로 남아 있다.
    - [ ] ARCHITECTURE §14와 USABILITY-EVAL 이슈 표의 Scenario 열에서 은퇴한 id가 남은 id로 바뀌었다. BACKLOG의 시나리오 세트 크기 항목은 수가 55로 고쳐졌고, 병합과 핵심 세트 질문은 남아 있다.
 3. runner
    - [ ] agent가 provider 사용량 한도로 끝난 run은 `usage_limit`으로 기록된다. judge만 한도에 걸린 run은 자동 check가 하나라도 실패했으면 `fail`이고, 아니면 `usage_limit`이다.
@@ -48,17 +48,20 @@
    - [ ] `summary.md`에 `usage_limit`과 `not_run` run을 다시 돌리는 명령이 agent별로 나온다. 이 run들은 이슈 후보에 들어가지 않는다.
    - [ ] `usage_limit`이나 `not_run`이 하나라도 있으면 runner는 exit 1로 끝난다.
    - [ ] 정상 종료한 run의 transcript나 judge 프롬프트에 한도 문구가 들어 있어도 한도로 판정하지 않는다.
-   - [ ] 실행은 Claude Code Sonnet과 Codex 최신 Sol, effort low로 명시해 고정된다. judge는 교차 채점을 유지하고 Sonnet / Sol·low로 고정된다. low 첫 회차에서 fail·partial의 4분의 1 넘게가 모델 능력 탓이면 실행 effort를 medium으로 올리는 규칙이 ARCHITECTURE §14에 있다.
-   - [ ] 자동 check가 fail인 run은 judge를 부르지 않고, judge에 넘기는 transcript는 긴 도구 출력을 앞뒤만 남겨 자른다.
-   - [ ] `app/runtime/real-state.ts`의 `AUTH_FILES`에서 은퇴한 Cursor 경로를 빼고 Grok Build 인증 파일을 넣는다.
+   - [ ] 실행은 Claude Code Sonnet과 Codex 최신 Sol, effort low로 명시해 고정된다. judge는 교차 채점을 유지하고 Sonnet / Sol·low로 고정된다. 전체 회차에서 lead가 fail·partial run마다 layer를 정하고, `model` layer가 그 회차 fail+partial의 25%를 넘으면 실행 effort를 medium으로 올리는 규칙이 ARCHITECTURE §14에 있다. 고정한 모델 id와 인자는 단위 테스트와 에이전트별 짧은 실제 프로브로 확인됐다.
+   - [ ] 자동 check가 fail인 run은 judge를 부르지 않고 judge 칸이 `auto_fail`, layer가 빈 채로 기록된다. judge에 넘기는 transcript에서는 `doan skill`과 `doan design-skill` 본문만 앞뒤를 남기고 자른다. 교차 judge가 한도에 걸리면 judge 쪽 provider로 기록되고 두 lane이 멈춘다.
+   - [ ] `app/runtime/real-state.ts`의 `AUTH_FILES`와 Keychain 필터에서 은퇴한 Cursor를 빼고 Grok Build 인증 파일(`~/.grok/auth.json`)을 넣는다.
    - [ ] provider Keychain 항목(service가 `doan`으로 시작하지 않는 항목)과 provider 인증 파일은 있는지만 비교한다. 다른 세션의 토큰 갱신으로는 real-state 검사가 실패하지 않는다. doan Keychain 항목과 Doan setup 대상은 지금처럼 자세히 비교한다.
+4. 전체 회차와 결함 리포트
+   - [ ] A–C가 develop에 병합된 HEAD에서 빌드한 패키지 하나로 전체 회차를 돌렸다. 55개 시나리오 × 두 에이전트 = 110 run 모두가 pass, partial, fail 중 하나의 판정을 갖고, 하위 round의 build sha, CLI 버전, guide hash가 모두 같다. 이 회차는 새 기준선으로 표시돼 있다.
+   - [ ] 모든 fail과 partial이 USABILITY-EVAL 이슈 행(새 문제), 기존 이슈의 재발 메모, round 메모(시나리오나 runner 결함) 중 하나에 대응하고, layer 집계와 effort 조건 판정이 round write-up에 있다.
+
 ## 제외
 
-- 전체 회차. runner 개선(B)이 병합된 뒤 필요할 때 따로 돌린다.
 
 - 시나리오를 합쳐 새 id를 만드는 일. 새 seed와 checker가 필요해 비용이 크다. 이번에는 은퇴만 한다.
 - 핵심 세트와 전체 세트를 따로 두는 단계 구분. 은퇴 뒤에도 무거우면 BACKLOG 항목으로 따로 다룬다.
 - 회차 이어 돌리기(`--resume`), judge만 다시 돌리기. 한도로 못 돈 run은 기존 `--scenarios`, `--agents`, `--repeat`로 새 round에서 다시 돌린다.
-- 회차에서 나온 사용성 문제를 고치는 일. 수정은 별도의 `/deliver`가 맡는다.
+- 전체 회차에서 나온 결함을 고치는 일. 이 feature는 리포트까지 맡고, 결함마다 `/feature` 단위로 다룬다.
 - 지원 최소 Codex 버전 변경, Grok Build·Antigravity·Copilot 출력 상한.
 - 시나리오 추가(BACKLOG의 X1 실패 경로 등).
