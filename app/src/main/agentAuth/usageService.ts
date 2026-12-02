@@ -195,6 +195,8 @@ export class UsageService {
       }
       // A check stopped by a sign-out or quit leaves nothing to read.
       if (signal.aborted || auth.state(provider).connection?.connectionId !== connectionId) return failed();
+      // Once ready, Grok's unsupported allowance needs neither a provider read nor a working credential.
+      if (provider === "grok") return this.options.readiness(provider).ready ? parseUsage(provider, undefined, this.now()) : failed();
       const organization = provider === "claude" ? auth.state(provider).connection?.account.workspace : null;
       let lease: Lease;
       try { lease = await auth.acquire(provider, "usage"); }

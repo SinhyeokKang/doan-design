@@ -145,13 +145,13 @@ describe("UsageService reads", () => {
   it("joins a second trigger to the read in flight: one read, one result for both", async () => {
     const gate = deferred<UsageReading>();
     const h = setup({ read: () => gate.promise });
-    h.auth.states.set("grok", connected("grok", "u1"));
+    h.auth.states.set("codex", connected("codex", "x1"));
     const usage = h.make();
     usage.trigger({ kind: "refresh" }); usage.trigger({ kind: "refresh" }); usage.trigger({ kind: "open" });
     await flush();
     expect(h.read).toHaveBeenCalledOnce();
     gate.resolve(ok(h.now(), 77)); await usage.settled();
-    expect(usage.entries()).toEqual([{ provider: "grok", inFlight: false, reading: ok(h.now(), 77) }]);
+    expect(usage.entries()).toEqual([{ provider: "codex", inFlight: false, reading: ok(h.now(), 77) }]);
   });
   it("keeps the 5-minute interval for start and turn ends, and lets refresh read at once", async () => {
     const h = setup();
@@ -374,11 +374,11 @@ describe("UsageService connection changes", () => {
   it("stops the provider's read for a sign-out: the read is aborted and its lease released before stop resolves", async () => {
     let aborted = false;
     const h = setup({ read: (_provider, _lease, signal) => new Promise(resolve => signal.addEventListener("abort", () => { aborted = true; setTimeout(() => resolve(failed(0)), 5); })) });
-    h.auth.states.set("grok", connected("grok", "u1"));
+    h.auth.states.set("codex", connected("codex", "x1"));
     const usage = h.make();
     usage.trigger({ kind: "refresh" }); await flush(); await flush();
     expect(h.auth.held).toBe(1);
-    await usage.stop("grok");
+    await usage.stop("codex");
     expect(aborted).toBe(true);
     expect(h.auth.held).toBe(0);
     expect(usage.entries()[0]?.inFlight).toBe(false);
