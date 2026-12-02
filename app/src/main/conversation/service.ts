@@ -316,7 +316,7 @@ export class ConversationService {
   private received = new Map<string, Set<string>>();
   // workEnded: the turn can take no more `doan work update`, so main drops its work. staged, boundaryChanged: routed like
   // events, never written to the history. publish's deferNotice: held until main knows the turn was not scheduled again.
-  constructor(private store: ConversationStore, private prepare: Prepare, private open: OpenRunner, private publish: (event: ConversationEvent, deferNotice?: true) => void, private admit: (root: string, canvas?: Canvas) => Canvas | void = () => {}, private exitWaitMs = EXIT_WAIT_MS, private canvases: (root: string) => readonly Canvas[] = () => [], private listChanged: (root: string) => void = () => {}, private queueOptions: QueueOptions = {}, private deleted: (id: string) => void = () => {}, private workEnded: (id: string) => void = () => {}, private handedOff: (notice: ConversationHandoffNotice) => void = () => {}, private staged: (signal: StageSignal) => void = () => {}, private boundaryChanged: (signal: BoundarySignal) => void = () => {}, private tasked: (signal: TasksSignal) => void = () => {}) {
+  constructor(private store: ConversationStore, private prepare: Prepare, private open: OpenRunner, private publish: (event: ConversationEvent, deferNotice?: true) => void, private admit: (root: string, canvas?: Canvas, start?: true) => Canvas | void = () => {}, private exitWaitMs = EXIT_WAIT_MS, private canvases: (root: string) => readonly Canvas[] = () => [], private listChanged: (root: string) => void = () => {}, private queueOptions: QueueOptions = {}, private deleted: (id: string) => void = () => {}, private workEnded: (id: string) => void = () => {}, private handedOff: (notice: ConversationHandoffNotice) => void = () => {}, private staged: (signal: StageSignal) => void = () => {}, private boundaryChanged: (signal: BoundarySignal) => void = () => {}, private tasked: (signal: TasksSignal) => void = () => {}) {
     this.drafts = queueOptions.drafts ?? new DraftStore(null);
     this.clock = queueOptions.clock ?? CLOCK;
     queueOptions.resumed?.(() => this.resumed());
@@ -349,7 +349,8 @@ export class ConversationService {
       if (!handoff) this.drafts.hold(this.quitHold(startComposer(request)), { root: request.root, ...(request.canvas ? { canvas: request.canvas } : {}), text: request.text, anchors: request.anchors, attachments: request.attachments ?? [] });
       throw new Error("busy");
     }
-    const admitted = this.admit(request.root, request.canvas);
+    // start: a new conversation, which a project with an unavailable source refuses (index.ts).
+    const admitted = this.admit(request.root, request.canvas, true);
     if (admitted) request = { ...request, canvas: admitted };
     // A new conversation never waits for a usage limit: it is refused while its connection's limit holds.
     if (request.mode !== "resume" && request.runtime) {
@@ -391,7 +392,7 @@ export class ConversationService {
       if (input.sessionId && input.sessionId !== runner.sessionId) throw new Error("session_unavailable");
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- stop() can set this while the runner opens
       if (this.quitting) throw new Error("busy");
-      const currentCanvas = this.admit(request.root, request.canvas);
+      const currentCanvas = this.admit(request.root, request.canvas, true);
       if (currentCanvas) request = { ...request, canvas: currentCanvas };
       const session = { runtime: input.runtime, origin: request.mode === "resume" ? "resumed" as const : request.mode, sessionId: runner.sessionId, configDir: input.configDir, cwd: input.cwd };
       // Every turn of a newDesign conversation carries Home's paragraph.
