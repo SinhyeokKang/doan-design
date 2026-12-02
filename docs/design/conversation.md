@@ -415,7 +415,7 @@ Reference: `.doan/canvases/model-drawer-older.html`, frames `inline` and `settin
 | Chevron | 14 × 14px in the 16px-wide check slot, rgb(95,95,95); expanded transform `matrix(-1, 0, 0, -1, 0, 0)`. |
 | Keyboard focus | A 2px solid black outline on the disclosure; ArrowRight expands and ArrowLeft folds while the line remains focused. |
 | Accessibility | Real Chromium accessibility tree reports a `menuitem`, expanded state, and label-first names such as `Older models (Claude Code), 8` and `Older models (Codex), 4`. |
-| Selected older model | Choosing GPT-6-Sol in Home or Settings and reopening exposes the older group and its checked row. Cursor's 22 older rows also expand in the shared menu. |
+| Selected older model | Choosing GPT-6-Sol in Home or Settings and reopening exposes the older group and its checked row. |
 
 The **Picker default labels** Settings menu density deviation applies: the draft's compact 280px Settings menu does not replace the shared shipped menu (184px with this fixture, 174px row width). Its line keeps the same 32px height as the draft, with shipped padding 6px / 12px and 19px corners instead of 4px / 8px and 13px. The agent menu remains 300px wide and capped at 384px; its scrollbar gutter makes the line 282px wide, versus 290px in the unrolled draft. The draft intentionally unfolds full menu contents for comparison. Accessible names follow the label-first contract above, rather than the draft's alternate wording.
 
