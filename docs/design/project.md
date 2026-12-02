@@ -170,7 +170,7 @@ Native picker presentation, first-run focus through agent sign-in, reuse of an a
 
 ### Source repositories and unavailable sources
 
-Reference in `.doan/canvases/multi-source-repositories.html`, frames `settings-sources`, `settings-add`, `remove-confirm` and `source-notices`. Draft and implementation were read with `getComputedStyle` in isolated Electron at 1440 × 900 CSS px in light mode (`.scratch/design-sync/multi-source-repositories/measure.mjs`), with a fixture Doan folder linking two GitHub-remote checkouts through the CLI and the UI. 117 element pairs across 12 states; every style and size matched except the rows under 'Differences' below.
+Reference in `.doan/canvases/multi-source-repositories.html`, frames `settings-sources`, `settings-add`, `remove-confirm` and `source-notices`. Draft and implementation were read with `getComputedStyle` in isolated Electron at 1440 × 900 CSS px in light mode (`.scratch/design-sync/multi-source-repositories/measure.mjs`), with a fixture Doan folder linking two GitHub-remote checkouts through the CLI and the UI. 117 element pairs across 13 measured states (v2 row; v3 rows at rest; Saved with the guidance; the Remove dialog; a refused write; the menu; the empty row; a missing row; the overlay with one and with two unavailable sources and over a canvas; the shop-doan and Missing sidebar rows, one state each). Every style and size matched except the rows under 'Differences' below. The overlay action's size and the menu's repository text were later corrected in the draft to the values measured here and not measured again.
 
 | Part | Measured contract |
 |---|---|
@@ -181,23 +181,22 @@ Reference in `.doan/canvases/multi-source-repositories.html`, frames `settings-s
 | Section foot | A refused write is the shipped `.settings-msg.error` row with `role="alert"` and takes focus; it never covers a row. The v2 → v3 guidance is a `.doan-notice` without an icon, with `../source/` and `../sources/<name>/` as code chips and a panel Dismiss; it stays through later writes and refusals until Dismiss (focus to Add repository) or leaving the page. |
 | Add repository menu | The shipped `SourceRepositoryMenu`; a remote already in the project is disabled with “ · Already linked” after its remote names. Escape returns focus to Add repository. |
 | Remove | The compact `SettingsDialog`: “Remove the <name> source?”, “Canvases will no longer load files from <owner/repo>. The folder on disk stays.” plus one sentence when Token CSS or Shared with canvases paths point into it. Focus starts on Cancel; Cancel returns it to the pressed Remove. |
-| Overlay | The problem overlay's scene with the Unlink icon, “<project> needs its source repository” or “…repositories” and one prominent Project Settings action; Overview and canvas alike, heading focused on entry, the Overview, right column and canvas inert, and no canvas notice. |
+| Overlay | The problem overlay's scene with the Unlink icon, “<project> needs its source repository” or “…repositories” and one prominent sm Project Settings action (32 px, 6 / 16 padding, as every overlay action); Overview and canvas alike, heading focused on entry, the Overview, right column and canvas inert, and no canvas notice. The prototype window shows a “Source repository unavailable” scene and locks its composer instead of playing the frame (unit tests only). |
 | Sidebar slot | The Unlink icon in the project row's problem slot, `aria-hidden`, the row described by the overlay heading. Every problem slot uses `--text-warning`. |
 
 Differences:
 
 | Part | Draft | App | Why |
 |---|---|---|---|
-| Overlay action | Default size, 40 px high, 8 / 24 padding | sm, 32 px, 6 / 16 | The draft's button lacks `data-ui-size`; the shipped overlay draws every action sm ('Projects home'), so the shared scene is kept. |
-| Add repository menu | 14 / 20 type, 274 px wide, `github.com/acme/web` | 13 px, 203 px, `acme/web` | The draft draws the menu inside the 14 px settings page; the app portals the shared menu to the body, and the shipped menu shows the repository as `owner/repo`. |
+| Add repository menu | 14 / 20 type, 274 px wide | 13 px, 203 px | The draft draws the menu inside the 14 px settings page; the app portals the shared menu to the body. |
 | Remove dialog | 0 margins, −0.035 px tracking | centred, normal tracking | The draft draws the modal inside the page stand-in; the app opens it at the window's top layer. |
 | Overlay scene margins | 60.8 / 136 px | 302.8 / 318 px | The draft's 360 px stand-in versus the app's workspace column; the scene is centred by auto margins in both. |
 | Sidebar row | 264 px, at rest, the draft's hues, a branch chip on the Missing row | 204 px, the loaded row's selected fill, name-derived hues, no branch chip on a Missing row | Board width and fixture; a Missing root has no branch to show. |
-| Icons and selection | stroke 1, `user-select: auto` | stroke 2, `none` | The draft's sprite `<use>` and board body; the app's Lucide icons and app-wide selection rule. |
+| Icons and selection | stroke 1, `flex-shrink: 0`, `user-select: auto` | stroke 2, `flex-shrink: 1` (the Saved check and the sidebar slot icons), `none` | The draft's sprite `<use>`, its board rule `:where(svg){flex:none}` and board body; the app's Lucide icons, which do not shrink at their sizes, and app-wide selection rule. |
 
-Not verified: the menu's “every remote already linked” state, the long-value rows (`ss-5`), a mismatch row, the duplicate-remote refusal sentence (pinned in `ProjectSettingsPage.test.tsx` instead), dark mode, narrow windows and the canvas reload when the last source is linked.
+Checked by unit tests or code reading, not measured: the Saving label (the measured state is Saved), the duplicate-remote refusal sentence, the Remove sentence about Token CSS and shared paths, the `shared-paths` frame's confirmation and refusal, the composer's plural lines, and the prototype window's scene and locked composer. Not verified at all: the menu's “every remote already linked” state, the long-value rows (`ss-5`), a mismatch row, dark mode, narrow windows and the canvas reload when the last source is linked.
 
-`ProjectSettingsPage.test.tsx` pins the rows, Add repository placement and menu, the refusals at the section foot, Remove's copy and target, and the guidance's lifetime; `problemView.test.ts` pins the overlay copy and the sidebar slot; `sourcePresentation.test.ts` and `projectSettingsRules.test.ts` pin the row copy, the Remove sentence and the focus rule.
+`ProjectSettingsPage.test.tsx` pins the rows, Add repository placement and menu, the refusals at the section foot, Remove's copy and target, and the guidance's lifetime; `problemView.test.ts` pins the overlay copy and the sidebar slot; `sourcePresentation.test.ts` and `projectSettingsRules.test.ts` pin the row copy, the Remove sentence and the focus rule; `prototype/view.test.ts`, `PrototypeConversation*.test.tsx`, `prototype/targets.test.ts` and `conversation/ipc.test.ts` pin the prototype window's block and main's refused start.
 
 ## Where Doan files are kept
 
