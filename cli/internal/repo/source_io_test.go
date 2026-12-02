@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestSourceConfigPublishRollback(t *testing.T) {
@@ -282,4 +283,34 @@ func TestSourceMappingWriteStaysWithinReadLimit(t *testing.T) {
 			t.Fatal("a refused write changed the mapping")
 		}
 	}
+}
+
+func TestProjectAndCommonLockTakesOneDirectoryOnce(t *testing.T) {
+	root := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		release, err := lockProjectAndCommon(root, alias)
+		if err == nil {
+			release()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("two spellings of one directory deadlocked")
+	}
+	// Without Git, only the project is locked.
+	release, err := LockProjectAndCommon(alias, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
 }

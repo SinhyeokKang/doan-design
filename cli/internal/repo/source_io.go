@@ -161,12 +161,20 @@ func LockDirectory(path string) (*os.File, error) {
 	return lock, nil
 }
 
+// lockProjectAndCommon locks each distinct directory once, compared by real path: an exclusive lock taken twice on one
+// directory waits for itself. common may be "" for none.
 func lockProjectAndCommon(root, common string) (func(), error) {
 	project, err := canonical(root)
 	if err != nil {
 		return nil, err
 	}
-	dirs := []string{project, common}
+	dirs := []string{project}
+	if common != "" {
+		if common, err = canonical(common); err != nil {
+			return nil, err
+		}
+		dirs = append(dirs, common)
+	}
 	slices.Sort(dirs)
 	locks := []*os.File{}
 	release := func() {
@@ -190,7 +198,7 @@ func lockProjectAndCommon(root, common string) (func(), error) {
 func LockProjectAndCommon(root, home string) (func(), error) {
 	loc, err := gitLocation(root, home)
 	if err != nil {
-		return lockProjectAndCommon(root, root)
+		return lockProjectAndCommon(root, "")
 	}
 	return lockProjectAndCommon(root, loc.common)
 }
