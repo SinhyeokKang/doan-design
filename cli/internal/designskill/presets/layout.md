@@ -93,6 +93,6 @@ Answer each item with rendered or source evidence; a bare "yes" is not verificat
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, files `skill/reference/layout.md` and `skill/reference/operate.md` (product slop test, layout, components overlay rule, and product permissions), under the Apache License 2.0. Doan modified them: replaced visitor modes with surface types and removed native platform references; replaced the subagent assessment and the bundled detector scan with a source scan the agent runs itself; removed the live-mode parameters, the identity-replacement routing, and the closing hand-off to the upstream `polish` command; and added target selection, design system tokens, review-only, canvas, and verification rules for Doan.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/layout.md` and `skill/reference/operate.md` (product slop test, layout, components overlay rule, and product permissions), under the Apache License 2.0. Doan modified them: replaced visitor modes with surface types and removed native platform references; replaced the subagent assessment and the bundled detector scan with a source scan the agent runs itself; removed the live-mode parameters, the identity-replacement routing, and the closing hand-off to the upstream `polish` command; and added target selection, design system tokens, review-only, canvas, and verification rules for Doan.
 
 [doan:design-skill] end of preset layout

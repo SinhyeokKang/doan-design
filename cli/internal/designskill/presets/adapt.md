@@ -63,6 +63,7 @@ At most 600px wide, one column, large obvious buttons instead of text links, no 
 - Write mobile-first: base styles for narrow screens, then `min-width` queries that add complexity.
 - Let content decide breakpoints: widen until the design breaks and add one there. Common starting points are 640, 768, and 1024px; three usually suffice. Use `clamp()` for values that can flow between them.
 - Detect input, not screen size: `(pointer: coarse)` for larger targets, `(hover: hover)` for hover-only enhancements. Hover never carries functionality.
+- Hover never moves a neighbor or takes its pointer target: keep the hovered element still and let a child carry the motion, so it does not slide out from under the pointer, and let optional previews wait for the pointer to settle.
 - Respect safe areas with `env(safe-area-inset-*)` and `viewport-fit=cover`, for example `padding-bottom: max(1rem, env(safe-area-inset-bottom))`.
 - Responsive images: `srcset` with width descriptors and `sizes` for resolution, and `picture` for a different crop. Hiding with `display: none` still downloads the content.
 - Common transformations: navigation goes from drawer to compact bar to full labels; tables become cards on narrow screens; collapsible detail uses `details` and `summary`.
@@ -81,6 +82,7 @@ A canvas is one HTML document with one viewport, so viewport media queries respo
 - Change only the requested target and contexts. Keep canvas, frame, and element ids unchanged, and leave the original frame and everything outside the request as they are unless the user asked to change them.
 - Reference token CSS variables for color and spacing; do not copy raw hex or rgb values.
 - When a layout, breakpoint, or component you draw is not in code yet, say so on the canvas, as the Doan guide requires.
+- On the board an ordinary click selects. A reveal that focus opens (`:focus`, `:focus-within`, or `tabindex` on an element that is not a control) also opens on a board click, because the click focuses it; draw keyboard and touch states side by side, or build the interaction in a `data-doan-prototype` frame (Doan guide convention 14).
 - If the user asked for a review only, report what breaks in each target context and the proposed changes without editing files.
 - After editing a canvas, make `doan check <edited canvas, CSS and config paths> --json` pass.
 - In your answer, list the contexts you adapted, what changed structurally in each, and what you left unchanged on purpose.
@@ -98,6 +100,6 @@ A drawn frame verifies layout only. Real devices, other browsers and engines, op
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, files `skill/reference/adapt.md` and `skill/reference/adapt.native.md` (principles only: restructure, do not stretch; translate idioms, do not transplant; size is not a device; orientation), under the Apache License 2.0. Doan modified them: replaced the additional-context note with a "Before you start" section, dropped the native platform routing, iOS and Android idiom table, size-class and simulator procedures, and the device-lab and throttled-network steps (now reported as unverified), condensed the responsive code samples, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, frames per width, review-only, canvas, and verification rules for Doan.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/adapt.md` and `skill/reference/adapt.native.md` (principles only: restructure, do not stretch; translate idioms, do not transplant; size is not a device; orientation), under the Apache License 2.0. Doan modified them: replaced the additional-context note with a "Before you start" section, dropped the native platform routing, iOS and Android idiom table, size-class and simulator procedures, and the device-lab and throttled-network steps (now reported as unverified), condensed the responsive code samples, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, frames per width, review-only, canvas, and verification rules for Doan.
 
 [doan:design-skill] end of preset adapt

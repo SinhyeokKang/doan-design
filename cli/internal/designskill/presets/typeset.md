@@ -78,6 +78,14 @@ After Matthew Butterick's *Practical Typography*, paraphrased; where his numbers
 - Break a heading by hand only between phrases, and check the break at every width the heading renders at. A hard break that lands mid-line on a phone is worse than the default wrap.
 - An uneven break can carry meaning: a headline that lands on one word for weight, a poster line, a pull quote. Make it deliberate with a hard break or a wrap setting on that element, keep it rare, and say which breaks are intended.
 
+## Optical alignment
+
+These rely on canvas CSS as Chromium renders it.
+
+- Trim a label on the label element, not its control: on an `inline-flex` button the text is an anonymous flex item that a trim on the button never reaches. Wrap the label in a `<span>` with `display: block` and give that span `text-box: trim-both cap alphabetic`.
+- For a trimmed label's fallback face, set `size-adjust` in the fallback `@font-face` to the web font's cap height over the fallback's; the ascent, descent, and line-gap overrides change only what the trim removes.
+- Judge the rendered control: centered caps are not a centered word. A mixed-case label sits mostly in its x-height, so a trimmed label can still look low. Check the real labels at every size the control ships.
+
 ## Apply the change in Doan
 
 - Change only the typography in the requested scope. Keep canvas, frame, and element ids unchanged, and leave frames and elements outside the request as they are.
@@ -99,6 +107,6 @@ Answer each item with rendered or source evidence; a bare "yes" is not verificat
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, files `skill/reference/typeset.md` and `skill/reference/operate.md` (typography, product constraints, and product permissions), under the Apache License 2.0. Doan modified them: replaced visitor modes with surface types and removed native platform references; replaced the subagent assessment and the bundled detector scan with a source scan the agent runs itself, and dropped the detector findings from the line-break rules; removed the live-mode parameters, the identity-replacement routing and design file update, and the closing hand-off to the upstream `polish` command; and added target selection, type tokens from token CSS, review-only, canvas, and verification rules for Doan. Doan also turned the upstream ban on display faces in UI labels, buttons, and data into a default the established system can justify.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/typeset.md` and `skill/reference/operate.md` (typography, product constraints, and product permissions), under the Apache License 2.0. Doan modified them: replaced visitor modes with surface types and removed native platform references; replaced the subagent assessment and the bundled detector scan with a source scan the agent runs itself, and dropped the detector findings from the line-break rules; removed the live-mode parameters, the identity-replacement routing and design file update, and the closing hand-off to the upstream `polish` command; and added target selection, type tokens from token CSS, review-only, canvas, and verification rules for Doan. Doan also turned the upstream ban on display faces in UI labels, buttons, and data into a default the established system can justify.
 
 [doan:design-skill] end of preset typeset

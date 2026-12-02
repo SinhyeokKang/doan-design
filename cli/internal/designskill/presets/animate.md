@@ -67,6 +67,10 @@ Timing expresses distance and consequence:
 
 Exit faster than entrance. Use natural deceleration, such as an exponential ease-out like `cubic-bezier(0.16, 1, 0.3, 1)`, for confident arrivals; do not reach for bounce or elastic curves by reflex. Long feedback feels like latency. When the token CSS defines duration or easing tokens, use those variables; when it does not, state the values you chose instead of presenting them as tokens.
 
+## Hover
+
+Hover motion never moves a neighbor or takes its pointer target. Keep the hovered element still and let a child carry the motion (`.card:hover .card-surface { transform: translateY(-2px) }`): an element that moves itself slides out from under a pointer near its edge and flickers. Optional previews wait for the pointer to settle; for a CSS reveal, put `transition-delay` on the hover state only, so leaving is not delayed.
+
 ## Keep it smooth
 
 - Prefer compositor-friendly properties (`transform`, `opacity`) for movement. Avoid casually animating layout-driving properties such as `width`, `height`, `top`, `left`, and margins; use FLIP, transforms, or grid techniques instead, and never animate in a way that shifts surrounding layout.
@@ -88,7 +92,7 @@ Progressive enhancement is not optional. Gate newer features with `@supports` or
 
 ## Accessibility and control
 
-Every animation needs a `prefers-reduced-motion` path with an intentional alternative. Reduce or remove spatial movement while keeping the opacity, color, and state changes that carry meaning; reduced motion means fewer and gentler animations, not erasing feedback that confirms an action. Respect autoplay and sound preferences; never add sound without explicit opt-in. Keyboard, touch, and pointer paths must all reach the same states.
+Every animation needs a `prefers-reduced-motion` path with an intentional alternative. Reduce or remove spatial movement while keeping the opacity, color, and state changes that carry meaning; reduced motion means fewer and gentler animations, not erasing feedback that confirms an action. Check the reduced path side by side with the full motion over the same interaction: a shorter duration alone is not evidence that spatial movement was reduced. Respect autoplay and sound preferences; never add sound without explicit opt-in. Keyboard, touch, and pointer paths must all reach the same states.
 
 ## Quality floor
 
@@ -106,7 +110,7 @@ States and contrast below are checkable defects. The other items are review defa
   - draw the key states (start, end, and any meaningful intermediate state) as elements or frames side by side;
   - on the board, implement the motion in canvas CSS as a looping animation or a `:hover` trigger (it works under the Select tool);
   - build motion that needs a click, runs once, or is scroll-driven in a frame marked `data-doan-prototype` (Doan guide convention 14); when it belongs to an existing frame, mark that frame instead of drawing a copy.
-- Put no replay button or other click trigger on the board.
+- Put no replay button or other click trigger on the board. A reveal that focus opens (`:focus`, `:focus-within`, or `tabindex` on an element that is not a control) also opens on a board click, because the click focuses it; build it in a `data-doan-prototype` frame like any click behavior, and keep a board-only reveal on `:hover`.
 - Use token CSS variables for colors and motion values; do not copy raw hex or rgb values.
 - When motion drawn on a canvas is not in code yet, say so on the canvas, as the Doan guide requires for anything drawn that is not in code. Edit implementation code only when the user asked for it.
 - If the user asked for a review only, report the findings and the proposed motion plan without editing files.
@@ -129,6 +133,6 @@ Timing, easing, and smoothness are verified only by watching the motion run. Any
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, files `skill/reference/animate.md`, `skill/reference/overdrive.md` (propose before building, progressive enhancement, one extraordinary moment), `skill/reference/optimize.md` (animation and rendering performance cautions), and `skill/reference/craft-floor.md` (motion floor, states, contrast, refusals), under the Apache License 2.0. Doan modified them: replaced the additional-context note and visitor modes with a "Before you start" section and surface types, removed native platform references, the closing hand-off to the upstream `polish` command, the overdrive banner and its browser-verification loop, the toolkit catalog, production bundle, network, and API optimization, and the design-hook enforcement and rule tags; and added canvas presentation of motion, target selection, review-only, token, and verification rules for Doan. Doan also turned the floor's aesthetic items into review defaults that the established system or the user's intent can justify.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/animate.md`, `skill/reference/overdrive.md` (propose before building, progressive enhancement, one extraordinary moment), `skill/reference/optimize.md` (animation and rendering performance cautions), and `skill/reference/craft-floor.md` (motion floor, states, contrast, refusals), under the Apache License 2.0. Doan modified them: replaced the additional-context note and visitor modes with a "Before you start" section and surface types, removed native platform references, the closing hand-off to the upstream `polish` command, the overdrive banner and its browser-verification loop, the toolkit catalog, production bundle, network, and API optimization, and the design-hook enforcement and rule tags; and added canvas presentation of motion, target selection, review-only, token, and verification rules for Doan. Doan also turned the floor's aesthetic items into review defaults that the established system or the user's intent can justify.
 
 [doan:design-skill] end of preset animate

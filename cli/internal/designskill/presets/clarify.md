@@ -108,6 +108,6 @@ Report any check you could not perform, such as a width or language you could no
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit d34c87e1a00989ae8dbdd7f6b30b70f23319e860, file `skill/reference/clarify.md`, under the Apache License 2.0. Doan modified it: replaced the additional-context note with a "Before you start" section, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, review-only, canvas, and verification rules for Doan, a rule against unconfirmed outcome or guarantee claims, and the rule that an empty state's next action is one the product offers.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, file `skill/reference/clarify.md`, under the Apache License 2.0. Doan modified it: replaced the additional-context note with a "Before you start" section, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, review-only, canvas, and verification rules for Doan, a rule against unconfirmed outcome or guarantee claims, and the rule that an empty state's next action is one the product offers.
 
 [doan:design-skill] end of preset clarify
