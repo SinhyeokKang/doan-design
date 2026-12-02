@@ -81,3 +81,14 @@
 
 ## 참조한 디자인 프리셋
 - `shape` (`doan design-skill shape --json` v0.1.35): 기존 Operate 화면(Project Settings, Overview 공지)의 시각 체계와 인터랙션을 그대로 확장하며, 새 시각 언어나 온보딩 단계를 발명하지 않는다.
+
+## 드래프트 요청
+- **캔버스**: `.doan/canvases/multi-source-repositories.html`, id `multi-source-repositories`, 폭 1760 (단일 소스 드래프트 `external-source.html`을 잇는다).
+- **프레임**:
+  - `settings-sources` — Project Settings > Source repositories 목록: 빈 상태, `v2` 단일 소스, `v3` 2개 소스, `not_mapped`/`missing`/`mismatch` 행, 긴 `name`·`remote`·경로.
+  - `settings-add` — `Add repository` 메뉴(기연결 리모트 `Already linked`), `Saving`/`Saved`, `v2`→`v3` 승격 `guidance`, `role="alert"` 오류(`source_overlap`, 중복 `remote`).
+  - `remove-confirm` — 대상 소스(`name`·`remote`)를 밝힌 `Remove` 확인 다이얼로그.
+  - `shared-paths` — Token CSS / Shared with canvases에서 소스 경로 선택 시 가상 경로 표시와 확인 다이얼로그.
+  - `source-notices` — Overview `ProjectSourceNotice` 1개/2개 이상, 캔버스 페이지 읽기 전용 배너 단/복수, 컴포저 `sourceProviderNote` 단/복수.
+- **제약**: 기존 Project Settings·Overview·배너·컴포저는 출시된 코드와 `docs/design/`대로 복사하고, 다중 소스로 바뀌는 부분만 새로 그린다.
+- **결정(드래프트 질문)**: Token CSS나 Shared with canvases 경로가 제거할 소스를 가리키면, `Remove` 확인 다이얼로그 설명 끝에 그 경로들이 더 이상 로드되지 않는다는 한 줄을 붙인다(예: `Token CSS and 1 shared path point into mobile; they will stop loading.`). 경로는 config에 그대로 남는다.
