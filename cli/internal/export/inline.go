@@ -55,8 +55,8 @@ func Inline(root string, config repo.Config, canvasPath string, src []byte) (Res
 	return InlineLimit(root, config, canvasPath, src, MaxBytes)
 }
 
-func InlineSource(root string, config repo.Config, source *repo.SourceInfo, canvasPath string, src []byte) (Result, error) {
-	res, _, err := inline(repo.NewSourceResolver(root, source), root, config, canvasPath, src, MaxBytes)
+func InlineSource(root string, config repo.Config, sources []*repo.SourceInfo, canvasPath string, src []byte) (Result, error) {
+	res, _, err := inline(repo.NewSourceResolver(root, sources), root, config, canvasPath, src, MaxBytes)
 	return res, err
 }
 

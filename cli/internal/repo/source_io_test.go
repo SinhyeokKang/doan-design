@@ -48,26 +48,26 @@ func TestSourceMappingIOAndStates(t *testing.T) {
 	put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
 	put(t, folder, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/studio\n")
 	put(t, folder, "tokens.css", ":root{}")
-	mapping, err := PrepareSource(root, folder, home, filepath.Join(temp, "userdata"), "", "")
+	mapping, err := PrepareSource(root, folder, home, filepath.Join(temp, "userdata"), "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	config := Config{V: 2, Sources: []Source{{Remote: mapping.Remote}}, TokenCSS: ".doan/source/tokens.css"}
-	info, err := ReadSource(root, home, "", config)
+	info, err := readFirstSource(root, home, "", config)
 	if err != nil || info.State != "not_mapped" {
 		t.Fatalf("%+v %v", info, err)
 	}
 	if _, err := WriteSourceMapping(root, home, mapping); err != nil {
 		t.Fatal(err)
 	}
-	info, err = ReadSource(root, home, "", config)
+	info, err = readFirstSource(root, home, "", config)
 	if err != nil || info.State != "mapped" || len(info.Scope) != 1 {
 		t.Fatalf("%+v %v", info, err)
 	}
 	if err := os.Rename(folder, folder+"-away"); err != nil {
 		t.Fatal(err)
 	}
-	info, err = ReadSource(root, home, "", config)
+	info, err = readFirstSource(root, home, "", config)
 	if err != nil || info.State != "missing" {
 		t.Fatalf("%+v %v", info, err)
 	}
@@ -75,12 +75,12 @@ func TestSourceMappingIOAndStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, folder, ".git/config", "[remote \"origin\"]\nurl=https://github.com/other/repo\n")
-	info, err = ReadSource(root, home, "", config)
+	info, err = readFirstSource(root, home, "", config)
 	if err != nil || info.State != "mismatch" {
 		t.Fatalf("%+v %v", info, err)
 	}
 	put(t, root, ".git/info/doan-source", "broken")
-	info, err = ReadSource(root, home, "", config)
+	info, err = readFirstSource(root, home, "", config)
 	if err != nil || info.State != "not_mapped" {
 		t.Fatalf("%+v %v", info, err)
 	}
@@ -100,7 +100,7 @@ func TestSourceMappingUsesCommonGitDirectoryAndCanonicalFolder(t *testing.T) {
 	if err := os.Symlink(source, alias); err != nil {
 		t.Fatal(err)
 	}
-	mapping, err := PrepareSource(root, alias, home, "", "", "")
+	mapping, err := PrepareSource(root, alias, home, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestSourceMappingUsesCommonGitDirectoryAndCanonicalFolder(t *testing.T) {
 	if _, err := WriteSourceMapping(worktree, home, mapping); err != nil {
 		t.Fatal(err)
 	}
-	info, err := ReadSource(root, home, "", Config{V: 2, Sources: []Source{{Remote: mapping.Remote}}})
+	info, err := readFirstSource(root, home, "", Config{V: 2, Sources: []Source{{Remote: mapping.Remote}}})
 	if err != nil || info.State != "mapped" {
 		t.Fatalf("%+v %v", info, err)
 	}
@@ -119,11 +119,11 @@ func TestSourceMappingUsesCommonGitDirectoryAndCanonicalFolder(t *testing.T) {
 		if err := os.MkdirAll(folder, 0755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := PrepareSource(root, folder, home, "", "", ""); err == nil {
+		if _, err := PrepareSource(root, folder, home, "", "", "", nil); err == nil {
 			t.Fatalf("accepted %s", folder)
 		}
 	}
-	if _, err := PrepareSource(root, source, home, temp, "", ""); err == nil {
+	if _, err := PrepareSource(root, source, home, temp, "", "", nil); err == nil {
 		t.Fatal("accepted userData source")
 	}
 }
@@ -136,7 +136,7 @@ func TestSourceCanonicalDiskSpelling(t *testing.T) {
 	if _, err := os.Stat(alias); os.IsNotExist(err) {
 		t.Skip("volume distinguishes case")
 	}
-	m, err := PrepareSource(t.TempDir(), alias, t.TempDir(), "", "", "")
+	m, err := PrepareSource(t.TempDir(), alias, t.TempDir(), "", "", "", nil)
 	want, errCanonical := canonical(folder)
 	if errCanonical != nil {
 		t.Fatal(errCanonical)
@@ -176,8 +176,16 @@ func TestSourceKnownAbsentAndUnreadableGit(t *testing.T) {
 		t.Errorf("confirmed ordinary folder: %+v", facts)
 	}
 	put(t, folder, ".git/config", "[incomplete")
-	_, err := PrepareSource(t.TempDir(), folder, home, "", "github.com/acme/studio", "")
+	_, err := PrepareSource(t.TempDir(), folder, home, "", "github.com/acme/studio", "", nil)
 	if err == nil || strings.Contains(err.Error(), "does not match") {
 		t.Errorf("expected indeterminate identity: %v", err)
 	}
+}
+
+func readFirstSource(root, home, userData string, config Config) (*SourceInfo, error) {
+	sources, err := ReadSources(root, home, userData, config)
+	if err != nil || len(sources) == 0 {
+		return nil, err
+	}
+	return sources[0], nil
 }

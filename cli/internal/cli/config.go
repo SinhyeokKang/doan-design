@@ -15,10 +15,11 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if failure := validateSourceRemote(f); failure != nil {
 		return Outcome{}, failure
 	}
-	if f.ClearSource && (f.SourceFolder != "" || f.Given["source-folder"]) {
-		return Outcome{}, usageError("--source-folder and --clear-source cannot be combined")
+	sourceOps := sourceOperations(f)
+	if len(sourceOps) > 1 {
+		return Outcome{}, usageError("--" + strings.Join(sourceOps, " and --") + " cannot be combined")
 	}
-	if (f.ClearSource || f.SourceFolder != "" || f.Given["source-folder"]) && (f.Storage != "" || f.GitInit || f.TokenCSSSet || f.ClearTokenCSS || len(f.AddServe) > 0 || len(f.RemoveServe) > 0) {
+	if len(sourceOps) > 0 && (f.Storage != "" || f.GitInit || f.TokenCSSSet || f.ClearTokenCSS || len(f.AddServe) > 0 || len(f.RemoveServe) > 0) {
 		return Outcome{}, usageError("Source changes must be made separately from other config writes")
 	}
 	if failure := validateStorage(f); failure != nil {
@@ -93,16 +94,37 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		next.V = 1
 		changed = true
 	}
-
-	if f.SourceFolder != "" || f.Given["source-folder"] {
+	if f.Given["remove-source"] {
+		if next, failure = removeSource(next, f.RemoveSource); failure != nil {
+			return Outcome{}, failure
+		}
+		changed = true
+	}
+	linking := f.SourceFolder != "" || f.Given["source-folder"] || f.Given["add-source"]
+	guidance := ""
+	if linking {
 		if repo.ReadStorage(r.Root, ctx.Home).Reason == "not_git" {
 			return Outcome{}, usageError("A source connection requires a Git repository for the Doan project")
 		}
-		mapping, failure := prepareSource(ctx, r.Root, r.Config, f)
+		adding := f.Given["add-source"]
+		mapping, failure := prepareSource(ctx, r.Root, r.Config, f, adding)
 		if failure != nil {
 			return Outcome{}, failure
 		}
-		written, failure := linkSource(r.Root, ctx.Home, &next, mapping)
+		var written []string
+		if adding && len(r.Config.Sources) > 0 {
+			var promoted string
+			var err error
+			if next, promoted, err = repo.AddSource(r.Config, mapping.Remote, f.SourceName); err != nil {
+				return Outcome{}, usageError(err.Error())
+			}
+			if promoted != "" {
+				guidance = sourcePromotionGuidance(promoted)
+			}
+			written, failure = publishSource(r.Root, ctx.Home, &r.Config, next, mapping)
+		} else {
+			written, failure = linkSource(r.Root, ctx.Home, &next, mapping, f.SourceName)
+		}
 		if failure != nil {
 			return Outcome{}, failure
 		}
@@ -116,7 +138,7 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		}
 		storageResult = out.Result.(map[string]any)
 	}
-	if changed && f.SourceFolder == "" {
+	if changed && !linking {
 		if len(next.Sources) == 0 {
 			next.V = 1
 		}
@@ -134,6 +156,9 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if next.TokenCSS != "" {
 		result["tokenCss"] = next.TokenCSS
 	}
+	if guidance != "" {
+		result["guidance"] = guidance
+	}
 	if storageResult != nil {
 		result["changed"] = changed || storageResult["changed"] == true
 		written := storageResult["written"].([]string)
@@ -144,6 +169,17 @@ func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		result["guidance"] = storageResult["guidance"]
 	}
 	return Outcome{Result: result}, nil
+}
+
+func removeSource(config repo.Config, target string) (repo.Config, *Error) {
+	if target == "" {
+		return config, usageError("--remove-source needs a source name or owner/repo")
+	}
+	next, err := repo.RemoveSource(config, target)
+	if err != nil {
+		return config, usageError(err.Error())
+	}
+	return next, nil
 }
 
 func updateConfig(r repo.Repository, next repo.Config) *Error {

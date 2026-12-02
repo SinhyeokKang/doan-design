@@ -12,6 +12,7 @@ import (
 
 type SourceInfo struct {
 	resolver *Resolver // Shared by scope discovery and asset resolution during this command.
+	Name     string    `json:"name,omitempty"`
 	Remote   string    `json:"remote"`
 	Path     string    `json:"path,omitempty"`
 	State    string    `json:"state"`
@@ -38,7 +39,9 @@ func sourceFacts(folder, home, userData string) SourceFolderFacts {
 	return facts
 }
 
-func PrepareSource(root, folder, home, userData, configured, selected string) (SourceMapping, error) {
+// PrepareSource checks a folder for one source. others holds the canonical folders of the project's other mapped
+// sources, by remote; a write rechecks them under the lock.
+func PrepareSource(root, folder, home, userData, configured, selected string, others map[string]string) (SourceMapping, error) {
 	doanRoot, err := canonical(root)
 	if err != nil {
 		return SourceMapping{}, err
@@ -87,6 +90,9 @@ func PrepareSource(root, folder, home, userData, configured, selected string) (S
 		}
 		remote = facts.Remotes[0]
 	}
+	if reason := CheckSourceDisjoint(doanRoot, userData, others, remote, folder); reason != "" {
+		return SourceMapping{}, errors.New("Source folder refused: " + reason)
+	}
 	return SourceMapping{Remote: remote, Path: folder}, nil
 }
 
@@ -107,6 +113,23 @@ func sourceMappingPath(root, home string) (string, error) {
 
 func WriteSourceMapping(root, home string, mapping SourceMapping) (bool, error) {
 	return WriteSourceConfig(root, home, mapping, nil, nil)
+}
+
+// ReadSourceMappings returns the device mapping file; a missing or invalid one has no mappings.
+func ReadSourceMappings(root, home string) SourceMappingFile {
+	path, err := sourceMappingPath(root, home)
+	if err != nil {
+		return SourceMappingFile{V: 2}
+	}
+	data, _, err := readExclude(path)
+	if err != nil {
+		return SourceMappingFile{V: 2}
+	}
+	mappings, err := ParseSourceMappings(data)
+	if err != nil {
+		return SourceMappingFile{V: 2}
+	}
+	return mappings
 }
 
 // LockDirectory serializes writers without creating a lock file. Close the handle to release it.
@@ -143,7 +166,8 @@ func LockDirectory(path string) (*os.File, error) {
 
 // Ordinary writers share the project lock even without Git. Worktrees also share the
 // mapping lock. Acquire distinct directories in a consistent order when their roles overlap.
-func WriteSourceConfig(root, home string, mapping SourceMapping, validate, publish func() error) (bool, error) {
+// validate sees the mappings read under the lock; only mapping's remote changes in them.
+func WriteSourceConfig(root, home string, mapping SourceMapping, validate func(SourceMappingFile) error, publish func() error) (bool, error) {
 	path, err := sourceMappingPath(root, home)
 	if err != nil {
 		return false, err
@@ -162,11 +186,6 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate, publi
 		}
 		defer lock.Close()
 	}
-	if validate != nil {
-		if err := validate(); err != nil {
-			return false, err
-		}
-	}
 	before, info, err := readExclude(path)
 	if err != nil {
 		return false, err
@@ -175,6 +194,11 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate, publi
 	mappings, err := ParseSourceMappings(before)
 	if err != nil {
 		mappings = SourceMappingFile{V: 2}
+	}
+	if validate != nil {
+		if err := validate(mappings); err != nil {
+			return false, err
+		}
 	}
 	next, err := FormatSourceMappings(mappings.Upsert(mapping))
 	if err != nil {
@@ -229,35 +253,13 @@ func replaceSourceMapping(path string, data, next []byte, info os.FileInfo) (boo
 	return err == nil, err
 }
 
-func ReadSource(root, home, userData string, config Config) (*SourceInfo, error) {
+// ReadSources reads every configured source's state in config order. Mapped sources carry their serving scope and a
+// resolver shared for this command.
+func ReadSources(root, home, userData string, config Config) ([]*SourceInfo, error) {
 	if len(config.Sources) == 0 {
 		return nil, nil
 	}
-	result := &SourceInfo{Remote: config.Sources[0].Remote, State: "not_mapped", Scope: []string{}}
-	path, err := sourceMappingPath(root, home)
-	if err != nil {
-		return result, nil
-	}
-	data, _, err := readExclude(path)
-	if err != nil {
-		return result, nil
-	}
-	mappings, err := ParseSourceMappings(data)
-	if err != nil {
-		return result, nil
-	}
-	mapping, ok := mappings.Lookup(result.Remote)
-	if !ok {
-		return result, nil
-	}
-	result.Path = mapping.Path
-	folder, err := canonical(mapping.Path)
-	if err != nil {
-		if IsMissingPath(err) {
-			result.State = "missing"
-		}
-		return result, nil
-	}
+	mappings := ReadSourceMappings(root, home)
 	doanRoot, err := canonical(root)
 	if err != nil {
 		return nil, err
@@ -269,16 +271,68 @@ func ReadSource(root, home, userData string, config Config) (*SourceInfo, error)
 			return nil, err
 		}
 	}
-	facts := sourceFacts(folder, home, userData)
-	state := ResolveSourceStates(doanRoot, Config{Sources: config.Sources[:1]}, SourceMappingFile{Sources: []SourceMapping{{Remote: mapping.Remote, Path: folder}}}, map[string]SourceFolderFacts{folder: facts})[0]
-	result.State, result.Path = state.State, state.Path
-	if result.State == "mapped" {
-		result.Path = folder
-		result.resolver = NewResolver(folder)
-		result.Scope, err = result.resolver.sourceScope(config)
-		if err != nil {
-			return nil, err
+	canonicalMappings := SourceMappingFile{V: 2}
+	facts := map[string]SourceFolderFacts{}
+	for _, source := range config.Sources {
+		mapping, ok := mappings.Lookup(source.Remote)
+		if !ok {
+			continue
 		}
+		// A recorded path that no longer resolves stays as recorded, so the state can report where it was.
+		if folder, err := canonical(mapping.Path); err == nil {
+			mapping.Path = folder
+			if _, seen := facts[folder]; !seen {
+				facts[folder] = sourceFacts(folder, home, userData)
+			}
+		} else if !IsMissingPath(err) {
+			continue
+		}
+		canonicalMappings.Sources = append(canonicalMappings.Sources, mapping)
+	}
+	result := []*SourceInfo{}
+	for i, state := range ResolveSourceStates(doanRoot, config, canonicalMappings, facts) {
+		info := &SourceInfo{Name: state.Name, Remote: state.Remote, State: state.State, Path: state.Path, Scope: []string{}}
+		if info.State == "mapped" {
+			info.resolver = NewResolver(info.Path)
+			if info.Scope, err = info.resolver.sourceScope(config, config.Sources[i]); err != nil {
+				return nil, err
+			}
+		}
+		result = append(result, info)
 	}
 	return result, nil
+}
+
+// Prefix is the virtual root of this source's files in its project.
+func (s *SourceInfo) Prefix() string {
+	return Source{Name: s.Name, Remote: s.Remote}.Prefix()
+}
+
+// SourceOverlap rechecks, under the write lock, that mapping's folder is disjoint from the folders mappings records for
+// config's other sources. A recorded folder that no longer resolves cannot overlap.
+func SourceOverlap(root string, config Config, mappings SourceMappingFile, mapping SourceMapping) (bool, error) {
+	doanRoot, err := canonical(root)
+	if err != nil {
+		return false, err
+	}
+	others := map[string]string{}
+	for _, source := range config.Sources {
+		if other, ok := mappings.Lookup(source.Remote); ok && source.Remote != mapping.Remote {
+			if folder, err := canonical(other.Path); err == nil {
+				others[source.Remote] = folder
+			}
+		}
+	}
+	return CheckSourceDisjoint(doanRoot, "", others, mapping.Remote, mapping.Path) == "source_overlap", nil
+}
+
+// MappedSourceFolders returns the folders of sources, by remote, that a new link must not overlap.
+func MappedSourceFolders(sources []*SourceInfo, except string) map[string]string {
+	folders := map[string]string{}
+	for _, source := range sources {
+		if source.Remote != except && source.Path != "" && (source.State == "mapped" || source.State == "mismatch") {
+			folders[source.Remote] = source.Path
+		}
+	}
+	return folders
 }

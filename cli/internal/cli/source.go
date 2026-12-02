@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
@@ -22,44 +23,103 @@ func sourceUserData(ctx Context) string {
 }
 
 func attachSource(ctx Context, r repo.Repository) (repo.Repository, *Error) {
-	source, err := repo.ReadSource(r.Root, ctx.Home, sourceUserData(ctx), r.Config)
+	sources, err := repo.ReadSources(r.Root, ctx.Home, sourceUserData(ctx), r.Config)
 	if err != nil {
 		return r, internal(err)
 	}
-	r.Source = source
+	r.Sources = sources
 	return r, nil
 }
 
+// sourceOperations lists the source flags given; config takes at most one of them.
+func sourceOperations(f Flags) []string {
+	ops := []string{}
+	for _, name := range []string{"add-source", "source-folder", "remove-source", "clear-source"} {
+		if f.Given[name] || (name == "source-folder" && f.SourceFolder != "") || (name == "clear-source" && f.ClearSource) {
+			ops = append(ops, name)
+		}
+	}
+	return ops
+}
+
 func validateSourceRemote(f Flags) *Error {
-	if f.SourceRemote == "" && !f.Given["source-remote"] {
-		return nil
+	linking := f.SourceFolder != "" || f.Given["source-folder"] || f.Given["add-source"]
+	if (f.SourceRemote != "" || f.Given["source-remote"]) && !linking {
+		return usageError("--source-remote requires --source-folder or --add-source")
 	}
-	if f.SourceFolder == "" {
-		return usageError("--source-remote requires --source-folder")
+	if f.Given["source-name"] && !linking {
+		return usageError("--source-name requires --source-folder or --add-source")
 	}
-	if repo.GitHubIdentity(f.SourceRemote) == "" {
+	if (f.SourceRemote != "" || f.Given["source-remote"]) && repo.GitHubIdentity(f.SourceRemote) == "" {
 		return usageError("--source-remote needs a GitHub repository in owner/repo form")
+	}
+	if f.Given["source-name"] && !repo.ValidateSourceName(f.SourceName) {
+		return usageError(repo.ErrSourceName.Error())
 	}
 	return nil
 }
 
-func prepareSource(ctx Context, root string, config repo.Config, f Flags) (repo.SourceMapping, *Error) {
+// sourceTarget picks the configured source --source-folder relinks: the one --source-name or --source-remote names,
+// else the only one. It is -1 for a first link.
+func sourceTarget(config repo.Config, f Flags) (int, *Error) {
+	if len(config.Sources) == 0 {
+		return -1, nil
+	}
+	if f.Given["source-name"] && f.SourceRemote != "" {
+		return 0, usageError("Choose the source with --source-name or --source-remote, not both")
+	}
+	target := f.SourceName
+	if f.SourceRemote != "" {
+		target = repo.GitHubIdentity(f.SourceRemote)
+	}
+	if target == "" {
+		if len(config.Sources) > 1 {
+			return 0, usageError(repo.ErrSourceAmbiguous.Error())
+		}
+		return 0, nil
+	}
+	i, ok := repo.FindSource(config, target)
+	if !ok {
+		if f.SourceRemote != "" {
+			return 0, usageError("--source-remote must match a configured repository")
+		}
+		return 0, usageError(repo.ErrSourceNotFound.Error())
+	}
+	return i, nil
+}
+
+// prepareSource checks the folder for --source-folder (a first link or a relink) or, with adding, for a new source.
+func prepareSource(ctx Context, root string, config repo.Config, f Flags, adding bool) (repo.SourceMapping, *Error) {
 	folder := f.SourceFolder
+	if adding {
+		folder = f.AddSource
+	}
 	if folder == "" {
-		return repo.SourceMapping{}, usageError("--source-folder needs a folder")
+		return repo.SourceMapping{}, usageError("A source folder is required")
 	}
 	if !filepath.IsAbs(folder) {
 		folder = filepath.Join(ctx.Start, folder)
 	}
 	selected := repo.GitHubIdentity(f.SourceRemote)
 	configured := ""
-	if len(config.Sources) > 0 {
-		configured = config.Sources[0].Remote
-		if selected != "" && selected != configured {
-			return repo.SourceMapping{}, usageError("--source-remote must match the configured repository")
+	if !adding {
+		i, failure := sourceTarget(config, f)
+		if failure != nil {
+			return repo.SourceMapping{}, failure
+		}
+		if i >= 0 {
+			configured = config.Sources[i].Remote
 		}
 	}
-	mapping, err := repo.PrepareSource(root, folder, ctx.Home, sourceUserData(ctx), configured, selected)
+	others := map[string]string{}
+	if len(config.Sources) > 0 {
+		sources, err := repo.ReadSources(root, ctx.Home, sourceUserData(ctx), config)
+		if err != nil {
+			return repo.SourceMapping{}, internal(err)
+		}
+		others = repo.MappedSourceFolders(sources, configured)
+	}
+	mapping, err := repo.PrepareSource(root, folder, ctx.Home, sourceUserData(ctx), configured, selected, others)
 	if err != nil {
 		return repo.SourceMapping{}, usageError(err.Error())
 	}
@@ -67,20 +127,20 @@ func prepareSource(ctx Context, root string, config repo.Config, f Flags) (repo.
 }
 
 func sourceConfigPath(ctx Context, r repo.Repository, p string, token bool) (string, *Error) {
-	if len(r.Config.Sources) == 0 || !repo.IsSourcePath(p) {
+	if !r.Config.IsSourcePath(p) {
 		return configPath(r.Root, p, token)
 	}
 	r, failure := attachSource(ctx, r)
 	if failure != nil {
 		return "", failure
 	}
-	resolver := repo.NewSourceResolver(r.Root, r.Source)
+	resolver := repo.NewSourceResolver(r.Root, r.Sources)
 	state, real, err := resolver.Resolve(r.Root, p)
 	if err != nil {
 		return "", internal(err)
 	}
 	if state != repo.Inside {
-		return "", usageError("Source path must exist inside the linked source repository")
+		return "", usageError("Source path must exist inside a linked source repository")
 	}
 	info, err := os.Stat(resolver.FilePath(real))
 	if err != nil {
@@ -95,22 +155,45 @@ func sourceConfigPath(ctx Context, r repo.Repository, p string, token bool) (str
 	return real, nil
 }
 
-func linkSource(root, home string, config *repo.Config, mapping repo.SourceMapping) ([]string, *Error) {
-	written := []string{}
+// linkSource publishes a first link, named when name is given, or a relink of the configured source.
+func linkSource(root, home string, config *repo.Config, mapping repo.SourceMapping, name string) ([]string, *Error) {
 	expected := *config
-	configChanged := config.V != 2 || len(config.Sources) == 0 || config.Sources[0].Remote != mapping.Remote
-	config.V = 2
-	config.Sources = []repo.Source{{Remote: mapping.Remote}}
-	publish, failure := configPublisher(root, *config)
-	if failure != nil {
-		return nil, failure
+	if len(config.Sources) == 0 {
+		next, _, err := repo.AddSource(*config, mapping.Remote, name)
+		if err != nil {
+			return nil, usageError(err.Error())
+		}
+		*config = next
 	}
-	if configChanged {
+	return publishSource(root, home, &expected, *config, mapping)
+}
+
+// publishSource writes mapping and, when it differs from expected, next. expected nil means no config yet. Both are
+// rechecked under the locks, with the mappings other worktrees may have written meanwhile.
+func publishSource(root, home string, expected *repo.Config, next repo.Config, mapping repo.SourceMapping) ([]string, *Error) {
+	written := []string{}
+	var publish func() error
+	if expected == nil || !reflect.DeepEqual(*expected, next) {
+		var failure *Error
+		if publish, failure = configPublisher(root, next); failure != nil {
+			return nil, failure
+		}
 		written = append(written, ".doan/config.json")
-	} else {
-		publish = nil
 	}
-	changed, err := repo.WriteSourceConfig(root, home, mapping, configPrecondition(root, &expected), publish)
+	validate := func(mappings repo.SourceMappingFile) error {
+		if err := configPrecondition(root, expected)(); err != nil {
+			return err
+		}
+		overlap, err := repo.SourceOverlap(root, next, mappings, mapping)
+		if err != nil {
+			return err
+		}
+		if overlap {
+			return usageError("Source folder refused: source_overlap")
+		}
+		return nil
+	}
+	changed, err := repo.WriteSourceConfig(root, home, mapping, validate, publish)
 	if err != nil {
 		var problem *Error
 		if errors.As(err, &problem) {
@@ -122,4 +205,9 @@ func linkSource(root, home string, config *repo.Config, mapping repo.SourceMappi
 		written = append(written, repo.SourceMappingLabel)
 	}
 	return written, nil
+}
+
+// sourcePromotionGuidance tells the person what moved when a second source made the project v3.
+func sourcePromotionGuidance(name string) string {
+	return "Sources now have their own folders, so the first source's files moved from .doan/source/ to .doan/sources/" + name + "/. Token CSS and shared paths were updated; change canvas links from ../source/ to ../sources/" + name + "/ and data-doan-implements paths from .doan/source/ to .doan/sources/" + name + "/."
 }

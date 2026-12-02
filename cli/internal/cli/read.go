@@ -120,8 +120,12 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		return items[i]["path"].(string) < items[j]["path"].(string)
 	})
 	result := map[string]any{"root": r.Root, "scope": scope, "canvases": items}
-	if r.Source != nil {
-		result["source"] = r.Source
+	if len(r.Sources) > 0 {
+		result["sources"] = r.Sources
+	}
+	// Readers of the v2 contract read the one source here.
+	if r.Config.V == 2 && len(r.Sources) == 1 {
+		result["source"] = r.Sources[0]
 	}
 	addStorageResult(result, repo.ReadStorage(r.Root, ctx.Home))
 	if git := repo.ReadGit(r.Root, ctx.Home); git != nil {

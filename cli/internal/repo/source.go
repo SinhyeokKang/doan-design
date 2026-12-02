@@ -268,15 +268,43 @@ func sourceFolderRefusal(doanRoot, folder string, facts SourceFolderFacts) strin
 	return CheckSourceDisjoint(doanRoot, facts.UserData, nil, "", folder)
 }
 
-// IsSourcePath recognizes virtual names before any parent segment can erase their prefix.
-func IsSourcePath(p string) bool {
-	prefix, _, _ := strings.Cut(filepath.ToSlash(p)+"/", "/../")
-	clean := filepath.ToSlash(filepath.Clean(prefix))
-	return clean == strings.TrimSuffix(SourcePrefix, "/") || strings.HasPrefix(clean, SourcePrefix) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(p)), SourcePrefix)
+// IsSourcePath reports whether p names a file of one of config's sources, in the project's virtual namespace:
+// .doan/source/ for a v2 source, .doan/sources/ for v3. A malformed name there counts, so callers refuse it.
+func (c Config) IsSourcePath(p string) bool {
+	if len(c.Sources) == 0 {
+		return false
+	}
+	kind, _, _, _ := ParseVirtualSourcePath(p)
+	return kind != VirtualNone && kind == c.sourceKind()
 }
 
-func (r *Resolver) resolveSourcePath(p string) (State, string, error) {
-	rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), SourcePrefix)
+func (c Config) sourceKind() VirtualSourceKind {
+	if len(c.Sources) == 0 {
+		return VirtualNone
+	}
+	if c.Sources[0].Name == "" {
+		return VirtualSingle
+	}
+	return VirtualNamed
+}
+
+// sourceFor returns the configured source whose virtual root holds p, judged as IsSourcePath does.
+func (c Config) sourceFor(p string) (Source, bool) {
+	kind, name, _, ok := ParseVirtualSourcePath(p)
+	if !ok || kind != c.sourceKind() {
+		return Source{}, false
+	}
+	for _, source := range c.Sources {
+		if source.Name == name {
+			return source, true
+		}
+	}
+	return Source{}, false
+}
+
+// resolveSourcePath resolves p, a path below prefix, inside this resolver's source root.
+func (r *Resolver) resolveSourcePath(p, prefix string) (State, string, error) {
+	rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), prefix)
 	if r.root == "" {
 		return Missing, "", nil
 	}
@@ -299,24 +327,26 @@ func (r *Resolver) resolveSourcePath(p string) (State, string, error) {
 	if real == "." || Withheld(real) || protectedMetadata(real, metadataState, metadataRoot) {
 		return Outside, "", nil
 	}
-	return Inside, SourcePrefix + real, nil
+	return Inside, prefix + real, nil
 }
 
-func (resolver *Resolver) sourceScope(config Config) ([]string, error) {
+// sourceScope lists the serve and token CSS entries of config that name source's files, relative to its root.
+func (resolver *Resolver) sourceScope(config Config, source Source) ([]string, error) {
 	scope := []string{}
 	seen := map[string]bool{}
+	prefix := source.Prefix()
 	for index, p := range append(append([]string{}, config.Serve...), config.TokenCSS) {
-		if !IsSourcePath(p) {
+		if owner, ok := config.sourceFor(p); !ok || owner != source {
 			continue
 		}
-		state, real, err := resolver.resolveSourcePath(p)
+		state, real, err := resolver.resolveSourcePath(p, prefix)
 		if err != nil {
 			return nil, err
 		}
 		if state != Inside {
 			continue
 		}
-		rel := strings.TrimPrefix(real, SourcePrefix)
+		rel := strings.TrimPrefix(real, prefix)
 		if index == len(config.Serve) {
 			info, err := os.Stat(filepath.Join(resolver.root, rel))
 			if err != nil {

@@ -404,12 +404,12 @@ func TestFirstSourcePublicationRejectsStalePreparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mapping, err := repo.PrepareSource(root, loser, home, "", "", "")
+	mapping, err := repo.PrepareSource(root, loser, home, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	result(t, root, 0, "config", "--source-folder", winner)
-	if _, problem := linkSource(root, home, &before.Config, mapping); problem == nil {
+	if _, problem := linkSource(root, home, &before.Config, mapping, ""); problem == nil {
 		t.Fatal("stale first connection replaced the published source")
 	}
 	got := result(t, root, 0, "ls")["source"].(map[string]any)

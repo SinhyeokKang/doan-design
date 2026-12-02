@@ -25,14 +25,18 @@ func checkState(s repo.State) check.State {
 	}
 }
 func CheckInput(r repo.Repository) (check.Input, error) {
-	return checkInput(r, repo.NewSourceResolver(r.Root, r.Source), nil)
+	return checkInput(r, repo.NewSourceResolver(r.Root, r.Sources), nil)
 }
 
 // resolver is shared by every canvas, stylesheet and implements path of one check.
 func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]canvasFile)) (check.Input, error) {
 	in := check.Input{Canvases: []canvas.Canvas{}, Unparsable: map[string]string{}, Reach: map[string][]check.CSSRef{}, CSS: map[string]canvas.Scan{}, CustomCSS: map[string]canvas.CustomText{}, Implements: map[string]check.State{}}
 	in.UnmappedSources = map[string]bool{}
-	in.SourceUnavailable = r.Source != nil && r.Source.State != "mapped"
+	for _, source := range r.Sources {
+		if source.State != "mapped" {
+			in.UnavailableSources = append(in.UnavailableSources, source.Prefix())
+		}
+	}
 	files, e := scanCanvases(r.Root)
 	if e != nil {
 		return in, e
@@ -77,8 +81,8 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 		}
 		clean := filepath.ToSlash(filepath.Clean(entry))
 		withheld := repo.Withheld(clean) || (state == repo.Inside && repo.Withheld(real))
-		if !withheld && state == repo.Outside && r.Source != nil && r.Source.State == "mapped" && strings.HasPrefix(clean, repo.SourcePrefix) && !strings.Contains("/"+filepath.ToSlash(entry)+"/", "/../") {
-			srcState, srcReal, e := repo.Resolve(r.Source.Path, r.Source.Path, strings.TrimPrefix(clean, repo.SourcePrefix))
+		if sourceRoot, rel := resolver.FileLocation(clean); !withheld && state == repo.Outside && sourceRoot != r.Root && !strings.Contains("/"+filepath.ToSlash(entry)+"/", "/../") {
+			srcState, srcReal, e := repo.Resolve(sourceRoot, sourceRoot, rel)
 			if e != nil {
 				return in, e
 			}
@@ -188,7 +192,7 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		}
 	}
 	var inspected []canvasFile
-	resolver := repo.NewSourceResolver(r.Root, r.Source)
+	resolver := repo.NewSourceResolver(r.Root, r.Sources)
 	in, e := checkInput(r, resolver, func(files []canvasFile) { inspected = files })
 	if e != nil {
 		recordSessions(ctx, r.Root, inspected)
@@ -345,7 +349,7 @@ func checkCSSPath(root string, resolver *repo.Resolver, arg string) (string, boo
 			}
 		}
 	}
-	if repo.IsSourcePath(p) {
+	if resolver.IsSourcePath(p) {
 		// Keep the missing suffix while resolving each surviving source parent
 		// under the same boundaries as the original stylesheet reference.
 		existing, tail := p, ""
@@ -358,7 +362,7 @@ func checkCSSPath(root string, resolver *repo.Resolver, arg string) (string, boo
 				return path.Join(real, tail), true, nil
 			}
 			parent := filepath.Dir(existing)
-			if !strings.HasPrefix(filepath.ToSlash(parent), repo.SourcePrefix) {
+			if _, _, rel, ok := repo.ParseVirtualSourcePath(parent); !resolver.IsSourcePath(parent) || !ok || rel == "" {
 				// A mapped source has no physical mount in the Doan tree.
 				written := filepath.ToSlash(filepath.Clean(p))
 				if physical, _ := resolver.FileLocation(written); physical != root {

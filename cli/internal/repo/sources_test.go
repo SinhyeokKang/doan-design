@@ -1,7 +1,9 @@
 package repo
 
 import (
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -247,5 +249,113 @@ func TestResolveSourceStates(t *testing.T) {
 	}
 	if got := ResolveSourceStates("/design", Config{V: 1}, shared, nil); len(got) != 0 {
 		t.Fatalf("no sources %+v", got)
+	}
+}
+
+func TestAddSourceVersionRules(t *testing.T) {
+	web, mobile := "github.com/acme/web", "github.com/acme/mobile"
+	first, promoted, err := AddSource(Config{V: 1, Serve: []string{}}, web, "")
+	if err != nil || promoted != "" || first.V != 2 || !reflect.DeepEqual(first.Sources, []Source{{Remote: web}}) {
+		t.Fatalf("first %+v %q %v", first, promoted, err)
+	}
+	named, _, err := AddSource(Config{V: 1}, web, "site")
+	if err != nil || named.V != 3 || !reflect.DeepEqual(named.Sources, []Source{{Name: "site", Remote: web}}) {
+		t.Fatalf("named %+v %v", named, err)
+	}
+	first.TokenCSS = ".doan/source/tokens.css"
+	first.Serve = []string{".doan/source/public", ".doan/assets", "./.doan/source/a.css"}
+	second, promoted, err := AddSource(first, mobile, "")
+	want := Config{V: 3, TokenCSS: ".doan/sources/web/tokens.css", Serve: []string{".doan/sources/web/public", ".doan/assets", ".doan/sources/web/a.css"}, Sources: []Source{{Name: "web", Remote: web}, {Name: "mobile", Remote: mobile}}}
+	if err != nil || promoted != "web" || !reflect.DeepEqual(second, want) {
+		t.Fatalf("promoted %+v %q %v", second, promoted, err)
+	}
+	if first.Serve[0] != ".doan/source/public" || first.Sources[0].Name != "" {
+		t.Fatal("AddSource changed its input")
+	}
+	if _, _, err := AddSource(first, mobile, "web"); err != ErrSourceNameTaken {
+		t.Fatal(err)
+	}
+	if _, _, err := AddSource(second, web, ""); err != ErrSourceLinked {
+		t.Fatal(err)
+	}
+	if _, _, err := AddSource(second, "github.com/other/mobile", "mobile"); err != ErrSourceNameTaken {
+		t.Fatal(err)
+	}
+	if _, _, err := AddSource(second, "github.com/other/x", "Bad"); err != ErrSourceName {
+		t.Fatal(err)
+	}
+	third, _, err := AddSource(second, "github.com/other/web", "")
+	if err != nil || third.Sources[2].Name != "web-2" {
+		t.Fatalf("%+v %v", third, err)
+	}
+	full := Config{V: 3}
+	for i := range MaxSources {
+		full.Sources = append(full.Sources, Source{Name: "s" + strconv.Itoa(i), Remote: "github.com/acme/r" + strconv.Itoa(i)})
+	}
+	if _, _, err := AddSource(full, "github.com/acme/extra", ""); err != ErrTooManySources {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveSourceVersionRules(t *testing.T) {
+	config := Config{V: 3, TokenCSS: ".doan/sources/web/tokens.css", Sources: []Source{{Name: "web", Remote: "github.com/acme/web"}, {Name: "mobile", Remote: "github.com/acme/mobile"}}}
+	for _, target := range []string{"web", "acme/web", "Acme/Web", "github.com/acme/web"} {
+		next, err := RemoveSource(config, target)
+		if err != nil || next.V != 3 || !reflect.DeepEqual(next.Sources, []Source{{Name: "mobile", Remote: "github.com/acme/mobile"}}) || next.TokenCSS != config.TokenCSS {
+			t.Fatalf("%s: %+v %v", target, next, err)
+		}
+	}
+	last, err := RemoveSource(Config{V: 3, TokenCSS: ".doan/sources/web/tokens.css", Sources: config.Sources[:1]}, "web")
+	if err != nil || last.V != 1 || last.Sources != nil || last.TokenCSS != ".doan/sources/web/tokens.css" {
+		t.Fatalf("%+v %v", last, err)
+	}
+	single, err := RemoveSource(Config{V: 2, Sources: []Source{{Remote: "github.com/acme/web"}}}, "acme/web")
+	if err != nil || single.V != 1 {
+		t.Fatalf("%+v %v", single, err)
+	}
+	for _, target := range []string{"tokens", "acme/tokens", ""} {
+		if _, err := RemoveSource(config, target); err != ErrSourceNotFound {
+			t.Fatalf("%q: %v", target, err)
+		}
+	}
+	if len(config.Sources) != 2 {
+		t.Fatal("RemoveSource changed its input")
+	}
+}
+
+func TestSourceResolverKeepsSourcesApart(t *testing.T) {
+	doan, web, mobile := t.TempDir(), t.TempDir(), t.TempDir()
+	put(t, web, "tokens.css", "")
+	put(t, web, "css/a.css", "")
+	put(t, mobile, "tokens.css", "")
+	sources := []*SourceInfo{{Name: "web", Remote: "github.com/acme/web", State: "mapped", Path: web}, {Name: "mobile", Remote: "github.com/acme/mobile", State: "not_mapped"}}
+	r := NewSourceResolver(doan, sources)
+	for _, c := range []struct {
+		base, p string
+		state   State
+		real    string
+	}{
+		{doan, ".doan/sources/web/tokens.css", Inside, ".doan/sources/web/tokens.css"},
+		{doan, ".doan/sources/mobile/tokens.css", Unmapped, ".doan/sources/mobile/tokens.css"},
+		{doan, ".doan/sources/tokens/tokens.css", Outside, ""},
+		{doan, ".doan/sources/web", Outside, ""},
+		{doan, ".doan/sources", Outside, ""},
+		{doan, ".doan/sources/Web/tokens.css", Outside, ""},
+		{doan, ".doan/sources/web/../mobile/tokens.css", Outside, ""},
+		{doan, ".doan/source/tokens.css", Missing, ""},
+		{filepath.Join(doan, ".doan/sources/web/css"), "../tokens.css", Inside, ".doan/sources/web/tokens.css"},
+		{filepath.Join(doan, ".doan/sources/web/css"), "../../mobile/tokens.css", Outside, ""},
+		{filepath.Join(doan, ".doan/sources/web"), "../../canvases/home.html", Outside, ""},
+	} {
+		state, real, err := r.Resolve(c.base, c.p)
+		if err != nil || state != c.state || real != c.real {
+			t.Errorf("%s from %s: %s %q %v", c.p, c.base, state, real, err)
+		}
+	}
+	if root, rel := r.FileLocation(".doan/sources/web/css/a.css"); root != web || rel != "css/a.css" {
+		t.Fatal(root, rel)
+	}
+	if root, _ := r.FileLocation(".doan/sources/mobile/tokens.css"); root != doan {
+		t.Fatal(root)
 	}
 }

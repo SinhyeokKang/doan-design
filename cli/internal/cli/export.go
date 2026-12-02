@@ -91,7 +91,7 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			return Outcome{}, prototypeFrameFailure(refusal, *frame, canvasPath)
 		}
 	}
-	inlined, err := export.InlineSource(r.Root, r.Config, r.Source, canvasPath, src)
+	inlined, err := export.InlineSource(r.Root, r.Config, r.Sources, canvasPath, src)
 	if err != nil {
 		return Outcome{}, exportInternal(err)
 	}
