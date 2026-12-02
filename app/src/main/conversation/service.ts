@@ -77,9 +77,6 @@ export interface Prepared {
   // Doan-account Claude and Codex runs only: after a turn ends done, or failed on the usage limit (limit), with a usage
   // read on this run's connection. A Claude run keeps its input open until it resolves (usageService.ts withTurnUsage).
   usageAtTurnEnd?: (read: () => Promise<unknown>, limit?: true) => Promise<void>;
-  // Doan-account Cursor runs only: whether a usage window is used up. Cursor saves no session for a plan-limited first
-  // turn, so the runner asks when session/load answers "not found" (acpRunner.ts).
-  limitReached?: () => Promise<boolean>;
   // Claude runs only: the cleaned text of the first prompt suggestion after a done turn (runners.ts openClaude). turnId:
   // that turn's, since one Claude process can run several turns; absent, the turn the run was opened for.
   suggested?: (text: string, turnId?: string) => void;

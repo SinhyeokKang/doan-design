@@ -256,6 +256,9 @@ it("folds the measured Codex list to the newest of each family", () => {
   expect(current).toEqual(["gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-luna"]);
   expect(older).toEqual(["gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]);
 });
+it("keeps the one model reported by the Grok account as current", () => {
+  expect(parseAcpModels(measured.grok, "grok")).toEqual([{ id: "grok-4.7", label: "Grok 4.7", default: true }]);
+});
 it("folds the measured Cursor list to 25 current and 22 older rows, reading names without the bracket tail", () => {
   const models = parseAcpModels(measured.cursor);
   const [current, older] = split(models);

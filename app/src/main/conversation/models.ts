@@ -5,8 +5,7 @@ import type { Prepared } from "./service";
 import type { FastUnusedReason } from "./types";
 import type { AcpModes } from "./permissionMode";
 
-// One model the provider listed for a folder. efforts: only from Claude and Codex (the others put effort in the ID or
-// have none). defaultEffort: Codex's default, sent when the choice has none, as turn/start's effort holds for later turns.
+// defaultEffort is sent when the choice has none, since provider sessions can keep the previous turn's level.
 export interface ModelOption { id: string; label: string; default: boolean; older?: true; efforts?: string[]; defaultEffort?: string; fast?: { description?: string; unavailable?: FastUnusedReason } }
 // A provider's list for a folder. modes: the ACP server's mode list from the same session/new reply (none for Claude
 // and Codex, whose four modes are fixed, or for an ACP server that listed none).
@@ -87,16 +86,31 @@ export function applyClaudeFastUnavailable(disabledReason: unknown, models: Mode
   return unavailable ? models.map(m => m.fast ? { ...m, fast: { ...m.fast, unavailable } } : m) : models;
 }
 // ACP session/new result: models {currentModelId, availableModels [{modelId, name}]}. Copilot lists `auto` twice.
-export function parseAcpModels(result: unknown): ModelOption[] {
+export function parseAcpModels(result: unknown, provider?: Provider): ModelOption[] {
   const models = object(result) && object(result.models) ? result.models : null;
   if (!models || !Array.isArray(models.availableModels)) return [];
-  return markOlder(unique(models.availableModels.filter(object).filter(r => text(r.modelId)).map(r =>
-    ({ id: String(r.modelId), label: text(r.name) ? r.name : String(r.modelId), default: r.modelId === models.currentModelId }))));
+  const effort = provider === "grok" ? acpOption(result, "reasoning_effort") : undefined;
+  const efforts = acpSelectValues(effort);
+  const defaultEffort = text(effort?.currentValue) && efforts?.includes(effort.currentValue) ? effort.currentValue : undefined;
+  return markOlder(unique(models.availableModels.filter(object).filter(r => text(r.modelId)).map(r => {
+    const current = r.modelId === models.currentModelId;
+    // The session advertises these levels while its current model is selected.
+    return { id: String(r.modelId), label: text(r.name) ? r.name : String(r.modelId), default: current,
+      ...(current && efforts ? { efforts } : {}), ...(current && defaultEffort ? { defaultEffort } : {}) };
+  })));
 }
 // ACP session/new (or session/load) result: modes {currentModeId, availableModes [{id, name}]}, and Copilot's
 // configOptions entry {id: "allow_all", options [{value: "on"}, {value: "off"}]}.
-export function parseAcpModes(result: unknown): AcpModes | undefined {
+export function parseAcpModes(result: unknown, provider?: Provider): AcpModes | undefined {
   const modes = object(result) && object(result.modes) ? result.modes : null;
+  if (provider === "grok" && object(result)) {
+    const mode = acpOption(result, "mode");
+    // Grok 1.0.98 accepts Default and Plan while advertising neither mode field.
+    const advertised = Array.isArray(modes?.availableModes) ? modes.availableModes.filter(object).map(m => m.id)
+      : mode ? acpSelectValues(mode) ?? [] : ["default", "plan"];
+    const available = ["default", "plan"].filter(id => advertised.includes(id));
+    return available.length ? { available, allowAll: false } : undefined;
+  }
   if (!modes || !Array.isArray(modes.availableModes)) return undefined;
   const available = [...new Set(modes.availableModes.filter(object).map(m => m.id).filter(text))].slice(0, LIMIT);
   if (!available.length) return undefined;
@@ -107,6 +121,9 @@ export function parseAcpModes(result: unknown): AcpModes | undefined {
 // One configOptions entry of an ACP session reply by its id.
 export function acpOption(result: unknown, id: string): Record<string, unknown> | undefined {
   return object(result) && Array.isArray(result.configOptions) ? result.configOptions.filter(object).find(o => o.id === id) : undefined;
+}
+function acpSelectValues(option: Record<string, unknown> | undefined): string[] | undefined {
+  return option?.type === "select" && Array.isArray(option.options) ? levels(option.options.filter(object).map(o => o.value))?.slice(0, LIMIT) : undefined;
 }
 
 const KNOWN = ["no_agent", "not_logged_in", "cli_missing", "cli_install_failed", "runtime_unsupported", "busy", "rate_limited", "process_exited", "session_unavailable", "session_in_use", "project_not_open", "credential_override"];

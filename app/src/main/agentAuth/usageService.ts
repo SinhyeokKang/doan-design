@@ -89,7 +89,7 @@ export class UsageService {
   }
 
   // A Doan-account turn's end, read on the run's own connection (no lease, no process). limit: the usage limit stopped the
-  // turn (or a Cursor session/load answered "not found"), so the 5-minute rule does not hold it back.
+  // turn, so the 5-minute rule does not hold it back.
   async turnEnd(provider: Provider, connectionId: string, read: () => Promise<unknown>, limit?: true): Promise<void> {
     if (this.closed || provider === "antigravity" || this.connections.get(provider) !== connectionId) return;
     if (!shouldRead(this.scheduled(provider), this.now(), { kind: "turnEnd", owner: "doan", ...(limit ? { limit } : {}) }, this.options.visible())) return;

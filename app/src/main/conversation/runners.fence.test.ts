@@ -27,7 +27,7 @@ const paths = (provider: string) => ({ userData: "/u", profile: `/u/agent-auth/p
 
 const SERVER = join(__dirname, "fixtures", "fake-acp-server.cjs");
 function acpInput(root: string, over: Partial<Prepared> = {}): Prepared {
-  return { runtime: "grok", command: process.execPath, args: [SERVER, join(__dirname, "fixtures", "acp-grok.json")], cwd: root, configDir: "/profile", env: { PATH: process.env.PATH ?? "" }, authenticate: "grok.com", ...over };
+  return { runtime: "grok", command: process.execPath, args: [SERVER, join(__dirname, "fixtures", "acp-grok.json")], cwd: root, configDir: "/profile", env: { PATH: process.env.PATH ?? "" }, ...over };
 }
 it("starts a fenced ACP server under sandbox-exec with the policy, its parameters and the original command line", async () => {
   const root = temp(), exec = fakeExec(root);

@@ -193,7 +193,7 @@ describe("ACP", () => {
   async function run(runtime: "copilot" | "grok", path: string) {
     const events: EventPayload[] = [];
     let runner: Awaited<ReturnType<typeof openAcp>> | undefined;
-    runner = await openAcp({ runtime, command: process.execPath, args: [SERVER, path], cwd: tmpdir(), configDir: "/profile", env: { PATH: process.env.PATH ?? "" }, ...(runtime === "grok" ? { authenticate: "grok.com" } : {}) }, e => {
+    runner = await openAcp({ runtime, command: process.execPath, args: [SERVER, path], cwd: tmpdir(), configDir: "/profile", env: { PATH: process.env.PATH ?? "" } }, e => {
       events.push(e);
       if (e.type === "permission.request") queueMicrotask(() => runner?.answer(e.requestId, "allow"));
     }, () => {}, () => {});

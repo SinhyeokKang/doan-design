@@ -72,6 +72,9 @@ readline.createInterface({ input: process.stdin }).on("line", line => {
       if (process.env.FAKE_ACP_LINK && process.env.DOAN_AUTH_LINK) require("node:fs").appendFileSync(process.env.DOAN_AUTH_LINK, process.env.FAKE_ACP_LINK + "\n");
       if (mode !== "hang-auth") send({ jsonrpc: "2.0", id: request.id, result: {} }); break;
     case "session/new":
+      if (mode === "auth-required") {
+        send({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message: "Authentication required" } }); break;
+      }
       if (process.env.FAKE_ACP_COMMANDS_OTHER) pushCommands("other-session", [{ name: "other", description: "" }]);
       for (let i = 1; i < Number(process.env.FAKE_ACP_COMMANDS_EARLY ?? 1); i++) pushCommands(sessionId, [{ name: `early-${i}`, description: "" }]);
       pushCommands(sessionId, Number(process.env.FAKE_ACP_COMMANDS_EARLY ?? 1) > 1 ? [{ name: "last", description: "" }] : commands);

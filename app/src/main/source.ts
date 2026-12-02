@@ -32,6 +32,7 @@ export function sourceNoticeState(source?: ProjectSource): string | null {
 
 // A Codex profile describes its Accept edits roots at server start; other modes select their own existing profiles.
 export function agentDirectories(provider: Provider, mode: PermissionModeId, path?: string): string[] {
+  // Grok rejects additionalDirectories. The prompt already carries the linked source's absolute path.
   if (!path || provider === "copilot" || provider === "grok" || (provider === "codex" && mode !== "acceptEdits")) return [];
   return [path];
 }

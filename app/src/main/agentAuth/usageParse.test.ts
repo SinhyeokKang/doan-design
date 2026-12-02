@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, cursorUsage, usageNotSupported } from "./usageParse";
+import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, usageNotSupported } from "./usageParse";
 
 const fixture = (name: string): any => JSON.parse(readFileSync(new URL(`./fixtures/${name}-usage.json`, import.meta.url), "utf8"));
 const AT = Date.parse("2026-11-05T05:00:00Z");
@@ -180,25 +180,6 @@ describe("copilotUsage", () => {
     ["a reset date that is not a date", { quotaSnapshots: { chat: { isUnlimitedEntitlement: false, entitlementRequests: 5, remainingPercentage: 5, resetDate: "later" } } }],
   ])("reads a response with %s as read_failed", (_, response) => {
     expect(copilotUsage(response, AT)).toEqual(failed);
-  });
-});
-
-describe("cursorUsage", () => {
-  it("reads the PoC response's Auto and API shares of the billing cycle", () => {
-    const end = Date.parse("2026-11-13T14:35:33.128Z");
-    expect(cursorUsage(fixture("cursor"), AT)).toEqual({ status: "ok", readAt: AT, windows: [
-      { id: "auto", label: "Auto", usedPercent: 100, resetsAt: end }, { id: "api", label: "API", usedPercent: 0, resetsAt: end },
-    ] });
-  });
-  it("reads an unlimited account as unlimited with no windows", () => {
-    expect(cursorUsage({ ...fixture("cursor"), isUnlimited: true }, AT)).toEqual({ status: "ok", windows: [], unlimited: true, readAt: AT });
-  });
-  it.each([
-    ["an error body", { error: "not_authenticated", description: "The user does not have an active session or is not authenticated" }],
-    ["no plan", { isUnlimited: false, billingCycleEnd: "2026-11-13T14:35:33.128Z", individualUsage: {} }],
-    ["a share that is not a number", { isUnlimited: false, individualUsage: { plan: { autoPercentUsed: "100", apiPercentUsed: 0 } } }],
-  ])("reads %s as read_failed", (_, response) => {
-    expect(cursorUsage(response, AT)).toEqual(failed);
   });
 });
 

@@ -312,7 +312,7 @@ it.each(["codex", "grok", "copilot", "antigravity"] as const)("gives a %s run no
   expect(h.open.mock.calls[0]![0].env).not.toHaveProperty("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION");
 });
 it.each([
-  ["grok", ["agent", "stdio"], "grok.com"],
+  ["grok", ["agent", "stdio"], undefined],
   ["copilot", ["--acp", "--stdio"], undefined],
   ["antigravity", [...PROVIDER_AUTH.antigravity.args, ...PROVIDER_AUTH.antigravity.acp!.args], "oauth-personal"],
 ] as [Provider, string[], string | undefined][])("starts a %s conversation on its ACP server with the bundled doan first on PATH", async (provider, args, authenticate) => {
@@ -342,7 +342,8 @@ it("resumes an ACP conversation only when its stored session is in the dedicated
   await expect(h.service.send(conversationId, "no stored session", [])).rejects.toThrow("session_unavailable");
   acpSession(h.profile, "grok");
   await h.service.send(conversationId, "after restart", []);
-  expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0]).toMatchObject({ sessionId: ACP_SESSION, args: ["agent", "stdio"], authenticate: "grok.com" });
+  expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0]).toMatchObject({ sessionId: ACP_SESSION, args: ["agent", "stdio"] });
+  expect(h.open.mock.calls[1]![0].authenticate).toBeUndefined();
 });
 
 // Stated here apart from PROVIDER_AUTH: the installed agy runs as `agy acp` and keeps its sessions in its own folder.

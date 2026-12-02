@@ -31,7 +31,7 @@ const CWD = realpathSync(mkdtempSync(join(tmpdir(), "doan-acp-")));
 afterAll(() => rmSync(CWD, { recursive: true, force: true }));
 function input(provider: "grok" | "copilot", over: Partial<Prepared> = {}, mode = ""): Prepared {
   return { runtime: provider, command: process.execPath, args: [SERVER, join(__dirname, "fixtures", `acp-${provider}.json`)], cwd: CWD, configDir: "/profile",
-    env: { PATH: process.env.PATH ?? "", FAKE_ACP: mode }, ...(provider === "grok" ? { authenticate: "grok.com" } : {}), ...over };
+    env: { PATH: process.env.PATH ?? "", FAKE_ACP: mode }, ...over };
 }
 async function open(provider: "grok" | "copilot", answer: "allow" | "deny" | null, over: Partial<Prepared> = {}, mode = "") {
   const events: EventPayload[] = []; const exited = vi.fn(); let stop: (() => Promise<void>) | undefined;
@@ -292,8 +292,8 @@ it("records an agy whose initialize doan cannot read", async () => {
   expect((antigravity.opened as Error).message).toBe("runtime_unsupported"); expect(antigravity.order).toEqual(["recorded", "refused"]);
 });
 
-// A server that exits before initialize answers leaves only process_exited; its stderr names the cause (cursor-agent
-// refused a mkdir by the fence: EPERM), so main logs a bounded, redacted tail of it.
+// A server that exits before initialize answers leaves only process_exited; its stderr can name the cause,
+// so main logs a bounded, redacted tail of it.
 const EPERM = "Error: EPERM: operation not permitted, mkdir '/u/agent-auth/profiles/grok/.grok/sessions/workspace'";
 it("logs a redacted stderr tail when an ACP server exits before it is ready, and nothing for another refusal", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -356,8 +356,16 @@ it("lists Grok's model, reasoning levels and supported modes without sending a p
   const models = await listModels(input("grok", { env: { FAKE_ACP_LOG: log } }), release, () => {});
   expect(models).toEqual({ models: [{ id: "grok-4.7", label: "Grok 4.7", default: true, efforts: ["xhigh", "high", "medium", "low"], defaultEffort: "high" }],
     modes: { available: ["default", "plan"], allowAll: false } });
-  expect(logged(log).map(r => r.method)).toEqual(["initialize", "authenticate", "session/new", "session/set_config_option"]);
+  expect(logged(log).map(r => r.method)).toEqual(["initialize", "session/new", "session/set_config_option"]);
   await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+});
+it("lets Grok refuse an empty profile without starting a sign-in during ACP open", async () => {
+  const log = logFile();
+  const env = { FAKE_ACP: "auth-required", FAKE_ACP_LOG: log };
+  const incompatible = vi.fn();
+  await expect(openAcp(input("grok", { env, incompatible }), () => {}, () => {}, () => {})).rejects.toThrow(/^not_logged_in$/);
+  expect(logged(log).map(r => r.method)).toEqual(["initialize", "session/new"]);
+  expect(incompatible).not.toHaveBeenCalled();
 });
 it("keeps a Grok turn with no saved session distinct from a rate limit", async () => {
   const { runner, events } = await open("grok", null, {}, "stop:end_turn");
@@ -378,14 +386,16 @@ it("keeps the denied Grok edit card and reports the prompt cancellation as provi
 
 it("sets the chosen model after session/new and again after session/load, before the prompt", async () => {
   const log = logFile();
-  const env = { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log };
+  const model = "test-alternate";
+  const models = { ...grok.sessionNew.models, availableModels: [...grok.sessionNew.models.availableModels, { modelId: model, name: "Test alternate" }] };
+  const env = { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log, FAKE_ACP_MODELS: JSON.stringify(models) };
   for (const over of [{}, { sessionId: SESSION }]) {
-    const runner = await openAcp(input("grok", { env, model: "gemini-3.8-flash-low", ...over }), () => {}, () => {}, () => {});
+    const runner = await openAcp(input("grok", { env, model, ...over }), () => {}, () => {}, () => {});
     await runner.send("hi", "turn");
   }
   const requests = logged(log).filter(r => r.method && ["session/new", "session/load", "session/set_config_option", "session/prompt"].includes(r.method) && r.params?.configId !== "mode");
   expect(requests.map(r => r.method)).toEqual(["session/new", "session/set_config_option", "session/prompt", "session/load", "session/set_config_option", "session/prompt"]);
-  for (const set of requests.filter(r => r.method === "session/set_config_option")) expect(set.params).toEqual({ sessionId: SESSION, configId: "model", value: "gemini-3.8-flash-low" });
+  for (const set of requests.filter(r => r.method === "session/set_config_option")) expect(set.params).toEqual({ sessionId: SESSION, configId: "model", value: model });
   // Without a choice the provider's default stands.
   const plain = logFile();
   await (await openAcp(input("grok", { env: { ...env, FAKE_ACP_LOG: plain } }), () => {}, () => {}, () => {})).send("hi", "turn");
@@ -462,6 +472,14 @@ it("sets a Grok session's mode after session/new and session/load before the pro
 it("uses measured Grok modes when version 1.0.98 omits a mode advertisement", async () => {
   expect(await modeRequests("grok", {}, { permissionMode: "plan" })).toEqual([{ sessionId: SESSION, configId: "mode", value: "plan" }, "prompt"]);
   expect(await modeRequests("grok", {}, { sessionId: SESSION, permissionMode: "bypass" })).toEqual([{ sessionId: SESSION, configId: "mode", value: "default" }, "prompt"]);
+});
+it("filters Grok mode options advertised by the config setter", async () => {
+  const session = { configOptions: [{ id: "mode", type: "select", currentValue: "plan",
+    options: ["default", "plan", "ask", "acceptEdits", "bypassPermissions"].map(value => ({ value })) }] };
+  expect(await modeRequests("grok", session, { sessionId: SESSION, permissionMode: "acceptEdits" }))
+    .toEqual([{ sessionId: SESSION, configId: "mode", value: "default" }, "prompt"]);
+  const list = await listModels(input("grok", { env: { FAKE_ACP_SESSION: JSON.stringify(session) } }), () => {}, () => {});
+  expect(list.modes).toEqual({ available: ["default", "plan"], allowAll: false });
 });
 it("sets the selected reasoning effort and never passes additionalDirectories to Grok", async () => {
   const log = logFile();
@@ -606,7 +624,7 @@ it("keeps an authenticate timeout of another ACP provider a process exit", async
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   try {
     const log = logFile();
-    const opening = openAcp(input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log } }), () => {}, () => {}, () => {});
+    const opening = openAcp(input("grok", { authenticate: "cached_token", env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log } }), () => {}, () => {}, () => {});
     const refused = expect(opening).rejects.toThrow(/^process_exited$/);
     await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"));
     await vi.advanceTimersByTimeAsync(61_000);

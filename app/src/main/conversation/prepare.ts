@@ -216,8 +216,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
     let installed: string | undefined;
     try {
       recheck();
-      // Copilot's and Cursor's --version load code from caches in the profile, like their other processes
-      // (fencedEverywhere), so it runs in the outer fence; one that cannot be built starts nothing.
+      // The dedicated profile's version check uses the same fence as its other commands when required.
       const fencedCheck = fence !== undefined && fencedEverywhere(provider);
       const check = fencedCheck ? profileFencedCommand(provider, fence, lease.profileDir, lease.command, ["--version"]) : { command: lease.command, args: ["--version"] };
       if (!check) throw new Error("unknown");

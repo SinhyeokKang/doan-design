@@ -21,7 +21,7 @@ export interface UsageReadOptions {
   // The outer fence for the Claude, Copilot and Antigravity reads; without it they run unfenced, which only
   // tests use.
   fence?: { userData: string; exec?: string };
-  fetch?: typeof globalThis.fetch; now?: () => number; openMs?: number; readMs?: number;
+  now?: () => number; openMs?: number; readMs?: number;
 }
 // A failure in Doan's own words: never a reply body, a provider message or a credential.
 class ReadFailure extends Error {}
@@ -39,7 +39,7 @@ export async function readUsage(provider: UsageProvider, lease: Pick<Lease, "com
   const now = options.now ?? Date.now;
   try {
     if (signal?.aborted) throw new Stopped();
-    // `grok usage --json` does not report plan limits yet (Task 0 PoC); return not_supported without spawning.
+    // Grok's structured usage reports session tokens and costs, with no account allowance windows.
     if (provider === "grok") return { status: "unavailable", reason: "not_supported", readAt: now() };
     const response = provider === "claude" ? await claudeRead(lease, options, signal)
       : provider === "codex" ? await rpcRead(lease, options, signal, {

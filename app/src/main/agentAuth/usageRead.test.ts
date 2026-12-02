@@ -3,21 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawnAuthProcess } from "./manager";
-import { readUsage, type UsageReadOptions } from "./usageRead";
-
-// Runs a hook once, right after the first lstat or open of a chosen path returns: the moment a check-then-read could
-// be raced by the provider process replacing the file.
-const fsHook = vi.hoisted(() => ({ path: "", after: null as null | (() => void) }));
-vi.mock("node:fs", async original => {
-  const real = await original<typeof import("node:fs")>();
-  const looked = (path: unknown) => { const after = fsHook.after; if (after && path === fsHook.path) { fsHook.after = null; after(); } };
-  return {
-    ...real,
-    lstatSync: ((...args: Parameters<typeof real.lstatSync>) => { const result = real.lstatSync(...args); looked(args[0]); return result; }) as typeof real.lstatSync,
-    openSync: ((...args: Parameters<typeof real.openSync>) => { const result = real.openSync(...args); looked(args[0]); return result; }) as typeof real.openSync,
-  };
-});
-afterEach(() => { fsHook.after = null; });
+import { parseUsage, readUsage, type UsageReadOptions } from "./usageRead";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}-usage.json`, import.meta.url), "utf8");
 let root: string, profileDir: string, log: string;
@@ -241,6 +227,12 @@ describe("Claude usage read", () => {
 });
 
 describe("Grok Build usage read", () => {
+  it.each([
+    ["session usage", { usage: { inputTokens: 12_000, totalTokens: 12_500, costUsdTicks: 120 } }],
+    ["the retired Cursor endpoint", JSON.parse(readFileSync(new URL("./fixtures/cursor-usage.json", import.meta.url), "utf8"))],
+  ])("does not infer account allowance from %s", (_name, result: unknown) => {
+    expect(parseUsage("grok", result, 1_000)).toEqual({ status: "unavailable", reason: "not_supported", readAt: 1_000 });
+  });
   it("reports not_supported without spawning a process", async () => {
     const spawn = vi.fn<UsageReadOptions["spawn"]>();
     const reading = await readUsage("grok", lease("/bin/grok"), options({ spawn }));
