@@ -12,26 +12,43 @@
 1. **공유 설정과 머신별 로컬 매핑**
    - 하나의 Doan 프로젝트(`.doan/config.json` v3)에 여러 GitHub 소스 리포지토리(`name`, `remote`)를 선언할 수 있다. 같은 `remote`나 같은 `name`의 중복 등록은 거부한다.
    - 각 소스는 고유한 별칭 `name`(기본값: `owner/repo`의 `repo` 소문자 정규화, 충돌 시 `-2`, `-3` 접미사; CLI `--source-name` 지정 가능)을 갖는다.
-   - 기존 `v1`(소스 없음) 및 `v2`(단일 소스, `.doan/source/<path>`) 설정은 그대로 읽고 동작한다. `v2` 단일 소스 프로젝트에 두 번째 소스를 추가하면 `v3`로 승격하며, 기존 첫 소스에 기본 `name`을 부여하고 `.doan/config.json`의 `.doan/source/<path>` 항목(`tokenCss`, `serve`)을 `.doan/sources/<first-name>/<path>`로 갱신한다(v3에서는 `.doan/source/` 이중 별칭을 두지 않으며, 캔버스 내 `../source/` 링크 갱신 안내를 함께 반환한다).
-   - 머신별 로컬 경로 매핑은 Doan 리포지토리의 Git 공용 디렉터리(`<common git dir>/info/doan-source`)에 버전과 함께 저장하며, 리포지토리의 모든 워크트리가 공유한다. 기존 단일 매핑(v1)은 자동으로 읽고 다중 매핑(v2)으로 갱신한다.
-   - 모든 소스 폴더는 Git 최상위 체크아웃이어야 하며 Doan 폴더, Doan 앱 데이터(`userData`), 그리고 **다른 연결 소스 폴더와 서로 겹치지 않아야** 한다(포함·피포함 불가).
+   - 버전 전환 규칙:
+     - 소스가 없는 프로젝트는 `v1`을 사용한다.
+     - 첫 소스 1개만 연결할 때는 기존처럼 `v2`(`.doan/source/<path>`)를 유지한다(단, `--source-name`을 명시하면 `v3`로 기록한다).
+     - `v2` 단일 소스 프로젝트에 두 번째 소스를 추가하면 `v3`로 승격하며, 기존 첫 소스에 기본 `name`을 부여하고 `.doan/config.json`의 `.doan/source/<path>` 항목(`tokenCss`, `serve`)을 `.doan/sources/<first-name>/<path>`로 갱신한다(`v3`에서는 `.doan/source/` 이중 별칭을 두지 않으며, 캔버스 내 `../source/` 링크 갱신 안내를 `guidance`로 반환한다).
+     - `v3`에서 소스를 제거해 1개만 남으면 기존 `.doan/sources/<name>/` 캔버스 링크를 보존하기 위해 **`v3`를 유지**한다.
+     - 마지막 소스까지 제거해 0개가 되면 **`v1`으로 전환**하며, 기존 `--clear-source` 규칙대로 설정된 `tokenCss`/`serve` 경로는 보존한다.
+   - 머신별 로컬 경로 매핑은 Doan 리포지토리의 Git 공용 디렉터리(`<common git dir>/info/doan-source`)에 버전과 함께 저장하며, 리포지토리의 모든 워크트리가 공유한다. 기존 단일 매핑(v1)은 자동으로 읽고 다중 매핑(v2)으로 갱신하며, 쓰기 시 기존 매핑의 다른 `remote` 항목을 보존(upsert)한다.
+   - 모든 소스 폴더는 Git 최상위 체크아웃이어야 하며 Doan 폴더, Doan 앱 데이터(`userData`), 그리고 **다른 연결 소스 폴더와 서로 겹치지 않아야** 한다(심볼릭 링크 해석 후 realpath 기준 포함·피포함 불가).
+   - 기존 `Keep out of Git` 프로젝트에 소스를 추가·제거해도 스토리지 모드는 그대로 유지한다.
 2. **가상 경로·서빙·정적 검사·내보내기**
-   - 다중 소스 프로젝트의 에셋·토큰 CSS·`serve`·`data-doan-implements`는 가상 경로 `.doan/sources/<name>/<path>`(캔버스 `.doan/canvases/home.html` 기준 상대 경로 `../sources/<name>/...`)를 사용한다.
-   - 앱 로컬 서버는 매핑된 각 소스의 독립 서빙 범위(`scope`) 안에서만 `.doan/sources/<name>/<path>`를 서빙하며, `.git`·`.env*`·소스 측 `.doan` 메타데이터 차단과 세그먼트 단위 realpath 격리를 모든 소스에 동일하게 적용한다. 미매핑·누락·불일치 소스는 아무 파일도 서빙하지 않는다.
-   - `doan check`는 여러 소스의 `tokenCss`, `serve`, `data-doan-implements`, 스타일시트 경로를 각 소스 루트에서 검사한다. 사용할 수 없는 소스가 하나 이상 있으면 소스별로 `source_not_mapped` 경고를 보고하고, 해당 소스를 참조하는 검사만 건너뛰며 다른 정상 소스의 검사는 계속 진행한다.
+   - 다중 소스 프로젝트(`v3`)의 에셋·토큰 CSS·`serve`·`data-doan-implements`는 가상 경로 `.doan/sources/<name>/<path>`(캔버스 `.doan/canvases/home.html` 기준 상대 경로 `../sources/<name>/...`)를 사용한다.
+   - 앱 로컬 서버는 매핑된 각 소스의 독립 서빙 범위(`scope`) 안에서만 `.doan/sources/<name>/<path>`(v2는 `.doan/source/<path>`)를 서빙하며, `.git`·`.env*`·소스 측 `.doan` 메타데이터 차단과 세그먼트 단위 realpath 격리를 모든 소스에 동일하게 적용한다. 미매핑·누락·불일치 소스는 아무 파일도 서빙하지 않는다.
+   - `doan check`는 여러 소스의 `tokenCss`, `serve`, `data-doan-implements`, 스타일시트 경로(및 `doan check <path>` 인자의 `.doan/sources/<name>/...`)를 각 소스 루트에서 검사한다. 사용할 수 없는 소스가 하나 이상 있으면 소스별로 `source_not_mapped` 경고(경로 `.doan/sources/<name>/`, v2는 `.doan/source/`)를 보고하고, 해당 소스를 참조하는 검사만 건너뛰며 다른 정상 소스의 검사는 계속 진행한다.
    - `doan export`는 도달한 여러 소스의 에셋을 가상 경로 기준으로 인라인한다. 캔버스가 참조하는 소스가 미매핑·누락·불일치 상태면 내보내기를 거부하고, 참조하지 않는 다른 소스의 미매핑 상태로는 거부하지 않는다.
 3. **CLI 계약 (`doan ls`, `doan config`, `doan init`, `doan skill`)**
    - `doan ls --json`은 설정된 모든 소스의 상태(`mapped` / `not_mapped` / `missing` / `mismatch`), `name`(v3), `remote`, 로컬 `path`(알려진 경우), 독립 `scope`를 `sources` 배열로 반환한다. `v2` 단일 소스 프로젝트는 하위 호환을 위해 `source` 필드도 함께 유지한다.
-   - `doan config`는 소스 추가(`--add-source <path>` / `--source-folder <path>`, 선택 `--source-remote <owner/repo>`, `--source-name <name>`), 기존 소스 경로 변경/재연결(`--set-source <name|remote> <path>` 또는 `--source-folder` + `--source-remote`), 특정 소스 제거(`--remove-source <name|remote>`), 전체 제거(`--clear-source`)를 지원한다.
-   - `doan skill` 가이드(`cli/internal/cli/skill.md`)가 다중 소스 경로 규칙과 `doan ls --json` 읽기 방법을 안내하며 `skillOutputBudget`(22,000 B) 안에 든다.
+   - `doan config`는 모두 단일 인자 플래그로 동작한다:
+     - 소스 추가: `--add-source <path> [--source-remote <owner/repo>] [--source-name <name>]`
+     - 기존 소스 재연결/경로 변경: `--source-folder <path> [--source-remote <owner/repo> | --source-name <name>]` (단일 소스에서는 대상 플래그 생략 가능, 다중 소스에서는 대상 지정 필수)
+     - 특정 소스 제거: `--remove-source <name|remote>`
+     - 전체 소스 제거: `--clear-source`
+   - `doan init --source-folder`는 기존처럼 초기 단일 소스 설정과 동일 소스 재연결만 담당한다(두 번째 소스 추가는 `doan config --add-source`로 일원화).
+   - `doan skill` 가이드(`cli/internal/cli/skill.md`)가 다중 소스 경로 규칙과 `doan ls --json` 읽기 방법을 안내하며 기존 문구 압축을 포함해 `skillOutputBudget`(22,000 B) 안에 든다.
 4. **앱 UI 및 파일 감시**
-   - **Project Settings > Source repositories**: 연결된 소스 목록(각 소스의 `name`, `remote`, 상태·로컬 경로, `Change` / `Locate folder` / `Remove`)과 `Add repository` 버튼을 제공한다. 여러 GitHub 리모트가 있거나 불완전한 탐색 결과일 때는 기존 `SourceRepositoryMenu`를 그대로 사용한다.
-   - **Token CSS / Shared with canvases**: 파일·폴더 선택 시 Doan 폴더와 매핑된 모든 소스 폴더 안의 경로를 선택해 가상 경로로 저장할 수 있다.
-   - **Overview / 캔버스 소스 공지(`ProjectSourceNotice`)**: 사용할 수 없는 소스가 1개면 기존처럼 해당 소스의 사유와 `Locate folder`를 보여주고, 2개 이상이면 요약 문구와 함께 개별 위치 지정 또는 Project Settings 이동 경로를 제공한다.
-   - **파일 감시(`watch.ts`)**: 매핑된 모든 소스의 서빙 에셋과 모든 알려진 소스의 Git 메타데이터·일반 include 파일(끊긴 심볼릭 링크 타깃 포함)을 감시해 변경 시 `ls`와 캔버스 서빙을 갱신한다.
+   - **Project Settings > Source repositories**:
+     - 소스가 0개일 때는 빈 상태와 `Add repository` 버튼을 표시한다.
+     - 연결된 각 소스 행은 `v3`에서 `name`·`remote`·상태/로컬 경로(`v2`는 기존처럼 `remote`·상태/로컬 경로)를 표시하고, 행별 버튼(`Change` / `Locate folder` / `Remove`, 각각 대상 소스를 명시한 `aria-label` 포함)을 제공한다. `not_mapped`/`missing`/`mismatch` 행에서도 `name`과 `remote`가 유지된다.
+     - 하단에 `Add repository` 버튼을 두며, 여러 GitHub 리모트가 있거나 탐색이 불완전할 때는 기존 `SourceRepositoryMenu`를 그대로 사용한다(이미 연결된 리모트는 비활성 또는 제외 표시).
+     - 쓰기 오류는 행을 덮지 않고 섹션 하단 `role="alert"` 영역에 표시한다. `Saving`/`Saved` 상태와 `v2`→`v3` 승격 후 `guidance`(기존 캔버스의 `../source/` 링크를 `../sources/<first-name>/`로 갱신 안내)도 섹션 하단에 표시한다.
+     - `Remove` 확인 다이얼로그는 대상 소스(`name`·`remote`)를 명시하고 해당 소스의 파일만 더 이상 불러오지 않으며 디스크 폴더는 유지된다고 안내한다. 작업 중 페이지 락과 완료/취소/대상 소멸 시 포커스 복귀를 보장한다.
+   - **Token CSS / Shared with canvases**: 파일·폴더 선택 시 Doan 폴더와 매핑된 모든 소스 폴더 안의 경로를 선택해 가상 경로로 저장할 수 있으며, 확인 다이얼로그와 오류 안내가 소스 경로를 올바르게 표시한다.
+   - **Overview 공지(`ProjectSourceNotice`)**: 사용할 수 없는 소스가 1개면 기존처럼 해당 소스의 사유와 `Locate folder` 버튼을 보여주고, 2개 이상이면 요약 문구와 `Project Settings` 이동 버튼을 제공한다.
+   - **캔버스 페이지 배너(`App.tsx`)**: 기존 읽기 전용 배너를 유지하되, 1개 이상 소스가 미매핑·누락·불일치 상태일 때 표시한다(2개 이상이면 복수 문구).
+   - **파일 감시(`watch.ts`)**: 매핑된 모든 소스의 서빙 에셋과 모든 알려진 소스의 Git 메타데이터·일반 include 파일(끊긴 심볼릭 링크 타깃 포함)을 감시하며, 같은 부모 디렉터리를 공유하는 여러 소스의 이벤트를 빠뜨리지 않고 `ls`와 캔버스 서빙을 갱신한다.
 5. **에이전트 대화 런타임**
-   - 매핑된 모든 소스의 정규화된 경로를 프로바이더 정책에 따라 전달한다(Claude Code `additionalDirectories`, Antigravity ACP `additionalDirectories`, Codex Accept edits `doan-workspace` 프로필 또는 `writableRoots`; Cursor/Grok·Copilot은 기존 정책 유지).
-   - 매핑된 소스 목록이 바뀌면 다음 턴에 새 프로세스를 시작한다.
+   - 매핑된 모든 소스의 정규화된 경로를 프로바이더 정책에 따라 전달한다(Claude Code `additionalDirectories`, Antigravity ACP `additionalDirectories`, Codex Accept edits `doan-workspace` 프로필 — Doan 연결은 `userData` fence를 유지하고 리터럴 인코딩 불가 경로만 생략, 레거시 외부 실행은 `writableRoots`; Cursor·Copilot은 기존 정책 유지).
+   - Home·Docked 컴포저의 프로바이더 안내(`sourceProviderNote`)는 매핑된 소스가 1개 이상일 때 기존처럼 표시하며(2개 이상이면 복수형 문구), 매핑된 소스 목록이 바뀌면 다음 턴에 새 프로세스를 시작한다.
    - 스레드 활동 요약 경로는 각 소스의 별칭을 붙여 `sources/<name>/<path>`(v2 단일 소스는 `source/<path>`)로 표시하고, 이벤트 원본에는 프로바이더 경로를 유지한다.
 
 ## 비목표 (Non-goals)
