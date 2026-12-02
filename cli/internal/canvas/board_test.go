@@ -82,8 +82,8 @@ func TestScriptListeners(t *testing.T) {
 		{"empty", ``, nil},
 	}
 	for _, c := range cases {
-		if got := scriptListeners(c.src); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: scriptListeners(%q) = %v; want %v", c.name, c.src, got, c.want)
+		if got := ScriptListeners(c.src); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: ScriptListeners(%q) = %v; want %v", c.name, c.src, got, c.want)
 		}
 	}
 }
