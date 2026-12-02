@@ -195,6 +195,19 @@ test("Jump to latest reserves room below the header even when the scroller runs 
   expect(jump()).toBe(true);
 });
 
+// The thread area runs 12 px under the composer foot's fade, so that strip is no room for Jump to latest.
+test("Jump to latest does not count the strip under the composer foot as room above the popover", () => {
+  root.clientHeight = 344;
+  draw([user]);
+  scroller.scrollTop = 200;
+  (tree.find(element => element.props.className === "thread-scroll doan-scroll")!.props.onScroll as () => void)();
+  resize({ inset: 280 }, [user, ask]);
+  resize({ content: 1300 }, [user, ask]);
+  expect(jump()).toBe(false);
+  resize({ inset: 276 }, [user, ask]);
+  expect(jump()).toBe(true);
+});
+
 // The room rule is the popover's: with none drawn, a short thread area keeps Jump to latest.
 test("with no popover, a thread area shorter than Jump to latest's room still shows it for new content", () => {
   Object.assign(layout, { viewport: 50 });

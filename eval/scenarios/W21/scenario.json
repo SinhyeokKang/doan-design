@@ -1,0 +1,10 @@
+{
+  "id": "W21",
+  "title": "Draw a screen's states through a repository skill that never names Doan",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null,
+  "timeoutSec": 1200
+}

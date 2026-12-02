@@ -174,8 +174,49 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 				return in, e
 			}
 		}
+		if e := readScripts(r.Root, resolver, &in, c); e != nil {
+			return in, e
+		}
 	}
 	return in, nil
+}
+
+// readScripts reads the served local scripts of a canvas with no playable frame. A script that is missing or
+// not served never runs, so it is skipped without a finding.
+func readScripts(root string, resolver *repo.Resolver, in *check.Input, c canvas.Canvas) error {
+	for _, f := range c.Frames {
+		if canvas.Playable(c, f.ID) {
+			return nil
+		}
+	}
+	read := map[string]bool{}
+	for _, src := range c.ScriptSrcs {
+		p, ok := canvas.LocalPath(src)
+		if !ok {
+			continue
+		}
+		state, real, e := resolver.Resolve(filepath.Join(root, filepath.Dir(c.Path)), p)
+		if e != nil {
+			return e
+		}
+		if state != repo.Inside || read[real] || !in.Served(real) {
+			continue
+		}
+		file := resolver.FilePath(real)
+		if st, e := os.Stat(file); e != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		b, e := os.ReadFile(file)
+		if e != nil {
+			continue
+		}
+		read[real] = true
+		if in.Scripts == nil {
+			in.Scripts = map[string][]check.Script{}
+		}
+		in.Scripts[c.Path] = append(in.Scripts[c.Path], check.Script{Path: real, Text: string(b)})
+	}
+	return nil
 }
 func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	r, failure := repository(ctx, f)
