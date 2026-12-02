@@ -4220,19 +4220,20 @@ describe("canvasScript selection drag", () => {
     move(t, 204, 60);
     expect([...t.captured]).toEqual([9]);
     expect(t.ours()).toContain("*{cursor:grabbing!important}");
-    expect(dragMsgs(t)).toEqual([{ type: "selection-drag-start", document: doc, x: 204, y: 60 }]);
+    // Points are in document coordinates, as every other canvas→app point (scrollY is 40 in the fake).
+    expect(dragMsgs(t)).toEqual([{ type: "selection-drag-start", document: doc, x: 204, y: 100 }]);
     expect(ofType(t.canvas, "hover").at(-1)).toMatchObject({ rect: null });
 
     move(t, 420, 180);
     t.canvas.runFrame();
-    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-move", document: doc, x: 420, y: 180 });
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-move", document: doc, x: 420, y: 220 });
     expect(ofType(t.canvas, "hover").at(-1)).toMatchObject({ rect: null });
 
     t.pointAt.el = t.side;
     up(t, 420, 180);
     expect(t.captured.size).toBe(0);
     expect(t.ours()).not.toContain("*{cursor:grabbing!important}");
-    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, x: 420, y: 180 });
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-end", document: doc, x: 420, y: 220 });
     // Hover recovered immediately at release point via lastHover = "" + elementFromPoint.
     expect(ofType(t.canvas, "hover").at(-1)).toMatchObject({ frame: expect.objectContaining({ id: "side" }) });
 
@@ -4336,6 +4337,25 @@ describe("canvasScript selection drag", () => {
     expect(dragMsgs(s)).toEqual([]);
   });
 
+  test("posts document coordinates in a scrolled document and finds the hover at release in viewport coordinates", () => {
+    const t = textCanvas();
+    const doc = docToken(t);
+    selectHero(t);
+    t.canvas.context.scrollX = 25;
+    const points: [number, number][] = [];
+    t.doc.elementFromPoint = (x: number, y: number) => { points.push([x, y]); return t.side; };
+    down(t, t.hero, 200, 60);
+    move(t, 220, 60);
+    move(t, 300, 90);
+    up(t, 310, 95);
+    expect(dragMsgs(t)).toEqual([
+      { type: "selection-drag-start", document: doc, x: 245, y: 100 },
+      { type: "selection-drag-move", document: doc, x: 325, y: 130 },
+      { type: "selection-drag-end", document: doc, x: 335, y: 135 },
+    ]);
+    expect(points.at(-1)).toEqual([310, 95]);
+  });
+
   test("blocks contextmenu during drag, cancels on (buttons & 1) === 0, Escape, blur, pointercancel, and selection-drag-cancel", () => {
     const t = textCanvas();
     const doc = docToken(t);
@@ -4344,7 +4364,7 @@ describe("canvasScript selection drag", () => {
     // Start drag and verify contextmenu is blocked + (buttons & 1) === 0 cancels
     down(t, t.hero, 200, 60);
     move(t, 220, 60);
-    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-start", document: doc, x: 220, y: 60 });
+    expect(dragMsgs(t).at(-1)).toEqual({ type: "selection-drag-start", document: doc, x: 220, y: 100 });
 
     const ctx = input({ target: t.hero, button: 2, buttons: 3 });
     t.canvas.fireWindow("contextmenu", ctx);
