@@ -4,7 +4,7 @@ Copied 2026-10-29 from the approved draft's `.doan/assets/provider-logos/` for t
 
 - `claude.png`: https://assets.claude.com/95a868946ac8a31e5ff832e2899f294aa368b836.png?w=64&h=64 — icon linked by claude.com.
 - `codex.png`: https://github.com/openai.png?size=64 — official OpenAI organization avatar, used as the OpenAI provider mark for Codex, not a distinct Codex product icon.
-- `grok.svg`: https://raw.githubusercontent.com/lobehub/lobe-icons/refs/heads/master/packages/static-svg/icons/grok.svg — retrieved 2026-12-02, Grok mark (xAI trademark; inclusion is not a claim of trademark ownership or endorsement), normalized to a bare `#000000` 24x24 glyph with no inline styles.
+- `grok.svg`: https://grok.com/ — retrieved 2026-12-02. The two `path#mark` elements from the official Grok header SVG retain their original path data. The local SVG frames the bare glyph in a 24 × 24 box with black fill for light surfaces. The Grok name and logo are trademarks of SpaceX Super Intelligence LLC. Their use identifies the provider and implies no endorsement. [Official brand guidelines](https://x.ai/legal/brand-guidelines)
 - `cursor.svg`: https://cursor.com/marketing-static/favicon-light.svg — retained only for read-only display of legacy Cursor conversations.
 - `antigravity.svg`: https://antigravity.google/favicon.svg
 - `copilot.svg`: https://raw.githubusercontent.com/primer/octicons/main/icons/copilot-24.svg — GitHub Primer Octicons, MIT: https://github.com/primer/octicons/blob/main/LICENSE
