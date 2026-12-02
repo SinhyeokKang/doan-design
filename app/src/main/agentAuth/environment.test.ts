@@ -7,8 +7,8 @@ const inherited = {
   HOME: "/Users/ada", USER: "ada", LOGNAME: "ada", SHELL: "/bin/zsh", TMPDIR: "/tmp/ada", LANG: "ko_KR.UTF-8", LC_ALL: "ko_KR.UTF-8", TERM: "xterm",
   HTTPS_PROXY: "http://proxy:8080", no_proxy: "localhost", NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
   DOAN_APP_CONVERSATION: "0", PATH: "/inherited/bin", DOAN_RUNTIME: "/inherited/runtime.json", XDG_CONFIG_HOME: "/Users/ada/.config",
-  ANTHROPIC_API_KEY: "sk-ant-x", CLAUDE_CODE_OAUTH_TOKEN: "oauth-x", OPENAI_API_KEY: "sk-x", CURSOR_API_KEY: "cur-x", GEMINI_API_KEY: "gem-x",
-  GH_TOKEN: "gho-x", GITHUB_TOKEN: "ghp-x", CLAUDE_CONFIG_DIR: "/Users/ada/.claude", CODEX_HOME: "/Users/ada/.codex",
+  ANTHROPIC_API_KEY: "sk-ant-x", CLAUDE_CODE_OAUTH_TOKEN: "oauth-x", OPENAI_API_KEY: "sk-x", XAI_API_KEY: "xai-test", GEMINI_API_KEY: "gem-x",
+  GH_TOKEN: "gho-x", GITHUB_TOKEN: "ghp-x", CLAUDE_CONFIG_DIR: "/Users/ada/.claude", CODEX_HOME: "/Users/ada/.codex", GROK_HOME: "/terminal/.grok",
   CLAUDE_CODE_SESSION_ID: "s", CODEX_THREAD_ID: "t", CODEX_SESSION_ID: "u", UNSET: undefined,
   SSH_AUTH_SOCK: "/tmp/ssh-agent.sock", GIT_CONFIG_GLOBAL: "/Users/ada/other.gitconfig", GEMINI_HOME: "/Users/ada/.gemini", GOOGLE_API_KEY: "g-x", AGY_ACP_ENABLE_OAUTH: "1",
 };
@@ -40,6 +40,7 @@ describe("provider child environment", () => {
     for (const name of ["PATH", "DOAN_RUNTIME", "DOAN_APP_CONVERSATION", "DOAN_CONVERSATION_ID", "DOAN_HANDOFF", "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_HOME", "SSH_AUTH_SOCK", "GIT_CONFIG_GLOBAL"]) {
       expect(providerEnv(input("copilot", { extra: { [name]: "/elsewhere" } }))).toEqual({ ok: false, code: "reserved_extra" });
     }
+    expect(providerEnv(input("grok", { extra: { GROK_HOME: "/elsewhere" } }))).toEqual({ ok: false, code: "reserved_extra" });
     for (const extra of [{ "bad-name": "x" }, { lower: "x" }, { VALUE: "a\0b" }, { VALUE: 1 }]) {
       expect(providerEnv(input("copilot", { extra }))).toEqual({ ok: false, code: "invalid_extra" });
     }

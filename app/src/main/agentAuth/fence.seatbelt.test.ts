@@ -13,8 +13,8 @@ import type { Provider } from "./types";
 const usable = process.platform === "darwin" && spawnSync(SANDBOX_EXEC, ["-p", "(version 1)(allow default)", "/usr/bin/true"]).status === 0;
 
 const roots: string[] = []; afterAll(() => { roots.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
-function world(provider: Provider) {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "doan-seatbelt-"))); roots.push(base);
+function world(provider: Provider, prefix = join(tmpdir(), "doan-seatbelt-")) {
+  const base = realpathSync.native(mkdtempSync(prefix)); roots.push(base);
   const userData = join(base, "userData"), profile = join(userData, "agent-auth", "profiles", provider);
   for (const dir of [profile, join(userData, "attachments"), join(userData, "conversations")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(userData, "conversation-runtime.json"), "{}");
@@ -108,6 +108,15 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     ], [".agents/skills/a/SKILL.md", ".claude/skills/a/SKILL.md", ".codex/skills/a/SKILL.md", ".cursor/skills/a/SKILL.md", ".cursor/mcp.json", ".cursor/hooks.json",
       ".grok/config.toml", ".grok/hooks/a.json", ".grok/skills/a/SKILL.md", ".grok/bundled/skills/a/SKILL.md", ".grok/installed-plugins/a/plugin.json", ".grok/x",
     ]);
+  });
+  it("keeps Grok's settings read-only under a short dedicated HOME", () => {
+    const w = world("grok", "/private/tmp/d-");
+    const sibling = join(w.profile, ".cursor");
+    mkdirSync(sibling);
+    writeFileSync(join(sibling, "mcp.json"), "{}");
+    writeFileSync(join(w.profile, ".grok/config.toml"), "");
+    expect(written("grok", [".cursor/mcp.json", ".grok/config.toml", ".grok/sessions/workspace/id/updates.jsonl"], w))
+      .toEqual([".grok/sessions/workspace/id/updates.jsonl"]);
   });
   it("lets an auth process run only the open shim on its prefixed PATH", () => {
     const { userData, profile } = world("antigravity");

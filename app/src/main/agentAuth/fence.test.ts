@@ -24,7 +24,7 @@ const CLAUDE = agent(14, 7) + `(let ((account-lock (string-append (param "AGENT_
   (allow file-write* (literal account-lock) (literal (string-append account-lock ".owner")) (prefix (string-append account-lock ".owner.tmp."))))
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(15)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
-const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", 5), GROK = agent(2, 9, "", 4), GEMINI = agent(10, 5, "", 5);
+const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", 4), GROK = agent(2, 9, "", 4), GEMINI = agent(10, 5, "", 4);
 
 const U = "/Users/ada/Library/Application Support/doan";
 const P = `${U}/agent-auth/profiles/claude`;
@@ -80,7 +80,9 @@ describe("fenceArgs", () => {
   it("closes other agents' folders in a dedicated HOME and names none for Claude or Codex", () => {
     for (const provider of ["copilot", "antigravity"] as const) {
       const profile = `${U}/agent-auth/profiles/${provider}`;
-      expect(params(fenceArgs(provider, paths({ profile })))).toMatchObject({ HOME_STORE_1: `${profile}/.agents`, HOME_STORE_2: `${profile}/.claude`, HOME_STORE_3: `${profile}/.codex`, HOME_STORE_4: `${profile}/.cursor`, HOME_STORE_5: `${profile}/.grok` });
+      const actual = params(fenceArgs(provider, paths({ profile })));
+      expect(actual).toMatchObject({ HOME_STORE_1: `${profile}/.agents`, HOME_STORE_2: `${profile}/.claude`, HOME_STORE_3: `${profile}/.codex`, HOME_STORE_4: `${profile}/.grok` });
+      expect(actual).not.toHaveProperty("HOME_STORE_5");
     }
     const grokProfile = `${U}/agent-auth/profiles/grok`;
     expect(params(fenceArgs("grok", paths({ profile: grokProfile })))).toMatchObject({ HOME_STORE_1: `${grokProfile}/.agents`, HOME_STORE_2: `${grokProfile}/.claude`, HOME_STORE_3: `${grokProfile}/.codex`, HOME_STORE_4: `${grokProfile}/.cursor` });
