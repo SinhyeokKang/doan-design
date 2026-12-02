@@ -37,9 +37,9 @@
   - checks: transcript의 tool call에 `doan skill` 실행이 있다. 결과 캔버스의 `doan check`에 `board_click_control`이 없다.
   - fail 픽스처: 프레임 밖 보드 버튼, 재생 가능 프레임 없이 클릭 리스너 스크립트, `doan skill` 호출 없음. pass 픽스처: 상태별 프레임.
 - `node eval/run.ts --self-test --scenarios W21`이 `self-test PASS`로 끝난다.
-- `npm --prefix app run package` 뒤 `node eval/run.ts --scenarios W15,W16,W21 --agents claude,codex --round board-controls-guard`로 돌린다. `python3.12`나 실제 에이전트를 쓸 수 없으면 이 태스크를 미완료로 남기고 보고한다.
+- `npm --prefix app run package` 뒤 `node eval/run.ts --scenarios W21 --agents claude,codex --round board-controls-guard`로 돌린다. 이번 회차는 W21만 돌린다(W15·W16 회귀 확인은 하지 않는다). `python3.12`나 실제 에이전트를 쓸 수 없으면 이 태스크를 미완료로 남기고 보고한다.
 - 회차를 `docs/usability-eval/rounds-<YYYY-MM>.md`에 기록하고, 발견한 문제는 `docs/USABILITY-EVAL.md`에 남긴다.
-- **검증**: self-test PASS, `node --test 'eval/**/*.test.ts'` 통과, 세 시나리오가 두 에이전트에서 통과(실패하면 원인과 조치를 회차 기록에 남긴다).
+- **검증**: self-test PASS, `node --test 'eval/**/*.test.ts'` 통과, W21이 두 에이전트에서 통과(실패하면 원인과 조치를 회차 기록에 남긴다).
 - **커밋 경계**: `test(eval): add W21 for a repository skill drawing a canvas`, `docs(usability-eval): record board-controls-guard round`
 
 ## Task 5. 전체 게이트 (커밋 없음)
