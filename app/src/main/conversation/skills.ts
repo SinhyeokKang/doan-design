@@ -85,7 +85,7 @@ function parseFrontmatter(content: string): { name?: string; description: string
   return { ...(skillName !== undefined ? { name: skillName } : {}), description };
 }
 // Antigravity's ACP available_commands_update mixes built-ins and skills with no source field, so Doan scans the
-// repository's .agents/skills/<dir>/SKILL.md directly (PRODUCT §3 exception) with the same untrusted-text limits.
+// repository's .agents/skills/<dir>/SKILL.md directly (PRODUCT §3 In scope 6) with the same untrusted-text limits.
 export function parseAntigravitySkills(entries: readonly { dir: string; content: string }[]): SkillSummary[] {
   const rows: SkillSummary[] = [];
   for (const entry of entries) {
@@ -97,17 +97,27 @@ export function parseAntigravitySkills(entries: readonly { dir: string; content:
   }
   return limited(rows);
 }
+const errorCode = (error: unknown) => error instanceof Error && "code" in error ? error.code : undefined;
+const absent = (error: unknown) => errorCode(error) === "ENOENT" || errorCode(error) === "ENOTDIR";
+// Only absence means no skills; any other failure throws so SkillCatalog keeps the last list and reads again.
+function directory(path: string): boolean {
+  try {
+    const stat = lstatSync(path);
+    return stat.isDirectory() && !stat.isSymbolicLink();
+  } catch (error) {
+    if (absent(error)) return false;
+    throw error;
+  }
+}
 export function scanAntigravityProjectSkills(root: string): SkillSummary[] {
-  const agents = join(root, ".agents");
-  let agentsStat;
-  try { agentsStat = lstatSync(agents); } catch { return []; }
-  if (!agentsStat.isDirectory() || agentsStat.isSymbolicLink()) return [];
-  const dir = join(agents, "skills");
-  let stat;
-  try { stat = lstatSync(dir); } catch { return []; }
-  if (!stat.isDirectory() || stat.isSymbolicLink()) return [];
+  const dir = join(root, ".agents", "skills");
+  if (!directory(join(root, ".agents")) || !directory(dir)) return [];
   let children;
-  try { children = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  try { children = readdirSync(dir, { withFileTypes: true }); }
+  catch (error) {
+    if (absent(error)) return [];
+    throw error;
+  }
   const dirs = children
     .filter(entry => !entry.isSymbolicLink() && entry.isDirectory())
     .map(entry => entry.name)
@@ -118,7 +128,10 @@ export function scanAntigravityProjectSkills(root: string): SkillSummary[] {
     try {
       const content = readRegularFileNoFollowSync(join(dir, sub, "SKILL.md"), MAX_SKILL_BYTES).toString("utf8");
       entries.push({ dir: sub, content });
-    } catch { /* missing, symlinked, or oversized SKILL.md is skipped */ }
+    } catch (error) {
+      // A missing, linked (ELOOP), special or oversized SKILL.md (an Error without a code) is skipped.
+      if (!absent(error) && errorCode(error) !== "ELOOP" && errorCode(error) !== undefined) throw error;
+    }
   }
   return parseAntigravitySkills(entries);
 }

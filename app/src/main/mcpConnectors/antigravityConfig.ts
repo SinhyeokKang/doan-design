@@ -253,11 +253,17 @@ function profilePaths(options: ClearAntigravityMcpProfileOptions) {
   };
 }
 
+// Absence, or a marker that is not this connection's (other contents, a link, a special file, an unsafe parent), is no
+// opt-in. Any other read failure throws: a passing EACCES or EMFILE must not read as the person turning reuse off.
 export function hasAntigravityMcpOptIn(options: ClearAntigravityMcpProfileOptions, connectionId: string): boolean {
   try {
     const { markerPath } = profileRoot(options);
     return readRegularFileNoFollowSync(markerPath, 129).toString("utf8") === `${connectionId}\n`;
-  } catch { return false; }
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    if (code === undefined || code === "ELOOP" || absent(error)) return false;
+    throw error;
+  }
 }
 
 export function writeAntigravityMcpOptIn(options: ClearAntigravityMcpProfileOptions, connectionId: string): void {
