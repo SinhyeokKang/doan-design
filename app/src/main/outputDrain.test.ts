@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { openRunner } from "./conversation/runners";
 import { ConversationService } from "./conversation/service";
 import { ConversationStore } from "./conversation/store";
+import grok from "./conversation/fixtures/acp-grok.json";
 import { runClone, spawnClone } from "./onboarding/clone";
 
 const spawn = vi.hoisted(() => vi.fn());
@@ -48,14 +49,25 @@ async function accepted(runtime: "codex" | "grok" | "antigravity", text = "hello
     ...(runtime !== "codex" ? { owner: { kind: "doan" as const, provider: runtime, profile: runtime, accountId: null, workspaceId: null, connectionId: "account" } } : {}),
   }), openRunner, () => {});
   let promptId: number | string | undefined;
+  const unhandled: string[] = [];
   fake.child.stdin.on("data", (bytes: Buffer) => {
-    const { id, method } = JSON.parse(bytes.toString());
-    if (method === "initialize") fake.line({ jsonrpc: "2.0", id, result: { protocolVersion: 1 } });
-    if (method === "session/new") fake.line({ jsonrpc: "2.0", id, result: { sessionId: "s" } });
-    if (method === "thread/start") fake.line({ id, result: { thread: { id: "s" } } });
-    if (method === "turn/start" || method === "thread/compact/start" || method === "session/prompt") promptId = id;
+    const { id, method, params } = JSON.parse(bytes.toString());
+    if (method === "initialize") fake.line({ jsonrpc: "2.0", id, result: runtime === "grok" ? grok.initialize : { protocolVersion: 1 } });
+    else if (method === "session/new") fake.line({ jsonrpc: "2.0", id, result: { ...(runtime === "grok" ? grok.sessionNew : {}), sessionId: "s" } });
+    else if (runtime === "grok" && method === "session/set_config_option") {
+      // Grok accepts Default without listing a mode option in its session config.
+      expect(params).toEqual({ sessionId: "s", configId: "mode", value: "default" });
+      fake.line({ jsonrpc: "2.0", id, result: { configOptions: grok.sessionNew.configOptions } });
+    } else if (method === "thread/start") fake.line({ id, result: { thread: { id: "s" } } });
+    else if (method === "turn/start" || method === "thread/compact/start" || method === "session/prompt") promptId = id;
+    else if (typeof method === "string" && id !== undefined) {
+      unhandled.push(method);
+      fake.line({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
+    }
   });
-  const { conversationId } = await service.start({ root, runtime, mode: "new", text, anchors: [] });
+  const { conversationId } = await service.start({ root, runtime, mode: "new", text, anchors: [] }).finally(() => {
+    expect(unhandled).toEqual([]);
+  });
   await nextTurn();
   expect(promptId).toBeDefined();
   return { ...fake, promptId, release, service, conversationId, history: () => store.read(conversationId) };
@@ -73,7 +85,7 @@ it.each(["codex", "grok"] as const)("records the last %s reply before releasing 
     run.line({ method: "item/agentMessage/delta", params: { threadId: "s", turnId: "native", itemId: "m", delta: "last" } });
     run.line({ method: "turn/completed", params: { threadId: "s", turn: { id: "native", status: "completed" } } });
   } else {
-    run.line({ jsonrpc: "2.0", id: 7, method: "cursor/ask_question", params: { sessionId: "s" } });
+    run.line({ jsonrpc: "2.0", id: 7, method: "_x.ai/ask_user_question", params: { sessionId: "s", toolCallId: "question-1", mode: "single", questions: [{ question: "Continue?" }] } });
     run.line({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "last" } } } });
     run.line({ jsonrpc: "2.0", id: run.promptId, result: { stopReason: "end_turn" } });
   }
