@@ -22,7 +22,7 @@
 | R2 | Task 2 상속: auth·fence·setup·install·settings 및 관련 테스트 | R1 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `b12e22b79`, 구현 완료 아님 |
 | R3 | Task 3 상속: conversation·usage·source·main wiring 및 관련 테스트 | R2 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `ee15a0279`, 구현 완료 아님 |
 | R4 | Task 4 상속: renderer·preload·restore 및 나머지 호환 테스트·로고 | R3 | conductor 복구 커밋; 코드 수정 없음 | 원본 patch 대조, diff check | 보존 `8b02c4af3`, 구현 완료 아님 |
-| P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Sol high — 사용자 제한 안에서 격리 실측 단계 수행 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | Astra 시도 `ctx_f09f646c692b` 중단 확인, Sol 재배정 중 |
+| P0 | Task 0 전체: CLI 설치·격리 라이브 PoC·spec/design/tasks 결과, `.scratch/poc/` | R4 | Sol high — 사용자 제한 안에서 격리 실측 단계 수행 | 실제 CLI·ACP·fence·세션·스킬·사용량 증거, 정리 확인 | `ctx_6169109a28eb` 결과 통합 `7070a11f5`, `e960930d3`, `f9d372680`; 미검증 범위 아래 기록 |
 | M | Task 1~3 전체 보완: `app/src/main/`, `app/src/formats/`, `cli/`, `schema/` | P0 | Sol high — 사용자 제한 안에서 저장 호환·런타임 경계 순차 검증 | 회귀 red→green, Go·영역 테스트·typecheck | 대기 |
 | U | Task 4 전체 보완: `app/src/renderer/`, `app/src/preload/`, `app/src/restore/` | P0 | Sol high — 여러 표시 경로·레거시 이력 검증 | 영역 테스트·typecheck·공식 로고 출처 | 대기 |
 | V | Task 5 전체: 격리 실앱 및 기존 4개 프로바이더 표시·선택, `.scratch/runtime-test/` | M,U | Sol high — 격리 프로브와 증거 수집 | build·runtime-test exit 0·정리 확인 | 대기 |
@@ -44,3 +44,6 @@ R1→R2→R3→R4는 상속 내용 그대로 보존한다. P0 후 M과 U는 소�
 - 복구 뒤 원본 tracked patch와 `grok.svg`의 바이트 일치를 확인했다. dirty 변경 없이 worker가 커밋에서 분기했다.
 - Run `run_8913fc41c525`, P0 Task `task_a95ddce50a81`, Dispatch `ctx_f09f646c692b`, 모델 `gpt-6.2-astra`, effort `high`, 시작 영수증 `ready`.
 - 위 Astra 배정은 사용자 모델 제한을 잘못 적용한 실수다. 사용자 지적 뒤 `worker-stop`이 `state: stopped`, `ptyKilled: true`로 종료를 확인했다. 동일 Task를 Sol high로 재배정하며 기존 PoC 파일은 보존한다.
+- P0 Sol 시도 `ctx_6169109a28eb`: 실측 JSON의 failures 배열은 비었고, CLI/ACP/fence·도구 프로브가 exit 0이었다. 산출물·handoff를 통합 checkout에 복사하고 바이트 일치를 확인했다. 임시 인증·프로세스 삭제 영수증을 확인했고 두 Dispatch를 release했다.
+- P0 미검증: 다른 모델 전환, 앱 OAuth 완료, 실제 토큰 갱신, 버전 전환, 계정 허용량과 실제 한도 도달 시 세션 동작. exit 0이 이를 증명하지 않는다.
+- conductor's call — 실제 Grok 편집 거부 뒤 사용자 Stop 없이 온 `cancelled`는 PRODUCT §3의 거부·중단 구분에 따라 기존 provider failure로 처리한다. 거부 도구 카드는 유지하고 실제 Stop만 사용자 중단으로 표시한다. M이 Grok 관측 사례를 회귀로 고정한다.
