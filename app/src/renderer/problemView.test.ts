@@ -206,7 +206,7 @@ describe("resolvedFocus", () => {
   });
 });
 
-describe("unavailable sources (spec §4 'blocking')", () => {
+describe("unavailable sources block the project", () => {
   const source = (name: string | undefined, state: ProjectSource["state"], path?: string): ProjectSource =>
     ({ ...(name ? { name } : {}), remote: `github.com/acme/${name ?? "web"}`, state, ...(path ? { path } : {}), scope: [] });
   const withSources = (...sources: ProjectSource[]): FolderEntry => ({ ...list, sources });

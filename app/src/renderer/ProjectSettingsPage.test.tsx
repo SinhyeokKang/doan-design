@@ -1296,7 +1296,7 @@ test("in the home folder, Keep out of Git stays closed with its own reason", asy
   expect(all(byClass("storage-reason")[0]!.props.children as ReactNode).some(element => element.type === AlertIcon)).toBe(true);
 });
 
-// Multi-source: Source repositories (spec §4, design 'UX/UI').
+// Source repositories.
 const WEB = { name: "web", remote: "github.com/acme/web", state: "mapped" as const, path: "/Users/alex/code/web", scope: [] };
 const MOBILE = { name: "mobile", remote: "github.com/acme/mobile", state: "mapped" as const, path: "/Users/alex/code/mobile", scope: [] };
 const withSources = (...sources: (typeof WEB | Omit<typeof WEB, "state" | "path"> & { state: "not_mapped" | "missing" | "mismatch" | "mapped"; path?: string })[]): FolderEntry =>

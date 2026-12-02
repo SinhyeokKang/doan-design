@@ -9,7 +9,7 @@ import { repoName } from "./sourcePresentation";
 
 // Pure; the shell owns timers, focus and inert (PRODUCT §5 items 1 and 3).
 
-// source: a listed root with a source that isn't available on this Mac (spec: the app blocks the project, the CLI does not).
+// source: a listed root with a source that isn't available on this Mac; only the app blocks it, the CLI does not.
 export type ProblemKind = "notFound" | "uninitialized" | "error" | "cliError" | "source";
 export type ActionVariant = "prominent" | "subtle" | "ghost";
 export interface ProblemAction { name: RowAction; variant: ActionVariant }
