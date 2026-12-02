@@ -191,7 +191,7 @@ describe("follow", () => {
 
   // Below the composer's / list (z 2), clear of the composer foot's fade, capped against the thread area.
   test("the popover sits on the composer foot's fade under a cap relative to the thread area", () => {
-    expect(css).toMatch(/\.conversation-thread \.ap \{ position: absolute; z-index: 1; inset-inline: 0; bottom: var\(--space-3\);[^}]*max-height: min\(70%, calc\(100% - var\(--space-10\)\)\);/);
+    expect(css).toMatch(/\.conversation-thread \.ap \{ position: absolute; z-index: 1; inset-inline: 0; bottom: var\(--space-3\);[^}]*max-height: min\(calc\(0\.7 \* \(100% - var\(--space-3\)\)\), calc\(100% - var\(--space-3\) - var\(--space-10\)\)\);/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*\.conversation-thread \.ap \{ animation: none; \}/);
   });
 });

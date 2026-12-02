@@ -1032,7 +1032,8 @@ function focusedItem(root: HTMLElement | null): string | null {
 // The current frame's time, which a ResizeObserver callback shares with that frame's rAF callbacks.
 const frameTime = () => typeof document !== "undefined" ? document.timeline.currentTime : null;
 const NO_SENDS: readonly LocalSend[] = [];
-const JUMP_ROOM = 56;
+// Jump to latest (32) with 12 on either side, plus the 12 the thread area runs under the composer foot (styles.css).
+const JUMP_ROOM = 68;
 // Keys that edit text or press a control there rather than scroll the thread.
 const OWN_KEYS = "input, textarea, select, button, [contenteditable]";
 
@@ -1151,7 +1152,8 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     const body = node.querySelector<HTMLElement>(":scope > .ap-body"), style = body ? getComputedStyle(body) : null;
     const chrome = [...node.querySelectorAll<HTMLElement>(":scope > .ap-head, :scope > .ap-actions, :scope > .ap-error, :scope > .ap-bar")].map(part => part.offsetHeight);
     const panel = node.closest(".doan-conv-panel, .ov-main"), area = node.parentElement;
-    const room = panel && area ? area.getBoundingClientRect().bottom - panel.getBoundingClientRect().top : Infinity;
+    // The popover's bottom stands above the strip the thread area runs under the composer foot.
+    const room = panel && area ? area.getBoundingClientRect().bottom - (Number.parseFloat(getComputedStyle(node).bottom) || 0) - panel.getBoundingClientRect().top : Infinity;
     const fit = { chrome, bodyPadding: style ? Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom) : 0, room };
     const value = `${popoverFloor(fit)}px`, cramped = popoverCramped(fit);
     if (node.style.minHeight !== value) node.style.minHeight = value;

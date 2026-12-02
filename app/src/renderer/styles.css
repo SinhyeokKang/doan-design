@@ -1798,9 +1798,9 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .doan-agent.doan-picking { padding-right: var(--space-2); }
 .doan-picking-icon { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .area[data-picking] { cursor: crosshair; }
-/* The answer popover: over the thread area's bottom edge, clear of the composer foot's fade, as wide as the thread column, capped against the thread area.
+/* The answer popover: over the thread area's bottom edge, clear of the composer foot's fade, as wide as the thread column, capped against the thread area above that fade.
    Its height comes back as the thread's end inset (--ap-inset), so the last item clears it. Under the composer's lists (z 2). */
-.conversation-thread .ap { position: absolute; z-index: 1; inset-inline: 0; bottom: var(--space-3); display: flex; flex-direction: column; min-height: 0; max-height: min(70%, calc(100% - var(--space-10))); margin-inline: var(--space-4); background: var(--surface-panel); border-radius: var(--radius-container); box-shadow: var(--shadow-floating); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); animation: ap-enter var(--time-thread-enter) var(--ease-enter) both; }
+.conversation-thread .ap { position: absolute; z-index: 1; inset-inline: 0; bottom: var(--space-3); display: flex; flex-direction: column; min-height: 0; max-height: min(calc(0.7 * (100% - var(--space-3))), calc(100% - var(--space-3) - var(--space-10))); margin-inline: var(--space-4); background: var(--surface-panel); border-radius: var(--radius-container); box-shadow: var(--shadow-floating); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); animation: ap-enter var(--time-thread-enter) var(--ease-enter) both; }
 @keyframes ap-enter { from { translate: 0 var(--space-2); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .conversation-thread .ap { animation: none; }
