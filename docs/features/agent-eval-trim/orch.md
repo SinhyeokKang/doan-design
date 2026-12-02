@@ -9,7 +9,11 @@
 
 - 모델: 워커와 리뷰는 모두 Claude(최신 Sonnet/Opus)다. 사용자가 lead를 통해 Codex 워커 허용을 거뒀다(Codex 사용량은 전체 회차용). Codex는 task 4의 짧은 실제 프로브 한 번에만 쓴다.
 - 실행·judge 고정 모델 id: Claude `claude-sonnet-5-5`, Codex `gpt-6.2-sol`(`~/.codex/models_cache.json`의 최신 Sol). 둘 다 effort low. conductor 판단 — design.md 4절 "task 시점의 최신 이름"; 실제 프로브가 받아들이지 않으면 워커가 멈추고 보고한다.
-- 병렬과 병합 순서: B1·B2·B3을 동시에 돌리고 B1 → B2 → B3 순서로 통합한다. B4는 B3 통합 뒤에 시작한다. conductor 판단 — 코드 파일은 겹치지 않고, 공유 문서(ARCHITECTURE §14, BACKLOG, USABILITY-EVAL)는 배치마다 다른 절·행만 고친다(design.md '전달 단위'). 통합 때 문서 충돌은 conductor가 푼다.
+- 병렬과 병합 순서: B1·B2·B3을 동시에 돌리고 끝난 차례대로 하나씩 통합한다(B2가 먼저 끝났다). B4는 B3 통합 뒤에 시작한다. conductor 판단 — 코드 파일은 겹치지 않고, 공유 문서(ARCHITECTURE §14, BACKLOG, USABILITY-EVAL)는 배치마다 다른 절·행만 고친다(design.md '전달 단위'). 통합 때 문서 충돌은 conductor가 푼다.
+
+- B3 추가 수정(conductor 판단, 워커 질문): `eval/lib/transcript.ts`에 `doan config`의 `add-source`·`remove-source`·`source-name`이 빠져 시작 커밋에서 eval 테스트 2개가 실패했다. B3이 `fix(eval)`로 고치고 postmortem 재발 메모를 남긴다. R13 rubric의 "R12에서 잰다"는 R10·R11로 고친다. H5 `WRITE_FLAGS`의 같은 누락도 B3 수정 회차에서 고친다.
+- B2 추가 수정(conductor 판단): `app/runtime/README.md`의 낡은 한 줄을 고친다.
+- 사용자 결정: R12 은퇴로 Home 대화 handoff의 자동 check가 사라지는 것과, W4 은퇴로 `doan open --frame`(socket v4) 자동 check가 사라지는 것을 받아들인다. 고아가 된 `openChecks`는 지운다.
 
 ## 배치
 
@@ -29,4 +33,7 @@
 
 ## 진행
 
-(통합 hash, 리뷰 회차, 미검증 항목을 여기에 적는다.)
+- B2: 리뷰 1회차 🔴0 🟡1 ⚪2 → 수정 1회차로 모두 반영. 통합 `2169430f6..a1bf04ff4`. `node --test 'app/runtime/*.test.ts'` 114/114.
+- B3: 리뷰 1회차 🔴0 🟡2 ⚪1, 사용자 결정 2건 → 수정 1회차 진행 중.
+- B1: 리뷰 1회차 진행 중(Opus medium). 실제 프로브: Claude Code 2.1.334 `claude-sonnet-5-5 --effort low`, Codex 0.173.0 `gpt-6.2-sol` `model_reasoning_effort=low` 모두 수락.
+- 워커들의 `verify.mjs`는 동시 실행 부하로 시간 의존 테스트가 번갈아 실패했다(`acpRunner`, `quickOpen`, `usageRead`, `watch`, R8d fixture). 전체 게이트는 통합 HEAD에서 conductor가 다시 돌린다.
