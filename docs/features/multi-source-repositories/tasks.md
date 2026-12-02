@@ -1,6 +1,6 @@
 # 다중 소스 리포지토리 연결 (Multi-source repositories) — Tasks
 
-> 순서: 스키마·픽스처 → Go 순수 함수 → Go I/O·CLI·내보내기 → TS 순수 함수·메인(서빙·감시·IPC·에이전트) → Renderer UI → 격리 실앱 검증·전체 게이트 → 문서 승격 및 피처 디렉터리 삭제. 각 태스크가 커밋 경계다.
+> 순서: 스키마·픽스처 → Go 순수 함수 → Go I/O·CLI·내보내기 → TS 순수 함수·메인(서빙·감시·IPC·에이전트) → Renderer UI → 격리 실앱 검증·드래프트 대조·전체 게이트 → 에이전트 평가 → 문서 승격 및 피처 디렉터리 삭제. 각 태스크가 커밋 경계다.
 
 ## Task 1. `config.v3` 스키마·구조 픽스처 및 TS/Go 검증기 등록 (`/tdd` → 구현)
 - `schema/config.v3.schema.json`을 추가하고 `schema/fixtures/config-v3/{valid,invalid}/` 구조 픽스처(다중 소스 정상, 잘못된 `name` 패턴·`..` 경로·빈 배열/상한 초과·추가 필드 거부 등)를 작성한다.
@@ -47,14 +47,20 @@
 - `app/src/renderer/projectSettingsRules.ts`: 다중 소스 행 포커스 복귀 규칙(`Change`/`Locate`/`Remove`·`Add repository`·대상 소멸) 및 `Shared with canvases` 소스 경로 표시·오류 문구.
 - `app/src/renderer/ProjectSettingsPage.tsx`: `Source repositories` 빈 상태·소스 목록(`v3` `name`+`remote`, `v2` `remote`, 문제 행에서도 `name`/`remote` 유지, 행별 `aria-label`), `Add repository`, `SourceRepositoryMenu`(기존 소스 존재 시 유지, 기연결 리모트 비활성 표시), 섹션 하단 `Saving`/`Saved`·`role="alert"` 오류·`v2`→`v3` `guidance`, 대상 식별자(`name ?? remote`) 기반 `Remove` 확인 다이얼로그, 페이지 락.
 - `app/src/renderer/{problemView.ts,ProblemOverlay,ShellSidebar,ProjectSourceNotice,ProjectOverview,App,CanvasConversationPanel,HomeComposerView}.tsx`: 사용할 수 없는 소스가 있으면 프로젝트 전체를 problem overlay로 덮고(`Project Settings` 하나, 대화 시작 차단), 사이드바 프로젝트 행 상태 칸에 unlink 아이콘, 모든 problem 상태 칸 색을 `--text-warning`으로(`styles.css` `.row-slot.problem`), 기존 Overview 공지와 캔버스 배너 제거, `entry.sources` 전환.
+- `/design-sync`: Project Settings `Source repositories` 섹션, 프로젝트 problem overlay, 사이드바 unlink 상태 칸을 드래프트 `.doan/canvases/multi-source-repositories.html`과 계산된 스타일로 대조하고, 측정값을 `docs/design/`에 기록한다.
 - **검증**: `npm --prefix app test -- sourcePresentation projectSettingsRules ProjectSettingsPage problemView ProblemOverlay ShellSidebar ProjectOverview HomeComposerView DockedComposer CanvasConversationPanel App`, `npm --prefix app run typecheck`, `npm --prefix app run lint` 통과.
 - **커밋 경계**: `feat(multi-source): add multi-source management UI in Project Settings and notices`
 
 ## Task 6. 격리 실앱 검증 및 전체 게이트 (`/runtime-test` → `/verify`)
-- `go build -o <tmp>/doan ./cli/cmd/doan`으로 최신 CLI를 빌드하고 `DOAN_CLI=<tmp>/doan`과 `app/runtime/` 격리 환경에서 실앱 프로브(`.scratch/runtime-test/multi-source-repositories/probe.mjs`)로 2개 소스 리포지토리 연결, Project Settings 추가(`v2`→`v3` 승격 `guidance` 확인)·위치 지정·제거, 두 소스의 토큰 CSS·에셋 동시 서빙 및 핫 리로드, 1개/2개 소스 누락 시 Overview 공지·캔버스 배너 및 나머지 소스 정상 서빙, `doan export` 동작을 확인한다.
+- `go build -o <tmp>/doan ./cli/cmd/doan`으로 최신 CLI를 빌드하고 `DOAN_CLI=<tmp>/doan`과 `app/runtime/` 격리 환경에서 실앱 프로브(`.scratch/runtime-test/multi-source-repositories/probe.mjs`)로 2개 소스 리포지토리 연결, Project Settings 추가(`v2`→`v3` 승격 `guidance` 확인)·위치 지정·제거, 두 소스의 토큰 CSS·에셋 동시 서빙 및 핫 리로드, 1개/2개 소스 누락 시 프로젝트 problem overlay(`Project Settings` 행동 하나, 대화 시작 차단)·사이드바 unlink 상태 칸, 마지막 소스 연결 후 overlay 해제와 캔버스 재로드, `doan export` 동작을 확인한다.
 - **검증**: `go build -o <tmp>/doan ./cli/cmd/doan`, `npm --prefix app run build`, `DOAN_CLI=<tmp>/doan node .scratch/runtime-test/multi-source-repositories/probe.mjs` 통과, `node .agents/skills/verify/scripts/verify.mjs` 통과.
 
-## Task 7. 문서 승격 및 피처 디렉터리 삭제 (마지막 태스크)
+## Task 7. 에이전트 평가 (`/agent-eval`)
+- `npm --prefix app run package`로 CLI를 패키징한 뒤, 바뀐 `skill.md` 소스 안내와 `serve`/`tokenCss` 경로 처리를 거치는 시나리오만 돌린다: `node eval/run.ts --scenarios W20,H5 --agents claude,codex`.
+- 회차를 `docs/usability-eval/rounds-<YYYY-MM>.md`에 기록하고, 발견한 사용성 문제는 `docs/USABILITY-EVAL.md`에 남긴 뒤 같은 브랜치에서 고친다.
+- **검증**: 두 시나리오가 두 에이전트에서 통과한다. 실패하면 원인과 수정 내역을 회차 기록에 남긴다.
+
+## Task 8. 문서 승격 및 피처 디렉터리 삭제 (마지막 태스크)
 - `docs/PRODUCT.md`(§3 In scope 5, §3 Agent conversation foundation contract 'Linked source', §5 item 0 'Doan files'·'Project Settings', §5 item 2 캔버스 소스 배너, §5 CLI 8·9·12), `docs/ARCHITECTURE.md`(§1 Conventions 6·7, §3, §7, §11, §12 'Commands'·'Linked source', §13 'Source watching'), `docs/BACKLOG.md`(항목 1에서 다중 소스 연결 부분 제거, 비-GitHub 소스·인레포 마이그레이션만 유지)을 영어 현재 규칙으로 업데이트한다.
 - `docs/features/multi-source-repositories/` 디렉터리를 삭제한다.
 - **검증**: `node .agents/skills/verify/scripts/verify.mjs` 통과 및 `git status` 확인.
