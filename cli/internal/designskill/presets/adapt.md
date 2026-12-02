@@ -63,6 +63,7 @@ At most 600px wide, one column, large obvious buttons instead of text links, no 
 - Write mobile-first: base styles for narrow screens, then `min-width` queries that add complexity.
 - Let content decide breakpoints: widen until the design breaks and add one there. Common starting points are 640, 768, and 1024px; three usually suffice. Use `clamp()` for values that can flow between them.
 - Detect input, not screen size: `(pointer: coarse)` for larger targets, `(hover: hover)` for hover-only enhancements. Hover never carries functionality.
+- Hover never moves a neighbor or takes its pointer target: keep the hovered element still and let a child carry the motion, so it does not slide out from under the pointer, and let optional previews wait for the pointer to settle.
 - Respect safe areas with `env(safe-area-inset-*)` and `viewport-fit=cover`, for example `padding-bottom: max(1rem, env(safe-area-inset-bottom))`.
 - Responsive images: `srcset` with width descriptors and `sizes` for resolution, and `picture` for a different crop. Hiding with `display: none` still downloads the content.
 - Common transformations: navigation goes from drawer to compact bar to full labels; tables become cards on narrow screens; collapsible detail uses `details` and `summary`.

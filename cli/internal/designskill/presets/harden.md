@@ -69,7 +69,7 @@ For the wording of error, empty, and loading messages, read the `clarify` preset
 
 ### Empty, permission, and offline states
 
-- Distinguish first use, no results, filters that hide everything, user-cleared, missing permission, and failure; each needs a different message and a next action the product actually offers. When the product offers none that fits, say so or ask; do not invent one. Empty states teach the interface instead of saying "nothing here". First-use design belongs to the `onboard` preset.
+- Distinguish first use, no results, filters that hide everything, user-cleared, missing permission, and failure; each needs a different message and a next action the product actually offers. When the product offers none that fits, say so or ask; do not invent one. Empty states teach the interface instead of saying "nothing here", weighted by kind: a first-use empty state carries the full explanation, a user-cleared state stays light, and a no-results state mostly needs a way out. First-use design belongs to the `onboard` preset.
 - For permission states (cannot view, cannot edit, read-only), explain why and how to get access. Do not show controls the user cannot use without saying so.
 - Offline: say what still works, what is queued, and what will happen when the connection returns.
 
@@ -121,6 +121,6 @@ Anything you could not exercise, such as a real network failure, throttled conne
 
 ---
 
-Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/harden.md`, `skill/reference/operate.md` (component states, loading, empty states, overlays, product constraints), and `skill/reference/optimize.md` (performance cautions for huge lists, heavy media, and expensive effects), under the Apache License 2.0. Doan modified them: condensed the code samples into design rules, dropped server-side validation, memory-leak, framework, bundle, network, and API optimization guidance and the automated test lists, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, state frames, review-only, canvas, and unverified-check rules for Doan, a rule against unconfirmed outcome or guarantee claims in error messages, and the rule that an empty state's next action is one the product offers.
+Source: adapted by Doan from pbakaus/impeccable at commit b5394650b94dbf5e6d03baa8765070bff6aa8d86, files `skill/reference/harden.md`, `skill/reference/operate.md` (component states, loading, empty states, overlays, product constraints), `skill/reference/optimize.md` (performance cautions for huge lists, heavy media, and expensive effects), and `skill/reference/onboard.md` (how much each kind of empty state carries), under the Apache License 2.0. Doan modified them: condensed the code samples into design rules, dropped server-side validation, memory-leak, framework, bundle, network, and API optimization guidance and the automated test lists, removed the closing hand-off to the upstream `polish` command and its template placeholder, and added target selection, state frames, review-only, canvas, and unverified-check rules for Doan, a rule against unconfirmed outcome or guarantee claims in error messages, and the rule that an empty state's next action is one the product offers.
 
 [doan:design-skill] end of preset harden

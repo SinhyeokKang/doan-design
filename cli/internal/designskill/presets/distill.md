@@ -52,7 +52,7 @@ Expect to say no to good ideas to make room for clear execution.
 
 ### Visual
 
-- Use one or two colors plus neutrals, not five to seven, drawn from the existing tokens.
+- Keep one or two decorative or brand colors plus neutrals, not five to seven, drawn from the existing tokens. Keep semantic colors (success, warning, error), each paired with a cue besides color.
 - Limit typography to one family, three or four sizes, and two or three weights where the system allows it.
 - Remove borders, shadows, and backgrounds that serve neither hierarchy nor function.
 - Flatten structure: fewer nested containers, and avoid cards inside cards unless the established system uses them deliberately. Basic layout does not need cards; spacing and alignment usually do the work.

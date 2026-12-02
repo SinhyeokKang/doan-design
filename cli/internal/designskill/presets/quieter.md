@@ -46,7 +46,7 @@ Decide before editing:
 - Use fewer colors more deliberately. Let neutrals do most of the work and keep color as an accent, roughly 10% of the surface.
 - Keep high contrast only where it matters most; text still meets its contrast floor.
 - Prefer warm or cool tinted grays to pure gray.
-- Gray text on a colored background usually looks dull; prefer a darker shade of that color or transparency, unless the system's neutrals are deliberate. Either way, it must meet its contrast floor.
+- Gray text on a colored background usually looks dull; prefer a darker shade of that color, not transparency, unless the system's neutrals are deliberate; transparency ties contrast to whatever sits behind the text. Either way, it must meet its contrast floor.
 - Work through the token CSS. If the calmer tone does not exist as a token, propose the token change instead of writing a raw value.
 
 ### Visual weight

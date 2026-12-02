@@ -48,14 +48,14 @@ Get users to value as quickly as possible; do not teach everything possible.
 
 ### Empty states
 
-Every empty state answers:
+A first-use empty state answers all four:
 
 1. what will appear here;
 2. why it matters, in one short line;
 3. how to start, with a clear primary action and a secondary option when one exists;
 4. where to get help, when help exists.
 
-Add an icon or illustration from the design system when it helps, but text that explains the state comes first.
+The other kinds need fewer: a user-cleared state stays light, and a no-results state mostly needs a way out. Add an icon or illustration from the design system when it helps, but text that explains the state comes first.
 
 Distinguish the kinds of empty, because each needs a different message and action:
 
@@ -117,7 +117,7 @@ Design for the returning user: onboarding appears once, completion is remembered
 Walk the flow as a new user and as a returning user, and check:
 
 - the first real result is reachable in few steps, and skipping is always possible;
-- every empty state says what goes there, why, and the next action, and the kinds of empty are distinct;
+- a first-use empty state says what goes there, why, and the next action, other kinds carry only what they need, and the kinds of empty are distinct;
 - no claim, sample, or time estimate goes beyond what is confirmed;
 - dismissed hints and finished onboarding stay dismissed in the drawn behavior;
 - the flow holds at target widths, with long labels and translations.

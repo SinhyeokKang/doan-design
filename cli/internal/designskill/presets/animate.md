@@ -67,6 +67,10 @@ Timing expresses distance and consequence:
 
 Exit faster than entrance. Use natural deceleration, such as an exponential ease-out like `cubic-bezier(0.16, 1, 0.3, 1)`, for confident arrivals; do not reach for bounce or elastic curves by reflex. Long feedback feels like latency. When the token CSS defines duration or easing tokens, use those variables; when it does not, state the values you chose instead of presenting them as tokens.
 
+## Hover
+
+Hover motion never moves a neighbor or takes its pointer target. Keep the hovered element still and let a child carry the motion (`.card:hover .card-surface { transform: translateY(-2px) }`): an element that moves itself slides out from under a pointer near its edge and flickers. Optional previews wait for the pointer to settle; for a CSS reveal, put `transition-delay` on the hover state only, so leaving is not delayed.
+
 ## Keep it smooth
 
 - Prefer compositor-friendly properties (`transform`, `opacity`) for movement. Avoid casually animating layout-driving properties such as `width`, `height`, `top`, `left`, and margins; use FLIP, transforms, or grid techniques instead, and never animate in a way that shifts surrounding layout.
@@ -88,7 +92,7 @@ Progressive enhancement is not optional. Gate newer features with `@supports` or
 
 ## Accessibility and control
 
-Every animation needs a `prefers-reduced-motion` path with an intentional alternative. Reduce or remove spatial movement while keeping the opacity, color, and state changes that carry meaning; reduced motion means fewer and gentler animations, not erasing feedback that confirms an action. Respect autoplay and sound preferences; never add sound without explicit opt-in. Keyboard, touch, and pointer paths must all reach the same states.
+Every animation needs a `prefers-reduced-motion` path with an intentional alternative. Reduce or remove spatial movement while keeping the opacity, color, and state changes that carry meaning; reduced motion means fewer and gentler animations, not erasing feedback that confirms an action. Check the reduced path side by side with the full motion over the same interaction: a shorter duration alone is not evidence that spatial movement was reduced. Respect autoplay and sound preferences; never add sound without explicit opt-in. Keyboard, touch, and pointer paths must all reach the same states.
 
 ## Quality floor
 

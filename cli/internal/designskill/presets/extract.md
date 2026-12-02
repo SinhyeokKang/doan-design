@@ -22,6 +22,8 @@ Look in the target area for:
 - **Type styles:** repeated combinations of font size, weight, and line height.
 - **Motion patterns:** repeated easing, duration, or keyframe combinations.
 
+Read intent, not a property list: group colors by role, not by hue; merge near-identical values (`#333` and `#2C2C2C`) into one candidate; read density and color temperature from the root background and the spacing unit.
+
 Extract only what is used three or more times with the same intent. Premature abstraction is worse than duplication. Two elements that look alike but serve different purposes stay separate.
 
 ## Plan the extraction

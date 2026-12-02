@@ -37,6 +37,7 @@ Ask only about gaps that the request and the repository do not already answer. A
 - Use a structured question tool when available; otherwise ask and wait.
 - Ask two or three related questions per round. One round is the default; add a second only when the answers expose a material gap.
 - Do not dump a questionnaire, repeat settled facts, or turn obvious facts into menus. State the likely reading and invite correction.
+- On a new or replacement world, ask product questions only and propose no look of your own inside them: a direction named in a question is the one the answer confirms.
 
 **Purpose, people, and outcome** (choose the two or three that most change the result):
 

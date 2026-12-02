@@ -41,6 +41,7 @@ A rendered viewport proves layout, not a gesture; an emulated viewport is not a 
 - **Touch targets:** aim for 44 by 44 px. WCAG 2.2 AA (SC 2.5.8) requires at least 24 by 24 CSS px unless an exception applies: spacing, an equivalent control, inline text, user-agent styling, or an essential size. Spacing passes when a 24 px circle centered on the target overlaps no other target and no other undersized target's circle.
 - **Broken touch interaction:** custom sliders, drag surfaces, and scrollable strips whose gesture fails under touch, swallows page scroll, or sticks after an interrupted gesture. Code tells: mouse-only handlers, no `touch-action` on a pointer-event drag surface, drag state that nothing clears on cancel, lost capture, or blur.
 - **Text scaling:** layouts that break when text size increases.
+- **Right-to-left:** only on a page that declares `dir="rtl"` on `<html>` or `<body>`, physical properties (`margin-left`, `left:`, `text-align: right`) and unflipped directional icons are each a signal to check in the rendering, not a defect; report only what renders wrong. `left: 50%; transform: translateX(-50%)` centers correctly in both directions. Note an RTL-script `lang` without `dir` (`ar`, `fa`, `he`, `ur`): `lang` alone does not set direction.
 - **Missing breakpoints:** no narrow or tablet variant where the product needs one. A canvas frame drawn at one width shows one viewport; do not report other widths as checked from it.
 
 ### 3. Theming
@@ -68,7 +69,7 @@ Production bundle size, code splitting, network requests, API design, caching, a
 - Focus rings that are missing or invisible against their background. Other browser surfaces left at defaults (text selection, caret, scrollbars, underline offset, tabular numerals in data) are notes, not violations.
 - Text that overflows or clips with real copy. Body measure outside 65 to 75 characters, display size above 6rem, or tracking tighter than -0.04em are notes unless they cause a confirmed readability problem.
 - Misleading content: invented figures, claims, or customers presented as real; illustrative values must be labelled.
-- Visual defaults that are statically visible and worth a note: gradient text, colored side stripes above 1px, hard offset shadows, zero-offset glow halos, nested cards, emoji or glyphs standing in for icons. Whether they suit the design is a critique judgment; report them here as patterns, not as violations.
+- Visual defaults that are statically visible and worth a note: gradient text, a bar down one side of a rounded box (a one-sided border, inset shadow, or pseudo-element, in any color or state; use a full border, a tint, or a leading icon instead), hard offset shadows, zero-offset glow halos, nested cards, emoji or glyphs standing in for icons. Whether they suit the design is a critique judgment; report them here as patterns, not as violations.
 
 Keep verified findings separate from judgment, and do not report a pattern you have not confirmed in context.
 
