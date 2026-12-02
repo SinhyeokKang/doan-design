@@ -92,3 +92,4 @@
   - `source-notices` — Overview `ProjectSourceNotice` 1개/2개 이상, 캔버스 페이지 읽기 전용 배너 단/복수, 컴포저 `sourceProviderNote` 단/복수.
 - **제약**: 기존 Project Settings·Overview·배너·컴포저는 출시된 코드와 `docs/design/`대로 복사하고, 다중 소스로 바뀌는 부분만 새로 그린다.
 - **결정(드래프트 질문)**: Token CSS나 Shared with canvases 경로가 제거할 소스를 가리키면, `Remove` 확인 다이얼로그 설명 끝에 그 경로들이 더 이상 로드되지 않는다는 한 줄을 붙인다(예: `Token CSS and 1 shared path point into mobile; they will stop loading.`). 경로는 config에 그대로 남는다.
+- **결정(드래프트 리뷰)**: 소스가 0개면 빈 문장과 `Add repository`를 한 행에 둔다(Token CSS 빈 행과 같다). 1개 이상이면 `Add repository`를 섹션 제목·설명 영역의 오른쪽 끝으로 옮기고(Settings > MCP connectors의 헤더 액션과 같은 자리), `Saving`/`Saved`는 그 버튼 앞에 둔다. 쓰기 오류와 `v2`→`v3` `guidance`는 그대로 섹션 하단에 둔다. spec §4의 '하단 `Add repository`'와 '섹션 하단 `Saving`/`Saved`'는 이 결정으로 바뀐다.
