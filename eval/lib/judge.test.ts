@@ -31,6 +31,12 @@ test("a usage limit decides the result before the checks only when the agent hit
   assert.equal(finalResult(passing, judged("pass"), false), "pass");
 });
 
+// judgeNeeded gives auto_fail only for failed checks, so passing checks with it mean the runner broke its own rule.
+test("auto_fail beside passing checks is a judge error, never a pass", () => {
+  assert.equal(judgeNeeded(passing, true), true);
+  assert.equal(finalResult(passing, "auto_fail"), "judge_error");
+});
+
 test("the judge is called only when every automatic check passed and judging is on", () => {
   assert.equal(judgeNeeded(passing, true), true);
   assert.equal(judgeNeeded(failing, true), "auto_fail");

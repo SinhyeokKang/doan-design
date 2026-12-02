@@ -17,10 +17,10 @@ export function usageLimitOf(source: LimitSource): boolean {
   return source.exitCode !== 0 && source.stderrTail !== undefined && CODEX_LIMIT_NOTICE.test(source.stderrTail);
 }
 
-// The last `result` event of a stream-json stdout and the synthetic message just before it; undefined when the run
-// ended without a result (timed out or killed).
+// The last `result` event of a stream-json stdout and the synthetic message of the last assistant event before it
+// (other events may sit between them); undefined when the run ended without a result (timed out or killed).
 export function claudeFinal(stdout: string): ClaudeFinal | undefined {
-  let previous: Record<string, unknown> | undefined;
+  let assistant: Record<string, unknown> | undefined;
   let final: ClaudeFinal | undefined;
   for (const line of stdout.split(/\r?\n/)) {
     let event: unknown;
@@ -28,13 +28,14 @@ export function claudeFinal(stdout: string): ClaudeFinal | undefined {
     if (typeof event !== "object" || event === null) continue;
     const e = event as Record<string, unknown>;
     if (e.type === "result") {
-      const message = previous?.message as { model?: unknown; content?: unknown } | undefined;
+      const message = assistant?.message as { model?: unknown; content?: unknown } | undefined;
       const synthetic = message?.model === "<synthetic>" && Array.isArray(message.content)
         ? message.content.flatMap(block => typeof block?.text === "string" ? [block.text as string] : []).join("\n")
         : undefined;
       final = { isError: e.is_error === true, text: typeof e.result === "string" ? e.result : "", ...(synthetic === undefined ? {} : { synthetic }) };
+      assistant = undefined;
     }
-    previous = e;
+    if (e.type === "assistant") assistant = e;
   }
   return final;
 }

@@ -80,3 +80,13 @@ test("a judge's own limit is read from its final output: Claude's text result, C
   assert.equal(usageLimitOf({ kind: "claude", exitCode: 1, finalEvent: { isError: true, text: answer } }), false);
   assert.equal(codex(`ERROR: ${CODEX_USAGE}\n`), true);
 });
+
+test("the synthetic notice is read from the last assistant event before the result, past other events", () => {
+  const notice = CLAUDE_NOTICES[0]!;
+  const between = line({ type: "system", subtype: "status" });
+  // The result alone does not carry the notice, so only the synthetic message can show the limit.
+  assert.equal(claude([synthetic(notice), between, result("Request failed", true)].join("\n")), true);
+  assert.deepEqual(claudeFinal([synthetic(notice), between, result("Request failed", true)].join("\n"))?.synthetic, notice);
+  // An assistant message that is not synthetic is not a notice, even with other events after it.
+  assert.equal(claude([said(notice), between, result("Request failed", true)].join("\n")), false);
+});
