@@ -11,6 +11,10 @@ test("the composer foot's top padding fades the thread running under it, without
   expect(css).toContain(".cp-foot { flex: none; padding: var(--space-3); }");
 });
 
+test("content without a thread scroller (suggestions, notices, the resume choice) stays clear of the fade", () => {
+  expect(css).toContain(":is(.cp-scroll, .ov-scroll):not(:has(> .conversation-thread > .thread-scroll)) { padding-block-end: var(--space-3); }");
+});
+
 test("the composer foot paints solid in either accessibility mode", () => {
   expect(css).toMatch(/@media \(prefers-reduced-transparency: reduce\), \(forced-colors: active\)\s*\{\s*:is\(\.cp-foot, \.ov-foot\) \{ background: var\(--surface-panel\); \}/);
 });

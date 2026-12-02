@@ -1311,7 +1311,7 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .conversation-thread .msg-user[role="group"]:focus-visible > .bubble { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .conversation-thread .thread-loading { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 160px; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 /* Above the docked buddy's slot (z-index 2) in the same stacking context. */
-.conversation-thread .jump-latest { position: absolute; left: 50%; bottom: calc(var(--ap-inset, 0px) + var(--space-3)); transform: translateX(-50%); box-shadow: var(--shadow-sm); z-index: 3; }
+.conversation-thread .jump-latest { position: absolute; left: 50%; bottom: calc(var(--ap-inset, 0px) + var(--space-3) + var(--space-3)); transform: translateX(-50%); box-shadow: var(--shadow-sm); z-index: 3; }
 /* Forced colours paint fills as Canvas and drop shadows, so fill-only shapes need a real edge. */
 @media (forced-colors: active) {
   .conversation-thread :is(.bubble, .md-code, .md blockquote, .md-table, .msg-files .attach-chip) { border: 1px solid CanvasText; }
@@ -1439,7 +1439,7 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .ov-notice { margin: 0 var(--space-4) var(--space-2); }
 .ov-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; }
 .ov-scroll > .conversation-thread { flex: 1; }
-.ov-main .thread-scroll { padding: var(--space-2) var(--space-6) var(--space-8); }
+.ov-main .thread-scroll { padding: var(--space-2) var(--space-6) calc(var(--space-8) + var(--space-3)); }
 .ov-main .conversation-thread .thread { max-width: 720px; margin-inline: auto; }
 .ov-col { width: calc(100% - 2 * var(--space-6)); max-width: 720px; margin-inline: auto; }
 .ov-foot { flex: none; padding: var(--space-3) 0 var(--space-4); }
@@ -1687,7 +1687,7 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .cp-scroll:has(> .conversation-thread) > .doan-notice { margin: var(--space-2) var(--space-4) 0; }
 /* Shares the buddy slot's stacking context; above it, the buttons keep their click. */
 .cp-scroll > .doan-notice { position: relative; z-index: 3; }
-.doan-conv-panel .thread-scroll { padding: var(--space-2) var(--space-4) var(--space-8); }
+.doan-conv-panel .thread-scroll { padding: var(--space-2) var(--space-4) calc(var(--space-8) + var(--space-3)); }
 .doan-conv-panel .conversation-thread .thread { gap: var(--space-5); }
 .doan-conv-panel .msg-user { max-width: 92%; }
 .doan-conv-panel :is(.md, .msg-agent p, .bubble) { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
@@ -1695,6 +1695,14 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-conv-panel .conversation-thread .bg-line { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .doan-conv-panel .conversation-thread .bg-line .bg-icon { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon-sm)) / 2); }
 .cp-foot { flex: none; padding: var(--space-3); }
+/* The foot's top padding is a fade over the thread, which runs that far under it; the thread's end padding, the answer
+   popover and Jump to latest add it back, and content without a thread scroller keeps it clear. No z-index: the docked
+   buddy's slot must keep stacking against the popover. */
+:is(.cp-foot, .ov-foot) { position: relative; margin-block-start: calc(-1 * var(--space-3)); background: linear-gradient(to bottom, transparent, var(--surface-panel) var(--space-3)); }
+:is(.cp-scroll, .ov-scroll):not(:has(> .conversation-thread > .thread-scroll)) { padding-block-end: var(--space-3); }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :is(.cp-foot, .ov-foot) { background: var(--surface-panel); }
+}
 .cp-resume { margin-top: auto; margin-bottom: var(--space-1); }
 .docked-reason.reason-stack { flex-wrap: wrap; }
 .docked-reason.reason-stack > span { flex-basis: 100%; }
@@ -1790,9 +1798,9 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .doan-agent.doan-picking { padding-right: var(--space-2); }
 .doan-picking-icon { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .area[data-picking] { cursor: crosshair; }
-/* The answer popover: over the thread area's bottom edge, as wide as the thread column, capped against the thread area.
+/* The answer popover: over the thread area's bottom edge, clear of the composer foot's fade, as wide as the thread column, capped against the thread area.
    Its height comes back as the thread's end inset (--ap-inset), so the last item clears it. Under the composer's lists (z 2). */
-.conversation-thread .ap { position: absolute; z-index: 1; inset-inline: 0; bottom: 0; display: flex; flex-direction: column; min-height: 0; max-height: min(70%, calc(100% - var(--space-10))); margin-inline: var(--space-4); background: var(--surface-panel); border-radius: var(--radius-container); box-shadow: var(--shadow-floating); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); animation: ap-enter var(--time-thread-enter) var(--ease-enter) both; }
+.conversation-thread .ap { position: absolute; z-index: 1; inset-inline: 0; bottom: var(--space-3); display: flex; flex-direction: column; min-height: 0; max-height: min(70%, calc(100% - var(--space-10))); margin-inline: var(--space-4); background: var(--surface-panel); border-radius: var(--radius-container); box-shadow: var(--shadow-floating); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); animation: ap-enter var(--time-thread-enter) var(--ease-enter) both; }
 @keyframes ap-enter { from { translate: 0 var(--space-2); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .conversation-thread .ap { animation: none; }
