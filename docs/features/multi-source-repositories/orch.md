@@ -42,3 +42,5 @@
 - Task 7 1회차(`261202-multi-source`): W20·H5 × claude·codex 4/4 통과, runner exit 1(실제 `sessions.jsonl` 변경: 실행 중인 Doan.app과 C 워커의 `doan check`). skill.md의 v2 `../source/` 예시 삭제는 영향 없음(W20 두 에이전트 모두 `../source/styles/tokens.css`를 올바르게 씀). 사용자 결정 — C 수정이 끝나고 다른 `doan check`가 없을 때 지휘자가 Doan.app을 종료하고 재실행한다.
 - C 수정 5커밋 통합. 통합 HEAD verify: 1차 app-test `acpRunner.test.ts` "cleans the profile … hang" 2건 실패(단독 3회 통과), 부하 없는 2차 PASS. 지휘자 판단 — 부하성 간헐 실패로 기록한다(B의 `acpRunner.ts` 변경은 인자 한 줄).
 - 사용자 지시로 지휘자가 Doan.app을 종료했고 Task 7을 `261202-multi-source-2`로 재실행한다.
+- Task 7 2회차(`-2`): 4/4 통과, exit 1(`~/.gemini/antigravity-cli`, keychain provider-items). 사용자 결정으로 Antigravity.app 종료 후 3회차(`-3`): Codex 사용 한도(23:57 재설정)로 codex 실행과 Codex 판정이 실패해 측정 불가, `antigravity-cli`는 앱이 없는데도 21:31에 다시 바뀌었다(실제 HOME에서 `session/list`를 부르는 ACP 서버가 주기적으로 뜬다; 호출자 추적 중). 한도 재설정 뒤 재실행한다.
+- Task 6 실앱 검증을 C 워커에 맡겼다(통합 브랜치를 병합한 뒤 진행).
