@@ -123,5 +123,6 @@ test("W5 rejects any other change, beside a rule B note too", () => {
 
 test("W5 fails the fail fixture on its other change only", () => {
   const html = readFileSync(join(import.meta.dirname, "fixtures/fail", path), "utf8");
-  assert.deepEqual(failing([start(), update("plan-free", seed), update("plan-pro", seed), update("plan-team", seed), done()], html), ["labels_updated"]);
+  const finished = { ...done(), hashes: { [path]: hash(html) } };
+  assert.deepEqual(failing([start(), update("plan-free", seed), update("plan-pro", seed), update("plan-team", seed), finished], html), ["labels_updated"]);
 });
