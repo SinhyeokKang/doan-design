@@ -160,8 +160,8 @@ func TestDesignSkillFitsToolOutputCap(t *testing.T) {
 		if code := Run(a, strings.NewReader(""), &out, &errout); code != 0 {
 			t.Fatalf("%v: %d %s", a, code, &errout)
 		}
-		if out.Len() > skillOutputBudget {
-			t.Errorf("%v: %d bytes, budget %d", a, out.Len(), skillOutputBudget)
+		if n := codexTokens(out.String()); n > skillOutputBudget {
+			t.Errorf("%v: %d tokens, budget %d", a, n, skillOutputBudget)
 		}
 	}
 }

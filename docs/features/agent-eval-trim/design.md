@@ -186,4 +186,39 @@
 
 ## PoC 결과
 
-(task 1에서 채운다.)
+2026-12-03, Codex 0.173.0(`codex --version`), Claude Code 2.1.334. 원자료는 `.scratch/agent-eval-trim/token-poc/`(rollout, 표본, 소스 체크아웃)에 있다.
+
+### Codex: 소스 (`openai/codex` 태그 `rust-v0.173.0`, `codex-rs/`)
+
+- **세는 방식은 바이트 어림값이다.** `utils/string/src/truncate.rs:94-96` `approx_token_count(text) = ceil(len(UTF-8 bytes) / 4)`. BPE가 아니다. 그래서 토크나이저 결정은 필요 없다.
+- **상한**: 자르는 기준은 `TruncationPolicy::Tokens(n).byte_budget() = 4n` 바이트다(`protocol/src/protocol.rs:3901`). 출력이 이보다 길면 가운데를 자르고 앞에 `Warning: truncated output (original token count: N)`을 붙인다(`utils/output-truncation/src/lib.rs:26-51`).
+  - exec 기본값: `DEFAULT_MAX_OUTPUT_TOKENS = 10_000`(`core/src/unified_exec/mod.rs:74,217`). 모델 메타데이터 `truncation_policy`(로컬 캐시의 모든 모델이 `tokens 10000`)와 비교해 작은 쪽을 쓴다(`core/src/tools/context.rs:550-557`).
+  - 모델이 도구 호출에 `max_output_tokens`를 직접 넘기면 그 값이 상한이 된다. 2026-10-29의 6,000토큰 자르기가 그 경우였는지, 당시 모델 메타데이터였는지는 이 PoC로 가릴 수 없다.
+- **0.173의 exec는 code mode로 돈다.** 모델은 `tools.exec_command(...)`를 JavaScript 셀에서 부르고, 셀이 `text(...)`로 내보낸 내용이 모델에게 간다. 자르기는 셀 출력 전체에 걸린다(`core/src/tools/code_mode/mod.rs:306-312,338-347`). 셀 머리말(`Script completed`, `Wall time`)은 셈에 들어가지 않는다. 셀이 exec 결과를 JSON으로 통째로 내보내면 이스케이프만큼 커진다(표본 0: 가이드 21,637 B가 22,254 B로 커졌다, +2.6%).
+- `original token count`는 명령 출력 전체 바이트로 센다(`core/src/unified_exec/process_manager.rs:684`).
+
+### Codex: 실제 실행 (`codex exec`, `gpt-6.2-sol`, effort low, 임시 `HOME`·`CODEX_HOME`)
+
+| # | 표본 | 바이트 | Codex 값 (original token count) | 재현값 ceil(B/4) | 일치 |
+|---|---|---|---|---|---|
+| 1 | `doan skill` (plain, 비ASCII 12줄 포함), `max_output_tokens: 1000` | 21,637 | 5,410 | 5,410 | ✓ |
+| 2 | `doan skill --json`, `max_output_tokens: 1000` | 21,833 | 5,459 | 5,459 | ✓ |
+| 3 | `document` preset 출력, `max_output_tokens: 1000` | 20,679 | 5,170 | 5,170 | ✓ |
+| 4 | 한국어·따옴표·말줄임표 500줄(비ASCII 위주), `max_output_tokens: 1000` | 34,500 | 8,625 | 8,625 | ✓ |
+| 5 | ASCII, 상한 바로 위, `max_output_tokens: 1000` | 40,005 | 10,002 | 10,002 | ✓ |
+| 6 | 5와 같은 출력, 기본 상한(셀 출력 자르기) | 40,005 | 10,002 (잘림) | 10,002 | ✓ |
+| 7 | ASCII, 상한 바로 아래, 기본 상한 | 39,991 | 잘리지 않음 | 9,998 ≤ 10,000 | ✓ |
+| 8 | `doan skill`, 기본 상한 | 21,637 | 잘리지 않음 | 5,410 ≤ 10,000 | ✓ |
+
+결론: 8개 표본 모두에서 Codex 0.173의 값과 ceil(UTF-8 바이트 / 4)가 정확히 일치한다.
+
+### Claude Code 2.1.334 Bash 도구
+
+- 상한은 30,000이고 단위는 UTF-8 바이트다. 설치된 번들의 기본값은 `cKs=30000`(`bashOutputMaxChars`, 설정 범위 4,000–128,000, `BASH_MAX_OUTPUT_LENGTH`도 같은 값을 정한다)이고, 비교는 출력 파일 크기(`outputFileSize > limit`)로 한다.
+- 이 세션의 Bash 도구로 확인했다: ASCII 29,990 B는 그대로 보였고, ASCII 30,009 B와 한국어 30,098 B(10,100자)는 파일로 돌려졌다. 한국어 표본은 문자 수가 상한보다 훨씬 작은데도 돌려졌으므로 단위는 문자가 아니라 바이트다.
+- 넘으면 `<persisted-output>`으로 감싼 "Output too large (…KB). Full output saved to: <path>"와 앞 2KB 미리보기만 보인다. 가운데가 잘리지 않고, 에이전트는 파일을 읽어야 나머지를 본다.
+- Codex 검사가 Claude 상한을 덮는다: Codex 예산이 6,000토큰 이하이면 출력은 24,000 B 이하이고, 이는 30,000 B보다 작다. 그래서 예산 테스트는 Codex 토큰 검사 하나로 둔다.
+
+### 예산 값
+
+- 상한 6,000토큰(지원 범위에서 관찰된 가장 작은 값)에서 여유분 300토큰(5%)을 뺀 5,700토큰이다. 여유분은 code mode 셀이 결과를 JSON으로 다시 내보낼 때의 이스케이프(실측 +2.6%)를 덮는다. 버전 문자열과 번들 경로는 테스트가 직접 잰다.
