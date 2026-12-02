@@ -96,6 +96,8 @@ Corrections to earlier rounds, by the date they were made; the round records the
 
 ## Rounds
 
+W21 measures whether the skill stub alone leads an agent driven by a repository skill to the guide. Claude Code and Codex each ran `doan skill` first, drew one frame per state with no board click control, and passed every automatic check and cross-judgment. [Repository-skill drafts](usability-eval/rounds-2026-12.md#repository-skill-drafts-2026-12-02)
+
 W20 confirms linked-source authoring with the packaged guide. Claude Code and Codex each passed all nine automatic checks and cross-judgment, including preservation of the linked checkout. The confirmation's preservation guards reported unchanged state. [W20 confirmation](usability-eval/rounds-2026-11.md#linked-source-authoring-confirmation-2026-11-30)
 
 The guide-wide attempt stopped after 93 of 122 scheduled runs. It recorded 59 passes, 23 partials and 11 failures. One run was interrupted and 28 had yet to start. Its outer preservation guard reported two metadata differences of unknown origin. [Guide-wide attempt](usability-eval/rounds-2026-11.md#interrupted-guide-wide-round-2026-11-30)
