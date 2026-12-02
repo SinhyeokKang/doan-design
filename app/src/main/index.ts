@@ -55,6 +55,7 @@ import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSki
 import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
 import { createConfigBridge, storageWrite, type ConfigBridge } from "./configBridge";
+import { linkedSources } from "./source";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
 import { PROVIDERS } from "./agentAuth/types";
 import { MCP_CHANNELS, McpIpc } from "./mcpConnectors/ipc";
@@ -716,7 +717,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   const reread = createThrottle(60_000);
   window.on("focus", () => {
     if (reread()) shell?.rereadAll();
-    else if (shell) shell.reread(shell.entries().flatMap(entry => entry.kind === "list" && entry.source ? [entry.path] : []));
+    else if (shell) shell.reread(shell.entries().flatMap(entry => entry.kind === "list" && entry.sources ? [entry.path] : []));
   });
   window.on("close", (event) => {
     if (quitting) return;
@@ -1346,14 +1347,15 @@ async function start(): Promise<void> {
   // Without readable account storage a doan-account run is refused; it never falls back to the external profile.
   const prepareBase = routePrepare(createPrepare(userData, join(userData, CONVERSATION_RUNTIME), process.env),
     wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage) : prepared));
-  const sourcePath = (root: string) => {
+  const sources = (root: string) => {
     const entry = ready.entries().find(item => item.path === root);
-    return entry?.kind === "list" && entry.source?.state === "mapped" ? entry.source.path : undefined;
+    return linkedSources(entry?.kind === "list" ? entry.sources : undefined);
   };
   const prepareConversation: Prepare = async (request, stored, use, reusing) => {
     const prepared = await prepareBase(request, stored, use, reusing);
-    const path = use === "listing" ? undefined : sourcePath(request.root);
-    return path && realOrNull(path) === path ? { ...prepared, sourcePath: path } : prepared;
+    // A source whose folder moved since the listing is left out until the next read; the others still go.
+    const linked = use === "listing" ? [] : sources(request.root).filter(source => realOrNull(source.path) === source.path);
+    return linked.length ? { ...prepared, sources: linked } : prepared;
   };
   const notify = createNotifyService({
     preferences: () => preferences.current().notifications,
@@ -1414,7 +1416,7 @@ async function start(): Promise<void> {
     const project = ready.entries().find(entry => entry.path === root);
     return project?.kind === "list" ? project.canvases : [];
   // A send or start before acceptance holds Restart to Update without an event, so the gate is asked on list changes too.
-  }, root => { broadcast({ channel: "conversation:listChanged", value: { root } }); updates?.conversationsChanged(); }, { sourcePath, drafts: conversationDrafts, files: queueFiles(attachments), defaultEffort: (root, provider, model) => modelCatalog?.defaultEffort(root, provider, model), fast: (root, provider, model) => modelCatalog?.fast(root, provider, model) === true,
+  }, root => { broadcast({ channel: "conversation:listChanged", value: { root } }); updates?.conversationsChanged(); }, { sources, drafts: conversationDrafts, files: queueFiles(attachments), defaultEffort: (root, provider, model) => modelCatalog?.defaultEffort(root, provider, model), fast: (root, provider, model) => modelCatalog?.fast(root, provider, model) === true,
     limitWindows: (provider, connectionId) => usage ? usage.limitWindows(provider, connectionId) : Promise.resolve([]), resumed: listener => { powerMonitor.on("resume", listener); }, notice: event => notify.event(event) }, id => notify.close(id),
   // A stage is a live signal beside the events, never one of them: its own channel, sent to the same windows as events.
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
@@ -1830,7 +1832,7 @@ async function start(): Promise<void> {
   handle("onboarding:choose-folder", null, (event, value: unknown) => fromWindow(event) ? chooseFolder(value) : null);
 
   const bridge = createConfigBridge({
-    sourcePath,
+    sources,
     run: (root, args, env) => env === undefined ? runConfig(command, root, args) : runConfig(command, root, args, env),
     gitEnv,
     // Every worktree of the project shows the mode, and an unset-up one's Not set up notice depends on it.

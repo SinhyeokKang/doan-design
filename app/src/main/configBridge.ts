@@ -7,15 +7,19 @@ import { isAbsolute, join } from "node:path";
 import { validateEnvelope } from "../formats/validate";
 import type { CliEnv } from "./cli";
 import type { CliRun } from "./folderState";
+import { sourcePrefix, type LinkedSource } from "./source";
 import { storageFacts, type StorageFacts } from "./storage";
 
 // Config parsing and writes stay in Go (ARCHITECTURE §7 'Config bridge').
 
 export type ConfigKind = "tokenCss" | "serve" | "source";
+// A configured source as the config names it: `name` only in v3.
+export interface ConfiguredSource { name?: string; remote: string }
 // storage/storageReason: where the worktree's Doan files are kept, absent from an older doan. repositoryCreated: this
-// write created the project's Git repository (`written` names .git/).
+// write created the project's Git repository (`written` names .git/). sources: the config's sources after the call,
+// absent when none. guidance: the CLI's note after a write moved the first source to `.doan/sources/<name>/`.
 export type ConfigReply =
-  | ({ kind: "config"; root: string; tokenCss: string | null; serve: string[]; changed: boolean; repositoryCreated?: true } & StorageFacts)
+  | ({ kind: "config"; root: string; tokenCss: string | null; serve: string[]; changed: boolean; repositoryCreated?: true; sources?: ConfiguredSource[]; guidance?: string } & StorageFacts)
   | { kind: "error"; message: string }
   | { kind: "unavailable" };
 export type ConfigChoice = ({ kind: "selected"; choiceId: string; path: string } & Partial<SourceCandidates>) | { kind: "cancelled" } | { kind: "unavailable" };
@@ -25,8 +29,9 @@ export interface ConfigBridgeDeps {
   run(root: string, args: string[], env?: CliEnv): Promise<CliRun>;
   // The environment the CLI's git is found with (cli.ts CliEnv); it reads the login shell, which can take seconds.
   gitEnv?(): Promise<CliEnv>;
+  // The root's mapped sources, for turning a pick inside one into its virtual path.
+  sources?(root: string): readonly LinkedSource[];
   // The epoch of a stored, set-up root; null for anything else.
-  sourcePath?(root: string): string | undefined;
   epoch(root: string): number | null;
   // A sheet on the main window; null when cancelled.
   pick(root: string, kind: ConfigKind): Promise<string | null>;
@@ -42,12 +47,17 @@ function exact(value: unknown, keys: string[]): value is Record<string, unknown>
     Object.keys(value).length === keys.length && keys.every(key => key in value);
 }
 
-function isConfigResult(value: unknown): value is { serve: string[]; changed: boolean; tokenCss?: string } {
+function isConfigResult(value: unknown): value is { serve: string[]; changed: boolean; tokenCss?: string; sources?: ConfiguredSource[]; guidance?: string } {
   if (typeof value !== "object" || value === null) return false;
   const serve: unknown = Reflect.get(value, "serve");
   const tokenCss: unknown = Reflect.get(value, "tokenCss");
+  const sources: unknown = Reflect.get(value, "sources");
+  const guidance: unknown = Reflect.get(value, "guidance");
+  const configured = (source: unknown) => typeof source === "object" && source !== null && typeof Reflect.get(source, "remote") === "string" &&
+    (!("name" in source) || typeof Reflect.get(source, "name") === "string");
   return Array.isArray(serve) && serve.every(path => typeof path === "string") &&
-    typeof Reflect.get(value, "changed") === "boolean" && (tokenCss === undefined || typeof tokenCss === "string");
+    typeof Reflect.get(value, "changed") === "boolean" && (tokenCss === undefined || typeof tokenCss === "string") &&
+    (sources === undefined || (Array.isArray(sources) && sources.every(configured))) && (guidance === undefined || typeof guidance === "string");
 }
 
 const UNEXPECTED = "doan config returned an unexpected result.";
@@ -57,6 +67,12 @@ const REPOSITORY_FAILURES: Record<string, (root: string) => string> = {
   git_init_failed: () => "Couldn’t create a Git repository here, so nothing changed.",
   cleanup_failed: root => `Couldn’t switch to Keep out of Git, and Doan couldn’t remove the Git repository it created at ${root}/.git. Remove it or keep it, then try again.`,
 };
+
+// The CLI takes `owner/repo` or `github.com/owner/repo`, in any letter case.
+function sameRemote(configured: string, given: string): boolean {
+  const key = (remote: string) => remote.toLowerCase().replace(/^github\.com\//, "");
+  return key(configured) === key(given);
+}
 
 // The CLI's own message is what the human reads; nextSteps are for agents.
 export function configReply(root: string, run: CliRun): ConfigReply {
@@ -69,10 +85,12 @@ export function configReply(root: string, run: CliRun): ConfigReply {
   const envelope = value as { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
   if (!envelope.ok) return error(REPOSITORY_FAILURES[envelope.error.code]?.(root) ?? envelope.error.message);
   if (run.exitCode !== 0 || !isConfigResult(envelope.result)) return error(UNEXPECTED);
-  const { serve, changed, tokenCss } = envelope.result;
+  const { serve, changed, tokenCss, sources, guidance } = envelope.result;
   const written: unknown = Reflect.get(envelope.result, "written");
   const created = Array.isArray(written) && written.includes(".git/");
-  return { kind: "config", root, tokenCss: tokenCss ?? null, serve, changed, ...(created ? { repositoryCreated: true as const } : {}), ...storageFacts(envelope.result) };
+  return { kind: "config", root, tokenCss: tokenCss ?? null, serve, changed, ...(created ? { repositoryCreated: true as const } : {}),
+    ...(sources ? { sources: sources.map(({ name, remote }) => ({ ...(name === undefined ? {} : { name }), remote })) } : {}),
+    ...(guidance === undefined ? {} : { guidance }), ...storageFacts(envelope.result) };
 }
 
 // A storage write made outside Project Settings (a clone's Keep out of Git), told apart by the CLI's code: a run that
@@ -91,6 +109,8 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
   // The serve list of each root's last good result: Remove takes only these.
   // A read that runs or fails keeps the previous one.
   const lastServe = new Map<string, string[]>();
+  // The sources of each root's last good result: a relink or removal may name only these.
+  const lastSources = new Map<string, ConfiguredSource[]>();
   // `doan config` takes no lock, so calls for one root run one at a time.
   const queues = new Map<string, Promise<unknown>>();
   // Bumped by clear(): reads, picker sheets and queued calls of an older session (a closed dialog or a replaced renderer)
@@ -115,7 +135,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
       const reply = configReply(target, await (env === undefined ? deps.run(target, args) : deps.run(target, args, env)));
       ran?.(reply);
       if (generation !== session) return { kind: "unavailable" };
-      if (reply.kind === "config" && current()) lastServe.set(target, reply.serve);
+      if (reply.kind === "config" && current()) { lastServe.set(target, reply.serve); lastSources.set(target, reply.sources ?? []); }
       return reply;
     });
     queues.set(target, next.catch(() => undefined));
@@ -125,6 +145,12 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
   const sourceWrite = (target: string, args: string[]) => call(target, args, reply => {
     if (reply.kind === "config") deps.storageWritten?.(target);
   });
+
+  // A source write: root, op and choiceId, plus any of `optional`.
+  const sourceRequest = (value: object, optional: string[]): string | null => {
+    const extra = Object.keys(value).filter(key => key !== "root" && key !== "op" && key !== "choiceId");
+    return exact(value, ["root", "op", "choiceId", ...extra]) && extra.every(key => optional.includes(key)) ? root(value as Record<string, unknown>) : null;
+  };
 
   const take = (target: string, kind: ConfigKind, id: unknown): Choice | null => {
     const choice = typeof id === "string" ? choices.get(id) : undefined;
@@ -164,24 +190,42 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         const target = exact(value, ["root", "op", "choiceId"]) ? root(value) : null;
         const choice = target === null ? null : take(target, op === "setTokenCss" ? "tokenCss" : "serve", (value as Record<string, unknown>).choiceId);
         if (target === null || choice === null) return unavailable;
-        const source = deps.sourcePath?.(target);
+        const sources = deps.sources?.(target) ?? [];
         let chosenPath = choice.path;
-        if (source) { try { chosenPath = realpathSync.native(choice.path); } catch { /* keep raw path */ } }
-        const rel = source && relInside(source, chosenPath);
-        return call(target, [op === "setTokenCss" ? "--token-css" : "--add-serve", rel ? ".doan/source/" + rel : choice.path]);
+        if (sources.length) { try { chosenPath = realpathSync.native(choice.path); } catch { /* keep raw path */ } }
+        const inside = sources.flatMap(source => { const rel = relInside(source.path, chosenPath); return rel ? [sourcePrefix(source) + rel] : []; })[0];
+        return call(target, [op === "setTokenCss" ? "--token-css" : "--add-serve", inside ?? choice.path]);
       }
       if (op === "clearSource") {
         const target = exact(value, ["root", "op"]) ? root(value) : null;
         return target === null ? unavailable : sourceWrite(target, ["--clear-source"]);
       }
-      if (op === "setSource") {
-        if (!exact(value, ["root", "op", "choiceId"]) && !exact(value, ["root", "op", "choiceId", "remote"])) return unavailable;
-        const target = root(value);
-        const remote: unknown = Reflect.get(value, "remote");
-        if (target === null || (remote !== undefined && typeof remote !== "string")) return unavailable;
+      if (op === "addSource") {
+        const target = sourceRequest(value, ["remote", "name"]);
+        const remote: unknown = Reflect.get(value, "remote"), name: unknown = Reflect.get(value, "name");
+        if (target === null || (remote !== undefined && typeof remote !== "string") || (name !== undefined && typeof name !== "string")) return unavailable;
         const choice = take(target, "source", Reflect.get(value, "choiceId"));
         if (!choice) return unavailable;
-        return sourceWrite(target, ["--source-folder", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote])]);
+        return sourceWrite(target, ["--add-source", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote]), ...(name === undefined ? [] : ["--source-name", name])]);
+      }
+      if (op === "setSource") {
+        // remote: the folder's repository for a first link, else the configured source to relink, as is name.
+        const target = sourceRequest(value, ["remote"]) ?? sourceRequest(value, ["name"]);
+        const remote: unknown = Reflect.get(value, "remote"), name: unknown = Reflect.get(value, "name");
+        if (target === null || (remote !== undefined && typeof remote !== "string") || (name !== undefined && typeof name !== "string")) return unavailable;
+        const configured = lastSources.get(target);
+        if (name !== undefined && !configured?.some(source => source.name === name)) return unavailable;
+        if (remote !== undefined && configured?.length && !configured.some(source => sameRemote(source.remote, remote))) return unavailable;
+        const choice = take(target, "source", Reflect.get(value, "choiceId"));
+        if (!choice) return unavailable;
+        return sourceWrite(target, ["--source-folder", choice.path, ...(remote === undefined ? [] : ["--source-remote", remote]), ...(name === undefined ? [] : ["--source-name", name])]);
+      }
+      if (op === "removeSource") {
+        const target = exact(value, ["root", "op", "source"]) ? root(value) : null;
+        const source: unknown = Reflect.get(value, "source");
+        // The identifier is a row's `name ?? remote` from the last read; the CLI takes either.
+        if (target === null || typeof source !== "string" || !lastSources.get(target)?.some(item => (item.name ?? item.remote) === source)) return unavailable;
+        return sourceWrite(target, ["--remove-source", source]);
       }
       if (op === "setStorage") {
         // gitInit: Project Settings' confirmation to create the repository, only ever true and only with local.
@@ -203,7 +247,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         const path = (value as Record<string, unknown>).path;
         if (target === null || typeof path !== "string" || !lastServe.get(target)?.includes(path)) return unavailable;
         // Stored values are repo-relative; the CLI takes the absolute spelling.
-        return call(target, ["--remove-serve", path.startsWith(".doan/source/") || isAbsolute(path) ? path : join(target, path)]);
+        return call(target, ["--remove-serve", path.startsWith(".doan/source/") || path.startsWith(".doan/sources/") || isAbsolute(path) ? path : join(target, path)]);
       }
       return unavailable;
     },
@@ -214,6 +258,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
       session++;
       choices.clear();
       lastServe.clear();
+      lastSources.clear();
     },
   };
 }

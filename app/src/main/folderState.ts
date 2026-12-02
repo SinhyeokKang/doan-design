@@ -1,4 +1,4 @@
-import { projectSource, type ProjectSource } from "./source";
+import { projectSource, projectSources, type ProjectSource } from "./source";
 import { realpathSync } from "node:fs";
 import { validateEnvelope } from "../formats/validate";
 import { setupRefusal } from "./onboarding/operations";
@@ -21,7 +21,8 @@ export interface CliRun {
 }
 
 export type FolderState =
-  | ({ kind: "list"; root: string; scope: string[]; canvases: unknown[]; source?: ProjectSource; git?: GitInfo } & StorageFacts)
+  // `sources`: every configured source in config order, absent when none. `source`: the only one, for screens that read one.
+  | ({ kind: "list"; root: string; scope: string[]; canvases: unknown[]; sources?: ProjectSource[]; source?: ProjectSource; git?: GitInfo } & StorageFacts)
   // `notGit`: ls's repo_not_found carried storageReason "not_git", so no Git repository holds the folder and Keep out of
   // Git there needs a new one (`--git-init`).
   | { kind: "uninitialized"; notGit?: true }
@@ -74,9 +75,13 @@ export function folderState(run: CliRun): FolderState {
   if (run.exitCode !== 0 || !isListResult(value.result)) return cliError();
   const { root, scope, canvases } = value.result;
   const git: unknown = Reflect.get(value.result, "git");
-  const source = projectSource(Reflect.get(value.result, "source"));
-  if ("source" in value.result && !source) return cliError();
-  return { kind: "list", root, scope, canvases, ...(source ? { source } : {}), ...(isGitInfo(git) ? { git } : {}), ...storageFacts(value.result) };
+  const sources = projectSources(Reflect.get(value.result, "sources"));
+  if ("sources" in value.result && !sources) return cliError();
+  const single = projectSource(Reflect.get(value.result, "source"));
+  if ("source" in value.result && !single) return cliError();
+  const listed = sources ?? (single ? [single] : []);
+  const source = listed.length === 1 ? listed[0] : undefined;
+  return { kind: "list", root, scope, canvases, ...(listed.length ? { sources: listed } : {}), ...(source ? { source } : {}), ...(isGitInfo(git) ? { git } : {}), ...storageFacts(value.result) };
 }
 
 // `git` is optional and only shown, so a malformed one is dropped rather than
