@@ -551,6 +551,18 @@ it("sets the chosen agy model again after session/load, by its id that carries t
   expect(logged(log).filter(r => r.method === "session/set_config_option").map(r => r.params)).toEqual([{ sessionId: "session-1", configId: "model", value: "gemini-4-hydrogen-low" }]);
 });
 
+it("reports a compacted boundary for a silent Antigravity end_turn and skips when assistant text was emitted", async () => {
+  const silentBoundaries: string[] = [];
+  const silent = await openAcp(agy({ boundary: kind => silentBoundaries.push(kind) }, { FAKE_ACP: "stop:end_turn" }), () => {}, () => {}, () => {});
+  await silent.send("/compact", "turn-1");
+  expect(silentBoundaries).toEqual(["compacted"]);
+
+  const textBoundaries: string[] = [];
+  const withText = await openAcp(agy({ boundary: kind => textBoundaries.push(kind) }), () => {}, () => {}, () => {});
+  await withText.send("/compact", "turn-1");
+  expect(textBoundaries).toEqual([]);
+});
+
 // An authenticate that never answers may be a slow network as well as a missing sign-in, so it is retryable.
 it("reads an agy authenticate that never answers as a process exit, not a sign-in to renew", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });

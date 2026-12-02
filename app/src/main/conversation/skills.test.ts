@@ -230,10 +230,13 @@ describe("SkillCatalog", () => {
     const list = vi.fn(read);
     return { catalog: new SkillCatalog(prepare, list, () => clock), prepare, list, release, advance: (ms: number) => { clock += ms; }, connect: (id: string) => { connectionId = id; }, install: (version: string) => { installed = version; } };
   }
-  it("answers an empty list for the ACP providers without opening anything", async () => {
+  it("answers an empty list for Cursor and Copilot without opening anything, and reads Antigravity", async () => {
     const h = catalog();
-    for (const provider of ["cursor", "copilot", "antigravity"] as const) expect(await h.catalog.skills("/repo", provider)).toEqual({ skills: [] });
+    for (const provider of ["cursor", "copilot"] as const) expect(await h.catalog.skills("/repo", provider)).toEqual({ skills: [] });
     expect(h.prepare).not.toHaveBeenCalled();
+    expect(await h.catalog.skills("/repo", "antigravity")).toEqual({ skills: DEPLOY });
+    expect(h.prepare).toHaveBeenCalledWith("/repo", "antigravity");
+    expect(h.list).toHaveBeenCalledOnce();
   });
   it("reads a folder and provider at most once in 30 seconds and again after that", async () => {
     const h = catalog();
