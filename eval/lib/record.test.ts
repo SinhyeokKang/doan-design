@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { KNOWN_CONDITIONS } from "./known-conditions.ts";
-import { summary, roundRow, type RunRecord } from "./record.ts";
+import { rerunCommand, summary, roundRow, type RunRecord } from "./record.ts";
 
 // The table is empty while no condition is known; a stand-in entry exercises the mechanism.
 const CONDITION = { scenario: "X1", agent: "codex" as const, expectedFailedChecks: ["first_check", "second_check"], note: "expected fail: stand-in condition" };
@@ -115,3 +115,47 @@ test("known-condition table matches replace only the displayed layer", () => {
   }
 });
 
+
+test("usage_limit and not_run runs are listed as not measured, never as issue candidates", () => {
+  const meta = { date: "2026-12-03", versions: {}, guideSha256: "", cliVersion: "" };
+  const runs: RunRecord[] = [
+    { ...run("W1", "claude", 1, "fail"), checks: [{ id: "a", pass: false, detail: "x" }], judge: "auto_fail" },
+    { ...run("W1", "codex", 1, "usage_limit"), judge: "not_run" },
+    { ...run("W2", "claude", 1, "usage_limit"), checks: [{ id: "a", pass: true, detail: "" }], judge: "usage_limit" },
+    { ...run("W2", "codex", 1, "not_run"), judge: "not_run", dir: "", exitCode: null, durationSec: null },
+  ];
+  const text = summary("r1", meta, runs, { repeat: 1, judge: true });
+  const candidates = text.split("## Issue candidates")[1]!.split("## ")[0]!;
+  assert.match(candidates, /\*\*W1 \/ claude #1\*\* \(fail\)/);
+  assert.doesNotMatch(candidates, /W1 \/ codex|W2 \//);
+  const notMeasured = text.split("## Not measured")[1]!;
+  for (const name of ["W1 / codex #1** (usage_limit)", "W2 / claude #1** (usage_limit)", "W2 / codex #1** (not_run)"]) assert.ok(notMeasured.includes(name), name);
+  assert.ok(notMeasured.includes("node eval/run.ts --scenarios W1,W2 --agents codex --round r1-rerun-codex"));
+  assert.ok(notMeasured.includes("node eval/run.ts --scenarios W2 --agents claude --round r1-rerun-claude"));
+  // A skipped judge is shown as auto_fail, with no layer.
+  assert.ok(text.includes("| W1 | claude | 1 | fail | a | auto_fail |  |"));
+  assert.ok(text.includes("| W2 | claude | 1 | usage_limit |  | usage_limit |  |"));
+  assert.ok(text.includes("| W2 | codex | 1 | not_run |  | not_run |  |"));
+});
+
+test("a round that measured everything says so", () => {
+  const text = summary("r1", { date: "2026-12-03", versions: {}, guideSha256: "", cliVersion: "" }, [run("W1", "claude", 1, "pass")]);
+  assert.match(text.split("## Not measured")[1]!, /None\./);
+});
+
+test("rerun commands are one per agent and carry --repeat and --no-judge as the round used them", () => {
+  const missing = (scenario: string, agent: "claude" | "codex", n: number) => ({ ...run(scenario, agent, n, "not_run"), judge: "not_run" as const });
+  const runs = [
+    run("A", "claude", 1, "pass"), missing("A", "claude", 2), missing("A", "claude", 3),
+    missing("B", "claude", 1), missing("B", "claude", 2), missing("B", "claude", 3),
+    run("A", "codex", 1, "pass"), run("A", "codex", 2, "pass"), { ...run("A", "codex", 3, "usage_limit"), judge: "not_run" as const },
+  ];
+  assert.deepEqual(rerunCommand("r", runs, { repeat: 3, judge: true }), [
+    "node eval/run.ts --scenarios A,B --agents claude --repeat 3 --round r-rerun-claude",
+    "node eval/run.ts --scenarios A --agents codex --round r-rerun-codex",
+  ]);
+  // Only part of a scenario's repeats is missing: as many as are missing.
+  assert.deepEqual(rerunCommand("r", runs.slice(0, 3), { repeat: 3, judge: true }), ["node eval/run.ts --scenarios A --agents claude --repeat 2 --round r-rerun-claude"]);
+  assert.deepEqual(rerunCommand("r", [missing("A", "codex", 1)], { repeat: 1, judge: false }), ["node eval/run.ts --scenarios A --agents codex --no-judge --round r-rerun-codex"]);
+  assert.deepEqual(rerunCommand("r", [run("A", "codex", 1, "fail")], { repeat: 1, judge: true }), []);
+});

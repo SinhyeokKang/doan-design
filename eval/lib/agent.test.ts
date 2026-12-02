@@ -8,15 +8,25 @@ import { buildJudgePrompt } from "./judge.ts";
 import { createContext } from "./context.ts";
 
 test("agent commands match the documented invocations", () => {
-  assert.deepEqual(agentCommand("claude", "P"), { cmd: "claude", args: ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--allowedTools", "Bash Read Write Edit Glob Grep", "--", "P"] });
-  assert.deepEqual(agentCommand("codex", "P"), { cmd: "codex", args: ["exec", "--sandbox", "workspace-write", "-c", "features.shell_snapshot=false", "-c", 'approval_policy="never"', "-c", "allow_login_shell=false", "P"] });
-  assert.deepEqual(agentCommand("codex", "P", ["figma", "doan"]), { cmd: "codex", args: ["exec", "--sandbox", "workspace-write", "-c", "features.shell_snapshot=false", "-c", 'approval_policy="never"', "-c", "allow_login_shell=false", "-c", "mcp_servers.doan.enabled=false", "P"] });
+  assert.deepEqual(agentCommand("claude", "P"), { cmd: "claude", args: ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--allowedTools", "Bash Read Write Edit Glob Grep", "--", "P"] });
+  assert.deepEqual(agentCommand("codex", "P"), { cmd: "codex", args: ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"', "--sandbox", "workspace-write", "-c", "features.shell_snapshot=false", "-c", 'approval_policy="never"', "-c", "allow_login_shell=false", "P"] });
+  assert.deepEqual(agentCommand("codex", "P", ["figma", "doan"]), { cmd: "codex", args: ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"', "--sandbox", "workspace-write", "-c", "features.shell_snapshot=false", "-c", 'approval_policy="never"', "-c", "allow_login_shell=false", "-c", "mcp_servers.doan.enabled=false", "P"] });
+});
+
+// Runs pin model and effort so rounds compare like with like (ARCHITECTURE §14 'Agent commands').
+test("both agents run a pinned model at low effort", () => {
+  const claude = agentCommand("claude", "P").args;
+  assert.deepEqual(claude.slice(claude.indexOf("--model"), claude.indexOf("--model") + 4), ["--model", "claude-sonnet-5-5", "--effort", "low"]);
+  for (const git of [true, false]) {
+    const codex = agentCommand("codex", "P", ["doan"], git).args;
+    assert.deepEqual(codex.slice(1, 5), ["-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"']);
+  }
 });
 
 // Codex 0.167 `exec` refuses to start outside a Git repository unless the directory is trusted,
 // and a run's fresh folder never is; Git workspaces keep the check.
 test("Codex skips its Git repository check only in a scenario folder outside Git", () => {
-  assert.deepEqual(agentCommand("codex", "P", [], false), { cmd: "codex", args: ["exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-c", "features.shell_snapshot=false", "-c", 'approval_policy="never"', "-c", "allow_login_shell=false", "P"] });
+  assert.deepEqual(agentCommand("codex", "P", [], false), { cmd: "codex", args: ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"', "--sandbox", "workspace-write", "--skip-git-repo-check", "-c", "features.shell_snapshot=false", "-c", 'approval_policy="never"', "-c", "allow_login_shell=false", "P"] });
   assert.ok(!agentCommand("codex", "P", [], true).args.includes("--skip-git-repo-check"));
   assert.deepEqual(agentCommand("claude", "P", [], false), agentCommand("claude", "P"));
 });
