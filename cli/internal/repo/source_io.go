@@ -230,6 +230,10 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate func(S
 	if err != nil {
 		return false, err
 	}
+	// Readers stop at the exclude limit, so a larger file would unmap every source.
+	if len(next) > excludeLimit {
+		return false, errors.New("Source mapping would exceed 1 MiB; remove mappings no worktree uses from .git/info/doan-source, then retry")
+	}
 	changed, err := replaceSourceMapping(path, before, next, info)
 	if err != nil || publish == nil {
 		return changed, err

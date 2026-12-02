@@ -247,3 +247,39 @@ func TestSourceUnreadableFolderKeepsRecordedPath(t *testing.T) {
 		t.Fatalf("unreadable folder escaped the overlap check: %q %v", reason, err)
 	}
 }
+
+func TestSourceMappingWriteStaysWithinReadLimit(t *testing.T) {
+	added := SourceMapping{Remote: "github.com/acme/web", Path: "/tmp/web"}
+	base := func(pad int) SourceMappingFile {
+		return SourceMappingFile{V: 2, Sources: []SourceMapping{{Remote: "github.com/acme/big", Path: "/" + strings.Repeat("a", pad)}}}
+	}
+	data, err := FormatSourceMappings(base(0).Upsert(added))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fits := excludeLimit - len(data)
+	for _, c := range []struct {
+		pad int
+		ok  bool
+	}{{fits, true}, {fits + 1, false}} {
+		root, home := t.TempDir(), t.TempDir()
+		put(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+		prior, err := FormatSourceMappings(base(c.pad))
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, root, ".git/info/doan-source", string(prior))
+		published := false
+		_, err = WriteSourceConfig(root, home, added, nil, func() error { published = true; return nil })
+		if (err == nil) != c.ok || published != c.ok {
+			t.Fatalf("pad %d: %v published %v", c.pad, err, published)
+		}
+		got, _ := os.ReadFile(filepath.Join(root, ".git/info/doan-source"))
+		if c.ok && (len(got) != excludeLimit || len(ReadSourceMappings(root, home).Sources) != 2) {
+			t.Fatalf("pad %d: %d bytes", c.pad, len(got))
+		}
+		if !c.ok && string(got) != string(prior) {
+			t.Fatal("a refused write changed the mapping")
+		}
+	}
+}
