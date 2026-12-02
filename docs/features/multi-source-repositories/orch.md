@@ -40,3 +40,5 @@
 - C 리뷰: 🔴 2 / 🟡 4 / 🟢 2. 지휘자 판단 — 🟡2(심볼릭 링크 선택의 확인창 표시 경로 차이)만 한계로 남기고 나머지는 수정. 드래프트는 결정대로 갱신(`ProblemOverlay.tsx` implements, sm 버튼, `owner/repo`, Cursor 문장 삭제). 리뷰의 'Home 선택기 표시' 결정 항목은 새 표시를 추가하지 않으므로 결정이 필요 없다(보내기 차단 유지).
 - Task 7 `/agent-eval` W20·H5를 C 수정과 병렬로 시작했다(Claude Sonnet `medium`, `msr-eval`). CLI·skill.md는 A에서 확정돼 C 수정과 무관하다.
 - Task 7 1회차(`261202-multi-source`): W20·H5 × claude·codex 4/4 통과, runner exit 1(실제 `sessions.jsonl` 변경: 실행 중인 Doan.app과 C 워커의 `doan check`). skill.md의 v2 `../source/` 예시 삭제는 영향 없음(W20 두 에이전트 모두 `../source/styles/tokens.css`를 올바르게 씀). 사용자 결정 — C 수정이 끝나고 다른 `doan check`가 없을 때 지휘자가 Doan.app을 종료하고 재실행한다.
+- C 수정 5커밋 통합. 통합 HEAD verify: 1차 app-test `acpRunner.test.ts` "cleans the profile … hang" 2건 실패(단독 3회 통과), 부하 없는 2차 PASS. 지휘자 판단 — 부하성 간헐 실패로 기록한다(B의 `acpRunner.ts` 변경은 인자 한 줄).
+- 사용자 지시로 지휘자가 Doan.app을 종료했고 Task 7을 `261202-multi-source-2`로 재실행한다.
