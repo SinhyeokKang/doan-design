@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, inject, onTestFinished, test, vi } from "vitest";
+import { projectKey } from "../renderer/homeCards";
 import { canvasMtimes, startShell, type FolderFocus, type Shell, type ShellHooks } from "./shell";
 import type { FolderState } from "./folderState";
 import type { FolderEntry } from "./view";
@@ -867,6 +868,10 @@ if [ "$(cat '${modeFile}')" = git ]; then
   printf '{"v":1,"ok":true,"result":{"root":"%s","scope":[".doan/canvases"],"canvases":[],"git":{"common":"/c/.git","branch":"main","worktrees":["%s"]}}}\\n' "$4" "$4"
   exit 0
 fi
+if [ "$(cat '${modeFile}')" = rel ]; then
+  printf '{"v":1,"ok":true,"result":{"root":"%s","scope":[".doan/canvases"],"canvases":[],"git":{"common":"/c/.git","rel":"apps/a","worktrees":["%s"]}}}\\n' "$4" "$4"
+  exit 0
+fi
 if [ "$(cat '${modeFile}')" = unreadable ]; then
   echo '{"v":1,"ok":false,"error":{"code":"internal_error","message":"canvases unreadable","nextSteps":[]}}'
   exit 1
@@ -1013,6 +1018,21 @@ describe("storing, removing and restoring", () => {
     git.mode("error");
     shell.rereadAll();
     await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "error", message: "bad config", config: join(root, ".doan/config.json"), lastCommon: "/c/.git" }), until);
+  });
+
+  // PRODUCT §5 item 1: the group is the common dir and the Doan root's path inside the repository, so a failing row
+  // stays in its own subfolder's project.
+  test("a folder that stops listing keeps its last project key, path inside the repository included", async () => {
+    const git = gitCli();
+    git.mode("rel");
+    const root = dir();
+    const { shell } = await start(git.path);
+    await shell.store([root]);
+    const key = projectKey({ common: "/c/.git", rel: "apps/a", worktrees: [root] });
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "list", lastCommon: key }), until);
+    git.mode("error");
+    shell.rereadAll();
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "error", lastCommon: key }), until);
   });
 
   // A failure that names no config file is a CLI error, not a Config error.

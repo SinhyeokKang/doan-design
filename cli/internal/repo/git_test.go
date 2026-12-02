@@ -24,8 +24,9 @@ func TestGitInfoLayouts(t *testing.T) {
 			put(t, main, ".git/worktrees/topic/commondir", "../..\n")
 			put(t, main, ".git/worktrees/topic/gitdir", "../../../../linked/.git\n")
 			put(t, main, ".git/worktrees/pruned/gitdir", filepath.Join(base, "missing/.git"))
-			rel := ""
+			rel, wantRel := "", "."
 			if monorepo {
+				wantRel = "apps/doan"
 				rel = "apps/doan"
 				put(t, main, rel+"/keep", "")
 				put(t, linked, rel+"/keep", "")
@@ -33,7 +34,7 @@ func TestGitInfoLayouts(t *testing.T) {
 			wantTrees := []string{filepath.Join(linked, rel), filepath.Join(main, rel)}
 			for _, root := range wantTrees {
 				got := ReadGit(root, "")
-				if got == nil || got.Common != filepath.Join(main, ".git") || got.Main != filepath.Join(main, rel) || !reflect.DeepEqual(got.Worktrees, wantTrees) {
+				if got == nil || got.Common != filepath.Join(main, ".git") || got.Main != filepath.Join(main, rel) || got.Rel != wantRel || !reflect.DeepEqual(got.Worktrees, wantTrees) {
 					t.Fatalf("%s: %+v", root, got)
 				}
 				if root == filepath.Join(linked, rel) {
