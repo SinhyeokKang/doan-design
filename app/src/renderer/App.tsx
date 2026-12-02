@@ -1088,7 +1088,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const projectLabelRef = useRef(projectLabel); projectLabelRef.current = projectLabel;
   useEffect(() => {
     if (!foldersSeen || restore !== "done") return;
-    // Loading may not yet expose git.common; preserve membership until classification settles. A hidden auto-registered
+    // Loading may not yet expose a project key; preserve membership until classification settles. A hidden auto-registered
     // worktree still loading counts too, or a restart would drop it as the group's saved selection.
     if (allEntries.some(entry => entry.kind === "loading")) return;
     updateShellProjects(previous => {

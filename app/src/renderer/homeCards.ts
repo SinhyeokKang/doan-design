@@ -1,5 +1,5 @@
 import { Info, RotateCw, type LucideIcon } from "lucide-react";
-import type { FolderEntry } from "../main/view";
+import type { FolderEntry, GitInfo } from "../main/view";
 import { frameLabel } from "./canvasTree";
 import type { SelectionView } from "./selection";
 
@@ -10,13 +10,18 @@ export interface HomeCard {
   rows: FolderEntry[];
 }
 
+// A project is one repository's Doan root path (PRODUCT §5 item 1). Without `rel` (an older doan), the common dir alone.
+// `//` never occurs in the CLI's clean `common`, so the key is unambiguous; it lands in ui-state and DOM attributes.
+export function projectKey(git: Pick<GitInfo, "common" | "rel">): string {
+  return git.rel === undefined ? git.common : `${git.common}//${git.rel}`;
+}
+
 // A non-list row has no `git`, so it stays with the card it was last seen in (`lastCommon`) until the app restarts. A
 // list row without `git` is a project outside git, whatever card it used to be in.
 export function groupProjects(entries: readonly FolderEntry[], lastCommon: ReadonlyMap<string, string>): HomeCard[] {
   const cards = new Map<string, HomeCard>();
   for (const entry of entries) {
-    const common = entry.kind === "list" ? entry.git?.common : lastCommon.get(entry.path);
-    const key = common ?? entry.path;
+    const key = (entry.kind === "list" ? entry.git && projectKey(entry.git) : lastCommon.get(entry.path)) ?? entry.path;
     const card = cards.get(key);
     if (card) card.rows.push(entry);
     else cards.set(key, { key, name: "", rows: [entry] });

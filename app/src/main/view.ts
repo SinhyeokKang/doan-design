@@ -46,13 +46,15 @@ export interface RowError { code: string; message: string }
 // `git` is the CLI's optional `result.git`, passed through unchanged.
 export interface GitInfo {
   common: string;
+  // Absent from an older doan.
+  rel?: string;
   main?: string;
   branch?: string;
   detached?: string;
   worktrees: string[];
 }
 
-// `lastCommon`: the last `git.common` seen, kept while the row is not a list. `autoRegistered`: a worktree the app
+// `lastCommon`: the last project key seen (`projectKey` in renderer/homeCards.ts), kept while the row is not a list. `autoRegistered`: a worktree the app
 // registered for a terminal agent (ARCHITECTURE §7 `auto-folders.json`); the renderer hides it while not a list.
 export type FolderEntry = { path: string; lastCommon?: string; autoRegistered?: true } & (
   | { kind: "loading" }

@@ -9,7 +9,9 @@ import (
 )
 
 type GitInfo struct {
-	Common    string   `json:"common"`
+	Common string `json:"common"`
+	// The root's path inside the repository, slash-separated, "." at the top level; with Common it names the project.
+	Rel       string   `json:"rel"`
 	Main      string   `json:"main,omitempty"`
 	Branch    string   `json:"branch,omitempty"`
 	Detached  string   `json:"detached,omitempty"`
@@ -38,7 +40,7 @@ func ReadGit(root, home string) *GitInfo {
 		}
 		branch, detached = parseHead(head)
 	}
-	result := &GitInfo{Common: common, Branch: branch, Detached: detached}
+	result := &GitInfo{Common: common, Rel: filepath.ToSlash(rel), Branch: branch, Detached: detached}
 	roots := []string{tree}
 	parent := filepath.Dir(common)
 	parentGit, same := gitDirectory(filepath.Join(parent, ".git"))
