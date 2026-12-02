@@ -36,3 +36,6 @@
 - 배치 B 4커밋 통합(`e10163fbd`). 지휘자 판단 — B 리뷰와 배치 C를 병렬로 시작했다(B 수정은 main, C는 renderer라 파일이 겹치지 않는다).
 - B 리뷰(Codex `gpt-6.2-sol` `high`): 🔴 1 / 🟡 5 / 🟢 2. 지휘자 판단 — 🔴1·🟡1·🟡5·🟢1·🟢2 수정. 🟡2(선택 후 체크아웃 재연결), 🟡3(누락된 두 소스의 공용 부모 이동), 🟡4(여러 심볼릭 링크를 거친 include)는 드문 우연이라 승격 때 한계로 기록한다.
 - `origin/develop`(#475·#476) 병합, Go·typecheck 통과. B 수정 3커밋 통합(`3672df1e9`). B 워커·리뷰어 해제, `msr-b` 제거(브랜치 `SinhyeokKang/msr-b` `355a44662` 유지).
+- 배치 C 6커밋 통합(`81004f833`), 통합 HEAD typecheck·app 테스트 19,932건 통과. 지휘자 판단 — C 리뷰는 계획의 Opus 대신 Codex `gpt-6.2-sol` `high`로 했다(C 워커가 이미 Opus 서브에이전트 리뷰를 했으므로 교차 패밀리로).
+- C 리뷰: 🔴 2 / 🟡 4 / 🟢 2. 지휘자 판단 — 🟡2(심볼릭 링크 선택의 확인창 표시 경로 차이)만 한계로 남기고 나머지는 수정. 드래프트는 결정대로 갱신(`ProblemOverlay.tsx` implements, sm 버튼, `owner/repo`, Cursor 문장 삭제). 리뷰의 'Home 선택기 표시' 결정 항목은 새 표시를 추가하지 않으므로 결정이 필요 없다(보내기 차단 유지).
+- Task 7 `/agent-eval` W20·H5를 C 수정과 병렬로 시작했다(Claude Sonnet `medium`, `msr-eval`). CLI·skill.md는 A에서 확정돼 C 수정과 무관하다.
