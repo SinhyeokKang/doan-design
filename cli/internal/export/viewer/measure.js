@@ -239,7 +239,7 @@ addEventListener(
     const zoom = event.ctrlKey || event.metaKey;
     if (!zoom && scrollsFurther(event.target, event.deltaX, event.deltaY)) return;
     event.preventDefault();
-    post({ type: "wheel", dx: event.deltaX, dy: event.deltaY, ctrl: event.ctrlKey, meta: event.metaKey, deltaMode: event.deltaMode, x: event.clientX + scrollX, y: event.clientY + scrollY });
+    post({ type: "wheel", dx: event.deltaX, dy: event.deltaY, ctrl: event.ctrlKey, meta: event.metaKey, deltaMode: event.deltaMode, x: event.clientX, y: event.clientY });
   },
   { passive: false, capture: true },
 );
