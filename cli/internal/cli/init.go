@@ -243,8 +243,8 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 	}
 	created := []string{}
 	// The repository is the first write, after every check that can refuse; a later failure removes it again.
+	var claimed repo.ClaimedGit
 	if createGit {
-		var claimed repo.ClaimedGit
 		if claimed, failure = initGit(ctx, root); failure != nil {
 			return Outcome{}, failure
 		}
@@ -269,6 +269,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			}
 			if changed {
 				created = append(created, repo.ExcludeLabel)
+				claimed.WroteExclude = true
 			}
 		}
 		if !local {
@@ -300,6 +301,14 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		mappingChanged, e = repo.WriteSourceConfig(root, ctx.Home, *sourceMapping, func(repo.SourceMappingFile) error { return configPrecondition(root, nil)() }, publish)
 		if mappingChanged {
 			created = append(created, repo.SourceMappingLabel)
+		}
+	} else if local {
+		var release func()
+		if release, e = repo.LockProjectAndCommon(root, ctx.Home); e == nil {
+			if e = configPrecondition(root, nil)(); e == nil {
+				e = publish()
+			}
+			release()
 		}
 	} else {
 		e = writeProjectConfig(root, nil, publish)

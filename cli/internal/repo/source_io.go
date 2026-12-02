@@ -165,6 +165,40 @@ func LockDirectory(path string) (*os.File, error) {
 	return lock, nil
 }
 
+func lockProjectAndCommon(root, common string) (func(), error) {
+	project, err := canonical(root)
+	if err != nil {
+		return nil, err
+	}
+	dirs := []string{project, common}
+	slices.Sort(dirs)
+	locks := []*os.File{}
+	release := func() {
+		for _, lock := range locks {
+			lock.Close()
+		}
+	}
+	for _, dir := range slices.Compact(dirs) {
+		lock, err := LockDirectory(dir)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		locks = append(locks, lock)
+	}
+	return release, nil
+}
+
+// LockProjectAndCommon takes the project lock and, in a Git repository, the common-directory lock that Git rollback
+// holds, so a local init's exclude pair and a rollback's check cannot interleave.
+func LockProjectAndCommon(root, home string) (func(), error) {
+	loc, err := gitLocation(root, home)
+	if err != nil {
+		return lockProjectAndCommon(root, root)
+	}
+	return lockProjectAndCommon(root, loc.common)
+}
+
 // Ordinary writers share the project lock even without Git. Worktrees also share the
 // mapping lock. Acquire distinct directories in a consistent order when their roles overlap.
 // validate sees the mappings read under the lock; only mapping's remote changes in them.
@@ -173,20 +207,11 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate func(S
 	if err != nil {
 		return false, err
 	}
-	project, err := canonical(root)
+	release, err := lockProjectAndCommon(root, filepath.Dir(filepath.Dir(path)))
 	if err != nil {
 		return false, err
 	}
-	common := filepath.Dir(filepath.Dir(path))
-	dirs := []string{project, common}
-	slices.Sort(dirs)
-	for _, dir := range slices.Compact(dirs) {
-		lock, err := LockDirectory(dir)
-		if err != nil {
-			return false, err
-		}
-		defer lock.Close()
-	}
+	defer release()
 	before, info, err := readExclude(path)
 	if err != nil {
 		return false, err

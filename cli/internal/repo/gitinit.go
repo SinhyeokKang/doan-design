@@ -127,8 +127,10 @@ var ErrGitExists = errors.New(".git already exists")
 // ClaimedGit is the .git directory this run created, by identity, so a rollback never removes one another process
 // put in its place.
 type ClaimedGit struct {
-	Path     string
-	dev, ino uint64
+	Path string
+	// WroteExclude marks a storage pair this run wrote itself, which is no sign that another writer adopted the claim.
+	WroteExclude bool
+	dev, ino     uint64
 }
 
 func ClaimGitDir(root string) (ClaimedGit, error) {
@@ -177,8 +179,8 @@ func RollbackGit(c ClaimedGit) (bool, error) {
 	if !c.Owns(info) {
 		return false, nil
 	}
-	// A source publication in any worktree can adopt this claim while Git is initializing.
-	// Check its mapping under the common directory lock, held through removal.
+	// A source link or local init in any worktree can adopt this claim while Git is initializing.
+	// Check for their files under the common directory lock, held through removal.
 	lock, err := LockDirectory(c.Path)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -195,6 +197,12 @@ func RollbackGit(c ClaimedGit) (bool, error) {
 		return false, nil
 	} else if !IsMissingPath(err) {
 		return false, err
+	}
+	// A local init adopts it too: its exclude pair is published under the same lock (LockProjectAndCommon).
+	// Only a readable pair counts: an unreadable exclude was not written by an init.
+	exclude, _, err := readExclude(filepath.Join(c.Path, "info/exclude"))
+	if err == nil && !c.WroteExclude && HasStoragePair(exclude, StoragePattern(".")) {
+		return false, nil
 	}
 	if err := os.RemoveAll(c.Path); err != nil {
 		return false, err

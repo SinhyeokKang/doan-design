@@ -47,8 +47,8 @@ func configStorage(ctx Context, root string, f Flags) (out Outcome, failure *Err
 	if failure != nil {
 		return Outcome{}, failure
 	}
+	var claimed repo.ClaimedGit
 	if create {
-		var claimed repo.ClaimedGit
 		if claimed, failure = initGit(ctx, root); failure != nil {
 			return Outcome{}, failure
 		}
@@ -77,6 +77,7 @@ func configStorage(ctx Context, root string, f Flags) (out Outcome, failure *Err
 		}
 		if changed {
 			written = append(written, repo.ExcludeLabel)
+			claimed.WroteExclude = true
 		}
 	}
 	result := map[string]any{"repo": root, "changed": len(written) > 0, "written": written}

@@ -397,3 +397,29 @@ func TestStaleLinkKeepsGitAdoptedByAnotherSourceAddition(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestFailedSourceInitKeepsGitAdoptedByLocalInit(t *testing.T) {
+	g := newGitInitFolder(t)
+	source := filepath.Join(g.base, "source")
+	putFile(t, source, ".git/config", "[remote \"origin\"]\nurl=https://github.com/acme/demo\n")
+	ctx := g.context(t)
+	run := ctx.Git.Run
+	ctx.Git.Run = func(git, dir string, args, env []string) error {
+		if err := run(git, dir, args, env); err != nil {
+			return err
+		}
+		result(t, dir, 0, "init", "--storage", "local")
+		return nil
+	}
+	flags := gitInitFlags(g.root, "repo", true)
+	flags.SourceFolder = source
+	if _, failure := Init(ctx, flags, nil); failure == nil {
+		t.Fatal("stale source init succeeded")
+	}
+	if _, err := os.Lstat(filepath.Join(g.root, ".git")); err != nil {
+		t.Fatalf("the local init's Git directory was removed: %v", err)
+	}
+	if got := result(t, g.root, 0, "ls"); got["storage"] != "local" {
+		t.Fatal(got)
+	}
+}
