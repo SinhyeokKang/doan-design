@@ -1,6 +1,7 @@
 import { BrowserWindow, webFrameMain, type FrameCreatedDetails, type WebContents, type WebFrameMain } from "electron";
 import { canvasKind } from "../formats/canvasPath";
 import type { AnchorRequest } from "../renderer/selection";
+import { runReport } from "./prototype/reports";
 import { MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, renderRect, WEBP_SIDE_LIMIT } from "./renderRect";
 import type { FolderEntry } from "./view";
 
@@ -203,14 +204,20 @@ export function isWebp(bytes: Buffer): boolean {
   return bytes.length >= 12 && bytes.subarray(0, 4).equals(RIFF) && bytes.subarray(8, 12).equals(WEBP) && bytes.readUInt32LE(4) + 8 === bytes.length;
 }
 
-export function isPng(_bytes: Buffer, _width: number, _height: number): boolean {
-  throw new Error("todo");
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), IHDR = Buffer.from("IHDR", "latin1");
+// The signature, then an IHDR chunk of 13 bytes whose big-endian width and height are the tile's.
+export function isPng(bytes: Buffer, width: number, height: number): boolean {
+  return bytes.length >= 33 && bytes.subarray(0, 8).equals(PNG_SIGNATURE) && bytes.readUInt32BE(8) === 13 && bytes.subarray(12, 16).equals(IHDR)
+    && bytes.readUInt32BE(16) === width && bytes.readUInt32BE(20) === height;
 }
 
 export type PrototypeReport = "ready" | "missing" | "duplicate";
-
-export function prototypeReport(_message: unknown, _gen: number): PrototypeReport | null {
-  throw new Error("todo");
+// The prototype script's run report for `gen`, checked as the prototype window's host checks it (runReport). The file's
+// mark was judged before the render, so an unmarked or invalid frame in the live document is drawn at the caller's size.
+export function prototypeReport(message: unknown, gen: number): PrototypeReport | null {
+  const report = runReport(message);
+  if (report === null || report.gen !== gen || report.state === "timeout") return null;
+  return report.state === "missing" || report.state === "duplicate" ? report.state : "ready";
 }
 
 const NO_ANSWER = Symbol("no answer");
