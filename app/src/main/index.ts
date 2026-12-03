@@ -101,6 +101,7 @@ import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
 import { createWindowCapturer } from "./thumbnailWindow";
 import { createRenderLock, createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
+import { createPlaySessions, type PlaySessionManager } from "./playSession/playWindow";
 import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
@@ -298,6 +299,8 @@ let canvasSeen: LocalSeen | undefined;
 let readState: ReadState | undefined;
 let thumbnails: Thumbnails | undefined;
 let renderer: Renderer | undefined;
+// Agent play sessions; not reachable from the app socket yet.
+let playSessions: PlaySessionManager | undefined;
 // The app always starts on Home.
 const HOME: MenuInputs = { screen: "home", modal: false };
 let menuInputs: MenuInputs = HOME;
@@ -931,6 +934,7 @@ async function start(): Promise<void> {
     thumbnails?.entriesChanged(entries);
     // A source change reloads the prototype, a gone canvas or root shows it unavailable, and it comes back on restore.
     prototype.controller.listChanged();
+    playSessions?.listChanged();
     sendPrototypeEntry();
     seen.listed(entries);
     if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("folders", seen.decorate(entries), focus);
@@ -1040,9 +1044,12 @@ async function start(): Promise<void> {
   handle(PROTOTYPE_CHANNELS.export, EXPORT_REFUSED, (_event, value: unknown, kind) => prototypeExport.export(kind, value));
   // The board context menu's exports. The render window opens per render, like the capture window outside the app
   // window's lifecycle; the app writes only the file chosen in its own panel.
-  // One renderer for the board menu and app-socket v10, under the one render lock: one render at a time whoever asked.
-  const webpRenderer = createWindowRenderer(createRenderLock());
+  // One renderer for the board menu and app-socket v10, and the play sessions' renders, under the one render lock: one
+  // render at a time whoever asked.
+  const renderLock = createRenderLock();
+  const webpRenderer = createWindowRenderer(renderLock);
   renderer = webpRenderer;
+  playSessions = createPlaySessions({ entries: () => ready.entries(), lock: renderLock, denyPermissions });
   const renderTarget = createRenderTarget(() => ready.entries(), webpRenderer);
   const socketRenders = renderRequests({ ready: openLinksReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
   const boardExport = createBoardExport({
@@ -1946,8 +1953,11 @@ app.on("before-quit", (event) => {
     try { prototype.destroyForQuit(); cancelPendingHide(); thumbnails?.dispose(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
-    // Apart from the steps above: a render window opened after quit began would keep the app from quitting.
+    // Apart from the steps above: a render or play window opened after quit began would keep the app from quitting.
     try { renderer?.close(); } catch (error) {
+      console.error("doan: final cleanup failed during quit", error);
+    }
+    try { playSessions?.quit(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
     // Restart to Update installs only here, after the save and the flush; quitting is set, so the windows the install

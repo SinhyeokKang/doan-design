@@ -170,20 +170,43 @@ export function choose(state: PrototypeState, frame: string, resolve: Resolve): 
   return playTarget(state, { ...state.target, frame }, size, resolve);
 }
 
+// The run a link came from, as the prototype window or a play session holds it.
+export interface GotoRun {
+  ready: boolean;
+  gen: number;
+  target: PrototypeTarget;
+  frames: readonly PrototypeFrame[];
+}
+
+// `stale` is dropped unreported. `empty` is a link with no value; a value too long to post arrives as null and, naming
+// no frame the run can list, is `not_listed`. `gone`: the canvas is not in the list, or its root is being read.
+export type GotoJudgment =
+  | { outcome: "stale" | "empty" | "not_listed" | "gone" }
+  | { outcome: "moved" | "restarted"; target: PrototypeTarget; size: PrototypeSize; resolved: Present };
+
+export function judgeGoto(run: GotoRun, message: GotoMessage, resolve: Resolve): GotoJudgment {
+  if (!run.ready || message.gen !== run.gen) return { outcome: "stale" };
+  if (message.goto === "") return { outcome: "empty" };
+  const frame = message.goto;
+  const listed = frame === null ? undefined : run.frames.find(candidate => candidate.id === frame);
+  const size = listed === undefined ? null : parsePrototypeMark(listed.size);
+  if (frame === null || size === null) return { outcome: "not_listed" };
+  const target = { ...run.target, frame };
+  // Before the self-link branch too: a restart reloads from the last URL without asking, which a gone canvas must refuse.
+  const resolved = resolve(target);
+  if (resolved.kind !== "present") return { outcome: "gone" };
+  return { outcome: frame === run.target.frame ? "restarted" : "moved", target, size, resolved };
+}
+
 // Main judges a link again by its own run: the canvas can post a current-gen message itself. A move does not activate,
 // or a canvas whose timer clicks a link would show a hidden app and take focus.
 export function goto(state: PrototypeState, message: GotoMessage, resolve: Resolve): Step | null {
-  if (!state.open || state.phase !== "ready" || message.gen !== state.gen || message.goto === null) return null;
-  const frame = message.goto;
-  const listed = state.frames.find(candidate => candidate.id === frame);
-  const size = listed === undefined ? null : parsePrototypeMark(listed.size);
-  if (size === null) return null;
-  const target = { ...state.target, frame };
-  // Before the self-link branch too: Reload restarts from the last URL without asking, which a gone canvas must refuse.
-  const resolved = resolve(target);
-  if (resolved.kind !== "present") return null;
-  if (frame === state.target.frame) return reload(state, state.gen);
-  return start(state, target, resolved, { size, create: false, quiet: true }, recordEntry(state.history, { target, size }, same));
+  if (!state.open) return null;
+  const judged = judgeGoto({ ready: state.phase === "ready", gen: state.gen, target: state.target, frames: state.frames }, message, resolve);
+  if (judged.outcome === "restarted") return reload(state, state.gen);
+  if (judged.outcome !== "moved") return null;
+  const { target, size } = judged;
+  return start(state, target, judged.resolved, { size, create: false, quiet: true }, recordEntry(state.history, { target, size }, same));
 }
 
 function go(state: PrototypeState, direction: Direction, resolve: Resolve): Step | null {
