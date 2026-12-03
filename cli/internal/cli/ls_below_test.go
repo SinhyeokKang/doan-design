@@ -99,3 +99,27 @@ func TestListBelowFlagIsJSONOnlyAndHidden(t *testing.T) {
 		t.Fatal(out.String(), stderr.String())
 	}
 }
+
+func TestListBelowStaysInPickedWorktree(t *testing.T) {
+	outer, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, outer, ".git/HEAD", "ref: refs/heads/main")
+	putFile(t, outer, ".doan/config.json", `{"v":1}`)
+	putFile(t, outer, "sibling/.doan/config.json", `{"v":1}`)
+	inner := filepath.Join(outer, "vendor", "inner")
+	putFile(t, inner, ".git/HEAD", "ref: refs/heads/main")
+	putFile(t, inner, "a/.doan/config.json", `{"v":1}`)
+	t.Chdir(inner)
+	ordinary := cliEnvelope(t, "ls")
+	if ordinary["result"].(map[string]any)["root"] != outer {
+		t.Fatal(ordinary)
+	}
+	got := cliEnvelope(t, "ls", "--below")
+	want := []any{map[string]any{"path": filepath.Join(inner, "a")}}
+	failure, ok := got["error"].(map[string]any)
+	if !ok || failure["code"] != "repo_not_found" || !reflect.DeepEqual(failure["below"], want) {
+		t.Fatal(got)
+	}
+}
