@@ -12,13 +12,16 @@
 - 컨덕터 판단 — 구현 배치 I는 작업 2–3(순수 함수)부터 시작한다. 작업 4–8은 PoC 결과(`CHECK_TILE`, PoC 4 배경 읽기 시점)에 기대므로 PoC 통합 뒤 새 Task로 보낸다.
 - 컨덕터 판단 — 작업 9(ARCHITECTURE 승격, feature 디렉터리 삭제)는 컨덕터가 한다(/orchestrate §5 문서 승격).
 
+- 사용자 결정(PoC 1 멈춤 지점) — 9개 조합 중 앱 Codex `doan` 프로필(read-only, 임시 폴더 쓰기 거부)과 앱 Claude Plan(파일을 쓴다며 실행 거부)이 막혔다. 사용자가 "CLI가 임시 폴더 유지"를 골랐다. ARCHITECTURE §4 v10 'The app writes no file'은 그대로다. Codex read-only 모드에서는 `doan render`가 쓰기 실패를 알리고, Claude Plan 거부는 링크 3 가이드 문장으로 푼다.
+- 컨덕터 판단 — PoC 4: 준비 대기를 ready + iframe load + `RENDER_SETTLE_MS` + 두 rAF로, 프로토타입 모드 배경 읽기를 캡처 시점에 `data-doan-proto-clear`를 잠시 떼고 읽는 방식으로 바꾼다. 근거: 링크 스타일시트가 늦으면 DOMContentLoaded 기준 캡처와 배경 읽기가 틀린다(P2 실측 5건). design의 의도 안의 구현 세부다.
+
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
-| P1 | 작업 1 중 PoC 1 | `.scratch/render-infra/poc1/`, design.md `### PoC 1`과 '타일 나누기'의 `CHECK_TILE` 줄 | — | Opus medium (실제 에이전트 로그인 복제와 멈춤 지점 판단) | 조합표, 축소 기준과 출처 링크, 복제 홈·Keychain 정리 확인 | 대기 |
-| P2 | 작업 1 중 PoC 2–5 | `.scratch/render-infra/poc2-5/`, design.md `### PoC 2–5` | — | Opus medium (offscreen 배율, CDP 주입 순서 실험) | 수치와 재현 절차, `lsappinfo front` 전후 | 대기 |
-| I | 작업 2–8 | `app/src/main/renderWindow.ts`, `renderRect.ts`, 그 테스트들(`renderWindow.test.ts`, `renderWindow.dom.test.ts`, `renderWindow.pixels.test.ts`, `renderRect.test.ts`), 필요하면 `prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P1, P2 통합 | Opus medium (잠금·CDP 주입 순서·헤드리스, 잘못되면 Export 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 대기 |
+| P1 | 작업 1 중 PoC 1 | `.scratch/render-infra/poc1/`, design.md `### PoC 1`과 '타일 나누기'의 `CHECK_TILE` 줄 | — | Opus medium (실제 에이전트 로그인 복제와 멈춤 지점 판단) | 조합표, 축소 기준과 출처 링크, 복제 홈·Keychain 정리 확인 | 통합 |
+| P2 | 작업 1 중 PoC 2–5 | `.scratch/render-infra/poc2-5/`, design.md `### PoC 2–5` | — | Opus medium (offscreen 배율, CDP 주입 순서 실험) | 수치와 재현 절차, `lsappinfo front` 전후 | 진행 |
+| I | 작업 2–8 | `app/src/main/renderWindow.ts`, `renderRect.ts`, 그 테스트들(`renderWindow.test.ts`, `renderWindow.dom.test.ts`, `renderWindow.pixels.test.ts`, `renderRect.test.ts`), 필요하면 `prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P1, P2 통합 | Opus medium (잠금·CDP 주입 순서·헤드리스, 잘못되면 Export 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 2–3 진행 |
 | R | I의 `/code-review` | 보고만 | I | Opus medium (동시성·주입 경계 리뷰) | 🔴 0 | 대기 |
 | 문서 | 작업 9 | `docs/ARCHITECTURE.md`, `docs/features/render-infra/` 삭제 | I, R | 컨덕터 | tasks 9 확인 항목 | 대기 |
 
@@ -30,4 +33,5 @@
 
 ## 진행 기록
 
-- (채움)
+- Run `run_49e69b374a6b`. P1 `ctx_36988e0c906e`(render-infra-p1), P2 `ctx_49b9665c3c3f`(render-infra-p2), I `ctx_8c281e31c922`(render-infra-i) 시작. 모두 claude/claude-opus-5-5 medium, base `93f20dbaf`.
+- P1 완료: `9a75b30d2`(통합). 9개 조합 중 7개 통과, `CHECK_TILE` 1,932 px. 확인 못 함: 앱 Codex Ask first의 권한 상승 승인 경로(`codex exec`가 approval을 never로 고정).
