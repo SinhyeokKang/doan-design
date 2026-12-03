@@ -137,11 +137,11 @@ function PageBody({ readOrigin, sessionId, projects, autoRegistered, homeDirecto
       on={{
         back: onCancel, backToAgents: () => {},
         chooseFolder: () => openPicker(() => void p.chooseFolder()), chooseExisting: () => openPicker(() => void p.chooseExisting()), setUrl: url => p.setUrl(url), find: () => void p.findRepository(), cancelInspect: () => p.cancelInspect(), edit: toUrl,
-        pickListed: () => {}, useListed: () => {}, pickCandidate: path => p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
+        pickListed: () => {}, useListed: () => {}, pickCandidate: path => void p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
         chooseSeparateFolder: kind => openSeparatePicker(() => void p.chooseSeparateFolder(kind)),
         useExistingSeparateFolder: () => openSeparatePicker(() => void p.useExistingSeparateFolder()), chooseSourceRepository: remote => void p.chooseSourceRepository(remote),
         changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(),
-        complete: () => {}, retry: () => void p.retry(),
+        complete: () => void p.complete(), retry: () => void p.retry(),
         newFolder: () => openPicker(() => void p.newFolder()), chooseAnotherName: () => openPicker(() => void p.chooseAnotherName()),
         useExistingFolder: () => void p.useExistingFolder(), newFolderElsewhere: () => openPicker(() => void p.newFolderElsewhere()),
       }} />

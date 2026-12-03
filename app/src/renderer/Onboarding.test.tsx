@@ -463,10 +463,11 @@ test("choice cards take the chosen card's box and show keyboard focus on the car
 });
 
 // The visible radio replaces the end check.
-test("the choice card's radio is 16px, centred on the title's first line, and filled with a 6px dot when on", async () => {
+test("the choice card's radio is 16px, centred in the card, and filled with a 6px dot when on", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-  expect(css).toMatch(/\.ob-choice \{[^}]*align-items: flex-start;/);
+  expect(css).toMatch(/\.ob-chosen, \.ob-choice \{[^}]*align-items: center;/);
+  expect(css).toContain(".ob-choice .ob-radio { margin-top: 0; }");
   expect(css).toContain(".ob-radio { display: grid; place-content: center; flex: none; width: var(--size-icon); height: var(--size-icon); margin-top: calc((var(--type-label-sm-line-height) - var(--size-icon)) / 2); border: 1px solid var(--border-prominent); border-radius: 50%; background: var(--surface-panel); }");
   expect(css).toContain(".ob-choice:has(input:checked) .ob-radio { border-color: var(--affordance-prominent); background: var(--affordance-prominent); }");
   expect(css).toContain('.ob-choice:has(input:checked) .ob-radio::before { content: ""; width: var(--space-1h); height: var(--space-1h); border-radius: 50%; background: var(--text-on-prominent); }');
@@ -878,6 +879,12 @@ const shopRoots = {
 };
 const mobile = shopRoots.roots[0]!.path;
 const shopPhase: ProjectStepState["phase"] = { kind: "candidates", inspectionId: "shop", choice: mobile, url: null, candidates: [{ path: mobile, changes: [] }] };
+
+test("the project count heading scales to 1.17 times the panel text", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).toMatch(/\.ob-roots-label \{[^}]*font-size: 1\.17em;/);
+});
 
 test("a single named list shows the count, distinguishes equal project names by path and marks existing and broken roots", () => {
   const html = screen({ group: shopRoots, phase: shopPhase }, { use: "addPage" });

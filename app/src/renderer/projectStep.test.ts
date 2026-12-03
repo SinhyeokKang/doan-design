@@ -1285,19 +1285,20 @@ test("the page: a candidate that needs setup takes two presses, the second carry
   const h = pageHarness();
   h.doan.chooseOnboardingFolder.mockResolvedValueOnce("/work");
   const found = inspection([["/work/a", [".doan/config.json"]], ["/work/b"]]);
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: found })));
+  const child = inspection([["/work/a", [".doan/config.json"]]]);
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: found })), ok(op("project_inspect", { inspection: child })));
   await h.session.chooseFolder();
   expect(h.session.state.phase).toMatchObject({ kind: "candidates", choice: "/work/a" });
   const first = projectFooter("addPage", h.session.state, { busy: h.session.busy(), agentReady: true })!.primary!;
   expect(first).toMatchObject({ label: "Add project", action: "select", disabled: false });
   await h.session.select();
   expect(h.doan.selectAddPageProject).not.toHaveBeenCalled();
-  expect(h.session.state.phase).toMatchObject({ kind: "setup", path: "/work/a", inspectionId: found.inspectionId });
+  expect(h.session.state.phase).toMatchObject({ kind: "setup", path: "/work/a", inspectionId: child.inspectionId });
   const second = projectFooter("addPage", h.session.state, { busy: h.session.busy(), agentReady: true })!.primary!;
-  expect(second).toEqual({ label: "Add project", action: "setUp", inspectionId: found.inspectionId, disabled: false });
+  expect(second).toEqual({ label: "Add project", action: "setUp", inspectionId: child.inspectionId, disabled: false });
   h.queue.select!.push(ok(op("project_select", { project: { root: "/work/a" } })));
   await h.session.setUp(second.inspectionId!);
-  expect(h.doan.selectAddPageProject.mock.calls[0]![0]).toMatchObject({ path: "/work/a", inspectionId: found.inspectionId, initialize: true });
+  expect(h.doan.selectAddPageProject.mock.calls[0]![0]).toMatchObject({ path: "/work/a", inspectionId: child.inspectionId, initialize: true });
   expect(h.completed).toHaveBeenCalledWith("/work/a");
 });
 
@@ -1560,6 +1561,28 @@ describe("registering the roots of a worktree", () => {
     expect(h.completed).toHaveBeenCalledWith(primary);
   });
 
+  test("setup consent never adds newly discovered projects when a storage recheck recovers", async () => {
+    const h = pageHarness();
+    const setup = inspection([[primary, [".doan/config.json", ".gitattributes"]]]);
+    h.queue.inspect!.push(ok(op("project_inspect", { inspection: setup })), refused("path_unavailable"));
+    await h.session.drop([folder(primary)]);
+    const failed = new Promise<void>(resolve => h.changed.mockImplementation(() => {
+      if (h.session.state.error?.code === "path_unavailable" && !h.session.busy()) resolve();
+    }));
+    h.session.setStorage("local");
+    await failed;
+    const discovered = [{ path: primary, registered: false }, { path: primary + "/nested", registered: false }];
+    h.queue.inspect!.push(inspectionOf(discovered));
+    h.queue.select!.push(ok(op("project_select", { project: { root: primary } })));
+    await h.session.setUp(setup.inspectionId);
+    expect(h.doan.selectAddPageProject).not.toHaveBeenCalled();
+    expect(h.session.state).toMatchObject({ phase: { kind: "candidates" }, group: { roots: discovered } });
+    expect(button(h)).toMatchObject({ label: "Add 2 projects", action: "select", disabled: false });
+    await h.session.select();
+    expect(h.doan.selectAddPageProject).toHaveBeenCalledTimes(1);
+    expect(h.doan.selectAddPageProject).toHaveBeenCalledWith(expect.objectContaining({ path: primary, roots: discovered.map(row => row.path) }));
+  });
+
   test("first run immediately registers the group and preserves the returned rows on Ready", async () => {
     const h = harness();
     h.queue.inspect!.push(inspectionOf());
@@ -1633,6 +1656,20 @@ describe("registering the roots of a worktree", () => {
     expect(h.completed).toHaveBeenCalledWith(otherRows[0]!.path);
   });
 
+  test("a late inspection for the previous radio never replaces the newest choice", async () => {
+    const h = pageHarness(), beta = "/code/beta", gamma = "/code/gamma";
+    const second = [{ path: beta + "/b", registered: false }], third = [{ path: gamma + "/c", registered: false }];
+    h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([[tree], [beta], [gamma]]) })), inspectionOf());
+    await h.session.drop([folder("/code")]);
+    let finish!: (reply: OnboardingResponse) => void;
+    h.queue.inspect!.push(new Promise(resolve => { finish = resolve; }), inspectionOf(third, gamma));
+    const previous = h.session.pickCandidate(beta);
+    await h.session.pickCandidate(gamma);
+    finish(inspectionOf(second, beta));
+    await previous;
+    expect(h.session.state).toMatchObject({ phase: { choice: gamma }, group: { roots: third } });
+  });
+
   test("an empty truncated search preserves its worktree on the setup panel", async () => {
     const h = pageHarness();
     h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "empty", candidates: [
@@ -1651,7 +1688,7 @@ describe("registering the roots of a worktree", () => {
       inspectionId: "clone", candidates: [], clone: { destination: "/Users/ada/shop", changes: [], storage: "local" },
     } })));
     await h.session.findRepository();
-    h.queue.clone!.push(ok(op("project_clone", { project: { ...result, keptCloneMode: true } })));
+    h.queue.clone!.push(ok(op("project_clone", { project: result })));
     await h.session.clone();
     expect(h.doan.cloneAddPageProject).toHaveBeenCalledWith(expect.objectContaining({ includeRoots: true }));
     expect(h.session.state).toMatchObject({ phase: { kind: "ready", root: primary }, group: { roots: registered }, keptCloneMode: true });
@@ -1659,6 +1696,26 @@ describe("registering the roots of a worktree", () => {
     expect(button(h)).toMatchObject({ label: "Go to Home", action: "complete", disabled: false });
     await h.session.complete();
     expect(h.completed).toHaveBeenCalledWith(primary);
+  });
+
+  test("a failed save before clone setup can retry the inspected destination in its chosen mode", async () => {
+    const h = harness([], "/code"), url = "https://github.com/acme/shop";
+    h.session.setUrl(url);
+    h.session.setStorage("local");
+    h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })),
+      ok(op("project_inspect", { inspection: { inspectionId: "plan", candidates: [], clone: { destination: tree, changes: [".doan/config.json", ".git/info/exclude"], storage: "local" } } })),
+      ok(op("project_inspect", { inspection: { inspectionId: "local-folder", candidates: [
+        { path: tree, worktreeRoot: tree, changes: [".doan/config.json", ".git/info/exclude"], storage: "local" },
+      ] } })));
+    h.queue.clone!.push(ok(op("project_clone", { state: "failed", error: { code: "project_save_failed", message: "Cannot save", failedRoot: tree } })));
+    await h.session.findRepository();
+    await h.session.clone();
+    expect(h.session.state).toMatchObject({ phase: { kind: "setup", path: tree }, error: { code: "project_save_failed", path: tree } });
+    h.queue.select!.push(ok(op("project_select", { project: { root: tree } })));
+    await h.session.retry();
+    expect(h.api.selectOnboardingProject).toHaveBeenCalledWith(expect.objectContaining({ inspectionId: "local-folder", path: tree, initialize: true, storage: "local" }));
+    expect(h.api.cloneOnboardingProject).toHaveBeenCalledTimes(1);
+    expect(h.session.state.phase).toEqual({ kind: "ready", root: tree });
   });
 
   test("Retry after a published clone opens the downloaded folder and never runs another clone", async () => {
