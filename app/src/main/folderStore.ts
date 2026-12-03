@@ -6,6 +6,8 @@ import { add, load, remove } from "./folders";
 
 export interface FolderStore {
   list(): string[];
+  // The last list written to folders.json, even when a newer in-memory list failed to save.
+  savedRoots(): string[];
   replace(paths: readonly string[]): Promise<Error | null>;
   // Resolve to the write error instead of rejecting: the change is kept in
   // memory either way, and the app keeps running on that list.
@@ -147,6 +149,7 @@ export async function openFolderStore(file: string, migrate: RootMigration = asy
   }
   // Writes run one after another so a slow earlier write cannot rename an
   // older list over a newer one.
+  let savedRoots = [...folders];
   let writing: Promise<unknown> = Promise.resolve();
   const writeMarks = async (next: readonly string[]) => {
     const text = JSON.stringify(next);
@@ -165,6 +168,7 @@ export async function openFolderStore(file: string, migrate: RootMigration = asy
     const result = writing.then(async () => {
       await writeMarks(nextMarks);
       await writeFoldersFile(file, nextFolders);
+      savedRoots = nextFolders;
       await writeMarks(kept);
     }).then(
       () => null,
@@ -175,6 +179,7 @@ export async function openFolderStore(file: string, migrate: RootMigration = asy
   };
   return {
     list: () => [...folders],
+    savedRoots: () => [...savedRoots],
     replace: (paths) => save([...paths], marks),
     add: (path) => save(add(folders, path), marks),
     remove: (path) => save(remove(folders, path), marks),

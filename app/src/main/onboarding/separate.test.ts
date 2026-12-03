@@ -50,7 +50,7 @@ test("an inspection cannot create after the destination or selected remote chang
   const { plan } = await previewSeparate(source, undefined, "team/design", deps);
   expect(plan).toBeDefined();
   const initialize = vi.fn();
-  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, keepLocal: vi.fn() };
+  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], savedRoots: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, saveRoot: vi.fn() };
   mkdirSync(plan!.doanFolder);
   expect(await selectSeparate(plan!, full, initialize)).toMatchObject({ ok: false });
   rmSync(plan!.doanFolder, { recursive: true });
@@ -64,7 +64,7 @@ test("a local folder chosen from a URL must still contain that repository at set
   const { plan } = await previewSeparate(source, undefined, "me/store", deps);
   writeFileSync(join(source, ".git/config"), '[remote "origin"]\nurl=https://github.com/me/store');
   const initialize = vi.fn();
-  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, keepLocal: vi.fn() };
+  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], savedRoots: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, saveRoot: vi.fn() };
   expect(await selectSeparate(plan!, full, initialize, "team/design")).toMatchObject({ ok: false, code: "remote_mismatch" });
   expect(initialize).not.toHaveBeenCalled();
   expect(existsSync(plan!.doanFolder)).toBe(false);
@@ -77,7 +77,7 @@ test.each(["me/store", "another/repo"])("implicit identity rechecks a new remote
   const { plan } = await previewSeparate(source, undefined, undefined, deps);
   writeFileSync(config, origin + '[remote "upstream"]\nurl=https://github.com/' + second);
   const initialize = vi.fn(async () => ({ ok: false as const, code: "init_failed" as const }));
-  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, keepLocal: vi.fn() };
+  const full: ProjectDeps = { ...deps, add: vi.fn(), registered: () => [], savedRoots: () => [], initialize: vi.fn(), remotes: vi.fn(), keepsLocal: () => false, saveRoot: vi.fn() };
   await selectSeparate(plan!, full, initialize);
   expect(initialize).toHaveBeenCalledTimes(second === "me/store" ? 1 : 0);
   expect(existsSync(plan!.doanFolder)).toBe(false);

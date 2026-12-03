@@ -49,13 +49,13 @@ test("the page heading is 'Add a project', named for the landmark, without Your 
   expect(html).toContain(">New folder</button>");
 });
 
-test("the page footer is Cancel and Add project in every unlocked phase, and no other submit appears", () => {
-  const footer = (disabled: boolean) => new RegExp(`<div class="ob-footer add-footer"><button type="button" class="doan-button" data-ui-variant="subtle">Cancel</button><button type="button" class="doan-button" data-ui-variant="prominent"${disabled ? ' disabled=""' : ""} data-consent="">Add project<svg`);
+test("the chooser, candidate, clone and setup footers offer Cancel and Add project", () => {
+  const footer = (disabled: boolean, describedBy = "") => new RegExp(`<div class="ob-footer add-footer"><button type="button" class="doan-button" data-ui-variant="subtle">Cancel</button><button type="button" class="doan-button" data-ui-variant="prominent"${disabled ? ' disabled=""' : ""} data-consent=""${describedBy}>Add project<svg`);
   expect(page({})).toMatch(footer(true));
   const candidates = page({ phase: { kind: "candidates", inspectionId: "i", url: null, candidates: [{ path: "/w/a", changes: [] }, { path: "/w/b", changes: [] }], choice: "/w/a" } });
   expect(candidates).toMatch(footer(false));
   const clone = page({ phase: { kind: "clone", url: "https://github.com/acme/tokens", inspectionId: "i", destination: "/Users/ada/code/tokens" } });
-  expect(clone).toMatch(footer(false));
+  expect(clone).toMatch(footer(false, ' aria-describedby="ob-clone-storage-note"'));
   const setup = page({ phase: { kind: "setup", inspectionId: "i", url: null, path: "/w/a", changes: [".doan/config.json"] } });
   expect(setup).toMatch(footer(false));
   // The panel holds no submit of its own on the page.

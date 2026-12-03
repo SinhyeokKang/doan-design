@@ -1,0 +1,34 @@
+{
+  "v": 2,
+  "ok": true,
+  "op": "project_inspect",
+  "result": {
+    "operation": {
+      "operationId": "op_9",
+      "requestId": "req-1",
+      "kind": "project_inspect",
+      "state": "succeeded",
+      "inspection": {
+        "inspectionId": "insp_3",
+        "candidates": [
+          {
+            "path": "/repo/apps/web",
+            "changes": [],
+            "roots": [
+              {
+                "path": "/repo/apps/web",
+                "registered": false
+              },
+              {
+                "path": "/repo/pkg/web",
+                "registered": true,
+                "code": "invalid_config"
+              }
+            ],
+            "worktreeRoot": "/repo"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -56,6 +56,8 @@ export interface CheckContext {
   agent: "claude" | "codex" | "fixture";
   // stdout + stderr of the agent run.
   transcript: string;
+  // The matching Codex rollout preserves the order of messages and tool calls across stdout and stderr.
+  orderedTranscript?: string;
   // Extracted invocation evidence, including the Codex rollout when available.
   calls: ToolCalls;
   // The packaged CLI (a temporary build in self-test); `--json --repo <repo>` is appended.

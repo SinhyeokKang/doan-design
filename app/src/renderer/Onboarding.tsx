@@ -1,8 +1,8 @@
-import { useEffect, useReducer, useRef, useState, type DragEvent, type RefObject } from "react";
-import { ArrowLeft, ArrowRight, Check, Folder, FolderOpen, FolderPlus, GitBranch } from "lucide-react";
+import { useEffect, useId, useReducer, useRef, useState, type DragEvent, type RefObject } from "react";
+import { ArrowLeft, ArrowRight, Check, FileWarning, Folder, FolderOpen, FolderPlus, GitBranch } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import type { Provider } from "../main/agentAuth/types";
-import type { OnboardingState } from "../formats/types";
+import type { OnboardingState, ProjectRoots } from "../formats/types";
 import { nextFocusIndex } from "./onboardingView";
 import { noAgentReadyNotice, type AuthCommand, type Button, type Notice, type ProviderView, type pasteDialog, type stopDialog } from "./agentAuthView";
 import { providerLogo } from "./homeComposer";
@@ -252,6 +252,32 @@ export function ChosenProject({ path, home, change, busy }: { path: string; home
   return <div className="doan-panel ob-chosen"><ProjectThumbnail path={path} /><div><strong>{nameOf(path)}</strong><p className="ob-path selectable">{shown(path, home)}</p></div>
     {change ? <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-label="Change app folder" disabled={busy} onClick={change}>Change</button> : <Check aria-hidden="true" />}</div>;
 }
+function rootCaption(path: string, worktree: string): string {
+  return path === worktree ? "." : path.slice(worktree.length + 1);
+}
+
+function ProjectList({ group, home, added, afterChoices }: { group: ProjectRoots; home: string | null; added: boolean; afterChoices?: boolean }) {
+  const label = useId();
+  const { roots, worktreeRoot } = group;
+  if (!roots?.length || !worktreeRoot) return null;
+  return <div className={afterChoices ? "ob-roots ob-spaced" : "ob-roots"}>
+    <h3 className="ob-field-label ob-roots-label" id={label}>{roots.length} {roots.length === 1 ? "project" : "projects"} in {nameOf(worktreeRoot)}</h3>
+    {!afterChoices && <p className="ob-path selectable">{shown(worktreeRoot, home)}</p>}
+    <ul className="doan-panel ob-provider-list ob-root-list" aria-labelledby={label}>
+      {roots.map(root => <li key={root.path} className="ob-provider ob-root">
+        <div className="ob-provider-row">
+          <span className="ob-provider-mark" aria-hidden="true"><ProjectThumbnail path={root.path} /></span>
+          <div className="ob-provider-label"><strong>{nameOf(root.path)}</strong><span className="selectable">{rootCaption(root.path, worktreeRoot)}</span></div>
+          {(added || root.registered || root.code) && <span className="ob-root-states">
+            {(added || root.registered) && <span className="ob-root-state"><Check aria-hidden="true" />{added ? "Added" : "Already added"}</span>}
+            {root.code && <span className="ob-root-state problem"><FileWarning aria-hidden="true" />Config error</span>}
+          </span>}
+        </div>
+      </li>)}
+    </ul>
+  </div>;
+}
+
 // Each choice is a card like the chosen project. A visible radio at the start shows the choice; the native radio under it keeps
 // arrow keys and Space, and Enter picks too.
 export function ProjectChoice({ paths, choice, home, pick, name }: {
@@ -357,8 +383,8 @@ function Progress({ title, body, panel = false }: { title: string; body?: string
 // First run's Back carries its arrow; the page's Cancel leaves the page and has none. describedBy: the git init line, when the
 // primary is the setup consent and the plan creates a repository.
 function Footer({ use, footer, back, next, describedBy }: { use: ProjectUse; footer: NonNullable<ReturnType<typeof projectFooter>>; back: () => void; next: () => void; describedBy?: string | undefined }) {
-  return <div className={use === "addPage" ? "ob-footer add-footer" : "ob-footer"}>
-    <button type="button" className="doan-button" data-ui-variant="subtle" disabled={footer.back.disabled} onClick={back}>{use === "onboarding" && <ArrowLeft aria-hidden="true" />}{footer.back.label}</button>
+  return <div className={footer.back === null ? "ob-footer add-footer submit-only" : use === "addPage" ? "ob-footer add-footer" : "ob-footer"}>
+    {footer.back && <button type="button" className="doan-button" data-ui-variant="subtle" disabled={footer.back.disabled} onClick={back}>{use === "onboarding" && <ArrowLeft aria-hidden="true" />}{footer.back.label}</button>}
     {footer.primary && <button type="button" className="doan-button" data-ui-variant="prominent" disabled={footer.primary.disabled} data-consent="" aria-describedby={describedBy} onClick={next}>{footer.primary.label}<ArrowRight aria-hidden="true" /></button>}
   </div>;
 }
@@ -589,6 +615,12 @@ function SeparateFolderCard({ preview, home, busy, fromUrl, chooseFolder, choose
 // it was opened from.
 export function ProjectScreen({ state, busy, agentReady, projects, home, urlValid, heading, on, use = "onboarding", headingId, drop }: ProjectScreenProps) {
   const p = state.phase, error = state.error;
+  const group = state.group, roots = group?.roots, worktree = group?.worktreeRoot;
+  const repoName = worktree ? nameOf(worktree) : "";
+  const missing = roots?.filter(root => !root.registered).length ?? 0;
+  const done = p.kind === "ready" || p.kind === "completing";
+  const cloneResult = done && use === "addPage";
+  const count = roots?.length ?? 0;
   // First run paints the scene on its transparent overlay; the page paints it on the white home panel.
   const panel = use === "onboarding";
   const destination = p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled" ? p.destination : null;
@@ -603,16 +635,22 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   // A clone destination under a registered project is what main refuses as path_unavailable on the clone screen.
   const container = p.kind === "clone" && destination !== null ? projects.find(root => destination.startsWith(`${root.replace(/\/+$/, "")}/`)) ?? null : null;
   const code = projectNoticeCode(use, state, agentReady);
-  const notice = code === null ? null : code === error?.code ? projectNotice(code, error.message, destination, fromUrl, error.project ?? (container && nameOf(container)), error.path ?? null, error.detail ?? null, home, error.directory ?? true) : projectNotice(code, undefined, null);
+  const notice: ProjectNotice | null = error?.code === "project_save_failed" && error.path && worktree && roots?.length
+    ? { title: `Couldn’t add ${nameOf(error.path)} (${rootCaption(error.path, worktree)})`,
+      body: `Doan couldn’t save the project list. Retry adds the ${missing === 1 ? "project" : missing + " projects"} not added yet.`,
+      actions: [action("retry", "Retry")] }
+    : code === null ? null : code === error?.code ? projectNotice(code, error.message, destination, fromUrl, error.project ?? (container && nameOf(container)), error.path ?? null, error.detail ?? null, home, error.directory ?? true) : projectNotice(code, undefined, null);
   // A notice's recovery actions and the screen's own never repeat; the notice keeps its copy. Use existing folder
   // already answers 'Already have this repository?'.
   const offered = new Set((notice ?? (p.kind === "cloneCancelled" ? cancelledNotice(use) : null))?.actions.map(button => button.command) ?? []);
   // A folder's failure sits under the card on the choose screen, sharing the drop notice's slot; a URL's after the field.
   const slot = projectNoticeSlot(state);
   const repeats = (command: ProjectAction) => offered.has(command) || (command === "chooseExisting" && offered.has("useExisting"));
-  const [title, lead] = p.kind === "ready" || p.kind === "completing" ? HEADINGS.ready
+  const [title, lead] = cloneResult ? [count === 1 ? "1 project added" : `${count} projects added`, count === 1 ? "Doan found it in the repository you just cloned." : "Doan found them in the repository you just cloned."]
+    : done ? [count > 1 ? "Your projects are ready" : HEADINGS.ready[0], HEADINGS.ready[1]]
     : p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled" ? HEADINGS.clone
     : (p.kind === "candidates" || p.kind === "setup") && p.url !== null ? HEADINGS.found : use === "addPage" ? HEADINGS.add : HEADINGS.choose;
+  const listNote = group?.belowTruncated && <p className="ob-provider-help ob-list-help">Doan didn’t look through every folder in {repoName}, so this list may be missing projects. To add one it missed, {done ? "add its folder from Add Projects." : "choose its folder."}</p>;
   const urlField = (readOnly: boolean) => <>
     <label className="ob-field-label" htmlFor="ob-project-url">Repository URL</label>
     <input className="doan-input" id="ob-project-url" aria-label="GitHub repository URL" placeholder="https://github.com/owner/repository" spellCheck={false} value={state.url} readOnly={readOnly}
@@ -685,10 +723,11 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
     const one = p.candidates.length === 1 ? p.candidates[0]! : null;
     body = <>
       {p.url !== null && urlField(true)}
-      {one ? <ChosenProject path={one.path} home={home} /> : <>
-        <ProjectChoice paths={p.candidates.map(c => c.path)} choice={p.choice} home={home} pick={on.pickCandidate} name="Repositories in this folder" />
-      </>}
+      {!one && <ProjectChoice paths={p.candidates.map(c => c.path)} choice={p.choice} home={home} pick={on.pickCandidate} name="Repositories in this folder" />}
+      {group && count ? <ProjectList group={group} home={home} added={false} afterChoices={!one} /> : one && <ChosenProject path={one.path} home={home} />}
       {notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
+      {count > 0 && listNote}
+      {roots?.some(root => root.code) && <p className="ob-provider-help ob-list-help">Projects with a config error are added too. They show Config error in the sidebar until their config is fixed.</p>}
       {p.url !== null && <p className="ob-fine">Use your existing files and current branch.</p>}
       {p.url !== null ? smallActions([["Choose another folder", "chooseExisting"], ["Edit repository URL", "edit"]]) : smallActions([["Choose another folder", "chooseFolder"]])}
     </>;
@@ -701,6 +740,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
       {p.kind === "setup" && <section className={p.url === null ? "ob-setup flat" : "ob-setup flat ob-spaced"} aria-labelledby="ob-setup-title">
         <h2 className="ob-field-label" id="ob-setup-title">Set up this folder for Doan</h2>
         <ChosenProject path={p.path} home={home} busy={busy} change={p.url === null ? on.chooseFolder : on.chooseExisting} />
+        {group?.belowTruncated && <p className="ob-provider-help ob-list-help">Doan didn’t look through every folder in {nameOf(p.path)}, so it may have missed a Doan project there. To add that project instead, change the folder to it.</p>}
         {storageCard("ob-setup-storage", keptLocal(p))}
         {/* The panel has no change list, so the new repository a plan outside Git creates is told here; it follows the radio. */}
         {gitInitShown && <p className="ob-provider-help storage-git-init" id={GIT_INIT_ID}>Doan will run <code>git init</code> here to create a Git repository.</p>}
@@ -709,7 +749,11 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
         {notice ? <ProjectNoticeView notice={notice} run={run} paths={[`${p.path}/.git`]} />
           : use === "onboarding" && <div className="ob-state-actions submit-only"><button type="button" className="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled={busy || !separateReady(state)} data-consent="" aria-describedby={gitInitShown ? GIT_INIT_ID : separateDescription} onClick={() => on.setUp(p.inspectionId)}>Set up and continue</button></div>}
       </section>}
-      {p.kind === "selecting" && <Progress panel={panel} title="Setting up your project" body={shown(p.path, home)} />}
+      {p.kind === "selecting" && <>
+        {group && count > 0 && <ProjectList group={group} home={home} added={false} />}
+        {notice ? <ProjectNoticeView panel={panel} notice={notice} run={run} /> : <Progress panel={panel}
+          title={count ? `Adding ${missing === 1 ? "1 project" : missing + " projects"}` : "Setting up your project"} body={shown(worktree ?? p.path, home)} />}
+      </>}
     </>;
   } else if (p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled") {
     body = <>
@@ -722,6 +766,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
         {!offered.has("changeLocation") && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} onClick={on.changeDestination}>Change</button>}</div>
       {/* A clone is a new repository, so it always offers the choice; while it runs the choice keeps its value, disabled. */}
       {storageCard("ob-clone-storage", false, true)}
+      {!separateChosen && p.kind === "clone" && <p className="ob-provider-help ob-list-help" id="ob-clone-storage-note">This choice is used only if the repository doesn’t have Doan set up yet. A repository that already has it keeps its own setting.</p>}
       {separateError}
       {p.kind === "cloning" ? <>
         {p.cancelling ? <Progress panel={panel} title="Stopping clone and cleaning up" body="Wait before starting another clone." /> : <Progress panel={panel} title={`Cloning ${nameOf(p.destination)}`} body={shown(p.destination, home)} />}
@@ -742,10 +787,10 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   } else {
     const root = p.root;
     body = <>
-      <ChosenProject path={root} home={home} />
+      {group && count > 0 ? <ProjectList group={group} home={home} added /> : <ChosenProject path={root} home={home} />}
+      {listNote}
+      {state.keptCloneMode && <p className="ob-provider-help ob-list-help">{repoName}’s Doan files are already in Git, so Doan kept them there. To keep them out of Git on this Mac, change it in Project Settings.</p>}
       {p.kind === "completing" ? <Progress panel={panel} title="Saving your setup" body="Your project is ready. Finishing setup before opening Home." /> : notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
-      {smallActions([["Choose another folder", "chooseFolder"]])}
-      <p className="ob-fine">Your selected project will be ready on Home.</p>
     </>;
   }
   const footer = projectFooter(use, state, { busy, agentReady });
@@ -758,7 +803,8 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   return <>
     <div className="ob-heading"><h2 tabIndex={-1} ref={heading} id={headingId}>{title}</h2><p>{lead}</p></div>
     {body}
-    {footer && <Footer use={use} footer={footer} back={on.back} next={next} describedBy={footer.primary?.action === "setUp" && gitInitShown ? GIT_INIT_ID : footer.primary?.action === "setUp" || footer.primary?.action === "clone" ? separateDescription : undefined} />}
+    {footer && <Footer use={use} footer={footer} back={on.back} next={next} describedBy={footer.primary?.action === "setUp" && gitInitShown ? GIT_INIT_ID : footer.primary?.action === "clone" && !separateChosen && p.kind === "clone" ? "ob-clone-storage-note"
+      : footer.primary?.action === "setUp" || footer.primary?.action === "clone" ? separateDescription : undefined} />}
   </>;
 }
 
@@ -909,7 +955,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
         drop={{ notice: p.dropNotice, allowed: () => p.canDrop(), started: () => p.dragStarted(), dropped: items => void p.drop(items) }} on={{
         back: () => { if (p.backToUrl()) toUrl(); else move({ type: "back" }); }, backToAgents: () => move({ type: "step", to: "agent" }),
         chooseFolder: () => openPicker(() => void p.chooseFolder()), chooseExisting: () => openPicker(() => void p.chooseExisting()), setUrl: url => p.setUrl(url), find: () => void p.findRepository(), cancelInspect: () => p.cancelInspect(), edit: toUrl,
-        pickListed: path => p.pickListed(path), useListed: () => void p.useListed(), pickCandidate: path => p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
+        pickListed: path => p.pickListed(path), useListed: () => void p.useListed(), pickCandidate: path => void p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
         chooseSeparateFolder: kind => openSeparatePicker(() => void p.chooseSeparateFolder(kind)),
         useExistingSeparateFolder: () => openSeparatePicker(() => void p.useExistingSeparateFolder()), chooseSourceRepository: remote => void p.chooseSourceRepository(remote),
         changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(),

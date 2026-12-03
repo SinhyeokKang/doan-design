@@ -7,7 +7,7 @@ import type {
 } from "../../formats/types";
 import { EXCLUDE_LABEL } from "../storage";
 import { refuse, TERMINAL, type Finished, type Tracked, type WriteRequest } from "./operations";
-import type { Candidate, CloneTarget, ProjectOutcome } from "./projects";
+import type { Candidate, CloneTarget, ProjectOutcome, RootSelection } from "./projects";
 import { parseGitHubUrl, repositoryKey, type GitHubUrl } from "./repository";
 
 // First run's session and the Add Projects page each own one; the page's has no session record, completion, socket or
@@ -27,10 +27,10 @@ export interface AdderProjects {
   selectSeparate?(plan: SeparatePlan, requiredRemote?: string): Promise<ProjectOutcome>;
   inspectUrl(repo: GitHubUrl, storage: OnboardingStorage): Promise<Candidate[]>;
   // storage "local": set up with `init --storage local`; null runs plain init. gitInit: the plan showed .git/.
-  select(path: string, initialize: boolean, repo: GitHubUrl | null, storage: "local" | null, gitInit: boolean): Promise<ProjectOutcome>;
+  select(path: string, initialize: boolean, repo: GitHubUrl | null, storage: "local" | null, gitInit: boolean, selection?: RootSelection): Promise<ProjectOutcome>;
   // Resolves only after the clone's processes are gone and its own temporary directory is removed. commit() is asked
   // once the clone sits at its destination; after it says true no cancel applies.
-  clone(url: string, destination: string, signal: AbortSignal, commit: () => boolean, storage: "local" | null, separate?: SeparatePlan): Promise<ProjectOutcome | { ok: false; cancelled: true }>;
+  clone(url: string, destination: string, signal: AbortSignal, commit: () => boolean, storage: "local" | null, separate?: SeparatePlan, allRoots?: boolean): Promise<ProjectOutcome | { ok: false; cancelled: true }>;
 }
 // Shared by every adder: the CLI can still clone through first run's session while the page clones.
 export interface ProjectLocks {
@@ -72,7 +72,7 @@ const THROWN: Record<"project_inspect" | "project_select" | "project_clone" | "c
 export type FolderKind = keyof typeof THROWN;
 // Only the newest inspection started in this session can be acted on. target is the
 // planned clone folder in canonical spelling; the inspection shows the destination as it was asked for.
-interface Inspection { generation: number; inspection: OnboardingInspection; repo: GitHubUrl | null; target?: string; separate?: SeparatePlan }
+interface Inspection { generation: number; inspection: OnboardingInspection; repo: GitHubUrl | null; target?: string; separate?: SeparatePlan; picked?: string }
 const leftoverMessage = (paths: readonly string[]) => paths.length === 1
   ? `Couldn’t remove ${paths[0]}. Remove it, then try again.`
   : `Couldn’t remove ${paths.slice(0, -1).join(", ")} and ${paths.at(-1)}. Remove them, then try again.`;
@@ -170,13 +170,19 @@ export class ProjectAdder {
       }
       const found = "path" in source ? await projects.inspectPath(source.path, source.repo, storage) : { ok: true as const, candidates: await projects.inspectUrl(source.repo, storage) };
       if (!found.ok) return { state: "failed", code: found.code };
-      const candidates = found.candidates.map(c => ({ path: c.path, changes: c.changes, ...(speaks && c.storage ? { storage: c.storage } : {}) }));
+      const candidates = found.candidates.map(c => ({
+        path: c.path, changes: c.changes,
+        ...(speaks && c.storage ? { storage: c.storage } : {}),
+        ...(request.includeRoots && c.worktreeRoot ? { worktreeRoot: c.worktreeRoot } : {}),
+        ...(request.includeRoots && c.roots ? { roots: c.roots } : {}),
+        ...(request.includeRoots && c.belowTruncated ? { belowTruncated: c.belowTruncated } : {}),
+      }));
       const inspection: OnboardingInspection = { inspectionId: this.options.newId(), candidates };
       if ("destination" in source) {
         inspection.clone = { destination: source.destination, changes: CLONE_CHANGES[storage], ...(storage === "local" ? { storage: "local" as const } : {}) };
       }
       // The repository stays with the inspection so select checks the folder's remote again before registering it.
-      if (generation === this.inspected) this.inspection = { generation, inspection, repo: source.repo, ...("target" in source && source.target ? { target: source.target } : {}) };
+      if (generation === this.inspected) this.inspection = { generation, inspection, repo: source.repo, ...("path" in source ? { picked: source.path } : {}), ...("target" in source && source.target ? { target: source.target } : {}) };
       return { state: "succeeded", inspection };
     });
   }
@@ -204,8 +210,13 @@ export class ProjectAdder {
         finally { this.locks.targets.delete(plan.doanFolder); }
       });
     }
+    const shown = candidate.roots;
+    if (request.roots && (!shown || shown.length !== request.roots.length || request.roots.some((path, i) => shown[i]?.path !== path))) return refuse("inspection_stale");
+    const selection = current.picked && (request.includeRoots || request.roots)
+      ? { picked: (candidate.worktreeRoot && current.picked) || candidate.path, candidate }
+      : null;
     const storage = initStorage(candidate.changes);
-    return this.launch("project_select", request.requestId, async () => this.selected(await this.projects.select(candidate.path, initialize, current.repo, storage, initGit(candidate.changes))));
+    return this.launch("project_select", request.requestId, async () => this.selected(await this.projects.select(candidate.path, initialize, current.repo, storage, initGit(candidate.changes), ...(selection ? [selection] : []))));
   }
 
   async clone(request: OnboardingProjectCloneRequest): Promise<OnboardingResponse> {
@@ -246,7 +257,8 @@ export class ProjectAdder {
         // The rename into the destination publishes the clone. After this commit a cancel returns the running operation
         // unchanged: cancelling would delete a folder already in its final place.
         const commit = () => { if (abort.signal.aborted) return false; tracked.committed = true; return true; };
-        const result = await projects.clone(repo.url, target, abort.signal, commit, storage, ...(separate ? [separate] : []));
+        const options: [separate?: SeparatePlan | undefined, allRoots?: true] = request.includeRoots ? [separate, true] : separate ? [separate] : [];
+        const result = await projects.clone(repo.url, target, abort.signal, commit, storage, ...options);
         if ("cancelled" in result) return { state: "cancelled" };
         if (!result.ok && result.leftovers !== undefined) {
           // Merged, not replaced: the other adder's clone may have failed under the same parent.
@@ -276,9 +288,10 @@ export class ProjectAdder {
   }
 
   private selected(outcome: ProjectOutcome): Finished {
-    if (!outcome.ok) return { state: "failed", code: outcome.code, ...(outcome.message ? { message: outcome.message } : {}), ...(outcome.detail ? { detail: outcome.detail } : {}) };
-    this.project = { root: outcome.root };
-    return { state: "succeeded", project: { root: outcome.root } };
+    if (!outcome.ok) return { state: "failed", code: outcome.code, ...(outcome.failedRoot ? { failedRoot: outcome.failedRoot } : {}), ...(outcome.message ? { message: outcome.message } : {}), ...(outcome.detail ? { detail: outcome.detail } : {}) };
+    const { ok: _ok, ...project } = outcome;
+    this.project = project;
+    return { state: "succeeded", project };
   }
 
   async launch(kind: FolderKind, requestId: string, work: (tracked: Tracked) => Promise<Finished>, abort?: AbortController): Promise<OnboardingResponse> {

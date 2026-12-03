@@ -428,11 +428,12 @@ function real(registered: string[] = [], init: (root: string) => ProjectInitResu
   const deps = {
     ls: vi.fn(async (target: LsTarget) => cliLs(target)),
     registered: () => registered,
+    savedRoots: () => registered,
     add: vi.fn(async (path: string): Promise<string | null> => { if (!registered.includes(path)) registered.push(path); return path; }),
     initialize: vi.fn(async (r: string) => init(r)),
     remotes: vi.fn((r: string) => readGitRemotes(r, temp())),
     keepsLocal: vi.fn((_path: string) => false),
-    keepLocal: vi.fn(async (_root: string): Promise<{ ok: true } | { ok: false; code: string }> => ({ ok: true })),
+    saveRoot: vi.fn(async (path: string) => { if (!registered.includes(path)) registered.push(path); return path; }),
     home: () => "/Users/nobody-here",
   } satisfies ProjectDeps;
   const projects: AdderProjects = {
@@ -561,4 +562,64 @@ describe("the page instance over real folders", () => {
     expect(cloned).toMatchObject({ state: "failed", error: { code: "git_missing" } });
     expect(existsSync(join(parent, "fresh"))).toBe(false);
   });
+});
+
+test("only a roots-aware selection acts on every inspected root", async () => {
+  const tree="/repo", path="/repo/a", roots=[{path,registered:false},{path:"/repo/b",registered:true,code:"invalid_config" as const}];
+  const projects={...fakeProjects().projects,inspectPath:async()=>({ok:true as const,candidates:[{path,changes:[],roots,worktreeRoot:tree}]})};
+  const p=page(projects);
+  const legacy=operation(await p.ask("inspect",{path:tree})).inspection!;
+  expect(legacy.candidates).toEqual([{path,changes:[]}]);
+  await p.ask("select",{path,inspectionId:legacy.inspectionId});
+  expect(projects.select).toHaveBeenLastCalledWith(path,false,null,null,false);
+  const current=operation(await p.ask("inspect",{path:tree,includeRoots:true})).inspection!;
+  expect(current.candidates[0]).toMatchObject({roots,worktreeRoot:tree});
+  expect(refusal(await p.ask("select",{path,inspectionId:current.inspectionId,roots:[path]}))).toBe("inspection_stale");
+  expect(operation(await p.ask("select",{path,inspectionId:current.inspectionId,roots:roots.map(r=>r.path)})).state).toBe("succeeded");
+  expect(projects.select).toHaveBeenLastCalledWith(path,false,null,null,false,{picked:tree,candidate:current.candidates[0]});
+});
+
+test("a long socket inspection can be read completely across bounded replies", async () => {
+  const prefix = "/repo/" + ("ø".repeat(125) + "/").repeat(4);
+  const roots = Array.from({ length: 64 }, (_, i) => ({ path: prefix + i, registered: false }));
+  expect(Buffer.byteLength(JSON.stringify(roots))).toBeGreaterThan(65536);
+  const candidate = { path: roots[0]!.path, changes: [], worktreeRoot: "/repo", roots };
+  const projects = { ...fakeProjects().projects, inspectPath: async () => ({ ok: true as const, candidates: [candidate] }) };
+  const { service, ask } = onboarding(projects, projectLocks());
+  const first = await ask({ op: "project_inspect", path: "/repo", includeRoots: true });
+  const checkPage = (reply: OnboardingResponse) => {
+    expect(validateOnboardingResponse(reply)).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(reply)) + 1).toBeLessThanOrEqual(65536);
+  };
+  checkPage(first);
+  const op = operation(first), start = op.inspection!.candidates[0]!;
+  const all = [...start.roots!];
+  let offset = start.nextRootOffset;
+  expect(offset).toBe(all.length);
+  while (offset !== undefined) {
+    const reply = await service.answer({
+      v: 2, token: "", op: "status", sessionId: service.sessionId,
+      operationId: op.operationId, includeRoots: true, rootsOffset: offset,
+    });
+    checkPage(reply);
+    if (!reply.ok || !("operations" in reply.result)) throw new Error("missing page");
+    const next = reply.result.operations[0]!.inspection!.candidates[0]!;
+    expect(next.roots!.length).toBeGreaterThan(0);
+    all.push(...next.roots!);
+    offset = next.nextRootOffset;
+  }
+  expect(all).toEqual(roots);
+  const legacy = await service.answer({ v: 2, token: "", op: "status", sessionId: service.sessionId });
+  checkPage(legacy);
+  expect(JSON.stringify(legacy)).not.toContain('"roots"');
+});
+
+test("a URL matching a registered checkout selects it without discovering other roots", async () => {
+  const path = "/work/studio";
+  const projects = { ...fakeProjects().projects, inspectUrl: async () => [{ path, changes: [] }] };
+  const p = page(projects);
+  const inspection = inspectionId(await p.ask("inspect", { url: URL, includeRoots: true }));
+  const selected = await p.ask("select", { path, inspectionId: inspection, includeRoots: true });
+  expect(operation(selected).state).toBe("succeeded");
+  expect(projects.select).toHaveBeenLastCalledWith(path, false, expect.objectContaining({ url: URL }), null, false);
 });

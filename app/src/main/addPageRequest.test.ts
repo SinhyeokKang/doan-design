@@ -59,6 +59,7 @@ describe("addPageRequest", () => {
     expect(addPageRequest("inspect", { ...ids, path: long.slice(0, 4096) })).not.toBeNull();
     expect(addPageRequest("inspect", { ...ids, path: long })).toBeNull();
     expect(addPageRequest("select", { ...ids, inspectionId: "i", path: long })).toBeNull();
+    expect(addPageRequest("select", { ...ids, inspectionId: "i", path: "/a", roots: ["/a", long] })).toBeNull();
     expect(addPageRequest("clone", { ...ids, inspectionId: "i", destination: long })).toBeNull();
     expect(addPageRequest("inspect", { ...ids, url: URL, destination: long })).toBeNull();
   });
