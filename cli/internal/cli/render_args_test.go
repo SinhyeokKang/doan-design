@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
 )
 
 func runCheckCLI(t *testing.T, args ...string) (map[string]any, int) {
@@ -21,6 +23,7 @@ func runCheckCLI(t *testing.T, args ...string) (map[string]any, int) {
 	}
 	return v, exit
 }
+
 func wantCheckError(t *testing.T, code string, exit int, args ...string) map[string]any {
 	t.Helper()
 	v, n := runCheckCLI(t, args...)
@@ -30,8 +33,10 @@ func wantCheckError(t *testing.T, code string, exit int, args ...string) map[str
 	}
 	return e
 }
+
 func TestRenderArgumentBounds(t *testing.T) {
 	root, _ := webpProject(t)
+	t.Setenv("TMPDIR", t.TempDir())
 	t.Setenv("DOAN_RUNTIME", filepath.Join(t.TempDir(), "absent"))
 	for _, flags := range [][]string{{}, {"--frame", "hero", "--element", "login"}, {"--element", "login", "--prototype"}, {"--frame", "hero", "--viewport", "1x1"}, {"--bad"}} {
 		wantCheckError(t, "usage_error", 2, append([]string{"render", "--repo", root, ".doan/canvases/web/home.html"}, flags...)...)
@@ -47,7 +52,9 @@ func TestRenderArgumentBounds(t *testing.T) {
 		wantCheckError(t, code, 2, "render", "--repo", root, ".doan/canvases/web/home.html", "--frame", "hero", "--prototype", "--viewport", size)
 	}
 }
+
 func TestPlayArgumentSchemaBounds(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	t.Setenv("DOAN_RUNTIME", filepath.Join(t.TempDir(), "absent"))
 	data, err := os.ReadFile("../../../schema/app-socket.v11.schema.json")
 	if err != nil {
@@ -61,6 +68,9 @@ func TestPlayArgumentSchemaBounds(t *testing.T) {
 	}
 	if err = json.Unmarshal(data, &s); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(s.Defs["key"].Enum, playKeys) || s.Defs["selector"].MaxLength != playSelectorMax || s.Defs["text"].MaxLength != playTextMax || s.Defs["delta"].Minimum != -playDeltaMax || s.Defs["delta"].Maximum != playDeltaMax || s.Defs["side"].Maximum != viewportSideMax || s.Defs["side"].Minimum != 1 {
+		t.Fatal("play limits differ from v11")
 	}
 	check := func(valid bool, args ...string) {
 		t.Helper()
@@ -76,7 +86,9 @@ func TestPlayArgumentSchemaBounds(t *testing.T) {
 	check(false, "key", "Command+A")
 	for _, d := range []int{s.Defs["delta"].Minimum, s.Defs["delta"].Maximum} {
 		check(true, "scroll", "--dx", fmt.Sprint(d), "--dy", "0")
-		check(false, "scroll", "--dx", fmt.Sprint(d+d/absDelta(d)), "--dy", "0")
+	}
+	for _, d := range []int{s.Defs["delta"].Minimum - 1, s.Defs["delta"].Maximum + 1} {
+		check(false, "scroll", "--dx", "0", "--dy", fmt.Sprint(d))
 	}
 	for _, def := range []string{"selector", "text"} {
 		n := s.Defs[def].MaxLength
@@ -116,10 +128,4 @@ func TestPlayArgumentSchemaBounds(t *testing.T) {
 	for _, args := range [][]string{{"click"}, {"hover", "a", "b"}, {"type", "x"}, {"key"}, {"scroll", "--dx", "3"}, {"viewport"}, {"render", "x"}, {"close", "--render"}} {
 		check(false, args...)
 	}
-}
-func absDelta(n int) int {
-	if n < 0 {
-		return -n
-	}
-	return n
 }

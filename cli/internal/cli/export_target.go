@@ -1,11 +1,12 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/SinhyeokKang/doan-design/cli/internal/canvas"
 	"github.com/SinhyeokKang/doan-design/cli/internal/export"
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
-	"os"
-	"path/filepath"
 )
 
 type checkedCanvas struct {
@@ -38,7 +39,10 @@ func renderTargetCheck(ctx Context, f Flags, arg string, requireWidth, exporting
 	}
 	listed, err := repo.Canvases(r.Root)
 	if err != nil {
-		return checkedCanvas{}, exportInternal(err)
+		if exporting {
+			return checkedCanvas{}, exportInternal(err)
+		}
+		return checkedCanvas{}, unreadable("Doan could not list the canvases in this project.")
 	}
 	canvasPath, ok := export.MatchListed(r.Root, listed, arg)
 	if !ok {

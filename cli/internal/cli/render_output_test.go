@@ -20,6 +20,8 @@ func samplePNG(t *testing.T, w, h int) []byte {
 	}
 	return b.Bytes()
 }
+
+func checkPNG(data []byte, w, h int) error { return checkPNGReader(bytes.NewReader(data), w, h) }
 func TestRenderOutputBoundaries(t *testing.T) {
 	for _, target := range []string{"a/:\t\x7fb", strings.Repeat("😀", 200), ""} {
 		name := renderOutputName(target, 1)
@@ -32,6 +34,7 @@ func TestRenderOutputBoundaries(t *testing.T) {
 		t.Fatal("PNG size or completeness")
 	}
 }
+
 func TestRenderDirectoryPruning(t *testing.T) {
 	root := t.TempDir()
 	now := time.Now().Truncate(time.Second)

@@ -1,12 +1,11 @@
 package cli
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"image/png"
+
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -36,17 +35,7 @@ func renderOutputName(target string, number int) string {
 	}
 	return fmt.Sprintf("%s-%d.png", name.String(), number)
 }
-func checkPNG(data []byte, w, h int) error {
-	cfg, e := png.DecodeConfig(bytes.NewReader(data))
-	if e != nil {
-		return e
-	}
-	if cfg.Width != w || cfg.Height != h {
-		return errors.New("PNG dimensions differ from the tile")
-	}
-	_, e = png.Decode(bytes.NewReader(data))
-	return e
-}
+
 func renderBase() (string, error) {
 	base, err := filepath.Abs(filepath.Join(os.TempDir(), "doan-render"))
 	if err != nil {
@@ -64,6 +53,7 @@ func renderBase() (string, error) {
 	}
 	return base, nil
 }
+
 func pruneRenderDirs(base string, now time.Time) error {
 	entries, e := os.ReadDir(base)
 	if os.IsNotExist(e) {
@@ -124,7 +114,9 @@ func withRenderDir(base string, write func(string) *Error) *Error {
 		defer close(stopped)
 		select {
 		case sig := <-ch:
-			os.RemoveAll(dir)
+			if err := os.RemoveAll(dir); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
 			os.Exit(128 + int(sig.(syscall.Signal)))
 		case <-finished:
 		}

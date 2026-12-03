@@ -1,9 +1,10 @@
 package cli
 
 import (
-	"github.com/SinhyeokKang/doan-design/cli/internal/canvas"
 	"strconv"
 	"strings"
+
+	"github.com/SinhyeokKang/doan-design/cli/internal/canvas"
 )
 
 const viewportSideMax = 8191
@@ -27,9 +28,11 @@ func checkViewport(size string) (int, int, *Error) {
 	}
 	return width, height, nil
 }
+
 func positiveDecimal(s string) bool {
 	return len(s) > 0 && s[0] != '0' && strings.Trim(s, "0123456789") == ""
 }
+
 func parseRenderArgs(args []string, f Flags, open bool) (checkSpec, *Error) {
 	s := checkSpec{op: "render-start", prototype: open || f.Prototype}
 	if len(args) != 1 || len(f.Frames)+len(f.Elements) != 1 {
@@ -65,6 +68,7 @@ func parseRenderArgs(args []string, f Flags, open bool) (checkSpec, *Error) {
 	}
 	return s, nil
 }
+
 func (s *checkSpec) targetRequest(ctx Context, f Flags) (map[string]any, *Error) {
 	c, e := renderTargetCheck(ctx, f, s.path, !s.prototype, false)
 	if e != nil {

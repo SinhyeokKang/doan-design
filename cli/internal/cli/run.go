@@ -109,6 +109,9 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
       (Doan's sidebar order; omit the order to read it. Only when the user asks)
   export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]
       (--webp: needs Doan running; never starts it)
+  render <canvas path> (--frame <id> | --element <doan-id>) [--prototype [--viewport <W>x<H>]]
+  play open <canvas path> --frame <id> [--viewport <W>x<H>]
+  play <session> <action> (see doan play --help)
   onboarding start
   onboarding status --session <id> [--operation <id>]
   onboarding check --session <id> --provider <id> --request <id> [--spend-copilot-request]
@@ -210,6 +213,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.BoolVar(&f.Force, "force", false, "")
 	fs.BoolVar(&f.Prototype, "prototype", false, "")
 	fs.BoolVar(&f.WebP, "webp", false, "")
+	fs.StringVar(&f.Viewport, "viewport", "", "")
+	fs.StringVar(&f.DX, "dx", "", "")
+	fs.StringVar(&f.DY, "dy", "", "")
+	fs.BoolVar(&f.Render, "render", false, "")
 	f.Given = map[string]bool{}
 	pos, err := SplitArgs(args, fs)
 	o := Outcome{}
@@ -219,7 +226,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 1 && strings.HasPrefix(args[0], "-") && !errors.Is(err, flag.ErrHelp) {
 		failure = usageError("The command must come first: doan <command> [flags]; put flags and -- after it")
 	} else if errors.Is(err, flag.ErrHelp) {
-		o.Result = map[string]any{"usage": usage}
+		body := usage
+		if len(args) > 0 {
+			switch args[0] {
+			case "render":
+				body = renderHelp
+			case "play":
+				body = playHelp
+			}
+		}
+		o.Result = map[string]any{"usage": body}
 	} else if err != nil {
 		if !errors.As(err, &failure) {
 			failure = internal(err)
@@ -258,6 +274,14 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			if len(pos) > 1 && pos[1] == "update" {
 				allowed["frame"] = true
 				allowed["note"] = true
+			}
+		case "render":
+			for _, key := range []string{"frame", "element", "prototype", "viewport"} {
+				allowed[key] = true
+			}
+		case "play":
+			for _, key := range []string{"frame", "viewport", "dx", "dy", "render"} {
+				allowed[key] = true
 			}
 		case "export":
 			allowed["o"] = true
@@ -373,6 +397,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 						if ctx.RuntimePath, failure = runtimePath(); failure == nil {
 							o, failure = Sort(ctx, f, pos[1:])
 						}
+					case "render", "play":
+						o, failure = runRenderCheck(ctx, cmd, f, pos[1:])
 					case "export":
 						// --webp asks the running app; v10 takes a conversation's token, so an app conversation may export too.
 						if f.WebP {

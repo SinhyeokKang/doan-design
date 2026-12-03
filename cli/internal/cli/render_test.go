@@ -2,15 +2,18 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
 )
 
 const checkPath = ".doan/canvases/web/home.html"
@@ -24,6 +27,7 @@ func fixture11(t *testing.T, name string) string {
 	}
 	return strings.TrimSpace(string(b))
 }
+
 func queueTiles(t *testing.T, app *removeApp, corrupt bool) [][]byte {
 	images := [][]byte{samplePNG(t, 1932, 1), samplePNG(t, 1, 1)}
 	if corrupt {
@@ -35,6 +39,7 @@ func queueTiles(t *testing.T, app *removeApp, corrupt bool) [][]byte {
 	}
 	return images
 }
+
 func takeCheckReq(t *testing.T, app *removeApp, op string) map[string]any {
 	t.Helper()
 	req := app.request(t)
@@ -43,8 +48,39 @@ func takeCheckReq(t *testing.T, app *removeApp, op string) map[string]any {
 	}
 	return req
 }
+
+func renderRepoFiles(t *testing.T, root string) map[string][32]byte {
+	t.Helper()
+	files := map[string][32]byte{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			files[path] = [32]byte{}
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files[path] = sha256.Sum256(data)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
 func TestRenderTilesAndPublicOutput(t *testing.T) {
 	root, _ := webpProject(t)
+	before := renderRepoFiles(t, root)
+	t.Cleanup(func() {
+		if !reflect.DeepEqual(before, renderRepoFiles(t, root)) {
+			t.Error("render changed the repository")
+		}
+	})
 	tmp := shortTempDir(t)
 	t.Setenv("TMPDIR", tmp)
 	app := startRemoveApp(t)
@@ -89,6 +125,7 @@ func TestRenderTilesAndPublicOutput(t *testing.T) {
 		}
 	}
 }
+
 func TestRenderLocalAndWireFailures(t *testing.T) {
 	root, _ := webpProject(t)
 	tmp := shortTempDir(t)
@@ -126,6 +163,7 @@ func TestRenderLocalAndWireFailures(t *testing.T) {
 	}
 	wantCheckError(t, "render_too_large", 2, base...)
 }
+
 func TestPlayPrototypeWithoutWidth(t *testing.T) {
 	root, _ := webpProject(t)
 	t.Setenv("TMPDIR", shortTempDir(t))
@@ -153,11 +191,13 @@ func TestPlayPrototypeWithoutWidth(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
 func TestPlayRendersAfterActionWithoutRepeatingIt(t *testing.T) {
 	t.Setenv("TMPDIR", shortTempDir(t))
 	app := startRemoveApp(t)
 	app.replies <- jobReply
 	app.replies <- fixture11(t, "valid/acted-frame-with-tab")
+	app.replies <- jobReply
 	app.replies <- fixture11(t, "valid/refusal-busy")
 	app.replies <- jobReply
 	queueTiles(t, app, false)
@@ -169,7 +209,7 @@ func TestPlayRendersAfterActionWithoutRepeatingIt(t *testing.T) {
 	if r["frame"] != "next\tstep" || len(r) != 5 || len(r["tiles"].([]any)) != 2 || r["link"].(map[string]any)["goto"] != "next\tstep" {
 		t.Fatal(r)
 	}
-	for _, op := range []string{"play-act", "status", "play-render", "play-render", "status", "read", "read"} {
+	for _, op := range []string{"play-act", "status", "play-render", "status", "play-render", "status", "read", "read"} {
 		req := takeCheckReq(t, app, op)
 		if op == "play-act" && req["action"].(map[string]any)["selector"] != "-next" {
 			t.Fatal(req)
@@ -182,6 +222,7 @@ func TestPlayRendersAfterActionWithoutRepeatingIt(t *testing.T) {
 	}
 	takeCheckReq(t, app, "play-close")
 }
+
 func TestPlayHelpDescribesSessionAndEscaping(t *testing.T) {
 	v, _ := runCheckCLI(t, "play", "--help")
 	b, _ := json.Marshal(v)
@@ -190,4 +231,46 @@ func TestPlayHelpDescribesSessionAndEscaping(t *testing.T) {
 			t.Error(s)
 		}
 	}
+}
+
+func TestRenderDuplicateCanvasAndUnexpectedReplies(t *testing.T) {
+	root, _ := webpProject(t)
+	t.Setenv("TMPDIR", shortTempDir(t))
+	app := startRemoveApp(t)
+	putFile(t, root, ".doan/canvases/duplicate.html", `<meta name="doan:canvas" content="home">`)
+	args := []string{"render", "--repo", root, checkPath, "--frame", "hero"}
+	app.replies <- fixture11(t, "valid/refusal-canvas-not-found")
+	e := wantCheckError(t, "canvas_not_found", 2, args...)
+	if !strings.Contains(fmt.Sprint(e["nextSteps"]), "duplicate") {
+		t.Fatal(e)
+	}
+	app.replies <- fixture11(t, "valid/opened")
+	wantCheckError(t, "internal_error", 1, args...)
+	app.replies <- jobReply
+	app.replies <- fixture11(t, "valid/acted")
+	wantCheckError(t, "internal_error", 1, args...)
+	app.replies <- jobReply
+	app.replies <- fixture11(t, "valid/refusal-selector-invalid")
+	wantCheckError(t, "internal_error", 1, args...)
+}
+func TestPlayStatusFailuresAndRecovery(t *testing.T) {
+	t.Setenv("TMPDIR", shortTempDir(t))
+	app := startRemoveApp(t)
+	for _, tc := range []struct {
+		code, step string
+		exit       int
+	}{{"selector_invalid", "selector", 2}, {"selector_not_found", "selector", 2}, {"selector_ambiguous", "selector", 2}, {"target_hidden", "scroll", 2}, {"session_not_found", "play open", 2}, {"bad_action", "", 1}} {
+		app.replies <- jobReply
+		app.replies <- fixture11(t, "valid/refusal-"+strings.ReplaceAll(tc.code, "_", "-"))
+		e := wantCheckError(t, mapPublicCode(tc.code), tc.exit, "play", "s", "click", "#a")
+		if !strings.Contains(fmt.Sprint(e["nextSteps"]), tc.step) {
+			t.Fatal(e)
+		}
+	}
+}
+func mapPublicCode(s string) string {
+	if s == "bad_action" {
+		return "internal_error"
+	}
+	return s
 }
