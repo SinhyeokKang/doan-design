@@ -37,8 +37,8 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
 ## 상시 권한
 
 - lead는 각 링크의 PR을 리뷰와 gate 통과 뒤 링크 순서대로 develop에 머지하고, 다음 링크를 사용자에게 다시 묻지 않고 시작한다.
-- 컨덕터 runtime은 Claude Code다(lead와 같은 계열).
-- 워커와 리뷰 워커도 Claude 모델만 쓴다(사용자 지시: Codex는 eval에 써야 하므로). 모델 계열 넘기는 없다. 링크 3의 `/agent-eval`은 AGENTS.md 상시 예외대로 Claude Code와 Codex를 함께 돌린다.
+- 컨덕터 runtime은 링크 1·2는 Claude Code, 링크 3은 Codex다(2026-12-04 사용자 지시, 아래 인계 기록).
+- 워커와 리뷰 워커는 링크 1·2는 Claude 모델만, 링크 3은 Codex 모델만 쓴다. 링크 3의 계열 넘기(Claude lead → Codex 컨덕터·워커)는 사용자가 명시적으로 허락했다. 링크 3의 `/agent-eval`은 AGENTS.md 상시 예외대로 Claude Code와 Codex를 함께 돌린다.
 
 ## 로그인
 
@@ -60,7 +60,7 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
 |---|---|---|---|---|
 | render-infra | `term_85d20684` · `render-infra-orch` (제거됨, 브랜치 `feat/render-infra` 유지) | 2026-12-03 | PR #490 · `62fac7cf9` | 머지됨 |
 | prototype-play-render | `term_77fc145b` · `prototype-play-render-orch` (제거됨, 브랜치 `feat/prototype-play-render` 유지) | 2026-12-03 | PR #494 · `6642bd4e5` | 머지됨 |
-| agent-render-cli | — | — | — | 대기 (사용자 재개 지시 전까지 멈춤) |
+| agent-render-cli | Codex · `agent-render-cli-orch` | 2026-12-04 | — | 진행 중 |
 
 ## 인계 기록
 
@@ -78,3 +78,4 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
   - 결정: 입력은 캔버스 iframe의 CDP 대상에 보낸다. 목록에서 사라진 캔버스로 가는 goto는 `target_not_found`와 세션 종료. 시간 초과는 `render_failed`와 세션 종료. 잠금이 잡혀 있으면 `renderPlay`가 `busy`(CLI가 재시도). 세션 하나에 175–195 MB, `PLAY_SESSION_LIMIT` 2, `PLAY_IDLE_MS` 5분.
   - 가이드 문장 "a session reads the file only when a link moves; reopen to see an edited canvas"는 링크 3 몫이다.
   - 확인하지 못한 것: 패키징 앱 실행(띄우면 메인 창이 열림), 사람의 프로토타입 창과 뷰포트 변경 비교, 높은 부하에서 종료 테스트 flake(약 30번 중 2번, `doan-quit-stage` 출력 추가), 렌더 잠금 30초 타이머 경로 테스트 없음.
+- 2026-12-04 lead: 사용자가 "agent-render-cli 도 작업 시작. 컨덕터와 워커 모두 코덱스"라고 해서 체인을 재개하고 링크 3을 Codex 컨덕터로 시작한다. 워커와 리뷰 워커도 Codex 모델만 쓴다. `/agent-eval`은 AGENTS.md 상시 예외대로 두 계열을 함께 돌린다. 동시에 도는 `feat/repo-roots-add`(Codex 컨덕터)가 CLI(`ls`, 온보딩 출력)와 app-socket v2 온보딩 스키마를 고치므로, 나중에 머지되는 쪽이 `origin/develop`을 merge한다.
