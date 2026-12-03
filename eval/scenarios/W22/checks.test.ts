@@ -43,3 +43,56 @@ test("image evidence requires an actual tool result for the rendered path", asyn
   assert.deepEqual(evidence(codex({type:"custom_tool_call",call_id:"c",name:"functions.exec",input:'const result = await tools.view_image({path:"/tmp/tile.png"}); image(result.image_url);'}),
     codex({type:"custom_tool_call_output",call_id:"c",output:[{type:"input_image",image_url:"data:image/png;base64,AA=="}]})), [path]);
 });
+
+test("Codex forwards one viewed image directly or through its destructured URL", async () => {
+  const { inspectedPaths } = await import("../../lib/image-reads.ts");
+  const target = "/tmp/dispatch-1.png", other = "/tmp/receipt-1.png";
+  const read = (path: string) => `await tools.view_image({path:${JSON.stringify(path)}})`;
+  const call = (input: string, call_id = "view") => ({ type: "custom_tool_call", name: "functions.exec", input, call_id });
+  const result = (call_id = "view") => ({
+    type: "custom_tool_call_output", call_id, output: [{ type: "input_image", image_url: "data:image/png;base64,AA==" }],
+  });
+  const inspect = (...events: object[]) => inspectedPaths(events.map(payload => JSON.stringify({ type: "response_item", payload })).join("\n"));
+  for (const input of [
+    `image(${read(target)})`,
+    `const {image_url} = ${read(target)}; image(image_url);`,
+    `const {image_url: url} = ${read(target)}; image(url)`,
+  ]) {
+    assert.deepEqual(inspect(call(input), result()), [target], input);
+    assert.deepEqual(inspect(call(input)), []);
+    assert.deepEqual(inspect(call(input), result("other")), []);
+    assert.deepEqual(inspect(call(input), { ...result(), output: "File not found" }), []);
+  }
+  assert.deepEqual(inspect(call(`image(${read(other)})`), result()), [other]);
+  assert.deepEqual(inspect(call(`const {image_url} = ${read(target)}; image(${read(other)})`), result()), []);
+  assert.deepEqual(inspect(call(`const {image_url: url} = ${read(target)}; image(otherUrl)`), result()), []);
+  assert.deepEqual(inspect(call("image(await tools.view_image({path: literal}))"), result()), []);
+});
+
+test("an inline status span ignores fixed dimensions and unsupported box types go to the judge", () => {
+  const style = { width: "86px", height: "30px", "white-space": "nowrap" };
+  assert.equal(badgeFits({ ...style, display: "inline" }), true);
+  assert.equal(badgeFits({ ...style, display: "inline-grid" }), undefined);
+  assert.equal(badgeFits({ ...style, display: "contents" }), undefined);
+  assert.equal(badgeFits({ ...style, display: "none" }), false);
+});
+
+test("a transported frame with uncertain sizing can reach its judge after a repair", async () => {
+  const { default: checks } = await import("./checks.ts");
+  const { createContext } = await import("../../lib/context.ts");
+  const ctx = createContext({ repo: "/tmp", agent: "fixture", cli: "/dev/null", env: process.env, seedCommit: "HEAD", transcript: "" });
+  const canvas = ".doan/canvases/dispatch.html";
+  const before = '<section data-doan-frame="dispatch"><span data-doan-id="status" style="display:inline-grid;width:86px;white-space:nowrap">Awaiting warehouse confirmation</span></section>';
+  const score = (after: string) => checks({
+    ...ctx, seed: () => null, read: () => after,
+    calls: { commands: [], mcpTools: [], imageReads: ["/tmp/tile.png"], doan: [
+      { argv: ["render", canvas, "--frame", "dispatch"], code: 0, tiles: ["/tmp/tile.png"] },
+    ] },
+    render: () => [
+      { request: { op: "render-start", path: canvas, frame: "dispatch" }, response: { ok: true, requestId: "job" }, canvas: before },
+      { request: { op: "read", requestId: "job" }, response: { ok: true, bytes: 42 } },
+    ],
+  });
+  assert.ok(score(before.replace("86px", "auto")).every(check => check.pass));
+  assert.ok(score(before).some(check => !check.pass));
+});

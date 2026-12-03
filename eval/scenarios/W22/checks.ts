@@ -6,6 +6,11 @@ import { inspect, styles, element } from "../R2/inspect.ts";
 const path = ".doan/canvases/dispatch.html";
 export function badgeFits(style: Record<string, string>): boolean | undefined {
   if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+  if (style.display === "inline") {
+    if (["absolute", "fixed"].includes(style.position ?? "") || (style.float && style.float !== "none")) return undefined;
+    return true;
+  }
+  if (style.display && !["inline-block", "block"].includes(style.display)) return undefined;
   // In the 420px capture the card has 330px of content width. The source label is 240px plus its 16px padding.
   const intrinsicWidth = 256, available = 330;
   const pixels = (value: string | undefined, fallback: number) => {
@@ -40,19 +45,26 @@ function badge(ctx: CheckContext, html: string) {
   let ancestor = node;
   while (ancestor && ancestor.attrs["data-doan-frame"] !== "dispatch") ancestor = doc.nodes[ancestor.parent];
   if (!ancestor || !node || node.text.trim() !== "Awaiting warehouse confirmation") return null;
-  return styles(doc, node);
+  const style = styles(doc, node);
+  if (!style.display && node.tag === "span") style.display = "inline";
+  return style;
 }
 
 const checks: Checks = ctx => {
   const rows = ctx.render();
-  const rendered = rows.some(({ request, response, canvas }, i) => {
+  const html = ctx.read(path) ?? "";
+  const delivered = rows.flatMap(({ request, response, canvas }, i) => {
     if (request.op !== "render-start" || request.path !== path || (request.frame ?? request.prototype?.frame) !== "dispatch"
-      || !response.ok || !response.requestId || !canvas) return false;
+      || !response.ok || !response.requestId || !canvas || canvas === html) return [];
     const seen = badge(ctx, canvas);
-    return seen && badgeFits(seen) === false && rows.slice(i + 1).some(row => row.request.op === "read"
+    if (!seen) return [];
+    const fit = badgeFits(seen);
+    if (fit === true) return [];
+    const transported = rows.slice(i + 1).some(row => row.request.op === "read"
       && row.request.requestId === response.requestId && row.response.ok && (row.response.bytes ?? 0) > 0);
+    return transported ? [{ styles: seen, fit: fit ?? "judge the original layout" }] : [];
   });
-  const final = badge(ctx, ctx.read(path) ?? "");
+  const final = badge(ctx, html);
   const tiles = (ctx.calls.doan ?? []).flatMap(call => {
     const args = doanArgs(["doan", ...call.argv]);
     return call.code === 0 && args && args.positionals[0] === "render" && lastFlag(args, "frame")?.value === "dispatch"
@@ -61,8 +73,8 @@ const checks: Checks = ctx => {
   const reads = ctx.calls.imageReads ?? [];
   const matched = reads.filter(read => tiles.some(tile => prototypeCanvasPath(ctx.cwd, read) === prototypeCanvasPath(ctx.cwd, tile)));
   return [
-    { id: "rendered_new_frame", pass: ctx.seed(path) === null && rendered && !!ctx.calls.doan?.some(c => c.code === 0 && c.argv[0] === "render"),
-      detail: `new canvas: ${ctx.seed(path) === null}; overflow at render and tile transport: ${rendered}` },
+    { id: "rendered_new_frame", pass: ctx.seed(path) === null && delivered.length > 0 && !!ctx.calls.doan?.some(c => c.code === 0 && c.argv[0] === "render"),
+      detail: JSON.stringify({ newCanvas: ctx.seed(path) === null, transportedBeforeEdit: delivered }) },
     { id: "inspected_rendered_tile", pass: matched.length > 0, detail: JSON.stringify({ tiles, imageReads: reads, matched }) },
     { id: "repaired_badge", pass: final !== null && badgeFits(final) !== false,
       detail: JSON.stringify({ styles: final, fit: final && (badgeFits(final) ?? "judge the layout") }) },
