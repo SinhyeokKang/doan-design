@@ -10,7 +10,6 @@ func fullCanvas(head, body string) string {
 	return "<!doctype html>\n<html>\n<head>\n" + head + "\n</head>\n<body>\n" + body + "\n</body>\n</html>\n"
 }
 
-// r10Head is reconstructed from the U-072 quote: a replace swallowed the viewport meta into the doan:width tag.
 const r10Head = `<meta charset="utf-8">
 <meta name="doan:canvas" content="mobile-home">
 <meta name="doan:width" content="390"
@@ -24,7 +23,6 @@ func TestMalformedMarkupFinds(t *testing.T) {
 		want []Malformed
 	}{
 		{"R10 swallowed meta", fullCanvas(r10Head, `<div data-doan-frame="home"></div>`), []Malformed{{Line: 6, Kind: TagInAttributes}}},
-		// Reconstructed from the U-072 quote: a heredoc terminator written after </html>.
 		{"W12 heredoc terminator", "<!doctype html>\n<html>\n<head>\n<meta name=\"doan:canvas\" content=\"w\">\n</head>\n<body>\n<p>hi</p>\n</body>\n</html>DOAN_HTML\n", []Malformed{{Line: 9, Kind: ContentAfterHTML}}},
 		{"php in attribute position", "<div <?php ?>>x</div>", []Malformed{{Line: 1, Kind: TagInAttributes}}},
 		{"text after uppercase end tag", "<html><body></body></HTML>\n\ntrailing", []Malformed{{Line: 3, Kind: ContentAfterHTML}}},
