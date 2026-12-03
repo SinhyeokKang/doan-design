@@ -236,7 +236,7 @@ export function prepareScript(target: RenderTarget): string {
 // iframe.
 const sizeScript = (height: number, colorScheme: string) => `(async () => { const frame = document.querySelector("iframe");
   frame.style.height = "${height}px";${colorScheme === "normal" ? "" : ` frame.style.colorScheme = ${JSON.stringify(colorScheme)};`} ${TWO_FRAMES} return true; })()`;
-const schemeScript = (colorScheme: string) => `(async () => { document.querySelector("iframe").style.colorScheme = ${JSON.stringify(colorScheme)}; ${TWO_FRAMES} return true; })()`;
+export const schemeScript = (colorScheme: string) => `(async () => { document.querySelector("iframe").style.colorScheme = ${JSON.stringify(colorScheme)}; ${TWO_FRAMES} return true; })()`;
 const imageScript = (width: number, height: number) => `globalThis.doanImage = new OffscreenCanvas(${width}, ${height}); true`;
 // A check's image starts as the canvas background over white; a color the browser cannot read leaves white.
 const filledImageScript = (width: number, height: number, background: string | null) => `{ const image = new OffscreenCanvas(${width}, ${height}), g = image.getContext("2d");

@@ -80,7 +80,7 @@ app.whenReady().then(() => {
       return {
         visible: w.isVisible(), focused: w.isFocused(), defaultSession: w.webContents.session === session.defaultSession,
         prototypeSession: w.webContents.session === session.fromPartition("doan-prototype"),
-        prefs: { sandbox: prefs.sandbox, contextIsolation: prefs.contextIsolation, nodeIntegration: prefs.nodeIntegration, preload: prefs.preload ?? null, offscreen: Boolean(prefs.offscreen) },
+        prefs: { sandbox: prefs.sandbox, contextIsolation: prefs.contextIsolation, nodeIntegration: prefs.nodeIntegration, preload: prefs.preload ?? null, offscreen: w.webContents.isOffscreen() },
       };
     });
     globalThis.doanState = () => ({

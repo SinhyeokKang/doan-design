@@ -51,7 +51,7 @@ export function openSession(state: PlaySessions, request: { id: string; ref: Can
   return { state: { ...step.state, sessions: [...step.state.sessions, session] }, closed: step.closed };
 }
 
-export function useSession(state: PlaySessions, id: string, now: number): PlaySessions | { error: "session_not_found" } {
+export function beginSession(state: PlaySessions, id: string, now: number): PlaySessions | { error: "session_not_found" } {
   if (!state.sessions.some(session => session.id === id)) return { error: "session_not_found" };
   return update(state, id, session => ({ ...session, lastUsed: now, running: session.running + 1 }));
 }

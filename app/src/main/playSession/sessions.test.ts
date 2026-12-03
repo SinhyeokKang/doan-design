@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { CanvasRef, Resolution } from "../prototype/targets";
 import {
-  NO_SESSIONS, PLAY_IDLE_MS, canvasesChanged, closeSession, expireSessions, openSession, quitSessions, settleSession, useSession, type PlaySessions, type SessionStep,
+  NO_SESSIONS, PLAY_IDLE_MS, canvasesChanged, closeSession, expireSessions, openSession, quitSessions, settleSession, beginSession, type PlaySessions, type SessionStep,
 } from "./sessions";
 
 const REF: CanvasRef = { root: "/r", canvas: { id: "proto" } };
@@ -35,7 +35,7 @@ describe("opening", () => {
   test("a third open at the limit closes the idle session used longest ago", () => {
     let s = idle(NO_SESSIONS, "a", 100);
     s = idle(s, "b", 200);
-    s = state(useSession(s, "a", 300));
+    s = state(beginSession(s, "a", 300));
     s = settleSession(s, "a", 300);
     const third = step(openSession(s, { id: "c", ref: REF, path: "p.html" }, 400));
     expect(third.closed).toEqual(["b"]);
@@ -45,7 +45,7 @@ describe("opening", () => {
   test("a running session is never pushed out, even when it was used longest ago", () => {
     let s = idle(NO_SESSIONS, "a", 100);
     s = idle(s, "b", 200);
-    s = state(useSession(s, "a", 150));
+    s = state(beginSession(s, "a", 150));
     const third = step(openSession(s, { id: "c", ref: REF, path: "p.html" }, 400));
     expect(third.closed).toEqual(["b"]);
   });
@@ -69,9 +69,9 @@ describe("opening", () => {
 describe("use", () => {
   test("an action or a render updates the last use when it starts and when it ends", () => {
     let s = idle(NO_SESSIONS, "a", 100);
-    s = state(useSession(s, "a", 500));
+    s = state(beginSession(s, "a", 500));
     expect(s.sessions[0]).toMatchObject({ lastUsed: 500, running: 1 });
-    s = state(useSession(s, "a", 600));
+    s = state(beginSession(s, "a", 600));
     expect(s.sessions[0]).toMatchObject({ lastUsed: 600, running: 2 });
     s = settleSession(s, "a", 700);
     s = settleSession(s, "a", 900);
@@ -82,8 +82,8 @@ describe("use", () => {
     const s = idle(NO_SESSIONS, "a", 100);
     const closed = closeSession(s, "a");
     expect(closed.closed).toEqual(["a"]);
-    expect(useSession(closed.state, "a", 200)).toEqual({ error: "session_not_found" });
-    expect(useSession(s, "nope", 200)).toEqual({ error: "session_not_found" });
+    expect(beginSession(closed.state, "a", 200)).toEqual({ error: "session_not_found" });
+    expect(beginSession(s, "nope", 200)).toEqual({ error: "session_not_found" });
     expect(settleSession(closed.state, "a", 200)).toEqual(closed.state);
     expect(closeSession(closed.state, "a")).toEqual({ state: closed.state, closed: [] });
   });
@@ -102,7 +102,7 @@ describe("idle expiry", () => {
 
   test("a running queue defers expiry; the end of its request starts the five minutes again", () => {
     let s = idle(NO_SESSIONS, "a", 1000);
-    s = state(useSession(s, "a", 2000));
+    s = state(beginSession(s, "a", 2000));
     const running = expireSessions(s, 2000 + PLAY_IDLE_MS * 3);
     expect(running.closed).toEqual([]);
     s = settleSession(running.state, "a", 2000 + PLAY_IDLE_MS * 3);
@@ -112,7 +112,7 @@ describe("idle expiry", () => {
 
   test("a render keeps the session alive", () => {
     let s = idle(NO_SESSIONS, "a", 1000);
-    s = settleSession(state(useSession(s, "a", 1000 + PLAY_IDLE_MS - 10)), "a", 1000 + PLAY_IDLE_MS - 5);
+    s = settleSession(state(beginSession(s, "a", 1000 + PLAY_IDLE_MS - 10)), "a", 1000 + PLAY_IDLE_MS - 5);
     const later = expireSessions(s, 1000 + PLAY_IDLE_MS);
     expect(later.closed).toEqual([]);
     expect(ids(later.state)).toEqual(["a"]);
@@ -140,7 +140,7 @@ describe("canvas list changes", () => {
 
   test("a list still being read keeps every session; a running one closes too once its canvas is gone", () => {
     let s = idle(NO_SESSIONS, "a", 100);
-    s = state(useSession(s, "a", 200));
+    s = state(beginSession(s, "a", 200));
     const reading = canvasesChanged(s, () => ({ kind: "unknown" }));
     expect(reading.closed).toEqual([]);
     expect(ids(reading.state)).toEqual(["a"]);
