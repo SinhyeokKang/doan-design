@@ -588,7 +588,8 @@ func TestSkillGuideExportCommand(t *testing.T) {
 		// The result fields of an HTML export; a WebP result has neither.
 		"HTML: say `external` needs internet, `links` break.",
 		// The prototype file carries the whole canvas, notes included; the person must know before sending it.
-		"`--prototype`: holds the whole canvas, other frames and notes too; say so.",
+		// Answers named the other frames but not the note (U-070), so the guide asks for both.
+		"`--prototype`: holds the whole canvas; say it carries the other frames and the canvas notes.",
 		// The image comes from the running app, which export never starts.
 		"`--webp` needs Doan open.",
 	} {
@@ -637,6 +638,8 @@ func TestSkillGuideWorkOthers(t *testing.T) {
 		// The agent says what kind of session it is in the person's words, not the bare value.
 		"(`terminal` agent or Doan app `conversation`, provider, frame title, note)",
 		"ask whether to go ahead",
+		// An agent announced the question and ended the turn without asking it (U-073).
+		"ask in that same reply; never end it announcing a question",
 		"if you stop, run `doan work done --json`",
 		// The comparison point is the count when the agent last asked, not the previous reply.
 		"Ask again only if `others` has more entries than when you last asked",
@@ -896,6 +899,10 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		if strings.Contains(command[0], gone) {
 			t.Errorf("doan sort guidance promises %s's failures", gone)
 		}
+	}
+	// After a set, agents still read every subfolder back and padded the answer (U-068).
+	if !strings.Contains(command[0], "A successful set needs no read-back; confirm it in one line.") {
+		t.Error("doan sort guidance does not end a set with a one-line confirmation")
 	}
 	// It sent an agent back to read every subfolder after setting an order (U-068).
 	if strings.Contains(command[0], "read each") {
