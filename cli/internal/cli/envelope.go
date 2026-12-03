@@ -1,5 +1,7 @@
 package cli
 
+import "github.com/SinhyeokKang/doan-design/cli/internal/repo"
+
 type Error struct {
 	Code      string   `json:"code"`
 	Message   string   `json:"message"`
@@ -9,7 +11,9 @@ type Error struct {
 	Config string `json:"config,omitempty"`
 	// StorageReason is "not_git" only on ls's repo_not_found for a folder in no Git repository, so the app can plan
 	// the repository Keep out of Git would create before Set Up.
-	StorageReason string `json:"storageReason,omitempty"`
+	StorageReason  string           `json:"storageReason,omitempty"`
+	Below          []repo.BelowRoot `json:"below,omitzero"`
+	BelowTruncated bool             `json:"belowTruncated,omitempty"`
 }
 
 func (e *Error) Error() string { return e.Message }

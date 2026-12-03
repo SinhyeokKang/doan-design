@@ -62,10 +62,20 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if len(args) != 0 {
 		return Outcome{}, usageError("ls takes no positional arguments")
 	}
+	if f.Given["below"] && !f.JSON {
+		return Outcome{}, usageError("--below requires --json")
+	}
 	r, failure, searched := findRepository(ctx, f)
 	if failure != nil {
 		if failure.Code == "repo_not_found" && searched != "" {
-			failure.StorageReason = notFoundStorageReason(searched, repo.ReadStorage(searched, ctx.Home))
+			storage := repo.ReadStorage(searched, ctx.Home)
+			failure.StorageReason = notFoundStorageReason(searched, storage)
+			if f.Below {
+				failure.Below, failure.BelowTruncated = repo.Below(searched, ctx.Home, storage)
+			}
+		} else if f.Below && failure.Config != "" && (failure.Code == "invalid_config" || failure.Code == "unsupported_version") {
+			root := filepath.Dir(filepath.Dir(failure.Config))
+			failure.Below, failure.BelowTruncated = repo.Below(root, ctx.Home, repo.ReadStorage(root, ctx.Home))
 		}
 		return Outcome{}, failure
 	}
@@ -127,7 +137,17 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if r.Config.V == 2 && len(r.Sources) == 1 {
 		result["source"] = r.Sources[0]
 	}
-	addStorageResult(result, repo.ReadStorage(r.Root, ctx.Home))
+	storage := repo.ReadStorage(r.Root, ctx.Home)
+	addStorageResult(result, storage)
+	if f.Below {
+		below, cut := repo.Below(r.Root, ctx.Home, storage)
+		if below != nil {
+			result["below"] = below
+		}
+		if cut {
+			result["belowTruncated"] = true
+		}
+	}
 	if git := repo.ReadGit(r.Root, ctx.Home); git != nil {
 		result["git"] = git
 	}

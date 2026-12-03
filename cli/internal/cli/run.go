@@ -59,6 +59,7 @@ type Flags struct {
 	ClearSource           bool
 	Storage               string
 	JSON                  bool
+	Below                 bool
 	Repo, TokenCSS        string
 	TokenCSSSet           bool
 	ClearTokenCSS         bool
@@ -181,6 +182,7 @@ func onboardingRuntime() (string, bool, *Error) {
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doan", flag.ContinueOnError)
 	var f Flags
+	fs.BoolVar(&f.Below, "below", false, "")
 	fs.BoolVar(&f.JSON, "json", false, "")
 	fs.StringVar(&f.Repo, "repo", "", "")
 	fs.StringVar(&f.Storage, "storage", "", "")
@@ -228,6 +230,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cmd := pos[0]
 		allowed := map[string]bool{"json": true, "repo": true}
 		switch cmd {
+		case "ls":
+			allowed["below"] = true
 		case "config":
 			allowed["source-folder"] = true
 			allowed["source-remote"] = true

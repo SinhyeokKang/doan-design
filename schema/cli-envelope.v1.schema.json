@@ -53,6 +53,32 @@
             "storageReason": {
               "$comment": "Only on ls's repo_not_found for an existing directory that belongs to no Git repository (a .git at or above HOME does not count): Keep out of Git there needs a new repository, created only with --git-init. Absent on every other failure.",
               "const": "not_git"
+            },
+            "below": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/"
+                  },
+                  "code": {
+                    "enum": [
+                      "invalid_config",
+                      "unsupported_version"
+                    ]
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "belowTruncated": {
+              "const": true
             }
           },
           "required": [
@@ -60,7 +86,12 @@
             "message",
             "nextSteps"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "dependentRequired": {
+            "belowTruncated": [
+              "below"
+            ]
+          }
         }
       },
       "required": [
