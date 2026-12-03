@@ -1767,6 +1767,9 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .conversation-thread .thread-item:hover > .msg-actions,
 .conversation-thread .thread-item:focus-within > .msg-actions,
 .conversation-thread .msg-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
+/* Transparent hover area over exactly the thread gap below, where the hidden bar appears; it stays within the bar's own overflow, so scroll height is unchanged. */
+.conversation-thread .thread-item:has(> .msg-actions:not(.in-flow))::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: var(--space-6); }
+.doan-conv-panel .conversation-thread .thread-item:has(> .msg-actions:not(.in-flow))::after { height: var(--space-5); }
 .conversation-thread .msg-actions.in-flow { position: static; padding-top: var(--space-1); }
 .conversation-thread .msg-actions.in-flow.end { align-self: flex-end; }
 .conversation-thread .msg-actions .doan-icon-button:not(:disabled, [data-disabled]) { color: var(--text-subtle); }
