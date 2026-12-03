@@ -65,11 +65,11 @@ func (c checkClient) writeTiles(base, target, id string, image map[string]any) (
 func (c checkClient) readTile(id string, index int, tile checkTile, size int64) (failure *Error) {
 	file, err := os.OpenFile(tile.Path, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscallNoFollow, 0600)
 	if err != nil {
-		return internal(err)
+		return renderOutputError(err)
 	}
 	defer func() {
 		if err := file.Close(); err != nil && failure == nil {
-			failure = internal(err)
+			failure = renderOutputError(err)
 		}
 	}()
 	for offset := int64(0); offset < size; {
@@ -86,7 +86,7 @@ func (c checkClient) readTile(id string, index int, tile checkTile, size int64) 
 			return internal(fmt.Errorf("Doan sent an invalid PNG chunk at offset %d", offset))
 		}
 		if _, err = file.Write(data); err != nil {
-			return internal(err)
+			return renderOutputError(err)
 		}
 		offset += int64(len(data))
 	}

@@ -18,6 +18,14 @@ import (
 
 var renderDirPattern = regexp.MustCompile(`^render-[0-9a-f]{16}$`)
 
+func renderOutputError(err error) *Error {
+	failure := internal(err)
+	if errors.Is(err, os.ErrPermission) {
+		failure.Message = "This conversation's permission mode does not allow writing the temporary PNG. Switch the conversation to Accept edits or Full access and ask again. " + failure.Message
+	}
+	return failure
+}
+
 func renderOutputName(target string, number int) string {
 	var name strings.Builder
 	for _, r := range target {
@@ -122,7 +130,7 @@ func withRenderDir(base string, write func(string) *Error) *Error {
 		return internal(e)
 	}
 	if e := os.Mkdir(base, 0700); e != nil && !os.IsExist(e) {
-		return internal(e)
+		return renderOutputError(e)
 	}
 	if e := validateRenderBase(base); e != nil {
 		return internal(e)
@@ -142,7 +150,7 @@ func withRenderDir(base string, write func(string) *Error) *Error {
 			continue
 		}
 		if err != nil {
-			return internal(err)
+			return renderOutputError(err)
 		}
 		break
 	}
@@ -164,7 +172,7 @@ func withRenderDir(base string, write func(string) *Error) *Error {
 	<-stopped
 	if failure != nil {
 		if e := os.RemoveAll(dir); e != nil {
-			return internal(e)
+			return internal(fmt.Errorf("%s. Cannot remove incomplete render output: %w", failure.Message, e))
 		}
 	}
 	return failure
