@@ -5,18 +5,26 @@
 <meta name="doan:canvas" content="scroll">
 <meta name="doan:width" content="700">
 <title>scroll</title>
-<link rel="stylesheet" href="../../app/src/renderer/tokens.css">
-<link rel="stylesheet" href="../../app/src/renderer/ds/index.css">
-<link rel="stylesheet" href="../assets/ds-canvas.css">
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
 <style>.box { width: 280px; height: 160px; overflow-y: auto; padding: var(--space-3); border-radius: var(--radius-row); background: var(--surface-panel); box-shadow: var(--shadow-panel); }
-.box p { padding: var(--space-1) 0; }</style>
+.box p { padding: var(--space-1) 0; }
+/* Restated from ds/surfaces.css with :hover → .is-hover. */
+.doan-scroll.is-hover { scrollbar-color: var(--scrollbar-thumb-quiet) transparent; }
+/* Restated from ds/surfaces.css with :hover → .is-hover. */
+.doan-menu.is-hover { --menu-scrollbar-thumb: var(--scrollbar-thumb-quiet); }</style>
 </head>
 <body>
 <main class="dsc">
-<header class="dsc-head"><h1>scroll</h1><p><code>.doan-scroll</code>: a thin native scrollbar (<code>--scrollbar-thumb-quiet</code> on a transparent track); <code>.doan-menu</code> uses the same quiet thumb through <code>::-webkit-scrollbar</code> parts, with its track inset by the menu's corner radius. Scroll containers keep native scrolling; Radix ScrollArea is not used. The box, its overflow and its rows are canvas content. With overlay scrollbars the thumb shows only while scrolling.</p></header>
+<header class="dsc-head"><h1>scroll</h1><p><code>.doan-scroll</code>: a thin native scrollbar that is transparent until the container is hovered or holds keyboard focus (<code>:focus-visible</code>), then shows <code>--scrollbar-thumb-quiet</code> on a transparent track; <code>.doan-menu</code> uses the same quiet thumb on hover or keyboard focus through <code>::-webkit-scrollbar</code> parts, with its track inset by the menu's corner radius. Scroll containers keep native scrolling; Radix ScrollArea is not used. The box, its overflow and its rows are canvas content. With overlay scrollbars the thumb shows only while scrolling.</p></header>
 <section class="dsc-frame" data-doan-frame="scroll" data-doan-title="Thin scrollbar" data-doan-implements="app/src/renderer/ds/surfaces.css">
 <h2>Thin scrollbar</h2>
-<div class="box doan-scroll"><p>Row 1</p><p>Row 2</p><p>Row 3</p><p>Row 4</p><p>Row 5</p><p>Row 6</p><p>Row 7</p><p>Row 8</p><p>Row 9</p><p>Row 10</p><p>Row 11</p><p>Row 12</p><p>Row 13</p><p>Row 14</p></div>
+<div class="dsc-row"><div class="dsc-cell"><div class="box doan-scroll"><p>Row 1</p><p>Row 2</p><p>Row 3</p><p>Row 4</p><p>Row 5</p><p>Row 6</p><p>Row 7</p><p>Row 8</p><p>Row 9</p><p>Row 10</p><p>Row 11</p><p>Row 12</p><p>Row 13</p><p>Row 14</p></div><span class="dsc-label">at rest: no thumb</span></div><div class="dsc-cell"><div class="box doan-scroll is-hover"><p>Row 1</p><p>Row 2</p><p>Row 3</p><p>Row 4</p><p>Row 5</p><p>Row 6</p><p>Row 7</p><p>Row 8</p><p>Row 9</p><p>Row 10</p><p>Row 11</p><p>Row 12</p><p>Row 13</p><p>Row 14</p></div><span class="dsc-label">hovered or keyboard-focused (restated as <code>.is-hover</code>)</span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="menu-scroll" data-doan-title="Menu scrollbar" data-doan-implements="app/src/renderer/ds/surfaces.css">
+<h2>Menu scrollbar</h2>
+<div class="dsc-row"><div class="dsc-cell"><div class="doan-floating doan-menu" role="menu"><div class="doan-menu-item" role="menuitem"><span>Item 1</span></div><div class="doan-menu-item" role="menuitem"><span>Item 2</span></div><div class="doan-menu-item" role="menuitem"><span>Item 3</span></div><div class="doan-menu-item" role="menuitem"><span>Item 4</span></div><div class="doan-menu-item" role="menuitem"><span>Item 5</span></div><div class="doan-menu-item" role="menuitem"><span>Item 6</span></div><div class="doan-menu-item" role="menuitem"><span>Item 7</span></div><div class="doan-menu-item" role="menuitem"><span>Item 8</span></div><div class="doan-menu-item" role="menuitem"><span>Item 9</span></div><div class="doan-menu-item" role="menuitem"><span>Item 10</span></div><div class="doan-menu-item" role="menuitem"><span>Item 11</span></div><div class="doan-menu-item" role="menuitem"><span>Item 12</span></div><div class="doan-menu-item" role="menuitem"><span>Item 13</span></div><div class="doan-menu-item" role="menuitem"><span>Item 14</span></div></div><span class="dsc-label">at rest: no thumb</span></div><div class="dsc-cell"><div class="doan-floating doan-menu is-hover" role="menu"><div class="doan-menu-item" role="menuitem"><span>Item 1</span></div><div class="doan-menu-item" role="menuitem"><span>Item 2</span></div><div class="doan-menu-item" role="menuitem"><span>Item 3</span></div><div class="doan-menu-item" role="menuitem"><span>Item 4</span></div><div class="doan-menu-item" role="menuitem"><span>Item 5</span></div><div class="doan-menu-item" role="menuitem"><span>Item 6</span></div><div class="doan-menu-item" role="menuitem"><span>Item 7</span></div><div class="doan-menu-item" role="menuitem"><span>Item 8</span></div><div class="doan-menu-item" role="menuitem"><span>Item 9</span></div><div class="doan-menu-item" role="menuitem"><span>Item 10</span></div><div class="doan-menu-item" role="menuitem"><span>Item 11</span></div><div class="doan-menu-item" role="menuitem"><span>Item 12</span></div><div class="doan-menu-item" role="menuitem"><span>Item 13</span></div><div class="doan-menu-item" role="menuitem"><span>Item 14</span></div></div><span class="dsc-label">hovered or an item keyboard-focused (restated as <code>.is-hover</code>): an 8px <code>::-webkit-scrollbar</code> thumb, its track inset by <code>--radius-container</code></span></div></div><p class="dsc-note">The menu caps at 384px, or the room Radix reports; the items are sample text.</p>
 </section>
 </main>
 </body>

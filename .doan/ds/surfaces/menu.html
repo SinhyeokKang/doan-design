@@ -5,9 +5,9 @@
 <meta name="doan:canvas" content="menu">
 <meta name="doan:width" content="900">
 <title>menu</title>
-<link rel="stylesheet" href="../../app/src/renderer/tokens.css">
-<link rel="stylesheet" href="../../app/src/renderer/ds/index.css">
-<link rel="stylesheet" href="../assets/ds-canvas.css">
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
 <style>
 /* Each screen sizes menu icons itself (styles.css: .shell-project-menu svg, .project-popover .doan-menu-item > svg);
    ds/surfaces.css does not, and Lucide draws 24px unless sized. Restated here for the rows. */
@@ -16,11 +16,15 @@
 /* Restated from ds/surfaces.css with :focus-visible → .is-focus. */
 .doan-menu-item.is-focus { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .doan-menu-item > span:not(.sub) { flex: 1; }
+/* Restated from ds/surfaces.css with :focus and :hover → .is-hover; a listbox row has no data-highlighted. */
+.doan-menu-item[role="option"].is-hover { background: var(--affordance-floating-hover); }
+/* The rule above is canvas-only for the other menus; a tree name has no grow in the app. */
+.doan-menu[data-ui-variant="tree"] .doan-menu-item > .name { flex: none; }
 </style>
 </head>
 <body>
 <main class="dsc">
-<header class="dsc-head"><h1>menu</h1><p><code>.doan-menu</code> on the floating material: 32px rows (<code>--size-control-sm</code>) in body-sm, a derived row corner (19px, 13px compact), a caption head and a hairline separator. It scrolls within the room Radix reports and is 184 to 320px wide.</p></header>
+<header class="dsc-head"><h1>menu</h1><p><code>.doan-menu</code> on the floating material: 32px rows (<code>--size-control-sm</code>) in body-sm, a derived row corner (19px, 13px compact), a caption head and a hairline separator. It scrolls within the room Radix reports and is 184 to 320px wide, its scrollbar thumb showing only on hover or keyboard focus. A listbox row (<code>role="option"</code>) takes the highlight fill on focus, or on hover while focus is outside the list. The tree variant (<code>data-ui-variant="tree"</code>) is the Inspector's element menu.</p></header>
 <section class="dsc-frame" data-doan-frame="rows" data-doan-title="Rows and states" data-doan-implements="app/src/renderer/ds/surfaces.css">
 <h2>Rows and states</h2>
 <div class="dsc-row"><div class="dsc-cell"><div class="doan-floating doan-menu" role="menu">
@@ -39,7 +43,17 @@
 <div class="doan-menu-item" role="menuitem" data-state="open"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-grid" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="14" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect></svg><span>Overview</span></div>
 <div class="doan-menu-item is-focus" role="menuitem"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-folder-open" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg><span>Show in Finder</span></div>
 <div class="doan-menu-item" role="menuitem" data-disabled=""><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle></svg><span>Project Settings</span><span class="sub">unavailable</span></div>
-</div><span class="dsc-label">compact</span></div></div>
+</div><span class="dsc-label">compact</span></div><div class="dsc-cell"><div class="doan-floating doan-menu" role="listbox" aria-label="Sample options"><div class="doan-menu-item" role="option" tabindex="-1" aria-selected="false"><span>First option</span></div><div class="doan-menu-item is-hover" role="option" tabindex="-1" aria-selected="false"><span>Second option</span></div><div class="doan-menu-item" role="option" tabindex="-1" aria-selected="false"><span>Third option</span></div></div><span class="dsc-label">listbox rows (<code>role="option"</code>): fill on focus, or on hover while focus is outside the list (restated as <code>.is-hover</code>)</span></div></div><p class="dsc-note">Row text is sample text. The trailing check is the model pickers' selected mark; the Worktrees menu instead puts its check in place of the row's leading icon.</p>
+</section>
+<section class="dsc-frame" data-doan-frame="tree" data-doan-title="Tree variant" data-doan-implements="app/src/renderer/ds/surfaces.css">
+<h2>Tree variant</h2>
+<div class="dsc-row"><div class="dsc-cell"><div class="doan-floating doan-menu" data-ui-variant="tree" style="width: 260px"><div role="tree" aria-label="Elements in Settings screen">
+<div class="doan-menu-item" role="treeitem" aria-level="1" aria-selected="false" style="--tree-depth: 0"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-frame" aria-hidden="true"><line x1="22" x2="2" y1="6" y2="6"></line><line x1="22" x2="2" y1="18" y2="18"></line><line x1="6" x2="6" y1="2" y2="22"></line><line x1="18" x2="18" y1="2" y2="22"></line></svg><span class="name">Settings screen</span></div>
+<div class="doan-menu-item" role="treeitem" aria-level="2" aria-selected="true" style="--tree-depth: 1"><i class="guide" aria-hidden="true" style="--tree-level: 0"></i><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rows-3" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M21 9H3"></path><path d="M21 15H3"></path></svg><span class="name">Form</span></div>
+<div class="doan-menu-item" role="treeitem" aria-level="3" aria-selected="false" style="--tree-depth: 2"><i class="guide" aria-hidden="true" style="--tree-level: 0"></i><i class="guide" aria-hidden="true" style="--tree-level: 1"></i><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-type" aria-hidden="true"><path d="M12 4v16"></path><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"></path><path d="M9 20h6"></path></svg><span class="name">Title</span></div>
+<div class="doan-menu-item" role="treeitem" aria-level="3" aria-selected="false" data-highlighted="" style="--tree-depth: 2"><i class="guide" aria-hidden="true" style="--tree-level: 0"></i><i class="guide" aria-hidden="true" style="--tree-level: 1"></i><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-rectangle-horizontal" aria-hidden="true"><rect width="20" height="12" x="2" y="6" rx="2"></rect></svg><span class="name">Save</span></div>
+<div class="doan-menu-item" role="treeitem" aria-level="2" aria-selected="false" style="--tree-depth: 1"><i class="guide" aria-hidden="true" style="--tree-level: 0"></i><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg><span class="name">Divider</span></div>
+</div></div><span class="dsc-label">rows indent by <code>--tree-depth</code> so a child's icon starts under its parent's name; one guide line per ancestor; the selected element takes the pressed backdrop fill and a standard-ink icon; the highlighted row stands for the row the app fills on focus or hover</span></div></div><p class="dsc-note">Element names are sample text. The icon follows the element's kind: frame, row, column, grid, input, button, text or box.</p>
 </section>
 </main>
 </body>

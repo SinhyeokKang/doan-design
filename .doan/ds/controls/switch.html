@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="switch">
+<meta name="doan:width" content="1100">
+<title>switch</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+/* Restated from ds/controls.css with :focus-visible → .is-focus. */
+.doan-switch[role="switch"].is-focus { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.g { width: 520px; }
+</style>
+</head>
+<body>
+<main class="dsc">
+<header class="dsc-head"><h1>switch</h1><p><code>.doan-switch</code> on a <code>button[role="switch"]</code>: a 36 × 20 track with a 1px border and 2px padding, and a 14px thumb (<code>::before</code>) that moves 16px when <code>aria-checked="true"</code>. Off is <code>--affordance-subtle-hover</code> with a <code>--border-standard</code> edge; on is <code>--affordance-prominent</code>. A disabled switch keeps its thumb where it was so the choice stays visible. The track and thumb sizes are the switch's own constants, not the icon scale. It has no hover rule. Under reduced motion the thumb and track stop animating.</p></header>
+<section class="dsc-frame" data-doan-frame="states" data-doan-title="States" data-doan-implements="app/src/renderer/ds/controls.css">
+<h2>States</h2>
+<div class="dsc-row">
+<div class="dsc-cell"><button type="button" class="doan-switch" role="switch" aria-checked="false" aria-label="Off" data-doan-id="switch-off"></button><span class="dsc-label">off</span></div>
+<div class="dsc-cell"><button type="button" class="doan-switch" role="switch" aria-checked="true" aria-label="On" data-doan-id="switch-on"></button><span class="dsc-label">on</span></div>
+<div class="dsc-cell"><button type="button" class="doan-switch is-focus" role="switch" aria-checked="false" aria-label="Off, keyboard focus" data-doan-id="switch-off-focus"></button><span class="dsc-label">off · keyboard focus (restated)</span></div>
+<div class="dsc-cell"><button type="button" class="doan-switch is-focus" role="switch" aria-checked="true" aria-label="On, keyboard focus" data-doan-id="switch-on-focus"></button><span class="dsc-label">on · keyboard focus (restated)</span></div>
+<div class="dsc-cell"><button type="button" class="doan-switch" role="switch" aria-checked="false" aria-label="Disabled off" disabled data-doan-id="switch-off-disabled"></button><span class="dsc-label">disabled · off</span></div>
+<div class="dsc-cell"><button type="button" class="doan-switch" role="switch" aria-checked="true" aria-label="Disabled on" disabled data-doan-id="switch-on-disabled"></button><span class="dsc-label">disabled · on</span></div>
+</div>
+</section>
+<section class="dsc-frame" data-doan-frame="in-rows" data-doan-title="In a preference row" data-doan-implements="app/src/renderer/SettingsNotifications.tsx">
+<h2>In a preference row</h2>
+<p class="dsc-note">The switch sits in the row's trailing slot and stays beside the title when the group is narrow (a button control would drop under it). Copy is from Settings › Notifications; About and the Antigravity MCP row use the same markup.</p>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="g"><div class="doan-settings-group" data-layout="rows">
+<div class="doan-preference-row" data-doan-id="row-enabled"><div class="doan-preference-row-content"><span class="doan-preference-row-label">Desktop notifications</span><span class="doan-preference-row-description">Notifications can appear when the main window is inactive, except for the conversation you’re viewing in a prototype.</span></div><div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="true" aria-label="Desktop notifications"></button></div></div>
+</div></div><span class="dsc-label">on</span></div>
+<div class="dsc-cell"><div class="g"><div class="doan-settings-group" data-layout="rows">
+<div class="doan-preference-row" data-disabled="" data-doan-id="row-approval"><div class="doan-preference-row-content"><span class="doan-preference-row-label">Approval requests</span><span class="doan-preference-row-description">An agent is waiting for you to allow or deny an action, or to answer a question.</span></div><div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="false" aria-label="Approval requests" disabled></button></div></div>
+<div class="doan-preference-row" data-disabled="" data-doan-id="row-finished"><div class="doan-preference-row-content"><span class="doan-preference-row-label">Finished</span><span class="doan-preference-row-description">An agent finished its turn.</span></div><div class="doan-preference-row-trailing"><button type="button" class="doan-switch" role="switch" aria-checked="true" aria-label="Finished" disabled></button></div></div>
+</div></div><span class="dsc-label">Notify me about, with desktop notifications off: every event row is disabled and keeps its choice (Approval requests off, Finished on; row text in <code>--text-disabled</code>)</span></div>
+</div>
+</section>
+</main>
+</body>
+</html>

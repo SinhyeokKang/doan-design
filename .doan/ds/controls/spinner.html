@@ -5,16 +5,21 @@
 <meta name="doan:canvas" content="spinner">
 <meta name="doan:width" content="700">
 <title>spinner</title>
-<link rel="stylesheet" href="../../app/src/renderer/tokens.css">
-<link rel="stylesheet" href="../../app/src/renderer/ds/index.css">
-<link rel="stylesheet" href="../assets/ds-canvas.css">
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
 </head>
 <body>
 <main class="dsc">
 <header class="dsc-head"><h1>spinner</h1><p><code>.doan-spinner</code>: a 16px ring whose dark quarter turns once a second. Under reduced motion it stops and stays as a still mark.</p></header>
 <section class="dsc-frame" data-doan-frame="spinner" data-doan-title="Spinner" data-doan-implements="app/src/renderer/ds/controls.css">
 <h2>Spinner</h2>
-<div class="dsc-row" style="align-items: center"><div class="dsc-cell"><span class="doan-spinner"></span><span class="dsc-label">alone</span></div><div class="dsc-cell"><p style="display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-subtle)"><span class="doan-spinner"></span>Reading</p><span class="dsc-label">beside its sentence (Project Settings)</span></div></div>
+<div class="dsc-row" style="align-items: center"><div class="dsc-cell"><span class="doan-spinner"></span><span class="dsc-label">alone</span></div><div class="dsc-cell"><p style="display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-subtle)"><span class="doan-spinner"></span>Reading settings</p><span class="dsc-label">beside its sentence (Project Settings)</span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="in-button" data-doan-title="Inside a button" data-doan-implements="app/src/renderer/ds/controls.css">
+<h2>Inside a button</h2>
+<div class="dsc-row" style="align-items: center"><div class="dsc-cell"><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm" aria-busy="true"><span class="doan-spinner" aria-hidden="true"></span>Remove</button><span class="dsc-label">prominent</span></div><div class="dsc-cell"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-busy="true"><span class="doan-spinner" aria-hidden="true"></span>Retry</button><span class="dsc-label">subtle</span></div><div class="dsc-cell"><button type="button" class="doan-button" data-ui-size="sm" disabled><span class="doan-spinner" aria-hidden="true"></span>Add</button><span class="dsc-label">disabled</span></div></div>
+<p class="dsc-note">Inside a button or icon button the spinner shrinks to 14px (<code>--size-icon-sm</code>) and takes the button's ink (a 30% ring with a solid arc), so it stays visible on every fill, the disabled grey included.</p>
 </section>
 </main>
 </body>

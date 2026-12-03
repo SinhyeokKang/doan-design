@@ -5,8 +5,8 @@
 <meta name="doan:canvas" content="color">
 <meta name="doan:width" content="1440">
 <title>color</title>
-<link rel="stylesheet" href="../../app/src/renderer/tokens.css">
-<link rel="stylesheet" href="../assets/ds-canvas.css">
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
 <style>
 .sw-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4) var(--space-6); }
 .sw { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: var(--space-3); align-items: center; }
@@ -15,7 +15,9 @@
 .sw .dsc-open { padding: var(--space-half) var(--space-2); }
 .txt { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-radius: var(--radius-row); }
 .txt b { font-size: var(--type-label-size); line-height: var(--type-label-line-height); font-weight: var(--type-weight-medium); }
-.texture { height: 96px; border-radius: var(--radius-row); background-color: var(--bg-app); background-image: radial-gradient(var(--texture-dots-color) 1px, transparent 1px); background-size: 16px 16px; }
+.ramp { width: 100%; display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: var(--space-2); }
+.ramp .chip { height: 40px; border-radius: var(--radius-chip); box-shadow: inset 0 0 0 1px var(--border-standard); }
+.ramp > div { display: grid; gap: var(--space-1); }
 </style>
 </head>
 <body>
@@ -73,16 +75,43 @@
 </div>
 </section>
 
+<section class="dsc-frame" data-doan-frame="palette-buddies" data-doan-title="Palette · friend buddy ramps" data-doan-implements="app/src/renderer/tokens.css">
+<h2>Palette · friend buddy ramps</h2>
+<p class="dsc-note">The four friend buddies' accent ramps, named after the buddy because sky, amber and green already name other palette hues. Steps 1&ndash;8, 11 and 12 keep violet's OKLCH lightness and chroma at the hue of step 9; <code>-icon</code> is step 9 darkened until it reaches 3:1 on a pressed sidebar row. Read only through <code>--buddy-*</code>; the accent places per buddy are drawn in <code>.doan/canvases/buddy-accent.html</code>.</p>
+<div class="dsc-cell"><code>--puri-1 to --puri-12, --puri-pressed, --puri-link, --puri-icon</code><div class="ramp"><div><span class="chip" style="background: var(--puri-1)"></span><span class="dsc-label">1</span></div><div><span class="chip" style="background: var(--puri-2)"></span><span class="dsc-label">2</span></div><div><span class="chip" style="background: var(--puri-3)"></span><span class="dsc-label">3</span></div><div><span class="chip" style="background: var(--puri-4)"></span><span class="dsc-label">4</span></div><div><span class="chip" style="background: var(--puri-5)"></span><span class="dsc-label">5</span></div><div><span class="chip" style="background: var(--puri-6)"></span><span class="dsc-label">6</span></div><div><span class="chip" style="background: var(--puri-7)"></span><span class="dsc-label">7</span></div><div><span class="chip" style="background: var(--puri-8)"></span><span class="dsc-label">8</span></div><div><span class="chip" style="background: var(--puri-9)"></span><span class="dsc-label">9</span></div><div><span class="chip" style="background: var(--puri-10)"></span><span class="dsc-label">10</span></div><div><span class="chip" style="background: var(--puri-11)"></span><span class="dsc-label">11</span></div><div><span class="chip" style="background: var(--puri-12)"></span><span class="dsc-label">12</span></div><div><span class="chip" style="background: var(--puri-pressed)"></span><span class="dsc-label">pressed</span></div><div><span class="chip" style="background: var(--puri-link)"></span><span class="dsc-label">link</span></div><div><span class="chip" style="background: var(--puri-icon)"></span><span class="dsc-label">icon</span></div></div><span class="dsc-label">Mint. Hue 168; ink on 9 is the standard text.</span></div>
+<div class="dsc-cell"><code>--dungdung-1 to --dungdung-12, --dungdung-pressed, --dungdung-link, --dungdung-icon</code><div class="ramp"><div><span class="chip" style="background: var(--dungdung-1)"></span><span class="dsc-label">1</span></div><div><span class="chip" style="background: var(--dungdung-2)"></span><span class="dsc-label">2</span></div><div><span class="chip" style="background: var(--dungdung-3)"></span><span class="dsc-label">3</span></div><div><span class="chip" style="background: var(--dungdung-4)"></span><span class="dsc-label">4</span></div><div><span class="chip" style="background: var(--dungdung-5)"></span><span class="dsc-label">5</span></div><div><span class="chip" style="background: var(--dungdung-6)"></span><span class="dsc-label">6</span></div><div><span class="chip" style="background: var(--dungdung-7)"></span><span class="dsc-label">7</span></div><div><span class="chip" style="background: var(--dungdung-8)"></span><span class="dsc-label">8</span></div><div><span class="chip" style="background: var(--dungdung-9)"></span><span class="dsc-label">9</span></div><div><span class="chip" style="background: var(--dungdung-10)"></span><span class="dsc-label">10</span></div><div><span class="chip" style="background: var(--dungdung-11)"></span><span class="dsc-label">11</span></div><div><span class="chip" style="background: var(--dungdung-12)"></span><span class="dsc-label">12</span></div><div><span class="chip" style="background: var(--dungdung-pressed)"></span><span class="dsc-label">pressed</span></div><div><span class="chip" style="background: var(--dungdung-link)"></span><span class="dsc-label">link</span></div><div><span class="chip" style="background: var(--dungdung-icon)"></span><span class="dsc-label">icon</span></div></div><span class="dsc-label">Yellow. Steps 1&ndash;6 take 2.2&times; violet's chroma and 7&ndash;8 1.6&times;; ink on 9 is the standard text.</span></div>
+<div class="dsc-cell"><code>--popo-1 to --popo-12, --popo-pressed, --popo-link, --popo-icon</code><div class="ramp"><div><span class="chip" style="background: var(--popo-1)"></span><span class="dsc-label">1</span></div><div><span class="chip" style="background: var(--popo-2)"></span><span class="dsc-label">2</span></div><div><span class="chip" style="background: var(--popo-3)"></span><span class="dsc-label">3</span></div><div><span class="chip" style="background: var(--popo-4)"></span><span class="dsc-label">4</span></div><div><span class="chip" style="background: var(--popo-5)"></span><span class="dsc-label">5</span></div><div><span class="chip" style="background: var(--popo-6)"></span><span class="dsc-label">6</span></div><div><span class="chip" style="background: var(--popo-7)"></span><span class="dsc-label">7</span></div><div><span class="chip" style="background: var(--popo-8)"></span><span class="dsc-label">8</span></div><div><span class="chip" style="background: var(--popo-9)"></span><span class="dsc-label">9</span></div><div><span class="chip" style="background: var(--popo-10)"></span><span class="dsc-label">10</span></div><div><span class="chip" style="background: var(--popo-11)"></span><span class="dsc-label">11</span></div><div><span class="chip" style="background: var(--popo-12)"></span><span class="dsc-label">12</span></div><div><span class="chip" style="background: var(--popo-pressed)"></span><span class="dsc-label">pressed</span></div><div><span class="chip" style="background: var(--popo-link)"></span><span class="dsc-label">link</span></div><div><span class="chip" style="background: var(--popo-icon)"></span><span class="dsc-label">icon</span></div></div><span class="dsc-label">Peach. Hue 42; step 9 darkened until white clears 3:1 on it; ink on 9 is white.</span></div>
+<div class="dsc-cell"><code>--dori-1 to --dori-12, --dori-pressed, --dori-link, --dori-icon</code><div class="ramp"><div><span class="chip" style="background: var(--dori-1)"></span><span class="dsc-label">1</span></div><div><span class="chip" style="background: var(--dori-2)"></span><span class="dsc-label">2</span></div><div><span class="chip" style="background: var(--dori-3)"></span><span class="dsc-label">3</span></div><div><span class="chip" style="background: var(--dori-4)"></span><span class="dsc-label">4</span></div><div><span class="chip" style="background: var(--dori-5)"></span><span class="dsc-label">5</span></div><div><span class="chip" style="background: var(--dori-6)"></span><span class="dsc-label">6</span></div><div><span class="chip" style="background: var(--dori-7)"></span><span class="dsc-label">7</span></div><div><span class="chip" style="background: var(--dori-8)"></span><span class="dsc-label">8</span></div><div><span class="chip" style="background: var(--dori-9)"></span><span class="dsc-label">9</span></div><div><span class="chip" style="background: var(--dori-10)"></span><span class="dsc-label">10</span></div><div><span class="chip" style="background: var(--dori-11)"></span><span class="dsc-label">11</span></div><div><span class="chip" style="background: var(--dori-12)"></span><span class="dsc-label">12</span></div><div><span class="chip" style="background: var(--dori-pressed)"></span><span class="dsc-label">pressed</span></div><div><span class="chip" style="background: var(--dori-link)"></span><span class="dsc-label">link</span></div><div><span class="chip" style="background: var(--dori-icon)"></span><span class="dsc-label">icon</span></div></div><span class="dsc-label">Sky blue. Ink on 9 is white.</span></div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="buddy-switch" data-doan-title="Buddy switch" data-doan-implements="app/src/renderer/tokens.css">
+<h2>Buddy switch</h2>
+<p class="dsc-note">Between the palette and the roles: the accent steps the accent roles read. The plain <code>:root</code> is Doany's violet; the renderer sets <code>&lt;html data-buddy="&lt;id&gt;"&gt;</code> for a friend and that block re-points the switch to the friend's ramp. The blocks set <code>--buddy-*</code> only, never a role. <code>-contrast</code> is the ink on 9, hover and pressed; <code>-icon</code> is the accent colour for icons, dots and outlines. Drawn here with the default (violet) values.</p>
+<div class="sw-grid">
+<div class="sw"><span class="chip" style="background: var(--buddy-3)"></span><code>--buddy-3</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--buddy-4)"></span><code>--buddy-4</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--buddy-9)"></span><code>--buddy-9</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--buddy-10)"></span><code>--buddy-10</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--buddy-11)"></span><code>--buddy-11</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--buddy-12)"></span><code>--buddy-12</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--buddy-pressed)"></span><code>--buddy-pressed</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--buddy-contrast)"></span><code>--buddy-contrast</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--buddy-icon)"></span><code>--buddy-icon</code><span class="dsc-label"></span></div>
+</div>
+</section>
+
 <section class="dsc-frame" data-doan-frame="palette-status" data-doan-title="Palette · status hues" data-doan-implements="app/src/renderer/tokens.css">
 <h2>Palette · status hues</h2>
 <div class="sw-grid">
 <div class="sw"><span class="chip" style="background: var(--red-3)"></span><code>--red-3</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--red-9)"></span><code>--red-9</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--red-11)"></span><code>--red-11</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--red-12)"></span><code>--red-12</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--amber-3)"></span><code>--amber-3</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--amber-11)"></span><code>--amber-11</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--amber-12)"></span><code>--amber-12</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--green-3)"></span><code>--green-3</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--green-11)"></span><code>--green-11</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--green-12)"></span><code>--green-12</code><span class="dsc-label"></span></div>
 </div>
 </section>
@@ -112,13 +141,13 @@
 <div class="sw"><span class="chip" style="background: var(--surface-elevated-glass)"></span><code>--surface-elevated-glass</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--surface-inset)"></span><code>--surface-inset</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--surface-navigation-selected)"></span><code>--surface-navigation-selected</code><span class="dsc-label"></span></div>
-<div class="sw"><span class="chip" style="background-color: var(--bg-app); background-image: radial-gradient(var(--texture-dots-color) 1px, transparent 1px); background-size: 8px 8px"></span><code>--texture-dots-color</code><span class="dsc-label">canvas-area dots, a shade of the shell</span></div>
+<div class="sw"><span class="chip" style="background-color: var(--bg-app); background-image: radial-gradient(var(--texture-dots-color) 1px, transparent 1px); background-size: 8px 8px"></span><code>--texture-dots-color</code><span class="dsc-label">dot colour, a shade of the shell; size <code>--texture-dots-size</code> 24px</span> <span class="dsc-open">defined; no app CSS or TSX reads either</span></div>
 </div>
 </section>
 
 <section class="dsc-frame" data-doan-frame="text" data-doan-title="Text" data-doan-implements="app/src/renderer/tokens.css">
 <h2>Text</h2>
-<p class="dsc-note">Three reading levels (standard, subtle, metadata). <code>--text-disabled</code> sits below the contrast targets on purpose, as <code>tokens.css</code> states.</p>
+<p class="dsc-note">Three reading levels (standard, subtle, metadata). <code>--text-disabled</code> sits below the contrast targets on purpose, as <code>tokens.css</code> states. The diff colours are the line counts of an agent's edit in the thread, lighter than success and danger so added and removed tell apart from neutral text; both clear 4.5:1 on white.</p>
 <div class="sw-grid">
 <div class="txt" style="background: var(--surface-panel); color: var(--text-standard)"><b>Aa Doan</b><code>--text-standard</code></div>
 <div class="txt" style="background: var(--surface-panel); color: var(--text-subtle)"><b>Aa Doan</b><code>--text-subtle</code></div>
@@ -129,6 +158,8 @@
 <div class="txt" style="background: var(--surface-panel); color: var(--text-warning)"><b>Aa Doan</b><code>--text-warning</code></div>
 <div class="txt" style="background: var(--surface-panel); color: var(--text-success)"><b>Aa Doan</b><code>--text-success</code></div>
 <div class="txt" style="background: var(--affordance-prominent); color: var(--text-on-prominent)"><b>Aa Doan</b><code>--text-on-prominent</code></div>
+<div class="txt" style="background: var(--surface-panel); color: var(--text-diff-added)"><b>+12</b><code>--text-diff-added</code></div>
+<div class="txt" style="background: var(--surface-panel); color: var(--text-diff-removed)"><b>-4</b><code>--text-diff-removed</code></div>
 </div>
 </section>
 
@@ -138,6 +169,7 @@
 <div class="sw"><span class="chip" style="background: var(--border-standard)"></span><code>--border-standard</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--border-prominent)"></span><code>--border-prominent</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--border-focus)"></span><code>--border-focus</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--border-field-focus)"></span><code>--border-field-focus</code><span class="dsc-label">composer card while focused</span></div>
 <div class="sw"><span class="chip" style="background: var(--border-danger)"></span><code>--border-danger</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--border-warning)"></span><code>--border-warning</code><span class="dsc-label"></span> <span class="dsc-open">defined; no app CSS or TSX reads it</span></div>
 <div class="sw"><span class="chip" style="background: var(--border-track)"></span><code>--border-track</code><span class="dsc-label"></span></div>
@@ -172,9 +204,9 @@
 </div>
 </section>
 
-<section class="dsc-frame" data-doan-frame="accent" data-doan-title="Accent (violet roles)" data-doan-implements="app/src/renderer/tokens.css">
-<h2>Accent (violet roles)</h2>
-<p class="dsc-note">The sidebar roles are read only by <code>.side .row</code> rules that <code>.shell-side .row</code> overrides, so no shipped screen draws them (read from source).</p>
+<section class="dsc-frame" data-doan-frame="accent" data-doan-title="Accent (buddy roles and violet sidebar roles)" data-doan-implements="app/src/renderer/tokens.css">
+<h2>Accent (buddy roles and violet sidebar roles)</h2>
+<p class="dsc-note">The accent roles read the buddy switch (Doany's violet unless a friend is chosen). The sidebar roles stay violet and are read only by <code>.side .row</code> rules that <code>.shell-side .row</code> overrides, so no shipped screen draws them (read from source).</p>
 <div class="sw-grid">
 <div class="sw"><span class="chip" style="background: var(--surface-sidebar-selected)"></span><code>--surface-sidebar-selected</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--text-sidebar-selected)"></span><code>--text-sidebar-selected</code><span class="dsc-label"></span></div>
@@ -185,6 +217,7 @@
 <div class="sw"><span class="chip" style="background: var(--affordance-accent-hover)"></span><code>--affordance-accent-hover</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--affordance-accent-pressed)"></span><code>--affordance-accent-pressed</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--text-on-accent)"></span><code>--text-on-accent</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--text-accent)"></span><code>--text-accent</code><span class="dsc-label">accent icons, dots and outlines</span></div>
 <div class="sw"><span class="chip" style="background: var(--surface-accent-subtle)"></span><code>--surface-accent-subtle</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--text-accent-subtle)"></span><code>--text-accent-subtle</code><span class="dsc-label"></span></div>
 </div>
@@ -202,6 +235,16 @@
 <div class="sw"><span class="chip" style="background: var(--identity-project-indigo)"></span><code>--identity-project-indigo</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--identity-project-fuchsia)"></span><code>--identity-project-fuchsia</code><span class="dsc-label"></span></div>
 <div class="sw"><span class="chip" style="background: var(--text-on-project)"></span><code>--text-on-project</code><span class="dsc-label"></span> <span class="dsc-open">defined; no app CSS or TSX reads it</span></div>
+</div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="measure" data-doan-title="Canvas measurement" data-doan-implements="app/src/renderer/tokens.css">
+<h2>Canvas measurement</h2>
+<p class="dsc-note">Option-hover distance measurement on the canvas: Figma's measurement red, fixed like Figma's own (not the buddy accent), so the lines read as measurement and never as a selection.</p>
+<div class="sw-grid">
+<div class="sw"><span class="chip" style="background: var(--border-measure)"></span><code>--border-measure</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--affordance-measure)"></span><code>--affordance-measure</code><span class="dsc-label"></span></div>
+<div class="sw"><span class="chip" style="background: var(--text-on-measure)"></span><code>--text-on-measure</code><span class="dsc-label"></span></div>
 </div>
 </section>
 

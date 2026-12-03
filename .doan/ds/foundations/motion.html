@@ -5,8 +5,8 @@
 <meta name="doan:canvas" content="motion">
 <meta name="doan:width" content="1200">
 <title>motion</title>
-<link rel="stylesheet" href="../../app/src/renderer/tokens.css">
-<link rel="stylesheet" href="../assets/ds-canvas.css">
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
 </head>
 <body>
 <main class="dsc">
@@ -16,8 +16,9 @@
 <table class="dsc-table"><thead><tr><th>Token</th><th>Value</th><th></th></tr></thead><tbody>
 <tr><td><code>--time-fast</code></td><td class="dsc-label">120ms</td><td></td></tr>
 <tr><td><code>--time-state</code></td><td class="dsc-label">150ms</td><td></td></tr>
-<tr><td><code>--time-panel-enter</code></td><td class="dsc-label">180ms</td><td><span class="dsc-open">defined; no app CSS reads it</span></td></tr>
+<tr><td><code>--time-panel-enter</code></td><td class="dsc-label">180ms</td><td><span class="dsc-label">sidebar and side-panel open and close</span></td></tr>
 <tr><td><code>--time-settle</code></td><td class="dsc-label">220ms</td><td></td></tr>
+<tr><td><code>--time-thread-enter</code></td><td class="dsc-label">400ms</td><td><span class="dsc-label">a sent message entering the conversation thread; slower than a dialog's settle, so the rise reads as arrival</span></td></tr>
 <tr><td><code>--ease-state</code></td><td class="dsc-label">ease</td><td></td></tr>
 <tr><td><code>--ease-enter</code></td><td class="dsc-label">cubic-bezier(0.23, 1, 0.32, 1)</td><td></td></tr>
 <tr><td><code>--ease-settle</code></td><td class="dsc-label">cubic-bezier(0.645, 0.045, 0.355, 1)</td><td></td></tr>

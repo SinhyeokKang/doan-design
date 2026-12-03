@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="radio">
+<meta name="doan:width" content="1100">
+<title>radio</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+/* Restated from styles.css (.ob-radio and its checked and disabled rules). The app draws checked from the
+   sibling input (:has(input:checked)) and disabled from the card's data-disabled; the bare specimens use classes. */
+.ob-radio { display: grid; place-content: center; flex: none; width: var(--size-icon); height: var(--size-icon); border: 1px solid var(--border-prominent); border-radius: 50%; background: var(--surface-panel); }
+.ob-radio.is-checked, .ob-choice:has(input:checked) .ob-radio, .q-pref:has(> input:checked) .ob-radio { border-color: var(--affordance-prominent); background: var(--affordance-prominent); }
+.ob-radio.is-checked::before, .ob-choice:has(input:checked) .ob-radio::before, .q-pref:has(> input:checked) .ob-radio::before { content: ""; width: var(--space-1h); height: var(--space-1h); border-radius: 50%; background: var(--text-on-prominent); }
+.ob-radio.is-disabled, .ob-choice[data-disabled] .ob-radio { border-color: var(--border-standard); background: var(--surface-inset); }
+/* A checked radio in an aria-disabled storage option: the choice stays visible in disabled ink. */
+.ob-radio.is-disabled.is-checked { border-color: var(--affordance-disabled); background: var(--affordance-disabled); }
+.ob-radio.is-disabled.is-checked::before { background: var(--text-disabled); }
+/* Restated from styles.css (.ob-choice, .ob-choice-list): the card, whose invisible input covers it. Focus is the card's ring, not the radio's. */
+.ob-choice-list { display: flex; flex-direction: column; gap: var(--space-2); width: 520px; }
+.ob-choice { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); min-height: var(--size-row); padding: var(--space-4); cursor: pointer; }
+.ob-choice .ob-radio { margin-top: calc((var(--type-label-sm-line-height) - var(--size-icon)) / 2); }
+.ob-choice input, .q-pref > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ob-choice.is-focus { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.ob-choice-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-half); }
+.ob-choice strong { font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); font-weight: var(--type-weight-medium); }
+.ob-choice small { font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-metadata); overflow-wrap: anywhere; }
+.ob-choice[data-disabled], .ob-choice[data-disabled] input { cursor: default; }
+.ob-choice[data-disabled] strong { color: var(--text-disabled); }
+.ob-choice[data-disabled] small { color: var(--text-subtle); }
+/* Restated from styles.css (.doan-preference-row-icon, .q-pref): the answer popover's single-select row. */
+.doan-preference-row[data-has-icon] { grid-template-columns: auto minmax(0, 1fr) auto; }
+.doan-preference-row-icon { display: flex; align-items: center; justify-content: center; width: var(--size-icon-lg); height: var(--size-icon-lg); color: var(--text-subtle); }
+.q-pref { position: relative; align-items: start; cursor: pointer; }
+.q-pref .ob-radio { margin-top: 0; }
+.q-group { background: var(--surface-panel); border-radius: var(--radius-row); }
+.g { width: 520px; }
+</style>
+</head>
+<body>
+<main class="dsc">
+<header class="dsc-head"><h1>radio</h1><p><code>.ob-radio</code>: the drawn dot of a native radio input that sits invisibly over its card or row (the input keeps arrows, Space and focus). A <code>--size-icon</code> circle with a 1px <code>--border-prominent</code> edge on <code>--surface-panel</code>; checked fills with <code>--affordance-prominent</code> and shows a 6px <code>--text-on-prominent</code> dot; disabled is the inset fill with a <code>--border-standard</code> edge. It lives in <code>styles.css</code> and is shared by first run, project storage, the buddy picker, the canvas conversation's resume choice and the answer popover; those parts restate the rule, so this canvas does too. The app draws focus on the card or row, not on the dot.</p></header>
+<section class="dsc-frame" data-doan-frame="states" data-doan-title="States" data-doan-implements="app/src/renderer/styles.css">
+<h2>States</h2>
+<div class="dsc-row">
+<div class="dsc-cell"><span class="ob-radio" aria-hidden="true" data-doan-id="radio-off"></span><span class="dsc-label">unchecked</span></div>
+<div class="dsc-cell"><span class="ob-radio is-checked" aria-hidden="true" data-doan-id="radio-on"></span><span class="dsc-label">checked</span></div>
+<div class="dsc-cell"><span class="ob-radio is-disabled" aria-hidden="true" data-doan-id="radio-off-disabled"></span><span class="dsc-label">disabled · unchecked</span></div>
+<div class="dsc-cell"><span class="ob-radio is-disabled is-checked" aria-hidden="true" data-doan-id="radio-on-disabled"></span><span class="dsc-label">disabled · checked (storage option, <code>aria-disabled</code>)</span></div>
+</div>
+</section>
+<section class="dsc-frame" data-doan-frame="in-choice" data-doan-title="In a choice card" data-doan-implements="app/src/renderer/CanvasConversationPanel.tsx">
+<h2>In a choice card</h2>
+<p class="dsc-note">The resume choice on the canvas conversation panel: a <code>.doan-panel.ob-choice</code> label, the radio on the title's first line. The time in the first card's second line is sample copy.</p>
+<div class="dsc-row"><div class="dsc-cell"><div class="ob-choice-list" role="radiogroup" aria-label="How to continue" data-doan-id="choices">
+<label class="doan-panel ob-choice"><input type="radio" name="resume-a" checked aria-label="Continue the Claude session from your terminal"><span class="ob-radio" aria-hidden="true"></span><span class="ob-choice-text"><strong>Continue the Claude session from your terminal</strong><small>Linked by doan check at 2:14 PM</small></span></label>
+<label class="doan-panel ob-choice is-focus"><input type="radio" name="resume-a" aria-label="Start a new conversation"><span class="ob-radio" aria-hidden="true"></span><span class="ob-choice-text"><strong>Start a new conversation</strong><small>Uses Doan’s sign-in and your Settings defaults</small></span></label>
+</div><span class="dsc-label">checked · unchecked with keyboard focus (restated ring)</span></div>
+<div class="dsc-cell"><div class="ob-choice-list" role="radiogroup" aria-label="How to continue" data-doan-id="choices-held">
+<label class="doan-panel ob-choice" data-disabled=""><input type="radio" name="resume-b" disabled aria-label="Continue the Claude session from your terminal"><span class="ob-radio" aria-hidden="true"></span><span class="ob-choice-text"><strong>Continue the Claude session from your terminal</strong><small>Still working in your terminal. You can continue it when it finishes.</small></span></label>
+<label class="doan-panel ob-choice"><input type="radio" name="resume-b" checked aria-label="Start a new conversation"><span class="ob-radio" aria-hidden="true"></span><span class="ob-choice-text"><strong>Start a new conversation</strong><small>Uses Doan’s sign-in and your Settings defaults</small></span></label>
+</div><span class="dsc-label">disabled (reason line stays in <code>--text-subtle</code>) · checked</span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="in-row" data-doan-title="In an answer option row" data-doan-implements="app/src/renderer/AnswerPopover.tsx">
+<h2>In an answer option row</h2>
+<p class="dsc-note">A single-select question: the icon slot of a <code>.doan-preference-row.q-pref</code> holds the radio. The option text is sample copy, not from code (<code>answer-popover</code> canvas).</p>
+<div class="dsc-row"><div class="dsc-cell"><div class="g"><div class="doan-settings-group q-group" role="radiogroup" aria-label="Which layout should the settings header use at narrow widths?" data-doan-id="options">
+<label class="doan-preference-row q-pref" data-has-icon=""><input type="radio" name="layout" checked aria-label="One line"><span class="doan-preference-row-icon"><span class="ob-radio" aria-hidden="true"></span></span><span class="doan-preference-row-content"><span class="doan-preference-row-label">One line</span><span class="doan-preference-row-description">Title and actions share a line; the title ellipsizes first</span></span></label>
+<label class="doan-preference-row q-pref" data-has-icon=""><input type="radio" name="layout" aria-label="Two rows"><span class="doan-preference-row-icon"><span class="ob-radio" aria-hidden="true"></span></span><span class="doan-preference-row-content"><span class="doan-preference-row-label">Two rows</span><span class="doan-preference-row-description">Title above, actions on their own row below it</span></span></label>
+<label class="doan-preference-row q-pref" data-has-icon=""><input type="radio" name="layout" aria-label="Other"><span class="doan-preference-row-icon"><span class="ob-radio" aria-hidden="true"></span></span><span class="doan-preference-row-content"><span class="doan-preference-row-label">Other</span></span></label>
+</div></div><span class="dsc-label">checked · unchecked · unchecked</span></div></div>
+</section>
+</main>
+</body>
+</html>
