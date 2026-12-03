@@ -60,7 +60,7 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
 |---|---|---|---|---|
 | render-infra | `term_85d20684` · `render-infra-orch` (제거됨, 브랜치 `feat/render-infra` 유지) | 2026-12-03 | PR #490 · `62fac7cf9` | 머지됨 |
 | prototype-play-render | `term_77fc145b` · `prototype-play-render-orch` (제거됨, 브랜치 `feat/prototype-play-render` 유지) | 2026-12-03 | PR #494 · `6642bd4e5` | 머지됨 |
-| agent-render-cli | Codex · `agent-render-cli-orch` | 2026-12-04 | — | 진행 중 |
+| agent-render-cli | `term_73a41ea4` · `agent-render-cli-orch` (Codex) | 2026-12-04 | — | 진행 중 |
 
 ## 인계 기록
 
