@@ -54,6 +54,14 @@ test("W6b accepts the custom property registered with @property instead of the s
   assert.deepEqual(failures(ctx), []);
 });
 
+test("W6b accepts the custom property registered with @property inside the canvas alone", () => {
+  const html = pass.replace("<style>", '<style>\n    @property --brand-logo { syntax: "<url>"; inherits: true; initial-value: url(../assets/brand/logo.svg); }');
+  assert.notEqual(html, pass);
+  const ctx = setup("pass", { [shellPath]: seedShell, [canvasPath]: html });
+  assert.deepEqual(ctx.changedFiles(), [canvasPath]);
+  assert.deepEqual(failures(ctx), []);
+});
+
 test("W6b needs each icon's symbol in the canvas, outside <template>, named by a fragment <use>", () => {
   const ids = (html: string) => failures(setup("pass", { [canvasPath]: html }));
   const bell = /\s*<symbol id="icon-bell"[^\n]*<\/symbol>/;

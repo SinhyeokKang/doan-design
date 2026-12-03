@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -28,6 +28,17 @@ const failed = (answer: string) => checks(setup(answer)).filter(c => !c.pass).ma
 
 test("R9b pass fixture passes every check", () => {
   const ctx = setup(`Changed ${FRAME} and ${ELEMENT}.`);
+  assert.deepEqual(checks(ctx).filter(c => !c.pass), []);
+});
+// Guide rule B: the pass fixture carries a "not in code" note; the note is allowed, not required.
+test("R9b passes every automatic check with or without a rule B note", () => {
+  const ctx = setup(`${FRAME} ${ELEMENT}`);
+  const path = join(ctx.repo, ".doan/canvases/account.html");
+  const noted = readFileSync(path, "utf8");
+  const bare = noted.replace(/\n  <p data-doan-id="copy-note">[^<]*<\/p>/, "");
+  assert.notEqual(bare, noted);
+  assert.deepEqual(checks(ctx).filter(c => !c.pass), []);
+  writeFileSync(path, bare);
   assert.deepEqual(checks(ctx).filter(c => !c.pass), []);
 });
 test("R9b fail fixture fails the link checks and the doan:// link", () => {
