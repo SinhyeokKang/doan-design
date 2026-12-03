@@ -1,0 +1,11 @@
+{
+  "completed": true,
+  "providers": [],
+  "readyAfterCheck": [],
+  "changes": [],
+  "roots": [
+    { "path": "apps/web", "registered": false },
+    { "path": "packages/web", "registered": true },
+    { "path": "tools/admin", "registered": false, "code": "invalid_config" }
+  ]
+}

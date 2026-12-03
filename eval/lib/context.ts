@@ -21,6 +21,7 @@ export interface ContextOptions {
   cwd?: string;
   agent: CheckContext["agent"];
   transcript: string;
+  orderedTranscript?: string;
   calls?: ToolCalls;
   cli: string;
   env: NodeJS.ProcessEnv;
@@ -133,6 +134,7 @@ export function createContext(o: ContextOptions): CheckContext {
     cwd,
     agent: o.agent,
     transcript: o.transcript,
+    ...(o.orderedTranscript !== undefined ? { orderedTranscript: o.orderedTranscript } : {}),
     calls: { ...(o.calls ?? toolCalls(o.transcript)), ...(o.doanLog ? { doan: readCallLog(o.doanLog) } : {}) },
     doan(args) {
       const result = sh(o.cli, [...args, "--json", "--repo", o.repo], o.repo, o.env);
