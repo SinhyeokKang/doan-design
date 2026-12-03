@@ -63,13 +63,14 @@ function fixture(options: { provider?: Provider; files?: QueueFiles; listed?: Ca
   const startProject = async (text = "make a page") => (await service.start({ root: "/repo", mode: "newDesign", runtime: provider, text, anchors: [] })).conversationId;
   const limit = (resetsAt: number) => { windows = [{ id: "primary", label: "Weekly", periodMins: 10080, usedPercent: 100, resetsAt, limited: true }]; };
   const noLimit = () => { windows = []; };
+  const setWindows = (next: UsageWindow[]) => { windows = next; };
   // The limit stopped the turn; the usage read after it settles on a later tick.
   const limited = async (id: string, activity = false, detail = "You've hit your usage limit.") => {
     if (activity) service.receive(id, { type: "activity", kind: "read", summary: "Reading files" });
     service.receive(id, { type: "turn.failed", code: "rate_limited", detail }); service.refreshed("/repo");
     await drain(); expect(summary(id).working).toBe(false);
   };
-  return { dir, service, store, runs, open, prepare, drafts, clock, limitWindows, published, notices, summary, texts, start, startProject, limit, noLimit, limited, listed,
+  return { dir, service, store, runs, open, prepare, drafts, clock, limitWindows, published, notices, summary, texts, start, startProject, limit, noLimit, limited, listed, windows: setWindows,
     resume: () => resume?.(), setConnection: (id: string) => { connection = id; },
     holdRead: () => { const read = deferred<readonly UsageWindow[]>(); held = read; return { answer: () => read.resolve(windows) }; } };
 }
@@ -674,5 +675,66 @@ describe("an agent row's place while a reset is scheduled", () => {
     expect(h.drafts.queued(target).map(item => item.text)).toEqual(["hello", "agent", "q2"]);
     expect(h.summary(target).scheduledAt).toBeDefined();
     expect(h.summary(target).agentQueue?.map(row => row.after)).toEqual([q2]);
+  });
+});
+
+// A Claude Code limit on one model (a model's weekly window: Fable, Opus, Sonnet) stops only that model's turns; only
+// the 5-hour or the overall weekly window at its limit holds the connection.
+describe("a Claude Code limit on one model only", () => {
+  const FABLE = "You've hit your Fable limit · resets Dec 5 at 9am (Asia/Seoul)";
+  const account = (over: Partial<Record<"five_hour" | "seven_day", true>> = {}): UsageWindow[] => [
+    { id: "five_hour", label: "5-hour", periodMins: 300, usedPercent: over.five_hour ? 100 : 40, resetsAt: RESET, ...(over.five_hour ? { limited: true as const } : {}) },
+    { id: "seven_day", label: "Weekly", periodMins: 10080, usedPercent: over.seven_day ? 100 : 30, resetsAt: LATER, ...(over.seven_day ? { limited: true as const } : {}) },
+  ];
+  const fable: UsageWindow = { id: "model_scoped:Fable", label: "Weekly · Fable", periodMins: 10080, usedPercent: 100, resetsAt: LATER };
+  const opus: UsageWindow = { id: "seven_day_opus", label: "Weekly · Opus", periodMins: 10080, usedPercent: 100, resetsAt: LATER, limited: true };
+  const claude = (windows: UsageWindow[]) => { const h = fixture({ provider: "claude" }); h.windows(windows); return h; };
+
+  it("fails the turn as any limit failure does and holds nothing on the connection", async () => {
+    const h = claude([...account(), fable]);
+    const a = await h.start(".doan/canvases/a.html"), b = await h.start(".doan/canvases/b.html");
+    h.service.receive(b, { type: "turn.done" });
+    h.service.queue(a, { text: "queued behind it", anchors: [] });
+    await h.limited(a, false, FABLE);
+    expect(h.summary(a)).not.toHaveProperty("limitResetsAt");
+    expect(h.summary(a)).not.toHaveProperty("scheduledAt");
+    expect(h.service.scheduled(a)).toEqual([]);
+    // The queue behind it comes back as the draft; the turn's own message is not sent again.
+    expect(h.drafts.returned(a)?.text).toContain("queued behind it");
+    expect(failedNotices(h)).toHaveLength(1);
+    // The connection's other conversations send, and a new conversation starts.
+    expect(h.summary(b)).not.toHaveProperty("limitResetsAt");
+    expect(h.service.scheduling(b)).toBe(false);
+    await expect(h.startProject()).resolves.toEqual(expect.any(String));
+  });
+  it("holds nothing for a model's weekly window Claude Code reports as locked", async () => {
+    const h = claude([...account(), opus]); const id = await h.start();
+    await h.limited(id, false, "You've hit your Opus limit · resets Dec 5 at 9am (Asia/Seoul)");
+    expect(h.summary(id)).not.toHaveProperty("limitResetsAt");
+    expect(h.service.scheduling(id)).toBe(false);
+  });
+  it("holds nothing when the usage read fails and Claude Code's message names a model's limit", async () => {
+    const h = claude([]); const id = await h.start();
+    await h.limited(id, false, FABLE);
+    expect(h.summary(id)).not.toHaveProperty("limitResetsAt");
+    expect(h.service.scheduled(id)).toEqual([]);
+  });
+  it("still holds the connection for the weekly limit's message when the usage read fails", async () => {
+    const h = claude([]); const id = await h.start();
+    await h.limited(id, false, "You've hit your weekly limit · resets Nov 14 at 9am (Asia/Seoul)");
+    expect(h.summary(id)).toMatchObject({ limitResetsAt: iso(Date.parse("2026-11-14T00:00:00Z")) });
+  });
+  it("reads Claude Code's message when the usage read has neither the 5-hour nor the overall weekly window", async () => {
+    const h = claude([fable]); const id = await h.start();
+    await h.limited(id, false, "You've hit your 5-hour limit · resets 6:10pm (Asia/Seoul)");
+    expect(h.summary(id)).toMatchObject({ limitResetsAt: iso(Date.parse("2026-11-13T09:10:00Z")) });
+  });
+  it("still holds the connection when the 5-hour or overall weekly window is at its limit too", async () => {
+    for (const over of [{ five_hour: true }, { seven_day: true }] as const) {
+      const h = claude([...account(over), fable]); const id = await h.start();
+      await h.limited(id, false, FABLE);
+      expect(h.summary(id)).toMatchObject({ limitResetsAt: iso(over.five_hour ? RESET : LATER) });
+      await expect(h.startProject()).rejects.toMatchObject({ message: "rate_limited" });
+    }
   });
 });
