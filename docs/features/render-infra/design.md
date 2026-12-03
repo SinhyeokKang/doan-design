@@ -21,7 +21,7 @@
 - **헤드리스**: 렌더 창처럼 `show: false`, `offscreen` 창이다. 창 생성이 Doan을 활성화하거나 사람의 포커스 창을 바꾸지 않는지 실제 Electron 테스트로 고정한다(`BrowserWindow.getFocusedWindow()`와 앱 활성 상태를 렌더 전후로 비교).
 - **배율**: 창은 이미 작업마다 새로 만든다. 지금 2×로 고정된 값(`offscreen.deviceScaleFactor`, CDP `Emulation.setDeviceMetricsOverride`의 `deviceScaleFactor`, `renderRect`의 scale)을 인자로 받게 하고, `renderCheck`는 1을 준다. 두 값을 함께 바꾸는 이유는 ARCHITECTURE §3 'Frame and element WebP rendering' '2× and transparency'에 있다(CDP만으로는 out-of-process 프레임에 닿지 않는다).
 - **배경 읽기**: 새 캔버스 스크립트 `READ_BACKGROUND`가 `html`, 없으면 `body`의 computed `background-color`를 짧은 문자열로 답한다. 기존 `READ_DOCUMENT`와 `MAX_DOCUMENT_LENGTH`는 바꾸지 않는다. main은 길이(최대 128)와 문자(인쇄 가능한 ASCII)만 검사한다. 색 문자열을 해석하지 않는다.
-  - 프로토타입 모드에서는 주입 스크립트가 ancestor paint 판정 뒤 root·body 배경을 지울 수 있다(`data-doan-proto-clear`, `prototypeScript.ts`). 그래서 배경은 주입 스크립트가 지우기 전, 즉 문서의 `DOMContentLoaded`보다 앞서는 주입 단계에서 읽는다. 그렇게 할 수 없으면(PoC 4) 지운 뒤에는 흰색으로 둔다. 이때 프레임 자체가 불투명 배경을 가졌을 때만 지우므로 결과에서 흰색이 보이는 곳은 프레임의 둥근 모서리뿐이다.
+  - 프로토타입 모드에서는 주입 스크립트가 ancestor paint 판정 뒤 root·body 배경을 지울 수 있다(`data-doan-proto-clear`, `prototypeScript.ts`). 주입 단계(`DOMContentLoaded`)에서는 링크된 스타일시트가 아직 오지 않아 배경을 읽을 수 없다(PoC 4). 그래서 프로토타입 모드의 `READ_BACKGROUND`는 캡처 직전에 root의 `data-doan-proto-clear`를 떼고 읽은 뒤 같은 동기 실행 안에서 다시 붙인다(그 사이 paint가 없다). 답이 검사를 통과하지 못하면 흰색으로 둔다. 프레임 자체가 불투명 배경을 가졌을 때만 지우므로 그때 배경이 보이는 곳은 프레임의 둥근 모서리뿐이다.
 - **배경 채우기**: CDP 배경 override는 쓰지 않는다(캔버스 밖으로 나간 부분은 캡처되지 않아 투명으로 남는다, `renderRect.ts`). host의 `OffscreenCanvas`에 먼저 `fillStyle = "white"`, 이어서 `fillStyle = <읽은 문자열>`(잘못된 문자열은 브라우저가 무시하므로 흰색이 남는다)로 전체를 칠한 뒤 띠를 그린다. oklch나 `color()` 값도 브라우저가 해석한다.
 - **형식**: host 문서의 `OffscreenCanvas`에서 타일마다 `image/png`로 인코딩한다. main은 PNG 시그니처와 IHDR 크기가 기대한 타일 크기와 같은지 검사한다(`isPng`).
 - **타일 나누기**: 캡처 띠(`BAND_HEIGHT` 1,000 px, 타일이 빠지지 않게 하려는 것)와 별개다. 결과 사각형을 가로와 세로 모두 `CHECK_TILE` 한도 안의 격자로 자른다. `CHECK_TILE`은 한 변 1,932 px(28 × 69)이다. PoC 1에서 잰 두 도구의 축소 기준 중 작은 쪽인 Claude Code(긴 변 2,576 px, ⌈w/28⌉ × ⌈h/28⌉ ≤ 4,784 토큰)에서 줄지 않는 가장 큰 정사각형이다(1,932² = 3,732,624 px, 4,761 토큰). Codex(긴 변 6,000 px, 32 px 패치 10,000개)는 이보다 넉넉하다. 출처: PoC 1 결과(아래 '결과'), [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision), [Claude vision coordinates](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates), [OpenAI images and vision](https://developers.openai.com/api/docs/guides/images-vision), [Codex `codex-rs/utils/image/src/lib.rs`](https://github.com/openai/codex/blob/main/codex-rs/utils/image/src/lib.rs). 1,568 px은 Claude API standard tier의 기준이고, 잰 모델(high-resolution tier)에는 맞지 않는다. 변 제한 8,191 px(`target_too_large`)은 그대로다.
@@ -29,7 +29,7 @@
   - iframe을 W×H로 만들고, 기존 job의 높이 맞추기(`sizeScript`)와 대상 밖 숨김(`prepareScript`)은 건너뛴다. 결과 사각형은 `(0, 0, W, H)`, bounds도 W×H다.
   - 주입은 프로토타입 창과 같은 순서를 따른다(`prototypeWindow.ts`): iframe을 만들기 전에 `Target.setAutoAttach({ autoAttach, waitForDebuggerOnStart, flatten })`, 자식 세션에서 `Page.enable` 뒤 `Page.addScriptToEvaluateOnNewDocument`(`prototypeScript.ts`), `finally`에서 `Runtime.runIfWaitingForDebugger`. 주입 스크립트는 top의 직속 자식이고 URL이 run과 같을 때만 동작하므로, 렌더 창의 `data:` host 아래에서도 그 조건이 성립함을 테스트로 고정한다.
   - iframe sandbox는 프로토타입 창과 같은 `allow-scripts allow-forms`이고, 앱 전체 게이트에 더해 `prototypeFrameNavigationAllowed`로 run URL 밖 이동을 막는다(`allow-forms`의 form 제출이 같은 서버의 다른 캔버스로 옮겨 가지 않게).
-  - **준비 대기**: 주입 스크립트는 `parent.postMessage`로만 결과를 알린다. host 스크립트가 `message`를 듣고, `event.source`가 현재 iframe이고 `origin === "null"`이며 세대가 맞는 보고만 받는다(`renderer/prototype/host.ts`와 같은 조건). `ready`를 받으면 두 애니메이션 프레임을 기다린 뒤 캡처한다. 대기 상한은 `RENDER_LOAD_LIMIT_MS`(8 s)에 `LATE_FRAME_MS`(2 s, `prototypeScript.ts`)를 더한 값이고, 넘으면 `render_failed`다.
+  - **준비 대기**: 주입 스크립트는 `parent.postMessage`로만 결과를 알린다. host 스크립트가 `message`를 듣고, `event.source`가 현재 iframe이고 `origin === "null"`이며 세대가 맞는 보고만 받는다(`renderer/prototype/host.ts`와 같은 조건). `ready`는 `DOMContentLoaded`에 올 수 있어 링크된 스타일시트보다 이르다(PoC 4). 그래서 `ready`와 host가 받는 iframe의 `load` 이벤트를 둘 다 받은 뒤 `RENDER_SETTLE_MS`(500 ms)와 두 애니메이션 프레임을 기다려 캡처한다. 대기 상한은 `RENDER_LOAD_LIMIT_MS`(8 s)에 `LATE_FRAME_MS`(2 s, `prototypeScript.ts`)를 더한 값이고, 넘으면 `render_failed`다.
 
 ## 순수 함수 (/tdd 대상)
 
@@ -115,4 +115,28 @@
 
 ### PoC 2–5
 
-- (PoC 뒤 채움)
+**재현.** 스크립트는 `.scratch/render-infra/poc2-5/`에 있다(커밋하지 않는다). `npm --prefix app ci` 뒤 저장소 루트에서 `node .scratch/render-infra/poc2-5/run.mjs`를 실행한다. `build.mjs`가 출하된 `renderWindow.ts`(rolldown transform으로 `RENDER_SCALE`을 바꿀 수 있게 하고 띠 PNG를 기록)와 `prototypeScript.ts`를 묶고, `main.cjs`를 앱의 Electron 45.3.4로 띄운다. 임시 HOME·TMPDIR·`--user-data-dir`, `--use-mock-keychain`을 쓰고 `--force-device-scale-factor`는 주지 않는다(내장 Retina, `scaleFactor` 2). 모든 창은 `show: false`이고 렌더 창은 `offscreen`이다. `POC_ONLY=2,3,4`로 실험을 고르고, `POC_WAITLOAD=1`은 PoC 4의 load 대기를, `POC_SYNC=1`은 PoC 5의 동기 샘플링을 켠다. 결과는 `out/results*.json`, 이미지는 `out/`에 남고, PoC 2 가장자리 비교는 `python3 -I .scratch/render-infra/poc2-5/edges.py <1x.png> <2x.png>`(PIL)로 한다. 전체 실행 7회, PoC 2만 3회, PoC 4만 2회 돌렸다.
+
+**PoC 2 — 1× 렌더: 통과.**
+- 캔버스: 합성 캔버스(프레임 `f` 400×300, 10.5 px 위치 빨간 상자, 둥근 파란 상자, 1 px 초록 선, 14 px 글자)와 `.doan/canvases/readme-features.html`의 `hero` 프레임(`doan:width` 1600).
+- 배율 1(`offscreen.deviceScaleFactor`와 CDP `deviceScaleFactor` 모두 1): 띠 PNG IHDR과 결과가 CSS 크기와 같다. 합성 400×300, hero 1,520×981(2×는 3,040×1,961. CSS 높이 980.5가 바깥쪽으로 올림돼 981이 된다).
+- 2× 결과를 2×2 상자 평균으로 반으로 줄여 비교했다. 합성: 빨강·초록·파랑 bounding box 가장자리 차이 최대 0.5 px, 최적 이동 (0, 0), 1× 강한 가장자리의 100%가 1 px 안. hero: 최적 이동 (0, 1) px(분수 높이를 1×에서 올림한 만큼), 1× 강한 가장자리(66k 픽셀)의 93.5%가 1 px, 97.7%가 2 px 안. 나머지는 1×에서 글자 래스터가 달라진 부분이다.
+- 첫 실행(`npm ci` 직후, 실패 위치 계측 전) 렌더 4회 중 2회가 `render_failed`였다. 이후 36회 렌더(동기 샘플링 포함)에서는 한 번도 재현되지 않아 원인을 확인하지 못했다. 한계로 남긴다.
+
+**PoC 3 — 프로토타입 첫 상태: 통과.**
+- 캔버스: 390×844 표시 프레임 두 개, 고정 헤더 56 px·안쪽 스크롤 `main`·하단 바 64 px, `height: var(--doan-viewport-height, 844px)`, `@media (min-width: 600px)`에서 헤더 색이 바뀐다.
+- 주입 순서는 이 설계대로 했다(`Target.setAutoAttach` → 자식 `Page.enable` → `Page.addScriptToEvaluateOnNewDocument(prototypeScript)` → `finally`에서 `Runtime.runIfWaitingForDebugger`). 오프스크린 창에서도 iframe 대상이 `waitingForDebugger: true`로 붙었다.
+- 렌더 창의 `data:` host(`hostPage()`) 아래에서 주입 스크립트의 조건(top의 직속 자식, URL이 run과 같음)이 성립했다. `ready`(size `390x844`)와 load 뒤 frames 보고가 왔고, 바깥 프레임은 `parent === mainFrame`, `origin` `"null"`이다. host 리스너는 `event.source === iframe.contentWindow`·`origin === "null"`·세대 조건으로 받았다.
+- 렌더 창 390×844와 재생 창 Fit을 흉내 낸 창(일반 숨김 창, 다른 사이트의 http host, iframe 390×844에 `transform: scale(0.75)`)의 배치가 같다. 두 창 모두 `innerWidth`/`innerHeight` 390/844, `--doan-viewport-height` `100dvh`, 프레임 (0, 0, 390, 844), 헤더 (0, 0, 390, 56), `main` (0, 56, 390, 724), 하단 바 (0, 780, 390, 64), 안쪽 스크롤 가능. PNG는 390×844이고 맨 위 행이 헤더 빨강, 맨 아래 행이 하단 바 파랑이다. 실제 재생 창이 아니라 그 Fit 규칙(ARCHITECTURE §3 'Prototype window' 'Rendering in place')을 재현한 창과 비교한 것이다.
+- 같은 프레임을 768×1024로 그리면 `innerWidth` 768, `innerHeight` 1024, `(min-width: 600px)` 참, `(max-width: 430px)` 거짓이다. 헤더는 미디어 쿼리 색(초록)이고 하단 바는 (0, 960, 768, 64), PNG는 768×1024다.
+
+**PoC 4 — 프로토타입 배경 읽기: 설계대로는 안 된다. ⚠️ 설계 변경 두 가지(conductor 승인, 위 '렌더'에 반영).**
+- 사례 5개: root 배경과 불투명 프레임 배경이 모두 인라인 `<style>`, body 배경만 `oklch()`, 둘 다 400 ms 늦게 오는 링크 시트, root 배경만 늦은 시트, 투명 프레임.
+- 주입 단계 읽기: `prototypeScript`보다 먼저 등록한 주입 스크립트가 `DOMContentLoaded`에 읽으면, 인라인 스타일일 때는 지우기 전 색(`rgb(10, 20, 30)`, `oklch(0.5 0.1 200)`)을 얻는다. 링크 시트일 때는 아직 로드 전이라 투명이다. `load`에서는 이미 `data-doan-proto-clear`가 붙어 투명이다. 그래서 주입 단계 읽기는 쓰지 않는다.
+- ⚠️ **준비 대기**: `ready`는 `DOMContentLoaded`에 온다. 설계대로 `ready` 뒤 두 프레임만 기다리면 늦은 시트 두 사례에서 시트가 오기 전에 캡처했다(프레임 배경과 root 배경이 빠지고 clear도 아직 판정 전). `ready`와 host의 iframe `load`를 둘 다 받은 뒤 500 ms와 두 프레임을 기다리자 5개 사례 모두 시트가 적용되고 load 뒤 판정까지 끝난 상태로 캡처됐다. 순서: `ready` → host iframe `load` → (500 ms) → 자식의 load 뒤 판정과 frames 보고 → 캡처.
+- ⚠️ **배경 읽기**: 캡처 직전에 root의 `data-doan-proto-clear`를 떼고 html·body의 computed `background-color`를 읽은 뒤 같은 동기 실행 안에서 다시 붙이면, 위 대기와 함께 5개 사례 모두 맞는 색을 얻었다(clear가 있던 4개 사례 포함, 읽은 뒤 속성 복원 확인). 흰색은 답이 검사를 통과하지 못할 때의 대체값으로만 남긴다.
+- 지운 사례의 캡처 모서리 픽셀은 투명(0, 0, 0, 0)이다. host의 흰색과 읽은 색 채우기가 그 자리를 메운다는 설계 전제와 맞는다. 투명 프레임 사례는 root 색(10, 20, 30, 255)이 그대로 찍혔다.
+
+**PoC 5 — 헤드리스: 통과.**
+- 다른 앱(Google Chrome)이 앞에 있는 상태에서 전체 실행마다 `lsappinfo front`를 Electron 시작 전후와 렌더 중 100 ms 간격(실행당 100회 이상)으로 읽었다. 모든 실행에서 앞 앱은 전후 같은 ASN이고, 렌더하는 Electron 프로세스(pid 비교)가 앞에 온 샘플은 0이며, `BrowserWindow.getFocusedWindow()`가 창을 돌려준 샘플도 0이다. 첫 실행에서 앞 앱 이름이 Chrome·Slack·`Electron`으로 바뀐 것은 사람의 조작과 다른 프로세스였고, 그 실행의 pid 비교 결과도 0이다.
+- 앱 패키지(Doan.app)가 아니라 Dock 아이콘이 있는 맨 Electron 바이너리로 잰 결과다. 렌더 창 생성과 캡처가 활성화를 일으키지 않는다는 것만 보였다.
