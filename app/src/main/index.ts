@@ -100,7 +100,7 @@ import { refusesRemoteDebugging } from "./remoteDebugging";
 import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
 import { createWindowCapturer } from "./thumbnailWindow";
-import { createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
+import { createRenderLock, createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
 import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
@@ -1040,8 +1040,8 @@ async function start(): Promise<void> {
   handle(PROTOTYPE_CHANNELS.export, EXPORT_REFUSED, (_event, value: unknown, kind) => prototypeExport.export(kind, value));
   // The board context menu's exports. The render window opens per render, like the capture window outside the app
   // window's lifecycle; the app writes only the file chosen in its own panel.
-  // One renderer for the board menu and app-socket v10: one render at a time whoever asked.
-  const webpRenderer = createWindowRenderer();
+  // One renderer for the board menu and app-socket v10, under the one render lock: one render at a time whoever asked.
+  const webpRenderer = createWindowRenderer(createRenderLock());
   renderer = webpRenderer;
   const renderTarget = createRenderTarget(() => ready.entries(), webpRenderer);
   const socketRenders = renderRequests({ ready: openLinksReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });

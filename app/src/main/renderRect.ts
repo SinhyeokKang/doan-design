@@ -17,6 +17,9 @@ export type RenderArea =
 
 // A side of a WebP holds at most 16,383 px, so at 2× a target's side holds at most this many CSS px.
 export const WEBP_SIDE_LIMIT = 8191;
+// One side of a check tile: the largest square Claude Code sends unshrunk (2,576 px long side, 4,784 28 px patches);
+// Codex keeps larger. Measurements and sources: ARCHITECTURE §3 'Frame and element WebP rendering'.
+export const CHECK_TILE = 1932;
 // A larger single capture can come back partly empty with no error (tile memory); 1,000 CSS px bands stitch whole.
 export const BAND_HEIGHT = 1000;
 // Twelve numbers, a newline, then the computed box-shadow. The canvas script refuses a longer shadow or answer before
@@ -125,4 +128,28 @@ export function renderRect(rect: Measured, scale: number, limit: number, bounds:
     kind: "area", width: Math.round((image.right - image.left) * scale), height: Math.round((image.bottom - image.top) * scale),
     clip, shiftX, clipX, viewportWidth: Math.ceil(clipX + clip.width), drawX: Math.round((clip.x - image.left) * scale), bands,
   };
+}
+
+// The checked image cut row by row into tiles of at most `limit` px a side, positioned in the image.
+export function checkTiles(rect: Size, limit: number): Rect[] {
+  const tiles: Rect[] = [];
+  for (let y = 0; y < rect.height; y += limit)
+    for (let x = 0; x < rect.width; x += limit) tiles.push({ x, y, width: Math.min(limit, rect.width - x), height: Math.min(limit, rect.height - y) });
+  return tiles;
+}
+
+// The canvas's computed background as it answered, never parsed: the host canvas's fillStyle ignores a bad one.
+const MAX_BACKGROUND_LENGTH = 128;
+export function checkBackgroundAnswer(answer: unknown): string | null {
+  return typeof answer === "string" && answer.length <= MAX_BACKGROUND_LENGTH && /^[\x20-\x7e]*$/.test(answer) ? answer : null;
+}
+
+export type PrototypeViewport = { kind: "rect"; rect: Rect } | { kind: "target_too_large" } | { kind: "render_failed" };
+// The CLI hands a mark's size (1–99999 a side, prototype/mark.ts); anything else is not a caller's value.
+const MAX_MARK_SIDE = 99_999;
+export function prototypeRenderViewport(width: number, height: number): PrototypeViewport {
+  const side = (value: number) => Number.isInteger(value) && value >= 1 && value <= MAX_MARK_SIDE;
+  if (!side(width) || !side(height)) return { kind: "render_failed" };
+  if (width > WEBP_SIDE_LIMIT || height > WEBP_SIDE_LIMIT) return { kind: "target_too_large" };
+  return { kind: "rect", rect: { x: 0, y: 0, width, height } };
 }
