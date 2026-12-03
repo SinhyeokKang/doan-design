@@ -58,7 +58,7 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
 
 | 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
 |---|---|---|---|---|
-| render-infra | `term_85d20684` · `render-infra-orch` (`feat/render-infra`, Opus medium) | 2026-12-03 | — | 진행 중 |
+| render-infra | `term_85d20684` · `render-infra-orch` (제거됨, 브랜치 `feat/render-infra` 유지) | 2026-12-03 | PR #490 · `62fac7cf9` | 머지됨 |
 | prototype-play-render | — | — | — | 대기 |
 | agent-render-cli | — | — | — | 대기 |
 
@@ -66,3 +66,9 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
 
 - 2026-12-03 lead: 사용자가 "세 과업 체인으로 묶어줘"라고 해서 chain 파일을 썼다. 시작은 사용자가 지시할 때다.
 - 2026-12-03 lead: 사용자가 "ㅇㅇ 시작해줘 Codex는 eval에 사용해야하니, Claude 워커만으로 작업하자."라고 해서 시작 점검 항목(멈춤 지점, 헤드리스, 로그인 복제본, 가이드 예산, 링크 3만 `/agent-eval`)을 승인으로 적고, 워커를 Claude 모델로 한정했다. 링크 1을 시작한다.
+- 2026-12-03 lead: 링크 1 render-infra를 PR #490으로 머지했다(`62fac7cf9`). 다음 링크가 알아야 할 것:
+  - 함수 모양: `createRenderLock()`의 `lock.hold`(이름이 `withRenderLock`에서 바뀜), `createWindowRenderer(lock)`, `createRenderCheck`, `captureCheck(session, outer, rect, bounds, background)`, `RenderSession`. 링크 2 tasks의 시작 확인은 `grep -n "createRenderLock" app/src/main/renderWindow.ts`로 본다. 링크 2는 index.ts의 잠금을 변수로 꺼내 재생 세션에 같은 잠금을 넘긴다. `captureCheck`는 host metrics와 iframe margin을 되돌리지 않으므로 호출자가 되돌린다. `renderCheck`는 아직 index.ts에 연결되지 않았다(링크 3).
+  - `CHECK_TILE` 1,932 CSS px, 출력 위치는 CLI가 `os.TempDir()`에 쓴다(사용자 결정, v10 'The app writes no file' 유지).
+  - 링크 3: 앱 Codex `doan` 프로필의 Ask first·Plan은 `:read-only` 샌드박스라 임시 폴더 쓰기가 막힌다(`operation not permitted`). `doan render`가 쓰기 실패를 보고해야 한다. 앱 Claude Code Plan은 모델이 쓰기라며 거절했고, 임시 PNG만 쓴다고 하자 실행했다: 가이드 문구가 임시 파일만 쓴다고 말해야 한다. Codex Ask first의 권한 상승 경로는 확인하지 못했다(링크 3 작업 2·15).
+  - 확인하지 못한 것(lead가 체인 끝에 확인): 패키징 앱 Export as WebP…를 차가운 시작에서 두 번 해 바이트 비교, 실제 프로토타입 창과의 Fit 비교.
+
