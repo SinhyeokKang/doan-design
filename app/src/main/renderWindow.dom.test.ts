@@ -2,7 +2,7 @@ import type { Frame } from "playwright";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
 import { MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseMeasure } from "./renderRect";
-import { prepareScript, type RenderTarget } from "./renderWindow";
+import { prepareScript, READ_BACKGROUND, type RenderTarget } from "./renderWindow";
 
 // Lookup, hiding and the measured box come from the engine's selectors, cascade and layout, so this runs in the app's
 // Chromium.
@@ -148,4 +148,13 @@ window.getComputedStyle = (el, pseudo) => new Proxy(real(el, pseudo), { get: (st
   expect(shadowLength).toBeGreaterThan(MAX_MEASURE_LENGTH - 12 * 25);
   expect(shadowLength).toBeLessThanOrEqual(MAX_SHADOW_LENGTH);
   expect(await frame.evaluate(prepareScript({ element: "t" }))).toBeNull();
+});
+
+test.each([
+  ["the root's own background", "html { background: rgb(1, 2, 3); } body { background: rgb(4, 5, 6); }", "rgb(1, 2, 3)"],
+  ["the body's when the root has none", "body { background: oklch(0.5 0.1 200); }", "oklch(0.5 0.1 200)"],
+  ["transparent when neither has one", "", "rgba(0, 0, 0, 0)"],
+])("the background read answers %s as computed", { timeout: 60_000 }, async (_name, style, expected) => {
+  const frame = await dom.load(`<!doctype html><style>${style}</style><p>x</p>`);
+  expect(await frame.evaluate(READ_BACKGROUND)).toBe(expected);
 });

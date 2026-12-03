@@ -17,6 +17,9 @@ export type RenderArea =
 
 // A side of a WebP holds at most 16,383 px, so at 2× a target's side holds at most this many CSS px.
 export const WEBP_SIDE_LIMIT = 8191;
+// One side of a check tile: the largest square Claude Code sends without shrinking (2,576 px long side and 4,784
+// 28 px patches); Codex keeps larger. Sources in ARCHITECTURE §3 'Frame and element WebP rendering'.
+export const CHECK_TILE = 1932;
 // A larger single capture can come back partly empty with no error (tile memory); 1,000 CSS px bands stitch whole.
 export const BAND_HEIGHT = 1000;
 // Twelve numbers, a newline, then the computed box-shadow. The canvas script refuses a longer shadow or answer before

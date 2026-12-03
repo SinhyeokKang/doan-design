@@ -13,12 +13,20 @@ import type { FolderEntry } from "./view";
 export type RenderTarget = { frame: string } | { element: string } | { anchor: AnchorRequest };
 export type RenderFailure = "busy" | "canvas_not_found" | "target_not_found" | "target_empty" | "target_too_large" | "render_failed";
 export type RenderResult = { ok: true; webp: Buffer; width: number; height: number } | { ok: false; code: RenderFailure };
+// What an agent checks: a frame or element, or a prototype frame as its run's first state at the caller's viewport.
+export type CheckTarget = { frame: string } | { element: string } | { prototype: { frame: string; width: number; height: number } };
+export interface CheckTile { png: Buffer; x: number; y: number; width: number; height: number }
+export type CheckResult = { ok: true; tiles: CheckTile[]; width: number; height: number } | { ok: false; code: RenderFailure };
 export interface Renderer {
   // One render at a time: a request while one runs answers `busy`.
   render(url: string, width: number, target: RenderTarget): Promise<RenderResult>;
   busy(): boolean;
   // For good, at quit: a running job ends and later renders fail without opening a window.
   close(): void;
+}
+export interface CheckRenderer extends Renderer {
+  // At 1×, the canvas background behind it, cut into PNG tiles; shares render's lock.
+  renderCheck(url: string, width: number, target: CheckTarget): Promise<CheckResult>;
 }
 
 export const RENDER_WINDOW_TITLE = "Doan render";
@@ -68,6 +76,7 @@ const TWO_FRAMES = "await new Promise((resolve) => requestAnimationFrame(() => r
 // and range-checks (renderRect.ts).
 export const READ_DOCUMENT = `(async () => { try { const scheme = getComputedStyle(document.documentElement).colorScheme;
   return "" + +document.documentElement.scrollHeight + "\\n" + (typeof scheme === "string" && scheme.length <= 64 ? scheme : "normal"); } catch { return null; } })()`;
+export const READ_BACKGROUND = "null";
 // The out-of-process canvas frame paints on its own schedule, so each band also waits for its frames, not the host's
 // alone.
 export const WAIT_FRAMES = `(async () => { try { ${TWO_FRAMES} return "painted"; } catch { return null; } })()`;
@@ -244,7 +253,7 @@ function outerFrame(contents: WebContents, outerFrameId: number | undefined): We
   }
 }
 
-const failed = (code: RenderFailure = "render_failed"): RenderResult => ({ ok: false, code });
+const failed = (code: RenderFailure = "render_failed"): { ok: false; code: RenderFailure } => ({ ok: false, code });
 
 async function job(window: BrowserWindow, url: string, width: number, target: RenderTarget, live: () => boolean, answerLimitMs: number): Promise<RenderResult> {
   await window.loadURL(hostPage());
@@ -304,7 +313,7 @@ async function job(window: BrowserWindow, url: string, width: number, target: Re
   return isWebp(webp) ? { ok: true, webp, width: area.width, height: area.height } : failed();
 }
 
-export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLimitMs = RENDER_ANSWER_LIMIT_MS): Renderer {
+export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLimitMs = RENDER_ANSWER_LIMIT_MS): CheckRenderer {
   let running = false;
   // For good: a render window opened after quit began keeps the app from quitting.
   let closed = false;
@@ -349,6 +358,7 @@ export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLim
         running = false;
       }
     },
+    renderCheck: async () => failed(),
     busy: () => running,
     close() {
       closed = true;
@@ -366,4 +376,9 @@ export function createRenderTarget(entries: () => readonly FolderEntry[], render
     if (row.width === undefined) return failed();
     return renderer.render(row.url, row.width, target);
   };
+}
+
+// renderCheck(root, path, target): a canvas main lists, checked at its own `doan:width`.
+export function createRenderCheck(_entries: () => readonly FolderEntry[], _renderer: Pick<CheckRenderer, "renderCheck">) {
+  return async (_root: string, _path: string, _target: CheckTarget): Promise<CheckResult> => failed();
 }

@@ -7,7 +7,9 @@ import { _electron, type ElectronApplication } from "playwright";
 import { rolldown } from "rolldown";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { closeElectron } from "../../runtime/electronDom";
-import type { RenderTarget } from "./renderWindow";
+import { execFileSync } from "node:child_process";
+import { CHECK_TILE } from "./renderRect";
+import type { CheckTarget, RenderTarget } from "./renderWindow";
 
 // What a render holds comes from Chromium's cascade, color scheme, transforms and compositing, which no fake
 // reproduces, so this runs the real renderer (bundled) in the app's Electron against canvases from a local server.
@@ -19,7 +21,7 @@ let dir = "";
 const MAIN = `
 const { app, BrowserWindow, nativeTheme } = require("electron");
 const http = require("node:http");
-const { createWindowRenderer } = require("./render.cjs");
+const { createRenderCheck, createWindowRenderer, RENDER_WINDOW_TITLE } = require("./render.cjs");
 app.dock?.hide();
 app.on("window-all-closed", () => {});
 const pages = new Map();
@@ -36,6 +38,49 @@ app.whenReady().then(() => {
     const renderer = createWindowRenderer();
     let next = 0;
     globalThis.doanTheme = (source) => { nativeTheme.themeSource = source; };
+    globalThis.doanPage = (name, html) => { pages.set(name, html); };
+    // The check path: a listed canvas, decoded tile by tile into one image to sample.
+    const ROOT = "/repo";
+    const listed = [];
+    const check = createRenderCheck(() => [{ kind: "list", path: ROOT, canvases: listed }], renderer);
+    const decode = async (result, points) => {
+      const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+      try {
+        await win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent("<!doctype html>"));
+        const tiles = result.tiles.map((tile) => ({ x: tile.x, y: tile.y, width: tile.width, height: tile.height, png: tile.png.toString("base64") }));
+        return await win.webContents.executeJavaScript("(async () => { const tiles = " + JSON.stringify(tiles) + ";" +
+          "const canvas = new OffscreenCanvas(" + result.width + ", " + result.height + "), g = canvas.getContext('2d'); const sizes = [];" +
+          "for (const tile of tiles) { const bytes = Uint8Array.from(atob(tile.png), (c) => c.charCodeAt(0));" +
+          "const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });" +
+          "sizes.push([bitmap.width, bitmap.height]); g.drawImage(bitmap, tile.x, tile.y); }" +
+          "const data = g.getImageData(0, 0, " + result.width + ", " + result.height + ").data, at = (x, y) => Array.from(data.slice((y * " + result.width + " + x) * 4, (y * " + result.width + " + x) * 4 + 4));" +
+          "return { sizes, pixels: " + JSON.stringify(points) + ".map(([x, y]) => at(x, y)) }; })()");
+      } finally { win.destroy(); }
+    };
+    const summary = async (result, points) => {
+      if (!result.ok) return result;
+      const read = await decode(result, points);
+      return { ok: true, width: result.width, height: result.height, tiles: result.tiles.map(({ x, y, width, height }) => ({ x, y, width, height })), ...read };
+    };
+    const listCanvas = (html, width) => {
+      const name = "/c" + next++ + ".html";
+      pages.set(name, html);
+      const path = ".doan/canvases" + name;
+      listed.push({ path, url: base + name, width });
+      return { name, path };
+    };
+    globalThis.doanCheck = async (html, width, target, points, path) => {
+      const listedAt = listCanvas(html, width);
+      return summary(await check(ROOT, path ?? listedAt.path, target), points);
+    };
+    // A render and a check at once, the check second; then the same render alone.
+    globalThis.doanBoth = async (html, width, target) => {
+      const { name, path } = listCanvas(html, width);
+      const [first, second] = await Promise.all([renderer.render(base + name, width, target), check(ROOT, path, target)]);
+      const alone = await renderer.render(base + name, width, target);
+      return { first: first.ok ? first.webp.toString("base64") : first.code, second: second.ok ? "ok" : second.code, alone: alone.ok ? alone.webp.toString("base64") : alone.code };
+    };
+    globalThis.doanWindows = () => ({ render: BrowserWindow.getAllWindows().filter((w) => w.getTitle() === RENDER_WINDOW_TITLE).length, focused: BrowserWindow.getFocusedWindow()?.id ?? null, busy: renderer.busy() });
     globalThis.doanRender = async (html, width, target, points) => {
       const name = "/c" + next++ + ".html";
       pages.set(name, html);
@@ -234,4 +279,85 @@ test("an original drawn beside the <use> that copies it stays out of the copy's 
   expect(rendered).toMatchObject({ ok: true, width: 40, height: 40 });
   expect(alpha(rendered, 0)).toBe(0);
   expect(opaque(rendered, 1, 0)).toBe(true);
+});
+
+type Checked = { ok: false; code: string } | { ok: true; width: number; height: number; tiles: { x: number; y: number; width: number; height: number }[]; sizes: [number, number][]; pixels: number[][] };
+const check = (html: string, width: number, target: CheckTarget, points: [number, number][] = [], path?: string): Promise<Checked> =>
+  app!.evaluate((_electron, [html, width, target, points, path]) => (globalThis as unknown as { doanCheck(...args: unknown[]): Promise<Checked> }).doanCheck(html, width, target, points, path), [html, width, target, points, path] as const);
+const windows = () => app!.evaluate(() => (globalThis as unknown as { doanWindows(): { render: number; focused: number | null; busy: boolean } }).doanWindows());
+const pixel = (checked: Checked, index: number) => (checked.ok ? checked.pixels[index]! : [-1, -1, -1, -1]);
+const FRAMES = page(`section { position: absolute; left: 20px; top: 30px; width: 300px; height: 200px; } section i { position: absolute; left: 0; top: 0; width: 40px; height: 40px; background: rgb(255, 0, 0); }
+  button { position: absolute; left: 100px; top: 100px; width: 100px; height: 40px; border: 0; background: rgb(0, 0, 255); }`,
+`<section data-doan-frame="f"><i></i><button data-doan-id="b"></button></section><section data-doan-frame="other" style="left: 400px"></section>`);
+
+test("a check renders a frame and an element at 1× as one PNG tile each", { timeout: 60_000 }, async () => {
+  const frame = await check(FRAMES, 800, { frame: "f" }, [[10, 10], [150, 120]]);
+  expect(frame).toMatchObject({ ok: true, width: 300, height: 200, tiles: [{ x: 0, y: 0, width: 300, height: 200 }], sizes: [[300, 200]] });
+  expect(pixel(frame, 0)).toEqual([255, 0, 0, 255]);
+  expect(pixel(frame, 1)).toEqual([0, 0, 255, 255]);
+  expect(await check(FRAMES, 800, { element: "b" })).toMatchObject({ ok: true, width: 100, height: 40, tiles: [{ x: 0, y: 0, width: 100, height: 40 }], sizes: [[100, 40]] });
+});
+
+test("a canvas with no background is filled white behind the target", { timeout: 60_000 }, async () => {
+  expect(pixel(await check(FRAMES, 800, { frame: "f" }, [[250, 20]]), 0)).toEqual([255, 255, 255, 255]);
+});
+
+test("a dark canvas is filled with its own oklch background, not white or transparent", { timeout: 60_000 }, async () => {
+  const html = page(`:root { color-scheme: dark; background: oklch(0.25 0.03 260); } section { width: 200px; height: 100px; } i { display: block; width: 20px; height: 20px; background: rgb(255, 0, 0); }`, `<section data-doan-frame="f"><i></i></section>`);
+  const checked = await check(html, 400, { frame: "f" }, [[150, 50]]);
+  expect(checked).toMatchObject({ ok: true, width: 200, height: 100 });
+  const [r, g, b, a] = pixel(checked, 0);
+  expect(a).toBe(255);
+  expect(Math.max(r!, g!, b!)).toBeLessThan(80);
+  expect(b!).toBeGreaterThan(r!);
+});
+
+test("the part of a shadow past the canvas edge is filled with the canvas background", { timeout: 60_000 }, async () => {
+  const html = page(`html { background: rgb(0, 0, 255); } #t { position: absolute; left: 250px; top: 10px; width: 40px; height: 40px; background: rgb(0, 255, 0); box-shadow: 30px 0 0 rgb(255, 0, 0); }`, `<div id="t" data-doan-id="t"></div>`);
+  const checked = await check(html, 300, { element: "t" }, [[20, 20], [45, 20], [65, 20]]);
+  expect(checked).toMatchObject({ ok: true, width: 70, height: 40 });
+  expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);
+  expect(pixel(checked, 1)).toEqual([255, 0, 0, 255]);
+  expect(pixel(checked, 2)).toEqual([0, 0, 255, 255]);
+});
+
+test.each([
+  ["exactly the tile limit", CHECK_TILE, CHECK_TILE, [{ x: 0, y: 0, width: CHECK_TILE, height: CHECK_TILE }]],
+  ["one px wider", CHECK_TILE + 1, CHECK_TILE, [{ x: 0, y: 0, width: CHECK_TILE, height: CHECK_TILE }, { x: CHECK_TILE, y: 0, width: 1, height: CHECK_TILE }]],
+  ["one px taller", CHECK_TILE, CHECK_TILE + 1, [{ x: 0, y: 0, width: CHECK_TILE, height: CHECK_TILE }, { x: 0, y: CHECK_TILE, width: CHECK_TILE, height: 1 }]],
+])("a target %s is cut into tiles of at most the limit, each a PNG of its own size", { timeout: 90_000 }, async (_name, width, height, tiles) => {
+  const html = page(`section { width: ${width}px; height: ${height}px; background: rgb(0, 255, 0); }`, `<section data-doan-frame="f"></section>`);
+  const checked = await check(html, CHECK_TILE + 100, { frame: "f" }, [[width - 1, height - 1]]);
+  expect(checked).toMatchObject({ ok: true, width, height, tiles, sizes: tiles.map(tile => [tile.width, tile.height]) });
+  expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);
+});
+
+test("a check refuses what a render refuses, and a canvas main does not list", { timeout: 90_000 }, async () => {
+  expect(await check(page("#t { width: 8192px; height: 3px; }", `<div id="t" data-doan-id="t"></div>`), 300, { element: "t" })).toEqual({ ok: false, code: "target_too_large" });
+  expect(await check(page("#t { width: 20px; height: 0; }", `<div id="t" data-doan-id="t"></div>`), 300, { element: "t" })).toEqual({ ok: false, code: "target_empty" });
+  expect(await check(FRAMES, 800, { frame: "none" })).toEqual({ ok: false, code: "target_not_found" });
+  expect(await check(FRAMES, 800, { frame: "f" }, [], ".doan/canvases/unlisted.html")).toEqual({ ok: false, code: "canvas_not_found" });
+});
+
+test("a canvas whose script never yields fails within the job limit, leaves no window and frees the lock", { timeout: 60_000 }, async () => {
+  const started = Date.now();
+  expect(await check(page("", `<section data-doan-frame="f" style="width: 10px; height: 10px"></section><script>for (;;) {}</script>`), 300, { frame: "f" })).toEqual({ ok: false, code: "render_failed" });
+  expect(Date.now() - started).toBeLessThan(31_000);
+  expect(await windows()).toMatchObject({ render: 0, busy: false });
+  expect(await check(FRAMES, 800, { element: "b" })).toMatchObject({ ok: true, width: 100, height: 40 });
+});
+
+test("a check while a render runs is busy, and the render's bytes are those it makes alone", { timeout: 90_000 }, async () => {
+  const both = await app!.evaluate((_electron, html) => (globalThis as unknown as { doanBoth(...args: unknown[]): Promise<{ first: string; second: string; alone: string }> }).doanBoth(html, 800, { frame: "f" }), FRAMES);
+  expect(both.second).toBe("busy");
+  expect(both.first.length).toBeGreaterThan(20);
+  expect(both.first).toBe(both.alone);
+});
+
+// macOS's own record of the frontmost app; Doan's harness never comes forward, nor takes window focus.
+test.runIf(process.platform === "darwin")("a check leaves the frontmost app and the focused window as they were", { timeout: 60_000 }, async () => {
+  const front = () => execFileSync("lsappinfo", ["front"], { encoding: "utf8" }).trim();
+  const before = { front: front(), focused: (await windows()).focused };
+  expect(await check(FRAMES, 800, { frame: "f" })).toMatchObject({ ok: true });
+  expect({ front: front(), focused: (await windows()).focused }).toEqual(before);
 });
