@@ -206,6 +206,14 @@ func TestSkillConfigDistinguishesLinkedSourcePaths(t *testing.T) {
 				t.Errorf("config path guidance misses %q", required)
 			}
 		}
+		for _, required := range []string{
+			"With several distinct GitHub repositories on first link, `--source-remote <owner/repo>` is required.",
+			"On relink it names the configured source.",
+		} {
+			if !strings.Contains(line, required) {
+				t.Errorf("source link guidance misses %q", required)
+			}
+		}
 		return
 	}
 	t.Fatal("guide has no config command entry")
@@ -424,13 +432,20 @@ func TestCodexTokens(t *testing.T) {
 }
 
 // Measured as an agent reads it: the serialized output of each form, with a release version and the bundle note of each
-// supported install location (ARCHITECTURE §9), under a home folder longer than most.
+// supported install location (ARCHITECTURE §9), including a 40-byte home name for ~/Applications.
 func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 	saved := Version
 	t.Cleanup(func() { Version = saved })
-	for _, version := range []string{"dev", "0.1.33", "10.10.100"} {
+	bundles := []string{
+		"",
+		"/Applications/Doan.app",
+		"/Users/sinhyeok/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 40) + "/Applications/Doan.app",
+	}
+	for _, version := range []string{"dev", "0.1.33", "0.1.36", "10.10.100"} {
 		Version = version
-		for _, bundle := range []string{"", "/Applications/Doan.app", "/Users/sinhyeok/Applications/Doan.app", "/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app"} {
+		for _, bundle := range bundles {
 			o, failure := skillGuide(bundle)
 			if failure != nil {
 				t.Fatal(failure)
@@ -687,6 +702,24 @@ func TestSkillGuideOnboardingStorage(t *testing.T) {
 			t.Errorf("storage paragraph is missing: %s", required)
 		}
 	}
+}
+
+func TestSkillGuideReplaysRunningSeparateFolderInspect(t *testing.T) {
+	for _, line := range strings.Split(skillBody, "\n") {
+		if !strings.HasPrefix(line, "For user-chosen Separate folder") {
+			continue
+		}
+		for _, required := range []string{
+			"If inspect returns `running`, replay it with the same arguments and `--request` ID",
+			"to get `inspection.clone` (`status` omits it)",
+		} {
+			if !strings.Contains(line, required) {
+				t.Errorf("separate folder inspect guidance misses %q", required)
+			}
+		}
+		return
+	}
+	t.Fatal("guide has no Separate folder inspect rule")
 }
 
 func TestSkillGuideFrameLinks(t *testing.T) {
