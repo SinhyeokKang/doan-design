@@ -10,6 +10,7 @@
         "path": "/repo/a"
       }
     ],
-    "belowTruncated": true
+    "belowTruncated": true,
+    "worktreeRoot": "/repo"
   }
 }

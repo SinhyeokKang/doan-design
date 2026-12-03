@@ -28,6 +28,7 @@ func TestListBelowResults(t *testing.T) {
 		if _, ok := want["below"]; ok {
 			t.Fatal(want)
 		}
+		want["worktreeRoot"] = root
 		want["below"] = paths
 		if state == "truncated" {
 			want["belowTruncated"] = true
@@ -53,7 +54,7 @@ func TestListBelowErrors(t *testing.T) {
 			putFile(t, root, ".doan/config.json", `{"v":99}`)
 		}
 		got := runJSON(t, root, 2, "ls", "--below")["error"].(map[string]any)
-		if got["code"] != code || !reflect.DeepEqual(got["below"], want) {
+		if got["code"] != code || got["worktreeRoot"] != root || !reflect.DeepEqual(got["below"], want) {
 			t.Fatal(got)
 		}
 	}
@@ -119,7 +120,7 @@ func TestListBelowStaysInPickedWorktree(t *testing.T) {
 	got := cliEnvelope(t, "ls", "--below")
 	want := []any{map[string]any{"path": filepath.Join(inner, "a")}}
 	failure, ok := got["error"].(map[string]any)
-	if !ok || failure["code"] != "repo_not_found" || !reflect.DeepEqual(failure["below"], want) {
+	if !ok || failure["worktreeRoot"] != inner || failure["code"] != "repo_not_found" || !reflect.DeepEqual(failure["below"], want) {
 		t.Fatal(got)
 	}
 }

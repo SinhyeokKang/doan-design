@@ -9,6 +9,7 @@
       {
         "path": "a"
       }
-    ]
+    ],
+    "worktreeRoot": "/repo"
   }
 }

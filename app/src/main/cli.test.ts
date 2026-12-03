@@ -365,3 +365,13 @@ describe("runExport", () => {
     expect((await runExport(fakeCli("true"), "/repo", ".doan/canvases/a.html", "/tmp/a\u0000.html")).spawnError).toEqual(expect.any(String));
   });
 });
+
+test("an older ls rejecting --below is retried without discovery", async () => {
+  const script = fakeCli(`case " $* " in
+    *" --below "*) echo '{"v":1,"ok":false,"error":{"code":"usage_error","message":"unknown flag","nextSteps":[]}}'; exit 2;;
+    *) echo '{"v":1,"ok":false,"error":{"code":"repo_not_found","message":"missing","nextSteps":[]}}'; exit 2;;
+  esac`);
+  const before = vi.mocked(spawn).mock.calls.length;
+  expect(folderState(await runLs(script, { cwd: tmp, below: true }))).toEqual({kind: "uninitialized"});
+  expect(vi.mocked(spawn).mock.calls.slice(before).map(call => call[1])).toEqual([["ls","--json","--below"],["ls","--json"]]);
+});

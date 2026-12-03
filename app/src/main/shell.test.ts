@@ -1371,3 +1371,19 @@ test("restoring a token in the second of two named sources updates that source's
   writeFileSync(join(mobile, "tokens.css"), "b{}");
   await vi.waitFor(() => expect(scopes()).toEqual([["web", "mapped", ["tokens.css"]], ["mobile", "mapped", ["tokens.css"]]]), until);
 }, 20_000);
+
+test("a project whose list write failed is saved by Retry even when already visible", async () => {
+  const a=writeRepo(dir()), b=writeRepo(dir());
+  const {shell,foldersFile}=await start();
+  await shell.store([a]);
+  const folder=join(foldersFile,"..");
+  chmodSync(folder,0o555);
+  onTestFinished(()=>chmodSync(folder,0o755));
+  expect(await shell.saveProjectRoot(b)).toBeNull();
+  expect(shell.entries().some(entry=>entry.path===b)).toBe(true);
+  expect(shell.savedRoots()).toEqual([a]);
+  chmodSync(folder,0o755);
+  expect(await shell.saveProjectRoot(b)).toBe(b);
+  expect(shell.savedRoots()).toEqual([a,b]);
+  expect(saved(foldersFile)).toEqual([a,b]);
+});

@@ -562,3 +562,42 @@ describe("the page instance over real folders", () => {
     expect(existsSync(join(parent, "fresh"))).toBe(false);
   });
 });
+
+test("only a roots-aware selection acts on every inspected root", async () => {
+  const tree="/repo", path="/repo/a", roots=[{path,registered:false},{path:"/repo/b",registered:true,code:"invalid_config" as const}];
+  const projects={...fakeProjects().projects,inspectPath:async()=>({ok:true as const,candidates:[{path,changes:[],roots,worktreeRoot:tree}]})};
+  const p=page(projects);
+  const legacy=operation(await p.ask("inspect",{path:tree})).inspection!;
+  expect(legacy.candidates).toEqual([{path,changes:[]}]);
+  await p.ask("select",{path,inspectionId:legacy.inspectionId});
+  expect(projects.select).toHaveBeenLastCalledWith(path,false,null,null,false);
+  const current=operation(await p.ask("inspect",{path:tree,includeRoots:true})).inspection!;
+  expect(current.candidates[0]).toMatchObject({roots,worktreeRoot:tree});
+  expect(refusal(await p.ask("select",{path,inspectionId:current.inspectionId,roots:[path]}))).toBe("inspection_stale");
+  expect(operation(await p.ask("select",{path,inspectionId:current.inspectionId,roots:roots.map(r=>r.path)})).state).toBe("succeeded");
+  expect(projects.select).toHaveBeenLastCalledWith(path,false,null,null,false,{picked:tree,candidate:current.candidates[0]});
+});
+
+test("a long socket inspection can be read completely across bounded replies",async()=>{
+  const path="/repo/"+("a".repeat(240)+"/").repeat(4);
+  const roots=Array.from({length:64},(_,i)=>({path:path+i,registered:false}));
+  const projects={...fakeProjects().projects,inspectPath:async()=>({ok:true as const,candidates:[{path:roots[0]!.path,changes:[],worktreeRoot:"/repo",roots}]})};
+  const {service,ask}=onboarding(projects,projectLocks());
+  const first=await ask({op:"project_inspect",path:"/repo",includeRoots:true});
+  expect(Buffer.byteLength(JSON.stringify(first)+"\n")).toBeLessThanOrEqual(65536);
+  const op=operation(first), candidate=op.inspection!.candidates[0]!;
+  const all=[...candidate.roots!];
+  let offset=candidate.nextRootOffset;
+  expect(offset).toBe(all.length);
+  while(offset!==undefined){
+    const r=await service.answer({v:2,token:"",op:"status",sessionId:service.sessionId,operationId:op.operationId,includeRoots:true,rootsOffset:offset});
+    expect(Buffer.byteLength(JSON.stringify(r)+"\n")).toBeLessThanOrEqual(65536);
+    if(!r.ok || !("operations" in r.result))throw new Error("missing page");
+    const c=r.result.operations[0]!.inspection!.candidates[0]!;
+    expect(c.roots!.length).toBeGreaterThan(0);
+    all.push(...c.roots!);offset=c.nextRootOffset;
+  }
+  expect(all).toEqual(roots);
+  const legacy=await service.answer({v:2,token:"",op:"status",sessionId:service.sessionId});
+  expect(JSON.stringify(legacy)).not.toContain('"roots"');
+});

@@ -220,6 +220,9 @@ func TestOnboardingArgumentsOnTheWire(t *testing.T) {
 			t.Fatalf("%s %v: %d requests", c.op, c.args, len(got))
 		}
 		want := map[string]any{"v": float64(2), "token": testToken, "op": c.op}
+		if c.op == "project_inspect" || c.op == "project_select" || c.op == "project_clone" || c.op == "status" {
+			want["includeRoots"] = true
+		}
 		for k, v := range c.want {
 			want[k] = v
 		}
@@ -1081,5 +1084,25 @@ func TestBootstrapLastAttemptKeepsTheFullAnswerBudget(t *testing.T) {
 	reply, failure := bootstrap(h.ctx, false, openFailure, attempt)
 	if !acted || failure != nil || reply["opened"] != true {
 		t.Fatal(acted, reply, failure, h.elapsed)
+	}
+}
+
+func TestOnboardingJoinsTheInspectedRootPages(t *testing.T) {
+	const op = `{"operationId":"op_1","requestId":"r","kind":"project_inspect","state":"succeeded","inspection":{"inspectionId":"i","candidates":[{"path":"/repo/a","changes":[],"worktreeRoot":"/repo",`
+	first := op + `"roots":[{"path":"/repo/a","registered":false}],"nextRootOffset":1}]}}`
+	last := op + `"roots":[{"path":"/repo/b","registered":true}]}]}}`
+	app := startOnboardingApp(t, shortTempDir(t), func(req map[string]any) string {
+		if req["op"] == "status" {
+			if req["operationId"] != "op_1" || req["rootsOffset"] != float64(1) {
+				t.Errorf("page request = %v", req)
+			}
+			return `{"v":2,"ok":true,"op":"status","result":{"sessionId":"s","revision":1,"completed":false,"agents":null,"project":null,"operations":[` + last + `]}}`
+		}
+		return `{"v":2,"ok":true,"op":"project_inspect","result":{"operation":` + first + `}}`
+	})
+	t.Setenv("DOAN_RUNTIME", app.runtime)
+	code, _, out := runOnboarding(t, "onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r")
+	if code != 0 || !strings.Contains(out, "/repo/a") || !strings.Contains(out, "/repo/b") || strings.Contains(out, "nextRootOffset") {
+		t.Fatal(out)
 	}
 }
