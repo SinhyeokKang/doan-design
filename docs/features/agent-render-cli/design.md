@@ -105,6 +105,16 @@
 - 2026-11-07 "`doan export`'s cleanup did not run when the process was signalled": 신호에서도 이번 실행의 폴더를 지운다.
 - 2026-11-02 "Evaluation unit checks inherited the real session-recording runtime": 테스트는 실제 런타임을 물려받지 않는다.
 
+## 앞선 PR에서 넘겨받은 계약
+
+- [#490](https://github.com/SinhyeokKang/doan-design/pull/490)의 `renderWindow.ts`에서 `createRenderCheck(entries, renderer)`가 반환하는 함수는 `(root, path, target) => Promise<CheckResult>`이다. 대상은 `{frame}`, `{element}`, `{prototype: {frame, width, height}}` 중 하나다. 성공하면 전체 크기와 `{png: Buffer, x, y, width, height}[]`를, 실패하면 `{ok: false, code}`를 준다. 현재 함수는 세 대상 모두 목록의 `row.width`가 없으면 실패한다. 프로토타입에서 `doan:width` 없이도 동작해야 하는 작업 10의 회귀 조건과 차이가 있다.
+- 계획의 `withRenderLock`은 실제로 `createRenderLock().hold(run)`이다. `index.ts`는 같은 잠금을 `createWindowRenderer`와 `createPlaySessions`에 넘긴다. `captureCheck(session, outer, rect, bounds, background)`가 캡처 뒤 바꾼 호스트 치수와 iframe 여백은 호출자가 복구한다. `CHECK_SCALE = 1`, `CHECK_TILE = 1932` CSS px로 왼쪽 위부터 행 순서로 자른다. #490에서 정한 출력 위치는 CLI의 `os.TempDir()`이다. Claude 표준 해상도나 Codex high detail에서는 최대 타일을 축소할 수 있다.
+- #490에서 패키징 앱의 저장 패널을 거친 WebP 바이트는 확인하지 못했다. 콜드 스타트에서 한 번 크기가 달랐고 후속 렌더 48회는 일치했다. Fit 비교는 숨은 창에서 했고 PoC 2–5는 Electron에서 했다. 초기 4회 중 2회의 `render_failed`는 후속 36회에서 재현되지 않았다. PoC 1에는 새 허용 규칙이 없었다. Codex Ask first와 Plan의 임시 파일 쓰기가 막혔고 실제 Ask first 승인 경로는 확인하지 못했다. Claude Plan에서 ExitPlanMode 뒤 실행한 결과는 Plan에서 성공한 근거로 쓰지 않는다. 가이드에는 확인용 렌더가 임시 파일만 쓴다고 적는다.
+- [#494의 For link 3](https://github.com/SinhyeokKang/doan-design/pull/494)와 `playWindow.ts`에서 확인했다. `index.ts`의 `playSessions`는 아직 소켓에 연결되지 않았다. `openPlay(root, path, frame, viewport)`는 성공 시 세션·프레임·뷰포트를, `actPlay(session, action)`은 프레임·뷰포트와 각각 null일 수 있는 `hit {tag,id,text}`, `link {goto,outcome}`을 준다. `goto`도 null일 수 있고 outcome은 `moved|restarted|not_listed|empty`다. `renderPlay(session)`은 확인 렌더와 같은 타일을 반환하며 공용 잠금이 잡혔으면 `busy`다. `closePlay(session)`은 `Promise<void>`다.
+- `parsePlayAction`은 `kind`와 조작별 필드만 받는다. click·hover·type의 선택자는 1–1,000 UTF-16 단위, type의 텍스트는 최대 2,000단위다. scroll은 선택자를 생략할 수 있고 dx·dy는 ±10,000 범위의 정수다. viewport는 각 변 1–8,191의 정수다. key는 `PLAY_KEYS`의 14개 철자를 따른다. 남는 필드는 `bad_action`이다. 세션 한도는 2개, 유휴 만료는 5분이며 #494에서 세션당 175–195 MB를 측정했다.
+- 입력은 캔버스 iframe의 CDP 대상으로 간다. 목록에서 사라진 캔버스로 이동하면 `target_not_found`로 세션을 닫고, 루트를 읽는 중이면 이동을 건너뛴다. 캔버스 응답을 파싱하지 못하면 `render_failed`로 세션을 유지하고, 시간 초과면 닫는다. 세션이 파일을 다시 읽는 시점은 링크 이동 때이므로 편집한 캔버스는 세션을 다시 열어 확인한다.
+- #494에서 패키징 앱 실행, 사람의 프로토타입 창과 임의 뷰포트 변경 비교, 렌더 잠금의 30초 타이머 경로는 확인하지 못했다. 고부하에서 종료 테스트가 약 30회 중 2회 실패했다. 이후 병합된 [#495](https://github.com/SinhyeokKang/doan-design/pull/495)는 시작할 때 보관한 자식 프로세스 핸들로 Playwright 종료 뒤 정리하도록 테스트 하네스를 고쳤다. 전체 파일 15회(각 29개), 종료 케이스와 회귀 테스트 각 20회(부하 10회 포함)가 통과했다. #495가 재현한 실패는 `afterAll`의 `app.process()` 조회였다. #494의 모든 15초 종료 지연 원인이 같았는지는 확인되지 않았다.
+
 ## PoC 의존
 
 - 하위 1 PoC 1(임시 폴더 쓰기와 이미지 읽기, 타일 한도)의 결과가 '출력 파일'과 타일 규칙에 반영되어 있어야 시작한다.
@@ -112,4 +122,23 @@
 
 ## 프로브 결과
 
-- (작업 2 뒤 채움)
+Claude Code 2.1.335와 Codex CLI 0.173.0으로 확인했다. 앱 행은 이 체크아웃의 `openRunner`에 실제 앱 소유자·모드·fence를 넘겼고, 터미널 행은 대화형 CLI를 PTY에서 열었다. 임시 프로필에 기존 Doan 규칙과 render·play 허용 규칙을 넣었다. 대체 `doan render`는 65초 기다린 뒤 저장소 밖 임시 폴더에 PNG를 쓰고 경로만 출력했다. 프롬프트에는 PNG의 문구를 주지 않았다.
+
+| 환경 | 모드 | 승인 요청 | 65초 명령 | PNG 문구 읽기 |
+|---|---|---|---|---|
+| 앱 Claude Code | Ask first | Bash 0회, Read 1회 | 65초, PNG 생성 | Read 승인 대기에서 종료 |
+| 앱 Claude Code | Accept edits | Bash 0회, Read 1회 | 65초, PNG 생성 | Read 승인 대기에서 종료 |
+| 앱 Claude Code | Plan | 0회, 도구 호출 없음 | 미실행 | PNG 없음 |
+| 앱 Claude Code | Full access | 0회 | 65초, PNG 생성 | Read 호출과 문구 일치 |
+| 앱 Codex | Ask first | 측정 전 인증 실패 | 미확인 | 미확인 |
+| 앱 Codex | Accept edits | 측정 전 인증 실패 | 미확인 | 미확인 |
+| 앱 Codex | Plan | 측정 전 인증 실패 | 미확인 | 미확인 |
+| 앱 Codex | Full access | 측정 전 인증 실패 | 미확인 | 미확인 |
+| 터미널 Claude Code | 기본 | 승인 입력 0회, 요청 수 미확인 | 65초, PNG 생성 | 180초 안에 전사 확인 못함 |
+| 터미널 Codex | 기본 | 승인 입력 0회 | 65초, PNG 생성 | `view_image` 호출. PNG와 최종 답이 모두 `Paper cranes 4963` |
+
+앱 Claude Code의 Ask first와 Accept edits에서는 명령 규칙이 Bash에 적용돼도 작업 폴더 밖의 PNG를 여는 Read는 따로 승인을 요청했다. Plan은 임시 PNG만 쓴다는 안내를 받고도 도구 호출 없이 턴을 끝냈다. 앱 Codex는 네 모드 모두 복제본을 담은 임시 Keychain으로 시작했으나 `not_logged_in`으로 끝났다. 이 결과로 해당 모드에서 허용 규칙이나 이미지 도구가 어떻게 동작하는지는 판단할 수 없다.
+
+터미널 Claude Code의 Bash 결과에는 PNG 경로가 있었다. PTY에서 승인 요청과 최종 문구를 확정하지 못해 이미지 읽기는 미확인이다. 터미널 Codex의 PTY 판독기는 완료를 알아보지 못해 제한 시간에 종료했다. 종료 전 롤아웃의 `task_complete`, 이미지 도구 호출, 실제 PNG의 문구와 스크립트의 시작·종료 시각을 따로 대조했다. 복제 홈과 임시 Keychain 항목을 삭제했다. 터미널 Codex가 남긴 임시 프로필 전용 백그라운드 프로세스를 종료한 뒤 폴더가 남지 않았음을 확인했다. 이 프로브는 대체 render만 측정했다. 패키징한 render·play 확인은 작업 15에 남는다.
+
+사용자는 앱 Claude Code의 Ask first·Accept edits에서 PNG Read 승인 1회가 필요하고 Plan에서 렌더를 실행하지 않는 한계를 수용했다. 현재 권한과 출력 위치를 유지하고 세 한계를 PR에 적는다. 작업 15에서 패키징한 실제 명령의 결과를 따로 기록한다. 이 결정은 측정하지 못한 조합의 통과 근거가 되지 않는다.
