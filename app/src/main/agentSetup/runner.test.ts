@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROVIDERS } from "../agentAuth/types";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
-import { CLAUDE_ALLOW_RULES, codexRuleText, EARLIER_CODEX_RULES } from "./plan";
+import { CLAUDE_ALLOW_RULES, codexRuleText } from "./plan";
 import { adminCommand, runAgentSetup, setupEligibility, type AdminResult, type AgentSetupOptions } from "./runner";
 
 // The race tests swap one call; everything else is the real file system.
@@ -243,19 +243,16 @@ describe("the Codex rule", () => {
   });
 
   it("replaces an earlier version's rule file with the current text, keeping its mode", async () => {
-    const earlier = '# An earlier Doan rule\nprefix_rule(pattern=["doan"], decision="allow")\n', list = EARLIER_CODEX_RULES as string[];
-    list.push(earlier);
-    try {
-      mkdirSync(join(home, ".codex/rules"), { recursive: true });
-      writeFileSync(rule(), earlier, { mode: 0o600 });
-      const result = await runAgentSetup(options());
-      expect(actions(result)["codex-rule"]).toBe("replace");
-      expect(result.items).toEqual([]);
-      expect(readFileSync(rule(), "utf8")).toBe(codexRuleText());
-      expect(lstatSync(rule()).mode & 0o777).toBe(0o600);
-      expect(readdirSync(join(home, ".codex/rules"))).toEqual(["doan.rules"]);
-      expect(actions(await runAgentSetup(options()))["codex-rule"]).toBe("keep");
-    } finally { list.splice(list.indexOf(earlier), 1); }
+    const earlier = '# Written by Doan so Codex runs `doan ls`, `check`, `active`, `work`, `open`, `skill`, `design-skill` and `help` outside its sandbox without asking; every other `doan` command follows your Codex settings. If you edit this file, Doan leaves it alone.\nprefix_rule(pattern=["doan", "ls"], decision="allow")\nprefix_rule(pattern=["doan", "check"], decision="allow")\nprefix_rule(pattern=["doan", "active"], decision="allow")\nprefix_rule(pattern=["doan", "work"], decision="allow")\nprefix_rule(pattern=["doan", "open"], decision="allow")\nprefix_rule(pattern=["doan", "skill"], decision="allow")\nprefix_rule(pattern=["doan", "design-skill"], decision="allow")\nprefix_rule(pattern=["doan", "help"], decision="allow")\n';
+    mkdirSync(join(home, ".codex/rules"), { recursive: true });
+    writeFileSync(rule(), earlier, { mode: 0o600 });
+    const result = await runAgentSetup(options());
+    expect(actions(result)["codex-rule"]).toBe("replace");
+    expect(result.items).toEqual([]);
+    expect(readFileSync(rule(), "utf8")).toBe(codexRuleText());
+    expect(lstatSync(rule()).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(home, ".codex/rules"))).toEqual(["doan.rules"]);
+    expect(actions(await runAgentSetup(options()))["codex-rule"]).toBe("keep");
   });
 
   it("reports a read-only rules folder", async () => {
@@ -336,7 +333,7 @@ describe("the Claude Code allow rule", () => {
     const result = await runAgentSetup(options());
     expect(result.items).toEqual([]);
     expect(actions(result)).toMatchObject({ current: "create", cli: "create", "claude-skill": "create", "claude-allow": "replace" });
-    expect(readFileSync(settings(), "utf8")).toBe(`${deep.slice(0, -3)}"Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)"]}}`);
+    expect(readFileSync(settings(), "utf8")).toBe(`${deep.slice(0, -3)}"Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"]}}`);
   });
 
   it("never writes through a link, and says nothing once the file it links to has every rule, as nothing is left to add", async () => {
@@ -502,10 +499,10 @@ describe("the Claude Code allow rule", () => {
     } finally { chmodSync(join(home, ".claude"), 0o755); }
   });
 
-  it("allows only the work commands and open, never all of doan", async () => {
+  it("allows only work reporting, open, render and play", async () => {
     mkdirSync(join(home, ".claude"));
     await runAgentSetup(options());
-    expect(allowOf()).toEqual(["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)"]);
+    expect(allowOf()).toEqual(["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"]);
   });
 });
 

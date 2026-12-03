@@ -97,11 +97,12 @@ describe("the Codex rule's earlier texts", () => {
   // A failure here means the rule text changed: add the released text below to EARLIER_CODEX_RULES before updating
   // this pin, or every machine set up by an earlier version keeps that version's file as someone else's.
   it("pins the current rule text", () => {
-    expect(codexRuleText()).toBe('# Written by Doan so Codex runs `doan ls`, `check`, `active`, `work`, `open`, `skill`, `design-skill` and `help` outside its sandbox without asking; every other `doan` command follows your Codex settings. If you edit this file, Doan leaves it alone.\nprefix_rule(pattern=["doan", "ls"], decision="allow")\nprefix_rule(pattern=["doan", "check"], decision="allow")\nprefix_rule(pattern=["doan", "active"], decision="allow")\nprefix_rule(pattern=["doan", "work"], decision="allow")\nprefix_rule(pattern=["doan", "open"], decision="allow")\nprefix_rule(pattern=["doan", "skill"], decision="allow")\nprefix_rule(pattern=["doan", "design-skill"], decision="allow")\nprefix_rule(pattern=["doan", "help"], decision="allow")\n');
+    expect(codexRuleText()).toBe('# Written by Doan so Codex runs `doan ls`, `check`, `active`, `work`, `open`, `skill`, `design-skill`, `help`, `render` and `play` outside its sandbox without asking; every other `doan` command follows your Codex settings. If you edit this file, Doan leaves it alone.\nprefix_rule(pattern=["doan", "ls"], decision="allow")\nprefix_rule(pattern=["doan", "check"], decision="allow")\nprefix_rule(pattern=["doan", "active"], decision="allow")\nprefix_rule(pattern=["doan", "work"], decision="allow")\nprefix_rule(pattern=["doan", "open"], decision="allow")\nprefix_rule(pattern=["doan", "skill"], decision="allow")\nprefix_rule(pattern=["doan", "design-skill"], decision="allow")\nprefix_rule(pattern=["doan", "help"], decision="allow")\nprefix_rule(pattern=["doan", "render"], decision="allow")\nprefix_rule(pattern=["doan", "play"], decision="allow")\n');
   });
 
   // The texts agent setup wrote before: installed copies must upgrade, not turn foreign.
-  it("lists the allow-everything texts as earlier ones", () => {
+  it("recognizes each released text byte for byte", () => {
+    expect(EARLIER_CODEX_RULES).toContain('# Written by Doan so Codex runs `doan ls`, `check`, `active`, `work`, `open`, `skill`, `design-skill` and `help` outside its sandbox without asking; every other `doan` command follows your Codex settings. If you edit this file, Doan leaves it alone.\nprefix_rule(pattern=["doan", "ls"], decision="allow")\nprefix_rule(pattern=["doan", "check"], decision="allow")\nprefix_rule(pattern=["doan", "active"], decision="allow")\nprefix_rule(pattern=["doan", "work"], decision="allow")\nprefix_rule(pattern=["doan", "open"], decision="allow")\nprefix_rule(pattern=["doan", "skill"], decision="allow")\nprefix_rule(pattern=["doan", "design-skill"], decision="allow")\nprefix_rule(pattern=["doan", "help"], decision="allow")\n');
     expect(EARLIER_CODEX_RULES).toContain('# Written by Doan so Codex runs `doan` outside its sandbox without asking. If you edit this file, Doan leaves it alone.\nprefix_rule(pattern=["doan"], decision="allow")\n');
     expect(EARLIER_CODEX_RULES).toContain('# Written by Doan so Codex runs `doan` outside its sandbox without asking, and asks first for `doan export`, `config`, `onboarding` and `remove`. If you edit this file, Doan leaves it alone.\nprefix_rule(pattern=["doan"], decision="allow")\nprefix_rule(pattern=["doan", "export"], decision="prompt")\nprefix_rule(pattern=["doan", "config"], decision="prompt")\nprefix_rule(pattern=["doan", "onboarding"], decision="prompt")\nprefix_rule(pattern=["doan", "remove"], decision="prompt")\n');
   });
@@ -151,8 +152,8 @@ describe("plannedTargets", () => {
     return order.find(result => matched.includes(result)) ?? "default";
   };
 
-  it("allows only the read and signal commands", () => {
-    for (const command of ["ls", "check", "active", "work", "open", "skill", "design-skill", "help"])
+  it("allows the listed command prefixes", () => {
+    for (const command of ["ls", "check", "active", "work", "open", "skill", "design-skill", "help", "render", "play"])
       expect(decision(["doan", command, "--json"]), command).toBe("allow");
     expect(codexRuleText()).not.toMatch(/^prefix_rule\(pattern=\["doan"\]/m);
     expect(codexRuleText()).not.toMatch(/decision="(prompt|forbidden)"/);
@@ -247,14 +248,14 @@ describe("plan", () => {
 });
 
 describe("mergeClaudeAllow", () => {
-  const RULES = ["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)"];
+  const RULES = ["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"];
   const written = (text: string | null) => {
     const result = mergeClaudeAllow(text);
     if (result.kind !== "write") throw new Error(`expected a write, got ${JSON.stringify(result)}`);
     return result.text;
   };
 
-  it("allows exactly doan work start, doan work done, doan open and doan work update, with arguments", () => {
+  it("allows exactly doan work start, doan work done, doan open, doan work update, doan render and doan play", () => {
     expect(CLAUDE_ALLOW_RULES).toEqual(RULES);
   });
 
@@ -267,7 +268,7 @@ describe("mergeClaudeAllow", () => {
   it("keeps every other key and allow entry, adding only the missing rules after them", () => {
     const before = { model: "opus", env: { A: "1" }, permissions: { allow: ["Bash(npm run *)", RULES[1]], deny: ["Bash(rm *)"], defaultMode: "default" }, hooks: { Stop: [] } };
     const after = JSON.parse(written(JSON.stringify(before)));
-    expect(after).toEqual({ ...before, permissions: { ...before.permissions, allow: ["Bash(npm run *)", RULES[1], RULES[0], RULES[2], RULES[3]] } });
+    expect(after).toEqual({ ...before, permissions: { ...before.permissions, allow: ["Bash(npm run *)", RULES[1], RULES[0], ...RULES.slice(2)] } });
     expect(Object.keys(after)).toEqual(Object.keys(before));
   });
 
@@ -276,14 +277,14 @@ describe("mergeClaudeAllow", () => {
     expect(JSON.parse(written('{"theme":"dark"}'))).toEqual({ theme: "dark", permissions: { allow: RULES } });
   });
 
-  it("adds only the update rule to a file that has the other three rules", () => {
-    const before = `{"permissions":{"allow":${JSON.stringify(RULES.slice(0, 3))}}}`;
-    expect(written(before)).toBe('{"permissions":{"allow":["Bash(doan work start *)","Bash(doan work done *)","Bash(doan open *)","Bash(doan work update *)"]}}');
+  it("appends render and play to the previous four rules", () => {
+    const before = `{"permissions":{"allow":${JSON.stringify(RULES.slice(0, 4))}}}`;
+    expect(written(before)).toBe('{"permissions":{"allow":["Bash(doan work start *)","Bash(doan work done *)","Bash(doan open *)","Bash(doan work update *)","Bash(doan render *)","Bash(doan play *)"]}}');
     expect(JSON.parse(written('{"permissions":{"allow":["Bash(npm run *)","Bash(doan work start *)","Bash(doan work done *)","Bash(doan open *)"]}}')).permissions.allow).toEqual(["Bash(npm run *)", ...RULES]);
   });
 
-  it("adds the open and update rules to a file that has only the two work rules", () => {
-    expect(written(`{"permissions":{"allow":${JSON.stringify(RULES.slice(0, 2))}}}`)).toBe('{"permissions":{"allow":["Bash(doan work start *)","Bash(doan work done *)","Bash(doan open *)","Bash(doan work update *)"]}}');
+  it("adds the missing rules to a file that has only the two work rules", () => {
+    expect(written(`{"permissions":{"allow":${JSON.stringify(RULES.slice(0, 2))}}}`)).toBe('{"permissions":{"allow":["Bash(doan work start *)","Bash(doan work done *)","Bash(doan open *)","Bash(doan work update *)","Bash(doan render *)","Bash(doan play *)"]}}');
   });
 
   it("writes nothing when every rule is there, so a second run is the same", () => {
@@ -293,16 +294,16 @@ describe("mergeClaudeAllow", () => {
 
   it("leaves every other byte as it was, so numbers JSON.parse cannot hold keep their text", () => {
     expect(written('{"customId":9007199254740993,"customLimit":1e400,"permissions":{"allow":[]}}'))
-      .toBe('{"customId":9007199254740993,"customLimit":1e400,"permissions":{"allow":["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)"]}}');
+      .toBe('{"customId":9007199254740993,"customLimit":1e400,"permissions":{"allow":["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"]}}');
     const pretty = '{\n  "model": "opus",\n  "permissions": {\n    "allow": [\n      "Bash(npm run *)"\n    ]\n  }\n}\n';
-    expect(written(pretty)).toBe('{\n  "model": "opus",\n  "permissions": {\n    "allow": [\n      "Bash(npm run *)",\n      "Bash(doan work start *)",\n      "Bash(doan work done *)",\n      "Bash(doan open *)",\n      "Bash(doan work update *)"\n    ]\n  }\n}\n');
-    expect(written('{ "theme": "dark" }\n')).toBe('{ "theme": "dark", "permissions": {"allow": ["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)"]} }\n');
-    expect(written('{"permissions":{}}')).toBe('{"permissions":{"allow": ["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)"]}}');
+    expect(written(pretty)).toBe('{\n  "model": "opus",\n  "permissions": {\n    "allow": [\n      "Bash(npm run *)",\n      "Bash(doan work start *)",\n      "Bash(doan work done *)",\n      "Bash(doan open *)",\n      "Bash(doan work update *)",\n      "Bash(doan render *)",\n      "Bash(doan play *)"\n    ]\n  }\n}\n');
+    expect(written('{ "theme": "dark" }\n')).toBe('{ "theme": "dark", "permissions": {"allow": ["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"]} }\n');
+    expect(written('{"permissions":{}}')).toBe('{"permissions":{"allow": ["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"]}}');
   });
 
   it("keeps duplicate keys, adding the rules to the allow list Claude Code reads (the last one)", () => {
     expect(written('{"permissions":{"allow":["a"]},"x":1,"x":2,"permissions":{"allow":[],"allow":["b"]}}'))
-      .toBe('{"permissions":{"allow":["a"]},"x":1,"x":2,"permissions":{"allow":[],"allow":["b","Bash(doan work start *)","Bash(doan work done *)","Bash(doan open *)","Bash(doan work update *)"]}}');
+      .toBe('{"permissions":{"allow":["a"]},"x":1,"x":2,"permissions":{"allow":[],"allow":["b","Bash(doan work start *)","Bash(doan work done *)","Bash(doan open *)","Bash(doan work update *)","Bash(doan render *)","Bash(doan play *)"]}}');
     expect(mergeClaudeAllow(`{"permissions":{"allow":${JSON.stringify(RULES)}},"permissions":{}}`)).toMatchObject({ kind: "write" });
     expect(mergeClaudeAllow(`{"permissions":{},"permissions":{"allow":${JSON.stringify(RULES)}}}`)).toEqual({ kind: "keep" });
   });
@@ -310,7 +311,7 @@ describe("mergeClaudeAllow", () => {
   // JSON.parse accepts this, so the scan that finds where to insert must not run out of stack on it.
   it("adds the rules to deep but valid JSON", () => {
     const deep = `{"unrelated":${"[".repeat(10000)}0${"]".repeat(10000)},"permissions":{"allow":[]}}`;
-    expect(written(deep)).toBe(`${deep.slice(0, -3)}"Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)"]}}`);
+    expect(written(deep)).toBe(`${deep.slice(0, -3)}"Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"]}}`);
   });
 
   it("does not count a broader rule as one of Doan's", () => {
