@@ -21,7 +21,7 @@ var renderDirPattern = regexp.MustCompile(`^render-[0-9a-f]{16}$`)
 func renderOutputError(err error) *Error {
 	failure := internal(err)
 	if errors.Is(err, os.ErrPermission) {
-		failure.Message = "This conversation's permission mode does not allow writing the temporary PNG. Switch the conversation to Accept edits or Full access and ask again. " + failure.Message
+		failure.Message = "Permission denied while writing the temporary PNG. If the conversation's permission mode restricts writes, switch to Accept edits or Full access and ask again. " + failure.Message
 	}
 	return failure
 }

@@ -36,7 +36,7 @@ func TestCaptureDeniedTemporaryDirectory(t *testing.T) {
 			app.replies <- fixture11(t, "valid/render-done")
 			e := wantCheckError(t, "internal_error", 1, args...)
 			message := e["message"].(string)
-			for _, want := range []string{"mkdir", syscall.EACCES.Error(), "permission mode", "temporary PNG", "Accept edits", "Full access", "ask again"} {
+			for _, want := range []string{"mkdir", syscall.EACCES.Error(), "Permission denied while writing the temporary PNG.", "If the conversation's permission mode restricts writes, switch to Accept edits or Full access and ask again."} {
 				if !strings.Contains(message, want) {
 					t.Errorf("missing %q in %q", want, message)
 				}
