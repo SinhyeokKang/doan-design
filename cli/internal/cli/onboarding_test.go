@@ -921,18 +921,18 @@ func TestOnboardingHelpAndGuide(t *testing.T) {
 			t.Errorf("guide misses %s", line)
 		}
 	}
-	for _, s := range []string{"Append `--session <id> --json` to steps 2–8; steps 3–8 also require `--request <id>`", "Prefer `doan onboarding start --json` on PATH", "Only if `doan` is not on PATH", "<Doan.app>/Contents/Resources/bin/doan onboarding start --json", "quote", "--spend-copilot-request", "--initialize", "app_launch_failed", "exit 5", "requestId"} {
+	for _, s := range []string{"Steps 2–8 all take `--session <id> --json`", "Prefer `doan onboarding start --json` on PATH", "Only if `doan` is not on PATH", "<Doan.app>/Contents/Resources/bin/doan onboarding start --json", "quote", "--spend-copilot-request", "--initialize", "app_launch_failed", "exit 5", "requestId"} {
 		if !strings.Contains(skillBody, s) {
 			t.Errorf("guide misses %q", s)
 		}
 	}
 	for _, parts := range [][]string{
 		// The sandbox fallback that `active` already has.
-		{"`app_not_running`", "`app_launch_failed`", "as for `doan active` / `app_not_running`", "retrying `doan onboarding start`"},
+		{"`app_not_running`", "`app_launch_failed`", "follow `doan active`’s `app_not_running` recovery", "retry `doan onboarding start`"},
 		// The changes are told before the write, but a user who explicitly allowed setup files is not asked again; a general
 		// setup request is not that permission. A hand-off names both sides' next steps instead of quoting the guide.
-		{"When handing back before `complete`", "in your own words", "the user’s next step", "your next commands", "`select --initialize`, then `complete`"},
-		{"Before `select --initialize` or `clone`", "always show the exact inspected", "`changes`", "`clone.changes`", "Setup or selection alone grants no write consent", "Ask first unless the user explicitly approved adding setup files"},
+		{"Before handing back without `complete`", "in your own words", "the user’s next step", "your next commands", "`select --initialize`, then `complete`"},
+		{"Before `select --initialize` or `clone`", "tell the user every path in", "`changes`", "`clone.changes`", "Setup or selection alone grants no write consent", "Ask unless the user explicitly approved setup files"},
 	} {
 		found := false
 		for _, l := range strings.Split(skillBody, "\n") {
