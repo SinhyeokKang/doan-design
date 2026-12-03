@@ -31,7 +31,8 @@
 
 - 놓일 자리는 삽입선 하나로 보여 준다(사용자 결정). 다른 행은 비켜나지 않는다.
 - 삽입선은 패널 resize 핸들의 바를 가로로 눕힌 모양이다(사용자 결정: "우리 드래그 바"). `.doan-panel-handle::after`(`styles.css:1896-1897`)처럼 두께 `--space-1`(4 px), `linear-gradient(to right, transparent, var(--affordance-accent), transparent)`, 불투명도 0.7이고 행 사이 간격의 가운데에 놓인다. 첫 자리 위 간격은 4 px뿐이라 양 끝 위치는 드래프트에서 정한다. forced colors에서는 그라디언트 대신 `Highlight` 단색이다.
-- 끄는 프로젝트 블록 전체(프로젝트 행과 펼친 자식 행)가 원래 자리에 흐리게 남는다(불투명도 0.4). 고스트는 누른 프로젝트 행의 원래 폭 그대로이고, 칩 재질이 아니라 사이드바 행 자체의 모습(사이드바 바탕 위 hover 채움, 같은 썸네일과 이름 잉크, 32 px, 8 px 모서리)이다. 썸네일과 이름만 보이고 worktree switch와 메뉴 버튼은 빠진다. 다른 행 위에 떠 보이도록 `--shadow-floating`을 쓰고, 약 80% 반투명 채움 위에 배경 블러(`--blur-sm`, 유리)를 적용해 비치는 행이 흐려 보이게 한다(사용자 결정). `prefers-reduced-transparency: reduce`, `backdrop-filter` 미지원, forced colors에서는 불투명하다. DESIGN.md 'Floating material'은 Electron 45에서 사이드바 열 위의 웹 `backdrop-filter`가 효과가 없다고 기록한다(열이 네이티브 vibrancy 위에 투명). 그래서 구현 전에 PoC로 확인하고, 블러가 되지 않으면 불투명 행 채움에 전체 불투명도 0.8로 돌아간다(사용자 결정). 누른 지점은 가로·세로 모두 포인터 아래에 남는다. forced colors에서는 고스트가 불투명도 1이고 1 px `CanvasText` 테두리를 가진다.
+- 끄는 프로젝트 블록 전체(프로젝트 행과 펼친 자식 행)가 원래 자리에 흐리게 남는다(불투명도 0.4). 고스트는 누른 프로젝트 행의 원래 폭 그대로이고, 칩 재질이 아니라 사이드바 행 자체의 모습(사이드바 바탕 위 hover 채움, 같은 썸네일과 이름 잉크, 32 px, 8 px 모서리)이다. 썸네일과 이름만 보이고 worktree switch와 메뉴 버튼은 빠진다. 다른 행 위에 떠 보이도록 `--shadow-floating`을 쓰고, 채움은 불투명한 행 채움(`--bg-app` 위 `--affordance-backdrop-hover`)이며 고스트 전체가 불투명도 0.8이다(블러 PoC 실패에 따른 사용자 결정 대체안). `prefers-reduced-transparency: reduce`와 forced colors에서는 불투명도 1이다. 누른 지점은 가로·세로 모두 포인터 아래에 남는다. forced colors에서는 1 px `CanvasText` 테두리를 가진다.
+- 블러 PoC 결과(tasks 2): 격리한 dev 앱(Electron 45, 창 1100×720, 네이티브 `screencapture -l`과 `capturePage` 둘 다)에서 80% 흰 채움 + `backdrop-filter: blur(var(--blur-sm))`(계산값 `blur(8px)`) 고스트를 프로젝트 행 위에 띄웠다. (a) 사이드바 안(`.shell-side`의 absolute 자식): 아래 행 글자가 선명했다(블러 없음, 사이드바 폭에서 잘림). (b) 창 루트의 고정 레이어(`body`의 fixed 자식): 역시 선명했다. 둘 다 안 되므로 위 대체안으로 정했고 드래프트 고스트를 그에 맞게 고쳤다. 스크린샷: `.scratch/sidebar-project-order/blur/{inside,root}-native.png`(커밋하지 않음), probe `.scratch/sidebar-project-order/blur-poc.ts`.
 - 드래그 중에는 다른 행의 hover 채움, chevron, 메뉴 버튼이 나타나지 않고, 접힌 프로젝트를 펼치는 spring-loading도 없다. 캔버스 iframe 위로 지나가도 포인터를 잃지 않게 resize와 같은 덮개(`.doan-resize-cover` 방식)를 두고, 커서는 `default` 그대로 둔다(not-allowed나 Finder식 'poof'는 쓰지 않는다: Remove로 읽히면 안 된다).
 - 고스트는 동작 줄이기에서도 남는다. 포인터를 따라가는 것은 직접 조작이다. 놓거나 취소할 때 날아가거나 돌아오는 애니메이션은 두지 않는다.
 - 자동 스크롤은 사이드바 위아래 끝 24 px 안에서 끝에 가까울수록 빠르고, 포인터가 끝을 넘어도 계속된다. pointermove가 멈춰도 돌도록 rAF 루프로 한다.
@@ -71,7 +72,7 @@
 
 ## PoC 의존
 
-- 고스트의 배경 블러가 실제 앱 사이드바 열 위에서 되는지(DESIGN.md 'Floating material'의 Electron 45 측정과 반대 결과가 필요하다). tasks 0의 PoC로 먼저 본다. 포인터 드래그와 `folders.json` 쓰기는 이미 쓰는 방식이라 PoC가 필요 없다.
+- 고스트의 배경 블러는 PoC에서 사이드바 열 위에서 효과가 없었다('드래그 표시'의 PoC 결과). 대체안으로 구현한다. 포인터 드래그와 `folders.json` 쓰기는 이미 쓰는 방식이라 PoC가 필요 없다.
 
 ## 한계 (기록만)
 
