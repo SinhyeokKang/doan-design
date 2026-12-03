@@ -32,20 +32,12 @@ Enforcement has two layers: this section (shared by both runtimes), and the `Use
 
 ## Korean writing rules
 
-These apply to conversation replies and reports to the user, and to feature documents (`docs/features/<slug>/`). They target text that is newly written or revised within the scope of a request; they do not mean rewriting all existing text. **Meaning and the reader's understanding are the criteria.**
+For Korean replies, reports and feature documents, in text you write or revise:
 
-- **Preserve content first.** Do not change numbers, dates, proper nouns, quotes, negations, conditions, exceptions, causal relations, or who performs an action. Also keep possibility, inference, and obligation distinct. Do not insert an arbitrary subject into a passive sentence whose subject is unknown.
-- **Make sentences read as if written in Korean from the start.** Undo unnecessary nominalization, double passives, and strings of abstract nouns, and use verbs to say who does what. Reduce `~에 대해` and `~를 통해` only when a more direct particle or verb conveys the same meaning.
-- **Write concrete content instead of empty words.** Remove unsupported praise or exaggeration, introductions and conclusions that add no content, and coinages or metaphors whose meaning is hard to grasp. Do not invent facts or examples to make content more concrete.
-- **Keep the relations between sentences.** Split long sentences along condition, action, and result, but keep needed connectives and commas. Do not mix registers to vary the rhythm.
-- **Fix terms.** Do not swap a term for a synonym just to avoid repetition (for canvas, frame, chip, inspector, and so on, use the words in docs/PRODUCT.md and docs/ARCHITECTURE.md).
-- **Finally, compare against the original.** Check that shortened or rewritten parts did not change information, conditions, or certainty. Leave sentences that already read naturally as they are.
-
-| 다듬기 전 | 다듬은 뒤 | 판단 |
-|---|---|---|
-| 변경 사항에 대한 검토를 수행합니다. | 변경 사항을 검토합니다. | 목적어와 동사를 바로 연결 |
-| 설정 화면을 통해 언어의 변경이 가능합니다. | 설정 화면에서 언어를 바꿀 수 있습니다. | 명사화를 풀되 가능성은 보존 |
-| 저장되어진 값 | 저장된 값 | 이중 피동만 제거 |
+- Keep the meaning exact: numbers, names, negations, conditions, certainty and who does what.
+- Write natural Korean: verbs over nominalizations, no double passives, fewer `~에 대해`/`~를 통해` (`검토를 수행합니다` → `검토합니다`, `저장되어진` → `저장된`).
+- No empty praise, filler intros or conclusions, or invented examples.
+- Use the terms in PRODUCT and ARCHITECTURE (canvas, frame, chip, inspector…); do not swap in synonyms.
 
 ## Decision sources
 
