@@ -299,7 +299,7 @@ let canvasSeen: LocalSeen | undefined;
 let readState: ReadState | undefined;
 let thumbnails: Thumbnails | undefined;
 let renderer: Renderer | undefined;
-// Agent play sessions; the app socket connects them in a later change.
+// Agent play sessions; not reachable from the app socket yet.
 let playSessions: PlaySessionManager | undefined;
 // The app always starts on Home.
 const HOME: MenuInputs = { screen: "home", modal: false };
@@ -1954,7 +1954,10 @@ app.on("before-quit", (event) => {
       console.error("doan: final cleanup failed during quit", error);
     }
     // Apart from the steps above: a render or play window opened after quit began would keep the app from quitting.
-    try { playSessions?.quit(); renderer?.close(); } catch (error) {
+    try { renderer?.close(); } catch (error) {
+      console.error("doan: final cleanup failed during quit", error);
+    }
+    try { playSessions?.quit(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
     // Restart to Update installs only here, after the save and the flush; quitting is set, so the windows the install

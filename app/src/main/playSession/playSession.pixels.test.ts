@@ -70,12 +70,34 @@ app.whenReady().then(() => {
     globalThis.doanClose = (id) => plays.closePlay(id);
     globalThis.doanAdvance = (ms) => { offset += ms; plays.expire(); };
     // Quit as index.ts begins it, a play request right after, then the app's own quit.
-    globalThis.doanQuitThenOpen = async (path) => {
+    // Quit as index.ts begins it while one session is still opening, a play request right after, then the app's own
+    // quit. Each quit stage reached goes to stderr, so a quit that never ends says where it stopped.
+    globalThis.doanQuitWhileOpening = async (slow, path) => {
+      for (const stage of ["before-quit", "will-quit", "quit"]) app.on(stage, () => process.stderr.write("doan-quit-stage " + stage + "\\n"));
+      const opening = plays.openPlay(ROOT, slow, "a", { width: 390, height: 844 });
+      await new Promise((resolve) => setTimeout(resolve, 500));
       plays.quit();
       const late = await plays.openPlay(ROOT, path, "a", { width: 390, height: 844 });
+      const opened = await opening;
       setTimeout(() => app.quit(), 100);
-      return late;
+      return { late, opened, windows: windows().length };
     };
+    // A play render broken once it holds the render lock: the session's canvas leaves the list, or its host process
+    // dies. Then whether the lock is free for the next render.
+    globalThis.doanBreakRender = async (id, path, how) => {
+      const rendering = plays.renderPlay(id);
+      for (const started = Date.now(); !lock.busy() && Date.now() - started < 10000;) await new Promise((resolve) => setTimeout(resolve, 5));
+      const held = lock.busy();
+      if (how === "unlist") { listed = listed.filter((row) => row.path !== path); plays.listChanged(); }
+      else for (const w of windows()) process.kill(w.webContents.getOSProcessId(), "SIGKILL");
+      const result = await Promise.race([rendering, new Promise((resolve) => setTimeout(() => resolve({ ok: false, code: "still rendering" }), 40000))]);
+      const name = "/c" + next++ + ".html";
+      pages.set(name, { html: '<!doctype html><div id="t" data-doan-id="t" style="width: 10px; height: 10px; background: red"></div>', delay: 0 });
+      const after = await renderer.render(base + name, 100, { element: "t" });
+      return { held, result: result.ok ? "ok" : result.code, after: after.ok ? "ok" : after.code };
+    };
+    // Whether the host of every play window still holds the last render's image.
+    globalThis.doanHostImages = () => Promise.all(windows().map((w) => w.webContents.executeJavaScript("globalThis.doanImage != null")));
     const windows = () => BrowserWindow.getAllWindows().filter((w) => w.getTitle() === PLAY_WINDOW_TITLE);
     globalThis.doanWindows = () => windows().map((w) => {
       const prefs = w.webContents.getLastWebPreferences();
@@ -306,6 +328,26 @@ test("sessions change neither the focused window, the app's activation nor the p
   expect(await call<object>("doanState")).toEqual(before);
 });
 
+test("a play render broken by its canvas leaving the list frees the render lock", { timeout: 90_000 }, async () => {
+  const path = await list(PHONE);
+  const id = session(await open(path, "a", 4000, 6000));
+  expect(await call("doanBreakRender", id, path, "unlist")).toEqual({ held: true, result: "render_failed", after: "ok" });
+});
+
+test("a play render broken by its host process dying frees the render lock", { timeout: 90_000 }, async () => {
+  const path = await list(PHONE);
+  const id = session(await open(path, "a", 4000, 6000));
+  expect(await call("doanBreakRender", id, path, "kill")).toEqual({ held: true, result: "render_failed", after: "ok" });
+  expect(await playWindows()).toEqual([]);
+});
+
+test("a session's host keeps no image once a render answered", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(PHONE), "a"));
+  expect(await render(id)).toMatchObject({ ok: true });
+  expect(await call("doanHostImages")).toEqual([false]);
+  await closeAll(id);
+});
+
 // ── Actions and links ──
 
 type Acted = { ok: true; frame: string; viewport: { width: number; height: number }; hit: { tag: string; id: string | null; text: string } | null; link: { goto: string | null; outcome: string } | null } | Failed;
@@ -461,6 +503,10 @@ test("a link the canvas follows a second after the action shows in the next resu
   const id = session(await open(await list(APP), "a"));
   expect(await act(id, { kind: "click", selector: "#later" })).toMatchObject({ ok: true, frame: "a", link: null });
   await new Promise(resolve => setTimeout(resolve, 2500));
+  // A render takes no links itself: frame b shows only because the idle session followed the link meanwhile.
+  const rendered = await render(id, [[300, 400]]);
+  expect(rendered).toMatchObject({ ok: true });
+  expect((rendered as { pixels: number[][] }).pixels[0]!.slice(0, 3).every(v => v < 60)).toBe(true);
   expect(await act(id, { kind: "scroll", dx: 0, dy: 1 })).toMatchObject({ ok: true, frame: "b", link: { goto: "b", outcome: "moved" } });
   await closeAll(id);
 });
@@ -504,11 +550,64 @@ test("the shared click fixture's reachable cases give the prototype window's lin
   }
 });
 
+const KEYS = `<!doctype html><meta charset="utf-8"><style>
+html, body { margin: 0; } section { position: relative; width: 390px; height: 844px; background: rgb(0, 255, 0); }
+.at { position: absolute; left: 20px; width: 150px; height: 30px; margin: 0; }
+#box { top: 140px; height: 100px; overflow: auto; } #box div { height: 2000px; }
+</style>
+<section data-doan-frame="k" data-doan-prototype="390x844">
+  <input class="at" id="one" style="top: 20px" autocomplete="off"><input class="at" id="two" style="top: 60px" autocomplete="off">
+  <button class="at" id="press" style="top: 100px">Press</button>
+  <div class="at" id="box" tabindex="0"><div></div></div>
+  <p class="at" id="mirror" style="top: 300px"></p><p class="at" id="keys" style="top: 340px"></p>
+</section>
+<script>
+const $ = (id) => document.getElementById(id);
+const show = (text) => { $("mirror").textContent = text; };
+$("one").addEventListener("focus", () => show("one focused"));
+$("two").addEventListener("focus", () => show("two focused"));
+$("one").addEventListener("input", () => show($("one").value));
+$("press").addEventListener("click", () => show("pressed"));
+$("box").addEventListener("scroll", () => show("scrolled"));
+document.addEventListener("keydown", (event) => { $("keys").textContent += event.key + ";"; });
+</script>`;
+
+test("Shift+Tab, Backspace, Space and ArrowDown act as typed keys on the focused element", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(KEYS), "k"));
+  await act(id, { kind: "click", selector: "#two" });
+  expect(await act(id, { kind: "key", key: "Shift+Tab" })).toMatchObject({ ok: true });
+  expect(await mirror(id)).toBe("one focused");
+  await act(id, { kind: "type", selector: "#one", text: "abc" });
+  expect(await act(id, { kind: "key", key: "Backspace" })).toMatchObject({ ok: true });
+  expect(await mirror(id)).toBe("ab");
+  await act(id, { kind: "click", selector: "#two" });
+  await act(id, { kind: "key", key: "Tab" });
+  expect(await act(id, { kind: "key", key: "Space" })).toMatchObject({ ok: true });
+  expect(await mirror(id)).toBe("pressed");
+  await act(id, { kind: "click", selector: "#box" });
+  expect(await act(id, { kind: "key", key: "ArrowDown" })).toMatchObject({ ok: true });
+  expect(await mirror(id)).toBe("scrolled");
+  await closeAll(id);
+});
+
+// Pins what a key does as a session's first action, before any click gave the canvas document focus.
+test("a first key without a click reaches the canvas document", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(KEYS), "k"));
+  expect(await act(id, { kind: "key", key: "Tab" })).toMatchObject({ ok: true });
+  const keys = await act(id, { kind: "hover", selector: "#keys" });
+  expect(keys).toMatchObject({ ok: true, hit: { text: "Tab;" } });
+  expect(await mirror(id)).toBe("one focused");
+  await closeAll(id);
+});
+
 // Last: it ends the harness.
-test("an open session does not hold up quit, and no session opens once quit began", { timeout: 60_000 }, async () => {
+test("open sessions, one still opening, do not hold up quit, and no session opens once quit began", { timeout: 60_000 }, async () => {
   const path = await list(`<!doctype html><section data-doan-frame="a" data-doan-prototype="390x844"></section><script>addEventListener("beforeunload", (e) => { e.preventDefault(); e.returnValue = ""; });</script>`);
+  const slow = await list(PHONE, undefined, 3000);
   session(await open(path, "a"));
+  const stages: string[] = [];
+  app!.process().stderr?.on("data", (chunk: Buffer) => { for (const match of String(chunk).matchAll(/doan-quit-stage (\S+)/g)) stages.push(match[1]!); });
   const exited = new Promise<void>(resolve => app!.process().once("exit", () => resolve()));
-  expect(await call("doanQuitThenOpen", path)).toEqual({ ok: false, code: "render_failed" });
-  await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error("the app did not quit")), 15_000))]);
+  expect(await call("doanQuitWhileOpening", slow, path)).toEqual({ late: { ok: false, code: "render_failed" }, opened: { ok: false, code: "render_failed" }, windows: 0 });
+  await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error(`the app did not quit; quit stages reached: ${stages.join(", ") || "none"}`)), 15_000))]);
 });

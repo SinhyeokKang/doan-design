@@ -173,7 +173,8 @@ const KEYS: Record<PlayKey, { key: string; code: string; keyCode: number; text?:
   PageDown: { key: "PageDown", code: "PageDown", keyCode: 34 },
 };
 
-const RESET_HOST = `{ const frame = document.querySelector("iframe"); if (frame) { frame.style.marginLeft = ""; frame.style.marginTop = ""; } } true`;
+// Also drops the capture's W×H image, which the host would otherwise keep until the session closes.
+const RESET_HOST = `{ globalThis.doanImage = null; const frame = document.querySelector("iframe"); if (frame) { frame.style.marginLeft = ""; frame.style.marginTop = ""; } } true`;
 
 function limited<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -204,6 +205,9 @@ interface Live {
   link: PlayLink | null;
   poll: NodeJS.Timeout | undefined;
   dead: boolean;
+  // Resolves when the session closes, so work that holds the render lock never outlives it.
+  readonly ended: Promise<void>;
+  end(): void;
 }
 
 export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
@@ -218,15 +222,20 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
   // A hung renderer would be reused by the next window of its partition, so the canvas frames' processes go; never the
   // host page's.
   function killCanvas(live: Live): void {
-    if (!alive(live)) return;
-    const host = live.contents.getOSProcessId();
-    for (const frame of live.contents.mainFrame.frames) {
-      try {
-        const pid = frame.osProcessId;
-        if (pid > 0 && pid !== host) process.kill(pid, "SIGKILL");
-      } catch {
-        // The frame or its process is already gone.
+    // Also called from render-process-gone, where a throw would be an uncaught main-process error.
+    try {
+      if (!alive(live)) return;
+      const host = live.contents.getOSProcessId();
+      for (const frame of live.contents.mainFrame.frames) {
+        try {
+          const pid = frame.osProcessId;
+          if (pid > 0 && pid !== host) process.kill(pid, "SIGKILL");
+        } catch {
+          // The frame or its process is already gone.
+        }
       }
+    } catch {
+      // The host's frame tree is already gone with its process.
     }
   }
 
@@ -234,6 +243,7 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
     if (live.dead) return;
     if (kill) killCanvas(live);
     live.dead = true;
+    live.end();
     clearInterval(live.poll);
     lives.delete(live.id);
     if (!live.window.isDestroyed()) live.window.destroy();
@@ -297,7 +307,9 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
     });
     window.on("page-title-updated", event => event.preventDefault());
     const contents = window.webContents;
-    const live: Live = { id, window, contents, slot, ref, url, path, frame, viewport, gen: 0, frames: [], outerId: undefined, targets: new Map(), tail: Promise.resolve(), pending: 0, link: null, poll: undefined, dead: false };
+    let end = () => {};
+    const ended = new Promise<void>(resolve => { end = resolve; });
+    const live: Live = { id, window, contents, slot, ref, url, path, frame, viewport, gen: 0, frames: [], outerId: undefined, targets: new Map(), tail: Promise.resolve(), pending: 0, link: null, poll: undefined, dead: false, ended, end };
     lives.set(id, live);
     contents.on("render-process-gone", () => close(id, true));
     contents.on("frame-created", (_event: Electron.Event, { frame: created }: FrameCreatedDetails) => {
@@ -595,12 +607,20 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
     async renderPlay(session) {
       return request<CheckResult>(session, async live => {
         let stop: unknown;
+        // As the render window's `stopped`: a host call of a closed session may never settle, and the lock must not
+        // stay held behind it.
         const result = await deps.lock.hold(async () => {
+          let timer: NodeJS.Timeout | undefined;
+          const stopped = Promise.race([live.ended, new Promise<void>(resolve => { timer = setTimeout(resolve, RENDER_JOB_LIMIT_MS); })]).then(() => {
+            throw hung();
+          });
           try {
-            return await capture(live);
+            return await Promise.race([capture(live), stopped]);
           } catch (error) {
             stop = error;
             return failed("render_failed");
+          } finally {
+            clearTimeout(timer);
           }
         });
         if (stop !== undefined) throw stop;
