@@ -67,6 +67,7 @@
   - **잘렸고 못 찾음**: 지금의 설정 패널에 한 줄 안내.
   - 모두 이미 등록됨: 지금처럼 Home.
 - 문구는 `clarify` 프리셋으로 드래프트에서 정한다. 의도는 복수다: "이 N개 프로젝트를 추가한다". 지금의 단수 문구("Add project", "Your project is ready", "Your selected project will be ready on Home.")가 여러 루트에서 맞는지 드래프트에서 정한다.
+- 선택 카드("Repositories in this folder", "Your projects")의 라디오와 썸네일은 제목 첫 줄이 아니라 카드 세로 중앙에 둔다(사용자 결정, 출시 `.ob-choice { align-items: flex-start }`를 바꾼다). `docs/design/onboarding.md` 'Choice cards'를 구현 때 고친다.
 - 완료 뒤 Home composer와 사이드바 강조는 대표 루트(지금 `{ ok: true, root }` 경로 그대로).
 
 ## 순수 함수 (`/tdd` 대상)
@@ -103,6 +104,10 @@
 - 고른 폴더 위에 루트가 없을 때는 고른 폴더 아래만 본다. `repo/apps`를 고르고 `repo/.doan`이 없으면 `repo/docs/.doan`은 찾지 않는다(위에 루트가 있으면 그 루트 아래를 보므로 찾는다).
 - 클론한 저장소가 루트를 최대 상한 수만큼 심을 수 있고, 모두 자동 등록되어 창 포커스마다 `ls`로 읽힌다. 클론과 함께 오는 설정을 믿는 지점이다(postmortem 2026-11.md:861). BACKLOG에 남긴다.
 - `roots`를 밝히지 않는 오래된 소켓 클라이언트의 select는 대표 루트만 등록한다.
+
+## 드래프트 확정
+
+- `.doan/canvases/repo-roots-add.html`(프레임 10개)을 사용자가 앱에서 보고 확정했다. 선택 카드 세로 중앙 정렬 수정을 포함한다. 드래퍼가 정한 것(부모 폴더는 라디오 아래에 고른 저장소의 루트 목록, 등록 중에도 목록 유지, 저장 실패 뒤 앞선 루트는 "Already added", 클론 결과는 "Go to Home" 하나, 잘림 안내는 보조 문구)과 출시 문구 변경("Add N projects", "Your projects are ready")도 함께 확정됐다.
 
 ## 드래프트 요청
 
