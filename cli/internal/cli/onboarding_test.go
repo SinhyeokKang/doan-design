@@ -1092,6 +1092,9 @@ func TestOnboardingJoinsTheInspectedRootPages(t *testing.T) {
 	first := op + `"roots":[{"path":"/repo/a","registered":false}],"nextRootOffset":1}]}}`
 	last := op + `"roots":[{"path":"/repo/pkg/b","registered":true,"code":"invalid_config"}]}]}}`
 	app := startOnboardingApp(t, shortTempDir(t), func(req map[string]any) string {
+		if req["op"] == "status" && req["rootsOffset"] == nil {
+			return `{"v":2,"ok":true,"op":"status","result":{"sessionId":"s","revision":1,"completed":false,"agents":null,"project":null,"operations":[` + first + `]}}`
+		}
 		if req["op"] == "status" {
 			if req["operationId"] != "op_1" || req["rootsOffset"] != float64(1) {
 				t.Errorf("page request = %v", req)
@@ -1101,17 +1104,29 @@ func TestOnboardingJoinsTheInspectedRootPages(t *testing.T) {
 		return `{"v":2,"ok":true,"op":"project_inspect","result":{"operation":` + first + `}}`
 	})
 	t.Setenv("DOAN_RUNTIME", app.runtime)
-	code, _, out := runOnboarding(t, "onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r")
-	if code != 0 || !strings.Contains(out, "/repo/a") || !strings.Contains(out, "/repo/pkg/b") || strings.Contains(out, "nextRootOffset") {
-		t.Fatal(out)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
-		t.Fatal(stderr.String())
-	}
-	for _, want := range []string{"pkg/b", "Already added", "Config error", "op_1", "/repo/a"} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Errorf("text output misses %q: %s", want, stdout.String())
+	for _, args := range [][]string{
+		{"onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r"},
+		{"onboarding", "status", "--session", "s", "--operation", "op_1"},
+	} {
+		code, _, out := runOnboarding(t, args...)
+		if code != 0 || !strings.Contains(out, "/repo/a") || !strings.Contains(out, "/repo/pkg/b") || strings.Contains(out, "nextRootOffset") {
+			t.Fatal(out)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := Run(args, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatal(stderr.String())
+		}
+		for _, want := range []string{"pkg/b", "Already added", "Config error", "op_1", "/repo/a"} {
+			if !strings.Contains(stdout.String(), want) {
+				t.Errorf("text output misses %q: %s", want, stdout.String())
+			}
+		}
+		for _, output := range []string{out, stdout.String()} {
+			for _, cue := range []string{"Before calling", "project select", "tell the user", "repository-relative path", "already added", "configuration error"} {
+				if !strings.Contains(output, cue) {
+					t.Errorf("%s output missing %q", args[1], cue)
+				}
+			}
 		}
 	}
 }
@@ -1128,7 +1143,7 @@ func TestOnboardingReadsAnOldAppWithoutRootDiscovery(t *testing.T) {
 	})
 	t.Setenv("DOAN_RUNTIME", app.runtime)
 	code, _, out := runOnboarding(t, "onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r")
-	if code != 0 || !strings.Contains(out, "/repo") {
+	if code != 0 || !strings.Contains(out, "/repo") || strings.Contains(out, "Before calling") {
 		t.Fatal(out)
 	}
 }
