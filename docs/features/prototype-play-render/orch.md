@@ -21,8 +21,8 @@
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
 | P | 작업 1 (PoC 1–4) | `.scratch/prototype-play-render/`, design.md '결과' | — | Opus medium (숨은 창의 CDP 입력·포커스 실험, 멈춤 지점 판단) | 네 항목 통과/막힘, 재현 절차, 메모리 값, `lsappinfo front` 전후 | 통합 `d419f4cfc` |
-| I | 작업 2–8 | `app/src/main/playSession/`, `app/src/main/prototype/windowState.ts`와 테스트, `app/src/main/index.ts`(잠금 변수, 세션 연결), `app/runtime/windows.ts`, 필요하면 `renderWindow.ts`·`prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P 통합 | Opus medium (세션 수명·잠금·CDP 입력·헤드리스, 잘못되면 Export와 사람 창 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 작업 2–3 완료(`450508204`, `52435bb68`, 통합은 I 끝에서), 작업 4–8 진행 |
-| R | I의 `/code-review` | 보고만 | I | Opus medium (동시성·격리 경계 리뷰) | 🔴 0 | 대기 |
+| I | 작업 2–8 | `app/src/main/playSession/`, `app/src/main/prototype/windowState.ts`와 테스트, `app/src/main/index.ts`(잠금 변수, 세션 연결), `app/runtime/windows.ts`, 필요하면 `renderWindow.ts`·`prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P 통합 | Opus medium (세션 수명·잠금·CDP 입력·헤드리스, 잘못되면 Export와 사람 창 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 통합 `d646b9e99`..`c6844e144`, 리뷰 대기 |
+| R | I의 `/code-review` | 보고만 | I | Opus medium (동시성·격리 경계 리뷰) | 🔴 0 | 1회차 진행(`ctx_b74a726336bd`, worktree `ppr-review`) |
 | 문서 | 작업 9 | `docs/ARCHITECTURE.md`, `docs/features/prototype-play-render/` 삭제 | I, R | 컨덕터 | tasks 9 확인 항목 | 대기 |
 
 ## 파일 겹침과 순서
@@ -35,3 +35,4 @@
 
 - P: `ctx_a98eaf232121`(worktree `ppr-poc`) 완료, `f2724f382` → `d419f4cfc`. 증거 사본 `.scratch/handoff-P.md`, `.scratch/prototype-play-render/`.
 - I: `ctx_1fd4e1a0596f`(worktree `ppr-impl`) 작업 2–3 완료, `/verify` PASS. 작업 4–8은 후속 Task `ctx_12bf858e6c27`로 보냄, 시작 확인.
+- I 작업 4–8 완료(`ctx_12bf858e6c27`): `/verify` PASS, `playSession.pixels` 24/24, 작업 8 프로브에서 사람 창과 단계별 0 px 차이, `lsappinfo front` 동일. 남은 것: 종료 테스트가 부하(load average 60–72)에서 약 30회 중 2회 실패(원인 모름, 리뷰에서 봄). 패키징 앱 안 실행은 창이 떠서 하지 못했다(빌드한 `app/`과 같은 Electron으로 대신함). 뷰포트 변경은 사람 창에 임의 뷰포트가 없어 pixels 테스트로만 확인. 증거 `.scratch/handoff-I2.md`(ppr-impl).
