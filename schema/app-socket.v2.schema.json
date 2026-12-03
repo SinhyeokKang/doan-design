@@ -1032,9 +1032,6 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 64
-        },
-        "keptCloneMode": {
-          "const": true
         }
       },
       "required": [

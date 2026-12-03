@@ -299,8 +299,7 @@ export async function registerClone(destination: string, deps: ProjectDeps, stor
   if (state.kind !== "cliError" && state.worktreeRoot && state.worktreeRoot !== real) return failed("project_unavailable");
   if (group?.roots) {
     const candidate = allRoots ? group : { ...group, roots: group.roots.slice(0, 1) };
-    const result = await saveDiscovered(candidate, deps);
-    return result.ok && storage === "local" ? { ...result, keptCloneMode: true } : result;
+    return saveDiscovered(candidate, deps);
   }
   const outcome = await register(real, true, deps, storage, false, state.kind === "uninitialized" ? state.worktreeRoot : undefined);
   return outcome.ok && outcome.root !== real ? failed("project_unavailable") : outcome;
