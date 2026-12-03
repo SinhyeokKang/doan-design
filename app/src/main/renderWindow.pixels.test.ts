@@ -361,3 +361,61 @@ test.runIf(process.platform === "darwin")("a check leaves the frontmost app and 
   expect(await check(FRAMES, 800, { frame: "f" })).toMatchObject({ ok: true });
   expect({ front: front(), focused: (await windows()).focused }).toEqual(before);
 });
+
+// A phone frame whose height follows the run's viewport, after a sibling frame that would otherwise sit above it; its
+// header turns green at 600 px wide and up.
+const PHONE_STYLE = `html, body { margin: 0; } .other { width: 390px; height: 300px; background: rgb(255, 0, 255); }
+  .p { width: 390px; height: var(--doan-viewport-height, 500px); display: flex; flex-direction: column; background: rgb(255, 255, 255); }
+  header { height: 56px; flex: none; background: rgb(255, 0, 0); } main { flex: 1; overflow: auto; } footer { height: 64px; flex: none; background: rgb(0, 0, 255); }
+  @media (min-width: 600px) { header { background: rgb(0, 255, 0); } }`;
+const PHONE_FRAME = `<section class="p" data-doan-frame="p" data-doan-prototype="390x844"><header></header><main><div style="height: 3000px"></div></main><footer></footer></section>`;
+const PHONE = `<!doctype html><meta charset="utf-8"><style>${PHONE_STYLE}</style><section class="other" data-doan-frame="o" data-doan-prototype="390x844"></section>${PHONE_FRAME}`;
+const prototype = (width: number, height: number, frame = "p"): CheckTarget => ({ prototype: { frame, width, height } });
+
+test("a prototype frame is drawn as its run's first state: viewport height, its own frame only", { timeout: 60_000 }, async () => {
+  const checked = await check(PHONE, 1440, prototype(390, 844), [[10, 10], [10, 843], [10, 500]]);
+  expect(checked).toMatchObject({ ok: true, width: 390, height: 844, tiles: [{ x: 0, y: 0, width: 390, height: 844 }] });
+  expect(pixel(checked, 0)).toEqual([255, 0, 0, 255]);
+  expect(pixel(checked, 1)).toEqual([0, 0, 255, 255]);
+  expect(pixel(checked, 2)).toEqual([255, 255, 255, 255]);
+});
+
+test("a prototype drawn wider than its mark lays out and matches media queries at the given width", { timeout: 60_000 }, async () => {
+  const checked = await check(PHONE, 1440, prototype(768, 1024), [[10, 10], [700, 1023]]);
+  expect(checked).toMatchObject({ ok: true, width: 768, height: 1024 });
+  expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);
+  expect(pixel(checked, 1)).toEqual([0, 0, 255, 255]);
+});
+
+test("a prototype taller than the tile limit is cut into tiles", { timeout: 60_000 }, async () => {
+  const checked = await check(PHONE, 1440, prototype(390, 2000), [[10, 1999]]);
+  expect(checked).toMatchObject({ ok: true, width: 390, height: 2000, tiles: [{ x: 0, y: 0, width: 390, height: CHECK_TILE }, { x: 0, y: CHECK_TILE, width: 390, height: 2000 - CHECK_TILE }] });
+  expect(pixel(checked, 0)).toEqual([0, 0, 255, 255]);
+});
+
+test("a prototype frame a script adds 1.5 s after load is waited for", { timeout: 60_000 }, async () => {
+  const html = `<!doctype html><meta charset="utf-8"><style>${PHONE_STYLE}</style><script>addEventListener("load", () => setTimeout(() => document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(PHONE_FRAME)}), 1500));</script>`;
+  const checked = await check(html, 1440, prototype(390, 844), [[10, 10]]);
+  expect(checked).toMatchObject({ ok: true, width: 390, height: 844 });
+  expect(pixel(checked, 0)).toEqual([255, 0, 0, 255]);
+});
+
+test("a prototype frame the live document does not hold is target_not_found", { timeout: 60_000 }, async () => {
+  expect(await check(PHONE, 1440, prototype(390, 844, "absent"))).toEqual({ ok: false, code: "target_not_found" });
+});
+
+test("an opaque rounded frame's corners show the canvas background the run cleared", { timeout: 60_000 }, async () => {
+  const html = `<!doctype html><style>html { background: rgb(0, 0, 255); } body { margin: 0; } section { width: 390px; height: 844px; border-radius: 60px; background: rgb(0, 255, 0); }</style><section data-doan-frame="p" data-doan-prototype="390x844"></section>`;
+  const checked = await check(html, 1440, prototype(390, 844), [[1, 1], [195, 400]]);
+  expect(pixel(checked, 0)).toEqual([0, 0, 255, 255]);
+  expect(pixel(checked, 1)).toEqual([0, 255, 0, 255]);
+});
+
+test("a prototype's form cannot move its frame to another page", { timeout: 60_000 }, async () => {
+  await app!.evaluate((_electron, html) => (globalThis as unknown as { doanPage(name: string, html: string): void }).doanPage("/elsewhere.html", html),
+    `<!doctype html><style>body { margin: 0; } section { width: 390px; height: 844px; background: rgb(255, 0, 0); }</style><section data-doan-frame="p" data-doan-prototype="390x844"></section>`);
+  const html = `<!doctype html><style>body { margin: 0; } section { width: 390px; height: 844px; background: rgb(0, 255, 0); }</style><section data-doan-frame="p" data-doan-prototype="390x844"></section>
+<form action="/elsewhere.html"></form><script>addEventListener("load", () => document.forms[0].submit());</script>`;
+  const checked = await check(html, 1440, prototype(390, 844), [[195, 400]]);
+  expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);
+});

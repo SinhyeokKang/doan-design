@@ -84,6 +84,7 @@ export const READ_BACKGROUND = `(async () => { try { const color = (el) => { con
   const root = color(document.documentElement);
   const answer = root !== null && root !== "rgba(0, 0, 0, 0)" && root !== "transparent" ? root : color(document.body) ?? root;
   return typeof answer === "string" && answer.length <= 128 ? answer : null; } catch { return null; } })()`;
+export const READ_PROTOTYPE_BACKGROUND = "null";
 // The out-of-process canvas frame paints on its own schedule, so each band also waits for its frames, not the host's
 // alone.
 export const WAIT_FRAMES = `(async () => { try { ${TWO_FRAMES} return "painted"; } catch { return null; } })()`;

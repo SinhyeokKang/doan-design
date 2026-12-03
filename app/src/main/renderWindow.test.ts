@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forwardedMessage } from "../renderer/prototype/host";
+import { LATE_FRAME_MS, prototypeScript } from "./prototypeScript";
 import type { FolderEntry } from "./view";
 
 const mocks = await vi.hoisted(async () => {
@@ -46,10 +47,11 @@ const mocks = await vi.hoisted(async () => {
     mainFrame = frame(null);
     calls: string[] = [];
     hostScripts: string[] = [];
-    debugger = {
+    debugger = Object.assign(new EventEmitter(), {
       attach: vi.fn((_version: string) => { this.calls.push("attach"); Window.attach(); }),
-      sendCommand: vi.fn((method: string, params: unknown) => { this.calls.push(method); return Window.cdp(method, params); }),
-    };
+      // A child session's command is recorded with its session.
+      sendCommand: vi.fn((method: string, params: unknown, sessionId?: string) => { this.calls.push(sessionId === undefined ? method : `${method}@${sessionId}`); return Window.cdp(method, params); }),
+    });
     webContents = Object.assign(new EventEmitter(), {
       mainFrame: this.mainFrame,
       debugger: this.debugger,
@@ -84,7 +86,7 @@ const mocks = await vi.hoisted(async () => {
 });
 vi.mock("electron", () => ({ BrowserWindow: mocks.Window, webFrameMain: mocks.webFrameMain }));
 
-const { createRenderTarget, createWindowRenderer, frameScript, hostPage, isPng, isWebp, prepareScript, prototypeReport, READ_DOCUMENT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
+const { createRenderTarget, createWindowRenderer, READ_PROTOTYPE_BACKGROUND, frameScript, hostPage, isPng, isWebp, prepareScript, prototypeReport, READ_DOCUMENT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
 const URL_A = "http://127.0.0.1:1/t/tok/k/.doan/canvases/a.html";
 const FRAME = { frame: "home" } as const;
 type Window = InstanceType<typeof mocks.Window>;
@@ -471,5 +473,69 @@ describe("prototypeReport", () => {
       const expected = state === null || state === "timeout" ? null : state === "missing" || state === "duplicate" ? state : "ready";
       expect(prototypeReport(message, 3), JSON.stringify(message)).toBe(expected);
     }
+  });
+});
+
+describe("a prototype check", () => {
+  const PROTOTYPE = { prototype: { frame: "p", width: 390, height: 844 } } as const;
+  const attached = (window: Window, sessionId: string, type = "iframe") =>
+    window.debugger.emit("message", {}, "Target.attachedToTarget", { sessionId, targetInfo: { type } }, undefined);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  test("auto-attach waits each new target before the canvas frame is made", async () => {
+    mocks.Window.frame = async () => null;
+    await createWindowRenderer().renderCheck(URL_A, 1440, PROTOTYPE);
+    const calls = only().calls;
+    expect(calls).toContain("Target.setAutoAttach");
+    expect(calls.indexOf("Target.setAutoAttach")).toBeLessThan(calls.indexOf("frame"));
+    expect(cdpCalls(only(), "Target.setAutoAttach")).toEqual([{ autoAttach: true, waitForDebuggerOnStart: true, flatten: true }]);
+  });
+
+  test("an iframe target gets Page.enable, then the run's script, then is resumed; any other target is only resumed", async () => {
+    let window: Window | undefined;
+    mocks.Window.frame = async (current) => {
+      window = current;
+      attached(current, "s1");
+      attached(current, "s2", "worker");
+      await settle();
+      return null;
+    };
+    await createWindowRenderer().renderCheck(URL_A, 1440, PROTOTYPE);
+    const calls = window!.calls.filter(call => call.includes("@"));
+    expect(calls.filter(call => call.endsWith("@s1"))).toEqual(["Page.enable@s1", "Page.addScriptToEvaluateOnNewDocument@s1", "Runtime.runIfWaitingForDebugger@s1"]);
+    expect(calls.filter(call => call.endsWith("@s2"))).toEqual(["Runtime.runIfWaitingForDebugger@s2"]);
+    const [source] = cdpCalls(window!, "Page.addScriptToEvaluateOnNewDocument") as { source: string }[];
+    expect(source!.source).toContain(prototypeScript.toString());
+    expect(source!.source).toContain(`(${JSON.stringify("p")}, 1, ${JSON.stringify(URL_A)})`);
+  });
+
+  test("a target whose setup fails is still resumed", async () => {
+    let window: Window | undefined;
+    mocks.Window.cdp = async (method) => { if (method === "Page.enable") throw new Error("gone"); return {}; };
+    mocks.Window.frame = async (current) => { window = current; attached(current, "s1"); await settle(); return null; };
+    await createWindowRenderer().renderCheck(URL_A, 1440, PROTOTYPE);
+    expect(window!.calls.filter(call => call.endsWith("@s1"))).toEqual(["Page.enable@s1", "Runtime.runIfWaitingForDebugger@s1"]);
+  });
+
+  test("with no run report the check fails and its window closes", async () => {
+    mocks.Window.frame = async () => null;
+    expect(await createWindowRenderer().renderCheck(URL_A, 1440, PROTOTYPE)).toEqual({ ok: false, code: "render_failed" });
+    expect(gone()).toBe(true);
+  });
+
+  test("a viewport past the side limit or no mark's size is refused without a window", async () => {
+    const renderer = createWindowRenderer();
+    expect(await renderer.renderCheck(URL_A, 1440, { prototype: { frame: "p", width: 8192, height: 844 } })).toEqual({ ok: false, code: "target_too_large" });
+    expect(await renderer.renderCheck(URL_A, 1440, { prototype: { frame: "p", width: 0, height: 844 } })).toEqual({ ok: false, code: "render_failed" });
+    expect(mocks.Window.instances).toHaveLength(0);
+  });
+
+  test("the render waits as long for a late frame as the prototype script does", () => {
+    const literal = /const LATE_FRAME_MS = ([0-9.e]+);/.exec(prototypeScript.toString());
+    expect(Number(literal?.[1])).toBe(LATE_FRAME_MS);
+  });
+
+  test("the prototype background read is a canvas script", () => {
+    expect(READ_PROTOTYPE_BACKGROUND).toContain("data-doan-proto-clear");
   });
 });
