@@ -1275,15 +1275,17 @@ export function canvasScript(lib: CanvasLib): void {
     return false;
   };
   // Where a text drag may start: a Text caret whose glyph beside it is under the press, or whose own element was pressed.
+  // `ibeam` (a press in the selected node) takes only a glyph under the text cursor, so the rest drags the selection's chip.
   // Fields, editable text, nested iframes and Shadow DOM hosts have no caret here; a frame's background, no boundary.
-  const textAt = (x: number, y: number, target: unknown): { node: Text; offset: number; boundary: Element } | null => {
+  const textAt = (x: number, y: number, target: unknown, ibeam = false): { node: Text; offset: number; boundary: Element } | null => {
     if (typeof document.caretPositionFromPoint !== "function") return null;
     const caret = document.caretPositionFromPoint(x, y);
     const text = caret?.offsetNode;
     if (!caret || !isText(text)) return null;
     const parent = text.parentElement;
     if (parent === null || insideField(parent)) return null;
-    if (!glyphHolds(text, caret.offset - 1, x, y) && !glyphHolds(text, caret.offset, x, y) && target !== parent) return null;
+    const glyph = glyphHolds(text, caret.offset - 1, x, y) || glyphHolds(text, caret.offset, x, y);
+    if (ibeam ? !glyph || !["auto", "text"].includes(getComputedStyle(parent).cursor) : !glyph && target !== parent) return null;
     const chain: Element[] = [];
     for (let el: Element | null = parent; el !== null && !isRoot(el); el = el.parentElement) chain.push(el);
     const at = lib.textBoundary(chain.map(isFrame), parent.querySelector("[data-doan-frame]") !== null);
@@ -1291,8 +1293,8 @@ export function canvasScript(lib: CanvasLib): void {
     if (boundary === undefined) return null;
     return { node: text, offset: caret.offset, boundary };
   };
-  const textStart = (event: PointerEvent): Omit<TextDrag, "state" | "remote" | "press"> | null => {
-    const start = textAt(event.clientX, event.clientY, event.target);
+  const textStart = (event: PointerEvent, ibeam = false): Omit<TextDrag, "state" | "remote" | "press"> | null => {
+    const start = textAt(event.clientX, event.clientY, event.target, ibeam);
     return start === null ? null : { ...start, pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY } };
   };
 
@@ -1589,17 +1591,15 @@ export function canvasScript(lib: CanvasLib): void {
         postText(false);
       }
       if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
-      const start = textStart(event);
+      const sel = pending === null ? current() : null;
+      const armed = sel !== null && isElement(event.target) && withinSelection(sel, event.target) && hasValidFrame(sel);
+      const start = textStart(event, armed);
       if (start !== null) {
         rangePress = ++pressCount;
         textDrag = { ...start, state: "press", remote: false, press: rangePress };
         return;
       }
-      if (pending !== null) return;
-      const sel = current();
-      if (sel !== null && isElement(event.target) && withinSelection(sel, event.target) && hasValidFrame(sel)) {
-        selectionDrag = { pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY }, state: "press" };
-      }
+      if (armed) selectionDrag = { pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY }, state: "press" };
     },
     { capture: true },
   );
