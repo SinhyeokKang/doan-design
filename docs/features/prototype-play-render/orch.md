@@ -1,0 +1,33 @@
+# prototype-play-render — orch
+
+- 원본: [spec](spec.md) · [design](design.md) · [tasks](tasks.md). chain: [chain-261203-1](../chain-261203-1/chain.md) 링크 2.
+- 시작 hash: `1d2c941b1`. 통합 브랜치: `feat/prototype-play-render` (이 worktree, lead가 만듦).
+- 컨덕터 runtime: Claude Code. 워커·리뷰 워커: Claude 모델만(chain '상시 권한'). 모델 계열 넘기기 없음.
+- 시작 확인: `grep -n "createRenderLock" app/src/main/renderWindow.ts` → 494행.
+
+## 결정 기록
+
+- 남은 사용자 결정 없음: 리뷰 결정은 문서에 반영됨(chain '시작 점검', 승인 2026-12-03 인계 기록).
+- 컨덕터 판단 — 링크 1에서 바뀐 이름을 따른다: `withRenderLock` → `createRenderLock()`의 `lock.hold(run)`, `createWindowRenderer(lock)`, `captureCheck(session, outer, rect, bounds, background)`와 export된 `RenderSession`, `CHECK_SCALE` 1, `CHECK_TILE` 1,932. index.ts가 `createWindowRenderer(createRenderLock())`로 잠금을 안에서 만들므로 변수로 꺼내 재생 세션에 같은 잠금을 넘긴다. `captureCheck`는 host metrics와 iframe margin을 되돌리지 않으므로 `renderPlay`가 되돌린다(design '세션' 'host 뷰포트'와 같음). 근거: lead 인계, 동작은 문서 그대로.
+- 컨덕터 판단 — 세션은 index.ts에 만들어 두기만 하고 소켓에는 연결하지 않는다(하위 3). 앱 종료 때 닫기와 캔버스 목록 변경 알림은 이 링크가 index.ts에 연결한다(spec 완료 조건 10).
+- 컨덕터 판단 — PoC(작업 1)와 순수 함수(작업 2–3)를 병렬로 돌린다. 순수 함수는 입력 방식과 무관하다. 작업 4–8은 PoC 통합 뒤 같은 워커에 새 Task로 보낸다.
+- 컨덕터 판단 — 작업 9(ARCHITECTURE 승격, feature 디렉터리 삭제)는 컨덕터가 한다(/orchestrate §5).
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
+|---|---|---|---|---|---|---|
+| P | 작업 1 (PoC 1–4) | `.scratch/prototype-play-render/`, design.md '결과' | — | Opus medium (숨은 창의 CDP 입력·포커스 실험, 멈춤 지점 판단) | 네 항목 통과/막힘, 재현 절차, 메모리 값, `lsappinfo front` 전후 | 대기 |
+| I | 작업 2–8 | `app/src/main/playSession/`, `app/src/main/prototype/windowState.ts`와 테스트, `app/src/main/index.ts`(잠금 변수, 세션 연결), `app/runtime/windows.ts`, 필요하면 `renderWindow.ts`·`prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P 통합 | Opus medium (세션 수명·잠금·CDP 입력·헤드리스, 잘못되면 Export와 사람 창 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 대기 |
+| R | I의 `/code-review` | 보고만 | I | Opus medium (동시성·격리 경계 리뷰) | 🔴 0 | 대기 |
+| 문서 | 작업 9 | `docs/ARCHITECTURE.md`, `docs/features/prototype-play-render/` 삭제 | I, R | 컨덕터 | tasks 9 확인 항목 | 대기 |
+
+## 파일 겹침과 순서
+
+- P와 I(작업 2–3)는 병렬. P는 `.scratch/`와 design.md '결과'만, I는 앱 코드만 고친다.
+- I 작업 4–8은 P 통합 뒤. R은 I 뒤. 문서는 맨 끝.
+- 실제 Electron 테스트(`*.pixels.test.ts`)는 부하에 민감하다. P의 Electron 실험과 I의 pixels 테스트가 겹치면 따로 다시 돌려 확인한다.
+
+## 진행 기록
+
+- (채움)
