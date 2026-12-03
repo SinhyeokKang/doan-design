@@ -22,7 +22,7 @@
   - 너비 우선으로 내려가며 `<dir>/.doan/config.json` 항목이 있는 폴더를 루트로 모은다. 루트 표식은 `repo.Find`와 같다: 일반 파일이 아니어도 항목이 있으면 루트다(그런 루트는 `invalid_config`). 루트를 찾아도 그 아래로 계속 내려간다(루트 안의 루트도 별개 루트, `git.rel`이 다르다).
   - 내려가지 않는 폴더: 이름이 `.`으로 시작, 심볼릭 링크(따르지 않는다, watcher와 `CanvasListing`처럼), `node_modules`, 자기 `.git` 항목을 가진 폴더(`Lstat`으로 파일·폴더·링크 무엇이든, `gitLocation`처럼). 다른 저장소·submodule·linked worktree가 여기에 걸린다. 시작 폴더 자신의 `.git`은 예외(시작 폴더가 linked worktree나 submodule이어도 그 안은 탐색한다).
   - 상한: 깊이, 방문 폴더 수, 찾은 루트 수, 걸린 시간. 하나라도 넘으면 멈추고 `truncated`. 읽을 수 없는 폴더는 건너뛰고 `truncated`(모름을 없음으로 읽지 않는다, postmortem 2026-10-25). 시간 상한은 느린 볼륨에서 `ls`가 앱의 `CLI_TIMEOUT_MS`(10초)에 걸려 지금 되던 픽이 "doan command error"가 되는 것을 막는다.
-  - 상한 숫자는 tasks 2의 PoC에서 정해 여기 적는다(초안: 깊이 8, 방문 20,000, 루트 64, 시간 2초). 숫자는 코드 상수로 두고 문서는 그 이름을 가리킨다.
+  - 상한은 깊이 8, 방문 폴더 20,000개(시작 폴더 포함), 하위 루트 64개, 시간 2초다. 코드 상수는 각각 `belowMaxDepth`, `belowMaxDirs`, `belowMaxRoots`, `belowTimeout`이다.
 - 형식 `v`는 올리지 않는다(아래 '형식').
 - **오래된 CLI**: `--below`를 모르는 CLI는 `usage_error`로 거절한다(ARCHITECTURE §12 'Parsing'). 앱은 `--below`를 붙인 `ls`의 `usage_error`를 "탐색 안 함"으로 읽고 `--below` 없이 다시 읽어 지금 동작으로 돌아간다. 이 분기 없이는 `folderState`가 `cliError`+`code`를 "Go가 답했다"로 읽어 고른 폴더를 저장한다(`view.ts`의 `openDecision`). 앱은 자기와 함께 배포된 CLI를 쓰므로(ARCHITECTURE §7) `DOAN_CLI`·개발용 PATH CLI에서만 생기는 경우다.
 
@@ -96,7 +96,7 @@
 
 ## PoC
 
-- 상한 숫자와 시간(tasks 2): 큰 저장소(이 저장소에 `app/node_modules`가 있는 상태, 그리고 폴더 2만·5만 개짜리 합성 트리)에서 `ls --below` 시간과 방문 수. 상한 안에서 1초 안쪽이 목표. 시간 상한 값도 여기서 정한다.
+- Go 탐색 PoC로 로컬 디스크에서 각 트리를 3회 측정했다. `app/node_modules`가 있는 이 저장소에서는 520개 폴더를 방문해 하위 루트 25개를 찾았고 15~65ms가 걸렸다. 합성 트리는 시작 폴더 아래에 각각 20,000개와 50,000개의 폴더를 뒀다. 두 트리 모두 시작 폴더를 포함해 20,000개를 방문하고 루트 2개를 찾은 뒤 잘림을 표시했다. 각각 491~531ms, 488~568ms가 걸렸다. 탐색 시간만 잰 값으로, 세 트리 모두 1초 목표를 충족했다. 시간 상한 값도 여기서 정한다.
 
 ## 한계
 
