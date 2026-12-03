@@ -142,8 +142,7 @@ describe("plannedTargets", () => {
     ]);
   });
 
-  // Codex applies the strictest matching rule (forbidden > prompt > allow, Codex docs 'Rules'), and a command no rule
-  // matches follows the person's Codex settings, so a writing command never runs outside the sandbox unasked.
+  // A command with no matching rule follows the person's Codex settings.
   const decision = (argv: string[]): string => {
     const order = ["forbidden", "prompt", "allow"];
     const matched = [...codexRuleText().matchAll(/^prefix_rule\(pattern=(\[.*\]), decision="(\w+)"\)$/gm)]
