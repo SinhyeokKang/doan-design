@@ -1,8 +1,8 @@
 package cli
 
 import (
+	"errors"
 	"os"
-	"path/filepath"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/canvas"
 	"github.com/SinhyeokKang/doan-design/cli/internal/export"
@@ -48,17 +48,13 @@ func renderTargetCheck(ctx Context, f Flags, arg string, requireWidth, exporting
 	if !ok {
 		return checkedCanvas{}, &Error{Code: "canvas_not_found", Message: "Canvas not found: " + canvasArgLabel(r.Root, arg), NextSteps: []string{"Run `doan ls --json` and pass a path it lists"}}
 	}
-	stored, err := os.Stat(filepath.Join(r.Root, filepath.FromSlash(canvasPath)))
-	if err != nil {
-		return checkedCanvas{}, readFailure(err)
-	}
-	if stored.Size() > export.MaxBytes {
+	src, size, err := export.ReadFileBounded(r.Root, canvasPath, export.MaxBytes)
+	if errors.Is(err, export.ErrOverLimit) {
 		if !exporting {
 			return checkedCanvas{}, &Error{Code: "render_too_large", Message: "The canvas exceeds 50 MiB", NextSteps: []string{"Reduce the canvas file to 50 MiB or less before rendering"}}
 		}
-		return checkedCanvas{}, tooLarge([]export.Asset{{Path: canvasPath, Size: stored.Size()}})
+		return checkedCanvas{}, tooLarge([]export.Asset{{Path: canvasPath, Size: size}})
 	}
-	src, err := export.ReadFile(r.Root, canvasPath)
 	if err != nil {
 		return checkedCanvas{}, readFailure(err)
 	}

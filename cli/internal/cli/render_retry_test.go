@@ -16,7 +16,7 @@ func TestRenderBusyRetryBudget(t *testing.T) {
 			}
 			now = now.Add(d)
 		}}
-		_, failure := busyRetry(ctx, func(deadline time.Time) (map[string]any, *Error) {
+		_, failure := busyRetry(ctx, start.Add(65*time.Second), func(deadline time.Time) (map[string]any, *Error) {
 			calls++
 			if deadline.After(start.Add(30 * time.Second)) {
 				t.Fatal(deadline)

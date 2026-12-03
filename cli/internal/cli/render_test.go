@@ -107,7 +107,7 @@ func TestRenderTilesAndPublicOutput(t *testing.T) {
 				tile := item.(map[string]any)
 				p := tile["path"].(string)
 				b, e := os.ReadFile(p)
-				if e != nil || !bytes.Equal(b, images[i]) || len(tile) != 5 || tile["x"] != float64(i*1932) || tile["y"] != float64(0) || !strings.HasPrefix(p, filepath.Join(tmp, "doan-render")+"/") {
+				if e != nil || !bytes.Equal(b, images[i]) || len(tile) != 5 || tile["x"] != float64(i*1932) || tile["y"] != float64(0) || !strings.HasPrefix(p, filepath.Join(realPath(t, tmp), "doan-render")+"/") {
 					t.Fatal(tile, e)
 				}
 			}

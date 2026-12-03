@@ -303,8 +303,8 @@ func (in *inliner) read(real string) (string, error) {
 		return b, nil
 	}
 	fileRoot, fileRel := in.resolver.FileLocation(real)
-	b, size, err := readFile(fileRoot, fileRel, in.limit-in.total)
-	if err == errOverLimit {
+	b, size, err := ReadFileBounded(fileRoot, fileRel, in.limit-in.total)
+	if err == ErrOverLimit {
 		in.sizes[real] = size
 		in.tooLarge = true
 		return "", nil

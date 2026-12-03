@@ -2,8 +2,17 @@ package cli
 
 import "time"
 
-func busyRetry(ctx Context, run func(time.Time) (map[string]any, *Error)) (map[string]any, *Error) {
-	end := ctx.Now().Add(30 * time.Second)
+const busyWait = 30 * time.Second
+
+func earlierDeadline(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func busyRetry(ctx Context, commandEnd time.Time, run func(time.Time) (map[string]any, *Error)) (map[string]any, *Error) {
+	end := earlierDeadline(commandEnd, ctx.Now().Add(busyWait))
 	for {
 		deadline := ctx.Now().Add(activeTimeout)
 		if deadline.After(end) {

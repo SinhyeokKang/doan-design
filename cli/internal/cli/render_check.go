@@ -57,9 +57,9 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 	if err = pruneRenderDirs(base, ctx.Now()); err != nil {
 		return Outcome{}, internal(err)
 	}
-	client := checkClient{ctx: ctx, command: command}
+	client := checkClient{ctx: ctx, command: command, end: ctx.Now().Add(busyWait + renderWait)}
 	if spec.op == "play-close" {
-		_, e := busyRetry(ctx, func(deadline time.Time) (map[string]any, *Error) { return client.ask(req, spec.op, deadline) })
+		_, e := busyRetry(ctx, client.end, func(deadline time.Time) (map[string]any, *Error) { return client.ask(req, spec.op, deadline) })
 		if e != nil {
 			return Outcome{}, e
 		}
@@ -81,16 +81,23 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 	target := spec.id
 	if spec.render {
 		target = result["frame"].(string)
+		client.command = "play " + spec.session + " render"
 		image, id, e = client.job(map[string]any{"v": 11, "op": "play-render", "session": spec.session})
 		if e != nil {
-			return Outcome{}, e
+			return Outcome{}, afterPlayAction(spec.session, e)
 		}
+	}
+	if spec.prototype && (checkNumber(image, "width") != int64(spec.width) || checkNumber(image, "height") != int64(spec.height)) {
+		return Outcome{}, internal(fmt.Errorf("Doan returned a prototype image with dimensions different from the requested %dx%d viewport", spec.width, spec.height))
 	}
 	if target == "" {
 		target = spec.session
 	}
 	tiles, e := client.writeTiles(base, target, id, image)
 	if e != nil {
+		if spec.render {
+			return Outcome{}, afterPlayAction(spec.session, e)
+		}
 		return Outcome{}, e
 	}
 	if spec.op == "play-act" {
@@ -105,24 +112,33 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 		var text strings.Builder
 		fmt.Fprintf(&text, "Rendered %s %s %s (%sx%s, %d tiles)", spec.path, spec.kind, spec.id, image["width"], image["height"], len(tiles))
 		for _, tile := range tiles {
-			fmt.Fprintf(&text, "\n%s", tile.Path)
+			fmt.Fprintf(&text, "\n%s (%d, %d)", tile.Path, tile.X, tile.Y)
 		}
 		out.Text = text.String()
 	}
 	return out, nil
 }
 
+func afterPlayAction(session string, e *Error) *Error {
+	steps := []string{"To retry the image only, run `doan play " + session + " render`"}
+	switch e.Code {
+	case "app_not_running", "app_protocol_mismatch", "session_not_found":
+		steps = append(steps, e.NextSteps...)
+	}
+	return &Error{Code: e.Code, Message: "The play action succeeded, but the render failed. " + e.Message, NextSteps: steps}
+}
+
 func (c checkClient) job(req map[string]any) (map[string]any, string, *Error) {
 	op := req["op"].(string)
 	var id string
-	result, e := busyRetry(c.ctx, func(deadline time.Time) (map[string]any, *Error) {
+	result, e := busyRetry(c.ctx, c.end, func(deadline time.Time) (map[string]any, *Error) {
 		started, e := c.ask(req, op, deadline)
 		if e != nil {
 			return nil, e
 		}
 		id = started["requestId"].(string)
 		var result map[string]any
-		_, e = awaitRender(c.ctx.Now, c.ctx.Sleep, func(deadline time.Time) (renderAnswer, *Error) {
+		_, e = awaitRenderUntil(earlierDeadline(c.ctx.Now().Add(renderWait), c.end), c.ctx.Now, c.ctx.Sleep, func(deadline time.Time) (renderAnswer, *Error) {
 			reply, e := c.ask(map[string]any{"v": 11, "op": "status", "requestId": id}, op, deadline)
 			if e != nil {
 				return renderAnswer{}, e

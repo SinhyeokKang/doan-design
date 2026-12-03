@@ -83,15 +83,15 @@ var errNotRegular = errors.New("not a regular file")
 // ReadFile reads rel, a repo-relative real path under root, opening every segment with O_NOFOLLOW: a segment swapped for a symlink
 // after resolution fails instead of leading the read outside the scope (as the app server's O_NOFOLLOW_ANY).
 func ReadFile(root, rel string) ([]byte, error) {
-	data, _, err := readFile(root, rel, -1)
+	data, _, err := ReadFileBounded(root, rel, -1)
 	return data, err
 }
 
-var errOverLimit = errors.New("over the size limit")
+var ErrOverLimit = errors.New("over the size limit")
 
-// readFile is ReadFile that, when max >= 0, returns errOverLimit with the
+// ReadFileBounded is ReadFile that, when max >= 0, returns ErrOverLimit with the
 // file's size instead of reading a file larger than max bytes.
-func readFile(root, rel string, max int64) ([]byte, int64, error) {
+func ReadFileBounded(root, rel string, max int64) ([]byte, int64, error) {
 	absolute, err := filepath.Abs(root)
 	if err != nil {
 		return nil, 0, err
@@ -138,7 +138,7 @@ func readFile(root, rel string, max int64) ([]byte, int64, error) {
 		return nil, 0, &os.PathError{Op: "open", Path: rel, Err: errNotRegular}
 	}
 	if max >= 0 && info.Size() > max {
-		return nil, info.Size(), errOverLimit
+		return nil, info.Size(), ErrOverLimit
 	}
 	data := make([]byte, info.Size())
 	if _, err := io.ReadFull(file, data); err != nil {

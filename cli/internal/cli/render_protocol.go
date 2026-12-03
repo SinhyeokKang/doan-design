@@ -14,6 +14,7 @@ import (
 )
 
 type checkClient struct {
+	end     time.Time
 	ctx     Context
 	command string
 }
@@ -81,8 +82,15 @@ func checkRefusalAllowed(op, job, code string) bool {
 }
 
 func (c checkClient) ask(req map[string]any, job string, deadline time.Time) (map[string]any, *Error) {
+	deadline = earlierDeadline(deadline, c.end)
+	if !c.ctx.Now().Before(deadline) {
+		return nil, c.failure("render_failed", "Doan did not finish before the command deadline")
+	}
 	line, token, e, _ := exchange(c.ctx, req, deadline, c.failure)
 	if e != nil {
+		if e.Code == "app_not_running" && !c.ctx.Now().Before(c.end) {
+			return nil, c.failure("render_failed", "Doan did not finish before the command deadline")
+		}
 		if e.Code == "app_not_running" {
 			e = c.failure(e.Code, e.Message)
 		}

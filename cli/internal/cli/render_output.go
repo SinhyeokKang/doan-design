@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -37,21 +36,56 @@ func renderOutputName(target string, number int) string {
 }
 
 func renderBase() (string, error) {
-	base, err := filepath.Abs(filepath.Join(os.TempDir(), "doan-render"))
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
+		return "", fmt.Errorf("Cannot use the temporary directory: %w", err)
+	}
+	if !filepath.IsAbs(tmp) {
+		return "", errors.New("The temporary directory must be an absolute path")
+	}
+	base := filepath.Join(tmp, "doan-render")
+	if err := validateRenderBase(base); err != nil {
 		return "", err
+	}
+	return base, nil
+}
+
+func validateRenderBase(base string) error {
+	parent := filepath.Dir(base)
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return fmt.Errorf("Cannot use the temporary directory: %w", err)
+	}
+	if resolved != parent {
+		return errors.New("Cannot write render output: the temporary directory changed")
+	}
+
+	// Session requests have no project root. Check the actual destination's ancestors even outside the caller's project.
+	for dir := base; ; dir = filepath.Dir(dir) {
+		for _, marker := range []string{".git", ".doan"} {
+			_, err := os.Lstat(filepath.Join(dir, marker))
+			if err == nil {
+				return errors.New("Cannot write render output: the temporary directory is inside a repository")
+			}
+			if !os.IsNotExist(err) {
+				return fmt.Errorf("Cannot inspect the temporary directory: %w", err)
+			}
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
 	}
 	info, err := os.Lstat(base)
 	if os.IsNotExist(err) {
-		return base, nil
+		return nil
 	}
 	if err != nil {
-		return "", err
+		return err
 	}
 	if !info.IsDir() || !ownedBy(info, os.Geteuid()) || info.Mode().Perm()&0022 != 0 {
-		return "", errors.New("The render output directory must belong to this user and allow only its owner to write")
+		return errors.New("The render output directory must belong to this user and allow only its owner to write")
 	}
-	return base, nil
+	return nil
 }
 
 func pruneRenderDirs(base string, now time.Time) error {
@@ -84,10 +118,13 @@ func pruneRenderDirs(base string, now time.Time) error {
 
 // Subscribe before creating the directory. A signal or a failed transfer removes only this invocation's files.
 func withRenderDir(base string, write func(string) *Error) *Error {
+	if e := validateRenderBase(base); e != nil {
+		return internal(e)
+	}
 	if e := os.Mkdir(base, 0700); e != nil && !os.IsExist(e) {
 		return internal(e)
 	}
-	if _, e := renderBase(); e != nil {
+	if e := validateRenderBase(base); e != nil {
 		return internal(e)
 	}
 	ch := make(chan os.Signal, 1)

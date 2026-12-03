@@ -57,7 +57,7 @@ func TestRenderSignalCleanup(t *testing.T) {
 				t.Fatal(e)
 			}
 			dir := line[:len(line)-1]
-			if filepath.Dir(dir) != filepath.Dir(other) {
+			if filepath.Dir(dir) != realPath(t, filepath.Dir(other)) {
 				t.Fatal(dir)
 			}
 			if e := cmd.Process.Signal(sig); e != nil {
