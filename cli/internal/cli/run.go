@@ -145,7 +145,11 @@ func repository(ctx Context, f Flags) (repo.Repository, *Error) {
 
 // findRepository also returns the existing directory the search started from when no config was found.
 func findRepository(ctx Context, f Flags) (repo.Repository, *Error, string) {
-	r, e := repo.Find(ctx.Start, f.Repo)
+	find := repo.Find
+	if f.Below {
+		find = repo.FindInWorktree
+	}
+	r, e := find(ctx.Start, f.Repo)
 	if e != nil {
 		var re *repo.Error
 		if errors.As(e, &re) {
