@@ -1558,6 +1558,11 @@ async function start(): Promise<void> {
     rootsLeft(removed.paths, before);
     return { kind: "removed", paths: removed.paths };
   }
+  // The shell accepts only the stored roots in a new order; this only checks the shape.
+  handle("folders:reorder", false, (event, value: unknown) => {
+    if (!fromWindow(event) || !Array.isArray(value) || value.length === 0 || !value.every(path => typeof path === "string") || new Set(value).size !== value.length) return false;
+    return ready.reorder(value.map(String));
+  });
   // A row or a whole card.
   handle("folders:remove", { kind: "unavailable" }, (event, value: unknown): Promise<RemoveResult> | RemoveResult => {
     if (!fromWindow(event) || typeof value !== "object" || value === null || !("paths" in value) || Object.keys(value).some(key => key !== "paths" && key !== "group") || ("group" in value && value.group !== true)) return { kind: "unavailable" };

@@ -6,7 +6,7 @@ import { pruneAuto } from "./autoFolders";
 import { readFolder, runLs, runConfig, runInit, type CliEnv } from "./cli";
 import { configReply } from "./configBridge";
 import { sourceMetadata, withheld } from "./serve/path";
-import { replaceAt } from "./folders";
+import { acceptOrder, replaceAt } from "./folders";
 import { openFolderStore, type RootMigration } from "./folderStore";
 import { classifyDesignChange } from "./designChange";
 import { folderState, homeOrAbove, initOutcome, reconcileFolders, type FolderState, type InitOutcome } from "./folderState";
@@ -41,6 +41,8 @@ export interface Shell {
   adopt(root: string, view: Extract<FolderState, { kind: "list" }>): boolean;
   // Resolves to the stored paths it removed, in stored order.
   remove(paths: readonly string[]): Promise<{ paths: string[] }>;
+  // The person's new order of exactly the stored roots; false, changing nothing, for any other list.
+  reorder(paths: readonly string[]): Promise<boolean>;
   // Locate: `to` takes `from`'s place, or only `from` goes when `to` is stored.
   replace(from: string, to: string): Promise<void>;
   // Re-reads every root without a loading state (the branch may have changed:
@@ -433,6 +435,15 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       onChange(entries());
       logWrite(await write);
       return { paths: removed };
+    },
+    async reorder(paths) {
+      // The internal reorder drops a folder missing from `paths` without detaching it, so both lists must match.
+      if (!acceptOrder(store.list(), paths) || !acceptOrder([...folders.keys()], paths)) return false;
+      reorder(paths);
+      const write = store.replace(paths);
+      onChange(entries());
+      logWrite(await write);
+      return true;
     },
     async replace(from, to) {
       const folder = folders.get(from);
