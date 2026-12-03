@@ -17,7 +17,7 @@
   - `--prototype`은 `--frame`과만 쓴다. 표시가 없거나 잘못되면 기존 `not_prototype` 판정(`prototype_rules.go`, export·open과 같음)으로 앱에 묻기 전에 거부한다. 파일의 표시(`canvas.PrototypeTarget`)를 W×H 기본값으로 앱에 넘기고, `--viewport`가 있으면 그 값을 넘긴다. `--viewport`는 `--prototype`과만 쓴다. `doan play open`도 같다.
 - `doan play open <canvas path> --frame <id> [--viewport <W>x<H>] --json` → `{ "session", "frame", "viewport" }`.
 - `doan play <session> click <selector> [--render]`, `type <selector> <text|-> [--render]`, `key <key> [--render]`, `hover <selector> [--render]`, `scroll [<selector>] --dx <n> --dy <n> [--render]`, `viewport <W>x<H> [--render]`, `render`, `close` (모두 `--json`).
-  - 조작 결과: `{ "frame", "moved", "hit", "tiles"? }`.
+  - 조작 결과: `{ "frame", "viewport", "hit", "link", "tiles"? }`(`link`는 하위 2의 `{ goto, outcome }`).
   - 선택자와 텍스트는 인자 하나로 받는다. 텍스트는 `-`면 stdin에서 읽는다(`handoff --message -`와 같음).
 - 이름 메모: `doan open --prototype`은 사람의 프로토타입 창에서 재생하는 명령이라 이름을 겹치지 않게 `play`를 쓴다.
 
@@ -39,7 +39,7 @@
 ## busy
 
 - 렌더는 앱 전체에서 한 번에 하나다. CLI는 `busy`를 받으면 250 ms 간격으로 최대 30 s까지 다시 시도하고, 그래도 안 되면 `busy`(exit 5)로 끝낸다. 그동안 사람의 Export as WebP…는 지금처럼 "Another export is running"으로 거부될 수 있다. 한 작업이 최대 30 s라 허용한다.
-- 세션 한도(2개) 초과도 `busy`다. 이건 다시 시도하지 않는다. `nextSteps`가 열린 세션을 `close`하라고 안내한다.
+- 세션 한도(2개)에서는 앱이 가장 오래 쓰지 않은 유휴 세션을 닫고 새로 연다(하위 2). 두 세션이 모두 도는 중일 때만 `busy`이고, CLI는 렌더와 같은 방식으로 다시 시도한다. 밀려난 세션의 다음 조작은 `session_not_found`이고, `nextSteps`가 `doan play open`으로 다시 열라고 안내한다.
 
 ## 허용 규칙
 
@@ -51,7 +51,7 @@
 ## 스킬 가이드
 
 - 현재 `doan skill --json` 출력은 약 22,350 bytes이고, 예산(`skillOutputBudget` 5,700 Codex 토큰 ≈ 22,800 bytes)까지 약 450 bytes가 남는다.
-- 가이드에는 짧은 줄만 더한다: 언제 쓰는지(새 프레임은 보고 전에 웬만하면 `doan render`, 고친 프레임은 판단, 프로토타입은 `doan play`, 앱이 꺼져 있으면 사람에게 켜 달라고 함). 명령 문법과 조작 목록은 `doan render --help`, `doan play --help`에 둔다(예산 밖).
+- 가이드에는 짧은 줄만 더한다: 언제 쓰는지(새 프레임은 보고 전에 웬만하면 `doan render`, 고친 프레임은 판단, 프로토타입은 `doan play`, 앱이 꺼져 있으면 사람에게 켜 달라고 함). 세션은 링크 이동 때만 캔버스 파일을 다시 읽으므로, 캔버스를 고친 뒤에는 세션을 새로 열라는 내용은 `doan play --help`에 둔다. 명령 문법과 조작 목록은 `doan render --help`, `doan play --help`에 둔다(예산 밖).
 - 예산을 넘으면 다른 줄을 줄이는 결정이 필요하다. 이때는 멈추고 사용자에게 줄일 후보를 보여 준다.
 
 ## 순수 함수 (/tdd 대상)
