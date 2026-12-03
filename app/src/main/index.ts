@@ -100,7 +100,8 @@ import { refusesRemoteDebugging } from "./remoteDebugging";
 import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
 import { createWindowCapturer } from "./thumbnailWindow";
-import { createRenderLock, createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
+import { renderCheckRequests } from "./renderCheckRequests";
+import { createRenderCheck, createRenderLock, createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
 import { createPlaySessions, type PlaySessionManager } from "./playSession/playWindow";
 import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
@@ -1050,6 +1051,7 @@ async function start(): Promise<void> {
   const webpRenderer = createWindowRenderer(renderLock);
   renderer = webpRenderer;
   playSessions = createPlaySessions({ entries: () => ready.entries(), lock: renderLock, denyPermissions });
+  const socketChecks = renderCheckRequests({ ready: openLinksReady, entries: () => ready.entries(), render: createRenderCheck(() => ready.entries(), webpRenderer), ...playSessions });
   const renderTarget = createRenderTarget(() => ready.entries(), webpRenderer);
   const socketRenders = renderRequests({ ready: openLinksReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
   const boardExport = createBoardExport({
@@ -1087,6 +1089,7 @@ async function start(): Promise<void> {
     adopt(root, view) { ready.adopt(root, view); },
     open: request => openCanvasRequests.open(request),
     sort: request => sortFolderRequests.sort(request),
+    renderCheck: socketChecks.answer,
     render: request => socketRenders.answer(request),
     // Before the conversation service exists no conversation holds a key.
     handoff: request => conversations ? conversations.requestHandoff(request) : "not_app_conversation",

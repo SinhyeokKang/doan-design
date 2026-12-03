@@ -24,7 +24,7 @@ const state = (sort: (request: SortRequest) => Promise<SortResponse> = async () 
   playPrototype: vi.fn(() => ({ v: 6 as const, ok: false as const, error: { code: "not_ready" as const, message: "unused" } })),
   remove: vi.fn(async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
   sort: vi.fn(sort),
-  render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
+  renderCheck: vi.fn(), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
   roots: () => [root], readRoot: vi.fn(async (): Promise<FolderState> => ({ kind: "uninitialized" })), adopt: vi.fn(),
 });
 const valid = (response: SortResponse) => { expect(validateSortResponse(response)).toBe(true); return response; };
@@ -88,7 +88,7 @@ test("v1 to v8 never reach the sort handler and keep their own replies; an unkno
     expect(service.sort, `v${value.v}`).not.toHaveBeenCalled();
   }
   const service = state();
-  expect(await answerLine(JSON.stringify({ ...request, v: 11 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await answerLine(JSON.stringify({ ...request, v: 12 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(service.sort).not.toHaveBeenCalled();
 });
 

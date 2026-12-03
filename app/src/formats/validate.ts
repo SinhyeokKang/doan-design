@@ -16,7 +16,7 @@ import configV3Schema from "../../../schema/config.v3.schema.json";
 import envelopeSchema from "../../../schema/cli-envelope.v1.schema.json";
 import runtimeSchema from "../../../schema/runtime.v1.schema.json";
 import sessionsSchema from "../../../schema/sessions.v1.schema.json";
-import type { HandoffRequest, HandoffResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, SendRequest, SendResponse, SortRequest, SortResponse, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
+import type { HandoffRequest, HandoffResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckResponse, SendRequest, SendResponse, SortRequest, SortResponse, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
 
 const ajv = new Ajv2020();
 
@@ -69,5 +69,5 @@ export const validateRenderResponse = load<RenderResponse>(`${idOf(appSocketV10S
 
 export const validateSessionRecord = load(idOf(sessionsSchema));
 
-export const validateRenderCheckRequest = load<unknown>(`${idOf(appSocketV11Schema)}#/$defs/request`);
-export const validateRenderCheckResponse = load<unknown>(`${idOf(appSocketV11Schema)}#/$defs/response`);
+export const validateRenderCheckRequest = load<RenderCheckRequest>(`${idOf(appSocketV11Schema)}#/$defs/request`);
+export const validateRenderCheckResponse = load<RenderCheckResponse>(`${idOf(appSocketV11Schema)}#/$defs/response`);

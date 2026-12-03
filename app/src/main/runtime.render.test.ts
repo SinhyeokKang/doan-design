@@ -63,6 +63,7 @@ function harness(host: Partial<RenderRequestsHost> = {}) {
     playPrototype: vi.fn(() => ({ v: 6 as const, ok: false as const, error: { code: "not_ready" as const, message: "unused" } })),
     remove: vi.fn(async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
     sort: vi.fn(async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
+    renderCheck: vi.fn(),
     render: vi.fn((request: RenderRequest) => requests.answer(request)),
     roots: () => [root], readRoot: vi.fn(async (): Promise<FolderState> => ({ kind: "uninitialized" })), adopt: vi.fn(),
   };

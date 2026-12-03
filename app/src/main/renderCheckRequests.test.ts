@@ -110,6 +110,8 @@ test("session operations return their own result and report open and acted statu
     expect(await h.status(act)).toEqual({ v: 11, state: "done", ...acted });
     expect(await h.status(act)).toEqual(refusal("result_expired"));
   }
+  for (const [field, code] of [["selector", "selector_invalid"], ["text", "bad_action"]] as const)
+    expect(await h.ask(fixture(`${field}-utf16-over`, "invalid/utf16"))).toEqual(refusal(code));
   vi.useFakeTimers();
   const render = await h.start("play-render");
   vi.advanceTimersByTime(RENDER_RESULT_MS - 1);
