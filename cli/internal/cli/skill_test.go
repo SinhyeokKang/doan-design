@@ -976,8 +976,8 @@ func TestSkillGuideSortCommand(t *testing.T) {
 
 func TestSkillGuideDisclosesExistingRootsBeforeSelect(t *testing.T) {
 	for _, line := range strings.Split(skillBody, "\n") {
-		if strings.Contains(line, "Before `select` registers an existing group") {
-			for _, part := range []string{"show the user", "each inspected root", "repository-relative path", "already registered", "configuration error"} {
+		if strings.HasPrefix(line, "5. `doan onboarding project inspect ") {
+			for _, part := range []string{"`candidates[].roots` from inspect/status", "tell the user each root", "before any tool call", "even if adding all was approved", "Then `select`", "repository-relative path", "already registered", "configuration error"} {
 				if !strings.Contains(line, part) {
 					t.Errorf("pre-select disclosure misses %q", part)
 				}
