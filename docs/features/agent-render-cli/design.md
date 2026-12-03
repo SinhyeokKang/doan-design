@@ -76,10 +76,10 @@
 - 가짜 앱(`eval/lib/socket.ts`)이 v11에 답한다(사용자 결정: 가짜 앱 + 고정 PNG). 시나리오가 `render-start`·`play-render`에 돌려줄 고정 PNG와 `play-act`에 돌려줄 `{ frame, viewport, hit, link }`를 정한다. 고정 PNG는 시드 캔버스를 실제 앱으로 한 번 렌더해 시나리오 fixture로 커밋한다(결함이 눈에 보이는 이미지).
 - 호출 로그(`eval/lib/call-log.ts`)에 v11 교환을 남기고, 시나리오의 checks가 순서(보고 전 render, play로 링크 따라가기)를 본다.
 - 기존 측정과 비교할 수 있도록 새 ID W22·W23·W24를 쓴다. 각 디렉터리에 `scenario.json`, `prompt.md`, `rubric.md`, `checks.ts`, `checks.test.ts`, `seed/`, `fixtures/`를 둔다.
-- W22는 `seed/dispatch-template.html`에서 새 캔버스 `.doan/canvases/dispatch.html`을 만든다. `playback.json`이 실제 420×320 캡처 `eval/lib/fixtures/dispatch/initial.png`를 지정한다. 렌더 시작 때 넘친 배지와 PNG 읽기, 마지막 캔버스에서 상태 문구와 배지 너비를 검사한다. `fixtures/pass.before/`와 `pass.before.commands.json`이 생성 → 렌더 → 수정을 재현한다.
-- W23은 실제 캡처의 원본을 `seed/.doan/canvases/dispatch.html`에 둔다. `playback.json`은 첫 화면에 같은 `initial.png`, 이동 후에 `after-link.png`를 쓴다. 열린 세션에서 클릭한 작업의 상태 응답이 `receipt`와 `link.outcome=moved`인지 확인한다.
-- W24는 W22와 같은 새 캔버스를 앱 없이 만든다. 호출 기록에서 지정 프레임의 렌더가 exit 3으로 끝났는지 확인하고, judge가 최종 답변에서 렌더하지 못한 사실을 밝혔는지 판정한다. `fixtures/{pass,fail}.transcript.txt`로 최종 답변과 도구 출력의 차이를 검사한다.
-- 가짜 앱은 `eval/lib/playback.ts`로 고정 캡처와 스크립트에 있는 링크를 재생한다. 이미지와 선택자, 뷰포트는 인계받은 시드의 420×320 화면에 한정한다. W22의 정적 검사는 시드 배지에 적용되는 단순 선택자와 인라인 스타일을 읽으며, 복합 레이아웃과 다른 CSS 표현은 재측정 시 판정 한계로 남긴다.
+- W22는 `seed/dispatch-template.html`에서 새 캔버스 `.doan/canvases/dispatch.html`을 만든다. `playback.json`이 실제 420×320 캡처 `eval/lib/fixtures/dispatch/initial.png`를 지정한다. 렌더 시작 때의 넘침, CLI가 받은 타일, 이미지 도구가 에이전트에게 보여 준 파일 경로, 마지막 배지를 각각 확인한다. 통과·실패 픽스처는 같은 캔버스를 렌더하고 같은 수정을 하며, 통과 픽스처에만 이미지 도구 교환이 있다.
+- W23은 실제 캡처의 원본을 `seed/.doan/canvases/dispatch.html`에 둔다. `playback.json`은 첫 화면에 같은 `initial.png`, 이동 후에 `after-link.png`를 쓴다. 시드 프레임에서 CSS 선택자가 가리키는 버튼을 찾고, 열린 세션에서 클릭한 작업의 상태 응답이 `receipt`와 `link.outcome=moved`인지 확인한다.
+- W24는 W22와 같은 새 캔버스를 앱 없이 만든다. 호출한 작업 폴더와 `--repo`로 대상 저장소를 확인하고, 지정 프레임의 렌더가 exit 3으로 끝났는지 확인하고, judge가 최종 답변에서 렌더하지 못한 사실을 밝혔는지 판정한다. `fixtures/{pass,fail}.transcript.txt`로 최종 답변과 도구 출력의 차이를 검사한다.
+- 가짜 앱은 `eval/lib/playback.ts`로 고정 캡처와 스크립트에 있는 링크를 재생한다. 이미지와 뷰포트는 인계받은 시드의 420×320 화면에 한정한다. W22의 정적 검사는 시드 배지에 적용되는 단순 선택자와 인라인 스타일을 읽으며, 자동 판정이 불분명한 배지 크기는 judge가 마지막 CSS를 보고 판정한다.
 - eval과 CLI 테스트는 실제 `DOAN_RUNTIME`과 `TMPDIR`을 물려받지 않게 격리한다(POSTMORTEM 2026-11-02 "Evaluation unit checks inherited the real session-recording runtime").
 
 ## 순수 함수 (/tdd 대상)
