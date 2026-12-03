@@ -1324,13 +1324,22 @@ test("v3 rows: name, then repository and folder; Add repository moves to the hea
   expect(hasButton("Change folder for mobile")).toBe(false);
 });
 
-test("v2 keeps the shipped one-line row with repository-named buttons", async () => {
-  const v2 = { remote: "github.com/acme/web", state: "mapped" as const, path: "/Users/alex/code/web", scope: [] };
+test.each([
+  { state: "mapped", line: "acme/web · ~/code/web", warning: false, label: "Change folder for acme/web", action: "Change" },
+  { state: "missing", line: "acme/web · Folder not found at ~/code/web.", warning: true, label: "Locate folder for acme/web", action: "Locate folder" },
+] as const)("an unnamed $state source uses the shared row and repository-named buttons", async ({ state, line, warning, label, action }) => {
+  const v2 = { remote: WEB.remote, state, path: WEB.path, scope: [] };
   doan.readConfig!.mockImplementation(configured({ remote: v2.remote }));
   await open({ entries: [{ ...listed(), sources: [v2] } as FolderEntry] });
-  expect(text()).toContain("acme/web · ~/code/web");
-  expect(hasButton("Change folder for acme/web")).toBe(true);
-  expect(hasButton("Remove the acme/web source")).toBe(true);
+  expect(words(byClass("source-row-name")[0])).toBe("web");
+  const sub = byClass("source-row-sub")[0]!;
+  expect(words(sub)).toBe(line);
+  expect(classes(sub).includes("warn")).toBe(warning);
+  expect(classes(byClass("source-row-icon")[0]!).includes("warn")).toBe(warning);
+  const buttons = all(byClass("source-row-actions")[0]!.props.children as ReactNode).filter(element => element.type === "button");
+  expect(buttons.map(button => [words(button.props.children), button.props["aria-label"]])).toEqual([
+    [action, label], ["Remove", "Remove the acme/web source"],
+  ]);
 });
 
 test("Add repository with one repository adds it at once; Saving and Saved sit before it", async () => {

@@ -1141,10 +1141,6 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .project-settings-token { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-lg); padding-block: var(--space-2); }
 .project-settings-token > svg, .project-settings-path svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
 .project-settings-token-name { flex: none; min-width: 0; max-width: 60%; overflow-wrap: anywhere; }
-.source-path { color: var(--text-subtle); }
-.source-problem { display: flex; align-items: flex-start; gap: var(--space-2); flex: 1; min-width: 0; color: var(--text-warning); overflow-wrap: anywhere; }
-.source-problem > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
-/* A v3 source row: the name, then the repository and folder (or the state) in caption ink; the actions stay centred. */
 .project-settings-token > .source-row-icon { align-self: flex-start; margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 .project-settings-token > .source-row-icon.warn { color: var(--text-warning); }
 .source-row-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-half); overflow-wrap: anywhere; }

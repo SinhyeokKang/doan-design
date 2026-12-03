@@ -15,13 +15,14 @@ export const sourceId = (source: { name?: string; remote: string }): string => s
 export const sameSource = (a: { name?: string; remote: string }, b: { name?: string; remote: string }): boolean => a.name === b.name && a.remote === b.remote;
 const title = (source: { name?: string; remote: string }) => source.name ?? repoName(source.remote);
 
-export function sourceRowView(source: SourceRow, home: string | null): { name?: string; line: string; problem: boolean } {
+export function sourceRowView(source: SourceRow, home: string | null): { name: string; line: string; problem: boolean } {
   const repo = repoName(source.remote), path = source.path ? displayPath(source.path, home) : "";
+  const name = source.name ?? repo.slice(repo.lastIndexOf("/") + 1);
   const state = source.state === "not_mapped" ? "Not linked on this Mac."
-    : source.state === "missing" ? `${source.name === undefined ? "Source folder" : "Folder"} not found at ${path}.`
+    : source.state === "missing" ? `Folder not found at ${path}.`
     : source.state === "mismatch" ? `${path} is a different repository.` : null;
   const line = state ? `${repo} · ${state}` : path ? `${repo} · ${path}` : repo;
-  return { ...(source.name === undefined ? {} : { name: source.name }), line, problem: state !== null };
+  return { name, line, problem: state !== null };
 }
 
 export function sourceActionLabels(source: { name?: string; remote: string }): { change: string; locate: string; remove: string } {
