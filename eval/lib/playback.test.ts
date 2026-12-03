@@ -8,7 +8,7 @@ import { playbackApp } from "./playback.ts";
 test("a completed job serves the capture of its own frame exactly once", () => {
   const path = ".doan/canvases/dispatch.html", root = "/repo";
   const file = join(import.meta.dirname, "../scenarios/W23/playback.json");
-  const reply = playbackApp(file, root, () => Buffer.from("present"));
+  const reply = playbackApp(file, root, () => readFileSync(join(import.meta.dirname, "../scenarios/W23/seed", path)));
   const result = (request: object) => {
     const { requestId } = reply({ ...request });
     assert.equal(typeof requestId, "string");
@@ -17,6 +17,7 @@ test("a completed job serves the capture of its own frame exactly once", () => {
   const open = result({ op: "play-open", path, root, frame: "dispatch", width: 420, height: 320 });
   const { session } = open;
   assert.equal(result({ op: "play-act", session, action: { kind: "click", selector: "#back" } }).ok, false);
+  assert.equal(result({ op: "play-act", session, action: { kind: "click", selector: "button#edit" } }).link, null);
   for (const image of ["initial.png", "after-link.png"]) {
     const { requestId } = reply({ op: "play-render", session });
     const read = () => reply({ op: "read", requestId, part: 0, offset: 0 });
@@ -28,7 +29,7 @@ test("a completed job serves the capture of its own frame exactly once", () => {
     assert.deepEqual(Buffer.from(read().data as string, "base64"), readFileSync(join(import.meta.dirname, "fixtures/dispatch", image)));
     assert.equal(read().ok, false);
     if (image === "initial.png") {
-      const clicked = result({ op: "play-act", session, action: { kind: "click", selector: "#details" } });
+      const clicked = result({ op: "play-act", session, action: { kind: "click", selector: 'button[data-doan-goto="receipt"]' } });
       assert.deepEqual(clicked.link, { goto: "receipt", outcome: "moved" });
     }
   }

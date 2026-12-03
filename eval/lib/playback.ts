@@ -1,11 +1,14 @@
 // A scenario scripts the frames it captured and the transitions present in those captures.
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
+
+const { parseHTML }: typeof import("../../app/node_modules/linkedom") = createRequire(new URL("../../app/package.json", import.meta.url))("linkedom");
 
 type Fields = Record<string, unknown>;
 interface Scene {
   image: string;
-  click?: { selectors: string[]; goto: string; text: string };
+  click?: { selector: string; goto: string; text: string };
 }
 interface Script { path: string; frames: Record<string, Scene> }
 
@@ -14,7 +17,7 @@ const ok = (fields: Fields = {}) => ({ v: 11, ok: true, ...fields });
 
 export function playbackApp(file: string, root: string, contents: (path: string) => Buffer | null) {
   const script: Script = JSON.parse(readFileSync(file, "utf8"));
-  const sessions = new Map<string, string>();
+  const sessions = new Map<string, { frame: string; document: ReturnType<typeof parseHTML>["document"] }>();
   const jobs = new Map<string, { result: Fields; image?: Buffer; ready: boolean }>();
   let opened = 0, started = 0;
   const job = (result: Fields, image?: Buffer) => {
@@ -44,7 +47,8 @@ export function playbackApp(file: string, root: string, contents: (path: string)
     }
     if (r.op === "render-start" || r.op === "play-open") {
       if (r.root !== root) return fail("project_not_open");
-      if (r.path !== script.path || !contents(script.path)) return fail("canvas_not_found");
+      const canvas = r.path === script.path && contents(script.path);
+      if (!canvas) return fail("canvas_not_found");
       const frame = (r.prototype as Fields | undefined)?.frame ?? r.frame;
       const scene = typeof frame === "string" && Object.hasOwn(script.frames, frame) ? script.frames[frame] : undefined;
       if (!scene) return job(fail("target_not_found"));
@@ -52,19 +56,28 @@ export function playbackApp(file: string, root: string, contents: (path: string)
       if (viewport && (viewport.width !== 420 || viewport.height !== 320)) return job(fail("render_failed"));
       if (r.op === "render-start") return imageJob(scene);
       const session = `session-${++opened}`;
-      sessions.set(session, frame as string);
+      sessions.set(session, { frame: frame as string, document: parseHTML(canvas.toString("utf8")).document });
       return job(ok({ state: "done", session, frame, viewport: { width: r.width, height: r.height } }));
     }
-    const session = r.session as string, frame = sessions.get(session);
-    if (!frame) return fail("session_not_found");
+    const session = r.session as string, state = sessions.get(session);
+    if (!state) return fail("session_not_found");
     if (r.op === "play-close") { sessions.delete(session); return ok(); }
-    const scene = script.frames[frame]!;
+    const scene = script.frames[state.frame]!;
     if (r.op === "play-render") return imageJob(scene);
     const action = r.action as Fields;
     if (action.kind !== "click") return job(fail("bad_action"));
-    if (!scene.click?.selectors.includes(action.selector as string)) return job(fail("selector_not_found"));
+    const frame = [...state.document.querySelectorAll("[data-doan-frame]")].find(el => el.getAttribute("data-doan-frame") === state.frame);
+    if (!frame) return job(fail("target_not_found"));
+    let matches;
+    try { matches = frame.querySelectorAll(action.selector as string); }
+    catch { return job(fail("selector_invalid")); }
+    if (matches.length !== 1) return job(fail(matches.length ? "selector_ambiguous" : "selector_not_found"));
+    const button = matches[0]!;
+    if (!scene.click || button !== frame.querySelector(scene.click.selector))
+      return job(ok({ state: "done", frame: state.frame, viewport: { width: 420, height: 320 },
+        hit: { id: button.getAttribute("data-doan-id"), tag: button.localName, text: button.textContent.trim() }, link: null }));
     const { goto, text } = scene.click;
-    sessions.set(session, goto);
+    state.frame = goto;
     return job(ok({ state: "done", frame: goto, viewport: { width: 420, height: 320 },
       hit: { id: null, tag: "button", text }, link: { goto, outcome: "moved" } }));
   };

@@ -15,3 +15,11 @@ test("movement belongs to the clicked session and its accepted job", () => {
   assert.ok(!followedLink([rows[0]!, rows[1]!, rows[3]!, rows[2]!]));
   assert.ok(!followedLink([...rows.slice(0, 3), exchange({ op: "status", requestId: "a" }, rows[3]!.response)]));
 });
+
+test("play options can come before the open and click operands", async () => {
+  const { playedCommands } = await import("./checks.ts");
+  assert.ok(playedCommands([
+    {code: 0, argv: ["play","--json","open",".doan/canvases/dispatch.html","--frame","dispatch"]},
+    {code: 0, argv: ["play","--json","session-1","click","#details"]},
+  ]));
+});

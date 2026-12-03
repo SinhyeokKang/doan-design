@@ -1,11 +1,8 @@
+import { inspectedPaths } from "./image-reads.ts";
 import type { RecordedCall } from "./call-log.ts";
 import { basename, isAbsolute, normalize, sep } from "node:path";
-// Read literal arguments without evaluating agent-authored JavaScript. Strings
-// and comments are tokens, so quoted examples cannot become tool invocations.
-export function scriptTokens(source: string): string[] {
-  return [...source.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[\w$]+|[^\s]/g)]
-    .map(m => m[0]).filter(t => !t.startsWith("//") && !t.startsWith("/*"));
-}
+import { scriptTokens } from "./script-tokens.ts";
+export { scriptTokens } from "./script-tokens.ts";
 
 // Mirror the CLI's flag set (cli/internal/cli/run.go, compared both ways by transcript.test.ts) with its arities.
 export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "source-folder", "source-remote", "source-name", "add-source", "remove-source", "frame", "note", "message", "session", "operation", "provider", "request", "path", "url", "destination", "doan-folder", "inspection", "o", "element", "viewport", "dx", "dy"];
@@ -1034,9 +1031,10 @@ function toolSearches(transcript: string): ToolSearch[] {
 
 // patchFiles: the files apply_patch calls name (added, updated, deleted or moved to), candidates included.
 // commandCandidates: Codex exec literals no recorded process matches (pairedWithRecords), lexical evidence only.
-export interface ToolCalls { doan?: RecordedCall[]; commands: string[]; mcpTools: string[]; patchCandidates?: string[]; commandCandidates?: string[]; patchFiles?: string[]; outputs?: InvocationOutput[]; toolSearches?: ToolSearch[] }
+export interface ToolCalls { imageReads?: string[]; doan?: RecordedCall[]; commands: string[]; mcpTools: string[]; patchCandidates?: string[]; commandCandidates?: string[]; patchFiles?: string[]; outputs?: InvocationOutput[]; toolSearches?: ToolSearch[] }
 
 export function toolCalls(transcript: string): ToolCalls {
+  const imageReads = inspectedPaths(transcript);
   const outputs = invocationOutputs(transcript);
   const searches = toolSearches(transcript);
   const recorded = recordedExecs(transcript);
@@ -1047,5 +1045,5 @@ export function toolCalls(transcript: string): ToolCalls {
   const patchCandidates = patchCalls.flatMap(call => call.patchCandidate === undefined ? [] : [call.patchCandidate]);
   const commandCandidates = patchCalls.flatMap(call => call.commandCandidate === undefined ? [] : [call.commandCandidate]);
   const patchFiles = [...new Set(patchCalls.flatMap(call => [...(call.patch ?? "").matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map(m => m[1]!.trim())))];
-  return { commands: [...new Set(shellCommands(transcript))], mcpTools: [...new Set(mcpTools(transcript))], ...(patchCandidates.length ? { patchCandidates } : {}), ...(commandCandidates.length ? { commandCandidates } : {}), ...(patchFiles.length ? { patchFiles } : {}), ...(outputs.length ? { outputs } : {}), ...(searches.length ? { toolSearches: searches } : {}) };
+  return { ...(imageReads.length && { imageReads }), commands: [...new Set(shellCommands(transcript))], mcpTools: [...new Set(mcpTools(transcript))], ...(patchCandidates.length ? { patchCandidates } : {}), ...(commandCandidates.length ? { commandCandidates } : {}), ...(patchFiles.length ? { patchFiles } : {}), ...(outputs.length ? { outputs } : {}), ...(searches.length ? { toolSearches: searches } : {}) };
 }

@@ -9,6 +9,7 @@ import { assertRealState, realState } from "../app/runtime/real-state.ts";
 import { agentCommand, agentEnvironment, cliProvenance, isolateUserInstructions, killRunning, registeredCodexMcpServers, runProcess, readAgentTranscript } from "./lib/agent.ts";
 import { LOG_BYTES, readArtifact } from "./lib/artifact.ts";
 import { parseArgs, type Agent, type Options } from "./lib/args.ts";
+import { readCallLog } from "./lib/call-log.ts";
 import { createContext, judgeMaterial, sh } from "./lib/context.ts";
 import { buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, type JudgeCell, type Judgement } from "./lib/judge.ts";
 import { runLanes } from "./lib/lanes.ts";
@@ -181,7 +182,13 @@ export async function fixtureRun(setup: RoundSetup, scenario: LoadedScenario, ki
     cpSync(join(scenario.dir, "fixtures", kind), ws.repo, { recursive: true, force: true });
     const transcriptFile = join(scenario.dir, "fixtures", `${kind}.transcript.txt`);
     // `{{repo}}` as in the commands, so the transcript shows the paths that ran.
-    const transcript = existsSync(transcriptFile) ? readFileSync(transcriptFile, "utf8").replace(/\{\{\s*repo\s*\}\}/g, ws.repo) : "";
+    let transcript = existsSync(transcriptFile) ? readFileSync(transcriptFile, "utf8").replace(/\{\{\s*repo\s*\}\}/g, ws.repo) : "";
+    if (transcript.includes("{{renderedTile}}")) {
+      const tile = ws.doanLog && readCallLog(ws.doanLog).flatMap(call => call.tiles ?? []).at(-1);
+      if (!tile) throw new Error("Image inspection fixture needs a successful render before its edit");
+      const png = readArtifact(tile, 16 << 20);
+      transcript = transcript.replaceAll("{{renderedTile}}", tile).replaceAll("{{renderedTileData}}", png.toString("base64"));
+    }
     runCommands(join(scenario.dir, "fixtures", `${kind}.commands.json`));
     await ws.stopCanvasWatch();
     const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent: "fixture", transcript, doanLog: ws.doanLog, cli: setup.cli, env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, renderLog: ws.renderLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });

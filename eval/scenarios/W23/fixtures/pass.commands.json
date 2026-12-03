@@ -1,17 +1,17 @@
 [
   [
     "play",
+    "--json",
     "open",
     ".doan/canvases/dispatch.html",
     "--frame",
-    "dispatch",
-    "--json"
+    "dispatch"
   ],
   [
     "play",
     "session-1",
     "click",
-    "#details",
+    "button[data-doan-goto=\"receipt\"]",
     "--render",
     "--json"
   ]
