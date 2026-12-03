@@ -147,6 +147,8 @@ Pick a design preset — shape, critique, harden, clarify and more — and the a
 | `doan send <canvas> --message <text>` | From a Doan app conversation, when you ask, pass a message to the latest conversation on another canvas when the turn ends |
 | `doan remove` | Take this project out of Doan's list when you ask; its files and Git worktrees stay on disk |
 | `doan sort <folder> [name\|edited]` | When you ask, sort a sidebar group or folder by name or last edited, or read its order; it never starts Doan |
+| `doan render <canvas> --frame <id>` | Check a frame as temporary PNG tiles from the running app. Use `--element` for an element or `--prototype` for a marked frame at its viewport size |
+| `doan play open <canvas> --frame <id>` | Start a hidden prototype session to follow links, interact with controls and render the resulting state |
 | `doan export <canvas> -o <file>` | Save a canvas as one HTML file that opens in a browser; with `--frame <id> --prototype`, a file that plays that frame and the frames linked to it; with `--webp` and `--frame <id>` or `--element <doan-id>`, a 2× WebP image of that frame or element, rendered by the running app |
 | `doan skill` · `doan design-skill [<id>]` | Print the guide agents follow, and the design presets |
 | `doan onboarding` | Let an agent guide first-time setup or add a project later |
