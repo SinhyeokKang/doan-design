@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Doan is a macOS design app for coding with agents: agents draw screens as HTML canvases in the repository's `.doan/` through the `doan` CLI, and the person views them, points and talks in the app, so the code follows a design they agreed on. This repo holds the app (`app/`, Electron + TypeScript), the CLI (`cli/`, Go), shared schemas (`schema/`) and the agent usability eval (`eval/`). What it does and why: [docs/PRODUCT.md](./docs/PRODUCT.md); how it is built: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
+
 ## Working principles
 
 - **State assumptions**: if there are several interpretations, do not silently pick one — present the options. If unsure, ask.
