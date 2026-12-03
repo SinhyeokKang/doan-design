@@ -8,9 +8,10 @@ import { BAND_HEIGHT, CHECK_TILE, checkBackgroundAnswer, checkTiles, MAX_MEASURE
 import type { Rect, Size } from "./thumbnailRect";
 import type { FolderEntry } from "./view";
 
-// A frame or element of a freshly loaded canvas as a 2× lossless WebP with transparency, for Export as WebP… and
-// `doan export --webp`. Its own window and lock, apart from the thumbnails', so an export never waits behind thumbnails
-// and a stuck export never blocks them.
+// A frame or element of a freshly loaded canvas as a 2× lossless WebP with transparency (Export as WebP…,
+// `doan export --webp`), or as a 1× check in PNG tiles on the canvas background, a prototype frame's first state
+// included. Its own windows and lock, apart from the thumbnails', so a render never waits behind thumbnails and a stuck
+// one never blocks them.
 
 // The CLI names a frame or data-doan-id that the file holds once; the app menu names the selection's anchor.
 export type RenderTarget = { frame: string } | { element: string } | { anchor: AnchorRequest };
@@ -78,10 +79,8 @@ export function frameScript(url: string, width: number, height: number): string 
 const PROTOTYPE_GEN = 1;
 // A run report as JSON past this is not taken; the prototype script's own caps keep a real one far smaller.
 const MAX_PROTOTYPE_REPORT = 4 * 1024 * 1024;
-// The prototype window's iframe at the caller's viewport. Only the current iframe's own window at the sandboxed
-// canvas's opaque origin, for this gen and with a state, as host.ts takes it; main checks it again (prototypeReport).
-// `ready` can come at DOMContentLoaded, before linked stylesheets, so the capture also waits for the iframe's `load`
-// and the settle time. Resolves the report's JSON, or null at the limit.
+// Takes a run report as host.ts does (main checks it again); `ready` can precede linked stylesheets, so it also waits
+// for `load` and the settle time. Resolves the report's JSON, or null at the limit.
 export function prototypeFrameScript(url: string, width: number, height: number): string {
   return `new Promise((resolve) => {
   const frame = document.createElement("iframe");
