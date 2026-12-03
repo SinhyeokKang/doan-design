@@ -491,6 +491,18 @@ describe("nextFollow", () => {
     expect(nextFollow(reading, { type: "clamp", by: 100 })).toBe(reading);
   });
 
+  // A turn's end removes its indicator and the browser lowers scrollTop to the shorter extent; the reply's reveal then
+  // grows past BOTTOM before the next frame. Only the person's input stops the follow.
+  test("a scroll that only a clamp moved keeps a pinned follow pinned, also when growth follows before a frame", () => {
+    const clamped = nextFollow(nextFollow(FOLLOW_START, { type: "clamp", by: 48 }), { type: "scroll", at: 1000, distance: 0, top: 2914, moved: false, clamp: true });
+    expect(clamped.pinned).toBe(true);
+    expect(settle(clamped, 1016, 54, 2914).pinned).toBe(true);
+    // The person's input still stops it, and a clamp while unpinned changes nothing that it did before.
+    expect(wheel(clamped, 1100).pinned).toBe(false);
+    const reading = settle(wheel(FOLLOW_START, 0, 1000), 200, 2000);
+    expect(nextFollow(reading, { type: "scroll", at: 300, distance: 2000, top: 900, moved: false, clamp: true })).toEqual(nextFollow(reading, { type: "scroll", at: 300, distance: 2000, top: 900, moved: false }));
+  });
+
   // Chromium animates a scroll key for about 150 ms, past WHEEL_HOLD_MS.
   test("a scroll key's input ends when its scroll ends, however long it runs; a key that scrolls nothing ends after the hold", () => {
     const keyed = key(FOLLOW_START, 1000);

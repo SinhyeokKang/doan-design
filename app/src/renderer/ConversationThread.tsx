@@ -1105,10 +1105,11 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   // taken as that one and never ends a key, which then ends at its own scrollend or once its scroll is quiet.
   const follow = useRef<FollowState>(FOLLOW_START), easeTo = useRef<number | null>(null), wrote = useRef<number | null>(null);
   const echo = useRef(false), ownEnd = useRef(false);
-  // seenTop: the scrollTop the follow last read, to tell a browser clamp from the person's move. keyDown: a scroll key
-  // pressed anywhere outside a field, which becomes this thread's input only if the next scroll of this thread that is
-  // not the follow's own moves it. itemAt: when the latest scroll to an item began.
-  const seenTop = useRef(0), keyDown = useRef<{ key: string; at: number; bottom: number } | null>(null), itemAt = useRef(-Infinity);
+  // seenTop: the scrollTop the follow last read, to tell a browser clamp from the person's move; clampedTo: where the last
+  // clamp left it, until anything else moves it. keyDown: a scroll key pressed anywhere outside a field, which becomes
+  // this thread's input only if the next scroll of this thread that is not the follow's own moves it. itemAt: when the
+  // latest scroll to an item began.
+  const seenTop = useRef(0), clampedTo = useRef<number | null>(null), keyDown = useRef<{ key: string; at: number; bottom: number } | null>(null), itemAt = useRef(-Infinity);
   const loop = useRef(0), lastFrame = useRef<number | null>(null), revealedAt = useRef(-Infinity);
   const motion = useRef<ThreadMotion>({ revealed: at => { revealedAt.current = at; }, reduced: prefersReduced }).current;
   // Set only on a change: the follow writes a scroll every frame, and a same-value set can still render the thread.
@@ -1328,6 +1329,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     const was = node.scrollTop;
     node.scrollTop = top;
     wrote.current = seenTop.current = node.scrollTop;
+    clampedTo.current = null;
     echo.current = true;
     if (top !== was) ownEnd.current = true;
     distance.current = bottomOf(node) - node.scrollTop;
@@ -1336,8 +1338,10 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   const clampSeen = (node: HTMLElement): boolean => {
     const top = node.scrollTop, last = seenTop.current;
     seenTop.current = top;
-    if (top < last - 0.5 && bottomOf(node) < last - 0.5) { apply({ type: "clamp", by: last - top }); return false; }
-    return Math.abs(top - last) >= 0.5;
+    if (top < last - 0.5 && bottomOf(node) < last - 0.5) { clampedTo.current = top; apply({ type: "clamp", by: last - top }); return false; }
+    const moved = Math.abs(top - last) >= 0.5;
+    if (moved) clampedTo.current = null;
+    return moved;
   };
   const apply = (event: FollowEvent) => {
     const before = follow.current;
@@ -1551,7 +1555,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       if (pressed && moved && now - pressed.at < WHEEL_HOLD_MS && (!follow.current.item || pressed.at >= itemAt.current)) {
         apply({ type: "input", kind: "key", key: pressed.key, at: pressed.at, top: from, bottom: pressed.bottom });
       }
-      apply({ type: "scroll", at: now, distance: distance.current, top: node.scrollTop, moved });
+      apply({ type: "scroll", at: now, distance: distance.current, top: node.scrollTop, moved, clamp: !moved && clampedTo.current === node.scrollTop });
       run();
     }
     if (scrollFollow(distance.current, bandOf(node))) setBehind(false);

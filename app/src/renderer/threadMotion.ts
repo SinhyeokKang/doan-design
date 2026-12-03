@@ -148,15 +148,15 @@ export interface FollowState {
   pinned: boolean; selecting: boolean; pressed: boolean; inputAt: number; origin: FollowOrigin | null;
   scroll: "idle" | "awaited" | "running"; scrolledAt: number; item: boolean; floor: number | null;
 }
-// clamp: the browser lowered scrollTop to a shrunk extent, never the person's move. A key's bottom: where End or PageDown
-// head as a reply grows (ARCHITECTURE §7 'Follow').
+// clamp: the browser lowered scrollTop to a shrunk extent, never the person's move; a scroll's clamp: only such a clamp
+// moved it. A key's bottom: where End or PageDown head as a reply grows (ARCHITECTURE §7 'Follow').
 export type FollowEvent =
   | { type: "input"; kind: "wheel"; at: number; top: number }
   | { type: "input"; kind: "key"; key: string; at: number; top: number; bottom: number }
   | { type: "pointer"; down: true; top: number }
   | { type: "pointer"; down: false }
   | { type: "item"; at: number }
-  | { type: "scroll"; at: number; distance: number; top: number; moved: boolean }
+  | { type: "scroll"; at: number; distance: number; top: number; moved: boolean; clamp?: boolean }
   | { type: "scrollend" }
   | { type: "clamp"; by: number }
   | { type: "selection"; active: boolean }
@@ -182,6 +182,7 @@ export function nextFollow(state: FollowState, event: FollowEvent): FollowState 
       return { ...state, pinned: false, pressed: true, origin: unpinBy(state, event.top), scroll: "idle", item: false };
     case "item": return { ...state, pinned: false, origin: null, inputAt: event.at, scroll: "awaited", item: true, floor: null };
     case "scroll": {
+      if (event.clamp && state.pinned) return state;
       const next = state.pinned ? { ...state, pinned: false, origin: null } : state.scroll === "awaited" ? { ...state, scroll: "running" as const } : state;
       return seen({ ...next, scrolledAt: event.at }, event);
     }

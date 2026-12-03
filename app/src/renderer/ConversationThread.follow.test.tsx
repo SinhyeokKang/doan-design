@@ -496,6 +496,36 @@ test("a clamp seen first by a scroll event is not counted as the person's move",
   expect(atBottom()).toBe(0);
 });
 
+// A turn's end removes its indicator outside a reveal frame: the content shrinks, the browser clamps scrollTop and sends
+// a scroll; the reply's reveal grows past BOTTOM before the follow's next frame. No input: the follow stays on.
+test("with no input, a clamp seen first by its scroll event and growth before the next frame keep the view at the bottom", () => {
+  draw([user]);
+  expect(atBottom()).toBe(0);
+  layout.content = 952;
+  scrollBy(0);
+  expect(atBottom()).toBe(0);
+  layout.content = 1000;
+  frameUntil(16);
+  observed();
+  draw([user]);
+  frameUntil(1000);
+  expect(atBottom()).toBe(0);
+  expect(jump()).toBe(false);
+});
+
+test("with no input, a clamp seen first by the observer and then by its scroll event keeps the view at the bottom", () => {
+  draw([user]);
+  layout.content = 952;
+  observed();
+  scrollBy(0);
+  layout.content = 1000;
+  frameUntil(48);
+  observed();
+  draw([user]);
+  frameUntil(1000);
+  expect(atBottom()).toBe(0);
+});
+
 test("a wheel of more than NUDGE stays away even when a clamp moves the view down meanwhile", () => {
   draw([user]);
   on.get("wheel")!({ deltaY: -100 });
