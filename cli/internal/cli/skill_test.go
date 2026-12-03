@@ -432,7 +432,7 @@ func TestCodexTokens(t *testing.T) {
 }
 
 // Measured as an agent reads it: the serialized output of each form, with a release version and the bundle note of each
-// supported install location (ARCHITECTURE §9), including a 40-byte home name for ~/Applications.
+// supported install location (ARCHITECTURE §9), including a 255-byte home component and a relocated bundle under a long folder.
 func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 	saved := Version
 	t.Cleanup(func() { Version = saved })
@@ -442,6 +442,8 @@ func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 		"/Users/sinhyeok/Applications/Doan.app",
 		"/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app",
 		"/Users/" + strings.Repeat("u", 40) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 255) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 255) + "/Applications/" + strings.Repeat("a", 62) + " '/Doan.app",
 	}
 	for _, version := range []string{"dev", "0.1.33", "0.1.36", "10.10.100"} {
 		Version = version
@@ -455,6 +457,7 @@ func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 				if code := emit(o, nil, jsonMode, &out, &errout); code != 0 {
 					t.Fatalf("%s %q: exit %d %s", version, bundle, code, &errout)
 				}
+				t.Logf("version=%s bundleBytes=%d json=%t bytes=%d tokens=%d", version, len(bundle), jsonMode, out.Len(), codexTokens(out.String()))
 				if n := codexTokens(out.String()); n > skillOutputBudget {
 					t.Errorf("version %s, bundle %q, json %v: %d tokens, budget %d", version, bundle, jsonMode, n, skillOutputBudget)
 				}
@@ -969,4 +972,18 @@ func TestSkillGuideSortCommand(t *testing.T) {
 	if strings.Index(list, "- `doan sort ") > strings.Index(list, "- `doan skill`") {
 		t.Error("the sort line is outside the Commands list")
 	}
+}
+
+func TestSkillGuideDisclosesExistingRootsBeforeSelect(t *testing.T) {
+	for _, line := range strings.Split(skillBody, "\n") {
+		if strings.Contains(line, "Before `select` registers an existing group") {
+			for _, part := range []string{"show the user", "each inspected root", "repository-relative path", "already registered", "configuration error"} {
+				if !strings.Contains(line, part) {
+					t.Errorf("pre-select disclosure misses %q", part)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("missing pre-select disclosure for existing roots")
 }
