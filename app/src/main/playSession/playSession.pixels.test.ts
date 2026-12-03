@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,6 +61,7 @@ app.whenReady().then(() => {
       listed.push({ path, url: base + name, width: 1440, ...(id === null ? {} : { id: id ?? "canvas-" + next }) });
       return path;
     };
+    globalThis.doanDelay = (path, delay) => { const page = pages.get(path.slice(".doan/canvases".length)); if (page) page.delay = delay; };
     globalThis.doanUnlist = (path) => { listed = listed.filter((row) => row.path !== path); plays.listChanged(); };
     globalThis.doanMove = (path, to) => { listed = listed.map((row) => row.path === path ? { ...row, path: to } : row); plays.listChanged(); };
     globalThis.doanLoading = (value) => { loading = value; plays.listChanged(); };
@@ -302,6 +304,204 @@ test("sessions change neither the focused window, the app's activation nor the p
   expect(await call<object>("doanState")).toEqual(before);
   await closeAll(a, b);
   expect(await call<object>("doanState")).toEqual(before);
+});
+
+// ── Actions and links ──
+
+type Acted = { ok: true; frame: string; viewport: { width: number; height: number }; hit: { tag: string; id: string | null; text: string } | null; link: { goto: string | null; outcome: string } | null } | Failed;
+const act = (session: string, action: object) => call<Acted>("doanAct", session, action);
+// The text of `#mirror`, which the canvas keeps in step with what the test needs to read back.
+const mirror = async (session: string) => {
+  const read = await act(session, { kind: "hover", selector: "#mirror" });
+  expect(read).toMatchObject({ ok: true, hit: { tag: "p" } });
+  return (read as { hit: { text: string } }).hit.text;
+};
+
+const APP = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>
+html, body { margin: 0; }
+section { position: relative; width: 100%; height: 100%; background: rgb(0, 255, 0); overflow: hidden; }
+@media (min-width: 600px) { section { background: rgb(0, 0, 255); } }
+header { position: fixed; top: 0; left: 0; right: 0; height: 40px; background: rgb(255, 0, 0); z-index: 5; }
+.at { position: absolute; left: 20px; width: 150px; height: 30px; margin: 0; }
+#modal { display: none; position: absolute; left: 200px; top: 60px; width: 100px; height: 100px; background: rgb(255, 0, 255); }
+#modal.open { display: block; }
+#cover { top: 140px; height: 40px; background: rgb(255, 255, 0); z-index: 2; }
+#tip { display: none; position: absolute; left: 200px; top: 200px; width: 80px; height: 40px; background: rgb(0, 255, 255); }
+#hover:hover + #tip { display: block; }
+#list { position: absolute; left: 20px; top: 300px; width: 150px; height: 100px; overflow: auto; }
+#list div { height: 100px; } #list div:nth-child(1) { background: rgb(255, 128, 0); } #list div:nth-child(6) { background: rgb(128, 0, 255); }
+#far { top: 2000px; }
+</style>
+<section data-doan-frame="a" data-doan-prototype="390x844"><header></header>
+  <button class="at" id="open" style="top: 60px">Open</button><div id="modal"></div>
+  <button class="at" id="under" style="top: 140px">Under</button><div class="at" id="cover" data-doan-id="cover">Covering it</div>
+  <button class="at" id="hover" style="top: 200px">Hover</button><div id="tip"></div>
+  <div id="list"><div></div><div></div><div></div><div></div><div></div><div></div></div>
+  <form class="at" style="top: 420px"><input id="name" autocomplete="off"><input id="second" autocomplete="off"></form>
+  <p class="at" id="mirror" style="top: 470px"></p>
+  <button class="at" id="next" style="top: 520px" data-doan-goto="b">Next</button>
+  <button class="at" id="again" style="top: 560px" data-doan-goto="a">Again</button>
+  <button class="at" id="ghost" style="top: 600px" data-doan-goto="ghost">Ghost</button>
+  <button class="at" id="empty" style="top: 640px" data-doan-goto="">Empty</button>
+  <button class="at" id="later" style="top: 680px">Later</button>
+  <button class="at" id="forge" style="top: 720px">Forge</button>
+  <button class="at" id="flood" style="top: 760px">Flood</button>
+  <button class="at" id="far">Far</button>
+</section>
+<section data-doan-frame="b" data-doan-prototype="390x844" style="background: rgb(0, 0, 0)">
+  <button class="at" id="back" style="top: 60px" data-doan-goto="a">Back</button>
+</section>
+<script>
+const $ = (id) => document.getElementById(id);
+const show = (text) => { $("mirror").textContent = text; };
+$("open").addEventListener("click", () => $("modal").classList.add("open"));
+$("under").addEventListener("click", () => show("under"));
+$("cover").addEventListener("click", () => show("cover"));
+$("name").addEventListener("input", () => show($("name").value));
+$("second").addEventListener("focus", () => show("second focused"));
+document.querySelector("form").addEventListener("submit", (event) => { event.preventDefault(); show("submitted " + $("name").value); });
+$("later").addEventListener("click", () => setTimeout(() => $("next").click(), 1000));
+// The first run of a session is gen 1; a later run that posts it is an older generation's link.
+$("forge").addEventListener("click", () => parent.postMessage({ gen: 1, goto: "b" }, "*"));
+$("flood").addEventListener("click", () => { for (let i = 0; i < 1000; i++) parent.postMessage({ gen: 1, goto: "ghost" }, "*"); });
+</script>`;
+
+test("a click opens a modal the render shows", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  expect(await act(id, { kind: "click", selector: "#open" })).toEqual({ ok: true, frame: "a", viewport: { width: 390, height: 844 }, hit: { tag: "button", id: null, text: "Open" }, link: null });
+  const rendered = await render(id, [[250, 110]]);
+  expect((rendered as { pixels: number[][] }).pixels[0]!.slice(0, 3).map(v => v > 180)).toEqual([true, false, true]);
+  await closeAll(id);
+});
+
+test("a covered target's input goes to what covers it, and hit names that element", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  expect(await act(id, { kind: "click", selector: "#under" })).toMatchObject({ ok: true, hit: { tag: "div", id: "cover", text: "Covering it" } });
+  expect(await mirror(id)).toBe("cover");
+  await closeAll(id);
+});
+
+test("a selector must match exactly one element inside the playing frame and be on screen", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  expect(await act(id, { kind: "click", selector: "[[" })).toEqual({ ok: false, code: "selector_invalid" });
+  expect(await act(id, { kind: "click", selector: "#nope" })).toEqual({ ok: false, code: "selector_not_found" });
+  expect(await act(id, { kind: "click", selector: "#back" })).toEqual({ ok: false, code: "selector_not_found" });
+  expect(await act(id, { kind: "click", selector: "button" })).toEqual({ ok: false, code: "selector_ambiguous" });
+  expect(await act(id, { kind: "click", selector: "#far" })).toEqual({ ok: false, code: "target_hidden" });
+  expect(await act(id, { kind: "key", key: "Meta+q" })).toEqual({ ok: false, code: "bad_action" });
+  // None of these closed the session.
+  expect(await act(id, { kind: "click", selector: "#open" })).toMatchObject({ ok: true });
+  await closeAll(id);
+});
+
+test("typed Korean and emoji land as typed; Enter submits and Tab moves focus", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  expect(await act(id, { kind: "type", selector: "#name", text: "한글 abc 😀" })).toMatchObject({ ok: true, hit: { tag: "input" } });
+  expect(await mirror(id)).toBe("한글 abc 😀");
+  expect(await act(id, { kind: "click", selector: "#name" })).toMatchObject({ ok: true });
+  expect(await act(id, { kind: "key", key: "Enter" })).toMatchObject({ ok: true, hit: null });
+  expect(await mirror(id)).toBe("submitted 한글 abc 😀");
+  expect(await act(id, { kind: "click", selector: "#name" })).toMatchObject({ ok: true });
+  expect(await act(id, { kind: "key", key: "Tab" })).toMatchObject({ ok: true });
+  expect(await mirror(id)).toBe("second focused");
+  await closeAll(id);
+});
+
+test("a hovered tooltip shows in the render", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  expect(await act(id, { kind: "hover", selector: "#hover" })).toMatchObject({ ok: true, hit: { tag: "button", text: "Hover" } });
+  const rendered = await render(id, [[240, 220]]);
+  expect((rendered as { pixels: number[][] }).pixels[0]!.slice(0, 3).map(v => v > 180)).toEqual([false, true, true]);
+  await closeAll(id);
+});
+
+test("an inner scroll moves its content and the fixed header stays", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  const before = await render(id, [[30, 310], [10, 10]]);
+  expect(await act(id, { kind: "scroll", selector: "#list", dx: 0, dy: 500 })).toMatchObject({ ok: true, hit: { tag: "div" } });
+  const after = await render(id, [[30, 310], [10, 10]]);
+  const [first, header] = (before as { pixels: number[][] }).pixels;
+  const [scrolled, headerAfter] = (after as { pixels: number[][] }).pixels;
+  expect(first!.slice(0, 3).map(v => v > 100)).toEqual([true, true, false]);
+  expect(scrolled!.slice(0, 3).map(v => v > 100)).toEqual([true, false, true]);
+  expect(opaque(header, 0)).toBe(true);
+  expect(opaque(headerAfter, 0)).toBe(true);
+  expect(await act(id, { kind: "scroll", dx: 0, dy: 100 })).toMatchObject({ ok: true, hit: null });
+  await closeAll(id);
+});
+
+test("a viewport change keeps typed text and an open modal, and media queries follow it", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  await act(id, { kind: "type", selector: "#name", text: "kept" });
+  await act(id, { kind: "click", selector: "#open" });
+  expect(await act(id, { kind: "viewport", width: 768, height: 1024 })).toEqual({ ok: true, frame: "a", viewport: { width: 768, height: 1024 }, hit: null, link: null });
+  const rendered = await render(id, [[700, 1000], [250, 110]]);
+  expect(rendered).toMatchObject({ ok: true, width: 768, height: 1024 });
+  const [wide, modal] = (rendered as { pixels: number[][] }).pixels;
+  expect(opaque(wide, 2)).toBe(true);
+  expect(modal!.slice(0, 3).map(v => v > 180)).toEqual([true, false, true]);
+  expect(await mirror(id)).toBe("kept");
+  await closeAll(id);
+});
+
+test("links move, restart, or answer why not, keeping the viewport", { timeout: 90_000 }, async () => {
+  const id = session(await open(await list(APP), "a", 400, 800));
+  await act(id, { kind: "type", selector: "#name", text: "gone after restart" });
+  expect(await act(id, { kind: "click", selector: "#again" })).toMatchObject({ ok: true, frame: "a", viewport: { width: 400, height: 800 }, link: { goto: "a", outcome: "restarted" } });
+  expect(await mirror(id)).toBe("");
+  expect(await act(id, { kind: "click", selector: "#ghost" })).toMatchObject({ ok: true, frame: "a", link: { goto: "ghost", outcome: "not_listed" } });
+  expect(await act(id, { kind: "click", selector: "#empty" })).toMatchObject({ ok: true, frame: "a", link: { goto: "", outcome: "empty" } });
+  expect(await act(id, { kind: "click", selector: "#next" })).toEqual({ ok: true, frame: "b", viewport: { width: 400, height: 800 }, hit: { tag: "button", id: null, text: "Next" }, link: { goto: "b", outcome: "moved" } });
+  expect(await act(id, { kind: "click", selector: "#back" })).toMatchObject({ ok: true, frame: "a", viewport: { width: 400, height: 800 }, link: { goto: "a", outcome: "moved" } });
+  expect(await render(id)).toMatchObject({ ok: true, width: 400, height: 800 });
+  await closeAll(id);
+});
+
+test("a link the canvas follows a second after the action shows in the next result", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  expect(await act(id, { kind: "click", selector: "#later" })).toMatchObject({ ok: true, frame: "a", link: null });
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  expect(await act(id, { kind: "scroll", dx: 0, dy: 1 })).toMatchObject({ ok: true, frame: "b", link: { goto: "b", outcome: "moved" } });
+  await closeAll(id);
+});
+
+test("an older generation's link is ignored, and a flood of links leaves the session working", { timeout: 60_000 }, async () => {
+  const id = session(await open(await list(APP), "a"));
+  expect(await act(id, { kind: "click", selector: "#flood" })).toMatchObject({ ok: true, frame: "a", link: { goto: "ghost", outcome: "not_listed" } });
+  expect(await act(id, { kind: "click", selector: "#again" })).toMatchObject({ ok: true, link: { outcome: "restarted" } });
+  expect(await act(id, { kind: "click", selector: "#forge" })).toMatchObject({ ok: true, frame: "a", link: null });
+  expect(await act(id, { kind: "click", selector: "#open" })).toMatchObject({ ok: true, frame: "a" });
+  await closeAll(id);
+});
+
+test("a canvas that leaves the list while a link moves closes the session", { timeout: 60_000 }, async () => {
+  const path = await list(APP, undefined, 0);
+  const id = session(await open(path, "a"));
+  await call("doanDelay", path, 3000);
+  const moving = act(id, { kind: "click", selector: "#next" });
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  await call("doanUnlist", path);
+  expect(await moving).toEqual({ ok: false, code: "render_failed" });
+  expect(await act(id, { kind: "scroll", dx: 0, dy: 1 })).toEqual({ ok: false, code: "session_not_found" });
+});
+
+const fixture = JSON.parse(readFileSync(new URL("../../../../schema/fixtures/prototype-links/clicks.json", import.meta.url), "utf8")) as { cases: { name: string; html: string; playing: string; click: string; posts: { goto: string | null } | null }[] };
+// Reachable by a selector in the playing frame: no shadow root, nested iframe, zero-size link or link outside the frame.
+const REACHABLE = ["plain-click", "click-on-child-of-link", "stop-propagation-on-element", "stop-immediate-propagation-in-window-capture", "prevent-default-on-element",
+  "prevent-default-in-document-bubble", "prevent-default-in-window-bubble", "prevent-default-in-window-capture", "nearest-link-wins", "link-on-playing-frame-element",
+  "link-in-frame-nested-in-playing-frame", "link-to-playing-frame-itself", "no-link", "value-200-units", "value-201-units", "empty-value", "value-naming-no-frame", "decoded-value-and-uppercase-name"];
+
+test("the shared click fixture's reachable cases give the prototype window's link outcomes", { timeout: 180_000 }, async () => {
+  for (const name of REACHABLE) {
+    const sample = fixture.cases.find(candidate => candidate.name === name)!;
+    const id = session(await open(await list(`<!doctype html><meta charset="utf-8">${sample.html}`), sample.playing));
+    const value = sample.posts?.goto;
+    const listed = value !== undefined && value !== null && sample.html.includes(`data-doan-frame="${value.replaceAll("&", "&amp;")}"`);
+    const outcome = sample.posts === null ? null : value === "" ? "empty" : !listed ? "not_listed" : value === sample.playing ? "restarted" : "moved";
+    const acted = await act(id, { kind: "click", selector: sample.click });
+    expect(acted, name).toMatchObject({ ok: true, link: outcome === null ? null : { goto: value, outcome } });
+    await closeAll(id);
+  }
 });
 
 // Last: it ends the harness.
