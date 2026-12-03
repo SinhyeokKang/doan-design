@@ -80,6 +80,14 @@ app.whenReady().then(() => {
       const alone = await renderer.render(base + name, width, target);
       return { first: first.ok ? first.webp.toString("base64") : first.code, second: second.ok ? "ok" : second.code, alone: alone.ok ? alone.webp.toString("base64") : alone.code };
     };
+    // A check and a render at once, the render second; then the same check alone.
+    globalThis.doanCheckFirst = async (html, width, target) => {
+      const { name, path } = listCanvas(html, width);
+      const pngs = (result) => (result.ok ? result.tiles.map((tile) => tile.png.toString("base64")).join(",") : result.code);
+      const [first, second] = await Promise.all([check(ROOT, path, target), renderer.render(base + name, width, target)]);
+      const alone = await check(ROOT, path, target);
+      return { first: pngs(first), second: second.ok ? "ok" : second.code, alone: pngs(alone) };
+    };
     globalThis.doanWindows = () => ({ render: BrowserWindow.getAllWindows().filter((w) => w.getTitle() === RENDER_WINDOW_TITLE).length, focused: BrowserWindow.getFocusedWindow()?.id ?? null, busy: renderer.busy() });
     globalThis.doanRender = async (html, width, target, points) => {
       const name = "/c" + next++ + ".html";
@@ -354,6 +362,13 @@ test("a check while a render runs is busy, and the render's bytes are those it m
   expect(both.first).toBe(both.alone);
 });
 
+test("a render while a check runs is busy, and the check's tiles are those it makes alone", { timeout: 90_000 }, async () => {
+  const both = await app!.evaluate((_electron, html) => (globalThis as unknown as { doanCheckFirst(...args: unknown[]): Promise<{ first: string; second: string; alone: string }> }).doanCheckFirst(html, 800, { frame: "f" }), FRAMES);
+  expect(both.second).toBe("busy");
+  expect(both.first.length).toBeGreaterThan(20);
+  expect(both.first).toBe(both.alone);
+});
+
 // macOS's own record of the frontmost app; Doan's harness never comes forward, nor takes window focus.
 test.runIf(process.platform === "darwin")("a check leaves the frontmost app and the focused window as they were", { timeout: 60_000 }, async () => {
   const front = () => execFileSync("lsappinfo", ["front"], { encoding: "utf8" }).trim();
@@ -417,5 +432,17 @@ test("a prototype's form cannot move its frame to another page", { timeout: 60_0
   const html = `<!doctype html><style>body { margin: 0; } section { width: 390px; height: 844px; background: rgb(0, 255, 0); }</style><section data-doan-frame="p" data-doan-prototype="390x844"></section>
 <form action="/elsewhere.html"></form><script>addEventListener("load", () => document.forms[0].submit());</script>`;
   const checked = await check(html, 1440, prototype(390, 844), [[195, 400]]);
+  expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);
+});
+
+// An out-of-process frame intersects only what lies in the host's viewport, so the run must load in a W×H one; the
+// observer judges its first callback only, as a reveal-on-load animation does.
+test("an element near the bottom of a prototype frame is intersecting during the run's load", { timeout: 60_000 }, async () => {
+  const html = `<!doctype html><style>body { margin: 0; } section { position: relative; width: 390px; height: 844px; background: rgb(255, 255, 255); }
+  #low { position: absolute; left: 0; top: 820px; width: 40px; height: 20px; background: rgb(255, 0, 0); }</style>
+<section data-doan-frame="p" data-doan-prototype="390x844"><div id="low"></div></section>
+<script>const observer = new IntersectionObserver((entries) => { observer.disconnect(); if (entries[0].isIntersecting) entries[0].target.style.background = "rgb(0, 255, 0)"; });
+observer.observe(document.getElementById("low"));</script>`;
+  const checked = await check(html, 1440, prototype(390, 844), [[10, 830]]);
   expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);
 });
