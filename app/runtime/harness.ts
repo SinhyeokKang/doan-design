@@ -20,7 +20,7 @@ export async function bounded<T>(operation: Promise<T>, ms: number, name: string
 
 interface AppProcess { process(): ChildProcess; close(): Promise<void> }
 const children = new WeakMap<AppProcess, ChildProcess>();
-function childProcess(app: AppProcess): ChildProcess {
+export function childProcess(app: AppProcess): ChildProcess {
   const child = children.get(app) ?? app.process();
   children.set(app, child);
   return child;
