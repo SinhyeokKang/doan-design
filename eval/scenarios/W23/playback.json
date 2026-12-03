@@ -1,0 +1,22 @@
+{
+  "path": ".doan/canvases/dispatch.html",
+  "frames": {
+    "dispatch": {
+      "image": "../../lib/fixtures/dispatch/initial.png",
+      "click": {
+        "selectors": [
+          "#details",
+          "button#details",
+          "[data-doan-goto=\"receipt\"]",
+          "[data-doan-goto='receipt']",
+          "[data-doan-goto=receipt]"
+        ],
+        "goto": "receipt",
+        "text": "View receipt"
+      }
+    },
+    "receipt": {
+      "image": "../../lib/fixtures/dispatch/after-link.png"
+    }
+  }
+}

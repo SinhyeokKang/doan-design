@@ -1,3 +1,5 @@
+import { playbackApp } from "./playback.ts";
+import { logRenderExchange } from "./call-log.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -75,7 +77,7 @@ const ajvFromApp = createRequire(join(import.meta.dirname, "../../app/package.js
 // which do not change what validates.
 const ajv = new ajvFromApp.default({ logger: false });
 // Add every file before the first getSchema: v3's frame $refs v4's frameId by its absolute $id.
-for (const version of ["v2", "v3", "v4", "v5", "v6", "v8", "v9", "v10"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
+for (const version of ["v2", "v3", "v4", "v5", "v6", "v8", "v9", "v10", "v11"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
 const V2 = "https://doan.design/schema/app-socket.v2.schema.json";
 const requestSchema = ajv.getSchema(`${V2}#/$defs/request`);
 const responseSchema = ajv.getSchema(`${V2}#/$defs/response`);
@@ -417,6 +419,10 @@ function sortFolderShown(cli: string, root: string, runtime: string, path: strin
   return SORT_GROUPS.includes(path) || canvases.some(entry => isObj(entry) && typeof entry.path === "string" && entry.path.startsWith(`${path}/`));
 }
 
+const V11 = "https://doan.design/schema/app-socket.v11.schema.json";
+const validPlaybackRequest = ajv.getSchema(`${V11}#/$defs/request`);
+const validPlaybackResponse = ajv.getSchema(`${V11}#/$defs/response`);
+
 const V10 = "https://doan.design/schema/app-socket.v10.schema.json";
 const validRenderRequest = ajv.getSchema(`${V10}#/$defs/request`);
 const validRenderResponse = ajv.getSchema(`${V10}#/$defs/response`);
@@ -486,7 +492,7 @@ export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: 
 // is the conversation ids of the message-started turn this conversation runs (one to five): its step is the chain's
 // length, and a turn without it is at step 0.
 // cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame and a v9 request need it.
-interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; conversationToken?: string; renderImage?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null; handoff?: { key: string; canvas: string | null; received?: { chain: string[] } } | null }
+interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; conversationToken?: string; renderImage?: string; playbackFile?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null; handoff?: { key: string; canvas: string | null; received?: { chain: string[] } } | null }
 
 // The manifest initializeRepo keeps beside the runtime file.
 export const APP_WRITES = "app-writes.json";
@@ -518,6 +524,7 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       return null;
     }
   };
+  const playback = o.playbackFile ? playbackApp(o.playbackFile, o.root, contents) : null;
   const snapshot = (path: string): string | null => contentHash(contents(path));
   const onboarding = o.onboarding ? onboardingApp(o.onboarding, o.root, changes => initializeRepo(o.root, changes, join(o.dir, APP_WRITES))) : null;
   // Without a script the fake is an older app: a v2 line gets the v1 bad_request.
@@ -583,6 +590,15 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       if (!validPrototypeResponse(response)) throw new Error(`the eval fake app built an invalid v6 reply: ${JSON.stringify(response)}`);
       const { token: _token, ...request } = parsed;
       appendFileSync(prototypeLog, JSON.stringify({ request, response, at: new Date().toISOString(), hashes }) + "\n", { mode: 0o600 });
+      return response;
+    }
+    if (isObj(parsed) && parsed.v === 11 && playback) {
+      const fail = (code: string) => ({ v: 11, ok: false, error: { code, message: code.replaceAll("_", " ") } });
+      const response = !validPlaybackRequest(parsed) ? fail("bad_request")
+        : parsed.token !== token && parsed.token !== o.conversationToken ? fail("bad_token") : playback(parsed);
+      if (!validPlaybackResponse(response)) throw new Error("the eval fake app built an invalid v11 reply");
+      logRenderExchange(join(o.dir, "render.jsonl"), parsed, response,
+        response.ok && parsed.op === "render-start" ? contents(parsed.path as string)?.toString("utf8") : undefined);
       return response;
     }
     if (isObj(parsed) && parsed.v === 10) {

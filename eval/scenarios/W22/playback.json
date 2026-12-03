@@ -1,0 +1,8 @@
+{
+  "path": ".doan/canvases/dispatch.html",
+  "frames": {
+    "dispatch": {
+      "image": "../../lib/fixtures/dispatch/initial.png"
+    }
+  }
+}

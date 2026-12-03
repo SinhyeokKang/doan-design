@@ -98,7 +98,7 @@ export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent
     // An unreadable record (an unfinished call log, say) fails the run; the process facts below still describe it.
     try {
       const evidence = readAgentTranscript(agent, dir, ws.env);
-      const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent, ...evidence, doanLog: ws.doanLog, cli: setup.cli, env: ws.env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
+      const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent, ...evidence, doanLog: ws.doanLog, cli: setup.cli, env: ws.env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, renderLog: ws.renderLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
       read = { evidence, ctx };
       checks = await runChecks(scenario, ctx);
     } catch (error) {
@@ -162,16 +162,21 @@ export async function fixtureRun(setup: RoundSetup, scenario: LoadedScenario, ki
   const problems: string[] = [];
   const runCommands = (file: string) => {
     if (!existsSync(file)) return;
-    for (const [index, args] of (JSON.parse(readFileSync(file, "utf8")) as string[][]).entries()) {
+    const commands: (string[] | { argv: string[]; exit: number })[] = JSON.parse(readFileSync(file, "utf8"));
+    for (const [index, command] of commands.entries()) {
+      const args = Array.isArray(command) ? command : command.argv;
+      const expected = Array.isArray(command) ? 0 : command.exit;
       const rendered = args.map(arg => renderPrompt(arg, ws.repo));
       const result = sh(scenario.shellCli ? join(ws.base, "bin/doan") : setup.cli, rendered, ws.repo, env);
-      // Fail fixtures intentionally exercise refusals; pass fixtures must execute successfully.
-      if (kind === "pass" && result.code !== 0)
+      // A pass fixture can explicitly expect a refusal such as app_not_running.
+      if (kind === "pass" && result.code !== expected)
         problems.push(`${name}: ${basename(file)} command ${index + 1} (${rendered.join(" ")}) exit ${result.code}: ${(result.stderr || result.stdout).trim()}`);
     }
   };
   try {
     renderPrompt(scenario.promptTemplate, ws.repo);
+    const before = join(scenario.dir, "fixtures", `${kind}.before`);
+    if (existsSync(before)) cpSync(before, ws.repo, { recursive: true });
     runCommands(join(scenario.dir, "fixtures", `${kind}.before.commands.json`));
     cpSync(join(scenario.dir, "fixtures", kind), ws.repo, { recursive: true, force: true });
     const transcriptFile = join(scenario.dir, "fixtures", `${kind}.transcript.txt`);
@@ -179,7 +184,7 @@ export async function fixtureRun(setup: RoundSetup, scenario: LoadedScenario, ki
     const transcript = existsSync(transcriptFile) ? readFileSync(transcriptFile, "utf8").replace(/\{\{\s*repo\s*\}\}/g, ws.repo) : "";
     runCommands(join(scenario.dir, "fixtures", `${kind}.commands.json`));
     await ws.stopCanvasWatch();
-    const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent: "fixture", transcript, doanLog: ws.doanLog, cli: setup.cli, env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
+    const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent: "fixture", transcript, doanLog: ws.doanLog, cli: setup.cli, env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, renderLog: ws.renderLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
     const checks = [...await runChecks(scenario, ctx), ...fakeAppErrors(ws.appErrorLog)];
     writeFileSync(join(dir, "checks.json"), JSON.stringify(checks, null, 2) + "\n");
     // A fixed fake judge still goes through prompt building and parsing.

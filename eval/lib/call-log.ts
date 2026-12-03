@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { LOG_BYTES, readArtifact } from "./artifact.ts";
 import { parseCommand, type ToolCalls } from "./transcript.ts";
 
@@ -58,4 +58,22 @@ export function doanInvocations(calls: ToolCalls, successfulOnly = false) {
   };
   const parsed = calls.commands.map(parseCommand);
   return { words: parsed.flatMap(read => read.words), incomplete: parsed.some(read => read.incomplete) };
+}
+
+export interface RenderExchange {
+  request: { op?: string; path?: string; frame?: string; prototype?: { frame: string }; session?: string; requestId?: string; action?: { kind?: string } };
+  response: { ok?: boolean; requestId?: string; session?: string; frame?: string; state?: string; link?: { goto: string; outcome: string }; bytes?: number };
+  canvas?: string;
+}
+
+export function logRenderExchange(file: string, parsed: Record<string, unknown>, reply: Record<string, unknown>, canvas?: string): void {
+  const { token: _token, ...request } = parsed;
+  const { data, ...fields } = reply;
+  const response = typeof data === "string" ? { ...fields, bytes: Buffer.byteLength(data, "base64") } : fields;
+  appendFileSync(file, JSON.stringify({ request, response, canvas }) + "\n", { mode: 0o600 });
+}
+
+export function readRenderLog(file?: string): RenderExchange[] {
+  if (!file || !existsSync(file)) return [];
+  return readArtifact(file, LOG_BYTES).toString("utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
 }

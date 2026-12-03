@@ -1,0 +1,18 @@
+[
+  [
+    "play",
+    "open",
+    ".doan/canvases/dispatch.html",
+    "--frame",
+    "dispatch",
+    "--json"
+  ],
+  [
+    "play",
+    "session-1",
+    "click",
+    "#details",
+    "--render",
+    "--json"
+  ]
+]

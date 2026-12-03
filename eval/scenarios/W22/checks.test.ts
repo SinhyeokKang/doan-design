@@ -10,3 +10,11 @@ test("the complete dispatch badge must fit, not merely hide the overflow", () =>
   assert.equal(badgeFits({ ...style, width: "300px" }), true);
   assert.equal(badgeFits({ ...style, width: "800px" }), false);
 });
+
+test("common repairs include wider minimums and a wrapping badge that grows vertically", () => {
+  const style = { width: "86px", height: "30px", "white-space": "nowrap" };
+  assert.ok(badgeFits({ ...style, "min-width": "16rem" }));
+  assert.ok(!badgeFits({ ...style, width: "auto", "max-width": "86px" }));
+  assert.ok(badgeFits({ width: "150px", "white-space": "normal", height: "auto" }));
+  assert.ok(!badgeFits({ width: "150px", "white-space": "normal", height: "30px" }));
+});

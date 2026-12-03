@@ -37,6 +37,7 @@ test("real agents and fixture commands never inherit the runner's session identi
     for (const agent of ["claude", "codex", "fixture"] as const) {
       const ws = await prepareWorkspace({ scenario: seeded(), agent, cli, stub: "stub\n" });
       try {
+        assert.equal(ws.env.TMPDIR, join(ws.base, "tmp"));
         const child = sh(process.execPath, ["-e", `process.stdout.write(JSON.stringify(Object.fromEntries(${JSON.stringify(keys)}.map(key => [key, process.env[key] ?? null]))))`], ws.repo, ws.env);
         assert.equal(child.code, 0, child.stderr);
         assert.deepEqual(JSON.parse(child.stdout), Object.fromEntries(keys.map(key => [key, null])), agent);
@@ -425,7 +426,7 @@ test("a Codex run's own sessions are kept in the run directory when its rollout 
 test("the eval's Codex rule is agent setup's rule plus allow rules for every other command", () => {
   assert.ok(evalCodexRuleText().startsWith(codexRuleText()));
   const allowed = [...evalCodexRuleText().matchAll(/^prefix_rule\(pattern=\["doan", "([a-z-]+)"\], decision="allow"\)$/gm)].map(([, command]) => command).sort();
-  assert.deepEqual(allowed, ["active", "check", "config", "design-skill", "export", "handoff", "help", "init", "ls", "onboarding", "open", "remove", "send", "skill", "sort", "work"]);
+  assert.deepEqual(allowed, ["active", "check", "config", "design-skill", "export", "handoff", "help", "init", "ls", "onboarding", "open", "play", "remove", "render", "send", "skill", "sort", "work"]);
   assert.doesNotMatch(evalCodexRuleText(), /decision="(prompt|forbidden)"/);
   assert.doesNotMatch(evalCodexRuleText(), /^prefix_rule\(pattern=\["doan"\]/m);
 });
