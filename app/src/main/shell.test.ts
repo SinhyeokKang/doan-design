@@ -934,6 +934,55 @@ describe("storing, removing and restoring", () => {
     expect(saved(foldersFile)).toEqual([a]);
   });
 
+  // PRODUCT §5 item 1: the person orders projects; a reorder holds exactly the stored roots or changes nothing.
+  test("reorder publishes and saves the new order of the same roots", async () => {
+    const [a, b, c] = [writeRepo(dir()), writeRepo(dir()), writeRepo(dir())];
+    const { shell, changes, foldersFile } = await start();
+    await shell.store([a, b, c]);
+    await vi.waitFor(() => expect(shell.entries().every(entry => entry.kind === "list")).toBe(true), until);
+    const epochs = [a, b, c].map(path => shell.epoch(path));
+    const checkpoint = changes.length;
+    expect(await shell.reorder([c, a, b])).toBe(true);
+    expect(changes[checkpoint]?.map(entry => entry.path)).toEqual([c, a, b]);
+    expect(shell.entries().map(entry => entry.path)).toEqual([c, a, b]);
+    expect(saved(foldersFile)).toEqual([c, a, b]);
+    expect([c, a, b].map(path => shell.epoch(path))).toEqual([epochs[2], epochs[0], epochs[1]]);
+  });
+
+  test("reorder refuses another set of roots and leaves the list, its folders and folders.json as they were", async () => {
+    const [a, b, c] = [writeRepo(dir()), writeRepo(dir()), writeRepo(dir())];
+    const { shell, changes, foldersFile } = await start();
+    await shell.store([a, b, c]);
+    await vi.waitFor(() => expect(shell.entries().every(entry => entry.kind === "list")).toBe(true), until);
+    const epochs = [a, b, c].map(path => shell.epoch(path));
+    const checkpoint = changes.length;
+    for (const bad of [[c, a], [c, a, b, "/not/stored"], [c, a, "/not/stored"], [c, a, a]]) expect(await shell.reorder(bad), JSON.stringify(bad)).toBe(false);
+    expect(changes.length).toBe(checkpoint);
+    expect(shell.entries().map(entry => entry.path)).toEqual([a, b, c]);
+    expect(saved(foldersFile)).toEqual([a, b, c]);
+    expect([a, b, c].map(path => shell.epoch(path))).toEqual(epochs);
+    // The refused lists did not detach anything: every folder still answers.
+    expect(await shell.reorder([b, c, a])).toBe(true);
+    expect(shell.entries().map(entry => entry.path)).toEqual([b, c, a]);
+  });
+
+  test("a failed reorder write keeps the new order in memory, calls saveFailed, and Retry saves it", async () => {
+    const [a, b] = [writeRepo(dir()), writeRepo(dir())];
+    const saveFailed = vi.fn();
+    const { shell, foldersFile } = await start(cli, undefined, { saveFailed });
+    await shell.store([a, b]);
+    const folder = join(foldersFile, "..");
+    chmodSync(folder, 0o555);
+    onTestFinished(() => chmodSync(folder, 0o755));
+    expect(await shell.reorder([b, a])).toBe(true);
+    expect(shell.entries().map(entry => entry.path)).toEqual([b, a]);
+    expect(saved(foldersFile)).toEqual([a, b]);
+    expect(saveFailed).toHaveBeenCalledTimes(1);
+    chmodSync(folder, 0o755);
+    expect(await shell.saveAgain()).toBe(true);
+    expect(saved(foldersFile)).toEqual([b, a]);
+  });
+
   test("replace swaps a folder in place, or only drops it when the new one is stored elsewhere", async () => {
     const [a, b, c, moved] = [writeRepo(dir()), writeRepo(dir()), writeRepo(dir()), writeRepo(dir())];
     const { shell, foldersFile } = await start();
@@ -1135,6 +1184,15 @@ exit 2
     expect(shell.entries().map(entry => entry.path)).toEqual([main, w]);
     await shell.reopen(w);
     expect(shell.entries()[1]).toEqual({ path: w, kind: "loading", autoRegistered: true, lastCommon: "/c/.git" });
+  });
+
+  test("a reorder keeps the auto-registered mark", async () => {
+    const { shell, main, w, file } = await adopted();
+    await vi.waitFor(() => expect(saved(file)).toEqual([main, w]), until);
+    expect(await shell.reorder([w, main])).toBe(true);
+    expect(saved(file)).toEqual([w, main]);
+    expect(autoSaved(file)).toEqual([w]);
+    expect(shell.entries()[0]).toMatchObject({ path: w, autoRegistered: true });
   });
 
   test("the auto flag survives a restart", async () => {

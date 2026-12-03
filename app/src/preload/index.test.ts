@@ -157,6 +157,8 @@ test("project remove, locate and reveal use fixed channels", async () => {
   expect(mocks.invoke).toHaveBeenLastCalledWith("conversation:interrupt", { conversationId: "c1", turnId: "t1", forRemoval: true });
   await api.locateProject(ROOT);
   expect(mocks.invoke).toHaveBeenLastCalledWith("folders:locate", { path: ROOT });
+  await api.reorderProjects([ROOT, "/other"]);
+  expect(mocks.invoke).toHaveBeenLastCalledWith("folders:reorder", [ROOT, "/other"]);
   await api.revealProject(ROOT);
   expect(mocks.invoke).toHaveBeenLastCalledWith("folders:reveal", { path: ROOT });
   await api.setMenuState({ screen: "home", modal: false });
