@@ -596,12 +596,13 @@ export function createRenderTarget(entries: () => readonly FolderEntry[], render
   };
 }
 
-// renderCheck(root, path, target): a canvas main lists, checked at its own `doan:width`.
+// A prototype supplies its own viewport even on a canvas without a listed width.
 export function createRenderCheck(entries: () => readonly FolderEntry[], renderer: Pick<CheckRenderer, "renderCheck">) {
   return async (root: string, path: string, target: CheckTarget): Promise<CheckResult> => {
     const row = listedRow(entries, root, path);
     if (row === undefined) return failed("canvas_not_found");
-    if (row.width === undefined) return failed();
-    return renderer.renderCheck(row.url, row.width, target);
+    const width = "prototype" in target ? target.prototype.width : row.width;
+    if (width === undefined) return failed();
+    return renderer.renderCheck(row.url, width, target);
   };
 }

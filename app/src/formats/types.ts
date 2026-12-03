@@ -221,3 +221,38 @@ export type RenderResponse =
   | { v: 10; ok: true; state: "done"; bytes: number }
   | { v: 10; ok: true; offset: number; data: string }
   | { v: 10; ok: false; error: { code: RenderErrorCode; message: string } };
+
+// ⌘ and Ctrl chords are left out so a session's key never reaches an app shortcut.
+export const PLAY_KEYS = ["Enter", "Escape", "Tab", "Shift+Tab", "Backspace", "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"] as const;
+export type PlayKey = (typeof PLAY_KEYS)[number];
+
+export type PlayAction =
+  | { kind: "click"; selector: string }
+  | { kind: "type"; selector: string; text: string }
+  | { kind: "key"; key: PlayKey }
+  | { kind: "hover"; selector: string }
+  | { kind: "scroll"; selector?: string; dx: number; dy: number }
+  | { kind: "viewport"; width: number; height: number };
+
+type Viewport = { width: number; height: number };
+export type RenderCheckRequest = { v: 11; token: string } & (
+  | ({ op: "render-start"; root: string; path: string } & (RenderTarget | { prototype: Viewport & { frame: string } }))
+  | ({ op: "play-open"; root: string; path: string; frame: string } & Viewport)
+  | { op: "play-act"; session: string; action: PlayAction }
+  | { op: "play-render" | "play-close"; session: string }
+  | { op: "status"; requestId: string }
+  | { op: "read"; requestId: string; part: number; offset: number }
+);
+export type RenderCheckErrorCode = RenderErrorCode | "session_not_found" | "selector_invalid" | "selector_not_found" | "selector_ambiguous" | "target_hidden" | "bad_action";
+export type RenderCheckResponse =
+  | { v: 11; ok: true }
+  | { v: 11; ok: true; requestId: string }
+  | { v: 11; ok: true; state: "pending" }
+  | ({ v: 11; ok: true; state: "done" } & (
+    | (Viewport & { parts: (Viewport & { x: number; y: number; bytes: number })[] })
+    | { session: string; frame: string; viewport: Viewport }
+    | { frame: string; viewport: Viewport; hit: { tag: string; id: string | null; text: string } | null;
+        link: { goto: string | null; outcome: "moved" | "restarted" | "not_listed" | "empty" } | null }
+  ))
+  | { v: 11; ok: true; part: number; offset: number; data: string }
+  | { v: 11; ok: false; error: { code: RenderCheckErrorCode; message: string } };
