@@ -316,7 +316,7 @@ function outerFrame(contents: WebContents, outerFrameId: number | undefined): We
   }
 }
 
-type Failure = { ok: false; code: RenderFailure };
+export type Failure = { ok: false; code: RenderFailure };
 const failed = (code: RenderFailure = "render_failed"): Failure => ({ ok: false, code });
 
 // A render window's host loaded and its debugger attached; `outer()` is the host's direct child once the frame script
@@ -481,17 +481,43 @@ async function prototypeJob(session: RenderSession, url: string, viewport: Rect,
   return captureCheck(session, outer, { ...viewport, outsets: { top: 0, right: 0, bottom: 0, left: 0 } }, viewport, background);
 }
 
-export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLimitMs = RENDER_ANSWER_LIMIT_MS): CheckRenderer {
+// One render job at a time across every renderer that holds it (the board menu, app-socket renders and checks, and
+// anything else that renders in its own window): `busy` while one runs, `render_failed` for good once closed at quit.
+export interface RenderLock {
+  hold<T extends object>(run: () => Promise<T | Failure>): Promise<T | Failure>;
+  busy(): boolean;
+  close(): void;
+}
+
+export function createRenderLock(): RenderLock {
   let running = false;
+  let closed = false;
+  return {
+    async hold(run) {
+      if (closed) return failed();
+      if (running) return failed("busy");
+      running = true;
+      try {
+        return await run();
+      } catch {
+        return failed();
+      } finally {
+        running = false;
+      }
+    },
+    busy: () => running,
+    close() { closed = true; },
+  };
+}
+
+export function createWindowRenderer(lock: RenderLock, jobLimitMs = RENDER_JOB_LIMIT_MS, answerLimitMs = RENDER_ANSWER_LIMIT_MS): CheckRenderer {
   // For good: a render window opened after quit began keeps the app from quitting.
   let closed = false;
   let current: BrowserWindow | undefined;
 
-  // One job at a time in a new window at `scale`, closed on every exit; a request while one runs answers `busy`.
-  async function withRenderLock<T extends object>(scale: number, run: (session: RenderSession) => Promise<T | Failure>): Promise<T | Failure> {
+  // A new window at `scale` under the lock, closed on every exit.
+  const inWindow = <T extends object>(scale: number, run: (session: RenderSession) => Promise<T | Failure>): Promise<T | Failure> => lock.hold(async () => {
     if (closed) return failed();
-    if (running) return failed("busy");
-    running = true;
     let ended = false;
     let timer: NodeJS.Timeout | undefined;
     let window: BrowserWindow | undefined;
@@ -520,31 +546,30 @@ export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLim
       })().catch(() => failed());
       const result = await Promise.race([work, stopped]);
       return result === "stopped" ? failed() : result;
-    } catch {
-      return failed();
     } finally {
       ended = true;
       clearTimeout(timer);
       if (window !== undefined && !window.isDestroyed()) window.destroy();
       current = undefined;
-      running = false;
     }
-  }
+  });
 
   return {
-    render: (url, width, target) => withRenderLock(RENDER_SCALE, session => job(session, url, width, target)),
+    render: (url, width, target) => inWindow(RENDER_SCALE, session => job(session, url, width, target)),
     renderCheck: async (url, width, target) => {
       if ("prototype" in target) {
         const { frame, width: viewportWidth, height: viewportHeight } = target.prototype;
         const viewport = prototypeRenderViewport(viewportWidth, viewportHeight);
         if (viewport.kind !== "rect") return failed(viewport.kind);
-        return withRenderLock(CHECK_SCALE, session => prototypeJob(session, url, viewport.rect, frame));
+        return inWindow(CHECK_SCALE, session => prototypeJob(session, url, viewport.rect, frame));
       }
-      return withRenderLock(CHECK_SCALE, session => checkJob(session, url, width, target));
+      return inWindow(CHECK_SCALE, session => checkJob(session, url, width, target));
     },
-    busy: () => running,
+    busy: () => lock.busy(),
+    // Closes the lock too: no later job of any holder opens a window.
     close() {
       closed = true;
+      lock.close();
       if (current !== undefined && !current.isDestroyed()) current.destroy();
     },
   };

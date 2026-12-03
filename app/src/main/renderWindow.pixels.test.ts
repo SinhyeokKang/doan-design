@@ -21,7 +21,7 @@ let dir = "";
 const MAIN = `
 const { app, BrowserWindow, nativeTheme } = require("electron");
 const http = require("node:http");
-const { createRenderCheck, createWindowRenderer, RENDER_WINDOW_TITLE } = require("./render.cjs");
+const { createRenderCheck, createRenderLock, createWindowRenderer, RENDER_WINDOW_TITLE } = require("./render.cjs");
 app.dock?.hide();
 app.on("window-all-closed", () => {});
 const pages = new Map();
@@ -35,7 +35,7 @@ app.whenReady().then(() => {
   });
   server.listen(0, "127.0.0.1", () => {
     const base = "http://127.0.0.1:" + server.address().port;
-    const renderer = createWindowRenderer();
+    const renderer = createWindowRenderer(createRenderLock());
     let next = 0;
     globalThis.doanTheme = (source) => { nativeTheme.themeSource = source; };
     globalThis.doanPage = (name, html) => { pages.set(name, html); };
