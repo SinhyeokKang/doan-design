@@ -59,7 +59,7 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
 | 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
 |---|---|---|---|---|
 | render-infra | `term_85d20684` · `render-infra-orch` (제거됨, 브랜치 `feat/render-infra` 유지) | 2026-12-03 | PR #490 · `62fac7cf9` | 머지됨 |
-| prototype-play-render | — | — | — | 대기 |
+| prototype-play-render | `term_77fc145b` · `prototype-play-render-orch` (`feat/prototype-play-render`, Opus medium) | 2026-12-03 | — | 진행 중 |
 | agent-render-cli | — | — | — | 대기 |
 
 ## 인계 기록
@@ -71,4 +71,4 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
   - `CHECK_TILE` 1,932 CSS px, 출력 위치는 CLI가 `os.TempDir()`에 쓴다(사용자 결정, v10 'The app writes no file' 유지).
   - 링크 3: 앱 Codex `doan` 프로필의 Ask first·Plan은 `:read-only` 샌드박스라 임시 폴더 쓰기가 막힌다(`operation not permitted`). `doan render`가 쓰기 실패를 보고해야 한다. 앱 Claude Code Plan은 모델이 쓰기라며 거절했고, 임시 PNG만 쓴다고 하자 실행했다: 가이드 문구가 임시 파일만 쓴다고 말해야 한다. Codex Ask first의 권한 상승 경로는 확인하지 못했다(링크 3 작업 2·15).
   - 확인하지 못한 것(lead가 체인 끝에 확인): 패키징 앱 Export as WebP…를 차가운 시작에서 두 번 해 바이트 비교, 실제 프로토타입 창과의 Fit 비교.
-
+- 2026-12-03 lead: 사용자가 "체인 링크 2까지만 하고 잠시 퍼즈. 한도 다른데 쓸데가 있음"이라고 했다. 링크 2를 머지한 뒤 링크 3(agent-render-cli)은 시작하지 않고, 사용자가 재개를 지시할 때 시작한다(상시 권한의 '다음 링크 자동 시작'을 이 시점에 멈춤).

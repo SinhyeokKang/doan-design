@@ -1,5 +1,5 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { PreferencesSnapshot } from "../main/preferences";
 import { initialCanvasState } from "./CanvasController";
@@ -524,4 +524,55 @@ test("a read right after the startup merge, before App renders it, answers the r
   sortRequestNoRender({ id: "1" });
   render();
   expect(sortAnswers()).toStrictEqual([{ id: "1", kind: "sorted", order: "name", own: true }]);
+});
+
+// PRODUCT §5 item 1: a sidebar reorder sends every saved root in the new order, a hidden auto-registered worktree with its
+// project, and the menu's move flashes the moved row once main accepted it.
+describe("reordering projects", () => {
+  type Reorder = { reorder(key: string, slot: number, via: "pointer" | "menu"): Promise<boolean>; reorderable: boolean; highlight?: readonly string[] };
+  const c = (path: string, common: string): FolderEntry => ({ path, kind: "list", servedRev: 0, canvases: [], git: { common, main: path, worktrees: [path] } });
+  const hidden: FolderEntry = { path: "/w/a-wt", kind: "uninitialized", lastCommon: "/w/a/.git", autoRegistered: true };
+  async function startThree() {
+    render();
+    folders([c("/w/a", "/w/a/.git"), hidden, c("/w/b", "/w/b/.git"), c("/w/c", "/w/c/.git")]);
+    readUiState(null); await Promise.resolve(); await Promise.resolve(); render();
+  }
+  const props = () => sidebar() as unknown as Reorder & Sidebar;
+
+  test("sends the new order of every saved root, the hidden worktree with its project", async () => {
+    await startThree();
+    doan.reorderProjects = vi.fn(async () => true);
+    expect(props().cards.map(card => card.key)).toEqual(["/w/a/.git", "/w/b/.git", "/w/c/.git"]);
+    expect(await props().reorder("/w/a/.git", 3, "pointer")).toBe(true);
+    expect(doan.reorderProjects).toHaveBeenCalledExactlyOnceWith(["/w/b", "/w/c", "/w/a", "/w/a-wt"]);
+    render();
+    expect(props().highlight ?? []).toEqual([]);
+  });
+
+  test("a menu move flashes the moved project's rows once main accepted it, and a refused one does not", async () => {
+    await startThree();
+    doan.reorderProjects = vi.fn(async () => false);
+    expect(await props().reorder("/w/c/.git", 1, "menu")).toBe(false);
+    render();
+    expect(props().highlight ?? []).toEqual([]);
+    doan.reorderProjects = vi.fn(async () => true);
+    expect(await props().reorder("/w/c/.git", 1, "menu")).toBe(true);
+    expect(doan.reorderProjects).toHaveBeenCalledExactlyOnceWith(["/w/a", "/w/a-wt", "/w/c", "/w/b"]);
+    render();
+    expect(props().highlight).toEqual(["/w/c"]);
+  });
+
+  test("an in-place slot sends nothing", async () => {
+    await startThree();
+    doan.reorderProjects = vi.fn(async () => true);
+    expect(await props().reorder("/w/b/.git", 2, "pointer")).toBe(false);
+    expect(doan.reorderProjects).not.toHaveBeenCalled();
+  });
+
+  test("is not reorderable while a reading root has no project key yet", async () => {
+    await startThree();
+    expect(props().reorderable).toBe(true);
+    folders([c("/w/a", "/w/a/.git"), c("/w/b", "/w/b/.git"), { path: "/w/new", kind: "loading" }]);
+    expect(props().reorderable).toBe(false);
+  });
 });

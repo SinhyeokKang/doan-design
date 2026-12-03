@@ -32,7 +32,7 @@ import { dropAttachment, restoreStartDraft } from "./conversationStore";
 import { cardRow, chipClass, groupProjects } from "./homeCards";
 import { generationOf, modelsKey } from "./dockedSupport";
 import {
-  pasteAsAttachment, pastedTextMeta, pastedTextLabel, MAX_ATTACHMENTS, followDrawerHighlight, type PresetRow, attachmentChipView, attachmentLimit, MAX_PASTED_BYTES, attachRefusal, isPastedText, chosenAttachments, chipRemoval, composeRequest, defaultEffort, defaultFast, defaultModel, defaultProject, defaultProvider,
+  pasteAsAttachment, pastedTextMeta, pastedTextLabel, MAX_ATTACHMENTS, followDrawerHighlight, type PresetRow, attachmentChipView, attachmentLimit, MAX_PASTED_BYTES, attachRefusal, isPastedText, chosenAttachments, chipRemoval, composeRequest, defaultEffort, defaultFast, defaultModel, defaultProject, defaultProvider, healthyRoots,
   fixedPreference, greetingText, lengthCounter, markRefused, modelOption, modelPickerView, presetListView, presetPlaceholder, readyAttachment,
   rootForProject, selectableProvider, sendAvailability, slashKey, slashQuery, startErrorView, suggestedPresets, suggestedPrompts, TEXT_LIMIT,
   type AttachmentDraft, type ModelsState, type NewConversationDefault, type PresetListReply, type PresetSummary,
@@ -238,10 +238,12 @@ export function HeroComposer(props: HeroComposerProps) {
   const lastCommon = new Map(props.entries.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon] as const] : []));
   const cards = groupProjects(props.entries, lastCommon);
   const nameOf = (root: string | null) => cards.find(card => card.rows.some(row => row.path === root))?.name ?? null;
+  const shownRoot = useRef<{ root: string | null; healthy: string[] } | null>(null);
   const picked = defaultProject(props.entries, lastCommon, {
     current: m.root ? { root: m.root, name: nameOf(m.root) ?? m.root.split("/").at(-1) ?? m.root } : null,
-    loaded: props.loaded, lastRoot: props.prefs?.lastRoot ?? null,
+    loaded: props.loaded, lastRoot: props.prefs?.lastRoot ?? null, shown: shownRoot.current,
   });
+  shownRoot.current = { root: picked.root, healthy: healthyRoots(props.entries) };
   const root = picked.root;
   const entry = props.entries.find(item => item.path === root) ?? null;
   const card = cards.find(item => item.rows.some(row => row.path === root)) ?? null;

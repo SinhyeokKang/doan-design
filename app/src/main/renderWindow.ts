@@ -80,7 +80,8 @@ const PROTOTYPE_GEN = 1;
 // A run report as JSON past this is not taken; the prototype script's own caps keep a real one far smaller.
 const MAX_PROTOTYPE_REPORT = 4 * 1024 * 1024;
 // Takes a run report as host.ts does (main checks it again); `ready` can precede linked stylesheets, so it also waits
-// for `load` and the settle time. Resolves the report's JSON, or null at the limit.
+// for `load` and the settle time. Resolves the report's JSON, or null at the limit. The iframe is laid out before it
+// navigates: otherwise the run's first IntersectionObserver callback can come before its viewport intersection is known.
 export function prototypeFrameScript(url: string, width: number, height: number): string {
   return `new Promise((resolve) => {
   const frame = document.createElement("iframe");
@@ -102,9 +103,11 @@ export function prototypeFrameScript(url: string, width: number, height: number)
   };
   addEventListener("message", listen);
   setTimeout(() => finish(null), ${RENDER_LOAD_LIMIT_MS + LATE_FRAME_MS});
-  frame.onload = () => { if (!loaded) { loaded = true; settle(); } };
-  frame.src = ${JSON.stringify(url)};
   document.body.append(frame);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    frame.onload = () => { if (!loaded) { loaded = true; settle(); } };
+    frame.src = ${JSON.stringify(url)};
+  }));
 })`;
 }
 

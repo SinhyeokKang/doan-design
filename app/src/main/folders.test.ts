@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { add, load, remove, replaceAt } from "./folders";
+import { acceptOrder, add, load, remove, replaceAt } from "./folders";
 
 describe("add", () => {
   test("appends a new path", () => {
@@ -86,5 +86,31 @@ describe("replaceAt", () => {
     const list = ["/a"];
     replaceAt(list, "/a", "/b");
     expect(list).toEqual(["/a"]);
+  });
+});
+
+// PRODUCT §5 item 1: a reorder only changes the order of the saved roots.
+describe("acceptOrder", () => {
+  test("accepts the same roots in another order", () => {
+    expect(acceptOrder(["/a", "/b", "/c"], ["/c", "/a", "/b"])).toBe(true);
+    expect(acceptOrder(["/a", "/b"], ["/a", "/b"])).toBe(true);
+  });
+
+  test("rejects a list missing a root", () => {
+    expect(acceptOrder(["/a", "/b", "/c"], ["/a", "/b"])).toBe(false);
+  });
+
+  test("rejects a list with a root not saved", () => {
+    expect(acceptOrder(["/a", "/b"], ["/a", "/b", "/c"])).toBe(false);
+    expect(acceptOrder(["/a", "/b"], ["/a", "/x"])).toBe(false);
+  });
+
+  test("rejects a repeated root", () => {
+    expect(acceptOrder(["/a", "/b"], ["/a", "/a"])).toBe(false);
+    expect(acceptOrder(["/a", "/b", "/c"], ["/a", "/b", "/b", "/c"])).toBe(false);
+  });
+
+  test("compares roots as saved, without normalizing", () => {
+    expect(acceptOrder(["/a", "/b"], ["/a/", "/b"])).toBe(false);
   });
 });

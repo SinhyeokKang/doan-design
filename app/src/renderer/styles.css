@@ -530,6 +530,25 @@ body:has(.shell-top) { background: transparent; }
 .shell-side .row[aria-current="location"] { background: var(--affordance-backdrop-pressed); color: var(--text-standard); }
 .shell-side .shell-project-row { gap: 4px; padding: 0 0 0 10px; margin-bottom: 4px; }
 .shell-project-name { margin-left: 4px; letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Project reorder: the insertion line takes no room, so no row moves aside. It is the panel resize handle's bar on its side,
+   centred in the 16px gap above its block; the first place's 4px under the heading is all the room it has. */
+.shell-side .shell-project { position: relative; }
+.project-drop-line { position: absolute; left: 0; right: 0; top: calc(var(--space-4) / -2); height: var(--space-1); transform: translateY(-50%); background: linear-gradient(to right, transparent, var(--affordance-accent), transparent); opacity: 0.7; pointer-events: none; }
+.project-drop-line.at-first { top: calc(var(--space-1) / -2); }
+.project-drop-line.at-end { top: auto; bottom: calc(var(--space-4) / -2); transform: translateY(50%); }
+@media (forced-colors: active) { .project-drop-line { forced-color-adjust: none; background: Highlight; opacity: 1; } }
+/* The dragged block stays in place, dimmed: it marks the drag source, not a disabled state. */
+.shell-side .shell-project.is-drag-source { opacity: 0.4; }
+/* The pointer capture keeps the pressed row :hover; the source shows at rest, its thumbnail back in the chevron's place. */
+.shell-side .shell-project.is-drag-source .shell-project-row:not([aria-current]) { background: transparent; }
+.shell-side .shell-project.is-drag-source .shell-project-row .shell-disclosure { visibility: hidden; }
+.shell-side .shell-project.is-drag-source .shell-project-row .shell-lead > .shell-thumbnail { visibility: visible; }
+/* No backdrop blur: a web backdrop-filter has no effect over the sidebar column (DESIGN 'Floating material'). */
+.project-drag-ghost { position: fixed; z-index: 1001; display: flex; align-items: center; gap: var(--space-1); height: var(--size-control-sm); padding: 0 0 0 10px; border-radius: 8px; background: linear-gradient(var(--affordance-backdrop-hover) 0 0), var(--bg-app); box-shadow: var(--shadow-floating); opacity: 0.9; font: var(--type-weight-regular) var(--type-body-sm-size)/var(--type-body-sm-line-height) var(--type-family); letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-subtle); white-space: nowrap; pointer-events: none; }
+@media (prefers-reduced-transparency: reduce) { .project-drag-ghost { opacity: 1; } }
+@media (forced-colors: active) { .project-drag-ghost { border: 1px solid CanvasText; opacity: 1; } }
+/* As .doan-resize-cover: no row hovers under a drag, and the cursor stays default. */
+.project-drag-cover { position: fixed; inset: 0; z-index: 1000; cursor: default; }
 .source-menu-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
 /* Thumbnail and chevron share one 16px spot so the name never moves. :focus-visible, not :focus-within: a click
@@ -1767,6 +1786,9 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .conversation-thread .thread-item:hover > .msg-actions,
 .conversation-thread .thread-item:focus-within > .msg-actions,
 .conversation-thread .msg-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
+/* Transparent hover area over exactly the thread gap below, where the hidden bar appears; it stays within the bar's own overflow, so scroll height is unchanged. */
+.conversation-thread .thread-item:has(> .msg-actions:not(.in-flow))::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: var(--space-6); }
+.doan-conv-panel .conversation-thread .thread-item:has(> .msg-actions:not(.in-flow))::after { height: var(--space-5); }
 .conversation-thread .msg-actions.in-flow { position: static; padding-top: var(--space-1); }
 .conversation-thread .msg-actions.in-flow.end { align-self: flex-end; }
 .conversation-thread .msg-actions .doan-icon-button:not(:disabled, [data-disabled]) { color: var(--text-subtle); }

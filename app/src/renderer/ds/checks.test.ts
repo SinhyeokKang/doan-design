@@ -55,8 +55,9 @@ const violetAllowed = [
   ".conversation-thread .activity-head.fast-note svg",
   ".conversation-thread .bubble",
   ".conversation-thread .bubble-preset",
-  // The canvas conversation panel's resize bar.
+  // The canvas conversation panel's resize bar, and the sidebar project reorder's insertion line drawn like it.
   ".doan-panel-handle::after",
+  ".project-drop-line",
   // The agent indicator's edge glow on the canvas.
   ".doan-agent-glow",
   ".anchor-chip",

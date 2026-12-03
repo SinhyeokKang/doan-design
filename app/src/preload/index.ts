@@ -407,6 +407,8 @@ const api = {
     return () => ipcRenderer.removeListener("view-command", receive);
   },
   removeProjects: (paths: string[], group?: true): Promise<RemoveResult> => ipcRenderer.invoke("folders:remove", group ? { paths, group } : { paths }),
+  // Resolves false when main refused the list (it no longer holds exactly the stored roots); the list push shows the result.
+  reorderProjects: (paths: string[]): Promise<boolean> => ipcRenderer.invoke("folders:reorder", paths),
   locateProject: (path: string): Promise<LocateResult> => ipcRenderer.invoke("folders:locate", { path }),
   revealProject: (path: string): Promise<void> => ipcRenderer.invoke("folders:reveal", { path }),
   setMenuState: (inputs: MenuInputs): Promise<void> => ipcRenderer.invoke("menu:state", inputs),
