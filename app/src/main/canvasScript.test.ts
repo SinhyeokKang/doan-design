@@ -498,7 +498,7 @@ interface FakeElement {
   nodeType?: number;
   attrs?: Record<string, string>;
   rect?: { left: number; top: number; width: number; height: number };
-  style?: { overflowX: string; overflowY: string; position?: string; display?: string };
+  style?: { overflowX: string; overflowY: string; position?: string; display?: string; cursor?: string };
   scrollTop?: number;
   scrollLeft?: number;
   clientHeight?: number;
@@ -642,7 +642,7 @@ function fakeCanvas(options: { readyState?: string; stylesheets?: { sheet: objec
     requestAnimationFrame: (callback: () => void) => animationFrames.push(callback),
     setTimeout: (callback: () => void, delay: number) => timers.push({ at: state.now + delay, callback }),
     performance: { now: () => state.now },
-    getComputedStyle: (el: FakeElement) => el.style ?? { overflowX: "visible", overflowY: "visible", position: "static" },
+    getComputedStyle: (el: FakeElement) => el.style ?? { overflowX: "visible", overflowY: "visible", position: "static", cursor: "auto" },
     ResizeObserver: class {
       constructor(callback: () => void) {
         resizeCallbacks.push(callback);
@@ -4278,6 +4278,55 @@ describe("canvasScript selection drag", () => {
     up(t, 110, 5);
     expect(dragMsgs(t)).toEqual([]);
     expect(t.ranges().at(-1)).toMatchObject({ text: "world" });
+  });
+
+  test("a press on the selected node's text where the I-beam would not show carries the chip: past a line's end, between lines", () => {
+    for (const [x, y] of [[115, 5], [50, 22]] as const) {
+      const t = textCanvas();
+      const doc = docToken(t);
+      selectHero(t);
+      // Its own element is pressed and the caret lands in its text, but no glyph is under the pointer.
+      t.carets.set(`${x},${y}`, { offsetNode: t.t1, offset: x > 110 ? 11 : 5 });
+      down(t, t.one, x, y);
+      move(t, x + 20, y);
+      up(t, x + 20, y);
+      expect([x, y, dragMsgs(t)[0]]).toEqual([x, y, { type: "selection-drag-start", document: doc, x: x + 20, y }]);
+      expect(t.ranges()).toEqual([]);
+    }
+  });
+
+  test("a press on a glyph of the selected node under a canvas cursor other than the text cursor carries the chip", () => {
+    const t = textCanvas();
+    const doc = docToken(t);
+    selectHero(t);
+    (t.one as { style?: unknown }).style = { overflowX: "visible", overflowY: "visible", position: "static", cursor: "pointer" };
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    up(t, 110, 5);
+    expect(dragMsgs(t)[0]).toEqual({ type: "selection-drag-start", document: doc, x: 110, y: 5 });
+    expect(t.ranges()).toEqual([]);
+  });
+
+  test("a press on a glyph of the selected node under the text cursor keeps the text drag", () => {
+    const t = textCanvas();
+    selectHero(t);
+    (t.one as { style?: unknown }).style = { overflowX: "visible", overflowY: "visible", position: "static", cursor: "text" };
+    down(t, t.one, 60, 5);
+    move(t, 110, 5);
+    up(t, 110, 5);
+    expect(dragMsgs(t)).toEqual([]);
+    expect(t.ranges().at(-1)).toMatchObject({ text: "world" });
+  });
+
+  test("a press past a line's end on unselected text keeps the text drag", () => {
+    const t = textCanvas();
+    selectHero(t);
+    t.carets.set("413,5", { offsetNode: t.t3, offset: 11 });
+    down(t, t.three, 413, 5);
+    move(t, 360, 5);
+    up(t, 360, 5);
+    expect(dragMsgs(t)).toEqual([]);
+    expect(t.ranges().at(-1)).toMatchObject({ text: "frame" });
   });
 
   test("does not start on unselected element, outside every frame, empty frame id, reanchoring pending, picking, spaceHeld, or modified/non-primary press", () => {
