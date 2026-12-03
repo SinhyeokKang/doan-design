@@ -2,7 +2,8 @@ import { SlotMark } from "./SlotMark";
 export { projectSlot } from "./canvasNotice";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
-import { Bell, Bot, Check, ChevronDown, CircleMinus, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowDown, ArrowUp, Bell, Bot, Check, ChevronDown, CircleMinus, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow } from "../main/view";
 import type { ShellProject, SortOrder } from "../restore/uiState";
@@ -34,6 +35,7 @@ import { countDescription, folderArrow, folderPaths, headArrow, sidebarGroups, v
 import { DELETE_TOOLTIP, deleteItemLabel } from "./conversationDelete";
 import type { DeleteTarget } from "./ConversationDeleteDialog";
 import { refocusOnActivation } from "./activationFocus";
+import { useProjectDrag } from "./useProjectDrag";
 import { canvasArrow, canvasDisclosure, canvasRowMark, conversationArrow, conversationRowKey, deleteFocus, listPlace, viewedCanvasConversations, type SidebarConversation } from "./sidebarConversations";
 
 interface Props {
@@ -64,6 +66,10 @@ interface Props {
   overview(root: string): void;
   action(action: RowAction, root: string): void | Promise<void>;
   remove(roots: string[]): Promise<void>;
+  // Moves a project to a place among the shown cards (before card `slot`, or the end); false when nothing moved.
+  reorder?(key: string, slot: number, via: "pointer" | "menu"): Promise<boolean>;
+  // False while a reading root's card is not known yet: an order sent then could split its project.
+  reorderable?: boolean;
   // The project menu's Project Settings: the page for the worktree the menu shows. It is a move, so a locked page shows
   // it unavailable.
   projectSettings(root: string): void;
@@ -479,7 +485,7 @@ export function ShellSidebar(props: Props) {
   });
   // Moving a focused row in the DOM drops its focus to the page; after a sort it goes back, and the row is scrolled only
   // as far as it takes to show (POSTMORTEM 2026-11-29).
-  const sortKey = JSON.stringify(cards.flatMap(card => { const sort = projects[card.key]?.sort; return sort ? [[card.key, sort]] : []; }));
+  const sortKey = JSON.stringify([cards.map(card => card.key), cards.flatMap(card => { const sort = projects[card.key]?.sort; return sort ? [[card.key, sort]] : []; })]);
   // Read before the commit moves rows, so a focus that was already elsewhere is never pulled back.
   const heldFocus = typeof document !== "undefined" && lastFocus.current !== null && document.activeElement === lastFocus.current;
   useLayoutEffect(() => {
@@ -508,6 +514,25 @@ export function ShellSidebar(props: Props) {
     if (node) elements.current.set(key, node);
     else { if (elements.current.get(key)?.contains(document.activeElement)) ownedFocus.current = key; elements.current.delete(key); }
   };
+  // A move is announced once main's list shows it; a refused one is forgotten.
+  const cardKeys = cards.map(card => card.key), order = cardKeys.join("\n");
+  const moved = useRef<{ key: string; before: string } | null>(null);
+  const [status, setStatus] = useState("");
+  const reorderable = !!props.reorder && props.reorderable !== false && !props.locked && cards.length > 1;
+  const moveProject = (key: string, slot: number, via: "pointer" | "menu") => {
+    if (!props.reorder) return;
+    moved.current = { key, before: order };
+    void props.reorder(key, slot, via).then(done => { if (!done && moved.current?.key === key) moved.current = null; });
+  };
+  const drag = useProjectDrag({ host, keys: cardKeys, locked: !!props.locked, settled: !!props.reorder && props.reorderable !== false, menuOpen: menu !== null,
+    drop: (key, slot) => { focus(key); moveProject(key, slot, "pointer"); } });
+  useEffect(() => {
+    const move = moved.current;
+    if (!move || move.before === order) return;
+    moved.current = null;
+    const shown = live.current.cards, index = shown.findIndex(card => card.key === move.key);
+    if (index >= 0) setStatus(`${shown[index]!.name} moved to position ${index + 1} of ${shown.length}.`);
+  }, [order]);
   const active = rows.some(row => row.key === focused) ? focused : rows[0]?.key;
   // Radix spreads props over the aria-disabled it derives from `disabled`, so Overview repeats its own disabled state.
   const locked = props.locked || undefined;
@@ -593,8 +618,10 @@ export function ShellSidebar(props: Props) {
         const target = () => live.current.cards.find(item => item.key === card.key)?.rows.find(row => row.path === menuEntry.path);
         const run = (action: () => void) => { if (target()) action(); };
         const openingProject = () => { setRepairRoot(null); menuIndex.current = index; menuRoot.current = entry.path; };
-        return <div className="shell-project" key={card.key}>
-          <div ref={rowRef(card.key)} className={`shell-project-row row${card.rows.some(row => props.highlight?.includes(row.path)) ? " flash" : ""}`} role="treeitem" data-key={card.key} aria-label={card.name} aria-describedby={layout.state ? stateId : undefined} aria-disabled={locked} aria-level={1} aria-expanded={listed ? expanded : undefined} aria-current={current && !canvas && !props.unlisted ? "location" : undefined} tabIndex={active === card.key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(card.key); }} onKeyDown={event => keyboard(event, card.key)} onClick={event => { if (!contextClick(event)) props.toggle(card.key); }}
+        const line = drag.view?.slot === index || (drag.view?.slot === cards.length && index === cards.length - 1);
+        return <div className={`shell-project${drag.view?.key === card.key ? " is-drag-source" : ""}`} key={card.key}>
+          {line && <div className={`project-drop-line${drag.view?.slot === cards.length ? " at-end" : index === 0 ? " at-first" : ""}`} aria-hidden="true" />}
+          <div ref={rowRef(card.key)} onPointerDown={event => drag.onPointerDown(event, card.key)} className={`shell-project-row row${card.rows.some(row => props.highlight?.includes(row.path)) ? " flash" : ""}`} role="treeitem" data-key={card.key} aria-label={card.name} aria-describedby={layout.state ? stateId : undefined} aria-disabled={locked} aria-level={1} aria-expanded={listed ? expanded : undefined} aria-current={current && !canvas && !props.unlisted ? "location" : undefined} tabIndex={active === card.key ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) setFocused(card.key); }} onKeyDown={event => keyboard(event, card.key)} onClick={event => { if (!drag.consumeClick() && !contextClick(event)) props.toggle(card.key); }}
             onContextMenu={event => openAt(event, "project", card.key, false, openingProject)}>
             {/* The chevron takes the thumbnail's place on hover and focus; tabIndex -1 because the row is the tree's stop and ←/→ fold it. */}
             <span className="shell-lead"><span className={`shell-thumbnail hue-${projectHue(card.name)}`} aria-hidden="true">{projectInitial(card.name)}</span>
@@ -631,6 +658,10 @@ export function ShellSidebar(props: Props) {
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.overview(menuEntry.path))}><LayoutGrid />Overview</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in Finder</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.projectSettings(menuEntry.path))}><Settings />Project Settings</DropdownMenu.Item>
+                <DropdownMenu.Separator className="doan-menu-sep" />
+                {([["Move Up", ArrowUp, index === 0, index - 1], ["Move Down", ArrowDown, index === cards.length - 1, index + 2]] as const).map(([label, Icon, end, slot]) =>
+                  <DropdownMenu.Item key={label} className="doan-menu-item" aria-disabled={!reorderable || end ? true : undefined} onSelect={() => { if (reorderable && !end) moveProject(card.key, slot, "menu"); }}><Icon aria-hidden="true" />{label}</DropdownMenu.Item>)}
+                <DropdownMenu.Separator className="doan-menu-sep" />
                 {menuInfo.actions.filter(action => action !== "remove" && action !== "showInFinder").map(action => {
                   const Icon = icons[action];
                   return <DropdownMenu.Item className="doan-menu-item" key={action} onSelect={() => run(() => void props.action(action, menuEntry.path))}>{Icon && <Icon />}{labels[action]}</DropdownMenu.Item>;
@@ -690,5 +721,14 @@ export function ShellSidebar(props: Props) {
       })}
       </div>
     </div>
+    <div className="sr-only" role="status">{status}</div>
+    {drag.view && createPortal(<>
+      <div className="project-drag-cover" aria-hidden="true" />
+      {(() => {
+        const card = cards.find(item => item.key === drag.view!.key);
+        return card && <div ref={drag.ghost} className="project-drag-ghost" aria-hidden="true" style={{ left: drag.view.left, top: drag.view.top, width: drag.view.width }}>
+          <span className={`shell-thumbnail hue-${projectHue(card.name)}`}>{projectInitial(card.name)}</span><span className="shell-project-name">{card.name}</span></div>;
+      })()}
+    </>, document.body)}
   </aside>);
 }

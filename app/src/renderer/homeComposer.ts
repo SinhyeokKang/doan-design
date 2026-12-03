@@ -157,6 +157,8 @@ export function startErrorView(code: string, provider: Provider, project: string
 // sidebar order only, and adding it again does not choose it again.
 export function defaultProject(entries: readonly FolderEntry[], lastCommon: ReadonlyMap<string, string>, prefs: {
   handoff?: string | null; current?: { root: string; name: string } | null; loaded?: string | null; lastRoot?: string | null;
+  // The root the composer showed last: a project reorder must not change it (PRODUCT §5 item 1).
+  shown?: string | null;
 }): { root: string | null; announcement: string | null } {
   const ordered = groupProjects(entries, lastCommon).flatMap(card => card.rows);
   const healthy = (root: string | null | undefined) => ordered.some(e => e.path === root && e.kind === "list");
@@ -166,7 +168,7 @@ export function defaultProject(entries: readonly FolderEntry[], lastCommon: Read
     if (ordered.some(e => e.path === prefs.current!.root)) return { root: prefs.current.root, announcement: null };
     return { root: fallback, announcement: `${prefs.current.name} was removed. Choose another project.` };
   }
-  for (const root of [prefs.loaded, prefs.lastRoot]) if (healthy(root)) return { root: root!, announcement: null };
+  for (const root of [prefs.loaded, prefs.lastRoot, prefs.shown]) if (healthy(root)) return { root: root!, announcement: null };
   return { root: fallback, announcement: null };
 }
 

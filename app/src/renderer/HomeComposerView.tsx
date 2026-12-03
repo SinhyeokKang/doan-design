@@ -238,10 +238,12 @@ export function HeroComposer(props: HeroComposerProps) {
   const lastCommon = new Map(props.entries.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon] as const] : []));
   const cards = groupProjects(props.entries, lastCommon);
   const nameOf = (root: string | null) => cards.find(card => card.rows.some(row => row.path === root))?.name ?? null;
+  const shownRoot = useRef<string | null>(null);
   const picked = defaultProject(props.entries, lastCommon, {
     current: m.root ? { root: m.root, name: nameOf(m.root) ?? m.root.split("/").at(-1) ?? m.root } : null,
-    loaded: props.loaded, lastRoot: props.prefs?.lastRoot ?? null,
+    loaded: props.loaded, lastRoot: props.prefs?.lastRoot ?? null, shown: shownRoot.current,
   });
+  shownRoot.current = picked.root;
   const root = picked.root;
   const entry = props.entries.find(item => item.path === root) ?? null;
   const card = cards.find(item => item.rows.some(row => row.path === root)) ?? null;

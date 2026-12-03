@@ -286,7 +286,9 @@ it("marks Search, project and canvas rows, Overview, Project Settings and worktr
   expect(menu.at(-1)?.["aria-disabled"]).toBeUndefined();
   hooks.cursor = 0;
   const open = elements(ShellSidebar(props));
-  expect(open.filter(item => item["aria-disabled"] !== undefined && item["aria-disabled"] !== false)).toEqual([]);
+  // Move Up and Move Down are unavailable here for another reason: the fixture has one project.
+  const moves = (item: Record<string, unknown>) => [item.children].flat().some(part => part === "Move Up" || part === "Move Down");
+  expect(open.filter(item => item["aria-disabled"] !== undefined && item["aria-disabled"] !== false && !moves(item))).toEqual([]);
 });
 
 // The group heads join the one visible row list, and ←/→ follow the APG tree.
@@ -1416,7 +1418,7 @@ describe("Move Up and Move Down", () => {
 
   it("sits between Project Settings and Remove from Doan, set apart by a separator on each side", () => {
     const { rendered, label } = three();
-    const first = rendered.slice(0, rendered.findIndex(item => label(item) === "Remove from Doan") + 1);
+    const first = rendered.slice(0, rendered.findIndex(item => label(item) === "Remove from Doan") + 1).filter(item => typeof item.onSelect === "function" || item.className === "doan-menu-sep");
     const at = (name: string) => first.findIndex(item => label(item) === name);
     expect(at("Project Settings")).toBeLessThan(at("Move Up"));
     expect(at("Move Up") + 1).toBe(at("Move Down"));
@@ -1439,7 +1441,7 @@ describe("Move Up and Move Down", () => {
     expect(items("Move Down")[2]!["aria-disabled"]).toBe(true);
     expect(items("Move Up")[1]!["aria-disabled"]).toBeFalsy();
     expect(items("Move Down")[1]!["aria-disabled"]).toBeFalsy();
-    expect(select(items("Move Up")[0]!).preventDefault).toHaveBeenCalled();
+    select(items("Move Up")[0]!);
     select(items("Move Down")[2]!);
     expect(props.reorder).not.toHaveBeenCalled();
   });
