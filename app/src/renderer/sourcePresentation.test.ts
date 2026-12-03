@@ -41,11 +41,11 @@ test("a v3 row has the name, then the repository and this Mac's folder; a proble
   expect(sourceRowView({ name: "web", remote: "github.com/acme/web" }, HOME)).toEqual({ name: "web", line: "acme/web", problem: false });
 });
 
-test("a v2 row is one line: the repository, then the folder or the state", () => {
-  expect(sourceRowView(v2, HOME)).toEqual({ line: "acme/web · ~/code/web", problem: false });
-  expect(sourceRowView({ ...v2, state: "missing" }, HOME)).toEqual({ line: "acme/web · Source folder not found at ~/code/web.", problem: true });
-  expect(sourceRowView({ ...v2, state: "not_mapped" }, HOME)).toEqual({ line: "acme/web · Not linked on this Mac.", problem: true });
-  expect(sourceRowView({ ...v2, state: "mismatch" }, HOME)).toEqual({ line: "acme/web · ~/code/web is a different repository.", problem: true });
+test("an unnamed source uses the repository basename as its title and shares named row copy", () => {
+  expect(sourceRowView(v2, HOME)).toEqual({ name: "web", line: "acme/web · ~/code/web", problem: false });
+  expect(sourceRowView({ ...v2, state: "missing" }, HOME)).toEqual({ name: "web", line: "acme/web · Folder not found at ~/code/web.", problem: true });
+  expect(sourceRowView({ ...v2, state: "not_mapped" }, HOME)).toEqual({ name: "web", line: "acme/web · Not linked on this Mac.", problem: true });
+  expect(sourceRowView({ ...v2, state: "mismatch" }, HOME)).toEqual({ name: "web", line: "acme/web · ~/code/web is a different repository.", problem: true });
 });
 
 test("row buttons name their source", () => {

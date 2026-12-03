@@ -20,7 +20,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { needsRepositoryChoice } from "../main/onboarding/repository";
 import { SourceRepositoryMenu } from "./SourceRepositoryMenu";
 import {
-  alreadyLinked, configuredFor, linkedRepositories, removeSourceCopy, repoName, sameSource, sourceActionLabels, sourceId, sourceRowView, sourceWriteError, type SourceRow,
+  alreadyLinked, configuredFor, linkedRepositories, removeSourceCopy, sameSource, sourceActionLabels, sourceId, sourceRowView, sourceWriteError, type SourceRow,
 } from "./sourcePresentation";
 import { projectHue, projectInitial } from "./shellNavigation";
 import { StorageDescription } from "./StorageChoice";
@@ -386,15 +386,10 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
       <button type="button" className="doan-button" data-ui-variant="ghost" data-ui-size="sm" aria-label={names.remove} disabled={disabled}
         ref={node => { if (node) sourceRemoveButtons.current.set(id, node); else sourceRemoveButtons.current.delete(id); }} onClick={() => removeSource(row)}>Remove</button>
     </>;
-    if (view.name !== undefined) return <div className="project-settings-token" key={id}>
+    return <div className="project-settings-token" key={id}>
       {view.problem ? <CircleAlert className="source-row-icon warn" aria-hidden="true" /> : <FolderIcon className="source-row-icon" aria-hidden="true" />}
       <span className="source-row-copy selectable"><span className="source-row-name">{view.name}</span><span className={`source-row-sub${view.problem ? " warn" : ""}`}>{view.line}</span></span>
       <span className="source-row-actions">{actions}</span>
-    </div>;
-    return <div className="project-settings-token" key={id}>
-      {view.problem ? <p className="source-problem selectable"><AlertIcon /><span>{view.line}</span></p>
-        : <><FolderIcon aria-hidden="true" /><span className="project-settings-token-name selectable">{repoName(row.remote)}{row.path && <> <span className="source-path">· {displayPath(row.path, homeDirectory)}</span></>}</span><span className="project-settings-grow" /></>}
-      {actions}
     </div>;
   };
   const removing = removingSource === null ? undefined : sourceRows.find(row => sameSource(row, removingSource));
