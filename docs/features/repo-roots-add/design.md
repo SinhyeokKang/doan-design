@@ -59,10 +59,10 @@
 
 - `projectStep.ts`: 후보가 `roots`를 가지면 그 후보 하나로 끝난다. 첫 실행은 지금처럼 바뀔 것 없는 후보 하나면 바로 등록한다(`projectStep.ts`의 `use !== "addPage"` 분기). Add Projects는 목록을 보여 주고 Add project를 기다린다. select에 보인 루트를 넘긴다. `inspection_stale`이면 다시 inspect해 새 목록을 보인다.
 - 상태와 화면:
-  - **목록(Add Projects)**: 등록될 루트의 `ul`(이름이 있고 개수를 읽어 주는 목록, `radiogroup`이 아니다). 각 행은 프로젝트 이름(폴더 이름)과 저장소 안 경로. 이름이 같은 루트도 경로로 구분된다. 이미 등록된 루트는 "Already added", 설정이 깨진 루트는 문제 표시. 선택 컨트롤 없음. 행은 Tab 정지점이 아니다. 스크롤은 패널 전체가 한다(`docs/design/onboarding.md` 'Column'의 지금 계약). 잘린 탐색이면 목록 아래 한 줄 안내.
+  - **목록(Add Projects)**: 등록될 루트의 `ul`(이름이 있고 개수를 읽어 주는 목록, `radiogroup`이 아니다). 한 저장소의 루트는 첫 실행 Agent step의 provider 목록처럼 카드 하나 안에서 divider로 나뉜 행으로 보인다(사용자 결정, `docs/design/onboarding.md` 'Provider list and rows'). 루트마다 따로 된 카드가 아니다. 각 행은 프로젝트 이름(폴더 이름)과 저장소 안 경로. 이름이 같은 루트도 경로로 구분된다. 이미 등록된 루트는 "Already added", 설정이 깨진 루트는 문제 표시. 선택 컨트롤 없음. 행은 Tab 정지점이 아니다. 스크롤은 패널 전체가 한다(`docs/design/onboarding.md` 'Column'의 지금 계약). 잘린 탐색이면 목록 아래 한 줄 안내.
   - **등록 중**: "N개 등록 중" 진행 상태, 페이지 잠금, 취소 없음.
-  - **실패**: 실패한 루트를 이름과 경로로 말하는 notice와 Retry. 앞서 등록된 루트는 목록에서 등록됨으로 바뀐다. `notice ?? <상태 notice>` 패턴으로 이 단계에서도 오류가 보인다(postmortem 2026-11-14). 포커스는 notice의 Retry로 가고, Retry 뒤에는 진행 상태를 거쳐 완료 흐름을 따른다.
-  - **첫 실행 Ready**: 등록한 루트를 모두 나열한다. "Choose another folder"를 누르면 이미 등록한 루트가 남는다는 문구가 보인다.
+  - **실패**: 실패한 루트를 이름과 경로로 말하는 notice와 Retry. 앞서 등록된 루트는 목록에서 등록됨으로 바뀐다. `notice ?? <상태 notice>` 패턴으로 이 단계에서도 오류가 보인다(postmortem 2026-11-14). 포커스는 지금 실패 notice처럼 notice가 받는다(`notice("alert")`, `Onboarding.tsx`). Retry 뒤에는 진행 상태를 거쳐 완료 흐름을 따른다.
+  - **첫 실행 Ready**: 등록한 루트를 모두 나열한다. Ready 화면의 "Choose another folder"는 없앤다(루트가 하나여도, 사용자 결정): Ready에 오면 등록이 끝났고 다른 폴더를 골라도 등록이 되돌려지지 않는다. 잘못 고른 프로젝트는 사이드바의 Remove from Doan으로 뺀다. Ready 아래의 안내 줄("Your selected project will be ready on Home.")도 없앤다(사용자 결정).
   - **클론 결과**: 클론 뒤 등록한 루트 목록을 보이고 버튼 하나로 Home(Add Projects) 또는 Ready(첫 실행)로 간다.
   - **잘렸고 못 찾음**: 지금의 설정 패널에 한 줄 안내.
   - 모두 이미 등록됨: 지금처럼 Home.
@@ -116,4 +116,5 @@
   - `add-parent-repo-roots`(부모 폴더 목록에서 저장소 하나를 고른 뒤의 루트 목록)
   - `clone-added-roots`(클론 뒤 등록한 루트 목록)
   - `onboarding-ready-roots`(첫 실행 Ready 화면에 등록한 루트 여러 개)
+  - `clone-choice-note`(클론 화면: Doan files 선택이 Doan이 설정되지 않은 저장소에만 쓰인다는 문구)
 - 제약: 지금 Add Projects·Project step의 후보 화면(`ProjectChoice`, "Repositories in this folder")과 같은 자리·구성 요소를 쓰고, 선택 컨트롤 없이 목록만 보인다. 문구는 `clarify` 프리셋.
