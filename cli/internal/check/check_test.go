@@ -752,3 +752,59 @@ func TestImageSetStringExternalURL(t *testing.T) {
 		t.Fatalf("%+v", fs)
 	}
 }
+
+func TestMalformedMarkup(t *testing.T) {
+	broken := func(path string) canvas.Canvas {
+		c, err := canvas.Parse(path, []byte("<head>"+metadata+"\n<meta name=\"x\" content=\"1\"\n  <meta name=\"y\">>\n</head><body></body></html>DOAN_HTML\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	in := base()
+	in.Canvases = []canvas.Canvas{broken(".doan/canvases/a.html"), broken(".doan/ds/button.html")}
+	in.Canvases[1].ID = "button"
+	got := codes(Run(in), "malformed_markup")
+	type place struct{ path, start string }
+	want := []place{
+		{".doan/canvases/a.html", "Line 2: a tag starts inside another tag's attributes."},
+		{".doan/canvases/a.html", "Line 4: content after </html>."},
+		{".doan/ds/button.html", "Line 2: a tag starts inside another tag's attributes."},
+		{".doan/ds/button.html", "Line 4: content after </html>."},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("findings: %+v", got)
+	}
+	for i, f := range got {
+		if f.Path != want[i].path || f.Severity != "error" || !strings.HasPrefix(f.Message, want[i].start) || len(f.Message) == len(want[i].start) {
+			t.Fatalf("finding %d: %+v", i, f)
+		}
+	}
+	if !strings.Contains(got[0].Message, "Close") || !strings.Contains(got[1].Message, "Remove") {
+		t.Fatalf("messages say how to fix: %+v", got)
+	}
+
+	in.Scope = map[string]bool{".doan/ds/button.html": true}
+	for _, f := range codes(Run(in), "malformed_markup") {
+		if f.Path != ".doan/ds/button.html" {
+			t.Fatalf("out of scope: %+v", f)
+		}
+	}
+	if n := len(codes(Run(in), "malformed_markup")); n != 2 {
+		t.Fatalf("scoped findings: %d", n)
+	}
+}
+
+func TestMalformedMarkupSkipsUnparsableCanvas(t *testing.T) {
+	path := ".doan/canvases/deep.html"
+	_, err := canvas.Parse(path, []byte(strings.Repeat("<div>", 600)+"</html>DOAN_HTML"))
+	if err == nil {
+		t.Fatal("expected a parse error")
+	}
+	in := base()
+	in.Unparsable = map[string]string{path: err.Error()}
+	fs := Run(in)
+	if len(codes(fs, "unparsable_canvas")) != 1 || len(codes(fs, "malformed_markup")) != 0 {
+		t.Fatalf("findings: %+v", fs)
+	}
+}
