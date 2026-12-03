@@ -379,10 +379,22 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
 
   // Runs `work` after everything queued on the session; a Stop answers its code, anything else counts as a hung canvas.
   function enqueue<T extends object>(live: Live, work: (live: Live) => Promise<T | PlayFailed>): Promise<T | PlayFailed> {
+    const deadline = performance.now() + RENDER_JOB_LIMIT_MS;
+    let expired = false;
+    let waitingTimer: NodeJS.Timeout;
+    const waitingLimit = new Promise<PlayFailed>(resolve => {
+      waitingTimer = setTimeout(() => {
+        expired = true;
+        resolve(failed("render_failed"));
+      }, RENDER_JOB_LIMIT_MS);
+    });
     const run = async (): Promise<T | PlayFailed> => {
+      clearTimeout(waitingTimer);
+      const remaining = deadline - performance.now();
+      if (expired || remaining <= 0) return failed("render_failed");
       if (!alive(live)) return failed("session_not_found");
       try {
-        return await limited(work(live), RENDER_JOB_LIMIT_MS);
+        return await limited(work(live), remaining);
       } catch (error) {
         const stop = error instanceof Stop ? error : hung();
         if (stop.close !== "keep") close(live.id, stop.close === "kill");
@@ -390,8 +402,9 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
       }
     };
     const result = live.tail.then(run, run);
+    // A queued timeout settles the caller early. Later requests and close still wait for the preceding work.
     live.tail = result;
-    return result;
+    return Promise.race([result, waitingLimit]);
   }
 
   // One request of a session at a time; it counts as use, which the poll does not.
