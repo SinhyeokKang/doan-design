@@ -24,7 +24,7 @@ Why the loop exists: in malmoi (2026-09-13) a modal fixed to the pixel in its dr
 - The draft changed during that initial implementation.
 - A redesign feature is implementing its new draft for a screen already on develop (see the exception above).
 
-**Not for**: screens without a draft, and screens already on develop (even if a draft remains) unless a redesign feature drew a new draft for them. For those, `docs/DESIGN.md` and `docs/design/` and the code are the reference; check the window with `/runtime-test`.
+**Not for**: screens without a draft, and screens already on develop (even if a draft remains) unless a redesign feature or `/design-draft bypass` drew a new draft for them. For those, `docs/DESIGN.md` and `docs/design/` and the code are the reference; check the window with `/runtime-test`.
 
 ## Prerequisites (stop if any fails)
 
