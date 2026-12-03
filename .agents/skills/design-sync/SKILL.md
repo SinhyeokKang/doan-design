@@ -69,7 +69,7 @@ Both sides are read with `getComputedStyle` in the same Electron/Chromium build,
 
 ### 4. Fix
 
-- Before changing UI, check Doan's own design presets as AGENTS.md 'Design presets in development skills' says, and name the presets read in the report.
+- Before changing UI, check Doan's own design presets as AGENTS.md 'Workflow' (Design) says, and name the presets read in the report.
 - Bulk replacements assert that they matched; a replacement that silently matched nothing must not be reported as fixed.
 - Comments say why the value matters (what breaks without it), not which draft it came from.
 - Do not change how screens you did not measure look. If a shared primitive must change, prefer the call site, and record it in the screen's `docs/design/<group>.md` section.

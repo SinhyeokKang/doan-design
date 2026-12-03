@@ -41,7 +41,7 @@ A commit can be published only when every file it touches is under:
 3. **Branch.** `git switch -c publish/<slug> origin/main`, then `git cherry-pick -x <sha>...` in `develop` order. A conflict means the commit depends on an earlier unpublished one: `git cherry-pick --abort`, stop and report both commits.
 4. **PR and merge.** `git push -u origin publish/<slug>`, `gh pr create --base main --head publish/<slug> --title "Publish: <slug>"` with the commit list as the body, wait for `gh pr checks <n> --watch`, then `gh pr checks <n> --required` until it lists `gate` as passed (`gate` appears only after the shards finish), then `gh pr merge <n> --merge`. A failed gate stops the run; report it.
 5. **Back to develop.** `git switch develop && git pull --rebase`, `git merge -X ours --no-edit origin/main` (on a conflict `develop` wins: every change on `main` came from `develop`), and push `develop` directly (no PR, so release notes do not list it). Then `git rev-list --count --no-merges origin/develop..origin/main` must be 0. This step is what keeps the next `/release` merge free of conflicts; never skip it.
-6. **Report** (Korean): the commits published, the PR and merge commit, the back-merge commit, anything touching PRODUCT/ARCHITECTURE/DESIGN and whether it describes released behaviour, and anything not done. Keep the `publish/<slug>` branch (AGENTS.md 'Keep implementation branches').
+6. **Report** (Korean): the commits published, the PR and merge commit, the back-merge commit, anything touching PRODUCT/ARCHITECTURE/DESIGN and whether it describes released behaviour, and anything not done. Keep the `publish/<slug>` branch (AGENTS.md 'Commit conventions').
 
 ## Resume
 
