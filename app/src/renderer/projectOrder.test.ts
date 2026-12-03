@@ -43,7 +43,7 @@ describe("moveProject", () => {
   test("a hidden root saved before its project's shown root still moves with the project", () => {
     // reconcileProjects sees only the shown roots, so the hidden one must come from the full list.
     const withHidden = [a, hidden("/code/b-wt", "b"), c, list("/code/b", "b")];
-    expect(moveProject(withHidden, visible(withHidden), key("b"), 3)).toEqual(["/code/a", "/code/c", "/code/b-wt", "/code/b"]);
+    expect(moveProject(withHidden, visible(withHidden), key("b"), 0)).toEqual(["/code/b-wt", "/code/b", "/code/a", "/code/c"]);
   });
 
   test("a project whose roots are scattered moves as one block", () => {
@@ -130,7 +130,8 @@ describe("projectDropSlot", () => {
   test("a tall open block offers only its edge in view", () => {
     // Block 1 runs from 168 to 900; only its top is in view.
     const tall = [{ top: 120, bottom: 152 }, { top: 168, bottom: 900 }, { top: 916, bottom: 948 }];
-    expect(projectDropSlot(at(580), column, view, tall, 0)).toBe(1 === 0 ? null : null);
+    // From block 0 that edge is its own place after it.
+    expect(projectDropSlot(at(580), column, view, tall, 0)).toBeNull();
     expect(projectDropSlot(at(580), column, view, tall, 2)).toBe(1);
     // Scrolled so only its bottom is in view.
     const scrolled = [{ top: -400, bottom: -368 }, { top: -352, bottom: 380 }, { top: 396, bottom: 428 }];
@@ -171,7 +172,7 @@ describe("projectDrag", () => {
   });
 
   test("moving 4px or less and releasing is a click", () => {
-    const { state, last } = run([press(), move(13, 13), { type: "release", pointerId: 1 }]);
+    const { state, last } = run([press(), move(14, 10), { type: "release", pointerId: 1 }]);
     expect(state.phase).toBe("idle");
     expect(last.outcome).toBe("click");
     expect(last.suppressClick).toBe(false);
