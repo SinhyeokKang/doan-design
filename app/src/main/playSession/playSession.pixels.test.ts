@@ -337,7 +337,7 @@ header { position: fixed; top: 0; left: 0; right: 0; height: 40px; background: r
   <button class="at" id="under" style="top: 140px">Under</button><div class="at" id="cover" data-doan-id="cover">Covering it</div>
   <button class="at" id="hover" style="top: 200px">Hover</button><div id="tip"></div>
   <div id="list"><div></div><div></div><div></div><div></div><div></div><div></div></div>
-  <form class="at" style="top: 420px"><input id="name" autocomplete="off"><input id="second" autocomplete="off"></form>
+  <form class="at" style="top: 420px"><input id="name" autocomplete="off"><input id="second" autocomplete="off"><button id="send">Send</button></form>
   <p class="at" id="mirror" style="top: 470px"></p>
   <button class="at" id="next" style="top: 520px" data-doan-goto="b">Next</button>
   <button class="at" id="again" style="top: 560px" data-doan-goto="a">Again</button>
