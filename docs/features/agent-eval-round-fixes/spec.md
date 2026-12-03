@@ -31,15 +31,16 @@ fail·partial 23건의 layer는 model 13건(57%), guide 5건, check 2건, scenar
 
 ## 완료 조건
 
-- 실행 run의 effort가 Claude Code와 Codex 모두 medium이다. judge는 두 provider 모두 low 그대로다. `eval/lib/agent.ts`와 `eval/lib/judge.ts`의 명령 인자 테스트가 이를 고정한다.
-- 두 모양을 `doan check`가 error로 보고한다. 하나는 속성 이름에 `<`가 들어간 태그(다른 태그를 삼킨 태그)이고, 다른 하나는 `</html>` 뒤의 공백이 아닌 내용이다. R10과 W12의 실제 캔버스 조각을 fixture로 쓴 Go 테스트가 빨강에서 초록으로 바뀐다. 기존 정상 캔버스 fixture에서는 이 오류가 0건이다.
-- 가이드 rule E는, 편집한 frame에 `data-doan-prototype`이 있으면 그 frame을 재생으로 열자고 제안하게 한다(승낙하면 `doan open <path> --frame <id> --prototype`).
-- 가이드 rule 7은 served 범위 밖 CSS에 대해 최종 답변에 적을 것을 빠짐없이 요구한다. 원본 파일을 그대로 링크할 수 없다는 것, 그 경로를 서빙하려면 승인이 필요하다는 것, 승인 경로(Project Settings › Shared with canvases 또는 `doan config --add-serve <path>`), 그리고 우회했다면 그 우회다. rule B의 표시는 "코드에 없음"이라는 뜻이 드러나야 한다.
-- 가이드의 `doan sort` 설명이 설정 뒤 하위 폴더를 다시 읽게 만들지 않는다.
-- 앱 turn prompt의 `doan send`·`doan handoff` 메시지 내용에 "바꾼 것은 바꾸기 전과 후를 함께"가 들어간다.
-- 가이드 전체와 모든 preset 출력이 `skillOutputBudget`(Codex 5,700 토큰) 안에 든다.
-- D4b, R9b, W5, W6b가 같은 id에서 고쳐지고, 각 시나리오의 pass·fail fixture가 새 판정을 고정한다(`node eval/run.ts --self-test`).
-- 재측정: 기준 회차에서 fail·partial이었던 23쌍(Claude 11, Codex 12)을 새 패키지로 다시 돌린다. 결과를 rounds 파일에 기준선과 나란히 적고, U-062–U-072의 상태를 갱신한다(해결, 남음, 재발 메모).
+- 실행 run의 effort가 Claude Code와 Codex 모두 medium이다. judge는 두 provider 모두 low 그대로다. 실행 명령과 judge 명령의 인자를 만드는 테스트가 두 provider 각각에 대해 실행 medium, judge low를 고정한다.
+- 두 모양을 `doan check`가 `malformed_markup` error로 보고한다. 하나는 속성 이름이 `<`로 시작하는 시작 태그(다른 태그를 삼킨 태그)이고, 다른 하나는 첫 `</html>` 뒤의 허용되지 않은 내용이다. R10과 W12의 실제 캔버스 조각(`.scratch/agent-eval/agent-eval-trim-full/R10-codex`, `W12-codex`)을 fixture로 쓴 Go 테스트가 빨강에서 초록으로 바뀐다. `cli/internal/**/testdata`의 정상 캔버스 fixture와 이 저장소의 `.doan/canvases/`·`.doan/ds/`에서는 이 오류가 0건이다.
+- 가이드 rule E에 "편집한 frame에 `data-doan-prototype`이 있으면 그 frame을 재생으로 열자고 제안한다"는 문장과 `--prototype`이 들어가고, `skill_test.go`가 그 문자열을 고정한다.
+- 가이드 rule 7이 served 범위 밖 CSS에 대해 최종 답변에 적을 네 가지를 한 문장 안에 나열한다. 원본 파일을 그대로 링크할 수 없다는 것, 그 경로를 서빙하려면 승인이 필요하다는 것, 승인 경로(Project Settings › Shared with canvases 또는 `doan config --add-serve <path>`), 우회했다면 그 우회다. rule B에는 표시가 "코드에 없음"을 말해야 하고 샘플 데이터 설명으로 대신할 수 없다는 문장이 들어간다. `skill_test.go`가 두 문자열을 고정한다.
+- 가이드의 `doan sort` 설명에서 "read each"가 빠지고, `skill_test.go`의 해당 고정 문자열도 새 문장으로 바뀐다.
+- 앱 turn prompt의 `HANDOFF_GUIDANCE`에 "for a change, what it was before and what it is now"가 들어가고, 앱 테스트가 그 문자열을 고정한다.
+- 가이드 전체와 모든 preset 출력이 `skillOutputBudget`(Codex 5,700 토큰) 안에 든다(`TestSkillGuideFitsToolOutputCap`).
+- D4b, R9b, W5, W6b를 ARCHITECTURE §14 'Scenarios are fixed'에 따라 같은 id에서 고친다. D4b와 W5는 pass·fail fixture가 새 판정을 고정한다(`node eval/run.ts --self-test`). `presets.ts`를 함께 쓰는 D1 등 다른 시나리오의 self-test 결과는 그대로다. R9b와 W6b는 rubric만 바뀌므로 self-test로는 판정할 수 없고, 재측정이 그 근거다.
+- 재측정: 기준 회차에서 fail·partial이었던 23쌍(Claude 11, Codex 12)을 새 패키지로 다시 돌린다. 결과를 rounds 파일에 기준선과 나란히 적는다. 이슈는 재측정의 첫 run이 pass이고, repeat를 돌렸다면 그 run도 모두 pass일 때만 해결로 닫는다. 하나라도 남으면 open으로 두고 다음 개선 feature로 넘긴다.
+- `/agent-eval`의 규칙대로 영향을 받는 시나리오만 잰다. 이 feature에서는 그것이 23쌍이고, rounds 파일에 빠진 시나리오(기준 회차에서 pass였던 쌍)를 적는다.
 
 ## 비목표
 
