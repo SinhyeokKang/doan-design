@@ -36,3 +36,4 @@
 - P: `ctx_a98eaf232121`(worktree `ppr-poc`) 완료, `f2724f382` → `d419f4cfc`. 증거 사본 `.scratch/handoff-P.md`, `.scratch/prototype-play-render/`.
 - I: `ctx_1fd4e1a0596f`(worktree `ppr-impl`) 작업 2–3 완료, `/verify` PASS. 작업 4–8은 후속 Task `ctx_12bf858e6c27`로 보냄, 시작 확인.
 - I 작업 4–8 완료(`ctx_12bf858e6c27`): `/verify` PASS, `playSession.pixels` 24/24, 작업 8 프로브에서 사람 창과 단계별 0 px 차이, `lsappinfo front` 동일. 남은 것: 종료 테스트가 부하(load average 60–72)에서 약 30회 중 2회 실패(원인 모름, 리뷰에서 봄). 패키징 앱 안 실행은 창이 떠서 하지 못했다(빌드한 `app/`과 같은 Electron으로 대신함). 뷰포트 변경은 사람 창에 임의 뷰포트가 없어 pixels 테스트로만 확인. 증거 `.scratch/handoff-I2.md`(ppr-impl).
+- lead 알림: `renderWindow.pixels.test.ts` 'an element near the bottom of a prototype frame is intersecting during the run's load' flake는 sidebar-project-order 컨덕터가 고친다. 이 브랜치에서 고치지 않고, 실패하면 다시 돌려 PR 본문에 적는다. sidebar PR 머지 뒤 origin/develop을 병합해 받는다.
