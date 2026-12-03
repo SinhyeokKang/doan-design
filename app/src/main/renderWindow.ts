@@ -4,7 +4,7 @@ import type { AnchorRequest } from "../renderer/selection";
 import { runReport } from "./prototype/reports";
 import { prototypeFrameNavigationAllowed } from "./prototypeFrame";
 import { LATE_FRAME_MS, prototypeScriptSource } from "./prototypeScript";
-import { CHECK_TILE, checkBackgroundAnswer, checkTiles, MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, prototypeRenderViewport, renderRect, WEBP_SIDE_LIMIT, type Measured, type RenderArea } from "./renderRect";
+import { BAND_HEIGHT, CHECK_TILE, checkBackgroundAnswer, checkTiles, MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, prototypeRenderViewport, renderRect, WEBP_SIDE_LIMIT, type Measured, type RenderArea } from "./renderRect";
 import type { Rect, Size } from "./thumbnailRect";
 import type { FolderEntry } from "./view";
 
@@ -464,6 +464,9 @@ async function prototypeJob(session: RenderSession, url: string, viewport: Rect,
   contents.on("will-frame-navigate", (details) => {
     if (!prototypeFrameNavigationAllowed(details, url)) details.preventDefault();
   });
+  // The run loads in a host viewport W wide and up to a band tall, as the prototype window shows it: an out-of-process
+  // frame intersects and paints only what lies in the host's viewport.
+  await session.metrics(viewport.width, Math.min(viewport.height, BAND_HEIGHT));
   const text: unknown = await contents.executeJavaScript(prototypeFrameScript(url, viewport.width, viewport.height));
   const outer = session.outer();
   if (!going() || outer === undefined || typeof text !== "string") return failed();
