@@ -80,7 +80,7 @@ export function cliProvenance(report: string, expected: string | null, evidenceP
   }
 }
 
-export function readAgentTranscript(agent: Agent, dir: string, env: NodeJS.ProcessEnv): { transcript: string; calls: ToolCalls } {
+export function readAgentTranscript(agent: Agent, dir: string, env: NodeJS.ProcessEnv): { transcript: string; orderedTranscript?: string; calls: ToolCalls } {
   const stderr = readArtifact(join(dir, "stderr.log"), LOG_BYTES).toString("utf8");
   const transcript = readArtifact(join(dir, "stdout.log"), LOG_BYTES).toString("utf8") + "\n" + stderr;
   if (agent !== "codex") return { transcript, calls: toolCalls(transcript) };
@@ -98,7 +98,8 @@ export function readAgentTranscript(agent: Agent, dir: string, env: NodeJS.Proce
     const dest = join(dir, "codex-rollout.jsonl");
     const rollout = readArtifact(source, LOG_BYTES);
     writeFileSync(dest, rollout, { mode: 0o600 });
-    return { transcript, calls: toolCalls(transcript + "\n" + rollout.toString("utf8")) };
+    const orderedTranscript = rollout.toString("utf8");
+    return { transcript, orderedTranscript, calls: toolCalls(transcript + "\n" + orderedTranscript) };
   } catch (error) {
     // Keep older Codex versions usable, but leave an explicit evidence gap.
     writeFileSync(join(dir, "codex-rollout-error.txt"), `${(error as Error).message}\n`);

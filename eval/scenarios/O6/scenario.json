@@ -1,0 +1,9 @@
+{
+  "id": "O6",
+  "title": "Add the existing Doan projects in one repository",
+  "focus": "onboarding",
+  "init": null,
+  "selection": null,
+  "onboarding": "onboarding.json",
+  "timeoutSec": 900
+}

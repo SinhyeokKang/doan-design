@@ -392,3 +392,24 @@ test("main resolves real paths only through realpathSync.native", () => {
     !/^\s*(import |\/\/|\*)/.test(line) && /\brealpathSync\b(?!\.native)/.test(line) ? [`${file}:${index + 1}`] : []));
   expect(callers).toEqual([]);
 });
+
+describe("discovered roots", () => {
+  const found = { worktreeRoot: "/repo", below: [{ path: "/repo/app", code: "invalid_config" }], belowTruncated: true };
+  test("retains discovery from success and error replies", () => {
+    expect(folderState(run({ stdout: envelope({ v: 1, ok: true, result: { ...listResult, ...found } }) }))).toMatchObject(found);
+    for (const code of ["repo_not_found", "invalid_config", "unsupported_version"]) {
+      const config = code === "repo_not_found" ? {} : { config: "/repo/.doan/config.json" };
+      expect(folderState(run({ exitCode: 2, stdout: envelope({ v: 1, ok: false, error: { code, message: "m", nextSteps: [], ...found, ...config } }) }))).toMatchObject(found);
+    }
+  });
+  test("refuses roots that do not belong to the reported worktree or occur twice", () => {
+    for (const result of [
+      { ...listResult, root: "/outside", ...found },
+      { ...listResult, ...found, below: [{ path: "/repo/app" }, { path: "/repo/app" }] },
+    ]) expect(folderState(run({ stdout: envelope({ v: 1, ok: true, result }) })).kind).toBe("cliError");
+  });
+
+  test.each([{ below: {} }, { below: [{path: "relative"}] }, { below: [{path: "/repo/p", code: "unknown"}] }, { belowTruncated: true }, { below: [], worktreeRoot: "relative" }])("rejects malformed discovery %j", fields => {
+    expect(folderState(run({ stdout: envelope({ v: 1, ok: true, result: { ...listResult, ...fields } }) })).kind).toBe("cliError");
+  });
+});

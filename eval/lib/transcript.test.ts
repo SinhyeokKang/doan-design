@@ -511,6 +511,13 @@ test("DOAN_COMMANDS is run.go's command switch, and eval compares only with thos
   for (const name of compared) assert.ok(DOAN_COMMANDS.includes(name), `eval compares with ${name}, which run.go does not dispatch`);
 });
 
+test("ls accepts the below flag only with JSON output", () => {
+  assert.deepEqual(doanPositionals(["doan", "ls", "--below", "--json"]), ["ls"]);
+  assert.equal(doanPositionals(["doan", "ls", "--below", "--json=false"]), undefined);
+  assert.equal(doanPositionals(["doan", "ls", "--below=false"]), undefined);
+  assert.deepEqual(doanPositionals(["doan", "ls", "--below=false", "--json"]), ["ls"]);
+});
+
 // Run refuses a flag its command does not take before anything runs, so such a command is refused like an unknown flag.
 test("DOAN_COMMAND_FLAGS is run.go's per-command flag table", () => {
   const source = readFileSync(new URL("../../cli/internal/cli/run.go", import.meta.url), "utf8");

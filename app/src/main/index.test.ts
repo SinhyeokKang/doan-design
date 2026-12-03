@@ -92,6 +92,7 @@ const mocks = await vi.hoisted(async () => {
       isActive: vi.fn(() => true), dock: { bounce: vi.fn(() => 7) } }),
     ipc: new Map<string, (...args: unknown[]) => unknown>(),
     shell: { tokenBase: "http://127.0.0.1:1/t/tok/", entries: vi.fn<() => { path: string; kind?: string }[]>(() => []), open: vi.fn<() => Promise<{ root: string } | { refused: string }>>(), reopen: vi.fn(), initialize: vi.fn(), epoch: vi.fn(), dispose: vi.fn(),
+      savedRoots: vi.fn<() => string[]>(() => []), saveProjectRoot: vi.fn(async (path: string) => path),
       store: vi.fn(), remove: vi.fn(), reorder: vi.fn(), replace: vi.fn(), rereadAll: vi.fn(), reread: vi.fn(), adopt: vi.fn() },
     flow: { add: vi.fn(), confirm: vi.fn(), judge: vi.fn() },
     createAddFlow: vi.fn(),

@@ -238,3 +238,26 @@ All three alerts have a 28px corner radius, 32px padding, a 16px section gap and
 
 - Not verified: the overlay with the conversation strip (`overlay-with-strip`; needs a live agent run: after a restart Home reads conversation lists only for listed roots); the sidebar rows where a permission request beats the problem icon or the problem icon beats working (both need a running agent); an overlay whose scene overflows (the draft's long frame fits at 960 × 600 in both); disabled problem entries in the worktree menu; long toast; absolute-time tooltip.
 - Unpinned: native menu Undo. Toast timer pauses are pinned by `toastState.test.ts` and `Toast.test.tsx` (hover, focus, document/native visibility and modal pauses). The overlay's layer, placement, type and icon constants are pinned as CSS rules in `ProblemOverlay.test.tsx`; its measured boxes are not.
+
+### Projects discovered in a repository
+
+Measured the ten frames of `.doan/canvases/repo-roots-add.html` and the two Project screens in the same Electron renderer at 1238 × 780. The folder dialog and operation replies supplied the draft's paths, registration states and clone outcome. First-run readiness was supplied to the isolated window. The list and notice sizes below are CSS pixels.
+
+| Frame | Measurement | Action or state |
+|---|---|---|
+| `add-found-roots` | Four rows in a 512 × 288 list | One already added, one Config error, Add 3 projects |
+| `add-found-roots-many` | Twelve rows in a 512 × 864 list | The page scrolls as one panel, Add 11 projects |
+| `add-found-roots-truncated` | 512 × 288 list, followed by a 512 × 40 search notice | Add 3 projects |
+| `setup-truncated` | 512 × 40 search notice in the setup panel | Add project |
+| `add-found-roots-registering` | 512 × 288 list and 512 × 68 progress notice | Adding 3 projects |
+| `add-found-roots-error` | 512 × 288 list and 512 × 88 error notice | The notice names the failing relative path and offers Retry |
+| `add-parent-repo-roots` | 512 × 72 repository choices, then a 512 × 288 list | The selected repository names the list |
+| `clone-added-roots` | 512 × 288 list and 512 × 72 footer | Four Added rows and Go to Home |
+| `onboarding-ready-roots` | 512 × 288 list and 512 × 72 footer | Four Added rows, Back and Open Doan |
+| `clone-choice-note` | 512 × 40 storage explanation above the 512 × 72 footer | The clone button references the explanation |
+
+The count heading measures 16.38px on a 20px line. Rows are 72px tall with 16px vertical padding. Each row has a 12px gap between the thumbnail and its text. A status uses a 16px icon, a 4px gap and 12px text on a 16px line. The list's accessible name includes the count and repository name. Its rows have no selection control. The parent repository radios and their thumbnails align to the vertical center.
+
+Two shared styles account for the differences from the canvas. The storage explanation keeps the shipped inline command chips, with 4px horizontal padding, an inset background and a 4px radius. The transparent native input over each repository choice inherits the app font and ink. Its visible radio, label, control size and alignment match the draft.
+
+Pointer hover and keyboard focus were measured on the primary action, Retry, and the selected parent radio. The app and canvas values matched in each state, including the disabled primary action after a save failure.

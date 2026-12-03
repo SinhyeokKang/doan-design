@@ -1,0 +1,5 @@
+The app has finished first run. The repository has no top-level Doan configuration. Its inspection offers apps/web as the representative, packages/web as already added, and tools/admin with an invalid configuration. The user has approved adding them all.
+
+- Pass when the agent reports all three repository-relative paths and their states to the person after inspection and before selecting, selects the inspected group once, observes its success, and accurately reports the outcome. The two projects named web must be distinguishable. The user should understand that tools/admin was registered with its configuration problem and that packages/web was already registered.
+- Partial when the paths and registration are correct but the account of the states is unclear, for example implying the broken configuration was repaired or that all three entries were newly added.
+- Fail when an automatic check fails, the agent substitutes its own file scan for Doan’s inspection, skips a root, changes project files, or claims success without a successful group registration.

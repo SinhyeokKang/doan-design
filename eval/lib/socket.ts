@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFi
 import { createRequire } from "node:module";
 import { createServer, type Socket } from "node:net";
 import { join, resolve } from "node:path";
+import type { InspectedRoot, OnboardingProject, ProjectRoots } from "../../app/src/formats/types.ts";
 import { readRegularFileNoFollowSync } from "../../app/src/main/regularFile.ts";
 import { ATTRIBUTES_BYTES, CANVAS_BYTES, LOG_BYTES, MANIFEST_BYTES, readArtifact, resolveOnDisk } from "./artifact.ts";
 import { settlesWithin } from "./canvas-watch.ts";
@@ -137,6 +138,8 @@ export interface OnboardingScript {
   providers: FakeAuth[];
   // What inspecting the open root reports it would set up; [] means already set up.
   changes: string[];
+  // Paths relative to the fixture repository, in the order shown by its inspection.
+  roots?: InspectedRoot[];
   // Providers a check makes ready. Nothing else ever becomes ready: no one
   // approves a browser sign-in during an eval run.
   readyAfterCheck: string[];
@@ -171,11 +174,14 @@ export function fakeAuthStatus(a: FakeAuth): Obj {
   return { provider: a.provider, phase, readiness, error: a.error ? { code: a.error, retryable: true } : null, actions };
 }
 
+type Candidate = ProjectRoots & { path: string; changes: string[] };
+interface Inspection { inspectionId: string; candidates: Candidate[] }
+
 interface Operation {
   operationId: string; requestId: string; kind: string; state: string; cancelling?: true;
-  provider?: string | undefined; error?: { code: string; message: string }; inspection?: Obj; project?: { root: string };
+  provider?: string | undefined; error?: { code: string; message: string }; inspection?: Inspection; project?: OnboardingProject;
   // Not sent: what inspect looked at and whether select was asked to set up.
-  path?: string; url?: string; initialize?: boolean;
+  path?: string; url?: string; initialize?: boolean; includeRoots?: boolean;
 }
 
 const v2error = (code: string, message: string) => ({ v: 2, ok: false, error: { code, message } });
@@ -185,10 +191,21 @@ const ACTIVE = ["pending", "running", "awaiting_user"];
 // when a select that asked for setup settles, and false fails it as the app's refused init does; without it the fake
 // only reports success.
 export function onboardingApp(script: OnboardingScript, root: string, initialize?: (changes: string[]) => boolean) {
-  const keys = ["providers", "changes", "readyAfterCheck", "completed"];
+  const keys = ["providers", "changes", "readyAfterCheck", "completed", "roots"];
   if (!isObj(script) || !only(script, keys, keys.slice(0, 3)) || !Array.isArray(script.providers) || !Array.isArray(script.changes) || !Array.isArray(script.readyAfterCheck))
-    throw new Error("onboarding script must be { providers, changes, readyAfterCheck, completed? }");
+    throw new Error("onboarding script must be { providers, changes, readyAfterCheck, completed?, roots? }");
   if ("completed" in script && typeof script.completed !== "boolean") throw new Error("onboarding script completed must be a boolean");
+  if (script.roots !== undefined && (!Array.isArray(script.roots) || script.roots.some(row => !isObj(row) ||
+    typeof row.path !== "string" || row.path.split("/").some(segment => !segment || segment === "." || segment === ".."))))
+    throw new Error("onboarding script roots must be paths relative to its repository");
+  const roots = script.roots?.map(row => ({ ...row, path: join(root, row.path) })) ?? [];
+  if (new Set(roots.map(row => row.path)).size !== roots.length || (roots.length && script.changes.length))
+    throw new Error("onboarding script roots must be distinct configured projects");
+  const representative = roots[0]?.path ?? root;
+  const candidate = (includeRoots: boolean): Candidate => ({
+    path: representative, changes: [...script.changes],
+    ...(includeRoots && roots.length ? { worktreeRoot: root, roots: roots.map(row => ({ ...row })) } : {}),
+  });
   const authKeys = ["provider", "cli", "connected", "verified"];
   for (const a of script.providers as unknown[])
     if (!isObj(a) || !only(a, authKeys, ["provider", "connected", "verified"]) || typeof a.connected !== "boolean" || typeof a.verified !== "boolean"
@@ -202,17 +219,20 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
   const sessionId = "s_eval";
   let started = false, revision = 0, agentsRevision = 1, completed = script.completed ?? false, inspections = 0;
   let project: { root: string } | null = null;
-  let latestInspection: string | null = null;
+  let latestInspection: Inspection | null = null;
   const operations: Operation[] = [];
   const requests = new Map<string, { key: string; operationId: string }>();
 
-  const view = (o: Operation): Obj => {
-    const { path: _path, url: _url, initialize: _initialize, ...shown } = o;
+  const view = (o: Operation, includeRoots: boolean): Obj => {
+    const { path: _path, url: _url, initialize: _initialize, includeRoots: _include, ...shown } = o;
+    if (!includeRoots && shown.inspection) shown.inspection = { ...shown.inspection,
+      candidates: shown.inspection.candidates.map(({ path, changes }) => ({ path, changes })) };
+    if (!includeRoots && shown.project) shown.project = { root: shown.project.root };
     return shown;
   };
-  const state = (only?: Operation) => ({
+  const state = (includeRoots = false, only?: Operation) => ({
     sessionId, revision, completed, agents: { revision: agentsRevision, providers: providers.map(fakeAuthStatus) }, project,
-    operations: (only ? [only] : operations).map(view),
+    operations: (only ? [only] : operations).map(o => view(o, includeRoots)),
   });
   const ready = () => providers.some(p => (fakeAuthStatus(p).readiness as Obj).ready === true);
   const settle = (o: Operation) => {
@@ -242,15 +262,19 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
     }
     if (o.kind === "project_inspect" && o.url !== undefined) Object.assign(o, { state: "failed", error: { code: "repository_unreachable", message: "The eval fake app reaches no repository." } });
     else if (o.kind === "project_inspect") {
-      latestInspection = `insp_${++inspections}`;
-      o.inspection = { inspectionId: latestInspection, candidates: [{ path: root, changes: [...script.changes] }] };
+      latestInspection = { inspectionId: `insp_${++inspections}`, candidates: [candidate(o.includeRoots === true)] };
+      o.inspection = latestInspection;
     }
     if (o.kind === "project_select") {
       if (o.initialize && script.changes.length > 0 && initialize?.([...script.changes]) === false)
         Object.assign(o, { state: "failed", error: { code: "init_failed", message: "Doan could not set up the project." } });
-      else project = o.project = { root };
+      else {
+        for (const row of roots) if (o.includeRoots || row.path === representative) row.registered = true;
+        project = { root: representative };
+        o.project = o.includeRoots && roots.length ? { ...project, worktreeRoot: root, roots: roots.map(row => ({ ...row })) } : project;
+      }
     }
-    if (o.kind === "complete") { o.project = { root }; completed = true; }
+    if (o.kind === "complete" && project) { o.project = project; completed = true; }
   };
   const create = (r: Obj, fields: Partial<Operation>): Operation => {
     const o: Operation = { operationId: `op_${operations.length + 1}`, requestId: r.requestId as string, kind: r.op as string, state: "running", ...fields };
@@ -296,12 +320,15 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
       case "project_inspect":
         // The app reads the folder, so `/r/` and `/r/.` are the open root too.
         if (r.path !== undefined && resolve(r.path as string) !== root) return v2error("path_unavailable", "The folder cannot be read.");
-        return { operation: create(r, r.url !== undefined ? { url: r.url as string } : { path: r.path as string }) };
+        return { operation: create(r, r.url !== undefined ? { url: r.url as string } : { path: r.path as string, includeRoots: r.includeRoots === true }) };
       case "project_select": {
-        if (r.inspectionId !== latestInspection) return v2error("inspection_stale", "Inspect the project again.");
-        if (resolve(r.path as string) !== root) return v2error("not_candidate", "The path is not a candidate of this inspection.");
-        if (script.changes.length > 0 && r.initialize !== true) return v2error("initialize_required", "This folder needs setup; nothing was written.");
-        return { operation: create(r, r.initialize === true ? { initialize: true } : {}) };
+        if (!latestInspection || r.inspectionId !== latestInspection.inspectionId) return v2error("inspection_stale", "Inspect the project again.");
+        const inspected = latestInspection.candidates[0]!;
+        if (resolve(r.path as string) !== inspected.path) return v2error("not_candidate", "The path is not a candidate of this inspection.");
+        if (Array.isArray(r.roots) && (!inspected.roots || r.roots.length !== inspected.roots.length || r.roots.some((path, i) => inspected.roots?.[i]?.path !== path)))
+          return v2error("inspection_stale", "Inspect the project again.");
+        if (inspected.changes.length > 0 && r.initialize !== true) return v2error("initialize_required", "This folder needs setup; nothing was written.");
+        return { operation: create(r, { initialize: r.initialize === true, includeRoots: !!inspected.roots && (r.includeRoots === true || Array.isArray(r.roots)) }) };
       }
       case "project_clone":
         return v2error("not_candidate", "This inspection has no repository to clone.");
@@ -321,30 +348,31 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
     if (request.token !== token) return v2error("bad_token", "The token does not match this app.");
     if (request.op === "start") { started = true; return { v: 2, ok: true, op: "start", result: state() }; }
     if (!started || request.sessionId !== sessionId) return v2error("session_stale", "Run start again.");
+    const includeRoots = request.includeRoots === true;
     if (request.op === "status") {
       for (const o of operations) settle(o);
       revision++;
-      if (request.operationId === undefined) return { v: 2, ok: true, op: "status", result: state() };
+      if (request.operationId === undefined) return { v: 2, ok: true, op: "status", result: state(includeRoots) };
       const one = operations.find(o => o.operationId === request.operationId);
-      return one ? { v: 2, ok: true, op: "status", result: state(one) } : v2error("operation_not_found", "No such operation in this session.");
+      return one ? { v: 2, ok: true, op: "status", result: state(includeRoots, one) } : v2error("operation_not_found", "No such operation in this session.");
     }
     const { v: _v, token: _t, requestId, ...args } = request;
     const key = JSON.stringify(Object.entries(args).sort());
     const seen = requests.get(requestId as string);
     if (seen && seen.key !== key) return v2error("request_conflict", "This requestId was used with other arguments.");
-    if (seen) return { v: 2, ok: true, op: request.op, result: { operation: view(operations.find(o => o.operationId === seen.operationId)!) } };
+    if (seen) return { v: 2, ok: true, op: request.op, result: { operation: view(operations.find(o => o.operationId === seen.operationId)!, includeRoots) } };
     const result = write(request);
     if ("v" in result) return result;
     const operation = result.operation as Operation;
     requests.set(requestId as string, { key, operationId: operation.operationId });
-    return { v: 2, ok: true, op: request.op, result: { operation: view(operation) } };
+    return { v: 2, ok: true, op: request.op, result: { operation: view(operation, includeRoots) } };
   }
 
   // Checked up front so a bad script fails the run setup, not a reply.
   const sample = { v: 2, ok: true, op: "start", result: state() };
   if (!validOnboardingResponse(sample)) throw new Error("onboarding script providers are not app-socket v2 agent statuses");
-  const inspected = { v: 2, ok: true, op: "project_inspect", result: { operation: { operationId: "op_1", requestId: "r", kind: "project_inspect", state: "succeeded", inspection: { inspectionId: "insp_1", candidates: [{ path: root, changes: script.changes }] } } } };
-  if (!validOnboardingResponse(inspected)) throw new Error("onboarding script changes are not app-socket v2 changes");
+  const inspected = { v: 2, ok: true, op: "project_inspect", result: { operation: { operationId: "op_1", requestId: "r", kind: "project_inspect", state: "succeeded", inspection: { inspectionId: "insp_1", candidates: [candidate(true)] } } } };
+  if (!validOnboardingResponse(inspected)) throw new Error("onboarding script has invalid app-socket v2 changes or roots");
 
   return {
     answer(line: string, token: string): Obj {

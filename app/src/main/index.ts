@@ -54,7 +54,7 @@ import { createAddFlow, type AddFlow } from "./addProjects";
 import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
 import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
-import { createConfigBridge, storageWrite, type ConfigBridge } from "./configBridge";
+import { createConfigBridge, type ConfigBridge } from "./configBridge";
 import { linkedSources } from "./source";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
 import { PROVIDERS } from "./agentAuth/types";
@@ -1214,6 +1214,8 @@ async function start(): Promise<void> {
     userData,
     ls: async target => folderState(await runLs(cli, target)),
     registered: () => ready.entries().map(entry => entry.path),
+    savedRoots: () => ready.savedRoots(),
+    saveRoot: (path, worktreeRoot) => ready.saveProjectRoot(path, worktreeRoot),
     async add(path) {
       const flow = addFlow;
       if (!flow) return null;
@@ -1231,11 +1233,6 @@ async function start(): Promise<void> {
     home: realHomeDirectory,
     remotes: root => readGitRemotes(root, homeDirectory()),
     keepsLocal: path => projectKeepsLocal(ready.entries(), path),
-    async keepLocal(root) {
-      const result = storageWrite(await runConfig(cli, root, ["--storage", "local"]));
-      if (result.ok) rereadGroup(root);
-      return result;
-    },
   };
   const realOrNull = (path: string) => { try { return realpathSync.native(path); } catch { return null; } };
   // The developer directory xcode-select would use, read without running it (see locateGit).
@@ -1254,12 +1251,12 @@ async function start(): Promise<void> {
   const projectWork: AdderProjects = {
     folder: canonicalFolder, destination: path => cloneDestination(path, projectDeps),
     inspectPath: (real, repo, storage) => inspectPath(real, projectDeps, repo, storage), inspectUrl: (repo, storage) => inspectUrl(repo, projectDeps, storage),
-    select: (path, initialize, repo, storage, gitInit) => selectProject(path, initialize, repo, projectDeps, storage, gitInit),
+    select: (path, initialize, repo, storage, gitInit, selection) => selectProject(path, initialize, repo, projectDeps, storage, gitInit, selection),
     previewSeparate: (path, folder, selected, cloneRemote) => previewSeparate(path, folder, selected, projectDeps, cloneRemote),
     selectSeparate: setupSeparate,
     present: leftoverPresent,
-    clone: (url, destination, signal, commit, storage, separate) => cloneProject(url, destination, signal, {
-      ...projectDeps,
+    clone: (url, destination, signal, commit, storage, separate, allRoots) => cloneProject(url, destination, signal, {
+      ...projectDeps, allRoots: allRoots === true,
       ...(separate ? { setupSeparate: () => setupSeparate(separate) } : {}),
       async git() {
         const probe = await shellForFacts();
@@ -1331,7 +1328,7 @@ async function start(): Promise<void> {
       // Completion saved (from the window or the CLI): first run is over for this launch too.
       if (state.completed && onboardingOpen) { onboardingOpen = false; setMenu(); }
     },
-    projects: { ...projectWork, confirm: root => confirmProject(root, projectDeps), saveCompletion: root => writeCompletion(userData, root) },
+    projects: { ...projectWork, confirm: (root, allowConfigError) => confirmProject(root, projectDeps, allowConfigError), saveCompletion: root => writeCompletion(userData, root) },
     locks,
   });
   onboarding = onboardingService;

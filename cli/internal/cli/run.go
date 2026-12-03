@@ -59,6 +59,7 @@ type Flags struct {
 	ClearSource           bool
 	Storage               string
 	JSON                  bool
+	Below                 bool
 	Repo, TokenCSS        string
 	TokenCSSSet           bool
 	ClearTokenCSS         bool
@@ -149,7 +150,11 @@ func repository(ctx Context, f Flags) (repo.Repository, *Error) {
 
 // findRepository also returns the existing directory the search started from when no config was found.
 func findRepository(ctx Context, f Flags) (repo.Repository, *Error, string) {
-	r, e := repo.Find(ctx.Start, f.Repo)
+	find := repo.Find
+	if f.Below {
+		find = repo.FindInWorktree
+	}
+	r, e := find(ctx.Start, f.Repo)
 	if e != nil {
 		var re *repo.Error
 		if errors.As(e, &re) {
@@ -186,6 +191,7 @@ func onboardingRuntime() (string, bool, *Error) {
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doan", flag.ContinueOnError)
 	var f Flags
+	fs.BoolVar(&f.Below, "below", false, "")
 	fs.BoolVar(&f.JSON, "json", false, "")
 	fs.StringVar(&f.Repo, "repo", "", "")
 	fs.StringVar(&f.Storage, "storage", "", "")
@@ -246,6 +252,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cmd := pos[0]
 		allowed := map[string]bool{"json": true, "repo": true}
 		switch cmd {
+		case "ls":
+			allowed["below"] = true
 		case "config":
 			allowed["source-folder"] = true
 			allowed["source-remote"] = true

@@ -17,6 +17,7 @@ export function addPageRequest(op: AddPageOp, value: unknown): AddPageRequest | 
   if (op === "read" && typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0) return { op: "read" };
   const request = rendererRequest(OPS[op], value);
   if (request === null || Object.values(request).some(field => typeof field === "string" && field.length > MAX_STRING)) return null;
+  if (request.op === "project_select" && request.roots?.some(path => path.length > MAX_STRING)) return null;
   if ("url" in request && typeof request.url === "string" && parseGitHubUrl(request.url) === null) return null;
   return request as AddPageRequest;
 }

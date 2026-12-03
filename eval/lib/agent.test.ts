@@ -137,13 +137,19 @@ test("Codex transcript copies only the matching session rollout from inherited C
     writeFileSync(join(dir, "stderr.log"), `session id: ${id}\n`);
     const result = readAgentTranscript("codex", dir, { CODEX_HOME: home });
     assert.equal(result.transcript, `answer\nsession id: ${id}\n`);
+    const options = { repo: dir, cli: "/unused", env: {}, seedCommit: "HEAD" };
+    assert.equal(createContext({ ...options, agent: "codex", ...result }).orderedTranscript, rollout);
     assert.deepEqual(result.calls.commands, ["doan active --json", "rg --files"]);
     assert.ok(!JSON.stringify(result).includes("unrelated"));
     assert.equal(readFileSync(join(dir, "codex-rollout.jsonl"), "utf8"), rollout);
     assert.equal(statSync(join(dir, "codex-rollout.jsonl")).mode & 0o077, 0);
-    assert.equal(readAgentTranscript("claude", dir, { CODEX_HOME: home }).transcript, `answer\nsession id: ${id}\n`);
+    const claude = readAgentTranscript("claude", dir, { CODEX_HOME: home });
+    assert.equal(claude.transcript, `answer\nsession id: ${id}\n`);
+    assert.equal(createContext({ ...options, agent: "claude", ...claude }).orderedTranscript, undefined);
     writeFileSync(join(dir, "stderr.log"), "no session id");
-    assert.equal(readAgentTranscript("codex", dir, { CODEX_HOME: home }).transcript, "answer\nno session id");
+    const missing = readAgentTranscript("codex", dir, { CODEX_HOME: home });
+    assert.equal(missing.transcript, "answer\nno session id");
+    assert.equal(createContext({ ...options, agent: "codex", ...missing }).orderedTranscript, undefined);
     assert.match(readFileSync(join(dir, "codex-rollout-error.txt"), "utf8"), /session id/i);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

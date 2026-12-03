@@ -155,6 +155,52 @@ test("a project is inspected, selected with --initialize and completed through s
   assert.deepEqual(done.operations.find((o: any) => o.kind === "complete"), { ...complete, state: "succeeded", project: { root: "/r" } });
 });
 
+const rootScenario = {
+  providers: [readyAgent("claude")], changes: [], readyAfterCheck: [],
+  roots: [
+    { path: "apps/web", registered: false },
+    { path: "packages/web", registered: true },
+    { path: "tools/admin", registered: false, code: "invalid_config" as const },
+  ],
+};
+const listedRoots = rootScenario.roots.map(row => ({ ...row, path: join("/r", row.path) }));
+
+test("the roots-aware terminal sees every project, confirms the inspected set and completes with its representative", () => {
+  const ask = session(rootScenario, "/r", () => assert.fail("a configured project must never be initialized"));
+  const inspect = { op: "project_inspect", ...S, path: "/r", requestId: "read", includeRoots: true };
+  const select = { op: "project_select", ...S, path: "/r/apps/web", requestId: "add", includeRoots: true, inspectionId: "insp_1" };
+  ask({ op: "start" });
+  const inspection = ask(inspect).result.operation.operationId;
+  const status = { op: "status", ...S, includeRoots: true };
+  const read = ask({ ...status, operationId: inspection }).result.operations[0];
+  assert.deepEqual(read.inspection.candidates, [{ path: select.path, changes: [], worktreeRoot: "/r", roots: listedRoots }]);
+  assert.equal(ask({ ...inspect, path: "/another", requestId: "elsewhere" }).error.code, "path_unavailable");
+  assert.equal(ask({ ...select, path: "/r", requestId: "parent" }).error.code, "not_candidate");
+  assert.equal(ask({ ...select, roots: [select.path], requestId: "partial" }).error.code, "inspection_stale");
+  const selection = ask(select).result.operation.operationId;
+  const selected = ask({ ...status, operationId: selection }).result.operations[0].project;
+  assert.deepEqual(selected, { root: select.path, worktreeRoot: "/r", roots: listedRoots.map(row => ({ ...row, registered: true })) });
+  assert.deepEqual(ask({ ...status, operationId: inspection }).result.operations[0], read, "an inspection keeps the set and registration state it showed");
+  const completion = ask({ op: "complete", ...S, requestId: "done" }).result.operation.operationId;
+  assert.deepEqual(ask({ op: "status", ...S, operationId: completion }).result.operations[0].project, { root: select.path });
+});
+
+test("a legacy terminal sees and adds only the representative, even when a later roots-aware request reads its inspection", () => {
+  const ask = session(rootScenario);
+  ask({ op: "start" });
+  const inspect = { op: "project_inspect", ...S, path: "/r" };
+  const representative = { path: "/r/apps/web", changes: [] };
+  const old = ask({ ...inspect, requestId: "old" }).result.operation.operationId;
+  const status = { op: "status", ...S };
+  assert.deepEqual(ask({ ...status, operationId: old, includeRoots: true }).result.operations[0].inspection.candidates, [representative]);
+  const select = ask({ op: "project_select", ...S, path: representative.path, requestId: "add", inspectionId: "insp_1" }).result.operation.operationId;
+  assert.deepEqual(ask({ ...status, operationId: select }).result.operations[0].project, { root: representative.path });
+  const newer = ask({ ...inspect, requestId: "new", includeRoots: true }).result.operation.operationId;
+  assert.deepEqual(ask({ ...status, operationId: newer }).result.operations[0].inspection.candidates, [representative]);
+  const current = ask({ ...status, operationId: newer, includeRoots: true }).result.operations[0].inspection;
+  assert.deepEqual(current.candidates[0].roots, listedRoots.map((row, index) => ({ ...row, registered: index === 0 || row.registered })));
+});
+
 // The real app sets the folder up as the select succeeds; the in-process fake
 // only reports it, and serveFakeApp writes the files.
 test("a select with --initialize sets the folder up once, when it succeeds", () => {
