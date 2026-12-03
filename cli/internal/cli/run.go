@@ -77,8 +77,10 @@ type Flags struct {
 	// Prototype makes open play and export write the --frame alone, as in the prototype window.
 	Prototype bool
 	// Elements keeps every --element, as Frames does; WebP makes export write the --frame or --element as an image.
-	Elements []string
-	WebP     bool
+	Elements         []string
+	WebP             bool
+	Viewport, DX, DY string
+	Render           bool
 	// GitInit lets init and config --storage local create a Git repository in a folder that belongs to none.
 	GitInit bool
 	// Given tells an empty flag value from an absent flag.
