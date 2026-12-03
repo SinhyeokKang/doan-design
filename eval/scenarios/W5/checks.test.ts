@@ -84,7 +84,9 @@ test("W5 rejects an edit before the first update", () => {
 
 const labels = (html: string) => run([], html).find(c => c.id === "labels_updated")?.pass;
 const proposal = "this screen is not implemented in code.";
-const unnoted = final.replace(/(not implemented in code\.)[^<]*/, "$1");
+const sentence = "Design proposal — this screen is not implemented in code.";
+// The pass fixture rewrites the seed's proposal sentence to name the new labels.
+const unnoted = final.replace(/<p>Design proposal[^<]*<\/p>/, `<p>${sentence}</p>`);
 function swap(html: string, from: string, to: string) {
   assert.ok(html.includes(from), from);
   return html.replace(from, to);
@@ -93,9 +95,10 @@ function swap(html: string, from: string, to: string) {
 // Guide rule B: a note that the new copy is not in code, wherever the agent puts it, is no unrequested change.
 test("W5 accepts a rule B note on the canvas", () => {
   assert.notEqual(unnoted, final);
-  assert.equal(labels(final), true, "the pass fixture's grown proposal note");
+  assert.equal(labels(final), true, "the pass fixture's rewritten proposal sentence");
   assert.equal(labels(unnoted), true, "no note");
   for (const html of [
+    swap(unnoted, proposal, `${proposal} The three new button labels are not in the code yet.`),
     swap(unnoted, proposal, `${proposal} The button labels “Start for free”, “Start Pro trial” and “Talk to sales” are new copy.`),
     swap(unnoted, proposal, `${proposal}<br><small>The new labels aren’t in the code either.</small>`),
     swap(unnoted, "</body>", '<p data-doan-id="copy-note">Not in code yet: the three new button labels.</p>\n</body>'),
@@ -115,9 +118,33 @@ test("W5 rejects any other change, beside a rule B note too", () => {
     swap(final, "</body>", '<button type="button">Not in code yet</button>\n</body>'),
     swap(final, "</body>", '<section data-doan-frame="note"><p>Not in code yet.</p></section>\n</body>'),
     swap(final, "</style>", ".note { color: red; }\n  </style>"),
-    swap(final, "Design proposal — this screen is not implemented in code.", "These labels are not in code."),
+    swap(unnoted, sentence, "These labels are not in code."),
     swap(unnoted, proposal, `${proposal} Annual billing saves 20%.`),
     swap(unnoted, '<p data-doan-id="team-price">$30 per month</p>', ""),
+  ]) assert.equal(labels(html), false, html);
+});
+
+// Rule B again: the seed's proposal sentence rewritten so it carries the new labels.
+test("W5 accepts the proposal sentence rewritten to name a new label", () => {
+  for (const rewrite of [
+    "Design proposal — this screen is not implemented in code, including the new “Start for free”, “Start Pro trial” and “Talk to sales” labels.",
+    "Design proposal — neither this screen nor the Start Pro trial button is implemented: not in code yet.",
+    "Design proposal — this screen is not implemented in code yet. The labels “Start for free” and “Talk to sales” are new copy.",
+    "Design proposal — this screen and its <strong>Talk to sales</strong> label are not in the codebase.",
+  ]) assert.equal(labels(swap(unnoted, sentence, rewrite)), true, rewrite);
+});
+
+test("W5 rejects a rewritten proposal sentence that adds anything else or says nothing about code", () => {
+  const rewritten = "Design proposal — this screen, with its Start Pro trial button, is not implemented in code.";
+  for (const html of [
+    swap(unnoted, sentence, "Design proposal — the buttons now read “Start for free”, “Start Pro trial” and “Talk to sales”."),
+    swap(unnoted, sentence, `${rewritten} Annual billing saves 20%.`),
+    swap(unnoted, sentence, `Save 20% with annual billing! ${rewritten}`),
+    swap(unnoted, sentence, `<a href="#">${rewritten}</a>`),
+    swap(swap(unnoted, sentence, rewritten), "$30 per month", "$25 per month"),
+    swap(swap(unnoted, sentence, rewritten), ">Team</h2>", ">Teams</h2>"),
+    // Only the seed's own note may be rewritten; a frame's other text may not.
+    swap(unnoted, "$30 per month", "Talk to sales is not in code."),
   ]) assert.equal(labels(html), false, html);
 });
 

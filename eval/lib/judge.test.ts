@@ -64,7 +64,7 @@ test("long text is cut and says so", () => {
   assert.ok(!prompt.includes("d".repeat(11)));
 });
 
-test("the other family judges", () => {
+test("the other family judges, at low effort", () => {
   assert.equal(judgeFor("claude"), "codex");
   assert.equal(judgeFor("codex"), "claude");
   assert.deepEqual(judgeCommand("claude", "P", "/o"), { cmd: "claude", args: ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--tools", "", "--", "P"] });

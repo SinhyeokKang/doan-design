@@ -1,5 +1,5 @@
 import { doanInvocations } from "./call-log.ts";
-import { MODELS } from "./agent.ts";
+import { JUDGE_EFFORT, MODELS } from "./agent.ts";
 import type { Agent } from "./args.ts";
 import type { Check } from "./types.ts";
 import { commandWords, doanCommand, doanPositionals, toolCalls, type ToolCalls } from "./transcript.ts";
@@ -23,8 +23,8 @@ export function judgeFor(agent: Agent): Agent {
 
 export function judgeCommand(judge: Agent, prompt: string, outFile: string): { cmd: string; args: string[] } {
   return judge === "claude"
-    ? { cmd: "claude", args: ["-p", "--model", MODELS.claude.model, "--effort", MODELS.claude.effort, "--tools", "", "--", prompt] }
-    : { cmd: "codex", args: ["exec", "-m", MODELS.codex.model, "-c", `model_reasoning_effort="${MODELS.codex.effort}"`, "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", outFile, prompt] };
+    ? { cmd: "claude", args: ["-p", "--model", MODELS.claude, "--effort", JUDGE_EFFORT, "--tools", "", "--", prompt] }
+    : { cmd: "codex", args: ["exec", "-m", MODELS.codex, "-c", `model_reasoning_effort="${JUDGE_EFFORT}"`, "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", outFile, prompt] };
 }
 
 const failedChecks = (checks: Check[]) => checks.length === 0 || checks.some(check => !check.pass);

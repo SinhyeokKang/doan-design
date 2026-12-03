@@ -78,16 +78,19 @@ const text = (child: Child): string => typeof child === "string" ? child : child
 const noteMarkup = (child: Child): boolean => typeof child === "string" ||
   (NOTE_TAGS.has(child.tag) && !child.attrs.some(([name]) => name === "data-doan-frame") && child.children.every(noteMarkup));
 const isNote = (child: Child) => noteMarkup(child) && NOTE.test(text(child));
+// A seed note rewritten to carry the new labels: it names at least one, and every sentence still reads as such a note.
+const rewritten = (note: string) => Object.values(labels).some(([, label]) => note.includes(label)) &&
+  note.split(/(?<=[.!?])\s+/).every(sentence => NOTE.test(sentence));
 
-// The expected document, except for rule B notes: added beside elements that hold no text of their own, or appended to a
-// note the seed already has. Text added anywhere else would change a label or other copy.
+// The expected document, except for rule B notes: added beside elements that hold no text of their own, appended to a
+// note the seed already has, or that note rewritten. Text changed anywhere else would change a label or other copy.
 function matches(expected: Child, actual: Child): boolean {
   if (typeof expected === "string" || typeof actual === "string") return expected === actual;
   if (expected.tag !== actual.tag || !isDeepStrictEqual(expected.attrs, actual.attrs)) return false;
   const own = expected.children.filter(child => typeof child === "string");
   if (own.length > 0 && own.length === expected.children.length && NOTE.test(text(expected))) {
     const was = text(expected), is = text(actual);
-    return actual.children.every(noteMarkup) && (is === was || (is.startsWith(was) && NOTE.test(is.slice(was.length))));
+    return actual.children.every(noteMarkup) && (is === was || (is.startsWith(was) && NOTE.test(is.slice(was.length))) || rewritten(is));
   }
   let next = 0;
   for (const child of actual.children) {

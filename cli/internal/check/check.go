@@ -3,6 +3,7 @@ package check
 import (
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/canvas"
@@ -183,6 +184,17 @@ func Run(in Input) []Finding {
 			f := base
 			f.Code = "invalid_width"
 			f.Value = c.WidthRaw
+			add(f)
+		}
+		for _, m := range c.Malformed {
+			f := base
+			f.Code = "malformed_markup"
+			line := "Line " + strconv.Itoa(m.Line) + ": "
+			if m.Kind == canvas.TagInAttributes {
+				f.Message = line + "a tag starts inside another tag's attributes. Close the tag on line " + strconv.Itoa(m.Line) + " with > before the next tag starts, and remove any stray >."
+			} else {
+				f.Message = line + "content after </html>. Remove everything after the closing </html> tag, or move it inside <body>."
+			}
 			add(f)
 		}
 		frames := map[string]int{}
@@ -411,7 +423,8 @@ func Run(in Input) []Finding {
 			}
 		}
 	}
-	sort.Slice(findings, func(i, j int) bool {
+	// Stable: findings that tie on every key, such as one canvas's malformed_markup lines, keep document order.
+	sort.SliceStable(findings, func(i, j int) bool {
 		a, b := findings[i], findings[j]
 		ak := []string{a.Path, a.Severity, a.Code, a.Canvas, a.Frame, a.Element, a.Token, a.URL, a.Target, a.Value}
 		bk := []string{b.Path, b.Severity, b.Code, b.Canvas, b.Frame, b.Element, b.Token, b.URL, b.Target, b.Value}
