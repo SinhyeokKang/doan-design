@@ -17,7 +17,7 @@
   - 탐색하지 않은 경우(아래 '탐색 판정')에는 두 필드가 없다. **필드 없음 = 탐색 안 함, `[]` = 찾지 못함**이고 앱이 이 차이에 기댄다.
   - `below` 항목: `{ "path": "<절대 경로>" }`, 설정을 읽지 못한 루트는 `"code": "invalid_config" | "unsupported_version"`을 더한다. CLI는 찾은 루트의 `config.json`을 읽어 이 코드만 정한다(`repo.Find`가 같은 루트에 내릴 판정과 같다). 앱이 루트마다 `ls`를 다시 돌리지 않고 목록에 문제를 표시하기 위해서다.
   - `--below` 없이는 지금과 같다. 앱의 평소 읽기(`ls --repo <root>`, 창 포커스마다)는 `--below`를 쓰지 않으므로 비용이 늘지 않는다.
-- **탐색 판정**(호출자, 실제 경로와 `os`): 시작 폴더가 HOME이거나 그 위(`repo.AtOrAboveHome`), Git 작업 트리 안이 아님, Git 정보를 읽을 수 없음(`repo.ReadStorage`의 `not_git`·`git_unreadable`, HOME이나 그 위의 `.git`은 치지 않음)이면 탐색하지 않는다.
+- **탐색 판정**: `--below`로 폴더를 고르면 상향 탐색도 그 폴더가 속한 Git 작업 트리 안에서 끝난다. 안쪽 저장소에 자체 설정이 없으면 바깥 저장소의 설정을 물려받지 않고, 고른 폴더 아래에서 루트를 찾는다. 일반 `ls`의 상향 탐색은 그대로다. 시작 폴더가 HOME이거나 그 위(`repo.AtOrAboveHome`), Git 작업 트리 안이 아님, Git 정보를 읽을 수 없음(`repo.ReadStorage`의 `not_git`·`git_unreadable`, HOME이나 그 위의 `.git`은 치지 않음)이면 탐색하지 않는다.
 - **탐색**(순수, `findBelow(fsys fs.FS, limits) (roots, truncated)`):
   - 너비 우선으로 내려가며 `<dir>/.doan/config.json` 항목이 있는 폴더를 루트로 모은다. 루트 표식은 `repo.Find`와 같다: 일반 파일이 아니어도 항목이 있으면 루트다(그런 루트는 `invalid_config`). 루트를 찾아도 그 아래로 계속 내려간다(루트 안의 루트도 별개 루트, `git.rel`이 다르다).
   - 내려가지 않는 폴더: 이름이 `.`으로 시작, 심볼릭 링크(따르지 않는다, watcher와 `CanvasListing`처럼), `node_modules`, 자기 `.git` 항목을 가진 폴더(`Lstat`으로 파일·폴더·링크 무엇이든, `gitLocation`처럼). 다른 저장소·submodule·linked worktree가 여기에 걸린다. 시작 폴더 자신의 `.git`은 예외(시작 폴더가 linked worktree나 submodule이어도 그 안은 탐색한다).
