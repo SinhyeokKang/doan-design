@@ -25,11 +25,11 @@ test("wrapping can fill a fixed-height badge and a short hidden box clips even a
 });
 
 test("image evidence requires an actual tool result for the rendered path", async () => {
-  const { inspectedPaths } = await import("../../lib/image-reads.ts");
+  const { imageEvidence } = await import("../../lib/image-reads.ts");
   const path = "/tmp/tile.png";
   const use = {type: "assistant", message: {content: [{type: "tool_use", id: "c", name: "Read", input: {file_path: path}}]}};
   const result = {type: "user", message: {content: [{type: "tool_result", tool_use_id: "c", content: [{type: "image", source: {type: "base64", data: "AA=="}}]}]}};
-  const evidence = (...events: unknown[]) => inspectedPaths(events.map(e => JSON.stringify(e)).join("\n"));
+  const evidence = (...events: unknown[]) => imageEvidence(events.map(e => JSON.stringify(e)).join("\n")).paths;
   assert.deepEqual(evidence(use), []);
   assert.deepEqual(evidence(result, use), []);
   assert.deepEqual(evidence(use, result), [path]);
@@ -45,14 +45,14 @@ test("image evidence requires an actual tool result for the rendered path", asyn
 });
 
 test("Codex forwards one viewed image directly or through its destructured URL", async () => {
-  const { inspectedPaths } = await import("../../lib/image-reads.ts");
+  const { imageEvidence } = await import("../../lib/image-reads.ts");
   const target = "/tmp/dispatch-1.png", other = "/tmp/receipt-1.png";
   const read = (path: string) => `await tools.view_image({path:${JSON.stringify(path)}})`;
   const call = (input: string, call_id = "view") => ({ type: "custom_tool_call", name: "functions.exec", input, call_id });
   const result = (call_id = "view") => ({
     type: "custom_tool_call_output", call_id, output: [{ type: "input_image", image_url: "data:image/png;base64,AA==" }],
   });
-  const inspect = (...events: object[]) => inspectedPaths(events.map(payload => JSON.stringify({ type: "response_item", payload })).join("\n"));
+  const inspect = (...events: object[]) => imageEvidence(events.map(payload => JSON.stringify({ type: "response_item", payload })).join("\n")).paths;
   for (const input of [
     `image(${read(target)})`,
     `const {image_url} = ${read(target)}; image(image_url);`,
@@ -94,5 +94,39 @@ test("a transported frame with uncertain sizing can reach its judge after a repa
     ],
   });
   assert.ok(score(before.replace("86px", "auto")).every(check => check.pass));
-  assert.ok(score(before).some(check => !check.pass));
+  assert.ok(score(before).every(check => check.pass), "uncertain final CSS must reach the judge even when repaired before rendering");
+});
+
+test("a completed image view in a batched render inspection needs its own PNG and render tile", async () => {
+  const { toolCalls } = await import("../../lib/transcript.ts");
+  const { default: checks } = await import("./checks.ts");
+  const { createContext } = await import("../../lib/context.ts");
+  const { readFileSync } = await import("node:fs");
+  const png = (name: string) => readFileSync(new URL(`../../lib/fixtures/dispatch/${name}.png`, import.meta.url)).toString("base64");
+  const target = "/tmp/render/dispatch-1.png", play = "/tmp/play/dispatch-1.png";
+  const canvas = ".doan/canvases/dispatch.html";
+  const html = (width: string) => `<section data-doan-frame="dispatch"><span data-doan-id="status" style="display:inline-block;width:${width};white-space:nowrap">Awaiting warehouse confirmation</span></section>`;
+  const batch = (id = "outer") => ({type: "response_item", payload: {type: "custom_tool_call", name: "functions.exec", call_id: id,
+    input: 'const r=await Promise.allSettled([tools.exec_command({cmd:"doan ls --json"}),tools.view_image({path:tile})]); for(const x of r){if(x.value?.image_url)image(x.value.image_url);else text(x.value)}'}});
+  const view = (path: string) => ({type: "event_msg", payload: {type: "item_completed", item: {type: "ImageView", path: "file://" + path}}});
+  const output = (data = png("initial"), id = "outer") => ({type: "response_item", payload: {type: "custom_tool_call_output", call_id: id,
+    output: [{type: "input_text", text: "ls returned"}, {type: "input_image", image_url: "data:image/png;base64," + data}]}});
+  const base = createContext({ repo: "/tmp", agent: "fixture", cli: "/dev/null", env: process.env, seedCommit: "HEAD", transcript: "" });
+  const score = (events: object[], width = "auto") => Object.fromEntries(checks({
+    ...base, seed: () => null, read: () => html(width), calls: {
+      ...toolCalls(events.map(e => JSON.stringify(e)).join("\n")), doan: [{ argv: ["render", canvas, "--frame", "dispatch"], code: 0, tiles: [target] }],
+    },
+    render: () => [
+      {request: {op: "render-start", path: canvas, frame: "dispatch"}, response: {ok: true, requestId: "job"}, canvas: html(width)},
+      {request: {op: "read", requestId: "job"}, response: {ok: true, bytes: 22384}},
+    ],
+  }).map(c => [c.id, c.pass]));
+  const good = [batch(), view(target), output()];
+  assert.deepEqual(score(good), { rendered_new_frame: true, inspected_rendered_tile: true, repaired_badge: true });
+  assert.equal(score(good, "86px").repaired_badge, false);
+  for (const events of [
+    [batch(), output()], [view(target), batch(), output()], [batch(), view(target)],
+    [batch(), view(target), output(png("initial"), "unrelated")], [batch(), view(target), output(png("after-link"))],
+    [batch(), view(play), output()], [batch(), view(target), view(play), output()], [batch(), batch("other"), view(target), output()],
+  ]) assert.equal(score(events).inspected_rendered_tile, false);
 });

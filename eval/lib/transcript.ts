@@ -1,4 +1,4 @@
-import { inspectedPaths } from "./image-reads.ts";
+import { imageEvidence, type ObservedImage } from "./image-reads.ts";
 import type { RecordedCall } from "./call-log.ts";
 import { basename, isAbsolute, normalize, sep } from "node:path";
 import { scriptTokens } from "./script-tokens.ts";
@@ -1029,10 +1029,10 @@ function toolSearches(transcript: string): ToolSearch[] {
 
 // patchFiles: the files apply_patch calls name (added, updated, deleted or moved to), candidates included.
 // commandCandidates: Codex exec literals no recorded process matches (pairedWithRecords), lexical evidence only.
-export interface ToolCalls { imageReads?: string[]; doan?: RecordedCall[]; commands: string[]; mcpTools: string[]; patchCandidates?: string[]; commandCandidates?: string[]; patchFiles?: string[]; outputs?: InvocationOutput[]; toolSearches?: ToolSearch[] }
+export interface ToolCalls { observedImages?: ObservedImage[]; imageReads?: string[]; doan?: RecordedCall[]; commands: string[]; mcpTools: string[]; patchCandidates?: string[]; commandCandidates?: string[]; patchFiles?: string[]; outputs?: InvocationOutput[]; toolSearches?: ToolSearch[] }
 
 export function toolCalls(transcript: string): ToolCalls {
-  const imageReads = inspectedPaths(transcript);
+  const { paths: imageReads, observed } = imageEvidence(transcript);
   const outputs = invocationOutputs(transcript);
   const searches = toolSearches(transcript);
   const recorded = recordedExecs(transcript);
@@ -1043,5 +1043,5 @@ export function toolCalls(transcript: string): ToolCalls {
   const patchCandidates = patchCalls.flatMap(call => call.patchCandidate === undefined ? [] : [call.patchCandidate]);
   const commandCandidates = patchCalls.flatMap(call => call.commandCandidate === undefined ? [] : [call.commandCandidate]);
   const patchFiles = [...new Set(patchCalls.flatMap(call => [...(call.patch ?? "").matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map(m => m[1]!.trim())))];
-  return { ...(imageReads.length && { imageReads }), commands: [...new Set(shellCommands(transcript))], mcpTools: [...new Set(mcpTools(transcript))], ...(patchCandidates.length ? { patchCandidates } : {}), ...(commandCandidates.length ? { commandCandidates } : {}), ...(patchFiles.length ? { patchFiles } : {}), ...(outputs.length ? { outputs } : {}), ...(searches.length ? { toolSearches: searches } : {}) };
+  return { ...(observed.length && { observedImages: observed }), ...(imageReads.length && { imageReads }), commands: [...new Set(shellCommands(transcript))], mcpTools: [...new Set(mcpTools(transcript))], ...(patchCandidates.length ? { patchCandidates } : {}), ...(commandCandidates.length ? { commandCandidates } : {}), ...(patchFiles.length ? { patchFiles } : {}), ...(outputs.length ? { outputs } : {}), ...(searches.length ? { toolSearches: searches } : {}) };
 }

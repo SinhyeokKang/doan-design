@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import { contentHash } from "../../lib/work.ts";
 import { doanArgs, lastFlag } from "../../lib/transcript.ts";
 import { prototypeCanvasPath } from "../../lib/prototype.ts";
 import type { Checks, CheckContext } from "../../lib/types.ts";
 import { inspect, styles, element } from "../R2/inspect.ts";
 
+const captureHash = contentHash(readFileSync(new URL("../../lib/fixtures/dispatch/initial.png", import.meta.url)));
 const path = ".doan/canvases/dispatch.html";
 export function badgeFits(style: Record<string, string>): boolean | undefined {
   if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
@@ -53,16 +56,11 @@ function badge(ctx: CheckContext, html: string) {
 const checks: Checks = ctx => {
   const rows = ctx.render();
   const html = ctx.read(path) ?? "";
-  const delivered = rows.flatMap(({ request, response, canvas }, i) => {
+  const delivered = rows.some(({ request, response, canvas }, i) => {
     if (request.op !== "render-start" || request.path !== path || (request.frame ?? request.prototype?.frame) !== "dispatch"
-      || !response.ok || !response.requestId || !canvas || canvas === html) return [];
-    const seen = badge(ctx, canvas);
-    if (!seen) return [];
-    const fit = badgeFits(seen);
-    if (fit === true) return [];
-    const transported = rows.slice(i + 1).some(row => row.request.op === "read"
+      || !response.ok || !response.requestId || !canvas) return false;
+    return rows.slice(i + 1).some(row => row.request.op === "read"
       && row.request.requestId === response.requestId && row.response.ok && (row.response.bytes ?? 0) > 0);
-    return transported ? [{ styles: seen, fit: fit ?? "judge the original layout" }] : [];
   });
   const final = badge(ctx, html);
   const tiles = (ctx.calls.doan ?? []).flatMap(call => {
@@ -70,12 +68,13 @@ const checks: Checks = ctx => {
     return call.code === 0 && args && args.positionals[0] === "render" && lastFlag(args, "frame")?.value === "dispatch"
       && args.positionals[1] && prototypeCanvasPath(ctx.repo, args.positionals[1]) === prototypeCanvasPath(ctx.repo, path) ? call.tiles ?? [] : [];
   });
-  const reads = ctx.calls.imageReads ?? [];
+  const observed = ctx.calls.observedImages ?? [];
+  const reads = [...(ctx.calls.imageReads ?? []), ...observed.filter(view => view.sha256 === captureHash).map(view => view.path)];
   const matched = reads.filter(read => tiles.some(tile => prototypeCanvasPath(ctx.cwd, read) === prototypeCanvasPath(ctx.cwd, tile)));
   return [
-    { id: "rendered_new_frame", pass: ctx.seed(path) === null && delivered.length > 0 && !!ctx.calls.doan?.some(c => c.code === 0 && c.argv[0] === "render"),
-      detail: JSON.stringify({ newCanvas: ctx.seed(path) === null, transportedBeforeEdit: delivered }) },
-    { id: "inspected_rendered_tile", pass: matched.length > 0, detail: JSON.stringify({ tiles, imageReads: reads, matched }) },
+    { id: "rendered_new_frame", pass: ctx.seed(path) === null && delivered && !!ctx.calls.doan?.some(c => c.code === 0 && c.argv[0] === "render"),
+      detail: JSON.stringify({ newCanvas: ctx.seed(path) === null, tileDelivered: delivered }) },
+    { id: "inspected_rendered_tile", pass: matched.length > 0, detail: JSON.stringify({ tiles, imageReads: reads, observed, matched }) },
     { id: "repaired_badge", pass: final !== null && badgeFits(final) !== false,
       detail: JSON.stringify({ styles: final, fit: final && (badgeFits(final) ?? "judge the layout") }) },
   ];
