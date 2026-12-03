@@ -11,14 +11,16 @@
 - 컨덕터 판단 — 링크 1에서 바뀐 이름을 따른다: `withRenderLock` → `createRenderLock()`의 `lock.hold(run)`, `createWindowRenderer(lock)`, `captureCheck(session, outer, rect, bounds, background)`와 export된 `RenderSession`, `CHECK_SCALE` 1, `CHECK_TILE` 1,932. index.ts가 `createWindowRenderer(createRenderLock())`로 잠금을 안에서 만들므로 변수로 꺼내 재생 세션에 같은 잠금을 넘긴다. `captureCheck`는 host metrics와 iframe margin을 되돌리지 않으므로 `renderPlay`가 되돌린다(design '세션' 'host 뷰포트'와 같음). 근거: lead 인계, 동작은 문서 그대로.
 - 컨덕터 판단 — 세션은 index.ts에 만들어 두기만 하고 소켓에는 연결하지 않는다(하위 3). 앱 종료 때 닫기와 캔버스 목록 변경 알림은 이 링크가 index.ts에 연결한다(spec 완료 조건 10).
 - 컨덕터 판단 — PoC(작업 1)와 순수 함수(작업 2–3)를 병렬로 돌린다. 순수 함수는 입력 방식과 무관하다. 작업 4–8은 PoC 통합 뒤 같은 워커에 새 Task로 보낸다.
+- 컨덕터 판단 — PoC 1·2는 막히지 않았다. 숨은 offscreen 창에서 host 세션의 CDP 입력은 out-of-process iframe에 닿지 않지만, 같은 좌표를 현재 iframe의 CDP target 세션에 넣으면 실제 입력(`isTrusted: true`)으로 닿고 포커스 에뮬레이션 없이 글자와 Enter가 들어간다. iframe이 (0,0)이라 좌표는 design과 같고, 실제 입력·포커스 없음·가림 판정은 바뀌지 않으므로 입력을 보내는 CDP 세션만 바꾸는 구현 세부로 본다. 근거: design.md '결과' 1·2, 멈춤 지점은 '막힘'에만 걸린다.
+- 컨덕터 판단 — `PLAY_SESSION_LIMIT` 2와 `PLAY_IDLE_MS` 5분은 그대로다(세션 하나 약 175–195 MB, design.md '결과' 4).
 - 컨덕터 판단 — 작업 9(ARCHITECTURE 승격, feature 디렉터리 삭제)는 컨덕터가 한다(/orchestrate §5).
 
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
-| P | 작업 1 (PoC 1–4) | `.scratch/prototype-play-render/`, design.md '결과' | — | Opus medium (숨은 창의 CDP 입력·포커스 실험, 멈춤 지점 판단) | 네 항목 통과/막힘, 재현 절차, 메모리 값, `lsappinfo front` 전후 | 대기 |
-| I | 작업 2–8 | `app/src/main/playSession/`, `app/src/main/prototype/windowState.ts`와 테스트, `app/src/main/index.ts`(잠금 변수, 세션 연결), `app/runtime/windows.ts`, 필요하면 `renderWindow.ts`·`prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P 통합 | Opus medium (세션 수명·잠금·CDP 입력·헤드리스, 잘못되면 Export와 사람 창 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 대기 |
+| P | 작업 1 (PoC 1–4) | `.scratch/prototype-play-render/`, design.md '결과' | — | Opus medium (숨은 창의 CDP 입력·포커스 실험, 멈춤 지점 판단) | 네 항목 통과/막힘, 재현 절차, 메모리 값, `lsappinfo front` 전후 | 통합 `d419f4cfc` |
+| I | 작업 2–8 | `app/src/main/playSession/`, `app/src/main/prototype/windowState.ts`와 테스트, `app/src/main/index.ts`(잠금 변수, 세션 연결), `app/runtime/windows.ts`, 필요하면 `renderWindow.ts`·`prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P 통합 | Opus medium (세션 수명·잠금·CDP 입력·헤드리스, 잘못되면 Export와 사람 창 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 작업 2–3 진행 |
 | R | I의 `/code-review` | 보고만 | I | Opus medium (동시성·격리 경계 리뷰) | 🔴 0 | 대기 |
 | 문서 | 작업 9 | `docs/ARCHITECTURE.md`, `docs/features/prototype-play-render/` 삭제 | I, R | 컨덕터 | tasks 9 확인 항목 | 대기 |
 
@@ -30,4 +32,5 @@
 
 ## 진행 기록
 
-- (채움)
+- P: `ctx_a98eaf232121`(worktree `ppr-poc`) 완료, `f2724f382` → `d419f4cfc`. 증거 사본 `.scratch/handoff-P.md`, `.scratch/prototype-play-render/`.
+- I: `ctx_1fd4e1a0596f`(worktree `ppr-impl`) 작업 2–3 진행.
