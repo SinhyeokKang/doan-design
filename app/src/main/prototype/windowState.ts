@@ -170,6 +170,24 @@ export function choose(state: PrototypeState, frame: string, resolve: Resolve): 
   return playTarget(state, { ...state.target, frame }, size, resolve);
 }
 
+// The run a link came from, as the prototype window or a play session holds it.
+export interface GotoRun {
+  ready: boolean;
+  gen: number;
+  target: PrototypeTarget;
+  frames: readonly PrototypeFrame[];
+}
+
+// `stale` is dropped unreported. `empty` is a link with no value; a value too long to post arrives as null and, naming
+// no frame the run can list, is `not_listed`. `gone`: the canvas is no longer in the list.
+export type GotoJudgment =
+  | { outcome: "stale" | "empty" | "not_listed" | "gone" }
+  | { outcome: "moved" | "restarted"; target: PrototypeTarget; size: PrototypeSize; resolved: Present };
+
+export function judgeGoto(_run: GotoRun, _message: GotoMessage, _resolve: Resolve): GotoJudgment {
+  return undefined as never;
+}
+
 // Main judges a link again by its own run: the canvas can post a current-gen message itself. A move does not activate,
 // or a canvas whose timer clicks a link would show a hidden app and take focus.
 export function goto(state: PrototypeState, message: GotoMessage, resolve: Resolve): Step | null {
