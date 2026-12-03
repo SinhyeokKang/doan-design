@@ -724,6 +724,11 @@ describe("a Claude Code limit on one model only", () => {
     await h.limited(id, false, "You've hit your weekly limit · resets Nov 14 at 9am (Asia/Seoul)");
     expect(h.summary(id)).toMatchObject({ limitResetsAt: iso(Date.parse("2026-11-14T00:00:00Z")) });
   });
+  it("reads Claude Code's message when the usage read has neither the 5-hour nor the overall weekly window", async () => {
+    const h = claude([fable]); const id = await h.start();
+    await h.limited(id, false, "You've hit your 5-hour limit · resets 6:10pm (Asia/Seoul)");
+    expect(h.summary(id)).toMatchObject({ limitResetsAt: iso(Date.parse("2026-11-13T09:10:00Z")) });
+  });
   it("still holds the connection when the 5-hour or overall weekly window is at its limit too", async () => {
     for (const over of [{ five_hour: true }, { seven_day: true }] as const) {
       const h = claude([...account(over), fable]); const id = await h.start();

@@ -17,12 +17,13 @@ export function limitResetFromUsage(windows: readonly Pick<UsageWindow, "resetsA
 }
 
 // Whether a Claude Code limit stops only one model (a model's weekly window), so the connection holds no limit. From a
-// usage read: neither the 5-hour nor the overall weekly window is at its limit. Without one, from Claude Code's message,
-// which names account windows in lowercase (“5-hour”, “weekly”) and a model's window by the model (“Fable limit”).
+// usage read that has the 5-hour or overall weekly window: neither is at its limit. Without one, from Claude Code's
+// message, which names account windows in lowercase (“5-hour”, “weekly”) and a model's window by the model (“Fable limit”).
 const CLAUDE_ACCOUNT_WINDOWS = ["five_hour", "seven_day"];
 const CLAUDE_MODEL_NOTICE = /^You['’]ve hit your [A-Z][\w.-]* limit\b/;
 export function claudeModelScoped(windows: readonly Pick<UsageWindow, "id" | "usedPercent" | "limited">[], detail: string | undefined): boolean {
-  if (windows.length) return !windows.some(w => CLAUDE_ACCOUNT_WINDOWS.includes(w.id) && (w.limited || w.usedPercent >= 100));
+  const account = windows.filter(w => CLAUDE_ACCOUNT_WINDOWS.includes(w.id));
+  if (account.length) return !account.some(w => w.limited || w.usedPercent >= 100);
   return CLAUDE_MODEL_NOTICE.test(detail?.trim() ?? "");
 }
 
