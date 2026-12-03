@@ -29,6 +29,7 @@
   - iframe을 W×H로 만들고, 기존 job의 높이 맞추기(`sizeScript`)와 대상 밖 숨김(`prepareScript`)은 건너뛴다. 결과 사각형은 `(0, 0, W, H)`, bounds도 W×H다.
   - 주입은 프로토타입 창과 같은 순서를 따른다(`prototypeWindow.ts`): iframe을 만들기 전에 `Target.setAutoAttach({ autoAttach, waitForDebuggerOnStart, flatten })`, 자식 세션에서 `Page.enable` 뒤 `Page.addScriptToEvaluateOnNewDocument`(`prototypeScript.ts`), `finally`에서 `Runtime.runIfWaitingForDebugger`. 주입 스크립트는 top의 직속 자식이고 URL이 run과 같을 때만 동작하므로, 렌더 창의 `data:` host 아래에서도 그 조건이 성립함을 테스트로 고정한다.
   - iframe sandbox는 프로토타입 창과 같은 `allow-scripts allow-forms`이고, 앱 전체 게이트에 더해 `prototypeFrameNavigationAllowed`로 run URL 밖 이동을 막는다(`allow-forms`의 form 제출이 같은 서버의 다른 캔버스로 옮겨 가지 않게).
+  - 한계: 파일과 live DOM이 달라 주입 스크립트가 `unmarked`·`invalid`를 보고하면, 스크립트는 프레임을 격리하지 않고 렌더는 다른 프레임이 보이는 채로 호출자가 준 W×H를 그린다. CLI가 파일의 표시를 이미 검사한 뒤에만 생기는 경우라 렌더 쪽에서 따로 숨기지 않는다.
   - **준비 대기**: 주입 스크립트는 `parent.postMessage`로만 결과를 알린다. host 스크립트가 `message`를 듣고, `event.source`가 현재 iframe이고 `origin === "null"`이며 세대가 맞는 보고만 받는다(`renderer/prototype/host.ts`와 같은 조건). `ready`는 `DOMContentLoaded`에 올 수 있어 링크된 스타일시트보다 이르다(PoC 4). 그래서 `ready`와 host가 받는 iframe의 `load` 이벤트를 둘 다 받은 뒤 `RENDER_SETTLE_MS`(500 ms)와 두 애니메이션 프레임을 기다려 캡처한다. 대기 상한은 `RENDER_LOAD_LIMIT_MS`(8 s)에 `LATE_FRAME_MS`(2 s, `prototypeScript.ts`)를 더한 값이고, 넘으면 `render_failed`다.
 
 ## 순수 함수 (/tdd 대상)
