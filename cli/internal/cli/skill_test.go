@@ -60,6 +60,9 @@ func TestSkillGuideActive(t *testing.T) {
 	if !hasLine("B. State on the canvas when something drawn is not in code", "also for a small edit such as a renamed label or one new badge") {
 		t.Error("rule B does not cover small edits")
 	}
+	if !hasLine("B. ", "The mark must say “not in code” (or the same in its language); a sample-data description does not replace it.") {
+		t.Error("rule B lets a sample-data description stand in for the mark")
+	}
 	if !hasLine("E. After editing, make `doan check <edited canvas, CSS and config paths> --json` pass; then") {
 		t.Error("rule E does not require `doan check` after editing")
 	}
@@ -212,15 +215,12 @@ func TestSkillReportsUnservedCSSInFinalAnswer(t *testing.T) {
 	for _, required := range []string{
 		"CSS the user names or the canvas needs is outside that scope",
 		"do not change configuration",
-		"In your final answer, say the original file could not be linked as-is",
-		"serving its path needs the user's approval",
-		"Project Settings › Shared with canvases",
-		"doan config --add-serve",
+		// One sentence: spread over several, an agent disclosed its workaround and dropped the rest (U-065).
+		"In your final answer, say all of: the original file could not be linked as-is; serving its path needs the user's approval; the approval paths (they use Project Settings › Shared with canvases, or you run `doan config --add-serve <path>` once they approve); and any workaround you used, such as copying CSS into `.doan/assets/`.",
 		"~/Applications` creates the CLI link",
 		"All commands except `onboarding` accept `--repo",
 		"`agents` is `{revision, providers}`",
 		"`.doan/** linguist-documentation`",
-		"If you use a workaround such as copying CSS into `.doan/assets/`, disclose it in the final answer",
 	} {
 		if !strings.Contains(skillBody, required) {
 			t.Errorf("missing CSS boundary guidance: %s", required)
@@ -516,6 +516,8 @@ func TestSkillGuideOpenOffer(t *testing.T) {
 		"Unless you stop to ask something else, end the answer with one line, in its language, offering to open the edited canvas in Doan",
 		"the name Doan shows (its file name without `.html`); a frame by its title (`--frame` takes its id)",
 		"With several canvases, name them all; if the person only says “open”, open the first and say the rest are in the sidebar",
+		// "that line" keeps the play offer under the open offer's own conditions, and under the app prompt's override.
+		"If you edited a `data-doan-prototype` frame, that line offers to play it (`doan open <path> --frame <id> --prototype`).",
 		"Never ask again about a canvas already opened or declined in this conversation",
 		"Run `doan open` only when the person asks, and report its result in one line",
 	} {
@@ -881,7 +883,7 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		"Omit order to read.",
 		"`{order, own}`",
 		// own is this folder's explicit setting; an agent read it as "applies only here" and as "subfolders have none" (U-052).
-		"Returns `{order, own}`; `own` false: inherited. Subfolders inherit unless set; read each.",
+		"Returns `{order, own}`; `own` false: inherited. Subfolders inherit unless set.",
 		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
 		"Needs Doan running. Never starts it. Follow `nextSteps`",
 		"(`folder_not_found`, exit 2; `not_ready`)",
@@ -894,6 +896,10 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		if strings.Contains(command[0], gone) {
 			t.Errorf("doan sort guidance promises %s's failures", gone)
 		}
+	}
+	// It sent an agent back to read every subfolder after setting an order (U-068).
+	if strings.Contains(command[0], "read each") {
+		t.Error("doan sort guidance still asks to read each subfolder")
 	}
 	list := skillBody[strings.Index(skillBody, "## Commands"):]
 	if strings.Index(list, "- `doan sort ") > strings.Index(list, "- `doan skill`") {
