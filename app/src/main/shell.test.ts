@@ -1387,3 +1387,16 @@ test("a project whose list write failed is saved by Retry even when already visi
   expect(shell.savedRoots()).toEqual([a,b]);
   expect(saved(foldersFile)).toEqual([a,b]);
 });
+
+test("setup of a discovered nested worktree keeps its own folder when the outer repository is configured", async () => {
+  const outer = writeRepo(dir());
+  const nested = join(outer, "nested");
+  mkdirSync(join(nested, ".git"), { recursive: true });
+  writeFileSync(join(nested, ".git/config"), "[core]\n");
+  const { shell, foldersFile } = await start();
+
+  expect(await shell.saveProjectRoot(nested, nested)).toBe(nested);
+  expect(await shell.initialize(nested, null)).toMatchObject({ kind: "success" });
+  expect(saved(foldersFile)).toEqual([nested]);
+  expect(existsSync(join(nested, ".doan/config.json"))).toBe(true);
+});
