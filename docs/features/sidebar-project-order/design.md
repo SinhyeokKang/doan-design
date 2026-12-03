@@ -89,3 +89,4 @@
   3. `menu-move`: 프로젝트 메뉴의 Move Up / Move Down과 separator 위치. 일반, 맨 위 프로젝트(Move Up 비활성), 맨 아래(Move Down 비활성), 페이지 잠금 중(둘 다 비활성, 메뉴는 열림) 타일.
   4. `moved`: 메뉴로 옮긴 직후. 옮긴 행의 flash와 메뉴 버튼의 포커스 링, status 알림 문장(화면에는 안 보이므로 주석으로 문구 표기). 포인터로 놓은 직후(flash 없음, 행 포커스)도 타일로.
 - 제약: 삽입선은 design '드래그 표시'의 값(4 px, `transparent → --affordance-accent → transparent`, 0.7). 고스트·흐린 블록의 불투명도와 그림자는 기존 토큰에서 고르고, 맞는 토큰이 없으면 리포트에 상수로 적는다. status 알림 문구는 `clarify` 프리셋을 읽고 쓴다.
+- 확정: 사용자가 2026-12-03 드래프트 `7e55130d8`(`.doan/canvases/sidebar-project-order.html`)을 확정했다. 리뷰를 거쳐 바뀐 점: 고스트는 누른 행의 폭과 행 모습 그대로, `--shadow-floating`, 약 80% 반투명 채움 + `--blur-sm` 유리(내용 0.8), 블러가 안 되면 불투명 행 채움 + 전체 0.8. 흐린 원래 블록 0.4, 삽입선 0.7은 컴포넌트 상수. Move Up / Move Down은 Project Settings와 Remove from Doan 사이에 양쪽 separator와 ArrowUp/ArrowDown 아이콘. 알림 문장은 "<project> moved to position <n> of <total>."
