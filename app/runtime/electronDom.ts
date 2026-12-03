@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { _electron, type ElectronApplication, type Frame, type Page } from "playwright";
 // Loaded by URL with its extension, as the other runtime modules load each other, so `node --test` can run it as is.
-const { bounded, closeApp }: typeof import("./harness") = await import(new URL("./harness.ts", import.meta.url).href);
+const { bounded, childProcess, closeApp }: typeof import("./harness") = await import(new URL("./harness.ts", import.meta.url).href);
 
 const TIMEOUT_MS = 15_000;
 // Electron's graceful quit is the step most sensitive to a loaded machine; 12 s for the quit and 12 s for a forced exit
@@ -42,7 +42,7 @@ interface AppProcess { process(): ChildProcess; close(): Promise<void> }
 // `dir` is removed only once the process has exited; if that cannot be confirmed it stays and close throws.
 // A forced close only warns once the kill is confirmed and `dir` is gone; any other unclean exit throws.
 export async function closeElectron(app: AppProcess | null, dir: string, ms = CLOSE_MS): Promise<void> {
-  const child = app?.process();
+  const child = app === null ? undefined : childProcess(app);
   let failure: unknown;
   try {
     await closeApp(app ?? undefined, ms);
