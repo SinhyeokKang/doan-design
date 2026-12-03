@@ -90,4 +90,17 @@
 
 ## 결과
 
-- (PoC 뒤 채움)
+네 항목 모두 통과했다. 단, 입력은 host 세션이 아니라 캔버스 iframe의 CDP target 세션으로 넣어야 닿는다(아래 1). 포커스 에뮬레이션은 필요 없다.
+
+재현: `npm --prefix app ci` 뒤 저장소 루트에서 `node .scratch/prototype-play-render/run.mjs main.cjs`(PoC 1~4), `node .scratch/prototype-play-render/run.mjs probe-input.cjs`(입력 경로 비교). `run.mjs`가 하위 1의 `hostPage`, `prototypeReport`, `prototypeScriptSource`, `prototypeFrameNavigationAllowed`를 rolldown으로 묶고(`entry.ts`), 앱의 Electron으로 `main.cjs`를 `--user-data-dir=.scratch/prototype-play-render/user-data --use-mock-keychain --force-device-scale-factor=1`로 띄운 뒤, 실행 전후 `lsappinfo front`를 비교한다. 세션 창은 `lib.cjs`의 `openSession`이다: `show: false`, `offscreen: { deviceScaleFactor: 1 }`, 제목 `Doan play`, 메모리 전용 partition(권한·다운로드 거부), `hostPage()`, 디버거 연결, `Target.setAutoAttach`로 iframe target에 `prototypeScriptSource(frame, gen, url)` 주입, 내비게이션 게이트, `Emulation.setDeviceMetricsOverride` 390×844, iframe (0,0). 재생은 `prototypeFrameScript`를 세대 인자로 바꾼 것으로 기존 iframe을 지우고 새로 만든다. 캔버스는 두 프레임(`a`, `b`, 둘 다 `390x844`)과 버튼, 호버 상자, 내부 스크롤 영역, 입력란 하나짜리 form, `data-doan-goto="b"` 버튼을 담는다.
+
+1. **입력 — 통과(입력 대상 조건 있음)**.
+   - host 세션에 넣은 `Input.dispatchMouseEvent`는 host 문서의 `IFRAME` 요소까지만 가고 캔버스 안에는 아무 이벤트도 오지 않는다. `webContents.sendInputEvent`도 같다. `startPainting()`과 `setFrameRate(30)`을 해도 같다(`probe-input.cjs` A·B·D). Electron의 offscreen 뷰가 host 입력을 out-of-process iframe으로 보내지 않는 것으로 본다.
+   - 같은 좌표를 `Target.attachedToTarget`으로 받은 iframe target 세션(`sendCommand(method, params, sessionId)`)에 넣으면 닿는다(C). 클릭 핸들러가 `isTrusted: true`를 받았고, `mouseMoved` 뒤 `:hover` 배경이 `rgb(0, 0, 255)` → `rgb(255, 0, 0)`이 되고 `matches(":hover")`가 true였으며, 내부 스크롤 영역 가운데의 `mouseWheel` `deltaY: 300` 뒤 `scrollTop`이 0 → 300이었다.
+   - 구현이 알아야 할 것: iframe을 (0,0)에 두므로 iframe 좌표가 곧 host 좌표다. 조작은 현재 세대 iframe의 target 세션으로 보낸다. 재생마다 iframe이 새로 붙으므로, 세션은 "마지막으로 붙은 target"이 아니라 host의 직계 자식 프레임(현재 iframe)에 대응하는 target으로 고른다. 실험은 자식 세션에 auto-attach를 걸지 않아 중첩 iframe이 붙지 않았다.
+2. **글자와 키 — 통과, 포커스 에뮬레이션 없이**. 창은 `isFocused() === false`, `isVisible() === false`, `BrowserWindow.getFocusedWindow()`는 null이었지만, 입력란 클릭 뒤 캔버스에서 `document.hasFocus()`가 true, `activeElement`가 입력란이었다. iframe target 세션에 넣은 `Input.insertText("한글 abc 😀")` 뒤 값이 정확히 같았고, `Input.dispatchKeyEvent` `keyDown`(`key: "Enter"`, `code: "Enter"`, `windowsVirtualKeyCode: 13`, `text: "\r"`)과 `keyUp` 뒤 form의 `submit` 핸들러가 `isTrusted: true`로 한 번 불렸다. `Emulation.setFocusEmulationEnabled`는 필요 없다(host 세션 입력이 실패하던 첫 실행에서 켜 봤지만 그때도 닿지 않았다. 문제는 포커스가 아니라 입력 경로였다).
+3. **링크 — 통과**. `data-doan-goto="b"` 버튼 클릭 뒤 host 리스너 큐(`renderer/prototype/host.ts`와 같은 조건, 상한 8)에 `[{ gen: 1, goto: "b" }]`가 들어왔고, 세대 2로 `b`를 재생하자 보고가 `ready`, 재생 중인 프레임이 `b`, 그 안 제목이 보였다. 이전 세대의 늦은 `goto`는 만들어 보지 않았다(큐에 세대가 함께 오는 것만 확인).
+4. **헤드리스와 메모리 — 통과**. Slack이 앞에 있는 동안 `main.cjs`를 다섯 번, `probe-input.cjs`를 한 번 돌렸다. `lsappinfo front`를 실행 전, Electron 안의 시작·세션 1 재생 뒤·세션 2 재생 뒤·두 세션이 뜬 채 1초 간격 5회·종료 전, 실행 뒤에 읽었고, 모두 `ASN:0x0-0x25025:`(Slack)였다. 예외는 첫 실행의 시작 표본 하나로, 창을 만들기 전인데 Chrome(`ASN:0x0-0x45045:`)이었다. Electron이 아니라 앞 앱이 바뀐 것으로 보며, 이후 표본은 모두 Slack이었다. Dock 아이콘도 뜨지 않는다(`app.dock.hide()`, 하네스 한정).
+   - 세션 창 하나(작은 캔버스, `app.getAppMetrics()` working set): host renderer 77–85 MB + 캔버스 iframe renderer 91–95 MB = **171–176 MB**. 세션마다 partition이 달라 renderer 둘을 따로 쓴다.
+   - 앱 전체 증가: 세션 0개 111–114 MB(Browser만) → 1개 439–442 MB(GPU 80–82 MB, Utility 43 MB가 새로 뜸) → 2개 636–638 MB. 두 번째 세션의 순증가는 약 195 MB다. 실제 앱에는 GPU·Utility 프로세스가 이미 있으므로 세션 하나의 비용은 약 175–195 MB로 본다.
+   - 재평가: 한도 2면 최악 약 0.4 GB로, 한 번에 한 에이전트가 화면을 오가는 용도에 맞다. `PLAY_SESSION_LIMIT`(2)와 `PLAY_IDLE_MS`(5분)는 그대로 둔다. 큰 캔버스는 iframe renderer가 더 커질 수 있으나 이번에는 재지 않았다.
