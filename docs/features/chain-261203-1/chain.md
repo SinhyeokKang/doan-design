@@ -58,7 +58,7 @@ lead는 아래를 한 번에 사용자에게 묻고, 승인을 `인계 기록`�
 
 | 링크 | 세션·worktree | 시작 | PR·머지 | 상태 |
 |---|---|---|---|---|
-| render-infra | — | — | — | 대기 |
+| render-infra | `term_85d20684` · `render-infra-orch` (`feat/render-infra`, Opus medium) | 2026-12-03 | — | 진행 중 |
 | prototype-play-render | — | — | — | 대기 |
 | agent-render-cli | — | — | — | 대기 |
 
