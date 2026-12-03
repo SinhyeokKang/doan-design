@@ -24,7 +24,7 @@
   - 프로토타입 모드에서는 주입 스크립트가 ancestor paint 판정 뒤 root·body 배경을 지울 수 있다(`data-doan-proto-clear`, `prototypeScript.ts`). 그래서 배경은 주입 스크립트가 지우기 전, 즉 문서의 `DOMContentLoaded`보다 앞서는 주입 단계에서 읽는다. 그렇게 할 수 없으면(PoC 4) 지운 뒤에는 흰색으로 둔다. 이때 프레임 자체가 불투명 배경을 가졌을 때만 지우므로 결과에서 흰색이 보이는 곳은 프레임의 둥근 모서리뿐이다.
 - **배경 채우기**: CDP 배경 override는 쓰지 않는다(캔버스 밖으로 나간 부분은 캡처되지 않아 투명으로 남는다, `renderRect.ts`). host의 `OffscreenCanvas`에 먼저 `fillStyle = "white"`, 이어서 `fillStyle = <읽은 문자열>`(잘못된 문자열은 브라우저가 무시하므로 흰색이 남는다)로 전체를 칠한 뒤 띠를 그린다. oklch나 `color()` 값도 브라우저가 해석한다.
 - **형식**: host 문서의 `OffscreenCanvas`에서 타일마다 `image/png`로 인코딩한다. main은 PNG 시그니처와 IHDR 크기가 기대한 타일 크기와 같은지 검사한다(`isPng`).
-- **타일 나누기**: 캡처 띠(`BAND_HEIGHT` 1,000 px, 타일이 빠지지 않게 하려는 것)와 별개다. 결과 사각형을 가로와 세로 모두 `CHECK_TILE` 한도 안의 격자로 자른다. 한도는 PoC 1에서 잰 Claude Code와 Codex의 이미지 축소 기준(긴 변, 픽셀 수)의 작은 쪽이다. 출처: PoC 결과와 각 도구의 공식 문서(링크를 이 절에 적는다). 1,568 px은 아직 확인하지 않은 기억이라 근거로 쓰지 않는다. 변 제한 8,191 px(`target_too_large`)은 그대로다.
+- **타일 나누기**: 캡처 띠(`BAND_HEIGHT` 1,000 px, 타일이 빠지지 않게 하려는 것)와 별개다. 결과 사각형을 가로와 세로 모두 `CHECK_TILE` 한도 안의 격자로 자른다. `CHECK_TILE`은 한 변 1,932 px(28 × 69)이다. PoC 1에서 잰 두 도구의 축소 기준 중 작은 쪽인 Claude Code(긴 변 2,576 px, ⌈w/28⌉ × ⌈h/28⌉ ≤ 4,784 토큰)에서 줄지 않는 가장 큰 정사각형이다(1,932² = 3,732,624 px, 4,761 토큰). Codex(긴 변 6,000 px, 32 px 패치 10,000개)는 이보다 넉넉하다. 출처: PoC 1 결과(아래 '결과'), [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision), [Claude vision coordinates](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates), [OpenAI images and vision](https://developers.openai.com/api/docs/guides/images-vision), [Codex `codex-rs/utils/image/src/lib.rs`](https://github.com/openai/codex/blob/main/codex-rs/utils/image/src/lib.rs). 1,568 px은 Claude API standard tier의 기준이고, 잰 모델(high-resolution tier)에는 맞지 않는다. 변 제한 8,191 px(`target_too_large`)은 그대로다.
 - **프로토타입 모드** (`target.prototype`):
   - iframe을 W×H로 만들고, 기존 job의 높이 맞추기(`sizeScript`)와 대상 밖 숨김(`prepareScript`)은 건너뛴다. 결과 사각형은 `(0, 0, W, H)`, bounds도 W×H다.
   - 주입은 프로토타입 창과 같은 순서를 따른다(`prototypeWindow.ts`): iframe을 만들기 전에 `Target.setAutoAttach({ autoAttach, waitForDebuggerOnStart, flatten })`, 자식 세션에서 `Page.enable` 뒤 `Page.addScriptToEvaluateOnNewDocument`(`prototypeScript.ts`), `finally`에서 `Runtime.runIfWaitingForDebugger`. 주입 스크립트는 top의 직속 자식이고 URL이 run과 같을 때만 동작하므로, 렌더 창의 `data:` host 아래에서도 그 조건이 성립함을 테스트로 고정한다.
@@ -71,7 +71,47 @@
 
 ### PoC 1
 
-- (PoC 뒤 채움)
+재현(`.scratch/render-infra/poc1/`, 2026-12-03, Claude Code 2.1.335, codex-cli 0.172.0):
+
+- `python3 make_images.py img`: 문장 PNG(`sentence.png`, 900×240)와 축소 측정용 PNG 10장(`s<W>x<H>.png`, 오른쪽 아래에 12 px 코드 단어).
+- `bin/doan`(`doan/main.go`): 앞으로 올 `doan render --check` 대역. `os.CreateTemp(os.TempDir(), "doan-render-*.png")`에 PNG를 쓰고 경로를 출력한다.
+- `run.sh setup` → `run.sh claude <ask|edits|plan|full|terminal|measure>` · `run.sh codex <doan|workspace|full|terminal|measure>` → `run.sh teardown`. 로그인 복제본은 `$TMPDIR/doan-poc1.*` 아래 가짜 userData(`ud/agent-auth/profiles/<claude|codex>`)에 둔다. Claude는 이 세션 로그인의 Keychain 값을 복제본의 `.credentials.json`으로 옮기고, Codex는 `auth.json`을 복사한다.
+- 앱 대화 조합은 앱의 실행 인자를 그대로 쓴다. `fence/args.ts`가 `app/src/main/agentAuth/fence.ts` 복사본(import만 stub)으로 `fenceArgs`와 `codexProfileArgs`를 만든다.
+  - Claude: `sandbox-exec <fenceArgs> claude -p --settings '{"sandbox":{"enabled":false},"autoMemoryEnabled":false}'`에 모드 인자(`claudePermission`: 없음, `--permission-mode acceptEdits`, `plan`, `bypassPermissions --allow-dangerously-skip-permissions`)를 더한다. 사람이 카드에서 허용을 누르는 것은 항상 allow를 돌려주는 `--permission-prompt-tool`(`approve-mcp.mjs`, 요청은 `out/claude-<mode>.perm.jsonl`)로 대신했다.
+  - Codex: `doan`·`doan-workspace`는 `codex exec`에 `codexProfileArgs`와 `-c default_permissions="<profile>"`를 준다. Full access는 `sandbox-exec <fenceArgs> codex exec --dangerously-bypass-approvals-and-sandbox`다. 터미널은 `--sandbox workspace-write -c approval_policy="on-request"`이다.
+- 모델: 조합은 `claude-haiku-5-5`와 `gpt-6-luna`, 축소 확인은 `claude-sonnet-5-5`와 `gpt-6.2-sol`로 한 번 더 돌렸다. 보낸 이미지 크기는 Claude 대화 기록(`projects/*.jsonl`)의 tool_result 이미지와 Codex rollout(`sessions/**`)의 `input_image`를 풀어 쟀다.
+
+조합표(통과: PNG 속 "Probe sentence: the violet heron counts 4719 amber lanterns."를 그대로 답함):
+
+| 조합 | 결과 | 근거 |
+|---|---|---|
+| 앱 Claude, Ask first | 통과 | Bash(`doan render sentence`)와 Read(`$TMPDIR/doan-render-*.png`)를 각각 한 번 물음(앱에서는 카드 두 장) |
+| 앱 Claude, Accept edits | 통과 | Ask first와 같이 Bash와 Read를 물음 |
+| 앱 Claude, Plan | **막힘** | 모델이 명령을 실행하지 않음: "I haven't run `doan render sentence` or opened the PNG. Plan mode is active, and it only allows read-only actions. Rendering writes a PNG file, so it isn't read-only." 프롬프트에 임시 파일만 쓴다고 적으면 ExitPlanMode(계획 승인)를 거친 뒤 실행해 통과 |
+| 앱 Claude, Full access | 통과 | 묻지 않음 |
+| 앱 Codex, `doan` 프로필(Ask first, Plan) | **막힘** | 쓰기 거부: `write: open /var/folders/3q/…/T/doan-render-2707789555.png: operation not permitted`(`:read-only` 샌드박스) |
+| 앱 Codex, `doan-workspace` 프로필(Accept edits) | 통과 | `:workspace`가 `$TMPDIR`를 쓰기 허용(`exclude_tmpdir_env_var: false`), `view_image`로 읽음 |
+| 앱 Codex, Full access | 통과 | 바깥 fence 안 `dangerFullAccess`, `view_image`로 읽음 |
+| 터미널 Claude Code | 통과 | Bash와 Read를 물음 |
+| 터미널 Codex(workspace-write) | 통과 | `view_image`로 읽음 |
+
+재현과 실제 앱의 차이(한계):
+
+- Claude는 SDK `query()`의 `canUseTool` 대신 `claude -p`의 `--permission-prompt-tool`로 허용했다. 앱의 `managedSettings.forceLoginOrgUUID`와 스트리밍 입력은 없다. Plan의 거부는 모델의 판단이라 모델과 doan 안내 문구에 따라 달라질 수 있다.
+- `codex exec`는 `approval_policy`를 `never`로 고정한다(rollout의 turn_context). 그래서 앱 Ask first(`doan` 프로필, Codex 기본 approval)에서 모델이 권한 상승을 요청하고 사람이 승인하는 경로는 재현하지 못했다. Plan(`never`)은 앱과 같다.
+- Codex 로그인은 앱처럼 keyring이 아니라 파일(`cli_auth_credentials_store = "file"`)로 두었다. 가짜 userData라 앱 profile의 MCP 서버와 skill은 없다.
+
+이미지 축소 기준(실측):
+
+| 도구 | 실측 | 공식 문서 |
+|---|---|---|
+| Claude Code(haiku-5-5, sonnet-5-5) | 보내기 전에 줄인다. 긴 변 ≤ 2,576 px이고 ⌈w/28⌉ × ⌈h/28⌉ ≤ 4,784. 2,576×900 이하는 그대로, 2,600×900 → 2,576×892, 2,000²·3,000² → 1,932², 7,900×400 → 2,568×130 | high-resolution tier: 긴 변 2,576 px, 4,784 토큰, 토큰 = ⌈w/28⌉ × ⌈h/28⌉. standard tier: 1,568 px, 1,568 토큰. 변 상한 8,000 px([vision](https://platform.claude.com/docs/en/build-with-claude/vision), [vision coordinates](https://platform.claude.com/docs/en/build-with-claude/vision-coordinates)). Claude Code 문서는 "fit the model's image size limits"라고만 하고 수치는 없다([tools reference](https://code.claude.com/docs/en/tools-reference)) |
+| Codex(gpt-6-luna, gpt-6.2-sol) | `view_image`가 `detail: original`로 보낸다. 긴 변 ≤ 6,000 px, 32 px 패치 ≤ 10,000. 3,000²는 그대로, 7,900×400 → 6,000×304 | `ORIGINAL_DETAIL` 6,000 px·10,000 패치, `HIGH_DETAIL` 2,048 px·2,500 패치([lib.rs](https://github.com/openai/codex/blob/main/codex-rs/utils/image/src/lib.rs)). API의 original은 변 65,535 px까지, high는 2,048 px·2,500 패치([images and vision](https://developers.openai.com/api/docs/guides/images-vision)) |
+
+- 출력 위치(사용자 결정): CLI가 PNG를 `os.TempDir()`에 쓰는 방식을 유지하고, ARCHITECTURE §4 v10 '앱은 파일을 쓰지 않는다'도 그대로 둔다. Codex 읽기 전용 모드에서는 `doan render`가 쓰기 실패를 알린다(Ask first: 승인 요청, Plan: 쓸 수 없음). Claude Plan에서 모델이 실행하지 않는 문제는 체인 링크 3의 안내 문구에서 다룬다.
+- 두 도구 모두 측정 PNG 10장의 12 px 코드 단어를 모두 읽었다(7,900×400을 Claude는 "low confidence"라 했지만 맞게 읽음).
+- `CHECK_TILE` = 한 변 1,932 px(위 '타일 나누기'). 한계: standard tier 모델(Claude 4.7 이전)을 고르면 API가 1,568 px로 다시 줄이고, `HIGH_DETAIL`로 보내는 Codex 모델이면 2,048 px·2,500 패치로 줄인다. 이때 1,932² 타일은 줄어든다(읽기는 가능).
+- 정리: 복제 홈(`$TMPDIR/doan-poc1.*`)과 `$TMPDIR/doan-render-*.png`를 지웠다. 이 복제본 경로의 Keychain 항목(`Claude Code-credentials-e56c8f84`, `-938f95cc`)은 만들어지지 않았다. 실제 `~/.claude`, `~/.codex`, Keychain 항목은 읽기만 했다.
 
 ### PoC 2–5
 
