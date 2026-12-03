@@ -34,7 +34,7 @@ import { commandBoundary, commandName, passthroughCommands, passthroughName, uns
 import { copilotCompacted } from "./commandRecords";
 import { commandTurns } from "./commandTurns";
 import { acpCommandsAfter, acpReportedNames, type AcpCommandList } from "./skills";
-import { autoSchedule, claudeResetFromDetail, limitResetFromUsage, limitState, sendAt, sendDecision, SEND_DELAY_MS, turnHadActivity, type LimitEntry } from "./usageLimit";
+import { autoSchedule, claudeModelScoped, claudeResetFromDetail, limitResetFromUsage, limitState, sendAt, sendDecision, SEND_DELAY_MS, turnHadActivity, type LimitEntry } from "./usageLimit";
 import type { UsageWindow } from "../agentAuth/usageTypes";
 // A start a handoff makes, never one ipc makes: the earlier conversation and the handoff text (never read for markers).
 // turnId and path: the asking turn and its request, which a later turn of the same conversation may ask again.
@@ -1336,6 +1336,8 @@ export class ConversationService {
   private settleLimit(id: string, owner: Extract<ConversationOwner, { kind: "doan" }> & { provider: Provider }, saved: Extract<ConversationEvent, { type: "turn.failed" }>, windows: readonly UsageWindow[], resent: { reset: number; retried: boolean } | undefined): { armed: boolean; again: boolean } {
     const none = { armed: false, again: false };
     const now = this.clock.now(), previous = resent?.reset;
+    // A limit on one Claude model fails that turn as any turn does; the connection's other models go on.
+    if (owner.provider === "claude" && claudeModelScoped(windows, saved.detail)) return none;
     let reset = limitResetFromUsage(windows, now, previous);
     if (reset === null && owner.provider === "claude" && saved.detail) {
       const read = claudeResetFromDetail(saved.detail, now, previous);
