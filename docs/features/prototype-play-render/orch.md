@@ -13,6 +13,7 @@
 - 컨덕터 판단 — PoC(작업 1)와 순수 함수(작업 2–3)를 병렬로 돌린다. 순수 함수는 입력 방식과 무관하다. 작업 4–8은 PoC 통합 뒤 같은 워커에 새 Task로 보낸다.
 - 컨덕터 판단 — PoC 1·2는 막히지 않았다. 숨은 offscreen 창에서 host 세션의 CDP 입력은 out-of-process iframe에 닿지 않지만, 같은 좌표를 현재 iframe의 CDP target 세션에 넣으면 실제 입력(`isTrusted: true`)으로 닿고 포커스 에뮬레이션 없이 글자와 Enter가 들어간다. iframe이 (0,0)이라 좌표는 design과 같고, 실제 입력·포커스 없음·가림 판정은 바뀌지 않으므로 입력을 보내는 CDP 세션만 바꾸는 구현 세부로 본다. 근거: design.md '결과' 1·2, 멈춤 지점은 '막힘'에만 걸린다.
 - 컨덕터 판단 — `PLAY_SESSION_LIMIT` 2와 `PLAY_IDLE_MS` 5분은 그대로다(세션 하나 약 175–195 MB, design.md '결과' 4).
+- 컨덕터 판단 — 작업 2–3에서 워커가 더한 것: `judgeGoto`의 `gone`(캔버스 없음 또는 루트 읽는 중). 세션에서는 캔버스 없음이면 그 요청이 `target_not_found`이고 세션을 닫고(spec 완료 조건 10), 읽는 중이면 `stale`처럼 버린다. 종료 뒤 열기(`quitting`)는 `openPlay`가 `render_failed`로 답한다(design의 거부 목록 안, 소켓 코드는 하위 3). 답 문자열 형식과 열 때 `running: 1`은 워커 안대로 둔다.
 - 컨덕터 판단 — 작업 9(ARCHITECTURE 승격, feature 디렉터리 삭제)는 컨덕터가 한다(/orchestrate §5).
 
 ## 배치
@@ -20,7 +21,7 @@
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
 | P | 작업 1 (PoC 1–4) | `.scratch/prototype-play-render/`, design.md '결과' | — | Opus medium (숨은 창의 CDP 입력·포커스 실험, 멈춤 지점 판단) | 네 항목 통과/막힘, 재현 절차, 메모리 값, `lsappinfo front` 전후 | 통합 `d419f4cfc` |
-| I | 작업 2–8 | `app/src/main/playSession/`, `app/src/main/prototype/windowState.ts`와 테스트, `app/src/main/index.ts`(잠금 변수, 세션 연결), `app/runtime/windows.ts`, 필요하면 `renderWindow.ts`·`prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P 통합 | Opus medium (세션 수명·잠금·CDP 입력·헤드리스, 잘못되면 Export와 사람 창 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 작업 2–3 진행 |
+| I | 작업 2–8 | `app/src/main/playSession/`, `app/src/main/prototype/windowState.ts`와 테스트, `app/src/main/index.ts`(잠금 변수, 세션 연결), `app/runtime/windows.ts`, 필요하면 `renderWindow.ts`·`prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P 통합 | Opus medium (세션 수명·잠금·CDP 입력·헤드리스, 잘못되면 Export와 사람 창 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 작업 2–3 완료(`450508204`, `52435bb68`, 통합은 I 끝에서), 작업 4–8 진행 |
 | R | I의 `/code-review` | 보고만 | I | Opus medium (동시성·격리 경계 리뷰) | 🔴 0 | 대기 |
 | 문서 | 작업 9 | `docs/ARCHITECTURE.md`, `docs/features/prototype-play-render/` 삭제 | I, R | 컨덕터 | tasks 9 확인 항목 | 대기 |
 
@@ -33,4 +34,4 @@
 ## 진행 기록
 
 - P: `ctx_a98eaf232121`(worktree `ppr-poc`) 완료, `f2724f382` → `d419f4cfc`. 증거 사본 `.scratch/handoff-P.md`, `.scratch/prototype-play-render/`.
-- I: `ctx_1fd4e1a0596f`(worktree `ppr-impl`) 작업 2–3 진행.
+- I: `ctx_1fd4e1a0596f`(worktree `ppr-impl`) 작업 2–3 완료, `/verify` PASS. 작업 4–8은 후속 Task `ctx_12bf858e6c27`로 보냄, 시작 확인.
