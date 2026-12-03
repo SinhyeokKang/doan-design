@@ -2,7 +2,9 @@ import { BrowserWindow, webFrameMain, type FrameCreatedDetails, type WebContents
 import { canvasKind } from "../formats/canvasPath";
 import type { AnchorRequest } from "../renderer/selection";
 import { runReport } from "./prototype/reports";
-import { CHECK_TILE, checkBackgroundAnswer, checkTiles, MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, renderRect, WEBP_SIDE_LIMIT, type Measured, type RenderArea } from "./renderRect";
+import { prototypeFrameNavigationAllowed } from "./prototypeFrame";
+import { LATE_FRAME_MS, prototypeScriptSource } from "./prototypeScript";
+import { CHECK_TILE, checkBackgroundAnswer, checkTiles, MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, prototypeRenderViewport, renderRect, WEBP_SIDE_LIMIT, type Measured, type RenderArea } from "./renderRect";
 import type { Rect, Size } from "./thumbnailRect";
 import type { FolderEntry } from "./view";
 
@@ -72,6 +74,41 @@ export function frameScript(url: string, width: number, height: number): string 
 })`;
 }
 
+// Each prototype check is a new window, so its one run is always this gen.
+const PROTOTYPE_GEN = 1;
+// A run report as JSON past this is not taken; the prototype script's own caps keep a real one far smaller.
+const MAX_PROTOTYPE_REPORT = 4 * 1024 * 1024;
+// The prototype window's iframe at the caller's viewport. Only the current iframe's own window at the sandboxed
+// canvas's opaque origin, for this gen and with a state, as host.ts takes it; main checks it again (prototypeReport).
+// `ready` can come at DOMContentLoaded, before linked stylesheets, so the capture also waits for the iframe's `load`
+// and the settle time. Resolves the report's JSON, or null at the limit.
+export function prototypeFrameScript(url: string, width: number, height: number): string {
+  return `new Promise((resolve) => {
+  const frame = document.createElement("iframe");
+  frame.sandbox = "allow-scripts allow-forms";
+  frame.style.width = "${width}px";
+  frame.style.height = "${height}px";
+  let report = null, loaded = false, done = false;
+  const finish = (value) => { if (!done) { done = true; removeEventListener("message", listen); resolve(value); } };
+  const settle = () => { if (report !== null && loaded) setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => finish(report))), ${RENDER_SETTLE_MS}); };
+  const listen = (event) => {
+    if (report !== null || event.source === null || event.source !== frame.contentWindow || event.origin !== "null") return;
+    const data = event.data;
+    if (typeof data !== "object" || data === null || Array.isArray(data) || data.gen !== ${PROTOTYPE_GEN} || !("state" in data)) return;
+    let text = null;
+    try { text = JSON.stringify(data); } catch {}
+    if (typeof text !== "string" || text.length > ${MAX_PROTOTYPE_REPORT}) return;
+    report = text;
+    settle();
+  };
+  addEventListener("message", listen);
+  setTimeout(() => finish(null), ${RENDER_LOAD_LIMIT_MS + LATE_FRAME_MS});
+  frame.onload = () => { if (!loaded) { loaded = true; settle(); } };
+  frame.src = ${JSON.stringify(url)};
+  document.body.append(frame);
+})`;
+}
+
 const TWO_FRAMES = "await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));";
 
 // Canvas scripts run in the job's outer canvas frame's main world, where the page can fake what they read; each answers
@@ -80,11 +117,16 @@ const TWO_FRAMES = "await new Promise((resolve) => requestAnimationFrame(() => r
 export const READ_DOCUMENT = `(async () => { try { const scheme = getComputedStyle(document.documentElement).colorScheme;
   return "" + +document.documentElement.scrollHeight + "\\n" + (typeof scheme === "string" && scheme.length <= 64 ? scheme : "normal"); } catch { return null; } })()`;
 // The root's computed background, or the body's when the root's is transparent (the body's then paints the canvas).
-export const READ_BACKGROUND = `(async () => { try { const color = (el) => { const value = el ? getComputedStyle(el).backgroundColor : null; return typeof value === "string" ? value : null; };
+const READ_BACKGROUND_BODY = `(() => { const color = (el) => { const value = el ? getComputedStyle(el).backgroundColor : null; return typeof value === "string" ? value : null; };
   const root = color(document.documentElement);
   const answer = root !== null && root !== "rgba(0, 0, 0, 0)" && root !== "transparent" ? root : color(document.body) ?? root;
-  return typeof answer === "string" && answer.length <= 128 ? answer : null; } catch { return null; } })()`;
-export const READ_PROTOTYPE_BACKGROUND = "null";
+  return typeof answer === "string" && answer.length <= 128 ? answer : null; })()`;
+export const READ_BACKGROUND = `(async () => { try { return ${READ_BACKGROUND_BODY}; } catch { return null; } })()`;
+// In a prototype run the script may have cleared the root's and the body's backgrounds (data-doan-proto-clear); they are
+// read with the rule lifted and put back in the same task, so nothing paints in between.
+export const READ_PROTOTYPE_BACKGROUND = `(async () => { const root = document.documentElement, cleared = root.hasAttribute("data-doan-proto-clear");
+  if (cleared) root.removeAttribute("data-doan-proto-clear");
+  try { return ${READ_BACKGROUND_BODY}; } catch { return null; } finally { if (cleared) root.setAttribute("data-doan-proto-clear", ""); } })()`;
 // The out-of-process canvas frame paints on its own schedule, so each band also waits for its frames, not the host's
 // alone.
 export const WAIT_FRAMES = `(async () => { try { ${TWO_FRAMES} return "painted"; } catch { return null; } })()`;
@@ -195,6 +237,7 @@ export function prepareScript(target: RenderTarget): string {
 // iframe.
 const sizeScript = (height: number, colorScheme: string) => `(async () => { const frame = document.querySelector("iframe");
   frame.style.height = "${height}px";${colorScheme === "normal" ? "" : ` frame.style.colorScheme = ${JSON.stringify(colorScheme)};`} ${TWO_FRAMES} return true; })()`;
+const schemeScript = (colorScheme: string) => `(async () => { document.querySelector("iframe").style.colorScheme = ${JSON.stringify(colorScheme)}; ${TWO_FRAMES} return true; })()`;
 const imageScript = (width: number, height: number) => `globalThis.doanImage = new OffscreenCanvas(${width}, ${height}); true`;
 // A check's image starts as the canvas background over white; a color the browser cannot read leaves white.
 const filledImageScript = (width: number, height: number, background: string | null) => `{ const image = new OffscreenCanvas(${width}, ${height}), g = image.getContext("2d");
@@ -394,6 +437,50 @@ async function checkJob(session: RenderSession, url: string, width: number, targ
   return captureCheck(session, found.outer, found.measured, { width, height: found.height }, checkBackgroundAnswer(found.early));
 }
 
+// The run's first state at the caller's viewport: the prototype window's injection (prototypeWindow.ts) and navigation
+// gate, no height fit and no hiding (the script isolates the frame), the whole iframe as the target.
+async function prototypeJob(session: RenderSession, url: string, viewport: Rect, frame: string): Promise<CheckResult> {
+  const { contents, cdp, going, answerLimitMs } = session;
+  const dbg = contents.debugger;
+  dbg.on("message", (_event, method: string, params: { sessionId?: string; targetInfo?: { type?: string } }, sessionId?: string) => {
+    if (method !== "Target.attachedToTarget" || sessionId || typeof params.sessionId !== "string") return;
+    const child = params.sessionId;
+    void (async () => {
+      try {
+        if (params.targetInfo?.type === "iframe") {
+          // Without Page.enable the added script does not run.
+          await dbg.sendCommand("Page.enable", {}, child);
+          await dbg.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: prototypeScriptSource(frame, PROTOTYPE_GEN, url) }, child);
+        }
+      } catch {
+        // A target gone mid-setup; no report comes and the frame script times out.
+      } finally {
+        await dbg.sendCommand("Runtime.runIfWaitingForDebugger", {}, child).catch(() => undefined);
+      }
+    })();
+  });
+  await cdp("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  // As the prototype window: the iframe may only be (re)loaded by the host to the run's URL (allow-forms).
+  contents.on("will-frame-navigate", (details) => {
+    if (!prototypeFrameNavigationAllowed(details, url)) details.preventDefault();
+  });
+  const text: unknown = await contents.executeJavaScript(prototypeFrameScript(url, viewport.width, viewport.height));
+  const outer = session.outer();
+  if (!going() || outer === undefined || typeof text !== "string") return failed();
+  let message: unknown;
+  try { message = JSON.parse(text); } catch { return failed(); }
+  const report = prototypeReport(message, PROTOTYPE_GEN);
+  if (report === null) return failed();
+  if (report !== "ready") return failed("target_not_found");
+  // The height fit is skipped, but not the color-scheme: a cleared root would otherwise show the opaque backdrop.
+  const document = parseDocument(await answer(outer, READ_DOCUMENT, answerLimitMs));
+  if (!going() || document === null) return failed();
+  if (document.colorScheme !== "normal") await contents.executeJavaScript(schemeScript(document.colorScheme));
+  const background = checkBackgroundAnswer(await answer(outer, READ_PROTOTYPE_BACKGROUND, answerLimitMs));
+  if (!going()) return failed();
+  return captureCheck(session, outer, { ...viewport, outsets: { top: 0, right: 0, bottom: 0, left: 0 } }, viewport, background);
+}
+
 export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLimitMs = RENDER_ANSWER_LIMIT_MS): CheckRenderer {
   let running = false;
   // For good: a render window opened after quit began keeps the app from quitting.
@@ -447,7 +534,12 @@ export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLim
   return {
     render: (url, width, target) => withRenderLock(RENDER_SCALE, session => job(session, url, width, target)),
     renderCheck: async (url, width, target) => {
-      if ("prototype" in target) return failed();
+      if ("prototype" in target) {
+        const { frame, width: viewportWidth, height: viewportHeight } = target.prototype;
+        const viewport = prototypeRenderViewport(viewportWidth, viewportHeight);
+        if (viewport.kind !== "rect") return failed(viewport.kind);
+        return withRenderLock(CHECK_SCALE, session => prototypeJob(session, url, viewport.rect, frame));
+      }
       return withRenderLock(CHECK_SCALE, session => checkJob(session, url, width, target));
     },
     busy: () => running,

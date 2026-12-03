@@ -404,8 +404,8 @@ test("a prototype frame the live document does not hold is target_not_found", { 
   expect(await check(PHONE, 1440, prototype(390, 844, "absent"))).toEqual({ ok: false, code: "target_not_found" });
 });
 
-test("an opaque rounded frame's corners show the canvas background the run cleared", { timeout: 60_000 }, async () => {
-  const html = `<!doctype html><style>html { background: rgb(0, 0, 255); } body { margin: 0; } section { width: 390px; height: 844px; border-radius: 60px; background: rgb(0, 255, 0); }</style><section data-doan-frame="p" data-doan-prototype="390x844"></section>`;
+test.each(["normal", "dark"])("an opaque rounded frame's corners show the canvas background the run cleared (color-scheme: %s)", { timeout: 60_000 }, async (scheme) => {
+  const html = `<!doctype html><style>html { color-scheme: ${scheme}; background: rgb(0, 0, 255); } body { margin: 0; } section { width: 390px; height: 844px; border-radius: 60px; background: rgb(0, 255, 0); }</style><section data-doan-frame="p" data-doan-prototype="390x844"></section>`;
   const checked = await check(html, 1440, prototype(390, 844), [[1, 1], [195, 400]]);
   expect(pixel(checked, 0)).toEqual([0, 0, 255, 255]);
   expect(pixel(checked, 1)).toEqual([0, 255, 0, 255]);
