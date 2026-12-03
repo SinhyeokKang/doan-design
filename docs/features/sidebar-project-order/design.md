@@ -79,3 +79,13 @@
 - 메뉴로 여러 칸 옮기려면 메뉴를 여러 번 열어야 한다.
 - 저장 실패 뒤 재시작하면 이전 순서로 돌아올 수 있다(지금 토스트 문구가 이미 말한다).
 - Quick Open은 루트 순서를 따르므로, 루트가 흩어진 카드가 있으면 사이드바 카드 순서와 다를 수 있다.
+
+## 드래프트 요청
+
+- 캔버스 `.doan/canvases/sidebar-project-order.html`, id `sidebar-project-order`. 새 파일이다. 사이드바는 출시된 화면이므로 `docs/design/shell.md`와 `ShellSidebar.tsx`·`styles.css`대로 베끼고, 새로 그리는 것은 아래 상태뿐이다. 그리는 범위는 사이드바와 옆 본문 가장자리 정도면 된다(Home 화면 기준).
+- 프레임(모두 프로젝트 넷 이상, 하나는 펼친 상태와 worktree switch, 하나는 문제 행):
+  1. `drag-between`: 접힌 프로젝트를 두 프로젝트 사이로 끄는 중. 흐린 원래 블록, 고스트(썸네일과 이름만), 삽입선, 다른 행에 hover·chevron·메뉴 버튼이 없음.
+  2. `drag-slots`: 놓일 자리의 위치 타일. 펼친 프로젝트 블록 앞·뒤의 삽입선, 첫 자리(Projects 제목 아래 첫 프로젝트 위, 간격 4 px뿐), 끝 자리(마지막 블록 아래), 제자리와 사이드바 밖에서는 삽입선 없음, 펼친 블록 전체가 흐려진 모습, forced colors의 `Highlight` 단색 삽입선.
+  3. `menu-move`: 프로젝트 메뉴의 Move Up / Move Down과 separator 위치. 일반, 맨 위 프로젝트(Move Up 비활성), 맨 아래(Move Down 비활성), 페이지 잠금 중(둘 다 비활성, 메뉴는 열림) 타일.
+  4. `moved`: 메뉴로 옮긴 직후. 옮긴 행의 flash와 메뉴 버튼의 포커스 링, status 알림 문장(화면에는 안 보이므로 주석으로 문구 표기). 포인터로 놓은 직후(flash 없음, 행 포커스)도 타일로.
+- 제약: 삽입선은 design '드래그 표시'의 값(4 px, `transparent → --affordance-accent → transparent`, 0.7). 고스트·흐린 블록의 불투명도와 그림자는 기존 토큰에서 고르고, 맞는 토큰이 없으면 리포트에 상수로 적는다. status 알림 문구는 `clarify` 프리셋을 읽고 쓴다.
