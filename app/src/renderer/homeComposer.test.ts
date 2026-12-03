@@ -1120,3 +1120,13 @@ test("a project with an unavailable source sends nowhere until it is linked", ()
   const blocked = { ...list("/r/doan-design"), sources: [{ name: "web", remote: "github.com/acme/web", state: "not_mapped" as const, scope: [] }] };
   expect(sendAvailability(base({ root: blocked }))).toEqual({ enabled: false, reason: { kind: "projectUnavailable", text: "doan-design isn’t available. Fix it from its menu in the sidebar." } });
 });
+
+// PRODUCT §5 item 1: reordering projects never changes the project the composer already shows.
+test("the root the composer shows stays while it is healthy, ahead of the first healthy root", () => {
+  const none = new Map<string, string>();
+  expect(defaultProject([DOAN, MALMOI], none, { shown: "/r/malmoi" }).root).toBe("/r/malmoi");
+  expect(defaultProject([DOAN, MALMOI], none, { shown: "/r/old-site" }).root).toBe("/r/doan-design");
+  expect(defaultProject([OLD, DOAN, MALMOI], none, { shown: "/r/old-site" }).root).toBe("/r/doan-design");
+  // The loaded workspace and the last Home send still come first.
+  expect(defaultProject([DOAN, MALMOI], none, { loaded: "/r/doan-design", shown: "/r/malmoi" }).root).toBe("/r/doan-design");
+});

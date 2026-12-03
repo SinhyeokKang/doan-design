@@ -1399,3 +1399,57 @@ describe("folder rows", () => {
   });
 });
 
+
+// PRODUCT §5 item 1: the project menu's Move Up and Move Down, between Project Settings and Remove from Doan in a group of
+// their own; unavailable at the ends, with one project, while the page is locked or before the cards are settled.
+describe("Move Up and Move Down", () => {
+  const card = (key: string): { key: string; name: string; rows: FolderEntry[] } => ({ key, name: key, rows: [{ path: `/${key}`, kind: "list", servedRev: 0, canvases: [] }] });
+  function three(over: Record<string, unknown> = {}, keys = ["k1", "k2", "k3"]) {
+    const props = { cards: keys.map(card), projects: {}, loaded: null, canvas: undefined, homeDirectory: null, search: vi.fn(), toggle: vi.fn(), disclose: vi.fn(), toggleGroup: vi.fn(), setFolders: vi.fn(), sort: vi.fn(), worktree: vi.fn(), open: vi.fn(), overview: vi.fn(), action: vi.fn(), remove: vi.fn(async () => {}), projectSettings: vi.fn(), canvasMenu: NO_CANVAS_MENU, reorder: vi.fn(async () => true), reorderable: true, ...over };
+    const rendered = elements(ShellSidebar(props));
+    // Every project menu's items, one menu per card in card order.
+    const label = (item: Record<string, unknown>) => [item.children].flat().filter(part => typeof part === "string").join("");
+    const items = (name: string) => rendered.filter(item => typeof item.onSelect === "function" && label(item) === name);
+    return { props, rendered, items, label };
+  }
+  const select = (item: Record<string, unknown>) => { const event = { preventDefault: vi.fn() }; (item.onSelect as (event: unknown) => void)(event); return event; };
+
+  it("sits between Project Settings and Remove from Doan, set apart by a separator on each side", () => {
+    const { rendered, label } = three();
+    const first = rendered.slice(0, rendered.findIndex(item => label(item) === "Remove from Doan") + 1);
+    const at = (name: string) => first.findIndex(item => label(item) === name);
+    expect(at("Project Settings")).toBeLessThan(at("Move Up"));
+    expect(at("Move Up") + 1).toBe(at("Move Down"));
+    const between = (from: number, to: number) => first.slice(from + 1, to).filter(item => item.className === "doan-menu-sep").length;
+    expect(between(at("Project Settings"), at("Move Up"))).toBe(1);
+    expect(between(at("Move Down"), at("Remove from Doan"))).toBe(1);
+  });
+
+  it("moves a project one shown place up or down", () => {
+    const { props, items } = three();
+    select(items("Move Up")[1]!);
+    expect(props.reorder).toHaveBeenLastCalledWith("k2", 0, "menu");
+    select(items("Move Down")[1]!);
+    expect(props.reorder).toHaveBeenLastCalledWith("k2", 3, "menu");
+  });
+
+  it("the top project's Move Up and the bottom project's Move Down are unavailable and do nothing", () => {
+    const { props, items } = three();
+    expect(items("Move Up")[0]!["aria-disabled"]).toBe(true);
+    expect(items("Move Down")[2]!["aria-disabled"]).toBe(true);
+    expect(items("Move Up")[1]!["aria-disabled"]).toBeFalsy();
+    expect(items("Move Down")[1]!["aria-disabled"]).toBeFalsy();
+    expect(select(items("Move Up")[0]!).preventDefault).toHaveBeenCalled();
+    select(items("Move Down")[2]!);
+    expect(props.reorder).not.toHaveBeenCalled();
+  });
+
+  it("both are unavailable with one project, while locked and before the cards are settled", () => {
+    for (const [over, keys] of [[{}, ["k1"]], [{ locked: true }, undefined], [{ reorderable: false }, undefined]] as const) {
+      const { props, items } = three(over, keys ? [...keys] : undefined);
+      expect(items("Move Up").length).toBe(keys ? 1 : 3);
+      for (const item of [...items("Move Up"), ...items("Move Down")]) { expect(item["aria-disabled"]).toBe(true); select(item); }
+      expect(props.reorder).not.toHaveBeenCalled();
+    }
+  });
+});
