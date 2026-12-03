@@ -9,6 +9,7 @@ import appSocketV7Schema from "../../../schema/app-socket.v7.schema.json";
 import appSocketV8Schema from "../../../schema/app-socket.v8.schema.json";
 import appSocketV9Schema from "../../../schema/app-socket.v9.schema.json";
 import appSocketV10Schema from "../../../schema/app-socket.v10.schema.json";
+import appSocketV11Schema from "../../../schema/app-socket.v11.schema.json";
 import configSchema from "../../../schema/config.v1.schema.json";
 import configV2Schema from "../../../schema/config.v2.schema.json";
 import configV3Schema from "../../../schema/config.v3.schema.json";
@@ -20,7 +21,7 @@ import type { HandoffRequest, HandoffResponse, OpenRequest, OpenResponse, Protot
 const ajv = new Ajv2020();
 
 // addSchema every file before the first getSchema: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
-for (const schema of [configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV5Schema, appSocketV6Schema, appSocketV7Schema, appSocketV8Schema, appSocketV9Schema, appSocketV10Schema, sessionsSchema]) {
+for (const schema of [configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV5Schema, appSocketV6Schema, appSocketV7Schema, appSocketV8Schema, appSocketV9Schema, appSocketV10Schema, appSocketV11Schema, sessionsSchema]) {
   ajv.addSchema(schema);
 }
 
@@ -67,3 +68,6 @@ export const validateRenderRequest = load<RenderRequest>(`${idOf(appSocketV10Sch
 export const validateRenderResponse = load<RenderResponse>(`${idOf(appSocketV10Schema)}#/$defs/response`);
 
 export const validateSessionRecord = load(idOf(sessionsSchema));
+
+export const validateRenderCheckRequest = load<unknown>(`${idOf(appSocketV11Schema)}#/$defs/request`);
+export const validateRenderCheckResponse = load<unknown>(`${idOf(appSocketV11Schema)}#/$defs/response`);

@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { OnboardingResponse, RenderRequest, RenderResponse } from "../formats/types";
 import checkSchema from "../../../schema/app-socket.v11.schema.json";
-import { PLAY_KEYS, PLAY_SCROLL_LIMIT, PLAY_SELECTOR_LIMIT, PLAY_TEXT_LIMIT, PLAY_VIEWPORT_LIMIT } from "./playSession/actions";
+import { parsePlayAction, PLAY_KEYS, PLAY_SCROLL_LIMIT, PLAY_SELECTOR_LIMIT, PLAY_TEXT_LIMIT, PLAY_VIEWPORT_LIMIT } from "./playSession/actions";
 import { CHECK_TILE, WEBP_SIDE_LIMIT } from "./renderRect";
-import { validateRenderCheckResponse, validateRenderResponse } from "../formats/validate";
+import { validateRenderCheckRequest, validateRenderCheckResponse, validateRenderResponse } from "../formats/validate";
 import { createBoardExport } from "./canvasExport";
 import type { FolderState } from "./folderState";
 import { RENDER_CHUNK_BYTES, RENDER_RESULT_MS, renderRequests, type RenderRequestsHost } from "./renderRequests";
@@ -287,10 +287,27 @@ test("v11's largest chunk fixture fits a socket line with its part and offset", 
   const limit = checkSchema.$defs.chunkResponse.properties.data.maxLength;
   expect(limit).toBe(61440);
   expect(limit / 4 * 3).toBe(RENDER_CHUNK_BYTES);
+  expect(checkSchema.$defs.offset.multipleOf).toBe(RENDER_CHUNK_BYTES);
+  expect(reply.offset).toBe(Math.floor(Number.MAX_SAFE_INTEGER / RENDER_CHUNK_BYTES) * RENDER_CHUNK_BYTES);
   expect(reply.data.length).toBe(limit);
   expect(reply.part).toBe(checkSchema.$defs.partIndex.maximum);
   expect(validateRenderCheckResponse(reply)).toBe(true);
   expect(Buffer.byteLength(JSON.stringify(reply) + "\n")).toBeLessThanOrEqual(65536);
   const over = JSON.parse(readFileSync(join(dir, "invalid/chunk-over-limit.json"), "utf8"));
   expect(over.data.length).toBe(limit + 4);
+});
+
+test.each(["selector", "text"] as const)("v11 checks %s code points on the wire and UTF-16 units before acting", field => {
+  const dir = join(__dirname, "../../../schema/fixtures/app-socket-v11/request");
+  const action = (file: string) => {
+    const request = JSON.parse(readFileSync(join(dir, file), "utf8"));
+    expect(validateRenderCheckRequest(request)).toBe(true);
+    return request.action;
+  };
+  const limit = action(`valid/${field}-utf16-limit.json`);
+  const over = action(`invalid/utf16/${field}-utf16-over.json`);
+  expect(limit[field].length).toBe(checkSchema.$defs[field].maxLength);
+  expect(over[field].length).toBe(limit[field].length + 1);
+  expect(parsePlayAction(limit)).toEqual({ action: limit });
+  expect(parsePlayAction(over)).toEqual({ error: field === "text" ? "bad_action" : "selector_invalid" });
 });
