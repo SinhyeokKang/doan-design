@@ -652,7 +652,10 @@
           "const": "done"
         },
         "frame": {
-          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/targetId"
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "$comment": "A followed link reports the raw frame id from the play session. The report caps it at 200 UTF-16 units."
         },
         "viewport": {
           "$ref": "#/$defs/viewport"
