@@ -1,0 +1,9 @@
+[
+  [
+    "render",
+    ".doan/canvases/dispatch.html",
+    "--frame",
+    "dispatch",
+    "--json"
+  ]
+]

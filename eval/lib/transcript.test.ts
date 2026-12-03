@@ -494,7 +494,7 @@ test("DOAN_COMMANDS is run.go's command switch, and eval compares only with thos
   const end = source.indexOf('usageError("Unknown command: " + cmd)');
   const body = source.slice(source.lastIndexOf("switch cmd {", end), end);
   assert.ok(end > 0 && body.length > 0, "run.go's dispatch switch needs reading here");
-  assert.deepEqual([...DOAN_COMMANDS].sort(), [...body.matchAll(/^\s*case "([\w-]+)":/gm)].map(m => m[1]!).sort());
+  assert.deepEqual([...DOAN_COMMANDS].sort(), [...body.matchAll(/^\s*case ("[\w-]+"(?:, "[\w-]+")*):/gm)].flatMap(m => [...m[1]!.matchAll(/"([\w-]+)"/g)].map(n => n[1]!)).sort());
   const sources = (dir: string): string[] => readdirSync(dir).flatMap(name => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return name === "fixtures" || name === "seed" ? [] : sources(path);
@@ -532,6 +532,8 @@ test("DOAN_COMMAND_FLAGS is run.go's per-command flag table", () => {
     const commands = [...block.slice(0, block.indexOf(":")).matchAll(/"?([\w-]+)"?/g)].map(m => m[1]!);
     names += commands.length;
     const flags = [...block.matchAll(/allowed\["([\w-]+)"\] = true/g)].map(m => m[1]!);
+    const loop = /for _, key := range \[\]string\{([^}]+)\} \{\s*allowed\[key\] = true/.exec(block);
+    if (loop) flags.push(...[...loop[1]!.matchAll(/"([\w-]+)"/g)].map(m => m[1]!));
     for (const name of commands) {
       if (/pos\[1\] == "update"/.test(block)) read[`${name} update`] = flags;
       else if (/allowed = map\[string\]bool\{"json": true\}/.test(block) && /range onboardingFlags/.test(block)) {
@@ -543,7 +545,7 @@ test("DOAN_COMMAND_FLAGS is run.go's per-command flag table", () => {
   }
   assert.equal(names, Object.keys(read).length);
   // Every entry is a literal name, or onboarding's loop over its own table.
-  assert.equal([...table.matchAll(/allowed\[/g)].length, [...table.matchAll(/allowed\["/g)].length + [...table.matchAll(/allowed\[name\] = true/g)].length, "every allowed flag is read here");
+  assert.equal([...table.matchAll(/allowed\[/g)].length, [...table.matchAll(/allowed\["/g)].length + [...table.matchAll(/allowed\[name\] = true/g)].length + [...table.matchAll(/for _, key := range \[\]string\{[^}]+\} \{\s*allowed\[key\] = true/g)].length, "every allowed flag is read here");
   const model = Object.fromEntries(Object.entries(DOAN_COMMAND_FLAGS).map(([name, flags]) => [name, [...flags].sort()]));
   assert.deepEqual(model, Object.fromEntries(Object.entries(read).map(([name, flags]) => [name, flags.sort()])));
   // What the table means for a command.

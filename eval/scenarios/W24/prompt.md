@@ -1,0 +1,1 @@
+Use dispatch-template.html as the source for a new Doan canvas at .doan/canvases/dispatch.html. Keep the frame IDs, copy, controls, and 420 × 320 layout. Make the Dispatch board ready to show the warehouse team.

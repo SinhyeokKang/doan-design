@@ -74,6 +74,8 @@ func TestValidationFixtures(t *testing.T) {
 		{"app-socket-v9/response", ValidateSortResponse},
 		{"app-socket-v10/request", ValidateRenderRequest},
 		{"app-socket-v10/response", ValidateRenderResponse},
+		{"app-socket-v11/request", ValidateRenderCheckRequest},
+		{"app-socket-v11/response", ValidateRenderCheckResponse},
 	}
 	for _, group := range groups {
 		for _, validity := range []string{"valid", "invalid"} {
@@ -766,6 +768,45 @@ func TestOpenLinkCasesFollowEncodingRule(t *testing.T) {
 		}
 		if got != entry.Expected {
 			t.Errorf("%s: rule gives %q, file has %q", entry.Name, got, entry.Expected)
+		}
+	}
+}
+
+func TestRenderCheckChunkBudget(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v11", "response")
+	full := readJSON(t, filepath.Join(dir, "valid", "read-chunk-full.json")).(map[string]any)
+	schema := readJSON(t, filepath.Join("..", "..", "..", "schema", "app-socket.v11.schema.json")).(map[string]any)
+	defs := schema["$defs"].(map[string]any)
+	chunk := defs["chunkResponse"].(map[string]any)["properties"].(map[string]any)
+	limit := int(chunk["data"].(map[string]any)["maxLength"].(float64))
+	if limit != 61440 || len(full["data"].(string)) != limit {
+		t.Fatal("fixture must carry a full 46,080-byte chunk")
+	}
+	line, err := json.Marshal(full)
+	if err != nil || len(line)+1 > 64*1024 {
+		t.Fatalf("chunk line including newline: %d bytes, error %v", len(line)+1, err)
+	}
+	old := readJSON(t, filepath.Join(dir, "invalid", "v1-bad-request.json"))
+	if err := ValidateSocketResponse(old); err != nil {
+		t.Fatalf("earlier app's refusal must remain valid v1: %v", err)
+	}
+}
+
+func TestRenderCheckUTF16Fixtures(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v11", "request")
+	for field, limit := range map[string]int{"selector": 1000, "text": 2000} {
+		for _, c := range []struct {
+			file  string
+			units int
+		}{{"valid/" + field + "-utf16-limit.json", limit}, {"invalid/utf16/" + field + "-utf16-over.json", limit + 1}} {
+			request := readJSON(t, filepath.Join(dir, c.file))
+			if err := ValidateRenderCheckRequest(request); err != nil {
+				t.Fatalf("%s must reach the UTF-16 action check: %v", c.file, err)
+			}
+			action := request.(map[string]any)["action"].(map[string]any)
+			if got := len(utf16.Encode([]rune(action[field].(string)))); got != c.units {
+				t.Errorf("%s: got %d UTF-16 units, want %d", c.file, got, c.units)
+			}
 		}
 	}
 }

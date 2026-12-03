@@ -1,4 +1,4 @@
-import { readCallLog } from "./call-log.ts";
+import { readRenderLog, readCallLog } from "./call-log.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { relative } from "node:path";
@@ -35,6 +35,7 @@ export interface ContextOptions {
   openLog?: string;
   handoffLog?: string;
   prototypeLog?: string;
+  renderLog?: string;
   sortLog?: string;
   // The fake app's record of the files it wrote into `repo` (socket.ts initializeRepo).
   appWrites?: string;
@@ -161,6 +162,7 @@ export function createContext(o: ContextOptions): CheckContext {
       if (!o.openLog || !existsSync(o.openLog)) return [];
       return readArtifact(o.openLog, LOG_BYTES).toString("utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
     },
+    render: () => readRenderLog(o.renderLog),
     prototype() {
       if (!o.prototypeLog || !existsSync(o.prototypeLog)) return [];
       return readArtifact(o.prototypeLog, LOG_BYTES).toString("utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));

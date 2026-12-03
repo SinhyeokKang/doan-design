@@ -40,6 +40,7 @@ func ExitCode(code string) int {
 		// The static frame judgment of open --prototype and export --prototype, and open --prototype's canvas read.
 		"frame_not_found", "not_prototype", "canvas_unreadable",
 		// export --webp: the element judged in the file, and the app's judgment of the target it loaded.
+		"render_refused", "render_too_large", "viewport_too_large", "session_not_found", "selector_invalid", "selector_not_found", "selector_ambiguous", "target_hidden",
 		"element_not_found", "target_not_found", "target_empty", "target_too_large":
 		return 2
 	case "app_not_running", "app_protocol_mismatch", "project_not_open", "app_launch_failed", "session_stale":

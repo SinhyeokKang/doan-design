@@ -161,10 +161,12 @@ describe("provider auth adapters", () => {
     for (const provider of ["claude", "codex"] as const) expect(PROVIDER_AUTH[provider].settings["skills/doan/SKILL.md"]).toBe(stub);
   });
   // ARCHITECTURE §7 'Agent authentication': Codex applies the strictest matching rule, so `doan handoff` asks in the asking modes
-  // although the profile allows every other `doan` command; the terminal rule and the other providers stay as they were.
+  // while export and config follow the mode’s own settings.
   it("gives only the Codex profile a prompt rule for doan handoff beside its doan allowance", () => {
     expect(PROVIDER_AUTH.codex.settings["rules/doan-handoff.rules"]).toMatch(/^prefix_rule\(pattern=\["doan", "handoff"\], decision="prompt"\)$/m);
     expect(PROVIDER_AUTH.codex.settings["rules/doan.rules"]).toBe(codexRuleText());
+    for (const command of ["render", "play"])
+      expect(PROVIDER_AUTH.codex.settings["rules/doan.rules"]).toContain(`prefix_rule(pattern=["doan", "${command}"], decision="allow")`);
     expect(codexRuleText()).not.toContain("handoff");
     // Full access never asks, so a prompt rule there refuses the command: export and config, which the person may want
     // in that mode, carry none and follow the mode's sandbox like any other command.
@@ -204,10 +206,10 @@ describe("Doan-connected profile allowances", () => {
   };
   const allowOf = (dir: string) => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")).permissions.allow;
 
-  it("creates the Claude profile settings with the four terminal rules", () => withProfile((storage, dir) => {
+  it("creates the Claude profile settings with the six terminal rules", () => withProfile((storage, dir) => {
     apply(storage, "claude");
     expect(allowOf(dir)).toEqual([...CLAUDE_ALLOW_RULES]);
-    expect(CLAUDE_ALLOW_RULES).toContain("Bash(doan work update *)");
+    expect(allowOf(dir)).toEqual(expect.arrayContaining(["Bash(doan render *)", "Bash(doan play *)"]));
   }));
 
   it("adds only the missing rules to a Claude profile settings file and keeps what Claude Code wrote", () => withProfile((storage, dir) => {
@@ -216,7 +218,7 @@ describe("Doan-connected profile allowances", () => {
     apply(storage, "claude");
     const after = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
     expect(after).toEqual({ model: "opus", env: { A: "1" }, permissions: { allow: ["Bash(npm run *)", ...CLAUDE_ALLOW_RULES], deny: ["Bash(rm *)"] } });
-    expect(readFileSync(join(dir, "settings.json"), "utf8")).toBe(before.replace('"Bash(doan open *)"]', '"Bash(doan open *)", "Bash(doan work update *)"]'));
+    expect(readFileSync(join(dir, "settings.json"), "utf8")).toBe(before.replace('"Bash(doan open *)"]', '"Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"]'));
   }));
 
   it("writes nothing on a later run once every rule is there", () => withProfile((storage, dir) => {

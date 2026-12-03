@@ -54,6 +54,7 @@ export interface PlaySessionManager {
   openPlay(root: string, path: string, frame: string, viewport: Size): Promise<PlayOpened | PlayFailed>;
   actPlay(session: string, action: unknown): Promise<PlayActed | PlayFailed>;
   renderPlay(session: string): Promise<CheckResult | PlayFailed>;
+  hasSession(session: string): boolean;
   closePlay(session: string): Promise<void>;
   // After every canvas list refresh.
   listChanged(): void;
@@ -201,6 +202,7 @@ interface Live {
   tail: Promise<unknown>;
   // Requests queued or running; the poll takes links only when there are none.
   pending: number;
+  closing: boolean;
   // A link the poll applied since the last action's answer.
   link: PlayLink | null;
   poll: NodeJS.Timeout | undefined;
@@ -309,7 +311,7 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
     const contents = window.webContents;
     let end = () => {};
     const ended = new Promise<void>(resolve => { end = resolve; });
-    const live: Live = { id, window, contents, slot, ref, url, path, frame, viewport, gen: 0, frames: [], outerId: undefined, targets: new Map(), tail: Promise.resolve(), pending: 0, link: null, poll: undefined, dead: false, ended, end };
+    const live: Live = { id, window, contents, slot, ref, url, path, frame, viewport, gen: 0, frames: [], outerId: undefined, targets: new Map(), tail: Promise.resolve(), pending: 0, closing: false, link: null, poll: undefined, dead: false, ended, end };
     lives.set(id, live);
     contents.on("render-process-gone", () => close(id, true));
     contents.on("frame-created", (_event: Electron.Event, { frame: created }: FrameCreatedDetails) => {
@@ -377,10 +379,22 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
 
   // Runs `work` after everything queued on the session; a Stop answers its code, anything else counts as a hung canvas.
   function enqueue<T extends object>(live: Live, work: (live: Live) => Promise<T | PlayFailed>): Promise<T | PlayFailed> {
+    const deadline = performance.now() + RENDER_JOB_LIMIT_MS;
+    let expired = false;
+    let waitingTimer: NodeJS.Timeout;
+    const waitingLimit = new Promise<PlayFailed>(resolve => {
+      waitingTimer = setTimeout(() => {
+        expired = true;
+        resolve(failed("render_failed"));
+      }, RENDER_JOB_LIMIT_MS);
+    });
     const run = async (): Promise<T | PlayFailed> => {
+      clearTimeout(waitingTimer);
+      const remaining = deadline - performance.now();
+      if (expired || remaining <= 0) return failed("render_failed");
       if (!alive(live)) return failed("session_not_found");
       try {
-        return await limited(work(live), RENDER_JOB_LIMIT_MS);
+        return await limited(work(live), remaining);
       } catch (error) {
         const stop = error instanceof Stop ? error : hung();
         if (stop.close !== "keep") close(live.id, stop.close === "kill");
@@ -388,15 +402,16 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
       }
     };
     const result = live.tail.then(run, run);
+    // A queued timeout settles the caller early. Later requests and close still wait for the preceding work.
     live.tail = result;
-    return result;
+    return Promise.race([result, waitingLimit]);
   }
 
   // One request of a session at a time; it counts as use, which the poll does not.
   async function request<T extends object>(id: string, work: (live: Live) => Promise<T | PlayFailed>): Promise<T | PlayFailed> {
     const live = lives.get(id);
     const used = beginSession(state, id, now());
-    if (live === undefined || "error" in used) return failed("session_not_found");
+    if (live === undefined || live.closing || "error" in used) return failed("session_not_found");
     state = used;
     live.pending += 1;
     try {
@@ -628,9 +643,15 @@ export function createPlaySessions(deps: PlaySessionsDeps): PlaySessionManager {
       });
     },
 
+    hasSession(session) {
+      const live = lives.get(session);
+      return live !== undefined && !live.closing;
+    },
+
     async closePlay(session) {
       const live = lives.get(session);
       if (live === undefined) return;
+      live.closing = true;
       const run = () => close(session);
       await live.tail.then(run, run);
     },

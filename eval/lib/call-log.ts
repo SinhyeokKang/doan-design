@@ -1,8 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { LOG_BYTES, readArtifact } from "./artifact.ts";
 import { parseCommand, type ToolCalls } from "./transcript.ts";
 
-export interface RecordedCall { argv: string[]; code: number }
+export interface RecordedCall { argv: string[]; code: number; cwd?: string; tiles?: string[] }
 
 // Append the arguments before launching the CLI. A missing completion stays visible even
 // if the process group is killed. Each append is one write so parallel calls can interleave.
@@ -20,10 +20,20 @@ function append(event) {
   if (fs.writeSync(fd, row) !== row.length) process.exit(125);
 }
 const argv = process.argv.slice(2);
-append({ argv });
-const result = spawnSync(${JSON.stringify(cli)}, argv, { stdio: "inherit" });
+const rendering = argv[0] === "render";
+append(rendering ? { argv, cwd: process.cwd() } : { argv });
+const result = spawnSync(${JSON.stringify(cli)}, argv, { stdio: rendering ? ["inherit", "pipe", "inherit"] : "inherit" });
 if (result.error) throw result.error;
-append({ code: result.signal ? -signals[result.signal] : result.status });
+let tiles;
+if (rendering && result.stdout) {
+  for (let n = 0; n < result.stdout.length;) n += fs.writeSync(1, result.stdout, n, result.stdout.length - n);
+  if (result.status === 0) {
+    const output = result.stdout.toString("utf8");
+    try { tiles = JSON.parse(output).result.tiles.map(tile => tile.path); }
+    catch { tiles = [...output.matchAll(/^(\\/[^\\n]+\\.png) \\(\\d+, \\d+\\)$/gm)].map(match => match[1]); }
+  }
+}
+append({ code: result.signal ? -signals[result.signal] : result.status, tiles });
 fs.closeSync(fd);
 if (result.signal) process.kill(process.pid, result.signal);
 else process.exit(result.status);
@@ -33,20 +43,20 @@ else process.exit(result.status);
 export function readCallLog(path: string): RecordedCall[] {
   const rows = readArtifact(path, LOG_BYTES).toString("utf8").split("\n");
   if (rows.pop() !== "") throw new Error("Truncated doan call log");
-  const calls = new Map<string, { argv: string[]; code?: number }>();
+  const calls = new Map<string, Omit<RecordedCall, "code"> & { code?: number }>();
   for (const row of rows) {
-    const event: { id?: unknown; argv?: unknown; code?: unknown } = JSON.parse(row);
+    const event: { id?: unknown; argv?: unknown; code?: unknown; cwd?: unknown; tiles?: unknown } = JSON.parse(row);
     if (typeof event.id !== "string") throw new Error("Invalid doan call id");
     const call = calls.get(event.id);
     if (!call && Array.isArray(event.argv) && event.argv.every((arg): arg is string => typeof arg === "string"))
-      calls.set(event.id, { argv: event.argv });
+      calls.set(event.id, { argv: event.argv, ...(typeof event.cwd === "string" && { cwd: event.cwd }) });
     else if (call && call.code === undefined && typeof event.code === "number" && Number.isInteger(event.code))
-      call.code = event.code;
+      Object.assign(call, { code: event.code, ...(Array.isArray(event.tiles) && event.tiles.every(tile => typeof tile === "string") && { tiles: event.tiles }) });
     else throw new Error("Invalid doan call log event");
   }
-  return Array.from(calls.values(), ({ argv, code }) => {
+  return Array.from(calls.values(), ({ code, ...call }) => {
     if (code === undefined) throw new Error("Incomplete doan call log");
-    return { argv, code };
+    return { ...call, code };
   });
 }
 
@@ -58,4 +68,22 @@ export function doanInvocations(calls: ToolCalls, successfulOnly = false) {
   };
   const parsed = calls.commands.map(parseCommand);
   return { words: parsed.flatMap(read => read.words), incomplete: parsed.some(read => read.incomplete) };
+}
+
+export interface RenderExchange {
+  request: { op?: string; path?: string; frame?: string; prototype?: { frame: string }; session?: string; requestId?: string; action?: { kind?: string } };
+  response: { ok?: boolean; requestId?: string; session?: string; frame?: string; state?: string; link?: { goto: string; outcome: string }; bytes?: number };
+  canvas?: string;
+}
+
+export function logRenderExchange(file: string, parsed: Record<string, unknown>, reply: Record<string, unknown>, canvas?: string): void {
+  const { token: _token, ...request } = parsed;
+  const { data, ...fields } = reply;
+  const response = typeof data === "string" ? { ...fields, bytes: Buffer.byteLength(data, "base64") } : fields;
+  appendFileSync(file, JSON.stringify({ request, response, canvas }) + "\n", { mode: 0o600 });
+}
+
+export function readRenderLog(file?: string): RenderExchange[] {
+  if (!file || !existsSync(file)) return [];
+  return readArtifact(file, LOG_BYTES).toString("utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
 }

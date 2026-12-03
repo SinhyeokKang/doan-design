@@ -1,0 +1,2 @@
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"inspect","name":"Read","input":{"file_path":"{{renderedTile}}"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"inspect","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"{{renderedTileData}}"}}]}]}}

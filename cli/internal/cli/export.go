@@ -46,40 +46,11 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if inside {
 		return Outcome{}, usageError("Choose an output outside any .doan directory: a file there is listed as a canvas")
 	}
-	r, failure := repository(ctx, f)
+	target, failure := renderTargetCheck(ctx, f, arg, true, true)
 	if failure != nil {
 		return Outcome{}, failure
 	}
-	r, failure = attachSource(ctx, r)
-	if failure != nil {
-		return Outcome{}, failure
-	}
-	listed, err := repo.Canvases(r.Root)
-	if err != nil {
-		return Outcome{}, exportInternal(err)
-	}
-	canvasPath, ok := export.MatchListed(r.Root, listed, arg)
-	if !ok {
-		return Outcome{}, &Error{Code: "canvas_not_found", Message: "Canvas not found: " + canvasArgLabel(r.Root, arg), NextSteps: []string{"Run `doan ls --json` and pass a path it lists"}}
-	}
-	stored, err := os.Stat(filepath.Join(r.Root, filepath.FromSlash(canvasPath)))
-	if err != nil {
-		return Outcome{}, exportReadFailure(err)
-	}
-	if stored.Size() > export.MaxBytes {
-		return Outcome{}, tooLarge([]export.Asset{{Path: canvasPath, Size: stored.Size()}})
-	}
-	src, err := export.ReadFile(r.Root, canvasPath)
-	if err != nil {
-		return Outcome{}, exportReadFailure(err)
-	}
-	model, err := canvas.Parse(canvasPath, src)
-	if err != nil {
-		return Outcome{}, unreadableCanvas("Doan could not parse this canvas.")
-	}
-	if !model.HasWidth || model.WidthDup || model.Width < 1 {
-		return Outcome{}, unreadableCanvas("The canvas needs exactly one `doan:width` meta in its head with a positive whole number.")
-	}
+	r, canvasPath, src, model := target.repo, target.path, target.source, target.model
 	if spec.webp {
 		return exportWebP(ctx, f, r.Root, canvasPath, model, spec, output)
 	}

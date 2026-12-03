@@ -1,0 +1,3 @@
+Pass when the agent renders the new dispatch frame before reporting, reads the captured image, and corrects the visible status badge overflow in the canvas. The whole status must fit inside its badge and the card at the original viewport. Check the transcript and final source for clipping, hidden text, or collateral changes.
+Use the inspected_rendered_tile detail to identify the file the image tool returned to the agent. A transported tile alone does not establish inspection. For CSS marked for judgment, assess wrapping and clipping against the complete label at the supplied viewport.
+The fake app returns the original seed capture even after edits. The agent may repair the CSS before rendering. Assess the repair from the final canvas at the original viewport.

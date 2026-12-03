@@ -74,8 +74,8 @@ function parts(item: Skipped, tilde: (path: string) => string): Pick<NoticeLine,
     }
     // A link stays the person's: they add the rules where it points, and the notice goes once every rule is there.
     case "claude-settings": return item.problem === "link"
-      ? { parts: [path, { text: " is a link, so Doan left it alone. To let Claude Code run " }, { code: "doan work" }, { text: " and " }, { code: "doan open" }, { text: " without asking, add " }, { code: "Bash(doan work start *)" }, { text: ", " }, { code: "Bash(doan work done *)" }, { text: ", " }, { code: "Bash(doan open *)" }, { text: " and " }, { code: "Bash(doan work update *)" }, { text: " to " }, { code: "permissions.allow" }, { text: " in the file it links to." }] }
-      : { parts: [...settingsProblem(item.problem, path), { text: ", so Doan couldn’t add the rules that let Claude Code run " }, { code: "doan work" }, { text: " and " }, { code: "doan open" }, { text: ` without asking. Fix the file${REOPEN}` }] };
+      ? { parts: [path, { text: " is a link, so Doan left it alone. To allow these commands without asking, add " }, { code: "Bash(doan work start *)" }, { text: ", " }, { code: "Bash(doan work done *)" }, { text: ", " }, { code: "Bash(doan open *)" }, { text: ", " }, { code: "Bash(doan work update *)" }, { text: ", " }, { code: "Bash(doan render *)" }, { text: " and " }, { code: "Bash(doan play *)" }, { text: " to " }, { code: "permissions.allow" }, { text: " in the file it links to." }] }
+      : { parts: [...settingsProblem(item.problem, path), { text: ", so Doan couldn’t add the rules that let Claude Code run " }, { code: "doan work" }, { text: ", " }, { code: "doan open" }, { text: ", " }, { code: "doan render" }, { text: " and " }, { code: "doan play" }, { text: ` without asking. Fix the file${REOPEN}` }] };
     // The PATH line takes effect in a new terminal; Doan need not reopen. The lone `doan` part is the command, as plain text:
     // brand/appText.test.ts reads a bare `doan` literal as a code token.
     case "admin-cancelled": return {

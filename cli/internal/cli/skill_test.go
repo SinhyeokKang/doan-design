@@ -206,6 +206,14 @@ func TestSkillConfigDistinguishesLinkedSourcePaths(t *testing.T) {
 				t.Errorf("config path guidance misses %q", required)
 			}
 		}
+		for _, required := range []string{
+			"With several distinct GitHub repositories on first link, `--source-remote <owner/repo>` is required.",
+			"On relink it names the configured source.",
+		} {
+			if !strings.Contains(line, required) {
+				t.Errorf("source link guidance misses %q", required)
+			}
+		}
 		return
 	}
 	t.Fatal("guide has no config command entry")
@@ -242,7 +250,7 @@ func TestSkillGuideHasNoComments(t *testing.T) {
 }
 
 // The agent rules are lettered without gaps, so an agent never looks for a missing rule.
-func TestSkillGuideAgentRulesAreAToG(t *testing.T) {
+func TestSkillGuideAgentRulesAreAToH(t *testing.T) {
 	section := skillBody[strings.Index(skillBody, "## Agent rules"):strings.Index(skillBody, "## Commands")]
 	var letters []string
 	for _, l := range strings.Split(section, "\n") {
@@ -250,12 +258,12 @@ func TestSkillGuideAgentRulesAreAToG(t *testing.T) {
 			letters = append(letters, l[:1])
 		}
 	}
-	if strings.Join(letters, "") != "ABCDEFG" {
-		t.Errorf("agent rules are %v, want A–G", letters)
+	if strings.Join(letters, "") != "ABCDEFGH" {
+		t.Errorf("agent rules are %v, want A–H", letters)
 	}
 }
 
-// The guide matches the CLI: every viewport height unit doan check warns about and the export exit 2 codes.
+// The guide matches doan check's viewport height units and the CLI's exit codes.
 func TestSkillGuideMatchesCLIRules(t *testing.T) {
 	const units = "vh, dvh, svh, lvh, vb, dvb, svb, lvb"
 	if !strings.Contains(skillBody, "viewport height units ("+units+")") {
@@ -300,9 +308,10 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 	if !strings.Contains(skillBody, "- `doan skill`: read this guide; check its end marker for truncation.") {
 		t.Error("the skill line does not say to check the end marker")
 	}
-	// The codes an agent meets from export are named by the list of their exit.
+	// The codes an agent meets from export, render and play are named by the list of their exit.
 	for _, code := range []string{"export_refused", "export_too_large", "destination_exists", "frame_not_found", "element_not_found", "canvas_not_found",
-		"target_not_found", "target_empty", "target_too_large", "render_failed", "result_expired", "busy", "app_not_running", "app_protocol_mismatch", "project_not_open"} {
+		"target_not_found", "target_empty", "target_too_large", "render_failed", "result_expired", "busy", "app_not_running", "app_protocol_mismatch", "project_not_open",
+		"render_refused", "render_too_large", "viewport_too_large", "not_prototype", "selector_invalid", "selector_not_found", "selector_ambiguous", "target_hidden", "session_not_found"} {
 		covered := false
 		for _, name := range listed[ExitCode(code)] {
 			if ok, _ := path.Match(name, code); ok {
@@ -423,13 +432,20 @@ func TestCodexTokens(t *testing.T) {
 }
 
 // Measured as an agent reads it: the serialized output of each form, with a release version and the bundle note of each
-// supported install location (ARCHITECTURE §9), under a home folder longer than most.
+// supported install location (ARCHITECTURE §9), including a 40-byte home name for ~/Applications.
 func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 	saved := Version
 	t.Cleanup(func() { Version = saved })
-	for _, version := range []string{"dev", "0.1.33", "10.10.100"} {
+	bundles := []string{
+		"",
+		"/Applications/Doan.app",
+		"/Users/sinhyeok/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 40) + "/Applications/Doan.app",
+	}
+	for _, version := range []string{"dev", "0.1.33", "0.1.36", "10.10.100"} {
 		Version = version
-		for _, bundle := range []string{"", "/Applications/Doan.app", "/Users/sinhyeok/Applications/Doan.app", "/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app"} {
+		for _, bundle := range bundles {
 			o, failure := skillGuide(bundle)
 			if failure != nil {
 				t.Fatal(failure)
@@ -688,6 +704,24 @@ func TestSkillGuideOnboardingStorage(t *testing.T) {
 	}
 }
 
+func TestSkillGuideReplaysRunningSeparateFolderInspect(t *testing.T) {
+	for _, line := range strings.Split(skillBody, "\n") {
+		if !strings.HasPrefix(line, "For user-chosen Separate folder") {
+			continue
+		}
+		for _, required := range []string{
+			"If inspect returns `running`, replay it with the same arguments and `--request` ID",
+			"to get `inspection.clone` (`status` omits it)",
+		} {
+			if !strings.Contains(line, required) {
+				t.Errorf("separate folder inspect guidance misses %q", required)
+			}
+		}
+		return
+	}
+	t.Fatal("guide has no Separate folder inspect rule")
+}
+
 func TestSkillGuideFrameLinks(t *testing.T) {
 	for _, required := range []string{"data-doan-goto", "goto_*"} {
 		if !strings.Contains(skillBody, required) {
@@ -812,6 +846,29 @@ func TestSkillGuideImplementsOnlyWhatTheFrameDraws(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("missing rule G: %q", g)
+	}
+}
+
+func TestSkillGuideRenderAndPlay(t *testing.T) {
+	var rule string
+	for _, l := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(l, "H. ") {
+			rule = l
+			break
+		}
+	}
+	for _, required := range []string{
+		"Usually inspect new frames with `doan render` before reporting",
+		"Use judgment for edited frames",
+		"Try prototypes with `doan play`",
+		"The CLI writes PNGs only to OS temp",
+		"If Doan is closed, report the missed render and offer to retry once it opens",
+		"`doan render --help`",
+		"`doan play --help` for when to reopen",
+	} {
+		if !strings.Contains(rule, required) {
+			t.Errorf("rule H misses %q: %q", required, rule)
+		}
 	}
 }
 

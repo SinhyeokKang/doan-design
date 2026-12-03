@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { OnboardingResponse, RenderRequest, RenderResponse } from "../formats/types";
-import { validateRenderResponse } from "../formats/validate";
+import checkSchema from "../../../schema/app-socket.v11.schema.json";
+import { parsePlayAction, PLAY_KEYS, PLAY_SCROLL_LIMIT, PLAY_SELECTOR_LIMIT, PLAY_TEXT_LIMIT, PLAY_VIEWPORT_LIMIT } from "./playSession/actions";
+import { CHECK_TILE, WEBP_SIDE_LIMIT } from "./renderRect";
+import { validateRenderCheckRequest, validateRenderCheckResponse, validateRenderResponse } from "../formats/validate";
 import { createBoardExport } from "./canvasExport";
 import type { FolderState } from "./folderState";
 import { RENDER_CHUNK_BYTES, RENDER_RESULT_MS, renderRequests, type RenderRequestsHost } from "./renderRequests";
@@ -60,6 +63,7 @@ function harness(host: Partial<RenderRequestsHost> = {}) {
     playPrototype: vi.fn(() => ({ v: 6 as const, ok: false as const, error: { code: "not_ready" as const, message: "unused" } })),
     remove: vi.fn(async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
     sort: vi.fn(async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
+    renderCheck: vi.fn(),
     render: vi.fn((request: RenderRequest) => requests.answer(request)),
     roots: () => [root], readRoot: vi.fn(async (): Promise<FolderState> => ({ kind: "uninitialized" })), adopt: vi.fn(),
   };
@@ -262,4 +266,49 @@ test("the conversation credential and the full token both start a render", async
   h.renderer.finish({ ok: false, code: "render_failed" });
   await vi.waitFor(() => expect(h.renderer.busy()).toBe(false));
   expect(await h.ask(start({ token }))).toMatchObject({ ok: true });
+});
+
+test("v11 play action and tile bounds match the runtime", () => {
+  const defs = checkSchema.$defs;
+  expect(defs.key.enum).toEqual(PLAY_KEYS);
+  expect(defs.selector.maxLength).toBe(PLAY_SELECTOR_LIMIT);
+  expect(defs.text.maxLength).toBe(PLAY_TEXT_LIMIT);
+  expect([defs.delta.minimum, defs.delta.maximum]).toEqual([-PLAY_SCROLL_LIMIT, PLAY_SCROLL_LIMIT]);
+  expect([defs.side.minimum, defs.side.maximum]).toEqual([1, PLAY_VIEWPORT_LIMIT]);
+  expect(defs.tileSide.maximum).toBe(CHECK_TILE);
+  expect(defs.side.maximum).toBe(WEBP_SIDE_LIMIT);
+  const count = Math.ceil(WEBP_SIDE_LIMIT / CHECK_TILE) ** 2;
+  expect(defs.partIndex.maximum).toBe(count - 1);
+  expect(defs.renderDoneResponse.properties.parts.maxItems).toBe(count);
+});
+
+test("v11's largest chunk fixture fits a socket line with its part and offset", () => {
+  const dir = join(__dirname, "../../../schema/fixtures/app-socket-v11/response");
+  const reply = JSON.parse(readFileSync(join(dir, "valid/read-chunk-full.json"), "utf8"));
+  const limit = checkSchema.$defs.chunkResponse.properties.data.maxLength;
+  expect(limit).toBe(61440);
+  expect(limit / 4 * 3).toBe(RENDER_CHUNK_BYTES);
+  expect(checkSchema.$defs.offset.multipleOf).toBe(RENDER_CHUNK_BYTES);
+  expect(reply.offset).toBe(Math.floor(Number.MAX_SAFE_INTEGER / RENDER_CHUNK_BYTES) * RENDER_CHUNK_BYTES);
+  expect(reply.data.length).toBe(limit);
+  expect(reply.part).toBe(checkSchema.$defs.partIndex.maximum);
+  expect(validateRenderCheckResponse(reply)).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(reply) + "\n")).toBeLessThanOrEqual(65536);
+  const over = JSON.parse(readFileSync(join(dir, "invalid/chunk-over-limit.json"), "utf8"));
+  expect(over.data.length).toBe(limit + 4);
+});
+
+test.each(["selector", "text"] as const)("v11 checks %s code points on the wire and UTF-16 units before acting", field => {
+  const dir = join(__dirname, "../../../schema/fixtures/app-socket-v11/request");
+  const action = (file: string) => {
+    const request = JSON.parse(readFileSync(join(dir, file), "utf8"));
+    expect(validateRenderCheckRequest(request)).toBe(true);
+    return request.action;
+  };
+  const limit = action(`valid/${field}-utf16-limit.json`);
+  const over = action(`invalid/utf16/${field}-utf16-over.json`);
+  expect(limit[field].length).toBe(checkSchema.$defs[field].maxLength);
+  expect(over[field].length).toBe(limit[field].length + 1);
+  expect(parsePlayAction(limit)).toEqual({ action: limit });
+  expect(parsePlayAction(over)).toEqual({ error: field === "text" ? "bad_action" : "selector_invalid" });
 });
