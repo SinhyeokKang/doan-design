@@ -126,3 +126,17 @@ export function renderRect(rect: Measured, scale: number, limit: number, bounds:
     clip, shiftX, clipX, viewportWidth: Math.ceil(clipX + clip.width), drawX: Math.round((clip.x - image.left) * scale), bands,
   };
 }
+
+export type PrototypeViewport = { kind: "rect"; rect: Rect } | { kind: "target_too_large" } | { kind: "render_failed" };
+
+export function checkTiles(_rect: Size, _limit: number): Rect[] {
+  throw new Error("todo");
+}
+
+export function checkBackgroundAnswer(_answer: unknown): string | null {
+  throw new Error("todo");
+}
+
+export function prototypeRenderViewport(_width: number, _height: number): PrototypeViewport {
+  throw new Error("todo");
+}

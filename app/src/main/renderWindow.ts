@@ -203,6 +203,16 @@ export function isWebp(bytes: Buffer): boolean {
   return bytes.length >= 12 && bytes.subarray(0, 4).equals(RIFF) && bytes.subarray(8, 12).equals(WEBP) && bytes.readUInt32LE(4) + 8 === bytes.length;
 }
 
+export function isPng(_bytes: Buffer, _width: number, _height: number): boolean {
+  throw new Error("todo");
+}
+
+export type PrototypeReport = "ready" | "missing" | "duplicate";
+
+export function prototypeReport(_message: unknown, _gen: number): PrototypeReport | null {
+  throw new Error("todo");
+}
+
 const NO_ANSWER = Symbol("no answer");
 
 function answer(frame: WebFrameMain, script: string, limitMs: number): Promise<unknown> {

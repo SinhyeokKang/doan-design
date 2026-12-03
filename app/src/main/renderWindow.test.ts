@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { forwardedMessage } from "../renderer/prototype/host";
 import type { FolderEntry } from "./view";
 
 const mocks = await vi.hoisted(async () => {
@@ -83,7 +84,7 @@ const mocks = await vi.hoisted(async () => {
 });
 vi.mock("electron", () => ({ BrowserWindow: mocks.Window, webFrameMain: mocks.webFrameMain }));
 
-const { createRenderTarget, createWindowRenderer, frameScript, hostPage, isWebp, prepareScript, READ_DOCUMENT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
+const { createRenderTarget, createWindowRenderer, frameScript, hostPage, isPng, isWebp, prepareScript, prototypeReport, READ_DOCUMENT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
 const URL_A = "http://127.0.0.1:1/t/tok/k/.doan/canvases/a.html";
 const FRAME = { frame: "home" } as const;
 type Window = InstanceType<typeof mocks.Window>;
@@ -382,4 +383,93 @@ test("the runtime probes count neither the render window nor the capture window 
   const app = { evaluate: (callback: (electron: unknown, arg: unknown) => unknown, arg: unknown) =>
     Promise.resolve(callback({ BrowserWindow: { getAllWindows: () => titles.map(title => ({ getTitle: () => title })) } }, arg)) };
   expect(await runtime.appWindowCount(app as unknown as Parameters<typeof runtime.appWindowCount>[0])).toBe(2);
+});
+
+// The signature and an IHDR chunk (length, type, width and height big-endian, five more bytes, CRC); main reads no more.
+function png(width: number, height: number): Buffer {
+  const out = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(out, 0);
+  out.writeUInt32BE(13, 8);
+  out.write("IHDR", 12, "ascii");
+  out.writeUInt32BE(width, 16);
+  out.writeUInt32BE(height, 20);
+  out[24] = 8;
+  out[25] = 6;
+  return out;
+}
+
+describe("isPng", () => {
+  test("a PNG whose IHDR holds the expected size", () => {
+    expect(isPng(png(300, 2), 300, 2)).toBe(true);
+    expect(isPng(Buffer.concat([png(1, 1), Buffer.alloc(100)]), 1, 1)).toBe(true);
+  });
+
+  test("a size other than the expected tile's is not the tile", () => {
+    expect(isPng(png(300, 2), 2, 300)).toBe(false);
+    expect(isPng(png(300, 2), 301, 2)).toBe(false);
+    expect(isPng(png(300, 2), 300, 3)).toBe(false);
+  });
+
+  test("a changed signature byte, chunk type or IHDR length is not a PNG", () => {
+    for (const index of [0, 1, 4, 7]) {
+      const bytes = png(10, 10);
+      bytes[index] = bytes[index]! ^ 0x01;
+      expect(isPng(bytes, 10, 10), String(index)).toBe(false);
+    }
+    const type = png(10, 10);
+    type.write("IHDX", 12, "ascii");
+    expect(isPng(type, 10, 10)).toBe(false);
+    const length = png(10, 10);
+    length.writeUInt32BE(14, 8);
+    expect(isPng(length, 10, 10)).toBe(false);
+  });
+
+  test("bytes cut anywhere before the IHDR's end are not a PNG", () => {
+    const whole = png(10, 10);
+    for (let end = 0; end < whole.length; end++) expect(isPng(whole.subarray(0, end), 10, 10), String(end)).toBe(false);
+  });
+});
+
+describe("prototypeReport", () => {
+  const ready = { gen: 3, state: "ready", size: "390x844", frames: [{ id: "home", size: "390x844", number: 1 }], gotos: [] };
+  const lost = (state: string) => ({ gen: 3, state, frames: [], gotos: [] });
+
+  test("the current gen's run report: ready, missing or duplicate", () => {
+    expect(prototypeReport(ready, 3)).toBe("ready");
+    expect(prototypeReport(lost("missing"), 3)).toBe("missing");
+    expect(prototypeReport(lost("duplicate"), 3)).toBe("duplicate");
+  });
+
+  // The file's mark was already judged; the caller's W×H is drawn.
+  test("an unmarked or invalid frame in the live document is drawn as ready", () => {
+    expect(prototypeReport(lost("unmarked"), 3)).toBe("ready");
+    expect(prototypeReport(lost("invalid"), 3)).toBe("ready");
+  });
+
+  test("another gen's report, a timeout and every message that is not a run report are ignored", () => {
+    for (const message of [
+      { ...ready, gen: 2 }, { ...ready, gen: 4 }, lost("timeout"), { gen: 3, state: "timeout" },
+      { gen: 3, frames: [], gotos: [] }, { gen: 3, goto: "home" }, { gen: 3, key: "z" },
+      { ...ready, extra: 1 }, { ...ready, size: "390x0" }, { ...ready, gen: "3" }, lost("gone"),
+      null, "ready", [ready], 3,
+    ]) expect(prototypeReport(message, 3), JSON.stringify(message)).toBeNull();
+  });
+
+  // Same rule as the prototype window's host, so a canvas cannot pass one and fail the other.
+  test("takes exactly the run reports the prototype window's host forwards for that gen", () => {
+    const own = {};
+    const messages: unknown[] = [
+      ready, { ...ready, gen: 2 }, { ...ready, frames: [{ id: "a", size: "1x1", number: 2 }, { id: "b", size: "1x1", number: 1 }] },
+      { ...ready, gotos: [{ value: "a", frames: ["a"] }] }, { ...ready, gotos: [{ value: "a", frames: [1] }] },
+      ...["missing", "duplicate", "unmarked", "invalid", "timeout", "lost"].map(lost), { gen: 3, state: "timeout" },
+      { gen: 3, frames: [], gotos: [] }, { gen: 3, goto: "home" }, { gen: 3, key: "z" }, { gen: 0, state: "ready", size: "1x1", frames: [], gotos: [] },
+      { ...ready, extra: 1 }, { gen: 3, state: "missing", frames: [] }, null, [], "ready",
+    ];
+    for (const message of messages) {
+      const forwarded = forwardedMessage({ source: own, origin: "null", data: message }, { gen: 3, window: own });
+      const state = forwarded?.kind === "result" ? forwarded.message.state : null;
+      const expected = state === null || state === "timeout" ? null : state === "missing" || state === "duplicate" ? state : "ready";
+      expect(prototypeReport(message, 3), JSON.stringify(message)).toBe(expected);
+    }
+  });
 });
