@@ -20,8 +20,8 @@
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
 | P1 | 작업 1 중 PoC 1 | `.scratch/render-infra/poc1/`, design.md `### PoC 1`과 '타일 나누기'의 `CHECK_TILE` 줄 | — | Opus medium (실제 에이전트 로그인 복제와 멈춤 지점 판단) | 조합표, 축소 기준과 출처 링크, 복제 홈·Keychain 정리 확인 | 통합 |
-| P2 | 작업 1 중 PoC 2–5 | `.scratch/render-infra/poc2-5/`, design.md `### PoC 2–5` | — | Opus medium (offscreen 배율, CDP 주입 순서 실험) | 수치와 재현 절차, `lsappinfo front` 전후 | 진행 |
-| I | 작업 2–8 | `app/src/main/renderWindow.ts`, `renderRect.ts`, 그 테스트들(`renderWindow.test.ts`, `renderWindow.dom.test.ts`, `renderWindow.pixels.test.ts`, `renderRect.test.ts`), 필요하면 `prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P1, P2 통합 | Opus medium (잠금·CDP 주입 순서·헤드리스, 잘못되면 Export 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 2–3 진행 |
+| P2 | 작업 1 중 PoC 2–5 | `.scratch/render-infra/poc2-5/`, design.md `### PoC 2–5` | — | Opus medium (offscreen 배율, CDP 주입 순서 실험) | 수치와 재현 절차, `lsappinfo front` 전후 | 통합 |
+| I | 작업 2–8 | `app/src/main/renderWindow.ts`, `renderRect.ts`, 그 테스트들(`renderWindow.test.ts`, `renderWindow.dom.test.ts`, `renderWindow.pixels.test.ts`, `renderRect.test.ts`), 필요하면 `prototypeScript.ts`·`prototypeFrame.ts`의 export만 | 작업 2–3: 없음 / 작업 4–8: P1, P2 통합 | Opus medium (잠금·CDP 주입 순서·헤드리스, 잘못되면 Export 회귀) | 각 작업의 tasks 확인 항목, `/verify`, 작업 8 `/runtime-test` | 2–3 통합, 4–8 진행 |
 | R | I의 `/code-review` | 보고만 | I | Opus medium (동시성·주입 경계 리뷰) | 🔴 0 | 대기 |
 | 문서 | 작업 9 | `docs/ARCHITECTURE.md`, `docs/features/render-infra/` 삭제 | I, R | 컨덕터 | tasks 9 확인 항목 | 대기 |
 
@@ -34,4 +34,7 @@
 ## 진행 기록
 
 - Run `run_49e69b374a6b`. P1 `ctx_36988e0c906e`(render-infra-p1), P2 `ctx_49b9665c3c3f`(render-infra-p2), I `ctx_8c281e31c922`(render-infra-i) 시작. 모두 claude/claude-opus-5-5 medium, base `93f20dbaf`.
-- P1 완료: `9a75b30d2`(통합). 9개 조합 중 7개 통과, `CHECK_TILE` 1,932 px. 확인 못 함: 앱 Codex Ask first의 권한 상승 승인 경로(`codex exec`가 approval을 never로 고정).
+- P1 완료: 워커 `9a75b30d2` → 통합 `c2e74ad8e`. 9개 조합 중 7개 통과, `CHECK_TILE` 1,932 px. 확인 못 함: 앱 Codex Ask first의 권한 상승 승인 경로(`codex exec`가 approval을 never로 고정).
+- P2 완료: 워커 `0cee5d22a` → 통합 `e838b4bbf`(문맥만 달라 cherry가 `+`로 보였다. 내용 diff 동일 확인). PoC 2·3·5 통과, PoC 4로 준비 대기와 배경 읽기 설계를 바꿨다. 남은 것: 첫 cold 실행에서 render_failed 2/4(이후 36회 재현 안 됨), PoC 3은 Fit 재현 창과 비교, PoC 5는 bare Electron.
+- I 작업 2–3: 워커 `74fcbca7c`·`b9b86a9c7` → 통합 `260b4478c`·`8ea4ac8af`. 작업 4–8을 follow-up `ctx_dbbf8717471d`로 보냈다. 컨덕터 판단: unmarked/invalid 보고는 설계대로 ready로 그리고 design.md에 한계로 적는다(파일과 live DOM이 다를 때만 생김).
+- P1·P2 워커 해제, worktree 삭제(브랜치 `SinhyeokKang/render-infra-p1`·`-p2` 유지). handoff와 PoC 스크립트는 `.scratch/handoffs/`, `.scratch/render-infra/`에 복사.
