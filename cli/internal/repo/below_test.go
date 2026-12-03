@@ -87,3 +87,19 @@ func TestBelowUnreadableDirectory(t *testing.T) {
 		t.Fatal(got, cut)
 	}
 }
+
+func TestBelowUsesTheFilesystemsSpellingOfTheConfigMarker(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "child/.DOAN/config.json", `{"v":1}`)
+	_, err := os.Stat(filepath.Join(dir, "child/.doan/config.json"))
+	want := []BelowRoot{}
+	if err == nil {
+		want = append(want, BelowRoot{Path: "child"})
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	got, cut := findBelow(os.DirFS(dir), defaultBelowLimits())
+	if !reflect.DeepEqual(got, want) || cut {
+		t.Fatal(got, cut, "want", want)
+	}
+}
