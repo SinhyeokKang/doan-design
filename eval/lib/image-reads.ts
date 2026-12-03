@@ -12,11 +12,16 @@ function imageResult(value: unknown): boolean {
 // Only attribute a batch's returned image when the script forwards one literal view_image result.
 function forwardedPath(source: string): string | undefined {
   const tokens = scriptTokens(source);
-  const shape = tokens.map(token => /^["'`]/.test(token) ? "literal" : token).join(" ").replace(/ ;$/, "");
-  const direct = shape === "image ( ( await tools . view_image ( { path : literal } ) ) . image_url )";
-  const assigned = /^(?:const|let|var) (\w+) = await tools \. view_image \( \{ path : literal \} \) ;? ?image \( \1 \. image_url \)$/.test(shape);
-  if (!direct && !assigned) return;
-  const literal = tokens[tokens.indexOf(":") + 1]!;
+  const call = "await tools . view_image ( { path : <path> } )";
+  const script = tokens.map(token => /^["'`]/.test(token) ? "<path>" : token).join(" ").replace(/ ;$/, "");
+  if (!script.includes(call)) return;
+  const shape = script.replace(call, "<view>");
+  const direct = shape === "image ( <view> )" || shape === "image ( ( <view> ) . image_url )";
+  const assigned = /^(?:const|let|var) ([$\w]+) = <view>(?: ;)? image \( \1 \. image_url \)$/.test(shape);
+  const destructured = /^(?:const|let|var) \{ image_url(?: : ([$\w]+))? \} = <view>(?: ;)? image \( ([$\w]+) \)$/.exec(shape);
+  const forwardsUrl = destructured && (destructured[1] ?? "image_url") === destructured[2];
+  if (!direct && !assigned && !forwardsUrl) return;
+  const literal = tokens[tokens.findIndex((token, i) => token === "view_image" && tokens[i - 1] === ".") + 5]!;
   if (literal.startsWith('"')) {
     try { return JSON.parse(literal); } catch { return; }
   }
