@@ -73,7 +73,7 @@
 
 ## PoC 의존
 
-- Claude Code 2.1.334의 `--effort medium`과 Codex 0.173의 `model_reasoning_effort="medium"`이 `claude-sonnet-5-5`와 `gpt-6.2-sol`에서 받아들여지는지 확인되지 않았다. 1번 task의 프로브가 먼저다.
+- 1번 task 프로브로 확인했다(2026-12-03). Claude Code 2.1.335 `claude -p --model claude-sonnet-5-5 --effort medium`은 exit 0이고 `modelUsage`에 `claude-sonnet-5-5`만 나왔다. Codex 0.173.0 `codex exec -m gpt-6.2-sol -c model_reasoning_effort="medium"`은 exit 0이고 로그에 `model: gpt-6.2-sol`, `reasoning effort: medium`이 나왔다. 두 프로브 모두 `/tmp`의 격리된 디렉터리(Codex는 `auth.json`·`config.toml` 사본을 둔 임시 `CODEX_HOME`, Claude는 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`)에서 돌렸고, 끝난 뒤 지웠다.
 
 ## postmortem에서 가져온 함정
 
