@@ -68,5 +68,5 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 
 ## Agent evaluation
 
-- `eval/run.ts`: real rounds and `--self-test`; `eval/lib/`: workspace isolation, agent and judge commands, the fake app socket, checks and records, with tests and recorded agent-output `fixtures/`.
+- `eval/run.ts`: real rounds and `--self-test`; `eval/lib/`: workspace isolation, agent and judge commands, the fake app socket, checks and records, with tests and recorded agent-output `fixtures/`. The `fixtures/dispatch/` images are packaged render and play captures for the fake socket.
 - `eval/scenarios/<id>/`: one fixed scenario each (prompt, rubric, checks, fixtures); `_example` is self-test only; tests beside them cover scenario checks.
