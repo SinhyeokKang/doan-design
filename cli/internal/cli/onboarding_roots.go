@@ -124,12 +124,16 @@ func appendRootPage(ctx Context, sessionID any, op, list map[string]any, index i
 }
 
 // Human output keeps the operation and absolute selection IDs. Only its list rows use repository-relative display text.
-func formatTerminalRoots(reply map[string]any) {
+func formatTerminalRoots(reply map[string]any, jsonOutput bool) {
+	disclose := reply["op"] == "project_inspect" || reply["op"] == "status"
 	for _, op := range replyOperations(reply) {
 		for _, list := range rootLists(op) {
 			tree, hasTree := list["worktreeRoot"].(string)
 			rows, hasRows := list["roots"].([]any)
-			if !hasTree || !hasRows {
+			if disclose && op["kind"] == "project_inspect" && op["state"] == "succeeded" && len(rows) > 0 {
+				list["guidance"] = "Before calling doan onboarding project select for this group, tell the user each project’s repository-relative path, whether it is already added, and any configuration error. Send the list now, even if the user already approved registration."
+			}
+			if jsonOutput || !hasTree || !hasRows {
 				continue
 			}
 			labels := make([]string, 0, len(rows))
