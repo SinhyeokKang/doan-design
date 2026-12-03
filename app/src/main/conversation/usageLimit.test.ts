@@ -116,6 +116,15 @@ describe("turnHadActivity", () => {
     expect(turnHadActivity(events)).toBe(false);
     expect(turnHadActivity([{ type: "activity", kind: "edit", summary: "Editing files" }, ...events])).toBe(true);
   });
+  // A subagent runs on its own model: its limit refusal is a tool's result for the main turn, never the main turn's end.
+  it("never fails the main turn on a subagent's limit refusal", () => {
+    let state: TransportState = initialTransport();
+    const refusal = { ...transcripts[0]!.assistant, parent_tool_use_id: "toolu_agent", message: { ...transcripts[0]!.assistant.message, content: [{ type: "text", text: "You've hit your Fable limit · resets Dec 5 at 9am (Asia/Seoul)" }] } };
+    const frames = [refusal, { type: "result", subtype: "success", is_error: false, result: "done" }];
+    const events = frames.flatMap(frame => { const result = normalizeClaude(state, frame, "/repo"); state = result.state; return result.events; });
+    expect(events.some(e => e.type === "turn.failed")).toBe(false);
+    expect(events).toContainEqual({ type: "turn.done" });
+  });
 });
 
 describe("claudeResetFromDetail", () => {

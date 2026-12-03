@@ -227,7 +227,7 @@ Canvases sit in one folder per kind: `foundations/` (tokens), `controls/`, `surf
 | `shell/shell-layout` (the shell's parts and menus) | `App.tsx`, `ShellSidebar.tsx`, `Home.tsx` |
 | `shell/slot-mark` (sidebar row and project-row marks) | `SlotMark.tsx`, `ShellSidebar.tsx` |
 | `shell/project-thumbnail` | `styles.css` (`.shell-thumbnail`) |
-| `brand/doany` (still images only) | `Doany.tsx`, `doany.css` |
+| `brand/doany` (stills, artist GIFs with their rest images, the Home rig's idle and hop motion, the docked buddy as stills; it links the app's own files in `public/doany/` and `public/buddies/`) | `buddies.ts`, `Doany.tsx`, `doanyMotion.ts`, `doany.css`, `CanvasAgent.tsx`, `dockedBuddyCore.ts` |
 
 The surface canvases are `app-shell` (composition) and `shell-layout` (parts). Not drawn, each seen on one screen only: the conversation strip, the first-run wizard and `.doan-code` (the canvas inspector). `.doan-kbd` outside a button is drawn only as a tooltip's key (`tooltip`: the `on-prominent` `sm` key the canvas tools, the composer's Pick from canvas, the canvas header's Reload and zoom buttons, the header's sidebar toggle and the prototype window's mode button use); the canvas page's picking and capture hints' Esc is not drawn. No button carries a `.doan-kbd` now, though `button` draws one. Not drawn: `.doan-textarea`, which no markup uses, and the tooltip provider, root and trigger, wrappers that draw nothing.
 
