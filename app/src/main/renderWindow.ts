@@ -2,7 +2,8 @@ import { BrowserWindow, webFrameMain, type FrameCreatedDetails, type WebContents
 import { canvasKind } from "../formats/canvasPath";
 import type { AnchorRequest } from "../renderer/selection";
 import { runReport } from "./prototype/reports";
-import { MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, renderRect, WEBP_SIDE_LIMIT } from "./renderRect";
+import { CHECK_TILE, checkBackgroundAnswer, checkTiles, MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, renderRect, WEBP_SIDE_LIMIT, type Measured, type RenderArea } from "./renderRect";
+import type { Rect, Size } from "./thumbnailRect";
 import type { FolderEntry } from "./view";
 
 // A frame or element of a freshly loaded canvas as a 2× lossless WebP with transparency, for Export as WebP… and
@@ -33,6 +34,8 @@ export const RENDER_WINDOW_TITLE = "Doan render";
 // Fixed whatever the display's scale. The CDP override does not reach the out-of-process canvas frame, which would
 // rasterize at the display's scale and be scaled up, so the window is offscreen at this scale.
 export const RENDER_SCALE = 2;
+// A check is read by an agent at the canvas's own CSS px.
+export const CHECK_SCALE = 1;
 // An 8,191 CSS px square takes about 13 s.
 export const RENDER_JOB_LIMIT_MS = 30_000;
 export const RENDER_LOAD_LIMIT_MS = 8000;
@@ -76,7 +79,11 @@ const TWO_FRAMES = "await new Promise((resolve) => requestAnimationFrame(() => r
 // and range-checks (renderRect.ts).
 export const READ_DOCUMENT = `(async () => { try { const scheme = getComputedStyle(document.documentElement).colorScheme;
   return "" + +document.documentElement.scrollHeight + "\\n" + (typeof scheme === "string" && scheme.length <= 64 ? scheme : "normal"); } catch { return null; } })()`;
-export const READ_BACKGROUND = "null";
+// The root's computed background, or the body's when the root's is transparent (the body's then paints the canvas).
+export const READ_BACKGROUND = `(async () => { try { const color = (el) => { const value = el ? getComputedStyle(el).backgroundColor : null; return typeof value === "string" ? value : null; };
+  const root = color(document.documentElement);
+  const answer = root !== null && root !== "rgba(0, 0, 0, 0)" && root !== "transparent" ? root : color(document.body) ?? root;
+  return typeof answer === "string" && answer.length <= 128 ? answer : null; } catch { return null; } })()`;
 // The out-of-process canvas frame paints on its own schedule, so each band also waits for its frames, not the host's
 // alone.
 export const WAIT_FRAMES = `(async () => { try { ${TWO_FRAMES} return "painted"; } catch { return null; } })()`;
@@ -188,6 +195,18 @@ export function prepareScript(target: RenderTarget): string {
 const sizeScript = (height: number, colorScheme: string) => `(async () => { const frame = document.querySelector("iframe");
   frame.style.height = "${height}px";${colorScheme === "normal" ? "" : ` frame.style.colorScheme = ${JSON.stringify(colorScheme)};`} ${TWO_FRAMES} return true; })()`;
 const imageScript = (width: number, height: number) => `globalThis.doanImage = new OffscreenCanvas(${width}, ${height}); true`;
+// A check's image starts as the canvas background over white; a color the browser cannot read leaves white.
+const filledImageScript = (width: number, height: number, background: string | null) => `{ const image = new OffscreenCanvas(${width}, ${height}), g = image.getContext("2d");
+  g.fillStyle = "white"; g.fillRect(0, 0, ${width}, ${height});${background === null ? "" : ` g.fillStyle = ${JSON.stringify(background)}; g.fillRect(0, 0, ${width}, ${height});`}
+  globalThis.doanImage = image; } true`;
+const tileScript = (tile: Rect) => `(async () => {
+  const tile = new OffscreenCanvas(${tile.width}, ${tile.height});
+  tile.getContext("2d").drawImage(globalThis.doanImage, ${-tile.x}, ${-tile.y});
+  const bytes = new Uint8Array(await (await tile.convertToBlob({ type: "image/png" })).arrayBuffer());
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+})()`;
 // Moves the band's top left corner to the host viewport's: an out-of-process iframe paints only near the host viewport.
 const shiftScript = (left: number, top: number) => `{ const frame = document.querySelector("iframe"); frame.style.marginLeft = "${-left}px"; frame.style.marginTop = "${-top}px"; } true`;
 const HOST_WAIT = `(async () => { ${TWO_FRAMES} return true; })()`;
@@ -253,15 +272,28 @@ function outerFrame(contents: WebContents, outerFrameId: number | undefined): We
   }
 }
 
-const failed = (code: RenderFailure = "render_failed"): { ok: false; code: RenderFailure } => ({ ok: false, code });
+type Failure = { ok: false; code: RenderFailure };
+const failed = (code: RenderFailure = "render_failed"): Failure => ({ ok: false, code });
 
-async function job(window: BrowserWindow, url: string, width: number, target: RenderTarget, live: () => boolean, answerLimitMs: number): Promise<RenderResult> {
+// A render window's host loaded and its debugger attached; `outer()` is the host's direct child once the frame script
+// made it.
+export interface RenderSession {
+  contents: WebContents;
+  cdp(method: string, params: object): Promise<unknown>;
+  metrics(viewportWidth: number, height: number): Promise<unknown>;
+  outer(): WebFrameMain | undefined;
+  going(): boolean;
+  answerLimitMs: number;
+  scale: number;
+}
+
+async function openSession(window: BrowserWindow, scale: number, live: () => boolean, answerLimitMs: number): Promise<RenderSession | Failure> {
   await window.loadURL(hostPage());
   if (!live()) return failed();
   const contents = window.webContents;
   contents.debugger.attach("1.3");
   const cdp = (method: string, params: object): Promise<unknown> => contents.debugger.sendCommand(method, params);
-  const metrics = (viewportWidth: number, height: number) => cdp("Emulation.setDeviceMetricsOverride", { width: viewportWidth, height, deviceScaleFactor: RENDER_SCALE, mobile: false });
+  const metrics = (viewportWidth: number, height: number) => cdp("Emulation.setDeviceMetricsOverride", { width: viewportWidth, height, deviceScaleFactor: scale, mobile: false });
   await metrics(FIRST_VIEWPORT, FIRST_VIEWPORT);
   await cdp("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
   if (!live()) return failed();
@@ -277,40 +309,88 @@ async function job(window: BrowserWindow, url: string, width: number, target: Re
   };
   contents.on("did-fail-load", (_event, _code, _text, _url, main, process, routing) => fail(main, process, routing));
   contents.on("did-frame-navigate", (_event, _url, code, _status, main, process, routing) => { if (code >= 400) fail(main, process, routing); });
-  const going = () => live() && !frameFailed;
+  return { contents, cdp, metrics, outer: () => outerFrame(contents, outerFrameId), going: () => live() && !frameFailed, answerLimitMs, scale };
+}
 
+const isFailure = (value: object): value is Failure => "ok" in value && value.ok === false;
+
+// Loads the canvas at its own width and height, finds the target and hides everything outside it. `before` runs on the
+// canvas once its height is known, before the target is prepared.
+async function measureTarget(session: RenderSession, url: string, width: number, target: RenderTarget, before?: (outer: WebFrameMain) => Promise<unknown>): Promise<{ outer: WebFrameMain; measured: Measured; height: number; early: unknown } | Failure> {
+  const { contents, going, answerLimitMs } = session;
   await contents.executeJavaScript(frameScript(url, width, FIRST_VIEWPORT));
-  const outer = outerFrame(contents, outerFrameId);
+  const outer = session.outer();
   if (!going() || outer === undefined) return failed();
   const document = parseDocument(await answer(outer, READ_DOCUMENT, answerLimitMs));
   if (!going() || document === null) return failed();
   const { height } = document;
   await contents.executeJavaScript(sizeScript(height, document.colorScheme));
+  const early = before === undefined ? undefined : await before(outer);
+  if (!going()) return failed();
   const reply = await answer(outer, prepareScript(target), answerLimitMs);
   if (!going()) return failed();
   if (reply === "none") return failed("target_not_found");
   const measured = parseMeasure(reply);
   if (measured === null) return failed();
-  const area = renderRect(measured, RENDER_SCALE, WEBP_SIDE_LIMIT, { width, height });
-  if (area.kind !== "area") return failed(area.kind);
+  return { outer, measured, height, early };
+}
 
-  await contents.executeJavaScript(imageScript(area.width, area.height));
+// Captures the area band by band into the host's image, each band after painted frames in the host and the canvas.
+async function captureBands(session: RenderSession, outer: WebFrameMain, area: Extract<RenderArea, { kind: "area" }>): Promise<boolean> {
+  const { contents, cdp, metrics, going, answerLimitMs } = session;
   for (const band of area.bands) {
     await contents.executeJavaScript(shiftScript(area.shiftX, band.shift));
     await metrics(area.viewportWidth, band.viewportHeight);
     await contents.executeJavaScript(HOST_WAIT);
     // Exactly the script's own answer: a null from its catch is no proof the band was painted.
-    if (await answer(outer, WAIT_FRAMES, answerLimitMs) !== "painted" || !going()) return failed();
+    if (await answer(outer, WAIT_FRAMES, answerLimitMs) !== "painted" || !going()) return false;
     const shot: unknown = await cdp("Page.captureScreenshot", { format: "png", clip: { x: area.clipX, y: band.clipY, width: area.clip.width, height: band.height, scale: 1 }, fromSurface: true });
     const png: unknown = typeof shot === "object" && shot !== null ? Reflect.get(shot, "data") : undefined;
-    if (!going() || typeof png !== "string") return failed();
+    if (!going() || typeof png !== "string") return false;
     await contents.executeJavaScript(drawScript(png, area.drawX, band.drawY));
-    if (!going()) return failed();
+    if (!going()) return false;
   }
+  return true;
+}
+
+async function job(session: RenderSession, url: string, width: number, target: RenderTarget): Promise<RenderResult> {
+  const found = await measureTarget(session, url, width, target);
+  if (isFailure(found)) return found;
+  const area = renderRect(found.measured, session.scale, WEBP_SIDE_LIMIT, { width, height: found.height });
+  if (area.kind !== "area") return failed(area.kind);
+  const { contents, going } = session;
+  await contents.executeJavaScript(imageScript(area.width, area.height));
+  if (!await captureBands(session, found.outer, area)) return failed();
   const encoded: unknown = await contents.executeJavaScript(ENCODE);
   if (!going() || typeof encoded !== "string") return failed();
   const webp = Buffer.from(encoded, "base64");
   return isWebp(webp) ? { ok: true, webp, width: area.width, height: area.height } : failed();
+}
+
+// An already loaded canvas's measured target, on the canvas background read before it was hidden (white when there was
+// no answer or the browser ignores it), cut into CHECK_TILE PNG tiles.
+export async function captureCheck(session: RenderSession, outer: WebFrameMain, rect: Measured, bounds: Size, background: string | null): Promise<CheckResult> {
+  const area = renderRect(rect, session.scale, WEBP_SIDE_LIMIT, bounds);
+  if (area.kind !== "area") return failed(area.kind);
+  const { contents, going } = session;
+  await contents.executeJavaScript(filledImageScript(area.width, area.height, background));
+  if (!await captureBands(session, outer, area)) return failed();
+  const tiles: CheckTile[] = [];
+  for (const tile of checkTiles(area, CHECK_TILE)) {
+    const encoded: unknown = await contents.executeJavaScript(tileScript(tile));
+    if (!going() || typeof encoded !== "string") return failed();
+    const png = Buffer.from(encoded, "base64");
+    if (!isPng(png, tile.width, tile.height)) return failed();
+    tiles.push({ png, ...tile });
+  }
+  return { ok: true, tiles, width: area.width, height: area.height };
+}
+
+async function checkJob(session: RenderSession, url: string, width: number, target: { frame: string } | { element: string }): Promise<CheckResult> {
+  // Read before the target is prepared, which clears the root's and the body's backgrounds.
+  const found = await measureTarget(session, url, width, target, outer => answer(outer, READ_BACKGROUND, session.answerLimitMs));
+  if (isFailure(found)) return found;
+  return captureCheck(session, found.outer, found.measured, { width, height: found.height }, checkBackgroundAnswer(found.early));
 }
 
 export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLimitMs = RENDER_ANSWER_LIMIT_MS): CheckRenderer {
@@ -319,46 +399,56 @@ export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLim
   let closed = false;
   let current: BrowserWindow | undefined;
 
+  // One job at a time in a new window at `scale`, closed on every exit; a request while one runs answers `busy`.
+  async function withRenderLock<T extends object>(scale: number, run: (session: RenderSession) => Promise<T | Failure>): Promise<T | Failure> {
+    if (closed) return failed();
+    if (running) return failed("busy");
+    running = true;
+    let ended = false;
+    let timer: NodeJS.Timeout | undefined;
+    let window: BrowserWindow | undefined;
+    try {
+      // A new window per job, closed on every exit: a canvas that blocked its renderer leaves nothing for the next.
+      // No preload, so the page has no IPC; the default session keeps the app's permission and download refusals,
+      // and the app-wide `web-contents-created` handlers gate navigation and new windows.
+      const created = new BrowserWindow({
+        show: false,
+        title: RENDER_WINDOW_TITLE,
+        useContentSize: true,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, offscreen: { deviceScaleFactor: scale } },
+      });
+      window = created;
+      current = created;
+      created.on("page-title-updated", (event) => event.preventDefault());
+      const stopped = new Promise<"stopped">((resolve) => {
+        created.on("closed", () => resolve("stopped"));
+        created.webContents.on("render-process-gone", () => resolve("stopped"));
+        timer = setTimeout(() => resolve("stopped"), jobLimitMs);
+      });
+      const live = () => !ended && !closed && !created.isDestroyed();
+      const work = (async () => {
+        const session = await openSession(created, scale, live, answerLimitMs);
+        return isFailure(session) ? session : run(session);
+      })().catch(() => failed());
+      const result = await Promise.race([work, stopped]);
+      return result === "stopped" ? failed() : result;
+    } catch {
+      return failed();
+    } finally {
+      ended = true;
+      clearTimeout(timer);
+      if (window !== undefined && !window.isDestroyed()) window.destroy();
+      current = undefined;
+      running = false;
+    }
+  }
+
   return {
-    async render(url, width, target) {
-      if (closed) return failed();
-      if (running) return failed("busy");
-      running = true;
-      let ended = false;
-      let timer: NodeJS.Timeout | undefined;
-      let window: BrowserWindow | undefined;
-      try {
-        // A new window per job, closed on every exit: a canvas that blocked its renderer leaves nothing for the next.
-        // No preload, so the page has no IPC; the default session keeps the app's permission and download refusals,
-        // and the app-wide `web-contents-created` handlers gate navigation and new windows.
-        const created = new BrowserWindow({
-          show: false,
-          title: RENDER_WINDOW_TITLE,
-          useContentSize: true,
-          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, offscreen: { deviceScaleFactor: RENDER_SCALE } },
-        });
-        window = created;
-        current = created;
-        created.on("page-title-updated", (event) => event.preventDefault());
-        const stopped = new Promise<"stopped">((resolve) => {
-          created.on("closed", () => resolve("stopped"));
-          created.webContents.on("render-process-gone", () => resolve("stopped"));
-          timer = setTimeout(() => resolve("stopped"), jobLimitMs);
-        });
-        const live = () => !ended && !closed && !created.isDestroyed();
-        const result = await Promise.race([job(created, url, width, target, live, answerLimitMs).catch(() => failed()), stopped]);
-        return result === "stopped" ? failed() : result;
-      } catch {
-        return failed();
-      } finally {
-        ended = true;
-        clearTimeout(timer);
-        if (window !== undefined && !window.isDestroyed()) window.destroy();
-        current = undefined;
-        running = false;
-      }
+    render: (url, width, target) => withRenderLock(RENDER_SCALE, session => job(session, url, width, target)),
+    renderCheck: async (url, width, target) => {
+      if ("prototype" in target) return failed();
+      return withRenderLock(CHECK_SCALE, session => checkJob(session, url, width, target));
     },
-    renderCheck: async () => failed(),
     busy: () => running,
     close() {
       closed = true;
@@ -367,18 +457,28 @@ export function createWindowRenderer(jobLimitMs = RENDER_JOB_LIMIT_MS, answerLim
   };
 }
 
+function listedRow(entries: () => readonly FolderEntry[], root: string, path: string) {
+  const entry = entries().find((candidate) => candidate.path === root);
+  const row = entry?.kind === "list" ? entry.canvases.find((candidate) => candidate.path === path) : undefined;
+  return row === undefined || canvasKind(row.path) === null ? undefined : row;
+}
+
 // renderTarget(root, path, target): a canvas main lists, rendered at its own `doan:width`.
 export function createRenderTarget(entries: () => readonly FolderEntry[], renderer: Renderer) {
   return async (root: string, path: string, target: RenderTarget): Promise<RenderResult> => {
-    const entry = entries().find((candidate) => candidate.path === root);
-    const row = entry?.kind === "list" ? entry.canvases.find((candidate) => candidate.path === path) : undefined;
-    if (row === undefined || canvasKind(row.path) === null) return failed("canvas_not_found");
+    const row = listedRow(entries, root, path);
+    if (row === undefined) return failed("canvas_not_found");
     if (row.width === undefined) return failed();
     return renderer.render(row.url, row.width, target);
   };
 }
 
 // renderCheck(root, path, target): a canvas main lists, checked at its own `doan:width`.
-export function createRenderCheck(_entries: () => readonly FolderEntry[], _renderer: Pick<CheckRenderer, "renderCheck">) {
-  return async (_root: string, _path: string, _target: CheckTarget): Promise<CheckResult> => failed();
+export function createRenderCheck(entries: () => readonly FolderEntry[], renderer: Pick<CheckRenderer, "renderCheck">) {
+  return async (root: string, path: string, target: CheckTarget): Promise<CheckResult> => {
+    const row = listedRow(entries, root, path);
+    if (row === undefined) return failed("canvas_not_found");
+    if (row.width === undefined) return failed();
+    return renderer.renderCheck(row.url, row.width, target);
+  };
 }
