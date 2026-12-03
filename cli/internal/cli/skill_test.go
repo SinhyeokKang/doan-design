@@ -639,7 +639,7 @@ func TestSkillGuideWorkOthers(t *testing.T) {
 		"(`terminal` agent or Doan app `conversation`, provider, frame title, note)",
 		"ask whether to go ahead",
 		// An agent announced the question and ended the turn without asking it (U-073).
-		"ask in that same reply; never end it announcing a question",
+		"ask whether to go ahead in that same reply, never ending it on an announced question;",
 		"if you stop, run `doan work done --json`",
 		// The comparison point is the count when the agent last asked, not the previous reply.
 		"Ask again only if `others` has more entries than when you last asked",
