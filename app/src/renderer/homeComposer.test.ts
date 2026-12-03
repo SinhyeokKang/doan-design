@@ -1122,11 +1122,17 @@ test("a project with an unavailable source sends nowhere until it is linked", ()
 });
 
 // PRODUCT §5 item 1: reordering projects never changes the project the composer already shows.
-test("the root the composer shows stays while it is healthy, ahead of the first healthy root", () => {
+test("the root the composer shows stays when only the order of the healthy roots changed", () => {
   const none = new Map<string, string>();
-  expect(defaultProject([DOAN, MALMOI], none, { shown: "/r/malmoi" }).root).toBe("/r/malmoi");
-  expect(defaultProject([DOAN, MALMOI], none, { shown: "/r/old-site" }).root).toBe("/r/doan-design");
-  expect(defaultProject([OLD, DOAN, MALMOI], none, { shown: "/r/old-site" }).root).toBe("/r/doan-design");
+  const shown = (root: string, healthy: string[]) => ({ root, healthy });
+  expect(defaultProject([DOAN, MALMOI], none, { shown: shown("/r/malmoi", ["/r/malmoi", "/r/doan-design"]) }).root).toBe("/r/malmoi");
+  expect(defaultProject([OLD, DOAN, MALMOI], none, { shown: shown("/r/old-site", ["/r/doan-design", "/r/malmoi"]) }).root).toBe("/r/doan-design");
   // The loaded workspace and the last Home send still come first.
-  expect(defaultProject([DOAN, MALMOI], none, { loaded: "/r/doan-design", shown: "/r/malmoi" }).root).toBe("/r/doan-design");
+  expect(defaultProject([DOAN, MALMOI], none, { loaded: "/r/doan-design", shown: shown("/r/malmoi", ["/r/doan-design", "/r/malmoi"]) }).root).toBe("/r/doan-design");
+});
+
+test("a root that turns healthy ahead of the shown one takes the default, as without a reorder", () => {
+  const none = new Map<string, string>();
+  // MALMOI listed first while DOAN was still reading; then DOAN lists.
+  expect(defaultProject([DOAN, MALMOI], none, { shown: { root: "/r/malmoi", healthy: ["/r/malmoi"] } }).root).toBe("/r/doan-design");
 });
