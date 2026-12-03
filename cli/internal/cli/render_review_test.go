@@ -157,3 +157,27 @@ func TestRenderPreflightUsesBoundedCanvasRead(t *testing.T) {
 	wantCheckError(t, "render_too_large", 2, "render", "--repo", root, checkPath, "--frame", "hero")
 	wantCheckError(t, "export_too_large", 2, "export", "--repo", root, checkPath, "-o", filepath.Join(t.TempDir(), "page.html"))
 }
+
+func TestPlayFollowUpCannotCaptureClosedSession(t *testing.T) {
+	t.Setenv("TMPDIR", shortTempDir(t))
+	app := startRemoveApp(t)
+	app.replies <- jobReply
+	app.replies <- fixture11(t, "valid/acted")
+	app.replies <- fixture11(t, "valid/refusal-session-not-found")
+	e := wantCheckError(t, "session_not_found", 2, "play", "closed-id", "type", "input", "hi", "--render")
+	for _, op := range []string{"play-act", "status", "play-render"} {
+		takeCheckReq(t, app, op)
+	}
+	select {
+	case extra := <-app.lines:
+		t.Fatalf("unexpected request: %s", extra)
+	default:
+	}
+	msg := fmt.Sprint(e["message"])
+	if !strings.Contains(msg, "action succeeded") || !strings.Contains(msg, "cannot be captured") {
+		t.Error(msg)
+	}
+	if got := fmt.Sprint(e["nextSteps"]); got != "[Open a new session with doan play open]" {
+		t.Error(got)
+	}
+}

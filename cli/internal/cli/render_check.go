@@ -120,9 +120,12 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 }
 
 func afterPlayAction(session string, e *Error) *Error {
+	if e.Code == "session_not_found" {
+		return &Error{Code: e.Code, Message: "The play action succeeded. The session is gone, so its last state cannot be captured.", NextSteps: []string{"Open a new session with doan play open"}}
+	}
 	steps := []string{"To retry the image only, run `doan play " + session + " render`"}
 	switch e.Code {
-	case "app_not_running", "app_protocol_mismatch", "session_not_found":
+	case "app_not_running", "app_protocol_mismatch":
 		steps = append(steps, e.NextSteps...)
 	}
 	return &Error{Code: e.Code, Message: "The play action succeeded, but the render failed. " + e.Message, NextSteps: steps}
