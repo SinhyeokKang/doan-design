@@ -9,6 +9,7 @@
 - 워커는 Claude 모델만 쓴다. Codex는 1번 프로브와 9번 재측정(repeat, Not-measured 채움 포함)에만 쓴다 — 사용자 지시.
 - 1번 프로브: 두 CLI 모두 medium을 받았다(design.md 'PoC 의존'). 2번으로 넘어간다 — conductor 판단, tasks.md 1번의 검증 기준.
 - 1번 프로브와 8–11번(최종 게이트, 재측정, 기록, 승격·삭제)은 conductor가 직접 한다. 배치 코드가 아니고, 재측정은 Codex 사용을 conductor 한 곳에서 통제해야 한다 — conductor 판단.
+- 기준 회차 증거 디렉터리 `.scratch/agent-eval/agent-eval-trim-full/`가 남아 있지 않다. R10·W12 fixture(B)와 W5 pass fixture(D)는 USABILITY-EVAL과 rounds 파일의 인용·문서화된 모양으로 재구성하고, 재구성이라고 기록한다 — 사용자 결정.
 - 9번 전에 실제 `/Applications/Doan.app`을 꺼 달라고 사용자에게 묻고 확인을 받는다 — 사용자 지시.
 
 ## 배치
