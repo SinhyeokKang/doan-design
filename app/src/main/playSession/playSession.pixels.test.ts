@@ -21,8 +21,9 @@ let dir = "";
 
 const MAIN = `
 const { app, BrowserWindow, session } = require("electron");
+const { mock } = require("node:test");
 const http = require("node:http");
-const { createPlaySessions, PLAY_WINDOW_TITLE, createRenderLock, createWindowRenderer } = require("./play.cjs");
+const { createPlaySessions, PLAY_WINDOW_TITLE, RENDER_JOB_LIMIT_MS, createRenderLock, createWindowRenderer } = require("./play.cjs");
 app.dock?.hide();
 app.on("window-all-closed", () => {});
 const pages = new Map();
@@ -61,6 +62,79 @@ app.whenReady().then(() => {
       const path = ".doan/canvases" + name;
       listed.push({ path, url: base + name, width: 1440, ...(id === null ? {} : { id: id ?? "canvas-" + next }) });
       return path;
+    };
+    // Hold the next real capture at the lock so the following action is certainly waiting in the session queue.
+    function holdRender(id) {
+      const entered = Promise.withResolvers(), release = Promise.withResolvers();
+      const hold = lock.hold;
+      lock.hold = run => {
+        lock.hold = hold;
+        return hold(async () => { entered.resolve(); await release.promise; return run(); });
+      };
+      return { entered: entered.promise, release: release.resolve, result: plays.renderPlay(id) };
+    }
+    globalThis.doanQueuedDeadline = async id => {
+      const leading = holdRender(id);
+      await leading.entered;
+      let early = null;
+      let queued;
+      mock.timers.enable({ apis: ["setTimeout"] });
+      try {
+        queued = plays.actPlay(id, { kind: "click", selector: "#next" }).then(r => { early = r; return r; });
+        mock.timers.tick(RENDER_JOB_LIMIT_MS);
+        await new Promise(resolve => setImmediate(resolve));
+        const beforeRelease = early;
+        mock.timers.reset();
+        leading.release();
+        const rendered = await leading.result;
+        const action = await queued;
+        const after = await plays.actPlay(id, { kind: "viewport", width: 390, height: 844 });
+        return { beforeRelease, rendered: rendered.ok, action, frame: after.frame };
+      } finally { mock.timers.reset(); leading.release(); }
+    };
+    globalThis.doanRemainingDeadline = async id => {
+      const leading = holdRender(id);
+      await leading.entered;
+      const acceptedAt = performance.now();
+      let elapsed = 0;
+      const clock = mock.method(performance, "now", () => acceptedAt + elapsed);
+      mock.timers.enable({ apis: ["setTimeout"] });
+      const second = holdRender(id);
+      let early = null;
+      const done = second.result.then(r => { early = r; });
+      try {
+        elapsed = RENDER_JOB_LIMIT_MS - 1000;
+        mock.timers.tick(elapsed);
+        leading.release();
+        const rendered = await leading.result;
+        await second.entered;
+        elapsed += 1000;
+        mock.timers.tick(1000);
+        await new Promise(resolve => setImmediate(resolve));
+        return { rendered: rendered.ok, early, available: plays.hasSession(id) };
+      } finally {
+        mock.timers.reset();
+        clock.mock.restore();
+        leading.release();
+        second.release();
+        await done;
+      }
+    };
+    globalThis.doanCloseWithWork = async id => {
+      const leading = holdRender(id);
+      await leading.entered;
+      try {
+        const action = plays.actPlay(id, { kind: "click", selector: "#next" });
+        let closed = false;
+        const close = plays.closePlay(id).then(() => { closed = true; });
+        const late = await plays.actPlay(id, { kind: "click", selector: "#next" });
+        const beforeRelease = { closed, available: plays.hasSession(id) };
+        leading.release();
+        const rendered = await leading.result;
+        const accepted = await action;
+        await close;
+        return { beforeRelease, rendered: rendered.ok, accepted, late, windows: windows().length };
+      } finally { leading.release(); }
     };
     globalThis.doanDelay = (path, delay) => { const page = pages.get(path.slice(".doan/canvases".length)); if (page) page.delay = delay; };
     globalThis.doanUnlist = (path) => { listed = listed.filter((row) => row.path !== path); plays.listChanged(); };
@@ -161,7 +235,7 @@ beforeAll(async () => {
   const entry = join(dir, "entry.ts");
   await writeFile(entry, [
     `export { createPlaySessions, PLAY_WINDOW_TITLE } from ${JSON.stringify(here("./playWindow.ts"))};`,
-    `export { createRenderLock, createWindowRenderer } from ${JSON.stringify(here("../renderWindow.ts"))};`,
+    `export { RENDER_JOB_LIMIT_MS, createRenderLock, createWindowRenderer } from ${JSON.stringify(here("../renderWindow.ts"))};`,
   ].join("\n"));
   const bundle = await rolldown({ input: entry, platform: "node", external: ["electron"], logLevel: "silent" });
   const { output } = await bundle.generate({ format: "cjs" });
@@ -408,6 +482,31 @@ $("later").addEventListener("click", () => setTimeout(() => $("next").click(), 1
 $("forge").addEventListener("click", () => parent.postMessage({ gen: 1, goto: "b" }, "*"));
 $("flood").addEventListener("click", () => { for (let i = 0; i < 1000; i++) parent.postMessage({ gen: 1, goto: "ghost" }, "*"); });
 </script>`;
+
+test("a queued action expires at its acceptance deadline and cannot click after the preceding render", async () => {
+  const id = session(await open(await list(APP), "a"));
+  try {
+    const expired = { ok: false, code: "render_failed" };
+    expect(await call("doanQueuedDeadline", id)).toEqual({ beforeRelease: expired, action: expired, rendered: true, frame: "a" });
+  } finally { await closeAll(id); }
+});
+
+test("a render starting late has only the remaining budget and a running timeout closes its session", async () => {
+  const id = session(await open(await list(PHONE), "a"));
+  try {
+    expect(await call("doanRemainingDeadline", id)).toEqual({ rendered: true, early: { ok: false, code: "render_failed" }, available: false });
+  } finally { await closeAll(id); }
+});
+
+test("close drains an already queued click behind a render and refuses later input immediately", async () => {
+  const id = session(await open(await list(APP), "a"));
+  try {
+    expect(await call("doanCloseWithWork", id)).toMatchObject({
+      beforeRelease: { closed: false, available: false }, rendered: true,
+      accepted: { ok: true, frame: "b", link: { outcome: "moved" } }, late: { ok: false, code: "session_not_found" }, windows: 0,
+    });
+  } finally { await closeAll(id); }
+});
 
 test("a click opens a modal the render shows", { timeout: 60_000 }, async () => {
   const id = session(await open(await list(APP), "a"));
