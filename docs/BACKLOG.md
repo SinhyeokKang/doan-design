@@ -208,6 +208,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- A sidebar project drag lets keys other than Escape and ⌘B reach the focused project row, so Enter or ←/→ during a drag toggles or folds that project while the ghost stays (found in review, not fixed).
 - Quick Open's empty query on Home lists canvases in the saved root order, which equals the sidebar's project order except when another project's worktrees are saved apart from each other (a project's first root decides its sidebar place; a moved project's roots are gathered together).
 - Timing-sensitive app tests fail under load and pass alone or on rerun: `shell.test.ts` 'initializes a folder stored a moment ago, while its first read is still loading' (expected `loading`, got `uninitialized`; CI push run 46925718413 on a docs-only commit, 2026-12-02) and `acpRunner.test.ts` 'cleans the profile … hang' / 'hang-init' (several conductors' local gates at load averages 27–88, 3/3 passes at 8.5). Neither change under test was touched.
 - GitHub Copilot's Plan mode (PRODUCT §5 item 1 'Permission picker', Plan read-only) does not stop writes: in an `external-source` PoC run over ACP (copilot 1.0.112), Plan asked to run a `python` command that wrote a file, and allowing it wrote the file. Not checked in the Doan app; whether Doan should deny command and write requests in Plan for Copilot is undecided.
