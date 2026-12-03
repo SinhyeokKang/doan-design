@@ -54,6 +54,8 @@ type Canvas struct {
 	// InlineScripts and ScriptSrcs hold the scripts the browser runs as JavaScript: the text of those without
 	// src, and the src of the others as written.
 	InlineScripts, ScriptSrcs []string
+	// Malformed holds what MalformedMarkup finds in the bytes, in document order.
+	Malformed []Malformed
 }
 
 // IDPattern is the form of a <meta name="doan:canvas"> id (ARCHITECTURE §1 convention 2).
@@ -292,6 +294,7 @@ func Parse(path string, data []byte) (Canvas, error) {
 	}
 	sort.Strings(c.ExternalURLs)
 	c.Elements = elementsOf(root)
+	c.Malformed = MalformedMarkup(data)
 	return c, nil
 }
 
