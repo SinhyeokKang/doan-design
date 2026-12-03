@@ -102,6 +102,14 @@
         },
         "operationId": {
           "$ref": "#/$defs/id"
+        },
+        "includeRoots": {
+          "const": true
+        },
+        "rootsOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
         }
       },
       "required": [
@@ -110,7 +118,13 @@
         "op",
         "sessionId"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "dependentRequired": {
+        "rootsOffset": [
+          "includeRoots",
+          "operationId"
+        ]
+      }
     },
     "checkRequest": {
       "$comment": "A Copilot check costs one model request, so it must be asked for explicitly.",
@@ -272,6 +286,9 @@
           "minLength": 3,
           "maxLength": 140,
           "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+        },
+        "includeRoots": {
+          "const": true
         }
       },
       "required": [
@@ -379,6 +396,18 @@
         },
         "doanFolder": {
           "$ref": "#/$defs/absolutePath"
+        },
+        "includeRoots": {
+          "const": true
+        },
+        "roots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 65,
+          "items": {
+            "$ref": "#/$defs/absolutePath"
+          },
+          "uniqueItems": true
         }
       },
       "required": [
@@ -446,6 +475,9 @@
         },
         "doanFolder": {
           "$ref": "#/$defs/absolutePath"
+        },
+        "includeRoots": {
+          "const": true
         }
       },
       "required": [
@@ -982,12 +1014,44 @@
       "properties": {
         "root": {
           "$ref": "#/$defs/absolutePath"
+        },
+        "roots": {
+          "type": "array",
+          "maxItems": 65,
+          "items": {
+            "$ref": "#/$defs/discoveredRoot"
+          }
+        },
+        "worktreeRoot": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "belowTruncated": {
+          "const": true
+        },
+        "nextRootOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "keptCloneMode": {
+          "const": true
         }
       },
       "required": [
         "root"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "dependentRequired": {
+        "roots": [
+          "worktreeRoot"
+        ],
+        "nextRootOffset": [
+          "roots"
+        ],
+        "belowTruncated": [
+          "worktreeRoot"
+        ]
+      }
     },
     "operation": {
       "$comment": "provider belongs to check and sign_in; error to failed; inspection to a succeeded project_inspect; project to a succeeded project_select, project_clone or complete. awaiting_user means only that a person must approve in the browser. cancelling marks a running sign_in or project_clone whose cancel was accepted but whose process group or temporary clone directory is not gone yet; it stays running until cleanup ends, so new work and location changes wait.",
@@ -1033,6 +1097,9 @@
             },
             "message": {
               "type": "string"
+            },
+            "failedRoot": {
+              "$ref": "#/$defs/absolutePath"
             }
           },
           "required": [
@@ -1214,7 +1281,9 @@
         "project_unreadable",
         "no_ready_agent",
         "completion_save_failed",
-        "completion_unsupported_version"
+        "completion_unsupported_version",
+        "project_save_failed",
+        "inspection_stale"
       ]
     },
     "inspection": {
@@ -1246,6 +1315,24 @@
                 "minLength": 3,
                 "maxLength": 140,
                 "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+              },
+              "roots": {
+                "type": "array",
+                "maxItems": 65,
+                "items": {
+                  "$ref": "#/$defs/discoveredRoot"
+                }
+              },
+              "worktreeRoot": {
+                "$ref": "#/$defs/absolutePath"
+              },
+              "belowTruncated": {
+                "const": true
+              },
+              "nextRootOffset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 64
               }
             },
             "required": [
@@ -1272,7 +1359,18 @@
                   ]
                 }
               }
-            ]
+            ],
+            "dependentRequired": {
+              "roots": [
+                "worktreeRoot"
+              ],
+              "nextRootOffset": [
+                "roots"
+              ],
+              "belowTruncated": [
+                "worktreeRoot"
+              ]
+            }
           }
         },
         "clone": {
@@ -1324,6 +1422,28 @@
         ]
       },
       "uniqueItems": true
+    },
+    "discoveredRoot": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "registered": {
+          "type": "boolean"
+        },
+        "code": {
+          "enum": [
+            "invalid_config",
+            "unsupported_version"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "registered"
+      ],
+      "additionalProperties": false
     }
   }
 }

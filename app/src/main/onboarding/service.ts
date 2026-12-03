@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { rootReply } from "./rootReplies";
 import type {
   OnboardingAgentStatus, OnboardingOp, OnboardingOperation, OnboardingOperationErrorCode, OnboardingRequest, OnboardingResponse,
   OnboardingSocketErrorCode, OnboardingState,
@@ -45,7 +46,7 @@ export interface OnboardingAuth {
 // Folder work (the project adder's, plus the completion marker), wired by index.ts.
 export interface OnboardingProjects extends AdderProjects {
   // Reads only: canonical, set up and registered.
-  confirm(root: string): Promise<ProjectOutcome>;
+  confirm(root: string, allowConfigError?: boolean): Promise<ProjectOutcome>;
   saveCompletion(root: string): CompletionWrite;
 }
 export interface OnboardingServiceOptions {
@@ -108,11 +109,12 @@ export class OnboardingService {
   }
 
   async answer(request: OnboardingRequest): Promise<OnboardingResponse> {
-    const reply = await this.dispatch(request);
-    if (reply.ok && (reply.op === "start" || reply.op === "status"))
-      return { ...reply, result: { ...reply.result, operations: reply.result.operations.map(legacyInspection) } };
-    if (reply.ok && reply.op === "cancel") return { ...reply, result: { operation: legacyInspection(reply.result.operation) } };
-    return reply;
+    let reply = await this.dispatch(request);
+    if (reply.ok && (reply.op === "start" || reply.op === "status")) {
+      reply = { ...reply, result: { ...reply.result, operations: reply.result.operations.map(legacyInspection) } };
+    }
+    if (reply.ok && reply.op === "cancel") reply = { ...reply, result: { operation: legacyInspection(reply.result.operation) } };
+    return rootReply(request, reply);
   }
 
   private async dispatch(request: OnboardingRequest): Promise<OnboardingResponse> {
@@ -181,7 +183,7 @@ export class OnboardingService {
     // The project must not change while it is being saved, nor be saved while a new one is being chosen.
     if (this.adder.busy(PROJECT_WORK)) return refuse("busy");
     return this.adder.launch("complete", requestId, async () => {
-      const confirmed = await this.options.projects.confirm(project.root);
+      const confirmed = await this.options.projects.confirm(project.root, ...(project.roots?.every(r => r.code) ? [true] : []));
       if (!confirmed.ok) return { state: "failed", code: confirmed.code, ...(confirmed.detail ? { detail: confirmed.detail } : {}) };
       // Checked right before the atomic write, which is the moment onboarding completes.
       if (this.adder.closed) return { state: "cancelled" };

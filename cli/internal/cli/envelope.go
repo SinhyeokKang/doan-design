@@ -13,6 +13,7 @@ type Error struct {
 	// the repository Keep out of Git would create before Set Up.
 	StorageReason  string           `json:"storageReason,omitempty"`
 	Below          []repo.BelowRoot `json:"below,omitzero"`
+	WorktreeRoot   string           `json:"worktreeRoot,omitempty"`
 	BelowTruncated bool             `json:"belowTruncated,omitempty"`
 }
 
@@ -46,7 +47,7 @@ func ExitCode(code string) int {
 	// Onboarding refusals and failed operations that the user or the app must resolve.
 	case "busy", "stop_required", "not_owner", "not_connected", "sign_out_failed", "auth_unavailable", "no_ready_agent", "no_project", "cancelled",
 		"sign_in_failed", "network", "storage_failed", "check_failed", "account_mismatch", "cli_install_failed", "repository_unreachable", "git_missing",
-		"remote_mismatch", "clone_failed", "cleanup_failed", "config_invalid", "init_failed", "local_not_git", "local_exclude_failed", "project_unavailable", "project_unreadable", "completion_save_failed", "completion_unsupported_version",
+		"remote_mismatch", "clone_failed", "cleanup_failed", "config_invalid", "init_failed", "local_not_git", "local_exclude_failed", "project_unavailable", "project_unreadable", "project_save_failed", "completion_save_failed", "completion_unsupported_version",
 		// Handoff refusals the conversation's state decides.
 		"not_running", "not_canvas_conversation", "plan_mode", "handoff_turn", "already_requested", "same_canvas", "chain_one", "chain_limit",
 		// A remove refusal the app's conversations decide.

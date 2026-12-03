@@ -51,11 +51,12 @@ function deps(registered: string[] = [], init: (root: string) => ProjectInitResu
   const d = {
     ls: vi.fn(async (target: LsTarget) => cliLs(target)),
     registered: () => registered,
+    savedRoots: () => registered,
     add: vi.fn(async (path: string): Promise<string | null> => { if (!registered.includes(path)) registered.push(path); return path; }),
     initialize: vi.fn(async (r: string) => init(r)),
     remotes: vi.fn((r: string) => readGitRemotes(r, temp())),
     keepsLocal: vi.fn((_path: string) => false),
-    keepLocal: vi.fn(async (_root: string): Promise<{ ok: true } | { ok: false; code: string }> => ({ ok: true })),
+    saveRoot: vi.fn(async (path: string, _worktreeRoot?: string): Promise<string | null> => { if (!registered.includes(path)) registered.push(path); return path; }),
     home: () => "/Users/nobody-here",
   } satisfies ProjectDeps;
   return { deps: d, registered };
@@ -392,7 +393,8 @@ describe("selectProject", () => {
     const cloned = repo(temp(), { config: '{"v":1}' });
     const d = deps();
     expect(await registerClone(cloned, d.deps, "local")).toMatchObject({ ok: true, root: cloned });
-    expect(d.deps.keepLocal).not.toHaveBeenCalled();
+    expect(readFileSync(join(cloned, ".doan/config.json"), "utf8")).toBe('{"v":1}');
+    expect(existsSync(join(cloned, ".git/info/exclude"))).toBe(false);
     expect(d.deps.initialize).not.toHaveBeenCalled();
   });
 
@@ -401,11 +403,9 @@ describe("selectProject", () => {
     expect(await registerClone(repo(temp(), { config: "{}" }), d.deps, null)).toMatchObject({ ok: true });
     const ready = repo(temp(), { config: "{}" });
     expect(await selectProject(ready, false, null, d.deps, "local")).toEqual({ ok: true, root: ready });
-    expect(d.deps.keepLocal).not.toHaveBeenCalled();
     const kept = deps([]);
     kept.deps.ls.mockImplementation(async target => { const state = cliLs(target); return state.kind === "list" ? { ...state, storage: "local" } : state; });
     expect(await registerClone(repo(temp(), { config: "{}" }), kept.deps, "local")).toMatchObject({ ok: true });
-    expect(kept.deps.keepLocal).not.toHaveBeenCalled();
   });
 
   it("sets up a new clone the same way", async () => {
@@ -660,14 +660,12 @@ describe("registering the roots reported by the CLI", () => {
       const r = spawnSync(cli, args, { cwd: "cwd" in target ? target.cwd : tree, encoding: "utf8" });
       return folderState({ stdout: r.stdout, stderr: r.stderr, exitCode: r.status, timedOut: false });
     });
-    const save = vi.fn(d.add);
-    const dependencies = { ...d, saveRoot: save };
     const inspect = async (picked = tree) => {
-      const result = await inspectPath(picked, dependencies);
+      const result = await inspectPath(picked, d);
       if (!result.ok || !result.candidates[0]) throw new Error(JSON.stringify(result));
       return result.candidates[0];
     };
-    return { tree, parent, paths, registered, d: dependencies, inspect, save };
+    return { tree, parent, paths, registered, d, inspect, save: d.saveRoot };
   }
 
   it("discovers projects within the picked nested repository and distinguishes duplicate names", async () => {
@@ -711,6 +709,53 @@ describe("registering the roots reported by the CLI", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it("skips roots saved since inspection, keeping the representative when every root is already saved", async () => {
+    const { tree, paths, d, inspect, registered } = await fixture();
+    const candidate = await inspect();
+    registered.push(paths[1]!);
+    const select = () => selectProject(candidate.path, false, null, d, null, false, { picked: tree, candidate });
+    expect(await select()).toMatchObject({ ok: true, root: paths[0] });
+    expect(d.saveRoot.mock.calls.map(([path]) => path)).toEqual([paths[0], paths[2]]);
+    expect(await select()).toMatchObject({ ok: true, root: paths[0] });
+    expect(d.saveRoot).toHaveBeenCalledTimes(2);
+  });
+
+  it("registers all broken child roots, while a lone broken picked root still fails", async () => {
+    const { tree, paths, d, inspect, registered } = await fixture();
+    for (const path of paths) writeFileSync(join(path, ".doan/config.json"), "{");
+    const candidate = await inspect();
+    expect(await selectProject(candidate.path, false, null, d, null, false, { picked: tree, candidate })).toMatchObject({ ok: true, root: paths[0] });
+    expect(registered).toEqual(paths);
+    mkdirSync(join(paths[0]!, "src"));
+    const lone = await inspect(join(paths[0]!, "src"));
+    expect(await selectProject(lone.path, false, null, d, null, false, { picked: paths[0]!, candidate: lone })).toMatchObject({ ok: false, code: "config_invalid" });
+  });
+
+  it("does not initialize or register a folder after a new root appears under the setup candidate", async () => {
+    const { tree, paths, d, inspect, registered } = await fixture();
+    for (const path of paths) rmSync(join(path, ".doan"), { recursive: true });
+    const candidate = await inspect();
+    expect(candidate.changes).toContain(".doan/config.json");
+    mkdirSync(join(paths[0]!, ".doan"));
+    writeFileSync(join(paths[0]!, ".doan/config.json"), '{"v":1}');
+    expect(await selectProject(candidate.path, true, null, d, null, false, { picked: tree, candidate })).toMatchObject({ ok: false, code: "inspection_stale" });
+    expect(d.initialize).not.toHaveBeenCalled();
+    expect(registered).toEqual([]);
+  });
+
+  it("sets up the selected empty worktree at its own path when its parent has a Doan root", async () => {
+    const { tree, parent, paths, d, inspect, registered } = await fixture();
+    for (const path of paths) rmSync(join(path, ".doan"), { recursive: true });
+    repo(parent, { config: '{"v":1}' });
+    const candidate = await inspect();
+    expect(candidate).toMatchObject({ path: tree, changes: expect.arrayContaining([".doan/config.json"]) });
+    d.add.mockResolvedValue(parent);
+    expect(await selectProject(tree, true, null, d, null, false, { picked: tree, candidate })).toMatchObject({ ok: true, root: tree });
+    expect(registered).toEqual([tree]);
+    expect(d.saveRoot).toHaveBeenCalledWith(tree, tree);
+    expect(d.initialize).toHaveBeenCalledWith(tree, null, false);
+  });
+
   it("lists repositories cheaply and discovers roots after a repository is picked", async () => {
     const { tree,parent,paths,inspect,d }=await fixture();
     expect((await inspect(parent)).path).toBe(tree);
@@ -730,6 +775,5 @@ describe("registering the roots reported by the CLI", () => {
     expect(await registerClone(tree,d,"local")).toMatchObject({ok:true,root:top?tree:paths[0]});
     expect(registered).toEqual(top?[tree,...paths]:paths);
     expect(d.initialize).not.toHaveBeenCalled();
-    expect(d.keepLocal).not.toHaveBeenCalled();
   });
 });

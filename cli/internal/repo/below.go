@@ -31,15 +31,19 @@ func defaultBelowLimits() belowLimits {
 	return belowLimits{belowMaxDepth, belowMaxDirs, belowMaxRoots, belowTimeout}
 }
 
-func Below(root, home string, storage StorageInfo) ([]BelowRoot, bool) {
+func Below(root, home string, storage StorageInfo) ([]BelowRoot, bool, string) {
 	if storage.Reason == "not_git" || storage.Reason == "git_unreadable" || AtOrAboveHome(root, home) {
-		return nil, false
+		return nil, false, ""
+	}
+	loc, err := gitLocation(root, home)
+	if err != nil {
+		return nil, false, ""
 	}
 	roots, truncated := findBelow(os.DirFS(root), defaultBelowLimits())
 	for i := range roots {
 		roots[i].Path = filepath.Join(root, roots[i].Path)
 	}
-	return roots, truncated
+	return roots, truncated, loc.tree
 }
 
 func belowConfig(fsys fs.FS, dir string) (code string, exists bool, err error) {

@@ -45,6 +45,8 @@ export const OPERATION_MESSAGES: Record<OnboardingOperationErrorCode, string> = 
   local_exclude_failed: "Doan could not add its lines to the repository's .git/info/exclude, so nothing was set up. Check that file, then try again.",
   project_unavailable: "The project folder cannot be opened.",
   project_unreadable: "The project folder cannot be read.",
+  inspection_stale: MESSAGES.inspection_stale,
+  project_save_failed: "Doan couldn’t save the project list.",
   no_ready_agent: "No agent is ready. Sign in to one first.",
   completion_save_failed: "Doan could not save that setup is complete.",
   completion_unsupported_version: "Setup was saved by a newer version of Doan. Open this project with that version, or update Doan.",
@@ -78,7 +80,7 @@ export interface Tracked {
   abort?: AbortController; committed?: boolean; done?: Promise<void>;
 }
 // detail: the failure's own account for the window only (the CLI's message for project_unreadable); see forWindow.
-export type Finished = { state: "succeeded"; inspection?: OnboardingInspection; project?: OnboardingProject } | { state: "failed"; code: OnboardingOperationErrorCode; message?: string; detail?: string } | { state: "cancelled" };
+export type Finished = { state: "succeeded"; inspection?: OnboardingInspection; project?: OnboardingProject } | { state: "failed"; code: OnboardingOperationErrorCode; message?: string; detail?: string; failedRoot?: string } | { state: "cancelled" };
 
 export class OperationBook {
   private operations = new Map<string, Tracked>();
@@ -118,7 +120,7 @@ export class OperationBook {
     const { operationId, requestId, kind, provider } = tracked.operation;
     const operation: OnboardingOperation = { operationId, requestId, kind, state: finished.state };
     if (provider) operation.provider = provider;
-    if (finished.state === "failed") operation.error = { code: finished.code, message: finished.message ?? OPERATION_MESSAGES[finished.code] };
+    if (finished.state === "failed") operation.error = { code: finished.code, message: finished.message ?? OPERATION_MESSAGES[finished.code], ...(finished.failedRoot ? { failedRoot: finished.failedRoot } : {}) };
     if (finished.state === "failed" && finished.detail) this.details.set(operationId, finished.detail);
     if (finished.state === "succeeded" && finished.inspection) operation.inspection = finished.inspection;
     if (finished.state === "succeeded" && finished.project) operation.project = finished.project;

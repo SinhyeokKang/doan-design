@@ -15,7 +15,7 @@ import configV3Schema from "../../../schema/config.v3.schema.json";
 import envelopeSchema from "../../../schema/cli-envelope.v1.schema.json";
 import runtimeSchema from "../../../schema/runtime.v1.schema.json";
 import sessionsSchema from "../../../schema/sessions.v1.schema.json";
-import type { HandoffRequest, HandoffResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, SendRequest, SendResponse, SortRequest, SortResponse, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
+import type { DiscoveredRoot, HandoffRequest, HandoffResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, SendRequest, SendResponse, SortRequest, SortResponse, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
 
 const ajv = new Ajv2020();
 
@@ -42,6 +42,7 @@ export const validateConfig = (value: unknown): boolean => {
   if (validateConfigV3(value)) return distinctSources(value.sources);
   return validateConfigV1(value) || validateConfigV2(value);
 };
+export const validateBelowRoots = load<DiscoveredRoot[]>(`${idOf(envelopeSchema)}#/$defs/below`);
 export const validateEnvelope = load(idOf(envelopeSchema));
 export const validateRuntimeFile = load<RuntimeFile>(idOf(runtimeSchema));
 export const validateSocketRequest = load<SocketRequest>(`${idOf(appSocketSchema)}#/$defs/request`);

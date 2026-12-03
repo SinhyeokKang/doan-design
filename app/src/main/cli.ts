@@ -9,7 +9,7 @@ import { launchEnv } from "./launchEnv";
 let appRuntimePath: string | undefined;
 export function setCliRuntimePath(path: string): void { appRuntimePath = path; }
 
-export type LsTarget = { repo: string } | { cwd: string };
+export type LsTarget = ({ repo: string } | { cwd: string }) & { below?: true };
 
 // `code` is the errno code of the failed check: only ENOENT and ENOTDIR say the folder is gone (autoFolders.ts).
 export type FolderView = FolderState | { kind: "notFound"; code?: string };
@@ -22,9 +22,16 @@ export function cliCommand(env: NodeJS.ProcessEnv = process.env, packaged = fals
 
 // `--repo` never walks up, so a saved folder is read as itself. `{cwd}` is for a
 // folder the human just picked: the CLI walks up and reports the repo `root`.
-export function runLs(cli: string, target: LsTarget, timeoutMs = CLI_TIMEOUT_MS): Promise<CliRun> {
+export async function runLs(cli: string, target: LsTarget, timeoutMs = CLI_TIMEOUT_MS): Promise<CliRun> {
   const args = "repo" in target ? ["ls", "--json", "--repo", target.repo] : ["ls", "--json"];
-  return runCli(cli, args, "cwd" in target ? target.cwd : undefined, timeoutMs);
+  const cwd = "cwd" in target ? target.cwd : undefined;
+  if (target.below) {
+    const run = await runCli(cli, [...args, "--below"], cwd, timeoutMs);
+    if (run.exitCode !== 2) return run;
+    const state = folderState(run);
+    if (state.kind !== "cliError" || state.code !== "usage_error") return run;
+  }
+  return runCli(cli, args, cwd, timeoutMs);
 }
 
 // The CLI's git (git init for Keep out of Git) is found as clone finds it: the login shell's PATH and DEVELOPER_DIR. An

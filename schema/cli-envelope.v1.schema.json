@@ -55,30 +55,14 @@
               "const": "not_git"
             },
             "below": {
-              "type": "array",
-              "maxItems": 64,
-              "items": {
-                "type": "object",
-                "properties": {
-                  "path": {
-                    "type": "string",
-                    "pattern": "^/"
-                  },
-                  "code": {
-                    "enum": [
-                      "invalid_config",
-                      "unsupported_version"
-                    ]
-                  }
-                },
-                "required": [
-                  "path"
-                ],
-                "additionalProperties": false
-              }
+              "$ref": "#/$defs/below"
             },
             "belowTruncated": {
               "const": true
+            },
+            "worktreeRoot": {
+              "type": "string",
+              "pattern": "^/"
             }
           },
           "required": [
@@ -89,6 +73,12 @@
           "additionalProperties": false,
           "dependentRequired": {
             "belowTruncated": [
+              "below"
+            ],
+            "below": [
+              "worktreeRoot"
+            ],
+            "worktreeRoot": [
               "below"
             ]
           }
@@ -101,5 +91,30 @@
       ],
       "additionalProperties": false
     }
-  ]
+  ],
+  "$defs": {
+    "below": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "code": {
+            "enum": [
+              "invalid_config",
+              "unsupported_version"
+            ]
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
 }

@@ -37,14 +37,14 @@ interface OnboardingRequestBase { v: 2; token: string }
 interface OnboardingWriteBase extends OnboardingRequestBase { sessionId: string; requestId: string }
 
 export interface OnboardingStartRequest extends OnboardingRequestBase { op: "start" }
-export interface OnboardingStatusRequest extends OnboardingRequestBase { op: "status"; sessionId: string; operationId?: string }
+export interface OnboardingStatusRequest extends OnboardingRequestBase { op: "status"; sessionId: string; operationId?: string; includeRoots?: true; rootsOffset?: number }
 export type OnboardingCheckRequest = OnboardingWriteBase & { op: "check" } & (
   | { provider: Exclude<OnboardingProvider, "copilot">; spendCopilotRequest?: boolean }
   | { provider: "copilot"; spendCopilotRequest: true }
 );
 export interface OnboardingSignInRequest extends OnboardingWriteBase { op: "sign_in"; provider: OnboardingProvider }
 export interface OnboardingCancelRequest extends OnboardingWriteBase { op: "cancel"; operationId: string }
-export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "project_inspect"; storage?: OnboardingStorage; doanFolder?: string; sourceRemote?: string } & (
+export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "project_inspect"; includeRoots?: true; storage?: OnboardingStorage; doanFolder?: string; sourceRemote?: string } & (
   // url with path: the repository the chosen folder must belong to.
   | { path: string; url?: string }
   | { url: string; destination?: string }
@@ -53,6 +53,8 @@ export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "proje
 export type OnboardingStorage = "repo" | "local";
 export interface OnboardingProjectSelectRequest extends OnboardingWriteBase {
   op: "project_select";
+  includeRoots?: true;
+  roots?: string[];
   inspectionId: string;
   path: string;
   doanFolder?: string;
@@ -62,6 +64,7 @@ export interface OnboardingProjectSelectRequest extends OnboardingWriteBase {
 }
 export interface OnboardingProjectCloneRequest extends OnboardingWriteBase {
   op: "project_clone";
+  includeRoots?: true;
   inspectionId: string;
   destination: string;
   doanFolder?: string;
@@ -97,7 +100,15 @@ export interface OnboardingAgentStatus {
   actions: ("signIn" | "cancel" | "retry" | "reauth" | "signOut")[];
 }
 
-export interface OnboardingProject { root: string }
+export interface DiscoveredRoot { path: string; code?: "invalid_config" | "unsupported_version" }
+export interface InspectedRoot extends DiscoveredRoot { registered: boolean }
+export interface ProjectRoots {
+  roots?: InspectedRoot[];
+  worktreeRoot?: string;
+  belowTruncated?: true;
+  nextRootOffset?: number;
+}
+export interface OnboardingProject extends ProjectRoots { root: string; keptCloneMode?: true }
 // ".git/info/exclude" is a fixed label, not a path: in a linked worktree or submodule .git is a file.
 // ".git/" is the new Git repository a local or separate-folder plan creates with consent in a folder that belongs to none.
 export type OnboardingChange = ".doan/config.json" | ".doan/canvases/" | ".gitattributes" | ".git/info/exclude" | ".git/" | ".git/info/doan-source";
@@ -105,7 +116,7 @@ export interface OnboardingInspection {
   inspectionId: string;
   // "local" when changes are planned for local or already set up so (absent: "repo"). Never sent in reply to a
   // request without storage, because older clients reject unknown properties.
-  candidates: { path: string; changes: OnboardingChange[]; storage?: "local"; doanFolder?: string; sourceRemote?: string }[];
+  candidates: (ProjectRoots & { path: string; changes: OnboardingChange[]; storage?: "local"; doanFolder?: string; sourceRemote?: string })[];
   clone?: { destination: string; doanFolder?: string; changes: OnboardingChange[]; storage?: "local" };
 }
 
@@ -114,7 +125,7 @@ export type OnboardingOperationState = "pending" | "running" | "awaiting_user" |
 export type OnboardingOperationErrorCode =
   | "sign_in_failed" | "network" | "storage_failed" | "check_failed" | "account_mismatch" | "cli_install_failed"
   | "repository_unreachable" | "git_missing" | "remote_mismatch" | "destination_exists" | "clone_failed" | "cleanup_failed"
-  | "config_invalid" | "init_failed" | "local_not_git" | "local_exclude_failed" | "project_unavailable" | "project_unreadable" | "no_ready_agent" | "completion_save_failed"
+  | "inspection_stale" | "project_save_failed" | "config_invalid" | "init_failed" | "local_not_git" | "local_exclude_failed" | "project_unavailable" | "project_unreadable" | "no_ready_agent" | "completion_save_failed"
   | "completion_unsupported_version";
 
 export interface OnboardingOperation {
@@ -125,7 +136,7 @@ export interface OnboardingOperation {
   cancelling?: true;
   provider?: OnboardingProvider;
   // detail: in the app's own window only (main's onboarding IPC), never in a socket reply, whose schema refuses it.
-  error?: { code: OnboardingOperationErrorCode; message: string; detail?: string };
+  error?: { code: OnboardingOperationErrorCode; message: string; detail?: string; failedRoot?: string };
   inspection?: OnboardingInspection;
   project?: OnboardingProject;
 }

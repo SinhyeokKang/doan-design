@@ -1090,7 +1090,7 @@ func TestBootstrapLastAttemptKeepsTheFullAnswerBudget(t *testing.T) {
 func TestOnboardingJoinsTheInspectedRootPages(t *testing.T) {
 	const op = `{"operationId":"op_1","requestId":"r","kind":"project_inspect","state":"succeeded","inspection":{"inspectionId":"i","candidates":[{"path":"/repo/a","changes":[],"worktreeRoot":"/repo",`
 	first := op + `"roots":[{"path":"/repo/a","registered":false}],"nextRootOffset":1}]}}`
-	last := op + `"roots":[{"path":"/repo/b","registered":true}]}]}}`
+	last := op + `"roots":[{"path":"/repo/pkg/b","registered":true,"code":"invalid_config"}]}]}}`
 	app := startOnboardingApp(t, shortTempDir(t), func(req map[string]any) string {
 		if req["op"] == "status" {
 			if req["operationId"] != "op_1" || req["rootsOffset"] != float64(1) {
@@ -1102,7 +1102,50 @@ func TestOnboardingJoinsTheInspectedRootPages(t *testing.T) {
 	})
 	t.Setenv("DOAN_RUNTIME", app.runtime)
 	code, _, out := runOnboarding(t, "onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r")
-	if code != 0 || !strings.Contains(out, "/repo/a") || !strings.Contains(out, "/repo/b") || strings.Contains(out, "nextRootOffset") {
+	if code != 0 || !strings.Contains(out, "/repo/a") || !strings.Contains(out, "/repo/pkg/b") || strings.Contains(out, "nextRootOffset") {
 		t.Fatal(out)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatal(stderr.String())
+	}
+	for _, want := range []string{"pkg/b", "Already added", "Config error", "op_1", "/repo/a"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("text output misses %q: %s", want, stdout.String())
+		}
+	}
+}
+
+func TestOnboardingReadsAnOldAppWithoutRootDiscovery(t *testing.T) {
+	app := startOnboardingApp(t, shortTempDir(t), func(req map[string]any) string {
+		if req["includeRoots"] != nil {
+			return `{"v":2,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v2 request."}}`
+		}
+		if req["op"] != "project_inspect" || req["requestId"] != "r" {
+			t.Errorf("unexpected legacy request: %v", req)
+		}
+		return `{"v":2,"ok":true,"op":"project_inspect","result":{"operation":{"operationId":"op","requestId":"r","kind":"project_inspect","state":"succeeded","inspection":{"inspectionId":"i","candidates":[{"path":"/repo","changes":[]}]}}}}`
+	})
+	t.Setenv("DOAN_RUNTIME", app.runtime)
+	code, _, out := runOnboarding(t, "onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r")
+	if code != 0 || !strings.Contains(out, "/repo") {
+		t.Fatal(out)
+	}
+}
+
+func TestOnboardingRejectsARootPageFromAnotherInspection(t *testing.T) {
+	const operation = `{"operationId":"o","requestId":"r","kind":"project_inspect","state":"succeeded","inspection":{"inspectionId":"i","candidates":[{"path":"/repo/a","changes":[],"worktreeRoot":"/repo",`
+	first := operation + `"roots":[{"path":"/repo/a","registered":false}],"nextRootOffset":1}]}}`
+	last := strings.Replace(operation, `"inspectionId":"i"`, `"inspectionId":"other"`, 1) + `"roots":[{"path":"/repo/b","registered":false}]}]}}`
+	app := startOnboardingApp(t, shortTempDir(t), func(req map[string]any) string {
+		if req["op"] == "status" {
+			return `{"v":2,"ok":true,"op":"status","result":{"sessionId":"s","revision":1,"completed":false,"agents":null,"project":null,"operations":[` + last + `]}}`
+		}
+		return `{"v":2,"ok":true,"op":"project_inspect","result":{"operation":` + first + `}}`
+	})
+	t.Setenv("DOAN_RUNTIME", app.runtime)
+	code, env, _ := runOnboarding(t, "onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r")
+	if code == 0 || env["error"].(map[string]any)["code"] != "internal_error" {
+		t.Fatal(env)
 	}
 }

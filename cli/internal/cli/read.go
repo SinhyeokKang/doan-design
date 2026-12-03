@@ -71,11 +71,11 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			storage := repo.ReadStorage(searched, ctx.Home)
 			failure.StorageReason = notFoundStorageReason(searched, storage)
 			if f.Below {
-				failure.Below, failure.BelowTruncated = repo.Below(searched, ctx.Home, storage)
+				failure.Below, failure.BelowTruncated, failure.WorktreeRoot = repo.Below(searched, ctx.Home, storage)
 			}
 		} else if f.Below && failure.Config != "" && (failure.Code == "invalid_config" || failure.Code == "unsupported_version") {
 			root := filepath.Dir(filepath.Dir(failure.Config))
-			failure.Below, failure.BelowTruncated = repo.Below(root, ctx.Home, repo.ReadStorage(root, ctx.Home))
+			failure.Below, failure.BelowTruncated, failure.WorktreeRoot = repo.Below(root, ctx.Home, repo.ReadStorage(root, ctx.Home))
 		}
 		return Outcome{}, failure
 	}
@@ -140,9 +140,10 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	storage := repo.ReadStorage(r.Root, ctx.Home)
 	addStorageResult(result, storage)
 	if f.Below {
-		below, cut := repo.Below(r.Root, ctx.Home, storage)
+		below, cut, worktree := repo.Below(r.Root, ctx.Home, storage)
 		if below != nil {
 			result["below"] = below
+			result["worktreeRoot"] = worktree
 		}
 		if cut {
 			result["belowTruncated"] = true

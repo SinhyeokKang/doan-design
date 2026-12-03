@@ -428,11 +428,12 @@ function real(registered: string[] = [], init: (root: string) => ProjectInitResu
   const deps = {
     ls: vi.fn(async (target: LsTarget) => cliLs(target)),
     registered: () => registered,
+    savedRoots: () => registered,
     add: vi.fn(async (path: string): Promise<string | null> => { if (!registered.includes(path)) registered.push(path); return path; }),
     initialize: vi.fn(async (r: string) => init(r)),
     remotes: vi.fn((r: string) => readGitRemotes(r, temp())),
     keepsLocal: vi.fn((_path: string) => false),
-    keepLocal: vi.fn(async (_root: string): Promise<{ ok: true } | { ok: false; code: string }> => ({ ok: true })),
+    saveRoot: vi.fn(async (path: string) => { if (!registered.includes(path)) registered.push(path); return path; }),
     home: () => "/Users/nobody-here",
   } satisfies ProjectDeps;
   const projects: AdderProjects = {
@@ -578,26 +579,47 @@ test("only a roots-aware selection acts on every inspected root", async () => {
   expect(projects.select).toHaveBeenLastCalledWith(path,false,null,null,false,{picked:tree,candidate:current.candidates[0]});
 });
 
-test("a long socket inspection can be read completely across bounded replies",async()=>{
-  const path="/repo/"+("a".repeat(240)+"/").repeat(4);
-  const roots=Array.from({length:64},(_,i)=>({path:path+i,registered:false}));
-  const projects={...fakeProjects().projects,inspectPath:async()=>({ok:true as const,candidates:[{path:roots[0]!.path,changes:[],worktreeRoot:"/repo",roots}]})};
-  const {service,ask}=onboarding(projects,projectLocks());
-  const first=await ask({op:"project_inspect",path:"/repo",includeRoots:true});
-  expect(Buffer.byteLength(JSON.stringify(first)+"\n")).toBeLessThanOrEqual(65536);
-  const op=operation(first), candidate=op.inspection!.candidates[0]!;
-  const all=[...candidate.roots!];
-  let offset=candidate.nextRootOffset;
+test("a long socket inspection can be read completely across bounded replies", async () => {
+  const prefix = "/repo/" + ("ø".repeat(125) + "/").repeat(4);
+  const roots = Array.from({ length: 64 }, (_, i) => ({ path: prefix + i, registered: false }));
+  expect(Buffer.byteLength(JSON.stringify(roots))).toBeGreaterThan(65536);
+  const candidate = { path: roots[0]!.path, changes: [], worktreeRoot: "/repo", roots };
+  const projects = { ...fakeProjects().projects, inspectPath: async () => ({ ok: true as const, candidates: [candidate] }) };
+  const { service, ask } = onboarding(projects, projectLocks());
+  const first = await ask({ op: "project_inspect", path: "/repo", includeRoots: true });
+  const checkPage = (reply: OnboardingResponse) => {
+    expect(validateOnboardingResponse(reply)).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(reply)) + 1).toBeLessThanOrEqual(65536);
+  };
+  checkPage(first);
+  const op = operation(first), start = op.inspection!.candidates[0]!;
+  const all = [...start.roots!];
+  let offset = start.nextRootOffset;
   expect(offset).toBe(all.length);
-  while(offset!==undefined){
-    const r=await service.answer({v:2,token:"",op:"status",sessionId:service.sessionId,operationId:op.operationId,includeRoots:true,rootsOffset:offset});
-    expect(Buffer.byteLength(JSON.stringify(r)+"\n")).toBeLessThanOrEqual(65536);
-    if(!r.ok || !("operations" in r.result))throw new Error("missing page");
-    const c=r.result.operations[0]!.inspection!.candidates[0]!;
-    expect(c.roots!.length).toBeGreaterThan(0);
-    all.push(...c.roots!);offset=c.nextRootOffset;
+  while (offset !== undefined) {
+    const reply = await service.answer({
+      v: 2, token: "", op: "status", sessionId: service.sessionId,
+      operationId: op.operationId, includeRoots: true, rootsOffset: offset,
+    });
+    checkPage(reply);
+    if (!reply.ok || !("operations" in reply.result)) throw new Error("missing page");
+    const next = reply.result.operations[0]!.inspection!.candidates[0]!;
+    expect(next.roots!.length).toBeGreaterThan(0);
+    all.push(...next.roots!);
+    offset = next.nextRootOffset;
   }
   expect(all).toEqual(roots);
-  const legacy=await service.answer({v:2,token:"",op:"status",sessionId:service.sessionId});
+  const legacy = await service.answer({ v: 2, token: "", op: "status", sessionId: service.sessionId });
+  checkPage(legacy);
   expect(JSON.stringify(legacy)).not.toContain('"roots"');
+});
+
+test("a URL matching a registered checkout selects it without discovering other roots", async () => {
+  const path = "/work/studio";
+  const projects = { ...fakeProjects().projects, inspectUrl: async () => [{ path, changes: [] }] };
+  const p = page(projects);
+  const inspection = inspectionId(await p.ask("inspect", { url: URL, includeRoots: true }));
+  const selected = await p.ask("select", { path, inspectionId: inspection, includeRoots: true });
+  expect(operation(selected).state).toBe("succeeded");
+  expect(projects.select).toHaveBeenLastCalledWith(path, false, expect.objectContaining({ url: URL }), null, false);
 });
