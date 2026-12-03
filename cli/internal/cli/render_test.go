@@ -90,7 +90,7 @@ func TestRenderTilesAndPublicOutput(t *testing.T) {
 		args := []string{"render", checkPath, "--repo", root, "--element", "login"}
 		if text {
 			var out bytes.Buffer
-			if Run(args, nil, &out, &out) != 0 || !strings.HasPrefix(out.String(), "Rendered "+checkPath+" element login (1933x1, 2 tiles)\n") || len(strings.Split(strings.TrimSpace(out.String()), "\n")) != 3 {
+			if Run(args, nil, &out, &out) != 0 || !strings.HasPrefix(out.String(), "Rendered "+checkPath+" element login (1933x1, 2 tiles)\n") || len(strings.Split(strings.TrimSpace(out.String()), "\n")) != 3 || !strings.Contains(out.String(), "login-1.png (0, 0)\n") || !strings.Contains(out.String(), "login-2.png (1932, 0)\n") {
 				t.Fatal(out.String())
 			}
 		} else {
@@ -182,14 +182,18 @@ func TestPlayPrototypeWithoutWidth(t *testing.T) {
 	takeCheckReq(t, app, "status")
 	app.replies <- jobReply
 	queueTiles(t, app, false)
-	v, n = runCheckCLI(t, "render", checkPath, "--frame", "home", "--prototype", "--viewport", "1x2", "--repo", root)
+	v, n = runCheckCLI(t, "render", checkPath, "--frame", "home", "--prototype", "--viewport", "1933x1", "--repo", root)
 	if n != 0 || v["result"].(map[string]any)["prototype"] != true {
 		t.Fatal(v)
 	}
 	r = takeCheckReq(t, app, "render-start")
-	if !reflect.DeepEqual(r["prototype"], map[string]any{"width": float64(1), "height": float64(2), "frame": "home"}) {
+	if !reflect.DeepEqual(r["prototype"], map[string]any{"width": float64(1933), "height": float64(1), "frame": "home"}) {
 		t.Fatal(r)
 	}
+	app.replies <- jobReply
+	queueTiles(t, app, false)
+	wantCheckError(t, "internal_error", 1, "render", checkPath, "--frame", "home", "--prototype", "--viewport", "1x2", "--repo", root)
+
 }
 
 func TestPlayRendersAfterActionWithoutRepeatingIt(t *testing.T) {
