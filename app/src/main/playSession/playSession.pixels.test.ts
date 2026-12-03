@@ -8,6 +8,7 @@ import { _electron, type ElectronApplication } from "playwright";
 import { rolldown } from "rolldown";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { closeElectron } from "../../../runtime/electronDom";
+import { rememberApp } from "../../../runtime/harness";
 import * as runtimeWindows from "../../../runtime/windows";
 import { PLAY_IDLE_MS } from "./sessions";
 
@@ -168,7 +169,7 @@ beforeAll(async () => {
   await writeFile(join(dir, "main.cjs"), MAIN);
   const executablePath = createRequire(import.meta.url)("electron") as unknown as string;
   const args = [join(dir, "main.cjs"), `--user-data-dir=${join(dir, "user-data")}`, "--use-mock-keychain", "--force-device-scale-factor=1"];
-  app = await _electron.launch({ executablePath, args, timeout: 30_000 });
+  app = rememberApp(await _electron.launch({ executablePath, args, timeout: 30_000 }));
   for (const started = Date.now(); await app.evaluate(() => typeof (globalThis as { doanRender?: unknown }).doanRender) !== "function";) {
     if (Date.now() - started > 30_000) throw new Error("the play harness did not start");
     await new Promise(resolve => setTimeout(resolve, 50));
