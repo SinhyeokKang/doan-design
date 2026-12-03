@@ -13,8 +13,9 @@
   - `target`은 `{ frame }`, `{ element }`, 또는 `{ prototype: { frame, width, height } }`. 프로토타입의 W×H는 호출자가 항상 준다. 하위 3의 CLI가 파일의 `data-doan-prototype` 표시를 읽어(`canvas.PrototypeTarget`, `doan open --prototype`이 v6로 넘기는 것과 같음) 기본값으로 넘기고, `--viewport`가 있으면 그 값을 넘긴다. 렌더 목록에는 표시가 없고(`prototype/windowState.ts`: "`doan ls` has no marks"), 로드 뒤 캔버스가 보내는 값은 캔버스가 꾸밀 수 있다. 그래서 렌더러는 표시를 읽지 않는다.
   - 표시가 없거나 잘못된 프레임은 CLI가 파일에서 먼저 거부한다(기존 `not_prototype`, `cli/internal/cli/prototype_rules.go`). 렌더러에는 새 거부 코드가 없다. 파일과 live DOM이 다른 경우(스크립트가 만든 프레임 등) 주입 스크립트의 보고 `missing`·`duplicate`는 `target_not_found`, `unmarked`·`invalid`는 무시하고 호출자가 준 W×H로 그린다(표시 판정은 이미 파일에서 끝났다).
 - 렌더 잠금과 캡처 단계를 밖에서 쓸 수 있게 꺼낸다(하위 2의 세션 렌더가 같은 잠금과 같은 캡처를 쓴다).
-  - `withRenderLock(job)`: 지금 `createWindowRenderer` 안의 `running` 변수를 감싼 잠금. 기존 `render`도 이것을 쓴다.
-  - `captureCheck(contents, rect, bounds, background)`: 이미 로드된 창에서 띠 캡처 → 배경 채우기 → 타일 나누기 → PNG 인코딩. load와 분리한다.
+  - `createRenderLock()` → `{ hold(run), busy(), close() }`: 창과 떨어진 잠금으로, `running`과 `closed`만 가진다. 다른 작업이 잡고 있으면 `busy`, 닫힌 뒤에는 `render_failed`를 돌려준다. `createWindowRenderer(lock, …)`는 창 코드를 `lock.hold(…)` 안에서 돌리고, 렌더러의 `close()`는 잠금도 닫는다. index.ts는 잠금 하나를 만들어 넘긴다. 하위 2의 세션 렌더는 같은 잠금을 받아 `hold`로 쓴다.
+  - `captureCheck(session, outer, rect, bounds, background)`: 이미 로드된 창에서 띠 캡처 → 배경 채우기 → 타일 나누기 → PNG 인코딩. load와 분리한다. `session`(`RenderSession`: contents, CDP, metrics, 생존 확인, 답 상한, 배율)과 캔버스 프레임 `outer`를 받는다. 띠 캡처에 캔버스의 paint 답과 CDP가 필요해서다. host metrics와 iframe margin은 되돌리지 않으므로 호출자가 되돌린다.
+  - `renderCheck`는 `Renderer`를 넓힌 `CheckRenderer`에 있고, `(root, path, target)` 모양은 `createRenderCheck(entries, renderer)`가 만든다. index.ts에는 아직 연결하지 않는다(하위 3이 연결한다).
 
 ## 렌더
 
@@ -29,8 +30,11 @@
   - iframe을 W×H로 만들고, 기존 job의 높이 맞추기(`sizeScript`)와 대상 밖 숨김(`prepareScript`)은 건너뛴다. 결과 사각형은 `(0, 0, W, H)`, bounds도 W×H다.
   - 주입은 프로토타입 창과 같은 순서를 따른다(`prototypeWindow.ts`): iframe을 만들기 전에 `Target.setAutoAttach({ autoAttach, waitForDebuggerOnStart, flatten })`, 자식 세션에서 `Page.enable` 뒤 `Page.addScriptToEvaluateOnNewDocument`(`prototypeScript.ts`), `finally`에서 `Runtime.runIfWaitingForDebugger`. 주입 스크립트는 top의 직속 자식이고 URL이 run과 같을 때만 동작하므로, 렌더 창의 `data:` host 아래에서도 그 조건이 성립함을 테스트로 고정한다.
   - iframe sandbox는 프로토타입 창과 같은 `allow-scripts allow-forms`이고, 앱 전체 게이트에 더해 `prototypeFrameNavigationAllowed`로 run URL 밖 이동을 막는다(`allow-forms`의 form 제출이 같은 서버의 다른 캔버스로 옮겨 가지 않게).
+  - 로드하는 동안 host viewport는 가로 W, 세로 `min(H, BAND_HEIGHT)`다. out-of-process 프레임은 host viewport 안에 있는 부분만 교차하고 그리므로, 그대로 800×800이면 아래쪽 요소의 IntersectionObserver가 프로토타입 창 Fit과 다르게 판정한다. 한계: H가 1,000 px보다 크면 1,000 px 아래 요소는 로드 중에 교차하지 않는다.
+  - iframe에 캔버스 root의 color-scheme을 준다(높이 맞추기는 건너뛰어도 이것은 한다). 주지 않으면 root 배경을 지운 다크 캔버스에서 Chromium의 불투명 backdrop(18, 18, 18)이 배경 채움을 가린다.
+  - host는 현재 iframe의 창에서 `origin === "null"`로 온 메시지 중 `gen`이 1이고 `"state" in data`인 첫 메시지만 받아 JSON(최대 4 MiB)으로 main에 넘기고, main이 `prototypeReport`로 다시 판정한다. 더 큰 보고는 `render_failed`다.
   - 한계: 파일과 live DOM이 달라 주입 스크립트가 `unmarked`·`invalid`를 보고하면, 스크립트는 프레임을 격리하지 않고 렌더는 다른 프레임이 보이는 채로 호출자가 준 W×H를 그린다. CLI가 파일의 표시를 이미 검사한 뒤에만 생기는 경우라 렌더 쪽에서 따로 숨기지 않는다.
-  - **준비 대기**: 주입 스크립트는 `parent.postMessage`로만 결과를 알린다. host 스크립트가 `message`를 듣고, `event.source`가 현재 iframe이고 `origin === "null"`이며 세대가 맞는 보고만 받는다(`renderer/prototype/host.ts`와 같은 조건). `ready`는 `DOMContentLoaded`에 올 수 있어 링크된 스타일시트보다 이르다(PoC 4). 그래서 `ready`와 host가 받는 iframe의 `load` 이벤트를 둘 다 받은 뒤 `RENDER_SETTLE_MS`(500 ms)와 두 애니메이션 프레임을 기다려 캡처한다. 대기 상한은 `RENDER_LOAD_LIMIT_MS`(8 s)에 `LATE_FRAME_MS`(2 s, `prototypeScript.ts`)를 더한 값이고, 넘으면 `render_failed`다.
+  - **준비 대기**: 주입 스크립트는 `parent.postMessage`로만 결과를 알린다. host 스크립트가 `message`를 듣고, `event.source`가 현재 iframe이고 `origin === "null"`이며 세대가 맞는 보고만 받는다(`renderer/prototype/host.ts`와 같은 조건). `ready`는 `DOMContentLoaded`에 올 수 있어 링크된 스타일시트보다 이르다(PoC 4). 그래서 `ready`와 host가 받는 iframe의 `load` 이벤트를 둘 다 받은 뒤 `RENDER_SETTLE_MS`(500 ms)와 두 애니메이션 프레임을 기다려 캡처한다. 대기 상한은 `RENDER_LOAD_LIMIT_MS`(8 s)에 `LATE_FRAME_MS`(2 s, `prototypeScript.ts`)를 더한 값이고, 넘으면 `render_failed`다. 한계: 500 ms와 두 애니메이션 프레임도 이 10 s 안에서 기다리므로, 보고와 `load`가 상한 직전에 오면 캡처하기 전에 `render_failed`가 된다.
 
 ## 순수 함수 (/tdd 대상)
 
