@@ -9,7 +9,7 @@ The discovery half of doan's usability loop: we find where agents struggle with 
 
 ## Usage
 
-- `/agent-eval` — full round: every scenario × both agents, once each.
+- `/agent-eval` — full round: every scenario × both agents, once each. Only the user starts a full round, as a periodic check like `/audit`; no skill, conductor or trigger below runs one.
 - `/agent-eval <scenario-id...>` — only those scenarios (re-measuring a fix).
 - `/agent-eval --repeat <id...>` — run a failed scenario twice more to tell a real failure from chance.
 
@@ -17,10 +17,12 @@ Runner commands (ARCHITECTURE §14): full round `node eval/run.ts --round <name>
 
 ## When to run
 
-- A PR changes the guide (`cli/internal/cli/skill.md`): a full round, not only the scenarios the change targets, because every scenario reads the guide.
-- A PR changes CLI output and error messages, `doan check` rules, or the skill stub.
-- Before a feature's last integration (`/orchestrate` §4 Integration).
-- After Claude Code or Codex changes version.
+Each trigger runs only the scenarios the change affects (`/agent-eval <scenario-id...>`), to keep token use down; the round notes name the scenarios left out.
+
+- A PR changes the guide (`cli/internal/cli/skill.md`): the scenarios whose task meets the changed rules or wording.
+- A PR changes CLI output and error messages, `doan check` rules, or the skill stub: the scenarios that call the changed command or meet the changed rule.
+- Before a feature's last integration (`/orchestrate` §4 Integration): the scenarios the feature's changes affect.
+- After Claude Code or Codex changes version: no automatic run; the user's next full round measures it.
 
 ## Model boundary
 
