@@ -921,18 +921,18 @@ func TestOnboardingHelpAndGuide(t *testing.T) {
 			t.Errorf("guide misses %s", line)
 		}
 	}
-	for _, s := range []string{"Prefer `doan onboarding start --json` on PATH", "Only if `doan` is not on PATH", "<Doan.app>/Contents/Resources/bin/doan onboarding start --json", "quote", "--spend-copilot-request", "--initialize", "app_launch_failed", "exit 5", "requestId"} {
+	for _, s := range []string{"Append `--session <id> --json` to steps 2–8; steps 3–8 also require `--request <id>`", "Prefer `doan onboarding start --json` on PATH", "Only if `doan` is not on PATH", "<Doan.app>/Contents/Resources/bin/doan onboarding start --json", "quote", "--spend-copilot-request", "--initialize", "app_launch_failed", "exit 5", "requestId"} {
 		if !strings.Contains(skillBody, s) {
 			t.Errorf("guide misses %q", s)
 		}
 	}
 	for _, parts := range [][]string{
 		// The sandbox fallback that `active` already has.
-		{"`app_not_running`", "`app_launch_failed`", "recover as for `app_not_running` from `doan active`", "with `doan onboarding start` in place of `doan active`"},
+		{"`app_not_running`", "`app_launch_failed`", "as for `doan active` / `app_not_running`", "retrying `doan onboarding start`"},
 		// The changes are told before the write, but a user who explicitly allowed setup files is not asked again; a general
 		// setup request is not that permission. A hand-off names both sides' next steps instead of quoting the guide.
-		{"When you hand back before `complete`", "what the user must do next", "which commands you will run after that", "`select --initialize`, then `complete`", "do not quote this guide"},
-		{"`project inspect`", "always tell the user", "`changes`", "`clone.changes`", "before `select --initialize` or `clone`", "A request to set up Doan or select a repository is not agreement", "explicitly said Doan may add its setup files", "do not ask again", "Otherwise ask first"},
+		{"When handing back before `complete`", "in your own words", "the user’s next step", "your next commands", "`select --initialize`, then `complete`"},
+		{"Before `select --initialize` or `clone`", "always show the exact inspected", "`changes`", "`clone.changes`", "Setup or selection alone grants no write consent", "Ask first unless the user explicitly approved adding setup files"},
 	} {
 		found := false
 		for _, l := range strings.Split(skillBody, "\n") {
@@ -958,7 +958,7 @@ func TestOnboardingHelpAndGuide(t *testing.T) {
 
 // cancel only reaches sign_in and project_clone; the guide and help must say so.
 func TestOnboardingCancelWordingStatesScope(t *testing.T) {
-	want := "only a `sign_in` or `project_clone` operation; for any other kind it returns the target unchanged"
+	want := "cancels only this session’s `sign_in` or `project_clone`; other targets return unchanged"
 	if !strings.Contains(skillBody, want) {
 		t.Errorf("guide misses cancel scope")
 	}

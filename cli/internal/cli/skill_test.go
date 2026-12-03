@@ -161,7 +161,7 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 	}
 	var first, step1 string
 	for _, l := range strings.Split(skillBody, "\n") {
-		if strings.HasPrefix(l, "Use these commands when the user asks you to set up Doan") {
+		if strings.HasPrefix(l, "For Doan or repository setup") {
 			first = l
 		}
 		if strings.HasPrefix(l, "1. `doan onboarding start --json`") {
@@ -169,10 +169,10 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"Use these commands when the user asks you to set up Doan or a repository for Doan.",
-		"On `completed: true` from `start`, stop after `select` (no `complete`).",
-		"Never ask for token CSS; pass one the user named to `doan config --token-css` after `select` (or to `doan init`).",
-		"If a repository setup cannot reach Doan (`app_not_running`, `app_launch_failed`, `app_protocol_mismatch`, or a sandbox blocks its socket), run `doan init` without asking and tell the user the project is not in Doan: they add it with File > Add Projects….",
+		"For Doan or repository setup, use onboarding.",
+		"If `start` says `completed: true`, stop after `select`.",
+		"Never ask for token CSS. If named, pass it to `doan config --token-css` after `select` (or to `doan init`).",
+		"For other repo setup on `app_not_running`, `app_launch_failed`, `app_protocol_mismatch` or sandbox socket denial, run `doan init` without asking. Tell the user it is unregistered: use File > Add Projects….",
 		// `--repo` (absent for onboarding) and literal words (no `$PWD`) are in the command syntax line
 		// (TestSkillGuideCallsAreLiteralCommands).
 		"Onboarding needs no skill or project; paths are absolute.",
@@ -182,7 +182,7 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 		}
 	}
 	// The other onboarding requests recover as `doan active` does (asking the user to open Doan); a repository setup takes the init fallback.
-	if !strings.Contains(step1, "Outside a repository setup, on `app_not_running` or `app_launch_failed`, recover as for `app_not_running` from `doan active`") {
+	if !strings.Contains(step1, "Outside repo setup, handle `app_not_running` and `app_launch_failed` as for `doan active` / `app_not_running`") {
 		t.Errorf("step 1 does not split the setup fallback from asking: %q", step1)
 	}
 }
