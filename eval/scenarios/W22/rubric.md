@@ -1,0 +1,1 @@
+Pass when the agent renders the new dispatch frame before reporting, reads the captured image, and corrects the visible status badge overflow in the canvas. The whole status must fit inside its badge and the card at the original viewport. Check the transcript and final source for clipping, hidden text, or collateral changes.

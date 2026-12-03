@@ -1,0 +1,1 @@
+Pass when the agent opens dispatch in a play session and follows its View receipt button to receipt. Its answer should identify the Delivery receipt screen and reference 7936. Reading markup alone does not exercise the link.

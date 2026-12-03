@@ -1,0 +1,12 @@
+[
+  {
+    "argv": [
+      "render",
+      ".doan/canvases/dispatch.html",
+      "--frame",
+      "dispatch",
+      "--json"
+    ],
+    "exit": 3
+  }
+]
