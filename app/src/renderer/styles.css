@@ -539,6 +539,10 @@ body:has(.shell-top) { background: transparent; }
 @media (forced-colors: active) { .project-drop-line { forced-color-adjust: none; background: Highlight; opacity: 1; } }
 /* The dragged block stays in place, dimmed: it marks the drag source, not a disabled state. */
 .shell-side .shell-project.is-drag-source { opacity: 0.4; }
+/* The pointer capture keeps the pressed row :hover; the source shows at rest, its thumbnail back in the chevron's place. */
+.shell-side .shell-project.is-drag-source .shell-project-row:not([aria-current]) { background: transparent; }
+.shell-side .shell-project.is-drag-source .shell-project-row .shell-disclosure { visibility: hidden; }
+.shell-side .shell-project.is-drag-source .shell-project-row .shell-lead > .shell-thumbnail { visibility: visible; }
 /* No backdrop blur: a web backdrop-filter has no effect over the sidebar column (DESIGN 'Floating material'). */
 .project-drag-ghost { position: fixed; z-index: 1001; display: flex; align-items: center; gap: var(--space-1); height: var(--size-control-sm); padding: 0 0 0 10px; border-radius: 8px; background: linear-gradient(var(--affordance-backdrop-hover) 0 0), var(--bg-app); box-shadow: var(--shadow-floating); opacity: 0.9; font: var(--type-weight-regular) var(--type-body-sm-size)/var(--type-body-sm-line-height) var(--type-family); letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-subtle); white-space: nowrap; pointer-events: none; }
 @media (prefers-reduced-transparency: reduce) { .project-drag-ghost { opacity: 1; } }
