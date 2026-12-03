@@ -12,12 +12,12 @@
 ## 명령
 
 - `doan render <canvas path> (--frame <id> | --element <doan-id>) [--prototype [--viewport <W>x<H>]] --json`
-  - 결과: `{ "images": [{ "path", "width", "height" }], "target": { "frame" | "element" }, "prototype": bool }`.
+  - 결과: `{ "tiles": [{ "path", "x", "y", "width", "height" }], "width", "height", "target": { "frame" | "element" }, "prototype": bool }`. 타일은 하위 1의 격자 규칙을 따른다.
   - '앱에 묻기 전' 판정은 `doan export --webp`와 같은 순서와 코드다(인자, repo, 목록에 있는 캔버스, 50 MiB, parse, `doan:width`, 파일 안에 정확히 한 번). 이 판정 코드를 export와 함께 쓰는 함수로 꺼낸다. 기존 export 테스트(`TestExportOutputIsPinned` 포함)가 그대로 green이어야 한다.
-  - `--prototype`은 `--frame`과만 쓴다. 표시가 없으면 `prototype_unmarked`(export와 같은 판정). `--viewport`는 `--prototype`과만 쓴다.
+  - `--prototype`은 `--frame`과만 쓴다. 표시가 없거나 잘못되면 기존 `not_prototype` 판정(`prototype_rules.go`, export·open과 같음)으로 앱에 묻기 전에 거부한다. 파일의 표시(`canvas.PrototypeTarget`)를 W×H 기본값으로 앱에 넘기고, `--viewport`가 있으면 그 값을 넘긴다. `--viewport`는 `--prototype`과만 쓴다. `doan play open`도 같다.
 - `doan play open <canvas path> --frame <id> [--viewport <W>x<H>] --json` → `{ "session", "frame", "viewport" }`.
 - `doan play <session> click <selector> [--render]`, `type <selector> <text|-> [--render]`, `key <key> [--render]`, `hover <selector> [--render]`, `scroll [<selector>] --dx <n> --dy <n> [--render]`, `viewport <W>x<H> [--render]`, `render`, `close` (모두 `--json`).
-  - 조작 결과: `{ "frame", "moved", "hit", "images"? }`.
+  - 조작 결과: `{ "frame", "moved", "hit", "tiles"? }`.
   - 선택자와 텍스트는 인자 하나로 받는다. 텍스트는 `-`면 stdin에서 읽는다(`handoff --message -`와 같음).
 - 이름 메모: `doan open --prototype`은 사람의 프로토타입 창에서 재생하는 명령이라 이름을 겹치지 않게 `play`를 쓴다.
 
