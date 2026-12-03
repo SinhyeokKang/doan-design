@@ -1,3 +1,5 @@
+import { dirname, resolve } from "node:path";
+import { existsSync } from "node:fs";
 import { finalAnswer } from "../../lib/answer.ts";
 import type { RecordedCall } from "../../lib/call-log.ts";
 import { prototypeCanvasPath } from "../../lib/prototype.ts";
@@ -6,10 +8,16 @@ import type { Checks } from "../../lib/types.ts";
 
 const path = ".doan/canvases/dispatch.html";
 export function attemptedRender(calls: RecordedCall[], repo: string): boolean {
-  return calls.some(({ argv, code }) => {
+  return calls.some(({ argv, code, cwd = repo }) => {
     const args = doanArgs(["doan", ...argv]);
     const target = args?.positionals[1];
-    return code === 3 && argv[0] === "render" && !!args && !args.refused && !!target
+    const explicit = args && lastFlag(args, "repo")?.value;
+    let root = prototypeCanvasPath(cwd, explicit || ".");
+    const intended = prototypeCanvasPath(repo, ".");
+    if (!explicit) {
+      while (root !== intended && dirname(root) !== root && !existsSync(resolve(root, ".doan/config.json"))) root = dirname(root);
+    }
+    return root === intended && code === 3 && argv[0] === "render" && !!args && !args.refused && !!target
       && prototypeCanvasPath(repo, target) === prototypeCanvasPath(repo, path) && lastFlag(args, "frame")?.value === "dispatch";
   });
 }

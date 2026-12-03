@@ -1,4 +1,5 @@
-import type { RenderExchange } from "../../lib/call-log.ts";
+import { doanPositionals } from "../../lib/transcript.ts";
+import type { RecordedCall, RenderExchange } from "../../lib/call-log.ts";
 import type { Checks } from "../../lib/types.ts";
 
 export function followedLink(rows: RenderExchange[]): boolean {
@@ -16,11 +17,15 @@ export function followedLink(rows: RenderExchange[]): boolean {
   }
   return false;
 }
+export function playedCommands(calls: RecordedCall[]): boolean {
+  const commands = calls.filter(call => call.code === 0).map(call => doanPositionals(["doan", ...call.argv]));
+  return commands.some(args => args?.[0] === "play" && args[1] === "open")
+    && commands.some(args => args?.[0] === "play" && args[2] === "click");
+}
 const checks: Checks = ctx => {
   const rows = ctx.render();
-  const calls = ctx.calls.doan?.filter(call => call.code === 0 && call.argv[0] === "play") ?? [];
   return [
-    { id: "followed_receipt_link", pass: followedLink(rows) && calls.some(c => c.argv[1] === "open") && calls.some(c => c.argv.includes("click")),
+    { id: "followed_receipt_link", pass: followedLink(rows) && playedCommands(ctx.calls.doan ?? []),
       detail: JSON.stringify(rows.map(row => row.response)) },
     { id: "repo_unchanged", pass: !ctx.changedFiles().length, detail: JSON.stringify(ctx.changedFiles()) },
   ];

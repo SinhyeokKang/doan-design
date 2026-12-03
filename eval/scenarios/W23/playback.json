@@ -4,15 +4,9 @@
     "dispatch": {
       "image": "../../lib/fixtures/dispatch/initial.png",
       "click": {
-        "selectors": [
-          "#details",
-          "button#details",
-          "[data-doan-goto=\"receipt\"]",
-          "[data-doan-goto='receipt']",
-          "[data-doan-goto=receipt]"
-        ],
         "goto": "receipt",
-        "text": "View receipt"
+        "text": "View receipt",
+        "selector": "#details"
       }
     },
     "receipt": {
