@@ -14,6 +14,7 @@
   - 성공(루트를 찾음): `result.below`는 찾은 루트(`result.root`) 아래의 다른 Doan 루트 배열(경로 순 정렬). 탐색했는데 찾지 못했으면 `[]`. 잘렸으면 `result.belowTruncated: true`.
   - 루트를 찾았지만 읽지 못함(`invalid_config`, `unsupported_version`): 그 루트 아래를 찾아 `error.below`, `error.belowTruncated`에 싣는다.
   - `repo_not_found`: 찾기 시작한 폴더(`Searched`) 아래의 루트를 `error.below`, `error.belowTruncated`에 싣는다.
+  - 탐색한 성공·오류 응답은 `worktreeRoot`에 기준 Git 작업 트리의 절대 경로를 한 번 싣는다.
   - 탐색하지 않은 경우(아래 '탐색 판정')에는 두 필드가 없다. **필드 없음 = 탐색 안 함, `[]` = 찾지 못함**이고 앱이 이 차이에 기댄다.
   - `below` 항목: `{ "path": "<절대 경로>" }`, 설정을 읽지 못한 루트는 `"code": "invalid_config" | "unsupported_version"`을 더한다. CLI는 찾은 루트의 `config.json`을 읽어 이 코드만 정한다(`repo.Find`가 같은 루트에 내릴 판정과 같다). 앱이 루트마다 `ls`를 다시 돌리지 않고 목록에 문제를 표시하기 위해서다.
   - `--below` 없이는 지금과 같다. 앱의 평소 읽기(`ls --repo <root>`, 창 포커스마다)는 `--below`를 쓰지 않으므로 비용이 늘지 않는다.
@@ -28,10 +29,10 @@
 
 ## 형식
 
-- **CLI envelope v1**(`schema/cli-envelope.v1.schema.json`): error 객체에 선택 필드 `below`(항목 `{path, code?}`, `path`는 절대 경로, `code`는 두 값만, `maxItems`는 루트 상한)와 `belowTruncated`(`const: true`), `dependentRequired: { belowTruncated: ["below"] }`. 선례: `storageReason`(`c93bde4b9`)도 v1 error에 선택 필드로 들어갔다. `ls` 성공 `result`는 스키마가 `result: {}`지만 결과 모양은 ARCHITECTURE §11·§12 'Commands and `result` shapes'의 계약이므로, §12의 `ls` 항목에 `below`·`belowTruncated`를, `storageReason` 옆에 error 필드를 적고 `ls_below_test.go`가 `result`를 깊게 비교한다.
+- **CLI envelope v1**(`schema/cli-envelope.v1.schema.json`): error 객체에 `below`와 함께 오는 절대 경로 `worktreeRoot`와 선택 필드 `below`(항목 `{path, code?}`, `path`는 절대 경로, `code`는 두 값만, `maxItems`는 루트 상한)와 `belowTruncated`(`const: true`), `dependentRequired: { belowTruncated: ["below"] }`. 선례: `storageReason`(`c93bde4b9`)도 v1 error에 선택 필드로 들어갔다. `ls` 성공 `result`는 스키마가 `result: {}`지만 결과 모양은 ARCHITECTURE §11·§12 'Commands and `result` shapes'의 계약이므로, §12의 `ls` 항목에 `below`·`belowTruncated`를, `storageReason` 옆에 error 필드를 적고 `ls_below_test.go`가 `result`를 깊게 비교한다.
   - fixture(`schema/fixtures/cli-envelope/`): `valid/repo-not-found-below.json`, `valid/repo-not-found-below-truncated.json`(찾은 것 있음), `valid/repo-not-found-below-truncated-empty.json`(잘렸고 못 찾음), `valid/invalid-config-below.json`, `invalid/below-relative-path.json`, `invalid/below-truncated-false.json`, `invalid/below-truncated-without-below.json`, `invalid/below-unknown-code.json`. TS(`app/src/formats/validate.test.ts`)와 Go(`cli/internal/formats/validate_test.go`)가 이 디렉터리를 같이 돈다.
 - **app-socket v2**(`schema/app-socket.v2.schema.json`):
-  - inspection 후보에 선택 필드 `roots`: `[{ path, registered, code? }]`(첫째가 대표, `registered`는 inspect 때 이미 등록됨, `code`는 위와 같음)와 `belowTruncated`(`const: true`). 요청이 `roots`를 받겠다고 밝힌 클라이언트(요청의 새 선택 필드, `storage`와 같은 방식: `projectAdder.ts`의 "A request without storage is an older client's")에만 싣는다. 앱 renderer와 이번 CLI는 밝힌다. 밝히지 않은 오래된 클라이언트는 응답에 `roots`가 없고, select는 대표 루트만 등록한다(지금 동작).
+  - opt-in inspection 후보는 `worktreeRoot` 하나로 저장소 이름과 각 행의 상대 경로를 표시한다. 후보의 선택 필드 `roots`: `[{ path, registered, code? }]`(첫째가 대표, `registered`는 inspect 때 이미 등록됨, `code`는 위와 같음)와 `belowTruncated`(`const: true`). 요청이 `roots`를 받겠다고 밝힌 클라이언트(요청의 새 선택 필드, `storage`와 같은 방식: `projectAdder.ts`의 "A request without storage is an older client's")에만 싣는다. 앱 renderer와 이번 CLI는 밝힌다. 밝히지 않은 오래된 클라이언트는 응답에 `roots`가 없고, select는 대표 루트만 등록한다(지금 동작).
   - 창 IPC의 select 요청에는 선택 필드 `roots`(화면에 보인 루트 경로들)가 있다. 터미널 CLI는 inspection의 페이지를 모두 읽어 루트 목록을 보여 주고, select는 경로 배열을 다시 보내지 않고 그 `inspectionId`의 전체 목록에 동의한다. v2의 요청·응답 한 줄 상한(개행 포함 64 KiB)을 넘는 목록은 여러 응답에 나눠 보낸다. 페이지 읽기와 재시도는 같은 작업에 기록된 목록을 쓰며 새 탐색을 시작하지 않는다. 이 동의는 보인 루트만 덮는다(`projectStep.ts`의 "The consent never covers a repository the screen did not show"와 같은 규칙).
   - 새 실패 코드 `project_save_failed`(프로젝트 목록 저장 실패, 실패한 루트 경로를 담는다). 지금은 `deps.add`가 null이면 `project_unavailable`("Doan couldn't read this folder")인데, 저장 실패에 맞지 않는다.
   - fixture: 여러 루트 inspection, 깨진 루트·이미 등록된 루트가 섞인 inspection, `roots`를 밝히지 않은 클라이언트의 응답(`*-storageless.json` 규칙처럼), `project_save_failed`, 잘못된 모양(상대 경로, `registered` 없음). Go의 엄격한 reader가 모르는 속성을 거절하므로 opt-in 규칙을 지킨다.
