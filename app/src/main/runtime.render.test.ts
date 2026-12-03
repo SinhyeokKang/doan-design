@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { OnboardingResponse, RenderRequest, RenderResponse } from "../formats/types";
-import { validateRenderResponse } from "../formats/validate";
+import checkSchema from "../../../schema/app-socket.v11.schema.json";
+import { PLAY_KEYS, PLAY_SCROLL_LIMIT, PLAY_SELECTOR_LIMIT, PLAY_TEXT_LIMIT, PLAY_VIEWPORT_LIMIT } from "./playSession/actions";
+import { CHECK_TILE, WEBP_SIDE_LIMIT } from "./renderRect";
+import { validateRenderCheckResponse, validateRenderResponse } from "../formats/validate";
 import { createBoardExport } from "./canvasExport";
 import type { FolderState } from "./folderState";
 import { RENDER_CHUNK_BYTES, RENDER_RESULT_MS, renderRequests, type RenderRequestsHost } from "./renderRequests";
@@ -262,4 +265,32 @@ test("the conversation credential and the full token both start a render", async
   h.renderer.finish({ ok: false, code: "render_failed" });
   await vi.waitFor(() => expect(h.renderer.busy()).toBe(false));
   expect(await h.ask(start({ token }))).toMatchObject({ ok: true });
+});
+
+test("v11 play action and tile bounds match the runtime", () => {
+  const defs = checkSchema.$defs;
+  expect(defs.key.enum).toEqual(PLAY_KEYS);
+  expect(defs.selector.maxLength).toBe(PLAY_SELECTOR_LIMIT);
+  expect(defs.text.maxLength).toBe(PLAY_TEXT_LIMIT);
+  expect([defs.delta.minimum, defs.delta.maximum]).toEqual([-PLAY_SCROLL_LIMIT, PLAY_SCROLL_LIMIT]);
+  expect([defs.side.minimum, defs.side.maximum]).toEqual([1, PLAY_VIEWPORT_LIMIT]);
+  expect(defs.tileSide.maximum).toBe(CHECK_TILE);
+  expect(defs.side.maximum).toBe(WEBP_SIDE_LIMIT);
+  const count = Math.ceil(WEBP_SIDE_LIMIT / CHECK_TILE) ** 2;
+  expect(defs.partIndex.maximum).toBe(count - 1);
+  expect(defs.renderDoneResponse.properties.parts.maxItems).toBe(count);
+});
+
+test("v11's largest chunk fixture fits a socket line with its part and offset", () => {
+  const dir = join(__dirname, "../../../schema/fixtures/app-socket-v11/response");
+  const reply = JSON.parse(readFileSync(join(dir, "valid/read-chunk-full.json"), "utf8"));
+  const limit = checkSchema.$defs.chunkResponse.properties.data.maxLength;
+  expect(limit).toBe(61440);
+  expect(limit / 4 * 3).toBe(RENDER_CHUNK_BYTES);
+  expect(reply.data.length).toBe(limit);
+  expect(reply.part).toBe(checkSchema.$defs.partIndex.maximum);
+  expect(validateRenderCheckResponse(reply)).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(reply) + "\n")).toBeLessThanOrEqual(65536);
+  const over = JSON.parse(readFileSync(join(dir, "invalid/chunk-over-limit.json"), "utf8"));
+  expect(over.data.length).toBe(limit + 4);
 });

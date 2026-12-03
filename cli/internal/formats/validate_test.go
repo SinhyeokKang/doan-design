@@ -74,6 +74,8 @@ func TestValidationFixtures(t *testing.T) {
 		{"app-socket-v9/response", ValidateSortResponse},
 		{"app-socket-v10/request", ValidateRenderRequest},
 		{"app-socket-v10/response", ValidateRenderResponse},
+		{"app-socket-v11/request", ValidateRenderCheckRequest},
+		{"app-socket-v11/response", ValidateRenderCheckResponse},
 	}
 	for _, group := range groups {
 		for _, validity := range []string{"valid", "invalid"} {
@@ -767,5 +769,21 @@ func TestOpenLinkCasesFollowEncodingRule(t *testing.T) {
 		if got != entry.Expected {
 			t.Errorf("%s: rule gives %q, file has %q", entry.Name, got, entry.Expected)
 		}
+	}
+}
+
+func TestRenderCheckChunkBudget(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v11", "response")
+	full := readJSON(t, filepath.Join(dir, "valid", "read-chunk-full.json")).(map[string]any)
+	if len(full["data"].(string)) != 61440 {
+		t.Fatal("fixture must carry a full 46,080-byte chunk")
+	}
+	line, err := json.Marshal(full)
+	if err != nil || len(line)+1 > 64*1024 {
+		t.Fatalf("chunk line including newline: %d bytes, error %v", len(line)+1, err)
+	}
+	old := readJSON(t, filepath.Join(dir, "invalid", "v1-bad-request.json"))
+	if err := ValidateSocketResponse(old); err != nil {
+		t.Fatalf("earlier app's refusal must remain valid v1: %v", err)
 	}
 }
