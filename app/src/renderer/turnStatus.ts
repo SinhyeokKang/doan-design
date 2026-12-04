@@ -1,4 +1,4 @@
-import type { ConversationEvent, LiveTask, StageSignal, TasksSignal, TurnStage } from "../main/conversation/types";
+import { ACTIVITY_ACTIONS, type ConversationEvent, type LiveTask, type StageSignal, type TasksSignal, type TurnStage } from "../main/conversation/types";
 import { activityPath, countHead, runningHead, sameItem, waitsForPerson, type ActivityStep, type ThreadItem } from "./threadItems";
 
 // threadItems already folds streaming, waiting cards, ends and crashes, so none of it is decided again here.
@@ -31,10 +31,11 @@ export function turnOf(events: readonly ConversationEvent[], live: boolean): Tur
   return { turnId: started.turnId, at: started.at, lastSeq, live, ended };
 }
 
-// Main leaves the folder out of a Codex listFiles or search, which reads as "Reading files".
+// An action counts only on its own kind, as in a stored step.
 function stageTool(stage: Extract<TurnStage, { kind: "tool" }>, root: string, sources?: ReadonlyArray<{ name?: string; path?: string }>): TurnStatus {
   const path = stage.path ? activityPath(stage.path, root, sources) : null;
-  return { kind: "tool", activity: stage.activity, text: runningHead({ key: "", kind: stage.activity, verb: stage.summary, path }) };
+  const action = stage.action && ACTIVITY_ACTIONS[stage.action] === stage.activity ? { action: stage.action } : {};
+  return { kind: "tool", activity: stage.activity, text: runningHead({ key: "", kind: stage.activity, verb: stage.summary, path, ...action }) };
 }
 const eventTool = (step: ActivityStep): TurnStatus => ({ kind: "tool", activity: step.kind, text: runningHead(step), step: step.key });
 
@@ -82,8 +83,9 @@ export function activityRun(items: readonly ThreadItem[], status: TurnStatus, ac
   if (last?.sentence) {
     if (status.kind !== "none") next = { ...base, running: true, head: runningHead(last) };
   } else if (status.kind === "tool" && (acp === null || (fromStage(status) && fromStage(acp) && statusKey(status) === statusKey(acp)))) {
-    const own = last !== undefined && last.kind === "command" && status.step === last.key;
-    next = { ...base, running: true, head: status.text, ...(own ? { steps: [...row.steps.slice(0, -1), { ...last, verb: "Running a command" }] } : {}) };
+    // A step with its own running words takes them while it is the one running; a read or edit keeps its path's verb.
+    const own = last !== undefined && (last.kind === "command" || last.action !== undefined) && status.step === last.key;
+    next = { ...base, running: true, head: status.text, ...(own ? { steps: [...row.steps.slice(0, -1), { ...last, verb: runningHead(last) }] } : {}) };
   }
   if (next.running === row.running && next.head === row.head && sameItem(next.total, row.total) && next.steps === row.steps) return items;
   return items.map((item, i) => i === at ? next : item);

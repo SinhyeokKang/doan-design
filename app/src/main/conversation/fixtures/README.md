@@ -277,3 +277,10 @@ turns, without a `numstat` (the probe recorded no git diff). The `acp-context.js
 the prompt result, whose `usage` is as recorded. Paths are under `/repo` (the profile under `/profile`), the session is
 `session-1`, tool call ids are renumbered `call_<n>` across the three files; thought chunks, session info and the
 account tier are dropped, and every other value is as recorded.
+
+`acp-grok-commands.json` and `acp-antigravity-commands.json` (2026-12-05, command-activity-labels) keep the
+`session/update` notifications of one isolated Grok Build (`grok agent stdio`) and one Antigravity (`agy acp`) turn
+that ran `npm test`, `npm run build`, `npm run lint` (exit 1) and `ls` as separate calls in a project whose scripts only
+echo, every permission allowed once. Frame order, kinds, statuses, titles, `rawInput` and Grok's `_meta["x.ai/tool"]`
+name and kind are as recorded; tool call ids are renumbered `call-<n>`, the session is `session-1`, `content` and the
+permission requests are dropped, and `rawOutput` keeps only `exit_code`.

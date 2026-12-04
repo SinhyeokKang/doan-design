@@ -836,7 +836,8 @@ describe("Codex edit line counts from recorded frames", () => {
     // add and delete carry the file's whole content, not a hunk.
     write: [edit(item(4), "/repo/hello.txt"), lines(item(4), "/repo/hello.txt", 3, 0)],
     delete: [edit(item(4), "/repo/old.txt"), lines(item(4), "/repo/old.txt", 0, 3)],
-    overwrite: ["activity command - -", edit(item(5), config), lines(item(5), config, 2, 4)],
+    // The read before the overwrite is Codex's single read action.
+    overwrite: ["activity read - /repo/config.txt", edit(item(5), config), lines(item(5), config, 2, 4)],
     // One item, two paths: one activity and one result per path, keyed by the item id and the path.
     multipath: [edit(item(4), config), edit(item(4), notes), lines(item(4), config, 1, 1), lines(item(4), notes, 1, 1)],
     // declined still carries the diff.

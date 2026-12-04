@@ -145,17 +145,13 @@ describe("Claude stages", () => {
 });
 
 describe("Codex stages", () => {
-  it("reports a read stage for a single read or listFiles action and general when that item completes", () => {
+  it("reports nothing at a single read or listFiles action's start, whose read activity says it, and general when it completes", () => {
     const { steps } = codexSteps(codexRead.read);
-    expect(stagesOf(steps)).toEqual([
-      { kind: "tool", activity: "read", summary: GENERIC_SUMMARY.read }, // listFiles with a null path
-      GENERAL,
-      { kind: "tool", activity: "read", path: "/repo/notes.txt", summary: "notes.txt" },
-      GENERAL,
+    expect(stagesOf(steps)).toEqual([GENERAL, GENERAL]);
+    expect(eventsOf(steps).filter(e => e.type === "activity")).toEqual([
+      { type: "activity", kind: "read", action: "list", summary: "Listed files" }, // listFiles with a null path
+      { type: "activity", kind: "read", path: "/repo/notes.txt", insideDesign: false, summary: "notes.txt" },
     ]);
-    // The stage goes out with its item's activity event, which stays a command.
-    const started = steps.filter(step => step.stage?.kind === "tool");
-    for (const step of started) expect(step.events).toEqual([{ type: "activity", kind: "command", summary: GENERIC_SUMMARY.command }]);
     expectNoStageAfterTerminal(steps);
   });
   it("reports nothing for a command whose commandActions hold several actions until it completes, nor for reasoning items", () => {
@@ -168,18 +164,19 @@ describe("Codex stages", () => {
   function command(actions: unknown, method = "item/started", over: Record<string, unknown> = {}) {
     return { method, params: { threadId: "session-1", turnId: "turn-1", item: { type: "commandExecution", id: "c", command: "/bin/zsh -c \"COMMAND_TEXT\"", cwd: "/repo", status: "inProgress", ...(actions === undefined ? {} : { commandActions: actions }) } }, ...over };
   }
-  it("reports a read stage for a single search or listFiles action without its folder path", () => {
+  it("writes a single search or listFiles action as a read without its folder path or query, and no stage at its start", () => {
     const search = [{ type: "search", command: "COMMAND_TEXT", query: "lantern", path: "." }];
     const { steps } = codexSteps([command(search), command(search, "item/completed")]);
-    expect(stagesOf(steps)).toEqual([{ kind: "tool", activity: "read", summary: GENERIC_SUMMARY.read }, GENERAL]);
-    expect(stagesOf(codexSteps([command([{ type: "listFiles", command: "COMMAND_TEXT", path: "src" }])]).steps)).toEqual([{ kind: "tool", activity: "read", summary: GENERIC_SUMMARY.read }]);
-    expect(eventsOf(steps)).toEqual([{ type: "activity", kind: "command", summary: GENERIC_SUMMARY.command }]);
+    expect(steps.map(step => step.stage)).toEqual([undefined, GENERAL]);
+    expect(eventsOf(steps)).toEqual([{ type: "activity", kind: "read", action: "search", summary: "Searched files" }]);
+    expect(eventsOf(codexSteps([command([{ type: "listFiles", command: "COMMAND_TEXT", path: "src" }])]).steps)).toEqual([{ type: "activity", kind: "read", action: "list", summary: "Listed files" }]);
   });
   it("shows a read path outside the root as written, and inside it relative", () => {
-    expect(stagesOf(codexSteps([command([{ type: "read", command: "COMMAND_TEXT", name: "a", path: "/elsewhere/a.txt" }])]).steps)).toEqual([{ kind: "tool", activity: "read", path: "/elsewhere/a.txt", summary: "/elsewhere/a.txt" }]);
-    expect(stagesOf(codexSteps([command([{ type: "read", command: "COMMAND_TEXT", name: "a", path: "src/a.ts" }])]).steps)).toEqual([{ kind: "tool", activity: "read", path: "src/a.ts", summary: "src/a.ts" }]);
+    const readOf = (path: string) => eventsOf(codexSteps([command([{ type: "read", command: "COMMAND_TEXT", name: "a", path }])]).steps);
+    expect(readOf("/elsewhere/a.txt")).toEqual([{ type: "activity", kind: "read", path: "/elsewhere/a.txt", insideDesign: false, summary: "/elsewhere/a.txt" }]);
+    expect(readOf("src/a.ts")).toEqual([{ type: "activity", kind: "read", path: "src/a.ts", insideDesign: false, summary: "src/a.ts" }]);
     // A file named like the generic phrase keeps its path, which is what the renderer goes by.
-    expect(stagesOf(codexSteps([command([{ type: "read", command: "COMMAND_TEXT", name: "Reading files", path: "Reading files" }])]).steps)).toEqual([{ kind: "tool", activity: "read", path: "Reading files", summary: "Reading files" }]);
+    expect(readOf("Reading files")).toEqual([{ type: "activity", kind: "read", path: "Reading files", insideDesign: false, summary: "Reading files" }]);
   });
   it.each([
     ["an unknown action", [{ type: "unknown", command: "COMMAND_TEXT" }]],
@@ -229,14 +226,13 @@ describe("Codex stages", () => {
     expect(state.terminal).toBe(true);
     expect(stagesOf(codexSteps(codexRead.read.filter(m => m.method !== "turn/completed"), state).steps)).toEqual([]);
   });
-  it("bounds the path and summary to 512 and never carries the command", () => {
+  it("bounds a read's summary to 512 and never carries the command", () => {
     const long = "/repo/" + "d/".repeat(400) + "a.txt";
-    const [stage] = stagesOf(codexSteps([command([{ type: "read", command: "COMMAND_TEXT", name: "a", path: long }])]).steps);
-    expect(stage).toMatchObject({ kind: "tool", activity: "read" });
-    if (stage?.kind !== "tool") throw new Error("no tool stage");
-    expect(stage.path).toHaveLength(512);
-    expect(stage.summary).toHaveLength(512);
-    const all = [...stagesOf(codexSteps(codexRead.read).steps), ...stagesOf(codexSteps(codexRead.search).steps), stage];
+    const [read] = eventsOf(codexSteps([command([{ type: "read", command: "COMMAND_TEXT", name: "a", path: long }])]).steps);
+    expect(read).toMatchObject({ type: "activity", kind: "read", path: long });
+    if (read?.type !== "activity") throw new Error("no activity");
+    expect(read.summary).toHaveLength(512);
+    const all = [codexSteps(codexRead.read).steps, codexSteps(codexRead.search).steps, read];
     expect(JSON.stringify(all)).not.toMatch(/COMMAND_TEXT/);
   });
 });
@@ -314,21 +310,20 @@ describe("Codex tools still running", () => {
   const item = (method: string, value: Record<string, unknown>) => ({ method, params: { threadId: "session-1", turnId: "turn-1", item: value } });
   const run = (id: string, actions: unknown[] = []) => ({ type: "commandExecution", id, command: "/bin/zsh -c \"COMMAND_TEXT\"", cwd: "/repo", commandActions: actions });
   const read = (id: string) => run(id, [{ type: "read", command: "COMMAND_TEXT", name: "a", path: "/repo/a.txt" }]);
-  const READ_A: TurnStage = { kind: "tool", activity: "read", path: "/repo/a.txt", summary: "a.txt" };
   const started = (value: Record<string, unknown>) => item("item/started", value), completed = (value: Record<string, unknown>) => item("item/completed", value);
   const stageAt = (frames: unknown[]) => codexSteps(frames).steps.map(step => step.stage);
   it("reports nothing when a general command starts, and general when it completes", () => {
     expect(stageAt([started(run("c")), completed(run("c"))])).toEqual([undefined, GENERAL]);
   });
-  it("reports a read's stage at its start as before, and general when it completes", () => {
-    expect(stageAt([started(read("r")), completed(read("r"))])).toEqual([READ_A, GENERAL]);
+  it("reports nothing at a read's start, whose activity names it, and general when it completes", () => {
+    expect(stageAt([started(read("r")), completed(read("r"))])).toEqual([undefined, GENERAL]);
   });
   it("reports nothing on the first of two parallel items' completions, and general on the second", () => {
     expect(stageAt([started(run("a")), started(run("b")), completed(run("a")), completed(run("b"))])).toEqual([undefined, undefined, undefined, GENERAL]);
     expect(stageAt([started(run("a")), started(run("b")), completed(run("b")), completed(run("a"))])).toEqual([undefined, undefined, undefined, GENERAL]);
   });
   it("reports nothing when a read completes while a general command still runs", () => {
-    expect(stageAt([started(run("c")), started(read("r")), completed(read("r")), completed(run("c"))])).toEqual([undefined, READ_A, undefined, GENERAL]);
+    expect(stageAt([started(run("c")), started(read("r")), completed(read("r")), completed(run("c"))])).toEqual([undefined, undefined, undefined, GENERAL]);
   });
   it("counts file changes and MCP tool calls among the running items", () => {
     const edit = { type: "fileChange", id: "f", changes: [{ path: "/repo/a.txt", kind: "update" }] };
