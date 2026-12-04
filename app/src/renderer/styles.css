@@ -558,7 +558,6 @@ body:has(.shell-top) { background: transparent; }
 @media (forced-colors: active) { .project-drag-ghost { border: 1px solid CanvasText; opacity: 1; } }
 /* As .doan-resize-cover: no row hovers under a drag, and the cursor stays default. */
 .project-drag-cover { position: fixed; inset: 0; z-index: 1000; cursor: default; }
-.source-menu-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
 /* Thumbnail and chevron share one 16px spot so the name never moves. :focus-visible, not :focus-within: a click
    focuses the row, which would keep the chevron after the pointer leaves. */
