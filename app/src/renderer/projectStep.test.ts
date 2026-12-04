@@ -809,6 +809,11 @@ test("the main checkout is read from the folder list's git facts", () => {
   expect(isMainCheckout(entries, "/wt/s")).toBe(false);
   expect(isMainCheckout(entries, "/x")).toBe(false);
   expect(isMainCheckout(entries, "/unregistered")).toBe(false);
+  // A checkout's top that is no project itself: projects below it name its .git as their common directory, and `main`
+  // is the project's own path in the main worktree, not the top.
+  const below = [list("/code/p/apps/b2e", { common: "/code/p/.git", main: "/code/p/apps/b2e", worktrees: [] }), list("/wt/p/apps/b2e", { common: "/code/p/.git", main: "/code/p/apps/b2e", worktrees: [] })];
+  expect(isMainCheckout(below, "/code/p")).toBe(true);
+  expect(isMainCheckout(below, "/wt/p")).toBe(false);
 });
 
 test("UX: inspecting a chosen folder is 'checking', not the setup progress; nothing is written then", async () => {

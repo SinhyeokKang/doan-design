@@ -97,6 +97,18 @@ test("several checkouts with projects in Doan are a choice, the first in the shi
   expect(h.session.state.group?.worktreeRoot).toBe(hotfix);
 });
 
+test("a copy of another repository picked on a URL match keeps the checkout's project list beside the notice", async () => {
+  const h = harness();
+  h.session.setUrl(URL);
+  h.queue.inspect!.push(inspected([{ path: `${CHECKOUT}/apps/b2e`, changes: [], worktreeRoot: CHECKOUT }]), inspected([group({ roots: roots([true, true, false]) })]));
+  await h.session.findRepository();
+  h.api.chooseOnboardingFolder.mockResolvedValueOnce("/Users/ada/code/platform-old");
+  h.queue.inspect!.push(refused("remote_mismatch"));
+  await h.session.chooseExisting();
+  expect(h.session.state).toMatchObject({ phase: { kind: "candidates", url: URL }, error: { code: "remote_mismatch" } });
+  expect(h.session.state.group?.roots).toHaveLength(3);
+});
+
 test("the clone dialog's Cancel keeps the URL and makes no clone call", async () => {
   const h = harness();
   await planned(h);

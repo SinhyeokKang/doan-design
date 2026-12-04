@@ -63,9 +63,9 @@ export interface ProjectStepDeps {
 }
 
 // A worktree's .git is a file pointing to the common directory, so the main checkout is the one whose .git is it.
-// A checkout's top is often not a project itself; a project below it names the main worktree too.
+// A checkout's top is often not a project itself, so any project whose common directory is that top's .git names it.
 export function isMainCheckout(entries: readonly FolderEntry[], path: string): boolean {
-  return entries.some(entry => entry.kind === "list" && !!entry.git && (entry.path === path ? entry.git.main === path || entry.git.common === `${path}/.git` : entry.git.main === path));
+  return entries.some(entry => entry.kind === "list" && !!entry.git && ((entry.path === path && entry.git.main === path) || entry.git.common === `${path}/.git`));
 }
 
 // main answers these to New folder only, so they are not socket codes (app-socket v2) and no CLI reads them.
@@ -421,12 +421,14 @@ export class ProjectStepSession {
     const at = this.fence();
     // From a URL screen a failure (a mismatch above all) stays on that screen, with the URL.
     const back: ProjectPhase = url === undefined ? { kind: "choose" } : this.state.phase;
+    // The URL screen a failure returns to keeps its project list.
+    const shown = url === undefined ? undefined : this.state.group;
     this.cloned = null;
     this.set({ phase: { kind: "checking", path }, error: null, group: undefined });
     const source: Inspect = url === undefined ? { path } : { path, url };
     const reply = await this.inspect(source);
     if (!this.current(at)) return;
-    if (!reply.ok) { this.failed(reply, back, () => { this.set({ phase: back }); return this.inspectPath(path, url); }, path, "folder"); return; }
+    if (!reply.ok) { this.failed(reply, back, () => { this.set({ phase: back, group: shown }); return this.inspectPath(path, url); }, path, "folder"); this.set({ group: shown }); return; }
     const inspection = reply.operation.inspection!;
     if (inspection.candidates.length === 0) { this.failed({ ok: false, code: "project_unavailable" }, back, () => { this.set({ phase: back }); return this.inspectPath(path, url); }, path, "folder"); return; }
     this.resetSeparate();
