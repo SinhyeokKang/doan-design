@@ -29,8 +29,10 @@ test("W25 needs the exact marker on the screen action, not its frame", () => {
   const ctx = setup(), good = ctx.read(target)!;
   for (const marker of ["controls/missing", "controls/confirm-action ", "other/confirm-action"]) {
     writeFileSync(join(ctx.repo, target), good.replace("controls/confirm-action", marker));
-    assert.ok(failures(ctx).includes("screen_button_marked"));
+    assert.deepEqual(failures(ctx), ["screen_button_marked", "screen_check_clean"]);
   }
+  writeFileSync(join(ctx.repo, target), good.replace("controls/confirm-action", "controls/utility-action"));
+  assert.deepEqual(failures(ctx), ["screen_button_marked"]);
   writeFileSync(join(ctx.repo, target), good.replace(' data-doan-component="controls/confirm-action"', "").replace('data-doan-frame="checkout"', 'data-doan-frame="checkout" data-doan-component="controls/confirm-action"'));
   assert.ok(failures(ctx).includes("screen_button_marked"));
 });
