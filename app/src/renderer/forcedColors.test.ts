@@ -45,6 +45,7 @@ describe("under forced colours", () => {
     // Every tab carries the border, so the current one is no wider than its siblings.
     ["every setup step's and mode's border", ":is(.ob-steps .doan-button, .shell-modes button) { border: 2px solid Canvas; }"],
     ["the current setup step and mode", ":is(.ob-steps .doan-button, .shell-modes button).current { border-color: Highlight; }"],
+    ["the current setup step's existing edge", ".ob-steps .doan-button.current:not(:focus-visible) { outline: none; }"],
     ["the Fast switch knob", ".fast-switch::before { forced-color-adjust: none; background: CanvasText; }"],
     ["the checked Fast switch", ".fast-item[aria-checked=\"true\"] .fast-switch { border-color: Highlight; }"],
     ["the checked Fast knob", ".fast-item[aria-checked=\"true\"] .fast-switch::before { background: Highlight; }"],

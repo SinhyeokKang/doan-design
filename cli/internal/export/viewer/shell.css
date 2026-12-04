@@ -277,6 +277,9 @@ html:not(.js) :is(.ov-sep:not(.doan-canvas-sep-root), .ov-title-wrap, .doan-canv
 .doan-button[data-ui-variant="trigger"]:active:not(:disabled) { background: var(--affordance-backdrop-pressed); }
 :is(.doan-button, .doan-icon-button):disabled { background: transparent; color: var(--text-disabled); cursor: default; }
 :is(.doan-button, .doan-icon-button):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .doan-button:not(:focus-visible) { outline: 1px solid ButtonText; outline-offset: -1px; }
+}
 @media (prefers-reduced-motion: reduce) {
   :is(.doan-button, .doan-icon-button) { transition: none; }
 }
