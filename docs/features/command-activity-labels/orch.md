@@ -15,7 +15,7 @@
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
-| T1 (컨덕터) | tasks 1 | `.scratch/` 캡처만 | — | — | 프로바이더별 진행·완료 문구 기대값, 미검증 기록 | 대기 |
+| T1 (컨덕터) | tasks 1 | `.scratch/` 캡처만 | — | — | 프로바이더별 진행·완료 문구 기대값, 미검증 기록 | 완료 |
 | A | tasks 2, 3 | `app/src/main/conversation/**`, `app/src/main/agentAuth/` 제외, `app/src/renderer/threadItems*.ts`, `app/src/renderer/turnStatus*.ts`, 관련 테스트·fixture | Grok·Antigravity 입력은 T1 이후 지연 항목 | Opus `medium` — main·renderer·저장 형식에 걸치고 진행 상태 연결 회귀(11월 회고)가 있다 | `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` | 대기 |
 | R | 배치 A 리뷰 | 보고만 | A | Opus `medium` — 원문 유출·상태 연결 판단 필요 | `/code-review` | 대기 |
 | T4 | tasks 4 | `.scratch/` | A 통합 | 컨덕터 `/runtime-test` | 격리 앱 확인 | 대기 |
@@ -25,3 +25,12 @@
 
 - 배치가 하나라 병렬 충돌은 없다. 다른 컨덕터 파일(ShellSidebar, uiState, canvasOrder, app-socket 스키마, sort CLI, onboarding, ProjectAdder)은 건드리지 않는다.
 - 순서: A 시작과 T1 동시 → T1 결과를 A에 새 Task로 전달 → R → 수정 라운드 → 통합 → T4 → T5 → push·PR.
+
+## Task 1 결과
+
+- Grok Build·Antigravity 모두 임시 HOME에서 새로 로그인해 `npm test`·`npm run build`·`npm run lint`(종료 코드 1)·`ls`를 각각 한 호출로 실행했다. 끝난 뒤 두 CLI에서 로그아웃(`grok models` → not authenticated, Antigravity 토큰 파일 삭제와 재인증 요구 확인)하고 임시 HOME을 삭제했다. Keychain 대화상자는 나타나지 않았다.
+- 두 프로바이더 모두 첫 `tool_call`부터 명령이 온다. Grok은 `rawInput.command`(첫 `tool_call`에는 `kind`가 없고 곧바로 온 갱신에 `kind: execute`), Antigravity는 `rawInput.CommandLine`. 두 프로바이더의 `title`에 원문 명령이 들어 있어 라벨로 쓰면 안 된다.
+- 종료 코드 1도 `status: completed`로 끝난다.
+- 기대 문구: `npm test` → 진행 중 `Running tests`, 끝난 단계 `Ran tests`. `npm run build` → `Running a build`, `Ran a build`. `npm run lint`·`ls` → 기존 일반 문구.
+- 미검증: 프로바이더가 보낸 실패·취소 상태, 두 프로바이더의 병렬 명령 호출, 복합 명령.
+- 정리한 fixture 후보와 메모는 컨덕터 `.scratch/t1-out/`에 있고 배치 A의 지연 항목으로 넘긴다.
