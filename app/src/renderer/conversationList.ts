@@ -28,8 +28,9 @@ export function conversationWork(c: ConversationSummary, seen: ReadonlySet<strin
   return c.unseen && !seen.has(c.conversationId) ? { kind: "unseen", label: UNSEEN_LABEL } : null;
 }
 
-export function scheduledOf(c: ConversationSummary, now = Date.now(), clock: Clock = localClock()): Slot | null {
-  return c.scheduledAt ? scheduledSlot(c.scheduledAt, now, clock) : null;
+// localClock builds an Intl formatter and this runs for every conversation on each clock tick, so no default argument.
+export function scheduledOf(c: ConversationSummary, now = Date.now(), clock?: Clock): Slot | null {
+  return c.scheduledAt ? scheduledSlot(c.scheduledAt, now, clock ?? localClock()) : null;
 }
 
 // By ID first, so a moved canvas keeps its slot.
