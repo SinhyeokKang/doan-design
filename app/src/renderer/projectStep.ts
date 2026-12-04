@@ -430,7 +430,7 @@ export class ProjectStepSession {
     if (!this.current(at)) return;
     if (!reply.ok) { this.failed(reply, back, () => { this.set({ phase: back, group: shown }); return this.inspectPath(path, url); }, path, "folder"); this.set({ group: shown }); return; }
     const inspection = reply.operation.inspection!;
-    if (inspection.candidates.length === 0) { this.failed({ ok: false, code: "project_unavailable" }, back, () => { this.set({ phase: back }); return this.inspectPath(path, url); }, path, "folder"); return; }
+    if (inspection.candidates.length === 0) { this.failed({ ok: false, code: "project_unavailable" }, back, () => { this.set({ phase: back, group: shown }); return this.inspectPath(path, url); }, path, "folder"); this.set({ group: shown }); return; }
     this.resetSeparate();
     const first = inspection.candidates[0]!;
     const picked = path.replace(/\/+$/, "") || "/";

@@ -109,6 +109,18 @@ test("a copy of another repository picked on a URL match keeps the checkout's pr
   expect(h.session.state.group?.roots).toHaveLength(3);
 });
 
+test("a folder picked on a URL match that offers no candidate keeps the checkout's project list too", async () => {
+  const h = harness();
+  h.session.setUrl(URL);
+  h.queue.inspect!.push(inspected([{ path: `${CHECKOUT}/apps/b2e`, changes: [], worktreeRoot: CHECKOUT }]), inspected([group({ roots: roots([true, true, false]) })]));
+  await h.session.findRepository();
+  h.api.chooseOnboardingFolder.mockResolvedValueOnce("/Users/ada/code/empty");
+  h.queue.inspect!.push(inspected([]));
+  await h.session.chooseExisting();
+  expect(h.session.state).toMatchObject({ phase: { kind: "candidates", url: URL }, error: { code: "project_unavailable" } });
+  expect(h.session.state.group?.roots).toHaveLength(3);
+});
+
 test("the clone dialog's Cancel keeps the URL and makes no clone call", async () => {
   const h = harness();
   await planned(h);
