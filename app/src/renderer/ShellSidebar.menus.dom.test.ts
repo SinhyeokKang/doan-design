@@ -38,8 +38,16 @@ beforeAll(async () => {
           const loaded = state.loaded ?? "/w/a";
           const card = { key: "p", name: "demo", rows: [{ path: "/w/a", kind: "list", servedRev: 0, canvases: state.canvases }, ...(state.second ? [{ path: "/w/b", kind: "list", servedRev: 0, canvases: state.canvases }] : [])] };
           const project = { roots: card.rows.map(row => row.path), selectedRoot: loaded, expanded: true, folders: state.folders, ...(state.groups ? { groups: state.groups } : {}), ...(state.sort ? { sort: state.sort } : {}) };
+          // others: more projects after demo, each { key, canvases, expanded, folders, groups }.
+          const others = (state.others ?? []).map(other => ({ card: { key: other.key, name: other.key, rows: [{ path: "/w/" + other.key, kind: "list", servedRev: 0, canvases: other.canvases ?? [] }] },
+            project: { roots: ["/w/" + other.key], selectedRoot: "/w/" + other.key, expanded: !!other.expanded, ...(other.folders ? { folders: other.folders } : {}), ...(other.groups ? { groups: other.groups } : {}) } }));
+          const canvas = state.canvas ?? ".doan/ds/inputs/a-button.html";
+          // Two or more conversations on the viewed canvas show its list.
+          const conversations = state.conversations && { list: () => state.conversations.map((title, index) => ({ conversationId: "c" + index, canvas: { path: canvas, id: state.canvases.find(row => row.path === canvas)?.id }, title, owner: "doan", provider: "claude", fromHome: false, phase: "ended", unseen: false, queued: 0, working: false,
+            lastActivityAt: new Date(Date.parse("2026-11-14T12:00:00.000Z") - index * 60_000).toISOString(), preview: "" })), shown: "c0", seen: new Set(), now: Date.parse("2026-11-14T12:00:00.000Z"), folded: false, bare: new Map(), fold: () => {}, open: () => {}, remove: () => {} };
           return <TooltipProvider><div style={{ display: "grid", width: 220, height: state.height }}>
-            <ShellSidebar cards={[card]} projects={{ p: project }} loaded={loaded} canvas=".doan/ds/inputs/a-button.html" homeDirectory={null}
+            <ShellSidebar cards={[card, ...others.map(other => other.card)]} projects={{ p: project, ...Object.fromEntries(others.map(other => [other.card.key, other.project])) }} loaded={loaded} canvas={canvas} homeDirectory={null}
+              conversations={conversations} reorderable reorder={async (key, slot) => { document.body.dataset.reordered = key + " " + slot; return false; }}
               search={() => {}} toggle={() => count("toggled")} disclose={() => {}} toggleGroup={() => count("groupToggled")} setFolders={() => count("foldersSet")}
               worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
               canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} }} goHome={() => count("home")}
@@ -136,7 +144,7 @@ test("the Sort by items carry their order's icon, and Name (Z–A) lists names d
 });
 
 test.each([
-  ["demo", "demo menu"], ["a-type", "a-type menu"], ["Design system", "Design system menu"], ["inputs", "inputs menu"],
+["demo", "demo menu"], ["a-type", "a-type menu"], ["Design system", "Design system menu"], ["inputs", "inputs menu"]
 ])("right-clicking the %s row opens its own menu at the pointer and focus returns to its button on close", { timeout: 60_000 }, async (row, menuName) => {
   const frame = await probe();
   expect(await contextDefaultPrevented(frame, row)).toBe(true);
@@ -312,3 +320,187 @@ test("an unavailable Mark all as read keeps its place after Overview, its 16px i
   });
   expect(read).toEqual({ disabled: "true", previous: "Overview", icon: [true, "16px", "16px", "rgb(149, 149, 149)", 8], label: ["Mark all as read", 6, 20], reason: ["Nothing unread in this worktree.", 2, "12px", "16px", "rgb(95, 95, 95)"] });
 });
+
+// Behaviour the sidebar keeps however many rows it draws (PRODUCT §5 item 1): keyboard moves to rows out of view, the
+// Tab entry point, focus recovery, what a screen reader reads and where the rows and the drag's insertion line sit.
+const many = (count: number, dir = ".doan/canvases/") => Array.from({ length: count }, (_, index) => {
+  const name = `c-${String(index).padStart(3, "0")}`;
+  return { path: `${dir}${name}.html`, url: `u-${name}`, id: name, mtimeMs: 10_000 - index };
+});
+// The focused element's box against the scrolled list's, in px.
+const inView = (frame: Frame) => frame.evaluate(() => {
+  const list = document.querySelector(".shell-projects")!.getBoundingClientRect(), item = document.activeElement!.getBoundingClientRect();
+  return { top: Math.round(item.top - list.top), bottom: Math.round(list.bottom - item.bottom) };
+});
+const scrollTo = (frame: Frame, top: number) => frame.evaluate(top => { document.querySelector(".shell-projects")!.scrollTop = top; }, top);
+// What a screen reader gets for each tree item: explicit aria-posinset and aria-setsize, else the item's place among the
+// tree items of its nearest tree or group; the group name is the nearest named group's.
+const readTree = (frame: Frame) => frame.evaluate(() => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].map(item => {
+  const container = item.parentElement!.closest('[role="group"], [role="tree"]')!;
+  const siblings = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')].filter(other => other.parentElement!.closest('[role="group"], [role="tree"]') === container);
+  const posinset = Number(item.getAttribute("aria-posinset") ?? siblings.indexOf(item) + 1), setsize = Number(item.getAttribute("aria-setsize") ?? siblings.length);
+  return [item.getAttribute("aria-label"), Number(item.getAttribute("aria-level")), item.getAttribute("aria-expanded"), posinset, setsize, item.closest('[role="group"][aria-label]')?.getAttribute("aria-label") ?? null];
+}));
+const errorRow = { path: ".doan/canvases/broken.html", url: "u-broken", error: { code: "bad", message: "Unreadable" } };
+const MIXED = {
+  canvases: [{ path: ".doan/ds/b-color.html", url: "u-b", id: "b", mtimeMs: 30 }, { path: ".doan/ds/inputs/a-button.html", url: "u-a", id: "a", mtimeMs: 20 }, errorRow],
+  others: [{ key: "zeta" }, { key: "omega", expanded: true, canvases: [{ path: ".doan/canvases/x.html", url: "u-x", id: "x", mtimeMs: 2 }, { path: ".doan/canvases/y.html", url: "u-y", id: "y", mtimeMs: 1 }] }],
+  conversations: ["One", "Two"],
+};
+// Three projects that fit the frame: demo's groups closed, zeta folded, omega with two rows.
+const DRAG = { groups: { ds: false, canvases: false }, others: [{ key: "zeta" }, { key: "omega", expanded: true, groups: { ds: false }, canvases: [{ path: ".doan/canvases/x.html", url: "u-x", id: "x", mtimeMs: 2 }, { path: ".doan/canvases/y.html", url: "u-y", id: "y", mtimeMs: 1 }] }] };
+
+test("End and Home move to rows out of view and scroll only as far as it takes; typeahead reaches them too", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 200, canvases: many(60), folders: [] });
+  await treeitem(frame, "demo").focus();
+  await frame.page().keyboard.press("End");
+  await expect.poll(() => focusedLabel(frame)).toBe("c-059");
+  expect((await inView(frame)).bottom).toBe(0);
+  await frame.page().keyboard.press("Home");
+  await expect.poll(() => focusedLabel(frame)).toBe("demo");
+  expect((await inView(frame)).top).toBe(0);
+  await frame.page().keyboard.type("c-03");
+  await expect.poll(() => focusedLabel(frame)).toBe("c-030");
+  expect((await inView(frame)).bottom).toBe(0);
+  await frame.page().keyboard.press("ArrowUp");
+  await expect.poll(() => focusedLabel(frame)).toBe("c-029");
+  const place = await inView(frame);
+  expect(place.top).toBeGreaterThanOrEqual(0); expect(place.bottom).toBeGreaterThanOrEqual(0);
+});
+
+test("Tab enters the tree at its roving row while that row is scrolled out of view", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 200, canvases: many(60), folders: [] });
+  await treeitem(frame, "demo").focus();
+  await frame.page().keyboard.press("End");
+  await expect.poll(() => focusedLabel(frame)).toBe("c-059");
+  await frame.locator(".shell-home-row").focus();
+  await scrollTo(frame, 0);
+  await frame.page().keyboard.press("Tab");
+  expect(await focusedLabel(frame)).toBe("c-059");
+});
+
+test("a canvas row that leaves the list while its menu is open closes the menu and hands focus to the next row of its group", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "b-color").focus();
+  await frame.page().keyboard.press("Tab");
+  await frame.page().keyboard.press("Enter");
+  await frame.getByRole("menu", { name: "b-color menu" }).waitFor();
+  await frame.evaluate(() => { const w = window as unknown as { CANVASES: { path: string }[]; set(patch: Record<string, unknown>): void }; w.set({ canvases: w.CANVASES.filter(row => !row.path.endsWith("b-color.html")) }); });
+  await frame.getByRole("menu").waitFor({ state: "hidden" });
+  await expect.poll(() => focusedLabel(frame)).toBe("a-type");
+});
+
+test("closing the folder that holds focus hands it to the folder row", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "a-button").focus();
+  await set(frame, { folders: [] });
+  await expect.poll(() => focusedLabel(frame)).toBe("inputs");
+});
+
+test("a file change that moves the focused row keeps focus on it", { timeout: 60_000 }, async () => {
+  const rows = many(40);
+  const frame = await probe({ height: 200, canvases: rows, folders: [] });
+  await treeitem(frame, "demo").focus();
+  await frame.page().keyboard.type("c-005");
+  await expect.poll(() => focusedLabel(frame)).toBe("c-005");
+  // c-005 becomes the oldest: Last edited moves it to the end of its group.
+  await set(frame, { canvases: rows.map(row => row.id === "c-005" ? { ...row, mtimeMs: 1 } : row) });
+  await expect.poll(() => visibleRows(frame).then(names => names.at(-1))).toBe("c-005");
+  await expect.poll(() => focusedLabel(frame)).toBe("c-005");
+});
+
+test("the tree reads each row's name, level, expanded state, place among its siblings and the conversation list's name", { timeout: 60_000 }, async () => {
+  const frame = await probe(MIXED);
+  expect(await readTree(frame)).toEqual([
+    ["demo", 1, "true", 1, 3, null],
+    ["Design system", 2, "true", 1, 2, null], ["b-color", 3, null, 1, 2, null], ["inputs", 3, "true", 2, 2, null],
+    ["a-button", 4, "true", 1, 1, null], ["One", 5, null, 1, 2, "Conversations"], ["Two", 5, null, 2, 2, "Conversations"],
+    ["Canvases", 2, "true", 2, 2, null], ["broken", 3, null, 1, 1, null],
+    ["zeta", 1, "false", 2, 3, null],
+    ["omega", 1, "true", 3, 3, null], ["Design system", 2, "true", 1, 2, null], ["Canvases", 2, "true", 2, 2, null], ["x", 3, null, 1, 2, null], ["y", 3, null, 2, 2, null],
+  ]);
+});
+
+test("rows, the empty group's line, the read error and the conversation list keep their places and sizes", { timeout: 60_000 }, async () => {
+  const frame = await probe({ ...MIXED, height: 900 });
+  const boxes = await frame.evaluate(() => {
+    const list = document.querySelector<HTMLElement>(".shell-projects")!, origin = list.getBoundingClientRect().top - list.scrollTop;
+    return { height: list.scrollHeight, boxes: [...list.querySelectorAll<HTMLElement>('[role="treeitem"], .shell-empty, .shell-canvas-error, .shell-conv-list')].map(node => {
+      const r = node.getBoundingClientRect(), lead = node.querySelector(":scope > .shell-lead, :scope > svg, :scope > .shell-conv-title");
+      return [node.getAttribute("aria-label") ?? node.className, Math.round(r.top - origin), Math.round(r.left), Math.round(r.width), Math.round(r.height), ...(lead ? [Math.round(lead.getBoundingClientRect().left)] : [])];
+    }) };
+  });
+  expect(boxes).toEqual(GEOMETRY);
+});
+
+test("a dragged project's insertion line sits centred in the gap before each place, and after the last block at the end", { timeout: 60_000 }, async () => {
+  const frame = await probe(DRAG);
+  const mouse = frame.page().mouse;
+  const box = async (name: string) => (await treeitem(frame, name).boundingBox())!;
+  const line = async () => { const node = frame.locator(".project-drop-line"); if (!await node.count()) return null; const b = await node.boundingBox(); return b && b.y + b.height / 2; };
+  const demo = await box("demo"), zeta = await box("zeta"), omega = await box("omega"), y = await box("y");
+  await mouse.move(demo.x + 60, demo.y + 16);
+  await mouse.down();
+  await mouse.move(demo.x + 60, demo.y + 30, { steps: 3 });
+  // Over zeta's lower half: the place before omega.
+  await mouse.move(zeta.x + 60, zeta.y + 24, { steps: 3 });
+  await expect.poll(line).toBeCloseTo((zeta.y + zeta.height + omega.y) / 2, 0);
+  // Over omega's last row's lower half: the end, 4px under the last block.
+  await mouse.move(y.x + 60, y.y + 24, { steps: 3 });
+  await expect.poll(line).toBeCloseTo(y.y + y.height + 4, 0);
+  await mouse.up();
+  await expect.poll(() => frame.locator("body").getAttribute("data-reordered")).toBe("p 3");
+});
+
+test("a project dragged to the top shows the line in the 4px under the Projects heading; over its own place none shows", { timeout: 60_000 }, async () => {
+  const frame = await probe(DRAG);
+  const mouse = frame.page().mouse;
+  const line = async () => { const node = frame.locator(".project-drop-line"); if (!await node.count()) return null; const b = await node.boundingBox(); return b && b.y + b.height / 2; };
+  const demo = (await treeitem(frame, "demo").boundingBox())!, omega = (await treeitem(frame, "omega").boundingBox())!;
+  await mouse.move(omega.x + 60, omega.y + 16);
+  await mouse.down();
+  await mouse.move(omega.x + 60, omega.y + 30, { steps: 3 });
+  await mouse.move(demo.x + 60, demo.y + 4, { steps: 3 });
+  await expect.poll(line).toBeCloseTo(demo.y - 2, 0);
+  await mouse.move(omega.x + 60, omega.y + 16, { steps: 3 });
+  await expect.poll(line).toBeNull();
+  await mouse.up();
+  expect(await frame.locator("body").getAttribute("data-reordered")).toBeNull();
+});
+
+test("a drag held at the list's top edge scrolls it up and shows the line once the first place is in view", { timeout: 60_000 }, async () => {
+  const frame = await probe({ canvases: many(40), folders: [], height: 300, others: [{ key: "zeta" }] });
+  await scrollTo(frame, 100_000);
+  const zeta = (await treeitem(frame, "zeta").boundingBox())!;
+  const list = (await frame.locator(".shell-projects").boundingBox())!;
+  const mouse = frame.page().mouse;
+  await mouse.move(zeta.x + 60, zeta.y + 16);
+  await mouse.down();
+  await mouse.move(zeta.x + 60, zeta.y + 30, { steps: 3 });
+  await mouse.move(zeta.x + 60, list.y + 2, { steps: 5 });
+  await expect.poll(() => frame.evaluate(() => document.querySelector(".shell-projects")!.scrollTop), { timeout: 10_000 }).toBe(0);
+  await expect.poll(() => frame.locator(".project-drop-line").count()).toBe(1);
+  await mouse.up();
+  await expect.poll(() => frame.locator("body").getAttribute("data-reordered")).toBe("zeta 0");
+});
+// Measured on the nested tree at 220px: [name or class, top in the scrolled list, left, width, height, lead's left].
+const GEOMETRY = { height: 692, boxes: [
+  ["demo", 28, 8, 204, 32, 18],
+  ["Design system", 64, 8, 204, 32, 18],
+  ["b-color", 96, 8, 204, 32, 42],
+  ["inputs", 128, 8, 204, 32, 42],
+  ["a-button", 160, 8, 204, 32, 66],
+  ["Conversations", 192, 8, 204, 64],
+  ["One", 192, 8, 204, 32, 90],
+  ["Two", 224, 8, 204, 32, 90],
+  ["Canvases", 256, 8, 204, 32, 18],
+  ["broken", 288, 8, 204, 32, 42],
+  ["shell-canvas-error", 320, 8, 204, 88, 64],
+  ["zeta", 416, 8, 204, 32, 18],
+  ["omega", 456, 8, 204, 32, 18],
+  ["Design system", 492, 8, 204, 32, 18],
+  ["shell-empty", 526, 42, 160, 42],
+  ["Canvases", 576, 8, 204, 32, 18],
+  ["x", 608, 8, 204, 32, 42],
+  ["y", 640, 8, 204, 32, 42],
+] };
