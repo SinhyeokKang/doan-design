@@ -83,6 +83,22 @@ describe("turnStatus", () => {
     expect(statusOf(waiting)).toEqual({ kind: "general" });
   });
 
+  // Recorded order of a Copilot / Grok Build turn: an ACP activity is a completed call, and the call the permission is
+  // for is staged (pending) just before its request. After Allow that stage goes on, never the finished step's words.
+  test("after Allow, the stage held before the request goes on; an ACP turn never names its finished step", () => {
+    seq = 0;
+    const tests = [...turn("t1"), ev("t1", { type: "activity", kind: "command", summary: "Running a command", callId: "c1", action: "test" })];
+    const build = signal("t1", { kind: "tool", activity: "command", summary: "Running a command", action: "build" }, seq);
+    const asked = [...tests, ev("t1", { type: "permission.request", requestId: "r1", tool: "npm run build", summary: "npm run build", options })];
+    expect(statusOf(asked, build)).toEqual({ kind: "waiting" });
+    const allowed = [...asked, ev("t1", { type: "permission.resolved", requestId: "r1", optionId: "a" })];
+    expect(statusOf(allowed, build)).toEqual({ kind: "tool", activity: "command", text: "Running a build" });
+    // A Deny ends that call: general, as before.
+    expect(statusOf([...asked, ev("t1", { type: "permission.resolved", requestId: "r1", optionId: "d" })], build)).toEqual({ kind: "general" });
+    // Any event after the Allow ages the stage again.
+    expect(statusOf([...allowed, ev("t1", { type: "message.done", messageId: "m1", text: "Building." })], build)).toEqual({ kind: "general" });
+  });
+
   test("Send now's message in flight and a steered message mid-turn: event rule, time from the turn's start", () => {
     seq = 0;
     const events = [...turn("t1", "2026-11-06T10:00:00.000Z"), ev("t1", { type: "message.done", messageId: "m1", text: "Done." })];
