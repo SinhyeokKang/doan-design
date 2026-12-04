@@ -60,3 +60,10 @@
 - 변경 후 패키지: `455e7bbdc`, CLI sha256 `e7f459b3972d9607c51f09815e7ca2acf2e5a131437f06ee38ecffa78cfe3787`.
 - 검증 3(`dsref-final-20261204`): **미완료.** Codex 사용 한도로 54회 중 7회만 측정했다(`H9` Claude 3·Codex 2 pass, `W25` Claude 2 pass). 사용자 결정(D3): PR을 먼저 열고, 남은 라운드는 한도가 풀린 뒤 다른 conductor가 이어받는다. lead는 병합을 보류한다. 이어받는 절차는 [handoff.md](./handoff.md). 그래서 이 디렉터리 삭제도 이어받는 conductor의 몫이다.
 - 변경 전 패키지: `42d497c9b`(제품 소스는 `53858d486`과 같다), CLI sha256 `37f70f1f73db9fd196ad9dc4cd339570c3a9e97feaabde9bfac433d328ee7fb7`, 사본 `.scratch/pkg-pre/doan`.
+
+## 이어받기 (다른 Mac, 2026-12-04)
+
+- worktree: `/Users/sinhyeok/orca/workspaces/doan-design/ds-component-references`. 이전 Mac의 `app/dist`와 `.scratch/` 증거는 여기에 없다. 이전 라운드(`dsref-final-20261204`, `dsref-h9-control-pre`)는 `455e7bbdc` 이후 커밋이 `docs/`만 바꾸므로 그대로 세고, 근거는 `docs/usability-eval/rounds-2026-12.md`를 인용한다.
+- 지휘: Claude Sonnet 5.5, effort high. lead 메일: `term_bf18b6b6-1367-48cc-b1a4-464c2c92a4e1`. 병합은 lead가 한다.
+- 새 패키지: `e8d2969de`(제품 소스는 `455e7bbdc`와 같다), CLI sha256 `9c9f841fc3963136c017db7643e28218e51dd1cb3a40dae43816da890ff8c2b4`. Claude Code 2.1.336, Codex 0.173.0.
+- 라운드 보류: lead가 develop에서 Claude `O6` 재측정(U-074)을 먼저 돌린다. lead의 완료 메일이 오기 전에는 `eval/run.ts`를 돌리지 않는다. 설치된 Doan은 사용자가 종료했다.
