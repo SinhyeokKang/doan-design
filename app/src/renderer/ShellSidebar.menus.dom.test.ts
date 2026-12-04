@@ -45,7 +45,7 @@ beforeAll(async () => {
           // Two or more conversations on the viewed canvas show its list.
           const conversations = state.conversations && { list: () => state.conversations.map((title, index) => ({ conversationId: "c" + index, canvas: { path: canvas, id: state.canvases.find(row => row.path === canvas)?.id }, title, owner: "doan", provider: "claude", fromHome: false, phase: "ended", unseen: false, queued: 0, working: false,
             lastActivityAt: new Date(Date.parse("2026-11-14T12:00:00.000Z") - index * 60_000).toISOString(), preview: "" })), shown: "c0", seen: new Set(), now: Date.parse("2026-11-14T12:00:00.000Z"), folded: false, bare: new Map(), fold: () => {}, open: () => {}, remove: () => {} };
-          return <TooltipProvider><div style={{ display: "grid", width: 220, height: state.height }}>
+          return <TooltipProvider><div style={{ display: "grid", width: state.width ?? 220, height: state.height }}>
             <ShellSidebar cards={state.demoLast ? [...others.map(other => other.card), card] : [card, ...others.map(other => other.card)]} projects={{ p: project, ...Object.fromEntries(others.map(other => [other.card.key, other.project])) }} loaded={loaded} canvas={canvas} homeDirectory={null}
               conversations={conversations} reorderable reorder={async (key, slot) => { document.body.dataset.reordered = key + " " + slot; return false; }}
               search={() => {}} toggle={() => count("toggled")} disclose={() => {}} toggleGroup={() => count("groupToggled")} setFolders={() => count("foldersSet")}
@@ -582,4 +582,22 @@ test("with the Projects heading in view, moving the first project leaves the vie
   await set(frame, { demoLast: true });
   await expect.poll(() => visibleRows(frame).then(names => names[0])).toBe("zeta");
   expect(await scrollTopOf(frame)).toBe(10);
+});
+
+test("End across read-error rows not yet measured leaves the last row in view once they are", { timeout: 60_000 }, async () => {
+  // At 160px a read error wraps taller than its estimate.
+  const broken = Array.from({ length: 20 }, (_, index) => ({ path: `.doan/canvases/e-${String(index).padStart(3, "0")}.html`, url: `u-e${index}`, id: `e${index}`, mtimeMs: 100 - index, error: { code: "bad", message: "Unreadable" } }));
+  const frame = await probe({ height: 300, width: 160, canvases: [...many(40), ...broken], folders: [] });
+  await treeitem(frame, "demo").focus();
+  await frame.page().keyboard.press("End");
+  await expect.poll(() => focusedLabel(frame)).toBe("e-019");
+  await frame.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 200)))));
+  const place = await inView(frame);
+  expect(place.top).toBeGreaterThanOrEqual(0); expect(place.bottom).toBeGreaterThanOrEqual(0);
+  // Typeahead and ↑ back across them keep the row in view too.
+  await frame.page().keyboard.type("e-00");
+  await expect.poll(() => focusedLabel(frame)).toBe("e-000");
+  await frame.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 200)))));
+  const again = await inView(frame);
+  expect(again.top).toBeGreaterThanOrEqual(0); expect(again.bottom).toBeGreaterThanOrEqual(0);
 });

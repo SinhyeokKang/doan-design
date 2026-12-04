@@ -600,10 +600,11 @@ export function ShellSidebar(props: Props) {
     if (element || !rows.some(row => row.key === key)) pendingFocus.current = null;
     if (element) show(element);
   });
-  // Chromium's scroll anchoring cannot see rows that are not drawn (styles.css turns it off for the list): the first item
-  // in view that kept its order keeps its place when items above it are measured, open, close or move; an item a data
-  // change moved is never followed. While the list's top (the Projects heading) shows, the view stays. Before the sort's
-  // own scroll.
+  // Chromium's scroll anchoring cannot see rows that are not drawn (styles.css turns it off for the list): an item in view
+  // keeps its place when items above it are measured, open, close or move — the item holding focus, so a row the keyboard
+  // just reached stays in view while the rows around it are measured, else the first from the top. An item a data change
+  // moved is never followed. While the list's top (the Projects heading) shows, the view stays. Before the sort's own
+  // scroll.
   useLayoutEffect(() => {
     const node = scroller.current, now = model.current;
     if (!node || !now) return;
@@ -614,7 +615,12 @@ export function ShellSidebar(props: Props) {
     const kept = keptOrder(before.keys, now.index);
     let index = 0, high = before.keys.length;
     while (index < high) { const mid = (index + high) >> 1; if (before.offsets[mid + 1]! > top) high = mid; else index = mid + 1; }
-    for (; index < before.keys.length && before.offsets[index]! < top + node.clientHeight; index++) {
+    const bottom = top + node.clientHeight, candidates: number[] = [];
+    const active = document.activeElement, holder = active && node.contains(active) ? active.closest<HTMLElement>("[data-item]")?.dataset.item : undefined;
+    const held = holder === undefined ? -1 : before.keys.indexOf(holder);
+    if (held >= 0 && before.offsets[held + 1]! > top && before.offsets[held]! < bottom) candidates.push(held);
+    for (; index < before.keys.length && before.offsets[index]! < bottom; index++) candidates.push(index);
+    for (const index of candidates) {
       const key = before.keys[index]!, at = now.index.get(key);
       if (at === undefined || (kept && !kept.has(key))) continue;
       const shift = now.offsets[at]! - before.offsets[index]!;
