@@ -1,0 +1,29 @@
+# 오케스트레이션: sidebar-virtualization
+
+- 원본: [spec.md](./spec.md), [design.md](./design.md), [tasks.md](./tasks.md)
+- 시작 해시: `cb7c903c7` (origin/develop, PR #515 행 동작 포함)
+- 통합 브랜치: `feat/sidebar-virtualization` (lead가 만듦), PR 대상 develop
+
+## 결정 기록
+
+- 방식 B + 시계 tick 수정 — 사용자 확인(design.md).
+- 평평한 트리에서 대화 목록 그룹 이름과 폴더 `aria-owns`를 어떻게 유지할지 — 지휘자 판단: 구현 batch(SB)가 정한다. 기준은 spec의 스크린 리더 조건(이름, 레벨, 펼침, 위치, 그룹 이름이 지금과 같게 읽힘)이고, 8번 CDP 접근성 트리 비교로 확인한다.
+- 캡처 고정 데이터 — 지휘자 판단: CAP가 데이터 생성 스크립트와 표본 행 선택을 캡처 디렉터리에 함께 남기고, RT가 같은 스크립트로 다시 만든다.
+- PR #518(`sidebarRowActions.ts`, `ds/surfaces.css`, export viewer CSS)과 겹치지 않게 그 파일들은 건드리지 않는다. 필요하면 #518이 들어간 뒤 origin/develop을 병합한다.
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 | 상태 |
+|---|---|---|---|---|---|---|
+| CAP | tasks 3 | `.scratch/runtime-test/sidebar-virtualization/`만 (코드 없음) | 없음 | Sonnet high — 단계는 많고 판단은 적다 | 220/180/360px 캡처 파일과 생성 스크립트 존재 | 대기 |
+| CLK | tasks 5 | `conversationList.ts`, `conversationList.test.ts` | 없음 | Sonnet medium — 한 함수의 조건 분기 | 테스트 커밋 red(새 테스트만), 수정 커밋 `npm --prefix app test` 통과 | 대기 |
+| SB | tasks 4, 6, 7 | `ShellSidebar.tsx`, `ShellSidebar*.test.tsx`, `useProjectDrag.ts`, `projectOrder.ts`(+테스트), `styles.css` 사이드바 부분, 새 순수 함수 모듈과 테스트 | 없음(내부 4 → 6 → 7 순서) | Opus medium — 접근성·포커스·드래그가 얽혀 틀리면 사이드바 규칙이 깨진다 | 4: develop에서 test 통과, 6: 새 테스트만 red, 7: `verify.mjs` 통과 | 대기 |
+| RT | tasks 8 | `.scratch/`만 | CAP, CLK, SB 통합 | Opus medium — 측정 해석과 접근성 비교 판단 | `/runtime-test` 항목 통과, real-state 전후 같음, 스크롤 최장 프레임 ≤ 50ms | 대기 |
+| DOC | tasks 9 | `docs/ARCHITECTURE.md`, `docs/design/shell.md`, 이 디렉터리 삭제 | RT | 지휘자 | ARCHITECTURE 재확인, `verify.mjs`, 디렉터리 없음 | 대기 |
+
+리뷰: SB 통합 전 독립 리뷰 worker(Opus medium, `/code-review`), CLK는 Sonnet medium 리뷰.
+
+## 파일 겹침과 순서
+
+- CAP, CLK, SB는 파일이 겹치지 않아 병렬. CAP만 GUI를 띄운다(SB, CLK는 jsdom 테스트뿐).
+- RT는 세 배치를 통합한 뒤 시작한다. 8번에서 스크롤이 50ms를 넘으면 범위를 넓히지 않고 멈춰서 사용자에게 보고한다.
