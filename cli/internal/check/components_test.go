@@ -20,7 +20,7 @@ func frameDiv(id, inner string) string {
 	return `<div data-doan-frame="` + id + `">` + inner + `</div>`
 }
 
-func marker(value string) string { return `<button data-doan-component="` + value + `"></button>` }
+func marker(value string) string { return `<span data-doan-component="` + value + `"></span>` }
 
 // componentInput is one screen holding body and a design system canvas "controls" with a "button" frame.
 func componentInput(body string, others ...canvas.Canvas) Input {
@@ -75,7 +75,7 @@ func TestComponentTargetsThatResolve(t *testing.T) {
 			parse(".doan/ds/web.html", `<meta name="doan:canvas" content="web">`, frameDiv("button", "")))},
 		{"inside template", componentInput(`<template>` + marker("nope/nope") + `</template>`)},
 		{"after a nested self-closing template", componentInput(`<div><template/>` + marker("nope/nope") + `</template></div>`)},
-		{"an implements attribute on an element that is not a frame", componentInput(`<button data-doan-implements="nope.tsx" data-doan-component="controls/button"></button>`)},
+		{"an implements attribute on an element that is not a frame", componentInput(`<span data-doan-implements="nope.tsx" data-doan-component="controls/button"></span>`)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, f := range Run(tt.in) {
@@ -135,7 +135,7 @@ func TestComponentFindings(t *testing.T) {
 			[]canvas.Canvas{ds(".doan/ds/web.html", "web", frameDiv("button", "")+frameDiv("button", ""))}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			in := componentInput(frameDiv("a", `<button data-doan-id="save" data-doan-component="`+tt.value+`"></button>`), tt.others...)
+			in := componentInput(frameDiv("a", `<span data-doan-id="save" data-doan-component="`+tt.value+`"></span>`), tt.others...)
 			want := []Finding{{Severity: "error", Code: tt.code, Message: componentMessage(tt.value, tt.reason), Path: screenPath, Canvas: "checkout", Frame: "a", Element: "save", Value: tt.value}}
 			if got := componentFindings(in); !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %+v\nwant %+v", got, want)
