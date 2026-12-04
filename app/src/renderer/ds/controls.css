@@ -110,6 +110,11 @@
 
 :is(.doan-button, .doan-icon-button, .doan-checkbox, .doan-chip):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 
+/* Forced colours remove fills; an inset edge preserves size and leaves the keyboard ring intact. */
+@media (forced-colors: active) {
+  .doan-button:not(:focus-visible) { outline: 1px solid ButtonText; outline-offset: -1px; }
+}
+
 /* Nested corners: the track's radius is the item radius plus the inset. */
 .doan-toggle-group {
   display: flex;
