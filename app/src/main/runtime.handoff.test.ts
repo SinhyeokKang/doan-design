@@ -77,7 +77,7 @@ test("other versions never reach the handoff service, and an unknown version kee
   // A v8 request of the same fields is a `doan send`, which the send service takes.
   expect(await answerLine(JSON.stringify({ ...request, v: 8 }), token, service)).toMatchObject({ v: 8, ok: true });
   expect(service.send).toHaveBeenCalledOnce();
-  expect(await answerLine(JSON.stringify({ ...request, v: 12 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await answerLine(JSON.stringify({ ...request, v: 13 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(await answerLine(JSON.stringify({ ...request, v: "5" }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(service.handoff).not.toHaveBeenCalled();
 });

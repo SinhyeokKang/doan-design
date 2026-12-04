@@ -5,7 +5,7 @@ import { afterAll, expect, test } from "vitest";
 import { createLocalSeen } from "./canvasSeen";
 import { PROMPT_MS, withFifo } from "./fifo.fixture";
 import { GRACE_MS, readGitSignal } from "./gitSignal";
-import { createReadState } from "./readState";
+import { createReadState, parseMarkRead } from "./readState";
 import { createFingerprints, fingerprintOf, rawHashOf } from "./seenFingerprint";
 import { SEEN_DIR } from "./seenRecords";
 import type { CanvasRow, FolderEntry, ReadStateProblem } from "./view";
@@ -602,4 +602,62 @@ test("an older Doan's raw-bytes records convert to fingerprints without a dot, s
   const restarted = app(userData);
   await restarted.list(root);
   expect(restarted.marks(root)).toEqual({ b: "changed" });
+});
+
+// Mark all as read: an explicit path beside the canvas page's proof.
+test("Mark all as read records every unread canvas of the root at the content judged, leaving other roots and the page's state alone", async () => {
+  const root = project({ a: "A", b: "B", c: "C" }), other = project({ a: "A" });
+  const { state, list, advance, marks, local } = app();
+  await list(root); await list(other);
+  touch(root, "a", "A2"); add(root, "d"); touch(other, "a", "A2");
+  await list(root); await list(other); await advance(GRACE_MS);
+  expect(marks(root)).toEqual({ a: "changed", d: "new" });
+  expect(await state.markRead(root, [{ path: pathOf("a") }, { path: pathOf("d") }, { path: pathOf("b") }, { path: pathOf("gone") }])).toEqual([]);
+  expect(marks(root)).toEqual({});
+  expect(marks(other)).toEqual({ a: "changed" });
+  expect(local.root(root)?.canvases.a).toEqual({ html: hashOf("A2") });
+  // A change after the mark lights again.
+  touch(root, "a", "A3");
+  await list(root);
+  expect(marks(root)).toEqual({ a: "changed" });
+  expect(await state.markRead("/not-listed", [{ path: pathOf("a") }])).toBe(false);
+});
+
+test("Mark all as read keeps a failed save unread with its content, and a retry after a newer change leaves that change unread", async () => {
+  const root = project({ a: "A", b: "B" });
+  let fail = false;
+  const { state, list, marks, problems } = app(undefined, { localWrite: (file, text) => { if (fail) throw new Error("injected"); writeFileSync(file, text); } });
+  await list(root);
+  touch(root, "a", "A2"); touch(root, "b", "B2");
+  await list(root);
+  fail = true;
+  const failed = await state.markRead(root, [{ path: pathOf("a") }, { path: pathOf("b") }]);
+  expect(failed).toEqual([{ path: pathOf("a"), hash: hashOf("A2") }, { path: pathOf("b"), hash: hashOf("B2") }]);
+  expect(marks(root)).toEqual({ a: "changed", b: "changed" });
+  expect(problems).toEqual([]);
+  fail = false;
+  touch(root, "b", "B3");
+  await list(root);
+  expect(await state.markRead(root, failed as { path: string; hash: string }[])).toEqual([]);
+  expect(marks(root)).toEqual({ b: "changed" });
+});
+
+test("Mark all as read fails a canvas with a missing or duplicated ID, and marks nothing before the first verdicts", async () => {
+  const root = project({ a: "A", b: "B" });
+  const { state, list, marks } = app();
+  expect(await state.markRead(root, [{ path: pathOf("a") }])).toBe(false);
+  await list(root);
+  touch(root, "a", "A2");
+  await list(root);
+  await list(root, { b: "a" });
+  expect(marks(root)).toEqual({ a: "changed" });
+  expect(await state.markRead(root, [{ path: pathOf("a") }])).toEqual([{ path: pathOf("a"), hash: hashOf("A2") }]);
+  expect(marks(root)).toEqual({ a: "changed" });
+});
+
+test("Mark all as read requests are parsed strictly", () => {
+  expect(parseMarkRead({ root: "/r", canvases: [{ path: "a" }, { path: "b", hash: "h" }], conversations: [{ conversationId: "c" }, { conversationId: "d", seq: 4 }] }))
+    .toEqual({ root: "/r", canvases: [{ path: "a" }, { path: "b", hash: "h" }], conversations: [{ conversationId: "c" }, { conversationId: "d", seq: 4 }] });
+  for (const value of [null, { root: "/r", canvases: [] }, { root: 1, canvases: [], conversations: [] }, { root: "/r", canvases: [{ path: 1 }], conversations: [] }, { root: "/r", canvases: [{ path: "a", x: 1 }], conversations: [] },
+    { root: "/r", canvases: [], conversations: [{ conversationId: "c", seq: -1 }] }, { root: "/r", canvases: [], conversations: [{ conversationId: "c", seq: 1.5 }] }, { root: "/r", canvases: [], conversations: [], extra: 1 }]) expect(parseMarkRead(value)).toBeNull();
 });

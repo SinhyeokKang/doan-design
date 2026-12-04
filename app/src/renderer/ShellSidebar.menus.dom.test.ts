@@ -35,13 +35,15 @@ beforeAll(async () => {
         function Probe() {
           const [state, setState] = useState({ canvases: window.CANVASES, sort: undefined, locked: false, folders: [".doan/ds/inputs"], groups: undefined, slots: undefined, height: 540 });
           window.set = patch => setState(previous => ({ ...previous, ...patch }));
-          const card = { key: "p", name: "demo", rows: [{ path: "/w/a", kind: "list", servedRev: 0, canvases: state.canvases }] };
-          const project = { roots: ["/w/a"], selectedRoot: "/w/a", expanded: true, folders: state.folders, ...(state.groups ? { groups: state.groups } : {}), ...(state.sort ? { sort: state.sort } : {}) };
+          const loaded = state.loaded ?? "/w/a";
+          const card = { key: "p", name: "demo", rows: [{ path: "/w/a", kind: "list", servedRev: 0, canvases: state.canvases }, ...(state.second ? [{ path: "/w/b", kind: "list", servedRev: 0, canvases: state.canvases }] : [])] };
+          const project = { roots: card.rows.map(row => row.path), selectedRoot: loaded, expanded: true, folders: state.folders, ...(state.groups ? { groups: state.groups } : {}), ...(state.sort ? { sort: state.sort } : {}) };
           return <TooltipProvider><div style={{ display: "grid", width: 220, height: state.height }}>
-            <ShellSidebar cards={[card]} projects={{ p: project }} loaded="/w/a" canvas=".doan/ds/inputs/a-button.html" homeDirectory={null}
+            <ShellSidebar cards={[card]} projects={{ p: project }} loaded={loaded} canvas=".doan/ds/inputs/a-button.html" homeDirectory={null}
               search={() => {}} toggle={() => count("toggled")} disclose={() => {}} toggleGroup={() => count("groupToggled")} setFolders={() => count("foldersSet")}
               worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
-              canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, trash: () => {} }} goHome={() => count("home")}
+              canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} }} goHome={() => count("home")}
+              markRead={{ saving: () => false, mark: root => { document.body.dataset.marked = root; } }}
               slots={state.slots} locked={state.locked} lockReason={state.locked ? "Settings is in the middle of a change." : null}
               sort={(key, path, order) => { document.body.dataset.sorted = key + " " + path + " " + order; setState(previous => ({ ...previous, sort: chooseOrder(previous.sort, path, order) })); }} />
           </div></TooltipProvider>;
@@ -88,10 +90,10 @@ test("group heads, the empty group's head included, and folder rows have a Sort 
   const menu = frame.getByRole("menu", { name: "Design system menu" });
   await menu.waitFor();
   expect(await menu.getByRole("group", { name: "Sort by" }).count()).toBe(1);
-  expect(await radios(frame)).toEqual([["Last edited", "true"], ["Name", "false"]]);
+  expect(await radios(frame)).toEqual([["Last edited", "true"], ["Name (A–Z)", "false"], ["Name (Z–A)", "false"]]);
   // The model picker's check: 12 wide in its 16px slot, not the menu's 16px icon size.
   expect(await menu.locator(".check-slot > svg").evaluate(node => [getComputedStyle(node).width, getComputedStyle(node).height])).toEqual(["12px", "16px"]);
-  await frame.getByRole("menuitemradio", { name: "Name" }).click();
+  await frame.getByRole("menuitemradio", { name: "Name (A–Z)" }).click();
   await menu.waitFor({ state: "hidden" });
   expect(await frame.locator("body").getAttribute("data-sorted")).toBe("p .doan/ds name");
   // Under Name the group lists its folder and canvases by name.
@@ -100,7 +102,37 @@ test("group heads, the empty group's head included, and folder rows have a Sort 
   await treeitem(frame, "inputs").hover();
   await frame.getByRole("button", { name: "inputs menu" }).click();
   await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
-  expect(await radios(frame)).toEqual([["Last edited", "false"], ["Name", "true"]]);
+  expect(await radios(frame)).toEqual([["Last edited", "false"], ["Name (A–Z)", "true"], ["Name (Z–A)", "false"]]);
+});
+
+test("the project menu closes when its card's selected worktree moves while it is open, and focus goes back to its button", { timeout: 60_000 }, async () => {
+  const frame = await probe({ second: true });
+  await frame.getByRole("button", { name: "demo menu" }).focus();
+  await frame.page().keyboard.press("Enter");
+  const menu = frame.getByRole("menu", { name: "demo menu" });
+  await menu.waitFor();
+  expect(await menu.getByRole("menuitem", { name: "Mark all as read" }).count()).toBe(1);
+  await set(frame, { loaded: "/w/b" });
+  await menu.waitFor({ state: "hidden" });
+  await expect.poll(() => focusedLabel(frame)).toBe("demo menu");
+  expect(await frame.locator("body").getAttribute("data-marked")).toBeNull();
+});
+
+test("the Sort by items carry their order's icon, and Name (Z–A) lists names descending, inherited by folders below", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "Design system").hover();
+  await frame.getByRole("button", { name: "Design system menu" }).click();
+  const menu = frame.getByRole("menu", { name: "Design system menu" });
+  await menu.waitFor();
+  expect(await menu.locator(".sort-item > svg:first-child").evaluateAll(icons => icons.map(icon => [...icon.classList].find(name => name !== "lucide" && name.startsWith("lucide-"))))).toEqual(["lucide-calendar-arrow-down", "lucide-arrow-down-a-z", "lucide-arrow-down-z-a"]);
+  expect(await menu.locator(".sort-item .check-slot > svg").count()).toBe(1);
+  // 16px leading icons in subtle ink, left of the label; the check stays the 12px one at the row's end.
+  expect(await menu.locator(".sort-item > svg:first-child").evaluateAll(icons => icons.map(icon => { const s = getComputedStyle(icon), label = icon.nextElementSibling!.getBoundingClientRect();
+    return [s.width, s.height, s.color, icon.getBoundingClientRect().right <= label.left]; }))).toEqual(Array(3).fill(["16px", "16px", "rgb(82, 82, 82)", true]));
+  await frame.getByRole("menuitemradio", { name: "Name (Z–A)" }).click();
+  await menu.waitFor({ state: "hidden" });
+  expect(await frame.locator("body").getAttribute("data-sorted")).toBe("p .doan/ds name-desc");
+  expect(await visibleRows(frame)).toEqual(["demo", "Design system", "inputs", "z-select", "a-button", "b-color", "a-type", "Canvases"]);
 });
 
 test.each([
@@ -222,7 +254,7 @@ test("choosing an order keeps focus on the row's button, the current canvas and 
   await frame.page().keyboard.press("Tab");
   await frame.page().keyboard.press("Enter");
   await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
-  await frame.getByRole("menuitemradio", { name: "Name" }).focus();
+  await frame.getByRole("menuitemradio", { name: "Name (A–Z)" }).focus();
   await frame.page().keyboard.press("Enter");
   await frame.getByRole("menu").waitFor({ state: "hidden" });
   expect(await visibleRows(frame)).toEqual(["demo", "Design system", "inputs", "a-button", "z-select", "b-color", "a-type", "Canvases"]);
@@ -263,4 +295,20 @@ test("a sort leaves focus where it is when it was not on a sidebar row: a page f
   await set(frame, { sort: { ".doan/ds": "name" } });
   await expect.poll(() => visibleRows(frame)).toEqual(["demo", "Design system", "a-type", "b-color", "inputs", "a-button", "z-select", "Canvases"]);
   expect(await frame.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
+
+test("an unavailable Mark all as read keeps its place after Overview, its 16px icon on the label's line and its reason 2px under it", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await frame.getByRole("button", { name: "demo menu" }).focus();
+  await frame.page().keyboard.press("Enter");
+  const menu = frame.getByRole("menu", { name: "demo menu" });
+  await menu.waitFor();
+  // The probe's worktree has nothing unread, so the item is unavailable with that reason.
+  const read = await menu.locator('.doan-menu-item[aria-label="Mark all as read"]').evaluate(item => {
+    const icon = item.querySelector(":scope > svg")!, label = item.querySelector(".shell-menu-text > span")!, reason = item.querySelector(".shell-menu-reason")!;
+    const top = item.getBoundingClientRect().top, px = (el: Element) => getComputedStyle(el);
+    return { disabled: item.getAttribute("aria-disabled"), previous: item.previousElementSibling?.textContent, icon: [[...icon.classList].includes("lucide-check-check"), px(icon).width, px(icon).height, px(icon).color, icon.getBoundingClientRect().top - top],
+      label: [label.textContent, label.getBoundingClientRect().top - top, label.getBoundingClientRect().height], reason: [reason.textContent, reason.getBoundingClientRect().top - label.getBoundingClientRect().bottom, px(reason).fontSize, px(reason).lineHeight, px(reason).color] };
+  });
+  expect(read).toEqual({ disabled: "true", previous: "Overview", icon: [true, "16px", "16px", "rgb(149, 149, 149)", 8], label: ["Mark all as read", 6, 20], reason: ["Nothing unread in this worktree.", 2, "12px", "16px", "rgb(95, 95, 95)"] });
 });
