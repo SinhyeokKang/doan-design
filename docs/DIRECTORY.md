@@ -39,7 +39,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 ## App (Electron + TypeScript)
 
 - `app/`: the npm project, build and test configuration (`package.json` also carries the electron-builder settings), `components.json` (shadcn), `.npmrc` (exact pins) and `.oxlintrc.json` (lint configuration).
-- `app/scripts/`: packaging, the release checks the signing workflows, `/tester-build` and `/release` run, and the buddy motion golden generators. `app/resources/`: the packaged app icon source, the installer disk background and the signing entitlements.
+- `app/scripts/`: packaging, the release checks the signing workflows, `/tester-build` and `/release` run, and the buddy motion golden generators. `app/resources/`: the packaged app icon source, the buddy Dock icons (`buddy-icons/`), the installer disk background and the signing entitlements.
 - `app/src/main/`: the Electron main process (`index.ts` is the entry) — window, menus, IPC, local server wiring, folder lifecycle, CLI runner, persistence and notifications. Subdirectories:
   - `agentAuth/`: Doan-owned agent sign-in, vault, profiles and provider usage reads, with usage and metadata `fixtures/`.
   - `agentSetup/`: launch-time agent setup for sessions outside Doan.
