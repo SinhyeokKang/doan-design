@@ -63,6 +63,9 @@
 .doan-menu-item .sub { min-width: 0; overflow: hidden; color: var(--text-metadata); text-overflow: ellipsis; }
 .doan-menu-head { padding: var(--space-2) var(--space-3) var(--space-1); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 .doan-menu-sep { height: 1px; margin: var(--space-1) var(--space-3); background: var(--border-standard); }
+@media (forced-colors: active) {
+  .doan-menu-sep { border-block-start: 1px solid CanvasText; }
+}
 
 /* A disabled row keeps its place. The keyboard ring is drawn inward because the scrolling list would clip it. */
 .doan-menu-item:is([data-highlighted], [data-state="open"]) { background: var(--affordance-floating-hover); }
