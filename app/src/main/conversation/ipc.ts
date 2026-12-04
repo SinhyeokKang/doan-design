@@ -75,7 +75,9 @@ export function validateSendExtras(request: Record<string, unknown>, root: strin
   }
   if (request.model !== undefined || request.effort !== undefined) {
     // Only a model, and an effort of that model, from the list this run delivered for this folder and provider.
-    if (!choice(request.model) || (request.effort !== undefined && !choice(request.effort)) || !home.models?.accepts(root, provider, request.model, request.effort)) throw new Error("bad_request");
+    // An effort-only edit can retain the literal default saved on a previous Claude turn.
+    const storedDefault = provider === "claude" && stored.model === "default" && request.model === "default";
+    if (!choice(request.model) || (request.effort !== undefined && !choice(request.effort)) || !home.models?.accepts(root, provider, storedDefault ? undefined : request.model, request.effort)) throw new Error("bad_request");
     extras.model = request.model; if (request.effort !== undefined) extras.effort = request.effort;
   }
   if (request.attachments !== undefined) {
