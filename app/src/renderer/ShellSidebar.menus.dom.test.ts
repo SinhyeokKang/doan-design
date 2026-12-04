@@ -618,3 +618,28 @@ test("hundreds of rows opening above the view keep the rows in view drawn in the
   expect(blank).toBe(false);
   expect(await topOf(frame, "c-100")).not.toBeNull();
 });
+
+// At the narrowest sidebar (SIDEBAR_BOUNDS.min) a read error's line, its Details button included, fits the list: no
+// horizontal overflow, so no scrollbar band that would come and go as its row is drawn or not.
+test("at the narrowest sidebar a read error and its Details button fit the list's width", { timeout: 60_000 }, async () => {
+  for (const folders of [[], [".doan/ds/inputs"]]) {
+    const frame = await probe({ width: 180, height: 400, folders, canvases: [{ ...errorRow, path: ".doan/ds/inputs/broken.html" }, errorRow] });
+    await treeitem(frame, "broken").first().waitFor();
+    const sizes = await frame.evaluate(() => {
+      const list = document.querySelector<HTMLElement>(".shell-projects")!;
+      const box = list.getBoundingClientRect(), wide = [...list.querySelectorAll<HTMLElement>(".shell-canvas-error, .shell-canvas-error *")].map(node => node.getBoundingClientRect().right - box.right).filter(over => over > 0);
+      return { scroll: list.scrollWidth, client: list.clientWidth, wide };
+    });
+    expect(sizes.scroll, JSON.stringify(folders)).toBeLessThanOrEqual(sizes.client);
+    expect(sizes.wide).toEqual([]);
+  }
+});
+
+test("at 220px and 360px the Details button keeps its whole label and padding", { timeout: 60_000 }, async () => {
+  for (const width of [220, 360]) {
+    const frame = await probe({ width, folders: [], canvases: [errorRow] });
+    const button = frame.locator(".shell-canvas-error .doan-button");
+    await button.waitFor();
+    expect(await button.evaluate(node => node.scrollWidth <= node.clientWidth), String(width)).toBe(true);
+  }
+});

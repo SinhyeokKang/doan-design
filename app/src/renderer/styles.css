@@ -607,6 +607,10 @@ body:has(.shell-top) { background: transparent; }
 .shell-canvas-error pre { white-space: pre-wrap; }
 .shell-canvas-error { display: flex; align-items: flex-start; gap: var(--space-1h); color: var(--text-danger); }
 .shell-canvas-error > div { min-width: 0; }
+/* The Details button never overflows its column: at the narrowest sidebar an indented column is narrower than the button's
+   nowrap label and padding (180px, depth 1: by 1px), which made the list scroll sideways. Clipped from its end, it loses
+   its trailing padding first; wide enough, it is unchanged. */
+.shell-canvas-error .doan-button { max-width: 100%; overflow: hidden; justify-content: flex-start; }
 .shell-canvas-error .doan-alert-icon { width: var(--size-icon-sm); height: var(--size-icon-sm); margin-block: calc((var(--type-caption-line-height) - var(--size-icon-sm)) / 2); }
 /* Rows inside a group indent by the chevron and its gap, so a row's icon sits under the group label. */
 .shell-side .shell-group-head { padding-inline: 10px; color: var(--text-subtle); font-weight: var(--type-weight-medium); letter-spacing: var(--type-body-sm-letter-spacing); }
