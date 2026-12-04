@@ -310,9 +310,8 @@ func pathKindError(arg string) *Error {
 	return usageError("check takes paths inside the repo to canvases (.html), stylesheets (.css) or .doan/config.json: " + arg)
 }
 
-// checkScope turns check's paths into the canvases whose findings it reports; nil, for the config, means all.
-// root is the repository's canonical root; listed holds every canvas check read. The ids of the canvases named
-// by path are added to in.ComponentTargets.
+// checkScope turns check's paths into the canvases to report (nil, for the config, means all) and adds named canvas
+// ids to in.ComponentTargets. root is the repository's canonical root; listed holds every canvas check read.
 func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, args []string) (map[string]bool, *Error) {
 	scope := map[string]bool{}
 	whole := false
