@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HandoffErrorCode, HandoffRequest, HandoffResponse, SendRequest, SendResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, SortRequest, SortResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckResponse, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
 import { checkRefusal } from "./renderCheckRequests";
-import { validateRenderCheckRequest, validateHandoffRequest, validateSendRequest, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateSortRequest, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
+import { validateRenderCheckRequest, validateHandoffRequest, validateSendRequest, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateSortRequest, validateSortV12Request, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
 import { autoRegisterRoot } from "./autoFolders";
 import { canvasKind } from "../formats/canvasPath";
 import type { ConversationUpdate } from "./conversationWork";
@@ -51,8 +51,8 @@ export interface RuntimeState extends ActiveState {
   // `doan remove` once schema, token and registered root passed (cliRemove.ts answerCliRemove). Its write must land
   // inside the 2 s deadline for the CLI to see the answer; a later one still removes.
   remove(request: RemoveRequest): Promise<RemoveResponse>;
-  // `doan sort` once schema, token and registered root passed (sortRequests.ts): readiness, the folder, then the
-  // renderer, inside the 2 s deadline.
+  // `doan sort` (v9 or v12) once schema, token and registered root passed (sortRequests.ts): readiness, the folder, then
+  // the renderer, inside the 2 s deadline.
   sort(request: SortRequest): Promise<SortResponse>;
   // `doan export --webp` (app-socket v10, renderRequests.ts) once schema and token passed, and for start the registered
   // root. Answers at once: start returns a requestId and the render goes on.
@@ -164,8 +164,8 @@ function removeError(code: "bad_request" | "bad_token" | "project_not_open", mes
   return { v: 7, ok: false, error: { code, message } };
 }
 
-function sortError(code: "bad_request" | "bad_token" | "project_not_open", message: string): SortResponse {
-  return { v: 9, ok: false, error: { code, message } };
+function sortError(v: 9 | 12, code: "bad_request" | "bad_token" | "project_not_open", message: string): SortResponse {
+  return { v, ok: false, error: { code, message } };
 }
 
 function renderError(code: "bad_request" | "bad_token" | "project_not_open", message: string): RenderResponse {
@@ -232,7 +232,7 @@ function workApplied(state: RuntimeState, request: WorkRequest): WorkResponse {
 }
 
 // Unknown versions keep the v1 refusal. No version exposes state before its token matched. conversation: the app
-// conversations' credential, accepted for v1, v3–v6 and v8–v11; onboarding and removal take the full token.
+// conversations' credential, accepted for v1, v3–v6 and v8–v12; onboarding and removal take the full token.
 type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | HandoffResponse | PrototypeResponse | RemoveResponse | SendResponse | SortResponse | RenderResponse | RenderCheckResponse;
 export async function answerLine(line: string, token: string, state: RuntimeState, conversation?: string): Promise<Answer> {
   let value: unknown;
@@ -254,12 +254,13 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     catch (error) { console.error("doan: render request failed", error); return renderError("bad_request", "Doan could not handle this request."); }
   }
   // No auto-registration here, unlike v3: an unregistered worktree of a listed group is not open.
-  if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 9) {
-    if (!validateSortRequest(value)) return sortError("bad_request", "The request is not an app-socket v9 request.");
-    if (!scoped(value.token)) return sortError("bad_token", "The token does not match this app.");
-    if (!state.isOpen(value.root)) return sortError("project_not_open", "The project is not open in Doan.");
+  const sortV: unknown = typeof value === "object" && value !== null && !Array.isArray(value) ? Reflect.get(value, "v") : undefined;
+  if (sortV === 9 || sortV === 12) {
+    if (!(validateSortRequest(value) || validateSortV12Request(value))) return sortError(sortV, "bad_request", `The request is not an app-socket v${sortV} request.`);
+    if (!scoped(value.token)) return sortError(sortV, "bad_token", "The token does not match this app.");
+    if (!state.isOpen(value.root)) return sortError(sortV, "project_not_open", "The project is not open in Doan.");
     try { return await state.sort(value); }
-    catch (error) { console.error("doan: sort request failed", error); return sortError("bad_request", "Doan could not handle this request."); }
+    catch (error) { console.error("doan: sort request failed", error); return sortError(sortV, "bad_request", "Doan could not handle this request."); }
   }
   if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 8) {
     if (!validateSendRequest(value)) return sendError("bad_request", "The request is not an app-socket v8 request.");

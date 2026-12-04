@@ -28,7 +28,7 @@ export interface ShellProject {
   sort?: SortOrders;
 }
 
-export type SortOrder = "name" | "edited";
+export type SortOrder = "name" | "name-desc" | "edited";
 export type SortOrders = Record<string, SortOrder>;
 
 export interface HomeModel {
@@ -234,7 +234,7 @@ const isGroupDir = (path: string) => Object.values(CANVAS_DIRS).includes(path);
 // A known order under a canvas directory or a folder below one; anything else drops alone.
 function parseSort(value: unknown): SortOrders | undefined {
   if (!isRecord(value)) return undefined;
-  const kept = Object.entries(value).filter((entry): entry is [string, SortOrder] => (entry[1] === "name" || entry[1] === "edited") && (isGroupDir(entry[0]) || isFolderPath(entry[0])));
+  const kept = Object.entries(value).filter((entry): entry is [string, SortOrder] => (entry[1] === "name" || entry[1] === "name-desc" || entry[1] === "edited") && (isGroupDir(entry[0]) || isFolderPath(entry[0])));
   return kept.length ? Object.fromEntries(kept) : undefined;
 }
 

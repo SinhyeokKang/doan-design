@@ -205,10 +205,17 @@ export type SendRequest = { v: 8; token: string; root: string; handoff: string; 
 export type SendErrorCode = HandoffErrorCode;
 export type SendResponse = { v: 8; ok: true; requested: true } | { v: 8; ok: false; error: { code: SendErrorCode; message: string } };
 
-export type SortOrder = "name" | "edited";
-export type SortRequest = { v: 9; token: string; root: string; path: string; order?: SortOrder };
+export type SortOrder = "name" | "name-desc" | "edited";
+// v9 stays closed to name and edited; v12 also carries name-desc.
+export type SortV9Order = Exclude<SortOrder, "name-desc">;
+export type SortV9Request = { v: 9; token: string; root: string; path: string; order?: SortV9Order };
+export type SortV12Request = { v: 12; token: string; root: string; path: string; order?: SortOrder };
+export type SortRequest = SortV9Request | SortV12Request;
 export type SortErrorCode = "bad_request" | "bad_token" | "project_not_open" | "not_ready" | "busy" | "folder_not_found";
-export type SortResponse = { v: 9; ok: true; order: SortOrder; own: boolean } | { v: 9; ok: false; error: { code: SortErrorCode; message: string } };
+type SortRefusal<V> = { v: V; ok: false; error: { code: SortErrorCode; message: string } };
+export type SortV9Response = { v: 9; ok: true; order: SortV9Order; own: boolean } | SortRefusal<9>;
+export type SortV12Response = { v: 12; ok: true; order: SortOrder; own: boolean } | SortRefusal<12>;
+export type SortResponse = SortV9Response | SortV12Response;
 
 type RenderTarget = { frame: string; element?: never } | { element: string; frame?: never };
 export type RenderStartRequest = { v: 10; token: string; op: "start"; root: string; path: string } & RenderTarget;

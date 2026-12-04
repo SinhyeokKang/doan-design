@@ -74,7 +74,7 @@ export function conversationSummary(m: ConversationMetadata, read: { ok: true; e
   const startedBy = first?.type === "user.message" && first.origin?.kind === "handoff" ? { startedBy: "handoff" as const } : promoted;
   const events = read.events, folded = foldConversation(events, m.conversationId, !live.live);
   const phase = folded.turn === "waitingPermission" ? "waiting" : folded.turn === "starting" || folded.turn === "streaming" ? "running" : "ended";
-  const lastTurnSeq = [...events].reverse().find(toSee)?.seq ?? 0;
+  const lastTurnSeq = lastEndingSeq(events);
   const unseen = phase === "ended" && m.seenSeq !== undefined && lastTurnSeq > m.seenSeq;
   // A queue or a returned draft is what the composer offers next, so a suggestion never competes with them.
   const since = phase === "waiting" ? events.find(e => pendingRequest(e, folded)) : undefined;
@@ -120,6 +120,10 @@ function plain(text: string): string {
 function cap(text: string): string {
   const chars = [...text.replace(/\s+/g, " ").trim()];
   return chars.length > PREVIEW_CHARS ? `${chars.slice(0, PREVIEW_CHARS - 1).join("").trimEnd()}…` : chars.join("");
+}
+// The seq of the conversation's last ending the person is shown, 0 before any.
+export function lastEndingSeq(events: readonly ConversationEvent[]): number {
+  return [...events].reverse().find(toSee)?.seq ?? 0;
 }
 // The seen marker moves only forward and never past the conversation's last seq.
 export function clampSeen(seq: number, lastSeq: number, current: number | undefined): number {

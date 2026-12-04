@@ -14,8 +14,8 @@ const mainOnly = [
   "folders:save-again", "folders:reorder",
   // New folder on the Project step: the save panel and the folder it makes.
   "onboarding:separate-preview", "onboarding:choose-doan-folder", "onboarding:new-folder", "onboarding:new-folder-cancel",
-  // The canvas page says which canvas it shows, and the read-state toast's Retry.
-  "read-state:showing", "read-state:retry",
+  // The canvas page says which canvas it shows, the read-state toast's Retry, and the sidebar's Mark all as read and Copy path.
+  "read-state:showing", "read-state:retry", "read-state:mark-read", "canvas:copy-path",
   // Toasts need native visibility.
   "window:visible",
   // The header drops the traffic-light space in fullscreen.
