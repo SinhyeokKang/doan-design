@@ -22,7 +22,7 @@ export function visibleRange(offsets: readonly number[], scrollTop: number, view
 
 // Rows drawn wherever the view is: focus and Tab need the roving and focused rows, an open menu its row, a drag its
 // row's pointer capture, and the viewed canvas's conversation list its pointer and focus holds.
-export function pinnedRows(rows: { roving?: string | null; focused?: string | null; menu?: string | null; dragged?: string | null; viewed?: readonly string[] }): Set<string> {
+export function pinnedRows(rows: { roving?: string | null | undefined; focused?: string | null | undefined; menu?: string | null | undefined; dragged?: string | null | undefined; viewed?: readonly string[] }): Set<string> {
   return new Set([rows.roving, rows.focused, rows.menu, rows.dragged, ...rows.viewed ?? []].filter((key): key is string => !!key));
 }
 

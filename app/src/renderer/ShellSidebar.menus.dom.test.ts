@@ -504,3 +504,55 @@ const GEOMETRY = { height: 692, boxes: [
   ["x", 608, 8, 204, 32, 42],
   ["y", 640, 8, 204, 32, 42],
 ] };
+
+// The virtual list (PRODUCT §5 item 1 rules kept with only the rows near the view drawn).
+const drawnCount = (frame: Frame) => frame.evaluate(() => document.querySelectorAll('[role="treeitem"]').length);
+const topOf = (frame: Frame, name: string) => frame.evaluate(name => {
+  const row = [...document.querySelectorAll('[role="treeitem"]')].find(item => item.getAttribute("aria-label") === name);
+  return row ? Math.round(row.getBoundingClientRect().top - document.querySelector(".shell-projects")!.getBoundingClientRect().top) : null;
+}, name);
+
+test("draws only the rows near the view and draws others as they scroll in, each read at its place among all rows", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 300, canvases: many(300), folders: [] });
+  const drawn = await drawnCount(frame);
+  expect(drawn).toBeGreaterThan(5); expect(drawn).toBeLessThan(100);
+  expect(await topOf(frame, "c-150")).toBeNull();
+  await scrollTo(frame, 150 * 32);
+  await expect.poll(() => topOf(frame, "c-150")).not.toBeNull();
+  expect((await readTree(frame)).find(row => row[0] === "c-150")).toEqual(["c-150", 3, null, 151, 300, null]);
+  // The whole list keeps its height: the last row is reachable by scrolling.
+  await scrollTo(frame, 100_000);
+  await expect.poll(() => topOf(frame, "c-299")).not.toBeNull();
+});
+
+test("a focused row and an open row menu stay drawn while the list scrolls away; the menu stays open", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 300, canvases: many(300), folders: [] });
+  await treeitem(frame, "c-002").focus();
+  await frame.page().keyboard.press("Tab");
+  await frame.page().keyboard.press("Enter");
+  const menu = frame.getByRole("menu", { name: "c-002 menu" });
+  await menu.waitFor();
+  await scrollTo(frame, 200 * 32);
+  await expect.poll(() => topOf(frame, "c-200")).not.toBeNull();
+  expect(await menu.isVisible()).toBe(true);
+  expect(await topOf(frame, "c-002")).not.toBeNull();
+  await frame.page().keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  expect(await focusedLabel(frame)).toBe("c-002 menu");
+});
+
+test("rows that open above the view leave the row at its top where it was", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 300, canvases: [...many(3, ".doan/ds/inputs/"), ...many(300)].map((row, index) => ({ ...row, id: `${row.id}-${index}` })), folders: [] });
+  await scrollTo(frame, 100 * 32);
+  await expect.poll(() => topOf(frame, "c-100")).not.toBeNull();
+  const name = await frame.evaluate(() => {
+    const list = document.querySelector(".shell-projects")!.getBoundingClientRect();
+    return [...document.querySelectorAll('[role="treeitem"]')].find(row => row.getBoundingClientRect().top >= list.top)!.getAttribute("aria-label")!;
+  });
+  const before = await topOf(frame, name), height = () => frame.evaluate(() => document.querySelector(".shell-projects")!.scrollHeight);
+  const total = await height();
+  await set(frame, { folders: [".doan/ds/inputs"] });
+  // The folder's three rows are drawn into the list above the view.
+  await expect.poll(height).toBe(total + 3 * 32);
+  await expect.poll(() => topOf(frame, name)).toBe(before);
+});

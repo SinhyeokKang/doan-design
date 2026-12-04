@@ -6,6 +6,9 @@ export interface ProjectDragView { key: string; slot: number | null; left: numbe
 interface Args {
   host: RefObject<HTMLElement | null>;
   keys: readonly string[];
+  // Each shown project's row with its open child rows, in client coordinates, from the sidebar's layout: a block's rows
+  // need not be drawn.
+  blocks(): { top: number; bottom: number }[];
   locked: boolean;
   settled: boolean;
   menuOpen: boolean;
@@ -24,12 +27,11 @@ export function useProjectDrag(args: Args) {
   const suppress = useRef(false);
   const session = useRef<{ row: HTMLElement; dx: number; dy: number; x: number; y: number; slot: number | null; frame: number; stop(): void } | null>(null);
 
-  const blocks = () => Array.from(live.current.host.current?.querySelectorAll<HTMLElement>(".shell-project") ?? []).map(node => node.getBoundingClientRect());
   const slotAt = (x: number, y: number, key: string): number | null => {
     const host = live.current.host.current, scroller = host?.querySelector<HTMLElement>(".shell-projects");
     if (!host || !scroller) return null;
     const column = host.getBoundingClientRect(), view = scroller.getBoundingClientRect();
-    return projectDropSlot({ x, y }, column, view, blocks(), live.current.keys.indexOf(key));
+    return projectDropSlot({ x, y }, column, view, live.current.blocks(), live.current.keys.indexOf(key));
   };
   const finish = (step: DragStep, before: DragState) => {
     state.current = step.state;
