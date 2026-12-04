@@ -257,9 +257,19 @@ function parseJournal(raw: unknown): Journal {
   if (change.kind !== "start" && !sameIds(previous.map(old => old.id), [id, ...change.replaced])) throw invalid();
   return { ...change, previous };
 }
+// Returns a bounded history's identity and revision, including ctime to detect same-size edits with a restored mtime.
+function historyStamp(fd: number): string {
+  const stat = fstatSync(fd, { bigint: true });
+  if (stat.size > BigInt(CONVERSATION_HISTORY_BYTES)) throw new Error("File exceeds limit");
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
+// Persists validated conversation metadata and events, recovering interrupted changes before reads and writes.
 export class ConversationStore {
   private readonly directory: string;
   private accepting = false;
+  // Sequence cursors retain no message text; inactive conversations leave this bounded cache first.
+  private sequences = new Map<string, { version: string; seq: number }>();
   constructor(userData: string) {
     const root = canonicalDirectory(userData); this.directory = join(root, "conversations");
     try { mkdirSync(this.directory, { mode: 0o700 }); } catch (error) { if (!object(error) || error.code !== "EEXIST") throw error; }
@@ -433,6 +443,22 @@ export class ConversationStore {
     if (!validId(id)) throw new Error("Invalid conversation ID");
     return this.parse(readRegular(join(this.directory, `${id}.jsonl`), CONVERSATION_HISTORY_BYTES), id);
   }
+  // Returns a regular history's identity and revision after recovery; missing, unsafe or oversized files throw.
+  historyVersion(id: string): string {
+    if (!this.accepting) this.recover();
+    if (!validId(id)) throw new Error("Invalid conversation ID");
+    const fd = openRegular(join(this.directory, `${id}.jsonl`));
+    try { return historyStamp(fd); } finally { closeSync(fd); }
+  }
+  // Remembers only the most recently appended histories, without retaining their event arrays.
+  private rememberSequence(id: string, version: string, seq: number): void {
+    this.sequences.delete(id);
+    this.sequences.set(id, { version, seq });
+    if (this.sequences.size > 256) {
+      const oldest = this.sequences.keys().next().value;
+      if (oldest !== undefined) this.sequences.delete(oldest);
+    }
+  }
   private parse(text: string, id: string): ConversationEvent[] {
     const result: ConversationEvent[] = [];
     for (const line of text.split("\n")) {
@@ -451,19 +477,22 @@ export class ConversationStore {
   appendAll(id: string, turnId: string, bodies: readonly EventPayload[]): ConversationEvent[] {
     return this.appendTurns(id, bodies.map(body => ({ turnId, body })));
   }
-  // appendAll for events of more than one turn: an answer settling a finished turn's question with the next turn's start.
+  // Appends events from multiple turns in one validated write, rechecking a history whenever its revision changes.
   appendTurns(id: string, entries: readonly { turnId: string; body: EventPayload }[]): ConversationEvent[] {
     if (!this.accepting) this.recover();
     if (!validId(id)) throw new Error("Invalid conversation ID");
     const fd = openRegular(join(this.directory, `${id}.jsonl`), constants.O_RDWR | constants.O_APPEND | constants.O_CREAT);
     try {
-      const history = this.parse(readDescriptor(fd, CONVERSATION_HISTORY_BYTES), id);
+      const version = historyStamp(fd), cursor = this.sequences.get(id);
+      const lastSeq = cursor?.version === version ? cursor.seq : this.parse(readDescriptor(fd, CONVERSATION_HISTORY_BYTES), id).length;
       const at = new Date().toISOString();
-      const saved = entries.map(({ turnId, body }, i): ConversationEvent => ({ ...body, v: 1, conversationId: id, turnId, seq: history.length + 1 + i, at }));
+      const saved = entries.map(({ turnId, body }, i): ConversationEvent => ({ ...body, v: 1, conversationId: id, turnId, seq: lastSeq + 1 + i, at }));
       if (!saved.every(next => event(next, id, next.seq))) throw new Error("Invalid conversation event");
       const serialized = saved.map(next => JSON.stringify(next) + "\n").join("");
       if (fstatSync(fd).size + Buffer.byteLength(serialized, "utf8") > CONVERSATION_HISTORY_BYTES) throw new Error("File exceeds limit");
+      this.sequences.delete(id);
       this.write(fd, serialized);
+      this.rememberSequence(id, historyStamp(fd), lastSeq + saved.length);
       return saved;
     } finally { closeSync(fd); }
   }

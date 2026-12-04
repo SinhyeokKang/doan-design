@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync, statSync, existsSync, symlinkSync, linkSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync, statSync, existsSync, symlinkSync, linkSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConversationStore, type ConversationMetadata, type JournalChange } from "./store";
@@ -27,6 +27,18 @@ function setup() {
   return { root, store, path: (id: string) => join(directory, id + ".jsonl"), index: join(directory, "index.json"), journal: join(directory, "start-undo.json") };
 }
 function meta(id: string): ConversationMetadata { return { conversationId: id, root: "/repo", title: id, canvas: { path: ".doan/canvases/a.html" }, owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "new", sessionId: id, configDir: "/profile", cwd: "/repo" } }; }
+it("refuses a damaged history after a successful append even when its size and mtime are unchanged", () => {
+  const f = setup(); f.store.append("c", "t", { type: "turn.done" });
+  const path = f.path("c"), original = readFileSync(path, "utf8"), before = statSync(path);
+  const damaged = original.replace("turn.done", "turn.fake");
+  writeFileSync(path, damaged); utimesSync(path, before.atime, before.mtime);
+  expect(() => f.store.append("c", "t", { type: "turn.done" })).toThrow();
+  expect(readFileSync(path, "utf8")).toBe(damaged);
+  writeFileSync(path, original);
+  expect(f.store.append("c", "t", { type: "turn.done" }).seq).toBe(2);
+  writeFileSync(path, "");
+  expect(f.store.append("c", "u", { type: "turn.started" }).seq).toBe(1);
+});
 it("checks serialized UTF-8 bytes before append, allowing the exact read boundary", () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-10-27T00:00:00Z"));
   const f = setup(); f.store.append("old", "t", { type: "turn.done" });
