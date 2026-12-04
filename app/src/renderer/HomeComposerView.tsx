@@ -707,17 +707,11 @@ export function HeroComposer(props: HeroComposerProps) {
               const down = projectDown(item);
               const chip = down ? cardRow(item.rows[0]!, null, null).chip : undefined;
               const noteId = `${listId}-project-note-${index}`;
-              const preferred = rootForProject(item.rows, props.shellProjects[item.key]?.selectedRoot);
-              const row = item.rows.find(entry => entry.path === preferred);
-              const sources = row?.kind === "list" ? row.sources ?? [] : [];
-              const sourcePath = sources.length === 1 ? sources[0]!.path : undefined;
               return <Fragment key={item.key}>
                 <DropdownMenu.RadioItem value={item.key} className="doan-menu-item project-item" {...(down ? { "aria-disabled": true, "aria-label": item.name, "aria-describedby": noteId } : {})}
                   onSelect={event => { if (down) event.preventDefault(); }}>
                   <span className={`shell-thumbnail hue-${projectHue(item.name)}`} aria-hidden="true">{projectInitial(item.name)}</span>
-                  {sourcePath ? <span className="unset-copy"><NameTip text={item.name}><span className="model-name">{item.name}</span></NameTip>
-                    <small className="source-menu-caption">Source: {displayPath(sourcePath, props.homeDirectory)}</small></span>
-                    : <NameTip text={item.name}><span className="model-name">{item.name}</span></NameTip>}
+                  <NameTip text={item.name}><span className="model-name">{item.name}</span></NameTip>
                   {chip && <span className={chipClass(chip)}>{chip}</span>}<span className="check-slot">{item.key === card?.key && <Check className="check" aria-hidden="true" />}</span>
                 </DropdownMenu.RadioItem>
                 {down && <p className="menu-note" id={noteId}>{chip === "Reading" ? `${item.name} is still being read.` : `${chip === "Missing" ? `${item.name} is missing.` : `${item.name} isn’t available.`} Fix it from its menu in the sidebar.`}</p>}

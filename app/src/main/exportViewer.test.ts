@@ -924,6 +924,12 @@ const forcedColours = (css: string, selector: string): string[] => {
 };
 
 describe("breadcrumb rules shared with the canvas header", () => {
+  test("exported buttons keep the shared forced-colours boundary", () => {
+    const selector = ".doan-button:not(:focus-visible)";
+    expect(forcedColours(controlsCss, selector)).not.toEqual([]);
+    expect(forcedColours(shellCss, selector)).toEqual(forcedColours(controlsCss, selector));
+  });
+
   test("exported inspector controls and element tree keep the app declarations", () => {
     for (const selector of [
       ".doan-canvas-head-sep", ".right", ".right.doan-insp-panel", ".doan-conv-head", ".doan-conv-body", ".doan-conv-empty",

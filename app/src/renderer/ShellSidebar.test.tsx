@@ -63,7 +63,7 @@ it("keeps no rules for the first shell's unrendered classes", async () => {
   expect(css).not.toMatch(/\.ob-field \.value \.meta\b|\.row \.d \{|\.side \.row \.(tw|two)\b/);
 });
 
-// Separate-folder source paths belong in Home's project picker and Project Settings, not sidebar rows (PRODUCT §5).
+// Separate-folder source paths belong in Project Settings, not sidebar rows or Home's project picker (PRODUCT §5).
 it("renders a project with a linked source as a single-line sidebar row without a Source caption", async () => {
   const { readFileSync } = await import("node:fs");
   const linked: FolderEntry = { ...entry, sources: [{ remote: "github.com/acme/storefront", state: "mapped", path: "/Users/ada/code/storefront", scope: [] }] };
@@ -80,7 +80,7 @@ it("renders a project with a linked source as a single-line sidebar row without 
   expect(css).not.toContain(".shell-source-name");
   expect(css).not.toContain(".source-row-title");
   expect(css).not.toContain(".source-row-caption");
-  expect(css).toContain(".source-menu-caption");
+  expect(css).not.toContain(".source-menu-caption");
 });
 
 // PRODUCT §5: the chevron shows on hover or keyboard focus. A mouse click focuses the row (a treeitem), so :focus-within
@@ -94,6 +94,15 @@ it("shows the project row's chevron on hover or keyboard focus, not on focus lef
   expect(css).toContain(".shell-project-row:is(:hover, :focus-visible, :has(:focus-visible)) .shell-lead:has(> .shell-disclosure) > .shell-thumbnail { visibility: hidden; }");
   expect(css).not.toMatch(/\.shell-project-row:[^{]*\.shell-lead > \.shell-thumbnail \{ visibility: hidden/);
   expect(css).not.toMatch(/\.shell-project-row:[^{]*focus-within/);
+});
+
+// PRODUCT §5 item 1: the insertion line takes no room, so its offset must follow the gap it is centred in.
+it("keeps project blocks 8px apart with the drag insertion line centred in that gap", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).toContain(".shell-project + .shell-project { margin-top: var(--space-2); }");
+  expect(css).toMatch(/\n\.project-drop-line \{[^}]*top: calc\(var\(--space-2\) \/ -2\);/);
+  expect(css).toMatch(/\n\.project-drop-line\.at-end \{[^}]*bottom: calc\(var\(--space-2\) \/ -2\);/);
 });
 
 it("keeps every thumbnail letter readable on its tint, for the sidebar's 10px letter too", async () => {

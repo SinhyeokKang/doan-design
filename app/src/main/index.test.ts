@@ -85,11 +85,13 @@ const mocks = await vi.hoisted(async () => {
     conversationService: undefined as { list(root: string): unknown[] } | undefined,
     preferences: { read: vi.fn(), current: vi.fn(), update: vi.fn(), buddyKey: vi.fn() },
     createPreferencesStore: vi.fn(),
+    // The buddy main last asked the Dock to show; dockIcon.test.ts covers the pictures and the fallback.
+    dockIcon: vi.fn(),
     // The GitHub star card's state; its file and timing are covered in starPromptStore.test.ts.
     starPrompt: { event: vi.fn(), opened: vi.fn(), dismissed: vi.fn() },
     createStarPrompt: vi.fn(),
-    app: Object.assign(new EventEmitter(), { setName: vi.fn(), whenReady: vi.fn<() => Promise<void>>(), isPackaged: true, commandLine: { hasSwitch: () => false }, getPath: () => "/tmp/doan-index-test", getVersion: () => "9.8.7", getSystemLocale: () => "en-US", exit: vi.fn(), quit: vi.fn(), relaunch: vi.fn(), show: vi.fn(), requestSingleInstanceLock: vi.fn(() => true),
-      isActive: vi.fn(() => true), dock: { bounce: vi.fn(() => 7) } }),
+    app: Object.assign(new EventEmitter(), { setName: vi.fn(), whenReady: vi.fn<() => Promise<void>>(), isPackaged: true, commandLine: { hasSwitch: () => false }, getPath: () => "/tmp/doan-index-test", getAppPath: () => "/tmp/doan-index-test-app", getVersion: () => "9.8.7", getSystemLocale: () => "en-US", exit: vi.fn(), quit: vi.fn(), relaunch: vi.fn(), show: vi.fn(), requestSingleInstanceLock: vi.fn(() => true),
+      isActive: vi.fn(() => true), dock: { bounce: vi.fn(() => 7), setIcon: vi.fn() } }),
     ipc: new Map<string, (...args: unknown[]) => unknown>(),
     shell: { tokenBase: "http://127.0.0.1:1/t/tok/", entries: vi.fn<() => { path: string; kind?: string }[]>(() => []), open: vi.fn<() => Promise<{ root: string } | { refused: string }>>(), reopen: vi.fn(), initialize: vi.fn(), epoch: vi.fn(), dispose: vi.fn(),
       savedRoots: vi.fn<() => string[]>(() => []), saveProjectRoot: vi.fn(async (path: string) => path),
@@ -156,7 +158,7 @@ vi.mock("./conversation/prepare", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./conversation/prepare")>();
   return { ...actual, createPrepare: (...args: Parameters<typeof actual.createPrepare>) => { preparedRuntime.external.push(args[1]); return actual.createPrepare(...args); } };
 });
-vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } finishDeletions() {} } }));
+vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } finishDeletions() {} relocate() { return 0; } } }));
 // The fake store makes no conversations directory, so the queue's drafts stay in memory.
 vi.mock("./conversation/drafts", async (importOriginal) => {
   const original = await importOriginal<typeof import("./conversation/drafts")>();
@@ -173,6 +175,7 @@ vi.mock("./conversation/service", async (importOriginal) => {
   } };
 });
 vi.mock("./starPromptStore", () => ({ createStarPrompt: mocks.createStarPrompt }));
+vi.mock("./dockIcon", () => ({ dockIconDir: () => "/icons", createDockIcon: () => mocks.dockIcon }));
 vi.mock("./preferences", async (importOriginal) => ({ ...await importOriginal<typeof import("./preferences")>(), createPreferencesStore: mocks.createPreferencesStore }));
 // Move to Trash checks the disk with the real calls (canvasTrash.ts); nothing else here reaches them.
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -377,6 +380,7 @@ test("opens the window with the saved buddy in its query; Doany without one", as
   await import("./index");
   await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
   expect(window().loadFile).toHaveBeenCalledWith(expect.stringMatching(/renderer[\\/]index\.html$/), { query: { buddy: "popo" } });
+  expect(mocks.dockIcon).toHaveBeenLastCalledWith("popo");
 });
 
 test("in development the dev server URL carries the same query", async () => {
@@ -1617,6 +1621,44 @@ describe("locate and reveal", () => {
     expect(mocks.thumbnails.removed).toHaveBeenCalledExactlyOnceWith(["/code/other"], entries);
   });
 
+  test.each([
+    ["a new folder", "/code/moved"],
+    ["a folder already stored", APP],
+  ])("locating %s moves the old root's conversations there before the list changes", async (_name, picked) => {
+    const service = mocks.conversationService as unknown as { relocate(from: string, to: string): void };
+    const relocate = vi.spyOn(service, "relocate");
+    mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [picked] });
+    mocks.flow.judge.mockResolvedValueOnce({ root: picked });
+    expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "located", root: picked });
+    expect(relocate).toHaveBeenCalledExactlyOnceWith("/code/other", picked);
+    expect(relocate.mock.invocationCallOrder[0]).toBeLessThan(mocks.shell.replace.mock.invocationCallOrder[0]!);
+  });
+
+  test("a conversation index that cannot be moved refuses Locate and keeps the old row, so Locate again finishes it", async () => {
+    const service = mocks.conversationService as unknown as { relocate(from: string, to: string): void; stopBackground(paths: string[]): void };
+    const relocate = vi.spyOn(service, "relocate").mockImplementationOnce(() => { throw new Error("EIO"); });
+    const stop = vi.spyOn(service, "stopBackground");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ["/code/moved"] });
+    mocks.flow.judge.mockResolvedValue({ root: "/code/moved" });
+    expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "refused", message: "Couldn’t move this project’s conversations to the new folder. Try Locate again." });
+    expect(mocks.shell.replace).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    expect(mocks.prototypeRootsRemoved).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalled();
+    expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "located", root: "/code/moved" });
+    expect(relocate).toHaveBeenCalledTimes(2);
+    expect(mocks.shell.replace).toHaveBeenCalledExactlyOnceWith("/code/other", "/code/moved");
+  });
+
+  test("locating a root to itself moves no conversation", async () => {
+    const relocate = vi.spyOn(mocks.conversationService as unknown as { relocate(from: string, to: string): void }, "relocate");
+    mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ["/code/other"] });
+    mocks.flow.judge.mockResolvedValueOnce({ root: "/code/other" });
+    expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "located", root: "/code/other" });
+    expect(relocate).not.toHaveBeenCalled();
+  });
+
   test("locating a root to itself drops nothing", async () => {
     const stop = vi.spyOn(mocks.conversationService as unknown as { stopBackground(paths: string[]): void }, "stopBackground");
     mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ["/code/other"] });
@@ -2836,6 +2878,16 @@ describe("settings page", () => {
     mocks.preferences.update.mockResolvedValueOnce({ ok: true, snapshot: { preferences: DEFAULTS, notice: null } });
     expect(await invoke("preferences:write", contents, null, { notifications: { finished: false } })).toEqual({ ok: true, snapshot: { preferences: DEFAULTS, notice: null } });
     expect(mocks.preferences.update).toHaveBeenCalledExactlyOnceWith({ notifications: { finished: false } });
+  });
+
+  test("the Dock shows the saved buddy at launch and the reply's buddy right after a write", async () => {
+    expect(mocks.dockIcon).toHaveBeenLastCalledWith("doany");
+    mocks.preferences.update.mockResolvedValueOnce({ ok: true, snapshot: { preferences: { ...DEFAULTS, buddy: "dori" }, notice: null } });
+    await invoke("preferences:write", window().webContents, null, { buddy: "dori" });
+    expect(mocks.dockIcon).toHaveBeenLastCalledWith("dori");
+    mocks.preferences.update.mockResolvedValueOnce({ ok: false, reason: "write_failed", snapshot: { preferences: { ...DEFAULTS, buddy: "dori" }, notice: null } });
+    await invoke("preferences:write", window().webContents, null, { buddy: "popo" });
+    expect(mocks.dockIcon).toHaveBeenLastCalledWith("dori");
   });
 
   test("only the dedicated MCP handler can write the Antigravity reuse preference", async () => {

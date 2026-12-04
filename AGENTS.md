@@ -83,7 +83,7 @@ Development skills live in `.agents/skills/<name>/SKILL.md`; each holds its own 
 - `/code-review` is this repo's skill, not Claude Code's built-in one. After fixing a bug or regression, run `/postmortem`; the planning and review skills grep `docs/postmortem/` first.
 - `/runtime-test`: run it when app behavior changes, before `/code-review`.
 - Audits: `/audit`, `/sec-audit`, `/ux-audit` and `/doc-check` report (doc-check also fixes factual drift); `/audit-loop` and `/sec-audit-loop` fix what they find. The user decides when audits run. `/sec-audit` reports stay local in `.scratch/sec-audit/`, and public text about a fix never describes an exploit path.
-- Design: design work checks Doan's own presets (`doan design-skill --json`) and reads the ones the task needs, unasked. `/design-draft` draws a feature's draft after `/feature-review` and before `/tdd`, and the user confirms it in the app; `/design-sync` matches a screen's first implementation to its draft. A redesign feature draws a new draft file and never edits an existing one. `/design-draft bypass` draws a small task's draft from the conversation without feature documents; that draft is the implementation's source of truth.
+- Design: design work checks Doan's own presets (`doan design-skill --json`) and reads the ones the task needs, unasked. `/design-draft` draws a feature's draft after `/feature-review` and before `/tdd`, and the user confirms it in the app; `/design-sync` matches a screen's first implementation to its draft. A redesign feature draws a new draft file and never edits an existing one. `/design-draft bypass` draws a small task's draft from the conversation without feature documents; that draft is the implementation's source of truth. New drafts, including bypass drafts, stay in `.doan/canvases/00-upcoming/` through confirmation and implementation. During final docs cleanup the conductor moves the implemented draft to its numbered surface folder in the implementation PR (folders in [docs/DIRECTORY.md](./docs/DIRECTORY.md#design-canvases)). Keep canvas and frame IDs, update path references and relative resources, and verify the moved canvas with `doan ls` and `doan check`.
 - `/agent-eval` runs the scenarios a change affects when a PR changes the guide, CLI output or messages, `doan check` rules or the skill stub, and before a feature's last integration. Only the user starts a full round.
 
 ## Documents
@@ -92,7 +92,7 @@ All in English except `docs/features/<slug>/`. Update a document when what it de
 
 | Document | What |
 |---|---|
-| [README.md](./README.md) | Public introduction. Feature images are frames of `.doan/canvases/readme-features.html` (dummy data) exported to `docs/assets/readme/` (≤ 500 KB each); re-export rather than screenshot |
+| [README.md](./README.md) | Public introduction. Feature images are frames of `.doan/canvases/09-public/readme-features.html` (dummy data) exported to `docs/assets/readme/` (≤ 500 KB each); re-export rather than screenshot |
 | [docs/PRODUCT.md](./docs/PRODUCT.md) | **Source of truth for product judgment** |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | **Source of truth for structure**: conventions, formats, rendering, CLI↔app, skills, stack, distribution |
 | `docs/features/<slug>/` | Feature documents (spec·design·tasks), **in Korean**, deleted once promoted. Also dated `/audit`·`/ux-audit` reports and `/chain` files, which are not deleted with features |
