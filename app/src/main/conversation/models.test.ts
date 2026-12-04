@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { validateSendExtras } from "./ipc";
 import { CLAUDE_FAST_REASONS, claudeFastOutcome } from "./transport";
 import { applyClaudeFastUnavailable, ModelCatalog, olderIds, parseAcpModels, parseAcpModes, parseClaudeModels, parseCodexModels, type ModelList, type ModelOption } from "./models";
 import type { Prepared } from "./service";
@@ -56,6 +57,7 @@ it("pairs only the first other Claude row with the default row's resolved model"
   expect(parseClaudeModels([
     { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5" },
     { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)" },
+    { value: "default", resolvedModel: "claude-opus-5-5" },
     { value: "opus-alias", resolvedModel: "claude-opus-5-5", displayName: "Another Opus" },
   ])).toEqual([
     { id: "opus", label: "Opus 5.5", default: true },
@@ -332,4 +334,11 @@ it("validates named picks and keeps Fast available for a stored Claude default",
   expect(c.models.accepts("/repo", "claude", "opus", undefined)).toBe(true);
   expect(c.models.accepts("/repo", "claude", "default", undefined)).toBe(false);
   expect(c.models.fast("/repo", "claude", "default")).toBe(true);
+  const stored = { model: "default" };
+  const validate = (request: Record<string, unknown>, previous?: typeof stored) =>
+    validateSendExtras(request, "/repo", "claude", "doan", c, previous);
+  expect(validate({}, stored)).toEqual({ ids: [] });
+  expect(validate(stored, stored)).toMatchObject(stored);
+  expect(() => validate(stored)).toThrow("bad_request");
+  expect(() => validate({ ...stored, effort: "unknown" }, stored)).toThrow("bad_request");
 });
