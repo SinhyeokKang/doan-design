@@ -5,6 +5,8 @@ import { join } from "node:path";
 import codexRead from "./fixtures/codex-read.json";
 import copilotParallel from "./fixtures/acp-copilot-parallel.json";
 import grokFixture from "./fixtures/acp-grok.json";
+import grokCommands from "./fixtures/acp-grok-commands.json";
+import antigravityCommands from "./fixtures/acp-antigravity-commands.json";
 import { acpPromptDone, initialAcp, normalizeAcp, type AcpTransport } from "./acp";
 import { ConversationStore } from "./store";
 import { GENERIC_SUMMARY, initialTransport, normalizeClaude, normalizeCodex, type CodexContext } from "./transport";
@@ -163,5 +165,19 @@ describe("stored actions", () => {
     ["a non-string action", { ...COMMAND, action: 1 }],
   ])("refuses %s", (_, event) => {
     expect(() => store().appendAll("c", "t", [event as EventPayload])).toThrow("Invalid conversation event");
+  });
+});
+
+// Recorded Grok Build and Antigravity turns: npm test, npm run build, npm run lint (exits 1, still completed), ls.
+describe("recorded Grok Build and Antigravity commands", () => {
+  // Words a provider sent beside the command (titles, descriptions, toolSummary) and the commands themselves.
+  const RAW = /npm|Execute|run_terminal_command|Run the|Run npm|List (?:files|directory)|linter|production build/;
+  it.each([["Grok Build", grokCommands], ["Antigravity", antigravityCommands]])("%s: each call's stage names it while it runs and its step once it completes", (_, fixture) => {
+    const { steps } = acpSteps(fixture.turn as Record<string, any>[]);
+    expect(activities(steps)).toEqual([TESTS, BUILD, COMMAND, COMMAND]);
+    // The stage of every running frame, folded: each call runs under its own words, general once it completed.
+    const stages = steps.flatMap(step => step.stage ? [step.stage] : []).filter((stage, i, all) => i === 0 || JSON.stringify(stage) !== JSON.stringify(all[i - 1]));
+    expect(stages).toEqual([RUNNING_TESTS, GENERAL, RUNNING_BUILD, GENERAL, RUNNING, GENERAL, RUNNING, GENERAL]);
+    expect(JSON.stringify(steps)).not.toMatch(RAW);
   });
 });

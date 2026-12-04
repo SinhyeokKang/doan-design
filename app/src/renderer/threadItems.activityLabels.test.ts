@@ -1,11 +1,14 @@
 import { describe, expect, test } from "vitest";
-import type { ConversationEvent, StageSignal, TurnStage } from "../main/conversation/types";
+import type { ConversationEvent, EventPayload, StageSignal, TurnStage } from "../main/conversation/types";
 import { threadItems, type ThreadItem } from "./threadItems";
 import { activityRun, turnAnnouncement, turnOf, turnStatus } from "./turnStatus";
+import { initialAcp, normalizeAcp } from "../main/conversation/acp";
+import grokCommands from "../main/conversation/fixtures/acp-grok-commands.json";
+import antigravityCommands from "../main/conversation/fixtures/acp-antigravity-commands.json";
 
 const ROOT = "/Users/ada/code/doan";
 let seq = 0;
-const ev = (turnId: string, payload: Record<string, unknown>): ConversationEvent => ({ v: 1, conversationId: "c1", seq: ++seq, turnId, at: "2026-12-04T00:00:00Z", ...payload } as ConversationEvent);
+const ev = (turnId: string, payload: Record<string, unknown> | EventPayload): ConversationEvent => ({ v: 1, conversationId: "c1", seq: ++seq, turnId, at: "2026-12-04T00:00:00Z", ...payload } as ConversationEvent);
 const turn = (id: string) => [ev(id, { type: "user.message", text: "Run the checkout tests and fix what fails", anchors: [] }), ev(id, { type: "turn.started" })];
 const COMMAND = { type: "activity", kind: "command", summary: "Running a command" };
 const tests = (id: string) => ev(id, { ...COMMAND, action: "test" });
@@ -89,5 +92,31 @@ describe("a running call", () => {
     expect(turnAnnouncement({ kind: "tool", activity: "command", text: "Running a build" }, "Codex")).toBe("Codex is running a command");
     expect(turnAnnouncement({ kind: "tool", activity: "read", text: "Listing files" }, "Codex")).toBe("Codex is reading files");
     expect(turnAnnouncement({ kind: "tool", activity: "read", text: "Searching files" }, "Codex")).toBe("Codex is reading files");
+  });
+});
+
+// The recorded Grok Build and Antigravity turns replayed through main's normalizer into the thread, frame by frame.
+describe("recorded Grok Build and Antigravity commands in the thread", () => {
+  test.each([["Grok Build", grokCommands], ["Antigravity", antigravityCommands]])("%s: the indicator and the finished steps", (_, fixture) => {
+    seq = 0;
+    const events = turn("t1");
+    let state = initialAcp("t1"), stage: StageSignal | null = null;
+    const shown: string[] = [];
+    for (const frame of fixture.turn) {
+      const result = normalizeAcp(state, frame.params.update, ROOT);
+      state = result.state;
+      for (const event of result.events) events.push(ev("t1", event));
+      if (result.stage) stage = signal("t1", result.stage, seq);
+      const items = threadItems(events, ROOT, true), status = turnStatus(items, turnOf(events, true), stage, ROOT);
+      const text = status.kind === "tool" ? status.text : status.kind;
+      if (shown.at(-1) !== text) shown.push(text);
+      // An ACP call's step comes only with its completion, so no finished step ever reads as running.
+      expect((rows(activityRun(items, status, status)).at(-1)?.steps ?? []).filter(step => step.verb.startsWith("Running"))).toEqual([]);
+    }
+    expect(shown).toEqual(["general", "Running tests", "general", "Running a build", "general", "Running a command", "general", "Running a command", "general"]);
+    events.push(ev("t1", { type: "turn.done" }));
+    const items = threadItems(events, ROOT, false);
+    expect(verbs(items)).toEqual([["Ran tests", "Ran a build", "Ran a command", "Ran a command"]]);
+    expect(rows(items)[0]).toMatchObject({ head: "4 steps" });
   });
 });
