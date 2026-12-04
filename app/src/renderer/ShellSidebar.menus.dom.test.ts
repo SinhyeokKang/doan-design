@@ -41,7 +41,7 @@ beforeAll(async () => {
             <ShellSidebar cards={[card]} projects={{ p: project }} loaded="/w/a" canvas=".doan/ds/inputs/a-button.html" homeDirectory={null}
               search={() => {}} toggle={() => count("toggled")} disclose={() => {}} toggleGroup={() => count("groupToggled")} setFolders={() => count("foldersSet")}
               worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
-              canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, trash: () => {} }} goHome={() => count("home")}
+              canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} }} goHome={() => count("home")}
               slots={state.slots} locked={state.locked} lockReason={state.locked ? "Settings is in the middle of a change." : null}
               sort={(key, path, order) => { document.body.dataset.sorted = key + " " + path + " " + order; setState(previous => ({ ...previous, sort: chooseOrder(previous.sort, path, order) })); }} />
           </div></TooltipProvider>;
@@ -88,10 +88,10 @@ test("group heads, the empty group's head included, and folder rows have a Sort 
   const menu = frame.getByRole("menu", { name: "Design system menu" });
   await menu.waitFor();
   expect(await menu.getByRole("group", { name: "Sort by" }).count()).toBe(1);
-  expect(await radios(frame)).toEqual([["Last edited", "true"], ["Name", "false"]]);
+  expect(await radios(frame)).toEqual([["Last edited", "true"], ["Name (A–Z)", "false"], ["Name (Z–A)", "false"]]);
   // The model picker's check: 12 wide in its 16px slot, not the menu's 16px icon size.
   expect(await menu.locator(".check-slot > svg").evaluate(node => [getComputedStyle(node).width, getComputedStyle(node).height])).toEqual(["12px", "16px"]);
-  await frame.getByRole("menuitemradio", { name: "Name" }).click();
+  await frame.getByRole("menuitemradio", { name: "Name (A–Z)" }).click();
   await menu.waitFor({ state: "hidden" });
   expect(await frame.locator("body").getAttribute("data-sorted")).toBe("p .doan/ds name");
   // Under Name the group lists its folder and canvases by name.
@@ -100,7 +100,21 @@ test("group heads, the empty group's head included, and folder rows have a Sort 
   await treeitem(frame, "inputs").hover();
   await frame.getByRole("button", { name: "inputs menu" }).click();
   await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
-  expect(await radios(frame)).toEqual([["Last edited", "false"], ["Name", "true"]]);
+  expect(await radios(frame)).toEqual([["Last edited", "false"], ["Name (A–Z)", "true"], ["Name (Z–A)", "false"]]);
+});
+
+test("the Sort by items carry their order's icon, and Name (Z–A) lists names descending, inherited by folders below", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "Design system").hover();
+  await frame.getByRole("button", { name: "Design system menu" }).click();
+  const menu = frame.getByRole("menu", { name: "Design system menu" });
+  await menu.waitFor();
+  expect(await menu.locator(".sort-item > svg:first-child").evaluateAll(icons => icons.map(icon => [...icon.classList].find(name => name !== "lucide" && name.startsWith("lucide-"))))).toEqual(["lucide-calendar-arrow-down", "lucide-arrow-down-a-z", "lucide-arrow-down-z-a"]);
+  expect(await menu.locator(".sort-item .check-slot > svg").count()).toBe(1);
+  await frame.getByRole("menuitemradio", { name: "Name (Z–A)" }).click();
+  await menu.waitFor({ state: "hidden" });
+  expect(await frame.locator("body").getAttribute("data-sorted")).toBe("p .doan/ds name-desc");
+  expect(await visibleRows(frame)).toEqual(["demo", "Design system", "inputs", "z-select", "a-button", "b-color", "a-type", "Canvases"]);
 });
 
 test.each([
@@ -222,7 +236,7 @@ test("choosing an order keeps focus on the row's button, the current canvas and 
   await frame.page().keyboard.press("Tab");
   await frame.page().keyboard.press("Enter");
   await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
-  await frame.getByRole("menuitemradio", { name: "Name" }).focus();
+  await frame.getByRole("menuitemradio", { name: "Name (A–Z)" }).focus();
   await frame.page().keyboard.press("Enter");
   await frame.getByRole("menu").waitFor({ state: "hidden" });
   expect(await visibleRows(frame)).toEqual(["demo", "Design system", "inputs", "a-button", "z-select", "b-color", "a-type", "Canvases"]);

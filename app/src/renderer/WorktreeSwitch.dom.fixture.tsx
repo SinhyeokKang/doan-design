@@ -58,7 +58,7 @@ export function mountRecovery(root: Root, host: "overview" | "sidebar", kind: "c
       projects={{ [common]: { roots: [main, next], expanded: false } }} loaded={main} canvas={undefined} homeDirectory="/code"
       search={noop} toggle={noop} disclose={noop} toggleGroup={noop} setFolders={noop} sort={noop} worktree={noop} open={noop} overview={noop}
       action={action} remove={async () => {}} projectSettings={noop}
-      canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: noop, trash: noop }} /></TooltipProvider>);
+      canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: noop, copyPath: noop, trash: noop }} /></TooltipProvider>);
     return;
   }
   Object.assign(window, { doan: { onAgentAuth: () => noop, onAgentUsage: () => noop, takeConversationDraft: async () => null } });

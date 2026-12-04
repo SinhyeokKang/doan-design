@@ -9,7 +9,7 @@ import type { SidebarSlot } from "./canvasNotice";
 import type { CanvasMenu } from "./ShellSidebar";
 import { toolShortcut } from "./canvasTool";
 import { drawn, keydownOn } from "./drawnTarget.test-support";
-const NO_CANVAS_MENU: CanvasMenu = { blocked: () => false, exporting: () => false, exportCanvas: () => {}, trash: () => {} };
+const NO_CANVAS_MENU: CanvasMenu = { blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} };
 type Effect = { deps: unknown[] | undefined; cleanup?: () => void };
 // `stable`: refs keep their place across renders (a real render's), for the tests that run effects; the others rely on a
 // fresh ref per call. `pending`: effects waiting for `commit`.
@@ -442,7 +442,7 @@ it("a project row's canvas notice or terminal spinner does not change its click 
 // Move to Trash.
 const CANVAS = ".doan/canvases/a.html", CANVAS_KEY = `/a\n${CANVAS}`;
 function canvasMenuFixture(menu: Partial<CanvasMenu> = {}, extra: Record<string, unknown> = {}, row: Record<string, unknown> = { path: CANVAS, url: "u" }) {
-  const canvasMenu = { blocked: vi.fn(() => false), exporting: vi.fn(() => false), exportCanvas: vi.fn(), trash: vi.fn(), ...menu };
+  const canvasMenu = { blocked: vi.fn(() => false), exporting: vi.fn(() => false), exportCanvas: vi.fn(), copyPath: vi.fn(), trash: vi.fn(), ...menu };
   const { props } = fixture();
   props.cards[0]!.rows[0] = { path: "/a", kind: "list", servedRev: 0, canvases: [row as never] };
   const all = { ...props, canvas: undefined, canvasMenu, ...extra };
@@ -498,6 +498,80 @@ it("lists Export… then Move to Trash, each acting on the row as the list holds
   (trashItem!.onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
   expect(tree.canvasMenu.exportCanvas).toHaveBeenCalledOnce();
   expect(tree.canvasMenu.trash).toHaveBeenCalledOnce();
+});
+
+it("lists Copy path after Add to message and before Export…, with the Copy icon, acting on the row as the list holds it now", () => {
+  const tree = canvasMenuFixture();
+  tree.open();
+  const [copyItem, exportItem] = tree.rendered().filter(item => typeof item.onSelect === "function").slice(-3);
+  expect(text(copyItem!)).toEqual(["Copy path"]);
+  expect(text(exportItem!)).toEqual(["Export…"]);
+  expect(copyItem!["aria-disabled"]).toBeUndefined();
+  (copyItem!.onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+  expect(tree.canvasMenu.copyPath).toHaveBeenCalledWith("/a", expect.objectContaining({ path: CANVAS }));
+  const live = [...hooks.refs].reverse().find(ref => ref.current === tree.props)!;
+  live.current = { ...tree.props, cards: [] };
+  (copyItem!.onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+  expect(tree.canvasMenu.copyPath).toHaveBeenCalledOnce();
+});
+
+// The project menu's Mark all as read, after Overview: the worktree the menu shows, folded rows and other signals included.
+describe("Mark all as read", () => {
+  const unread = (path: string, unseen?: "new" | "changed") => ({ path, url: "u", ...(unseen ? { unseen } : {}) });
+  const ended = (conversationId: string, unseen: boolean) => ({ conversationId, title: "", owner: "doan", provider: "claude", fromHome: false, phase: "ended", unseen, queued: 0, working: false, lastActivityAt: "", preview: "" });
+  function markFixture(options: { a?: FolderEntry; list?: unknown; saving?: boolean } = {}) {
+    hooks.stable = true;
+    const { props } = fixture("/a", false);
+    props.cards[0]!.rows[0] = options.a ?? { path: "/a", kind: "list", servedRev: 0, canvases: [unread(".doan/canvases/deep/folded.html", "changed"), unread(".doan/canvases/seen.html")] };
+    props.cards[0]!.rows[1] = { path: "/b", kind: "list", servedRev: 0, canvases: [unread(".doan/canvases/other.html", "new")] };
+    const markRead = { saving: vi.fn(() => options.saving ?? false), mark: vi.fn() };
+    const lists: Record<string, unknown> = { "/a": options.list ?? [ended("c-a", true), ended("c-read", false)], "/b": [ended("c-b", true)] };
+    const conversations = { list: (root: string) => lists[root], shown: null, seen: new Set<string>(), now: 0, folded: false, bare: new Map(), fold: vi.fn(), open: vi.fn(), remove: vi.fn() };
+    const all = { ...props, markRead, conversations } as typeof props;
+    let rendered: Record<string, unknown>[] = [];
+    const draw = () => { hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; rendered = elements(ShellSidebar(all)); return rendered; };
+    draw();
+    const menuRoot = () => rendered.filter(item => typeof item.onOpenChange === "function")[0]!;
+    (menuRoot().onOpenChange as (open: boolean) => void)(true);
+    draw();
+    const item = () => projectItems(rendered).find(entry => elements([entry.children as ReactNode]).some(child => [child.children].flat().includes("Mark all as read")) || [entry.children].flat().includes("Mark all as read"))!;
+    return { props: all, markRead, draw, item, rendered: () => rendered };
+  }
+  afterEach(() => { hooks.stable = false; });
+
+  it("comes right after Overview and marks the selected worktree's unread canvases and endings, folded ones included", () => {
+    const tree = markFixture();
+    const items = projectItems(tree.rendered()), at = items.indexOf(tree.item());
+    expect([items[at - 1]!.children].flat()).toContain("Overview");
+    expect(tree.item()["aria-disabled"]).toBeUndefined();
+    (tree.item().onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+    expect(tree.markRead.mark).toHaveBeenCalledExactlyOnceWith("/a", [".doan/canvases/deep/folded.html"], ["c-a"]);
+  });
+
+  it.each([
+    ["nothing is unread", { a: { path: "/a", kind: "list", servedRev: 0, canvases: [] } as FolderEntry, list: [] }, "Nothing unread in this worktree."],
+    ["the worktree is still read", { a: { path: "/a", kind: "loading" } as FolderEntry }, "Reading this worktree…"],
+    ["the conversation list is still read", { list: "loading" }, "Reading this worktree…"],
+    ["a mark is being saved", { saving: true }, "Saving read state…"],
+  ] as const)("keeps its place unavailable with its reason when %s", (_name, options, reason) => {
+    const tree = markFixture(options);
+    const item = tree.item();
+    expect(item).toMatchObject({ "aria-disabled": true, "aria-label": "Mark all as read", className: "doan-menu-item shell-menu-reasoned" });
+    expect(tree.rendered().find(element => element.id === item["aria-describedby"])).toMatchObject({ className: "shell-menu-reason", children: reason });
+    const event = { preventDefault: vi.fn() };
+    (item.onSelect as (event: unknown) => void)(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(tree.markRead.mark).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a worktree switched after the menu opened", () => {
+    const tree = markFixture();
+    tree.props.projects = { common: { roots: ["/a", "/b"], selectedRoot: "/b", expanded: false } };
+    tree.props.loaded = "/b";
+    tree.draw();
+    (tree.item().onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+    expect(tree.markRead.mark).not.toHaveBeenCalled();
+  });
 });
 
 it.each([

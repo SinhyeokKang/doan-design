@@ -3,9 +3,9 @@ export { projectSlot } from "./canvasNotice";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, Bell, Bot, Check, ChevronDown, CircleMinus, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowDownAZ, ArrowDownZA, ArrowUp, Bell, Bot, CalendarArrowDown, Check, CheckCheck, ChevronDown, CircleMinus, Copy, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "../main/conversation/summary";
-import type { CanvasRow } from "../main/view";
+import type { CanvasRow, FolderEntry } from "../main/view";
 import type { ShellProject, SortOrder } from "../restore/uiState";
 import { CANVAS_DIRS } from "../formats/canvasPath";
 import { effectiveOrder } from "./canvasOrder";
@@ -25,6 +25,7 @@ import { canvasStem } from "./canvasRowMessages";
 import type { CanvasChipComposer } from "./canvasChip";
 import { beginCanvasDrag, endCanvasDrag } from "./canvasChipDrag";
 import { canvasExportReason } from "./canvasRowMenu";
+import { markReadReason, readTargets } from "./sidebarRowActions";
 import { projectSlot, type SidebarSlot as Slot } from "./canvasNotice";
 import { settingsSectionsShown, type SettingsSection } from "./settingsSections";
 import { LOADING_DELAY_MS } from "./ConversationThread";
@@ -97,6 +98,9 @@ interface Props {
   chipDrag?: { reason(root: string, row: CanvasRow): string | null; judge(root: string, row: CanvasRow, composer: CanvasChipComposer): string | null; add(root: string, row: CanvasRow): (() => void) | null };
   // The viewed canvas's conversations under its row (PRODUCT §5 item 1).
   conversations?: SidebarConversations;
+  // The project menu's Mark all as read: `saving` while a mark for the root is on its way; `mark` gets the targets fixed
+  // when the item was chosen.
+  markRead?: { saving(root: string): boolean; mark(root: string, canvases: string[], conversations: string[]): void };
 }
 // `shown`: the panel's conversation, or the one it would show. `bare`: slots without conversation states, for a row whose list
 // carries them. `folded` is device-wide. `remove`'s `target.after`: focus after the delete, computed before the alert.
@@ -117,6 +121,7 @@ export interface CanvasMenu {
   blocked(root: string, row: CanvasRow): boolean;
   exporting(root: string, path: string): boolean;
   exportCanvas(root: string, row: CanvasRow): void;
+  copyPath(root: string, row: CanvasRow): void;
   trash(root: string, row: CanvasRow, button: HTMLElement | null): void;
 }
 // One open menu at a time, keyed by its row; `at`: the right-clicked point, absent when its button opened it.
@@ -233,6 +238,7 @@ function canvasRowMenu(args: RowMenu): ReactElement {
         args.setOpen(true);
         return false;
       }, true)}
+      {item("Copy path", Copy, null, `${args.reasonId}-copy`, current => menu.copyPath(root, current))}
       {item("Export…", Download, exportReason, `${args.reasonId}-export`, current => menu.exportCanvas(root, current))}
       {item("Move to Trash", Trash2, trashReason, `${args.reasonId}-trash`, current => menu.trash(root, current, args.rowNode()?.querySelector<HTMLElement>(".shell-more") ?? null))}
     </> });
@@ -248,7 +254,9 @@ interface SortMenu {
   // Focus for a menu whose row left the tree while it was open.
   lostFocus(): void;
 }
-const SORT_ITEMS: readonly { order: SortOrder; label: string }[] = [{ order: "edited", label: "Last edited" }, { order: "name", label: "Name" }];
+const SORT_ITEMS: readonly { order: SortOrder; label: string; Icon: typeof Check }[] = [
+  { order: "edited", label: "Last edited", Icon: CalendarArrowDown }, { order: "name", label: "Name (A–Z)", Icon: ArrowDownAZ }, { order: "name-desc", label: "Name (Z–A)", Icon: ArrowDownZA },
+];
 function sortMenu(args: SortMenu): ReactElement {
   const { locked } = args;
   return contextMenu({ open: args.open, at: args.at, setOpen: args.setOpen, locked, className: "shell-canvas-menu sort-menu shell-side-menu", compact: true,
@@ -264,7 +272,7 @@ function sortMenu(args: SortMenu): ReactElement {
       <DropdownMenu.Label className="doan-menu-head">Sort by</DropdownMenu.Label>
       <DropdownMenu.RadioGroup value={args.order} aria-label="Sort by">
         {SORT_ITEMS.map(item => <DropdownMenu.RadioItem key={item.order} value={item.order} className="doan-menu-item sort-item" onSelect={() => args.choose(item.order)}>
-          <span className="sort-name">{item.label}</span><span className="check-slot">{item.order === args.order && <Check className="check" aria-hidden="true" />}</span>
+          <item.Icon aria-hidden="true" /><span className="sort-name">{item.label}</span><span className="check-slot">{item.order === args.order && <Check className="check" aria-hidden="true" />}</span>
         </DropdownMenu.RadioItem>)}
       </DropdownMenu.RadioGroup>
     </> });
@@ -572,6 +580,16 @@ export function ShellSidebar(props: Props) {
       {reason && <span className="sr-only" id={reasonId}>{reason}</span>}
     </div>;
   };
+  // The project menu's Mark all as read for the worktree the menu shows, judged from the rows and conversation lists the
+  // sidebar draws. Chosen, the targets are read again; a worktree switched since the menu opened is not this menu's.
+  const readReason = (entry: FolderEntry, saving: boolean) => markReadReason(readTargets(entry, props.conversations?.list(entry.path) ?? [], props.conversations?.seen ?? new Set()), saving);
+  const markReadItem = (markRead: NonNullable<Props["markRead"]>, root: string, reason: string | null, id: string) =>
+    <DropdownMenu.Item className={`doan-menu-item${reason ? " shell-menu-reasoned" : ""}`} aria-label={reason ? "Mark all as read" : undefined} aria-disabled={reason ? true : undefined} aria-describedby={reason ? id : undefined} onSelect={event => {
+      if (reason) { event.preventDefault(); return; }
+      const current = live.current, entry = current.cards.flatMap(card => card.rows).find(row => row.path === root);
+      const targets = entry && root === menuRoot.current ? readTargets(entry, current.conversations?.list(root) ?? [], current.conversations?.seen ?? new Set()) : null;
+      if (targets?.kind === "ready" && !current.markRead?.saving(root)) markRead.mark(root, targets.canvases, targets.conversations);
+    }}><CheckCheck aria-hidden="true" />{reason ? <span className="shell-menu-text"><span>Mark all as read</span><small id={id} className="shell-menu-reason">{reason}</small></span> : "Mark all as read"}</DropdownMenu.Item>;
   // A group head's or folder row's Sort by menu, for the group directory or folder at `path`.
   const rowSort = (kind: "head" | "folder", project: string, key: string, path: string, sort: ShellProject["sort"]) => ({
     order: effectiveOrder(path, sort), open: menu?.kind === kind && menu.key === key, at: menu?.kind === kind && menu.key === key ? menu.at ?? null : null,
@@ -656,6 +674,7 @@ export function ShellSidebar(props: Props) {
                 })}
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.overview(menuEntry.path))}><LayoutGrid />Overview</DropdownMenu.Item>
+                {props.markRead && markReadItem(props.markRead, menuEntry.path, readReason(menuEntry, props.markRead.saving(menuEntry.path)), `${descriptionPrefix}-${index}-read`)}
                 <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in Finder</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.projectSettings(menuEntry.path))}><Settings />Project Settings</DropdownMenu.Item>
                 <DropdownMenu.Separator className="doan-menu-sep" />
