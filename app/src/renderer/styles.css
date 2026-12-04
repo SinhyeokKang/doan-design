@@ -523,6 +523,7 @@ body:has(.shell-top) { background: transparent; }
 @media (forced-colors: active) {
   :is(.ob-steps .doan-button, .shell-modes button) { border: 2px solid Canvas; }
   :is(.ob-steps .doan-button, .shell-modes button).current { border-color: Highlight; }
+  .ob-steps .doan-button.current:not(:focus-visible) { outline: none; }
 }
 /* The sidebar covers the shell's bottom margin so the list scrolls out at the window edge; its bottom padding keeps
    the last row in place at rest. */

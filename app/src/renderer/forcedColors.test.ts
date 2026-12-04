@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 
 // Forced colours paint author backgrounds as Canvas and drop shadows. jsdom cannot emulate them, so this pins the rules.
 const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const styles = read("./styles.css"), surfaces = read("./ds/surfaces.css");
+const styles = read("./styles.css"), surfaces = read("./ds/surfaces.css"), controls = read("./ds/controls.css");
 
 // The rules inside every forced-colours block, in source order.
 function forced(css: string): string {
@@ -45,6 +45,7 @@ describe("under forced colours", () => {
     // Every tab carries the border, so the current one is no wider than its siblings.
     ["every setup step's and mode's border", ":is(.ob-steps .doan-button, .shell-modes button) { border: 2px solid Canvas; }"],
     ["the current setup step and mode", ":is(.ob-steps .doan-button, .shell-modes button).current { border-color: Highlight; }"],
+    ["the current setup step's existing edge", ".ob-steps .doan-button.current:not(:focus-visible) { outline: none; }"],
     ["the Fast switch knob", ".fast-switch::before { forced-color-adjust: none; background: CanvasText; }"],
     ["the checked Fast switch", ".fast-item[aria-checked=\"true\"] .fast-switch { border-color: Highlight; }"],
     ["the checked Fast knob", ".fast-item[aria-checked=\"true\"] .fast-switch::before { background: Highlight; }"],
@@ -68,6 +69,14 @@ describe("under forced colours", () => {
     ["a disabled message action button", ".conversation-thread .msg-actions .doan-icon-button[data-disabled] { color: GrayText; }"],
   ])("%s stays visible", (_name, rule) => {
     expect(forced(styles)).toContain(rule);
+  });
+
+  test("a button keeps its boundary without replacing the keyboard focus ring", () => {
+    expect(forced(controls)).toContain(".doan-button:not(:focus-visible) { outline: 1px solid ButtonText; outline-offset: -1px; }");
+  });
+
+  test("a menu separator keeps a visible line", () => {
+    expect(forced(surfaces)).toContain(".doan-menu-sep { border-block-start: 1px solid CanvasText; }");
   });
 
   test("a floating notice keeps an edge", () => {
