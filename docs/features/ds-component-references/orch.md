@@ -13,14 +13,14 @@
 |---|---|---|
 | M | 과제 1·2는 Claude Sonnet `high`, 과제 3은 Codex `gpt-6.1-sol` `high`. Codex로 넘어가는 것은 이 배치에만 허용된다. Opus·Astra 워커는 쓰지 않는다. 수정 라운드는 배치와 같은 모델을 쓴다. | 사용자가 승인한 모델 계획 |
 | C1 | 구현 eval의 ID는 `H6`가 아니라 `H9`다. 작성 eval은 `W25`를 그대로 쓴다. | 지휘 판단. `H6`는 삭제된 시나리오의 ID이고 이전 라운드 기록에 행이 남아 있다(ARCHITECTURE §14 'Agent evaluation'). tasks의 ID는 가칭이다. |
-| D1 | 대기: 가이드 예산 | `TestSkillGuideFitsToolOutputCap` 최댓값이 5670/5700 토큰이라 여유가 약 120바이트다. design의 '약 350바이트 이내' 증가는 그대로는 들어가지 않는다. |
+| D1 | `skillOutputBudget`을 5700에서 5760으로 올린다. 기존 가이드 문장은 압축하지 않고, 마커 안내는 약 350바이트 이내로 늘린다. | 사용자 결정. `TestSkillGuideFitsToolOutputCap` 최댓값이 5670 토큰이라 5700에서는 여유가 약 120바이트였다. |
 
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 | 상태 |
 |---|---|---|---|---|---|---|
 | A | 과제 1(수집과 판정), 과제 2(경로 범위) | `cli/internal/canvas/**`, `cli/internal/check/**`, `cli/internal/cli/check*.go`와 `check*_test.go`, `cli/internal/cli/testdata/check-golden/**` | 없음 | Claude Sonnet `high`: 사용자 지정. 판정 순서와 범위 규칙에 경계 사례가 많다. | `go test ./...`, `go vet ./...` | 대기 |
-| B | 과제 3의 가이드와 시나리오, 검증 1 | `cli/internal/cli/skill.md`, `cli/internal/cli/skill_test.go`, `eval/**` | D1 | Codex `gpt-6.1-sol` `high`: 사용자 지정. 가이드 문장과 판정기가 변별력을 좌우한다. | `go test ./...`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 대기 |
+| B | 과제 3의 가이드와 시나리오, 검증 1 | `cli/internal/cli/skill.md`, `cli/internal/cli/skill_test.go`, `eval/**` | 없음 | Codex `gpt-6.1-sol` `high`: 사용자 지정. 가이드 문장과 판정기가 변별력을 좌우한다. | `go test ./...`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 대기 |
 | R | 통합 diff 리뷰(`/code-review`, 보고만) | 없음 | A, B | Claude Sonnet `high`: 지휘와 같은 계열. Go 판정 로직과 판정기를 함께 읽어야 한다. | 보고서 | 대기 |
 | 지휘 | 과제 3의 검증 2·3(실제 라운드), 과제 4(승격과 디렉터리 삭제), PR | `docs/**` | A, B, R | — | `verify.mjs --eval`, 실제 라운드 | 대기 |
 
@@ -42,4 +42,4 @@
 
 ## 검증 기록
 
-(통합 후 기록한다.)
+- 변경 전 패키지: `42d497c9b`(제품 소스는 `53858d486`과 같다), CLI sha256 `37f70f1f73db9fd196ad9dc4cd339570c3a9e97feaabde9bfac433d328ee7fb7`, 사본 `.scratch/pkg-pre/doan`.
