@@ -92,7 +92,7 @@ All in English except `docs/features/<slug>/`. Update a document when what it de
 
 | Document | What |
 |---|---|
-| [README.md](./README.md) | Public introduction. Feature images are frames of `.doan/canvases/readme-features.html` (dummy data) exported to `docs/assets/readme/` (≤ 500 KB each); re-export rather than screenshot |
+| [README.md](./README.md) | Public introduction. Feature images are frames of `.doan/canvases/public/readme-features.html` (dummy data) exported to `docs/assets/readme/` (≤ 500 KB each); re-export rather than screenshot |
 | [docs/PRODUCT.md](./docs/PRODUCT.md) | **Source of truth for product judgment** |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | **Source of truth for structure**: conventions, formats, rendering, CLI↔app, skills, stack, distribution |
 | `docs/features/<slug>/` | Feature documents (spec·design·tasks), **in Korean**, deleted once promoted. Also dated `/audit`·`/ux-audit` reports and `/chain` files, which are not deleted with features |

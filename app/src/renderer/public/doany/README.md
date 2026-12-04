@@ -1,6 +1,6 @@
 # Doany artwork for Home
 
-Byte-for-byte copies of the V2 draft's `.doan/assets/doany/v2/` files (canvas `.doan/canvases/doan-mascot.html`, frames `doany-v2-home` and `doany-v2-welcome`); provenance details are in that directory's `README.md`.
+Byte-for-byte copies of the V2 draft's `.doan/assets/doany/v2/` files (canvas `.doan/canvases/buddy/doan-mascot.html`, frames `doany-v2-home` and `doany-v2-welcome`); provenance details are in that directory's `README.md`.
 
 - `doany.png`: from `v2/doany.png`, the selected Pebble. The still image shown while the textures load and whenever WebGL is unavailable, fails or loses its context.
 - `body.png`, `hat.png`: from `v2/body.png` and `v2/hat.png`. The eyeless body and the beret textures that `Doany.tsx` draws with WebGL, in the still image's coordinates.
@@ -9,7 +9,7 @@ The artwork was made with the built-in image_gen tool from the earlier six-lobed
 
 ## Doany the artist (canvas notices)
 
-Three variants (canvas `.doan/canvases/doany-family.html`; the notice picks one at random), each from `.doan/assets/doany/artist/`:
+Three variants (canvas `.doan/canvases/buddy/doany-family.html`; the notice picks one at random), each from `.doan/assets/doany/artist/`:
 
 | Variant | App files | Source GIF · first frame | Source box (x, y, size) | Frames · loop |
 |---|---|---|---|---|

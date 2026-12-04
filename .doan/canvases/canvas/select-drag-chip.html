@@ -1,0 +1,261 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="doan:canvas" content="select-drag-chip">
+<meta name="doan:width" content="1440">
+<title>select-drag-chip — Drag a selected element onto the composer as a chip</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<link rel="stylesheet" href="../../assets/mock.css">
+<style>
+/* ── Board layout for this canvas only ── */
+body { padding: var(--space-8); background: var(--surface-inset); }
+.intro { max-width: 1120px; padding: var(--space-4) 0 var(--space-10); }
+.intro h1 { font-size: var(--type-title-size); line-height: var(--type-title-line-height); letter-spacing: var(--type-title-letter-spacing); font-weight: var(--type-weight-medium); }
+.intro p { margin-top: var(--space-3); color: var(--text-subtle); }
+.intro ul { margin-top: var(--space-2); color: var(--text-subtle); list-style: disc; padding-left: var(--space-5); }
+.intro li + li { margin-top: var(--space-1); }
+.draft-pill { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-half) var(--space-2); border-radius: var(--radius-pill); background: var(--surface-accent-subtle); color: var(--text-accent-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-medium); vertical-align: middle; }
+.specimen + .specimen { margin-top: var(--space-10); }
+.caption { display: grid; grid-template-columns: var(--space-10) 1fr; gap: var(--space-1) var(--space-2); margin-bottom: var(--space-4); max-width: 1120px; }
+.caption > span { color: var(--text-metadata); padding-top: var(--space-1); }
+.caption h2 { font-size: var(--type-body-size); line-height: var(--type-body-line-height); letter-spacing: var(--type-body-letter-spacing); font-weight: var(--type-weight-medium); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.caption p { grid-column: 2; color: var(--text-subtle); }
+.tiles { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: flex-start; }
+.tile { display: grid; gap: var(--space-2); justify-items: start; }
+.tile-label { max-width: 680px; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ── Restated from app/src/renderer/styles.css & canvas-frame-label.html as shipped ── */
+.scene { position: relative; display: flex; width: 820px; height: 340px; overflow: hidden; border-radius: var(--radius-row); border: 1px solid var(--border-standard); background: var(--surface-panel); box-shadow: var(--shadow-panel); }
+.scene.narrow { width: 540px; }
+.board-part { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--surface-inset); }
+.panel-part { position: relative; flex: none; display: flex; flex-direction: column; justify-content: flex-end; width: 347px; padding: var(--space-3); border-left: 1px solid var(--border-standard); background: var(--surface-panel); }
+.panel-part .thread-stub { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.panel-tile { position: relative; width: 347px; padding: var(--space-3); border-radius: var(--radius-container); background: var(--surface-panel); box-shadow: var(--shadow-panel); }
+.folded-rail { width: 48px; flex: none; display: flex; flex-direction: column; align-items: center; padding-top: var(--space-3); border-left: 1px solid var(--border-standard); background: var(--surface-panel); color: var(--text-subtle); }
+.folded-rail svg { width: var(--size-icon); height: var(--size-icon); }
+
+/* Mock board frame & elements (colours from .doan/assets/mock.css) */
+.mf { position: absolute; left: 48px; top: 52px; width: 320px; padding: var(--space-5); border-radius: var(--radius-chip); background: var(--mock-bg); box-shadow: 0 0 0 1px var(--mock-line); display: flex; flex-direction: column; gap: var(--space-3); }
+.mf-title { font-size: var(--type-label-size); line-height: var(--type-label-line-height); font-weight: var(--type-weight-semibold); color: var(--mock-ink); }
+.mf-copy { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); color: var(--mock-ink-2); }
+.mf-copy .text-hl { background: color-mix(in srgb, var(--affordance-accent) 24%, transparent); border-radius: var(--radius-inline); padding: 0 var(--space-half); }
+.mf-cta { position: relative; align-self: flex-start; padding: var(--space-2) var(--space-4); border-radius: var(--radius-control); background: var(--mock-brand); color: var(--mock-brand-ink); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); font-weight: var(--type-weight-medium); }
+.frame-label { position: absolute; left: 48px; top: 30px; height: var(--type-caption-sm-line-height); padding: 0 var(--space-1); border-radius: var(--radius-inline); background: var(--surface-inset); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); }
+.mark-selected { position: absolute; border: 1.5px solid var(--text-accent); pointer-events: none; }
+.mf-cta > .mark-selected { inset: -1.5px; }
+.dims { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-1) 0 var(--space-2); height: var(--size-control-xs); border-radius: var(--radius-pill); background: var(--affordance-accent); color: var(--text-on-accent); box-shadow: var(--shadow-sm); font: var(--type-weight-regular) var(--type-caption-size)/var(--type-caption-line-height) var(--type-family); letter-spacing: var(--type-caption-letter-spacing); white-space: nowrap; }
+.dims svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+
+/* Docked composer & chip drop marks (restated from styles.css) */
+.docked { position: relative; }
+.composer-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-3) var(--space-3) var(--space-4); border-radius: var(--radius-container); background: var(--surface-panel); box-shadow: var(--shadow-xs), 0 0 0 1px var(--border-standard); }
+.composer-card.focus { box-shadow: var(--shadow-sm), 0 0 0 1px var(--border-field-focus); }
+.docked[data-chip-refused] .composer-card { outline: 1px dashed var(--border-prominent); outline-offset: -1px; }
+.composer-input { font-family: var(--type-family); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); white-space: pre-wrap; overflow-wrap: anywhere; min-height: var(--type-body-sm-line-height); }
+.composer-tray { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
+.composer-send { width: var(--size-control-sm); height: var(--size-control-sm); border-radius: var(--radius-pill); background: var(--affordance-prominent); color: var(--text-on-prominent); display: inline-grid; place-items: center; }
+.composer-send.off { background: var(--affordance-disabled); color: var(--text-disabled); }
+.composer-send svg { width: var(--size-icon); height: var(--size-icon); }
+.composer-reason { margin-top: var(--space-2); padding-inline: var(--space-4); color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.anchor-chip { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 180px; margin: 0 var(--space-half); padding: 0 var(--space-1h); border-radius: var(--radius-word); background: var(--surface-accent-subtle); color: var(--text-accent-subtle); font-weight: var(--type-weight-medium); vertical-align: bottom; white-space: nowrap; }
+.anchor-chip svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; }
+.drop-caret { display: inline-block; width: var(--space-half); height: var(--type-body-sm-line-height); margin: 0 calc(var(--space-half) / -2); border-radius: var(--radius-pill); background: var(--text-accent); vertical-align: bottom; }
+.text-caret { display: inline-block; width: 1px; height: 1em; background: var(--text-standard); vertical-align: -2px; }
+.drag-trail { position: absolute; z-index: 4; height: 0; border-top: 1px dashed var(--text-metadata); transform-origin: 0 0; }
+
+/* ── New, not in code: pointer-driven chip drag ghost & cursor badge illustration ── */
+/* Matches .chip-drag-image from canvasChipDrag.ts (IMAGE_OFFSET 20, 23; --shadow-floating; aria-hidden="true"). */
+.chip-drag-ghost { position: absolute; z-index: 6; pointer-events: none; font-family: var(--type-family); font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
+.chip-drag-ghost .anchor-chip { margin: 0; box-shadow: var(--shadow-floating); }
+/* Draft-only cursor tag: static HTML cannot show OS cursors. */
+.cursor-tag { position: absolute; z-index: 7; display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-half) var(--space-1h); border-radius: var(--radius-pill); background: var(--affordance-prominent); color: var(--text-on-prominent); font-size: var(--type-caption-sm-size); line-height: var(--type-caption-sm-line-height); letter-spacing: var(--type-caption-sm-letter-spacing); pointer-events: none; }
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="ic-el" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z"/><path d="M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6"/></symbol>
+  <symbol id="ic-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></symbol>
+  <symbol id="ic-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="ic-panel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+</svg>
+
+<header class="intro">
+  <h1>select-drag-chip <span class="draft-pill">Not in code</span></h1>
+  <p>In the Select tool, dragging a non-text area of an already-selected frame or element by 4 px starts a pointer-driven chip drag toward the open canvas's conversation composer. Text drags keep priority over text nodes; &lt; 4 px releases keep ordinary Select clicks.</p>
+  <ul>
+    <li><b>New frames for /design-sync:</b> <code>drag-from-selection</code>, <code>drop-over-composer</code>, <code>refused-and-outside</code>.</li>
+    <li><b>Copied from shipped screens:</b> selection outline, size bubble, frame label, docked composer, anchor chip, <code>.drop-caret</code>, and <code>[data-chip-refused]</code> outline from <code>app/src/renderer/styles.css</code> and <code>.doan/canvases/canvas/canvas-frame-label.html</code> (checked directly against code).</li>
+    <li><b>Pointer-drag rules:</b> selection outline and size bubble stay visible during drag; cursor switches by target (<code>grabbing</code> outside, <code>copy</code> on valid composer, <code>default</code> on refused composer); <code>Esc</code> cancels the drag without clearing selection; <code>pointer:get</code> verifies drag start and drop.</li>
+  </ul>
+</header>
+
+<section class="specimen" data-doan-frame="drag-from-selection" data-doan-title="01 Dragging a selected element from the board" data-doan-implements="app/src/renderer/CanvasController.ts">
+  <div class="caption">
+    <span>01</span>
+    <h2>Dragging a selected element vs. dragging text <span class="draft-pill">New</span></h2>
+    <p>Dragging non-text pixels of a selected element lifts a floating <code>.chip-drag-ghost</code> while keeping the selection outline and size bubble on the board (hover, Measuring, and board menu are suppressed). Dragging on text inside a selected frame still runs canvas text selection.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-label">Selected CTA button dragged across the board toward the conversation panel (cursor: grabbing)</div>
+      <div class="scene" data-doan-id="drag-board-scene">
+        <div class="board-part">
+          <div class="frame-label">1. Checkout</div>
+          <div class="mf">
+            <div class="mf-title">Order summary</div>
+            <div class="mf-copy">Review your items before completing payment.</div>
+            <div class="mf-cta">Pay $42<div class="mark-selected" data-doan-id="selected-el-mark"><div class="dims">92 × 36 <svg><use href="#ic-plus"/></svg></div></div></div>
+          </div>
+          <div class="drag-trail" style="left: 118px; top: 184px; width: 250px; transform: rotate(6deg);"></div>
+          <div class="chip-drag-ghost" style="left: 344px; top: 186px;" aria-hidden="true" data-doan-id="chip-drag-ghost">
+            <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span>
+          </div>
+          <div class="cursor-tag" style="left: 366px; top: 214px;">cursor: grabbing</div>
+        </div>
+        <div class="panel-part">
+          <div class="thread-stub">Conversation thread</div>
+          <div class="docked">
+            <div class="composer-card">
+              <div class="composer-input">Make the primary button wider</div>
+              <div class="composer-tray"><span class="composer-send"><svg><use href="#ic-up"/></svg></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">Text priority · dragging on text inside a selected frame runs text selection, never a chip drag</div>
+      <div class="scene narrow" data-doan-id="text-priority-scene">
+        <div class="board-part">
+          <div class="frame-label">1. Checkout</div>
+          <div class="mf">
+            <div class="mf-title">Order summary</div>
+            <div class="mf-copy">Review <span class="text-hl">your items before</span> completing payment.</div>
+            <div class="mf-cta">Pay $42</div>
+          </div>
+          <div class="mark-selected" style="left: 48px; top: 52px; width: 320px; height: 162px;">
+            <div class="dims">320 × 162 <svg><use href="#ic-plus"/></svg></div>
+          </div>
+          <div class="cursor-tag" style="left: 224px; top: 126px;">text selection (priority)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="specimen" data-doan-frame="drop-over-composer" data-doan-title="02 Dropping on composer text and card padding" data-doan-implements="app/src/renderer/DockedComposer.tsx">
+  <div class="caption">
+    <span>02</span>
+    <h2>Dropping on composer text vs. card padding, and after drop <span class="draft-pill">New</span></h2>
+    <p>Over text, the field shows the accent <code>.drop-caret</code> bar with <code>copy</code> cursor; moving out onto card padding or the tool row clears the bar immediately while keeping <code>copy</code>. Dropping inserts the chip, focuses the composer with the caret right after the chip, and supports one-step ⌘Z undo.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-label">Over composer text · drop caret bar + cursor: copy</div>
+      <div class="panel-tile" style="padding-top: var(--space-8);" data-doan-id="drop-over-text-tile">
+        <div class="docked">
+          <div class="composer-card focus">
+            <div class="composer-input">Make <span class="drop-caret" data-doan-id="drop-caret"></span> wider and keep one line</div>
+            <div class="composer-tray"><span class="composer-send"><svg><use href="#ic-up"/></svg></span></div>
+          </div>
+        </div>
+        <div class="chip-drag-ghost" style="left: 64px; top: var(--space-2);" aria-hidden="true">
+          <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span>
+        </div>
+        <div class="cursor-tag" style="left: 148px; top: var(--space-2);">cursor: copy</div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">Over card padding / tool row · caret bar cleared, drops at current caret</div>
+      <div class="panel-tile" data-doan-id="drop-over-padding-tile">
+        <div class="docked">
+          <div class="composer-card focus">
+            <div class="composer-input">Make wider and keep one line</div>
+            <div class="composer-tray"><span class="composer-send"><svg><use href="#ic-up"/></svg></span></div>
+          </div>
+        </div>
+        <div class="chip-drag-ghost" style="left: 140px; top: 58px;" aria-hidden="true">
+          <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span>
+        </div>
+        <div class="cursor-tag" style="left: 224px; top: 62px;">cursor: copy</div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">After drop · chip inserted, composer focused, caret right after chip</div>
+      <div class="panel-tile" data-doan-id="after-drop-tile">
+        <div class="docked">
+          <div class="composer-card focus">
+            <div class="composer-input">Make <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span><span class="text-caret"></span> wider and keep one line</div>
+            <div class="composer-tray"><span class="composer-send"><svg><use href="#ic-up"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="specimen" data-doan-frame="refused-and-outside" data-doan-title="03 Refused composer and outside areas" data-doan-implements="app/src/renderer/canvasChipDrag.ts">
+  <div class="caption">
+    <span>03</span>
+    <h2>Refused composer states vs. outside areas (folded panel) <span class="draft-pill">New</span></h2>
+    <p>A composer that cannot accept the chip (locked/unlisted canvas, 32-place limit, sending, IME composition) shows the dashed outline, one-line reason, and <code>default</code> cursor. Folded panels (<code>inert</code>), modals, and non-composer areas show no refusal and end the drag silently without moving focus.</p>
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-label">Refused · locked / unlisted canvas (dashed outline + reason + cursor: default)</div>
+      <div class="panel-tile" data-doan-id="refused-locked-tile">
+        <div class="docked" data-chip-refused="">
+          <div class="composer-card">
+            <div class="composer-input">Make wider</div>
+            <div class="composer-tray"><span class="composer-send off"><svg><use href="#ic-up"/></svg></span></div>
+          </div>
+          <div class="composer-reason">This canvas isn’t in acme-web.</div>
+        </div>
+        <div class="chip-drag-ghost" style="left: 112px; top: 18px;" aria-hidden="true">
+          <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span>
+        </div>
+        <div class="cursor-tag" style="left: 196px; top: 22px;">cursor: default</div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">Refused · 32-place limit reached</div>
+      <div class="panel-tile" data-doan-id="refused-limit-tile">
+        <div class="docked" data-chip-refused="">
+          <div class="composer-card">
+            <div class="composer-input">Too many places attached in this draft…</div>
+            <div class="composer-tray"><span class="composer-send"><svg><use href="#ic-up"/></svg></span></div>
+          </div>
+          <div class="composer-reason">A message can hold at most 32 places.</div>
+        </div>
+        <div class="chip-drag-ghost" style="left: 112px; top: 18px;" aria-hidden="true">
+          <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span>
+        </div>
+        <div class="cursor-tag" style="left: 196px; top: 22px;">cursor: default</div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">Outside · folded panel (inert): no refusal outline, no auto-unfold, drops nothing</div>
+      <div class="scene narrow" style="height: 220px;" data-doan-id="folded-panel-outside-scene">
+        <div class="board-part">
+          <div class="frame-label">1. Checkout</div>
+          <div class="mf" style="top: 44px; padding: var(--space-4);">
+            <div class="mf-title">Order summary</div>
+            <div class="mf-cta">Pay $42</div>
+          </div>
+          <div class="chip-drag-ghost" style="left: 382px; top: 88px;" aria-hidden="true">
+            <span class="anchor-chip"><svg><use href="#ic-el"/></svg>Pay $42</span>
+          </div>
+          <div class="cursor-tag" style="left: 368px; top: 118px;">cursor: grabbing</div>
+        </div>
+        <div class="folded-rail" aria-hidden="true"><svg><use href="#ic-panel"/></svg></div>
+      </div>
+    </div>
+  </div>
+</section>
+</body></html>

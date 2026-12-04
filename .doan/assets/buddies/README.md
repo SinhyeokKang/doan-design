@@ -1,7 +1,7 @@
 # Buddies
 
 Doany and four friends, one asset set each. The app's copies and how they were made are in
-`app/src/renderer/public/doany/README.md`; drafts are `.doan/canvases/buddy-accent.html`, `buddy-choice.html`,
+`app/src/renderer/public/doany/README.md`; drafts are `.doan/canvases/buddy/buddy-accent.html`, `buddy-choice.html`,
 `buddy-home.html`, `buddy-assets.html`, `buddy-welcome.html`, `buddy-installer.html`, `buddy-change-cooldown.html` and
 `buddy-docked-motion.html`.
 
@@ -79,7 +79,7 @@ These limitations remain visible in the canvas and prompt metadata; the maintain
 - `group/group-original.png` (1536 × 1024) is the five buddies' group photo, supplied by the maintainer. `group/group.png`
   (1478 × 789) is it trimmed to its content at 3% fuzz, given a 16 px white border, and its near-white backdrop
   flood-filled to pure white at 4% fuzz from the corner, so it sits on a white panel without a visible box. It is
-  used by `.doan/canvases/buddy-welcome.html` and `buddy-installer.html`.
+  used by `.doan/canvases/buddy/buddy-welcome.html` and `buddy-installer.html`.
 - Doany's `card.png` was made with built-in image_gen (one generation), using `../doany/v2/doany.png` as the only
   character reference and Puri's and Dungdung's cards as white-background, framing and contact-shadow references.
   The prompt preserves the original violet Pebble, black beret, pose, proportions, texture and colour, asking

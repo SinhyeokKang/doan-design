@@ -1,0 +1,240 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="doan:canvas" content="worktree-dots"><meta name="doan:width" content="1440"><title>worktree-dots — draft</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css"><link rel="stylesheet" href="../../../app/src/renderer/ds/index.css"><link rel="stylesheet" href="../../assets/ds-canvas.css"><style>
+/* Restated from app/src/renderer/styles.css as shipped: sidebar rows, the row status slot, worktree menus, header crops. */
+.ic { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.row { display: flex; align-items: center; gap: 8px; position: relative; white-space: nowrap; cursor: pointer; color: var(--text-subtle); }
+.shell-side.side { display: flex; flex-direction: column; gap: 12px; padding: 8px; width: 220px; background: var(--bg-app); border-radius: var(--radius-container); }
+.shell-projects-heading { margin: 0 0 4px; padding: 4px 10px; color: var(--text-metadata); font: 400 10px/16px var(--type-family); letter-spacing: .08em; }
+.shell-side .row { height: 32px; min-height: 32px; padding: 0 8px; border-radius: 8px; font: 400 14px/20px var(--type-family); }
+.shell-side .row[aria-current="location"] { background: var(--affordance-backdrop-pressed); color: var(--text-standard); }
+.shell-side .shell-project-row { gap: 4px; padding: 0 0 0 10px; margin-bottom: 4px; }
+.shell-project-name { margin-left: 4px; letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 4px; font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
+.hue-indigo { background: color-mix(in srgb, var(--identity-project-indigo) 14%, var(--surface-panel)); color: color-mix(in srgb, var(--identity-project-indigo) 65%, var(--text-standard)); }
+.shell-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 84px; flex-shrink: 1; }
+.shell-branch svg { width: 12px; height: 12px; flex: none; }
+.shell-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-more.doan-icon-button { width: 32px; height: 32px; flex: none; color: var(--text-subtle); }
+.shell-more svg, .shell-canvas-row svg { width: 16px; height: 16px; flex: none; }
+.shell-side .shell-group-head { padding-inline: 10px; color: var(--text-subtle); font-weight: var(--type-weight-medium); letter-spacing: var(--type-body-sm-letter-spacing); }
+.shell-group-head svg { width: var(--size-icon); height: var(--size-icon); flex: none; color: var(--text-metadata); }
+.shell-group-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shell-group-count { flex: none; font-variant-numeric: tabular-nums; }
+.shell-side .shell-canvas-row { padding-inline: 10px; letter-spacing: var(--type-body-sm-letter-spacing); }
+.shell-side .shell-group .shell-canvas-row { padding-left: calc(10px + var(--size-icon) + var(--space-2)); }
+.shell-canvas-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-slot { display: inline-grid; place-items: center; width: var(--size-icon); height: var(--size-icon); flex: none; margin-left: auto; }
+.shell-project-row .row-slot { margin-left: 0; }
+.row-slot.permission { color: var(--text-accent); }
+.row-slot svg { width: var(--size-icon); height: var(--size-icon); }
+.row-slot .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.row-slot.ended { color: var(--text-accent); }
+.row-slot.scheduled { color: var(--text-subtle); }
+.row-slot.unseen i { width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); }
+.shell-project-menu { width: 204px; }
+.shell-side-menu.doan-floating { background: var(--surface-popover); backdrop-filter: none; }
+.shell-project-menu .doan-menu-item { display: flex; gap: 8px; align-items: center; }
+.shell-project-menu svg { width: 16px; height: 16px; flex: none; }
+.shell-project-menu .doan-menu-item > svg:first-child { color: var(--text-subtle); }
+.shell-worktree[aria-current="true"] { background: var(--affordance-backdrop-pressed); }
+.shell-worktree > span { min-width: 0; flex: 1; }
+.shell-worktree > .ob-chip { flex: none; }
+.shell-worktree > span > span, .shell-worktree small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-worktree small { margin-top: var(--space-half); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.shell-menu-reason { display: block; margin-top: var(--space-half); white-space: normal; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.doan-menu-item[aria-disabled="true"] { color: var(--text-disabled); cursor: default; }
+.shell-project-menu .doan-menu-item[aria-disabled="true"] > svg:first-child, .shell-worktree[aria-disabled="true"] small { color: var(--text-disabled); }
+.shell-project-menu.wt-menu { width: 280px; }
+.ob-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--affordance-subtle); color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); white-space: nowrap; }
+.ob-chip.warn { background: var(--affordance-warning); color: var(--text-warning); }
+.wt-chip { cursor: pointer; }
+button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-backdrop-pressed); }
+/* Header crops: the Overview header's project group and the canvas header's trail, simplified to the switch's context. */
+.ov-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-chrome); padding: var(--space-2) var(--space-4); background: var(--surface-panel); border-radius: var(--radius-container) var(--radius-container) 0 0; width: 520px; }
+.ov-project { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; padding-left: var(--space-2); font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); }
+.ov-project-name { font-weight: var(--type-weight-medium); }
+.ov-sep { color: var(--text-metadata); font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); }
+.trail-canvas { display: inline-flex; align-items: center; gap: 6px; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); }
+.trail-canvas svg { width: 16px; height: 16px; }
+
+/* ===== New, not in code (worktree-dots). ===== */
+/* The current worktree's check takes the branch glyph's lead spot, so it costs no width; the status mark takes the
+   row's end, where the check was, after any status chip. The text column is the one that gives way. */
+.shell-worktree > .row-slot { flex: none; margin-left: 0; }
+.shell-project-menu .shell-worktree[aria-current="true"] > svg:first-child { color: var(--text-standard); }
+
+/* Draft-only board layout. */
+.tile { display: grid; gap: var(--space-2); align-content: start; }
+.drop { display: grid; gap: var(--space-1); justify-items: start; }
+.was { opacity: .55; }
+.flag { display: inline-flex; margin-left: var(--space-2); vertical-align: middle; }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></symbol>
+</svg>
+<main class="dsc">
+<header class="dsc-head"><h1>Worktree dots — draft</h1>
+<p><b>Change:</b> the sidebar project row shows only the <b>selected worktree’s</b> status (it used to rank every registered worktree), still leaving out what an unfolded canvas row or group head already shows. Every worktree menu row shows that worktree’s own status, ranked over the whole worktree whether or not the sidebar is unfolded. The same rows appear in all four worktree lists: the sidebar switch, the Overview header switch, the canvas header switch (one <code>WorktreeSwitch.tsx</code> component) and the project … menu’s Worktrees section (<code>ShellSidebar.tsx</code>). No feature documents: the request came as a handoff in conversation.</p>
+<p><b>Mark placement (new):</b> the current check moves to the row’s lead, in place of the branch glyph (every row’s glyph is the same, so it carries nothing the check row loses), and the shipped 16 px row slot takes the row’s end where the check was, after any status chip, as on sidebar rows. The branch and path column takes the squeeze; it already ellipsizes. Marks, colours, ranking and labels are the sidebar’s as shipped (<code>SlotMark</code>, <code>projectSlot</code> rank: needs answer › working › queued › finished unread › canvas notice). The mark is decorative in a menu row; its label joins the row’s description, as a status chip’s does.</p>
+<p><b>Copied from shipped code:</b> sidebar column, project row, group head and canvas rows, row slot marks, switch chip and its menu, project menu items (<code>styles.css</code> restated; header crops simplified to the switch). Icons: lucide-react 1.61.0 paths as installed (checked). Scene for every frame: project <code>doan</code>, worktrees <code>develop</code> (~/code/doan) and <code>feat/login</code> (~/code/doan-login); only feat/login has a conversation waiting for an answer.</p>
+<p><b>Status:</b> confirmed by the user; this canvas is the implementation brief for a <code>/deliver</code> run (no <code>docs/features/</code> documents). <code>/design-sync</code> compares all six frames.</p>
+</header>
+
+<section class="dsc-inset" aria-label="Implementation notes">
+<h2 class="dsc-label">Implementation notes (not a frame)</h2>
+<ol class="dsc-note" style="display:grid;gap:var(--space-2);list-style:decimal;padding-left:var(--space-6)">
+  <li><b>Project row.</b> <code>ShellSidebar.tsx</code> computes the row slot with <code>projectSlot(props.slots, card.rows.map(row =&gt; row.path), covered)</code>; pass only the selected root (<code>[root]</code>, the same <code>loaded</code> › <code>selectedRoot</code> › first row choice the row’s switch label uses). Keep <code>covered</code> as is. A problem or reading icon of the selected root (<code>sidebarSlot</code>) is unchanged.</li>
+  <li><b>Menu row slot.</b> For each worktree row: <code>projectSlot(slots, [row.root], [])</code> over the same map the sidebar uses (<code>sidebarSlots(withTerminalSlots(…))</code> in <code>App.tsx</code>), so it ranks every conversation, terminal spinner and canvas notice of that worktree, unfolded or not. Slot keys are root + canvas path, so twin paths in two worktrees never mix. Rank and marks: <code>RANK</code> and <code>SlotMark</code> as shipped.</li>
+  <li><b>Where it shows.</b> All four lists: <code>WorktreeSwitch</code> in the sidebar, <code>ProjectOverview</code> and <code>CanvasHeader</code> (add the slot to <code>worktreeSwitchModel</code> rows, or pass the map in), and the project … menu’s Worktrees section in <code>ShellSidebar.tsx</code>. Every row shows its mark, including the current one, disabled rows (“Reading…”, “No &lt;canvas&gt; here”) and problem rows after their chip.</li>
+  <li><b>Row order.</b> Lead: <code>Check</code> on the current (or repair-marked) row in place of <code>GitBranch</code>, else <code>GitBranch</code>; then label and path; then the status chip if any; then the mark at the row’s end. No trailing check any more. The lead check takes <code>--text-standard</code>, the branch glyph keeps <code>--text-subtle</code>.</li>
+  <li><b>CSS.</b> <code>.shell-worktree &gt; .row-slot { flex: none; margin-left: 0; }</code> — without <code>flex: none</code> the shipped <code>.shell-worktree &gt; span { flex: 1 }</code> stretches the mark into the middle of the row. Plus the lead check colour rule above.</li>
+  <li><b>Accessibility.</b> The mark is <code>aria-hidden</code> in a menu row; its label joins the item’s description (with a chip or disabled reason: “CLI error. Working”, “No login here. Working”). <code>aria-current</code> stays on the current row.</li>
+  <li><b>Docs to rewrite after implementation.</b> PRODUCT §5 item 1 ‘Worktree switch’ (menu rows carry their worktree’s mark; check at the row’s lead) and the sidebar slot rule (“The project row keeps … the canvases of its other worktrees” becomes the selected worktree only; other worktrees show in the worktree menus); PRODUCT canvas terminal notice (“the project row’s spinner stands in” becomes the worktree menu row’s); <code>docs/design/shell.md</code>, <code>project.md</code>, <code>canvas.md</code> worktree switch rows.</li>
+  <li><b>Checks.</b> develop selected, only feat/login waiting for an answer: no mark on the project row; in each menu only feat/login has the mark and develop keeps the check. Choose feat/login: the collapsed project row shows the mark. Same canvas path in both worktrees: states stay apart. A unit test for the project row’s selected-root rule and for the per-row slot, and a DOM check of the row order in <code>WorktreeSwitch.dom.test.ts</code>.</li>
+</ol>
+</section>
+
+<section class="dsc-frame" data-doan-frame="project-row" data-doan-title="Sidebar project row follows the selected worktree">
+<h2>Sidebar project row — selected worktree only</h2>
+<div class="dsc-row">
+  <div class="tile was"><span class="dsc-label">Shipped, replaced · develop selected, feat/login’s request shows here</span>
+    <div class="shell-side side"><div class="row shell-project-row"><span class="shell-thumbnail hue-indigo">D</span><span class="shell-project-name">doan</span>
+      <button class="doan-chip shell-branch wt-chip" data-ui-variant="translucent"><svg class="ic"><use href="#i-branch"/></svg><span>develop</span></button>
+      <span class="row-slot permission"><svg class="ic"><use href="#i-hand"/></svg></span>
+      <button class="doan-icon-button shell-more"><svg class="ic"><use href="#i-more"/></svg></button></div></div></div>
+  <div class="tile"><span class="dsc-label">New · develop selected, collapsed: no mark (feat/login is not selected)</span>
+    <div class="shell-side side"><div class="row shell-project-row" data-doan-id="project-row-develop"><span class="shell-thumbnail hue-indigo">D</span><span class="shell-project-name">doan</span>
+      <button class="doan-chip shell-branch wt-chip" data-ui-variant="translucent"><svg class="ic"><use href="#i-branch"/></svg><span>develop</span></button>
+      <button class="doan-icon-button shell-more"><svg class="ic"><use href="#i-more"/></svg></button></div></div></div>
+  <div class="tile"><span class="dsc-label">New · after choosing feat/login, collapsed: the row follows the new selection</span>
+    <div class="shell-side side"><div class="row shell-project-row" data-doan-id="project-row-login"><span class="shell-thumbnail hue-indigo">D</span><span class="shell-project-name">doan</span>
+      <button class="doan-chip shell-branch wt-chip" data-ui-variant="translucent"><svg class="ic"><use href="#i-branch"/></svg><span>feat/login</span></button>
+      <span class="row-slot permission" role="img" aria-label="Needs your answer"><svg class="ic"><use href="#i-hand"/></svg></span>
+      <button class="doan-icon-button shell-more"><svg class="ic"><use href="#i-more"/></svg></button></div></div></div>
+  <div class="tile"><span class="dsc-label">New · feat/login unfolded: its canvas row carries the mark, the project row stays clear (kept rule)</span>
+    <div class="shell-side side"><div class="row shell-project-row" aria-expanded="true"><span class="shell-thumbnail hue-indigo">D</span><span class="shell-project-name">doan</span>
+      <button class="doan-chip shell-branch wt-chip" data-ui-variant="translucent"><svg class="ic"><use href="#i-branch"/></svg><span>feat/login</span></button>
+      <button class="doan-icon-button shell-more"><svg class="ic"><use href="#i-more"/></svg></button></div>
+      <div class="shell-group"><div class="row shell-group-head"><svg class="ic"><use href="#i-chev"/></svg><span class="shell-group-label">Canvases</span><span class="doan-chip shell-group-count" data-ui-variant="translucent">2</span></div>
+        <div class="row shell-canvas-row"><svg class="ic"><use href="#i-file"/></svg><span>login</span><span class="row-slot permission" role="img" aria-label="Needs your answer"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+        <div class="row shell-canvas-row"><svg class="ic"><use href="#i-file"/></svg><span>checkout</span></div></div></div></div>
+</div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="sidebar-switch-menu" data-doan-title="Sidebar worktree switch menu with per-worktree marks">
+<h2>Sidebar worktree switch — open</h2>
+<div class="dsc-row">
+  <div class="tile"><span class="dsc-label">Verification scene · ✓ stays on develop, the mark only on feat/login</span>
+    <div class="drop"><div class="shell-side side"><div class="row shell-project-row"><span class="shell-thumbnail hue-indigo">D</span><span class="shell-project-name">doan</span>
+      <button class="doan-chip shell-branch wt-chip" data-ui-variant="translucent" aria-expanded="true"><svg class="ic"><use href="#i-branch"/></svg><span>develop</span></button>
+      <button class="doan-icon-button shell-more"><svg class="ic"><use href="#i-more"/></svg></button></div></div>
+    <div class="doan-floating doan-menu shell-project-menu wt-menu shell-side-menu" role="menu" aria-label="Worktrees" data-doan-id="switch-menu">
+      <div class="doan-menu-head">Worktrees</div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-current="true"><svg class="ic"><use href="#i-check"/></svg><span><span>develop</span><small>~/code/doan</small></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Needs your answer" data-doan-id="switch-row-login"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/login</span><small>~/code/doan-login</small></span><span class="row-slot permission" aria-hidden="true"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+    </div></div></div>
+  <div class="tile"><span class="dsc-label">Every mark kind, one per worktree (ranked over the whole worktree)</span>
+    <div class="doan-floating doan-menu shell-project-menu wt-menu shell-side-menu" role="menu" aria-label="Worktrees">
+      <div class="doan-menu-head">Worktrees</div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-current="true"><svg class="ic"><use href="#i-check"/></svg><span><span>develop</span><small>~/code/doan</small></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Needs your answer"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/login</span><small>~/code/doan-login</small></span><span class="row-slot permission" aria-hidden="true"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Working"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/search</span><small>~/code/doan-search</small></span><span class="row-slot working" aria-hidden="true"><span class="doan-spinner"></span></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Queued — sends when the limit resets at 3:00 PM"><svg class="ic"><use href="#i-branch"/></svg><span><span>fix/sync</span><small>~/code/doan-sync</small></span><span class="row-slot scheduled" aria-hidden="true"><svg class="ic"><use href="#i-clock"/></svg></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Conversation finished — unread"><svg class="ic"><use href="#i-branch"/></svg><span><span>docs/readme</span><small>~/code/doan-readme</small></span><span class="row-slot ended" aria-hidden="true"><svg class="ic"><use href="#i-bubble"/></svg></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem"><svg class="ic"><use href="#i-branch"/></svg><span><span>chore/deps</span><small>~/code/doan-deps</small></span><span class="row-slot unseen" aria-hidden="true"><i></i></span></div>
+    </div></div>
+  <div class="tile"><span class="dsc-label">Crowded rows · long branch, status chip, mark and check together</span>
+    <div class="doan-floating doan-menu shell-project-menu wt-menu shell-side-menu" role="menu" aria-label="Worktrees" data-doan-id="switch-menu-crowded">
+      <div class="doan-menu-head">Worktrees</div>
+      <div class="doan-menu-item shell-worktree" role="menuitem"><svg class="ic"><use href="#i-branch"/></svg><span><span>develop</span><small>~/code/doan</small></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-current="true" aria-description="CLI error. Working"><svg class="ic"><use href="#i-check"/></svg><span><span>feat/checkout-redesign-with-saved-payment-methods</span><small>~/code/worktrees/doan-checkout-redesign-with-saved-payment-methods</small></span><span class="ob-chip warn">CLI error</span><span class="row-slot working" aria-hidden="true"><span class="doan-spinner"></span></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Needs your answer"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/login-with-passkeys-and-magic-links</span><small>~/code/worktrees/doan-login-with-passkeys</small></span><span class="row-slot permission" aria-hidden="true"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+    </div></div>
+</div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="project-menu" data-doan-title="Project menu Worktrees section with per-worktree marks">
+<h2>Project … menu — Worktrees section</h2>
+<p class="dsc-note">Same rows and marks as the switch, at the project menu’s 204 px. The shipped section shows no status chip; that stays.</p>
+<div class="dsc-row">
+  <div class="tile"><span class="dsc-label">Verification scene</span>
+    <div class="doan-floating doan-menu shell-project-menu shell-side-menu" role="menu" aria-label="doan menu" data-doan-id="project-menu">
+      <div class="doan-menu-head">Worktrees</div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-current="true"><svg class="ic"><use href="#i-check"/></svg><span><span>develop</span><small>~/code/doan</small></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Needs your answer" data-doan-id="project-menu-row-login"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/login</span><small>~/code/doan-login</small></span><span class="row-slot permission" aria-hidden="true"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+      <div class="doan-menu-sep"></div>
+      <div class="doan-menu-item" role="menuitem"><svg class="ic"><use href="#i-grid"/></svg>Overview</div>
+      <div class="doan-menu-item" role="menuitem"><svg class="ic"><use href="#i-folder"/></svg>Show in Finder</div>
+      <div class="doan-menu-item" role="menuitem"><svg class="ic"><use href="#i-gear"/></svg>Project Settings</div>
+    </div></div>
+  <div class="tile"><span class="dsc-label">Crowded · long branch with mark and check at 204 px</span>
+    <div class="doan-floating doan-menu shell-project-menu shell-side-menu" role="menu" aria-label="doan menu">
+      <div class="doan-menu-head">Worktrees</div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-current="true" aria-description="Working"><svg class="ic"><use href="#i-check"/></svg><span><span>feat/checkout-redesign-with-saved-payment-methods</span><small>~/code/worktrees/doan-checkout</small></span><span class="row-slot working" aria-hidden="true"><span class="doan-spinner"></span></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Needs your answer"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/login-with-passkeys-and-magic-links</span><small>~/code/worktrees/doan-login</small></span><span class="row-slot permission" aria-hidden="true"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+      <div class="doan-menu-sep"></div>
+      <div class="doan-menu-item" role="menuitem"><svg class="ic"><use href="#i-grid"/></svg>Overview</div>
+    </div></div>
+</div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="overview-header-menu" data-doan-title="Overview header worktree switch with per-worktree marks">
+<h2>Overview header — worktree switch open</h2>
+<div class="drop">
+  <div class="ov-head"><span class="ov-project"><span class="shell-thumbnail hue-indigo">D</span><span class="ov-project-name">doan</span>
+    <button class="doan-chip shell-branch wt-chip" data-ui-variant="translucent" aria-expanded="true"><svg class="ic"><use href="#i-branch"/></svg><span>develop</span></button></span>
+    <span class="ov-sep">/</span><span class="trail-canvas">Project conversation</span></div>
+  <div class="doan-floating doan-menu shell-project-menu wt-menu" role="menu" aria-label="Worktrees" data-doan-id="overview-switch-menu">
+    <div class="doan-menu-head">Worktrees</div>
+    <div class="doan-menu-item shell-worktree" role="menuitem" aria-current="true"><svg class="ic"><use href="#i-check"/></svg><span><span>develop</span><small>~/code/doan</small></span></div>
+    <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Needs your answer"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/login</span><small>~/code/doan-login</small></span><span class="row-slot permission" aria-hidden="true"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+  </div>
+</div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="canvas-header-menu" data-doan-title="Canvas header worktree switch with per-worktree marks">
+<h2>Canvas header — worktree switch open</h2>
+<p class="dsc-note">The mark reads the whole worktree, not this canvas, so an unavailable row (“No login here”) still shows its worktree’s state. Choosing an available row still opens the same canvas path there.</p>
+<div class="drop">
+  <div class="ov-head"><span class="ov-project"><span class="shell-thumbnail hue-indigo">D</span><span class="ov-project-name">doan</span>
+    <button class="doan-chip shell-branch wt-chip" data-ui-variant="translucent" aria-expanded="true"><svg class="ic"><use href="#i-branch"/></svg><span>develop</span></button></span>
+    <span class="ov-sep">/</span><span class="trail-canvas"><svg class="ic"><use href="#i-file"/></svg>login</span></div>
+  <div class="doan-floating doan-menu shell-project-menu wt-menu" role="menu" aria-label="Worktrees" data-doan-id="canvas-switch-menu">
+    <div class="doan-menu-head">Worktrees</div>
+    <div class="doan-menu-item shell-worktree" role="menuitem" aria-current="true"><svg class="ic"><use href="#i-check"/></svg><span><span>develop</span><small>~/code/doan</small></span></div>
+    <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Needs your answer"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/login</span><small>~/code/doan-login</small></span><span class="row-slot permission" aria-hidden="true"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+    <div class="doan-menu-item shell-worktree" role="menuitem" aria-disabled="true" aria-description="No login here. Working"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/search</span><small>~/code/doan-search</small><span class="shell-menu-reason">No login here</span></span><span class="row-slot working" aria-hidden="true"><span class="doan-spinner"></span></span></div>
+  </div>
+</div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="same-path" data-doan-title="Same canvas path in two worktrees keeps states apart">
+<h2>Same canvas path in two worktrees</h2>
+<p class="dsc-note">Both worktrees list <code>.doan/canvases/login.html</code>. develop is selected and unfolded; feat/login’s login canvas waits for an answer. develop’s login row stays clear and its project row shows nothing; only the feat/login menu row carries the mark. Slots stay keyed by worktree root and canvas path.</p>
+<div class="dsc-row">
+  <div class="tile"><span class="dsc-label">Sidebar · develop unfolded</span>
+    <div class="shell-side side"><div class="row shell-project-row" aria-expanded="true" data-doan-id="same-path-project-row"><span class="shell-thumbnail hue-indigo">D</span><span class="shell-project-name">doan</span>
+      <button class="doan-chip shell-branch wt-chip" data-ui-variant="translucent"><svg class="ic"><use href="#i-branch"/></svg><span>develop</span></button>
+      <button class="doan-icon-button shell-more"><svg class="ic"><use href="#i-more"/></svg></button></div>
+      <div class="shell-group"><div class="row shell-group-head"><svg class="ic"><use href="#i-chev"/></svg><span class="shell-group-label">Canvases</span><span class="doan-chip shell-group-count" data-ui-variant="translucent">2</span></div>
+        <div class="row shell-canvas-row" data-doan-id="same-path-canvas-row"><svg class="ic"><use href="#i-file"/></svg><span>login</span></div>
+        <div class="row shell-canvas-row"><svg class="ic"><use href="#i-file"/></svg><span>checkout</span></div></div></div></div>
+  <div class="tile"><span class="dsc-label">Its switch open</span>
+    <div class="doan-floating doan-menu shell-project-menu wt-menu shell-side-menu" role="menu" aria-label="Worktrees">
+      <div class="doan-menu-head">Worktrees</div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-current="true"><svg class="ic"><use href="#i-check"/></svg><span><span>develop</span><small>~/code/doan</small></span></div>
+      <div class="doan-menu-item shell-worktree" role="menuitem" aria-description="Needs your answer"><svg class="ic"><use href="#i-branch"/></svg><span><span>feat/login</span><small>~/code/doan-login</small></span><span class="row-slot permission" aria-hidden="true"><svg class="ic"><use href="#i-hand"/></svg></span></div>
+    </div></div>
+</div>
+</section>
+</main></body></html>
