@@ -113,7 +113,7 @@ describe("recorded Grok Build and Antigravity commands in the thread", () => {
       // An ACP call's step comes only with its completion, so no finished step ever reads as running.
       expect((rows(activityRun(items, status, status)).at(-1)?.steps ?? []).filter(step => step.verb.startsWith("Running"))).toEqual([]);
     }
-    expect(shown).toEqual(["general", "Running tests", "general", "Running a build", "general", "Running a command", "general", "Running a command", "general"]);
+    expect(shown).toEqual(["Running tests", "general", "Running a build", "general", "Running a command", "general", "Running a command", "general"]);
     events.push(ev("t1", { type: "turn.done" }));
     const items = threadItems(events, ROOT, false);
     expect(verbs(items)).toEqual([["Ran tests", "Ran a build", "Ran a command", "Ran a command"]]);

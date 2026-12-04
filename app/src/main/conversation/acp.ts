@@ -184,10 +184,17 @@ function acpToolStage(kind: AcpActivityKind, tool: AcpTool, root: string): TurnS
   return { kind: "tool", activity: kind, ...(tool.path ? { path: tool.path.slice(0, 512) } : {}), summary: acpToolSummary(kind, tool, root), ...toolAction(kind, tool) };
 }
 const toolAction = (kind: AcpActivityKind, tool: AcpTool) => kind === "command" && tool.action ? { action: tool.action } : {};
-// The command only in rawInput.command; a title or description may be the agent's words, so neither is read.
+// The command only in rawInput (agy: CommandLine); a title, description or toolSummary may be the agent's words or the
+// raw command, so none is read.
 function inputAction(update: Record<string, unknown>, known: AcpTool): CommandAction | undefined {
-  const input = object(update.rawInput) ? update.rawInput : null;
-  return input && typeof input.command === "string" ? commandAction(input.command) ?? undefined : known.action;
+  const input = object(update.rawInput) ? update.rawInput : {};
+  const command = typeof input.command === "string" ? input.command : typeof input.CommandLine === "string" ? input.CommandLine : null;
+  return command === null ? known.action : commandAction(command) ?? undefined;
+}
+// Grok Build's first tool_call names its kind only in _meta; the standard kind follows in an update.
+function metaKind(update: Record<string, unknown>): string {
+  const tool = object(update._meta) && object(update._meta["x.ai/tool"]) ? update._meta["x.ai/tool"] : {};
+  return str(tool.kind);
 }
 // The stage once a tool call ends: the latest-started call still running, else general.
 function endedStage(running: readonly string[], tools: Record<string, AcpTool>, root: string): TurnStage {
@@ -238,7 +245,7 @@ export function normalizeAcp(state: AcpTransport, update: Record<string, unknown
   const runs = status === "pending" || status === "in_progress";
   const diffs = woke.state.countsEdits ? acpDiffs(update.content) ?? known.diffs : undefined;
   const action = inputAction(update, known);
-  const tool: AcpTool = { kind: str(update.kind) || known.kind, path: toolPath(update) || known.path, title: str(update.title) || known.title, ...(action ? { action } : {}) };
+  const tool: AcpTool = { kind: str(update.kind) || known.kind || metaKind(update), path: toolPath(update) || known.path, title: str(update.title) || known.title, ...(action ? { action } : {}) };
   const flushed = flush(woke.state);
   const tools = { ...woke.state.tools, [id]: diffs && (runs || !status) ? { ...tool, diffs } : tool };
   const before = woke.state.running ?? [];
