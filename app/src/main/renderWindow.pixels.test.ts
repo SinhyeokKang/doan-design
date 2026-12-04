@@ -436,8 +436,7 @@ test("a prototype's form cannot move its frame to another page", { timeout: 60_0
 });
 
 // An out-of-process frame intersects only what lies in the host's viewport, so the run must load in a W×H one. The
-// observer reveals on its first intersecting callback: with slow host frames the first one can come before the frame's
-// viewport intersection does and report none (a limit, docs/BACKLOG.md).
+// observer waits for an intersecting callback: with slow host frames the first one can report none (docs/BACKLOG.md).
 test("an element near the bottom of a prototype frame is intersecting during the run's load", { timeout: 60_000 }, async () => {
   const html = `<!doctype html><style>body { margin: 0; } section { position: relative; width: 390px; height: 844px; background: rgb(255, 255, 255); }
   #low { position: absolute; left: 0; top: 820px; width: 40px; height: 20px; background: rgb(255, 0, 0); }</style>
