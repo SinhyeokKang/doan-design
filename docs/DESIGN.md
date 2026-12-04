@@ -221,7 +221,7 @@ Canvases sit in one folder per kind: `foundations/` (tokens), `controls/`, `surf
 | `feedback/error-details` | `ErrorDetails.tsx` |
 | `patterns/add-to-serve` (the Share confirmation before a path is shared with canvases) | `SettingsDialog.tsx` |
 | `patterns/remove-confirmation` (stop and remove a project with a running conversation) | `App.tsx` |
-| `patterns/project-setup` | `ProjectSetupDialog.tsx` |
+| `patterns/project-setup` (the Set up dialog for initialization) | `ProjectSetupDialog.tsx` |
 | `patterns/quick-open` | `QuickOpenDialog.tsx` |
 | `shell/app-shell` (the whole window: Home, Overview, canvas page, collapsed, anatomy) | `App.tsx`, `Home.tsx`, `ProjectOverview.tsx`, `CanvasHeader.tsx`, `RightPanel.tsx` |
 | `shell/shell-layout` (the shell's parts and menus) | `App.tsx`, `ShellSidebar.tsx`, `Home.tsx` |
@@ -275,7 +275,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Settings | [design/shell.md](design/shell.md) |
 | App updates | [design/shell.md](design/shell.md) |
 | Settings › MCP Connectors | [design/shell.md](design/shell.md) |
-| Project Settings page | [design/project.md](design/project.md) |
+| Project Settings page (`doan-project-settings`) | [design/project.md](design/project.md#project-settings-page) |
 | Source repository setup, settings and notices | [design/project.md](design/project.md#source-repository-setup-settings-and-notices) |
 | Where Doan files are kept | [design/project.md](design/project.md) |
 | Keep out of Git outside a Git repository | [design/project.md](design/project.md) |
