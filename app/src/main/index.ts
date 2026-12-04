@@ -1603,6 +1603,9 @@ async function start(): Promise<void> {
     if (selection?.root === from) selection = null;
     await ready.replace(from, judged.root);
     if (judged.root !== from) rootsLeft([from], before);
+    // After rootsLeft, which stops the old root's background work by the conversations' stored root. The move announces
+    // the located root's list again; a failure leaves them unlisted.
+    try { conversationService.relocate(from, judged.root); } catch (error) { console.error("doan: conversations not moved to the located folder", error); }
     return { kind: "located", root: judged.root };
   });
   // The renderer names the root only; the file a Config error selects is the one the CLI named (revealTarget), never a

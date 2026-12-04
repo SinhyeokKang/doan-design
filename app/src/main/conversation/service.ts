@@ -933,6 +933,10 @@ export class ConversationService {
         ...(limit !== null ? { limitResetsAt: new Date(limit).toISOString() } : {}), ...(scheduledAt ? { scheduledAt } : {}), ...(agentQueue.length ? { agentQueue } : {}) });
     });
   }
+  // Locate moved the project folder: its conversations list, read and resume under the new root.
+  relocate(from: string, to: string): void {
+    if (this.store.relocate(from, to)) this.changed(to);
+  }
   // An entry without seenSeq has had its whole history seen, so a lower seq never makes it unseen.
   markSeen(id: string, seq: number): void {
     const m = this.metadata(id), last = this.store.read(id).at(-1)?.seq ?? 0;
