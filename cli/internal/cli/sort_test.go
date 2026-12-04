@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net"
 	"path/filepath"
 	"reflect"
@@ -47,36 +48,145 @@ func sortProject(t *testing.T) string {
 	return root
 }
 
-func TestSortChangesAndReadsOverV9(t *testing.T) {
+func TestSortChangesAndReadsOverV12(t *testing.T) {
 	root := sortProject(t)
 	app := startRemoveApp(t)
-	app.replies <- `{"v":9,"ok":true,"order":"name","own":true}`
-	v, exit := runSort(t, root, ".doan/ds", "name")
-	if exit != 0 || !reflect.DeepEqual(v["result"], map[string]any{"order": "name", "own": true}) {
+	for _, order := range []string{"name", "name-desc", "edited"} {
+		app.replies <- `{"v":12,"ok":true,"order":"` + order + `","own":true}`
+		v, exit := runSort(t, root, ".doan/ds", order)
+		if exit != 0 || !reflect.DeepEqual(v["result"], map[string]any{"order": order, "own": true}) {
+			t.Fatal(exit, v)
+		}
+		req := app.request(t)
+		if !reflect.DeepEqual(req, map[string]any{"v": float64(12), "token": testToken, "root": root, "path": ".doan/ds", "order": order}) {
+			t.Fatal(req)
+		}
+		if err := formats.ValidateSortV12Request(req); err != nil {
+			t.Fatal(err)
+		}
+		app.silent(t)
+	}
+	// Without an order it reads, sends no order field, and returns name-desc as the menu stored it.
+	app.replies <- `{"v":12,"ok":true,"order":"name-desc","own":false}`
+	v, exit := runSort(t, root, filepath.Join(root, ".doan/ds/inputs")+"/")
+	if exit != 0 || !reflect.DeepEqual(v["result"], map[string]any{"order": "name-desc", "own": false}) {
 		t.Fatal(exit, v)
 	}
-	req := app.request(t)
-	if !reflect.DeepEqual(req, map[string]any{"v": float64(9), "token": testToken, "root": root, "path": ".doan/ds", "order": "name"}) {
+	if req := app.request(t); !reflect.DeepEqual(req, map[string]any{"v": float64(12), "token": testToken, "root": root, "path": ".doan/ds/inputs"}) {
 		t.Fatal(req)
 	}
-	if err := formats.ValidateSortRequest(req); err != nil {
-		t.Fatal(err)
+}
+
+const earlierAppRefusalLine = `{"v":1,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v1 request."}}`
+
+// An app from before v12 refuses v12 on its v1 path and changed nothing, so a read or a set of name or edited asks
+// once more over v9, with the same fields.
+func TestSortAsksAnEarlierAppOnceOverV9(t *testing.T) {
+	root := sortProject(t)
+	app := startRemoveApp(t)
+	for _, tt := range []struct {
+		args  []string
+		order string
+		reply string
+		want  map[string]any
+	}{
+		{[]string{".doan/ds", "name"}, "name", `{"v":9,"ok":true,"order":"name","own":true}`, map[string]any{"order": "name", "own": true}},
+		{[]string{".doan/ds", "edited"}, "edited", `{"v":9,"ok":true,"order":"edited","own":false}`, map[string]any{"order": "edited", "own": false}},
+		{[]string{".doan/ds"}, "", `{"v":9,"ok":true,"order":"name","own":false}`, map[string]any{"order": "name", "own": false}},
+	} {
+		app.replies <- earlierAppRefusalLine
+		app.replies <- tt.reply
+		v, exit := runSort(t, root, tt.args...)
+		if exit != 0 || !reflect.DeepEqual(v["result"], tt.want) {
+			t.Fatal(tt.args, exit, v)
+		}
+		first, second := app.request(t), app.request(t)
+		if first["v"] != float64(12) || second["v"] != float64(9) {
+			t.Fatal(first, second)
+		}
+		delete(first, "v")
+		delete(second, "v")
+		if !reflect.DeepEqual(first, second) || (tt.order == "") != (second["order"] == nil) {
+			t.Fatal(first, second)
+		}
+		app.silent(t)
 	}
-	// Without an order it reads, and sends no order field.
-	app.replies <- `{"v":9,"ok":true,"order":"edited","own":false}`
-	v, exit = runSort(t, root, filepath.Join(root, ".doan/ds/inputs")+"/")
-	if exit != 0 || !reflect.DeepEqual(v["result"], map[string]any{"order": "edited", "own": false}) {
-		t.Fatal(exit, v)
+	// The v9 answer decides: a second refusal or any failure is reported, never asked a third time.
+	app.replies <- earlierAppRefusalLine
+	app.replies <- earlierAppRefusalLine
+	sortCode(t, root, "app_protocol_mismatch", ".doan/ds", "name")
+	app.request(t)
+	app.request(t)
+	app.silent(t)
+	app.replies <- earlierAppRefusalLine
+	app.replies <- `{"v":9,"ok":false,"error":{"code":"not_ready","message":"Doan is still starting. Try again shortly."}}`
+	sortCode(t, root, "not_ready", ".doan/ds")
+	app.request(t)
+	app.request(t)
+	app.silent(t)
+}
+
+// v9 cannot carry name-desc, so an earlier app's refusal ends a name-desc set with the update step.
+func TestSortNameDescToAnEarlierAppIsAVersionMismatch(t *testing.T) {
+	root := sortProject(t)
+	app := startRemoveApp(t)
+	app.replies <- earlierAppRefusalLine
+	failure := sortCode(t, root, "app_protocol_mismatch", ".doan/ds", "name-desc")
+	if !reflect.DeepEqual(stringsOf(failure["nextSteps"]), []string{"Ask the user to update Doan and the doan CLI to matching versions"}) {
+		t.Fatal(failure)
 	}
-	if req := app.request(t); !reflect.DeepEqual(req, map[string]any{"v": float64(9), "token": testToken, "root": root, "path": ".doan/ds/inputs"}) {
-		t.Fatal(req)
+	app.request(t)
+	app.silent(t)
+}
+
+// Any other answer may follow a change the app made, or is not a refusal of the version: no second request.
+func TestSortAsksOnceOnAnyOtherAnswer(t *testing.T) {
+	root := sortProject(t)
+	app := startRemoveApp(t)
+	for reply, code := range map[string]string{
+		`{"v":12,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v12 request."}}`: "internal_error",
+		`{"v":12,"ok":false,"error":{"code":"not_ready","message":"Doan did not answer in time. Try again shortly."}}`: "not_ready",
+		`{"v":12,"ok":false,"error":{"code":"busy","message":"A dialog is open in Doan. Close it, then try again."}}`:  "busy",
+		`{"v":1,"ok":false,"error":{"code":"bad_token","message":"The token does not match this app."}}`:               "app_protocol_mismatch",
+		`{"v":9,"ok":true,"order":"name","own":true}`:                                                                  "app_protocol_mismatch",
+		`not json`: "internal_error",
+		`{"v":12,"ok":true,"order":"edited","own":true}`: "internal_error",
+		// The app quits after reading the request.
+		"": "app_not_running",
+	} {
+		app.replies <- reply
+		sortCode(t, root, code, ".doan/ds", "name")
+		app.request(t)
+		app.silent(t)
+	}
+}
+
+// A reply that never comes within the deadline is no refusal either: one dial only.
+func TestSortAsksOnceOnATimeout(t *testing.T) {
+	root := sortProject(t)
+	runtime := filepath.Join(t.TempDir(), "runtime.json")
+	putFile(t, filepath.Dir(runtime), filepath.Base(runtime), runtimeJSON("/tmp/doan-test/app.sock"))
+	dials := 0
+	ctx := Context{Start: root, RuntimePath: runtime,
+		// The request is sent and read; the deadline passes while the CLI waits for a reply.
+		Now: func() time.Time { return time.Now().Add(100*time.Millisecond - activeTimeout) },
+		Dial: func(string, time.Time) (net.Conn, error) {
+			dials++
+			app, cli := net.Pipe()
+			go func() { _, _ = io.Copy(io.Discard, app) }()
+			t.Cleanup(func() { app.Close() })
+			return cli, nil
+		},
+	}
+	if _, failure := Sort(ctx, Flags{Repo: root}, []string{".doan/ds", "name"}); failure == nil || failure.Code == "app_protocol_mismatch" || dials != 1 {
+		t.Fatal(dials, failure)
 	}
 }
 
 func TestSortHumanOutput(t *testing.T) {
 	root := sortProject(t)
 	app := startRemoveApp(t)
-	app.replies <- `{"v":9,"ok":true,"order":"edited","own":true}`
+	app.replies <- `{"v":12,"ok":true,"order":"edited","own":true}`
 	var out, errout bytes.Buffer
 	if code := Run([]string{"sort", ".doan/ds/inputs", "edited", "--repo", root}, strings.NewReader(""), &out, &errout); code != 0 || errout.Len() != 0 {
 		t.Fatal(code, errout.String())
@@ -97,7 +207,7 @@ func TestSortAppRefusals(t *testing.T) {
 		"not_ready":        "not_ready",
 		"folder_not_found": "folder_not_found",
 	} {
-		app.replies <- `{"v":9,"ok":false,"error":{"code":"` + answer + `","message":"Doan is still loading a project. Try again shortly."}}`
+		app.replies <- `{"v":12,"ok":false,"error":{"code":"` + answer + `","message":"Doan is still loading a project. Try again shortly."}}`
 		failure := sortCode(t, root, code, ".doan/ds/inputs", "name")
 		steps := strings.Join(stringsOf(failure["nextSteps"]), "\n")
 		if steps == "" || strings.Contains(steps, "doan open") {
@@ -106,16 +216,12 @@ func TestSortAppRefusals(t *testing.T) {
 		app.request(t)
 	}
 	if _, exit := func() (map[string]any, int) {
-		app.replies <- `{"v":9,"ok":false,"error":{"code":"folder_not_found","message":"m"}}`
+		app.replies <- `{"v":12,"ok":false,"error":{"code":"folder_not_found","message":"m"}}`
 		defer app.request(t)
 		return runSort(t, root, ".doan/ds/gone", "name")
 	}(); exit != 2 {
 		t.Fatalf("folder_not_found exit %d", exit)
 	}
-	// An earlier app answers an unknown v on its v1 path.
-	app.replies <- `{"v":1,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v1 request."}}`
-	sortCode(t, root, "app_protocol_mismatch", ".doan/ds", "name")
-	app.request(t)
 	// The app quits after reading the request.
 	app.replies <- ""
 	sortCode(t, root, "app_not_running", ".doan/ds")
@@ -187,7 +293,7 @@ func TestSortInAnAppConversationReachesTheApp(t *testing.T) {
 	app := startRemoveApp(t)
 	t.Setenv("DOAN_APP_CONVERSATION", "1")
 	t.Setenv("DOAN_HANDOFF", testHandoffKey)
-	app.replies <- `{"v":9,"ok":true,"order":"name","own":true}`
+	app.replies <- `{"v":12,"ok":true,"order":"name","own":true}`
 	if v, exit := runSort(t, root, ".doan/ds", "name"); exit != 0 || v["ok"] != true {
 		t.Fatal(exit, v)
 	}
@@ -195,7 +301,7 @@ func TestSortInAnAppConversationReachesTheApp(t *testing.T) {
 }
 
 func TestSortIsInTheUsage(t *testing.T) {
-	if !strings.Contains(usage, "\n  sort <group or folder path> [name|edited]\n") {
+	if !strings.Contains(usage, "\n  sort <group or folder path> [name|name-desc|edited]\n") {
 		t.Fatalf("usage misses sort:\n%s", usage)
 	}
 }

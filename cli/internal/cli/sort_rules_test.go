@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,7 +15,12 @@ import (
 
 func sortFixture(t *testing.T, kind, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v9", "response", kind, name))
+	return sortFixtureOf(t, "app-socket-v9", kind, name)
+}
+
+func sortFixtureOf(t *testing.T, dir, kind, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "fixtures", dir, "response", kind, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,6 +38,7 @@ func TestSortInput(t *testing.T) {
 	}{
 		{[]string{".doan/ds", "name"}, ".doan/ds", "name"},
 		{[]string{".doan/canvases/web", "edited"}, ".doan/canvases/web", "edited"},
+		{[]string{".doan/canvases/web", "name-desc"}, ".doan/canvases/web", "name-desc"},
 		{[]string{".doan/ds"}, ".doan/ds", ""},
 	} {
 		path, order, failure := sortInput(tt.args)
@@ -39,7 +46,7 @@ func TestSortInput(t *testing.T) {
 			t.Errorf("%v: %q %q %v", tt.args, path, order, failure)
 		}
 	}
-	for _, args := range [][]string{nil, {}, {".doan/ds", "name", "extra"}, {".doan/ds", "Name"}, {".doan/ds", "newest"}, {".doan/ds", ""}, {".doan/ds", "last-edited"}} {
+	for _, args := range [][]string{nil, {}, {".doan/ds", "name", "extra"}, {".doan/ds", "Name"}, {".doan/ds", "newest"}, {".doan/ds", ""}, {".doan/ds", "last-edited"}, {".doan/ds", "name_desc"}, {".doan/ds", "Name-desc"}, {".doan/ds", "desc"}} {
 		if _, _, failure := sortInput(args); failure == nil || failure.Code != "usage_error" {
 			t.Errorf("%q: %v", args, failure)
 		}
@@ -90,7 +97,13 @@ func TestSortTarget(t *testing.T) {
 // The CLI checks the folder path before it asks the app, so its rule must be the schema's: the same pattern, and a
 // path the schema's `not` refuses (a canvas file) refused here too.
 func TestSortPathRuleMatchesTheSchema(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "app-socket.v9.schema.json"))
+	for _, version := range []string{"9", "12"} {
+		t.Run("v"+version, func(t *testing.T) { sortPathRuleMatches(t, version) })
+	}
+}
+
+func sortPathRuleMatches(t *testing.T, version string) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "app-socket.v"+version+".schema.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +132,7 @@ func TestSortPathRuleMatchesTheSchema(t *testing.T) {
 	}
 	seen := 0
 	for _, kind := range []string{"valid", "invalid"} {
-		dir := filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v9", "request", kind)
+		dir := filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v"+version, "request", kind)
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -151,15 +164,21 @@ func TestSortPathRuleMatchesTheSchema(t *testing.T) {
 
 func TestSortRequest(t *testing.T) {
 	for _, tt := range []struct {
+		v     int
 		order string
 		want  map[string]any
 	}{
-		{"name", map[string]any{"v": 9, "root": "/Users/me/repo", "path": ".doan/ds", "order": "name"}},
-		{"edited", map[string]any{"v": 9, "root": "/Users/me/repo", "path": ".doan/ds", "order": "edited"}},
+		{12, "name", map[string]any{"v": 12, "root": "/Users/me/repo", "path": ".doan/ds", "order": "name"}},
+		{12, "name-desc", map[string]any{"v": 12, "root": "/Users/me/repo", "path": ".doan/ds", "order": "name-desc"}},
+		{12, "edited", map[string]any{"v": 12, "root": "/Users/me/repo", "path": ".doan/ds", "order": "edited"}},
 		// No order reads; the field is absent, not empty.
-		{"", map[string]any{"v": 9, "root": "/Users/me/repo", "path": ".doan/ds"}},
+		{12, "", map[string]any{"v": 12, "root": "/Users/me/repo", "path": ".doan/ds"}},
+		// The retry to an app from before v12 carries only what v9 knows.
+		{9, "name", map[string]any{"v": 9, "root": "/Users/me/repo", "path": ".doan/ds", "order": "name"}},
+		{9, "edited", map[string]any{"v": 9, "root": "/Users/me/repo", "path": ".doan/ds", "order": "edited"}},
+		{9, "", map[string]any{"v": 9, "root": "/Users/me/repo", "path": ".doan/ds"}},
 	} {
-		got := sortRequest("/Users/me/repo", ".doan/ds", tt.order)
+		got := sortRequest(sortQuery{v: tt.v, root: "/Users/me/repo", path: ".doan/ds", order: tt.order})
 		if !reflect.DeepEqual(got, tt.want) {
 			t.Fatal(got)
 		}
@@ -167,19 +186,47 @@ func TestSortRequest(t *testing.T) {
 		if err := json.Unmarshal(wireLine(t, got), &probe); err != nil {
 			t.Fatal(err)
 		}
-		if err := formats.ValidateSortRequest(probe); err != nil {
-			t.Fatal(tt.order, err)
+		validate := formats.ValidateSortV12Request
+		if tt.v == 9 {
+			validate = formats.ValidateSortRequest
+		}
+		if err := validate(probe); err != nil {
+			t.Fatal(tt.v, tt.order, err)
+		}
+	}
+}
+
+// Only an earlier app's v1 bad_request, the shared fixture, lets the CLI ask again over v9.
+func TestEarlierAppRefusal(t *testing.T) {
+	if !earlierAppRefusal(sortFixtureOf(t, "app-socket-v12", "invalid", "v1-bad-request.json")) {
+		t.Fatal("the shared v1 bad_request is not an earlier app's refusal")
+	}
+	for _, line := range []string{
+		``, `not json`, `[]`, `{}`,
+		`{"v":1,"ok":false,"error":{"code":"bad_token","message":"The token does not match this app."}}`,
+		`{"v":1,"ok":false,"error":{"code":"project_not_open","message":"m"}}`,
+		`{"v":1,"ok":false,"error":{"code":"bad_request","message":"m"},"extra":1}`,
+		// The app's connection-level fallback is a v1 bad_request too, but not the unknown-version refusal.
+		`{"v":1,"ok":false,"error":{"code":"bad_request","message":"Doan could not handle this request."}}`,
+		`{"v":1,"ok":true,"result":{}}`,
+		`{"v":12,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v12 request."}}`,
+		`{"v":9,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v9 request."}}`,
+		`{"v":12,"ok":false,"error":{"code":"not_ready","message":"Doan did not answer in time. Try again shortly."}}`,
+		`{"v":12,"ok":true,"order":"name","own":true}`,
+	} {
+		if earlierAppRefusal([]byte(line)) {
+			t.Errorf("%q taken as an earlier app's refusal", line)
 		}
 	}
 }
 
 func TestSortReply(t *testing.T) {
-	read := sortQuery{root: "/Users/me/repo", path: ".doan/ds/inputs", order: ""}
+	read := sortQuery{v: 9, root: "/Users/me/repo", path: ".doan/ds/inputs", order: ""}
 	got, failure := sortReply(sortFixture(t, "valid", "read-edited-inherited.json"), read, nil)
 	if failure != nil || !reflect.DeepEqual(got, map[string]any{"order": "edited", "own": false}) {
 		t.Fatal(got, failure)
 	}
-	set := sortQuery{root: "/Users/me/repo", path: ".doan/ds", order: "name"}
+	set := sortQuery{v: 9, root: "/Users/me/repo", path: ".doan/ds", order: "name"}
 	got, failure = sortReply(sortFixture(t, "valid", "sorted-name-own.json"), set, nil)
 	if failure != nil || !reflect.DeepEqual(got, map[string]any{"order": "name", "own": true}) {
 		t.Fatal(got, failure)
@@ -233,15 +280,76 @@ func TestSortReply(t *testing.T) {
 	}
 }
 
-func TestSortReplyInvalidFixtures(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v9", "response", "invalid", "*.json"))
-	if err != nil || len(files) == 0 {
-		t.Fatal(err)
+// v12 replies, the new app's answer to the new CLI; the v9 replies above are the retry to an earlier app.
+func TestSortReplyV12(t *testing.T) {
+	read := sortQuery{v: 12, root: "/Users/me/repo", path: ".doan/canvases/web", order: ""}
+	for file, want := range map[string]map[string]any{
+		"read-edited-inherited.json":    {"order": "edited", "own": false},
+		"read-name-desc-inherited.json": {"order": "name-desc", "own": false},
+		"sorted-name-own.json":          {"order": "name", "own": true},
+		"sorted-name-desc-own.json":     {"order": "name-desc", "own": true},
+	} {
+		if got, failure := sortReply(sortFixtureOf(t, "app-socket-v12", "valid", file), read, nil); failure != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v %v", file, got, failure)
+		}
 	}
-	for _, file := range files {
-		name := filepath.Base(file)
-		if got, failure := sortReply(sortFixture(t, "invalid", name), sortQuery{root: "/r", path: ".doan/ds", order: ""}, nil); failure == nil || got != nil {
-			t.Errorf("%s: accepted %v", name, got)
+	set := sortQuery{v: 12, root: "/Users/me/repo", path: ".doan/ds", order: "name-desc"}
+	if got, failure := sortReply(sortFixtureOf(t, "app-socket-v12", "valid", "sorted-name-desc-own.json"), set, nil); failure != nil || got["order"] != "name-desc" {
+		t.Fatal(got, failure)
+	}
+	if _, failure := sortReply(sortFixtureOf(t, "app-socket-v12", "valid", "sorted-name-own.json"), set, nil); failure == nil || failure.Code != "internal_error" {
+		t.Fatal(failure)
+	}
+	for _, tt := range []struct{ file, code string }{
+		{"error-bad-token.json", "app_not_running"},
+		{"error-bad-request.json", "internal_error"},
+		{"error-project-not-open.json", "project_not_open"},
+		{"error-busy.json", "busy"},
+		{"error-not-ready.json", "not_ready"},
+		{"error-folder-not-found.json", "folder_not_found"},
+	} {
+		if got, failure := sortReply(sortFixtureOf(t, "app-socket-v12", "valid", tt.file), set, nil); failure == nil || failure.Code != tt.code || got != nil {
+			t.Errorf("%s: %v %v", tt.file, got, failure)
+		}
+	}
+	// A v9 answer to a v12 request is another protocol, as is the v1 bad_request when read here.
+	for _, line := range []string{
+		string(sortFixture(t, "valid", "sorted-name-own.json")),
+		string(sortFixtureOf(t, "app-socket-v12", "invalid", "v1-bad-request.json")),
+	} {
+		if _, failure := sortReply([]byte(line), read, nil); failure == nil || failure.Code != "app_protocol_mismatch" {
+			t.Errorf("%s: %v", line, failure)
+		}
+	}
+}
+
+// The new app answers a v9 read whose order is name-desc with a v12 reply; a v9 reader, the retry path here and an
+// earlier CLI's sortReply alike, reports app_protocol_mismatch with the update step, never internal_error.
+func TestSortReplyV9ReadOfNameDesc(t *testing.T) {
+	read := sortQuery{v: 9, root: "/Users/me/repo", path: ".doan/canvases/web", order: ""}
+	for _, file := range []string{"read-name-desc-inherited.json", "sorted-name-desc-own.json"} {
+		_, failure := sortReply(sortFixtureOf(t, "app-socket-v12", "valid", file), read, nil)
+		if failure == nil || failure.Code != "app_protocol_mismatch" || ExitCode(failure.Code) != 3 {
+			t.Fatalf("%s: %v", file, failure)
+		}
+		if !reflect.DeepEqual(failure.NextSteps, []string{"Ask the user to update Doan and the doan CLI to matching versions"}) {
+			t.Fatalf("%s: %q", file, failure.NextSteps)
+		}
+	}
+}
+
+func TestSortReplyInvalidFixtures(t *testing.T) {
+	for _, v := range []int{9, 12} {
+		dir := "app-socket-v" + strconv.Itoa(v)
+		files, err := filepath.Glob(filepath.Join("..", "..", "..", "schema", "fixtures", dir, "response", "invalid", "*.json"))
+		if err != nil || len(files) == 0 {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			name := filepath.Base(file)
+			if got, failure := sortReply(sortFixtureOf(t, dir, "invalid", name), sortQuery{v: v, root: "/r", path: ".doan/ds", order: ""}, nil); failure == nil || got != nil {
+				t.Errorf("%s/%s: accepted %v", dir, name, got)
+			}
 		}
 	}
 }
@@ -249,7 +357,7 @@ func TestSortReplyInvalidFixtures(t *testing.T) {
 // busy and not_ready keep the app's message, since it names what blocks or what Doan is still doing; a message naming
 // the token or the runtime file is not passed on.
 func TestSortReplyMessages(t *testing.T) {
-	target := sortQuery{root: "/Users/me/repo", path: ".doan/ds/inputs", order: "name"}
+	target := sortQuery{v: 9, root: "/Users/me/repo", path: ".doan/ds/inputs", order: "name"}
 	_, failure := sortReply([]byte(`{"v":9,"ok":false,"error":{"code":"busy","message":"Finish Doan's first run, then try again."}}`), target, nil)
 	if failure == nil || failure.Message != "Finish Doan's first run, then try again." {
 		t.Fatal(failure)
@@ -334,6 +442,8 @@ func TestSortText(t *testing.T) {
 		// A group has no parent: without its own order it shows the default.
 		{".doan/ds", "", "edited", false, ".doan/ds is sorted by last edited in Doan's sidebar, the default"},
 		{".doan/canvases", "", "name", true, ".doan/canvases is sorted by name in Doan's sidebar"},
+		{".doan/canvases/web", "name-desc", "name-desc", true, "Sorted .doan/canvases/web by name (Z–A) in Doan's sidebar"},
+		{".doan/canvases/web", "", "name-desc", false, ".doan/canvases/web is sorted by name (Z–A) in Doan's sidebar, following its parent"},
 	} {
 		if got := sortText(tt.path, tt.asked, tt.order, tt.own); got != tt.want {
 			t.Errorf("%+v: %q", tt, got)

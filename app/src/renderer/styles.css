@@ -669,8 +669,8 @@ body:has(.shell-top) { background: transparent; }
 .shell-canvas-menu svg { width: 16px; height: 16px; flex: none; }
 .shell-canvas-menu .doan-menu-item > svg:first-child { color: var(--text-subtle); }
 .shell-canvas-menu .doan-menu-item[aria-disabled="true"] > svg:first-child { color: var(--text-disabled); }
-.shell-canvas-menu .doan-menu-item.shell-menu-reasoned { align-items: flex-start; white-space: normal; }
-.shell-canvas-menu .shell-menu-reasoned > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
+:is(.shell-canvas-menu, .shell-project-menu) .doan-menu-item.shell-menu-reasoned { align-items: flex-start; white-space: normal; }
+:is(.shell-canvas-menu, .shell-project-menu) .shell-menu-reasoned > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 /* The board menu's groups: the separator keeps the items' 8px inset. */
 .board-menu .doan-menu-sep { margin-inline: var(--space-2); }
 .shell-menu-text { display: flex; flex-direction: column; gap: var(--space-half); min-width: 0; }

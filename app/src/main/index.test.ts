@@ -2688,6 +2688,18 @@ test("the read-state channels refuse foreign windows, subframes, unregistered ro
   expect(await invoke("read-state:showing", contents, null, null)).toBe(true);
 });
 
+test("Mark all as read and Copy path refuse foreign windows, subframes, unregistered roots and bad values, leaving the clipboard alone", async () => {
+  const contents = window().webContents;
+  const request = { root: "/not-registered", canvases: [{ path: ".doan/canvases/a.html" }], conversations: [] };
+  expect(await invoke("read-state:mark-read", {}, null, request)).toBe(false);
+  expect(await invoke("read-state:mark-read", contents, {}, request)).toBe(false);
+  expect(await invoke("read-state:mark-read", contents, null, request)).toBe(false);
+  expect(await invoke("read-state:mark-read", contents, null, { root: "/r" })).toBe(false);
+  const copy = { root: "/not-registered", path: ".doan/canvases/a.html" };
+  for (const [sender, frame, value] of [[{}, null, copy], [contents, {}, copy], [contents, null, copy], [contents, null, 1]] as const) expect(await invoke("canvas:copy-path", sender, frame, value)).toEqual({ kind: "stale" });
+  expect(mocks.clipboard.writeText).not.toHaveBeenCalled();
+});
+
 // The page's own project instance, beside the onboarding session's.
 describe("Add Projects page session", () => {
   const PAGE = ["add-projects:read", "add-projects:inspect", "add-projects:select", "add-projects:clone", "add-projects:cancel"];

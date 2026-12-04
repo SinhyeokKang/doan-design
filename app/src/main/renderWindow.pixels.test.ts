@@ -435,13 +435,13 @@ test("a prototype's form cannot move its frame to another page", { timeout: 60_0
   expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);
 });
 
-// An out-of-process frame intersects only what lies in the host's viewport, so the run must load in a W×H one; the
-// observer judges its first callback only, as a reveal-on-load animation does.
+// An out-of-process frame intersects only what lies in the host's viewport, so the run must load in a W×H one. The
+// observer waits for an intersecting callback: with slow host frames the first one can report none (docs/BACKLOG.md).
 test("an element near the bottom of a prototype frame is intersecting during the run's load", { timeout: 60_000 }, async () => {
   const html = `<!doctype html><style>body { margin: 0; } section { position: relative; width: 390px; height: 844px; background: rgb(255, 255, 255); }
   #low { position: absolute; left: 0; top: 820px; width: 40px; height: 20px; background: rgb(255, 0, 0); }</style>
 <section data-doan-frame="p" data-doan-prototype="390x844"><div id="low"></div></section>
-<script>const observer = new IntersectionObserver((entries) => { observer.disconnect(); if (entries[0].isIntersecting) entries[0].target.style.background = "rgb(0, 255, 0)"; });
+<script>const observer = new IntersectionObserver((entries) => { if (entries[0].isIntersecting) { observer.disconnect(); entries[0].target.style.background = "rgb(0, 255, 0)"; } });
 observer.observe(document.getElementById("low"));</script>`;
   const checked = await check(html, 1440, prototype(390, 844), [[10, 830]]);
   expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);

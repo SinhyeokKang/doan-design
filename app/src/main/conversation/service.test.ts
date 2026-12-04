@@ -870,6 +870,35 @@ describe("conversation list", () => {
     expect(h.service.list("/repo")[0]!.unseen).toBe(false);
     expect(() => h.service.markSeen("missing", 1)).toThrow("not_found");
   });
+  it("marks a root's unread endings up to each ending, skipping read, running, gone and other roots' conversations", async () => {
+    const h = homeFixture();
+    const ended = (await h.service.start(homeRequest)).conversationId;
+    h.service.receive(ended, { type: "turn.done" }); h.open.mock.calls[0]![2]();
+    const running = (await h.service.start(homeRequest)).conversationId;
+    const listed = h.service.list("/repo");
+    expect(listed.find(c => c.conversationId === ended)).toMatchObject({ phase: "ended", unseen: true });
+    expect(h.service.markEndingsSeen("/other", [{ conversationId: ended }])).toEqual([]);
+    expect(h.store.list().find(m => m.conversationId === ended)!.seenSeq).toBe(0);
+    expect(h.service.markEndingsSeen("/repo", [{ conversationId: ended }, { conversationId: running }, { conversationId: "missing" }])).toEqual([]);
+    expect(h.service.list("/repo").find(c => c.conversationId === ended)!.unseen).toBe(false);
+    expect(h.store.list().find(m => m.conversationId === running)!.seenSeq).toBe(0);
+  });
+  it("keeps a conversation whose marker could not be saved unread with its ending's seq, and a retry of it leaves a later ending unread", async () => {
+    const h = homeFixture();
+    const id = (await h.service.start(homeRequest)).conversationId;
+    h.service.receive(id, { type: "turn.done" }); h.open.mock.calls[0]![2]();
+    const first = h.store.read(id).at(-1)!.seq;
+    vi.spyOn(h.store, "save").mockImplementationOnce(() => { throw new Error("EACCES"); });
+    expect(h.service.markEndingsSeen("/repo", [{ conversationId: id }])).toEqual([{ conversationId: id, seq: first }]);
+    expect(h.service.list("/repo")[0]!.unseen).toBe(true);
+    // Another ending arrives before the retry.
+    await h.service.send(id, "again", []);
+    h.service.receive(id, { type: "turn.done" });
+    expect(h.store.read(id).at(-1)!.seq).toBeGreaterThan(first);
+    expect(h.service.markEndingsSeen("/repo", [{ conversationId: id, seq: first }])).toEqual([]);
+    expect(h.store.list()[0]!.seenSeq).toBe(first);
+    expect(h.service.list("/repo")[0]!.unseen).toBe(true);
+  });
   it("counts an entry without seenSeq as seen until its next turn, whose end then counts", async () => {
     const h = homeFixture();
     const id = (await h.service.start(homeRequest)).conversationId;

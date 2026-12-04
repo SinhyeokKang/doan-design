@@ -73,7 +73,8 @@ import type { BuddyId } from "../renderer/buddies";
 import { createLocalSeen, type LocalSeen } from "./canvasSeen";
 import { compositingEnabled, createGpuLog } from "./gpuLog";
 import { createOpaqueFallback } from "./opaqueFallback";
-import { createReadState, type ReadState } from "./readState";
+import { createReadState, parseMarkRead, type ReadState } from "./readState";
+import { copyCanvasPath } from "./canvasCopyPath";
 import { createFingerprints } from "./seenFingerprint";
 import { shownDocument } from "./seenProof";
 import { readSeen } from "./seenRecords";
@@ -1445,6 +1446,13 @@ async function start(): Promise<void> {
   // A command turn's boundary, as a stage: its own channel to the same windows as events, never written to the history.
   signal => broadcast({ channel: "conversation:boundary", value: signal }), signal => broadcast({ channel: "conversation:tasks", value: signal }));
   conversations = conversationService;
+  // Mark all as read (the sidebar's project menu): the root and every target are checked again here.
+  handle("read-state:mark-read", false, async (event, value: unknown) => {
+    const request = fromWindow(event) ? parseMarkRead(value) : null;
+    if (!request) return false;
+    const canvases = await seen.markRead(request.root, request.canvases);
+    return canvases && { canvases, conversations: conversationService.markEndingsSeen(request.root, request.conversations) };
+  });
   attachments.cleanup();
   modelCatalog = new ModelCatalog((root, runtime) => conversationService.prepareListing(root, runtime), input => conversationService.readListing(input, listModels));
   const skillCatalog = new SkillCatalog((root, provider) => conversationService.prepareListing(root, provider), input => conversationService.readListing(input, listSkills));
@@ -1562,6 +1570,7 @@ async function start(): Promise<void> {
   handle("folders:save-again", false, (event) => (fromWindow(event) ? ready.saveAgain() : false));
   handle("read-state:showing", false, (event, value: unknown) => fromWindow(event) ? seen.showing(value) : false);
   handle("read-state:retry", false, (event, value: unknown) => fromWindow(event) ? seen.retry(value) : false);
+  handle("canvas:copy-path", { kind: "stale" }, (event, value: unknown) => fromWindow(event) ? copyCanvasPath(shellEntries(), value, text => clipboard.writeText(text)) : { kind: "stale" });
   const flow = createAddFlow({
     ls: async target => folderState(await runLs(cli, target)),
     saved: () => ready.entries().map((entry) => entry.path),

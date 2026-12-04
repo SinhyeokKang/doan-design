@@ -1900,6 +1900,20 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     };
     requestAnimationFrame(tick);
   }));
+  // Whether the board leaves scrollLeft `from` and then rests for six frames, within `frames` frames. The pan moves at
+  // most one capped step a frame (EDGE_PAN_MAX_STEP_MS), so a loaded runner slows it per second but not per frame.
+  const panSettles = (frame: Frame, from: number, frames = 300) => frame.locator("#board").evaluate((el, { from, frames }) => new Promise<boolean>(resolve => {
+    let left = frames, still = 0, last = [el.scrollLeft, el.scrollTop];
+    const tick = () => {
+      const now = [el.scrollLeft, el.scrollTop];
+      still = now[0] !== from && now[0] === last[0] && now[1] === last[1] ? still + 1 : 0;
+      last = now;
+      if (still >= 6) resolve(true);
+      else if (--left <= 0) resolve(false);
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), { from, frames });
   // A Select text drag from the first word to 30 px short of the board's right edge, then the canvas's pointer report for
   // the edge's last px. Under CDP input a move onto the board's last px column never reaches the captured canvas (a real
   // browser's capture does), so once the canvas has reported a real move, the report it would send for the edge stands in
@@ -1943,8 +1957,8 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     const start = await scrollLeft(frame);
     const { area, mouse } = await selectToEdge(frame);
     try {
-      await expect.poll(() => scrollLeft(frame)).toBeGreaterThan(start + 200);
-      await expect.poll(() => settled(frame), { timeout: 5_000 }).toBe(true);
+      expect(await panSettles(frame, start)).toBe(true);
+      expect(await scrollLeft(frame)).toBeGreaterThan(start + 200);
       // The last step ends where the frame's right end meets the area's edge, before the scroll's end.
       const end = (await frame.frameLocator("#canvas").locator("section").boundingBox())!;
       expect(Math.abs(end.x + end.width - area.right)).toBeLessThan(1.5);
@@ -1968,10 +1982,9 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     try {
       await mouse.move(area.right - 1, box.y + 20, { steps: 8 });
       await frame.locator(".text-rect").first().waitFor();
-      await expect.poll(() => scrollLeft(frame)).toBeGreaterThan(start + 200);
-      const max = await maxLeft(frame);
-      await expect.poll(() => scrollLeft(frame), { timeout: 5_000 }).toBe(max);
-      expect(await settled(frame)).toBe(true);
+      expect(await panSettles(frame, start)).toBe(true);
+      expect(await scrollLeft(frame)).toBeGreaterThan(start + 200);
+      expect(await scrollLeft(frame)).toBe(await maxLeft(frame));
     } finally { await mouse.up(); }
     expect(await frame.locator(".text-rect").count()).toBeGreaterThan(0);
   });
