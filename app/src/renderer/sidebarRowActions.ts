@@ -7,8 +7,10 @@ import type { FolderEntry, GitInfo } from "../main/view";
 export type ReadTargets = { kind: "loading" } | { kind: "unreadable" } | { kind: "none" } | { kind: "ready"; canvases: string[]; conversations: string[] };
 
 export function readTargets(entry: FolderEntry | undefined, conversations: readonly ConversationSummary[] | "loading" | "error", pending: ReadonlySet<string>): ReadTargets {
-  if (!entry || entry.kind === "loading" || conversations === "loading") return { kind: "loading" };
+  if (!entry || entry.kind === "loading") return { kind: "loading" };
+  // A problem worktree's conversation list is never read, so its loading must not hide the problem.
   if (entry.kind !== "list") return { kind: "unreadable" };
+  if (conversations === "loading") return { kind: "loading" };
   const canvases = entry.canvases.filter(row => row.unseen !== undefined).map(row => row.path);
   const ended = conversations === "error" ? [] : conversations.filter(c => c.phase === "ended" && c.unseen && !pending.has(c.conversationId)).map(c => c.conversationId);
   return canvases.length || ended.length ? { kind: "ready", canvases, conversations: ended } : { kind: "none" };
