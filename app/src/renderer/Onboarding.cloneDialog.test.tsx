@@ -3,9 +3,6 @@ import { expect, test, vi } from "vitest";
 import { cloneDialogKey, ProjectScreen, projectFocusNode, type ProjectScreenProps } from "./Onboarding";
 import type { ProjectStepState } from "./projectStep";
 
-// The clone dialog (draft frames clone-confirm and clone-progress), the URL screen's notices behind it (url-errors) and the
-// URL match and clone result copy (url-match, after-clone).
-
 const noop = () => {};
 const on: ProjectScreenProps["on"] = new Proxy({} as ProjectScreenProps["on"], { get: () => noop });
 const URL = "https://github.com/acme/platform";
@@ -143,4 +140,7 @@ test("focus: a closed dialog returns to Find repository; a cancelled folder pane
   const plan = st({ phase: { kind: "clone", ...clone, inspectionId: "i" } });
   expect(projectFocusNode({ ...input, opened: { node: change, phase: "clone", error: null }, state: plan })).toBe(change);
   expect(projectFocusNode({ ...input, opened: { node: change, phase: "clone", error: null }, state: { ...plan, error: { code: "destination_exists" } } })).toBe(alert);
+  // The dialog gone, focus fell to <body>: a cancel's status takes none, so Find repository does; a failure's notice does.
+  expect(projectFocusNode({ ...input, state: st({ phase: { kind: "cloneCancelled", ...clone } }) })).toBe(find);
+  expect(projectFocusNode({ ...input, state: st({ phase: { kind: "clone", ...clone, inspectionId: null }, error: { code: "clone_failed" } }) })).toBe(alert);
 });

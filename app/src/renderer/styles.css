@@ -262,7 +262,6 @@ code, kbd { font-family: var(--type-family); }
 .ob-path, .ob-choice small { font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-metadata); overflow-wrap: anywhere; }
 .ob-small-action { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
 .ob-destination { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--size-row); padding: var(--space-4); }
-/* The clone dialog's body: the shipped Save to card, its notice or progress, and the small action. */
 .clone-url { overflow-wrap: anywhere; }
 .clone-body > .ob-project-notice { margin-top: var(--space-4); }
 .ob-projects { margin-bottom: var(--space-6); }
