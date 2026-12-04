@@ -652,7 +652,7 @@ export class ProjectStepSession {
     this.cloned = { url, path };
     const at = this.fence(), source = { path, url };
     // The download chose no storage, so the setup it may lead to starts on the default, not an earlier screen's choice.
-    this.set({ phase: { kind: "checking", path }, error: null, group: undefined, storage: undefined });
+    this.set({ phase: { kind: "checking", path }, error: null, group: undefined, storage: "repo" });
     const reply = await this.inspect(source);
     if (!this.current(at)) return;
     const inspection = reply.ok ? reply.operation.inspection : undefined;
