@@ -44,7 +44,7 @@ The entry goes in the file for the month of its heading date. When that file doe
 - Prevention must be actionable. "Be careful" is not prevention.
 - Prevention ends with the search command, not a list of its hits: hit lists with line numbers go stale. Name a hit only when it carries something the command does not: a safe exception and why it is safe, a new cause, or a place the search missed or that is not verified.
 - No feature-document, batch or review ids (decision numbers, `RM2`, batch letters): those documents are deleted after promotion, so the id points nowhere. Write the reason itself.
-- A **Fix** line, if you add one, is the commit hash and one line.
+- A **Fix** line, if you add one, is the commit hash and one line: the squash commit on develop once the PR merged (branch commits are not on develop).
 - A recurrence is one line appended to the original entry: `- **Recurrence (YYYY-MM-DD, <where>)**: <what recurred>; <the new prevention in one line>; <search command>.` A recurrence that needs a prevention of its own beyond one line is a new entry that names the earlier one, so a grep finds it.
 - Keep the shape: a blank line before the heading, and all five fields above, in that order.
 

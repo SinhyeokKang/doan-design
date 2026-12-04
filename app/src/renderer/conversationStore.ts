@@ -413,7 +413,7 @@ export class ConversationStore {
     return !c || c.phase !== "ended" || c.working;
   }
 
-  // Subscribed at App mount so nothing is lost before a read.
+  // Applies an incoming event to its tracked history and notifies that conversation's listeners.
   event(event: ConversationEvent): void {
     if (this.deletedIds.has(event.conversationId)) return;
     if (event.type === "question.resolved") this.questions.get(event.conversationId)?.delete(event.requestId);
@@ -421,7 +421,11 @@ export class ConversationStore {
     if ((event.type === "question.request" || event.type === "permission.request") && this.folds.get(event.conversationId)?.has(event.requestId) === false) this.expandPopover(event.conversationId);
     const thread = this.threads.get(event.conversationId);
     if (!thread) { this.unclaimed = [...this.unclaimed, event].slice(-500); return; }
-    this.threads.set(event.conversationId, { ...thread, events: mergeEvents(thread.events, [event], event.conversationId) });
+    // Tracked histories are already ordered and deduplicated; only a replay or an out-of-order event needs a merge.
+    const lastSeq = thread.events.at(-1)?.seq ?? 0;
+    const events = Number.isSafeInteger(event.seq) && event.seq > lastSeq
+      ? [...thread.events, event] : mergeEvents(thread.events, [event], event.conversationId);
+    this.threads.set(event.conversationId, { ...thread, events });
     // A flushed turn's start can come before the list read that drops the flushing rows, which would offer Send now for
     // the message it already carries. Only a start ends that hold, so other events skip the sync.
     if (event.type === "turn.started") this.syncQueues();

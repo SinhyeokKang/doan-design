@@ -28,7 +28,7 @@ description: Use to run repeated /audit rounds that fix what they find without a
    - Only when the user allowed it for this run: workers may use the other model family; check its remaining usage at start and before splitting batches.
    Send a brief containing backticks from a file. Name any running conductor whose files overlap.
 4. **Review and merge** by [lead.md](../deliver/lead.md) steps 2–5. After each merge, every other open fix PR merges `origin/develop` and reruns its gate before it merges, even without overlapping files when it touches the same behavior. Items under "Needs a user decision" go to BACKLOG by the triage rule. A regression found in a later round is fixed first in that round and recorded with [/postmortem](../postmortem/SKILL.md).
-5. **Next round** once every PR of this round has merged and its worktrees are removed (branches stay).
+5. **Next round** once every PR of this round has merged and its worktrees and branches are removed (`/deliver` 'Lead' step 5).
 
 ## Final report
 

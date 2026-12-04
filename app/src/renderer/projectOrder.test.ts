@@ -88,26 +88,26 @@ describe("moveProject", () => {
 describe("projectDropSlot", () => {
   const column = { left: 0, right: 240, top: 0, bottom: 600 };
   const view = { top: 100, bottom: 600 };
-  // Three 32px collapsed blocks with 16px gaps, from y 120.
-  const blocks = [{ top: 120, bottom: 152 }, { top: 168, bottom: 200 }, { top: 216, bottom: 248 }];
+  // Three 32px collapsed blocks with 8px gaps, from y 120.
+  const blocks = [{ top: 120, bottom: 152 }, { top: 160, bottom: 192 }, { top: 200, bottom: 232 }];
   const at = (y: number, x = 100) => ({ x, y });
 
   test("the upper half of a block is the place before it, the lower half the place after it", () => {
-    expect(projectDropSlot(at(218), column, view, blocks, 0)).toBe(2);
-    expect(projectDropSlot(at(246), column, view, blocks, 0)).toBe(3);
+    expect(projectDropSlot(at(202), column, view, blocks, 0)).toBe(2);
+    expect(projectDropSlot(at(230), column, view, blocks, 0)).toBe(3);
     expect(projectDropSlot(at(122), column, view, blocks, 2)).toBe(0);
     expect(projectDropSlot(at(150), column, view, blocks, 2)).toBe(1);
   });
 
   test("a gap between blocks is the place before the next block", () => {
-    expect(projectDropSlot(at(208), column, view, blocks, 0)).toBe(2);
+    expect(projectDropSlot(at(196), column, view, blocks, 0)).toBe(2);
   });
 
   test("the dragged block's own places show nothing", () => {
-    expect(projectDropSlot(at(170), column, view, blocks, 1)).toBeNull();
-    expect(projectDropSlot(at(198), column, view, blocks, 1)).toBeNull();
-    expect(projectDropSlot(at(160), column, view, blocks, 1)).toBeNull();
-    expect(projectDropSlot(at(208), column, view, blocks, 1)).toBeNull();
+    expect(projectDropSlot(at(162), column, view, blocks, 1)).toBeNull();
+    expect(projectDropSlot(at(190), column, view, blocks, 1)).toBeNull();
+    expect(projectDropSlot(at(156), column, view, blocks, 1)).toBeNull();
+    expect(projectDropSlot(at(196), column, view, blocks, 1)).toBeNull();
   });
 
   test("above the first block, Search, Home and the Projects heading included, is the first place", () => {
@@ -121,30 +121,30 @@ describe("projectDropSlot", () => {
   });
 
   test("outside the sidebar column there is no place", () => {
-    expect(projectDropSlot(at(218, 300), column, view, blocks, 0)).toBeNull();
-    expect(projectDropSlot(at(218, -1), column, view, blocks, 0)).toBeNull();
+    expect(projectDropSlot(at(202, 300), column, view, blocks, 0)).toBeNull();
+    expect(projectDropSlot(at(202, -1), column, view, blocks, 0)).toBeNull();
     expect(projectDropSlot(at(650), column, view, blocks, 0)).toBeNull();
     expect(projectDropSlot(at(-5), column, view, blocks, 2)).toBeNull();
   });
 
   test("a tall open block offers only its edge in view", () => {
-    // Block 1 runs from 168 to 900; only its top is in view.
-    const tall = [{ top: 120, bottom: 152 }, { top: 168, bottom: 900 }, { top: 916, bottom: 948 }];
+    // Block 1 runs from 160 to 900; only its top is in view.
+    const tall = [{ top: 120, bottom: 152 }, { top: 160, bottom: 900 }, { top: 908, bottom: 940 }];
     // From block 0 that edge is its own place after it.
     expect(projectDropSlot(at(580), column, view, tall, 0)).toBeNull();
     expect(projectDropSlot(at(580), column, view, tall, 2)).toBe(1);
     // Scrolled so only its bottom is in view.
-    const scrolled = [{ top: -400, bottom: -368 }, { top: -352, bottom: 380 }, { top: 396, bottom: 428 }];
+    const scrolled = [{ top: -400, bottom: -368 }, { top: -360, bottom: 380 }, { top: 388, bottom: 420 }];
     expect(projectDropSlot(at(150), column, view, scrolled, 0)).toBe(2);
   });
 
   test("a tall block with neither edge in view shows no place", () => {
-    const tall = [{ top: -400, bottom: -368 }, { top: -352, bottom: 900 }, { top: 916, bottom: 948 }];
+    const tall = [{ top: -400, bottom: -368 }, { top: -360, bottom: 900 }, { top: 908, bottom: 940 }];
     expect(projectDropSlot(at(300), column, view, tall, 2)).toBeNull();
   });
 
   test("the first place is not offered while the first block is scrolled out of view", () => {
-    const scrolled = [{ top: 60, bottom: 92 }, { top: 108, bottom: 140 }, { top: 156, bottom: 188 }];
+    const scrolled = [{ top: 60, bottom: 92 }, { top: 100, bottom: 132 }, { top: 140, bottom: 172 }];
     expect(projectDropSlot(at(20), column, view, scrolled, 2)).toBeNull();
   });
 

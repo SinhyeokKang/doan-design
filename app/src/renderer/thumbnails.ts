@@ -101,6 +101,7 @@ export class ThumbnailRequests {
     for (const path of capturable) if (!this.asked.has(path)) this.ask(path, false);
   }
 
+  // Refreshes a thumbnail while retaining its last ready image until a replacement arrives.
   private ask(path: string, onScreen: boolean): void {
     const id = ++this.seq;
     this.asked.add(path);
@@ -112,6 +113,8 @@ export class ThumbnailRequests {
       if (reply.kind === "pending" && old?.kind === "ready") return;
       if (old?.kind === "ready") URL.revokeObjectURL(old.url);
       this.items.set(path, reply.kind === "ready" ? { kind: "ready", url: URL.createObjectURL(new Blob([reply.png as Uint8Array<ArrayBuffer>], { type: "image/png" })) } : reply.kind === "pending" ? { kind: "pending" } : { kind: "failed" });
+      // An absent image already draws as pending; repeated loading notices change no pixels.
+      if (reply.kind === "pending" && old?.kind !== "failed" || reply.kind === "unavailable" && old?.kind === "failed") return;
       this.publish(new Map(this.items));
     }, (error: unknown) => {
       console.error("thumbnails:get failed", error);

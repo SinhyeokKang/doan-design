@@ -533,18 +533,18 @@ body:has(.shell-top) { background: transparent; }
 .shell-search svg { width: 16px; height: 16px; }
 .shell-projects { overflow: auto; min-height: 0; padding-bottom: 20px; }
 .shell-projects-heading { margin: 0 0 4px; padding: 4px 10px; color: var(--text-metadata); font: 400 10px/16px var(--type-family); letter-spacing: .08em; }
-.shell-project + .shell-project { margin-top: 16px; }
+.shell-project + .shell-project { margin-top: var(--space-2); }
 .shell-side .row { display: flex; align-items: center; gap: 8px; height: 32px; min-height: 32px; padding: 0 8px; border-radius: 8px; font: 400 14px/20px var(--type-family); color: var(--text-subtle); position: relative; white-space: nowrap; cursor: pointer; }
 .shell-side .row:hover { background: var(--affordance-backdrop-hover); }
 .shell-side .row[aria-current="location"] { background: var(--affordance-backdrop-pressed); color: var(--text-standard); }
 .shell-side .shell-project-row { gap: 4px; padding: 0 0 0 10px; margin-bottom: 4px; }
 .shell-project-name { margin-left: 4px; letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Project reorder: the insertion line takes no room, so no row moves aside. It is the panel resize handle's bar on its side,
-   centred in the 16px gap above its block; the first place's 4px under the heading is all the room it has. */
+   centred in the 8px gap above its block; the first place's 4px under the heading is all the room it has. */
 .shell-side .shell-project { position: relative; }
-.project-drop-line { position: absolute; left: 0; right: 0; top: calc(var(--space-4) / -2); height: var(--space-1); transform: translateY(-50%); background: linear-gradient(to right, transparent, var(--affordance-accent), transparent); opacity: 0.7; pointer-events: none; }
+.project-drop-line { position: absolute; left: 0; right: 0; top: calc(var(--space-2) / -2); height: var(--space-1); transform: translateY(-50%); background: linear-gradient(to right, transparent, var(--affordance-accent), transparent); opacity: 0.7; pointer-events: none; }
 .project-drop-line.at-first { top: calc(var(--space-1) / -2); }
-.project-drop-line.at-end { top: auto; bottom: calc(var(--space-4) / -2); transform: translateY(50%); }
+.project-drop-line.at-end { top: auto; bottom: calc(var(--space-2) / -2); transform: translateY(50%); }
 @media (forced-colors: active) { .project-drop-line { forced-color-adjust: none; background: Highlight; opacity: 1; } }
 /* The dragged block stays in place, dimmed: it marks the drag source, not a disabled state. */
 .shell-side .shell-project.is-drag-source { opacity: 0.4; }
@@ -558,7 +558,6 @@ body:has(.shell-top) { background: transparent; }
 @media (forced-colors: active) { .project-drag-ghost { border: 1px solid CanvasText; opacity: 1; } }
 /* As .doan-resize-cover: no row hovers under a drag, and the cursor stays default. */
 .project-drag-cover { position: fixed; inset: 0; z-index: 1000; cursor: default; }
-.source-menu-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
 /* Thumbnail and chevron share one 16px spot so the name never moves. :focus-visible, not :focus-within: a click
    focuses the row, which would keep the chevron after the pointer leaves. */

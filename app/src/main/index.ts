@@ -1,5 +1,5 @@
 import { groupRoots as removalGroup } from "../renderer/homeCards";
-import { parseActivityRoots, readShellActivity } from "./shellActivity";
+import { parseActivityRoots, readShellActivity, type ActivityCache } from "./shellActivity";
 import { ConversationService, resolveListedCanvas, type Prepare } from "./conversation/service";
 import { ConversationStore } from "./conversation/store";
 import { connectorFacts, createAccountPrepare, createPrepare, routePrepare, wireAccountPrepare } from "./conversation/prepare";
@@ -1633,10 +1633,11 @@ async function start(): Promise<void> {
   // Validated against the saved roots in main; the renderer's copy is not trusted.
   const store = createUiStateStore(join(userData, "ui-state.json"), () => ready.entries().map((entry) => entry.path), undefined, undefined, () => ready.spellings());
   uiState = store;
+  const activityCache: ActivityCache = new Map();
   handle("shell:activity", null, (event, value: unknown) => {
     if (!fromWindow(event)) return null;
     const roots = parseActivityRoots(value, ready.entries().map(entry => entry.path));
-    return roots === null ? null : readShellActivity(userData, conversationStore, roots);
+    return roots === null ? null : readShellActivity(userData, conversationStore, roots, activityCache);
   });
   // A canvas click reaches the renderer only as the canvas's own message, and the renderer gets no pointer events over
   // the canvas's out-of-process iframe, so it asks where the OS cursor is before moving focus to the canvas.

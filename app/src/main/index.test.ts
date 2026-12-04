@@ -73,6 +73,7 @@ const mocks = await vi.hoisted(async () => {
     setupEligibility: vi.fn(), hasFeedConfig: vi.fn(),
     // Conversation metadata the mocked store lists, and the service's event publisher main passed it.
     conversations: [] as unknown[],
+    historyVersion: vi.fn<(id: string) => string>(), readRequired: vi.fn<(id: string) => unknown[]>(),
     publishConversation: undefined as ((event: unknown) => void) | undefined,
     // The callback main gave the service for a deleted conversation.
     deletedConversation: undefined as ((id: string) => void) | undefined,
@@ -158,7 +159,7 @@ vi.mock("./conversation/prepare", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./conversation/prepare")>();
   return { ...actual, createPrepare: (...args: Parameters<typeof actual.createPrepare>) => { preparedRuntime.external.push(args[1]); return actual.createPrepare(...args); } };
 });
-vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } finishDeletions() {} relocate() { return 0; } } }));
+vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } historyVersion(id: string) { return mocks.historyVersion(id); } readRequired(id: string) { return mocks.readRequired(id); } finishDeletions() {} relocate() { return 0; } } }));
 // The fake store makes no conversations directory, so the queue's drafts stay in memory.
 vi.mock("./conversation/drafts", async (importOriginal) => {
   const original = await importOriginal<typeof import("./conversation/drafts")>();
@@ -2661,6 +2662,18 @@ test("shell activity refuses foreign windows, subframes, unknown roots, and spar
   expect(await invoke("shell:activity", contents, null, { roots: ["/not-registered"] })).toBeNull();
   expect(await invoke("shell:activity", contents, null, { roots: Array(1) })).toBeNull();
   expect(await invoke("shell:activity", contents, null, { roots: [] })).toEqual([]);
+});
+
+test("shell activity keeps what it read for the next request while the history version holds", async () => {
+  const contents = window().webContents, at = "2026-01-01T00:00:00.000Z";
+  mocks.shell.entries.mockReturnValue([{ path: "/repo" }]);
+  mocks.conversations = [{ conversationId: "activity", root: "/repo" }];
+  mocks.historyVersion.mockReturnValue("v1");
+  mocks.readRequired.mockReturnValue([{ type: "activity", at }]);
+  const answer = [{ root: "/repo", at: Date.parse(at), incomplete: false }];
+  expect(await invoke("shell:activity", contents, null, { roots: ["/repo"] })).toEqual(answer);
+  expect(await invoke("shell:activity", contents, null, { roots: ["/repo"] })).toEqual(answer);
+  expect(mocks.readRequired).toHaveBeenCalledExactlyOnceWith("activity");
 });
 
 test("the read-state channels refuse foreign windows, subframes, unregistered roots and bad values", async () => {
