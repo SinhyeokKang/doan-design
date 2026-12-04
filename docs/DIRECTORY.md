@@ -72,6 +72,13 @@ Where things live, one entry per directory. File-level detail is in the code; ru
   - `09-public/`: landing pages and README feature illustrations.
   - `10-reviews/`: cross-screen audit findings and grouped UI fixes.
 - `.doan/ds/`: design-system canvases, one per token group, shared component or shared surface.
+  - `01-foundations/`: design tokens.
+  - `02-controls/`: interactive controls and indicators.
+  - `03-surfaces/`: containers, menus and overlays.
+  - `04-feedback/`: notices, errors and toasts.
+  - `05-patterns/`: shared flows and dialogs.
+  - `06-shell/`: window layout and sidebar elements.
+  - `07-brand/`: buddy identity and artwork.
 - `.doan/assets/`: canvas-only assets (shared canvas styles, provider and MCP server marks, installer icons, Doany sources, fonts).
   - `buddies/`: the buddies' sources (cards, transparent stills and layers, contact shadows, painter GIFs, generation prompts), the shared eye, the group photo, and the motion drafts the app's goldens come from; rig numbers and provenance in its `README.md`.
 - `.doan/seen/`: legacy canvas read-state records used to migrate existing projects to app-local storage.

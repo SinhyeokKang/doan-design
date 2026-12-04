@@ -176,7 +176,7 @@ Further rules: an open disclosure (`aria-expanded` without `aria-haspopup`) is n
 
 ### Notices
 
-Reference: `.doan/ds/feedback/notice.html` (frames `tones`, `surfaces`, `content`, `stacked`), implemented in `app/src/renderer/ds/surfaces.css`.
+Reference: `.doan/ds/04-feedback/notice.html` (frames `tones`, `surfaces`, `content`, `stacked`), implemented in `app/src/renderer/ds/surfaces.css`.
 
 - **One style.** Every notice is `.doan-notice`: inset `--surface-inset` fill, 12px 16px padding (`--space-3` `--space-4`), 6px gap (`--space-1h`), `--radius-row`, 14/20 body-sm text in `--text-standard`, and a 16px icon on the first text line: the `doan-alert-icon` (CircleAlert, `aria-hidden`), or in that slot a spinner, the provider mark (the conversation strip and the thread's permission and question notices), or a notice's own glyph (Info, CircleStop, the moved line's ArrowUpRight). Every notice has the icon, whatever its tone. Notices differ only by tone and surface.
 - **Tone.** `warning`, `error` and `ok` colour the whole text (`--text-warning`, `--text-danger`, `--text-success`) and the icon follows it (`currentColor`); the parts of a notice's text take no ink of their own, except code chips, links and buttons, which keep theirs, and the reason line: a notice's second line giving main's own account of a failure (Project Settings, the Project step) is a caption (12/16 with its tracking) in `--text-metadata` in every tone. At 14/20 the text measures, on the inset fill and on the panel fill: neutral 17.59 / 19.17, warning 10.44 / 11.37, error 11.41 / 12.44, ok 11.31 / 12.32 to 1.
@@ -201,33 +201,33 @@ What Adopted rules does not already say, read from `tokens.css` and `styles.css`
 
 One canvas per token group, shared component and shared surface in `.doan/ds/`, each linking `tokens.css` relative to itself, and every component and surface canvas also `ds/index.css`. Canvas-only layout and the base the components rely on (the Geist `@font-face`, the border-box reset and button and SVG defaults from `fonts.css`, `styles.css` and Tailwind preflight, and stand-ins for the two custom properties Radix sets at run time) are restated once in `.doan/assets/ds-canvas.css`, because those files are outside the served scope. A canvas whose component is styled in `styles.css`, `doany.css` or a screen's rule restates only the rules it needs, with the same tokens, and says so; states the CSS reaches only under `:hover`, `:active` or `:focus-visible` are restated as `.is-hover`, `.is-active` and `.is-focus`. Dialogs are drawn in place rather than opened with `showModal()`. Values were read from source and the canvases were checked rendered in a browser, not measured against the app or for contrast ratios.
 
-Canvases sit in one folder per kind: `foundations/` (tokens), `controls/`, `surfaces/`, `feedback/`, `patterns/` (shared dialogs), `shell/` and `brand/`.
+Canvases sit in one folder per kind: `01-foundations/` (tokens), `02-controls/`, `03-surfaces/`, `04-feedback/`, `05-patterns/` (shared dialogs), `06-shell/` and `07-brand/`.
 
 | Canvas | Source |
 |---|---|
-| `foundations/`: `color`, `typography`, `spacing`, `size`, `radius`, `shadow`, `blur`, `motion` | `tokens.css` |
-| `controls/`: `button`, `icon-button`, `input`, `chip` (the translucent chip and the worktree switch's button chip), `spinner`, `toggle-group` (chrome icon buttons in one track), `switch`, `checkbox` | `ds/controls.css` |
-| `controls/radio` | `styles.css` (`.ob-radio`) |
-| `controls/progress-ring` (the Agent usage and context rings) | `ProgressRing.tsx`, `ContextRing.tsx`, `AgentUsageButton.tsx` |
-| `controls/mode-tabs` | `styles.css` (`.shell-modes`, `.qo-tabs`) |
-| `controls/status-pill` | `styles.css` (`.ob-chip`) |
-| `controls/inline-code` | `styles.css` |
-| `surfaces/`: `panel`, `floating`, `menu`, `scroll`, `dialog`, `settings-group`, `preference-row`, `popover` | `ds/surfaces.css` |
-| `surfaces/tooltip` | `components/ui/tooltip.tsx` |
-| `feedback/notice` | `ds/surfaces.css` |
-| `feedback/toast` | `Toast.tsx` |
-| `feedback/inline-error` | `styles.css` (`.ob-msg`, `.settings-msg`) |
-| `feedback/alert-icon` | `AlertIcon.tsx` |
-| `feedback/error-details` | `ErrorDetails.tsx` |
-| `patterns/add-to-serve` (the Share confirmation before a path is shared with canvases) | `SettingsDialog.tsx` |
-| `patterns/remove-confirmation` (stop and remove a project with a running conversation) | `App.tsx` |
-| `patterns/project-setup` (the Set up dialog for initialization) | `ProjectSetupDialog.tsx` |
-| `patterns/quick-open` | `QuickOpenDialog.tsx` |
-| `shell/app-shell` (the whole window: Home, Overview, canvas page, collapsed, anatomy) | `App.tsx`, `Home.tsx`, `ProjectOverview.tsx`, `CanvasHeader.tsx`, `RightPanel.tsx` |
-| `shell/shell-layout` (the shell's parts and menus) | `App.tsx`, `ShellSidebar.tsx`, `Home.tsx` |
-| `shell/slot-mark` (sidebar row and project-row marks) | `SlotMark.tsx`, `ShellSidebar.tsx` |
-| `shell/project-thumbnail` | `styles.css` (`.shell-thumbnail`) |
-| `brand/doany` (stills, artist GIFs with their rest images, the Home rig's idle and hop motion, the docked buddy as stills; it links the app's own files in `public/doany/` and `public/buddies/`) | `buddies.ts`, `Doany.tsx`, `doanyMotion.ts`, `doany.css`, `CanvasAgent.tsx`, `dockedBuddyCore.ts` |
+| `01-foundations/`: `color`, `typography`, `spacing`, `size`, `radius`, `shadow`, `blur`, `motion` | `tokens.css` |
+| `02-controls/`: `button`, `icon-button`, `input`, `chip` (the translucent chip and the worktree switch's button chip), `spinner`, `toggle-group` (chrome icon buttons in one track), `switch`, `checkbox` | `ds/controls.css` |
+| `02-controls/radio` | `styles.css` (`.ob-radio`) |
+| `02-controls/progress-ring` (the Agent usage and context rings) | `ProgressRing.tsx`, `ContextRing.tsx`, `AgentUsageButton.tsx` |
+| `02-controls/mode-tabs` | `styles.css` (`.shell-modes`, `.qo-tabs`) |
+| `02-controls/status-pill` | `styles.css` (`.ob-chip`) |
+| `02-controls/inline-code` | `styles.css` |
+| `03-surfaces/`: `panel`, `floating`, `menu`, `scroll`, `dialog`, `settings-group`, `preference-row`, `popover` | `ds/surfaces.css` |
+| `03-surfaces/tooltip` | `components/ui/tooltip.tsx` |
+| `04-feedback/notice` | `ds/surfaces.css` |
+| `04-feedback/toast` | `Toast.tsx` |
+| `04-feedback/inline-error` | `styles.css` (`.ob-msg`, `.settings-msg`) |
+| `04-feedback/alert-icon` | `AlertIcon.tsx` |
+| `04-feedback/error-details` | `ErrorDetails.tsx` |
+| `05-patterns/add-to-serve` (the Share confirmation before a path is shared with canvases) | `SettingsDialog.tsx` |
+| `05-patterns/remove-confirmation` (stop and remove a project with a running conversation) | `App.tsx` |
+| `05-patterns/project-setup` (the Set up dialog for initialization) | `ProjectSetupDialog.tsx` |
+| `05-patterns/quick-open` | `QuickOpenDialog.tsx` |
+| `06-shell/app-shell` (the whole window: Home, Overview, canvas page, collapsed, anatomy) | `App.tsx`, `Home.tsx`, `ProjectOverview.tsx`, `CanvasHeader.tsx`, `RightPanel.tsx` |
+| `06-shell/shell-layout` (the shell's parts and menus) | `App.tsx`, `ShellSidebar.tsx`, `Home.tsx` |
+| `06-shell/slot-mark` (sidebar row and project-row marks) | `SlotMark.tsx`, `ShellSidebar.tsx` |
+| `06-shell/project-thumbnail` | `styles.css` (`.shell-thumbnail`) |
+| `07-brand/doany` (stills, artist GIFs with their rest images, the Home rig's idle and hop motion, the docked buddy as stills; it links the app's own files in `public/doany/` and `public/buddies/`) | `buddies.ts`, `Doany.tsx`, `doanyMotion.ts`, `doany.css`, `CanvasAgent.tsx`, `dockedBuddyCore.ts` |
 
 The surface canvases are `app-shell` (composition) and `shell-layout` (parts). Not drawn, each seen on one screen only: the conversation strip, the first-run wizard and `.doan-code` (the canvas inspector). `.doan-kbd` outside a button is drawn only as a tooltip's key (`tooltip`: the `on-prominent` `sm` key the canvas tools, the composer's Pick from canvas, the canvas header's Reload and zoom buttons, the header's sidebar toggle and the prototype window's mode button use); the canvas page's picking and capture hints' Esc is not drawn. No button carries a `.doan-kbd` now, though `button` draws one. Not drawn: `.doan-textarea`, which no markup uses, and the tooltip provider, root and trigger, wrappers that draw nothing.
 
