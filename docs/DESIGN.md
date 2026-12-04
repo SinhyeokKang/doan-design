@@ -201,7 +201,7 @@ What Adopted rules does not already say, read from `tokens.css` and `styles.css`
 
 One canvas per token group, shared component and shared surface in `.doan/ds/`, each linking `tokens.css` relative to itself, and every component and surface canvas also `ds/index.css`. Canvas-only layout and the base the components rely on (the Geist `@font-face`, the border-box reset and button and SVG defaults from `fonts.css`, `styles.css` and Tailwind preflight, and stand-ins for the two custom properties Radix sets at run time) are restated once in `.doan/assets/ds-canvas.css`, because those files are outside the served scope. A canvas whose component is styled in `styles.css`, `doany.css` or a screen's rule restates only the rules it needs, with the same tokens, and says so; states the CSS reaches only under `:hover`, `:active` or `:focus-visible` are restated as `.is-hover`, `.is-active` and `.is-focus`. Dialogs are drawn in place rather than opened with `showModal()`. Values were read from source and the canvases were checked rendered in a browser, not measured against the app or for contrast ratios.
 
-Canvases sit in one folder per kind: `01-foundations/` (tokens), `02-controls/`, `03-surfaces/`, `04-feedback/`, `05-patterns/` (shared dialogs), `06-shell/` and `07-brand/`.
+Canvases sit in one folder per kind: `01-foundations/` (tokens), `02-controls/`, `03-surfaces/`, `04-feedback/`, `05-patterns/` (shared interaction patterns), `06-shell/` and `07-brand/`.
 
 | Canvas | Source |
 |---|---|
@@ -222,6 +222,7 @@ Canvases sit in one folder per kind: `01-foundations/` (tokens), `02-controls/`,
 | `05-patterns/add-to-serve` (the Share confirmation before a path is shared with canvases) | `SettingsDialog.tsx` |
 | `05-patterns/remove-confirmation` (stop and remove a project with a running conversation) | `App.tsx` |
 | `05-patterns/project-setup` (the Set up dialog for initialization) | `ProjectSetupDialog.tsx` |
+| `05-patterns/composer` (Home and docked layouts, drafts and follow-ups) | `HomeComposerView.tsx`, `DockedComposer.tsx`, `ComposerParts.tsx` |
 | `05-patterns/quick-open` | `QuickOpenDialog.tsx` |
 | `06-shell/app-shell` (the whole window: Home, Overview, canvas page, collapsed, anatomy) | `App.tsx`, `Home.tsx`, `ProjectOverview.tsx`, `CanvasHeader.tsx`, `RightPanel.tsx` |
 | `06-shell/shell-layout` (the shell's parts and menus) | `App.tsx`, `ShellSidebar.tsx`, `Home.tsx` |
