@@ -9,6 +9,9 @@
 
 - Task 1 입력 확인 방법 — 사용자 결정(리드 전달): 기존 로그인을 복사하지 않고 `.scratch/` 아래 임시 HOME에서 Grok Build·Antigravity에 새로 로그인한다. OAuth는 ego-browser로 승인하고, 끝나면 로그아웃하고 임시 HOME을 지운다.
 - Task 1은 컨덕터가 직접 수행 — 컨덕터 판단: 실제 계정 상태를 다루는 단계라 리드 지시를 받은 세션이 맡는다. 원문·계정 정보를 제거한 구조 요약만 워커에 넘기고 fixture 작성은 배치 A가 한다.
+- 모르는 activity 동작 값 — 사용자 결정: 읽을 때 무시하고 기존 문구로 그린다. 쓸 때 검사는 엄격하게 둔다. 승격 때 ARCHITECTURE의 '기록 읽기는 전체가 실패한다' 문단에 예외로 적는다.
+- Claude·Codex 병렬 호출 순서 역전 — 사용자 결정: design.md 한계로 기록하고 이번 범위에서 고치지 않는다.
+- Antigravity는 `rawInput.CommandLine`, Grok은 `rawInput.command`로 판별 — 컨덕터 판단: design.md "확인 가능한 단계부터 테스트·빌드 문구를 쓴다".
 - 배치를 하나로 둠 — 컨덕터 판단: 2·3번이 모두 `transport.ts`·`acp.ts`·`threadItems.ts`·`turnStatus.ts`를 고쳐 파일이 겹친다.
 
 ## 배치
@@ -16,8 +19,8 @@
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
 | T1 (컨덕터) | tasks 1 | `.scratch/` 캡처만 | — | — | 프로바이더별 진행·완료 문구 기대값, 미검증 기록 | 완료 |
-| A | tasks 2, 3 | `app/src/main/conversation/**`, `app/src/main/agentAuth/` 제외, `app/src/renderer/threadItems*.ts`, `app/src/renderer/turnStatus*.ts`, 관련 테스트·fixture | Grok·Antigravity 입력은 T1 이후 지연 항목 | Opus `medium` — main·renderer·저장 형식에 걸치고 진행 상태 연결 회귀(11월 회고)가 있다 | `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` | 대기 |
-| R | 배치 A 리뷰 | 보고만 | A | Opus `medium` — 원문 유출·상태 연결 판단 필요 | `/code-review` | 대기 |
+| A | tasks 2, 3 | `app/src/main/conversation/**`, `app/src/main/agentAuth/` 제외, `app/src/renderer/threadItems*.ts`, `app/src/renderer/turnStatus*.ts`, 관련 테스트·fixture | Grok·Antigravity 입력은 T1 이후 지연 항목 | Opus `medium` — main·renderer·저장 형식에 걸치고 진행 상태 연결 회귀(11월 회고)가 있다 | `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` | 1차 완료(`b6aeedec8`, `e0ab159ad`), 후속 진행 중 |
+| R | 배치 A 리뷰 | 보고만 | A | Opus `medium` — 원문 유출·상태 연결 판단 필요 | `/code-review` | 1차 🔴0 🟡0 ⚪4, 결정 2건 |
 | T4 | tasks 4 | `.scratch/` | A 통합 | 컨덕터 `/runtime-test` | 격리 앱 확인 | 대기 |
 | T5 (컨덕터) | tasks 5 | PRODUCT, ARCHITECTURE, 시안 이동, 기능 문서 삭제 | T4 | — | `verify.mjs` | 대기 |
 

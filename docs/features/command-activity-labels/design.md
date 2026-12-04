@@ -29,6 +29,12 @@
 
 ACP 세 프로바이더는 acp.ts에서 같은 toolCallId의 갱신을 합친다. 완료된 호출만 단계로 남기므로, 병렬 호출의 title이나 경로를 다른 단계와 결합하지 않는다.
 
+## 한계
+
+- Claude·Codex 병렬 호출에서 뒤 호출이 먼저 끝나면 진행 표시는 마지막 단계를 가리킨다. 그래서 끝난 단계가 실행 중으로, 아직 도는 앞 단계가 완료형(`Ran tests` 등)으로 보인다. 출하된 `Running a command`와 같은 동작이며, 고치려면 호출별 실행 상태를 렌더러로 보내도록 이벤트 구조를 바꿔야 해서 이번 범위에서 제외한다(사용자 결정).
+- Codex 연속 호출에서 앞 호출이 끝나고 바로 다음 호출이 시작되면 약 300 ms 동안 머리는 앞 호출의 진행형, 새 마지막 단계는 완료형으로 보인다. 출하된 동작과 같다.
+- Codex 목록·검색 단계의 summary는 완료형(`Listed files`, `Searched files`)이라 진행 중에도 대화 목록 미리보기와 conversation strip에 완료형이 보인다.
+
 ## 시안 요청
 
 - 캔버스: `.doan/canvases/00-upcoming/command-activity-labels.html`, id `command-activity-labels`, 폭 1440. 구현 PR의 문서 정리에서 `.doan/canvases/04-conversation/`로 옮긴다.
