@@ -156,7 +156,7 @@ vi.mock("./conversation/prepare", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./conversation/prepare")>();
   return { ...actual, createPrepare: (...args: Parameters<typeof actual.createPrepare>) => { preparedRuntime.external.push(args[1]); return actual.createPrepare(...args); } };
 });
-vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } finishDeletions() {} } }));
+vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } finishDeletions() {} relocate() { return 0; } } }));
 // The fake store makes no conversations directory, so the queue's drafts stay in memory.
 vi.mock("./conversation/drafts", async (importOriginal) => {
   const original = await importOriginal<typeof import("./conversation/drafts")>();
