@@ -176,8 +176,7 @@ export class ProjectAdder {
       const candidates = found.candidates.map(c => ({
         path: c.path, changes: c.changes,
         ...(speaks && c.storage ? { storage: c.storage } : {}),
-        // A URL match's checkout is the window's alone, so the CLI's v2 replies stay as they were.
-        ...(c.worktreeRoot && ("path" in source ? request.includeRoots : window) ? { worktreeRoot: c.worktreeRoot } : {}),
+        ...(c.worktreeRoot && "path" in source && request.includeRoots ? { worktreeRoot: c.worktreeRoot } : {}),
         ...(request.includeRoots && c.roots ? { roots: c.roots } : {}),
         ...(request.includeRoots && c.belowTruncated ? { belowTruncated: c.belowTruncated } : {}),
       }));
@@ -187,7 +186,12 @@ export class ProjectAdder {
       }
       // The repository stays with the inspection so select checks the folder's remote again before registering it.
       if (generation === this.inspected) this.inspection = { generation, inspection, repo: source.repo, ...("path" in source ? { picked: source.path } : {}), ...("target" in source && source.target ? { target: source.target } : {}) };
-      return { state: "succeeded", inspection };
+      // A URL match's checkout is the window's alone, kept beside the operation so no socket reply carries it.
+      const checkouts = !("path" in source) && window && found.candidates.some(c => c.worktreeRoot);
+      return { state: "succeeded", inspection, ...(checkouts ? { windowInspection: { ...inspection, candidates: inspection.candidates.map((c, i) => {
+        const worktreeRoot = found.candidates[i]?.worktreeRoot;
+        return worktreeRoot ? { ...c, worktreeRoot } : c;
+      }) } } : {}) };
     });
   }
 

@@ -1206,5 +1206,13 @@ describe("the window's clone", () => {
     expect(socket.inspection?.candidates).toEqual([{ path: "/code/platform/apps/b2e", changes: [] }]);
     const own = operation(await t.service.answerWindow(window({ op: "project_inspect", sessionId: id, requestId: "i2", url: URL, includeRoots: true })));
     expect(own.inspection?.candidates).toEqual([{ path: "/code/platform/apps/b2e", changes: [], worktreeRoot: "/code/platform" }]);
+    // The socket's status (the CLI asks with includeRoots) lists the window's inspection without the checkout; the
+    // window's own read keeps it.
+    for (const read of [state(await t.ask({ op: "status", sessionId: id, includeRoots: true })), state(await t.ask({ op: "status", sessionId: id, operationId: own.operationId, includeRoots: true }))]) {
+      expect(read.operations.find(o => o.operationId === own.operationId)?.inspection?.candidates).toEqual([{ path: "/code/platform/apps/b2e", changes: [] }]);
+    }
+    const windowRead = state(await t.service.answerWindow(window({ op: "status", sessionId: id, operationId: own.operationId })));
+    expect(windowRead.operations[0]?.inspection?.candidates[0]).toMatchObject({ worktreeRoot: "/code/platform" });
+    expect(t.published.at(-1)!.operations.find(o => o.operationId === own.operationId)?.inspection?.candidates[0]).toMatchObject({ worktreeRoot: "/code/platform" });
   });
 });

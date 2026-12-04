@@ -85,8 +85,9 @@ export interface Tracked {
   window?: true;
 }
 // detail: the failure's own account for the window only (the CLI's message for project_unreadable); see forWindow.
-// checkout: the window's clone published its download there and set nothing up (WindowOperation).
-export type Finished = { state: "succeeded"; inspection?: OnboardingInspection; project?: OnboardingProject; checkout?: string } | { state: "failed"; code: OnboardingOperationErrorCode; message?: string; detail?: string; failedRoot?: string } | { state: "cancelled" };
+// checkout: the window's clone published its download there and set nothing up (WindowOperation). windowInspection:
+// the inspection with what only the window reads (a URL match's checkout); `inspection` is what the socket lists.
+export type Finished = { state: "succeeded"; inspection?: OnboardingInspection; windowInspection?: OnboardingInspection; project?: OnboardingProject; checkout?: string } | { state: "failed"; code: OnboardingOperationErrorCode; message?: string; detail?: string; failedRoot?: string } | { state: "cancelled" };
 
 export class OperationBook {
   private operations = new Map<string, Tracked>();
@@ -96,6 +97,7 @@ export class OperationBook {
   private details = new Map<string, string>();
   // The window clone's checkout, kept past retirement so a read by id restores it.
   private checkouts = new Map<string, string>();
+  private inspections = new Map<string, OnboardingInspection>();
   private retiredWindow = new Set<string>();
   // Every request of the session, refused ones too: a resend gets the original answer, never fresh work.
   private requests = new Map<string, { key: string; reply: Promise<OnboardingResponse>; operationId: string | null }>();
@@ -132,6 +134,7 @@ export class OperationBook {
     if (finished.state === "failed") operation.error = { code: finished.code, message: finished.message ?? OPERATION_MESSAGES[finished.code], ...(finished.failedRoot ? { failedRoot: finished.failedRoot } : {}) };
     if (finished.state === "failed" && finished.detail) this.details.set(operationId, finished.detail);
     if (finished.state === "succeeded" && finished.checkout) this.checkouts.set(operationId, finished.checkout);
+    if (finished.state === "succeeded" && finished.windowInspection) this.inspections.set(operationId, finished.windowInspection);
     if (finished.state === "succeeded" && finished.inspection) operation.inspection = finished.inspection;
     if (finished.state === "succeeded" && finished.project) operation.project = finished.project;
     tracked.operation = operation;
@@ -144,6 +147,7 @@ export class OperationBook {
       this.operations.delete(tracked.operation.operationId);
       // The retired record still answers its id and requestId; the detail is not kept for it.
       this.details.delete(tracked.operation.operationId);
+      this.inspections.delete(tracked.operation.operationId);
       retire(tracked);
       this.retired.set(tracked.operation.operationId, tracked.operation);
       if (tracked.window) this.retiredWindow.add(tracked.operation.operationId);
@@ -152,9 +156,10 @@ export class OperationBook {
 
   // The operation as the app's own window sees it: a failure's detail joins its error. Never for a socket reply.
   forWindow(operation: OnboardingOperation): WindowOperation {
-    const detail = this.details.get(operation.operationId), checkout = this.checkouts.get(operation.operationId);
+    const detail = this.details.get(operation.operationId), checkout = this.checkouts.get(operation.operationId), inspection = this.inspections.get(operation.operationId);
     const shown = detail === undefined || operation.error === undefined ? operation : { ...operation, error: { ...operation.error, detail } };
-    return checkout === undefined ? shown : { ...shown, checkout };
+    const read = inspection === undefined ? shown : { ...shown, inspection };
+    return checkout === undefined ? read : { ...read, checkout };
   }
 
   // A reply for the window, its operations as forWindow shows them.
