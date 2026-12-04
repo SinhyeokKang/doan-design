@@ -1,11 +1,19 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConversationStore, relocateEntries, type ConversationMetadata } from "./store";
+const hooks = vi.hoisted(() => ({ failRename: "" }));
+vi.mock("node:fs", async original => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, renameSync: (from: import("node:fs").PathLike, to: import("node:fs").PathLike) => {
+    if (hooks.failRename && String(to).endsWith(hooks.failRename)) { hooks.failRename = ""; throw Object.assign(new Error("EIO"), { code: "EIO" }); }
+    return fs.renameSync(from, to);
+  } };
+});
 
 const dirs: string[] = [];
-afterEach(() => { dirs.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
+afterEach(() => { hooks.failRename = ""; dirs.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 function seed(files: Record<string, string>) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "doan-relocate-"))); dirs.push(root);
   const directory = join(root, "conversations"); mkdirSync(directory, { mode: 0o700 });
@@ -51,6 +59,18 @@ describe("ConversationStore.relocate", () => {
     expect(store.list()).toEqual([meta("a", "/code/new"), meta("x", "/code/other")]);
     expect(store.read("a")).toEqual([JSON.parse(line("a", 1))]);
     expect(JSON.parse(readFileSync(f.index, "utf8"))).toEqual({ v: 3, conversations: [meta("a", "/code/new"), meta("x", "/code/other")] });
+  });
+  it("throws when the index cannot be written, keeping every entry and history, and a retry then moves them", () => {
+    const text = index(meta("a", "/code/old"), meta("x", "/code/other"));
+    const f = seed({ "index.json": text, "a.jsonl": line("a", 1), "x.jsonl": line("x", 1) });
+    const store = new ConversationStore(f.root);
+    hooks.failRename = "index.json";
+    expect(() => store.relocate("/code/old", "/code/new")).toThrow("EIO");
+    expect(readFileSync(f.index, "utf8")).toBe(text);
+    expect(store.relocate("/code/old", "/code/new")).toBe(1);
+    expect(store.list()).toEqual([meta("a", "/code/new"), meta("x", "/code/other")]);
+    expect(store.read("a")).toEqual([JSON.parse(line("a", 1))]);
+    expect(store.read("x")).toEqual([JSON.parse(line("x", 1))]);
   });
   it("writes nothing when the old root has no conversations", () => {
     const text = index(meta("x", "/code/other"));
