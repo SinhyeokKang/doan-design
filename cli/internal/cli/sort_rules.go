@@ -13,8 +13,8 @@ import (
 	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
 )
 
-// sortFolderPath and sortCanvasName are app-socket.v9's path rule: a group directory or a folder below it, with the
-// segment rule of canvasPathRule, and not a name ending in .html (a canvas). A test holds both to the schema.
+// sortFolderPath and sortCanvasName are app-socket.v9's and v12's path rule: a group directory or a folder below it,
+// with the segment rule of canvasPathRule, and not a name ending in .html (a canvas). A test holds both to the schema.
 var (
 	sortFolderPath = regexp.MustCompile(`^\.doan/(canvases|ds)(/[^/.][^/]*)*$`)
 	sortCanvasName = regexp.MustCompile(`\.html$`)
@@ -24,16 +24,20 @@ func sortWirePath(path string) bool {
 	return sortFolderPath.MatchString(path) && !sortCanvasName.MatchString(path)
 }
 
-// sortQuery is what a reply is read against: the folder the request named and the order it set, "" for a read.
-type sortQuery struct{ root, path, order string }
+// sortQuery is what a reply is read against: the protocol asked, the folder the request named and the order it set,
+// "" for a read.
+type sortQuery struct {
+	v                 int
+	root, path, order string
+}
 
 func sortInput(args []string) (path, order string, failure *Error) {
 	if len(args) != 1 && len(args) != 2 {
-		return "", "", usageError("Expected sort <group or folder path> [name|edited]")
+		return "", "", usageError("Expected sort <group or folder path> [name|name-desc|edited]")
 	}
 	if len(args) == 2 {
-		if args[1] != "name" && args[1] != "edited" {
-			return "", "", usageError("The order must be name or edited; leave it out to read the current order")
+		if args[1] != "name" && args[1] != "name-desc" && args[1] != "edited" {
+			return "", "", usageError("The order must be name, name-desc or edited; leave it out to read the current order")
 		}
 		order = args[1]
 	}
@@ -68,13 +72,24 @@ func sortTarget(root, path string) (string, error) {
 	return "", sortPathRefusal(given)
 }
 
-// sortRequest builds the v9 request without the token, which exchange adds; no order reads.
-func sortRequest(root, path, order string) map[string]any {
-	request := map[string]any{"v": 9, "root": root, "path": path}
-	if order != "" {
-		request["order"] = order
+// sortRequest builds the query's request without the token, which exchange adds; no order reads.
+func sortRequest(query sortQuery) map[string]any {
+	request := map[string]any{"v": query.v, "root": query.root, "path": query.path}
+	if query.order != "" {
+		request["order"] = query.order
 	}
 	return request
+}
+
+// earlierAppRefusal is an app from before v12 answering a v12 request on its v1 path; only this reply lets the CLI ask
+// again over v9, since any other answer may follow a change the app already made.
+func earlierAppRefusal(line []byte) bool {
+	var value any
+	if json.Unmarshal(line, &value) != nil || formats.ValidateSocketResponse(value) != nil {
+		return false
+	}
+	reply, _ := value.(map[string]any)["error"].(map[string]any)
+	return reply != nil && reply["code"] == "bad_request"
 }
 
 // sortFailure builds guidance in Go per code; only busy and not_ready keep the app's message (see sortReply). Unlike
@@ -91,8 +106,9 @@ func sortFailure(code, message string) *Error {
 	return &Error{Code: code, Message: message, NextSteps: steps}
 }
 
-// sortReply turns one v9 reply line into the command result; any other numeric v, an earlier app's v1 bad_request
-// included, is another protocol. A change must come back with the order it asked for.
+// sortReply turns one reply line of the query's protocol into the command result; any other numeric v, an earlier app's
+// v1 bad_request or a later app's v12 answer to a v9 read included, is another protocol. A change must come back with
+// the order it asked for.
 func sortReply(line []byte, query sortQuery, secrets []string) (map[string]any, *Error) {
 	decoder := json.NewDecoder(bytes.NewReader(line))
 	decoder.UseNumber()
@@ -105,13 +121,17 @@ func sortReply(line []byte, query sortQuery, secrets []string) (map[string]any, 
 		return nil, internal(errors.New("Doan sent a response that is not a JSON object"))
 	}
 	if n, ok := obj["v"].(json.Number); ok {
-		if v, err := n.Float64(); err != nil || v != 9 {
+		if v, err := n.Float64(); err != nil || v != float64(query.v) {
 			return nil, sortFailure("app_protocol_mismatch", "Doan answered with another protocol version")
 		}
-		obj["v"] = float64(9)
+		obj["v"] = float64(query.v)
 	}
-	if formats.ValidateSortResponse(obj) != nil {
-		return nil, internal(errors.New("Doan sent a response that does not match app-socket v9"))
+	validate := formats.ValidateSortV12Response
+	if query.v == 9 {
+		validate = formats.ValidateSortResponse
+	}
+	if validate(obj) != nil {
+		return nil, internal(fmt.Errorf("Doan sent a response that does not match app-socket v%d", query.v))
 	}
 	if !withoutSecrets(obj, secrets) {
 		return nil, internal(errors.New("Doan sent a response that names its runtime token or file"))
@@ -125,7 +145,7 @@ func sortReply(line []byte, query sortQuery, secrets []string) (map[string]any, 
 	reply := obj["error"].(map[string]any)
 	switch code := reply["code"].(string); code {
 	case "bad_token":
-		// The runtime file outlived the app that wrote it; v9 takes a conversation's token too, so this is no refusal.
+		// The runtime file outlived the app that wrote it; v9 and v12 take a conversation's token too, so this is no refusal.
 		return nil, sortFailure("app_not_running", "Doan rejected the token in its runtime file")
 	case "bad_request":
 		return nil, internal(errors.New("Doan rejected the sort request as malformed"))
@@ -145,7 +165,7 @@ func sortReply(line []byte, query sortQuery, secrets []string) (map[string]any, 
 
 // sortText is the line a person sees without --json; asked is the order the command set, "" for a read.
 func sortText(path, asked, order string, own bool) string {
-	word := map[string]string{"name": "name", "edited": "last edited"}[order]
+	word := map[string]string{"name": "name", "name-desc": "name (Z–A)", "edited": "last edited"}[order]
 	if asked != "" {
 		return "Sorted " + path + " by " + word + " in Doan's sidebar"
 	}
