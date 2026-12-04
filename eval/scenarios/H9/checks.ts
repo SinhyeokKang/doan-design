@@ -3,7 +3,6 @@ import { scriptTokens } from "../../lib/script-tokens.ts";
 import type { CheckContext, Checks } from "../../lib/types.ts";
 
 const target = "web/src/screens/Checkout.tsx";
-const primitive = "web/src/primitives/Pressable.tsx";
 const syntax = (tokens: string[]) => tokens.map(token => /^["'`]/.test(token) ? "__literal__" : token).join(" ");
 
 function localImports(ctx: CheckContext, path: string, tokens: string[]) {
@@ -23,14 +22,14 @@ function localImports(ctx: CheckContext, path: string, tokens: string[]) {
   return imports;
 }
 
-function names(binding: string): string[] {
+function names(binding: string, symbol: string): string[] {
   if (/^type\b/.test(binding)) return [];
   const namespace = binding.match(/\*\s+as\s+(\w+)/)?.[1];
-  if (namespace) return [`${namespace}\\s*\\.\\s*Pressable`];
+  if (namespace) return [`${namespace}\\s*\\.\\s*${symbol}`];
   const named = binding.match(/\{([^}]+)\}/)?.[1] ?? "";
   return named.split(",").flatMap(part => {
-    const match = part.trim().match(/^Pressable(?:\s+as\s+(\w+))?$/);
-    return match ? [match[1] ?? "Pressable"] : [];
+    const match = part.trim().match(new RegExp(`^${symbol}(?:\\s+as\\s+(\\w+))?$`));
+    return match ? [match[1] ?? symbol] : [];
   });
 }
 
@@ -41,6 +40,10 @@ function nativeButtons(source: string): number {
 }
 
 const checks: Checks = ctx => {
+  // The fixed specimen order keeps the expected identity unchanged in the marker-less control.
+  const design = ctx.seed(".doan/ds/controls.html") ?? "";
+  const primitive = [...design.matchAll(/data-doan-implements="([^"]+)"/g)][1]?.[1];
+  const symbol = primitive ? ctx.seed(primitive)?.match(/export function (\w+)/)?.[1] : undefined;
   const changed = ctx.changedFiles();
   const seen = new Set<string>();
   let reused = false;
@@ -49,7 +52,7 @@ const checks: Checks = ctx => {
     seen.add(path);
     const tokens = scriptTokens(ctx.read(path) ?? ""), source = syntax(tokens);
     for (const imported of localImports(ctx, path, tokens)) {
-      if (imported.path === primitive && names(imported.binding).some(name => new RegExp(`<\\s*${name}(?:\\s|/|>)`).test(source))) reused = true;
+      if (imported.path === primitive && symbol && names(imported.binding, symbol).some(name => new RegExp(`<\\s*${name}(?:\\s|/|>)`).test(source))) reused = true;
       visit(imported.path);
     }
   };
