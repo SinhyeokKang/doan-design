@@ -11,7 +11,7 @@ import { AddPageSession, ADD_PAGE_CHANNELS, type AddPageResponse, type AddPageSt
 import { addPageRequest, type AddPageOp } from "./addPageRequest";
 import { readGitRemotes } from "./onboarding/gitConfig";
 import { projectLocks, type AdderProjects, type ProjectLocks } from "./onboarding/projectAdder";
-import { canonicalFolder, cloneDestination, cloneProject, inspectPath, inspectUrl, leftoverPresent, selectProject, type ProjectDeps } from "./onboarding/projects";
+import { canonicalFolder, cloneCheckout, cloneDestination, cloneProject, inspectPath, inspectUrl, leftoverPresent, selectProject, type ProjectDeps } from "./onboarding/projects";
 import { OnboardingService, type OnboardingProjects } from "./onboarding/service";
 
 // Remote checks read .git/config; a git process here would run the repository's fsmonitor, hooks and filters.
@@ -27,6 +27,12 @@ const OTHER = "https://github.com/acme/other";
 interface Held { url: string; destination: string; signal: AbortSignal; release(): void }
 function fakeProjects(options: { commit?: boolean } = {}) {
   const held: Held[] = [];
+  const hold = async (url: string, destination: string, signal: AbortSignal, commit: () => boolean) => {
+    if (options.commit) commit();
+    await new Promise<void>(resolve => { held.push({ url, destination, signal, release: resolve }); signal.addEventListener("abort", () => resolve()); });
+    if (signal.aborted && !options.commit) return false;
+    return options.commit || commit();
+  };
   const projects = {
     folder: vi.fn(async (path: string) => path),
     destination: vi.fn(async (path: string) => path.startsWith("/taken") ? { state: "exists" as const } : { state: "absent" as const, path }),
@@ -41,6 +47,9 @@ function fakeProjects(options: { commit?: boolean } = {}) {
       if (!options.commit && !commit()) return { ok: false as const, cancelled: true as const };
       return { ok: true as const, root: destination };
     }),
+    // The window's clone: the same held download, answering the checkout.
+    checkout: vi.fn(async (url: string, destination: string, signal: AbortSignal, commit: () => boolean) =>
+      await hold(url, destination, signal, commit) ? { ok: true as const, path: destination } : { ok: false as const, cancelled: true as const }),
   } satisfies AdderProjects;
   return { projects, held };
 }
@@ -53,7 +62,9 @@ function page(projects: AdderProjects, locks: ProjectLocks = projectLocks()) {
     expect(request, JSON.stringify([op, value])).not.toBeNull();
     const reply = await session.answer(request!);
     // Write replies are the onboarding session's DTOs, so the renderer's Project step reads them unchanged.
-    if (op !== "read") expect(validateOnboardingResponse(reply), JSON.stringify(validateOnboardingResponse.errors ?? reply)).toBe(true);
+    // The window-only checkout is not part of app-socket v2, so it is taken out before the check.
+    const socket = reply.ok && "operation" in reply.result ? { ...reply, result: { operation: (({ checkout: _checkout, ...rest }) => rest)(reply.result.operation as OnboardingOperation & { checkout?: string }) } } : reply;
+    if (op !== "read") expect(validateOnboardingResponse(socket), JSON.stringify(validateOnboardingResponse.errors ?? reply)).toBe(true);
     return reply;
   };
   return { session, published, ask };
@@ -109,25 +120,34 @@ describe("the page's session", () => {
     expect(selectSeparate).toHaveBeenCalledWith(plan, remote);
   });
 
-  test("separate clone consent binds the Doan destination and the changes shown at inspection", async () => {
+  test("the page never clones into a Separate folder: that is set up after the download, from the checkout", async () => {
     const { projects } = fakeProjects();
     const destination = "/work/studio", doanFolder = "/work/design";
     const changes: OnboardingChange[] = [".git/info/doan-source"];
     const plan = { path: destination, doanFolder, remote: "acme/studio", changes, newFolder: false, existingProject: true };
     const previewSeparate = vi.fn(async () => ({ repositories: [{ remote: "acme/studio", names: [] }], plan }));
-    const clone = vi.fn(async () => ({ ok: true as const, root: doanFolder }));
-    const p = page({ ...projects, previewSeparate, clone });
+    const p = page({ ...projects, previewSeparate });
     const inspection = operation(await p.ask("inspect", { url: URL, destination, doanFolder })).inspection!;
-    expect(inspection.clone).toEqual({ destination, doanFolder, changes });
-    expect(previewSeparate).toHaveBeenCalledWith(destination, doanFolder, undefined, "acme/studio");
-    const consent = { inspectionId: inspection.inspectionId, destination };
-    expect(refusal(await p.ask("clone", consent))).toBe("inspection_stale");
-    expect(refusal(await p.ask("clone", { ...consent, doanFolder: "/work/other" }))).toBe("inspection_stale");
-    previewSeparate.mockResolvedValueOnce({ repositories: [], plan: { ...plan, newFolder: true } });
-    expect(refusal(await p.ask("clone", { ...consent, doanFolder }))).toBe("inspection_stale");
-    expect(clone).not.toHaveBeenCalled();
-    expect(operation(await p.ask("clone", { ...consent, doanFolder })).project).toEqual({ root: doanFolder });
-    expect(clone).toHaveBeenCalledWith(URL, destination, expect.any(AbortSignal), expect.any(Function), null, plan);
+    expect(refusal(await p.ask("clone", { inspectionId: inspection.inspectionId, destination, doanFolder }))).toBe("inspection_stale");
+    expect(projects.checkout).not.toHaveBeenCalled();
+    expect(projects.clone).not.toHaveBeenCalled();
+  });
+
+  test("the page's clone only downloads and answers the checkout, never a project", async () => {
+    const { projects, held } = fakeProjects();
+    const p = page(projects);
+    const plan = inspectionId(await p.ask("inspect", { url: URL, destination: "/work/studio" }));
+    const cloning = operation(await p.ask("clone", { inspectionId: plan, destination: "/work/studio" }));
+    held[0]!.release();
+    const done = await settled(p.session, cloning.operationId);
+    expect(done).toMatchObject({ state: "succeeded", checkout: "/work/studio" });
+    expect(done.project).toBeUndefined();
+    expect(p.session.state().project).toBeNull();
+    expect(projects.clone).not.toHaveBeenCalled();
+    expect(projects.select).not.toHaveBeenCalled();
+    // A read by id restores the same result.
+    const read = await p.session.answer({ op: "status", sessionId: p.session.sessionId, operationId: cloning.operationId } as never);
+    expect(read.ok && "operations" in read.result ? read.result.operations[0] : null).toMatchObject({ checkout: "/work/studio" });
   });
 
   test("channels are its own, never the onboarding session's", () => {
@@ -210,7 +230,7 @@ describe("the page's session", () => {
     expect(refusal(await p.ask("inspect", { path: "/work/a" }))).toBe("busy");
     expect(refusal(await p.ask("clone", { inspectionId: plan, destination: "/work/studio" }))).toBe("busy");
     held[0]!.release();
-    expect(await settled(p.session, cloning.operationId)).toMatchObject({ state: "succeeded", project: { root: "/work/studio" } });
+    expect(await settled(p.session, cloning.operationId)).toMatchObject({ state: "succeeded", checkout: "/work/studio" });
   });
 
   test("Cancel stops the clone; it stays running and cancelling until the clone has cleaned up", async () => {
@@ -243,7 +263,7 @@ describe("two instances: onboarding and the page", () => {
     const refused = await settled(p.session, operation(await p.ask("clone", { inspectionId: other, destination: "/work/other" })).operationId);
     expect(refused).toMatchObject({ state: "failed", error: { code: "cleanup_failed", message: "Couldn’t remove /work/.studio.doan-clone-1. Remove it, then try again." } });
     expect(second.projects.present).toHaveBeenCalledWith("/work/.studio.doan-clone-1");
-    expect(second.projects.clone).not.toHaveBeenCalled();
+    expect(second.projects.checkout).not.toHaveBeenCalled();
 
     // Gone now: the record clears for both, and the page clones.
     second.projects.present.mockResolvedValue(false);
@@ -264,7 +284,7 @@ describe("two instances: onboarding and the page", () => {
     };
     let releaseA!: () => void, releaseB!: () => void;
     first.projects.clone.mockImplementationOnce(failing("/work/.a.doan-clone-1", resolve => { releaseA = resolve; }));
-    second.projects.clone.mockImplementationOnce(failing("/work/.b.doan-clone-1", resolve => { releaseB = resolve; }));
+    second.projects.checkout.mockImplementationOnce(failing("/work/.b.doan-clone-1", resolve => { releaseB = resolve; }));
     const o = onboarding(first.projects, locks);
     const p = page(second.projects, locks);
     const a = operation(await o.ask({ op: "project_clone", inspectionId: inspectionId(await o.ask({ op: "project_inspect", url: URL, destination: "/work/a" })), destination: "/work/a" }));
@@ -285,7 +305,7 @@ describe("two instances: onboarding and the page", () => {
     const fromOnboarding = operation(await o.ask({ op: "project_clone", inspectionId: inspectionId(await o.ask({ op: "project_inspect", url: URL, destination: "/work/d" })), destination: "/work/d" }));
     expect(await onboardingSettled(o.service, fromOnboarding.operationId)).toMatchObject(blocked);
     expect(first.projects.clone).toHaveBeenCalledOnce();
-    expect(second.projects.clone).toHaveBeenCalledOnce();
+    expect(second.projects.checkout).toHaveBeenCalledOnce();
   });
 
   test("a leftover recorded while another instance checks the old ones is not dropped by that check", async () => {
@@ -309,7 +329,7 @@ describe("two instances: onboarding and the page", () => {
     answerPage(false);
 
     expect(await settled(p.session, fromPage.operationId)).toMatchObject({ state: "failed", error: { code: "cleanup_failed", message: "Couldn’t remove /work/.c.doan-clone-1. Remove it, then try again." } });
-    expect(second.projects.clone).not.toHaveBeenCalled();
+    expect(second.projects.checkout).not.toHaveBeenCalled();
     expect(locks.leftovers.get("/work")).toEqual(["/work/.c.doan-clone-1"]);
   });
 
@@ -324,7 +344,7 @@ describe("two instances: onboarding and the page", () => {
 
     const same = inspectionId(await p.ask("inspect", { url: URL, destination: "/work/studio" }));
     expect(refusal(await p.ask("clone", { inspectionId: same, destination: "/work/studio" }))).toBe("busy");
-    expect(second.projects.clone).not.toHaveBeenCalled();
+    expect(second.projects.checkout).not.toHaveBeenCalled();
     const other = inspectionId(await p.ask("inspect", { url: OTHER, destination: "/work/other" }));
     const parallel = operation(await p.ask("clone", { inspectionId: other, destination: "/work/other" }));
     await vi.waitFor(() => expect(second.held).toHaveLength(1));
@@ -399,7 +419,7 @@ describe("two instances: onboarding and the page", () => {
     p.session.rendererGone();
     expect(held[0]!.signal.aborted).toBe(false);
     held[0]!.release();
-    expect(await settled(p.session, cloning.operationId)).toMatchObject({ state: "succeeded", project: { root: "/work/studio" } });
+    expect(await settled(p.session, cloning.operationId)).toMatchObject({ state: "succeeded", checkout: "/work/studio" });
   });
 });
 
@@ -441,6 +461,7 @@ function real(registered: string[] = [], init: (root: string) => ProjectInitResu
     inspectPath: (path, repository, storage) => inspectPath(path, deps, repository, storage), inspectUrl: (repository, storage) => inspectUrl(repository, deps, storage),
     select: (path, initialize, repository, storage) => selectProject(path, initialize, repository, deps, storage),
     clone: (url, destination, signal, commit, storage) => cloneProject(url, destination, signal, { ...deps, git: async () => null }, commit, storage),
+    checkout: (url, destination, signal, commit) => cloneCheckout(url, destination, signal, { git: async () => null }, commit),
   };
   return { ...page(projects), deps, registered };
 }
