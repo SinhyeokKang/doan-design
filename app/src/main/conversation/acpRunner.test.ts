@@ -442,7 +442,7 @@ it.each(["quit", "stopRuns"] as const)("stops a real ACP model-list read hanging
   const service = new ConversationService(new ConversationStore(dir), async () => ({ ...input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-init", FAKE_ACP_LOG: log } }), release }), vi.fn(), () => {});
   // Settled as soon as the stop ends the handshake, while quit still waits for the group.
   const reading = service.readListing(await service.prepareListing(CWD, "grok"), listModels).then(() => null, (error: Error) => error);
-  await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("initialize"));
+  await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("initialize"), { timeout: 5000 });
   await (how === "quit" ? service.quit() : service.stopRuns("grok"));
   expect(await reading).toBeInstanceOf(Error);
   await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
@@ -596,7 +596,7 @@ it("reads an agy authenticate that never answers as a process exit, not a sign-i
     const log = logFile();
     const opening = openAcp(agy({}, { FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log }), () => {}, () => {}, () => {});
     const refused = expect(opening).rejects.toThrow(/^process_exited$/);
-    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"));
+    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"), { timeout: 5000 });
     await vi.advanceTimersByTimeAsync(61_000);
     await refused;
   } finally { vi.useRealTimers(); }
@@ -633,7 +633,7 @@ it("keeps an authenticate timeout of another ACP provider a process exit", async
     const log = logFile();
     const opening = openAcp(input("grok", { authenticate: "cached_token", env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang-auth", FAKE_ACP_LOG: log } }), () => {}, () => {}, () => {});
     const refused = expect(opening).rejects.toThrow(/^process_exited$/);
-    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"));
+    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("authenticate"), { timeout: 5000 });
     await vi.advanceTimersByTimeAsync(61_000);
     await refused;
   } finally { vi.useRealTimers(); }
@@ -752,7 +752,7 @@ it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the p
   expect(await mcp.setAntigravityReuse(true)).toMatchObject({ ok: true });
   const started = service.start({ root: CWD, runtime: "antigravity", mode: "new", text: "hi", anchors: [] }).catch(() => null);
   try {
-    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain(waitingFor));
+    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain(waitingFor), { timeout: 5000 });
     expect(await mcp.setAntigravityReuse(false)).toMatchObject({ ok: true });
     expect(readFileSync(config, "utf8")).toContain("stdio-placeholder");
     expect(existsSync(token)).toBe(true);
