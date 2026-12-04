@@ -15,6 +15,10 @@
 | C1 | 구현 eval의 ID는 `H6`가 아니라 `H9`다. 작성 eval은 `W25`를 그대로 쓴다. | 지휘 판단. `H6`는 삭제된 시나리오의 ID이고 이전 라운드 기록에 행이 남아 있다(ARCHITECTURE §14 'Agent evaluation'). tasks의 ID는 가칭이다. |
 | D1 | `skillOutputBudget`을 5700에서 5760으로 올린다. 기존 가이드 문장은 압축하지 않고, 마커 안내는 약 350바이트 이내로 늘린다. | 사용자 결정. `TestSkillGuideFitsToolOutputCap` 최댓값이 5670 토큰이라 5700에서는 여유가 약 120바이트였다. |
 
+| D2 | spec 완료 조건 '변경 전 패키지에서는 `H9`가 실패한다'와 tasks 3 검증 2를 '같은 시드에서 마커를 빼면 실패하고, 마커가 있으면 통과한다'로 바꾼다. 대조는 커밋하지 않는 일회성 시나리오로 같은 패키지에서 에이전트당 3회 돌린다. `H9` 시드는 두 DS 프레임을 중립화해 마커만이 대상을 가르게 하고, 대상이 아닌 후보를 더 당연해 보이게 한다. | 사용자 결정. 1차 `dsref-h9-pre`에서 두 에이전트가 안내 없이도 마커를 따라갔다. |
+| C2 | `H9`는 ID를 유지한다. `dsref-h9-pre`는 결과 표에 올리지 않고, 폐기한 시드 초안의 관찰로 라운드 설명에 적는다. | 지휘 판단. rounds 문서에 `H9` 라운드를 기록하기 전이다(ARCHITECTURE §14). |
+| C3 | 리뷰의 ⚪ 1·2·4(`H9` 판정기의 barrel·아포스트로피, `W25`의 새 파일 허용)와 ⚪ 5(가이드 문장의 약한 곳)는 고치지 않고 한계로 남긴다. ⚪ 3은 B의 보류 항목이라 수정 라운드에 넣고, ⚪ 6은 승격 문구에 반영한다. | AGENTS 'Conductors and workers' |
+
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 | 상태 |
@@ -46,4 +50,7 @@
 - A: 통합 HEAD `21440fcea`에서 `go test ./...`·`go vet ./...` 통과. 계획에 없던 선택: `/`가 없는 마커 값은 값 전체를 캔버스 부분으로 봐서, 그 ID의 캔버스를 넘긴 경로 범위 check가 형식 오류로 보고한다(지휘 판단: 허용).
 - B: Go 테스트·vet·타입 검사와 `node --test 'eval/**/*.test.ts'`(657/657) 통과. 가이드는 328바이트 늘었고 최댓값은 5753/5760 토큰이다.
 - B의 `node eval/run.ts --self-test`는 두 번 모두 `self-test PASS (62 scenarios)`를 출력한 뒤 실제 상태 보호 검사의 `agent-auth` 해시 변경으로 exit 1이었다. 통과가 아니다. 설치된 Doan 앱이 실행 중이었고 그 폴더의 파일 mtime이 실행 시간대에 바뀐 것을 확인했다(원인으로 추정, 미확정).
+- 검증 2 1차(`dsref-h9-pre`, 변경 전 패키지, runner exit 0, 실제 상태 변화 없음): `H9`가 Claude·Codex 모두 통과해 **변별하지 못했다**. 두 에이전트가 `.doan/`의 두 캔버스와 두 primitive를 모두 읽었고, 안내 없이도 `data-doan-component` → DS 프레임 → `Pressable.tsx`를 따라갔다. tasks대로 시드의 변별력을 다시 정한다.
+- 리뷰 R(`.scratch/orch/review.md`): 🔴 0, 🟡 1(`H9` 변별 실패), ⚪ 6. Go 결함 없음.
+- `eval/run.ts`의 가이드 해시는 패키지가 아니라 worktree의 `skill.md`를 읽는다. `dsref-h9-pre` 요약의 `f375fc88d549`는 변경 후 해시다.
 - 변경 전 패키지: `42d497c9b`(제품 소스는 `53858d486`과 같다), CLI sha256 `37f70f1f73db9fd196ad9dc4cd339570c3a9e97feaabde9bfac433d328ee7fb7`, 사본 `.scratch/pkg-pre/doan`.
