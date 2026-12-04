@@ -259,7 +259,8 @@ export async function selectProject(path: string, initialize: boolean, repo: Git
       return register(path, initialize, deps, storage, gitInit, state.worktreeRoot);
     }
   }
-  if (repo && folderMatch(repo, deps.remotes(path)) === "mismatch") return failed("remote_mismatch");
+  // The checkout's remotes, as inspectUrl reads them: a project below its checkout's top has no .git of its own.
+  if (repo && folderMatch(repo, deps.remotes(await checkoutOf(path) ?? path)) === "mismatch") return failed("remote_mismatch");
   return register(path, initialize, deps, storage, gitInit);
 }
 

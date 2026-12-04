@@ -461,6 +461,18 @@ describe("inspectUrl checkouts", () => {
       { path: b2e, changes: [], worktreeRoot: checkout }, { path: top, changes: [] },
     ]);
   });
+
+  it("selects a URL candidate below its checkout's top, checking the checkout's remotes as the inspection did", async () => {
+    const checkout = repo(temp(), { remote: "git@github.com:acme/platform.git" });
+    const b2e = join(checkout, "apps/b2e");
+    mkdirSync(join(b2e, ".doan"), { recursive: true });
+    writeFileSync(join(b2e, ".doan/config.json"), "{}");
+    const d = deps([b2e]);
+    const repository = { owner: "acme", repository: "platform" };
+    expect(await inspectUrl(repository, d.deps)).toMatchObject([{ path: b2e }]);
+    expect(await selectProject(b2e, false, repository, d.deps)).toEqual({ ok: true, root: b2e });
+    expect(await selectProject(b2e, false, { owner: "acme", repository: "other" }, d.deps)).toMatchObject({ ok: false, code: "remote_mismatch" });
+  });
 });
 
 describe("cloneCheckout", () => {

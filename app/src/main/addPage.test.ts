@@ -463,7 +463,7 @@ function real(registered: string[] = [], init: (root: string) => ProjectInitResu
     clone: (url, destination, signal, commit, storage) => cloneProject(url, destination, signal, { ...deps, git: async () => null }, commit, storage),
     checkout: (url, destination, signal, commit) => cloneCheckout(url, destination, signal, { git: async () => null }, commit),
   };
-  return { ...page(projects), deps, registered };
+  return { ...page(projects), deps, registered, projects };
 }
 async function inspected(p: ReturnType<typeof real>, path: string): Promise<OnboardingOperation> {
   return settled(p.session, operation(await p.ask("inspect", { path })).operationId);
@@ -583,6 +583,23 @@ describe("the page instance over real folders", () => {
     expect(cloned).toMatchObject({ state: "failed", error: { code: "git_missing" } });
     expect(existsSync(join(parent, "fresh"))).toBe(false);
   });
+});
+
+test("the CLI selects a URL match below its checkout's top that its inspection offered", async () => {
+  const checkout = repo(temp());
+  writeFileSync(join(checkout, ".git/config"), '[remote "origin"]\n\turl = https://github.com/acme/studio\n');
+  const b2e = join(checkout, "apps/b2e");
+  mkdirSync(join(b2e, ".doan"), { recursive: true });
+  writeFileSync(join(b2e, ".doan/config.json"), "{\"v\":1}\n");
+  const r = real([b2e]);
+  const { ask } = onboarding(r.projects, projectLocks());
+  const inspected = await ask({ op: "project_inspect", url: URL, includeRoots: true });
+  expect(validateOnboardingResponse(inspected)).toBe(true);
+  const settledInspect = operation(inspected);
+  expect(settledInspect.inspection?.candidates).toEqual([{ path: b2e, changes: [] }]);
+  const selected = await ask({ op: "project_select", inspectionId: settledInspect.inspection!.inspectionId, path: b2e, includeRoots: true });
+  expect(validateOnboardingResponse(selected)).toBe(true);
+  expect(operation(selected)).toMatchObject({ state: "succeeded", project: { root: b2e } });
 });
 
 test("only a roots-aware selection acts on every inspected root", async () => {
