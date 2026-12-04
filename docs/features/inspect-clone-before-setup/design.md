@@ -2,7 +2,7 @@
 
 ## 앱 흐름
 
-첫 실행과 Add Projects의 공통 렌더러인 `projectStep.ts`는 URL 제출 후 remote가 일치하는 등록 프로젝트를 먼저 제시한다. 선택한 등록 프로젝트는 하위 루트를 재탐색하지 않고 재사용한다. 미등록 복사본은 클론 확인 단계에서도 Use a copy on this Mac으로 고를 수 있다. 직접 고른 경로는 기존 URL 폴더 검사 규칙에 따라 읽을 수 있는 remote의 일치 여부를 확인한다. 새로 클론할 때만 확인 다이얼로그를 연다. 저장소와 목적지를 표시하고 Change로 목적지를 바꾼다. 확인 단계에서 Cancel을 누르면 입력한 URL을 보존하고 입력 화면으로 돌아간다. Clone을 누르면 같은 다이얼로그가 진행 상태를 표시한다. 다운로드 중에는 여기서 취소할 수 있다. 다운로드가 끝나면 다이얼로그를 닫고 검사 결과에 따른 화면으로 이어간다. 메인 프로세스가 사용자가 승인한 경로에 클론을 게시한 뒤, 클론한 폴더에 기존 `ls --below` 탐색을 적용한다. 저장소 이름은 저장 위치에만 쓰고, 결과 목록에는 작업 트리 기준 각 프로젝트 경로를 표시한다.
+첫 실행과 Add Projects의 공통 렌더러인 `projectStep.ts`는 URL 제출 후 remote가 일치하는 등록 프로젝트를 먼저 제시한다. 일치하는 체크아웃은 폴더 추가와 같은 루트 탐색, 목록, 등록 규칙을 따른다. 체크아웃 안의 프로젝트를 모두 보여주고(이미 추가된 프로젝트는 Already added), Add project로 남은 프로젝트를 모두 추가한다. 일치하는 체크아웃이 여러 개면 폴더 추가의 Repositories in this folder처럼 하나를 고르고, 고른 체크아웃의 목록을 보여준다. 문서 승격 때 PRODUCT §5 item 0의 “Reusing a URL match keeps the selected project without searching for additional roots”를 이 규칙으로 바꾼다. 미등록 복사본은 클론 확인 단계에서도 Use a copy on this Mac으로 고를 수 있다. 직접 고른 경로는 기존 URL 폴더 검사 규칙에 따라 읽을 수 있는 remote의 일치 여부를 확인한다. 새로 클론할 때만 확인 다이얼로그를 연다. 저장소와 목적지를 표시하고 Change로 목적지를 바꾼다. 확인 단계에서 Cancel을 누르면 입력한 URL을 보존하고 입력 화면으로 돌아간다. Clone을 누르면 같은 다이얼로그가 진행 상태를 표시한다. 다운로드 중에는 여기서 취소할 수 있다. 다운로드가 끝나면 다이얼로그를 닫고 검사 결과에 따른 화면으로 이어간다. 메인 프로세스가 사용자가 승인한 경로에 클론을 게시한 뒤, 클론한 폴더에 기존 `ls --below` 탐색을 적용한다. 저장소 이름은 저장 위치에만 쓰고, 결과 목록에는 작업 트리 기준 각 프로젝트 경로를 표시한다.
 
 | 검사 결과 | 다음 동작 |
 |---|---|
@@ -33,3 +33,18 @@
 ## 클론 후 설정 취소
 
 체크아웃을 목적지에 게시한 뒤 사용자가 설정을 확정하지 않고 나가면 폴더를 그대로 두고 설정 화면을 닫는다. Doan 설정 파일과 프로젝트 목록은 쓰지 않는다. 이후 같은 폴더를 선택하면 기존 로컬 폴더 설정 흐름으로 이어진다.
+
+## Draft 요청
+
+- 캔버스: `.doan/canvases/inspect-clone-before-setup.html`, id `inspect-clone-before-setup`.
+- Add Projects 페이지 기준으로 그린다. 첫 실행에서 달라지는 부분(Ready의 Open Doan)은 `after-clone`에 타일로 붙인다. Added 목록과 설정 화면은 출시된 화면을 복사한다.
+- frame:
+  - `url-match` — 일치하는 체크아웃 1개(프로젝트 전체 목록), 체크아웃 여러 개 중 선택, Use a copy on this Mac.
+  - `clone-confirm` — 확인 다이얼로그: 기본(Cancel 포커스), Change 후 목적지, 목적지 문제(이미 있음, 등록 프로젝트 안).
+  - `clone-progress` — 같은 다이얼로그: 다운로드 중, 취소 중.
+  - `url-errors` — URL 아래: 취소 안내(포커스 없음), 클론 실패, 후속 검사 실패와 Retry.
+  - `after-clone` — Added 목록(B2E·B2M·백오피스), 설정 화면(저장 방식 3개), 불완전한 검색, 단독 손상 루트 오류, 첫 실행 Ready 타일.
+- 프로젝트 목록 라벨(“N projects in <repository>”)은 출시 크기 1.17em 대신 필드 라벨 크기(13px medium, Repository URL과 같음)로 줄인다. 목록이 나오는 Add Projects, 클론 결과, 첫 실행 Ready에 모두 적용한다. 출시 화면 변경이다.
+- Already on your Mac의 lead는 “This GitHub repository matches a local project.” 대신 “This GitHub repository is on your Mac.”을 쓴다. 이제 체크아웃 안의 프로젝트를 모두 보여주기 때문이다. 출시 문구 변경이다.
+- 클론 다이얼로그에서 Use a copy on this Mac으로 고른 폴더의 remote가 URL과 다르면, 다이얼로그를 닫고 페이지의 URL 아래에 출시 `remote_mismatch` 문구와 Choose another folder를 보인다. 알림이 포커스를 가져간다. 클론 실패와 취소 알림이 뜨는 자리와 같다.
+- 사용자가 이 draft(`.doan/canvases/inspect-clone-before-setup.html`, frame 다섯 개)를 확정했다. 구현과 `/design-sync`는 이 draft를 기준으로 한다.
