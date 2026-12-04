@@ -161,7 +161,7 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 	}
 	var first, step1 string
 	for _, l := range strings.Split(skillBody, "\n") {
-		if strings.HasPrefix(l, "Use these commands when the user asks you to set up Doan") {
+		if strings.HasPrefix(l, "For Doan or repo setup") {
 			first = l
 		}
 		if strings.HasPrefix(l, "1. `doan onboarding start --json`") {
@@ -169,10 +169,10 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"Use these commands when the user asks you to set up Doan or a repository for Doan.",
-		"On `completed: true` from `start`, stop after `select` (no `complete`).",
-		"Never ask for token CSS; pass one the user named to `doan config --token-css` after `select` (or to `doan init`).",
-		"If a repository setup cannot reach Doan (`app_not_running`, `app_launch_failed`, `app_protocol_mismatch`, or a sandbox blocks its socket), run `doan init` without asking and tell the user the project is not in Doan: they add it with File > Add Projects….",
+		"For Doan or repo setup, use onboarding.",
+		"If `start` says `completed: true`, stop after `select`.",
+		"Never ask for token CSS. If named, pass it to `doan config --token-css` after `select` (or to `doan init`).",
+		"Other repo setup: on `app_not_running`, `app_launch_failed`, `app_protocol_mismatch` or sandbox socket denial, run `doan init` without asking. Tell the user it is unregistered: use File > Add Projects….",
 		// `--repo` (absent for onboarding) and literal words (no `$PWD`) are in the command syntax line
 		// (TestSkillGuideCallsAreLiteralCommands).
 		"Onboarding needs no skill or project; paths are absolute.",
@@ -182,7 +182,7 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 		}
 	}
 	// The other onboarding requests recover as `doan active` does (asking the user to open Doan); a repository setup takes the init fallback.
-	if !strings.Contains(step1, "Outside a repository setup, on `app_not_running` or `app_launch_failed`, recover as for `app_not_running` from `doan active`") {
+	if !strings.Contains(step1, "Outside repo setup: `app_not_running` or `app_launch_failed`: follow `doan active`’s `app_not_running` recovery") {
 		t.Errorf("step 1 does not split the setup fallback from asking: %q", step1)
 	}
 }
@@ -432,7 +432,7 @@ func TestCodexTokens(t *testing.T) {
 }
 
 // Measured as an agent reads it: the serialized output of each form, with a release version and the bundle note of each
-// supported install location (ARCHITECTURE §9), including a 40-byte home name for ~/Applications.
+// supported install location (ARCHITECTURE §9), including a 255-byte home component and a relocated bundle under a long folder.
 func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 	saved := Version
 	t.Cleanup(func() { Version = saved })
@@ -442,6 +442,8 @@ func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 		"/Users/sinhyeok/Applications/Doan.app",
 		"/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app",
 		"/Users/" + strings.Repeat("u", 40) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 255) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 255) + "/Applications/" + strings.Repeat("a", 62) + " '/Doan.app",
 	}
 	for _, version := range []string{"dev", "0.1.33", "0.1.36", "10.10.100"} {
 		Version = version
@@ -455,6 +457,7 @@ func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 				if code := emit(o, nil, jsonMode, &out, &errout); code != 0 {
 					t.Fatalf("%s %q: exit %d %s", version, bundle, code, &errout)
 				}
+				t.Logf("version=%s bundleBytes=%d json=%t bytes=%d tokens=%d", version, len(bundle), jsonMode, out.Len(), codexTokens(out.String()))
 				if n := codexTokens(out.String()); n > skillOutputBudget {
 					t.Errorf("version %s, bundle %q, json %v: %d tokens, budget %d", version, bundle, jsonMode, n, skillOutputBudget)
 				}
@@ -551,7 +554,7 @@ func TestSkillGuideOpenOffer(t *testing.T) {
 // The onboarding section says which commands open the app; `doan open` is the second one.
 func TestSkillGuideSaysOnlyOpenAlsoOpensTheApp(t *testing.T) {
 	// The open line does not repeat this: the onboarding section is where the guide says the bundled CLI starts a closed Doan once.
-	if !strings.Contains(skillBody, "the CLI inside the app opens that app once and waits up to 15 seconds") {
+	if !strings.Contains(skillBody, "the bundled CLI opens its app once and waits up to 15s") {
 		t.Error("the onboarding section does not say that the bundled CLI opens a closed Doan once")
 	}
 	if !strings.Contains(skillBody, "Only `doan open` also opens the app; `doan active` never does.") {
@@ -968,5 +971,30 @@ func TestSkillGuideSortCommand(t *testing.T) {
 	list := skillBody[strings.Index(skillBody, "## Commands"):]
 	if strings.Index(list, "- `doan sort ") > strings.Index(list, "- `doan skill`") {
 		t.Error("the sort line is outside the Commands list")
+	}
+}
+
+func TestSkillGuideDisclosesExistingRootsBeforeSelect(t *testing.T) {
+	for _, line := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(line, "5. `doan onboarding project inspect ") {
+			for _, part := range []string{"`candidates[].roots` from inspect/status", "tell the user each root", "before any tool call", "even if adding all was approved", "Then `select`", "repository-relative path", "already registered", "configuration error"} {
+				if !strings.Contains(line, part) {
+					t.Errorf("pre-select disclosure misses %q", part)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("missing pre-select disclosure for existing roots")
+}
+
+func TestSkillGuideShowsRequestFlagOnMutatingStepsAndInspection(t *testing.T) {
+	_, steps, _ := strings.Cut(skillBody, "## Onboarding")
+	for _, step := range []string{"3.", "4.", "5.", "6.", "7.", "8."} {
+		_, rest, found := strings.Cut(steps, "\n"+step+" `")
+		command, _, _ := strings.Cut(rest, "`")
+		if !found || !strings.Contains(command, "--request <id>") {
+			t.Errorf("step %s omits its request id", step)
+		}
 	}
 }

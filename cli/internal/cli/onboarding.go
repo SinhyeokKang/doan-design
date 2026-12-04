@@ -127,9 +127,7 @@ func Onboarding(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if failure := collectRootPages(ctx, request, reply); failure != nil {
 		return Outcome{}, failure
 	}
-	if !f.JSON {
-		formatTerminalRoots(reply)
-	}
+	formatTerminalRoots(reply, f.JSON)
 	return Outcome{Result: reply["result"]}, nil
 }
 

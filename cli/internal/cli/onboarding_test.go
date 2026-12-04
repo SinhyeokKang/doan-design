@@ -921,18 +921,18 @@ func TestOnboardingHelpAndGuide(t *testing.T) {
 			t.Errorf("guide misses %s", line)
 		}
 	}
-	for _, s := range []string{"Prefer `doan onboarding start --json` on PATH", "Only if `doan` is not on PATH", "<Doan.app>/Contents/Resources/bin/doan onboarding start --json", "quote", "--spend-copilot-request", "--initialize", "app_launch_failed", "exit 5", "requestId"} {
+	for _, s := range []string{"Steps 2–8 all take `--session <id> --json`", "Prefer `doan onboarding start --json` on PATH", "Only if `doan` is not on PATH", "<Doan.app>/Contents/Resources/bin/doan onboarding start --json", "quote", "--spend-copilot-request", "--initialize", "app_launch_failed", "exit 5", "requestId"} {
 		if !strings.Contains(skillBody, s) {
 			t.Errorf("guide misses %q", s)
 		}
 	}
 	for _, parts := range [][]string{
 		// The sandbox fallback that `active` already has.
-		{"`app_not_running`", "`app_launch_failed`", "recover as for `app_not_running` from `doan active`", "with `doan onboarding start` in place of `doan active`"},
+		{"`app_not_running`", "`app_launch_failed`", "follow `doan active`’s `app_not_running` recovery", "retry `doan onboarding start`"},
 		// The changes are told before the write, but a user who explicitly allowed setup files is not asked again; a general
 		// setup request is not that permission. A hand-off names both sides' next steps instead of quoting the guide.
-		{"When you hand back before `complete`", "what the user must do next", "which commands you will run after that", "`select --initialize`, then `complete`", "do not quote this guide"},
-		{"`project inspect`", "always tell the user", "`changes`", "`clone.changes`", "before `select --initialize` or `clone`", "A request to set up Doan or select a repository is not agreement", "explicitly said Doan may add its setup files", "do not ask again", "Otherwise ask first"},
+		{"Before handing back without `complete`", "in your own words", "the user’s next step", "your next commands", "`select --initialize`, then `complete`"},
+		{"Before `select --initialize` or `clone`", "tell the user every path in", "`changes`", "`clone.changes`", "Setup or selection alone grants no write consent", "Ask unless the user explicitly approved setup files"},
 	} {
 		found := false
 		for _, l := range strings.Split(skillBody, "\n") {
@@ -958,7 +958,7 @@ func TestOnboardingHelpAndGuide(t *testing.T) {
 
 // cancel only reaches sign_in and project_clone; the guide and help must say so.
 func TestOnboardingCancelWordingStatesScope(t *testing.T) {
-	want := "only a `sign_in` or `project_clone` operation; for any other kind it returns the target unchanged"
+	want := "cancels only this session’s `sign_in` or `project_clone`; other targets return unchanged"
 	if !strings.Contains(skillBody, want) {
 		t.Errorf("guide misses cancel scope")
 	}
@@ -1092,6 +1092,9 @@ func TestOnboardingJoinsTheInspectedRootPages(t *testing.T) {
 	first := op + `"roots":[{"path":"/repo/a","registered":false}],"nextRootOffset":1}]}}`
 	last := op + `"roots":[{"path":"/repo/pkg/b","registered":true,"code":"invalid_config"}]}]}}`
 	app := startOnboardingApp(t, shortTempDir(t), func(req map[string]any) string {
+		if req["op"] == "status" && req["rootsOffset"] == nil {
+			return `{"v":2,"ok":true,"op":"status","result":{"sessionId":"s","revision":1,"completed":false,"agents":null,"project":null,"operations":[` + first + `]}}`
+		}
 		if req["op"] == "status" {
 			if req["operationId"] != "op_1" || req["rootsOffset"] != float64(1) {
 				t.Errorf("page request = %v", req)
@@ -1101,17 +1104,29 @@ func TestOnboardingJoinsTheInspectedRootPages(t *testing.T) {
 		return `{"v":2,"ok":true,"op":"project_inspect","result":{"operation":` + first + `}}`
 	})
 	t.Setenv("DOAN_RUNTIME", app.runtime)
-	code, _, out := runOnboarding(t, "onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r")
-	if code != 0 || !strings.Contains(out, "/repo/a") || !strings.Contains(out, "/repo/pkg/b") || strings.Contains(out, "nextRootOffset") {
-		t.Fatal(out)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
-		t.Fatal(stderr.String())
-	}
-	for _, want := range []string{"pkg/b", "Already added", "Config error", "op_1", "/repo/a"} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Errorf("text output misses %q: %s", want, stdout.String())
+	for _, args := range [][]string{
+		{"onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r"},
+		{"onboarding", "status", "--session", "s", "--operation", "op_1"},
+	} {
+		code, _, out := runOnboarding(t, args...)
+		if code != 0 || !strings.Contains(out, "/repo/a") || !strings.Contains(out, "/repo/pkg/b") || strings.Contains(out, "nextRootOffset") {
+			t.Fatal(out)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := Run(args, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatal(stderr.String())
+		}
+		for _, want := range []string{"pkg/b", "Already added", "Config error", "op_1", "/repo/a"} {
+			if !strings.Contains(stdout.String(), want) {
+				t.Errorf("text output misses %q: %s", want, stdout.String())
+			}
+		}
+		for _, output := range []string{out, stdout.String()} {
+			for _, cue := range []string{"Before calling", "project select", "tell the user", "repository-relative path", "already added", "configuration error"} {
+				if !strings.Contains(output, cue) {
+					t.Errorf("%s output missing %q", args[1], cue)
+				}
+			}
 		}
 	}
 }
@@ -1128,7 +1143,7 @@ func TestOnboardingReadsAnOldAppWithoutRootDiscovery(t *testing.T) {
 	})
 	t.Setenv("DOAN_RUNTIME", app.runtime)
 	code, _, out := runOnboarding(t, "onboarding", "project", "inspect", "--session", "s", "--path", "/repo", "--request", "r")
-	if code != 0 || !strings.Contains(out, "/repo") {
+	if code != 0 || !strings.Contains(out, "/repo") || strings.Contains(out, "Before calling") {
 		t.Fatal(out)
 	}
 }
