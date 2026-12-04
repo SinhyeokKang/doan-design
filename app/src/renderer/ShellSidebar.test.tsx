@@ -63,7 +63,7 @@ it("keeps no rules for the first shell's unrendered classes", async () => {
   expect(css).not.toMatch(/\.ob-field \.value \.meta\b|\.row \.d \{|\.side \.row \.(tw|two)\b/);
 });
 
-// Separate-folder source paths belong in Home's project picker and Project Settings, not sidebar rows (PRODUCT §5).
+// Separate-folder source paths belong in Project Settings, not sidebar rows or Home's project picker (PRODUCT §5).
 it("renders a project with a linked source as a single-line sidebar row without a Source caption", async () => {
   const { readFileSync } = await import("node:fs");
   const linked: FolderEntry = { ...entry, sources: [{ remote: "github.com/acme/storefront", state: "mapped", path: "/Users/ada/code/storefront", scope: [] }] };
@@ -80,7 +80,7 @@ it("renders a project with a linked source as a single-line sidebar row without 
   expect(css).not.toContain(".shell-source-name");
   expect(css).not.toContain(".source-row-title");
   expect(css).not.toContain(".source-row-caption");
-  expect(css).toContain(".source-menu-caption");
+  expect(css).not.toContain(".source-menu-caption");
 });
 
 // PRODUCT §5: the chevron shows on hover or keyboard focus. A mouse click focuses the row (a treeitem), so :focus-within
