@@ -64,6 +64,7 @@ Create new feature and bypass drafts in `.doan/canvases/00-upcoming/`. Revise th
 
 - `doan check --json --repo .` — no new error-level finding compared with the run before you started, and none in this canvas. The only new warnings allowed are `hardcoded_color` in `.doan/assets/mock.css`.
 - `doan ls --json --repo .` — the canvas is listed with the requested id and width, and its `frames` ids equal the requested list (no missing, no extra).
+- `doan render <canvas path> --frame <id> --json` for every frame, then look at each tile. This is dogfooding: the draft is judged as Doan draws it, not as a browser opened on the file does, so the author and the independent reviewer ('Before showing the user') both use it. It needs the Doan app running with this repository open; if it is not, ask the user to open it rather than falling back to another renderer.
 
 ### 4. Hand over for review
 
