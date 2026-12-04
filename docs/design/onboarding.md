@@ -179,7 +179,7 @@ Not verified: first run's card (`card-first-run`) and its notices on the glass, 
 
 ## GitHub URL: matches and the clone dialog
 
-Reference: `.doan/canvases/00-upcoming/inspect-clone-before-setup.html`, frames `url-match`, `clone-confirm`, `clone-progress`, `url-errors` and `after-clone`, measured on the Add Projects page at 1238 × 780 in the same Electron renderer as the draft (getComputedStyle and client rects of every descendant of each paired part, reduced motion, pointer away). 16 states; every property matched or is listed under Documented differences.
+Reference: `.doan/canvases/02-projects/inspect-clone-before-setup.html`, frames `url-match`, `clone-confirm`, `clone-progress`, `url-errors` and `after-clone`, measured on the Add Projects page at 1238 × 780 in the same Electron renderer as the draft (getComputedStyle and client rects of every descendant of each paired part, reduced motion, pointer away). 16 states; every property matched or is listed under Documented differences.
 
 ### Measured contracts
 
