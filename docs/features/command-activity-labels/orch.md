@@ -20,7 +20,7 @@
 |---|---|---|---|---|---|---|
 | T1 (컨덕터) | tasks 1 | `.scratch/` 캡처만 | — | — | 프로바이더별 진행·완료 문구 기대값, 미검증 기록 | 완료 |
 | A | tasks 2, 3 | `app/src/main/conversation/**`, `app/src/main/agentAuth/` 제외, `app/src/renderer/threadItems*.ts`, `app/src/renderer/turnStatus*.ts`, 관련 테스트·fixture | Grok·Antigravity 입력은 T1 이후 지연 항목 | Opus `medium` — main·renderer·저장 형식에 걸치고 진행 상태 연결 회귀(11월 회고)가 있다 | `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` | 1차 완료(`b6aeedec8`, `e0ab159ad`), 후속 진행 중 |
-| R | 배치 A 리뷰 | 보고만 | A | Opus `medium` — 원문 유출·상태 연결 판단 필요 | `/code-review` | 1차 🔴0 🟡0 ⚪4, 결정 2건 |
+| R | 배치 A 리뷰 | 보고만 | A | Opus `medium` — 원문 유출·상태 연결 판단 필요 | `/code-review` | 1차 🔴0 🟡0 ⚪4, 결정 2건 · 2차(Grok·Antigravity) 🔴0 🟡0 ⚪2 |
 | T4 | tasks 4 | `.scratch/` | A 통합 | 컨덕터 `/runtime-test` | 격리 앱 확인 | 대기 |
 | T5 (컨덕터) | tasks 5 | PRODUCT, ARCHITECTURE, 시안 이동, 기능 문서 삭제 | T4 | — | `verify.mjs` | 대기 |
 

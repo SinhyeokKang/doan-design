@@ -34,6 +34,8 @@ ACP 세 프로바이더는 acp.ts에서 같은 toolCallId의 갱신을 합친다
 - Claude·Codex 병렬 호출에서 뒤 호출이 먼저 끝나면 진행 표시는 마지막 단계를 가리킨다. 그래서 끝난 단계가 실행 중으로, 아직 도는 앞 단계가 완료형(`Ran tests` 등)으로 보인다. 출하된 `Running a command`와 같은 동작이며, 고치려면 호출별 실행 상태를 렌더러로 보내도록 이벤트 구조를 바꿔야 해서 이번 범위에서 제외한다(사용자 결정).
 - Codex 연속 호출에서 앞 호출이 끝나고 바로 다음 호출이 시작되면 약 300 ms 동안 머리는 앞 호출의 진행형, 새 마지막 단계는 완료형으로 보인다. 출하된 동작과 같다.
 - Codex 목록·검색 단계의 summary는 완료형(`Listed files`, `Searched files`)이라 진행 중에도 대화 목록 미리보기와 conversation strip에 완료형이 보인다.
+- Grok은 첫 `tool_call`에 `kind`가 없어 `_meta`의 `x.ai/tool` kind로 빈 kind를 채운다. 셸이 아닌 Grok 도구도 첫 프레임부터 이 kind로 진행 문구가 정해지며, 그 도구들의 `_meta` kind는 캡처하지 않았다.
+- ACP 입력에 `command`와 `CommandLine`이 함께 오면 `command`를 쓴다. 실제 캡처에서는 두 필드가 함께 온 적이 없다.
 
 ## 시안 요청
 
