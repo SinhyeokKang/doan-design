@@ -34,7 +34,7 @@ import type { SeparatePreview } from "./onboarding/separatePlan";
 import { parseGitHubUrl, repositoryKey } from "./onboarding/repository";
 import { previewSeparate, selectSeparate } from "./onboarding/separate";
 import { readGitRemotes } from "./onboarding/gitConfig";
-import { canonicalFolder, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
+import { canonicalFolder, cloneCheckout, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
 import { groupRoots, projectKeepsLocal } from "./storage";
 import { DocumentBindings } from "./document/bindings";
 import { restoreLaunchdCaCerts, trustExtraCaCerts } from "./launchEnv";
@@ -1259,6 +1259,12 @@ async function start(): Promise<void> {
     rereadGroup(current.doanFolder);
     return { ok: true, root: current.doanFolder };
   }, requiredRemote);
+  const cloneGit = async () => {
+    const probe = await shellForFacts();
+    const path = probe.ok ? probe.path : null;
+    const git = locateGit({ path, executable, realpath: realOrNull, developerDir });
+    return git !== null && path !== null ? { git, env: cloneEnv(process.env, path) } : null;
+  };
   const projectWork: AdderProjects = {
     folder: canonicalFolder, destination: path => cloneDestination(path, projectDeps),
     inspectPath: (real, repo, storage) => inspectPath(real, projectDeps, repo, storage), inspectUrl: (repo, storage) => inspectUrl(repo, projectDeps, storage),
@@ -1269,13 +1275,9 @@ async function start(): Promise<void> {
     clone: (url, destination, signal, commit, storage, separate, allRoots) => cloneProject(url, destination, signal, {
       ...projectDeps, allRoots: allRoots === true,
       ...(separate ? { setupSeparate: () => setupSeparate(separate) } : {}),
-      async git() {
-        const probe = await shellForFacts();
-        const path = probe.ok ? probe.path : null;
-        const git = locateGit({ path, executable, realpath: realOrNull, developerDir });
-        return git !== null && path !== null ? { git, env: cloneEnv(process.env, path) } : null;
-      },
+      git: cloneGit,
     }, commit, storage),
+    checkout: (url, destination, signal, commit) => cloneCheckout(url, destination, signal, { git: cloneGit }, commit),
   };
   // New folder: the path comes from the save panel and main makes it, so no path the renderer sends is created; it
   // registers nothing. No createDirectory: a New Folder made in this panel would move it inside and nest the project.

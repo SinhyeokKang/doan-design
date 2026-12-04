@@ -1115,11 +1115,13 @@ describe("the window's clone", () => {
     expect(t.projects.checkout).toHaveBeenCalledWith(URL, destination, expect.any(AbortSignal), expect.any(Function));
     expect(t.projects.clone).not.toHaveBeenCalled();
     expect(t.projects.select).not.toHaveBeenCalled();
-    // The socket's status (validated against app-socket v2 by ask) shows the download without the window's result.
+    // The socket's replies (validated against app-socket v2 by ask) never show the window's own clone, whose success has
+    // no project.
     const all = state(await t.ask({ op: "status", sessionId: id }));
     expect(all.project).toBeNull();
     expect(JSON.stringify(all)).not.toContain("checkout");
-    expect(state(await t.ask({ op: "status", sessionId: id, operationId: reply.operationId })).operations[0]).not.toHaveProperty("checkout");
+    expect(await t.ask({ op: "status", sessionId: id, operationId: reply.operationId })).toMatchObject({ ok: false, error: { code: "operation_not_found" } });
+    expect(await t.ask({ op: "cancel", sessionId: id, requestId: "x9", operationId: reply.operationId })).toMatchObject({ ok: false, error: { code: "operation_not_found" } });
     // A reconnected window restores the same result from its own read and from the published state.
     expect(state(await t.service.answerWindow(window({ op: "status", sessionId: id, operationId: reply.operationId }))).operations[0]).toMatchObject({ checkout: destination });
     expect(t.published.at(-1)!.operations.find(o => o.operationId === reply.operationId)).toMatchObject({ checkout: destination });

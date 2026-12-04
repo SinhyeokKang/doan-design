@@ -789,7 +789,6 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
     body = <>
       {group && count > 0 ? <ProjectList group={group} home={home} added /> : <ChosenProject path={root} home={home} />}
       {listNote}
-      {state.keptCloneMode && <p className="ob-provider-help ob-list-help">{repoName}’s Doan files are already in Git, so Doan kept them there. To keep them out of Git on this Mac, change it in Project Settings.</p>}
       {p.kind === "completing" ? <Progress panel={panel} title="Saving your setup" body="Your project is ready. Finishing setup before opening Home." /> : notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
     </>;
   }

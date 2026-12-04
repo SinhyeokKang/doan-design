@@ -953,13 +953,13 @@ test.each(["onboarding", "addPage"] as const)("the %s clone choice explains when
 });
 
 test.each(["onboarding", "addPage"] as const)("the %s result marks every registered root and keeps recovery and navigation relevant", use => {
-  const state = { group: { ...shopRoots, belowTruncated: true as const }, phase: { kind: "ready" as const, root: mobile }, keptCloneMode: true as const };
+  const state = { group: { ...shopRoots, belowTruncated: true as const }, phase: { kind: "ready" as const, root: mobile } };
   const html = screen(state, { use });
   expect(html).toContain(`>${use === "onboarding" ? "Your projects are ready" : "4 projects added"}</h2>`);
   expect(html.match(/>Added</g)).toHaveLength(4);
   expect(html).toContain(">Config error<");
   expect(html).toContain("To add one it missed, add its folder from Add Projects.");
-  expect(html).toContain("shop’s Doan files are already in Git, so Doan kept them there. To keep them out of Git on this Mac, change it in Project Settings.");
+  expect(html).not.toContain("Doan files are already in Git");
   expect(html).not.toMatch(/Choose another folder|Your selected project will be ready on Home/);
   if (use === "addPage") {
     expect(html).toContain("Doan found them in the repository you just cloned.");

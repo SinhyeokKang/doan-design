@@ -134,7 +134,7 @@ const mocks = await vi.hoisted(async () => {
     readFolder: vi.fn(),
     nativeTheme: { themeSource: "system" },
     // Folder work the Add Projects page and onboarding share; each delegates to the real module unless a test says otherwise.
-    projects: { canonicalFolder: vi.fn(), inspectPath: vi.fn(), selectProject: vi.fn(), cloneDestination: vi.fn(), cloneProject: vi.fn(), newFolderTarget: vi.fn() },
+    projects: { canonicalFolder: vi.fn(), inspectPath: vi.fn(), selectProject: vi.fn(), cloneDestination: vi.fn(), cloneProject: vi.fn(), cloneCheckout: vi.fn(), newFolderTarget: vi.fn() },
     probeShell: vi.fn(),
     runAgentSetup: vi.fn(), osascriptAdmin: vi.fn(),
   };
@@ -2700,9 +2700,10 @@ describe("Add Projects page session", () => {
   function heldClones() {
     const held = new Map<string, { signal: AbortSignal; release(): void }>();
     mocks.projects.cloneDestination.mockImplementation(async (path: string) => ({ state: "absent", path }));
-    mocks.projects.cloneProject.mockImplementation(async (_url: string, destination: string, signal: AbortSignal) => {
+    // Both windows' clones only download (cloneCheckout).
+    mocks.projects.cloneCheckout.mockImplementation(async (_url: string, destination: string, signal: AbortSignal) => {
       await new Promise<void>(resolve => { held.set(destination, { signal, release: resolve }); signal.addEventListener("abort", () => resolve()); });
-      return signal.aborted ? { ok: false, cancelled: true } : { ok: true, root: destination };
+      return signal.aborted ? { ok: false, cancelled: true } : { ok: true, path: destination };
     });
     return held;
   }
@@ -2839,7 +2840,7 @@ describe("Add Projects page session", () => {
     window().webContents.emit(event);
     checked!();
     expect(await clone).toMatchObject({ ok: false, error: { code: "inspection_stale" } });
-    expect(mocks.projects.cloneProject).not.toHaveBeenCalled();
+    expect(mocks.projects.cloneCheckout).not.toHaveBeenCalled();
     expect(held.size).toBe(0);
   });
 
