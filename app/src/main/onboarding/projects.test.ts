@@ -450,14 +450,13 @@ describe("paths", () => {
 });
 
 describe("inspectUrl checkouts", () => {
-  it("names the checkout of a matching project below the checkout's top, and nothing for a project at its top", async () => {
+  it("matches a project below its checkout's top by the checkout's remotes and names the checkout; a project at its top names none", async () => {
     const checkout = repo(temp(), { remote: "git@github.com:acme/platform.git" });
     const b2e = join(checkout, "apps/b2e");
     mkdirSync(join(b2e, ".doan"), { recursive: true });
     writeFileSync(join(b2e, ".doan/config.json"), "{}");
     const top = repo(temp(), { remote: "https://github.com/acme/platform", config: "{}" });
     const d = deps([b2e, top]);
-    d.deps.remotes.mockImplementation((r: string) => readGitRemotes(r === b2e ? checkout : r, temp()));
     expect(await inspectUrl({ owner: "acme", repository: "platform" }, d.deps)).toEqual([
       { path: b2e, changes: [], worktreeRoot: checkout }, { path: top, changes: [] },
     ]);

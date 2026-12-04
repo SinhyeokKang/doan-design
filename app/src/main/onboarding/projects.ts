@@ -215,15 +215,18 @@ async function checkoutOf(root: string): Promise<string | null> {
   }
 }
 
-// Registered projects whose configured remotes name the repository; a config that cannot be read is no candidate
-// and no mismatch either. worktreeRoot: the checkout of a project below its top, which the window opens instead.
+// Registered projects whose checkout's configured remotes name the repository (a project below the checkout's top has
+// no .git of its own); a config that cannot be read is no candidate and no mismatch either. worktreeRoot: the checkout
+// of a project below its top, which the window opens instead.
 export async function inspectUrl(repo: GitHubRepository, deps: ProjectDeps, storage: OnboardingStorage = "repo"): Promise<Candidate[]> {
-  const found = findCandidates(repo, deps.registered().map(root => ({ root, remotes: deps.remotes(root) })));
+  const checkouts = new Map<string, string | null>();
+  for (const root of deps.registered()) checkouts.set(root, await checkoutOf(root));
+  const found = findCandidates(repo, deps.registered().map(root => ({ root, remotes: deps.remotes(checkouts.get(root) ?? root) })));
   const candidates: Candidate[] = [];
   for (const root of found.roots) {
     const item = await candidate(root, deps, storage);
     if (!item || candidates.some(other => other.path === item.path)) continue;
-    const checkout = await checkoutOf(item.path);
+    const checkout = checkouts.get(root) ?? await checkoutOf(item.path);
     candidates.push(checkout && checkout !== item.path ? { ...item, worktreeRoot: checkout } : item);
   }
   return candidates;
