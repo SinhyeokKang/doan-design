@@ -1,8 +1,31 @@
 # 작업 순서와 검증
 
-1. **격리 PoC** — 두 화면과 한 DS 원본으로 반복 사용, 개별 문구, ID·상대 경로 해석을 확인한다. 검증은 격리한 앱에서 표시한 결과와 원본 저장소 없이 브라우저로 연 HTML을 비교한다. 성공한 범위를 설계에 기록하고 규약을 고정한다.
-2. **규약·검사 커밋** — 공통 사례에 직접 작성, 올바른 참조, 누락·중복 대상, 반복 사용, 파일 이동, 중첩과 순환을 담는다. 해석과 역조회, 변경 경로에 따른 검사 범위를 구현한다. 검증은 `go test ./...`, `npm --prefix app test`로 양쪽의 판정과 기존 캔버스 호환을 확인한다.
-3. **표시·내보내기 커밋** — 앱 보드, 프로토타입, 전체·프로토타입 HTML export에 같은 참조 규약을 적용한다. 검증은 `go test ./...`와 격리 앱에서 원본 수정 전후의 화면 두 개, 먼저 내보낸 오프라인 HTML, WebP, 원본 누락 시 출력 보존을 확인한다.
-4. **사용처 탐색 커밋** — 인스턴스에서 원본 열기와 원본에서 각 사용 위치 열기를 연결한다. 검증은 `npm --prefix app test`와 격리 앱에서 같은 화면의 두 사용처, 빈 목록, 대상 삭제 후 복귀 및 앵커를 확인한다.
-5. **에이전트 가이드 커밋** — 기본 권장과 예외 판단을 예제로 설명한다. 관련 시나리오만 `node eval/run.ts --scenarios <ids> --agents claude,codex`로 검증한다. 각 에이전트가 공통 버튼을 참조하면서 다른 버튼은 별도 플래그 없이 직접 그릴 수 있어야 한다.
-6. **승격 커밋** — 승인된 선택적 규약을 PRODUCT §3 ‘Out of scope’ 2와 캔버스·검사·export 설명에 반영한다. ARCHITECTURE에 최종 HTML 규약과 리소스 해석 경계를 영문으로 옮긴 뒤 이 기능 문서 디렉터리를 삭제한다. `node .agents/skills/verify/scripts/verify.mjs --eval`로 확인한다.
+1. **수집과 판정** — `cli/internal/canvas`에서 마커와 요소의 `data-doan-implements`를 모으고, `cli/internal/check`에 `component_not_found` · `component_shared`를 추가하며, 요소의 구현 파일을 판정한다. 테스트 사례는 다음과 같다.
+   - 올바른 마커와 구현 파일
+   - `""`, `/` 없음, 없는 캔버스, `.doan/canvases/` 대상, 없는 요소
+   - 앞뒤 공백·NBSP·대소문자가 다른 값
+   - 같은 속성 두 번
+   - `<template>` 안의 마커(중첩 self-closing `<template/>` 포함, POSTMORTEM 2026-11-09)
+   - `duplicate_canvas_id` 대상, 대상 안의 `duplicate_doan_id`
+   - `unparsable_canvas`·`missing_canvas_id` 대상
+   - 요소 ID에 `/`가 든 대상
+   - 프레임이 아닌 요소의 없는 파일·저장소 밖 경로·연결된 소스 경로
+   - 프레임 요소의 중복 보고 없음
+   - 마커 없는 기존 캔버스의 결과 불변
+
+   검증: `go test ./...`, `go vet ./...` 통과.
+2. **경로 범위** — 넘긴 DS 캔버스를 가리키는 캔버스의 마커 발견만 범위에 더한다. 테스트 사례는 다음과 같다.
+   - DS 경로를 넘기면 참조 화면의 마커 오류만 포함되고 그 화면의 다른 오류는 빠진다.
+   - 지운 DS 경로를 넘기면 `component_not_found` 마커가 포함된다.
+   - 화면 경로만 넘기면 지금과 같다.
+   - 무관한 캔버스는 빠진다.
+
+   검증: `go test ./...` 통과.
+3. **가이드와 eval** — `cli/internal/cli/skill.md`에 두 줄을 추가한다. 새 시나리오를 추가한다. 시드는 마커와 구현 파일이 있는 DS 캔버스, 마커가 있는 화면 프레임, 기존 `Button` 컴포넌트가 있는 소스다. 판정 기준은 에이전트가 그 프레임을 구현할 때 기존 컴포넌트를 import하고 새 버튼 컴포넌트를 만들지 않는 것이다.
+   - 검증 1: `node --test 'eval/**/*.test.ts'` 통과, `node eval/run.ts --self-test`가 `self-test PASS`.
+   - 검증 2: `npm --prefix app run package` 후 `node eval/run.ts --scenarios <새 ID>,W1,W14,D13,H3b,R5 --agents claude,codex`. 실제 라운드에는 `python3.12`가 필요하다.
+4. **승격** — 아래를 반영한 뒤 이 디렉터리를 삭제한다.
+   - PRODUCT: §3 Out of scope 2(선택적 속성에 DS 마커 추가), §3 In scope 5(DS 컴포넌트의 구현 파일)
+   - ARCHITECTURE(영문): §1 convention 6을 요소로 넓힘, DS 마커 convention 추가, check 코드 표, §12 `doan check` 경로 범위, §6 가이드 요약
+
+   검증: `node .agents/skills/verify/scripts/verify.mjs --eval` 통과, `test ! -d docs/features/ds-component-references`.

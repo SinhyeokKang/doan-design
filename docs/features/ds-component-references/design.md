@@ -1,23 +1,43 @@
-# 참조의 저장과 해석
+# DS 마커의 형식과 검사
 
-명세의 예시는 버튼 하나를 두 화면에서 각각 ‘저장’, ‘다음’으로 사용하는 경우다. 원본을 가리키는 정보는 사용 화면에 한 번만 기록한다. 사용처 목록은 같은 작업 트리에서 그 참조를 역으로 조회한다.
+명세의 예: 화면 `checkout`의 저장 버튼이 DS 캔버스 `controls`의 `button-primary`이고, 그 DS 컴포넌트는 `.doan/sources/web/src/ui/Button.tsx`에 구현되어 있다.
 
-## HTML 규약 제안
+```html
+<!-- .doan/ds/controls.html (doan:canvas = controls) -->
+<button class="btn btn-primary" data-doan-id="button-primary"
+        data-doan-implements=".doan/sources/web/src/ui/Button.tsx">Label</button>
 
-- 원본은 목록에 있는 `.doan/ds/` 캔버스의 기존 캔버스 ID와 고유한 요소 ID로 식별한다. 사용 위치에는 사용 화면의 고유한 요소 ID를 둔다. 원본 ID를 사용 위치의 선택·대화 앵커 ID로 복사하지 않는다.
-- 첫 구현안은 원본 캔버스와 요소를 각각 속성 값으로 지정한다. 기존 요소 ID에는 슬래시 등도 올 수 있으므로 단순 구분자로 이어 붙이지 않는다. 버튼 문구는 원본에서 지정한 텍스트 위치에 사용 화면의 일반 텍스트를 넣는다. 임의 HTML 삽입이나 속성 전체 덮어쓰기 없이 예시를 구현한다.
-- 참조 없는 요소에는 추가 검사나 ‘DS를 쓰지 않음’ 경고가 없다. 명시한 참조만 대상 누락·중복·잘못된 위치를 정적으로 검사한다. 기존 HTML 검사 결과와 종료 코드 규칙은 적용한다.
+<!-- .doan/canvases/checkout.html -->
+<button class="btn btn-primary" data-doan-component="controls/button-primary">저장</button>
+```
 
-## 앱·CLI·export
+## 형식
 
-1. 참조 수집, 대상 판정, 사용처 역조회, 텍스트 적용과 인스턴스별 식별자 처리를 파일 읽기와 분리한다. Go 검사·export와 앱 렌더러가 같은 입력에서 같은 대상을 찾는지 공통 사례로 고정한다. HTML 규약을 추가하며 기존 설정 JSON의 버전 변경은 예상하지 않는다.
-2. 보드와 프로토타입에서 같은 구조를 렌더링한다. DS 원본 변경 시 열린 사용 화면을 갱신하고 사용 파일 자체에는 쓰지 않는다. 선택한 인스턴스의 검사기에서 원본으로 이동하고, DS 원본에서는 사용처 목록을 연다. 빈 목록, 사라진 대상, 같은 프레임의 반복 사용을 구분한다. 탐색 동작은 앱에 둔다.
-3. 참조를 펼칠 때 원본 마크업에 포함된 상대 리소스는 원본 위치 기준으로 해석한다. DS 전시용 페이지 전체의 스타일이나 스크립트를 사용 화면에 로드하지 않는다. 공통 컴포넌트 스타일은 기존 공유 스타일시트로 연결한다. 기존 파일 접근 범위와 iframe 격리를 지킨다.
-4. HTML export는 기존 리소스 인라인 처리 전에 참조를 펼친다. 원본을 찾지 못하면 해당 사용 위치를 알려 주고 기존 출력 파일을 보존한다. 프로토타입 HTML과 실제 앱의 WebP도 같은 인스턴스를 그리는지 검증한다. 기존 외부 URL 처리 규칙은 유지한다.
-5. CLI 작성 가이드에 참조와 직접 작성 예시를 나란히 둔다. 경로를 지정한 `doan check`는 수정한 DS를 참조하는 화면까지 포함한다. 저장소 전체에 쓰기 작업을 하거나 사용처 목록 파일을 따로 관리할 필요는 없다.
+- **DS 마커**: `data-doan-component="<canvas id>/<data-doan-id>"`. 값은 첫 `/`에서 나눈다. 캔버스 ID 문법(convention 2)에는 `/`가 없으므로, 뒤쪽 요소 ID에 `/`가 있어도 모호하지 않다. 채팅 칩의 `doan:<canvas-id>/…`과 같은 방식이다.
+- 값은 convention 15처럼 문자열 그대로 비교한다. 앞뒤 공백을 자르지 않고 정규화하지 않으므로 대소문자, NBSP, NFC/NFD가 다르면 다른 값이다. 요소의 첫 속성만 세고, `<template>` 안의 마커는 세지 않는다.
+- 마커는 어느 캔버스의 어느 요소에도 붙일 수 있다. DS 캔버스 안에서 다른 DS 컴포넌트를 가리켜도 된다. 대상은 `.doan/ds/` 아래 캔버스여야 한다.
+- **요소의 구현 파일**: convention 6의 `data-doan-implements`를 프레임이 아닌 요소에도 쓴다. 경로 규칙, 연결된 소스의 가상 경로, 판정은 프레임과 같다. convention 1(두 디렉터리가 모든 검사 규칙을 공유한다)을 지키기 위해 DS 캔버스로 한정하지 않는다. 프레임 요소는 지금처럼 프레임으로 한 번만 판정한다.
+- HTML 규약만 추가하므로 스키마, `v`, 설정 JSON 변경은 없다. 앱은 이 속성을 읽지 않으므로 TS 구현과 TS·Go 공통 사례도 없다. Go만 판정한다.
 
-## 먼저 검증할 점
+## 검사 (`doan check`)
 
-격리된 캔버스에서 DS 버튼을 한 프레임에 두 번 쓴다. 자식의 HTML id와 이를 가리키는 label·SVG 참조, 상대 경로 이미지, 공유 CSS, 포커스 및 선택을 비교한다. 앱·오프라인 HTML에서 같은 결과를 내는 가장 작은 규약을 정한 뒤 속성 이름과 중첩 참조 지원 범위를 확정한다. 중첩이 지원되지 않거나 순환하면 무한히 펼치지 않고 해당 위치에서 진단한다.
+- 수집(`cli/internal/canvas`): `Canvas`에 마커 목록(값, 마커가 붙은 요소의 `data-doan-id`)과 요소별 `data-doan-implements` 목록을 더한다. `Gotos` 옆의 같은 파서 패스에서 모은다.
+- 판정(`cli/internal/check`): 목록에 있는 캔버스 전체에서 대상을 찾는다.
+  - `component_not_found`(오류): 값이 `""`이거나, `/`가 없거나, 그 ID의 캔버스가 없거나, 그 캔버스가 `.doan/ds/` 아래가 아니거나, 그 캔버스에 해당 `data-doan-id`가 없다. 메시지가 이 다섯 가지 이유를 구분한다.
+  - `component_shared`(오류): 대상 캔버스 ID를 두 파일이 가지거나(`duplicate_canvas_id`도 함께 보고), 대상 캔버스 안에서 `data-doan-id`가 반복된다(`duplicate_doan_id`도 함께 보고). 마커 하나에는 두 코드 중 하나만 붙는다.
+  - 대상 캔버스가 `unparsable_canvas`이거나 유효한 캔버스 ID가 없으면 목록에서 빠지므로 `component_not_found`가 된다.
+  - 요소의 `data-doan-implements`: 프레임과 같은 `implements_not_found` · `path_outside_repo`를 쓰고, 발견의 `element`에 요소의 `data-doan-id`(있을 때)를 담는다.
+- 귀속: 마커 발견은 마커가 있는 화면 파일로 간다. 그 화면이 고칠 파일이기 때문이다(§1 'Attribution').
+- 경로 범위: 경로를 넘긴 실행에서, 넘긴 `.doan/ds/` 캔버스의 ID를 가리키는 마커가 있는 캔버스는 그 마커의 발견만 범위에 더한다. 그 캔버스의 다른 발견은 더하지 않는다(In scope 4 'another canvas's errors never fail its work'). 넘긴 `.doan/ds/` 경로가 지워졌으면 ID를 알 수 없으므로, `component_not_found`인 마커를 가진 캔버스의 그 발견을 더한다. 삭제된 스타일시트가 그것을 링크한 캔버스에 닿는 규칙(§12)과 같은 방식이다.
 
-[export 회귀 기록](../../postmortem/2026-11.md)의 ‘Export inlined the wrong file after a nested self-closing `<template/>`’와 `image-set` 누락 사례처럼, 원본 기준 경로와 활성 마크업 판정이 달라지면 앱과 export가 다른 이미지를 보일 수 있다. 두 디렉터리에 같은 이름의 다른 이미지를 둔 사례로 확인한다.
+## 가이드
+
+`cli/internal/cli/skill.md` 규칙 6 옆에 두 줄을 더한다.
+1. 화면 요소를 DS 컴포넌트로 그리면 마커를 붙이고, DS 컴포넌트에는 구현 파일을 적는다. 둘 다 권장 사항이다.
+2. 프레임을 구현할 때 마커를 따라 DS 컴포넌트의 `data-doan-implements`를 읽고, 그 코드 컴포넌트를 재사용한다.
+
+가이드 길이 예산 테스트를 넘지 않게 한다(POSTMORTEM 2026-11-30 'The guide budget test passed while a user-folder install's guide was over budget').
+
+## 바뀌지 않는 것
+
+앱 렌더링, 썸네일, 프로토타입, 인스펙터, 칩, `doan active`, HTML·WebP export는 바뀌지 않는다. 마커는 마크업에 그대로 남아 `doan active`의 `html`로 에이전트에게 전달된다. 앱 동작이 바뀌지 않으므로 `/design-draft`와 `/runtime-test`는 필요 없다.
