@@ -3556,6 +3556,21 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
   const labelClass = (frame: Frame, text: string) => frameLabelOf(frame, text).evaluate(el => [...el.classList].filter(name => name === "selected" || name === "hover").join(" "));
   const scrollOf = (frame: Frame) => frame.locator("#board").evaluate(board => [board.scrollLeft, board.scrollTop]);
 
+  test("an offscreen frame label becomes selectable after the viewer scrolls to its frame", async () => {
+    const frame = await openCanvas('<section data-doan-frame="first" style="height:200px">First</section><section data-doan-frame="far" style="margin-top:3000px;height:200px">Far</section>', 320);
+    const label = frameLabelOf(frame, "2. far");
+    expect(await label.isHidden()).toBe(true);
+    await frame.locator("#drawer-button").click();
+    await frame.locator("#drawer-list [role=option]").nth(1).click();
+    await expect.poll(() => label.isVisible()).toBe(true);
+    const before = await scrollOf(frame);
+    expect(before[1]).toBeGreaterThan(2000);
+    await label.click();
+    await expect.poll(() => labelClass(frame, "2. far")).toContain("selected");
+    expect(await scrollOf(frame)).toEqual(before);
+    expect(await frame.locator("#size-label").textContent()).toBe("320 × 200");
+  });
+
   test("each top-level frame has its drawer row's words in a label just above its top-left corner, and a press selects that frame", async () => {
     const frame = await openCanvas(`${playBoard}<section data-doan-frame="narrow" style="width:40px;height:40px"></section>`, 320);
     // Nested Row and Card have none but keep their numbers; Cart and Payment carry the drawer's Play mark; a frame narrower than 56 px on screen has none.

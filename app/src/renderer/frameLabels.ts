@@ -13,6 +13,8 @@ export const LABEL_GAP = 6;
 export const LABEL_HEIGHT = 16;
 export const LABEL_MIN_WIDTH = 56;
 const DRAG_PX = 4;
+// Screen px kept ready beyond the viewport; small pans still move one layer.
+export const LABEL_OVERSCAN = 512;
 
 export interface FrameLabel {
   // The frame's place in the layout's frames, which is also its drawer number less one.
@@ -45,6 +47,13 @@ export function labelPlacement(rect: Rect, view: View): { x: number; y: number; 
   const screen = boardRectToScreen(view, rect);
   if (screen.width < LABEL_MIN_WIDTH) return null;
   return { x: screen.x, y: screen.y - LABEL_GAP - LABEL_HEIGHT, maxWidth: screen.width };
+}
+
+// Place only labels near the visible area, retaining a screen-space buffer for panning.
+export function visibleLabelPlacement(rect: Rect, view: View, area: { width: number; height: number }): ReturnType<typeof labelPlacement> {
+  const place = labelPlacement(rect, view);
+  if (place === null || place.x > area.width + LABEL_OVERSCAN || place.x + place.maxWidth < -LABEL_OVERSCAN || place.y > area.height + LABEL_OVERSCAN || place.y + LABEL_HEIGHT < -LABEL_OVERSCAN) return null;
+  return place;
 }
 
 // A layout whose frames are all 0 × 0 has not been measured yet, so the last labels stay; one without frames has none.

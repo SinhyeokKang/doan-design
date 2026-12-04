@@ -305,6 +305,7 @@ interface CanvasLib {
   elementTree: typeof elementTree;
 }
 
+// Report live canvas geometry and handle board selection, inspection and input in the sandboxed document.
 export function canvasScript(lib: CanvasLib): void {
   const MAX_FRAMES = 1000;
   // canvasMessage.ts's MAX_GOTOS.
@@ -338,6 +339,7 @@ export function canvasScript(lib: CanvasLib): void {
 
   // `parent` is the nearest enclosing frame's index in the list; a frame's ancestors come before it in document order,
   // so a listed frame's enclosing frames are all listed. `gotos` name the innermost listed frame around each link.
+  // Measure live frame geometry; ancestor clipping reads are shared only within this measurement.
   const frames = () => {
     const list: { id: string; title?: string; prototype?: string; cut?: true; parent?: number; x: number; y: number; width: number; height: number }[] = [];
     const listed = new Map<Element, number>();
@@ -358,13 +360,20 @@ export function canvasScript(lib: CanvasLib): void {
     const rootStyle = getComputedStyle(html);
     // body's overflow belongs to the viewport while html's is visible, and then body clips nothing.
     const bodyClips = rootStyle.overflowX !== "visible" || rootStyle.overflowY !== "visible";
+    const clipping = new Map<Element, ClipLink>();
+    // Return the current clipping chain without re-reading ancestors shared by sibling frames.
     const ancestors = (el: Element) => {
       const links: ClipLink[] = [];
       for (let node = el.parentElement; node !== null && node !== html; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        const overflowY = node === document.body && !bodyClips ? "visible" : style.overflowY;
-        const box = overflowY === "visible" ? null : node.getBoundingClientRect();
-        links.push({ position: style.position, overflowY, display: style.display, bottom: box === null ? Infinity : box.top + box.height + scrollY });
+        let link = clipping.get(node);
+        if (link === undefined) {
+          const style = getComputedStyle(node);
+          const overflowY = node === document.body && !bodyClips ? "visible" : style.overflowY;
+          const box = overflowY === "visible" ? null : node.getBoundingClientRect();
+          link = { position: style.position, overflowY, display: style.display, bottom: box === null ? Infinity : box.top + box.height + scrollY };
+          clipping.set(node, link);
+        }
+        links.push(link);
       }
       return links;
     };

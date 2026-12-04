@@ -1287,15 +1287,19 @@ function labelInputs() {
   return { selection: playState().selection, hovered: labelHovered === null ? fromCanvas : labels[labelHovered].label.index, marked: [] };
 }
 
+// Refresh nearby frame labels and their selection and hover state at the current view.
 function drawLabels(left, top) {
   const drawn = boardDrawn() && viewer.frames !== null;
   if (drawn && viewer.frames !== labelsFrom && viewerApp.labelsMeasured(viewer.frames)) buildLabels();
   labelLayer.hidden = !drawn;
   if (!drawn) return;
-  const view = { x: left, y: top, scale };
+  const scroll = { x: board.scrollLeft, y: board.scrollTop };
+  const view = { x: left - scroll.x, y: top - scroll.y, scale }, area = viewport();
   const inputs = labelInputs();
   for (const shown of labels) {
-    const place = viewerApp.labelPlacement(shown.label.frame, view);
+    const screen = viewerApp.visibleLabelPlacement(shown.label.frame, view, area);
+    // Labels live in the scrolled spacer, while visibility is judged in viewport coordinates.
+    const place = screen === null ? null : { ...screen, x: screen.x + scroll.x, y: screen.y + scroll.y };
     const state = viewerApp.labelState(shown.label, inputs);
     const key = JSON.stringify([place, state.selected, state.hover]);
     if (key === shown.key) continue;
