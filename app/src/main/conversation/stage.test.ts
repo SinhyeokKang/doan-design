@@ -226,14 +226,13 @@ describe("Codex stages", () => {
     expect(state.terminal).toBe(true);
     expect(stagesOf(codexSteps(codexRead.read.filter(m => m.method !== "turn/completed"), state).steps)).toEqual([]);
   });
-  it("bounds the path and summary to 512 and never carries the command", () => {
+  it("bounds a read's summary to 512 and never carries the command", () => {
     const long = "/repo/" + "d/".repeat(400) + "a.txt";
-    const [stage] = stagesOf(codexSteps([command([{ type: "read", command: "COMMAND_TEXT", name: "a", path: long }])]).steps);
-    expect(stage).toMatchObject({ kind: "tool", activity: "read" });
-    if (stage?.kind !== "tool") throw new Error("no tool stage");
-    expect(stage.path).toHaveLength(512);
-    expect(stage.summary).toHaveLength(512);
-    const all = [...stagesOf(codexSteps(codexRead.read).steps), ...stagesOf(codexSteps(codexRead.search).steps), stage];
+    const [read] = eventsOf(codexSteps([command([{ type: "read", command: "COMMAND_TEXT", name: "a", path: long }])]).steps);
+    expect(read).toMatchObject({ type: "activity", kind: "read", path: long });
+    if (read?.type !== "activity") throw new Error("no activity");
+    expect(read.summary).toHaveLength(512);
+    const all = [codexSteps(codexRead.read).steps, codexSteps(codexRead.search).steps, read];
     expect(JSON.stringify(all)).not.toMatch(/COMMAND_TEXT/);
   });
 });

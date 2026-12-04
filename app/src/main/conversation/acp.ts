@@ -3,6 +3,7 @@ import { canvasDir } from "../../formats/canvasPath";
 import { object } from "./sessions";
 import { QUESTION_LIMITS, type Question } from "./question";
 import { countTextChange } from "./editLines";
+import { commandAction, type CommandAction } from "./commandAction";
 import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL_STAGE, GENERIC_SUMMARY, PERMISSION_SUMMARY_MAX, permissionReason, storableText, transportError } from "./transport";
 import { clip, quoted } from "./cardText";
 import type { EventPayload, FailureCode, PermissionOption, TransportResult, TransportState, TurnStage } from "./types";
@@ -122,8 +123,9 @@ function acpOperation(tool: Record<string, unknown>, root: string): string {
 // countsEdits: only Copilot's completed diff is the applied change (ARCHITECTURE §7 'Edit line counts').
 // asks: agy's ask_question calls still open, by call id, with their latest questions; absent where the runner takes none.
 export interface AcpTransport extends TransportState { turn: string; segment: number; text: string; tools: Record<string, AcpTool>; thinking?: true; countsEdits?: true; asks?: Record<string, unknown> }
-// diffs: the last diff content of a running call; it may come before a completion that carries none.
-interface AcpTool { kind: string; path: string; title: string; diffs?: AcpDiff[] }
+// diffs: the last diff content of a running call; it may come before a completion that carries none. action: what its
+// latest rawInput.command names, kept in place of the command.
+interface AcpTool { kind: string; path: string; title: string; diffs?: AcpDiff[]; action?: CommandAction }
 interface AcpDiff { path: string; oldText: string; newText: string }
 export function initialAcp(turn: string, countsEdits = false, asks = false): AcpTransport {
   return { terminal: false, stop: null, messageId: `${turn}:0`, textBlock: null, completedMessages: [], activities: [], fileSummaries: {}, turn, segment: 0, text: "", tools: {}, ...(countsEdits ? { countsEdits: true } : {}), ...(asks ? { asks: {} } : {}) };
@@ -179,7 +181,13 @@ function acpToolSummary(kind: AcpActivityKind, tool: AcpTool, root: string): str
   return kind === "command" ? GENERIC_SUMMARY.command : storableText(tool.title || (tool.path && displayPath(tool.path, root)) || GENERIC_SUMMARY[kind]).slice(0, 512);
 }
 function acpToolStage(kind: AcpActivityKind, tool: AcpTool, root: string): TurnStage {
-  return { kind: "tool", activity: kind, ...(tool.path ? { path: tool.path.slice(0, 512) } : {}), summary: acpToolSummary(kind, tool, root) };
+  return { kind: "tool", activity: kind, ...(tool.path ? { path: tool.path.slice(0, 512) } : {}), summary: acpToolSummary(kind, tool, root), ...toolAction(kind, tool) };
+}
+const toolAction = (kind: AcpActivityKind, tool: AcpTool) => kind === "command" && tool.action ? { action: tool.action } : {};
+// The command only in rawInput.command; a title or description may be the agent's words, so neither is read.
+function inputAction(update: Record<string, unknown>, known: AcpTool): CommandAction | undefined {
+  const input = object(update.rawInput) ? update.rawInput : null;
+  return input && typeof input.command === "string" ? commandAction(input.command) ?? undefined : known.action;
 }
 // The stage once a tool call ends: the latest-started call still running, else general.
 function endedStage(running: readonly string[], tools: Record<string, AcpTool>, root: string): TurnStage {
@@ -229,7 +237,8 @@ export function normalizeAcp(state: AcpTransport, update: Record<string, unknown
   const known = woke.state.tools[id] ?? { kind: "", path: "", title: "" };
   const runs = status === "pending" || status === "in_progress";
   const diffs = woke.state.countsEdits ? acpDiffs(update.content) ?? known.diffs : undefined;
-  const tool: AcpTool = { kind: str(update.kind) || known.kind, path: toolPath(update) || known.path, title: str(update.title) || known.title };
+  const action = inputAction(update, known);
+  const tool: AcpTool = { kind: str(update.kind) || known.kind, path: toolPath(update) || known.path, title: str(update.title) || known.title, ...(action ? { action } : {}) };
   const flushed = flush(woke.state);
   const tools = { ...woke.state.tools, [id]: diffs && (runs || !status) ? { ...tool, diffs } : tool };
   const before = woke.state.running ?? [];
@@ -245,7 +254,7 @@ export function normalizeAcp(state: AcpTransport, update: Record<string, unknown
   if (status !== "completed") return { state: next, events: flushed.events, ...(stage ? { stage } : {}) };
   const summary = acpToolSummary(activityKind, tool, root);
   const callId = activityKind === "edit" ? callIdOf(id) : undefined;
-  const call = callId ? { callId } : {};
+  const call = { ...(callId ? { callId } : {}), ...toolAction(activityKind, tool) };
   const event: EventPayload = tool.path
     ? { type: "activity", kind: activityKind, path: tool.path, insideDesign: canvasDir(posix.relative(root, posix.resolve(root, tool.path))) !== null, summary, ...call }
     : { type: "activity", kind: activityKind, summary, ...call };
