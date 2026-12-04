@@ -8,5 +8,5 @@
    - 검증 — `npm --prefix app test`로 첫 포커스, Tab 순환, Escape와 목적지 선택기 취소 후 포커스 복귀, 오류 포커스, URL 보존을 확인한다. 확인 취소 시 클론 호출은 0회다. 실행 중 게시 전 취소는 임시 파일을 정리하고 등록을 생략한다. 게시 후 설정 취소는 체크아웃을 보존하고 Doan 파일과 등록 항목을 만들지 않는다.
 4. **실제 앱 검증** — `/runtime-test`로 HOME과 userData를 격리한 Electron 앱을 실행한다. 첫 실행과 Add Projects 양쪽에서 하위 프로젝트 세 개가 있는 체크아웃과 미설정 체크아웃을 각각 확인한다.
    - 검증 — 세 프로젝트의 이름과 원본 설정을 확인한다. 첫 실행은 Ready의 Open Doan, Add Projects는 Added 목록의 Go to Home으로 대표 프로젝트를 연다. 미설정이면 세 저장 방식을 제공한다. 설정을 취소한 폴더를 다시 골라 추가할 수 있고 재클론하지 않는지 확인한다.
-5. **문서 승격 커밋** — 구현된 흐름을 PRODUCT와 ARCHITECTURE에 영문으로 반영하고 이 기능 문서 디렉터리를 지운다.
+5. **문서 승격 커밋** — 구현된 흐름을 PRODUCT와 ARCHITECTURE에 영문으로 반영하고 이 기능 문서 디렉터리를 지운다. 같은 구현 PR에서 캔버스를 `00-upcoming/`에서 `02-projects/`로 옮기고 경로 참조를 갱신한다.
    - 검증 — `node .agents/skills/verify/scripts/verify.mjs`로 최종 검증한다.

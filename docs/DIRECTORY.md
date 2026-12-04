@@ -13,7 +13,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
   - `design/`: the measured screen sections, one file per screen group; `docs/DESIGN.md` is their index.
   - `postmortem/`: postmortem entries, one file per month; `docs/POSTMORTEM.md` is their index.
   - `usability-eval/`: `/agent-eval` rounds, one file per month; `docs/USABILITY-EVAL.md` holds the loop and the issue list.
-- `docs/assets/readme/`: the README's feature images, exported from the frames of `.doan/canvases/public/readme-features.html`.
+- `docs/assets/readme/`: the README's feature images, exported from the frames of `.doan/canvases/09-public/readme-features.html`.
 - `.scratch/`: ignored experiments, probe scripts and evidence.
 
 ## CLI (Go)
@@ -60,16 +60,17 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 ## Design canvases
 
 - `.doan/canvases/`: design drafts grouped by the surface where the change appears.
-  - `shell/`: Home, the sidebar, search and worktree navigation.
-  - `projects/`: first run, adding projects, project settings and recovery.
-  - `canvas/`: the canvas board, selection, inspector and work notices.
-  - `conversation/`: conversation lists, threads, turn activity and questions.
-  - `composer/`: message entry, attachments, chips, agent controls and the send queue.
-  - `prototype-export/`: prototype playback and exported viewers.
-  - `settings/`: app settings, agent connections, usage and updates.
-  - `buddy/`: buddy artwork, selection and motion.
-  - `public/`: landing pages and README feature illustrations.
-  - `reviews/`: cross-screen audit findings and grouped UI fixes.
+  - `00-upcoming/`: drafts awaiting implementation, including confirmed designs.
+  - `01-shell/`: Home, the sidebar, search and worktree navigation.
+  - `02-projects/`: first run, adding projects, project settings and recovery.
+  - `03-canvas/`: the canvas board, selection, inspector and work notices.
+  - `04-conversation/`: conversation lists, threads, turn activity and questions.
+  - `05-composer/`: message entry, attachments, chips, agent controls and the send queue.
+  - `06-prototype-export/`: prototype playback and exported viewers.
+  - `07-settings/`: app settings, agent connections, usage and updates.
+  - `08-buddy/`: buddy artwork, selection and motion.
+  - `09-public/`: landing pages and README feature illustrations.
+  - `10-reviews/`: cross-screen audit findings and grouped UI fixes.
 - `.doan/ds/`: design-system canvases, one per token group, shared component or shared surface.
 - `.doan/assets/`: canvas-only assets (shared canvas styles, provider and MCP server marks, installer icons, Doany sources, fonts).
   - `buddies/`: the buddies' sources (cards, transparent stills and layers, contact shadows, painter GIFs, generation prompts), the shared eye, the group photo, and the motion drafts the app's goldens come from; rig numbers and provenance in its `README.md`.

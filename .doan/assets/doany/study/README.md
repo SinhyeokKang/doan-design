@@ -1,7 +1,7 @@
 # Doan mascot motion study
 
 Draft study; the app's port is `app/src/renderer/Doany.tsx` (see `../README.md`).
-Open `.doan/canvases/buddy/doan-mascot.html` in Doan. A desktop export made during the
+Open `.doan/canvases/08-buddy/doan-mascot.html` in Doan. A desktop export made during the
 study, not kept in the repository, embedded image and font data.
 
 `../motion/mascot.js` is original MIT-licensed JavaScript using browser WebGL directly.
@@ -22,7 +22,7 @@ not a 3D model.
 
 ## Provenance
 
-- UI fixture: first frame of `.doan/canvases/shell/doan-home.html`; dimensions and
+- UI fixture: first frame of `.doan/canvases/01-shell/doan-home.html`; dimensions and
   roles checked against `docs/DESIGN.md`, Home. Navigation remains a fixture.
 - Motion design: Doan `animate` preset, read via the repository CLI.
 - `../transparent/doany.png`: user-selected six-lobed GPT Image mascot, with transparent

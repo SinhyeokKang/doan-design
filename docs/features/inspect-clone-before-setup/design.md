@@ -36,7 +36,7 @@
 
 ## Draft 요청
 
-- 캔버스: `.doan/canvases/projects/inspect-clone-before-setup.html`, id `inspect-clone-before-setup`.
+- 캔버스: `.doan/canvases/00-upcoming/inspect-clone-before-setup.html`, id `inspect-clone-before-setup`.
 - Add Projects 페이지 기준으로 그린다. 첫 실행에서 달라지는 부분(Ready의 Open Doan)은 `after-clone`에 타일로 붙인다. Added 목록과 설정 화면은 출시된 화면을 복사한다.
 - frame:
   - `url-match` — 일치하는 체크아웃 1개(프로젝트 전체 목록), 체크아웃 여러 개 중 선택, Use a copy on this Mac.
@@ -47,4 +47,6 @@
 - 프로젝트 목록 라벨(“N projects in <repository>”)은 출시 크기 1.17em 대신 필드 라벨 크기(13px medium, Repository URL과 같음)로 줄인다. 목록이 나오는 Add Projects, 클론 결과, 첫 실행 Ready에 모두 적용한다. 출시 화면 변경이다.
 - Already on your Mac의 lead는 “This GitHub repository matches a local project.” 대신 “This GitHub repository is on your Mac.”을 쓴다. 이제 체크아웃 안의 프로젝트를 모두 보여주기 때문이다. 출시 문구 변경이다.
 - 클론 다이얼로그에서 Use a copy on this Mac으로 고른 폴더의 remote가 URL과 다르면, 다이얼로그를 닫고 페이지의 URL 아래에 출시 `remote_mismatch` 문구와 Choose another folder를 보인다. 알림이 포커스를 가져간다. 클론 실패와 취소 알림이 뜨는 자리와 같다.
-- 사용자가 이 draft(`.doan/canvases/projects/inspect-clone-before-setup.html`, frame 다섯 개)를 확정했다. 구현과 `/design-sync`는 이 draft를 기준으로 한다.
+- 사용자가 이 draft(`.doan/canvases/00-upcoming/inspect-clone-before-setup.html`, frame 다섯 개)를 확정했다. 구현과 `/design-sync`는 이 draft를 기준으로 한다.
+
+구현 PR의 문서 정리 단계에서 이 캔버스를 `.doan/canvases/02-projects/inspect-clone-before-setup.html`로 옮긴다.
