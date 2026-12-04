@@ -15,8 +15,8 @@
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 | 상태 |
 |---|---|---|---|---|---|---|
-| CAP | tasks 3 | `.scratch/runtime-test/sidebar-virtualization/`만 (코드 없음) | 없음 | Sonnet high — 단계는 많고 판단은 적다 | 220/180/360px 캡처 파일과 생성 스크립트 존재 | 대기 |
-| CLK | tasks 5 | `conversationList.ts`, `conversationList.test.ts` | 없음 | Sonnet medium — 한 함수의 조건 분기 | 테스트 커밋 red(새 테스트만), 수정 커밋 `npm --prefix app test` 통과 | 대기 |
+| CAP | tasks 3 | `.scratch/runtime-test/sidebar-virtualization/`만 (코드 없음) | 없음 | Sonnet high — 단계는 많고 판단은 적다 | 220/180/360px 캡처 파일과 생성 스크립트 존재 | 끝남 — 지휘자 checkout `.scratch/runtime-test/sidebar-virtualization/before/`, 39/39 표본, 재실행 동일, real-state 같음 |
+| CLK | tasks 5 | `conversationList.ts`, `conversationList.test.ts` | 없음 | Sonnet medium — 한 함수의 조건 분기 | 테스트 커밋 red(새 테스트만), 수정 커밋 `npm --prefix app test` 통과 | 통합 `4b6c388fc`, `bfb9e8f3f` — red 1/21193, 수정 뒤 verify PASS. 리뷰는 SB 리뷰에 함께 |
 | SB | tasks 4, 6, 7 | `ShellSidebar.tsx`, `ShellSidebar*.test.tsx`, `useProjectDrag.ts`, `projectOrder.ts`(+테스트), `styles.css` 사이드바 부분, 새 순수 함수 모듈과 테스트 | 없음(내부 4 → 6 → 7 순서) | Opus medium — 접근성·포커스·드래그가 얽혀 틀리면 사이드바 규칙이 깨진다 | 4: develop에서 test 통과, 6: 새 테스트만 red, 7: `verify.mjs` 통과 | 대기 |
 | RT | tasks 8 | `.scratch/`만 | CAP, CLK, SB 통합 | Opus medium — 측정 해석과 접근성 비교 판단 | `/runtime-test` 항목 통과, real-state 전후 같음, 스크롤 최장 프레임 ≤ 50ms | 대기 |
 | DOC | tasks 9 | `docs/ARCHITECTURE.md`, `docs/design/shell.md`, 이 디렉터리 삭제 | RT | 지휘자 | ARCHITECTURE 재확인, `verify.mjs`, 디렉터리 없음 | 대기 |
@@ -27,3 +27,9 @@
 
 - CAP, CLK, SB는 파일이 겹치지 않아 병렬. CAP만 GUI를 띄운다(SB, CLK는 jsdom 테스트뿐).
 - RT는 세 배치를 통합한 뒤 시작한다. 8번에서 스크롤이 50ms를 넘으면 범위를 넓히지 않고 멈춰서 사용자에게 보고한다.
+
+## 캡처 한계 (CAP)
+
+- 잡지 못한 상태: 예약, 대화 기반 작업 중, 읽는 중 spinner, "new" 표시, hover, 키보드 포커스, 열린 메뉴, 드래그, 다크·강제 색상·줌. 8번이 1000행 프로젝트에서 동작으로 확인한다.
+- posinset/setsize는 CDP가 주지 않아 AX 구조에서 계산했다.
+- 캡처 중 설치된 Doan이 켜져 있었다(real-state는 같음). 8번 시간 측정은 끄고 한다.
