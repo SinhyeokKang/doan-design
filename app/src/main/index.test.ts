@@ -156,7 +156,7 @@ vi.mock("./conversation/prepare", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./conversation/prepare")>();
   return { ...actual, createPrepare: (...args: Parameters<typeof actual.createPrepare>) => { preparedRuntime.external.push(args[1]); return actual.createPrepare(...args); } };
 });
-vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } finishDeletions() {} } }));
+vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } finishDeletions() {} relocate() { return 0; } } }));
 // The fake store makes no conversations directory, so the queue's drafts stay in memory.
 vi.mock("./conversation/drafts", async (importOriginal) => {
   const original = await importOriginal<typeof import("./conversation/drafts")>();
@@ -1615,6 +1615,44 @@ describe("locate and reveal", () => {
     expect(mocks.prototypeRootsRemoved).toHaveBeenCalledExactlyOnceWith(["/code/other"]);
     expect(mocks.discardRootStarts).toHaveBeenCalledExactlyOnceWith(["/code/other"]);
     expect(mocks.thumbnails.removed).toHaveBeenCalledExactlyOnceWith(["/code/other"], entries);
+  });
+
+  test.each([
+    ["a new folder", "/code/moved"],
+    ["a folder already stored", APP],
+  ])("locating %s moves the old root's conversations there before the list changes", async (_name, picked) => {
+    const service = mocks.conversationService as unknown as { relocate(from: string, to: string): void };
+    const relocate = vi.spyOn(service, "relocate");
+    mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [picked] });
+    mocks.flow.judge.mockResolvedValueOnce({ root: picked });
+    expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "located", root: picked });
+    expect(relocate).toHaveBeenCalledExactlyOnceWith("/code/other", picked);
+    expect(relocate.mock.invocationCallOrder[0]).toBeLessThan(mocks.shell.replace.mock.invocationCallOrder[0]!);
+  });
+
+  test("a conversation index that cannot be moved refuses Locate and keeps the old row, so Locate again finishes it", async () => {
+    const service = mocks.conversationService as unknown as { relocate(from: string, to: string): void; stopBackground(paths: string[]): void };
+    const relocate = vi.spyOn(service, "relocate").mockImplementationOnce(() => { throw new Error("EIO"); });
+    const stop = vi.spyOn(service, "stopBackground");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ["/code/moved"] });
+    mocks.flow.judge.mockResolvedValue({ root: "/code/moved" });
+    expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "refused", message: "Couldn’t move this project’s conversations to the new folder. Try Locate again." });
+    expect(mocks.shell.replace).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    expect(mocks.prototypeRootsRemoved).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalled();
+    expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "located", root: "/code/moved" });
+    expect(relocate).toHaveBeenCalledTimes(2);
+    expect(mocks.shell.replace).toHaveBeenCalledExactlyOnceWith("/code/other", "/code/moved");
+  });
+
+  test("locating a root to itself moves no conversation", async () => {
+    const relocate = vi.spyOn(mocks.conversationService as unknown as { relocate(from: string, to: string): void }, "relocate");
+    mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ["/code/other"] });
+    mocks.flow.judge.mockResolvedValueOnce({ root: "/code/other" });
+    expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "located", root: "/code/other" });
+    expect(relocate).not.toHaveBeenCalled();
   });
 
   test("locating a root to itself drops nothing", async () => {

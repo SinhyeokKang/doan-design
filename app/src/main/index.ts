@@ -1588,6 +1588,7 @@ async function start(): Promise<void> {
     if (conversationService.projectRemovalBusy(paths)) return { kind: "busy" };
     return removeRoots(paths.map(String)).then((removed): RemoveResult => removed.kind === "removed" ? { kind: "removed" } : removed);
   });
+  const CONVERSATIONS_NOT_MOVED = "Couldn’t move this project’s conversations to the new folder. Try Locate again.";
   handle("folders:locate", { kind: "unavailable" }, async (event, value: unknown): Promise<LocateResult> => {
     const from = storedPath(value);
     if (!fromWindow(event) || from === null || !win) return { kind: "unavailable" };
@@ -1598,6 +1599,11 @@ async function start(): Promise<void> {
     if ("refused" in judged) return { kind: "refused", message: judged.refused };
     // The row may have been removed while the picker was open.
     if (!fromWindow(event) || storedPath(value) === null) return { kind: "unavailable" };
+    // The conversations move before the old row goes: a failed move keeps it Missing, so Locate again finishes the move.
+    if (judged.root !== from) {
+      try { conversationService.relocate(from, judged.root); }
+      catch (error) { console.error("doan: conversations not moved to the located folder", error); return { kind: "refused", message: CONVERSATIONS_NOT_MOVED }; }
+    }
     // The old row leaves the list, as on Remove.
     const before = ready.entries();
     if (selection?.root === from) selection = null;

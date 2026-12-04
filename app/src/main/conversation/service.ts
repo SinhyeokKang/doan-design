@@ -933,6 +933,12 @@ export class ConversationService {
         ...(limit !== null ? { limitResetsAt: new Date(limit).toISOString() } : {}), ...(scheduledAt ? { scheduledAt } : {}), ...(agentQueue.length ? { agentQueue } : {}) });
     });
   }
+  // Locate moved the project folder: its conversations list, read and resume under the new root. Background work stops
+  // first, while the index still names the old root (stopBackground finds it by the stored root).
+  relocate(from: string, to: string): void {
+    this.stopBackgroundOf([from]);
+    if (this.store.relocate(from, to)) this.changed(to);
+  }
   // An entry without seenSeq has had its whole history seen, so a lower seq never makes it unseen.
   markSeen(id: string, seq: number): void {
     const m = this.metadata(id), last = this.store.read(id).at(-1)?.seq ?? 0;
@@ -1079,7 +1085,8 @@ export class ConversationService {
     await Promise.all(closing);
   }
   // A project Remove: the background work done turns of these roots left is stopped without asking, through SIGTERM.
-  stopBackground(roots: readonly string[]): void {
+  stopBackground(roots: readonly string[]): void { this.stopBackgroundOf(roots); }
+  private stopBackgroundOf(roots: readonly string[]): void {
     for (const [id, live] of this.live) {
       const root = this.store.list().find(m => m.conversationId === id)?.root;
       if (!live.background || live.busy || root === undefined || !roots.includes(root)) continue;
