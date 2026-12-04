@@ -38,6 +38,7 @@
 
 - 소켓 요청이 창의 requestId를 재사용하면 창의 작업 응답(`project` 없는 succeeded `project_clone`)을 돌려받는다. requestId가 UUID라 실제로는 일어나지 않는다.
 - 첫 실행의 렌더러가 클론 중에 다시 로드되거나 종료되면 클론은 메인에서 끝나지만 검사·등록으로 이어지지 않는다. 다시 같은 URL을 넣으면 `destination_exists`가 나오고, Use a copy on this Mac으로 그 폴더를 골라야 한다. 취소 경계는 design 대로 유지된다.
+- HOME이 dotfiles 저장소이면 `.git` 없는 등록 프로젝트(예: `~/notes`)는 그 저장소의 remote로 읽힌다. dotfiles URL을 넣으면 이 프로젝트들이 일치로 나오고 HOME이 체크아웃으로 열린다. `ls --below`의 경계와 같은 규칙이다.
 
 ## Draft 요청
 
