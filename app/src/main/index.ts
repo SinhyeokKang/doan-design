@@ -67,6 +67,7 @@ import type { NotificationTarget } from "./notifications";
 import { conversationNames, createNotifyService } from "./notifyService";
 import { createPreferencesStore, windowBuddy } from "./preferences";
 import { buddyIntroShown } from "./buddyIntro";
+import { createDockIcon, dockIconDir } from "./dockIcon";
 import { answerCliRemove } from "./cliRemove";
 import type { BuddyId } from "../renderer/buddies";
 import { createLocalSeen, type LocalSeen } from "./canvasSeen";
@@ -1125,6 +1126,16 @@ async function start(): Promise<void> {
   removeStaleLinkDirs();
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
   const preferences = createPreferencesStore(join(userData, "preferences.json"));
+  const dockIcon = createDockIcon(dockIconDir(app.isPackaged, process.resourcesPath, app.getAppPath()), {
+    load: path => {
+      const image = nativeImage.createFromPath(path);
+      if (!image.isEmpty()) return image;
+      console.error("doan: cannot read the Dock icon", path);
+      return null;
+    },
+    set: image => app.dock?.setIcon(image ?? nativeImage.createEmpty()),
+  });
+  dockIcon(windowBuddy(preferences.read()));
   const authStorage = new AuthStorage(join(userData, "agent-auth"), electronCipher);
   const auth = new AuthManager({ storage: authStorage, spawn: spawnAuthProcess, inherited: process.env, appRuntime: join(userData, CONVERSATION_RUNTIME), fence: { userData }, locate: shellLocator(process.env),
     // The onboarding tap comes after AuthIpc stored the link, so the link it opens is this prompt's.
@@ -1661,6 +1672,7 @@ async function start(): Promise<void> {
     // The choice in effect, which a refused or failed write leaves as it was.
     updates?.setAutoCheck(reply.snapshot.preferences.updates.autoCheck);
     void composerSettings.changed();
+    dockIcon(windowBuddy(reply.snapshot));
     return reply;
   });
   prototypeBuddy = () => windowBuddy(preferences.read());

@@ -85,11 +85,13 @@ const mocks = await vi.hoisted(async () => {
     conversationService: undefined as { list(root: string): unknown[] } | undefined,
     preferences: { read: vi.fn(), current: vi.fn(), update: vi.fn(), buddyKey: vi.fn() },
     createPreferencesStore: vi.fn(),
+    // The buddy main last asked the Dock to show; dockIcon.test.ts covers the pictures and the fallback.
+    dockIcon: vi.fn(),
     // The GitHub star card's state; its file and timing are covered in starPromptStore.test.ts.
     starPrompt: { event: vi.fn(), opened: vi.fn(), dismissed: vi.fn() },
     createStarPrompt: vi.fn(),
-    app: Object.assign(new EventEmitter(), { setName: vi.fn(), whenReady: vi.fn<() => Promise<void>>(), isPackaged: true, commandLine: { hasSwitch: () => false }, getPath: () => "/tmp/doan-index-test", getVersion: () => "9.8.7", getSystemLocale: () => "en-US", exit: vi.fn(), quit: vi.fn(), relaunch: vi.fn(), show: vi.fn(), requestSingleInstanceLock: vi.fn(() => true),
-      isActive: vi.fn(() => true), dock: { bounce: vi.fn(() => 7) } }),
+    app: Object.assign(new EventEmitter(), { setName: vi.fn(), whenReady: vi.fn<() => Promise<void>>(), isPackaged: true, commandLine: { hasSwitch: () => false }, getPath: () => "/tmp/doan-index-test", getAppPath: () => "/tmp/doan-index-test-app", getVersion: () => "9.8.7", getSystemLocale: () => "en-US", exit: vi.fn(), quit: vi.fn(), relaunch: vi.fn(), show: vi.fn(), requestSingleInstanceLock: vi.fn(() => true),
+      isActive: vi.fn(() => true), dock: { bounce: vi.fn(() => 7), setIcon: vi.fn() } }),
     ipc: new Map<string, (...args: unknown[]) => unknown>(),
     shell: { tokenBase: "http://127.0.0.1:1/t/tok/", entries: vi.fn<() => { path: string; kind?: string }[]>(() => []), open: vi.fn<() => Promise<{ root: string } | { refused: string }>>(), reopen: vi.fn(), initialize: vi.fn(), epoch: vi.fn(), dispose: vi.fn(),
       savedRoots: vi.fn<() => string[]>(() => []), saveProjectRoot: vi.fn(async (path: string) => path),
@@ -173,6 +175,7 @@ vi.mock("./conversation/service", async (importOriginal) => {
   } };
 });
 vi.mock("./starPromptStore", () => ({ createStarPrompt: mocks.createStarPrompt }));
+vi.mock("./dockIcon", () => ({ dockIconDir: () => "/icons", createDockIcon: () => mocks.dockIcon }));
 vi.mock("./preferences", async (importOriginal) => ({ ...await importOriginal<typeof import("./preferences")>(), createPreferencesStore: mocks.createPreferencesStore }));
 // Move to Trash checks the disk with the real calls (canvasTrash.ts); nothing else here reaches them.
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -377,6 +380,7 @@ test("opens the window with the saved buddy in its query; Doany without one", as
   await import("./index");
   await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
   expect(window().loadFile).toHaveBeenCalledWith(expect.stringMatching(/renderer[\\/]index\.html$/), { query: { buddy: "popo" } });
+  expect(mocks.dockIcon).toHaveBeenLastCalledWith("popo");
 });
 
 test("in development the dev server URL carries the same query", async () => {
@@ -2836,6 +2840,16 @@ describe("settings page", () => {
     mocks.preferences.update.mockResolvedValueOnce({ ok: true, snapshot: { preferences: DEFAULTS, notice: null } });
     expect(await invoke("preferences:write", contents, null, { notifications: { finished: false } })).toEqual({ ok: true, snapshot: { preferences: DEFAULTS, notice: null } });
     expect(mocks.preferences.update).toHaveBeenCalledExactlyOnceWith({ notifications: { finished: false } });
+  });
+
+  test("the Dock shows the saved buddy at launch and the reply's buddy right after a write", async () => {
+    expect(mocks.dockIcon).toHaveBeenLastCalledWith("doany");
+    mocks.preferences.update.mockResolvedValueOnce({ ok: true, snapshot: { preferences: { ...DEFAULTS, buddy: "dori" }, notice: null } });
+    await invoke("preferences:write", window().webContents, null, { buddy: "dori" });
+    expect(mocks.dockIcon).toHaveBeenLastCalledWith("dori");
+    mocks.preferences.update.mockResolvedValueOnce({ ok: false, reason: "write_failed", snapshot: { preferences: { ...DEFAULTS, buddy: "dori" }, notice: null } });
+    await invoke("preferences:write", window().webContents, null, { buddy: "popo" });
+    expect(mocks.dockIcon).toHaveBeenLastCalledWith("dori");
   });
 
   test("only the dedicated MCP handler can write the Antigravity reuse preference", async () => {
