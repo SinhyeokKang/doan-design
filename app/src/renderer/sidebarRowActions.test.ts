@@ -28,6 +28,10 @@ it("waits while the listing or the conversation list is loading, and reads canva
   expect(readTargets(list("/repo", [row(".doan/canvases/a.html", "new")]), "error", new Set())).toEqual({ kind: "ready", canvases: [".doan/canvases/a.html"], conversations: [] });
   // A worktree that could not be listed marks nothing, its unread endings included.
   for (const kind of ["notFound", "uninitialized"] as const) expect(readTargets({ path: "/repo", kind }, [talk("c", "ended", true)], new Set())).toEqual({ kind: "unreadable" });
+  // Its conversation list is never read, so it stays loading; the listing's problem decides first.
+  for (const entry of [{ path: "/repo", kind: "notFound" }, { path: "/repo", kind: "error", message: "bad config", config: "/repo/.doan/config.json" }] as const) {
+    expect(readTargets(entry, "loading", new Set())).toEqual({ kind: "unreadable" });
+  }
 });
 
 it("gives the reason Mark all as read is unavailable, saving first", () => {

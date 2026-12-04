@@ -65,6 +65,9 @@
 .doan-menu-sep { height: 1px; margin: var(--space-1) var(--space-3); background: var(--border-standard); }
 @media (forced-colors: active) {
   .doan-menu-sep { border-block-start: 1px solid CanvasText; }
+  /* An SVG keeps an authored colour under forced colours (preserve-parent-color); !important outranks screens' icon inks. */
+  .doan-menu-item svg { color: inherit !important; }
+  .doan-menu-item:is([data-disabled], [aria-disabled="true"]) { color: GrayText !important; }
 }
 
 /* A disabled row keeps its place. The keyboard ring is drawn inward because the scrolling list would clip it. */
