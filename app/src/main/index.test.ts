@@ -1620,14 +1620,15 @@ describe("locate and reveal", () => {
   test.each([
     ["a new folder", "/code/moved"],
     ["a folder already stored", APP],
-  ])("locating %s moves the old root's conversations there before the list changes", async (_name, picked) => {
-    const service = mocks.conversationService as unknown as { relocate(from: string, to: string): void };
-    const relocate = vi.spyOn(service, "relocate");
+  ])("locating %s moves the old root's conversations there once its background work is stopped", async (_name, picked) => {
+    const service = mocks.conversationService as unknown as { relocate(from: string, to: string): void; stopBackground(paths: string[]): void };
+    const relocate = vi.spyOn(service, "relocate"), stop = vi.spyOn(service, "stopBackground");
     mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [picked] });
     mocks.flow.judge.mockResolvedValueOnce({ root: picked });
-    mocks.shell.replace.mockImplementationOnce(async () => { expect(relocate).toHaveBeenCalledExactlyOnceWith("/code/other", picked); });
     expect(await invoke("folders:locate", window().webContents, null, { path: "/code/other" })).toEqual({ kind: "located", root: picked });
-    expect(mocks.shell.replace).toHaveBeenCalledOnce();
+    expect(relocate).toHaveBeenCalledExactlyOnceWith("/code/other", picked);
+    expect(stop.mock.invocationCallOrder[0]).toBeLessThan(relocate.mock.invocationCallOrder[0]!);
+    expect(mocks.shell.replace.mock.invocationCallOrder[0]).toBeLessThan(relocate.mock.invocationCallOrder[0]!);
   });
 
   test("a conversation index that cannot be moved does not stop Locate", async () => {
