@@ -9,6 +9,8 @@ import grokCommands from "./fixtures/acp-grok-commands.json";
 import antigravityCommands from "./fixtures/acp-antigravity-commands.json";
 import { acpPromptDone, initialAcp, normalizeAcp, type AcpTransport } from "./acp";
 import { ConversationStore } from "./store";
+import { readFileSync, writeFileSync } from "node:fs";
+import { threadItems } from "../../renderer/threadItems";
 import { GENERIC_SUMMARY, initialTransport, normalizeClaude, normalizeCodex, type CodexContext } from "./transport";
 import type { EventPayload, TransportState, TurnStage } from "./types";
 
@@ -117,6 +119,16 @@ describe("ACP execute", () => {
     expect(activities(acpSteps([execute("x", undefined, "npm test"), end("x", "completed")]).steps)).toEqual([COMMAND]);
     expect(activities(acpSteps([execute("y", { description: "Run the tests" }, "Run the tests"), end("y", "completed")]).steps)).toEqual([COMMAND]);
   });
+  it("lets the latest rawInput decide: one without a command it can name drops the earlier action", () => {
+    const later = (rawInput: Record<string, unknown>) => update({ sessionUpdate: "tool_call_update", toolCallId: "t", status: "in_progress", rawInput });
+    for (const rawInput of [{ description: "Run the tests" }, { command: "npm test && npm run build" }, { CommandLine: 1 }]) {
+      const { steps } = acpSteps([execute("t", { command: "npm test" }), later(rawInput), end("t", "completed")]);
+      expect(steps.map(step => step.stage)).toEqual([RUNNING_TESTS, RUNNING, GENERAL]);
+      expect(activities(steps)).toEqual([COMMAND]);
+    }
+    // An update without rawInput keeps what the call's last rawInput named.
+    expect(activities(acpSteps([execute("t", { command: "npm test" }), end("t", "in_progress"), end("t", "completed")]).steps)).toEqual([TESTS]);
+  });
   it("writes no step for a failed or cancelled call", () => {
     for (const status of ["failed", "cancelled"]) {
       const { steps } = acpSteps([execute("t", { command: "npm test" }), end("t", status)]);
@@ -157,6 +169,20 @@ describe("stored actions", () => {
     const events: EventPayload[] = [TESTS, BUILD, COMMAND, { type: "activity", kind: "read", action: "list", summary: "Listed files" }, { type: "activity", kind: "read", action: "search", summary: "Searched files" }];
     s.appendAll("c", "t", events);
     expect(s.read("c").map(({ v: _v, conversationId: _c, turnId: _t, seq: _s, at: _a, ...body }) => body)).toEqual(events);
+  });
+  // A later build may write an action this one does not know: the history still opens, and the step reads as before.
+  it("reads an unknown or mismatched action as absent, so the history opens with the existing words", () => {
+    const s = store();
+    s.appendAll("c", "t", [{ type: "turn.started" }, COMMAND, { type: "activity", kind: "read", summary: "Reading files" }, { type: "turn.done" }]);
+    const path = join(roots.at(-1)!, "conversations", "c.jsonl");
+    const lines = readFileSync(path, "utf8").split("\n");
+    lines[1] = JSON.stringify({ ...JSON.parse(lines[1]!), action: "lint" });
+    lines[2] = JSON.stringify({ ...JSON.parse(lines[2]!), action: "test" });
+    writeFileSync(path, lines.join("\n"));
+    const read = s.read("c");
+    expect(read.filter(e => e.type === "activity").map(({ v: _v, conversationId: _c, turnId: _t, seq: _s, at: _a, ...body }) => body)).toEqual([COMMAND, { type: "activity", kind: "read", summary: "Reading files" }]);
+    const items = threadItems(read, "/repo", false);
+    expect(items.flatMap(item => item.kind === "activity" ? item.steps.map(step => step.verb) : [])).toEqual(["Ran a command", "Reading files"]);
   });
   it.each([
     ["an unknown action", { ...COMMAND, action: "lint" }],
