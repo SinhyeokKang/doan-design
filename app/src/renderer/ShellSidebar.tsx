@@ -902,7 +902,7 @@ export function ShellSidebar(props: Props) {
   drawnScroll.current = { top: scrollTop, view };
   const range = visibleRange(offsets, scrollTop - listTop.current, view, view * 1.5);
   const itemOf = (key: string) => listItem !== null && conversationKeys.includes(key) ? listItem : key;
-  const pinned = pinnedRows({ roving: active && itemOf(active), focused: within && itemOf(within), menu: menu?.key, dragged: drag.view?.key, viewed: [viewedKey, listAt, listItem].filter((key): key is string => key !== null) });
+  const pinned = pinnedRows({ roving: active && itemOf(active), focused: within && itemOf(within), menu: menu && itemOf(menu.key), dragged: drag.view?.key, viewed: [viewedKey, listAt, listItem].filter((key): key is string => key !== null) });
   const drawnIndexes = [...new Set([...Array.from({ length: range.end - range.start }, (_, index) => range.start + index), ...[...pinned].flatMap(key => { const at = itemIndex.get(key); return at === undefined ? [] : [at]; })])].sort((a, b) => a - b);
   const draggedCard = drag.view ? cards.findIndex(card => card.key === drag.view!.key) : -1;
   const drawnItems: ReactElement[] = [];
