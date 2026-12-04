@@ -30,7 +30,7 @@ func CheckInput(r repo.Repository) (check.Input, error) {
 
 // resolver is shared by every canvas, stylesheet and implements path of one check.
 func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]canvasFile)) (check.Input, error) {
-	in := check.Input{Canvases: []canvas.Canvas{}, Unparsable: map[string]string{}, Reach: map[string][]check.CSSRef{}, CSS: map[string]canvas.Scan{}, CustomCSS: map[string]canvas.CustomText{}, Implements: map[string]check.State{}}
+	in := check.Input{Canvases: []canvas.Canvas{}, Unparsable: map[string]string{}, Reach: map[string][]check.CSSRef{}, CSS: map[string]canvas.Scan{}, CustomCSS: map[string]canvas.CustomText{}, Implements: map[string]check.State{}, ComponentTargets: map[string]bool{}}
 	in.UnmappedSources = map[string]bool{}
 	for _, source := range r.Sources {
 		if source.State != "mapped" {
@@ -252,13 +252,13 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		if in.Scope, failure = checkScope(r.Root, resolver, in, listed, args); failure != nil {
 			return Outcome{}, failure
 		}
-		if in.Scope != nil {
-			inScope = len(in.Scope)
-		}
 	}
 	// A path error records nothing, so this waits until the paths are resolved.
 	defer recordSessions(ctx, r.Root, inspected)
 	findings := check.Run(in)
+	if in.Scope != nil {
+		inScope = scopeSize(in.Scope, findings)
+	}
 	summary := check.Summarize(findings, inScope)
 	exit := 0
 	if summary.Errors > 0 {
@@ -269,6 +269,17 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		o.Checked = &checked
 	}
 	return o, nil
+}
+
+// scopeSize counts the canvases in scope and those outside it that a marker finding brings into the report.
+func scopeSize(scope map[string]bool, findings []check.Finding) int {
+	outside := map[string]bool{}
+	for _, f := range findings {
+		if (f.Code == check.ComponentNotFound || f.Code == check.ComponentShared) && !scope[f.Path] {
+			outside[f.Path] = true
+		}
+	}
+	return len(scope) + len(outside)
 }
 
 type checkKind int
@@ -299,8 +310,8 @@ func pathKindError(arg string) *Error {
 	return usageError("check takes paths inside the repo to canvases (.html), stylesheets (.css) or .doan/config.json: " + arg)
 }
 
-// checkScope turns check's paths into the canvases whose findings it reports; nil, for the config, means all.
-// root is the repository's canonical root; listed holds every canvas check read.
+// checkScope turns check's paths into the canvases to report (nil, for the config, means all) and adds named canvas
+// ids to in.ComponentTargets. root is the repository's canonical root; listed holds every canvas check read.
 func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, args []string) (map[string]bool, *Error) {
 	scope := map[string]bool{}
 	whole := false
@@ -326,6 +337,11 @@ func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, ar
 				return nil, &Error{Code: "canvas_not_found", Message: "Canvas not found: " + canvasArgLabel(root, arg), NextSteps: []string{"Run `doan ls --json` and pass a path it lists"}}
 			}
 			scope[p] = true
+			for _, c := range in.Canvases {
+				if c.Path == p && c.ValidID() {
+					in.ComponentTargets[c.ID] = true
+				}
+			}
 		case checkConfig:
 			p, inside, e := realInRepo(root, abs)
 			if e != nil {
