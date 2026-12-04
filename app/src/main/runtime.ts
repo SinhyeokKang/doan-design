@@ -232,7 +232,7 @@ function workApplied(state: RuntimeState, request: WorkRequest): WorkResponse {
 }
 
 // Unknown versions keep the v1 refusal. No version exposes state before its token matched. conversation: the app
-// conversations' credential, accepted for v1, v3–v6 and v8–v11; onboarding and removal take the full token.
+// conversations' credential, accepted for v1, v3–v6 and v8–v12; onboarding and removal take the full token.
 type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | HandoffResponse | PrototypeResponse | RemoveResponse | SendResponse | SortResponse | RenderResponse | RenderCheckResponse;
 export async function answerLine(line: string, token: string, state: RuntimeState, conversation?: string): Promise<Answer> {
   let value: unknown;

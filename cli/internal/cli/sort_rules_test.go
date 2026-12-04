@@ -206,6 +206,8 @@ func TestEarlierAppRefusal(t *testing.T) {
 		`{"v":1,"ok":false,"error":{"code":"bad_token","message":"The token does not match this app."}}`,
 		`{"v":1,"ok":false,"error":{"code":"project_not_open","message":"m"}}`,
 		`{"v":1,"ok":false,"error":{"code":"bad_request","message":"m"},"extra":1}`,
+		// The app's connection-level fallback is a v1 bad_request too, but not the unknown-version refusal.
+		`{"v":1,"ok":false,"error":{"code":"bad_request","message":"Doan could not handle this request."}}`,
 		`{"v":1,"ok":true,"result":{}}`,
 		`{"v":12,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v12 request."}}`,
 		`{"v":9,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v9 request."}}`,

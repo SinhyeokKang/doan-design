@@ -81,15 +81,16 @@ func sortRequest(query sortQuery) map[string]any {
 	return request
 }
 
-// earlierAppRefusal is an app from before v12 answering a v12 request on its v1 path; only this reply lets the CLI ask
-// again over v9, since any other answer may follow a change the app already made.
+// earlierAppRefusal is an app from before v12 answering a v12 request on its v1 path, exactly as the shared
+// v1-bad-request fixture; only this reply lets the CLI ask again over v9, since any other answer, a v1 bad_request
+// with another message included, may follow a change the app already made.
 func earlierAppRefusal(line []byte) bool {
 	var value any
 	if json.Unmarshal(line, &value) != nil || formats.ValidateSocketResponse(value) != nil {
 		return false
 	}
 	reply, _ := value.(map[string]any)["error"].(map[string]any)
-	return reply != nil && reply["code"] == "bad_request"
+	return reply != nil && reply["code"] == "bad_request" && reply["message"] == "The request is not an app-socket v1 request."
 }
 
 // sortFailure builds guidance in Go per code; only busy and not_ready keep the app's message (see sortReply). Unlike
