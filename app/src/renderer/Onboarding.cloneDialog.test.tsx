@@ -21,12 +21,12 @@ test("confirm: the URL screen stays behind a dialog with the repository, Save to
   expect(html).toContain('id="ob-project-url"');
   expect(html).not.toContain("Doan files");
   const dialog = dialogOf(html)!;
-  expect(dialog).toMatch(/^<dialog class="doan-dialog clone-dialog" aria-labelledby="ob-clone-title" aria-describedby="ob-clone-url"/);
+  expect(dialog).toMatch(/^<dialog class="doan-dialog doan-scroll clone-dialog" aria-labelledby="ob-clone-title" aria-describedby="ob-clone-url"/);
   expect(dialog).toContain('<h3 class="doan-dialog-title" id="ob-clone-title">Clone repository</h3><p class="doan-dialog-description clone-url selectable" id="ob-clone-url">https://github.com/acme/platform</p>');
   expect(dialog).toContain('<div class="clone-body"><div class="ob-field-label">Save to</div><div class="doan-panel ob-destination">');
   expect(dialog).toContain('<strong>platform</strong><p class="ob-path selectable">~/code/platform</p></div><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-label="Change location">Change</button>');
   expect(dialog).toContain('<div class="ob-small-action"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Use a copy on this Mac</button></div>');
-  expect(dialog).toMatch(/<div class="doan-dialog-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-clone-cancel="">Cancel<\/button><button type="button" class="doan-button" data-ui-variant="prominent" data-consent="">Clone<\/button><\/div><\/dialog>$/);
+  expect(dialog).toMatch(/<div class="doan-dialog-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-clone-cancel="" autofocus="">Cancel<\/button><button type="button" class="doan-button" data-ui-variant="prominent" data-consent="">Clone<\/button><\/div><\/dialog>$/);
 });
 
 test("confirm: a destination problem is told in the dialog and holds Clone; its actions replace the card's", () => {
@@ -48,11 +48,11 @@ test("download: progress in the dialog; Change and Use a copy are disabled, Clon
   expect(dialog).toContain('aria-label="Change location" disabled="">Change</button>');
   expect(dialog).toContain('<strong class="ob-notice-title">Cloning platform</strong><span class="ob-notice-body">~/code/platform</span>');
   expect(dialog).toContain('data-ui-size="sm" disabled="">Use a copy on this Mac</button>');
-  expect(dialog).toContain('data-clone-cancel="">Cancel</button>');
+  expect(dialog).toContain('data-clone-cancel="" autofocus="">Cancel</button>');
   expect(dialog).toMatch(/data-consent="" aria-disabled="true" data-disabled="">Clone<\/button>/);
   const stopping = dialogOf(screen({ phase: { kind: "cloning", ...clone, operationId: "o", cancelling: true } }, { busy: true }))!;
   expect(stopping).toContain('<strong class="ob-notice-title">Stopping clone and cleaning up</strong><span class="ob-notice-body">Wait before starting another clone.</span>');
-  expect(stopping).toContain('data-clone-cancel="" aria-disabled="true" data-disabled="">Cancel</button>');
+  expect(stopping).toContain('data-clone-cancel="" autofocus="" aria-disabled="true" data-disabled="">Cancel</button>');
   expect(screen({ phase: { kind: "cloning", ...clone, operationId: "o", cancelling: false } }, { busy: true })).not.toContain("Stay on this page until the clone finishes");
 });
 

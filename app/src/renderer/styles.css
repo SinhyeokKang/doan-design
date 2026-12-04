@@ -235,7 +235,7 @@ code, kbd { font-family: var(--type-family); }
 .ob-divider { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-6) 0; font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-metadata); }
 .ob-divider::before, .ob-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-standard); }
 .ob-field-label { display: block; margin-bottom: var(--space-2); font-weight: var(--type-weight-medium); }
-.ob-roots-label { margin-bottom: 0; font-size: 1.17em; }
+.ob-roots-label { margin-bottom: 0; }
 .ob-roots > .ob-path { margin-top: var(--space-half); }
 .ob-root-list { margin-top: var(--space-3); }
 .ob-root-states { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1) var(--space-3); }
@@ -262,6 +262,9 @@ code, kbd { font-family: var(--type-family); }
 .ob-path, .ob-choice small { font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-metadata); overflow-wrap: anywhere; }
 .ob-small-action { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
 .ob-destination { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--size-row); padding: var(--space-4); }
+/* The clone dialog's body: the shipped Save to card, its notice or progress, and the small action. */
+.clone-url { overflow-wrap: anywhere; }
+.clone-body > .ob-project-notice { margin-top: var(--space-4); }
 .ob-projects { margin-bottom: var(--space-6); }
 .ob-choice-list { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
 .ob-choice { position: relative; cursor: pointer; }

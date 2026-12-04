@@ -769,15 +769,13 @@ export interface ProjectFooter {
   back: { label: "Back" | "Cancel"; disabled: boolean } | null;
   // setUp carries the inspection the screen was rendered with, so a press consents to that plan only
   // (ARCHITECTURE §7 'Settings IPC').
-  primary: { label: string; action: "select" | "setUp" | "clone" | "complete" | "retry" | null; inspectionId?: string; disabled: boolean } | null;
+  primary: { label: string; action: "select" | "setUp" | "complete" | "retry" | null; inspectionId?: string; disabled: boolean } | null;
 }
 
-// The page's Cancel also drops an inspection in flight, so it stays usable; a locked phase has no footer. A cancelled
-// clone can still be cloned, so its press clones again.
+// The page's Cancel also drops an inspection in flight, so it stays usable; a locked phase has no footer. A clone is
+// pressed in its dialog, so behind it the footer is the URL screen's.
 export function projectFooter(use: ProjectUse, state: ProjectStepState, { busy, agentReady }: { busy: boolean; agentReady: boolean }): ProjectFooter | null {
   const p = state.phase, error = state.error;
-  const separate = state.storage === "separate";
-  const clone = (label: string) => ({ label, action: "clone" as const, disabled: busy || p.kind !== "clone" || p.inspectionId === null || error !== null || !separateReady(state) });
   const select = { label: "Use this folder", action: "select" as const, disabled: busy };
   if (use === "addPage") {
     if (p.kind === "ready" && state.group?.roots?.length) return { back: null, primary: { label: "Go to Home", action: "complete", disabled: busy } };
@@ -787,13 +785,10 @@ export function projectFooter(use: ProjectUse, state: ProjectStepState, { busy, 
     const label = p.kind === "candidates" && missing > 1 ? `Add ${missing} projects` : "Add project";
     const primary = p.kind === "candidates" ? { label, action: "select" as const, disabled: off }
       : p.kind === "setup" ? { label, action: "setUp" as const, inspectionId: p.inspectionId, disabled: off }
-      : p.kind === "clone" ? { label: separate ? "Clone and add" : label, action: "clone" as const, disabled: off || p.inspectionId === null }
-      : p.kind === "cloneCancelled" ? { label, action: "clone" as const, disabled: off }
       : { label, action: null, disabled: true };
     return { back: { label: "Cancel", disabled: false }, primary };
   }
   const primary = p.kind === "candidates" ? select
-    : p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled" ? clone("Clone and continue")
     : (p.kind === "ready" || p.kind === "completing") && error?.code === "completion_save_failed" ? { label: "Retry", action: "retry" as const, disabled: busy }
     : { label: "Open Doan", action: "complete" as const, disabled: busy || !((p.kind === "ready" || p.kind === "completing") && agentReady && error?.code !== "completion_unsupported_version") };
   return { back: { label: "Back", disabled: busy }, primary };
