@@ -5,9 +5,9 @@ import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import { authStatus } from "../main/agentAuth/state";
 import type { AuthState, Provider } from "../main/agentAuth/types";
 
-// Main's paired list: Claude Code's default row carries its model's name and there is no separate opus row.
+// The paired Claude row offers a specific model that can be pinned.
 const CLAUDE: ModelsState = { models: [
-  { id: "default", label: "Opus 5.5", default: true, efforts: ["low", "medium", "high", "max"] },
+  { id: "opus", label: "Opus 5.5", default: true, efforts: ["low", "medium", "high", "max"] },
   { id: "sonnet", label: "Sonnet 5.5", default: false, efforts: ["low", "high"] },
   { id: "haiku", label: "Haiku 5.5", default: false },
 ] };
@@ -20,9 +20,10 @@ test("nothing fixed: the trigger reads Default and the model it stands for; the 
   const claude = settingsModelMenu("claude", CLAUDE, undefined);
   expect(claude.label).toBe("Default · Opus 5.5");
   expect(claude.pinned).toBeNull();
-  // Claude Code's own default row means the same as the Default row, so only this menu leaves it out.
+  expect(settingsModelPick(claude, "model:opus")).toBe("opus");
   expect(claude.rows).toEqual([
     { kind: "unset", value: "unset", label: "Default", description: "Opus 5.5", selected: true },
+    { kind: "model", value: "model:opus", id: "opus", label: "Opus 5.5", selected: false },
     { kind: "model", value: "model:sonnet", id: "sonnet", label: "Sonnet 5.5", selected: false },
     { kind: "model", value: "model:haiku", id: "haiku", label: "Haiku 5.5", selected: false },
   ]);
@@ -41,7 +42,7 @@ test("a fixed model is checked and named alone; the Default row unfixes it", () 
 });
 
 test("a saved Claude Code \"default\", or a model this project does not list, reads as nothing fixed", () => {
-  expect(settingsModelMenu("claude", CLAUDE, "default")).toMatchObject({ label: "Default · Opus 5.5", pinned: null, rows: [{ kind: "unset", selected: true }, {}, {}] });
+  expect(settingsModelMenu("claude", CLAUDE, "default")).toMatchObject({ label: "Default · Opus 5.5", pinned: null, rows: [{ kind: "unset", selected: true }, {}, {}, {}] });
   expect(settingsModelMenu("codex", CODEX, "retired")).toMatchObject({ label: "Default · GPT-6-Luna", pinned: null });
   // Codex's "default" is no special id: it is just not listed.
   expect(settingsModelMenu("codex", CODEX, "default").pinned).toBeNull();
@@ -66,9 +67,9 @@ const effort = (provider: Provider, models: ModelsState, model: string, level: s
 test("effort with nothing fixed reads Default and the level it stands for, or Default alone when it is unknown", () => {
   expect(settingsEffortLabel(effort("codex", CODEX, "gpt-6-luna", null))).toBe("Default · Medium");
   expect(settingsEffortLabel(effort("codex", CODEX, "gpt-5.6-terra", null))).toBe("Default");
-  expect(settingsEffortLabel(effort("claude", CLAUDE, "default", null))).toBe("Default");
+  expect(settingsEffortLabel(effort("claude", CLAUDE, "opus", null))).toBe("Default");
   expect(settingsEffortLabel(effort("codex", CODEX, "gpt-6-luna", "high"))).toBe("High");
-  expect(settingsEffortLabel(effort("claude", CLAUDE, "default", "max"))).toBe("Max");
+  expect(settingsEffortLabel(effort("claude", CLAUDE, "opus", "max"))).toBe("Max");
 });
 
 // Each row's menu value is its own, so an ACP model whose id is "default" never shares the top row's value.

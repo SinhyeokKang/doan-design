@@ -18,7 +18,7 @@ covered by the MIT license of the V1 motion code.
 
 ## Review and handoff
 
-Use the SAME canvas, `../../../canvases/doan-mascot.html`:
+Use the SAME canvas, `../../../canvases/08-buddy/doan-mascot.html`:
 
 - `doany-v2-home`, `doany-v2-welcome`: runnable screen drafts. Move the pointer,
   click Doany or press Enter/Space; type and Send in Home to preview a hop.

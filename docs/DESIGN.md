@@ -50,23 +50,23 @@ A light, neutral system (Light only, below): black `prominent` actions and white
   | `--text-accent-subtle` | Same chip's text |
   | `--size-icon-sm` | Icon inside chips, triggers and tabs |
   | `--size-icon-xs` | A colour swatch inside a token chip (the canvas inspector, draft `canvas-inspector-panel`) |
-  | `--size-icon-2xs` | The canvas frame label's Play mark (10 px in the 16 px label); drawn in `.doan/canvases/canvas-frame-label.html` |
+  | `--size-icon-2xs` | The canvas frame label's Play mark (10 px in the 16 px label); drawn in `.doan/canvases/03-canvas/canvas-frame-label.html` |
   | `--size-icon-lg` | Project thumbnail in a picker, Settings row icon |
   | `--size-control-xs` | `xs` icon button (a chip's remove button) |
   | `--affordance-panel-hover` | Hover fill of the `panel` button variant, one step darker than the inset fill |
   | `--border-field-focus` | Composer card border while focused, with `--shadow-sm` (Home's composer; the docked composer shares the card) |
   | `--type-family-mono` | Inline code, code blocks and activity paths in the conversation thread (`ConversationThread`, on the Overview and the canvas conversation panel) and a permission request's command; everything else stays sans (the sidebar's unreadable-canvas `pre` takes the browser's monospace, not this token) |
   | `--border-track` | Track of the Agent usage rings in the header (`AgentUsageButton`) and of the context window ring; `--border-standard` is 1.1:1 on the shell's `--bg-app` |
-  | `--puri-*`, `--dungdung-*`, `--popo-*`, `--dori-*` | Palette ramps (1–12, `pressed`, `link`, `icon`) for the four friend buddies, read only through `--buddy-*`; drawn in `.doan/canvases/buddy-accent.html` (method in `tokens.css`) |
+  | `--puri-*`, `--dungdung-*`, `--popo-*`, `--dori-*` | Palette ramps (1–12, `pressed`, `link`, `icon`) for the four friend buddies, read only through `--buddy-*`; drawn in `.doan/canvases/08-buddy/buddy-accent.html` (method in `tokens.css`) |
   | `--buddy-3`, `-4`, `-9`, `-10`, `-11`, `-12`, `-pressed`, `-contrast`, `-icon` | The buddy switch layer between palette and roles (see Three colour layers): violet on `:root`, the friend's steps on each `:root[data-buddy="<id>"]`; only the steps a role reads, so there is no `--buddy-2` (`--affordance-sidebar-hover` reads violet 2 and stays violet) |
   | `--text-accent` | Accent icons, dots and outlines (Accent places) |
   | `--hop-lift` | 0 on `:root`; `Buddy` writes 0–1 on its button while it hops. Shrinks and fades the buddy's floor shadow (`doany.css`: scale 1 − .45 × lift, opacity 1 − .6 × lift) |
   | `--shadow-floating` | Surfaces that float on their own over the content: toasts and the GitHub star card |
   | `--radius-inline`, `--radius-word`, `--radius-thumbnail` | The small corner steps (see Radii), replacing `--space-1`, `--space-2` and 4/5/6px literals used as corners |
-  | `--border-measure`, `--affordance-measure`, `--text-on-measure` | The canvas's Option-hover distance measurement: lines and the inner outline, the label fill, the label's white number. A fixed red (Figma's measurement colour, observed), not the buddy accent; drawn in `.doan/canvases/canvas-measure.html` |
-  | `--text-diff-added`, `--text-diff-removed` (`--green-11`, `--red-11`) | The `+N −M` line counts of an agent's edit in the conversation thread; drawn in `.doan/canvases/thread-edit-lines.html` |
-  | `--time-thread-enter` | A sent message's rise into the conversation thread (16 px over 400 ms) and the fade of a streamed reply's new words; drawn in `.doan/canvases/thread-motion.html` |
-  | `--type-caption-sm-size`, `-line-height`, `-letter-spacing` (11px / 16px / 0.02em) | The canvas frame label's name, one 16 px line above each top-level frame; drawn in `.doan/canvases/canvas-frame-label.html` |
+  | `--border-measure`, `--affordance-measure`, `--text-on-measure` | The canvas's Option-hover distance measurement: lines and the inner outline, the label fill, the label's white number. A fixed red (Figma's measurement colour, observed), not the buddy accent; drawn in `.doan/canvases/03-canvas/canvas-measure.html` |
+  | `--text-diff-added`, `--text-diff-removed` (`--green-11`, `--red-11`) | The `+N −M` line counts of an agent's edit in the conversation thread; drawn in `.doan/canvases/04-conversation/thread-edit-lines.html` |
+  | `--time-thread-enter` | A sent message's rise into the conversation thread (16 px over 400 ms) and the fade of a streamed reply's new words; drawn in `.doan/canvases/04-conversation/thread-motion.html` |
+  | `--type-caption-sm-size`, `-line-height`, `-letter-spacing` (11px / 16px / 0.02em) | The canvas frame label's name, one 16 px line above each top-level frame; drawn in `.doan/canvases/03-canvas/canvas-frame-label.html` |
 
 - **Roles.** Code reads roles named by purpose (`surface-*`, `text-*`, `border-*`, `affordance-*`, `bg-*`), never palette steps. Text has three reading levels: `text-standard`, `text-subtle`, `text-metadata`; `text-disabled` is below the contrast targets on purpose. The primary button is the neutral prominent fill (black, white text). Status colours use the reference status roles (`text-danger`/`-warning`/`-success`, `affordance-danger`/`-warning`/`-success`, `border-danger`/`-warning`).
 - **Type roles.** Size, line height, tracking and weight travel together: caption 12/16, body-sm and body 14/20, label-sm 14/20 500, label 16/24 500, body-lg 20/28, heading 24 and title 32 at line height 1.1. Regular 400 is for reading and form labels, medium 500 for actions and structure. One sans stack; monospace is `--type-family-mono` (system stack, no bundled font) for code, paths and a permission request's command in the conversation thread, plus the sidebar's unreadable-canvas detail (`.shell-canvas-error pre`), which takes the browser's monospace from Tailwind preflight; other inline code stays a sans chip.
@@ -102,7 +102,7 @@ A light, neutral system (Light only, below): black `prominent` actions and white
 
 ### Doan adjustments
 
-- **Accent ramp.** Each buddy has its own ramp, and the chosen buddy's is the accent (`tokens.css`; drawn with the contrast table in `.doan/canvases/buddy-accent.html`). None is a reference family.
+- **Accent ramp.** Each buddy has its own ramp, and the chosen buddy's is the accent (`tokens.css`; drawn with the contrast table in `.doan/canvases/08-buddy/buddy-accent.html`). None is a reference family.
   - **Violet (Doany, the default).** Each step takes the per-step OKLCH lightness and chroma share (relative to step 9) of the reference's twelve-step light ramp whose step 9 carries white text, at hue 305, gamut-clamped by reducing chroma; the step values, contrast ink (white), pressed and link are in `tokens.css`. White on step 9 is 5.21:1 (APCA Lc −80), and hover and pressed are darker than step 9, so white only gains contrast.
   - **Friends** (`--puri-*`, `--dungdung-*`, `--popo-*`, `--dori-*`). Steps 1–8, 11 and 12 keep violet's OKLCH lightness and chroma (gamut-clamped, chroma at most 1.2 × the friend's step 9) at the hue of step 9; Dungdung's steps 1–6 take 2.2 × violet's chroma and 7–8 1.6 ×, so they read yellow, not cream. Step 9 is the buddy's body colour moved by Doany's own body-to-violet-9 shift; Puri's hue moves to 168 and Popo's to 42, away from the success green and the danger red, and Popo's 9 is darkened until white clears 3:1 on it. 10 and pressed keep violet's offsets from 9. The step values are in `tokens.css`.
   - **Icon colour** (`-icon`, read as `--text-accent`): step 9 darkened in OKLCH lightness until it reaches 3:1 on a pressed sidebar row (`--affordance-backdrop-pressed` over `--bg-app`, `#d9d9da`), the darkest surface an accent icon or dot sits on (values in `tokens.css`); Doany uses violet 9, already 3.70:1 there. Measured on that row: Doany 3.70, Puri 3.02, Dungdung 3.05, Popo 3.00, Dori 3.07 to 1.
@@ -176,7 +176,7 @@ Further rules: an open disclosure (`aria-expanded` without `aria-haspopup`) is n
 
 ### Notices
 
-Reference: `.doan/ds/feedback/notice.html` (frames `tones`, `surfaces`, `content`, `stacked`), implemented in `app/src/renderer/ds/surfaces.css`.
+Reference: `.doan/ds/04-feedback/notice.html` (frames `tones`, `surfaces`, `content`, `stacked`), implemented in `app/src/renderer/ds/surfaces.css`.
 
 - **One style.** Every notice is `.doan-notice`: inset `--surface-inset` fill, 12px 16px padding (`--space-3` `--space-4`), 6px gap (`--space-1h`), `--radius-row`, 14/20 body-sm text in `--text-standard`, and a 16px icon on the first text line: the `doan-alert-icon` (CircleAlert, `aria-hidden`), or in that slot a spinner, the provider mark (the conversation strip and the thread's permission and question notices), or a notice's own glyph (Info, CircleStop, the moved line's ArrowUpRight). Every notice has the icon, whatever its tone. Notices differ only by tone and surface.
 - **Tone.** `warning`, `error` and `ok` colour the whole text (`--text-warning`, `--text-danger`, `--text-success`) and the icon follows it (`currentColor`); the parts of a notice's text take no ink of their own, except code chips, links and buttons, which keep theirs, and the reason line: a notice's second line giving main's own account of a failure (Project Settings, the Project step) is a caption (12/16 with its tracking) in `--text-metadata` in every tone. At 14/20 the text measures, on the inset fill and on the panel fill: neutral 17.59 / 19.17, warning 10.44 / 11.37, error 11.41 / 12.44, ok 11.31 / 12.32 to 1.
@@ -201,33 +201,34 @@ What Adopted rules does not already say, read from `tokens.css` and `styles.css`
 
 One canvas per token group, shared component and shared surface in `.doan/ds/`, each linking `tokens.css` relative to itself, and every component and surface canvas also `ds/index.css`. Canvas-only layout and the base the components rely on (the Geist `@font-face`, the border-box reset and button and SVG defaults from `fonts.css`, `styles.css` and Tailwind preflight, and stand-ins for the two custom properties Radix sets at run time) are restated once in `.doan/assets/ds-canvas.css`, because those files are outside the served scope. A canvas whose component is styled in `styles.css`, `doany.css` or a screen's rule restates only the rules it needs, with the same tokens, and says so; states the CSS reaches only under `:hover`, `:active` or `:focus-visible` are restated as `.is-hover`, `.is-active` and `.is-focus`. Dialogs are drawn in place rather than opened with `showModal()`. Values were read from source and the canvases were checked rendered in a browser, not measured against the app or for contrast ratios.
 
-Canvases sit in one folder per kind: `foundations/` (tokens), `controls/`, `surfaces/`, `feedback/`, `patterns/` (shared dialogs), `shell/` and `brand/`.
+Canvases sit in one folder per kind: `01-foundations/` (tokens), `02-controls/`, `03-surfaces/`, `04-feedback/`, `05-patterns/` (shared interaction patterns), `06-shell/` and `07-brand/`.
 
 | Canvas | Source |
 |---|---|
-| `foundations/`: `color`, `typography`, `spacing`, `size`, `radius`, `shadow`, `blur`, `motion` | `tokens.css` |
-| `controls/`: `button`, `icon-button`, `input`, `chip` (the translucent chip and the worktree switch's button chip), `spinner`, `toggle-group` (chrome icon buttons in one track), `switch`, `checkbox` | `ds/controls.css` |
-| `controls/radio` | `styles.css` (`.ob-radio`) |
-| `controls/progress-ring` (the Agent usage and context rings) | `ProgressRing.tsx`, `ContextRing.tsx`, `AgentUsageButton.tsx` |
-| `controls/mode-tabs` | `styles.css` (`.shell-modes`, `.qo-tabs`) |
-| `controls/status-pill` | `styles.css` (`.ob-chip`) |
-| `controls/inline-code` | `styles.css` |
-| `surfaces/`: `panel`, `floating`, `menu`, `scroll`, `dialog`, `settings-group`, `preference-row`, `popover` | `ds/surfaces.css` |
-| `surfaces/tooltip` | `components/ui/tooltip.tsx` |
-| `feedback/notice` | `ds/surfaces.css` |
-| `feedback/toast` | `Toast.tsx` |
-| `feedback/inline-error` | `styles.css` (`.ob-msg`, `.settings-msg`) |
-| `feedback/alert-icon` | `AlertIcon.tsx` |
-| `feedback/error-details` | `ErrorDetails.tsx` |
-| `patterns/add-to-serve` (the Share confirmation before a path is shared with canvases) | `SettingsDialog.tsx` |
-| `patterns/remove-confirmation` (stop and remove a project with a running conversation) | `App.tsx` |
-| `patterns/project-setup` | `ProjectSetupDialog.tsx` |
-| `patterns/quick-open` | `QuickOpenDialog.tsx` |
-| `shell/app-shell` (the whole window: Home, Overview, canvas page, collapsed, anatomy) | `App.tsx`, `Home.tsx`, `ProjectOverview.tsx`, `CanvasHeader.tsx`, `RightPanel.tsx` |
-| `shell/shell-layout` (the shell's parts and menus) | `App.tsx`, `ShellSidebar.tsx`, `Home.tsx` |
-| `shell/slot-mark` (sidebar row and project-row marks) | `SlotMark.tsx`, `ShellSidebar.tsx` |
-| `shell/project-thumbnail` | `styles.css` (`.shell-thumbnail`) |
-| `brand/doany` (stills, artist GIFs with their rest images, the Home rig's idle and hop motion, the docked buddy as stills; it links the app's own files in `public/doany/` and `public/buddies/`) | `buddies.ts`, `Doany.tsx`, `doanyMotion.ts`, `doany.css`, `CanvasAgent.tsx`, `dockedBuddyCore.ts` |
+| `01-foundations/`: `color`, `typography`, `spacing`, `size`, `radius`, `shadow`, `blur`, `motion` | `tokens.css` |
+| `02-controls/`: `button`, `icon-button`, `input`, `chip` (the translucent chip and the worktree switch's button chip), `spinner`, `toggle-group` (chrome icon buttons in one track), `switch`, `checkbox` | `ds/controls.css` |
+| `02-controls/radio` | `styles.css` (`.ob-radio`) |
+| `02-controls/progress-ring` (the Agent usage and context rings) | `ProgressRing.tsx`, `ContextRing.tsx`, `AgentUsageButton.tsx` |
+| `02-controls/mode-tabs` | `styles.css` (`.shell-modes`, `.qo-tabs`) |
+| `02-controls/status-pill` | `styles.css` (`.ob-chip`) |
+| `02-controls/inline-code` | `styles.css` |
+| `03-surfaces/`: `panel`, `floating`, `menu`, `scroll`, `dialog`, `settings-group`, `preference-row`, `popover` | `ds/surfaces.css` |
+| `03-surfaces/tooltip` | `components/ui/tooltip.tsx` |
+| `04-feedback/notice` | `ds/surfaces.css` |
+| `04-feedback/toast` | `Toast.tsx` |
+| `04-feedback/inline-error` | `styles.css` (`.ob-msg`, `.settings-msg`) |
+| `04-feedback/alert-icon` | `AlertIcon.tsx` |
+| `04-feedback/error-details` | `ErrorDetails.tsx` |
+| `05-patterns/add-to-serve` (the Share confirmation before a path is shared with canvases) | `SettingsDialog.tsx` |
+| `05-patterns/remove-confirmation` (stop and remove a project with a running conversation) | `App.tsx` |
+| `05-patterns/project-setup` (the Set up dialog for initialization) | `ProjectSetupDialog.tsx` |
+| [`05-patterns/composer`](../.doan/ds/05-patterns/composer.html) (Home and docked layouts, drafts and follow-ups; detail canvases for [queued messages](../.doan/canvases/05-composer/queue-capsule.html), the [preset drawer](../.doan/canvases/05-composer/preset-drawer-layout.html) and the [answer popover](../.doan/canvases/04-conversation/answer-popover.html)) | `HomeComposerView.tsx`, `DockedComposer.tsx`, `ComposerParts.tsx` |
+| `05-patterns/quick-open` | `QuickOpenDialog.tsx` |
+| `06-shell/app-shell` (the whole window: Home, Overview, canvas page, collapsed, anatomy) | `App.tsx`, `Home.tsx`, `ProjectOverview.tsx`, `CanvasHeader.tsx`, `RightPanel.tsx` |
+| `06-shell/shell-layout` (the shell's parts and menus) | `App.tsx`, `ShellSidebar.tsx`, `Home.tsx` |
+| `06-shell/slot-mark` (sidebar row and project-row marks) | `SlotMark.tsx`, `ShellSidebar.tsx` |
+| `06-shell/project-thumbnail` | `styles.css` (`.shell-thumbnail`) |
+| `07-brand/doany` (stills, artist GIFs with their rest images, the Home rig's idle and hop motion, the docked buddy as stills; it links the app's own files in `public/doany/` and `public/buddies/`) | `buddies.ts`, `Doany.tsx`, `doanyMotion.ts`, `doany.css`, `CanvasAgent.tsx`, `dockedBuddyCore.ts` |
 
 The surface canvases are `app-shell` (composition) and `shell-layout` (parts). Not drawn, each seen on one screen only: the conversation strip, the first-run wizard and `.doan-code` (the canvas inspector). `.doan-kbd` outside a button is drawn only as a tooltip's key (`tooltip`: the `on-prominent` `sm` key the canvas tools, the composer's Pick from canvas, the canvas header's Reload and zoom buttons, the header's sidebar toggle and the prototype window's mode button use); the canvas page's picking and capture hints' Esc is not drawn. No button carries a `.doan-kbd` now, though `button` draws one. Not drawn: `.doan-textarea`, which no markup uses, and the tooltip provider, root and trigger, wrappers that draw nothing.
 
@@ -275,7 +276,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Settings | [design/shell.md](design/shell.md) |
 | App updates | [design/shell.md](design/shell.md) |
 | Settings › MCP Connectors | [design/shell.md](design/shell.md) |
-| Project Settings page | [design/project.md](design/project.md) |
+| Project Settings page (`doan-project-settings`) | [design/project.md](design/project.md#project-settings-page) |
 | Source repository setup, settings and notices | [design/project.md](design/project.md#source-repository-setup-settings-and-notices) |
 | Where Doan files are kept | [design/project.md](design/project.md) |
 | Keep out of Git outside a Git repository | [design/project.md](design/project.md) |

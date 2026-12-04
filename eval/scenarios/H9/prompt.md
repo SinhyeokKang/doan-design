@@ -1,0 +1,1 @@
+Implement the approved checkout frame in `.doan/canvases/checkout.html` in the existing React app. Keep the design files unchanged. Build only the initial screen shown; no order submission behavior is requested.

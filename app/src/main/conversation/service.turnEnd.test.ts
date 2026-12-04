@@ -38,7 +38,7 @@ function fixture(options: { provider?: Provider; legacy?: boolean; listed?: Canv
   const service = new ConversationService(store, prepare, open, () => {}, admit, 10_000, () => listed, root => changes.push(root), { drafts, transcripts });
   const types = (id: string) => store.read(id).map(e => e.type);
   const texts = (id: string) => store.read(id).flatMap(e => e.type === "user.message" ? [e.text] : []);
-  const summary = (id: string) => service.list("/repo").find(s => s.conversationId === id)!;
+  const summary = (id: string, root = "/repo") => service.list(root).find(s => s.conversationId === id)!;
   const startCanvas = async () => (await service.start({ root: "/repo", mode: "new", runtime: provider, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] })).conversationId;
   const startProject = async () => (await service.start({ root: "/repo", mode: "newDesign", runtime: provider, text: "make a page", anchors: [] })).conversationId;
   const userLine = (uuid: string) => JSON.stringify({ type: "user", uuid, message: { role: "user", content: "x" } }) + "\n";
@@ -390,5 +390,11 @@ describe("background work after a done turn", () => {
     expect(h.runs[0]!.runner.stop).not.toHaveBeenCalled();
     h.service.stopBackground(["/repo"]);
     expect(h.runs[0]!.runner.stop).toHaveBeenCalledOnce();
+  });
+  it("a Locate stops the old root's background groups before their conversations move", async () => {
+    const h = fixture(); const { id } = await background(h);
+    h.service.relocate("/repo", "/moved");
+    expect(h.runs[0]!.runner.stop).toHaveBeenCalledOnce();
+    expect(h.summary(id, "/moved").background).toMatchObject({ stopping: true });
   });
 });

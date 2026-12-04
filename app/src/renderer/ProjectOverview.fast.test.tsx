@@ -139,16 +139,30 @@ test("Fast turned off in a conversation drops the switch its composer still held
   expect(support.picks[KEY]).toEqual({ model: "opus" });
 });
 
-// Claude Code's default row has the id "default"; picking it must choose that model, not fall back to the conversation's
-// stored one.
+test("a stored Claude default keeps its effort and wire ID until a model is picked", async () => {
+  const list = [summary({ model: "default", effort: "high" })];
+  const sent = vi.fn(async (_provider: Provider, _request: unknown) => {});
+  const props = { onSendConversation: sent };
+  const { composer } = render(list, A, props);
+  expect(composer.picker.trigger).toMatchObject({ label: "Opus", isDefault: true });
+  expect(composer.picker.effort?.label).toBe("High");
+  await composer.onSend(REQUEST);
+  expect(sent.mock.calls.at(-1)![1]).not.toHaveProperty("model");
+  await render(list, A, props, support => support.pick(KEY, { effort: "" })).composer.onSend(REQUEST);
+  expect(sent.mock.calls.at(-1)![1]).toMatchObject({ model: "default" });
+  await render(list, A, props, support => support.pick(KEY, { model: "opus" })).composer.onSend(REQUEST);
+  expect(sent.mock.calls.at(-1)![1]).toMatchObject({ model: "opus" });
+});
+
+// An unmatched Claude default still has its literal provider ID.
 test("an existing conversation on another model can pick Claude Code's default row", async () => {
-  const paired = (support: DockedSupport) => { support.models = { [modelsKey(ROOT, "claude", 1)]: { models: [{ id: "default", label: "Opus 5.5", default: true, efforts: ["high"] }, SONNET] } }; };
-  const { support, composer } = render([summary({ model: "sonnet" })], A, {}, paired);
+  const unmatched = (support: DockedSupport) => { support.models = { [modelsKey(ROOT, "claude", 1)]: { models: [{ id: "default", label: "Default (recommended)", default: true, efforts: ["high"] }, SONNET] } }; };
+  const { support, composer } = render([summary({ model: "sonnet" })], A, {}, unmatched);
   expect(composer.picker.trigger.label).toBe("Sonnet");
   composer.onPickModel("claude", "default");
   const sent = vi.fn(async (_provider: Provider, _request: unknown) => {});
-  const after = render([summary({ model: "sonnet" })], A, { onSendConversation: sent }, next => { paired(next); next.picks = support.picks; });
-  expect(after.composer.picker.trigger).toMatchObject({ label: "Opus 5.5", isDefault: true });
+  const after = render([summary({ model: "sonnet" })], A, { onSendConversation: sent }, next => { unmatched(next); next.picks = support.picks; });
+  expect(after.composer.picker.trigger).toMatchObject({ label: "Default (recommended)", isDefault: true });
   await after.composer.onSend(REQUEST);
   expect(sent.mock.calls.at(-1)![1]).toMatchObject({ model: "default" });
 });

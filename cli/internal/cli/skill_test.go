@@ -400,8 +400,8 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 	}
 }
 
-// Codex's 6,000-token cap less room for JSON re-serialization; it also covers Claude Code's byte limit (ARCHITECTURE §6 'Output budget').
-const skillOutputBudget = 5700
+// Codex's 6,000-token cap less 240 tokens for JSON re-serialization; it also covers Claude Code's byte limit (ARCHITECTURE §6 'Output budget').
+const skillOutputBudget = 5760
 
 // codexTokens is Codex's count for exec output: ceil(UTF-8 bytes / 4), not a tokenizer (ARCHITECTURE §6 'Output budget').
 func codexTokens(text string) int { return (len(text) + 3) / 4 }

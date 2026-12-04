@@ -16,7 +16,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 // makes the pty's child its own process group leader. This pins that fact on the real node-pty.
 test("the pty child leads its own process group, and stopping it ends a descendant too", async () => {
   const spawn = ptySpawner({ packaged: false });
-  const child = spawn("/bin/sh", ["-c", "sleep 60 & echo CHILD:$!; wait"], { cwd: dir, env: { PATH: "/usr/bin:/bin" } });
+  // A group signal reaches one process at a time: `wait` can return for the signalled descendant before the shell gets its
+  // own, so the shell must not then end by itself with 0.
+  const child = spawn("/bin/sh", ["-c", "sleep 60 & echo CHILD:$!; wait; exec sleep 60"], { cwd: dir, env: { PATH: "/usr/bin:/bin" } });
   let output = "";
   child.onOutput(text => { output += text; });
   for (let i = 0; i < 200 && !/CHILD:\d+/.test(output); i++) await pause(25);

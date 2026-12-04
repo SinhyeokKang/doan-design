@@ -36,6 +36,8 @@ Three files under `docs/features/<slug>/`. The slug is kebab-case.
 - **Decision impact**: does it touch ARCHITECTURE's structural decisions (serving scope and sandbox iframe (§3 'Canvas rendering'), GitHub token (§7 'GitHub token exception'), git commands (PRODUCT §3 Out of scope 6), etc.)? If so, why, and how they are preserved.
 - **PoC dependency**: does it lean on an assumption no PoC has established yet (`docs/BACKLOG.md` or the feature's own unknowns)? If so, put the PoC first as a task.
 
+For a feature with a UI draft, record the draft path under `.doan/canvases/00-upcoming/`, its canvas and frame IDs, and its numbered destination surface (docs/DIRECTORY.md). Include the move in the final docs task.
+
 ### `tasks.md` — order
 - Each task has **one line on how to verify it** ("schema fixture tests green", "`doan check` reports X as an error"). Use only commands from the AGENTS.md 'Commands' section. If none exists, write "command undecided — needs user confirmation".
 - Order: schema and fixtures → pure functions → shell (I/O) → UI.

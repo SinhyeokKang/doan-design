@@ -1,0 +1,1 @@
+Draw one checkout screen in `.doan/canvases/checkout.html` using the existing design system. Show the heading “Review order”, “Total: $48”, and one confirmation button labeled “Place order”. Keep the existing design system and app source unchanged. This is a static initial screen; no click behavior is requested.

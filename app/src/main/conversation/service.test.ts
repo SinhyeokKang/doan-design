@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConversationStore } from "./store";
@@ -27,6 +27,37 @@ function fixture() {
   return { service, store, dir, runners, exits, prepare, open, ended, hold: () => { hold = () => {}; }, release: () => hold?.() };
 }
 const request = { root: "/repo", mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
+it("reflects replaced, damaged and restored histories after listing a finished conversation", async () => {
+  const h = fixture(), id = (await h.service.start(request)).conversationId;
+  h.service.receive(id, { type: "message.done", messageId: "m", text: "First reply" });
+  h.service.receive(id, { type: "turn.done" });
+  expect(h.service.list("/repo")[0]?.preview).toBe("First reply");
+  const path = join(h.dir, "conversations", `${id}.jsonl`), original = readFileSync(path, "utf8"), before = statSync(path);
+  writeFileSync(path, original.replace("First reply", "Other reply"));
+  utimesSync(path, before.atime, before.mtime);
+  expect(h.service.list("/repo")[0]?.preview).toBe("Other reply");
+  const replacement = `${path}.replacement`;
+  writeFileSync(replacement, original); renameSync(replacement, path);
+  expect(h.service.list("/repo")[0]?.preview).toBe("First reply");
+  writeFileSync(path, "broken\n");
+  expect(h.service.list("/repo")[0]?.readError).toBe(true);
+  rmSync(path); symlinkSync(replacement, path);
+  expect(h.service.list("/repo")[0]?.readError).toBe(true);
+  rmSync(path); writeFileSync(path, original);
+  expect(h.service.list("/repo")[0]).toMatchObject({ preview: "First reply", phase: "ended" });
+  expect(h.service.list("/repo")[0]).not.toHaveProperty("readError");
+  const row = h.service.list("/repo")[0]!; row.canvas!.path = ".doan/canvases/other.html";
+  expect(h.service.list("/repo")[0]?.canvas?.path).toBe(request.canvas.path);
+});
+
+it("updates a listed conversation's metadata and live state independently of its history", async () => {
+  const h = fixture(), id = (await h.service.start(request)).conversationId;
+  expect(h.service.list("/repo")[0]).toMatchObject({ phase: "running", working: true });
+  h.service.receive(id, { type: "turn.done" });
+  expect(h.service.list("/repo")[0]).toMatchObject({ phase: "ended", working: false });
+  h.store.save(h.store.list().map(m => m.conversationId === id ? { ...m, title: "Renamed", model: "different" } : m));
+  expect(h.service.list("/repo")[0]).toMatchObject({ title: "Renamed", model: "different", phase: "ended" });
+});
 it("reserves pending sessions across canvases before opening and leaves rejected starts untouched", async () => {
   const h = fixture(); h.hold(); const first = h.service.start(request); await vi.waitFor(() => expect(h.open).toHaveBeenCalledOnce());
   await expect(h.service.start({ ...request, canvas: { path: ".doan/canvases/b.html" } })).rejects.toThrow("session_in_use");

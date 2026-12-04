@@ -1,5 +1,5 @@
 import { groupRoots as removalGroup } from "../renderer/homeCards";
-import { parseActivityRoots, readShellActivity } from "./shellActivity";
+import { parseActivityRoots, readShellActivity, type ActivityCache } from "./shellActivity";
 import { ConversationService, resolveListedCanvas, type Prepare } from "./conversation/service";
 import { ConversationStore } from "./conversation/store";
 import { connectorFacts, createAccountPrepare, createPrepare, routePrepare, wireAccountPrepare } from "./conversation/prepare";
@@ -67,6 +67,7 @@ import type { NotificationTarget } from "./notifications";
 import { conversationNames, createNotifyService } from "./notifyService";
 import { createPreferencesStore, windowBuddy } from "./preferences";
 import { buddyIntroShown } from "./buddyIntro";
+import { createDockIcon, dockIconDir } from "./dockIcon";
 import { answerCliRemove } from "./cliRemove";
 import type { BuddyId } from "../renderer/buddies";
 import { createLocalSeen, type LocalSeen } from "./canvasSeen";
@@ -1125,6 +1126,16 @@ async function start(): Promise<void> {
   removeStaleLinkDirs();
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
   const preferences = createPreferencesStore(join(userData, "preferences.json"));
+  const dockIcon = createDockIcon(dockIconDir(app.isPackaged, process.resourcesPath, app.getAppPath()), {
+    load: path => {
+      const image = nativeImage.createFromPath(path);
+      if (!image.isEmpty()) return image;
+      console.error("doan: cannot read the Dock icon", path);
+      return null;
+    },
+    set: image => app.dock?.setIcon(image ?? nativeImage.createEmpty()),
+  });
+  dockIcon(windowBuddy(preferences.read()));
   const authStorage = new AuthStorage(join(userData, "agent-auth"), electronCipher);
   const auth = new AuthManager({ storage: authStorage, spawn: spawnAuthProcess, inherited: process.env, appRuntime: join(userData, CONVERSATION_RUNTIME), fence: { userData }, locate: shellLocator(process.env),
     // The onboarding tap comes after AuthIpc stored the link, so the link it opens is this prompt's.
@@ -1588,6 +1599,7 @@ async function start(): Promise<void> {
     if (conversationService.projectRemovalBusy(paths)) return { kind: "busy" };
     return removeRoots(paths.map(String)).then((removed): RemoveResult => removed.kind === "removed" ? { kind: "removed" } : removed);
   });
+  const CONVERSATIONS_NOT_MOVED = "Couldn’t move this project’s conversations to the new folder. Try Locate again.";
   handle("folders:locate", { kind: "unavailable" }, async (event, value: unknown): Promise<LocateResult> => {
     const from = storedPath(value);
     if (!fromWindow(event) || from === null || !win) return { kind: "unavailable" };
@@ -1598,6 +1610,11 @@ async function start(): Promise<void> {
     if ("refused" in judged) return { kind: "refused", message: judged.refused };
     // The row may have been removed while the picker was open.
     if (!fromWindow(event) || storedPath(value) === null) return { kind: "unavailable" };
+    // The conversations move before the old row goes: a failed move keeps it Missing, so Locate again finishes the move.
+    if (judged.root !== from) {
+      try { conversationService.relocate(from, judged.root); }
+      catch (error) { console.error("doan: conversations not moved to the located folder", error); return { kind: "refused", message: CONVERSATIONS_NOT_MOVED }; }
+    }
     // The old row leaves the list, as on Remove.
     const before = ready.entries();
     if (selection?.root === from) selection = null;
@@ -1616,10 +1633,11 @@ async function start(): Promise<void> {
   // Validated against the saved roots in main; the renderer's copy is not trusted.
   const store = createUiStateStore(join(userData, "ui-state.json"), () => ready.entries().map((entry) => entry.path), undefined, undefined, () => ready.spellings());
   uiState = store;
+  const activityCache: ActivityCache = new Map();
   handle("shell:activity", null, (event, value: unknown) => {
     if (!fromWindow(event)) return null;
     const roots = parseActivityRoots(value, ready.entries().map(entry => entry.path));
-    return roots === null ? null : readShellActivity(userData, conversationStore, roots);
+    return roots === null ? null : readShellActivity(userData, conversationStore, roots, activityCache);
   });
   // A canvas click reaches the renderer only as the canvas's own message, and the renderer gets no pointer events over
   // the canvas's out-of-process iframe, so it asks where the OS cursor is before moving focus to the canvas.
@@ -1661,6 +1679,7 @@ async function start(): Promise<void> {
     // The choice in effect, which a refused or failed write leaves as it was.
     updates?.setAutoCheck(reply.snapshot.preferences.updates.autoCheck);
     void composerSettings.changed();
+    dockIcon(windowBuddy(reply.snapshot));
     return reply;
   });
   prototypeBuddy = () => windowBuddy(preferences.read());

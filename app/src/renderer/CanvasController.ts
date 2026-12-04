@@ -22,7 +22,7 @@ import type { Rect } from "./canvasPicker";
 import { workFrameRect } from "./agentIndicator";
 import { measureLines } from "./measure";
 import { EMPTY_FOLLOW, followDecision, followedFrames, followStopped, markFollowed, type FollowMemory } from "./workFollow";
-import { labelParts, labelPlacement, labelPress, labelsMeasured, labelState, topFrames, type FrameLabel } from "./frameLabels";
+import { labelParts, visibleLabelPlacement, LABEL_OVERSCAN, labelPress, labelsMeasured, labelState, topFrames, type FrameLabel } from "./frameLabels";
 import { beginCanvasDrag, beginPointerChipDrag, cancelPointerChipDrag, canvasDragging, dropPointerChipDrag, endCanvasDrag, IMAGE_OFFSET, movePointerChipDrag, pointerDropTargetContains } from "./canvasChipDrag";
 import { chipNode } from "./chipField";
 import { boardPointToApp, canStartSelectionDrag, type PointerDragCursor } from "./selectionDrag";
@@ -313,7 +313,7 @@ export class CanvasController {
   // What the labels were last drawn from; a redraw from the same inputs does nothing.
   private labelInputs: { frames: FrameLabel[]; selection: SelectionView | null; hovered: number | null; marked: string; still: number } | null = null;
   // The view the labels' own places were written for: a pan from it moves the layer as one.
-  private labelOrigin: View | null = null;
+  private labelOrigin: (View & { width: number; height: number }) | null = null;
   // The layout index of the frame whose label the pointer is on; only the canvas's answer for that frame (hover-frame)
   // is its hover meanwhile.
   private labelHover: number | null = null;
@@ -2735,23 +2735,22 @@ export class CanvasController {
     if (last?.frames !== frames) this.placeLabels(true);
   }
 
-  // Each label's place is written for one view; a pan from that view moves the layer as one, and a zoom or new labels
-  // write the places again (the 56px hiding depends on the scale only).
+  // Keep nearby labels ready; small pans translate one layer and refresh before reaching its overscan boundary.
   private placeLabels(full = false): void {
     const labels = this.labels;
     if (labels === null) return;
-    const origin = this.labelOrigin;
-    if (!full && origin !== null && origin.scale === this.view.scale) {
+    const origin = this.labelOrigin, area = this.viewportSize();
+    if (!full && origin !== null && origin.scale === this.view.scale && origin.width === area.width && origin.height === area.height && Math.abs(this.view.x - origin.x) < LABEL_OVERSCAN / 2 && Math.abs(this.view.y - origin.y) < LABEL_OVERSCAN / 2) {
       const dx = this.view.x - origin.x, dy = this.view.y - origin.y;
       this.moveLabels(dx === 0 && dy === 0 ? "" : `translate(${dx}px, ${dy}px)`);
       return;
     }
-    this.labelOrigin = { ...this.view };
+    this.labelOrigin = { ...this.view, ...area };
     this.moveLabels("");
     const frames = this.labelInputs?.frames ?? NO_LABELS;
     frames.forEach((frame, at) => {
       const item = labels.items[at]!;
-      const place = labelPlacement(frame.frame, this.view);
+      const place = visibleLabelPlacement(frame.frame, this.view, area);
       this.showLabel(item, place !== null);
       if (place === null) return;
       const left = `${place.x}px`, top = `${place.y}px`, maxWidth = `${place.maxWidth}px`;

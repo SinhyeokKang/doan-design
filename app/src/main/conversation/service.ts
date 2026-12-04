@@ -238,6 +238,8 @@ export class ConversationService {
   private listingOf = new WeakMap<Prepared, Listing>();
   private reservations: Reservation[] = [];
   private live = new Map<string, Live>();
+  // Summaries retain no event arrays and are reusable only for the same disk revision, metadata and live state.
+  private summaries = new Map<string, { version: string; input: string; summary: ConversationSummary }>();
   private quitting = false;
   // After an aborted quit the service stays quitting and the busy refusal invites another press: each composer holds only
   // its last message under one key, not one copy per press for the next launch to return.
@@ -914,9 +916,9 @@ export class ConversationService {
   }
   // One summary per indexed conversation of the root; an unreadable history fails only its own row.
   list(root: string): ConversationSummary[] {
-    return this.store.list().filter(m => m.root === root).map(m => {
-      let read: { ok: true; events: ConversationEvent[] } | { ok: false };
-      try { read = { ok: true, events: this.store.readRequired(m.conversationId) }; } catch { read = { ok: false }; }
+    const entries = this.store.list(), ids = new Set(entries.map(m => m.conversationId));
+    for (const id of this.summaries.keys()) if (!ids.has(id)) this.summaries.delete(id);
+    return entries.filter(m => m.root === root).map(m => {
       const suggestion = this.suggestions.get(m.conversationId)?.text;
       const live = this.live.get(m.conversationId);
       const background = live?.background && !live.busy ? live.background : undefined, stopping = live?.stopping && live.busy;
@@ -928,10 +930,27 @@ export class ConversationService {
       const agentQueue = rows.flatMap(item => { if (!item.origin) { if (!schedule) after = item.itemId; return []; } return [agentRow(item, item.origin, !this.armedAgents.has(item.itemId), after)]; });
       const scheduledAt = schedule && !working && queued ? new Date(schedule.reset).toISOString() : undefined;
       const stoppingRemoval = !!live && this.removalStopping(m.conversationId, live);
-      return conversationSummary(m, read, { live: this.ran(m.conversationId), queued, working: working || stoppingRemoval,
+      const state: Parameters<typeof conversationSummary>[2] = { live: this.ran(m.conversationId), queued, working: working || stoppingRemoval,
         ...((!m.canvas && working || stoppingRemoval) && live?.turnId ? { projectTurnId: live.turnId } : {}), returned: !!this.drafts.returned(m.conversationId), ...(suggestion ? { suggestion } : {}), ...(background ? { background } : {}), ...(stopping ? { stopping: true as const } : {}),
-        ...(limit !== null ? { limitResetsAt: new Date(limit).toISOString() } : {}), ...(scheduledAt ? { scheduledAt } : {}), ...(agentQueue.length ? { agentQueue } : {}) });
+        ...(limit !== null ? { limitResetsAt: new Date(limit).toISOString() } : {}), ...(scheduledAt ? { scheduledAt } : {}), ...(agentQueue.length ? { agentQueue } : {}) };
+      try {
+        const version = this.store.historyVersion(m.conversationId), input = JSON.stringify([m, state]);
+        const cached = this.summaries.get(m.conversationId);
+        if (cached?.version === version && cached.input === input) return structuredClone(cached.summary);
+        const summary = conversationSummary(m, { ok: true, events: this.store.readRequired(m.conversationId) }, state);
+        this.summaries.set(m.conversationId, { version, input, summary });
+        return structuredClone(summary);
+      } catch {
+        this.summaries.delete(m.conversationId);
+        return conversationSummary(m, { ok: false }, state);
+      }
     });
+  }
+  // Locate moved the project folder: its conversations list, read and resume under the new root. Background work stops
+  // first, while the index still names the old root (stopBackground finds it by the stored root).
+  relocate(from: string, to: string): void {
+    this.stopBackgroundOf([from]);
+    if (this.store.relocate(from, to)) this.changed(to);
   }
   // An entry without seenSeq has had its whole history seen, so a lower seq never makes it unseen.
   markSeen(id: string, seq: number): void {
@@ -1079,7 +1098,8 @@ export class ConversationService {
     await Promise.all(closing);
   }
   // A project Remove: the background work done turns of these roots left is stopped without asking, through SIGTERM.
-  stopBackground(roots: readonly string[]): void {
+  stopBackground(roots: readonly string[]): void { this.stopBackgroundOf(roots); }
+  private stopBackgroundOf(roots: readonly string[]): void {
     for (const [id, live] of this.live) {
       const root = this.store.list().find(m => m.conversationId === id)?.root;
       if (!live.background || live.busy || root === undefined || !roots.includes(root)) continue;

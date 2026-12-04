@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { validateSendExtras } from "./ipc";
 import { CLAUDE_FAST_REASONS, claudeFastOutcome } from "./transport";
 import { applyClaudeFastUnavailable, ModelCatalog, olderIds, parseAcpModels, parseAcpModes, parseClaudeModels, parseCodexModels, type ModelList, type ModelOption } from "./models";
 import type { Prepared } from "./service";
@@ -20,13 +21,13 @@ it("reads Claude's supportedModels rows with per-model effort levels and the def
   ]);
   expect(() => parseClaudeModels({})).toThrow("session_unavailable");
 });
-it("names Claude's default row after its resolved model and removes the paired row", () => {
+it("offers the paired Claude model once under its explicit ID and capabilities", () => {
   expect(parseClaudeModels([
     { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)", supportsEffort: true, supportedEffortLevels: ["low", "high"], supportsFastMode: true },
     { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5" },
     { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet 5.5" },
   ])).toEqual([
-    { id: "default", label: "Opus 5.5", default: true, efforts: ["low", "high"], fast: {} },
+    { id: "opus", label: "Opus 5.5", default: true },
     { id: "sonnet", label: "Sonnet 5.5", default: false },
   ]);
 });
@@ -56,9 +57,10 @@ it("pairs only the first other Claude row with the default row's resolved model"
   expect(parseClaudeModels([
     { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5" },
     { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)" },
+    { value: "default", resolvedModel: "claude-opus-5-5" },
     { value: "opus-alias", resolvedModel: "claude-opus-5-5", displayName: "Another Opus" },
   ])).toEqual([
-    { id: "default", label: "Opus 5.5", default: true },
+    { id: "opus", label: "Opus 5.5", default: true },
     { id: "opus-alias", label: "Another Opus", default: false },
   ]);
 });
@@ -248,7 +250,7 @@ const split = (models: ModelOption[]): [string[], string[]] => [models.filter(m 
 const row = (id: string, isDefault = false) => ({ id, name: id, isDefault });
 it("folds the measured Claude list to its four aliases, the default row resolving to the newest Opus", () => {
   const [current, older] = split(parseClaudeModels(measured.claude));
-  expect(current).toEqual(["default", "fable", "sonnet", "haiku"]);
+  expect(current).toEqual(["opus", "fable", "sonnet", "haiku"]);
   expect(older).toEqual(["claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-opus-5", "claude-fable-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-4-6"]);
 });
 it("folds the measured Codex list to the newest of each family", () => {
@@ -323,4 +325,20 @@ it("reads Claude's Fast reasons as a turn does, except model_not_allowed", () =>
     const turn = claudeFastOutcome({ fast_mode_state: "off", fast_mode_disabled_reason: reason }, true);
     expect(applyClaudeFastUnavailable(reason, rows)).toEqual(reason === "model_not_allowed" ? rows : [{ ...rows[0], fast: { unavailable: turn?.reason } }]);
   }
+});
+
+it("validates named picks and keeps Fast available for a stored Claude default", async () => {
+  const c = catalog();
+  c.list.mockResolvedValue({ models: [{ id: "opus", label: "Opus", default: true, fast: {} }] });
+  await c.models.models("/repo", "claude");
+  expect(c.models.accepts("/repo", "claude", "opus", undefined)).toBe(true);
+  expect(c.models.accepts("/repo", "claude", "default", undefined)).toBe(false);
+  expect(c.models.fast("/repo", "claude", "default")).toBe(true);
+  const stored = { model: "default" };
+  const validate = (request: Record<string, unknown>, previous?: typeof stored) =>
+    validateSendExtras(request, "/repo", "claude", "doan", c, previous);
+  expect(validate({}, stored)).toEqual({ ids: [] });
+  expect(validate(stored, stored)).toMatchObject(stored);
+  expect(() => validate(stored)).toThrow("bad_request");
+  expect(() => validate({ ...stored, effort: "unknown" }, stored)).toThrow("bad_request");
 });
