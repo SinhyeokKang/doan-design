@@ -144,6 +144,8 @@ describe("handoff", () => {
     expect(HANDOFF_GUIDANCE).toContain("For a canvas that already existed");
     expect(HANDOFF_GUIDANCE).toContain("`doan send <path> --message '<message>'`");
     expect(HANDOFF_GUIDANCE).toContain("only when the user tells you to");
+    // With only the new wording, the next agent cannot tell what a change replaced.
+    expect(HANDOFF_GUIDANCE).toContain("what you made (for a change, what it was before and what it is now) and what is left");
   });
   it("teaches a received turn to send once, only when asked, and never back", () => {
     expect(RECEIVED_GUIDANCE).toContain("`doan handoff <path> --message '<message>'`");

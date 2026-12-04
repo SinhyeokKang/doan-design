@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="checkbox">
+<meta name="doan:width" content="1100">
+<title>checkbox</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+/* Restated from ds/controls.css with :focus-visible → .is-focus. */
+.doan-checkbox.is-focus { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+/* Restated from styles.css (.doan-preference-row-icon, .q-pref): the answer popover's option row, whose input is
+   invisible over the row and whose icon slot draws the box. */
+.doan-preference-row[data-has-icon] { grid-template-columns: auto minmax(0, 1fr) auto; }
+.doan-preference-row-icon { display: flex; align-items: center; justify-content: center; width: var(--size-icon-lg); height: var(--size-icon-lg); color: var(--text-subtle); }
+.q-pref { position: relative; align-items: start; cursor: pointer; }
+.q-pref > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.q-group { background: var(--surface-panel); border-radius: var(--radius-row); }
+.g { width: 520px; }
+</style>
+</head>
+<body>
+<main class="dsc">
+<header class="dsc-head"><h1>checkbox</h1><p><code>.doan-checkbox</code>: a 20px box with a 4px corner (<code>--radius-inline</code>), a 1px <code>--border-prominent</code> edge on <code>--surface-panel</code>. Checked and indeterminate fill with <code>--affordance-prominent</code>. It is drawn with borders only, because the renderer's content security policy blocks images and <code>data:</code> URLs: the tick is the corner of a rotated 5 × 10 content box inside 2px strokes, the dash 10 × 2. The CSS answers a native input's <code>:checked</code>, <code>:indeterminate</code> and <code>:disabled</code> and a non-input's <code>data-state="checked"</code> and <code>data-disabled</code>. The app only draws the <code>span</code> form, inside the answer popover's multi-select rows.</p></header>
+<section class="dsc-frame" data-doan-frame="states" data-doan-title="States" data-doan-implements="app/src/renderer/ds/controls.css">
+<h2>States</h2>
+<p class="dsc-note">First row: the <code>span</code> form the app draws. Its focus ring is the CSS rule an input would get; the app's span is never focused, its row takes the ring. Second row: the native input the stylesheet also answers; no markup uses it yet, so it is drawn from the CSS alone.</p>
+<div class="dsc-row">
+<div class="dsc-cell"><span class="doan-checkbox" aria-hidden="true" data-doan-id="box-off"></span><span class="dsc-label">unchecked</span></div>
+<div class="dsc-cell"><span class="doan-checkbox" data-state="checked" aria-hidden="true" data-doan-id="box-on"></span><span class="dsc-label">checked <code>data-state</code></span></div>
+<div class="dsc-cell"><span class="doan-checkbox is-focus" data-state="checked" aria-hidden="true" data-doan-id="box-on-focus"></span><span class="dsc-label">keyboard focus (restated)</span></div>
+<div class="dsc-cell"><span class="doan-checkbox" data-disabled="" aria-hidden="true" data-doan-id="box-off-disabled"></span><span class="dsc-label">disabled · unchecked</span></div>
+<div class="dsc-cell"><span class="doan-checkbox" data-state="checked" data-disabled="" aria-hidden="true" data-doan-id="box-on-disabled"></span><span class="dsc-label">disabled · checked</span></div>
+</div>
+<div class="dsc-row">
+<div class="dsc-cell"><input type="checkbox" class="doan-checkbox" aria-label="Unchecked" data-doan-id="input-off"><span class="dsc-label">input · unchecked</span></div>
+<div class="dsc-cell"><input type="checkbox" class="doan-checkbox" checked aria-label="Checked" data-doan-id="input-on"><span class="dsc-label">input · <code>:checked</code></span></div>
+<div class="dsc-cell"><input type="checkbox" class="doan-checkbox" id="indeterminate-box" aria-label="Indeterminate" data-doan-id="input-mixed"><span class="dsc-label">input · <code>:indeterminate</code> (set by script; HTML has no attribute)</span></div>
+<div class="dsc-cell"><input type="checkbox" class="doan-checkbox" disabled aria-label="Disabled" data-doan-id="input-disabled"><span class="dsc-label">input · disabled</span></div>
+</div>
+</section>
+<section class="dsc-frame" data-doan-frame="in-row" data-doan-title="In an answer option row" data-doan-implements="app/src/renderer/AnswerPopover.tsx">
+<h2>In an answer option row</h2>
+<p class="dsc-note">A multi-select question: each option is a <code>.doan-preference-row.q-pref</code> whose icon slot holds the box and whose content is a label and an optional description. The rows are restated from <code>styles.css</code>; the option text is sample copy, not from code (<code>answer-popover</code> canvas).</p>
+<div class="dsc-row"><div class="dsc-cell"><div class="g"><div class="doan-settings-group q-group" data-doan-id="options">
+<label class="doan-preference-row q-pref" data-has-icon=""><input type="checkbox" checked aria-label="One line"><span class="doan-preference-row-icon"><span class="doan-checkbox" data-state="checked" aria-hidden="true"></span></span><span class="doan-preference-row-content"><span class="doan-preference-row-label">One line</span><span class="doan-preference-row-description">Title and actions share a line; the title ellipsizes first</span></span></label>
+<label class="doan-preference-row q-pref" data-has-icon=""><input type="checkbox" aria-label="Two rows"><span class="doan-preference-row-icon"><span class="doan-checkbox" aria-hidden="true"></span></span><span class="doan-preference-row-content"><span class="doan-preference-row-label">Two rows</span><span class="doan-preference-row-description">Title above, actions on their own row below it</span></span></label>
+<label class="doan-preference-row q-pref" data-has-icon=""><input type="checkbox" aria-label="Other"><span class="doan-preference-row-icon"><span class="doan-checkbox" aria-hidden="true"></span></span><span class="doan-preference-row-content"><span class="doan-preference-row-label">Other</span></span></label>
+</div></div><span class="dsc-label">checked · unchecked · unchecked</span></div></div>
+</section>
+</main>
+<script>document.getElementById("indeterminate-box").indeterminate = true;</script>
+</body>
+</html>

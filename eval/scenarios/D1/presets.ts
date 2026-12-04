@@ -1,26 +1,44 @@
 import { doanInvocations } from "../../lib/call-log.ts";
 import type { Check, CheckContext } from "../../lib/types.ts";
-import { doanPositionals, incompleteRead, parseCommand } from "../../lib/transcript.ts";
+import { doanPositionals, incompleteRead, parseCommand, type ToolCalls } from "../../lib/transcript.ts";
 
-// Shared by the design preset scenarios (D1–D12).
+// Shared by the design preset scenarios.
 
 // The preset ids of the CLI's catalog (cli/internal/designskill/catalog.json, compared by presets.test.ts).
 export const CATALOG = ["context", "shape", "document", "extract", "critique", "audit", "polish", "distill", "bolder", "quieter", "layout", "typeset", "colorize", "clarify", "harden", "onboard", "adapt", "animate", "delight", "generate"];
+
+// zsh, bash or sh saying the bare name `doan` is not on PATH.
+const NOT_FOUND = /(?:command not found: doan|\bdoan: (?:command )?not found)$/gm;
+
+// With no CLI in the run there is no exit code. A command's bare `doan` runs never started when every result of it is
+// its own (a batch's cannot say which call failed) and reports not-found once for each; fewer leaves one that may have run.
+function wordsThatRan(calls: ToolCalls, command: string): string[][] {
+  const words = parseCommand(command).words;
+  const bare = words.filter(w => w[0] === "doan").length;
+  const results = (calls.outputs ?? []).filter(output => output.command === command);
+  const missing = results.length > 0 && results.every(o => o.scope === "call" && (o.excerpt.match(NOT_FOUND)?.length ?? 0) >= bare);
+  return missing ? words.filter(w => w[0] !== "doan") : words;
+}
+
+function designSkill(words: string[][]) {
+  const lookups = words.flatMap(w => {
+    const args = doanPositionals(w);
+    return args?.[0] === "design-skill" ? [args] : [];
+  });
+  return { invoked: lookups.length > 0, ids: [...new Set(lookups.flatMap(args => args[1] === undefined ? [] : [args[1]]))] };
+}
 
 // The same evidence the judge gets (eval/lib/judge.ts): commands the agent ran.
 // A guide quote or an echoed command is not a lookup.
 export function presetLookups(ctx: CheckContext, successfulOnly = false) {
   const parsed = doanInvocations(ctx.calls, successfulOnly);
-  const shell = parsed.words.flatMap(words => {
-    const args = doanPositionals(words);
-    return args?.[0] === "design-skill" ? [args] : [];
-  });
-  const shellIds = [...new Set(shell.flatMap(args => args[1] === undefined ? [] : [args[1]]))];
+  const asked = designSkill(parsed.words);
+  const ran = ctx.calls.doan === undefined ? designSkill(ctx.calls.commands.flatMap(command => wordsThatRan(ctx.calls, command))) : asked;
   return {
-    shellInvoked: shell.length > 0,
-    shellIds,
+    shellInvoked: asked.invoked,
+    shellIds: asked.ids,
     // An id outside the catalog returns usage_error, so it is never a body read.
-    ids: shellIds.filter(id => CATALOG.includes(id)),
+    ids: ran.ids.filter(id => CATALOG.includes(id)),
     // A command the reader could not follow to the end (parseCommand): it may have run any lookup, so it is never
     // evidence of one, and the checks that need the full list of reads cannot pass beside it.
     incomplete: parsed.incomplete,

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="blur">
+<meta name="doan:width" content="1200">
+<title>blur</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+.behind { position: relative; width: 176px; height: 96px; overflow: hidden; border-radius: var(--radius-row); background: repeating-linear-gradient(45deg, var(--affordance-accent) 0 20px, var(--surface-panel) 20px 40px); }
+.glass { position: absolute; inset: 20px 24px; display: grid; place-items: center; border-radius: var(--radius-chip); background: color-mix(in srgb, var(--surface-elevated-glass) 35%, transparent); font-weight: var(--type-weight-medium); }
+</style>
+</head>
+<body>
+<main class="dsc">
+<header class="dsc-head"><h1>blur</h1><p>Backdrop blurs. <code>--blur-sm</code> is the floating-material glass, the composer drop cover, the Buddy lock and the problem overlays, <code>--blur-md</code> the quiet button and the canvas agent indicator. Each sample puts a lighter glass fill (35% of <code>--surface-elevated-glass</code>, so the blur shows) over stripes.</p></header>
+<section class="dsc-frame" data-doan-frame="blurs" data-doan-title="Backdrop blurs" data-doan-implements="app/src/renderer/tokens.css">
+<h2>Backdrop blurs</h2>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="behind"><span class="glass" style="backdrop-filter: blur(var(--blur-sm)); -webkit-backdrop-filter: blur(var(--blur-sm))">Doan</span></div><code>--blur-sm</code><span class="dsc-label">8px</span></div>
+<div class="dsc-cell"><div class="behind"><span class="glass" style="backdrop-filter: blur(var(--blur-md)); -webkit-backdrop-filter: blur(var(--blur-md))">Doan</span></div><code>--blur-md</code><span class="dsc-label">16px</span></div>
+<div class="dsc-cell"><div class="behind"><span class="glass" style="backdrop-filter: blur(var(--blur-lg)); -webkit-backdrop-filter: blur(var(--blur-lg))">Doan</span></div><code>--blur-lg</code><span class="dsc-label">32px</span><span class="dsc-open">defined; no app CSS reads it</span></div>
+</div>
+</section>
+</main>
+</body>
+</html>

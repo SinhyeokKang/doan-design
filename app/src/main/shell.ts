@@ -6,7 +6,7 @@ import { pruneAuto } from "./autoFolders";
 import { readFolder, runLs, runConfig, runInit, type CliEnv } from "./cli";
 import { configReply } from "./configBridge";
 import { sourceMetadata, withheld } from "./serve/path";
-import { replaceAt } from "./folders";
+import { acceptOrder, replaceAt } from "./folders";
 import { openFolderStore, type RootMigration } from "./folderStore";
 import { classifyDesignChange } from "./designChange";
 import { folderState, homeOrAbove, initOutcome, reconcileFolders, type FolderState, type InitOutcome } from "./folderState";
@@ -36,11 +36,15 @@ export interface Shell {
   // Stores roots main already judged, after the stored ones; resolves to the
   // paths that were not stored yet. A given root already stored becomes hand-added.
   store(paths: readonly string[]): Promise<string[]>;
+  savedRoots(): string[];
+  saveProjectRoot(path: string, worktreeRoot?: string): Promise<string | null>;
   // Registers a worktree for a terminal agent's work signal (ARCHITECTURE §4 'Auto-registration'), listed at once from
   // `view` so it never shows loading. Publishes the list synchronously with no focus; false when already stored.
   adopt(root: string, view: Extract<FolderState, { kind: "list" }>): boolean;
   // Resolves to the stored paths it removed, in stored order.
   remove(paths: readonly string[]): Promise<{ paths: string[] }>;
+  // The person's new order of exactly the stored roots; false, changing nothing, for any other list.
+  reorder(paths: readonly string[]): Promise<boolean>;
   // Locate: `to` takes `from`'s place, or only `from` goes when `to` is stored.
   replace(from: string, to: string): Promise<void>;
   // Re-reads every root without a loading state (the branch may have changed:
@@ -58,6 +62,8 @@ export interface Shell {
 
 interface Folder {
   path: string;
+  // An inspected setup may re-root within its worktree until its own config exists.
+  setupWorktree?: string;
   epoch: number;
   key: string;
   entry: FolderEntry;
@@ -171,7 +177,10 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     // An auto-registered root stays uninitialized for the renderer to hide: an upward re-root would make a parent the
     // person never added hand-added and move focus to it.
     if (view.kind === "uninitialized" && !store.auto().includes(folder.path)) {
-      view = folderState(await runLs(cli, { cwd: folder.path }));
+      const upward = folderState(await runLs(cli, { cwd: folder.path }));
+      const located = upward.kind === "list" ? upward.root : upward.kind === "error" ? upward.config : undefined;
+      const boundary = folder.setupWorktree;
+      if (!boundary || !located || located === boundary || located.startsWith(boundary + "/")) view = upward;
       if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
       if (view.kind === "list" && view.root !== folder.path) {
         const next = reconcileFolders(store.list(), folder.path, view);
@@ -193,6 +202,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
         return view;
       }
     }
+    if (view.kind === "list" && view.root === folder.path) delete folder.setupWorktree;
     if (view.kind === "uninitialized" && view.notGit && homeOrAbove(folder.path, hooks?.home ?? "")) view = { kind: "uninitialized" };
     let watched: WatchedSource[] = view.kind === "list" ? view.sources ?? [] : [];
     if (view.kind === "list" && view.sources?.some(source => source.state === "mapped")) {
@@ -336,6 +346,23 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
 
   for (const path of store.list()) add(path);
 
+  async function storePaths(paths: readonly string[], setupWorktree?: string): Promise<string[]> {
+    const claimed = claim(paths);
+    const added = [...new Set(paths)].filter((path) => !folders.has(path));
+    if (added.length === 0) {
+      if (claimed) onChange(entries());
+      return [];
+    }
+    for (const path of added) {
+      const folder = add(path);
+      if (setupWorktree) folder.setupWorktree = setupWorktree;
+    }
+    const write = store.replace([...store.list(), ...added]);
+    onChange(entries());
+    logWrite(await write);
+    return added;
+  }
+
   return {
     tokenBase: `http://${server.host}:${server.port}/t/${server.token}/`,
     entries,
@@ -408,19 +435,22 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       onChange(entries());
       attach(folder);
     },
-    async store(paths) {
-      const claimed = claim(paths);
-      const added = [...new Set(paths)].filter((path) => !folders.has(path));
-      if (added.length === 0) {
-        if (claimed) onChange(entries());
-        return [];
+    savedRoots: () => store.savedRoots().filter(path => folders.has(path)),
+    async saveProjectRoot(path, worktreeRoot) {
+      const folder = folders.get(path);
+      if (folder) {
+        if (worktreeRoot) folder.setupWorktree = worktreeRoot;
+        if (!store.savedRoots().includes(path)) {
+          const error = await store.replace(store.list());
+          logWrite(error);
+          if (error) return null;
+        }
+      } else {
+        await storePaths([path], worktreeRoot);
       }
-      for (const path of added) add(path);
-      const write = store.replace([...store.list(), ...added]);
-      onChange(entries());
-      logWrite(await write);
-      return added;
+      return folders.has(path) && store.savedRoots().includes(path) ? path : null;
     },
+    store: storePaths,
     async remove(paths) {
       const list = store.list();
       const removed = list.filter((path) => paths.includes(path) && folders.has(path));
@@ -433,6 +463,15 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       onChange(entries());
       logWrite(await write);
       return { paths: removed };
+    },
+    async reorder(paths) {
+      // The internal reorder drops a folder missing from `paths` without detaching it, so both lists must match.
+      if (!acceptOrder(store.list(), paths) || !acceptOrder([...folders.keys()], paths)) return false;
+      reorder(paths);
+      const write = store.replace(paths);
+      onChange(entries());
+      logWrite(await write);
+      return true;
     },
     async replace(from, to) {
       const folder = folders.get(from);

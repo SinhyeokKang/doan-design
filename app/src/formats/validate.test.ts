@@ -17,6 +17,8 @@ import {
   validatePrototypeResponse,
   validateRemoveRequest,
   validateRemoveResponse,
+  validateRenderCheckRequest,
+  validateRenderCheckResponse,
   validateRenderRequest,
   validateRenderResponse,
   validateRuntimeFile,
@@ -66,6 +68,8 @@ const groups: { name: string; validate: Validate }[] = [
   { name: "app-socket-v8/response", validate: validateSendResponse },
   { name: "app-socket-v9/request", validate: validateSortRequest },
   { name: "app-socket-v9/response", validate: validateSortResponse },
+  { name: "app-socket-v11/request", validate: validateRenderCheckRequest },
+  { name: "app-socket-v11/response", validate: validateRenderCheckResponse },
   { name: "app-socket-v10/request", validate: validateRenderRequest },
   { name: "app-socket-v10/response", validate: validateRenderResponse },
 ];

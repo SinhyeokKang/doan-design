@@ -328,7 +328,7 @@ test("clone: Save to with Change, progress with Cancel, cleanup with everything 
   expect(plan).toContain('<h2 tabindex="-1">Clone repository</h2><p>Bring this project onto your Mac.</p>');
   expect(plan).toContain('<div class="ob-field-label ob-spaced">Save to</div><div class="doan-panel ob-destination"><span class="shell-thumbnail onboarding-thumbnail hue-');
   expect(plan).toContain('<div class="ob-destination-name"><strong>studio</strong><p class="ob-path selectable">~/code/studio</p></div><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Change</button>');
-  expect(plan).toMatch(/data-ui-variant="prominent" data-consent="">Clone and continue<svg/);
+  expect(plan).toMatch(/data-ui-variant="prominent" data-consent="" aria-describedby="ob-clone-storage-note">Clone and continue<svg/);
   const cloning = screen({ phase: { kind: "cloning", ...clone, operationId: "o", cancelling: false } }, { busy: true });
   expect(cloning).toContain('<strong class="ob-notice-title">Cloning studio</strong><span class="ob-notice-body">~/code/studio</span>');
   expect(cloning).toContain('data-ui-size="sm">Cancel</button>');
@@ -342,7 +342,8 @@ test("clone: Save to with Change, progress with Cancel, cleanup with everything 
 test("ready: Your project is ready with Open doan; no ready agent blocks it with Back to agents", () => {
   const ready = screen({ phase: { kind: "ready", root: "/Users/ada/code/doan-design" } });
   expect(ready).toContain('<h2 tabindex="-1">Your project is ready</h2><p>Start creating with the tools and code you already have.</p>');
-  expect(ready).toContain('<p class="ob-fine">Your selected project will be ready on Home.</p>');
+  expect(ready).not.toContain("Your selected project will be ready on Home.");
+  expect(ready).not.toContain("Choose another folder");
   expect(ready).toMatch(/data-ui-variant="prominent" data-consent="">Open Doan<svg/);
   const blocked = screen({ phase: { kind: "ready", root: "/Users/ada/code/doan-design" } }, { agentReady: false });
   expect(blocked).toContain("No agent is ready. Go back and connect an agent to finish setup.");
@@ -462,10 +463,11 @@ test("choice cards take the chosen card's box and show keyboard focus on the car
 });
 
 // The visible radio replaces the end check.
-test("the choice card's radio is 16px, centred on the title's first line, and filled with a 6px dot when on", async () => {
+test("the choice card's radio is 16px, centred in the card, and filled with a 6px dot when on", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-  expect(css).toMatch(/\.ob-choice \{[^}]*align-items: flex-start;/);
+  expect(css).toMatch(/\.ob-chosen, \.ob-choice \{[^}]*align-items: center;/);
+  expect(css).toContain(".ob-choice .ob-radio { margin-top: 0; }");
   expect(css).toContain(".ob-radio { display: grid; place-content: center; flex: none; width: var(--size-icon); height: var(--size-icon); margin-top: calc((var(--type-label-sm-line-height) - var(--size-icon)) / 2); border: 1px solid var(--border-prominent); border-radius: 50%; background: var(--surface-panel); }");
   expect(css).toContain(".ob-choice:has(input:checked) .ob-radio { border-color: var(--affordance-prominent); background: var(--affordance-prominent); }");
   expect(css).toContain('.ob-choice:has(input:checked) .ob-radio::before { content: ""; width: var(--space-1h); height: var(--space-1h); border-radius: 50%; background: var(--text-on-prominent); }');
@@ -475,7 +477,7 @@ test("buttons that write or consent are marked, so focus recovery skips them", (
   const setup = screen({ phase: { kind: "setup", inspectionId: "i", url: null, path: "/p", changes: [".doan/config.json"] } });
   expect(setup).toMatch(/<button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm" data-consent="">Set up and continue<\/button>/);
   const clone = screen({ url: "https://github.com/acme/studio", phase: { kind: "clone", url: "https://github.com/acme/studio", inspectionId: "i", destination: "/Users/ada/code/studio" } });
-  expect(clone).toMatch(/data-ui-variant="prominent" data-consent="">Clone and continue<svg/);
+  expect(clone).toMatch(/data-ui-variant="prominent" data-consent="" aria-describedby="ob-clone-storage-note">Clone and continue<svg/);
   expect(screen({ phase: { kind: "ready", root: "/r" } })).toMatch(/data-ui-variant="prominent" data-consent="">Open Doan<svg/);
   expect(screen({ phase: { kind: "cloneCancelled", url: "u", destination: "/d" } })).toContain('data-ui-size="sm" data-consent="">Retry</button>');
   expect(screen({ url: "u", error: { code: "access_failed" } })).toContain('data-ui-size="sm" data-consent="">Retry</button>');
@@ -551,10 +553,10 @@ test("a notice's recovery actions and the screen's own actions never repeat", ()
   const count = (html: string, label: string) => html.split(`>${label}</button>`).length - 1;
   const url = "https://github.com/acme/studio";
   const clone = { url, phase: { kind: "clone" as const, url, inspectionId: null, destination: "/Users/ada/code/studio" } };
-  // The notice keeps only Back to agents; the screen keeps its Choose another folder.
+  // Back to agents is the only recovery once the selected project has been added.
   expect(projectNotice("no_ready_agent", undefined, null).actions.map(a => a.label)).toEqual(["Back to agents"]);
   const blocked = screen({ phase: { kind: "ready", root: "/Users/ada/code/doan-design" } }, { agentReady: false });
-  expect(count(blocked, "Choose another folder")).toBe(1);
+  expect(count(blocked, "Choose another folder")).toBe(0);
   expect(count(blocked, "Back to agents")).toBe(1);
   // The notice offers both, so the 'Already have this repository?' row goes.
   const mismatch = screen({ ...clone, error: { code: "remote_mismatch", path: "/Users/ada/code/other" } });
@@ -863,4 +865,110 @@ test("New folder's notice actions reach chooseAnotherName, useExistingFolder and
   const card = found.find(element => typeof element.props.newFolder === "function")!;
   (card.props.newFolder as () => void)();
   expect(calls.at(-1)).toBe("newFolder");
+});
+
+const shop = "/Users/ada/code/shop";
+const shopRoots = {
+  worktreeRoot: shop,
+  roots: [
+    { path: shop + "/apps/mobile", registered: false },
+    { path: shop + "/apps/web", registered: true },
+    { path: shop + "/packages/web", registered: false },
+    { path: shop + "/tools/admin", registered: false, code: "invalid_config" as const },
+  ],
+};
+const mobile = shopRoots.roots[0]!.path;
+const shopPhase: ProjectStepState["phase"] = { kind: "candidates", inspectionId: "shop", choice: mobile, url: null, candidates: [{ path: mobile, changes: [] }] };
+
+test("the project count heading scales to 1.17 times the panel text", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).toMatch(/\.ob-roots-label \{[^}]*font-size: 1\.17em;/);
+});
+
+test("a single named list shows the count, distinguishes equal project names by path and marks existing and broken roots", () => {
+  const html = screen({ group: shopRoots, phase: shopPhase }, { use: "addPage" });
+  const id = /<ul[^>]+aria-labelledby="([^"]+)"/.exec(html)?.[1];
+  expect(id).toBeTruthy();
+  expect(html).toContain(`id="${id}">4 projects in shop</`);
+  expect(html).toContain(">~/code/shop</");
+  const list = html.match(/<ul\b[^>]*>(.*?)<\/ul>/s)?.[1] ?? "";
+  const rows = list.match(/<li\b[^>]*>.*?<\/li>/gs);
+  expect(rows).toHaveLength(4);
+  expect(rows![1]).toMatch(/>web<.*?>apps\/web<.*?>Already added</s);
+  expect(rows![2]).toMatch(/>web<.*?>packages\/web</s);
+  expect(rows![3]).toContain(">Config error<");
+  expect(list).not.toMatch(/<(?:button|input|a)\b|tabindex="0"|role="(?:radio|checkbox)"/);
+  expect(html).toContain("Projects with a config error are added too. They show Config error in the sidebar until their config is fixed.");
+  expect(html).toContain(">Add 3 projects<");
+  expect(html).not.toContain("didn’t look through every folder");
+});
+
+test("a long list includes every project in the panel and the add button follows its last row", () => {
+  const roots = Array.from({ length: 12 }, (_, index) => ({ path: shop + "/app-" + index, registered: false }));
+  const html = screen({ group: { worktreeRoot: shop, roots }, phase: shopPhase }, { use: "addPage" });
+  expect(html.match(/<li\b/g)).toHaveLength(12);
+  expect(html).toMatch(/>app-11<.*?<\/ul>.*?>Add 12 projects</s);
+});
+
+test("a stopped search distinguishes missing projects from a folder that still offers setup", () => {
+  const html = screen({ group: { ...shopRoots, belowTruncated: true }, phase: shopPhase }, { use: "addPage" });
+  expect(html).toContain("Doan didn’t look through every folder in shop, so this list may be missing projects. To add one it missed, choose its folder.");
+  const setup = screen({ group: { worktreeRoot: shop, belowTruncated: true }, phase: {
+    kind: "setup", url: null, inspectionId: "setup", path: shop, changes: [".doan/config.json"],
+  } }, { use: "addPage" });
+  expect(setup).toContain("Doan didn’t look through every folder in shop, so it may have missed a Doan project there. To add that project instead, change the folder to it.");
+  expect(setup).toContain("Set up this folder for Doan");
+  expect(setup).not.toContain("0 projects");
+});
+
+test("while adding, the progress status names the repository under the read-only project list", () => {
+  const html = screen({ group: shopRoots, phase: { kind: "selecting", path: mobile } }, { use: "addPage", busy: true });
+  expect(html).toMatch(/>packages\/web<.*?<\/ul>.*?role="status".*?>Adding 3 projects<.*?>~\/code\/shop</s);
+  expect(html).not.toMatch(/>Choose another folder<|>Add 3 projects<|>Cancel</);
+});
+
+test("a failed write keeps the list and puts the failed project's name, relative path and Retry in the alert", () => {
+  const group = { ...shopRoots, roots: shopRoots.roots.map((row, index) => ({ ...row, registered: index < 2 })) };
+  const html = screen({ group, phase: shopPhase, error: { code: "project_save_failed", path: shop + "/packages/web" } }, { use: "addPage" });
+  expect(html.match(/>Already added</g)).toHaveLength(2);
+  expect(html).toMatch(/role="alert" tabindex="-1".*?>Couldn’t add web \(packages\/web\)<.*?>Doan couldn’t save the project list\. Retry adds the 2 projects not added yet\.<.*?>Retry<\/button>/s);
+  expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Add 2 projects</);
+});
+
+test("a parent folder keeps its repository radios above the selected repository's project list", () => {
+  const html = screen({ group: shopRoots, phase: { ...shopPhase, kind: "candidates", inspectionId: "inner", url: null,
+    candidates: ["/Users/ada/code/api", shop].map(path => ({ path, changes: [] })), choice: shop,
+  } }, { use: "addPage" });
+  expect(html.match(/type="radio"/g)).toHaveLength(2);
+  expect(html).toMatch(/role="radiogroup".*?checked="".*?>shop<.*?>4 projects in shop<.*?<ul\b/s);
+  expect(html).toContain(">Add 3 projects<");
+});
+
+test.each(["onboarding", "addPage"] as const)("the %s clone choice explains when the selected storage mode applies", use => {
+  const url = "https://github.com/acme/shop";
+  const html = screen({ url, storage: "local", phase: { kind: "clone", url, destination: shop, inspectionId: "clone" } }, { use });
+  expect(html).toContain('id="ob-clone-storage-note">This choice is used only if the repository doesn’t have Doan set up yet. A repository that already has it keeps its own setting.</p>');
+  expect(html).toMatch(/<button[^>]*aria-describedby="ob-clone-storage-note"[^>]*>(?:Add project|Clone and continue)</);
+});
+
+test.each(["onboarding", "addPage"] as const)("the %s result marks every registered root and keeps recovery and navigation relevant", use => {
+  const state = { group: { ...shopRoots, belowTruncated: true as const }, phase: { kind: "ready" as const, root: mobile }, keptCloneMode: true as const };
+  const html = screen(state, { use });
+  expect(html).toContain(`>${use === "onboarding" ? "Your projects are ready" : "4 projects added"}</h2>`);
+  expect(html.match(/>Added</g)).toHaveLength(4);
+  expect(html).toContain(">Config error<");
+  expect(html).toContain("To add one it missed, add its folder from Add Projects.");
+  expect(html).toContain("shop’s Doan files are already in Git, so Doan kept them there. To keep them out of Git on this Mac, change it in Project Settings.");
+  expect(html).not.toMatch(/Choose another folder|Your selected project will be ready on Home/);
+  if (use === "addPage") {
+    expect(html).toContain("Doan found them in the repository you just cloned.");
+    expect(html.match(/<button\b/g)).toHaveLength(1);
+    expect(html).toContain(">Go to Home<");
+  } else {
+    expect(html).toContain("Back</button>");
+    expect(html).toContain(">Open Doan<");
+  }
+  const { keptCloneMode: _kept, ...unchanged } = state;
+  expect(screen(unchanged, { use })).not.toContain("Doan kept them there");
 });

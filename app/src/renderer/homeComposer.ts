@@ -157,6 +157,9 @@ export function startErrorView(code: string, provider: Provider, project: string
 // sidebar order only, and adding it again does not choose it again.
 export function defaultProject(entries: readonly FolderEntry[], lastCommon: ReadonlyMap<string, string>, prefs: {
   handoff?: string | null; current?: { root: string; name: string } | null; loaded?: string | null; lastRoot?: string | null;
+  // The root the composer showed last and the healthy roots then: a reorder alone must not change it (PRODUCT §5 item 1),
+  // while a root turning healthy or leaving still moves the default.
+  shown?: { root: string | null; healthy: readonly string[] } | null;
 }): { root: string | null; announcement: string | null } {
   const ordered = groupProjects(entries, lastCommon).flatMap(card => card.rows);
   const healthy = (root: string | null | undefined) => ordered.some(e => e.path === root && e.kind === "list");
@@ -167,7 +170,13 @@ export function defaultProject(entries: readonly FolderEntry[], lastCommon: Read
     return { root: fallback, announcement: `${prefs.current.name} was removed. Choose another project.` };
   }
   for (const root of [prefs.loaded, prefs.lastRoot]) if (healthy(root)) return { root: root!, announcement: null };
+  const now = healthyRoots(ordered);
+  if (prefs.shown && healthy(prefs.shown.root) && now.length === prefs.shown.healthy.length && now.every(root => prefs.shown!.healthy.includes(root))) return { root: prefs.shown.root!, announcement: null };
   return { root: fallback, announcement: null };
+}
+
+export function healthyRoots(entries: readonly FolderEntry[]): string[] {
+  return entries.flatMap(entry => entry.kind === "list" ? [entry.path] : []);
 }
 
 export function rootForProject(rows: readonly FolderEntry[], remembered: string | undefined): string | null {

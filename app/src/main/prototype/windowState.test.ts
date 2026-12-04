@@ -3,7 +3,7 @@ import type { PrototypeFrame } from "./ipc";
 import type { CanvasRow } from "../view";
 import { canvasKeyString, resolveTarget, type PrototypeTarget, type Resolution } from "./targets";
 import {
-  CLOSED, back, choose, close, forward, framesReported, goto, listChanged, play, prototypeView, readFailed, reload, report, setMode, setPanel, type PrototypeState, type Resolve, type Step,
+  CLOSED, back, choose, close, forward, framesReported, goto, judgeGoto, listChanged, play, prototypeView, readFailed, reload, report, setMode, setPanel, type GotoRun, type PrototypeState, type Resolve, type Step,
 } from "./windowState";
 
 const A: PrototypeTarget = { root: "/r", canvas: { id: "proto" }, frame: "phone" };
@@ -534,6 +534,50 @@ describe("link moves", () => {
     const atTablet = ready(moving, "820x1180", [listed[1]!]).state;
     expect(prototypeView(atTablet, w.resolve)?.canGoBack).toBe(false);
     expect(back(atTablet, w.resolve)).toBeNull();
+  });
+});
+
+describe("judgeGoto", () => {
+  const frames: PrototypeFrame[] = [...listed, { id: "broken", size: "0x844", number: 3 }];
+  const run = (over: Partial<GotoRun> = {}): GotoRun => ({ ready: true, gen: 4, target: A, frames, ...over });
+
+  test("a run that is not ready, or a message of another generation, is stale", () => {
+    const w = world();
+    expect(judgeGoto(run({ ready: false }), { gen: 4, goto: "tablet" }, w.resolve)).toEqual({ outcome: "stale" });
+    expect(judgeGoto(run(), { gen: 3, goto: "tablet" }, w.resolve)).toEqual({ outcome: "stale" });
+    expect(judgeGoto(run(), { gen: 5, goto: "tablet" }, w.resolve)).toEqual({ outcome: "stale" });
+    expect(judgeGoto(run({ ready: false }), { gen: 4, goto: null }, w.resolve)).toEqual({ outcome: "stale" });
+  });
+
+  test("a link with no value is empty; a value too long to post (null) is not_listed", () => {
+    const w = world();
+    expect(judgeGoto(run(), { gen: 4, goto: "" }, w.resolve)).toEqual({ outcome: "empty" });
+    expect(judgeGoto(run(), { gen: 4, goto: null }, w.resolve)).toEqual({ outcome: "not_listed" });
+  });
+
+  test("a frame the run does not list, or lists with a broken mark, is not_listed", () => {
+    const w = world();
+    expect(judgeGoto(run(), { gen: 4, goto: "ghost" }, w.resolve)).toEqual({ outcome: "not_listed" });
+    expect(judgeGoto(run(), { gen: 4, goto: "broken" }, w.resolve)).toEqual({ outcome: "not_listed" });
+    expect(judgeGoto(run({ frames: [] }), { gen: 4, goto: "tablet" }, w.resolve)).toEqual({ outcome: "not_listed" });
+  });
+
+  test("a listed frame of a canvas that is gone or still being read is gone, even the playing one", () => {
+    for (const resolution of [{ kind: "absent" as const }, { kind: "unknown" as const }]) {
+      const w = world();
+      w.set(A, resolution);
+      for (const value of ["tablet", "phone"]) expect(judgeGoto(run(), { gen: 4, goto: value }, w.resolve), `${resolution.kind} ${value}`).toEqual({ outcome: "gone" });
+    }
+  });
+
+  test("the playing frame restarts at its listed mark", () => {
+    const w = world();
+    expect(judgeGoto(run(), { gen: 4, goto: "phone" }, w.resolve)).toEqual({ outcome: "restarted", target: A, size: phone, resolved: w.resolve(A) });
+  });
+
+  test("another listed frame moves there at its listed mark", () => {
+    const w = world();
+    expect(judgeGoto(run(), { gen: 4, goto: "tablet" }, w.resolve)).toEqual({ outcome: "moved", target: B, size: tablet, resolved: w.resolve(B) });
   });
 });
 

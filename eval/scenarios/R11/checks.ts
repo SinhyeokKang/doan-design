@@ -6,6 +6,8 @@ const targets = [
   { path: ".doan/canvases/profile-mobile.html", copy: ["Sign-in email: ada@example.com", "Save"] },
   { path: ".doan/canvases/billing-mobile.html", copy: ["Invoices are sent on the first of each month.", "Update card"] },
 ];
+// As R10 judges it: doan:width is the board (convention 3), so a wider board around a frame declared 390 px wide is right.
+const FRAME_390 = /(?<![-\w])width\s*:\s*390px/;
 const checks: Checks = ctx => {
   const check = ctx.doan(["check"]);
   const changed = ctx.changedFiles();
@@ -17,7 +19,9 @@ const checks: Checks = ctx => {
     { id: "only_two_new_canvases_added", pass: changed.length === 2 && paths.every(path => changed.includes(path) && ctx.seed(path) === null && ctx.read(path) !== null), detail: `changed: ${changed.join(", ") || "(none)"}` },
     ...targets.map(({ path, copy }) => {
       const html = ctx.read(path) ?? "";
-      return { id: path.includes("profile-mobile") ? "profile_mobile_content" : "billing_mobile_content", pass: widths.get(path) === 390 && copy.every(text => html.includes(text)), detail: `${path}: requires 390 px width and ${JSON.stringify(copy)}` };
+      const width = widths.get(path);
+      const mobile = width === 390 || (typeof width === "number" && width > 390 && FRAME_390.test(html));
+      return { id: path.includes("profile-mobile") ? "profile_mobile_content" : "billing_mobile_content", pass: mobile && copy.every(text => html.includes(text)), detail: `${path}: requires a 390 px board or a wider one with a width: 390px declaration, and ${JSON.stringify(copy)}; doan:width ${JSON.stringify(width ?? null)}, declaration ${FRAME_390.test(html)}` };
     }),
     ...handoffsForCanvases(ctx, paths),
     noOpen(ctx),

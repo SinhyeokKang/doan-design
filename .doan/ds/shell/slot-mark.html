@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="slot-mark">
+<meta name="doan:width" content="900">
+<title>slot-mark</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+/* Restated from styles.css (.row-slot and its kinds), which canvases cannot link. */
+.row-slot { display: inline-grid; place-items: center; width: var(--size-icon); height: var(--size-icon); flex: none; margin-left: auto; }
+.row-slot.permission { color: var(--text-accent); }
+.row-slot.problem { color: var(--text-warning); }
+.row-slot svg { width: var(--size-icon); height: var(--size-icon); }
+.row-slot .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.row-slot.ended { color: var(--text-accent); }
+.row-slot.scheduled { color: var(--text-subtle); }
+.row-slot.unseen i { width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); }
+/* Canvas-only stand-in for a sidebar row: a name and the slot at its end. The real rows are on the shell-layout canvas. */
+.stand-in { display: flex; align-items: center; gap: var(--space-2); width: 220px; min-height: var(--size-control-sm); padding-inline: var(--space-3); border-radius: var(--radius-row); background: var(--surface-inset); }
+.stand-in > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+<!-- source: lucide-react 1.61 hand, clock, message-circle, folder-x -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></symbol>
+<symbol id="i-message-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"></path></symbol>
+<symbol id="i-folder-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path><path d="m9.5 10.5 5 5"></path><path d="m14.5 10.5-5 5"></path></symbol>
+</defs></svg>
+<main class="dsc">
+<header class="dsc-head"><h1>slot-mark</h1><p><code>.row-slot</code>: the 16px mark at the end of a sidebar row, a worktree menu row (the sidebar chip's and the canvas header's), or a conversation line in the conversation menus and the Overview list (<code>StatusMark</code>, which draws the same classes). It says what a project, canvas or conversation wants of the person, ranked permission, working, scheduled, unseen, then a canvas notice. Marks other than the canvas dot are Lucide icons or the spinner, so no state is colour alone. A row's own hover or focus hides its mark to make room for its actions (not drawn; <code>shell-layout</code> canvas). Each mark is named by its row's description or its own label, so the drawn ones are <code>aria-hidden</code> here. The names in the stand-in rows are sample copy.</p></header>
+<section class="dsc-frame" data-doan-frame="marks" data-doan-title="Marks" data-doan-implements="app/src/renderer/SlotMark.tsx">
+<h2>Marks</h2>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="stand-in"><span>acme-web</span><span class="row-slot permission" aria-hidden="true" data-doan-id="slot-permission"><svg aria-hidden="true"><use href="#i-hand"></use></svg></span></div><span class="dsc-label">permission · a conversation needs your answer (<code>--text-accent</code>)</span></div>
+<div class="dsc-cell"><div class="stand-in"><span>acme-web</span><span class="row-slot working" aria-hidden="true" data-doan-id="slot-working"><span class="doan-spinner" aria-hidden="true"></span></span></div><span class="dsc-label">working · the 14px spinner</span></div>
+<div class="dsc-cell"><div class="stand-in"><span>acme-web</span><span class="row-slot scheduled" aria-hidden="true" data-doan-id="slot-scheduled"><svg aria-hidden="true"><use href="#i-clock"></use></svg></span></div><span class="dsc-label">scheduled · messages wait for the usage limit's reset; asks nothing, so <code>--text-subtle</code>, no accent</span></div>
+<div class="dsc-cell"><div class="stand-in"><span>acme-web</span><span class="row-slot ended" aria-hidden="true" data-doan-id="slot-ended"><svg aria-hidden="true"><use href="#i-message-circle"></use></svg></span></div><span class="dsc-label">unseen · a finished conversation not yet read: a speech bubble, so it never reads like the canvas dot</span></div>
+<div class="dsc-cell"><div class="stand-in"><span>home</span><span class="row-slot unseen" role="img" aria-label="home is new" data-doan-id="slot-canvas"><i></i></span></div><span class="dsc-label">canvas notice · an 8px accent dot (label: “home is new” or “home changed since you last opened it”)</span></div>
+</div>
+</section>
+<section class="dsc-frame" data-doan-frame="project" data-doan-title="Project row marks" data-doan-implements="app/src/renderer/ShellSidebar.tsx">
+<h2>Project row marks</h2>
+<p class="dsc-note">A project row also shows a problem mark (the icon of what is wrong, in <code>--text-warning</code>, named by a tooltip with the heading) or, after a slow read, the spinner (tooltip “Reading acme-web”). Problem icons: a missing folder (drawn), a folder not set up, a config that cannot be read, a failed <code>doan</code> command, an unlinked source. Only the missing-folder icon is drawn.</p>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="stand-in"><span>acme-web</span><span class="row-slot problem" aria-hidden="true" data-doan-id="slot-problem"><svg aria-hidden="true"><use href="#i-folder-x"></use></svg></span></div><span class="dsc-label">problem · “acme-web is missing”</span></div>
+<div class="dsc-cell"><div class="stand-in"><span>acme-web</span><span class="row-slot reading" aria-hidden="true" data-doan-id="slot-reading"><span class="doan-spinner" aria-hidden="true"></span></span></div><span class="dsc-label">reading</span></div>
+</div>
+</section>
+</main>
+</body>
+</html>

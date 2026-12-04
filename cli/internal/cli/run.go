@@ -59,6 +59,7 @@ type Flags struct {
 	ClearSource           bool
 	Storage               string
 	JSON                  bool
+	Below                 bool
 	Repo, TokenCSS        string
 	TokenCSSSet           bool
 	ClearTokenCSS         bool
@@ -77,8 +78,10 @@ type Flags struct {
 	// Prototype makes open play and export write the --frame alone, as in the prototype window.
 	Prototype bool
 	// Elements keeps every --element, as Frames does; WebP makes export write the --frame or --element as an image.
-	Elements []string
-	WebP     bool
+	Elements         []string
+	WebP             bool
+	Viewport, DX, DY string
+	Render           bool
 	// GitInit lets init and config --storage local create a Git repository in a folder that belongs to none.
 	GitInit bool
 	// Given tells an empty flag value from an absent flag.
@@ -107,6 +110,9 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
       (Doan's sidebar order; omit the order to read it. Only when the user asks)
   export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]
       (--webp: needs Doan running; never starts it)
+  render <canvas path> (--frame <id> | --element <doan-id>) [--prototype [--viewport <W>x<H>]]
+  play open <canvas path> --frame <id> [--viewport <W>x<H>]
+  play <session> <action> (see doan play --help)
   onboarding start
   onboarding status --session <id> [--operation <id>]
   onboarding check --session <id> --provider <id> --request <id> [--spend-copilot-request]
@@ -144,7 +150,11 @@ func repository(ctx Context, f Flags) (repo.Repository, *Error) {
 
 // findRepository also returns the existing directory the search started from when no config was found.
 func findRepository(ctx Context, f Flags) (repo.Repository, *Error, string) {
-	r, e := repo.Find(ctx.Start, f.Repo)
+	find := repo.Find
+	if f.Below {
+		find = repo.FindInWorktree
+	}
+	r, e := find(ctx.Start, f.Repo)
 	if e != nil {
 		var re *repo.Error
 		if errors.As(e, &re) {
@@ -181,6 +191,7 @@ func onboardingRuntime() (string, bool, *Error) {
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doan", flag.ContinueOnError)
 	var f Flags
+	fs.BoolVar(&f.Below, "below", false, "")
 	fs.BoolVar(&f.JSON, "json", false, "")
 	fs.StringVar(&f.Repo, "repo", "", "")
 	fs.StringVar(&f.Storage, "storage", "", "")
@@ -208,6 +219,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.BoolVar(&f.Force, "force", false, "")
 	fs.BoolVar(&f.Prototype, "prototype", false, "")
 	fs.BoolVar(&f.WebP, "webp", false, "")
+	fs.StringVar(&f.Viewport, "viewport", "", "")
+	fs.StringVar(&f.DX, "dx", "", "")
+	fs.StringVar(&f.DY, "dy", "", "")
+	fs.BoolVar(&f.Render, "render", false, "")
 	f.Given = map[string]bool{}
 	pos, err := SplitArgs(args, fs)
 	o := Outcome{}
@@ -217,7 +232,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 1 && strings.HasPrefix(args[0], "-") && !errors.Is(err, flag.ErrHelp) {
 		failure = usageError("The command must come first: doan <command> [flags]; put flags and -- after it")
 	} else if errors.Is(err, flag.ErrHelp) {
-		o.Result = map[string]any{"usage": usage}
+		body := usage
+		if len(args) > 0 {
+			switch args[0] {
+			case "render":
+				body = renderHelp
+			case "play":
+				body = playHelp
+			}
+		}
+		o.Result = map[string]any{"usage": body}
 	} else if err != nil {
 		if !errors.As(err, &failure) {
 			failure = internal(err)
@@ -228,6 +252,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cmd := pos[0]
 		allowed := map[string]bool{"json": true, "repo": true}
 		switch cmd {
+		case "ls":
+			allowed["below"] = true
 		case "config":
 			allowed["source-folder"] = true
 			allowed["source-remote"] = true
@@ -256,6 +282,14 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			if len(pos) > 1 && pos[1] == "update" {
 				allowed["frame"] = true
 				allowed["note"] = true
+			}
+		case "render":
+			for _, key := range []string{"frame", "element", "prototype", "viewport"} {
+				allowed[key] = true
+			}
+		case "play":
+			for _, key := range []string{"frame", "viewport", "dx", "dy", "render"} {
+				allowed[key] = true
 			}
 		case "export":
 			allowed["o"] = true
@@ -371,6 +405,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 						if ctx.RuntimePath, failure = runtimePath(); failure == nil {
 							o, failure = Sort(ctx, f, pos[1:])
 						}
+					case "render", "play":
+						o, failure = runRenderCheck(ctx, cmd, f, pos[1:])
 					case "export":
 						// --webp asks the running app; v10 takes a conversation's token, so an app conversation may export too.
 						if f.WebP {

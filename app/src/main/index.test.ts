@@ -92,7 +92,8 @@ const mocks = await vi.hoisted(async () => {
       isActive: vi.fn(() => true), dock: { bounce: vi.fn(() => 7) } }),
     ipc: new Map<string, (...args: unknown[]) => unknown>(),
     shell: { tokenBase: "http://127.0.0.1:1/t/tok/", entries: vi.fn<() => { path: string; kind?: string }[]>(() => []), open: vi.fn<() => Promise<{ root: string } | { refused: string }>>(), reopen: vi.fn(), initialize: vi.fn(), epoch: vi.fn(), dispose: vi.fn(),
-      store: vi.fn(), remove: vi.fn(), replace: vi.fn(), rereadAll: vi.fn(), reread: vi.fn(), adopt: vi.fn() },
+      savedRoots: vi.fn<() => string[]>(() => []), saveProjectRoot: vi.fn(async (path: string) => path),
+      store: vi.fn(), remove: vi.fn(), reorder: vi.fn(), replace: vi.fn(), rereadAll: vi.fn(), reread: vi.fn(), adopt: vi.fn() },
     flow: { add: vi.fn(), confirm: vi.fn(), judge: vi.fn() },
     createAddFlow: vi.fn(),
     electronShell: { showItemInFolder: vi.fn(), openExternal: vi.fn(), trashItem: vi.fn() },
@@ -1385,6 +1386,31 @@ const entries = [
   { path: WT, kind: "list", canvases: [], servedRev: 0, git: { common: `${APP}/.git`, main: APP, branch: "fix", worktrees: [APP, WT] } },
   { path: "/code/other", kind: "notFound" },
 ];
+
+describe("reordering", () => {
+  beforeEach(() => {
+    mocks.shell.entries.mockReturnValue(entries);
+    mocks.shell.reorder.mockResolvedValue(true);
+  });
+
+  test("passes a list of distinct strings from the main window to the shell", async () => {
+    const contents = window().webContents;
+    expect(await invoke("folders:reorder", contents, null, ["/code/other", WT, APP])).toBe(true);
+    expect(mocks.shell.reorder).toHaveBeenCalledExactlyOnceWith(["/code/other", WT, APP]);
+    mocks.shell.reorder.mockResolvedValueOnce(false);
+    expect(await invoke("folders:reorder", contents, null, [APP, WT])).toBe(false);
+  });
+
+  test("refuses malformed lists and other senders", async () => {
+    const contents = window().webContents;
+    for (const bad of [null, APP, { paths: [APP] }, [], [APP, 1], [APP, APP, WT], [APP, null]]) {
+      expect(await invoke("folders:reorder", contents, null, bad), JSON.stringify(bad)).toBe(false);
+    }
+    expect(await invoke("folders:reorder", contents, {}, [APP, WT])).toBe(false);
+    expect(await invoke("folders:reorder", {}, null, [APP, WT])).toBe(false);
+    expect(mocks.shell.reorder).not.toHaveBeenCalled();
+  });
+});
 
 describe("removing", () => {
   beforeEach(() => {

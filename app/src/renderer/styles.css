@@ -219,6 +219,7 @@ code, kbd { font-family: var(--type-family); }
 .ob-state-actions.submit-only { justify-content: flex-end; }
 .ob-page-help { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-3); color: var(--text-subtle); }
 .ob-fine { margin-top: var(--space-5); }
+.ob-footer.submit-only { justify-content: flex-end; }
 .ob-footer { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: var(--space-8); }
 .ob-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ob-dialog-form { display: flex; flex-direction: column; gap: var(--space-4); }
@@ -234,6 +235,12 @@ code, kbd { font-family: var(--type-family); }
 .ob-divider { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-6) 0; font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-metadata); }
 .ob-divider::before, .ob-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-standard); }
 .ob-field-label { display: block; margin-bottom: var(--space-2); font-weight: var(--type-weight-medium); }
+.ob-roots-label { margin-bottom: 0; font-size: 1.17em; }
+.ob-roots > .ob-path { margin-top: var(--space-half); }
+.ob-root-list { margin-top: var(--space-3); }
+.ob-root-states { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1) var(--space-3); }
+.ob-root-state { flex: none; display: flex; align-items: center; gap: var(--space-1); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); white-space: nowrap; }
+.ob-root-state.problem { color: var(--text-warning); }
 .ob-spaced { margin-top: var(--space-6); }
 .ob-url-action { display: flex; justify-content: flex-end; margin-top: var(--space-3); }
 /* Mid-window the glass is about --affordance-subtle's colour, which would hide a subtle button, so it takes the
@@ -257,8 +264,9 @@ code, kbd { font-family: var(--type-family); }
 .ob-destination { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--size-row); padding: var(--space-4); }
 .ob-projects { margin-bottom: var(--space-6); }
 .ob-choice-list { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
-.ob-choice { position: relative; align-items: flex-start; cursor: pointer; }
-/* The radio centres on the title's first line, so it stays there when the title wraps. */
+.ob-choice { position: relative; cursor: pointer; }
+.ob-choice .ob-radio { margin-top: 0; }
+/* Other radio rows align the control with their first text line. */
 .ob-radio { display: grid; place-content: center; flex: none; width: var(--size-icon); height: var(--size-icon); margin-top: calc((var(--type-label-sm-line-height) - var(--size-icon)) / 2); border: 1px solid var(--border-prominent); border-radius: 50%; background: var(--surface-panel); }
 .ob-choice:has(input:checked) .ob-radio { border-color: var(--affordance-prominent); background: var(--affordance-prominent); }
 .ob-choice:has(input:checked) .ob-radio::before { content: ""; width: var(--space-1h); height: var(--space-1h); border-radius: 50%; background: var(--text-on-prominent); }
@@ -530,6 +538,25 @@ body:has(.shell-top) { background: transparent; }
 .shell-side .row[aria-current="location"] { background: var(--affordance-backdrop-pressed); color: var(--text-standard); }
 .shell-side .shell-project-row { gap: 4px; padding: 0 0 0 10px; margin-bottom: 4px; }
 .shell-project-name { margin-left: 4px; letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-standard); font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Project reorder: the insertion line takes no room, so no row moves aside. It is the panel resize handle's bar on its side,
+   centred in the 16px gap above its block; the first place's 4px under the heading is all the room it has. */
+.shell-side .shell-project { position: relative; }
+.project-drop-line { position: absolute; left: 0; right: 0; top: calc(var(--space-4) / -2); height: var(--space-1); transform: translateY(-50%); background: linear-gradient(to right, transparent, var(--affordance-accent), transparent); opacity: 0.7; pointer-events: none; }
+.project-drop-line.at-first { top: calc(var(--space-1) / -2); }
+.project-drop-line.at-end { top: auto; bottom: calc(var(--space-4) / -2); transform: translateY(50%); }
+@media (forced-colors: active) { .project-drop-line { forced-color-adjust: none; background: Highlight; opacity: 1; } }
+/* The dragged block stays in place, dimmed: it marks the drag source, not a disabled state. */
+.shell-side .shell-project.is-drag-source { opacity: 0.4; }
+/* The pointer capture keeps the pressed row :hover; the source shows at rest, its thumbnail back in the chevron's place. */
+.shell-side .shell-project.is-drag-source .shell-project-row:not([aria-current]) { background: transparent; }
+.shell-side .shell-project.is-drag-source .shell-project-row .shell-disclosure { visibility: hidden; }
+.shell-side .shell-project.is-drag-source .shell-project-row .shell-lead > .shell-thumbnail { visibility: visible; }
+/* No backdrop blur: a web backdrop-filter has no effect over the sidebar column (DESIGN 'Floating material'). */
+.project-drag-ghost { position: fixed; z-index: 1001; display: flex; align-items: center; gap: var(--space-1); height: var(--size-control-sm); padding: 0 0 0 10px; border-radius: 8px; background: linear-gradient(var(--affordance-backdrop-hover) 0 0), var(--bg-app); box-shadow: var(--shadow-floating); opacity: 0.9; font: var(--type-weight-regular) var(--type-body-sm-size)/var(--type-body-sm-line-height) var(--type-family); letter-spacing: var(--type-body-sm-letter-spacing); color: var(--text-subtle); white-space: nowrap; pointer-events: none; }
+@media (prefers-reduced-transparency: reduce) { .project-drag-ghost { opacity: 1; } }
+@media (forced-colors: active) { .project-drag-ghost { border: 1px solid CanvasText; opacity: 1; } }
+/* As .doan-resize-cover: no row hovers under a drag, and the cursor stays default. */
+.project-drag-cover { position: fixed; inset: 0; z-index: 1000; cursor: default; }
 .source-menu-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
 /* Thumbnail and chevron share one 16px spot so the name never moves. :focus-visible, not :focus-within: a click
@@ -1122,10 +1149,6 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .project-settings-token { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-lg); padding-block: var(--space-2); }
 .project-settings-token > svg, .project-settings-path svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
 .project-settings-token-name { flex: none; min-width: 0; max-width: 60%; overflow-wrap: anywhere; }
-.source-path { color: var(--text-subtle); }
-.source-problem { display: flex; align-items: flex-start; gap: var(--space-2); flex: 1; min-width: 0; color: var(--text-warning); overflow-wrap: anywhere; }
-.source-problem > svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
-/* A v3 source row: the name, then the repository and folder (or the state) in caption ink; the actions stay centred. */
 .project-settings-token > .source-row-icon { align-self: flex-start; margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
 .project-settings-token > .source-row-icon.warn { color: var(--text-warning); }
 .source-row-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-half); overflow-wrap: anywhere; }
@@ -1767,6 +1790,9 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .conversation-thread .thread-item:hover > .msg-actions,
 .conversation-thread .thread-item:focus-within > .msg-actions,
 .conversation-thread .msg-actions[data-copied="true"] { opacity: 1; pointer-events: auto; }
+/* Transparent hover area over exactly the thread gap below, where the hidden bar appears; it stays within the bar's own overflow, so scroll height is unchanged. */
+.conversation-thread .thread-item:has(> .msg-actions:not(.in-flow))::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: var(--space-6); }
+.doan-conv-panel .conversation-thread .thread-item:has(> .msg-actions:not(.in-flow))::after { height: var(--space-5); }
 .conversation-thread .msg-actions.in-flow { position: static; padding-top: var(--space-1); }
 .conversation-thread .msg-actions.in-flow.end { align-self: flex-end; }
 .conversation-thread .msg-actions .doan-icon-button:not(:disabled, [data-disabled]) { color: var(--text-subtle); }
@@ -2115,6 +2141,7 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .ob-setup.flat.ob-spaced { margin-top: var(--space-6); }
 .ob-setup.flat > h2 { font-size: inherit; line-height: inherit; letter-spacing: inherit; }
 .ob-setup.flat > p { margin: 0; }
+.ob-setup.flat > p.ob-list-help { margin-top: var(--space-3); }
 .ob-setup.flat > .ob-chosen { margin-top: var(--space-3); }
 .ob-small-action.url-actions { justify-content: flex-end; }
 .url-divider { margin: var(--space-6) 0 0; border: 0; border-top: 1px solid var(--border-standard); }

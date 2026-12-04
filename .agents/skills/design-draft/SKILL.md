@@ -11,6 +11,7 @@ Dogfooding loop (PRODUCT §5 'Dogfooding'): doan's own UI drafts are canvases in
 
 - `/design-draft <slug>` — draw the draft that `docs/features/<slug>/design.md` asks for.
 - `/design-draft <slug> --revise` — apply the user's feedback to the existing draft (same steps from 2).
+- `/design-draft bypass <request>` — draw a draft for a small task without feature documents; only the user turns it on. The user's request in the conversation replaces `spec.md` and `design.md`: settle the canvas path, the frames and the visible states with the user before drawing, and write the request and the state list in the canvas header so the draft stands on its own. The draft is always a new file, also for a screen already on develop, and it is the source of truth for that task's implementation (usually `/deliver`, with `/design-sync` against it) until the task's branch merges. Everything else in this skill applies.
 
 ## When to use
 
@@ -22,7 +23,7 @@ Dogfooding loop (PRODUCT §5 'Dogfooding'): doan's own UI drafts are canvases in
 
 ## Prerequisites (stop if any fails)
 
-1. `docs/features/<slug>/design.md` has a draft request: canvas path and id, the frame ids to draw, and constraints. If the state list is missing, stop and ask; do not invent it.
+1. `docs/features/<slug>/design.md` (in bypass: the request settled with the user) has a draft request: canvas path and id, the frame ids to draw, and constraints. If the state list is missing, stop and ask; do not invent it.
 2. `doan check --json --repo .` runs (the repo's `.doan/config.json` is valid). This skill dogfoods the installed `doan` on `PATH` (AGENTS.md 'Commands'); if `doan` is not on `PATH`, stop and ask the user to install Doan.
 
 ## Steps
@@ -38,7 +39,7 @@ Read the files themselves; do not work from someone's summary of them.
 - The renderer code for any shipped screen the draft shows (`app/src/renderer/`).
 - `doan ls --json --repo .` and `doan check --json --repo .` before you start, so new findings are yours.
 
-**Design presets** (AGENTS.md 'Design presets in development skills'): typically `shape` before drawing flows and states, `harden` or `onboard` for error, empty and first-use states, `clarify` for copy, and `critique` on the finished draft before handing it over. This skill's rules win over a preset (shipped screens copied, tokens first, no app-code edits, the feature documents' decisions). If the command is unavailable (`usage_error` on an older checkout), say so and continue.
+**Design presets** (AGENTS.md 'Workflow' (Design)): typically `shape` before drawing flows and states, `harden` or `onboard` for error, empty and first-use states, `clarify` for copy, and `critique` on the finished draft before handing it over. This skill's rules win over a preset (shipped screens copied, tokens first, no app-code edits, the feature documents' decisions). If the command is unavailable (`usage_error` on an older checkout), say so and continue.
 
 If spec and design leave a visible choice open (a state, a label, a placement), ask the user one question at a time with the runtime's question tool, one recommendation each. Record each answer in the feature's `design.md`.
 

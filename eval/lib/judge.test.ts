@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { toolCalls } from "./transcript.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, parseJudgement, truncate } from "./judge.ts";
+import { buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, truncate } from "./judge.ts";
 
 const passing = [{ id: "a", pass: true, detail: "" }];
 const failing = [{ id: "a", pass: true, detail: "" }, { id: "b", pass: false, detail: "x" }];
@@ -15,6 +15,35 @@ test("a failed automatic check decides the result whatever the judge says", () =
   assert.equal(finalResult(passing, "skipped"), "pass");
   assert.equal(finalResult(passing, null), "judge_error");
   assert.equal(finalResult([], "skipped"), "fail");
+});
+
+test("a usage limit decides the result before the checks only when the agent hit it", () => {
+  // The agent's limit: its checks say nothing, so the run is unmeasured.
+  assert.equal(finalResult(failing, "not_run", true), "usage_limit");
+  assert.equal(finalResult(passing, "not_run", true), "usage_limit");
+  // The judge's limit with a failed check: the check decides; the judge cell keeps the limit.
+  assert.equal(finalResult(failing, "usage_limit"), "fail");
+  assert.equal(finalResult(passing, "usage_limit"), "usage_limit");
+  // The judge was not called because a provider was already limited.
+  assert.equal(finalResult(passing, "not_run"), "not_run");
+  assert.equal(finalResult(failing, "not_run"), "fail");
+  assert.equal(finalResult(failing, "auto_fail"), "fail");
+  assert.equal(finalResult(passing, judged("pass"), false), "pass");
+});
+
+// judgeNeeded gives auto_fail only for failed checks, so passing checks with it mean the runner broke its own rule.
+test("auto_fail beside passing checks is a judge error, never a pass", () => {
+  assert.equal(judgeNeeded(passing, true), true);
+  assert.equal(finalResult(passing, "auto_fail"), "judge_error");
+});
+
+test("the judge is called only when every automatic check passed and judging is on", () => {
+  assert.equal(judgeNeeded(passing, true), true);
+  assert.equal(judgeNeeded(failing, true), "auto_fail");
+  assert.equal(judgeNeeded([], true), "auto_fail");
+  // --no-judge keeps its own cell, failed checks or not.
+  assert.equal(judgeNeeded(passing, false), "skipped");
+  assert.equal(judgeNeeded(failing, false), "skipped");
 });
 
 test("judge output is parsed, and anything else is a judge error", () => {
@@ -35,11 +64,11 @@ test("long text is cut and says so", () => {
   assert.ok(!prompt.includes("d".repeat(11)));
 });
 
-test("the other family judges", () => {
+test("the other family judges, at low effort", () => {
   assert.equal(judgeFor("claude"), "codex");
   assert.equal(judgeFor("codex"), "claude");
-  assert.deepEqual(judgeCommand("claude", "P", "/o"), { cmd: "claude", args: ["-p", "--tools", "", "--", "P"] });
-  assert.deepEqual(judgeCommand("codex", "P", "/o"), { cmd: "codex", args: ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", "/o", "P"] });
+  assert.deepEqual(judgeCommand("claude", "P", "/o"), { cmd: "claude", args: ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--tools", "", "--", "P"] });
+  assert.deepEqual(judgeCommand("codex", "P", "/o"), { cmd: "codex", args: ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"', "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", "/o", "P"] });
 });
 
 test("checks.ts output must be a list of well-formed checks", () => {
@@ -234,4 +263,52 @@ test("40 KB synthetic preset bodies cannot evict lookup evidence from the judge 
   assert.ok(summary.outputs.every((output: { excerpt: string }) => output.excerpt.length <= 300));
   assert.match(prompt, /Transcript \(truncated to the last 40000 characters\)/);
   assert.ok(prompt.length < 45_000);
+});
+
+const GUIDE = "GUIDE-HEAD " + "g".repeat(20_000) + " [doan:skill] end of guide";
+const PRESET = "PRESET-HEAD " + "p".repeat(20_000) + " PRESET-TAIL";
+const OTHER = "LS-OUTPUT " + "l".repeat(20_000);
+
+test("doan skill and design-skill bodies in a Claude transcript keep only their head and tail", () => {
+  const use = (id: string, command: string) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+  const result = (id: string, content: unknown) => JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content }] } });
+  const lines = [
+    use("t1", "doan skill"), result("t1", GUIDE),
+    use("t2", "doan design-skill clarify --json"), result("t2", [{ type: "text", text: PRESET }]),
+    use("t3", "doan ls"), result("t3", OTHER),
+    use("t4", "doan skill && doan ls"), result("t4", OTHER),
+    JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "done" }),
+  ];
+  const trimmed = trimGuideBodies(lines.join("\n")).split("\n");
+  assert.equal(trimmed.length, lines.length);
+  for (const [i, kept] of [[0, true], [2, true], [4, true], [5, true], [6, true], [7, true], [8, true]] as const) assert.equal(trimmed[i] === lines[i], kept, `line ${i}`);
+  const guide = JSON.parse(trimmed[1]!).message.content[0].content as string;
+  assert.ok(guide.startsWith("GUIDE-HEAD") && guide.endsWith("[doan:skill] end of guide") && guide.length < 5_000, guide.length.toString());
+  assert.match(guide, /characters of doan output cut for the judge/);
+  const preset = JSON.parse(trimmed[3]!).message.content[0].content[0].text as string;
+  assert.ok(preset.startsWith("PRESET-HEAD") && preset.endsWith("PRESET-TAIL") && preset.length < 5_000);
+});
+
+test("doan skill and design-skill bodies in Codex stderr keep only their head and tail", () => {
+  const exec = (command: string, body: string) => `exec\n/bin/zsh -lc '${command}' in /private/tmp/doan-eval-x/repo\n succeeded in 12ms:\n${body}`;
+  const stderr = [
+    "OpenAI Codex v0.173.0", "user", "Do the task", "",
+    exec("doan skill", GUIDE.replace(/g{100}/g, "$&\n")),
+    "codex", "Reading the preset.", "",
+    exec("doan design-skill clarify", PRESET),
+    exec("doan ls", OTHER),
+    "hook: PreToolUse", "tokens used", "1,234", "",
+  ].join("\n");
+  const trimmed = trimGuideBodies(stderr);
+  assert.ok(trimmed.length < 15_000 + OTHER.length, trimmed.length.toString());
+  assert.ok(trimmed.includes(exec("doan ls", OTHER)));
+  for (const kept of ["OpenAI Codex v0.173.0\nuser\nDo the task\n", "/bin/zsh -lc 'doan skill' in /private/tmp/doan-eval-x/repo\n succeeded in 12ms:\nGUIDE-HEAD", "[doan:skill] end of guide\ncodex\nReading the preset.\n", "PRESET-HEAD", "PRESET-TAIL\nexec\n", "hook: PreToolUse\ntokens used\n1,234\n"])
+    assert.ok(trimmed.includes(kept), kept);
+  assert.equal(trimmed.match(/characters of doan output cut for the judge/g)?.length, 2);
+});
+
+test("short doan skill output and transcripts without it are unchanged", () => {
+  const short = "exec\n/bin/zsh -lc 'doan skill' in /tmp/r\n succeeded in 1ms:\nshort guide\n[doan:skill] end of guide\ncodex\nok\n";
+  assert.equal(trimGuideBodies(short), short);
+  assert.equal(trimGuideBodies("plain text\n{not json"), "plain text\n{not json");
 });

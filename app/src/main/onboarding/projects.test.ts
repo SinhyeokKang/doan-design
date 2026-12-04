@@ -1,9 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, describe, expect, inject, it, test, vi } from "vitest";
 import type { LsTarget } from "../cli";
-import { initOutcome, type FolderState } from "../folderState";
+import { folderState, initOutcome, type FolderState } from "../folderState";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
 import type { ProjectInitResult } from "../shell";
 import { readGitRemotes } from "./gitConfig";
@@ -51,11 +51,12 @@ function deps(registered: string[] = [], init: (root: string) => ProjectInitResu
   const d = {
     ls: vi.fn(async (target: LsTarget) => cliLs(target)),
     registered: () => registered,
+    savedRoots: () => registered,
     add: vi.fn(async (path: string): Promise<string | null> => { if (!registered.includes(path)) registered.push(path); return path; }),
     initialize: vi.fn(async (r: string) => init(r)),
     remotes: vi.fn((r: string) => readGitRemotes(r, temp())),
     keepsLocal: vi.fn((_path: string) => false),
-    keepLocal: vi.fn(async (_root: string): Promise<{ ok: true } | { ok: false; code: string }> => ({ ok: true })),
+    saveRoot: vi.fn(async (path: string, _worktreeRoot?: string): Promise<string | null> => { if (!registered.includes(path)) registered.push(path); return path; }),
     home: () => "/Users/nobody-here",
   } satisfies ProjectDeps;
   return { deps: d, registered };
@@ -388,23 +389,13 @@ describe("selectProject", () => {
     }
   });
 
-  // A cloned repository with its own setup gets the chosen Keep out of Git through `doan config --storage local`. Only the
-  // two storage codes keep their meaning; anything else may have written or not. Either way the clone stays and is added.
-  it("applies Keep out of Git to a clone that brings its own setup, and says the clone stayed when that fails", async () => {
-    const cloned = repo(temp(), { config: "{\"v\":1}" });
-    const d = deps([]);
-    expect(await registerClone(cloned, d.deps, "local")).toEqual({ ok: true, root: cloned });
-    expect(d.deps.keepLocal).toHaveBeenCalledExactlyOnceWith(cloned);
+  it("keeps the committed config of a clone when local storage was selected", async () => {
+    const cloned = repo(temp(), { config: '{"v":1}' });
+    const d = deps();
+    expect(await registerClone(cloned, d.deps, "local")).toMatchObject({ ok: true, root: cloned });
+    expect(readFileSync(join(cloned, ".doan/config.json"), "utf8")).toBe('{"v":1}');
+    expect(existsSync(join(cloned, ".git/info/exclude"))).toBe(false);
     expect(d.deps.initialize).not.toHaveBeenCalled();
-    const kept = "The repository was cloned and added, but Doan couldn’t keep its files out of Git, so they stay in Git for now. Choose Keep out of Git in its Project Settings to try again.";
-    const unconfirmed = "The repository was cloned and added, but Doan couldn’t confirm whether its files are kept out of Git. Check Doan files in its Project Settings.";
-    for (const [code, expected] of [["local_exclude_failed", { code: "local_exclude_failed", message: kept }], ["local_not_git", { code: "local_not_git", message: kept }],
-      ["internal_error", { code: "init_failed", message: unconfirmed }], ["usage_error", { code: "init_failed", message: unconfirmed }]] as const) {
-      const f = deps([]);
-      f.deps.keepLocal.mockResolvedValueOnce({ ok: false, code });
-      expect(await registerClone(repo(temp(), { config: "{}" }), f.deps, "local"), code).toEqual({ ok: false, ...expected });
-      expect(f.registered).toHaveLength(1);
-    }
   });
 
   it("never changes the mode of a clone kept in Git, nor of a folder selected as it is", async () => {
@@ -412,11 +403,9 @@ describe("selectProject", () => {
     expect(await registerClone(repo(temp(), { config: "{}" }), d.deps, null)).toMatchObject({ ok: true });
     const ready = repo(temp(), { config: "{}" });
     expect(await selectProject(ready, false, null, d.deps, "local")).toEqual({ ok: true, root: ready });
-    expect(d.deps.keepLocal).not.toHaveBeenCalled();
     const kept = deps([]);
     kept.deps.ls.mockImplementation(async target => { const state = cliLs(target); return state.kind === "list" ? { ...state, storage: "local" } : state; });
     expect(await registerClone(repo(temp(), { config: "{}" }), kept.deps, "local")).toMatchObject({ ok: true });
-    expect(kept.deps.keepLocal).not.toHaveBeenCalled();
   });
 
   it("sets up a new clone the same way", async () => {
@@ -652,5 +641,139 @@ describe("newFolderTarget around mkdir", () => {
     expect(readdirSync(parent)).toEqual([]);
     // Still wanted: made as before.
     expect(await newFolderTarget(join(parent, "studio"), deps().deps, () => true)).toEqual({ kind: "created", path: join(parent, "studio") });
+  });
+});
+
+describe("registering the roots reported by the CLI", () => {
+  const cli = inject("doanCli");
+  async function fixture() {
+    const parent = temp(), tree = repo(join(parent, "shop"));
+    const paths = ["apps/web", "pkg/web", "tools/broken"].map(rel => join(tree, rel));
+    for (const path of paths) {
+      mkdirSync(join(path, ".doan"), { recursive: true });
+      writeFileSync(join(path, ".doan/config.json"), path === paths[2] ? "{" : '{"v":1}');
+    }
+    const { deps: d, registered } = deps();
+    const { spawnSync } = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    d.ls.mockImplementation(async target => {
+      const args = ["ls", "--json", ...("repo" in target ? ["--repo", target.repo] : []), ...(target.below ? ["--below"] : [])];
+      const r = spawnSync(cli, args, { cwd: "cwd" in target ? target.cwd : tree, encoding: "utf8" });
+      return folderState({ stdout: r.stdout, stderr: r.stderr, exitCode: r.status, timedOut: false });
+    });
+    const inspect = async (picked = tree) => {
+      const result = await inspectPath(picked, d);
+      if (!result.ok || !result.candidates[0]) throw new Error(JSON.stringify(result));
+      return result.candidates[0];
+    };
+    return { tree, parent, paths, registered, d, inspect, save: d.saveRoot };
+  }
+
+  it("discovers projects within the picked nested repository and distinguishes duplicate names", async () => {
+    const { parent, tree, paths, inspect, registered } = await fixture();
+    repo(parent, {config:'{"v":1}'});
+    registered.push(paths[1]!);
+    expect(await inspect()).toEqual({path: paths[0], changes: [], worktreeRoot:tree, roots:[
+      {path:paths[0], registered:false}, {path:paths[1], registered:true}, {path:paths[2], registered:false, code:"invalid_config"},
+    ]});
+    expect((await inspect(join(tree,"apps"))).roots?.map(r => r.path)).toEqual([paths[0]]);
+  });
+
+  it("keeps a healthy picked root first, and promotes the first healthy child of a broken root", async () => {
+    const { tree, paths, inspect } = await fixture();
+    mkdirSync(join(tree,".doan")); writeFileSync(join(tree,".doan/config.json"),'{"v":1}');
+    expect((await inspect(join(tree,"apps"))).roots?.map(r => r.path)).toEqual([tree,...paths]);
+    writeFileSync(join(tree,".doan/config.json"),"{");
+    const c=await inspect();
+    expect(c.path).toBe(paths[0]); expect(c.roots).toContainEqual({path:tree,registered:false,code:"invalid_config"});
+  });
+
+  it("saves only missing roots, reports the failing path and retries after partial progress", async () => {
+    const { tree, paths, d, inspect, save, registered } = await fixture();
+    const c=await inspect();
+    const select=()=>selectProject(c.path,false,null,d,null,false,{picked:tree,candidate:c});
+    save.mockImplementationOnce(d.add).mockResolvedValueOnce(null);
+    expect(await select()).toMatchObject({ok:false,code:"project_save_failed",failedRoot:paths[1]});
+    expect(registered).toEqual([paths[0]]);
+    expect(await select()).toMatchObject({ok:true,root:paths[0],roots:paths.map(path=>expect.objectContaining({path}))});
+    expect(registered).toEqual(paths);
+    expect(await select()).toMatchObject({ok:true,root:paths[0]});
+    expect(save.mock.calls.map(([path])=>path)).toEqual([paths[0],paths[1],paths[1],paths[2]]);
+  });
+
+  it.each(["added","removed"])("refuses a changed inspection before storing anything (%s)", async change => {
+    const { tree, paths, d, inspect, save } = await fixture();
+    const c=await inspect();
+    if (change==="removed") rmSync(join(paths[1]!,".doan"),{recursive:true});
+    else {mkdirSync(join(tree,"new/.doan"),{recursive:true});writeFileSync(join(tree,"new/.doan/config.json"),'{"v":1}');}
+    expect(await selectProject(c.path,false,null,d,null,false,{picked:tree,candidate:c})).toMatchObject({ok:false,code:"inspection_stale"});
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("skips roots saved since inspection, keeping the representative when every root is already saved", async () => {
+    const { tree, paths, d, inspect, registered } = await fixture();
+    const candidate = await inspect();
+    registered.push(paths[1]!);
+    const select = () => selectProject(candidate.path, false, null, d, null, false, { picked: tree, candidate });
+    expect(await select()).toMatchObject({ ok: true, root: paths[0] });
+    expect(d.saveRoot.mock.calls.map(([path]) => path)).toEqual([paths[0], paths[2]]);
+    expect(await select()).toMatchObject({ ok: true, root: paths[0] });
+    expect(d.saveRoot).toHaveBeenCalledTimes(2);
+  });
+
+  it("registers all broken child roots, while a lone broken picked root still fails", async () => {
+    const { tree, paths, d, inspect, registered } = await fixture();
+    for (const path of paths) writeFileSync(join(path, ".doan/config.json"), "{");
+    const candidate = await inspect();
+    expect(await selectProject(candidate.path, false, null, d, null, false, { picked: tree, candidate })).toMatchObject({ ok: true, root: paths[0] });
+    expect(registered).toEqual(paths);
+    mkdirSync(join(paths[0]!, "src"));
+    const lone = await inspect(join(paths[0]!, "src"));
+    expect(await selectProject(lone.path, false, null, d, null, false, { picked: paths[0]!, candidate: lone })).toMatchObject({ ok: false, code: "config_invalid" });
+  });
+
+  it("does not initialize or register a folder after a new root appears under the setup candidate", async () => {
+    const { tree, paths, d, inspect, registered } = await fixture();
+    for (const path of paths) rmSync(join(path, ".doan"), { recursive: true });
+    const candidate = await inspect();
+    expect(candidate.changes).toContain(".doan/config.json");
+    mkdirSync(join(paths[0]!, ".doan"));
+    writeFileSync(join(paths[0]!, ".doan/config.json"), '{"v":1}');
+    expect(await selectProject(candidate.path, true, null, d, null, false, { picked: tree, candidate })).toMatchObject({ ok: false, code: "inspection_stale" });
+    expect(d.initialize).not.toHaveBeenCalled();
+    expect(registered).toEqual([]);
+  });
+
+  it("sets up the selected empty worktree at its own path when its parent has a Doan root", async () => {
+    const { tree, parent, paths, d, inspect, registered } = await fixture();
+    for (const path of paths) rmSync(join(path, ".doan"), { recursive: true });
+    repo(parent, { config: '{"v":1}' });
+    const candidate = await inspect();
+    expect(candidate).toMatchObject({ path: tree, changes: expect.arrayContaining([".doan/config.json"]) });
+    d.add.mockResolvedValue(parent);
+    expect(await selectProject(tree, true, null, d, null, false, { picked: tree, candidate })).toMatchObject({ ok: true, root: tree });
+    expect(registered).toEqual([tree]);
+    expect(d.saveRoot).toHaveBeenCalledWith(tree, tree);
+    expect(d.initialize).toHaveBeenCalledWith(tree, null, false);
+  });
+
+  it("lists repositories cheaply and discovers roots after a repository is picked", async () => {
+    const { tree,parent,paths,inspect,d }=await fixture();
+    expect((await inspect(parent)).path).toBe(tree);
+    expect(d.ls.mock.calls).toContainEqual([{repo:tree}]);
+    expect((await inspect(tree)).roots?.map(r=>r.path)).toEqual(paths);
+  });
+
+  it("keeps a truncated empty search on its setup candidate", async () => {
+    const { tree,d }=await fixture();
+    d.ls.mockResolvedValue({kind:"uninitialized",worktreeRoot:tree,below:[],belowTruncated:true});
+    expect(await inspectPath(tree,d)).toMatchObject({ok:true,candidates:[{path:tree,belowTruncated:true,changes:expect.arrayContaining([".doan/config.json"])}]});
+  });
+
+  it.each([false,true])("registers the configured clone roots without setup (top-level config %s)",async top=>{
+    const {tree,paths,d,registered}=await fixture();
+    if(top){mkdirSync(join(tree,".doan"));writeFileSync(join(tree,".doan/config.json"),'{"v":1}');}
+    expect(await registerClone(tree,d,"local")).toMatchObject({ok:true,root:top?tree:paths[0]});
+    expect(registered).toEqual(top?[tree,...paths]:paths);
+    expect(d.initialize).not.toHaveBeenCalled();
   });
 });

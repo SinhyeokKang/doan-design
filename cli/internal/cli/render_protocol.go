@@ -1,0 +1,160 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
+)
+
+type checkClient struct {
+	end     time.Time
+	ctx     Context
+	command string
+}
+
+func (c checkClient) failure(code, message string) *Error {
+	var steps []string
+	switch code {
+	case "app_not_running", "bad_token":
+		code = "app_not_running"
+		steps = append(unreachableSteps("`doan "+c.command+"`"), "If you could not render the canvas, say so in your report and check it after Doan opens")
+	case "app_protocol_mismatch":
+		steps = []string{"Ask the user to update Doan and the CLI to matching versions"}
+	case "project_not_open":
+		steps = notOpenSteps(", then run the command again")
+	case "busy":
+		steps = []string{"Try again after the current operation finishes"}
+	case "canvas_not_found":
+		steps = []string{"Check the path with doan ls and check for duplicate canvas ids with doan check"}
+	case "target_not_found":
+		steps = []string{"Check that the target occurs once in the loaded canvas"}
+	case "target_empty", "target_too_large":
+		steps = []string{"Choose a visible target with both sides between 1 and 8,191 CSS pixels"}
+	case "selector_invalid", "selector_not_found", "selector_ambiguous":
+		steps = []string{"Pass a valid CSS selector that matches exactly one element in the current frame"}
+	case "target_hidden":
+		steps = []string{"Use scroll to bring the target into view, then try again"}
+	case "session_not_found":
+		steps = []string{"Reopen the prototype with doan play open"}
+	case "render_failed", "result_expired":
+		steps = []string{"Report that the operation did not finish. Request the image again with doan render or doan play <session> render"}
+	default:
+		return internal(fmt.Errorf("Doan rejected the %s request (%s)", c.command, code))
+	}
+	if strings.TrimSpace(message) == "" {
+		message = "Doan returned " + code
+	}
+	return &Error{Code: code, Message: message, NextSteps: steps}
+}
+
+func checkRefusalAllowed(op, job, code string) bool {
+	if code == "bad_request" || code == "bad_token" {
+		return true
+	}
+	switch op {
+	case "read":
+		return code == "result_expired"
+	case "render-start", "play-open":
+		return slices.Contains([]string{"project_not_open", "canvas_not_found", "busy"}, code)
+	case "play-act", "play-close", "play-render":
+		return code == "session_not_found" || code == "busy" || op == "play-act" && code == "bad_action"
+	case "status":
+		if slices.Contains([]string{"result_expired", "render_failed", "busy", "target_not_found"}, code) {
+			return true
+		}
+		switch job {
+		case "play-act":
+			return slices.Contains([]string{"bad_action", "session_not_found", "selector_invalid", "selector_not_found", "selector_ambiguous", "target_hidden"}, code)
+		case "play-open":
+			return code == "canvas_not_found" || code == "target_too_large"
+		case "play-render", "render-start":
+			return code == "target_empty" || code == "target_too_large" || job == "play-render" && code == "session_not_found" || job == "render-start" && code == "canvas_not_found"
+		}
+	}
+	return false
+}
+
+func (c checkClient) ask(req map[string]any, job string, deadline time.Time) (map[string]any, *Error) {
+	deadline = earlierDeadline(deadline, c.end)
+	if !c.ctx.Now().Before(deadline) {
+		return nil, c.failure("render_failed", "Doan did not finish before the command deadline")
+	}
+	line, token, e, _ := exchange(c.ctx, req, deadline, c.failure)
+	if e != nil {
+		if e.Code == "app_not_running" && !c.ctx.Now().Before(c.end) {
+			return nil, c.failure("render_failed", "Doan did not finish before the command deadline")
+		}
+		if e.Code == "app_not_running" {
+			e = c.failure(e.Code, e.Message)
+		}
+		return nil, e
+	}
+	decoder := json.NewDecoder(bytes.NewReader(line))
+	decoder.UseNumber()
+	var obj map[string]any
+	var extra any
+	if decoder.Decode(&obj) != nil || decoder.Decode(&extra) != io.EOF {
+		return nil, internal(errors.New("Doan sent an invalid JSON reply"))
+	}
+	if n, ok := obj["v"].(json.Number); ok {
+		v, ok := jsonInt(n)
+		if !ok || v != 11 {
+			return nil, c.failure("app_protocol_mismatch", "Doan answered with another protocol version")
+		}
+	}
+	if formats.ValidateRenderCheckResponse(obj) != nil || !withoutSecrets(obj, []string{token, c.ctx.RuntimePath}) {
+		return nil, internal(errors.New("Doan sent an invalid v11 reply"))
+	}
+	op := req["op"].(string)
+	mismatch := internal(fmt.Errorf("Doan sent a reply that does not answer %s for %s", op, job))
+	if obj["ok"] == false {
+		err := obj["error"].(map[string]any)
+		code := err["code"].(string)
+		if !checkRefusalAllowed(op, job, code) {
+			return nil, mismatch
+		}
+		return nil, c.failure(code, err["message"].(string))
+	}
+	switch op {
+	case "read":
+		if obj["data"] != nil {
+			return obj, nil
+		}
+	case "play-close":
+		if len(obj) == 2 {
+			return obj, nil
+		}
+	case "status":
+		if obj["state"] == "pending" {
+			return obj, nil
+		}
+		if obj["state"] == "done" {
+			switch job {
+			case "play-open":
+				if obj["session"] != nil {
+					return obj, nil
+				}
+			case "play-act":
+				if _, ok := obj["hit"]; ok {
+					return obj, nil
+				}
+			default:
+				if obj["parts"] != nil {
+					return obj, nil
+				}
+			}
+		}
+	default:
+		if obj["requestId"] != nil {
+			return obj, nil
+		}
+	}
+	return nil, mismatch
+}

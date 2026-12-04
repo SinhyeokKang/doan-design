@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="popover">
+<meta name="doan:width" content="1200">
+<title>popover</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+/* Restated from styles.css, scoped to this canvas: the popovers' own layout and the buttons that open them, with
+   :hover / :active / :focus-visible → .is-hover / .is-active / .is-focus. `.shell-top` parents are dropped; the header
+   strip below stands in for the shell's translucent chrome. ds/surfaces.css supplies only the material and the width. */
+.anchor { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); width: 360px; padding: var(--space-2); border-radius: var(--radius-row); background: var(--bg-app); }
+.anchor.wide { width: 400px; }
+
+/* Update header button and popover (UpdateHeaderButton.tsx). */
+.update-indicator[data-ui-variant="subtle"] { padding-inline-start: var(--space-3); background: var(--affordance-backdrop-hover); }
+.update-indicator[data-ui-variant="subtle"].is-hover:not(:disabled),
+.update-indicator[data-ui-variant="subtle"].is-active:not(:disabled),
+.update-indicator[data-ui-variant="subtle"][aria-expanded="true"]:not(:disabled) { background: var(--affordance-backdrop-pressed); }
+.update-indicator[data-ui-variant="subtle"]:disabled { color: var(--text-disabled); cursor: default; }
+.update-indicator.is-focus { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.update-pop { display: grid; gap: var(--space-1); }
+.update-pop-live { display: grid; gap: var(--space-1); }
+.update-pop-title { font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); font-weight: var(--type-weight-medium); }
+.update-pop-text { color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+
+/* Agent usage button (AgentUsageButton.tsx). */
+.usage { display: inline-flex; align-items: center; flex: none; gap: var(--space-1); padding: var(--space-1); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-standard); }
+.usage.is-hover { background: var(--affordance-backdrop-hover); }
+.usage[aria-expanded="true"] { background: var(--affordance-backdrop-pressed); }
+.usage.is-focus { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.usage-ring { position: relative; display: grid; place-items: center; flex: none; width: var(--size-control-xs); height: var(--size-control-xs); }
+.usage-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.usage-ring .track { stroke: var(--border-track); }
+.usage-ring .value { stroke: var(--affordance-prominent); }
+.usage-ring[data-band="full"] .value { stroke: var(--border-danger); }
+.usage-logo { width: var(--size-icon-sm); height: var(--size-icon-sm); object-fit: contain; }
+.usage-more { min-width: var(--size-control-xs); padding-inline: var(--space-1); color: var(--text-subtle); text-align: center; font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-medium); }
+
+/* Agent usage popover, and the context drawer's head, body and Refresh. */
+.usage-pop { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--space-1); row-gap: var(--space-3); text-align: left; font-variant-numeric: normal; }
+.usage-pop-title { grid-column: 1; grid-row: 1; font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); font-weight: var(--type-weight-medium); }
+.usage-list { grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: column; outline: none; }
+.usage-settings { grid-column: 2; grid-row: 1; margin-block: calc(-1 * var(--space-1h)); }
+.usage-refresh { grid-column: 3; grid-row: 1; margin-block: calc(-1 * var(--space-1h)); margin-inline-end: calc(-1 * var(--space-1h)); }
+.usage-row { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-3); }
+.usage-row:first-child { padding-top: 0; }
+.usage-row:last-child { padding-bottom: 0; }
+.usage-row + .usage-row { border-top: 1px solid var(--border-standard); }
+.usage-row-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.usage-row-head .logo { width: var(--size-icon); height: var(--size-icon); object-fit: contain; flex: none; }
+.usage-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); font-weight: var(--type-weight-medium); }
+.usage-read { flex: none; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.usage-row-body { display: flex; flex-direction: column; gap: var(--space-2); padding-left: calc(var(--size-icon) + var(--space-2)); }
+.usage-group { display: flex; flex-direction: column; gap: var(--space-1); }
+:is(.usage-window, .usage-group) + .usage-group { margin-top: var(--space-1); }
+.usage-group .usage-window + .usage-window { margin-top: var(--space-1); }
+.usage-group-name { font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-medium); }
+.usage-window { display: flex; flex-direction: column; gap: var(--space-1); }
+.usage-window-line { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.usage-window-label { flex: none; color: var(--text-subtle); }
+.usage-window-text { min-width: 0; text-align: right; }
+.usage-window[data-limited] .usage-window-text { font-weight: var(--type-weight-medium); }
+.usage-bar { display: block; height: var(--space-1); border-radius: var(--radius-pill); background: var(--border-standard); overflow: hidden; }
+.usage-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--affordance-prominent); }
+.usage-bar[data-band="full"] > i { background: var(--border-danger); }
+.usage-note { display: flex; align-items: flex-start; gap: var(--space-1h); color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); overflow-wrap: anywhere; }
+.usage-note svg { width: var(--size-icon); height: var(--size-icon); }
+.usage-note[data-kind="error"] { color: var(--text-danger); }
+.usage-note[data-kind="warn"] { color: var(--text-warning); }
+.context-drawer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); text-align: left; font-variant-numeric: normal; }
+.context-drawer-head { grid-column: 1; grid-row: 1; }
+.context-drawer-body { grid-column: 1 / -1; grid-row: 2; outline: none; }
+.context-drawer-refresh { grid-column: 2; grid-row: 1; margin-block: calc(-1 * var(--space-1h)); margin-inline-end: calc(-1 * var(--space-1h)); }
+.icon-svg { width: var(--size-icon); height: var(--size-icon); }
+</style>
+</head>
+<body>
+<!-- source: lucide-react 1.61 settings, rotate-cw, circle-fading-arrow-up, circle-alert (the icons the three popovers' buttons and notes draw); app/src/renderer/public/provider-logos/grok.svg, inlined because that folder is not served, its black fill drawn as currentColor -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+<symbol id="i-rotate-cw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></symbol>
+<symbol id="i-update" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 0 1 7.38 16.75"></path><path d="m16 12-4-4-4 4"></path><path d="M12 16V8"></path><path d="M2.5 8.875a10 10 0 0 0-.5 3"></path><path d="M2.83 16a10 10 0 0 0 2.43 3.4"></path><path d="M4.636 5.235a10 10 0 0 1 .891-.857"></path><path d="M8.644 21.42a10 10 0 0 0 7.631-.38"></path></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></symbol>
+<symbol id="i-grok" viewBox="0 -0.5 34 34" fill="currentColor"><path d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436"></path><path d="M10.9503 23.0313C7.07343 19.3235 7.74185 13.5853 11.0498 10.2763C13.4959 7.82722 17.5036 6.82767 21.0021 8.2971L24.7595 6.55998C24.0826 6.07017 23.215 5.54334 22.2195 5.17313C17.7198 3.31926 12.3326 4.24192 8.67479 7.90126C5.15635 11.4239 4.0499 16.8403 5.94992 21.4622C7.36924 24.9165 5.04257 27.3598 2.69884 29.826C1.86829 30.7002 1.0349 31.5745 0.36364 32.5L10.9474 23.0341"></path></symbol>
+</defs></svg>
+<main class="dsc">
+<header class="dsc-head"><h1>popover</h1><p><code>.doan-popover</code> on the floating material (<code>.doan-floating</code>): a 320px width (224px with <code>data-ui-size="compact"</code>) and <code>--space-3</code> padding, and nothing else. It holds no type of its own: the three popovers in the app set their own headings and text, so each is drawn here with its content, opened under or over the button that owns it (Radix places them with a 4px offset, end-aligned; here they are drawn in place). They are Agent usage and the update button in the header, and the context ring's drawer in the composer. The rules those screens add are restated from <code>styles.css</code> with the same tokens. Logos are the provider logo files; the usage figures and times are sample values.</p></header>
+
+<section class="dsc-frame" data-doan-frame="sizes" data-doan-title="Width" data-doan-implements="app/src/renderer/ds/surfaces.css">
+<h2>Width</h2>
+<p class="dsc-note">The same content at both widths. No markup sets <code>data-ui-size="compact"</code> on a popover yet; the 224px width is drawn from the CSS alone. Compact also picks up the floating material's compact rule (<code>.doan-floating[data-ui-size="compact"]</code> outweighs <code>.doan-popover</code>): a <code>--radius-row</code> corner and <code>--space-half</code> padding instead of <code>--space-3</code>.</p>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="doan-floating doan-popover update-pop" role="dialog" aria-label="Couldn’t restart Doan" data-doan-id="popover-default"><div class="update-pop-live"><p class="update-pop-title">Couldn’t restart Doan</p><p class="update-pop-text">Try again, or quit and open it again.</p></div></div><span class="dsc-label">default · 320px</span></div>
+<div class="dsc-cell"><div class="doan-floating doan-popover update-pop" data-ui-size="compact" role="dialog" aria-label="Couldn’t restart Doan" data-doan-id="popover-compact"><div class="update-pop-live"><p class="update-pop-title">Couldn’t restart Doan</p><p class="update-pop-text">Try again, or quit and open it again.</p></div></div><span class="dsc-label">compact · 224px</span></div>
+</div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="update" data-doan-title="Update header button" data-doan-implements="app/src/renderer/UpdateHeaderButton.tsx">
+<h2>Update header button</h2>
+<p class="dsc-note">A <code>.doan-button</code> in the <code>subtle</code> <code>sm</code> look on the translucent header fill, with its icon (or a spinner while restarting) and label. A press that cannot restart opens the popover under it: a blocked gate, a stopped restart, or, opened from the menu, the gate clearing. The popover is a polite live region, so its words follow each update push. The button's tooltip is not drawn here (<code>tooltip</code> canvas).</p>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="anchor"><button type="button" class="doan-button update-indicator" data-ui-variant="subtle" data-ui-size="sm" data-doan-id="update-rest"><svg class="icon-svg" aria-hidden="true"><use href="#i-update"></use></svg>Restart to Update</button></div><span class="dsc-label">rest</span></div>
+<div class="dsc-cell"><div class="anchor"><button type="button" class="doan-button update-indicator is-hover" data-ui-variant="subtle" data-ui-size="sm" data-doan-id="update-hover"><svg class="icon-svg" aria-hidden="true"><use href="#i-update"></use></svg>Restart to Update</button></div><span class="dsc-label">hover (restated)</span></div>
+<div class="dsc-cell"><div class="anchor"><button type="button" class="doan-button update-indicator is-focus" data-ui-variant="subtle" data-ui-size="sm" data-doan-id="update-focus"><svg class="icon-svg" aria-hidden="true"><use href="#i-update"></use></svg>Restart to Update</button></div><span class="dsc-label">keyboard focus (restated)</span></div>
+<div class="dsc-cell"><div class="anchor"><button type="button" class="doan-button update-indicator" data-ui-variant="subtle" data-ui-size="sm" disabled data-doan-id="update-busy"><span class="doan-spinner" aria-hidden="true"></span>Restarting</button></div><span class="dsc-label">restarting · disabled with spinner, no popover</span></div>
+</div>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="anchor"><button type="button" class="doan-button update-indicator" data-ui-variant="subtle" data-ui-size="sm" aria-haspopup="dialog" aria-expanded="true" data-doan-id="update-blocked-button"><svg class="icon-svg" aria-hidden="true"><use href="#i-update"></use></svg>Restart to Update</button>
+<div class="doan-floating doan-popover update-pop" role="dialog" aria-label="Can’t restart yet" data-doan-id="update-blocked"><div class="update-pop-live"><p class="update-pop-title">Can’t restart yet</p><p class="update-pop-text">A conversation is running or waiting for your answer. Restart after it finishes, or Doan updates when you quit.</p></div></div></div><span class="dsc-label">open · blocked by a conversation (the button shows its pressed fill while expanded)</span></div>
+<div class="dsc-cell"><div class="anchor"><button type="button" class="doan-button update-indicator" data-ui-variant="subtle" data-ui-size="sm" aria-haspopup="dialog" aria-expanded="true" data-doan-id="update-stopped-button"><svg class="icon-svg" aria-hidden="true"><use href="#i-update"></use></svg>Restart to Update</button>
+<div class="doan-floating doan-popover update-pop" role="dialog" aria-label="Couldn’t restart Doan" data-doan-id="update-stopped"><div class="update-pop-live"><p class="update-pop-title">Couldn’t restart Doan</p><p class="update-pop-text">Try again, or quit and open it again.</p></div></div></div><span class="dsc-label">open · restart stopped</span></div>
+<div class="dsc-cell"><div class="anchor"><button type="button" class="doan-button update-indicator" data-ui-variant="subtle" data-ui-size="sm" aria-haspopup="dialog" aria-expanded="true" data-doan-id="update-unblocked-button"><svg class="icon-svg" aria-hidden="true"><use href="#i-update"></use></svg>Restart to Update</button>
+<div class="doan-floating doan-popover update-pop" role="dialog" aria-label="Ready to restart" data-doan-id="update-unblocked"><div class="update-pop-live"><p class="update-pop-title">Ready to restart</p><p class="update-pop-text">No conversation is running or waiting anymore. Restart now, or Doan updates when you quit.</p></div></div></div><span class="dsc-label">open · the gate cleared while it was open</span></div>
+</div>
+</section>
+
+<section class="dsc-frame" data-doan-frame="usage" data-doan-title="Agent usage" data-doan-implements="app/src/renderer/AgentUsageButton.tsx">
+<h2>Agent usage</h2>
+<p class="dsc-note">The header button is one ring per connected provider (24px, the provider's logo inside; <code>progress-ring</code> canvas), folded to the fullest ring and a <code>+N</code> when the tabs need the room. Its popover is a title row with Agent settings and Refresh usage icon buttons (after the list in the DOM for Tab order, lifted into the title row by the grid), then one row per provider: logo, name and when it was read, then each window's label, text and bar. A window at 70% or more, or a reported limit, is drawn in danger; a limited window's text is medium weight. A row with no windows shows a reason line instead.</p>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="anchor"><button type="button" class="usage" aria-label="Agent usage" aria-haspopup="dialog" aria-expanded="false" data-doan-id="usage-button">
+<span class="usage-ring" data-provider="claude" data-band="full"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="99 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/claude.png" alt=""></span>
+<span class="usage-ring" data-provider="codex"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="42 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/codex.png" alt=""></span></button></div><span class="dsc-label">closed</span></div>
+<div class="dsc-cell"><div class="anchor"><button type="button" class="usage is-hover" aria-label="Agent usage" aria-haspopup="dialog" aria-expanded="false" data-doan-id="usage-button-hover">
+<span class="usage-ring" data-provider="claude" data-band="full"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="99 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/claude.png" alt=""></span>
+<span class="usage-ring" data-provider="codex"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="42 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/codex.png" alt=""></span></button></div><span class="dsc-label">hover (restated)</span></div>
+<div class="dsc-cell"><div class="anchor"><button type="button" class="usage is-focus" aria-label="Agent usage" aria-haspopup="dialog" aria-expanded="false" data-doan-id="usage-button-focus">
+<span class="usage-ring" data-provider="claude" data-band="full"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="99 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/claude.png" alt=""></span>
+<span class="usage-ring" data-provider="codex"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="42 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/codex.png" alt=""></span></button></div><span class="dsc-label">keyboard focus (restated)</span></div>
+<div class="dsc-cell"><div class="anchor"><button type="button" class="usage" aria-label="Agent usage" aria-haspopup="dialog" aria-expanded="false" data-doan-id="usage-button-folded"><span class="usage-ring" data-provider="claude" data-band="full"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="99 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/claude.png" alt=""></span><span class="usage-more" aria-hidden="true">+1</span></button></div><span class="dsc-label">folded: the fullest ring and <code>+N</code>, when the tabs need the room</span></div>
+</div>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="anchor wide"><button type="button" class="usage" aria-label="Agent usage" aria-haspopup="dialog" aria-expanded="true" data-doan-id="usage-open-button">
+<span class="usage-ring" data-provider="claude" data-band="full"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="99 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/claude.png" alt=""></span>
+<span class="usage-ring" data-provider="codex"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="42 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/codex.png" alt=""></span></button>
+<div class="doan-floating doan-popover usage-pop" role="dialog" aria-labelledby="usage-title" data-doan-id="usage-popover">
+<h2 class="usage-pop-title" id="usage-title">Agent usage</h2>
+<ul class="usage-list">
+<li class="usage-row" data-provider="claude"><div class="usage-row-head"><img class="logo" src="../../assets/provider-logos/claude.png" alt=""><span class="usage-name">Claude Code</span><span class="usage-read">Updated just now</span></div>
+<div class="usage-row-body">
+<div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">5-hour</span><span class="usage-window-text">3% used · resets in 4h 12m</span></div><span class="usage-bar" aria-hidden="true"><i style="width: 3%"></i></span></div>
+<div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">Weekly</span><span class="usage-window-text">99% used · resets in 2d 3h</span></div><span class="usage-bar" data-band="full" aria-hidden="true"><i style="width: 99%"></i></span></div>
+</div></li>
+<li class="usage-row" data-provider="codex"><div class="usage-row-head"><img class="logo" src="../../assets/provider-logos/codex.png" alt=""><span class="usage-name">Codex</span><span class="usage-read">Updated 4m ago</span></div>
+<div class="usage-row-body">
+<div class="usage-window" data-limited=""><div class="usage-window-line"><span class="usage-window-label">5-hour</span><span class="usage-window-text">Limit reached · resets in 1h 5m</span></div><span class="usage-bar" data-band="full" aria-hidden="true"><i style="width: 100%"></i></span></div>
+<div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">Weekly</span><span class="usage-window-text">42% used · resets in 5d</span></div><span class="usage-bar" aria-hidden="true"><i style="width: 42%"></i></span></div>
+</div></li>
+</ul>
+<button type="button" class="doan-icon-button usage-settings" aria-label="Agent settings"><svg aria-hidden="true"><use href="#i-settings"></use></svg></button>
+<button type="button" class="doan-icon-button usage-refresh" aria-label="Refresh usage"><svg aria-hidden="true"><use href="#i-rotate-cw"></use></svg></button>
+</div></div><span class="dsc-label">open · windows, danger fill from 70%, a reported limit</span></div>
+<div class="dsc-cell"><div class="anchor wide"><button type="button" class="usage" aria-label="Agent usage" aria-haspopup="dialog" aria-expanded="true" data-doan-id="usage-notes-button"><span class="usage-ring" data-provider="claude"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="12 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/claude.png" alt=""></span><span class="usage-ring" data-provider="codex"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/codex.png" alt=""></span></button>
+<div class="doan-floating doan-popover usage-pop" role="dialog" aria-labelledby="usage-notes-title" data-doan-id="usage-notes-popover">
+<h2 class="usage-pop-title" id="usage-notes-title">Agent usage</h2>
+<ul class="usage-list">
+<li class="usage-row" data-provider="claude"><div class="usage-row-head"><img class="logo" src="../../assets/provider-logos/claude.png" alt=""><span class="usage-name">Claude Code</span><span class="usage-read">Updating</span></div>
+<div class="usage-row-body"><div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">5-hour</span><span class="usage-window-text">12% used · resets in 3h</span></div><span class="usage-bar" aria-hidden="true"><i style="width: 12%"></i></span></div></div></li>
+<li class="usage-row" data-provider="codex"><div class="usage-row-head"><img class="logo" src="../../assets/provider-logos/codex.png" alt=""><span class="usage-name">Codex</span></div>
+<div class="usage-row-body"><p class="usage-note" data-kind="error"><svg class="doan-alert-icon" aria-hidden="true"><use href="#i-alert"></use></svg><span>Couldn’t read usage. Doan tries again when you open this.</span></p></div></li>
+<li class="usage-row" data-provider="grok"><div class="usage-row-head"><svg class="logo" viewBox="0 -0.5 34 34" aria-hidden="true"><use href="#i-grok"></use></svg><span class="usage-name">Grok Build</span></div>
+<div class="usage-row-body"><p class="usage-note"><span>Usage isn’t available for Grok Build.</span></p></div></li>
+</ul>
+<button type="button" class="doan-icon-button usage-settings" aria-label="Agent settings"><svg aria-hidden="true"><use href="#i-settings"></use></svg></button>
+<button type="button" class="doan-icon-button usage-refresh" aria-label="Refresh usage" aria-busy="true"><span class="doan-spinner" aria-hidden="true"></span></button>
+</div></div><span class="dsc-label">open · updating (Refresh shows a spinner) · error and plain reason lines; the second ring has no value yet (track only)</span></div>
+</div>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="anchor wide"><button type="button" class="usage" aria-label="Agent usage" aria-haspopup="dialog" aria-expanded="true" data-doan-id="usage-groups-button"><span class="usage-ring" data-provider="claude"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/claude.png" alt=""></span><span class="usage-ring" data-provider="antigravity"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle class="track" cx="12" cy="12" r="11"></circle><circle class="value" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray="48 100"></circle></svg><img class="usage-logo" src="../../assets/provider-logos/antigravity.svg" alt=""></span></button>
+<div class="doan-floating doan-popover usage-pop" role="dialog" aria-labelledby="usage-groups-title" data-doan-id="usage-groups-popover">
+<h2 class="usage-pop-title" id="usage-groups-title">Agent usage</h2>
+<ul class="usage-list">
+<li class="usage-row" data-provider="claude"><div class="usage-row-head"><img class="logo" src="../../assets/provider-logos/claude.png" alt=""><span class="usage-name">Claude Code</span></div>
+<div class="usage-row-body"><p class="usage-note" data-kind="warn"><svg class="doan-alert-icon" aria-hidden="true"><use href="#i-alert"></use></svg><span>Your Claude Code sign-in expired. Sign in again.</span></p></div></li>
+<li class="usage-row" data-provider="antigravity"><div class="usage-row-head"><img class="logo" src="../../assets/provider-logos/antigravity.svg" alt=""><span class="usage-name">Antigravity</span><span class="usage-read">Updated just now</span></div>
+<div class="usage-row-body">
+<div class="usage-group"><span class="usage-group-name">Gemini</span><div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">5-hour</span><span class="usage-window-text">9% used · resets in 2h 40m</span></div><span class="usage-bar" aria-hidden="true"><i style="width: 9%"></i></span></div><div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">Weekly</span><span class="usage-window-text">14% used · resets in 3d 6h</span></div><span class="usage-bar" aria-hidden="true"><i style="width: 14%"></i></span></div></div>
+<div class="usage-group"><span class="usage-group-name">Claude and GPT</span><div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">5-hour</span><span class="usage-window-text">76% used · resets in 1h 5m</span></div><span class="usage-bar" data-band="full" aria-hidden="true"><i style="width: 76%"></i></span></div><div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">Weekly</span><span class="usage-window-text">48% used · resets in 3d 6h</span></div><span class="usage-bar" aria-hidden="true"><i style="width: 48%"></i></span></div></div>
+</div></li>
+</ul>
+<button type="button" class="doan-icon-button usage-settings" aria-label="Agent settings"><svg aria-hidden="true"><use href="#i-settings"></use></svg></button>
+<button type="button" class="doan-icon-button usage-refresh" aria-label="Refresh usage"><svg aria-hidden="true"><use href="#i-rotate-cw"></use></svg></button>
+</div></div><span class="dsc-label">open · a blocked connection (warning reason line, its ring has no value) · windows grouped under a name (Antigravity), the ring reading the fullest weekly group</span></div>
+</div>
+<p class="dsc-note">Group names, figures and times are sample values.</p>
+</section>
+
+<section class="dsc-frame" data-doan-frame="context" data-doan-title="Context window drawer" data-doan-implements="app/src/renderer/ContextRing.tsx">
+<h2>Context window drawer</h2>
+<p class="dsc-note">Opens above the composer's context ring. It lifts one provider's usage row whole under the Context window line: the head carries the provider's logo, name and read time with Refresh at its end. When the provider's usage is not shown (no Doan connection for it, or a terminal session) the head keeps its logo and name but has no read time or Refresh; only a conversation without a provider (Cursor) titles the head "Context window". The ring itself is on the <code>progress-ring</code> canvas.</p>
+<div class="dsc-row">
+<div class="dsc-cell"><div class="doan-floating doan-popover context-drawer" role="dialog" aria-labelledby="context-title" data-doan-id="context-drawer">
+<div class="usage-row-head context-drawer-head"><img class="logo" src="../../assets/provider-logos/claude.png" alt=""><span class="usage-name" id="context-title">Claude Code</span><span class="usage-read">Updated just now</span></div>
+<div class="usage-row-body context-drawer-body">
+<div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">Context window</span><span class="usage-window-text">42% used · 84K of 200K</span></div><span class="usage-bar" aria-hidden="true"><i style="width: 42%"></i></span></div>
+<div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">5-hour</span><span class="usage-window-text">3% used · resets in 4h 12m</span></div><span class="usage-bar" aria-hidden="true"><i style="width: 3%"></i></span></div>
+</div>
+<button type="button" class="doan-icon-button context-drawer-refresh" aria-label="Refresh usage"><svg aria-hidden="true"><use href="#i-rotate-cw"></use></svg></button>
+</div><span class="dsc-label">with the provider's usage</span></div>
+<div class="dsc-cell"><div class="doan-floating doan-popover context-drawer" role="dialog" aria-labelledby="context-title-alone" data-doan-id="context-drawer-alone">
+<div class="usage-row-head context-drawer-head"><span class="usage-name" id="context-title-alone">Context window</span></div>
+<div class="usage-row-body context-drawer-body">
+<div class="usage-window"><div class="usage-window-line"><span class="usage-window-label">Context window</span><span class="usage-window-text">91% used · 182K of 200K</span></div><span class="usage-bar" data-band="full" aria-hidden="true"><i style="width: 91%"></i></span></div>
+</div></div><span class="dsc-label">no provider (a Cursor conversation): context only · danger from 70%</span></div>
+</div>
+</section>
+</main>
+</body>
+</html>

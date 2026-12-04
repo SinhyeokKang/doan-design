@@ -119,11 +119,15 @@ func Onboarding(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if cmd.op == "start" {
 		reply, failure = onboardingStart(ctx, request)
 	} else {
-		reply, failure, _ = callOnboarding(ctx, request, ctx.Now().Add(activeTimeout))
+		reply, failure = callProjectAware(ctx, request)
 	}
 	if failure != nil {
 		return Outcome{}, failure
 	}
+	if failure := collectRootPages(ctx, request, reply); failure != nil {
+		return Outcome{}, failure
+	}
+	formatTerminalRoots(reply, f.JSON)
 	return Outcome{Result: reply["result"]}, nil
 }
 
@@ -194,6 +198,12 @@ func onboardingRequest(name string, cmd onboardingCommand, f Flags) (map[string]
 	}
 	if cmd.op == "check" && f.Provider == "copilot" && !f.SpendCopilotRequest {
 		return nil, usageError("A Copilot check spends one model request; add --spend-copilot-request only when the user agreed")
+	}
+	if !f.Given["doan-folder"] {
+		switch cmd.op {
+		case "status", "project_inspect", "project_select", "project_clone":
+			request["includeRoots"] = true
+		}
 	}
 	probe := map[string]any{"token": ""}
 	for k, v := range request {
@@ -392,6 +402,9 @@ func readOnboardingReply(line []byte, op, token, runtimePath string) (map[string
 			// onboarding before dialling (conversation_refused), so a refusal here reads as a stale runtime file.
 			return nil, onboardingFailure("app_not_running", "Doan rejected the token in its runtime file"), true
 		case "bad_request":
+			if e["message"] == "The request is not an app-socket v2 request." {
+				return nil, malformedOnboardingRequest, false
+			}
 			return nil, internal(errors.New("Doan rejected the request as malformed")), false
 		default:
 			return failed(code, e)

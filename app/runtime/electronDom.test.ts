@@ -8,6 +8,8 @@ import { join } from "node:path";
 // Loads the helper without launching Electron: only its shutdown is checked here, with stand-in processes.
 const dom: typeof import("./electronDom") = await import(new URL("./electronDom.ts", import.meta.url).href);
 
+const { rememberApp }: typeof import("./harness") = await import(new URL("./harness.ts", import.meta.url).href);
+
 const exists = (path: string) => stat(path).then(() => true, () => false);
 const tempDir = () => mkdtemp(join(tmpdir(), "doan-dom-test-"));
 // Exits 0 on SIGTERM, as an app does when it quits; resolves once its handler is in place.
@@ -22,6 +24,23 @@ test("a clean close removes the temporary folder", async () => {
   const child = await quitting();
   await dom.closeElectron({ process: () => child, close: async () => { child.kill("SIGTERM"); } }, dir, 2_000);
   assert.equal(child.exitCode, 0);
+  assert.equal(await exists(dir), false);
+});
+
+test("cleanup uses the retained process after the app quits on its own", async () => {
+  const dir = await tempDir();
+  const child = await quitting();
+  const app = rememberApp({
+    process: () => {
+      assert.equal(child.exitCode, null, "the dispatcher was released on exit");
+      return child;
+    },
+    close: async () => assert.fail("the app already quit"),
+  });
+  const exited = once(child, "exit");
+  child.kill("SIGTERM");
+  await exited;
+  await dom.closeElectron(app, dir);
   assert.equal(await exists(dir), false);
 });
 

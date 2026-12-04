@@ -37,14 +37,14 @@ interface OnboardingRequestBase { v: 2; token: string }
 interface OnboardingWriteBase extends OnboardingRequestBase { sessionId: string; requestId: string }
 
 export interface OnboardingStartRequest extends OnboardingRequestBase { op: "start" }
-export interface OnboardingStatusRequest extends OnboardingRequestBase { op: "status"; sessionId: string; operationId?: string }
+export interface OnboardingStatusRequest extends OnboardingRequestBase { op: "status"; sessionId: string; operationId?: string; includeRoots?: true; rootsOffset?: number }
 export type OnboardingCheckRequest = OnboardingWriteBase & { op: "check" } & (
   | { provider: Exclude<OnboardingProvider, "copilot">; spendCopilotRequest?: boolean }
   | { provider: "copilot"; spendCopilotRequest: true }
 );
 export interface OnboardingSignInRequest extends OnboardingWriteBase { op: "sign_in"; provider: OnboardingProvider }
 export interface OnboardingCancelRequest extends OnboardingWriteBase { op: "cancel"; operationId: string }
-export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "project_inspect"; storage?: OnboardingStorage; doanFolder?: string; sourceRemote?: string } & (
+export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "project_inspect"; includeRoots?: true; storage?: OnboardingStorage; doanFolder?: string; sourceRemote?: string } & (
   // url with path: the repository the chosen folder must belong to.
   | { path: string; url?: string }
   | { url: string; destination?: string }
@@ -53,6 +53,8 @@ export type OnboardingProjectInspectRequest = OnboardingWriteBase & { op: "proje
 export type OnboardingStorage = "repo" | "local";
 export interface OnboardingProjectSelectRequest extends OnboardingWriteBase {
   op: "project_select";
+  includeRoots?: true;
+  roots?: string[];
   inspectionId: string;
   path: string;
   doanFolder?: string;
@@ -62,6 +64,7 @@ export interface OnboardingProjectSelectRequest extends OnboardingWriteBase {
 }
 export interface OnboardingProjectCloneRequest extends OnboardingWriteBase {
   op: "project_clone";
+  includeRoots?: true;
   inspectionId: string;
   destination: string;
   doanFolder?: string;
@@ -97,7 +100,15 @@ export interface OnboardingAgentStatus {
   actions: ("signIn" | "cancel" | "retry" | "reauth" | "signOut")[];
 }
 
-export interface OnboardingProject { root: string }
+export interface DiscoveredRoot { path: string; code?: "invalid_config" | "unsupported_version" }
+export interface InspectedRoot extends DiscoveredRoot { registered: boolean }
+export interface ProjectRoots {
+  roots?: InspectedRoot[];
+  worktreeRoot?: string;
+  belowTruncated?: true;
+  nextRootOffset?: number;
+}
+export interface OnboardingProject extends ProjectRoots { root: string }
 // ".git/info/exclude" is a fixed label, not a path: in a linked worktree or submodule .git is a file.
 // ".git/" is the new Git repository a local or separate-folder plan creates with consent in a folder that belongs to none.
 export type OnboardingChange = ".doan/config.json" | ".doan/canvases/" | ".gitattributes" | ".git/info/exclude" | ".git/" | ".git/info/doan-source";
@@ -105,7 +116,7 @@ export interface OnboardingInspection {
   inspectionId: string;
   // "local" when changes are planned for local or already set up so (absent: "repo"). Never sent in reply to a
   // request without storage, because older clients reject unknown properties.
-  candidates: { path: string; changes: OnboardingChange[]; storage?: "local"; doanFolder?: string; sourceRemote?: string }[];
+  candidates: (ProjectRoots & { path: string; changes: OnboardingChange[]; storage?: "local"; doanFolder?: string; sourceRemote?: string })[];
   clone?: { destination: string; doanFolder?: string; changes: OnboardingChange[]; storage?: "local" };
 }
 
@@ -114,7 +125,7 @@ export type OnboardingOperationState = "pending" | "running" | "awaiting_user" |
 export type OnboardingOperationErrorCode =
   | "sign_in_failed" | "network" | "storage_failed" | "check_failed" | "account_mismatch" | "cli_install_failed"
   | "repository_unreachable" | "git_missing" | "remote_mismatch" | "destination_exists" | "clone_failed" | "cleanup_failed"
-  | "config_invalid" | "init_failed" | "local_not_git" | "local_exclude_failed" | "project_unavailable" | "project_unreadable" | "no_ready_agent" | "completion_save_failed"
+  | "inspection_stale" | "project_save_failed" | "config_invalid" | "init_failed" | "local_not_git" | "local_exclude_failed" | "project_unavailable" | "project_unreadable" | "no_ready_agent" | "completion_save_failed"
   | "completion_unsupported_version";
 
 export interface OnboardingOperation {
@@ -125,7 +136,7 @@ export interface OnboardingOperation {
   cancelling?: true;
   provider?: OnboardingProvider;
   // detail: in the app's own window only (main's onboarding IPC), never in a socket reply, whose schema refuses it.
-  error?: { code: OnboardingOperationErrorCode; message: string; detail?: string };
+  error?: { code: OnboardingOperationErrorCode; message: string; detail?: string; failedRoot?: string };
   inspection?: OnboardingInspection;
   project?: OnboardingProject;
 }
@@ -221,3 +232,38 @@ export type RenderResponse =
   | { v: 10; ok: true; state: "done"; bytes: number }
   | { v: 10; ok: true; offset: number; data: string }
   | { v: 10; ok: false; error: { code: RenderErrorCode; message: string } };
+
+// ⌘ and Ctrl chords are left out so a session's key never reaches an app shortcut.
+export const PLAY_KEYS = ["Enter", "Escape", "Tab", "Shift+Tab", "Backspace", "Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"] as const;
+export type PlayKey = (typeof PLAY_KEYS)[number];
+
+export type PlayAction =
+  | { kind: "click"; selector: string }
+  | { kind: "type"; selector: string; text: string }
+  | { kind: "key"; key: PlayKey }
+  | { kind: "hover"; selector: string }
+  | { kind: "scroll"; selector?: string; dx: number; dy: number }
+  | { kind: "viewport"; width: number; height: number };
+
+type Viewport = { width: number; height: number };
+export type RenderCheckRequest = { v: 11; token: string } & (
+  | ({ op: "render-start"; root: string; path: string } & (RenderTarget | { prototype: Viewport & { frame: string } }))
+  | ({ op: "play-open"; root: string; path: string; frame: string } & Viewport)
+  | { op: "play-act"; session: string; action: PlayAction }
+  | { op: "play-render" | "play-close"; session: string }
+  | { op: "status"; requestId: string }
+  | { op: "read"; requestId: string; part: number; offset: number }
+);
+export type RenderCheckErrorCode = RenderErrorCode | "session_not_found" | "selector_invalid" | "selector_not_found" | "selector_ambiguous" | "target_hidden" | "bad_action";
+export type RenderCheckResponse =
+  | { v: 11; ok: true }
+  | { v: 11; ok: true; requestId: string }
+  | { v: 11; ok: true; state: "pending" }
+  | ({ v: 11; ok: true; state: "done" } & (
+    | (Viewport & { parts: (Viewport & { x: number; y: number; bytes: number })[] })
+    | { session: string; frame: string; viewport: Viewport }
+    | { frame: string; viewport: Viewport; hit: { tag: string; id: string | null; text: string } | null;
+        link: { goto: string | null; outcome: "moved" | "restarted" | "not_listed" | "empty" } | null }
+  ))
+  | { v: 11; ok: true; part: number; offset: number; data: string }
+  | { v: 11; ok: false; error: { code: RenderCheckErrorCode; message: string } };

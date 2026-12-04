@@ -53,11 +53,11 @@ function underNamespace(value: string, home: string): boolean {
   return posix.isAbsolute(value) && posix.normalize(value) === value && value.startsWith(`${home}/.local/share/doan/`);
 }
 
-// An `allow` rule runs the command outside the sandbox unasked (Codex docs 'Rules'), which the app socket needs. Only
-// read and signal commands are allowed; every other `doan` command follows the person's Codex settings (ARCHITECTURE §7 'Agent setup').
-const CODEX_ALLOWED_COMMANDS = ["ls", "check", "active", "work", "open", "skill", "design-skill", "help"];
+// The app socket needs unsandboxed commands. Render writes temporary PNGs and play runs canvas handlers in a hidden window.
+// Other commands, including export and config, follow the person’s Codex settings.
+const CODEX_ALLOWED_COMMANDS = ["ls", "check", "active", "work", "open", "skill", "design-skill", "help", "render", "play"];
 export function codexRuleText(): string {
-  return '# Written by Doan so Codex runs `doan ls`, `check`, `active`, `work`, `open`, `skill`, `design-skill` and `help` outside its sandbox without asking; every other `doan` command follows your Codex settings. If you edit this file, Doan leaves it alone.\n' +
+  return '# Written by Doan so Codex runs `doan ls`, `check`, `active`, `work`, `open`, `skill`, `design-skill`, `help`, `render` and `play` outside its sandbox without asking; every other `doan` command follows your Codex settings. If you edit this file, Doan leaves it alone.\n' +
     CODEX_ALLOWED_COMMANDS.map(command => `prefix_rule(pattern=["doan", "${command}"], decision="allow")\n`).join("");
 }
 // Every text an earlier release wrote as doan.rules. Without them a changed text would leave each machine's earlier file
@@ -66,11 +66,12 @@ export const EARLIER_CODEX_RULES: readonly string[] = [
   '# Written by Doan so Codex runs `doan` outside its sandbox without asking. If you edit this file, Doan leaves it alone.\nprefix_rule(pattern=["doan"], decision="allow")\n',
   '# Written by Doan so Codex runs `doan` outside its sandbox without asking, and asks first for `doan export`, `config`, `onboarding` and `remove`. If you edit this file, Doan leaves it alone.\nprefix_rule(pattern=["doan"], decision="allow")\n' +
     ["export", "config", "onboarding", "remove"].map(command => `prefix_rule(pattern=["doan", "${command}"], decision="prompt")\n`).join(""),
+  '# Written by Doan so Codex runs `doan ls`, `check`, `active`, `work`, `open`, `skill`, `design-skill` and `help` outside its sandbox without asking; every other `doan` command follows your Codex settings. If you edit this file, Doan leaves it alone.\n' +
+    ["ls", "check", "active", "work", "open", "skill", "design-skill", "help"].map(command => `prefix_rule(pattern=["doan", "${command}"], decision="allow")\n`).join(""),
 ];
 
-// Only work reporting and `doan open` run unasked; every other doan command must keep asking. `*` also matches the bare
-// command, and `&&`, `;`, `|` split commands. `update` goes last so a file with the earlier three gets only it.
-export const CLAUDE_ALLOW_RULES: readonly string[] = ["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)"];
+// Claude matches the bare command with `*` and checks compound shell commands separately.
+export const CLAUDE_ALLOW_RULES: readonly string[] = ["Bash(doan work start *)", "Bash(doan work done *)", "Bash(doan open *)", "Bash(doan work update *)", "Bash(doan render *)", "Bash(doan play *)"];
 export type ClaudeAllowMerge = { kind: "keep" } | { kind: "write"; text: string } | { kind: "refuse"; problem: "json" | "object" | "permissions" | "allow" };
 
 function isObject(value: unknown): value is Record<string, unknown> {

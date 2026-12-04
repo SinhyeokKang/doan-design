@@ -1,4 +1,0 @@
-[
-  ["init", "--token-css", "styles/tokens.css", "--json"],
-  ["design-skill", "document", "--json"]
-]

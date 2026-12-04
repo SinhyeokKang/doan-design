@@ -1,0 +1,16 @@
+{
+  "path": ".doan/canvases/dispatch.html",
+  "frames": {
+    "dispatch": {
+      "image": "../../lib/fixtures/dispatch/initial.png",
+      "click": {
+        "goto": "receipt",
+        "text": "View receipt",
+        "selector": "#details"
+      }
+    },
+    "receipt": {
+      "image": "../../lib/fixtures/dispatch/after-link.png"
+    }
+  }
+}

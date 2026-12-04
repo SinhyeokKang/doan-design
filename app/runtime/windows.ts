@@ -12,11 +12,13 @@ export function appWindow(app: ElectronApplication, page: Page): Promise<JSHandl
 export const CAPTURE_WINDOW_TITLE = "Doan thumbnails";
 // `RENDER_WINDOW_TITLE` in src/main/renderWindow.ts, compared there the same way.
 export const RENDER_WINDOW_TITLE = "Doan render";
+// `PLAY_WINDOW_TITLE` in src/main/playSession/playWindow.ts (playSession.pixels.test.ts compares them).
+export const PLAY_WINDOW_TITLE = "Doan play";
 
-// Windows other than the capture and render windows. Told apart by their titles, which they have from creation: their
-// URLs stay empty until the host page loads.
+// Windows other than the capture, render and play windows. Told apart by their titles, which they have from creation:
+// their URLs stay empty until the host page loads.
 export function appWindowCount(app: ElectronApplication): Promise<number> {
-  return app.evaluate(({ BrowserWindow }, titles) => BrowserWindow.getAllWindows().filter((window) => !titles.includes(window.getTitle())).length, [CAPTURE_WINDOW_TITLE, RENDER_WINDOW_TITLE]);
+  return app.evaluate(({ BrowserWindow }, titles) => BrowserWindow.getAllWindows().filter((window) => !titles.includes(window.getTitle())).length, [CAPTURE_WINDOW_TITLE, RENDER_WINDOW_TITLE, PLAY_WINDOW_TITLE]);
 }
 
 // Serialized by Playwright, so this callback must stay self-contained.

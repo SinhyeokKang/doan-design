@@ -24,7 +24,7 @@ Why the loop exists: in malmoi (2026-09-13) a modal fixed to the pixel in its dr
 - The draft changed during that initial implementation.
 - A redesign feature is implementing its new draft for a screen already on develop (see the exception above).
 
-**Not for**: screens without a draft, and screens already on develop (even if a draft remains) unless a redesign feature drew a new draft for them. For those, `docs/DESIGN.md` and `docs/design/` and the code are the reference; check the window with `/runtime-test`.
+**Not for**: screens without a draft, and screens already on develop (even if a draft remains) unless a redesign feature or `/design-draft bypass` drew a new draft for them. For those, `docs/DESIGN.md` and `docs/design/` and the code are the reference; check the window with `/runtime-test`.
 
 ## Prerequisites (stop if any fails)
 
@@ -69,7 +69,7 @@ Both sides are read with `getComputedStyle` in the same Electron/Chromium build,
 
 ### 4. Fix
 
-- Before changing UI, check Doan's own design presets as AGENTS.md 'Design presets in development skills' says, and name the presets read in the report.
+- Before changing UI, check Doan's own design presets as AGENTS.md 'Workflow' (Design) says, and name the presets read in the report.
 - Bulk replacements assert that they matched; a replacement that silently matched nothing must not be reported as fixed.
 - Comments say why the value matters (what breaks without it), not which draft it came from.
 - Do not change how screens you did not measure look. If a shared primitive must change, prefer the call site, and record it in the screen's `docs/design/<group>.md` section.

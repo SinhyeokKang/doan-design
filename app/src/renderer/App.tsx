@@ -68,6 +68,7 @@ import { addPageReturn, pageEnter, pageEscape, projectSettingsReentry, workspace
 import type { FolderFocus } from "../main/shell";
 import type { RowAction } from "./homeCards";
 import { groupProjects, groupRoots } from "./homeCards";
+import { cardsSettled, moveProject } from "./projectOrder";
 import { CanvasConversations } from "./RightPanel";
 import { CanvasRun, type CanvasTarget } from "./canvasRun";
 import { CanvasConversation, CanvasConversationTitle, canvasConversationTitle, composerFixed, settleChips } from "./CanvasConversationPanel";
@@ -1617,6 +1618,15 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }
   // A project's Remove from Doan (the sidebar, the problem overlay, Project Settings) takes the whole group as
   // `doan remove` does, an auto-registered worktree hidden from the shown rows included (PRODUCT §5 item 1).
+  // The order comes from every saved root, hidden auto-registered worktrees included; main answers with the list push.
+  const reorderProject = async (key: string, slot: number, via: "pointer" | "menu"): Promise<boolean> => {
+    const before = allEntriesRef.current.map(entry => entry.path);
+    const next = moveProject(allEntriesRef.current, cards.map(card => card.key), key, slot);
+    if (next.every((path, index) => path === before[index])) return false;
+    const accepted = await window.doan.reorderProjects(next);
+    if (accepted && via === "menu") setHighlight(cards.find(card => card.key === key)?.rows.map(row => row.path) ?? []);
+    return accepted;
+  };
   const removeProject = (shown: string[]) => {
     const roots = (paths: string[]) => {
       const anchor = paths.find(root => allEntriesRef.current.some(entry => entry.path === root));
@@ -2946,7 +2956,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (chipScreen === "canvas" && !rightPanelRef.current.open) foldPanel(true, "content");
     return () => composer.focus();
   };
-  const sidebar = (home: boolean) => sidebarHidden ? null : <ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} sort={setShellSort} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject}
+  const sidebar = (home: boolean) => sidebarHidden ? null : <ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} sort={setShellSort} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject} reorder={reorderProject} reorderable={cardsSettled(allEntries)}
     projectSettings={root => openProjectSettings(root)}
     canvasMenu={{ blocked: trashWorking, exporting: (root, path) => exporting.has(`${root}\n${path}`), exportCanvas, trash: openTrash }}
     chipDrag={{ reason: (root, row) => chipTarget(root, row), judge: chipTarget, add: addCanvasChip }}

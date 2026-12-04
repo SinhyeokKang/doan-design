@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="tooltip">
+<meta name="doan:width" content="900">
+<title>tooltip</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+/* Restated from styles.css (.doan-tooltip .tip-line). */
+.doan-tooltip .tip-line { display: block; }
+</style>
+</head>
+<body>
+<main class="dsc">
+<header class="dsc-head"><h1>tooltip</h1><p><code>TooltipContent</code> (<code>components/ui/tooltip.tsx</code>) adds <code>.doan-tooltip</code>: a near-black capsule in caption type with no arrow, 4px from its trigger. A long path wraps inside the 384px cap. It settles in with a short rise and fade after its delay, and appears at once when another tooltip was just showing.</p></header>
+<section class="dsc-frame" data-doan-frame="tooltips" data-doan-title="Short and long" data-doan-implements="app/src/renderer/components/ui/tooltip.tsx">
+<h2>Short and long</h2>
+<div class="dsc-row"><div class="dsc-cell"><div class="doan-tooltip" role="tooltip">Fit to width</div><span class="dsc-label">short label</span></div><div class="dsc-cell"><div class="doan-tooltip" role="tooltip">~/code/doan-design/.doan/canvases/a-very-long-canvas-name-that-wraps-inside-the-cap.html</div><span class="dsc-label">long path</span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="tooltip-keys" data-doan-title="With a key" data-doan-implements="app/src/renderer/CanvasTools.tsx">
+<h2>With a key</h2>
+<p>A tooltip for a control with a shortcut names its key after the label (the canvas tools, Pick from canvas, the canvas header's Reload and zoom buttons, the prototype window's mode button, the header's sidebar toggle), on one line, 8px apart (<code>.doan-tooltip.has-key</code>). The key is the shared <code>doan-kbd</code> variant for a dark material, <code>data-ui-variant="on-prominent"</code>: a fill of the tooltip's ink at 16% and its ink for the letter, no ring. Its <code>sm</code> size (caption type, 16 high) keeps the tooltip 24 high; the default size (28 high) is the canvas picking hint's Esc.</p>
+<div class="dsc-row"><div class="dsc-cell"><div class="doan-tooltip has-key" role="tooltip">Select<span class="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">V</span></div><span class="dsc-label">Select · V</span></div><div class="dsc-cell"><div class="doan-tooltip has-key" role="tooltip">Hand<span class="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">H</span></div><span class="dsc-label">Hand · H</span></div><div class="dsc-cell"><div class="doan-tooltip has-key" role="tooltip">Hide sidebar<span class="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">⌘B</span></div><span class="dsc-label">Hide sidebar · ⌘B</span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="multiline" data-doan-title="Several lines" data-doan-implements="app/src/renderer/components/ui/tooltip.tsx">
+<h2>Several lines</h2>
+<p>A tooltip with more than one line puts each in a <code>.tip-line</code> block (the context ring, a conversation's detail, the composer's tips). Its corner stays the one-line capsule's 12px.</p>
+<div class="dsc-row"><div class="dsc-cell"><div class="doan-tooltip" role="tooltip"><span class="tip-line">First line of the tooltip</span><span class="tip-line">Second line of the tooltip</span></div><span class="dsc-label">two lines</span></div></div><p class="dsc-note">The lines are sample text.</p>
+</section>
+</main>
+</body>
+</html>

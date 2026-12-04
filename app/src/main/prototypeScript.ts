@@ -1,5 +1,8 @@
 // Injected into the run's canvas document before its own scripts and serialized with toString(), so self-contained.
 // Placement, late frames, link clicks and the viewport key follow ARCHITECTURE §3 'Prototype window'.
+// The literal inside prototypeScript, which is serialized and cannot read this (renderWindow.test.ts compares them).
+export const LATE_FRAME_MS = 2000;
+
 export function prototypeScript(target: string, gen: number, url: string): void {
   // Only the prototype window's direct child, and only the run's own document: a nested iframe or a document the
   // canvas moved to (the navigation gate refuses those anyway) gets nothing.

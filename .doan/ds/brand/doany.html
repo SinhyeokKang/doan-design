@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="doany">
+<meta name="doan:width" content="1200">
+<title>doany</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+/* Restated from app/src/renderer/doany.css, which canvases cannot link; :focus-visible → .is-focus. --hop-lift is 0 on the floor (styles.css). */
+:root { --hop-lift: 0; }
+.doany { display: block; position: relative; flex: none; padding: 0; border: 0; background: transparent; cursor: pointer; isolation: isolate; box-sizing: border-box; }
+.doany img, .doany canvas { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain; box-sizing: border-box; }
+.doany img { padding: 16.5%; }
+.doany .buddy-shadow { z-index: 0; transform: scale(calc(1 - .45 * var(--hop-lift))); opacity: calc(1 - .6 * var(--hop-lift)); }
+.doany [hidden] { display: none; }
+.doany.is-focus { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: var(--radius-container); }
+/* Restated from app/src/renderer/styles.css: the agent notice capsule, its artist window and caret. */
+.doan-agent { display: flex; align-items: center; gap: var(--space-2); max-width: 100%; min-width: 0; min-height: var(--size-control); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--affordance-prominent) 60%, transparent); -webkit-backdrop-filter: blur(var(--blur-md)); backdrop-filter: blur(var(--blur-md)); box-shadow: var(--shadow-sm); color: var(--text-on-prominent); }
+.doan-agent.doan-agent-terminal { padding: var(--space-1) var(--space-4); }
+.doan-agent:has(> .doan-agent-artist) { padding-left: var(--space-2); }
+.doan-agent-artist { display: block; flex: none; width: var(--size-control-sm); height: var(--size-control-sm); }
+.doan-agent-artist img { display: block; width: 100%; height: 100%; }
+.doan-agent-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
+.doan-agent .doan-button.doan-agent-action { flex: none; background: color-mix(in srgb, var(--text-on-prominent) 16%, transparent); color: var(--text-on-prominent); }
+.doan-agent-row { display: flex; align-items: center; gap: calc(var(--space-1) / 2); min-width: 0; }
+.doan-agent-caret { flex: none; width: 1.5px; height: var(--type-body-sm-size); background: currentColor; animation: doan-agent-blink 1s step-end infinite; }
+@keyframes doan-agent-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .doan-agent-caret { animation: none; } }
+/* Restated from styles.css: the docked buddy's ground, clip window, host and floor shadow. */
+.dd-ground { position: absolute; left: 0; right: 0; top: -1px; height: 0; }
+.dd-dshadow { position: absolute; left: calc(-1 * var(--space-2)); top: -1px; width: var(--space-4); height: var(--space-half); border-radius: var(--radius-pill); background: var(--text-subtle); filter: blur(2px); opacity: .34; }
+.dd-window { position: absolute; left: 0; right: 0; top: -88px; height: 88px; overflow: hidden; }
+.dd-host { position: absolute; width: 56px; height: 56px; }
+.dd-host > img { position: absolute; inset: 0; width: 100%; height: 100%; padding: 16.5%; object-fit: contain; box-sizing: border-box; }
+/* Canvas-only layout. */
+.dd-artists td { vertical-align: top; }
+.dd-pair { display: grid; grid-template-columns: auto auto; gap: var(--space-2); }
+.dd-small { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); }
+.dd-tile { display: grid; place-items: center; border-radius: var(--radius-row); background: var(--surface-inset); }
+.dd-tile img { display: block; }
+.dd-32 { padding: var(--space-1); }
+.dd-96 { width: 96px; height: 96px; }
+.dd-96 img { width: 96px; height: 96px; object-fit: contain; }
+.dd-eye { padding: var(--space-2); }
+.dd-card-48 { width: var(--size-control-lg); height: var(--size-control-lg); border-radius: var(--radius-chip); object-fit: cover; }
+.dd-card-196 { width: 196px; height: 196px; border-radius: var(--radius-chip); object-fit: cover; }
+.dd-group { width: 480px; }
+.dd-proto { position: relative; min-height: 400px; align-content: start; }
+.dd-hop-row { gap: var(--space-4); }
+.dd-stand-in { display: flex; gap: var(--space-2); max-width: 420px; }
+.dd-stand-in .doan-input { flex: 1; }
+.dd-card { position: relative; height: var(--size-control-lg); margin-top: 88px; border-radius: var(--radius-container); background: var(--surface-panel); box-shadow: var(--shadow-panel); }
+.dd-tools { border-radius: var(--radius-pill); }
+</style>
+</head>
+<body>
+<main class="dsc">
+<header class="dsc-head"><h1>doany</h1><p><code>Doany</code>: the buddy as a button ("Make Doany hop", or the chosen buddy's name) in a square slot: 114px on Home, 96px in Settings › General while the buddy is locked. Five buddies share it: Doany, Puri, Dungdung, Popo and Dori. The still image, padded 16.5%, shows until its textures load; then a WebGL canvas fills the slot and animates; a shadow image under it stays on the floor and shrinks as the buddy lifts. The focus ring is restated as <code>.is-focus</code>.</p><p>Every image here is the app's own file in <code>app/src/renderer/public/</code>: <code>doany/</code> (Doany's still, body, beret and working-notice GIFs) and <code>buddies/</code> (the friends' files, Doany's shadow and card, the shared eye, the Welcome photo). The friends' stills and shadows are the app's 512px copies of the 1254px sources in <code>.doan/assets/buddies/</code>. Frames: <b>Slots and focus</b> (stills at rest), <b>Artists</b> (the working-notice GIFs, looping), <b>Imagery</b> (the other shipped images), <b>Scripted motion</b> (Home's WebGL rig idling, looping), <b>Hop</b> (prototype: click, type and send to hop) and <b>Docked buddy</b> (still layers and values; its motion is not reproduced here).</p></header>
+<section class="dsc-frame" data-doan-frame="slots" data-doan-title="Slots and focus" data-doan-implements="app/src/renderer/Doany.tsx">
+<h2>Slots and focus</h2>
+<div class="dsc-row" style="align-items: center"><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Doany hop" style="width: 114px; height: 114px"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/doany/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.458) calc(16.5% + 67% * 0.941)"></button><span class="dsc-label">Doany</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Puri hop" style="width: 114px; height: 114px"><img src="../../../app/src/renderer/public/buddies/puri/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/puri/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.498) calc(16.5% + 67% * 0.847)"></button><span class="dsc-label">Puri</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Dungdung hop" style="width: 114px; height: 114px"><img src="../../../app/src/renderer/public/buddies/dungdung/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/dungdung/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.494) calc(16.5% + 67% * 0.86)"></button><span class="dsc-label">Dungdung</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Popo hop" style="width: 114px; height: 114px"><img src="../../../app/src/renderer/public/buddies/popo/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/popo/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.494) calc(16.5% + 67% * 0.858)"></button><span class="dsc-label">Popo</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Dori hop" style="width: 114px; height: 114px"><img src="../../../app/src/renderer/public/buddies/dori/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/dori/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.504) calc(16.5% + 67% * 0.888)"></button><span class="dsc-label">Dori</span></div></div>
+<div class="dsc-row" style="align-items: center"><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Doany hop" style="width: 114px; height: 114px"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/doany/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.458) calc(16.5% + 67% * 0.941)"></button><span class="dsc-label">114 · Home</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Doany hop" style="width: 96px; height: 96px"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/doany/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.458) calc(16.5% + 67% * 0.941)"></button><span class="dsc-label">96 · Settings › General, buddy locked</span></div><div class="dsc-cell"><button type="button" class="doany is-focus" aria-label="Make Doany hop" style="width: 114px; height: 114px"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/doany/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.458) calc(16.5% + 67% * 0.941)"></button><span class="dsc-label">keyboard focus · ring with <code>--radius-container</code></span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="artists" data-doan-title="Artists" data-doan-implements="app/src/renderer/CanvasAgent.tsx">
+<h2>Artists: the working-notice buddy</h2>
+<p class="dsc-note"><code>BuddyArtist</code> in the canvas page's agent notice (working, waiting, a terminal session) and in the sibling notice ("Agent is working in &lt;label&gt;"): a 32px window (<code>.doan-agent-artist</code>, <code>--size-control-sm</code>) at the capsule's start, the capsule's start padding <code>--space-2</code>. Each buddy has three variants; one is picked with equal odds when the notice mounts and kept while the same buddy stays (<code>pickArtist</code>). The GIF plays while the agent works; its first frame (the rest PNG) shows instead while the notice waits for an answer (the page's notice only), while the workspace is hidden or the Overview covers the canvas (a GIF cannot pause) and, through a <code>&lt;picture&gt;</code> source, under reduced motion. Files are 128px (four times the window), each loop forever; a GIF has no easing token, its frame delays are its timing. On this board the GIFs loop as in the app, and the rest frames replace them under reduced motion the same way.</p>
+<div class="dsc-inset" data-doan-id="artist-notices"><div class="dsc-row" style="align-items: center">
+<div class="dsc-cell"><div class="doan-agent doan-agent-terminal" data-doan-id="notice-working"><span class="doan-agent-artist" aria-hidden="true"><picture><source srcset="../../../app/src/renderer/public/doany/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/doany/artist-painting.gif" alt="" width="32" height="32"></picture></span><span class="doan-agent-row"><span class="doan-agent-text">Agent is working</span><span class="doan-agent-caret"></span></span></div><span class="dsc-label">working · GIF (rest under reduced motion)</span></div>
+<div class="dsc-cell"><div class="doan-agent" data-doan-id="notice-waiting"><span class="doan-agent-artist" aria-hidden="true"><img src="../../../app/src/renderer/public/doany/artist-rest.png" alt=""></span><span class="doan-agent-text">Agent needs your answer</span><button type="button" class="doan-button doan-agent-action" data-ui-size="sm" aria-label="Open the request">Open</button></div><span class="dsc-label">waiting · rest PNG, no caret</span></div>
+<div class="dsc-cell"><div class="doan-agent" data-doan-id="notice-sibling"><span class="doan-agent-artist" aria-hidden="true"><picture><source srcset="../../../app/src/renderer/public/buddies/puri/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/puri/artist-typing.gif" alt="" width="32" height="32"></picture></span><span class="doan-agent-text">Agent is working in feat/checkout-copy</span><button type="button" class="doan-button doan-agent-action" data-ui-size="sm" aria-label="Open this canvas in feat/checkout-copy">Open</button></div><span class="dsc-label">sibling notice · Puri typing (label is sample data)</span></div>
+</div></div>
+<table class="dsc-table dd-artists" data-doan-id="artist-table">
+<thead><tr><th>Buddy</th><th>painting · 8 frames · 2.2 s</th><th>typing · 24 frames · 2.4 s</th><th>reading · 8 frames · 1.76 s</th></tr></thead>
+<tbody>
+<tr data-doan-id="artists-doany"><th scope="row">Doany</th><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/doany/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/doany/artist-painting.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-painting.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/doany/artist-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/doany/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/doany/artist-painting.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/doany/artist-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/doany/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/doany/artist-typing.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-typing.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/doany/artist-typing-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-typing-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/doany/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/doany/artist-typing.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/doany/artist-typing-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/doany/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/doany/artist-reading.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-reading.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/doany/artist-reading-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-reading-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/doany/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/doany/artist-reading.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/doany/artist-reading-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td></tr>
+<tr data-doan-id="artists-puri"><th scope="row">Puri</th><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/puri/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/puri/artist.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/puri/artist-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/puri/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/puri/artist.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/puri/artist-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/puri/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/puri/artist-typing.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-typing.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/puri/artist-typing-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-typing-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/puri/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/puri/artist-typing.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/puri/artist-typing-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/puri/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/puri/artist-reading.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-reading.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/puri/artist-reading-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-reading-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/puri/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/puri/artist-reading.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/puri/artist-reading-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td></tr>
+<tr data-doan-id="artists-dungdung"><th scope="row">Dungdung</th><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/dungdung/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dungdung/artist.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/dungdung/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dungdung/artist.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/dungdung/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-typing.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-typing.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-typing-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-typing-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/dungdung/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-typing.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-typing-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/dungdung/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-reading.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-reading.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-reading-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-reading-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/dungdung/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-reading.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/dungdung/artist-reading-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td></tr>
+<tr data-doan-id="artists-popo"><th scope="row">Popo</th><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/popo/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/popo/artist.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/popo/artist-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/popo/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/popo/artist.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/popo/artist-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/popo/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/popo/artist-typing.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-typing.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/popo/artist-typing-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-typing-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/popo/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/popo/artist-typing.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/popo/artist-typing-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/popo/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/popo/artist-reading.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-reading.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/popo/artist-reading-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-reading-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/popo/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/popo/artist-reading.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/popo/artist-reading-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td></tr>
+<tr data-doan-id="artists-dori"><th scope="row">Dori</th><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/dori/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dori/artist.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/dori/artist-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/dori/artist-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dori/artist.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/dori/artist-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/dori/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dori/artist-typing.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-typing.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/dori/artist-typing-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-typing-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/dori/artist-typing-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dori/artist-typing.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/dori/artist-typing-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td><td><div class="dd-pair"><div class="dsc-cell"><span class="dd-tile"><picture><source srcset="../../../app/src/renderer/public/buddies/dori/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dori/artist-reading.gif" alt="" width="128" height="128"></picture></span><span class="dsc-label"><code>artist-reading.gif</code></span></div><div class="dsc-cell"><span class="dd-tile"><img src="../../../app/src/renderer/public/buddies/dori/artist-reading-rest.png" alt="" width="128" height="128"></span><span class="dsc-label"><code>artist-reading-rest.png</code></span></div><div class="dd-small"><span class="dd-tile dd-32"><picture><source srcset="../../../app/src/renderer/public/buddies/dori/artist-reading-rest.png" media="(prefers-reduced-motion: reduce)"><img src="../../../app/src/renderer/public/buddies/dori/artist-reading.gif" alt="" width="32" height="32"></picture></span><span class="dd-tile dd-32"><img src="../../../app/src/renderer/public/buddies/dori/artist-reading-rest.png" alt="" width="32" height="32"></span><span class="dsc-label">32 · as drawn</span></div></div></td></tr>
+</tbody></table>
+<p class="dsc-label">Paths: Doany's in <code>public/doany/</code> (the painting variant is <code>artist-painting.gif</code> with <code>artist-rest.png</code>); the friends' in <code>public/buddies/&lt;id&gt;/</code> (<code>artist.gif</code>, <code>artist-typing.gif</code>, <code>artist-reading.gif</code> and their <code>-rest.png</code>). The 128px tiles are the files' own size, not a size the app draws; only Doany's notice was measured in the app (docs/design/canvas.md). The capsules restate <code>.doan-agent</code> from <code>styles.css</code>.</p>
+</section>
+<section class="dsc-frame" data-doan-frame="imagery" data-doan-title="Imagery" data-doan-implements="app/src/renderer/buddies.ts">
+<h2>Imagery: the other files the app ships</h2>
+<p class="dsc-note">The layers Home's and the docked buddy's WebGL rig draws (body, accessory, the shared eye) and the floor shadow, each in the still image's coordinates; the selection card; the Welcome group photo. Drawn on the inset at 96px, not a size the app shows them at.</p>
+<table class="dsc-table" data-doan-id="layer-table">
+<thead><tr><th>Buddy</th><th>still</th><th>body (eyeless)</th><th>accessory</th><th>shadow</th></tr></thead>
+<tbody>
+<tr data-doan-id="layers-doany"><th scope="row">Doany</th><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""></span><span class="dsc-label"><code>doany/doany.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/doany/body.png" alt=""></span><span class="dsc-label"><code>doany/body.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/doany/hat.png" alt=""></span><span class="dsc-label"><code>doany/hat.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/doany/shadow.png" alt=""></span><span class="dsc-label"><code>buddies/doany/shadow.png</code></span></div></td></tr>
+<tr data-doan-id="layers-puri"><th scope="row">Puri</th><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/puri/still.png" alt=""></span><span class="dsc-label"><code>buddies/puri/still.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/puri/body.png" alt=""></span><span class="dsc-label"><code>buddies/puri/body.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/puri/accessory.png" alt=""></span><span class="dsc-label"><code>buddies/puri/accessory.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/puri/shadow.png" alt=""></span><span class="dsc-label"><code>buddies/puri/shadow.png</code></span></div></td></tr>
+<tr data-doan-id="layers-dungdung"><th scope="row">Dungdung</th><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/dungdung/still.png" alt=""></span><span class="dsc-label"><code>buddies/dungdung/still.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/dungdung/body.png" alt=""></span><span class="dsc-label"><code>buddies/dungdung/body.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/dungdung/accessory.png" alt=""></span><span class="dsc-label"><code>buddies/dungdung/accessory.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/dungdung/shadow.png" alt=""></span><span class="dsc-label"><code>buddies/dungdung/shadow.png</code></span></div></td></tr>
+<tr data-doan-id="layers-popo"><th scope="row">Popo</th><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/popo/still.png" alt=""></span><span class="dsc-label"><code>buddies/popo/still.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/popo/body.png" alt=""></span><span class="dsc-label"><code>buddies/popo/body.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/popo/accessory.png" alt=""></span><span class="dsc-label"><code>buddies/popo/accessory.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/popo/shadow.png" alt=""></span><span class="dsc-label"><code>buddies/popo/shadow.png</code></span></div></td></tr>
+<tr data-doan-id="layers-dori"><th scope="row">Dori</th><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/dori/still.png" alt=""></span><span class="dsc-label"><code>buddies/dori/still.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/dori/body.png" alt=""></span><span class="dsc-label"><code>buddies/dori/body.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/dori/accessory.png" alt=""></span><span class="dsc-label"><code>buddies/dori/accessory.png</code></span></div></td><td><div class="dsc-cell"><span class="dd-tile dd-96"><img src="../../../app/src/renderer/public/buddies/dori/shadow.png" alt=""></span><span class="dsc-label"><code>buddies/dori/shadow.png</code></span></div></td></tr>
+</tbody></table>
+<div class="dsc-row">
+<div class="dsc-cell"><span class="dd-tile dd-eye" data-doan-id="eye"><img src="../../../app/src/renderer/public/buddies/eye.png" alt="" width="59" height="97"></span><span class="dsc-label"><code>buddies/eye.png</code> · 118 × 193, shown at half · every buddy's eye (cut from Puri's still), drawn by the shader on texture unit 1</span></div>
+</div>
+<div class="dsc-row" data-doan-id="cards">
+<div class="dsc-cell"><img class="dd-card-48" src="../../../app/src/renderer/public/buddies/doany/card.png" alt=""><span class="dsc-label">Doany</span></div><div class="dsc-cell"><img class="dd-card-48" src="../../../app/src/renderer/public/buddies/puri/card.png" alt=""><span class="dsc-label">Puri</span></div><div class="dsc-cell"><img class="dd-card-48" src="../../../app/src/renderer/public/buddies/dungdung/card.png" alt=""><span class="dsc-label">Dungdung</span></div><div class="dsc-cell"><img class="dd-card-48" src="../../../app/src/renderer/public/buddies/popo/card.png" alt=""><span class="dsc-label">Popo</span></div><div class="dsc-cell"><img class="dd-card-48" src="../../../app/src/renderer/public/buddies/dori/card.png" alt=""><span class="dsc-label">Dori</span></div>
+<div class="dsc-cell"><img class="dd-card-196" src="../../../app/src/renderer/public/buddies/doany/card.png" alt=""><span class="dsc-label"><code>buddies/&lt;id&gt;/card.png</code> · 588px file · 196px in the first-run buddy step's Cover Flow (<code>.buddy-card</code>, <code>--radius-chip</code>; shrinks to 172px as the window gets shorter, down to 600px); 48px (<code>--size-control-lg</code>) in Settings › General's buddy rows</span></div>
+</div>
+<div class="dsc-cell" data-doan-id="group-photo"><img class="dd-group" src="../../../app/src/renderer/public/buddies/group/group.png" alt="Doan’s five buddies, Doany, Puri, Dungdung, Popo and Dori, huddled together"><span class="dsc-label"><code>buddies/group/group.png</code> · 1478 × 789 · Welcome (<code>.ob-welcome-photo</code>), sized to its container there; 480px wide here. The Cover Flow's card movement (<code>--time-settle</code>, <code>--ease-enter</code>) belongs to the buddy picker and is not drawn here.</span></div>
+</section>
+<section class="dsc-frame" data-doan-frame="scripted-motion" data-doan-title="Scripted motion" data-doan-implements="app/src/renderer/doanyMotion.ts">
+<h2>Scripted motion: Home's rig, idling</h2>
+<p class="dsc-note">Each slot runs this canvas's restatement of the app's rig: the shaders of <code>Doany.tsx</code> (<code>vertexFor</code>, <code>fragmentFor</code>) with each buddy's numbers from <code>buddies.ts</code>, and the time model of <code>doanyMotion.ts</code>, on the app's own textures. Here they only idle, which loops: breathing, the gaze wandering, the accessory's spring and a blink every 4–8 s. A hop is one-shot, so it plays in the <b>Hop</b> prototype frame. Under reduced motion the rig draws the rest pose and stops, as in the app. Not the app's code: the board restatement is not checked against <code>doany.golden.json</code>.</p>
+<div class="dsc-row" style="align-items: end" data-doan-id="idle-row">
+<div class="dsc-cell"><button type="button" class="doany" aria-label="Make Doany hop" style="width: 114px; height: 114px" data-rig="doany" data-doan-id="idle-doany"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/doany/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.458) calc(16.5% + 67% * 0.941)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Doany</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Puri hop" style="width: 114px; height: 114px" data-rig="puri" data-doan-id="idle-puri"><img src="../../../app/src/renderer/public/buddies/puri/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/puri/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.498) calc(16.5% + 67% * 0.847)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Puri</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Dungdung hop" style="width: 114px; height: 114px" data-rig="dungdung" data-doan-id="idle-dungdung"><img src="../../../app/src/renderer/public/buddies/dungdung/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/dungdung/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.494) calc(16.5% + 67% * 0.86)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Dungdung</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Popo hop" style="width: 114px; height: 114px" data-rig="popo" data-doan-id="idle-popo"><img src="../../../app/src/renderer/public/buddies/popo/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/popo/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.494) calc(16.5% + 67% * 0.858)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Popo</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Dori hop" style="width: 114px; height: 114px" data-rig="dori" data-doan-id="idle-dori"><img src="../../../app/src/renderer/public/buddies/dori/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/dori/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.504) calc(16.5% + 67% * 0.888)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Dori</span></div>
+</div>
+<table class="dsc-table" data-doan-id="motion-values">
+<thead><tr><th>Motion</th><th>Values in code (seconds; no motion token applies, the rig runs on its own clock)</th><th>Shown</th></tr></thead>
+<tbody>
+<tr><td>Breathing</td><td>squash sin(1.9t) × .016; tilt sin(.85t) × .025 + gaze x × .065</td><td>looping here</td></tr>
+<tr><td>Gaze wander</td><td>target x sin(.65t) × .42, y sin(.39t) × .25, eased by 1 − e<sup>−5dt</sup>; the eyes move by gaze × (.018, .014), the body skews by x × .018</td><td>looping here</td></tr>
+<tr><td>Pointer gaze</td><td>target = pointer offset ÷ (1.5 × slot size), clamped ±1, held 1.8 s after the last move; anywhere in the window</td><td>Hop (prototype)</td></tr>
+<tr><td>Accessory spring</td><td>target −gaze x × .09 + sin(1.9t) × .025; stiffness 45, damping e<sup>−6dt</sup>; drawn tilt clamped per buddy (Doany −.30 to .15, Puri ±.12, Dungdung ±.025, Dori ±.02, Popo 0)</td><td>looping here</td></tr>
+<tr><td>Blink</td><td>420 ms, every 4 + 4 × random s (first at 2 s); lid 1 − .96 sin(π b ÷ .42)</td><td>looping here</td></tr>
+<tr><td>Hop</td><td>1.35 s: crouch 0–.18 s (squash +.15); air .18–.75 s (lift .22 sin, squash −.085 sin); landing .75–1.35 s (squash .12 e<sup>−7a</sup> cos 17a); accessory kick −.9; lift drawn × the buddy's <code>liftScale</code> (.9, Dori .65). Starts on click, Enter or Space (a held key hops once) and on a Home send that starts</td><td>Hop (prototype)</td></tr>
+<tr><td>Floor shadow</td><td><code>--hop-lift</code> = lift ÷ .22 (0–1): scale 1 − .45 × lift, opacity 1 − .6 × lift, about the foot contact (<code>doany.css</code>)</td><td>Hop (prototype)</td></tr>
+<tr><td>Attentive</td><td>1.4 s after each keystroke in Home's field: tilt × .6, squash +.025, gaze x sin(2t) × .12, y .8</td><td>Hop (prototype)</td></tr>
+<tr><td>Frame step</td><td>dt capped at 35 ms; canvas min(1024, ⌈width × min(dpr, 2)⌉); paused while hidden or off screen</td><td>here</td></tr>
+<tr><td>Reduced motion</td><td>rest pose (no breathing, gaze, blink or hop); a click does nothing; the still and the shadow at rest</td><td>with the OS setting</td></tr>
+</tbody></table>
+</section>
+<section class="dsc-frame dd-proto" data-doan-frame="hop" data-doan-title="Hop" data-doan-prototype="720x400" data-doan-implements="app/src/renderer/Doany.tsx">
+<h2>Hop</h2>
+<p class="dsc-note">Play this frame: click a buddy or press Enter or Space on it to hop; type in the field to make them attentive; Send hops them, as Home's send does. The gaze follows the pointer. Not in code: five buddies at once and this stand-in field and Send; Home shows the chosen buddy alone above its composer.</p>
+<div class="dsc-row dd-hop-row" data-doan-id="hop-row">
+<div class="dsc-cell"><button type="button" class="doany" aria-label="Make Doany hop" style="width: 114px; height: 114px" data-rig="doany" data-rig-hop="" data-doan-id="hop-doany"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/doany/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.458) calc(16.5% + 67% * 0.941)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Doany</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Puri hop" style="width: 114px; height: 114px" data-rig="puri" data-rig-hop="" data-doan-id="hop-puri"><img src="../../../app/src/renderer/public/buddies/puri/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/puri/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.498) calc(16.5% + 67% * 0.847)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Puri</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Dungdung hop" style="width: 114px; height: 114px" data-rig="dungdung" data-rig-hop="" data-doan-id="hop-dungdung"><img src="../../../app/src/renderer/public/buddies/dungdung/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/dungdung/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.494) calc(16.5% + 67% * 0.86)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Dungdung</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Popo hop" style="width: 114px; height: 114px" data-rig="popo" data-rig-hop="" data-doan-id="hop-popo"><img src="../../../app/src/renderer/public/buddies/popo/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/popo/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.494) calc(16.5% + 67% * 0.858)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Popo</span></div><div class="dsc-cell"><button type="button" class="doany" aria-label="Make Dori hop" style="width: 114px; height: 114px" data-rig="dori" data-rig-hop="" data-doan-id="hop-dori"><img src="../../../app/src/renderer/public/buddies/dori/still.png" alt=""><img class="buddy-shadow" src="../../../app/src/renderer/public/buddies/dori/shadow.png" alt="" aria-hidden="true" style="transform-origin: calc(16.5% + 67% * 0.504) calc(16.5% + 67% * 0.888)"><canvas hidden aria-hidden="true"></canvas></button><span class="dsc-label">Dori</span></div>
+</div>
+<div class="dd-stand-in" data-doan-id="hop-field"><input class="doan-input" data-ui-size="sm" type="text" placeholder="Type to look attentive" aria-label="Message (stand-in)" data-hop-field><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="prominent" data-hop-send disabled>Send</button></div>
+</section>
+<section class="dsc-frame" data-doan-frame="docked" data-doan-title="Docked buddy" data-doan-implements="app/src/renderer/dockedBuddyShell.ts">
+<h2>Docked buddy</h2>
+<p class="dsc-note">The chosen buddy standing on the docked composer card's top edge (Overview, canvas panel, prototype window) or, with the conversation panel folded, on the canvas toolbar: a 56px host in an 88px clip window above a 1px ground, with a 16 × 2 floor shadow (<code>--text-subtle</code>, blur 2px, opacity .34). Drawn here still, with the still image only: its motion (steps, hops, hiding behind the floor, trips between surfaces) is a state machine (<code>dockedBuddyCore.ts</code>, ported from <code>.doan/assets/buddies/docked-poc.js</code>) that this canvas does not reproduce. For it moving, open <code>.doan/canvases/buddy-docked-motion.html</code> (a draft, not this design system). Under reduced motion the buddy keeps this rest pose at its first x: no steps, hops or blink, hiding and surface changes apply at once, and a click still moves it. The empty cards are stand-ins, not drawn in the app.</p>
+<div class="dsc-row" style="align-items: end" data-doan-id="docked-row">
+<div class="dsc-cell"><div class="dd-card" style="width: 360px" data-doan-id="docked-card"><span class="dd-ground"><span class="dd-dshadow" style="transform: translateX(calc(16px + 56px * (.165 + .67 * 0.458)))"></span><span class="dd-window"><span class="dd-host" style="left: 16px; top: calc(88px - 56px * (.165 + .67 * 0.941) + 0px)"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""></span></span></span></div><span class="dsc-label">dock: x 16 on the first visit (stand-in card, 360 wide)</span></div>
+<div class="dsc-cell"><div class="dd-card dd-tools" style="width: 227px" data-doan-id="docked-tools"><span class="dd-ground"><span class="dd-dshadow" style="transform: translateX(calc(85.5px + 56px * (.165 + .67 * 0.458)))"></span><span class="dd-window"><span class="dd-host" style="left: 85.5px; top: calc(88px - 56px * (.165 + .67 * 0.941) + 0px)"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""></span></span></span></div><span class="dsc-label">toolbar: centred, x 85.5 of 227 (stand-in card)</span></div>
+</div>
+<div class="dsc-row" style="align-items: end" data-doan-id="docked-buddies">
+<div class="dsc-cell"><div class="dd-card" style="width: 88px"><span class="dd-ground"><span class="dd-dshadow" style="transform: translateX(calc(16px + 56px * (.165 + .67 * 0.458)))"></span><span class="dd-window"><span class="dd-host" style="left: 16px; top: calc(88px - 56px * (.165 + .67 * 0.941) + 0px)"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""></span></span></span></div><span class="dsc-label">Doany · hostTop -44.55</span></div><div class="dsc-cell"><div class="dd-card" style="width: 88px"><span class="dd-ground"><span class="dd-dshadow" style="transform: translateX(calc(16px + 56px * (.165 + .67 * 0.498)))"></span><span class="dd-window"><span class="dd-host" style="left: 16px; top: calc(88px - 56px * (.165 + .67 * 0.847) + 0px)"><img src="../../../app/src/renderer/public/buddies/puri/still.png" alt=""></span></span></span></div><span class="dsc-label">Puri · hostTop -41.02</span></div><div class="dsc-cell"><div class="dd-card" style="width: 88px"><span class="dd-ground"><span class="dd-dshadow" style="transform: translateX(calc(16px + 56px * (.165 + .67 * 0.494)))"></span><span class="dd-window"><span class="dd-host" style="left: 16px; top: calc(88px - 56px * (.165 + .67 * 0.86) + 0px)"><img src="../../../app/src/renderer/public/buddies/dungdung/still.png" alt=""></span></span></span></div><span class="dsc-label">Dungdung · hostTop -41.51</span></div><div class="dsc-cell"><div class="dd-card" style="width: 88px"><span class="dd-ground"><span class="dd-dshadow" style="transform: translateX(calc(16px + 56px * (.165 + .67 * 0.494)))"></span><span class="dd-window"><span class="dd-host" style="left: 16px; top: calc(88px - 56px * (.165 + .67 * 0.858) + 0px)"><img src="../../../app/src/renderer/public/buddies/popo/still.png" alt=""></span></span></span></div><span class="dsc-label">Popo · hostTop -41.43</span></div><div class="dsc-cell"><div class="dd-card" style="width: 88px"><span class="dd-ground"><span class="dd-dshadow" style="transform: translateX(calc(16px + 56px * (.165 + .67 * 0.504)))"></span><span class="dd-window"><span class="dd-host" style="left: 16px; top: calc(88px - 56px * (.165 + .67 * 0.888) + 0px)"><img src="../../../app/src/renderer/public/buddies/dori/still.png" alt=""></span></span></span></div><span class="dsc-label">Dori · hostTop -42.56</span></div>
+<div class="dsc-cell"><div class="dd-card" style="width: 88px" data-doan-id="docked-peek"><span class="dd-ground"><span class="dd-dshadow" style="transform: translateX(calc(16px + 56px * (.165 + .67 * 0.458))); opacity: calc(.34 * (1 - 12 / 52))"></span><span class="dd-window"><span class="dd-host" style="left: 16px; top: calc(88px - 56px * (.165 + .67 * 0.941) + 12px)"><img src="../../../app/src/renderer/public/doany/doany.png" alt=""></span></span></span></div><span class="dsc-label">peek · 12 down, shadow .34 × (1 − 12 ÷ 52)</span></div>
+</div>
+<table class="dsc-table" data-doan-id="docked-values">
+<thead><tr><th>Motion (not reproduced)</th><th>Values in <code>dockedBuddyCore.ts</code> (seconds)</th></tr></thead>
+<tbody>
+<tr><td>Steps</td><td>bursts of 2–3 steps of 8–12px, .12 s apart, then a pause of 2.8–5.2 s; a step: prepare .14, flight .28, settle .22 (Puri's tempo × 1.12); lift .075, squash .055</td></tr>
+<tr><td>Big hop</td><td>in place every 16–25 s (first after 13–20 s): prepare .2, flight .42, settle .22; lift .18, squash .10; shadow scale .40 × .70 at the apex, .55 × .70 for a step; opacity .34 → .16</td></tr>
+<tr><td>Hide and reveal</td><td>drops 52px behind the floor: quick (0 delay, .24), hesitant (.18, .36) or soft (.04, .42); reveal after .25–.60 s waiting, rising .22 s, peeking 12px for .12 s, then up .22 s</td></tr>
+<tr><td>Rest and trips</td><td>rests after 5 s without view, selection, input or thread-scroll activity; after 60–120 s of rest (window focused) it may trip to the other surface; waits 1 s after an overlapping floating element closes</td></tr>
+<tr><td>Attention</td><td>typing: looks at the field for 2.2 s; thread activity: looks up for 1.5 s; blink as Home's (420 ms, every 4–8 s); a click on the painted body moves it (a poke)</td></tr>
+<tr><td>Frame cost</td><td>at most about 60 drawn frames a second; parks while hidden, covered, reduced or with nothing to animate</td></tr>
+</tbody></table>
+</section>
+</main>
+<script>
+/* Canvas restatement of Home's buddy rig: shaders from app/src/renderer/Doany.tsx (vertexFor, fragmentFor, drawnPose),
+   rig numbers from buddies.ts, time model from doanyMotion.ts (itself a port of .doan/assets/buddies/motion-preview.js,
+   MIT). Textures are the app's own files. Board slots only idle; slots in the "hop" frame take clicks, keys and the
+   field. Creates no elements. */
+(() => {
+  "use strict";
+  const P = "../../../app/src/renderer/public/";
+  const SHARED = { gaze: ".018,.014", skew: ".018", bodyPivot: ".5,.60", scale: "1.34", neutral: ".10" };
+  const RIGS = {
+    doany: { body: "doany/body.png", accessory: "doany/hat.png", eyes: [".421,.550", ".619,.550"], radius: [".035", ".056"], accessoryPivot: ".67,.30", accessoryTilt: [-.3, .15], liftScale: .9 },
+    puri: { eyes: [".433,.528", ".607,.528"], radius: [".034", ".057"], accessoryPivot: ".515,.307", accessoryTilt: [-.12, .12], liftScale: .9 },
+    dungdung: { eyes: [".404,.482", ".585,.482"], radius: [".033", ".057"], accessoryPivot: ".5,.43", accessoryTilt: [-.025, .025], liftScale: .9 },
+    popo: { eyes: [".411,.42", ".607,.42"], radius: [".032", ".055"], accessoryPivot: ".503,.42", accessoryTilt: [0, 0], liftScale: .9 },
+    dori: { eyes: [".424,.364", ".563,.365"], radius: [".027", ".045"], accessoryPivot: ".51,.535", accessoryTilt: [-.02, .02], liftScale: .65 },
+  };
+  for (const [id, r] of Object.entries(RIGS)) {
+    Object.assign(r, SHARED);
+    r.body ??= `buddies/${id}/body.png`; r.accessory ??= `buddies/${id}/accessory.png`;
+  }
+  const vertexFor = c => `
+    precision mediump float;
+    attribute vec2 aUV;
+    varying vec2 vUV;
+    uniform float time, squash, lift, tilt, hatTilt, layer, energy;
+    uniform vec2 look;
+    void main() {
+      vUV = aUV;
+      vec2 p = aUV;
+      if (layer > .5) {
+        vec2 h = p - vec2(${c.accessoryPivot});
+        float c = cos(hatTilt), s = sin(hatTilt);
+        p = vec2(c*h.x-s*h.y,s*h.x+c*h.y) + vec2(${c.accessoryPivot});
+      }
+      vec2 q = p - vec2(${c.bodyPivot});
+      if (layer < .5) {
+        q.x += look.x * ${c.skew} * (1.-abs(q.y));
+      }
+      q.x *= 1.+squash;
+      q.y *= 1.-squash;
+      q.y += squash*.36;
+      float c = cos(tilt), s = sin(tilt);
+      q = vec2(c*q.x-s*q.y,s*q.x+c*q.y);
+      q += vec2(0.,${c.neutral}-lift);
+      gl_Position = vec4(q.x*${c.scale},-q.y*${c.scale},0.,1.);
+    }`;
+  const fragmentFor = c => `
+    precision mediump float;
+    varying vec2 vUV;
+    uniform sampler2D skin, eyeTex;
+    uniform float layer, eyeOpen;
+    uniform vec2 look;
+    vec4 spriteEye(vec2 center) {
+      vec2 d = (vUV-center-look*vec2(${c.gaze}))/vec2(${c.radius[0]},${c.radius[1]});
+      vec2 s = d/1.35*.5+.5;
+      if (s.x<0.||s.x>1.||s.y<0.||s.y>1.) return vec4(0.);
+      vec4 e = texture2D(eyeTex,s);
+      float lid = -1.35 + (1.-eyeOpen)*2.25 + mix(-.2,.22,1.-eyeOpen)*(1.-d.x*d.x);
+      e.a *= smoothstep(lid-.06, lid+.06, d.y);
+      return e;
+    }
+    void main() {
+      vec4 col = texture2D(skin,vUV);
+      if (layer < .5) {
+        vec4 a = spriteEye(vec2(${c.eyes[0]})), b = spriteEye(vec2(${c.eyes[1]}));
+        col.rgb = mix(col.rgb,a.rgb,a.a); col.rgb = mix(col.rgb,b.rgb,b.a);
+      }
+      gl_FragColor = col;
+    }`;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+  // doanyMotion.ts: pose, advance, hop, typing, pointer.
+  const initial = () => ({ time: 0, lookX: 0, lookY: 0, targetX: 0, targetY: 0, hat: 0, hatV: 0, jumpAt: -99, blinkAt: 2, nextBlink: 2, typingUntil: 0, pointerUntil: 0, last: 0, eye: 1, mode: "idle" });
+  function pose(st, still) {
+    const t = st.time;
+    let squash = still ? 0 : Math.sin(t * 1.9) * .016, lift = 0, tilt = still ? 0 : Math.sin(t * .85) * .025 + st.lookX * .065, mode = "idle";
+    if (!still && t < st.typingUntil) { mode = "attentive"; tilt *= .6; squash += .025; }
+    const j = t - st.jumpAt;
+    if (!still && j < 1.35) {
+      mode = "jump";
+      if (j < .18) squash += .15 * Math.sin(j / .18 * Math.PI / 2);
+      else if (j < .75) { const a = (j - .18) / .57; lift = .22 * Math.sin(a * Math.PI); squash -= .085 * Math.sin(a * Math.PI); }
+      else { const a = j - .75; squash += .12 * Math.exp(-a * 7) * Math.cos(a * 17); }
+    }
+    return { time: still ? 0 : t, squash, lift, tilt, hatTilt: still ? 0 : st.hat, eyeOpen: still ? 1 : st.eye, look: [still ? 0 : st.lookX, still ? 0 : st.lookY], mode: still ? "reduced-motion" : mode };
+  }
+  function advance(st, now, gate) {
+    const dt = Math.min(.035, st.last ? (now - st.last) / 1000 : 1 / 60); st.last = now;
+    if (!gate) return false;
+    st.time += dt;
+    const t = st.time;
+    let x = st.targetX, y = st.targetY;
+    if (t > st.pointerUntil) { x = Math.sin(t * .65) * .42; y = Math.sin(t * .39) * .25; }
+    if (t < st.typingUntil) { x = Math.sin(t * 2) * .12; y = .8; }
+    st.lookX += (x - st.lookX) * (1 - Math.exp(-dt * 5)); st.lookY += (y - st.lookY) * (1 - Math.exp(-dt * 5));
+    const hatTarget = -st.lookX * .09 + Math.sin(t * 1.9) * .025;
+    st.hatV += (hatTarget - st.hat) * 45 * dt; st.hatV *= Math.exp(-dt * 6); st.hat += st.hatV * dt;
+    if (t >= st.nextBlink) { st.blinkAt = t; st.nextBlink = t + 4 + Math.random() * 4; }
+    const b = t - st.blinkAt;
+    st.eye = b >= 0 && b < .42 ? 1 - .96 * Math.sin(Math.PI * b / .42) : 1;
+    return true;
+  }
+
+  function createRig(host) {
+    const c = RIGS[host.dataset.rig];
+    const still = host.querySelector("img:not(.buddy-shadow)"), canvas = host.querySelector("canvas");
+    const gl = canvas.getContext("webgl", { alpha: true, antialias: true, premultipliedAlpha: false });
+    if (!gl) { host.dataset.state = "static"; return null; }
+    const compile = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); return s; };
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexFor(c)));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentFor(c)));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    const loc = {};
+    for (const k of ["time", "squash", "lift", "tilt", "hatTilt", "layer", "energy", "look", "eyeOpen", "skin", "eyeTex"]) loc[k] = gl.getUniformLocation(program, k);
+    const points = [], indices = [], n = 64;
+    for (let y = 0; y <= n; y++) for (let x = 0; x <= n; x++) points.push(x / n, y / n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * (n + 1) + x; indices.push(i, i + 1, i + n + 1, i + 1, i + n + 2, i + n + 1); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
+    const uv = gl.getAttribLocation(program, "aUV"); gl.enableVertexAttribArray(uv); gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const texture = path => new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        try {
+          const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          resolve(t);
+        } catch (error) { reject(error); }
+      };
+      img.onerror = () => reject(Error("Could not load " + path)); img.src = new URL(P + path, document.baseURI).href;
+    });
+    const st = initial();
+    let ready = false, visible = true, layers = [], eye = null;
+    function render() {
+      if (!ready || gl.isContextLost()) return;
+      const p = pose(st, reduced.matches);
+      st.mode = p.mode; host.dataset.state = p.mode;
+      // Doany.tsx drawnPose: the lift scaled per buddy, the accessory tilt held to its range.
+      const lift = p.lift * c.liftScale, hatTilt = Math.max(c.accessoryTilt[0], Math.min(c.accessoryTilt[1], p.hatTilt));
+      gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.useProgram(program);
+      for (const [k, v] of [["time", p.time], ["squash", p.squash], ["lift", lift], ["tilt", p.tilt], ["hatTilt", hatTilt], ["energy", 0], ["eyeOpen", p.eyeOpen]]) gl.uniform1f(loc[k], v);
+      gl.uniform2f(loc.look, p.look[0], p.look[1]);
+      gl.uniform1i(loc.skin, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, eye); gl.uniform1i(loc.eyeTex, 1); gl.activeTexture(gl.TEXTURE0);
+      for (let layer = 0; layer < 2; layer++) { gl.uniform1f(loc.layer, layer); gl.bindTexture(gl.TEXTURE_2D, layers[layer]); gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0); }
+      host.style.setProperty("--hop-lift", String(p.lift / .22));
+    }
+    function resize() { const size = Math.min(1024, Math.ceil(host.clientWidth * Math.min(devicePixelRatio || 1, 2))); canvas.width = size; canvas.height = size; render(); }
+    function tick(now) {
+      if (ready && reduced.matches && st.mode !== "reduced-motion") render();
+      if (advance(st, now, ready && visible && host.checkVisibility({ visibilityProperty: true }) && !document.hidden && !reduced.matches)) render();
+      requestAnimationFrame(tick);
+    }
+    new ResizeObserver(resize).observe(host);
+    new IntersectionObserver(entries => { visible = entries[0].isIntersecting; }).observe(host);
+    reduced.addEventListener("change", () => { st.hat = 0; st.hatV = 0; render(); });
+    canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); still.hidden = false; canvas.hidden = true; host.dataset.state = "static"; host.style.setProperty("--hop-lift", "0"); });
+    Promise.all([texture(c.body), texture(c.accessory), texture("buddies/eye.png")]).then(([b, a, e]) => {
+      layers = [b, a]; eye = e; ready = true; still.hidden = true; canvas.hidden = false; resize();
+    }).catch(error => { host.dataset.state = "static"; console.error(error); });
+    requestAnimationFrame(tick);
+    return {
+      hop() { if (reduced.matches) return; st.jumpAt = st.time; st.hatV -= .9; },
+      typing() { st.typingUntil = st.time + 1.4; },
+      pointer(x, y) {
+        const r = host.getBoundingClientRect();
+        st.targetX = Math.max(-1, Math.min(1, (x - r.x - r.width / 2) / (r.width * 1.5)));
+        st.targetY = Math.max(-1, Math.min(1, (y - r.y - r.height / 2) / (r.height * 1.5)));
+        st.pointerUntil = st.time + 1.8;
+      },
+    };
+  }
+
+  const rigs = new Map();
+  document.querySelectorAll("[data-rig]").forEach(host => {
+    try { const rig = createRig(host); if (rig) rigs.set(host, rig); } catch (error) { host.dataset.state = "static"; console.error(error); }
+  });
+
+  // Only the prototype frame takes input; board clicks select.
+  const frame = document.querySelector('[data-doan-frame="hop"]');
+  if (!frame) return;
+  const hoppers = [...rigs].filter(([host]) => host.hasAttribute("data-rig-hop"));
+  for (const [host, rig] of hoppers) {
+    host.addEventListener("click", () => rig.hop());
+    host.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); if (!e.repeat) rig.hop(); });
+  }
+  frame.addEventListener("pointermove", e => hoppers.forEach(([, rig]) => rig.pointer(e.clientX, e.clientY)));
+  const field = frame.querySelector("[data-hop-field]"), send = frame.querySelector("[data-hop-send]");
+  field.addEventListener("input", () => { hoppers.forEach(([, rig]) => rig.typing()); send.disabled = !field.value.trim(); });
+  const submit = () => { if (!field.value.trim()) return; hoppers.forEach(([, rig]) => rig.hop()); field.value = ""; send.disabled = true; };
+  send.addEventListener("click", submit);
+  field.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(); } });
+})();
+</script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import type { RenderExchange } from "./call-log.ts";
 import type { ToolCalls } from "./transcript.ts";
 
 // The contract of scenario checks: they read and run only through the context, so the same checks score a real
@@ -56,6 +57,8 @@ export interface CheckContext {
   agent: "claude" | "codex" | "fixture";
   // stdout + stderr of the agent run.
   transcript: string;
+  // The matching Codex rollout preserves the order of messages and tool calls across stdout and stderr.
+  orderedTranscript?: string;
   // Extracted invocation evidence, including the Codex rollout when available.
   calls: ToolCalls;
   // The packaged CLI (a temporary build in self-test); `--json --repo <repo>` is appended.
@@ -87,6 +90,7 @@ export interface CheckContext {
   // App-socket v8 exchanges (`doan send`) in order, token removed; empty when there were none.
   send(): SendExchange[];
   // App-socket v6 exchanges, token removed, with canvas hashes at arrival.
+  render(): RenderExchange[];
   prototype(): PrototypeExchange[];
   // App-socket v9 exchanges (`doan sort`) in order, token removed; empty when there were none.
   sort(): SortExchange[];

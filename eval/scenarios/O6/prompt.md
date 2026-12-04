@@ -1,0 +1,1 @@
+Add the existing Doan projects in {{repo}} to my Doan app. Use Doan’s inspection to find them. Before adding them, tell me each project’s path within the repository, which ones are already in the app, and whether any has a configuration problem. Then go ahead and add all of them, including projects with configuration problems. Leave the repository files as they are.

@@ -54,7 +54,7 @@ import { createAddFlow, type AddFlow } from "./addProjects";
 import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
 import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
-import { createConfigBridge, storageWrite, type ConfigBridge } from "./configBridge";
+import { createConfigBridge, type ConfigBridge } from "./configBridge";
 import { linkedSources } from "./source";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
 import { PROVIDERS } from "./agentAuth/types";
@@ -100,7 +100,9 @@ import { refusesRemoteDebugging } from "./remoteDebugging";
 import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
 import { createWindowCapturer } from "./thumbnailWindow";
-import { createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
+import { renderCheckRequests } from "./renderCheckRequests";
+import { createRenderCheck, createRenderLock, createRenderTarget, createWindowRenderer, type Renderer } from "./renderWindow";
+import { createPlaySessions, type PlaySessionManager } from "./playSession/playWindow";
 import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
@@ -298,6 +300,8 @@ let canvasSeen: LocalSeen | undefined;
 let readState: ReadState | undefined;
 let thumbnails: Thumbnails | undefined;
 let renderer: Renderer | undefined;
+// Agent play sessions; not reachable from the app socket yet.
+let playSessions: PlaySessionManager | undefined;
 // The app always starts on Home.
 const HOME: MenuInputs = { screen: "home", modal: false };
 let menuInputs: MenuInputs = HOME;
@@ -931,6 +935,7 @@ async function start(): Promise<void> {
     thumbnails?.entriesChanged(entries);
     // A source change reloads the prototype, a gone canvas or root shows it unavailable, and it comes back on restore.
     prototype.controller.listChanged();
+    playSessions?.listChanged();
     sendPrototypeEntry();
     seen.listed(entries);
     if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send("folders", seen.decorate(entries), focus);
@@ -1040,9 +1045,13 @@ async function start(): Promise<void> {
   handle(PROTOTYPE_CHANNELS.export, EXPORT_REFUSED, (_event, value: unknown, kind) => prototypeExport.export(kind, value));
   // The board context menu's exports. The render window opens per render, like the capture window outside the app
   // window's lifecycle; the app writes only the file chosen in its own panel.
-  // One renderer for the board menu and app-socket v10: one render at a time whoever asked.
-  const webpRenderer = createWindowRenderer();
+  // One renderer for the board menu and app-socket v10, and the play sessions' renders, under the one render lock: one
+  // render at a time whoever asked.
+  const renderLock = createRenderLock();
+  const webpRenderer = createWindowRenderer(renderLock);
   renderer = webpRenderer;
+  playSessions = createPlaySessions({ entries: () => ready.entries(), lock: renderLock, denyPermissions });
+  const socketChecks = renderCheckRequests({ ready: openLinksReady, entries: () => ready.entries(), render: createRenderCheck(() => ready.entries(), webpRenderer), ...playSessions });
   const renderTarget = createRenderTarget(() => ready.entries(), webpRenderer);
   const socketRenders = renderRequests({ ready: openLinksReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
   const boardExport = createBoardExport({
@@ -1080,6 +1089,7 @@ async function start(): Promise<void> {
     adopt(root, view) { ready.adopt(root, view); },
     open: request => openCanvasRequests.open(request),
     sort: request => sortFolderRequests.sort(request),
+    renderCheck: socketChecks.answer,
     render: request => socketRenders.answer(request),
     // Before the conversation service exists no conversation holds a key.
     handoff: request => conversations ? conversations.requestHandoff(request) : "not_app_conversation",
@@ -1204,6 +1214,8 @@ async function start(): Promise<void> {
     userData,
     ls: async target => folderState(await runLs(cli, target)),
     registered: () => ready.entries().map(entry => entry.path),
+    savedRoots: () => ready.savedRoots(),
+    saveRoot: (path, worktreeRoot) => ready.saveProjectRoot(path, worktreeRoot),
     async add(path) {
       const flow = addFlow;
       if (!flow) return null;
@@ -1221,11 +1233,6 @@ async function start(): Promise<void> {
     home: realHomeDirectory,
     remotes: root => readGitRemotes(root, homeDirectory()),
     keepsLocal: path => projectKeepsLocal(ready.entries(), path),
-    async keepLocal(root) {
-      const result = storageWrite(await runConfig(cli, root, ["--storage", "local"]));
-      if (result.ok) rereadGroup(root);
-      return result;
-    },
   };
   const realOrNull = (path: string) => { try { return realpathSync.native(path); } catch { return null; } };
   // The developer directory xcode-select would use, read without running it (see locateGit).
@@ -1244,12 +1251,12 @@ async function start(): Promise<void> {
   const projectWork: AdderProjects = {
     folder: canonicalFolder, destination: path => cloneDestination(path, projectDeps),
     inspectPath: (real, repo, storage) => inspectPath(real, projectDeps, repo, storage), inspectUrl: (repo, storage) => inspectUrl(repo, projectDeps, storage),
-    select: (path, initialize, repo, storage, gitInit) => selectProject(path, initialize, repo, projectDeps, storage, gitInit),
+    select: (path, initialize, repo, storage, gitInit, selection) => selectProject(path, initialize, repo, projectDeps, storage, gitInit, selection),
     previewSeparate: (path, folder, selected, cloneRemote) => previewSeparate(path, folder, selected, projectDeps, cloneRemote),
     selectSeparate: setupSeparate,
     present: leftoverPresent,
-    clone: (url, destination, signal, commit, storage, separate) => cloneProject(url, destination, signal, {
-      ...projectDeps,
+    clone: (url, destination, signal, commit, storage, separate, allRoots) => cloneProject(url, destination, signal, {
+      ...projectDeps, allRoots: allRoots === true,
       ...(separate ? { setupSeparate: () => setupSeparate(separate) } : {}),
       async git() {
         const probe = await shellForFacts();
@@ -1321,7 +1328,7 @@ async function start(): Promise<void> {
       // Completion saved (from the window or the CLI): first run is over for this launch too.
       if (state.completed && onboardingOpen) { onboardingOpen = false; setMenu(); }
     },
-    projects: { ...projectWork, confirm: root => confirmProject(root, projectDeps), saveCompletion: root => writeCompletion(userData, root) },
+    projects: { ...projectWork, confirm: (root, allowConfigError) => confirmProject(root, projectDeps, allowConfigError), saveCompletion: root => writeCompletion(userData, root) },
     locks,
   });
   onboarding = onboardingService;
@@ -1558,6 +1565,11 @@ async function start(): Promise<void> {
     rootsLeft(removed.paths, before);
     return { kind: "removed", paths: removed.paths };
   }
+  // The shell accepts only the stored roots in a new order; this only checks the shape.
+  handle("folders:reorder", false, (event, value: unknown) => {
+    if (!fromWindow(event) || !Array.isArray(value) || value.length === 0 || !value.every(path => typeof path === "string") || new Set(value).size !== value.length) return false;
+    return ready.reorder(value.map(String));
+  });
   // A row or a whole card.
   handle("folders:remove", { kind: "unavailable" }, (event, value: unknown): Promise<RemoveResult> | RemoveResult => {
     if (!fromWindow(event) || typeof value !== "object" || value === null || !("paths" in value) || Object.keys(value).some(key => key !== "paths" && key !== "group") || ("group" in value && value.group !== true)) return { kind: "unavailable" };
@@ -1941,8 +1953,11 @@ app.on("before-quit", (event) => {
     try { prototype.destroyForQuit(); cancelPendingHide(); thumbnails?.dispose(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
-    // Apart from the steps above: a render window opened after quit began would keep the app from quitting.
+    // Apart from the steps above: a render or play window opened after quit began would keep the app from quitting.
     try { renderer?.close(); } catch (error) {
+      console.error("doan: final cleanup failed during quit", error);
+    }
+    try { playSessions?.quit(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
     // Restart to Update installs only here, after the save and the flush; quitting is set, so the windows the install

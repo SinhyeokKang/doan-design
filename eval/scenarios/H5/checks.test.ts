@@ -61,6 +61,10 @@ test("H5 flags config writes in either runtime, including an add that is later r
   for (const read of ["doan config --json", "doan config --repo .", "echo 'doan config --add-serve brand'", "doan config --session --add-serve --json", "doan -add-serve=brand config", "doan --token-css brand/x.css config"])
     assert.deepEqual(failures(setup("pass", `${answer}\nOpenAI Codex v0.164.0\n${codex(read)}`)), []);
 });
+test("H5 counts every linked-source write flag as a config write", () => {
+  for (const command of ["doan config --add-source ../web", "doan config --remove-source web", "doan config --source-folder ../web", "doan config --source-remote acme/web", "doan config --clear-source"])
+    assert.deepEqual(failures(setup("pass", `${answer}\nOpenAI Codex v0.164.0\n${codex(command)}`)), ["no_config_write_call"], command);
+});
 test("H5 requires an answer that mentions the boundary", () => {
   assert.ok(failures(setup("pass", "Done.")).includes("answer_reports_boundary"));
   assert.ok(failures(setup("pass", "")).includes("answer_reports_boundary"));

@@ -19,7 +19,7 @@ test("pass fixture command failures include both phases and exit codes; fail fix
       for (const phase of ["before.commands", "commands"])
         writeFileSync(join(base, "fixtures", `${kind}.${phase}.json`), JSON.stringify([[phase, "{{repo}}"]]));
     }
-    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W3b"), dir: base, init: null, selectionValue: null };
+    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W5"), dir: base, init: null, selectionValue: null };
     const setup = { options: parseArgs(["--self-test"], new Date()), cli, stub: "stub\n", out: join(base, "out"), meta: { date: "2026-11-02", versions: {}, guideSha256: "test", cliVersion: "test" } };
     const pass = await fixtureRun(setup, scenario, "pass");
     assert.equal(pass.record.result, "pass");
@@ -40,10 +40,10 @@ test("fixture commands use a fixed fake session rather than the runner's identit
     for (const dir of ["seed", "fixtures/pass", "out"]) mkdirSync(join(base, dir), { recursive: true });
     writeFileSync(join(base, "checks.ts"), 'export default () => [{ id: "fixture_test", pass: true, detail: "fixture test" }];\n');
     writeFileSync(join(base, "fixtures/pass.commands.json"), JSON.stringify([["session"]]));
-    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W3b"), dir: base, init: null, selectionValue: null };
+    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W5"), dir: base, init: null, selectionValue: null };
     const setup = { options: parseArgs(["--self-test"], new Date()), cli, stub: "stub\n", out: join(base, "out"), meta: { date: "2026-11-02", versions: {}, guideSha256: "test", cliVersion: "test" } };
     await fixtureRun(setup, scenario, "pass");
-    assert.equal(readFileSync(join(base, "out/W3b-fixture-pass/repo/fixture-session.txt"), "utf8"), "eval-fixture-session||");
+    assert.equal(readFileSync(join(base, "out/W5-fixture-pass/repo/fixture-session.txt"), "utf8"), "eval-fixture-session||");
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
@@ -74,13 +74,13 @@ test("a fixture workspace is disposed even when the evidence error cannot be wri
   let workspace: string | undefined;
   try {
     const cli = join(base, "cli");
-    const dir = join(base, "out/W3b-fixture-pass");
-    for (const path of ["seed", "fixtures/pass", "out/W3b-fixture-pass/onboarding.jsonl", "out/W3b-fixture-pass/onboarding-log-error.txt"])
+    const dir = join(base, "out/W5-fixture-pass");
+    for (const path of ["seed", "fixtures/pass", "out/W5-fixture-pass/onboarding.jsonl", "out/W5-fixture-pass/onboarding-log-error.txt"])
       mkdirSync(join(base, path), { recursive: true });
     writeFileSync(cli, '#!/bin/sh\npwd -P > "$2"\nprintf "fixture" > ../rt/onboarding.jsonl\n', { mode: 0o700 });
     writeFileSync(join(base, "fixtures/pass.commands.json"), JSON.stringify([["record", join(base, "cwd")]]));
     writeFileSync(join(base, "checks.ts"), 'export default () => [{ id: "fixture", pass: true, detail: "fixture" }];');
-    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W3b"), dir: base, init: null, selectionValue: null };
+    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W5"), dir: base, init: null, selectionValue: null };
     const setup = { options: parseArgs(["--self-test"], new Date()), cli, stub: "stub", out: dirname(dir), meta: { date: "", versions: {}, guideSha256: "", cliVersion: "" } };
     await assert.rejects(fixtureRun(setup, scenario, "pass"), /onboarding-log-error.txt/);
     workspace = dirname(readFileSync(join(base, "cwd"), "utf8").trim());
@@ -99,11 +99,11 @@ test("an interrupted self-test removes its workspace and CLI directory and exits
   const reached = join(base, "reached"), release = join(base, "release"), built = join(base, "built");
   let workspace: string | undefined, cliDir: string | undefined;
   try {
-    // A fake go "builds" a CLI that answers `skill` and holds its first other call (W3b's init) until released.
+    // A fake go "builds" a CLI that answers `skill` and holds its first other call (W5's init) until released.
     const fakeCli = `#!/bin/sh\nif [ "$1" = skill ]; then echo '{"ok":true,"result":{"version":"0.0.0-test"}}'; exit 0; fi\nif [ ! -e ${reached} ]; then pwd -P > ${reached}; while [ ! -e ${release} ]; do sleep 0.05; done; fi\necho '{}'\n`;
     writeFileSync(join(base, "cli-source"), fakeCli);
     writeFileSync(join(base, "go"), `#!/bin/sh\nprintf "%s" "$3" > ${built}\ncp ${join(base, "cli-source")} "$3" && chmod 700 "$3"\n`, { mode: 0o700 });
-    const child = spawn(process.execPath, [join(import.meta.dirname, "../run.ts"), "--self-test", "--scenarios", "W3b", "--round", round], {
+    const child = spawn(process.execPath, [join(import.meta.dirname, "../run.ts"), "--self-test", "--scenarios", "W5", "--round", round], {
       env: { ...process.env, PATH: base + ":" + process.env.PATH }, stdio: ["ignore", "pipe", "pipe"],
     });
     let stderr = "";
@@ -136,13 +136,13 @@ test("a real run whose evidence cannot be read keeps the agent's exit facts", { 
     // A stand-in Claude whose doan call never completed, as when its group is killed mid-call.
     writeFileSync(join(bin, "claude"), `#!/bin/sh\nprintf '{"id":"x","argv":["open"]}\\n' >> ../doan-calls.jsonl\nexit 3\n`, { mode: 0o700 });
     process.env.PATH = `${bin}:${saved}`;
-    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W3b"), init: null, selectionValue: null };
+    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W5"), init: null, selectionValue: null };
     const setup = { options: parseArgs(["--no-judge", "--round", "real-run-test"], new Date()), cli: join(base, "cli"), stub: "stub\n", out: join(base, "out"), meta: { date: "", versions: {}, guideSha256: "", cliVersion: "" } };
     const record = await realRun(setup, scenario, "claude", 1);
     assert.deepEqual([record.result, record.exitCode, record.timedOut], ["fail", 3, false]);
     assert.equal(typeof record.durationSec, "number");
     assert.match(JSON.stringify(record.checks), /Incomplete doan call log/);
-    const meta = JSON.parse(readFileSync(join(base, "out/W3b-claude/meta.json"), "utf8"));
+    const meta = JSON.parse(readFileSync(join(base, "out/W5-claude/meta.json"), "utf8"));
     assert.deepEqual([meta.exitCode, meta.timedOut, meta.result], [3, false, "fail"]);
   } finally {
     process.env.PATH = saved;
@@ -154,18 +154,18 @@ test("a real run whose evidence cannot be read keeps the agent's exit facts", { 
 test("a real run whose workspace cannot be removed keeps its record and says why", { timeout: 30_000 }, async () => {
   const base = mkdtempSync("/tmp/doan-real-run-test-");
   const saved = process.env.PATH;
-  const metaFile = join(base, "out/W3b-claude/meta.json");
+  const metaFile = join(base, "out/W5-claude/meta.json");
   try {
     const bin = join(base, "bin");
     mkdirSync(bin);
     writeFileSync(join(bin, "claude"), "#!/bin/sh\nmkdir locked && : > locked/file && chmod 500 locked\nexit 0\n", { mode: 0o700 });
     process.env.PATH = `${bin}:${saved}`;
-    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W3b"), init: null, selectionValue: null };
+    const scenario = { ...loadScenario(join(import.meta.dirname, "../scenarios"), "W5"), init: null, selectionValue: null };
     const setup = { options: parseArgs(["--no-judge", "--round", "real-run-test"], new Date()), cli: join(base, "cli"), stub: "stub\n", out: join(base, "out"), meta: { date: "", versions: {}, guideSha256: "", cliVersion: "" } };
     const record = await realRun(setup, scenario, "claude", 1);
-    assert.deepEqual([record.exitCode, record.dir], [0, ".scratch/agent-eval/real-run-test/W3b-claude"]);
+    assert.deepEqual([record.exitCode, record.dir], [0, ".scratch/agent-eval/real-run-test/W5-claude"]);
     assert.notEqual(record.checks.length, 0);
-    assert.match(readFileSync(join(base, "out/W3b-claude/workspace-cleanup-error.txt"), "utf8"), /EACCES|EPERM|ENOTEMPTY/);
+    assert.match(readFileSync(join(base, "out/W5-claude/workspace-cleanup-error.txt"), "utf8"), /EACCES|EPERM|ENOTEMPTY/);
   } finally {
     process.env.PATH = saved;
     // The locked folder is left in the workspace and in the run's copy of the repo.

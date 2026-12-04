@@ -26,3 +26,9 @@ export function replaceAt(list: readonly string[], from: string, to: string): st
   if (list.includes(to)) return remove(list, from);
   return list.map((entry) => (entry === from ? to : entry));
 }
+
+// A reorder must hold exactly the saved roots: shell's reorder drops a root missing from the list without detaching it.
+export function acceptOrder(current: readonly string[], next: readonly string[]): boolean {
+  const set = new Set(next);
+  return set.size === next.length && next.length === current.length && current.every(path => set.has(path));
+}

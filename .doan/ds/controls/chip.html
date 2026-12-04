@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="doan:canvas" content="chip">
+<meta name="doan:width" content="900">
+<title>chip</title>
+<link rel="stylesheet" href="../../../app/src/renderer/tokens.css">
+<link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
+<link rel="stylesheet" href="../../assets/ds-canvas.css">
+<style>
+/* Restated from styles.css (.shell-branch, .shell-group-count), which canvases cannot link. */
+.shell-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 84px; flex-shrink: 1; }
+.shell-branch svg { width: 12px; height: 12px; flex: none; }
+.shell-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-group-count { flex: none; font-variant-numeric: tabular-nums; }
+/* Restated from styles.css (.wt-chip), with :hover → .is-hover. The shared hover and open fill is in ds/controls.css. */
+.wt-chip { cursor: pointer; }
+.wt-chip[aria-disabled="true"] { color: var(--text-disabled); cursor: default; }
+button.wt-chip.doan-chip[aria-disabled="true"].is-hover { background: var(--affordance-backdrop-hover); }
+button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-backdrop-pressed); }
+button.doan-chip.is-hover { background: var(--affordance-subtle-hover); }
+.doan-chip.is-focus { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main class="dsc">
+<header class="dsc-head"><h1>chip</h1><p><code>.doan-chip</code> in caption type, sized to its line. Every user takes the translucent variant: spans for the branch in Project Settings and the canvas count of a sidebar group head, and a button for the worktree switch (the sidebar's project rows and the headers). The branch's 12px icon and 84px cap come from <code>styles.css</code> and are restated here.</p>
+<p class="dsc-open">Defined but used by no markup: the default chip fill. It is not drawn.</p></header>
+<section class="dsc-frame" data-doan-frame="translucent" data-doan-title="Translucent" data-doan-implements="app/src/renderer/ds/controls.css">
+<h2>Translucent</h2>
+<div class="dsc-row shell-tone" style="padding: var(--space-4); border-radius: var(--radius-row); background: var(--bg-app)"><div class="dsc-cell"><span class="doan-chip shell-branch" data-ui-variant="translucent"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-git-branch" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle></svg><span>main</span></span><span class="dsc-label">branch</span></div><div class="dsc-cell"><span class="doan-chip shell-branch" data-ui-variant="translucent"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-git-branch" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle></svg><span>feature-long-branch-name</span></span><span class="dsc-label">long branch, ellipsized</span></div><div class="dsc-cell"><span class="doan-chip shell-group-count" data-ui-variant="translucent">12</span><span class="dsc-label">group count</span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="button" data-doan-title="Button (worktree switch)" data-doan-implements="app/src/renderer/ds/controls.css">
+<h2>Button (worktree switch)</h2>
+<p class="dsc-note">A chip on a button gets a hover fill (<code>--affordance-subtle-hover</code>); an open menu deepens it to <code>--affordance-backdrop-pressed</code>. Disabled keeps the translucent fill and takes <code>--text-disabled</code>.</p>
+<div class="dsc-row shell-tone" style="padding: var(--space-4); border-radius: var(--radius-row); background: var(--bg-app)"><div class="dsc-cell"><button type="button" class="doan-chip shell-branch wt-chip" data-ui-variant="translucent"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-git-branch" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle></svg><span>main</span></button><span class="dsc-label">rest</span></div><div class="dsc-cell"><button type="button" class="doan-chip shell-branch wt-chip is-hover" data-ui-variant="translucent"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-git-branch" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle></svg><span>main</span></button><span class="dsc-label">hover</span></div><div class="dsc-cell"><button type="button" class="doan-chip shell-branch wt-chip" data-ui-variant="translucent" data-state="open" aria-expanded="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-git-branch" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle></svg><span>main</span></button><span class="dsc-label">open</span></div><div class="dsc-cell"><button type="button" class="doan-chip shell-branch wt-chip is-focus" data-ui-variant="translucent"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-git-branch" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle></svg><span>main</span></button><span class="dsc-label">focus</span></div><div class="dsc-cell"><button type="button" class="doan-chip shell-branch wt-chip" data-ui-variant="translucent" aria-disabled="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-git-branch" aria-hidden="true"><path d="M15 6a9 9 0 0 0-9 9V3"></path><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle></svg><span>main</span></button><span class="dsc-label">disabled (<code>aria-disabled</code>)</span></div></div>
+</section>
+</main>
+</body>
+</html>

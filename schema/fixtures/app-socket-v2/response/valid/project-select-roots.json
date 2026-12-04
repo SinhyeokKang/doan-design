@@ -1,0 +1,23 @@
+{
+  "v": 2,
+  "ok": true,
+  "op": "project_select",
+  "result": {
+    "operation": {
+      "operationId": "op_9",
+      "requestId": "req-1",
+      "kind": "project_select",
+      "state": "succeeded",
+      "project": {
+        "root": "/repo/a",
+        "worktreeRoot": "/repo",
+        "roots": [
+          {
+            "path": "/repo/a",
+            "registered": true
+          }
+        ]
+      }
+    }
+  }
+}

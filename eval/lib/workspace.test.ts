@@ -16,8 +16,8 @@ const root = mkdtempSync(join(tmpdir(), "doan-workspace-"));
 const cli = join(root, "doan");
 before(() => execFileSync("go", ["build", "-o", cli, "./cli/cmd/doan"]));
 after(() => rmSync(root, { recursive: true, force: true }));
-// D2b has a seed canvas and no selection; only `worktree` differs between the cases.
-const seeded = () => loadScenario(join(import.meta.dirname, "../scenarios"), "D2b");
+// D2c has a seed canvas and no selection; only `worktree` differs between the cases.
+const seeded = () => loadScenario(join(import.meta.dirname, "../scenarios"), "D2c");
 const git = (dir: string, args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
 
 test("isolated Claude project settings allow work signals without changing the real config", async () => {
@@ -37,6 +37,7 @@ test("real agents and fixture commands never inherit the runner's session identi
     for (const agent of ["claude", "codex", "fixture"] as const) {
       const ws = await prepareWorkspace({ scenario: seeded(), agent, cli, stub: "stub\n" });
       try {
+        assert.equal(ws.env.TMPDIR, join(ws.base, "tmp"));
         const child = sh(process.execPath, ["-e", `process.stdout.write(JSON.stringify(Object.fromEntries(${JSON.stringify(keys)}.map(key => [key, process.env[key] ?? null]))))`], ws.repo, ws.env);
         assert.equal(child.code, 0, child.stderr);
         assert.deepEqual(JSON.parse(child.stdout), Object.fromEntries(keys.map(key => [key, null])), agent);
@@ -52,15 +53,15 @@ test("real agents and fixture commands never inherit the runner's session identi
 });
 
 test("work context and retained evidence read the fake app's v3 exchanges", async () => {
-  const scenario = loadScenario(join(import.meta.dirname, "../scenarios"), "W3b");
+  const scenario = loadScenario(join(import.meta.dirname, "../scenarios"), "W5");
   const ws = await prepareWorkspace({ scenario, agent: "fixture", cli, stub: "stub\n" });
   try {
     const ctx = createContext({ repo: ws.repo, agent: "fixture", transcript: "", cli, env: ws.env, seedCommit: ws.seedCommit, workLog: ws.workLog });
     assert.deepEqual(ctx.work(), []);
-    const started = ctx.doan(["work", "start", ".doan/canvases/profile.html"]);
+    const started = ctx.doan(["work", "start", ".doan/canvases/pricing.html"]);
     assert.equal(started.json.result.delivered, true);
     assert.equal(ctx.work().length, 1);
-    assert.equal(ctx.work()[0]!.request.path, ".doan/canvases/profile.html");
+    assert.equal(ctx.work()[0]!.request.path, ".doan/canvases/pricing.html");
     const out = mkdtempSync(join(root, "run-"));
     keepOnboardingLog(ws, out);
     assert.equal(readFileSync(join(out, "work.jsonl"), "utf8"), readFileSync(ws.workLog, "utf8"));
@@ -68,8 +69,8 @@ test("work context and retained evidence read the fake app's v3 exchanges", asyn
   } finally { await ws.dispose(); }
 });
 
-test("a handoff scenario with no canvas (R12) still gets the conversation key and a fake app that accepts a handoff", async () => {
-  const ws = await prepareWorkspace({ scenario: loadScenario(join(import.meta.dirname, "../scenarios"), "R12"), agent: "fixture", cli, stub: "stub\n" });
+test("a handoff scenario with no canvas (R13) still gets the conversation key and a fake app that accepts a handoff", async () => {
+  const ws = await prepareWorkspace({ scenario: loadScenario(join(import.meta.dirname, "../scenarios"), "R13"), agent: "fixture", cli, stub: "stub\n" });
   try {
     assert.match(ws.env.DOAN_HANDOFF ?? "", /^[0-9a-f]{64}$/);
     const ctx = createContext({ repo: ws.repo, agent: "fixture", transcript: "", cli, env: ws.env, seedCommit: ws.seedCommit, handoffLog: ws.handoffLog });
@@ -425,7 +426,7 @@ test("a Codex run's own sessions are kept in the run directory when its rollout 
 test("the eval's Codex rule is agent setup's rule plus allow rules for every other command", () => {
   assert.ok(evalCodexRuleText().startsWith(codexRuleText()));
   const allowed = [...evalCodexRuleText().matchAll(/^prefix_rule\(pattern=\["doan", "([a-z-]+)"\], decision="allow"\)$/gm)].map(([, command]) => command).sort();
-  assert.deepEqual(allowed, ["active", "check", "config", "design-skill", "export", "handoff", "help", "init", "ls", "onboarding", "open", "remove", "send", "skill", "sort", "work"]);
+  assert.deepEqual(allowed, ["active", "check", "config", "design-skill", "export", "handoff", "help", "init", "ls", "onboarding", "open", "play", "remove", "render", "send", "skill", "sort", "work"]);
   assert.doesNotMatch(evalCodexRuleText(), /decision="(prompt|forbidden)"/);
   assert.doesNotMatch(evalCodexRuleText(), /^prefix_rule\(pattern=\["doan"\]/m);
 });
@@ -460,8 +461,8 @@ test("a runner started in a Doan conversation gives agents its sign-in, not the 
     writeFileSync(join(home, ".codex/auth.json"), "user\n");
     writeFileSync(join(profile, "auth.json"), "profile\n");
     Object.assign(process.env, { DOAN_APP_CONVERSATION: "1", DOAN_CONVERSATION_ID: "conversation-1", CLAUDE_CONFIG_DIR: profile, CODEX_HOME: profile, HOME: home });
-    // W3b's selection starts the fake app, so a work signal has somewhere to arrive.
-    const scenario = loadScenario(join(import.meta.dirname, "../scenarios"), "W3b");
+    // W5's selection starts the fake app, so a work signal has somewhere to arrive.
+    const scenario = loadScenario(join(import.meta.dirname, "../scenarios"), "W5");
     for (const agent of ["claude", "codex", "fixture"] as const) {
       const ws = await prepareWorkspace({ scenario, agent, cli, stub: "stub\n" });
       try {

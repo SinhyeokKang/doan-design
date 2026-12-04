@@ -8,6 +8,7 @@ import type { BoundaryKind } from "./commandRecords";
 import { clip, quoted, visibleText } from "./cardText";
 import { QUESTION_LIMITS, type Question, type QuestionAnswer, type StoredAnswer } from "./question";
 import { LIMITS } from "./messageText";
+import { CODEX_LIMIT_NOTICE } from "./usageLimit";
 import { countStructuredPatch, countUnifiedDiff } from "./editLines";
 import type { EditLines, EventPayload, FailureCode, FastUnused, FastUnusedReason, PendingPermission, PermissionChoice, TransportResult, TransportState, TurnStage } from "./types";
 
@@ -144,8 +145,7 @@ function withConsumed(result: TransportResult, consumed: string[]): SteerResult 
 export function transportError(detail: string): FailureCode {
   if (/already has an active writer/i.test(detail)) return "session_in_use";
   if (/not logged in|authentication required|unauthorized|invalid api key|authentication failed/i.test(detail)) return "not_logged_in";
-  // "hit your usage limit": Codex's own words for a reached usage limit.
-  if (/rate.?limit|too many requests|hit your weekly limit|hit your usage limit/i.test(detail)) return "rate_limited";
+  if (/rate.?limit|too many requests/i.test(detail) || CODEX_LIMIT_NOTICE.test(detail)) return "rate_limited";
   if (/session.*(not found|unavailable)|thread.*not found/i.test(detail)) return "session_unavailable";
   return "unknown";
 }

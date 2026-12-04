@@ -30,6 +30,14 @@ type Repository struct {
 }
 
 func Find(start, repoFlag string) (Repository, error) {
+	return find(start, repoFlag, false)
+}
+
+func FindInWorktree(start, repoFlag string) (Repository, error) {
+	return find(start, repoFlag, true)
+}
+
+func find(start, repoFlag string, stopAtGit bool) (Repository, error) {
 	dir := start
 	if repoFlag != "" {
 		dir = repoFlag
@@ -89,6 +97,13 @@ func Find(start, repoFlag string) (Repository, error) {
 		parent := filepath.Dir(dir)
 		if repoFlag != "" || parent == dir {
 			break
+		}
+		if stopAtGit {
+			if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+				break
+			} else if !os.IsNotExist(err) {
+				return Repository{}, &Error{Code: "internal_error", Message: err.Error(), Cause: err}
+			}
 		}
 		dir = parent
 	}

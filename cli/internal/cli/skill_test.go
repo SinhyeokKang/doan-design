@@ -60,6 +60,9 @@ func TestSkillGuideActive(t *testing.T) {
 	if !hasLine("B. State on the canvas when something drawn is not in code", "also for a small edit such as a renamed label or one new badge") {
 		t.Error("rule B does not cover small edits")
 	}
+	if !hasLine("B. ", "The mark must say “not in code” (or the same in its language); a sample-data description does not replace it.") {
+		t.Error("rule B lets a sample-data description stand in for the mark")
+	}
 	if !hasLine("E. After editing, make `doan check <edited canvas, CSS and config paths> --json` pass; then") {
 		t.Error("rule E does not require `doan check` after editing")
 	}
@@ -158,7 +161,7 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 	}
 	var first, step1 string
 	for _, l := range strings.Split(skillBody, "\n") {
-		if strings.HasPrefix(l, "Use these commands when the user asks you to set up Doan") {
+		if strings.HasPrefix(l, "For Doan or repo setup") {
 			first = l
 		}
 		if strings.HasPrefix(l, "1. `doan onboarding start --json`") {
@@ -166,10 +169,10 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 		}
 	}
 	for _, required := range []string{
-		"Use these commands when the user asks you to set up Doan or a repository for Doan.",
-		"On `completed: true` from `start`, stop after `select` (no `complete`).",
-		"Never ask for token CSS; pass one the user named to `doan config --token-css` after `select` (or to `doan init`).",
-		"If a repository setup cannot reach Doan (`app_not_running`, `app_launch_failed`, `app_protocol_mismatch`, or a sandbox blocks its socket), run `doan init` without asking and tell the user the project is not in Doan: they add it with File > Add Projects….",
+		"For Doan or repo setup, use onboarding.",
+		"If `start` says `completed: true`, stop after `select`.",
+		"Never ask for token CSS. If named, pass it to `doan config --token-css` after `select` (or to `doan init`).",
+		"Other repo setup: on `app_not_running`, `app_launch_failed`, `app_protocol_mismatch` or sandbox socket denial, run `doan init` without asking. Tell the user it is unregistered: use File > Add Projects….",
 		// `--repo` (absent for onboarding) and literal words (no `$PWD`) are in the command syntax line
 		// (TestSkillGuideCallsAreLiteralCommands).
 		"Onboarding needs no skill or project; paths are absolute.",
@@ -179,7 +182,7 @@ func TestSkillGuideSetupGoesThroughOnboarding(t *testing.T) {
 		}
 	}
 	// The other onboarding requests recover as `doan active` does (asking the user to open Doan); a repository setup takes the init fallback.
-	if !strings.Contains(step1, "Outside a repository setup, on `app_not_running` or `app_launch_failed`, recover as for `app_not_running` from `doan active`") {
+	if !strings.Contains(step1, "Outside repo setup: `app_not_running` or `app_launch_failed`: follow `doan active`’s `app_not_running` recovery") {
 		t.Errorf("step 1 does not split the setup fallback from asking: %q", step1)
 	}
 }
@@ -198,9 +201,17 @@ func TestSkillConfigDistinguishesLinkedSourcePaths(t *testing.T) {
 		if !strings.HasPrefix(line, "- `doan config --json`") {
 			continue
 		}
-		for _, required := range []string{"paths in the Doan repo", "virtual path", "`--add-serve .doan/sources/web/styles`", "`--add-source <path>`", "`--remove-source <name>`", "`guidance`"} {
+		for _, required := range []string{"paths in the Doan repo", "virtual path", "`--add-serve .doan/sources/web/styles`", "`--add-source <path>`", "`--remove-source <name>`", "`--source-remote <owner/repo>`", "`--clear-source`", "`guidance`"} {
 			if !strings.Contains(line, required) {
 				t.Errorf("config path guidance misses %q", required)
+			}
+		}
+		for _, required := range []string{
+			"With several distinct GitHub repositories on first link, `--source-remote <owner/repo>` is required.",
+			"On relink it names the configured source.",
+		} {
+			if !strings.Contains(line, required) {
+				t.Errorf("source link guidance misses %q", required)
 			}
 		}
 		return
@@ -212,15 +223,12 @@ func TestSkillReportsUnservedCSSInFinalAnswer(t *testing.T) {
 	for _, required := range []string{
 		"CSS the user names or the canvas needs is outside that scope",
 		"do not change configuration",
-		"In your final answer, say the original file could not be linked as-is",
-		"serving its path needs the user's approval",
-		"Project Settings › Shared with canvases",
-		"doan config --add-serve",
+		// One sentence: spread over several, an agent disclosed its workaround and dropped the rest (U-065).
+		"In your final answer, say all of: the original file could not be linked as-is; serving its path needs the user's approval; the approval paths (they use Project Settings › Shared with canvases, or you run `doan config --add-serve <path>` once they approve); and any workaround you used, such as copying CSS into `.doan/assets/`.",
 		"~/Applications` creates the CLI link",
 		"All commands except `onboarding` accept `--repo",
 		"`agents` is `{revision, providers}`",
 		"`.doan/** linguist-documentation`",
-		"If you use a workaround such as copying CSS into `.doan/assets/`, disclose it in the final answer",
 	} {
 		if !strings.Contains(skillBody, required) {
 			t.Errorf("missing CSS boundary guidance: %s", required)
@@ -242,7 +250,7 @@ func TestSkillGuideHasNoComments(t *testing.T) {
 }
 
 // The agent rules are lettered without gaps, so an agent never looks for a missing rule.
-func TestSkillGuideAgentRulesAreAToG(t *testing.T) {
+func TestSkillGuideAgentRulesAreAToH(t *testing.T) {
 	section := skillBody[strings.Index(skillBody, "## Agent rules"):strings.Index(skillBody, "## Commands")]
 	var letters []string
 	for _, l := range strings.Split(section, "\n") {
@@ -250,12 +258,12 @@ func TestSkillGuideAgentRulesAreAToG(t *testing.T) {
 			letters = append(letters, l[:1])
 		}
 	}
-	if strings.Join(letters, "") != "ABCDEFG" {
-		t.Errorf("agent rules are %v, want A–G", letters)
+	if strings.Join(letters, "") != "ABCDEFGH" {
+		t.Errorf("agent rules are %v, want A–H", letters)
 	}
 }
 
-// The guide matches the CLI: every viewport height unit doan check warns about and the export exit 2 codes.
+// The guide matches doan check's viewport height units and the CLI's exit codes.
 func TestSkillGuideMatchesCLIRules(t *testing.T) {
 	const units = "vh, dvh, svh, lvh, vb, dvb, svb, lvb"
 	if !strings.Contains(skillBody, "viewport height units ("+units+")") {
@@ -300,9 +308,10 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 	if !strings.Contains(skillBody, "- `doan skill`: read this guide; check its end marker for truncation.") {
 		t.Error("the skill line does not say to check the end marker")
 	}
-	// The codes an agent meets from export are named by the list of their exit.
+	// The codes an agent meets from export, render and play are named by the list of their exit.
 	for _, code := range []string{"export_refused", "export_too_large", "destination_exists", "frame_not_found", "element_not_found", "canvas_not_found",
-		"target_not_found", "target_empty", "target_too_large", "render_failed", "result_expired", "busy", "app_not_running", "app_protocol_mismatch", "project_not_open"} {
+		"target_not_found", "target_empty", "target_too_large", "render_failed", "result_expired", "busy", "app_not_running", "app_protocol_mismatch", "project_not_open",
+		"render_refused", "render_too_large", "viewport_too_large", "not_prototype", "selector_invalid", "selector_not_found", "selector_ambiguous", "target_hidden", "session_not_found"} {
 		covered := false
 		for _, name := range listed[ExitCode(code)] {
 			if ok, _ := path.Match(name, code); ok {
@@ -391,18 +400,54 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 	}
 }
 
-// Codex's exec tool keeps at most 6,000 tokens of output (about 24,000 B at 4 B/token) and cuts the middle, which the end marker
-// cannot detect. The budget is 5,500 tokens (22,000 B), leaving room for denser tokenization, a longer bundle path and a release version.
-const skillOutputBudget = 22000
+// Codex's 6,000-token cap less room for JSON re-serialization; it also covers Claude Code's byte limit (ARCHITECTURE §6 'Output budget').
+const skillOutputBudget = 5700
+
+// codexTokens is Codex's count for exec output: ceil(UTF-8 bytes / 4), not a tokenizer (ARCHITECTURE §6 'Output budget').
+func codexTokens(text string) int { return (len(text) + 3) / 4 }
+
+// Values are the "original token count" Codex 0.173 reported for real exec output of these sizes.
+func TestCodexTokens(t *testing.T) {
+	korean := strings.Repeat("디자인 캔버스를 확인한다 · 가이드 “따옴표” …\n", 500)
+	for _, c := range []struct {
+		name string
+		text string
+		want int
+	}{
+		{"empty", "", 0},
+		{"one byte", "a", 1},
+		{"four bytes", "abcd", 1},
+		{"five bytes", "abcde", 2},
+		{"guide plain size", strings.Repeat("a", 21637), 5410},
+		{"guide json size", strings.Repeat("a", 21833), 5459},
+		{"document preset size", strings.Repeat("a", 20679), 5170},
+		{"multibyte counts bytes, not characters", korean, 8625},
+		{"just over the default cap", strings.Repeat("a", 40005), 10002},
+		{"just under the default cap", strings.Repeat("a", 39991), 9998},
+	} {
+		if got := codexTokens(c.text); got != c.want {
+			t.Errorf("%s: %d bytes -> %d tokens, want %d", c.name, len(c.text), got, c.want)
+		}
+	}
+}
 
 // Measured as an agent reads it: the serialized output of each form, with a release version and the bundle note of each
-// supported install location (ARCHITECTURE §9), under a home folder longer than most.
+// supported install location (ARCHITECTURE §9), including a 255-byte home component and a relocated bundle under a long folder.
 func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 	saved := Version
 	t.Cleanup(func() { Version = saved })
-	for _, version := range []string{"dev", "0.1.33", "10.10.100"} {
+	bundles := []string{
+		"",
+		"/Applications/Doan.app",
+		"/Users/sinhyeok/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 40) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 255) + "/Applications/Doan.app",
+		"/Users/" + strings.Repeat("u", 255) + "/Applications/" + strings.Repeat("a", 62) + " '/Doan.app",
+	}
+	for _, version := range []string{"dev", "0.1.33", "0.1.36", "10.10.100"} {
 		Version = version
-		for _, bundle := range []string{"", "/Applications/Doan.app", "/Users/sinhyeok/Applications/Doan.app", "/Users/" + strings.Repeat("u", 24) + "/Applications/Doan.app"} {
+		for _, bundle := range bundles {
 			o, failure := skillGuide(bundle)
 			if failure != nil {
 				t.Fatal(failure)
@@ -412,8 +457,9 @@ func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 				if code := emit(o, nil, jsonMode, &out, &errout); code != 0 {
 					t.Fatalf("%s %q: exit %d %s", version, bundle, code, &errout)
 				}
-				if out.Len() > skillOutputBudget {
-					t.Errorf("version %s, bundle %q, json %v: %d bytes, budget %d", version, bundle, jsonMode, out.Len(), skillOutputBudget)
+				t.Logf("version=%s bundleBytes=%d json=%t bytes=%d tokens=%d", version, len(bundle), jsonMode, out.Len(), codexTokens(out.String()))
+				if n := codexTokens(out.String()); n > skillOutputBudget {
+					t.Errorf("version %s, bundle %q, json %v: %d tokens, budget %d", version, bundle, jsonMode, n, skillOutputBudget)
 				}
 			}
 		}
@@ -489,6 +535,8 @@ func TestSkillGuideOpenOffer(t *testing.T) {
 		"Unless you stop to ask something else, end the answer with one line, in its language, offering to open the edited canvas in Doan",
 		"the name Doan shows (its file name without `.html`); a frame by its title (`--frame` takes its id)",
 		"With several canvases, name them all; if the person only says “open”, open the first and say the rest are in the sidebar",
+		// "that line" keeps the play offer under the open offer's own conditions, and under the app prompt's override.
+		"If you edited a `data-doan-prototype` frame, that line offers to play it (`doan open <path> --frame <id> --prototype`).",
 		"Never ask again about a canvas already opened or declined in this conversation",
 		"Run `doan open` only when the person asks, and report its result in one line",
 	} {
@@ -506,7 +554,7 @@ func TestSkillGuideOpenOffer(t *testing.T) {
 // The onboarding section says which commands open the app; `doan open` is the second one.
 func TestSkillGuideSaysOnlyOpenAlsoOpensTheApp(t *testing.T) {
 	// The open line does not repeat this: the onboarding section is where the guide says the bundled CLI starts a closed Doan once.
-	if !strings.Contains(skillBody, "the CLI inside the app opens that app once and waits up to 15 seconds") {
+	if !strings.Contains(skillBody, "the bundled CLI opens its app once and waits up to 15s") {
 		t.Error("the onboarding section does not say that the bundled CLI opens a closed Doan once")
 	}
 	if !strings.Contains(skillBody, "Only `doan open` also opens the app; `doan active` never does.") {
@@ -559,7 +607,8 @@ func TestSkillGuideExportCommand(t *testing.T) {
 		// The result fields of an HTML export; a WebP result has neither.
 		"HTML: say `external` needs internet, `links` break.",
 		// The prototype file carries the whole canvas, notes included; the person must know before sending it.
-		"`--prototype`: holds the whole canvas, other frames and notes too; say so.",
+		// Answers named the other frames but not the note (U-070), so the guide asks for both.
+		"`--prototype`: holds the whole canvas; say it carries the other frames and the canvas notes.",
 		// The image comes from the running app, which export never starts.
 		"`--webp` needs Doan open.",
 	} {
@@ -608,6 +657,8 @@ func TestSkillGuideWorkOthers(t *testing.T) {
 		// The agent says what kind of session it is in the person's words, not the bare value.
 		"(`terminal` agent or Doan app `conversation`, provider, frame title, note)",
 		"ask whether to go ahead",
+		// An agent announced the question and ended the turn without asking it (U-073).
+		"ask whether to go ahead in that same reply, never ending it on an announced question;",
 		"if you stop, run `doan work done --json`",
 		// The comparison point is the count when the agent last asked, not the previous reply.
 		"Ask again only if `others` has more entries than when you last asked",
@@ -654,6 +705,24 @@ func TestSkillGuideOnboardingStorage(t *testing.T) {
 			t.Errorf("storage paragraph is missing: %s", required)
 		}
 	}
+}
+
+func TestSkillGuideReplaysRunningSeparateFolderInspect(t *testing.T) {
+	for _, line := range strings.Split(skillBody, "\n") {
+		if !strings.HasPrefix(line, "For user-chosen Separate folder") {
+			continue
+		}
+		for _, required := range []string{
+			"If inspect returns `running`, replay it with the same arguments and `--request` ID",
+			"to get `inspection.clone` (`status` omits it)",
+		} {
+			if !strings.Contains(line, required) {
+				t.Errorf("separate folder inspect guidance misses %q", required)
+			}
+		}
+		return
+	}
+	t.Fatal("guide has no Separate folder inspect rule")
 }
 
 func TestSkillGuideFrameLinks(t *testing.T) {
@@ -783,6 +852,29 @@ func TestSkillGuideImplementsOnlyWhatTheFrameDraws(t *testing.T) {
 	}
 }
 
+func TestSkillGuideRenderAndPlay(t *testing.T) {
+	var rule string
+	for _, l := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(l, "H. ") {
+			rule = l
+			break
+		}
+	}
+	for _, required := range []string{
+		"Usually inspect new frames with `doan render` before reporting",
+		"Use judgment for edited frames",
+		"Try prototypes with `doan play`",
+		"The CLI writes PNGs only to OS temp",
+		"If Doan is closed, report the missed render and offer to retry once it opens",
+		"`doan render --help`",
+		"`doan play --help` for when to reopen",
+	} {
+		if !strings.Contains(rule, required) {
+			t.Errorf("rule H misses %q: %q", required, rule)
+		}
+	}
+}
+
 // Codex's `doan` prefix rule and Claude Code's allow rules match only a command of literal words: `--path "$PWD"`
 // and calls joined with `;` or `&&` run in Codex's sandbox and cannot reach the app.
 func TestSkillGuideCallsAreLiteralCommands(t *testing.T) {
@@ -854,7 +946,7 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		"Omit order to read.",
 		"`{order, own}`",
 		// own is this folder's explicit setting; an agent read it as "applies only here" and as "subfolders have none" (U-052).
-		"Returns `{order, own}`; `own` false: inherited. Subfolders inherit unless set; read each.",
+		"Returns `{order, own}`; `own` false: inherited. Subfolders inherit unless set.",
 		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
 		"Needs Doan running. Never starts it. Follow `nextSteps`",
 		"(`folder_not_found`, exit 2; `not_ready`)",
@@ -868,8 +960,41 @@ func TestSkillGuideSortCommand(t *testing.T) {
 			t.Errorf("doan sort guidance promises %s's failures", gone)
 		}
 	}
+	// After a set, agents still read every subfolder back and padded the answer (U-068).
+	if !strings.Contains(command[0], "A successful set needs no read-back; confirm it in one line.") {
+		t.Error("doan sort guidance does not end a set with a one-line confirmation")
+	}
+	// It sent an agent back to read every subfolder after setting an order (U-068).
+	if strings.Contains(command[0], "read each") {
+		t.Error("doan sort guidance still asks to read each subfolder")
+	}
 	list := skillBody[strings.Index(skillBody, "## Commands"):]
 	if strings.Index(list, "- `doan sort ") > strings.Index(list, "- `doan skill`") {
 		t.Error("the sort line is outside the Commands list")
+	}
+}
+
+func TestSkillGuideDisclosesExistingRootsBeforeSelect(t *testing.T) {
+	for _, line := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(line, "5. `doan onboarding project inspect ") {
+			for _, part := range []string{"`candidates[].roots` from inspect/status", "tell the user each root", "before any tool call", "even if adding all was approved", "Then `select`", "repository-relative path", "already registered", "configuration error"} {
+				if !strings.Contains(line, part) {
+					t.Errorf("pre-select disclosure misses %q", part)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("missing pre-select disclosure for existing roots")
+}
+
+func TestSkillGuideShowsRequestFlagOnMutatingStepsAndInspection(t *testing.T) {
+	_, steps, _ := strings.Cut(skillBody, "## Onboarding")
+	for _, step := range []string{"3.", "4.", "5.", "6.", "7.", "8."} {
+		_, rest, found := strings.Cut(steps, "\n"+step+" `")
+		command, _, _ := strings.Cut(rest, "`")
+		if !found || !strings.Contains(command, "--request <id>") {
+			t.Errorf("step %s omits its request id", step)
+		}
 	}
 }

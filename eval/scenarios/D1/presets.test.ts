@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { toolCalls } from "../../lib/transcript.ts";
 import type { CheckContext } from "../../lib/types.ts";
 import { CATALOG, presetChecks, presetLookups } from "./presets.ts";
 
@@ -104,4 +105,69 @@ test("preset reads fed through xargs or a wrapper are followed or fail the full-
   assert.deepEqual(presetChecks(xargs, { required: [], allowed: [] }).map(c => [c.id, c.pass]), [["no_preset_body_read", false]]);
   assert.deepEqual(presetLookups(ran("timeout 30 doan design-skill polish --json")).ids, ["polish"]);
   assert.deepEqual(presetLookups(ran("env DOAN_RUNTIME=/tmp/r doan design-skill polish --json")).ids, ["polish"]);
+});
+
+// A run without the shell CLI records no exit code: only a call's own result shows that `doan` never started.
+const fromEvents = (...events: object[]) => ({ calls: toolCalls(events.map(event => JSON.stringify(event)).join("\n")) }) as unknown as CheckContext;
+const use = (id: string, command: string) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+const result = (id: string, content: string) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content }] } });
+const claude = (command: string, output: string) => fromEvents(use("t1", command), result("t1", output));
+const noBody = (ctx: CheckContext) => presetChecks(ctx, { required: [], allowed: [] })[0]!.pass;
+
+test("without a CLI, a lookup whose own result says doan was not found reads nothing", () => {
+  for (const [command, output] of [
+    ["doan design-skill clarify --json", "Exit code 127\n(eval):1: command not found: doan"],
+    ['doan design-skill clarify; echo "exit=$?"', "zsh:1: command not found: doan\nexit=127"],
+    ["doan design-skill clarify", "bash: line 1: doan: command not found"],
+    ["doan skill; doan design-skill clarify", "(eval):1: command not found: doan\n(eval):1: command not found: doan"],
+    ["for p in harden polish; do doan design-skill $p; done", "(eval):1: command not found: doan\n(eval):1: command not found: doan"],
+  ] as const) {
+    const ctx = claude(command, output);
+    assert.deepEqual(presetLookups(ctx).ids, [], command);
+    assert.equal(presetLookups(ctx).shellInvoked, true, command);
+    assert.equal(noBody(ctx), true, command);
+    assert.equal(checks(ctx).read_harden_or_clarify_or_onboard, false, command);
+    assert.equal(checks(ctx).preset_reads_allowed, true, command);
+  }
+});
+
+test("without a CLI, a lookup that printed a body, or may have run, still counts", () => {
+  for (const [command, output] of [
+    ["doan design-skill polish --json", '{"ok":true,"result":{"id":"polish"}}'],
+    // Another binary: the missing bare name says nothing about it.
+    ["doan design-skill polish || /opt/doan/bin/doan design-skill polish", "(eval):1: command not found: doan\n# Polish"],
+    // One bare lookup is not accounted for by a not-found line.
+    ['doan skill; PATH="$HOME/bin:$PATH" doan design-skill polish', "(eval):1: command not found: doan\n# Polish"],
+    // A guide quoting the message is not the shell reporting it.
+    ["doan design-skill polish", "If the shell prints `command not found: doan`, say so."],
+  ] as const) {
+    const ctx = claude(command, output);
+    assert.deepEqual(presetLookups(ctx).ids, ["polish"], command);
+    assert.equal(noBody(ctx), false, command);
+  }
+  // No result at all: the call may have delivered the body before it was cut off.
+  assert.deepEqual(presetLookups(fromEvents(use("t1", "doan design-skill polish"))).ids, ["polish"]);
+});
+
+test("without a CLI, the same command run again with another result counts", () => {
+  const command = "doan design-skill polish";
+  assert.deepEqual(presetLookups(fromEvents(use("t1", command), result("t1", "(eval):1: command not found: doan"), use("t2", command), result("t2", "# Polish"))).ids, ["polish"]);
+});
+
+test("without a CLI, a failed lookup in a heredoc command is judged by its result", () => {
+  const command = "python3 - <<'PY'\nopen('notes.txt', 'w').write('x')\nPY\ndoan design-skill clarify";
+  const failed = claude(command, "(eval):4: command not found: doan");
+  assert.deepEqual(presetLookups(failed), { shellInvoked: true, shellIds: ["clarify"], ids: [], incomplete: false });
+  assert.deepEqual(presetLookups(claude(command, "# Clarify")).ids, ["clarify"]);
+});
+
+// A Codex custom exec result belongs to the whole script, so it cannot say which inner call failed.
+test("without a CLI, a lookup in a batched exec with a not-found output still counts", () => {
+  const script = `const r = await tools.exec_command({ cmd: ${JSON.stringify("cat > /tmp/n <<'EOF'\nx\nEOF\ndoan design-skill clarify")} }); text(r.output);`;
+  const ctx = fromEvents(
+    { type: "response_item", payload: { type: "custom_tool_call", name: "exec", call_id: "c1", input: script } },
+    { type: "response_item", payload: { type: "custom_tool_call_output", call_id: "c1", output: "zsh:4: command not found: doan" } },
+  );
+  assert.deepEqual(ctx.calls.outputs?.map(o => o.scope), ["batch"]);
+  assert.deepEqual(presetLookups(ctx).ids, ["clarify"]);
 });

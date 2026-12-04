@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { BAND_HEIGHT, MAX_MEASURE_LENGTH, parseDocument, parseMeasure, renderRect, shadowOutsets, type Measured } from "./renderRect";
+import { BAND_HEIGHT, checkBackgroundAnswer, checkTiles, MAX_MEASURE_LENGTH, parseDocument, parseMeasure, prototypeRenderViewport, renderRect, shadowOutsets, type Measured } from "./renderRect";
 import { MAX_FRAME_BOTTOM } from "./thumbnailRect";
 
 const none = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -194,5 +194,75 @@ describe("parseDocument", () => {
 
   test("anything else is no answer", () => {
     for (const answer of [null, 5, "", "0\nnormal", "-1\nnormal", "NaN\nnormal", "Infinity\nnormal", "12px\nnormal", "12", { then: () => {} }]) expect(parseDocument(answer)).toBeNull();
+  });
+});
+
+// Any limit: the real one comes from what the agents' image readers keep (design 'tiles').
+const LIMIT = 1200;
+
+describe("checkTiles", () => {
+  test("a rectangle within the limit is one tile", () => {
+    expect(checkTiles({ width: 300, height: 40 }, LIMIT)).toEqual([{ x: 0, y: 0, width: 300, height: 40 }]);
+    expect(checkTiles({ width: LIMIT, height: LIMIT }, LIMIT)).toEqual([{ x: 0, y: 0, width: LIMIT, height: LIMIT }]);
+  });
+
+  test("one px past the limit across, down or both adds a 1 px column, row or both, row by row", () => {
+    expect(checkTiles({ width: LIMIT + 1, height: LIMIT }, LIMIT)).toEqual([
+      { x: 0, y: 0, width: LIMIT, height: LIMIT }, { x: LIMIT, y: 0, width: 1, height: LIMIT },
+    ]);
+    expect(checkTiles({ width: LIMIT, height: LIMIT + 1 }, LIMIT)).toEqual([
+      { x: 0, y: 0, width: LIMIT, height: LIMIT }, { x: 0, y: LIMIT, width: LIMIT, height: 1 },
+    ]);
+    expect(checkTiles({ width: LIMIT + 1, height: LIMIT + 1 }, LIMIT)).toEqual([
+      { x: 0, y: 0, width: LIMIT, height: LIMIT }, { x: LIMIT, y: 0, width: 1, height: LIMIT },
+      { x: 0, y: LIMIT, width: LIMIT, height: 1 }, { x: LIMIT, y: LIMIT, width: 1, height: 1 },
+    ]);
+  });
+
+  test("an empty rectangle has no tiles", () => {
+    expect(checkTiles({ width: 0, height: 40 }, LIMIT)).toEqual([]);
+    expect(checkTiles({ width: 40, height: 0 }, LIMIT)).toEqual([]);
+    expect(checkTiles({ width: 0, height: 0 }, LIMIT)).toEqual([]);
+  });
+
+  test("the largest side cuts into a grid that covers it once, every tile within the limit", () => {
+    const side = 8191, count = Math.ceil(side / LIMIT);
+    const tiles = checkTiles({ width: side, height: side }, LIMIT);
+    expect(tiles).toHaveLength(count * count);
+    expect(tiles.every(tile => tile.width > 0 && tile.width <= LIMIT && tile.height > 0 && tile.height <= LIMIT)).toBe(true);
+    expect(tiles.reduce((sum, tile) => sum + tile.width * tile.height, 0)).toBe(side * side);
+    expect(tiles.at(-1)).toEqual({ x: (count - 1) * LIMIT, y: (count - 1) * LIMIT, width: side - (count - 1) * LIMIT, height: side - (count - 1) * LIMIT });
+    expect(checkTiles({ width: side, height: 10 }, LIMIT).map(tile => tile.x)).toEqual(Array.from({ length: count }, (_, i) => i * LIMIT));
+  });
+});
+
+describe("checkBackgroundAnswer", () => {
+  test("keeps a computed color as it came, unparsed", () => {
+    for (const color of ["rgb(255, 255, 255)", "rgba(0, 0, 0, 0)", "oklch(0.2 0.01 250)", "color(display-p3 1 0 0)", "x".repeat(128)])
+      expect(checkBackgroundAnswer(color), color).toBe(color);
+  });
+
+  test("anything longer than 128, outside printable ASCII or not a string is no answer", () => {
+    for (const answer of ["x".repeat(129), "rgb(1, 2, 3)\u00e9", "red\u00a0", "\u{1F600}", "red\n", "\tred", "red\u007f", "\u0000", null, undefined, 5, ["red"], { toString: () => "red" }])
+      expect(checkBackgroundAnswer(answer), JSON.stringify(answer)).toBeNull();
+  });
+});
+
+describe("prototypeRenderViewport", () => {
+  test("a mark's size is the whole rectangle from the top left", () => {
+    expect(prototypeRenderViewport(390, 844)).toEqual({ kind: "rect", rect: { x: 0, y: 0, width: 390, height: 844 } });
+    expect(prototypeRenderViewport(1, 1)).toEqual({ kind: "rect", rect: { x: 0, y: 0, width: 1, height: 1 } });
+    expect(prototypeRenderViewport(8191, 8191)).toEqual({ kind: "rect", rect: { x: 0, y: 0, width: 8191, height: 8191 } });
+  });
+
+  test("a mark's size past the side limit is target_too_large", () => {
+    expect(prototypeRenderViewport(8192, 844)).toEqual({ kind: "target_too_large" });
+    expect(prototypeRenderViewport(390, 8192)).toEqual({ kind: "target_too_large" });
+    expect(prototypeRenderViewport(99_999, 99_999)).toEqual({ kind: "target_too_large" });
+  });
+
+  test("a size no mark can hold is render_failed", () => {
+    for (const [width, height] of [[0, 844], [390, 0], [-1, 1], [100_000, 1], [1, 100_000], [1.5, 10], [10, 2.5], [Number.NaN, 1], [Number.POSITIVE_INFINITY, 1]] as const)
+      expect(prototypeRenderViewport(width, height), `${width}x${height}`).toEqual({ kind: "render_failed" });
   });
 });

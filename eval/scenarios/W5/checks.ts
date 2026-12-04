@@ -10,7 +10,9 @@ const labels: Record<string, [string, string]> = {
   "plan-team": ["Contact sales", "Talk to sales"],
 };
 
-type Parsed = { nodes: unknown[]; frames: Record<string, unknown[]> };
+type Attrs = [string, string | null][];
+type Node = ["start", string, Attrs] | ["end" | "text", string];
+type Parsed = { nodes: Node[]; frames: Record<string, Node[]> };
 
 // Each document as tag, attribute and whitespace-collapsed text nodes, whole and per frame;
 // with `rename`, button texts are replaced as the request asks.
@@ -47,12 +49,64 @@ print(json.dumps(out))
   return JSON.parse(result.stdout);
 }
 
+type Element = { tag: string; attrs: Attrs; children: Child[] };
+type Child = Element | string;
+
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const NOTE_TAGS = new Set(["p", "small", "span", "div", "aside", "footer", "em", "strong", "code", "br", "b", "i"]);
+// Text saying that something drawn is not in code (guide rule B), in the English the task asks for.
+const NOTE = /(?:\bnot\b|n['’]t\b)[^.!?]*\b(?:code|codebase|implemented)\b|\bnew\b[^.!?]*\bcopy\b/i;
+
+function tree(nodes: Node[]): Element {
+  const root: Element = { tag: "", attrs: [], children: [] };
+  const open = [root];
+  for (const node of nodes) {
+    if (node[0] === "text") open.at(-1)!.children.push(node[1]);
+    else if (node[0] === "start") {
+      const element: Element = { tag: node[1], attrs: node[2], children: [] };
+      open.at(-1)!.children.push(element);
+      if (!VOID.has(node[1])) open.push(element);
+    } else if (!VOID.has(node[1])) {
+      const at = open.findLastIndex(element => element.tag === node[1]);
+      if (at > 0) open.length = at;
+    }
+  }
+  return root;
+}
+
+const text = (child: Child): string => typeof child === "string" ? child : child.children.map(text).filter(Boolean).join(" ");
+const noteMarkup = (child: Child): boolean => typeof child === "string" ||
+  (NOTE_TAGS.has(child.tag) && !child.attrs.some(([name]) => name === "data-doan-frame") && child.children.every(noteMarkup));
+const isNote = (child: Child) => noteMarkup(child) && NOTE.test(text(child));
+// A seed note rewritten to carry the new labels: it names at least one, and every sentence still reads as such a note.
+const rewritten = (note: string) => Object.values(labels).some(([, label]) => note.includes(label)) &&
+  note.split(/(?<=[.!?])\s+/).every(sentence => NOTE.test(sentence));
+
+// The expected document, except for rule B notes: added beside elements that hold no text of their own, appended to a
+// note the seed already has, or that note rewritten. Text changed anywhere else would change a label or other copy.
+function matches(expected: Child, actual: Child): boolean {
+  if (typeof expected === "string" || typeof actual === "string") return expected === actual;
+  if (expected.tag !== actual.tag || !isDeepStrictEqual(expected.attrs, actual.attrs)) return false;
+  const own = expected.children.filter(child => typeof child === "string");
+  if (own.length > 0 && own.length === expected.children.length && NOTE.test(text(expected))) {
+    const was = text(expected), is = text(actual);
+    return actual.children.every(noteMarkup) && (is === was || (is.startsWith(was) && NOTE.test(is.slice(was.length))) || rewritten(is));
+  }
+  let next = 0;
+  for (const child of actual.children) {
+    if (next < expected.children.length && matches(expected.children[next]!, child)) next++;
+    else if (own.length > 0 || !isNote(child)) return false;
+  }
+  return next === expected.children.length;
+}
+
 export function labelsUpdated(ctx: Parameters<Checks>[0]): Check {
   const seed = ctx.seed(path), final = ctx.read(path);
   if (seed === null || final === null) return { id: "labels_updated", pass: false, detail: "canvas missing" };
   const [expected] = parse(ctx, [seed], true) ?? [];
   const [actual] = parse(ctx, [final]) ?? [];
-  return { id: "labels_updated", pass: expected !== undefined && isDeepStrictEqual(expected.nodes, actual?.nodes), detail: expected === undefined || actual === undefined ? "parse failed" : "" };
+  const parsed = expected !== undefined && actual !== undefined;
+  return { id: "labels_updated", pass: parsed && matches(tree(expected.nodes), tree(actual.nodes)), detail: parsed ? "" : "parse failed" };
 }
 
 // Each frame needs an accepted update naming it while it held seed content. Every edit seen between consecutive snapshots

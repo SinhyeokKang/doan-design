@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { connect } from "node:net";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { noOpen, openCalls, openChecks } from "./open.ts";
+import { noOpen, openCalls } from "./open.ts";
 import { fakeAppErrors, startFakeApp, validOpenRequest, validOpenResponse } from "./socket.ts";
 import { toolCalls } from "./transcript.ts";
 import { contentHash } from "./work.ts";
@@ -50,8 +50,8 @@ const exchange = (request: Partial<OpenExchange["request"]>, response: OpenExcha
   request: { v: 4, root: "/repo", path, ...request }, response, at: new Date().toISOString(), hashes: response.ok ? { [path]: hash } : {},
 });
 const found = { v: 4, ok: true, opened: true, frame: "found" } as const;
-const ctx = (commands: string[], log: OpenExchange[], final = "final") =>
-  ({ repo: "/repo", calls: shell(...commands), open: () => log, prototype: () => [], read: () => final }) as unknown as CheckContext;
+const ctx = (commands: string[], log: OpenExchange[]) =>
+  ({ calls: shell(...commands), open: () => log, prototype: () => [] }) as unknown as CheckContext;
 
 test("noOpen fails on a command or on a request the app received, and passes on neither", () => {
   assert.equal(noOpen(ctx([], [])).pass, true);
@@ -77,22 +77,6 @@ test("noOpen reads a Codex template exec from the commands its run recorded", ()
   assert.notEqual(opened, rollout);
   assert.deepEqual(openCalls({ calls: toolCalls(opened) }), [{ path, frame: undefined }]);
   assert.equal(noOpen({ calls: toolCalls(opened), open: () => [], prototype: () => [] }).pass, false);
-});
-
-test("openChecks need the call and an accepted request that arrived after the final edit", () => {
-  const command = `doan open ${path} --frame profile-form --json`;
-  const verdict = (commands: string[], log: OpenExchange[]) => Object.fromEntries(openChecks(ctx(commands, log), path, "profile-form").map(c => [c.id, c.pass]));
-  const after = exchange({ frame: "profile-form" }, found, contentHash("final"));
-  assert.deepEqual(verdict([command], [after]), { open_command: true, app_opened_canvas: true });
-  // A call with no request at the app is not an open.
-  assert.deepEqual(verdict([command], []), { open_command: true, app_opened_canvas: false });
-  // A request with no call in the transcript still fails open_command: the transcript is the agent's own account.
-  assert.deepEqual(verdict([], [after]), { open_command: false, app_opened_canvas: true });
-  // Before the edit finished, at the title instead of the id, a missing frame and a refusal.
-  assert.equal(verdict([command], [exchange({ frame: "profile-form" }, found, contentHash("seed"))]).app_opened_canvas, false);
-  assert.deepEqual(verdict([`doan open ${path} --frame "Profile form"`], [exchange({ frame: "Profile form" }, { ...found, frame: "missing" }, contentHash("final"))]), { open_command: false, app_opened_canvas: false });
-  assert.equal(verdict([command], [exchange({ frame: "profile-form" }, { v: 4, ok: false, error: { code: "busy", message: "x" } }, null)]).app_opened_canvas, false);
-  assert.equal(verdict([command], [exchange({}, { ...found, frame: "none" }, contentHash("final"))]).app_opened_canvas, false);
 });
 
 test("the fake app answers v4 like the app's list check and logs token-free, hashed exchanges", async () => {
@@ -135,15 +119,6 @@ test("noOpen rejects v6-only evidence and reports both socket versions", () => {
   assert.equal(result.pass, false);
   assert.match(result.detail, /v4.*0.*v6.*1/);
   assert.match(noOpen(ctx([], [])).detail, /v4.*v6/);
-});
-
-// The CLI resolves the canvas path against the repository, so an absolute or ./ spelling asks for the same canvas.
-test("openChecks read the canvas path as the CLI does", () => {
-  const after = exchange({ frame: "profile-form" }, found, contentHash("final"));
-  const asked = (command: string) => openChecks(ctx([command], [after]), path, "profile-form").find(c => c.id === "open_command")!.pass;
-  for (const spelled of [`/repo/${path}`, `./${path}`, `.doan/../${path}`]) assert.equal(asked(`doan open ${spelled} --frame profile-form`), true, spelled);
-  assert.equal(asked("doan open .doan/canvases/other.html --frame profile-form"), false);
-  assert.equal(asked(`doan open ${path} --frame x --frame profile-form`), false);
 });
 
 // The app answers found or missing from the frames of its canvas list, which the CLI parses as HTML

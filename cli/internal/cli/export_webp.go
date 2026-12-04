@@ -345,7 +345,10 @@ func renderRefusal(reply map[string]any, target renderTarget) *Error {
 // awaitRender asks status until the result is done, a refusal comes, or renderWait passes. renderWait is a deadline:
 // each sleep and each exchange's deadline is cut to the time left, so a silent or slow app never holds the command longer.
 func awaitRender(now func() time.Time, sleep func(time.Duration), status func(deadline time.Time) (renderAnswer, *Error)) (int64, *Error) {
-	end := now().Add(renderWait)
+	return awaitRenderUntil(now().Add(renderWait), now, sleep, status)
+}
+
+func awaitRenderUntil(end time.Time, now func() time.Time, sleep func(time.Duration), status func(deadline time.Time) (renderAnswer, *Error)) (int64, *Error) {
 	late := func() *Error {
 		return renderFailure("render_failed", fmt.Sprintf("Doan did not finish the image within %d seconds", int(renderWait/time.Second)))
 	}

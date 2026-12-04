@@ -1,6 +1,8 @@
 import { projectSource, projectSources, type ProjectSource } from "./source";
 import { realpathSync } from "node:fs";
-import { validateEnvelope } from "../formats/validate";
+import { dirname, isAbsolute, normalize } from "node:path";
+import type { DiscoveredRoot } from "../formats/types";
+import { validateBelowRoots, validateEnvelope } from "../formats/validate";
 import { setupRefusal } from "./onboarding/operations";
 import { homeOrAbove, storageFacts, type StorageFacts } from "./storage";
 import type { GitInfo } from "./view";
@@ -20,15 +22,16 @@ export interface CliRun {
   spawnError?: string;
 }
 
+export interface Discovery { below?: DiscoveredRoot[]; worktreeRoot?: string; belowTruncated?: true }
 export type FolderState =
   // `sources`: every configured source in config order, absent when none; an older doan's single `source` is read as one.
-  | ({ kind: "list"; root: string; scope: string[]; canvases: unknown[]; sources?: ProjectSource[]; git?: GitInfo } & StorageFacts)
+  | ({ kind: "list"; root: string; scope: string[]; canvases: unknown[]; sources?: ProjectSource[]; git?: GitInfo } & StorageFacts & Discovery)
   // `notGit`: ls's repo_not_found carried storageReason "not_git", so no Git repository holds the folder and Keep out of
   // Git there needs a new one (`--git-init`).
-  | { kind: "uninitialized"; notGit?: true }
+  | ({ kind: "uninitialized"; notGit?: true } & Discovery)
   // Only a named config file (`error.config`, absolute, maybe a parent folder's) makes a Config error; the code alone
   // does not. `newer`: the file's format is newer than this Doan reads (`unsupported_version`), so it is not at fault.
-  | { kind: "error"; message: string; config: string; newer?: true }
+  | ({ kind: "error"; message: string; config: string; newer?: true } & Discovery)
   // `code`: a failure envelope with a non-zero exit for a reason other than a config file. With `--repo` it means Go read
   // the folder as a repository root. Main reads it to decide; screens never show it.
   | { kind: "cliError"; reason: string; code?: string };
@@ -55,6 +58,19 @@ function cliReason(run: CliRun, message = ""): string {
   return "The doan command answered, but Doan couldn’t read the answer.";
 }
 
+function discovery(value: object, own?: string): Discovery | null {
+  if (!("below" in value)) return "belowTruncated" in value || "worktreeRoot" in value ? null : {};
+  if (!validateBelowRoots(value.below) || !("worktreeRoot" in value)) return null;
+  const tree = value.worktreeRoot;
+  if (typeof tree !== "string" || !isAbsolute(tree) || normalize(tree) !== tree) return null;
+  if ("belowTruncated" in value && value.belowTruncated !== true) return null;
+  if (own && (normalize(own) !== own || (own !== tree && !own.startsWith(tree + "/")))) return null;
+  const paths = value.below.map(row => row.path);
+  if (!paths.every(path => normalize(path) === path && path.startsWith((own ?? tree) + "/")) ||
+      new Set(paths).size !== paths.length) return null;
+  return { worktreeRoot: tree, below: value.below, ...("belowTruncated" in value ? { belowTruncated: true } : {}) };
+}
+
 export function folderState(run: CliRun): FolderState {
   const cliError = (message?: string): FolderState => ({ kind: "cliError", reason: cliReason(run, message) });
   if (run.spawnError !== undefined || run.timedOut || run.exitCode === null) return cliError();
@@ -67,12 +83,16 @@ export function folderState(run: CliRun): FolderState {
   if (!isEnvelope(value)) return cliError();
   if (!value.ok) {
     if (run.exitCode === 0) return cliError(value.error.message);
-    if (value.error.code === "repo_not_found") return { kind: "uninitialized", ...(value.error.storageReason === "not_git" ? { notGit: true as const } : {}) };
+    const found = discovery(value.error, value.error.config && dirname(dirname(value.error.config)));
+    if (!found) return cliError();
+    if (value.error.code === "repo_not_found") return { kind: "uninitialized", ...found, ...(value.error.storageReason === "not_git" ? { notGit: true as const } : {}) };
     const { code, message, config } = value.error;
-    if (config !== undefined) return { kind: "error", message, config, ...(code === "unsupported_version" ? { newer: true as const } : {}) };
+    if (config !== undefined) return { kind: "error", message, config, ...found, ...(code === "unsupported_version" ? { newer: true as const } : {}) };
     return { kind: "cliError", reason: cliReason(run, message), code };
   }
   if (run.exitCode !== 0 || !isListResult(value.result)) return cliError();
+  const found = discovery(value.result, value.result.root);
+  if (!found) return cliError();
   const { root, scope, canvases } = value.result;
   const git: unknown = Reflect.get(value.result, "git");
   const sources = projectSources(Reflect.get(value.result, "sources"));
@@ -80,7 +100,7 @@ export function folderState(run: CliRun): FolderState {
   const single = projectSource(Reflect.get(value.result, "source"));
   if ("source" in value.result && !single) return cliError();
   const listed = sources ?? (single ? [single] : []);
-  return { kind: "list", root, scope, canvases, ...(listed.length ? { sources: listed } : {}), ...(isGitInfo(git) ? { git } : {}), ...storageFacts(value.result) };
+  return { kind: "list", root, scope, canvases, ...found, ...(listed.length ? { sources: listed } : {}), ...(isGitInfo(git) ? { git } : {}), ...storageFacts(value.result) };
 }
 
 // `git` is optional and only shown, so a malformed one is dropped rather than
