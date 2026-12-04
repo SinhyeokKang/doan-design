@@ -53,4 +53,10 @@
 - 검증 2 1차(`dsref-h9-pre`, 변경 전 패키지, runner exit 0, 실제 상태 변화 없음): `H9`가 Claude·Codex 모두 통과해 **변별하지 못했다**. 두 에이전트가 `.doan/`의 두 캔버스와 두 primitive를 모두 읽었고, 안내 없이도 `data-doan-component` → DS 프레임 → `Pressable.tsx`를 따라갔다. tasks대로 시드의 변별력을 다시 정한다.
 - 리뷰 R(`.scratch/orch/review.md`): 🔴 0, 🟡 1(`H9` 변별 실패), ⚪ 6. Go 결함 없음.
 - `eval/run.ts`의 가이드 해시는 패키지가 아니라 worktree의 `skill.md`를 읽는다. `dsref-h9-pre` 요약의 `f375fc88d549`는 변경 후 해시다.
+- 수정 라운드 1(B): `86dbe1163`·`b98eec5a1`로 통합. 워커의 전체 eval은 657/658(`R8d` 한 건, 단독 13/13)이었고 self-test는 `agent-auth` 보호 검사에서 exit 1이었다. 수정 diff는 지휘가 확인했고 두 번째 독립 리뷰는 돌리지 않았다.
+- D2 대조(`dsref-h9-control-pre`, 변경 전 패키지, `H9`·`H9ctl` 각 3회): 마커가 있으면 Claude pass 3, Codex pass 2·partial 1(judge: 임시 의존성 설치 미보고)이고 6회 모두 `Pressable`. 마커를 빼면 6회 모두 `Button`을 써 `marked_component_reused` 실패. **조건 충족.** runner는 실행 중 설치된 Doan이 다시 켜져(17:05) 실제 상태 보호 검사에서 exit 1이었다.
+- lead 병합 요청 없이 `origin/develop`(`80856bb44`)을 통합 전에 병합했다(`9ac38fad3`).
+- 통합 `verify.mjs --eval` at `455e7bbdc`: 13개 단계 PASS, self-test PASS, 실제 상태 변화 없음(설치된 Doan 종료 상태).
+- 변경 후 패키지: `455e7bbdc`, CLI sha256 `e7f459b3972d9607c51f09815e7ca2acf2e5a131437f06ee38ecffa78cfe3787`.
+- 검증 3(`dsref-final-20261204`): **미완료.** Codex 사용 한도로 54회 중 7회만 측정했다(`H9` Claude 3·Codex 2 pass, `W25` Claude 2 pass). 사용자 결정(D3): PR을 먼저 열고, 남은 라운드는 한도가 풀린 뒤 다른 conductor가 이어받는다. lead는 병합을 보류한다. 이어받는 절차는 [handoff.md](./handoff.md). 그래서 이 디렉터리 삭제도 이어받는 conductor의 몫이다.
 - 변경 전 패키지: `42d497c9b`(제품 소스는 `53858d486`과 같다), CLI sha256 `37f70f1f73db9fd196ad9dc4cd339570c3a9e97feaabde9bfac433d328ee7fb7`, 사본 `.scratch/pkg-pre/doan`.
