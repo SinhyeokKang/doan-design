@@ -44,3 +44,22 @@ export function ariaPosition(rows: readonly { key: string; level: number }[]): M
   close(-Infinity);
   return positions;
 }
+
+// The keys of `before` that kept their order among each other in `now` (a longest run in the same relative order); the
+// rest moved, or left. Null when nothing moved or left.
+export function keptOrder(before: readonly string[], now: ReadonlyMap<string, number>): Set<string> | null {
+  const places = before.map(key => now.get(key));
+  if (places.every((at, index) => at !== undefined && (index === 0 || at > places[index - 1]!))) return null;
+  // Patience sorting: `tails[l]` ends the best run of length l + 1; `back` links each index to its run's previous one.
+  const tails: number[] = [], back: number[] = new Array(before.length).fill(-1);
+  places.forEach((at, index) => {
+    if (at === undefined) return;
+    let low = 0, high = tails.length;
+    while (low < high) { const mid = (low + high) >> 1; if (places[tails[mid]!]! < at) low = mid + 1; else high = mid; }
+    if (low > 0) back[index] = tails[low - 1]!;
+    tails[low] = index;
+  });
+  const kept = new Set<string>();
+  for (let index = tails.at(-1) ?? -1; index >= 0; index = back[index]!) kept.add(before[index]!);
+  return kept;
+}

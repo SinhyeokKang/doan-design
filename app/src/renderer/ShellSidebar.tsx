@@ -38,7 +38,7 @@ import type { DeleteTarget } from "./ConversationDeleteDialog";
 import { refocusOnActivation } from "./activationFocus";
 import { useProjectDrag } from "./useProjectDrag";
 import { canvasArrow, canvasDisclosure, canvasRowMark, conversationArrow, conversationRowKey, deleteFocus, listPlace, viewedCanvasConversations, type SidebarConversation } from "./sidebarConversations";
-import { ariaPosition, pinnedRows, rowOffsets, visibleRange, type VirtualRow } from "./sidebarVirtual";
+import { ariaPosition, keptOrder, pinnedRows, rowOffsets, visibleRange, type VirtualRow } from "./sidebarVirtual";
 
 interface Props {
   // What the header's sidebar button points at with aria-controls.
@@ -600,22 +600,28 @@ export function ShellSidebar(props: Props) {
     if (element || !rows.some(row => row.key === key)) pendingFocus.current = null;
     if (element) show(element);
   });
-  // Chromium's scroll anchoring cannot see rows that are not drawn (styles.css turns it off for the list): the item at the
-  // view's top keeps its place when items above it are measured, open, close or move. Before the sort's own scroll.
+  // Chromium's scroll anchoring cannot see rows that are not drawn (styles.css turns it off for the list): the first item
+  // in view that kept its order keeps its place when items above it are measured, open, close or move; an item a data
+  // change moved is never followed. While the list's top (the Projects heading) shows, the view stays. Before the sort's
+  // own scroll.
   useLayoutEffect(() => {
     const node = scroller.current, now = model.current;
     if (!node || !now) return;
     const before = anchored.current;
     anchored.current = { keys: now.items.map(item => item.key), offsets: now.offsets };
-    if (!before || node.scrollTop <= 0) return;
     const top = node.scrollTop - listTop.current;
-    let low = 0, high = before.keys.length;
-    while (low < high) { const mid = (low + high) >> 1; if (before.offsets[mid + 1]! > top) high = mid; else low = mid + 1; }
-    const key = before.keys[low], at = key === undefined ? undefined : now.index.get(key);
-    if (at === undefined) return;
-    const shift = now.offsets[at]! - before.offsets[low]!;
-    // Its scroll event redraws the range if the shift took the view half a view away.
-    if (Math.abs(shift) >= 0.5) node.scrollTop += shift;
+    if (!before || top <= 0) return;
+    const kept = keptOrder(before.keys, now.index);
+    let index = 0, high = before.keys.length;
+    while (index < high) { const mid = (index + high) >> 1; if (before.offsets[mid + 1]! > top) high = mid; else index = mid + 1; }
+    for (; index < before.keys.length && before.offsets[index]! < top + node.clientHeight; index++) {
+      const key = before.keys[index]!, at = now.index.get(key);
+      if (at === undefined || (kept && !kept.has(key))) continue;
+      const shift = now.offsets[at]! - before.offsets[index]!;
+      // Its scroll event redraws the range if the shift took the view half a view away.
+      if (Math.abs(shift) >= 0.5) node.scrollTop += shift;
+      return;
+    }
   });
   // Moving a focused row in the DOM drops its focus to the page; after a sort it goes back, and the row is scrolled only
   // as far as it takes to show (POSTMORTEM 2026-11-29).

@@ -46,7 +46,7 @@ beforeAll(async () => {
           const conversations = state.conversations && { list: () => state.conversations.map((title, index) => ({ conversationId: "c" + index, canvas: { path: canvas, id: state.canvases.find(row => row.path === canvas)?.id }, title, owner: "doan", provider: "claude", fromHome: false, phase: "ended", unseen: false, queued: 0, working: false,
             lastActivityAt: new Date(Date.parse("2026-11-14T12:00:00.000Z") - index * 60_000).toISOString(), preview: "" })), shown: "c0", seen: new Set(), now: Date.parse("2026-11-14T12:00:00.000Z"), folded: false, bare: new Map(), fold: () => {}, open: () => {}, remove: () => {} };
           return <TooltipProvider><div style={{ display: "grid", width: 220, height: state.height }}>
-            <ShellSidebar cards={[card, ...others.map(other => other.card)]} projects={{ p: project, ...Object.fromEntries(others.map(other => [other.card.key, other.project])) }} loaded={loaded} canvas={canvas} homeDirectory={null}
+            <ShellSidebar cards={state.demoLast ? [...others.map(other => other.card), card] : [card, ...others.map(other => other.card)]} projects={{ p: project, ...Object.fromEntries(others.map(other => [other.card.key, other.project])) }} loaded={loaded} canvas={canvas} homeDirectory={null}
               conversations={conversations} reorderable reorder={async (key, slot) => { document.body.dataset.reordered = key + " " + slot; return false; }}
               search={() => {}} toggle={() => count("toggled")} disclose={() => {}} toggleGroup={() => count("groupToggled")} setFolders={() => count("foldersSet")}
               worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
@@ -555,4 +555,31 @@ test("rows that open above the view leave the row at its top where it was", { ti
   // The folder's three rows are drawn into the list above the view.
   await expect.poll(height).toBe(total + 3 * 32);
   await expect.poll(() => topOf(frame, name)).toBe(before);
+});
+
+const scrollTopOf = (frame: Frame) => frame.evaluate(() => document.querySelector(".shell-projects")!.scrollTop);
+test("a canvas at the view's top that a file change moves away leaves the view where it was", { timeout: 60_000 }, async () => {
+  const rows = many(300);
+  const frame = await probe({ height: 300, canvases: rows, folders: [] });
+  await scrollTo(frame, 100 * 32);
+  await expect.poll(() => topOf(frame, "c-100")).not.toBeNull();
+  const first = await frame.evaluate(() => {
+    const list = document.querySelector(".shell-projects")!.getBoundingClientRect();
+    return [...document.querySelectorAll('[role="treeitem"]')].find(row => row.getBoundingClientRect().bottom > list.top)!.getAttribute("aria-label")!;
+  });
+  const next = `c-${String(Number(first.slice(2)) + 1).padStart(3, "0")}`, before = await topOf(frame, next), scrolled = await scrollTopOf(frame);
+  // The top canvas becomes the newest: Last edited moves it to the head of its group, far above the view.
+  await set(frame, { canvases: rows.map(row => row.id === first ? { ...row, mtimeMs: 99_999 } : row) });
+  await expect.poll(() => topOf(frame, first)).toBeNull();
+  await expect.poll(() => topOf(frame, next)).toBe(before);
+  expect(await scrollTopOf(frame)).toBe(scrolled);
+});
+
+test("with the Projects heading in view, moving the first project leaves the view where it was", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 300, canvases: many(100), folders: [], others: [{ key: "zeta" }] });
+  await scrollTo(frame, 10);
+  await expect.poll(() => scrollTopOf(frame)).toBe(10);
+  await set(frame, { demoLast: true });
+  await expect.poll(() => visibleRows(frame).then(names => names[0])).toBe("zeta");
+  expect(await scrollTopOf(frame)).toBe(10);
 });

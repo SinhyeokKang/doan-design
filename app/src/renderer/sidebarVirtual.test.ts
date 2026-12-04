@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ariaPosition, pinnedRows, rowOffsets, visibleRange } from "./sidebarVirtual";
+import { ariaPosition, keptOrder, pinnedRows, rowOffsets, visibleRange } from "./sidebarVirtual";
 
 // The sidebar draws only the rows near its view (PRODUCT §5 item 1 keeps every rule); these are the parts with no DOM.
 describe("rowOffsets", () => {
@@ -69,5 +69,19 @@ describe("ariaPosition", () => {
   });
   test("no rows: nothing", () => {
     expect(ariaPosition([]).size).toBe(0);
+  });
+});
+
+describe("keptOrder", () => {
+  const at = (keys: string[]) => new Map(keys.map((key, index) => [key, index]));
+  test("null when every key keeps its order, rows added between or not", () => {
+    expect(keptOrder(["a", "b", "c"], at(["a", "x", "b", "c"]))).toBeNull();
+  });
+  test("a key moved far away, or a block moved, leaves the rest kept", () => {
+    expect([...keptOrder(["a", "b", "c", "d", "e"], at(["d", "a", "b", "c", "e"]))!].sort()).toEqual(["a", "b", "c", "e"]);
+    expect([...keptOrder(["p1", "h1", "p2", "h2", "x", "y"], at(["p2", "h2", "x", "y", "p1", "h1"]))!].sort()).toEqual(["h2", "p2", "x", "y"]);
+  });
+  test("a key that left is not kept", () => {
+    expect([...keptOrder(["a", "b", "c"], at(["a", "c"]))!].sort()).toEqual(["a", "c"]);
   });
 });
