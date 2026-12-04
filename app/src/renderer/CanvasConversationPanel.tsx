@@ -307,7 +307,9 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const saved = mode.kind === "new" ? (chosen ? props.prefs?.models?.[chosen] : undefined) : summary?.model ? { model: summary.model, ...(summary.effort ? { effort: summary.effort } : {}) } : undefined;
   const model = chosen && !fixed ? modelOption(listState, pick.model ?? null)?.id ?? defaultModel(listState, saved, preference) : null;
   const option = modelOption(listState, model);
-  const effort = fixed ? null : pick.effort !== undefined ? defaultEffort(option, pick.effort) : defaultEffort(option, saved?.model === model ? saved.effort : undefined, preference);
+  const keepDefault = mode.kind !== "new" && chosen === "claude" && saved?.model === "default" && pick.model === undefined && option?.default;
+  const sendModel = keepDefault ? "default" : model;
+  const effort = fixed ? null : pick.effort !== undefined ? defaultEffort(option, pick.effort) : defaultEffort(option, saved?.model === sendModel ? saved.effort : undefined, preference);
   // Fast, as effort: a new conversation's from its provider's Last used, an existing one's its own stored choice.
   const fast = pick.fast ?? (mode.kind === "new" ? defaultFast(props.prefs, chosen) : summary?.fast === true);
   const picker = modelPickerView(auth, lists, { provider: chosen, model, effort, fast });
@@ -502,7 +504,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
     const unmark = store.markSent(mode.conversationId, request.text);
     const reply = await calls.sendConversation({
       conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors],
-      ...(waits ? {} : { ...(changedModel && model && !fixed ? { model, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
+      ...(waits ? {} : { ...(changedModel && sendModel && !fixed ? { model: sendModel, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
     }).catch(() => ({ error: "unknown" }));
     if (reply && ("error" in reply || "scheduled" in reply)) unmark();
     if (reply && "error" in reply) return sendRefusal(reply);

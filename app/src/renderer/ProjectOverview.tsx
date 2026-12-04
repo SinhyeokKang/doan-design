@@ -174,7 +174,9 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   const saved = mode.kind === "new" ? (chosen ? props.prefs?.models?.[chosen] : undefined) : summary?.model ? { model: summary.model, ...(summary.effort ? { effort: summary.effort } : {}) } : undefined;
   const model = chosen ? modelOption(listState, pick.model ?? null)?.id ?? defaultModel(listState, saved, fixed) : null;
   const option = modelOption(listState, model);
-  const effort = pick.effort !== undefined ? defaultEffort(option, pick.effort) : defaultEffort(option, saved?.model === model ? saved.effort : undefined, fixed);
+  const keepDefault = mode.kind !== "new" && chosen === "claude" && saved?.model === "default" && pick.model === undefined && option?.default;
+  const sendModel = keepDefault ? "default" : model;
+  const effort = pick.effort !== undefined ? defaultEffort(option, pick.effort) : defaultEffort(option, saved?.model === sendModel ? saved.effort : undefined, fixed);
   // Fast, as effort: a new conversation's from its provider's Last used, an existing one's its own stored choice.
   const fast = pick.fast ?? (mode.kind === "new" ? defaultFast(props.prefs, chosen) : summary?.fast === true);
   const picker = modelPickerView(auth, lists, { provider: chosen, model, effort, fast });
@@ -344,7 +346,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     const unmark = waits ? null : run.store.markSent(mode.conversationId, request.text);
     const reply = await props.onSendConversation(mode.provider, {
       conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors],
-      ...(waits ? {} : { ...(changedModel && model ? { model, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
+      ...(waits ? {} : { ...(changedModel && sendModel ? { model: sendModel, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
     }).catch(() => ({ error: "unknown" })).finally(() => settle?.());
     if (reply && ("error" in reply || "scheduled" in reply)) unmark?.();
     if (reply && "error" in reply) return reply;

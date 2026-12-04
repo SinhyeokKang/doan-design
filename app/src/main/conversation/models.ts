@@ -53,19 +53,19 @@ function markOlder(models: ModelOption[], name: (m: ModelOption) => string = m =
 // Agent SDK Query.supportedModels() rows; the "default" row is the account's default.
 export function parseClaudeModels(rows: unknown): ModelOption[] {
   if (!Array.isArray(rows)) throw new Error("session_unavailable");
-  const models = rows.filter(object).filter(r => text(r.value));
+  const seen = new Set<string>();
+  const models = rows.filter(object).filter(r => text(r.value) && !seen.has(r.value) && !!seen.add(r.value));
   const defaultIndex = models.findIndex(r => r.value === "default");
   const resolved = models[defaultIndex]?.resolvedModel;
-  const pairedIndex = text(resolved) ? models.findIndex((r, i) => i !== defaultIndex && r.resolvedModel === resolved) : -1;
-  const kept = unique(models.map((r, i) => {
-    const named = i === defaultIndex ? models[pairedIndex] ?? r : r;
-    const efforts = r.supportsEffort === true && Array.isArray(r.supportedEffortLevels) ? levels(r.supportedEffortLevels) : undefined;
-    return { id: String(r.value), label: text(named.displayName) ? named.displayName : String(named.value), default: r.value === "default", ...(efforts ? { efforts } : {}), ...(r.supportsFastMode === true ? { fast: {} } : {}) };
-  }).filter((_, i) => i !== pairedIndex));
-  // An alias (`opus`) is compared by the model it resolves to; resolvedModel is read only here, not delivered. Only
-  // the first row of a value is kept by unique, so only its own resolvedModel counts.
+  const pairedIndex = text(resolved) ? models.findIndex(r => r.value !== "default" && r.resolvedModel === resolved) : -1;
+  const kept = models.map((r, i) => {
+    const row = i === defaultIndex ? models[pairedIndex] ?? r : r;
+    const efforts = row.supportsEffort === true && Array.isArray(row.supportedEffortLevels) ? levels(row.supportedEffortLevels) : undefined;
+    return { id: String(row.value), label: text(row.displayName) ? row.displayName : String(row.value), default: i === defaultIndex, ...(efforts ? { efforts } : {}), ...(row.supportsFastMode === true ? { fast: {} } : {}) };
+  }).filter((_, i) => i !== pairedIndex).slice(0, LIMIT);
+  // An alias (`opus`) is compared by the model it resolves to; resolvedModel is read only here, not delivered.
   const resolvedOf = new Map<string, unknown>();
-  for (const r of models) if (!resolvedOf.has(String(r.value))) resolvedOf.set(String(r.value), r.resolvedModel);
+  for (const r of models) resolvedOf.set(String(r.value), r.resolvedModel);
   return markOlder(kept, m => { const resolved = resolvedOf.get(m.id); return text(resolved) ? resolved : m.id; });
 }
 // Codex app-server model/list result: {data: [{id, displayName, isDefault, supportedReasoningEfforts}]}.
@@ -160,11 +160,11 @@ export class ModelCatalog {
   // Whether this run's list says the model takes Fast now. No model: the list's default row, which a conversation without
   // a stored model runs on (Claude `default`, Codex isDefault).
   fast(root: string, runtime: Provider, model: string | undefined): boolean {
-    const id = model ?? this.received.get(JSON.stringify([root, runtime]))?.find(m => m.default)?.id;
-    return id !== undefined && this.accepts(root, runtime, id, undefined, true);
+    const followsDefault = runtime === "claude" && model === "default";
+    return this.accepts(root, runtime, followsDefault ? undefined : model, undefined, true);
   }
-  accepts(root: string, runtime: Provider, model: string, effort: string | undefined, fast?: boolean): boolean {
-    const found = this.received.get(JSON.stringify([root, runtime]))?.find(m => m.id === model);
+  accepts(root: string, runtime: Provider, model: string | undefined, effort: string | undefined, fast?: boolean): boolean {
+    const found = this.received.get(JSON.stringify([root, runtime]))?.find(m => model === undefined ? m.default : m.id === model);
     return !!found && (effort === undefined || !!found.efforts?.includes(effort)) &&
       (fast !== true || (found.fast !== undefined && found.fast.unavailable === undefined));
   }
