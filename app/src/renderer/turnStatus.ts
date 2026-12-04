@@ -22,13 +22,29 @@ export function turnOf(events: readonly ConversationEvent[], live: boolean): Tur
   const started = opening ?? latest;
   if (!started) return null;
   let lastSeq = started.seq, ended = false;
+  // After Allow the stage held before the request goes on: an ACP agent stages the permitted call just before asking,
+  // and its own activity comes only once the call completes.
+  const allowed = allowedRequests(events, started.turnId);
   for (const event of events) {
     if (event.turnId !== started.turnId) continue;
     // These events can land while another tool runs and are not the agent acting, so they age no stage.
-    if (event.type !== "canvas.drawn" && event.type !== "activity.result" && event.type !== "task.done") lastSeq = Math.max(lastSeq, event.seq);
+    if (event.type !== "canvas.drawn" && event.type !== "activity.result" && event.type !== "task.done" && !((event.type === "permission.request" || event.type === "permission.resolved") && allowed.has(event.requestId))) lastSeq = Math.max(lastSeq, event.seq);
     if (event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") ended = true;
   }
   return { turnId: started.turnId, at: started.at, lastSeq, live, ended };
+}
+
+function allowedRequests(events: readonly ConversationEvent[], turnId: string): Set<string> {
+  const kinds = new Map<string, readonly { id: string; kind: string }[]>(), allowed = new Set<string>();
+  for (const event of events) {
+    if (event.turnId !== turnId) continue;
+    if (event.type === "permission.request") kinds.set(event.requestId, event.options);
+    else if (event.type === "permission.resolved") {
+      const kind = kinds.get(event.requestId)?.find(option => option.id === event.optionId)?.kind;
+      if (kind === "allow" || kind === "allowAlways") allowed.add(event.requestId);
+    }
+  }
+  return allowed;
 }
 
 // An action counts only on its own kind, as in a stored step.
