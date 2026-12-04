@@ -601,3 +601,20 @@ test("End across read-error rows not yet measured leaves the last row in view on
   const again = await inView(frame);
   expect(again.top).toBeGreaterThanOrEqual(0); expect(again.bottom).toBeGreaterThanOrEqual(0);
 });
+
+test("hundreds of rows opening above the view keep the rows in view drawn in the next frame", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 300, canvases: [...many(300, ".doan/ds/inputs/"), ...many(300)].map((row, index) => ({ ...row, id: `${row.id}-${index}` })), folders: [] });
+  await scrollTo(frame, 100 * 32);
+  await expect.poll(() => topOf(frame, "c-100")).not.toBeNull();
+  const blank = await frame.evaluate(() => new Promise<boolean>(done => {
+    const scroller = document.querySelector<HTMLElement>(".shell-projects")!;
+    // The anchor's scroll event comes before any redraw it would ask for: some row must already cross the list's view.
+    scroller.addEventListener("scroll", () => {
+      const list = scroller.getBoundingClientRect();
+      done(![...document.querySelectorAll('[role="treeitem"]')].some(row => { const r = row.getBoundingClientRect(); return r.bottom > list.top && r.top < list.bottom; }));
+    }, { once: true, capture: true });
+    (window as unknown as { set(patch: Record<string, unknown>): void }).set({ folders: [".doan/ds/inputs"] });
+  }));
+  expect(blank).toBe(false);
+  expect(await topOf(frame, "c-100")).not.toBeNull();
+});

@@ -424,6 +424,7 @@ export function ShellSidebar(props: Props) {
   const rowElement = (key: string) => Array.from(host.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []).find(row => row.dataset.key === key);
   // The one way a row takes focus. Chromium's focus() centres a partly hidden row; scroll only as far as it takes
   // (POSTMORTEM 2026-11-29), then draw the rows around the new place before the paint.
+  const redraw = (top: number) => setScrollTop(top);
   const show = (element: HTMLElement) => {
     element.focus({ preventScroll: true });
     element.scrollIntoView({ block: "nearest" });
@@ -612,6 +613,12 @@ export function ShellSidebar(props: Props) {
     anchored.current = { keys: now.items.map(item => item.key), offsets: now.offsets };
     const top = node.scrollTop - listTop.current;
     if (!before || top <= 0) return;
+    anchor(node, before, now, top);
+    // A shift or a clamp of half a view or more redraws the range in this frame, before the paint, not after its
+    // scroll event.
+    if (Math.abs(node.scrollTop - drawnScroll.current.top) >= drawnScroll.current.view / 2) redraw(node.scrollTop);
+  });
+  function anchor(node: HTMLElement, before: { keys: string[]; offsets: number[] }, now: { offsets: number[]; index: Map<string, number> }, top: number) {
     const kept = keptOrder(before.keys, now.index);
     let index = 0, high = before.keys.length;
     while (index < high) { const mid = (index + high) >> 1; if (before.offsets[mid + 1]! > top) high = mid; else index = mid + 1; }
@@ -624,11 +631,11 @@ export function ShellSidebar(props: Props) {
       const key = before.keys[index]!, at = now.index.get(key);
       if (at === undefined || (kept && !kept.has(key))) continue;
       const shift = now.offsets[at]! - before.offsets[index]!;
-      // Its scroll event redraws the range if the shift took the view half a view away.
       if (Math.abs(shift) >= 0.5) node.scrollTop += shift;
       return;
     }
-  });
+    // No item in view is left (a collapse took them): the scroll stays, clamped by the browser if the list got shorter.
+  }
   // Moving a focused row in the DOM drops its focus to the page; after a sort it goes back, and the row is scrolled only
   // as far as it takes to show (POSTMORTEM 2026-11-29).
   const sortKey = JSON.stringify([cards.map(card => card.key), cards.flatMap(card => { const sort = projects[card.key]?.sort; return sort ? [[card.key, sort]] : []; })]);
