@@ -158,6 +158,21 @@ test("a downloaded checkout with no Doan project opens the setup panel for it, k
   expect(h.api.cloneOnboardingProject).toHaveBeenCalledOnce();
 });
 
+test("the setup after a download starts on Include in Git, whatever an earlier setup screen chose", async () => {
+  const h = harness();
+  h.session.setStorage("local");
+  h.session.setUrl(URL);
+  // main plans the clone for the storage the window sent.
+  h.queue.inspect!.push(inspected([]), ok(op("project_inspect", { inspection: { inspectionId: "plan", candidates: [], clone: { destination: "/Users/ada/code/platform", changes: [], storage: "local" } } })));
+  await h.session.findRepository();
+  h.queue.clone!.push(ok(op("project_clone", { checkout: CHECKOUT })));
+  h.queue.inspect!.push(inspected([{ path: CHECKOUT, changes: [".doan/canvases/", ".doan/config.json", ".gitattributes"], worktreeRoot: CHECKOUT }]));
+  await h.session.clone();
+  expect(inspectArgs(h).at(-1)).toMatchObject({ path: CHECKOUT, storage: "repo" });
+  expect(h.session.state.phase).toMatchObject({ kind: "setup", cloned: true });
+  expect(h.session.state.storage ?? "repo").toBe("repo");
+});
+
 test("an incomplete search of the download is shown, never added on its own", async () => {
   const h = harness();
   await cloned(h, [group({ belowTruncated: true })]);
