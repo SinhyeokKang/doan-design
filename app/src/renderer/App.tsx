@@ -1807,23 +1807,28 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     window.doan.copyCanvasPath({ root, path: row.path }).then(reply => live.current.toast.show(reply.kind === "success" ? "Path copied" : failed), () => live.current.toast.show(failed));
   }
   // Mark all as read: main marks what is still unread of the targets; what it could not save stays unread and Retry
-  // sends those again at the versions main judged, so a later change or ending stays unread.
+  // sends those again at the versions main judged, so a later change or ending stays unread. A failure without those
+  // versions (no reply, or a target main could not judge) is never sent again: the menu judges afresh.
   const [markingRoots, setMarkingRoots] = useState<ReadonlySet<string>>(new Set());
-  async function sendMarkRead(request: MarkReadRequest): Promise<MarkReadRequest | null> {
+  async function sendMarkRead(request: MarkReadRequest): Promise<MarkReadRequest | "unjudged" | null> {
     const { root } = request;
     setMarkingRoots(previous => new Set(previous).add(root));
     const reply = await window.doan.markAllRead(request).catch(() => null);
     setMarkingRoots(previous => { const next = new Set(previous); next.delete(root); return next; });
     if (reply === false) return null;
-    if (reply === null) return request;
+    if (reply === null || reply.canvases.some(item => item.hash === undefined) || reply.conversations.some(item => item.seq === undefined)) return "unjudged";
     return reply.canvases.length || reply.conversations.length ? { root, ...reply } : null;
   }
   async function markAllRead(root: string, canvases: string[], conversations: string[]) {
-    let left = await sendMarkRead({ root, canvases: canvases.map(path => ({ path })), conversations: conversations.map(conversationId => ({ conversationId })) });
-    if (!left) return;
+    const first = await sendMarkRead({ root, canvases: canvases.map(path => ({ path })), conversations: conversations.map(conversationId => ({ conversationId })) });
+    if (!first) return;
+    if (first === "unjudged") { live.current.toast.show("Couldn’t save all read marks. Choose Mark all as read again."); return; }
+    let left: MarkReadRequest | null = first;
     const message = "Couldn’t save all read marks.";
-    live.current.toast.retry(message, "Retry", "Saving read marks.", "Retrying", async () => {
-      left = left && await sendMarkRead(left);
+    live.current.toast.retry(message, "Retry", "Saving read state…", "Retrying", async () => {
+      const next = left && await sendMarkRead(left);
+      // A Retry that got no answer keeps its versioned targets for the next press.
+      if (next !== "unjudged") left = next;
       return left ? message : null;
     });
   }

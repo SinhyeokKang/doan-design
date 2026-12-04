@@ -412,7 +412,7 @@ test("Mark all as read is saving until main answers, and offers Retry only for t
   expect(markRead().saving("/w/b")).toBe(false);
   reply.resolve({ canvases: [{ path: B, hash: "h" }], conversations: [{ conversationId: "c1", seq: 4 }] }); await flush(); render();
   expect(markRead().saving("/w/a")).toBe(false);
-  expect(harness.toast.retry).toHaveBeenCalledExactlyOnceWith("Couldn’t save all read marks.", "Retry", "Saving read marks.", "Retrying", expect.any(Function));
+  expect(harness.toast.retry).toHaveBeenCalledExactlyOnceWith("Couldn’t save all read marks.", "Retry", "Saving read state…", "Retrying", expect.any(Function));
   const attempt = harness.toast.retry.mock.calls[0]![4] as () => Promise<string | null>;
   doan.markAllRead = vi.fn(async () => ({ canvases: [{ path: B, hash: "h" }], conversations: [] }));
   expect(await attempt()).toBe("Couldn’t save all read marks.");
@@ -421,6 +421,30 @@ test("Mark all as read is saving until main answers, and offers Retry only for t
   expect(await attempt()).toBeNull();
   expect(doan.markAllRead).toHaveBeenLastCalledWith({ root: "/w/a", canvases: [{ path: B, hash: "h" }], conversations: [] });
   expect(harness.toast.show).not.toHaveBeenCalled();
+});
+test("Mark all as read never sends targets again without their versions: no reply or an unjudged target asks to run it again", async () => {
+  await start();
+  const again = "Couldn’t save all read marks. Choose Mark all as read again.";
+  for (const answer of [() => Promise.reject(new Error("ipc")), async () => ({ canvases: [{ path: A }], conversations: [] }), async () => ({ canvases: [], conversations: [{ conversationId: "c1" }] })]) {
+    harness.toast.show.mockClear();
+    doan.markAllRead = vi.fn(answer);
+    markRead().mark("/w/a", [A], ["c1"]); await flush(); render();
+    expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith(again);
+    expect(doan.markAllRead).toHaveBeenCalledOnce();
+    expect(markRead().saving("/w/a")).toBe(false);
+  }
+  expect(harness.toast.retry).not.toHaveBeenCalled();
+});
+test("a Retry that gets no reply keeps its versioned targets for the next press", async () => {
+  await start();
+  doan.markAllRead = vi.fn(async () => ({ canvases: [{ path: B, hash: "h" }], conversations: [] }));
+  markRead().mark("/w/a", [B], []); await flush(); render();
+  const attempt = harness.toast.retry.mock.calls[0]![4] as () => Promise<string | null>;
+  doan.markAllRead = vi.fn(() => Promise.reject(new Error("ipc")));
+  expect(await attempt()).toBe("Couldn’t save all read marks.");
+  doan.markAllRead = vi.fn(async () => ({ canvases: [], conversations: [] }));
+  expect(await attempt()).toBeNull();
+  expect(doan.markAllRead).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", canvases: [{ path: B, hash: "h" }], conversations: [] });
 });
 test("Mark all as read shows nothing when every mark was saved or main refused the root", async () => {
   await start();

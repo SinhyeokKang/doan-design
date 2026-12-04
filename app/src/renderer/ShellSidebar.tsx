@@ -129,12 +129,18 @@ export type OpenMenu = { kind: "project" | "canvas" | "head" | "folder"; key: st
 // `canvas` and `conversation` rows hand a lost focus to their siblings, then their parent; `folder` rows to the row before
 // them (recoveryKey).
 export interface TreeRow { key: string; parent?: string; canvas?: boolean; conversation?: boolean; folder?: boolean }
-// A menu closes when, by kind: the project menu's root left its card; any other row's menu when its row left the tree or
-// the page locked (POSTMORTEM 2026-11-01). A row menu is never judged by the project rule, which would close it at once.
-export function staleMenu(menu: OpenMenu | null, cards: readonly HomeCard[], menuRoot: string | null, rows: readonly TreeRow[], locked: boolean): boolean {
+// A menu closes when, by kind: the project menu's root left its card, or the card's selected worktree moved since it
+// opened (`selected`), so its items never act for a worktree they were not drawn for; any other row's menu when its row
+// left the tree or the page locked (POSTMORTEM 2026-11-01). A row menu is never judged by the project rule, which would
+// close it at once.
+export function staleMenu(menu: OpenMenu | null, cards: readonly HomeCard[], menuRoot: string | null, rows: readonly TreeRow[], locked: boolean, selected?: { opened: string | null; now: string | undefined }): boolean {
   if (!menu) return false;
-  if (menu.kind === "project") return !cards.some(card => card.key === menu.key && card.rows.some(row => row.path === menuRoot));
+  if (menu.kind === "project") return !cards.some(card => card.key === menu.key && card.rows.some(row => row.path === menuRoot)) || (selected !== undefined && selected.opened !== null && selected.opened !== selected.now);
   return locked || !rows.some(row => row.key === menu.key);
+}
+// The worktree a project row shows: the loaded one, else the saved selection, else its first.
+function selectedRoot(card: HomeCard, project: ShellProject | undefined, loaded: string | null): string | undefined {
+  return (card.rows.some(row => row.path === loaded) ? loaded : card.rows.some(row => row.path === project?.selectedRoot) ? project?.selectedRoot : undefined) ?? card.rows[0]?.path;
 }
 // On macOS a Ctrl-click is the right-click: the row's menu opens from `contextmenu`, and its click is no press.
 const contextClick = (event: MouseEvent | undefined) => event?.ctrlKey === true;
@@ -293,6 +299,8 @@ export function ShellSidebar(props: Props) {
   const [repairRoot, setRepairRoot] = useState<string | null>(null);
   const menuIndex = useRef(0);
   const menuRoot = useRef<string | null>(null);
+  // The selected worktree when the project menu opened.
+  const menuSelected = useRef<string | null>(null);
   // Where a row menu's focus goes when its row left the tree while it was open.
   const rowMenuFocus = useRef<string | undefined>(undefined);
   const ownedFocus = useRef<string | null>(null);
@@ -353,11 +361,14 @@ export function ShellSidebar(props: Props) {
     setMenu({ kind, key, at: { x: event.clientX, y: event.clientY } });
   };
   useLayoutEffect(() => {
-    if (menu?.kind === "project" && staleMenu(menu, cards, menuRoot.current, [], false)) {
-      setMenu(null);
-      if (document.activeElement === document.body || document.activeElement?.closest(".shell-project-menu")) fallback();
-    }
-  }, [cards, menu]);
+    if (menu?.kind !== "project") return;
+    const card = cards.find(item => item.key === menu.key);
+    const gone = staleMenu(menu, cards, menuRoot.current, [], false);
+    if (!gone && !staleMenu(menu, cards, menuRoot.current, [], false, { opened: menuSelected.current, now: card && selectedRoot(card, projects[card.key], loaded) })) return;
+    setMenu(null);
+    // A moved selection keeps the row: the menu's close returns focus to its button.
+    if (gone && (document.activeElement === document.body || document.activeElement?.closest(".shell-project-menu"))) fallback();
+  }, [cards, menu, projects, loaded]);
   const keyboard = (event: KeyboardEvent, key: string) => {
     if (event.target !== event.currentTarget) return;
     const index = rows.findIndex(row => row.key === key), row = rows[index];
@@ -624,7 +635,7 @@ export function ShellSidebar(props: Props) {
       <div role="tree" aria-label="Projects and canvases">
       {cards.map((card, index) => {
         const project: ShellProject = { ...(projects[card.key] ?? { expanded: false }), roots: card.rows.map(row => row.path) };
-        const selected = (card.rows.some(row => row.path === loaded) ? loaded : card.rows.some(row => row.path === project.selectedRoot) ? project.selectedRoot : undefined) ?? card.rows[0]?.path;
+        const selected = selectedRoot(card, project, loaded);
         const entry = card.rows.find(row => row.path === selected) ?? card.rows[0]!;
         const expanded = projectExpanded(project, loaded), current = !props.home && card.rows.some(row => row.path === loaded);
         const layout = layouts.get(card.key) ?? { groups: [], items: [], mark: null, state: null };
@@ -635,7 +646,7 @@ export function ShellSidebar(props: Props) {
         const menuInfo = cardRow(menuEntry, loaded, null);
         const target = () => live.current.cards.find(item => item.key === card.key)?.rows.find(row => row.path === menuEntry.path);
         const run = (action: () => void) => { if (target()) action(); };
-        const openingProject = () => { setRepairRoot(null); menuIndex.current = index; menuRoot.current = entry.path; };
+        const openingProject = () => { setRepairRoot(null); menuIndex.current = index; menuRoot.current = entry.path; menuSelected.current = entry.path; };
         const line = drag.view?.slot === index || (drag.view?.slot === cards.length && index === cards.length - 1);
         return <div className={`shell-project${drag.view?.key === card.key ? " is-drag-source" : ""}`} key={card.key}>
           {line && <div className={`project-drop-line${drag.view?.slot === cards.length ? " at-end" : index === 0 ? " at-first" : ""}`} aria-hidden="true" />}
@@ -674,7 +685,7 @@ export function ShellSidebar(props: Props) {
                 })}
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.overview(menuEntry.path))}><LayoutGrid />Overview</DropdownMenu.Item>
-                {props.markRead && markReadItem(props.markRead, menuEntry.path, readReason(menuEntry, props.markRead.saving(menuEntry.path)), `${descriptionPrefix}-${index}-read`)}
+                {props.markRead && projectMenu && markReadItem(props.markRead, menuEntry.path, readReason(menuEntry, props.markRead.saving(menuEntry.path)), `${descriptionPrefix}-${index}-read`)}
                 <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in Finder</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.projectSettings(menuEntry.path))}><Settings />Project Settings</DropdownMenu.Item>
                 <DropdownMenu.Separator className="doan-menu-sep" />

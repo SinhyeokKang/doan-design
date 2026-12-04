@@ -519,11 +519,11 @@ it("lists Copy path after Add to message and before Export…, with the Copy ico
 describe("Mark all as read", () => {
   const unread = (path: string, unseen?: "new" | "changed") => ({ path, url: "u", ...(unseen ? { unseen } : {}) });
   const ended = (conversationId: string, unseen: boolean) => ({ conversationId, title: "", owner: "doan", provider: "claude", fromHome: false, phase: "ended", unseen, queued: 0, working: false, lastActivityAt: "", preview: "" });
-  function markFixture(options: { a?: FolderEntry; list?: unknown; saving?: boolean } = {}) {
+  function markFixture(options: { a?: FolderEntry; b?: FolderEntry; list?: unknown; saving?: boolean } = {}) {
     hooks.stable = true;
     const { props } = fixture("/a", false);
     props.cards[0]!.rows[0] = options.a ?? { path: "/a", kind: "list", servedRev: 0, canvases: [unread(".doan/canvases/deep/folded.html", "changed"), unread(".doan/canvases/seen.html")] };
-    props.cards[0]!.rows[1] = { path: "/b", kind: "list", servedRev: 0, canvases: [unread(".doan/canvases/other.html", "new")] };
+    props.cards[0]!.rows[1] = options.b ?? { path: "/b", kind: "list", servedRev: 0, canvases: [unread(".doan/canvases/other.html", "new")] };
     const markRead = { saving: vi.fn(() => options.saving ?? false), mark: vi.fn() };
     const lists: Record<string, unknown> = { "/a": options.list ?? [ended("c-a", true), ended("c-read", false)], "/b": [ended("c-b", true)] };
     const conversations = { list: (root: string) => lists[root], shown: null, seen: new Set<string>(), now: 0, folded: false, bare: new Map(), fold: vi.fn(), open: vi.fn(), remove: vi.fn() };
@@ -562,6 +562,27 @@ describe("Mark all as read", () => {
     (item.onSelect as (event: unknown) => void)(event);
     expect(event.preventDefault).toHaveBeenCalled();
     expect(tree.markRead.mark).not.toHaveBeenCalled();
+  });
+
+  it("is unavailable for a worktree the menu repairs, even with an unread ending there", () => {
+    const tree = markFixture({ b: { path: "/b", kind: "notFound" } });
+    const broken = projectItems(tree.rendered()).find(entry => entry["aria-current"] === undefined && entry.className === "doan-menu-item shell-worktree")!;
+    const event = { preventDefault: vi.fn() };
+    (broken.onSelect as (event: unknown) => void)(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    tree.draw();
+    const item = tree.item();
+    expect(item).toMatchObject({ "aria-disabled": true, "aria-label": "Mark all as read" });
+    expect(tree.rendered().find(element => element.id === item["aria-describedby"])).toMatchObject({ children: "Can’t read this worktree." });
+    (item.onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+    expect(tree.markRead.mark).not.toHaveBeenCalled();
+  });
+
+  it("is not drawn while the project menu is closed", () => {
+    const tree = markFixture();
+    (tree.rendered().filter(item => typeof item.onOpenChange === "function")[0]!.onOpenChange as (open: boolean) => void)(false);
+    tree.draw();
+    expect(projectItems(tree.rendered()).some(entry => [entry.children].flat().includes("Mark all as read") || entry["aria-label"] === "Mark all as read")).toBe(false);
   });
 
   it("does nothing for a worktree switched after the menu opened", () => {

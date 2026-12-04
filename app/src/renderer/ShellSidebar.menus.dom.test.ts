@@ -35,13 +35,15 @@ beforeAll(async () => {
         function Probe() {
           const [state, setState] = useState({ canvases: window.CANVASES, sort: undefined, locked: false, folders: [".doan/ds/inputs"], groups: undefined, slots: undefined, height: 540 });
           window.set = patch => setState(previous => ({ ...previous, ...patch }));
-          const card = { key: "p", name: "demo", rows: [{ path: "/w/a", kind: "list", servedRev: 0, canvases: state.canvases }] };
-          const project = { roots: ["/w/a"], selectedRoot: "/w/a", expanded: true, folders: state.folders, ...(state.groups ? { groups: state.groups } : {}), ...(state.sort ? { sort: state.sort } : {}) };
+          const loaded = state.loaded ?? "/w/a";
+          const card = { key: "p", name: "demo", rows: [{ path: "/w/a", kind: "list", servedRev: 0, canvases: state.canvases }, ...(state.second ? [{ path: "/w/b", kind: "list", servedRev: 0, canvases: state.canvases }] : [])] };
+          const project = { roots: card.rows.map(row => row.path), selectedRoot: loaded, expanded: true, folders: state.folders, ...(state.groups ? { groups: state.groups } : {}), ...(state.sort ? { sort: state.sort } : {}) };
           return <TooltipProvider><div style={{ display: "grid", width: 220, height: state.height }}>
-            <ShellSidebar cards={[card]} projects={{ p: project }} loaded="/w/a" canvas=".doan/ds/inputs/a-button.html" homeDirectory={null}
+            <ShellSidebar cards={[card]} projects={{ p: project }} loaded={loaded} canvas=".doan/ds/inputs/a-button.html" homeDirectory={null}
               search={() => {}} toggle={() => count("toggled")} disclose={() => {}} toggleGroup={() => count("groupToggled")} setFolders={() => count("foldersSet")}
               worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
               canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} }} goHome={() => count("home")}
+              markRead={{ saving: () => false, mark: root => { document.body.dataset.marked = root; } }}
               slots={state.slots} locked={state.locked} lockReason={state.locked ? "Settings is in the middle of a change." : null}
               sort={(key, path, order) => { document.body.dataset.sorted = key + " " + path + " " + order; setState(previous => ({ ...previous, sort: chooseOrder(previous.sort, path, order) })); }} />
           </div></TooltipProvider>;
@@ -101,6 +103,19 @@ test("group heads, the empty group's head included, and folder rows have a Sort 
   await frame.getByRole("button", { name: "inputs menu" }).click();
   await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
   expect(await radios(frame)).toEqual([["Last edited", "false"], ["Name (A–Z)", "true"], ["Name (Z–A)", "false"]]);
+});
+
+test("the project menu closes when its card's selected worktree moves while it is open, and focus goes back to its button", { timeout: 60_000 }, async () => {
+  const frame = await probe({ second: true });
+  await frame.getByRole("button", { name: "demo menu" }).focus();
+  await frame.page().keyboard.press("Enter");
+  const menu = frame.getByRole("menu", { name: "demo menu" });
+  await menu.waitFor();
+  expect(await menu.getByRole("menuitem", { name: "Mark all as read" }).count()).toBe(1);
+  await set(frame, { loaded: "/w/b" });
+  await menu.waitFor({ state: "hidden" });
+  await expect.poll(() => focusedLabel(frame)).toBe("demo menu");
+  expect(await frame.locator("body").getAttribute("data-marked")).toBeNull();
 });
 
 test("the Sort by items carry their order's icon, and Name (Z–A) lists names descending, inherited by folders below", { timeout: 60_000 }, async () => {

@@ -527,6 +527,10 @@ it("judges an open canvas menu by its own row, so the project menu's rule never 
   expect(staleMenu({ kind: "canvas", key: `/repo\n${row.path}` }, cards, null, rows, true)).toBe(true);
   expect(staleMenu({ kind: "project", key: "common" }, cards, "/repo", rows, true)).toBe(false);
   expect(staleMenu({ kind: "project", key: "common" }, cards, "/gone", rows, false)).toBe(true);
+  // The card's selected worktree moved since the project menu opened; a repair choice in the menu moves no selection.
+  expect(staleMenu({ kind: "project", key: "common" }, cards, "/repo", rows, false, { opened: "/repo", now: "/other" })).toBe(true);
+  expect(staleMenu({ kind: "project", key: "common" }, cards, "/repo", rows, false, { opened: "/repo", now: "/repo" })).toBe(false);
+  expect(staleMenu({ kind: "project", key: "common" }, cards, "/repo", rows, false, { opened: null, now: "/other" })).toBe(false);
 });
 
 it("shows a canvas row's button only under the pointer, with keyboard focus in the row or an open menu, in place of the status spot", async () => {

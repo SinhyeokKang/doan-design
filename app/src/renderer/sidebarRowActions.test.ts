@@ -26,7 +26,8 @@ it("waits while the listing or the conversation list is loading, and reads canva
   expect(readTargets({ path: "/repo", kind: "loading" }, [], new Set())).toEqual({ kind: "loading" });
   expect(readTargets(list("/repo", [row(".doan/canvases/a.html", "new")]), "loading", new Set())).toEqual({ kind: "loading" });
   expect(readTargets(list("/repo", [row(".doan/canvases/a.html", "new")]), "error", new Set())).toEqual({ kind: "ready", canvases: [".doan/canvases/a.html"], conversations: [] });
-  expect(readTargets({ path: "/repo", kind: "notFound" }, [talk("c", "ended", true)], new Set())).toEqual({ kind: "ready", canvases: [], conversations: ["c"] });
+  // A worktree that could not be listed marks nothing, its unread endings included.
+  for (const kind of ["notFound", "uninitialized"] as const) expect(readTargets({ path: "/repo", kind }, [talk("c", "ended", true)], new Set())).toEqual({ kind: "unreadable" });
 });
 
 it("gives the reason Mark all as read is unavailable, saving first", () => {
@@ -34,6 +35,7 @@ it("gives the reason Mark all as read is unavailable, saving first", () => {
   expect(markReadReason({ kind: "ready", canvases: ["a"], conversations: [] }, true)).toBe("Saving read state…");
   expect(markReadReason({ kind: "loading" }, false)).toBe("Reading this worktree…");
   expect(markReadReason({ kind: "none" }, false)).toBe("Nothing unread in this worktree.");
+  expect(markReadReason({ kind: "unreadable" }, false)).toBe("Can’t read this worktree.");
 });
 
 it("copies the path from the Git worktree's top, or from the registered folder outside Git, keeping file names as they are", () => {
