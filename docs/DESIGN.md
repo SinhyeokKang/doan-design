@@ -252,6 +252,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Onboarding | [design/onboarding.md](design/onboarding.md) |
 | Home | [design/home.md](design/home.md) |
 | Add Projects page | [design/onboarding.md](design/onboarding.md) |
+| GitHub URL: matches and the clone dialog | [design/onboarding.md](design/onboarding.md) |
 | Projects home | [design/onboarding.md](design/onboarding.md) |
 | Project Overview | [design/project.md](design/project.md) |
 | Docked buddy | [design/project.md](design/project.md) |
