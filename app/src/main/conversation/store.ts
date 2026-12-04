@@ -184,6 +184,16 @@ function event(value: unknown, id: string, seq: number): value is ConversationEv
 export function deleteEntries(entries: readonly ConversationMetadata[], id: string): ConversationMetadata[] | null {
   return entries.some(m => m.conversationId === id) ? entries.filter(m => m.conversationId !== id) : null;
 }
+// Locate's move of a project folder: the old root's conversations, and a session folder inside it, follow to the new
+// root; a session folder outside it stays. Null when nothing moves.
+export function relocateEntries(entries: readonly ConversationMetadata[], from: string, to: string): ConversationMetadata[] | null {
+  if (from === to || !entries.some(m => m.root === from)) return null;
+  const inside = (path: string) => path === from || path.startsWith(from + "/");
+  return entries.map(m => m.root !== from ? m : moved(m, to, inside(m.session.cwd) ? to + m.session.cwd.slice(from.length) : m.session.cwd));
+}
+function moved<T extends { root: string; session: { cwd: string } }>(m: T, root: string, cwd: string): T {
+  return { ...m, root, session: { ...m.session, cwd } };
+}
 // The recorded deletions that committed: ids the index no longer holds. Compared without case: the store refuses ids
 // that differ only by case, and a case-insensitive file system names both with one file.
 export function committedDeletions(recorded: readonly string[], indexIds: readonly string[]): string[] {
@@ -326,6 +336,14 @@ export class ConversationStore {
     // A cleanup failure cannot turn a committed change into a rejected operation.
     try { unlinkSync(journal); } catch (error) { console.error("doan: committed change cleanup deferred", error); }
     return saved;
+  }
+  // The number of conversations moved; the index is written only when one moves.
+  relocate(from: string, to: string): number {
+    this.recover();
+    const current = this.readIndex(), next = relocateEntries(current, from, to);
+    if (!next) return 0;
+    this.save(next);
+    return current.filter(m => m.root === from).length;
   }
   // The deletion is recorded (deletions.json) before the index rename, its commit point, so only a recorded deletion's
   // history and drafts are removed later (finishDeletions), never a history a lost index merely omits.
