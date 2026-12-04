@@ -126,6 +126,9 @@ test("the Sort by items carry their order's icon, and Name (Z–A) lists names d
   await menu.waitFor();
   expect(await menu.locator(".sort-item > svg:first-child").evaluateAll(icons => icons.map(icon => [...icon.classList].find(name => name !== "lucide" && name.startsWith("lucide-"))))).toEqual(["lucide-calendar-arrow-down", "lucide-arrow-down-a-z", "lucide-arrow-down-z-a"]);
   expect(await menu.locator(".sort-item .check-slot > svg").count()).toBe(1);
+  // 16px leading icons in subtle ink, left of the label; the check stays the 12px one at the row's end.
+  expect(await menu.locator(".sort-item > svg:first-child").evaluateAll(icons => icons.map(icon => { const s = getComputedStyle(icon), label = icon.nextElementSibling!.getBoundingClientRect();
+    return [s.width, s.height, s.color, icon.getBoundingClientRect().right <= label.left]; }))).toEqual(Array(3).fill(["16px", "16px", "rgb(82, 82, 82)", true]));
   await frame.getByRole("menuitemradio", { name: "Name (Z–A)" }).click();
   await menu.waitFor({ state: "hidden" });
   expect(await frame.locator("body").getAttribute("data-sorted")).toBe("p .doan/ds name-desc");
@@ -292,4 +295,20 @@ test("a sort leaves focus where it is when it was not on a sidebar row: a page f
   await set(frame, { sort: { ".doan/ds": "name" } });
   await expect.poll(() => visibleRows(frame)).toEqual(["demo", "Design system", "a-type", "b-color", "inputs", "a-button", "z-select", "Canvases"]);
   expect(await frame.evaluate(() => document.activeElement === document.body)).toBe(true);
+});
+
+test("an unavailable Mark all as read keeps its place after Overview, its 16px icon on the label's line and its reason 2px under it", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await frame.getByRole("button", { name: "demo menu" }).focus();
+  await frame.page().keyboard.press("Enter");
+  const menu = frame.getByRole("menu", { name: "demo menu" });
+  await menu.waitFor();
+  // The probe's worktree has nothing unread, so the item is unavailable with that reason.
+  const read = await menu.locator('.doan-menu-item[aria-label="Mark all as read"]').evaluate(item => {
+    const icon = item.querySelector(":scope > svg")!, label = item.querySelector(".shell-menu-text > span")!, reason = item.querySelector(".shell-menu-reason")!;
+    const top = item.getBoundingClientRect().top, px = (el: Element) => getComputedStyle(el);
+    return { disabled: item.getAttribute("aria-disabled"), previous: item.previousElementSibling?.textContent, icon: [[...icon.classList].includes("lucide-check-check"), px(icon).width, px(icon).height, px(icon).color, icon.getBoundingClientRect().top - top],
+      label: [label.textContent, label.getBoundingClientRect().top - top, label.getBoundingClientRect().height], reason: [reason.textContent, reason.getBoundingClientRect().top - label.getBoundingClientRect().bottom, px(reason).fontSize, px(reason).lineHeight, px(reason).color] };
+  });
+  expect(read).toEqual({ disabled: "true", previous: "Overview", icon: [true, "16px", "16px", "rgb(149, 149, 149)", 8], label: ["Mark all as read", 6, 20], reason: ["Nothing unread in this worktree.", 2, "12px", "16px", "rgb(95, 95, 95)"] });
 });
