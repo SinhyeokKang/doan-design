@@ -85,13 +85,20 @@ const frames = () => {
   const rootStyle = getComputedStyle(html);
   // body's overflow belongs to the viewport while html's is visible, and then body clips nothing.
   const bodyClips = rootStyle.overflowX !== "visible" || rootStyle.overflowY !== "visible";
+  const clipping = new Map();
+  // Return the current clipping chain without re-reading ancestors shared by sibling frames.
   const ancestors = (el) => {
     const links = [];
     for (let node = el.parentElement; node !== null && node !== html; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      const overflowY = node === document.body && !bodyClips ? "visible" : style.overflowY;
-      const box = overflowY === "visible" ? null : node.getBoundingClientRect();
-      links.push({ position: style.position, overflowY, display: style.display, bottom: box === null ? Infinity : box.top + box.height + scrollY });
+      let link = clipping.get(node);
+      if (link === undefined) {
+        const style = getComputedStyle(node);
+        const overflowY = node === document.body && !bodyClips ? "visible" : style.overflowY;
+        const box = overflowY === "visible" ? null : node.getBoundingClientRect();
+        link = { position: style.position, overflowY, display: style.display, bottom: box === null ? Infinity : box.top + box.height + scrollY };
+        clipping.set(node, link);
+      }
+      links.push(link);
     }
     return links;
   };
