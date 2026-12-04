@@ -222,7 +222,7 @@ Canvases sit in one folder per kind: `01-foundations/` (tokens), `02-controls/`,
 | `05-patterns/add-to-serve` (the Share confirmation before a path is shared with canvases) | `SettingsDialog.tsx` |
 | `05-patterns/remove-confirmation` (stop and remove a project with a running conversation) | `App.tsx` |
 | `05-patterns/project-setup` (the Set up dialog for initialization) | `ProjectSetupDialog.tsx` |
-| `05-patterns/composer` (Home and docked layouts, drafts and follow-ups) | `HomeComposerView.tsx`, `DockedComposer.tsx`, `ComposerParts.tsx` |
+| [`05-patterns/composer`](../.doan/ds/05-patterns/composer.html) (Home and docked layouts, drafts and follow-ups; detail canvases for [queued messages](../.doan/canvases/05-composer/queue-capsule.html), the [preset drawer](../.doan/canvases/05-composer/preset-drawer-layout.html) and the [answer popover](../.doan/canvases/04-conversation/answer-popover.html)) | `HomeComposerView.tsx`, `DockedComposer.tsx`, `ComposerParts.tsx` |
 | `05-patterns/quick-open` | `QuickOpenDialog.tsx` |
 | `06-shell/app-shell` (the whole window: Home, Overview, canvas page, collapsed, anatomy) | `App.tsx`, `Home.tsx`, `ProjectOverview.tsx`, `CanvasHeader.tsx`, `RightPanel.tsx` |
 | `06-shell/shell-layout` (the shell's parts and menus) | `App.tsx`, `ShellSidebar.tsx`, `Home.tsx` |
