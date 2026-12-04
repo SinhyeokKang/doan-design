@@ -96,6 +96,15 @@ it("shows the project row's chevron on hover or keyboard focus, not on focus lef
   expect(css).not.toMatch(/\.shell-project-row:[^{]*focus-within/);
 });
 
+// PRODUCT §5 item 1: the insertion line takes no room, so its offset must follow the gap it is centred in.
+it("keeps project blocks 8px apart with the drag insertion line centred in that gap", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).toContain(".shell-project + .shell-project { margin-top: var(--space-2); }");
+  expect(css).toMatch(/\n\.project-drop-line \{[^}]*top: calc\(var\(--space-2\) \/ -2\);/);
+  expect(css).toMatch(/\n\.project-drop-line\.at-end \{[^}]*bottom: calc\(var\(--space-2\) \/ -2\);/);
+});
+
 it("keeps every thumbnail letter readable on its tint, for the sidebar's 10px letter too", async () => {
   const { readFileSync } = await import("node:fs");
   const { contrastPairs } = await import("./ds/checks");
