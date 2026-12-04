@@ -32,14 +32,14 @@ export function StorageField({ id, value, kept, disabled, change }: { id: string
   </div>;
 }
 
-// The setup panel and the clone screen: the options in one card like the Agent step's provider list, the radio in the
-// provider mark's slot. While a clone runs the choice keeps its value and is unavailable.
-export function StorageCard({ id, value, kept, disabled, change, spaced = false, separateAvailable, separate }: {
+// The setup panel: the options in one card like the Agent step's provider list, the radio in the provider mark's slot.
+// While a setup runs the choice keeps its value and is unavailable.
+export function StorageCard({ id, value, kept, disabled, change, separateAvailable, separate }: {
   id: string; value: SetupStorage; kept: boolean; disabled: boolean; change: (value: SetupStorage) => void;
-  spaced?: boolean; separateAvailable: boolean; separate: ReactNode;
+  separateAvailable: boolean; separate: ReactNode;
 }) {
   return <>
-    <div className={spaced ? "ob-field-label ob-spaced" : "ob-field-label storage-label"} id={`${id}-label`}>Doan files</div>
+    <div className="ob-field-label storage-label" id={`${id}-label`}>Doan files</div>
     {kept ? <div className="doan-panel ob-provider-list"><div className="ob-provider"><div className="ob-provider-label"><strong>{STORAGE_LABELS.local}</strong><span>{KEPT_LOCAL_FACT}</span></div></div></div>
       : <div role="radiogroup" aria-labelledby={`${id}-label`} className="doan-panel ob-provider-list storage-list">{CHOICES.map(choice => <label className="ob-provider storage-row" key={choice}>
         <input type="radio" name={id} checked={value === choice} {...radioProps(disabled, () => change(choice))} />

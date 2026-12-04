@@ -6,7 +6,7 @@ import type { ProjectStepState } from "./projectStep";
 // The page shares onboarding's Project screen, with its own heading and footer because it adds a project without wizard steps.
 const noop = () => {};
 const on: ProjectScreenProps["on"] = { back: noop, backToAgents: noop, chooseFolder: noop, chooseExisting: noop, setUrl: noop, find: noop, cancelInspect: noop, edit: noop,
-  pickListed: noop, useListed: noop, pickCandidate: noop, select: noop, setUp: noop, changeDestination: noop, useExisting: noop, clone: noop, cancelClone: noop, complete: noop, retry: noop, setStorage: noop,
+  pickListed: noop, useListed: noop, pickCandidate: noop, select: noop, setUp: noop, changeDestination: noop, useExisting: noop, clone: noop, cancelClone: noop, closeClone: noop, complete: noop, retry: noop, setStorage: noop,
   newFolder: noop, chooseAnotherName: noop, useExistingFolder: noop, newFolderElsewhere: noop, chooseSeparateFolder: noop, useExistingSeparateFolder: noop, chooseSourceRepository: noop };
 const base: ProjectStepState = { phase: { kind: "choose" }, url: "", inspectedUrl: null, error: null, listChoice: null };
 const page = (state: Partial<ProjectStepState>, busy = false) => renderToStaticMarkup(<ProjectScreen use="addPage" headingId="add-page-title" state={{ ...base, ...state }} busy={busy} agentReady projects={["/Users/ada/code/doan"]} home="/Users/ada" urlValid={false} heading={noop} on={on} />);
@@ -54,8 +54,9 @@ test("the chooser, candidate, clone and setup footers offer Cancel and Add proje
   expect(page({})).toMatch(footer(true));
   const candidates = page({ phase: { kind: "candidates", inspectionId: "i", url: null, candidates: [{ path: "/w/a", changes: [] }, { path: "/w/b", changes: [] }], choice: "/w/a" } });
   expect(candidates).toMatch(footer(false));
+  // A clone is pressed in its dialog, so the footer behind it has nothing to add.
   const clone = page({ phase: { kind: "clone", url: "https://github.com/acme/tokens", inspectionId: "i", destination: "/Users/ada/code/tokens" } });
-  expect(clone).toMatch(footer(false, ' aria-describedby="ob-clone-storage-note"'));
+  expect(clone).toMatch(footer(true));
   const setup = page({ phase: { kind: "setup", inspectionId: "i", url: null, path: "/w/a", changes: [".doan/config.json"] } });
   expect(setup).toMatch(footer(false));
   // The panel holds no submit of its own on the page.
@@ -78,11 +79,12 @@ test("on the setup panel Add project is the consent, described by the git init l
 });
 
 // A cancelled clone's Add project clones again, so its notice drops Retry.
-test("a cancelled clone on the page offers Choose local folder in its notice and enables Add project", () => {
+test("a cancelled clone on the page offers Choose local folder in its notice; Find repository clones again", () => {
   const html = page({ url: "https://github.com/acme/tokens", phase: { kind: "cloneCancelled", url: "https://github.com/acme/tokens", destination: "/Users/ada/code/tokens" } });
   expect(html).toMatch(/<div class="doan-notice ob-project-notice" role="status" tabindex="-1"><svg[^>]*>.*?<\/svg><span class="ob-notice-text selectable">Cloning was cancelled\. Choose a folder or try again\.<\/span><div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="panel" data-ui-size="sm">Choose local folder<\/button><\/div><\/div>/);
   expect(html).not.toContain(">Retry</button>");
-  expect(html).toMatch(/data-ui-variant="prominent" data-consent="">Add project<svg/);
+  expect(html).toContain('data-find="">Find repository');
+  expect(html).toMatch(/data-ui-variant="prominent" disabled="" data-consent="">Add project<svg/);
 });
 
 test("a local folder's setup places Change app folder on the row in both entry points", () => {
@@ -104,11 +106,12 @@ test("a failed local setup shows Choose another folder once, in its recovery", (
   }
 });
 
-test("selecting and cloning have no footer; cloning says why the page cannot be left", () => {
+test("selecting and cloning have no footer; the clone's modal dialog holds the page meanwhile", () => {
   expect(page({ phase: { kind: "selecting", path: "/w/a" } }, true)).not.toContain("ob-footer");
   const html = page({ phase: cloning }, true);
   expect(html).not.toContain("ob-footer");
-  expect(html).toContain('<p class="ob-fine">Stay on this page until the clone finishes, or cancel it.</p>');
+  expect(html).toContain('class="doan-dialog doan-scroll clone-dialog"');
+  expect(html).not.toContain("Stay on this page until the clone finishes");
   expect(page({ phase: { ...cloning, cancelling: true } }, true)).not.toContain("ob-footer");
 });
 
@@ -230,17 +233,6 @@ test("a refused local setup says why in the panel's notice, with the choice stil
 
 // While the clone runs the choice is aria-disabled, not disabled, so a radio focused when the clone starts keeps focus
 // (DESIGN 'Unavailable but focusable').
-test("the clone screen asks under Save to, and keeps the choice unavailable but focusable while the clone runs", () => {
-  const clone = page({ storage: "local", phase: { kind: "clone", url: "https://github.com/acme/tokens", inspectionId: "i", destination: "/Users/ada/code/tokens" } });
-  expect(clone).toContain('Change</button></div><div class="ob-field-label ob-spaced" id="ob-clone-storage-label">Doan files</div><div role="radiogroup"');
-  expect(clone.indexOf("Use a copy on this Mac")).toBeLessThan(clone.indexOf("Save to"));
-  expect(clone).not.toContain("Already have this repository?");
-  expect(clone).toContain('<input type="radio" name="ob-clone-storage" checked=""/>');
-  const running = page({ storage: "local", phase: cloning }, true);
-  expect(running).toContain('<input type="radio" aria-disabled="true" name="ob-clone-storage" checked=""/>');
-  expect(running).toContain('<input type="radio" aria-disabled="true" name="ob-clone-storage"/>');
-});
-
 // After a clone landed, a storage or setup failure is told in main's words, which say the clone stayed.
 test("a clone that landed but whose storage failed says so on the clone screen", () => {
   const message = "The repository was cloned and added, but Doan couldn’t keep its files out of Git, so they stay in Git for now. Choose Keep out of Git in its Project Settings to try again.";
@@ -288,11 +280,11 @@ test("after a cancelled clone, a chosen folder's failure shows its own alert ins
   const url = "https://github.com/acme/tokens";
   const cancelled = { kind: "cloneCancelled", url, destination: "/Users/ada/code/tokens" } as const;
   const mismatch = page({ url, phase: cancelled, error: { code: "remote_mismatch", path: "/Users/ada/code/other", source: "folder" } });
-  expect(mismatch).toMatch(/<div class="doan-notice error stacked ob-project-notice" role="alert" tabindex="-1"><svg[^>]*>.*?<\/svg><span class="ob-notice-text selectable">other belongs to a different repository\.<\/span><div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="panel" data-ui-size="sm">Edit repository URL<\/button><button type="button" class="doan-button" data-ui-variant="panel" data-ui-size="sm">Choose another folder<\/button><\/div><\/div>/);
+  expect(mismatch).toMatch(/<div class="doan-notice error ob-project-notice" role="alert" tabindex="-1"><svg[^>]*>.*?<\/svg><span class="ob-notice-text selectable">other belongs to a different repository\.<\/span><div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="panel" data-ui-size="sm">Choose another folder<\/button><\/div><\/div>/);
   expect(mismatch).not.toContain("Cloning was cancelled");
   expect(mismatch).not.toContain('role="status"');
-  // Edit repository URL is the notice's, so the screen does not repeat it.
-  expect(mismatch.split(">Edit repository URL</button>").length - 1).toBe(1);
+  // The URL field is editable under the closed dialog, so nothing offers Edit repository URL.
+  expect(mismatch).not.toContain(">Edit repository URL</button>");
   expect(mismatch).toMatch(/data-ui-variant="prominent" disabled="" data-consent="">Add project<svg/);
   const gone = page({ url, phase: cancelled, error: { code: "project_unavailable", source: "folder" } });
   expect(gone).toMatch(/role="alert" tabindex="-1"><svg[^>]*>.*?<\/svg><span class="ob-notice-text selectable">This folder is no longer available\. Choose it again or select another folder\.<\/span><div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="panel" data-ui-size="sm">Choose folder<\/button><\/div>/);

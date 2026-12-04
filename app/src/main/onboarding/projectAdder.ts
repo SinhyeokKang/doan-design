@@ -7,7 +7,7 @@ import type {
 } from "../../formats/types";
 import { EXCLUDE_LABEL } from "../storage";
 import { refuse, TERMINAL, type Finished, type Tracked, type WriteRequest } from "./operations";
-import type { Candidate, CloneTarget, ProjectOutcome, RootSelection } from "./projects";
+import type { Candidate, CheckoutOutcome, CloneTarget, ProjectOutcome, RootSelection } from "./projects";
 import { parseGitHubUrl, repositoryKey, type GitHubUrl } from "./repository";
 
 // First run's session and the Add Projects page each own one; the page's has no session record, completion, socket or
@@ -31,6 +31,8 @@ export interface AdderProjects {
   // Resolves only after the clone's processes are gone and its own temporary directory is removed. commit() is asked
   // once the clone sits at its destination; after it says true no cancel applies.
   clone(url: string, destination: string, signal: AbortSignal, commit: () => boolean, storage: "local" | null, separate?: SeparatePlan, allRoots?: boolean): Promise<ProjectOutcome | { ok: false; cancelled: true }>;
+  // The window's clone: the same download and cancel boundary, answering the checkout with nothing registered or set up.
+  checkout(url: string, destination: string, signal: AbortSignal, commit: () => boolean): Promise<CheckoutOutcome>;
 }
 // Shared by every adder: the CLI can still clone through first run's session while the page clones.
 export interface ProjectLocks {
@@ -121,7 +123,8 @@ export class ProjectAdder {
     return latest && latest.generation === this.inspected && latest.inspection.inspectionId === inspectionId ? latest : null;
   }
 
-  async inspect(request: OnboardingProjectInspectRequest): Promise<OnboardingResponse> {
+  // window: the app's own window asks, never the socket; its answers may carry what app-socket v2 does not.
+  async inspect(request: OnboardingProjectInspectRequest, window = false): Promise<OnboardingResponse> {
     if (this.closing || this.busy(["project_clone"])) return refuse("busy");
     // Counted at the start: a newer inspection, from the window or a client, makes this one stale even if it ends last.
     const generation = ++this.inspected;
@@ -173,7 +176,7 @@ export class ProjectAdder {
       const candidates = found.candidates.map(c => ({
         path: c.path, changes: c.changes,
         ...(speaks && c.storage ? { storage: c.storage } : {}),
-        ...(request.includeRoots && c.worktreeRoot ? { worktreeRoot: c.worktreeRoot } : {}),
+        ...(c.worktreeRoot && "path" in source && request.includeRoots ? { worktreeRoot: c.worktreeRoot } : {}),
         ...(request.includeRoots && c.roots ? { roots: c.roots } : {}),
         ...(request.includeRoots && c.belowTruncated ? { belowTruncated: c.belowTruncated } : {}),
       }));
@@ -183,7 +186,12 @@ export class ProjectAdder {
       }
       // The repository stays with the inspection so select checks the folder's remote again before registering it.
       if (generation === this.inspected) this.inspection = { generation, inspection, repo: source.repo, ...("path" in source ? { picked: source.path } : {}), ...("target" in source && source.target ? { target: source.target } : {}) };
-      return { state: "succeeded", inspection };
+      // A URL match's checkout is the window's alone, kept beside the operation so no socket reply carries it.
+      const checkouts = !("path" in source) && window && found.candidates.some(c => c.worktreeRoot);
+      return { state: "succeeded", inspection, ...(checkouts ? { windowInspection: { ...inspection, candidates: inspection.candidates.map((c, i) => {
+        const worktreeRoot = found.candidates[i]?.worktreeRoot;
+        return worktreeRoot ? { ...c, worktreeRoot } : c;
+      }) } } : {}) };
     });
   }
 
@@ -219,10 +227,12 @@ export class ProjectAdder {
     return this.launch("project_select", request.requestId, async () => this.selected(await this.projects.select(candidate.path, initialize, current.repo, storage, initGit(candidate.changes), ...(selection ? [selection] : []))));
   }
 
-  async clone(request: OnboardingProjectCloneRequest): Promise<OnboardingResponse> {
+  // window: only download (projects.checkout); the window then checks the checkout as a picked folder, so a Separate
+  // folder plan is never the window's.
+  async clone(request: OnboardingProjectCloneRequest, window = false): Promise<OnboardingResponse> {
     if (this.closing || this.busy(PROJECT_WORK)) return refuse("busy");
     const current = this.current(request.inspectionId);
-    if (!current || !current.repo || !current.target || current.inspection.clone?.destination !== request.destination ||
+    if (!current || !current.repo || !current.target || current.inspection.clone?.destination !== request.destination || (window && current.separate) ||
       current.inspection.clone.doanFolder !== request.doanFolder || (request.storage ?? "repo") !== (current.inspection.clone.storage ?? "repo")) return refuse("inspection_stale");
     const cancelled = this.clonesCancelled;
     const destination = await this.projects.destination(request.destination);
@@ -245,6 +255,7 @@ export class ProjectAdder {
     this.locks.targets.add(target);
     if (separate) this.locks.targets.add(separate.doanFolder);
     return this.launch("project_clone", request.requestId, async tracked => {
+      if (window) tracked.window = true;
       try {
         const parent = dirname(target), recorded = leftovers.get(parent);
         if (recorded !== undefined) {
@@ -257,14 +268,21 @@ export class ProjectAdder {
         // The rename into the destination publishes the clone. After this commit a cancel returns the running operation
         // unchanged: cancelling would delete a folder already in its final place.
         const commit = () => { if (abort.signal.aborted) return false; tracked.committed = true; return true; };
+        // Merged, not replaced: the other adder's clone may have failed under the same parent.
+        const kept = (paths: string[]): Finished => {
+          leftovers.set(parent, [...new Set([...leftovers.get(parent) ?? [], ...paths])]);
+          return { state: "failed", code: "cleanup_failed", message: leftoverMessage(paths) };
+        };
+        if (window) {
+          const result = await projects.checkout(repo.url, target, abort.signal, commit);
+          if ("cancelled" in result) return { state: "cancelled" };
+          if (!result.ok) return result.leftovers !== undefined ? kept(result.leftovers) : this.selected(result);
+          return { state: "succeeded", checkout: result.path };
+        }
         const options: [separate?: SeparatePlan | undefined, allRoots?: true] = request.includeRoots ? [separate, true] : separate ? [separate] : [];
         const result = await projects.clone(repo.url, target, abort.signal, commit, storage, ...options);
         if ("cancelled" in result) return { state: "cancelled" };
-        if (!result.ok && result.leftovers !== undefined) {
-          // Merged, not replaced: the other adder's clone may have failed under the same parent.
-          leftovers.set(parent, [...new Set([...leftovers.get(parent) ?? [], ...result.leftovers])]);
-          return { state: "failed", code: "cleanup_failed", message: leftoverMessage(result.leftovers) };
-        }
+        if (!result.ok && result.leftovers !== undefined) return kept(result.leftovers);
         return this.selected(result);
       } finally {
         this.locks.targets.delete(target);
