@@ -28,3 +28,11 @@
 | Grok Build | acp-grok.json의 예시는 edit에 위치, execute에 일반 title과 command가 있다. 초기 연결 정보와 달리 도구 대화는 합성한 것이다. | 구현 전 실제 tool_call과 update에서 명령 필드와 도착 시점을 확인한다. 확인 가능한 단계부터 테스트·빌드 문구를 쓰고, 입력이 없으면 일반 문구를 쓴다. |
 
 ACP 세 프로바이더는 acp.ts에서 같은 toolCallId의 갱신을 합친다. 완료된 호출만 단계로 남기므로, 병렬 호출의 title이나 경로를 다른 단계와 결합하지 않는다.
+
+## 시안 요청
+
+- 캔버스: `.doan/canvases/00-upcoming/command-activity-labels.html`, id `command-activity-labels`, 폭 1440. 구현 PR의 문서 정리에서 `.doan/canvases/04-conversation/`로 옮긴다.
+- 프레임: `running`(진행 중 표시: 펼친 단계, 접힌 머리, 턴 표시줄), `expanded`(끝난 턴의 펼친 단계, 병렬·연속 호출 순서와 너비), `history`(다시 연 대화: 새 기록, 과거 기록, 둘이 섞인 대화), `copy`(새 문구 전체). `/design-sync`는 `running`·`expanded`·`history`를 비교하고 `copy`는 문구 기준이다.
+- 제약: activity row, 접힌 머리, 턴 표시줄의 스타일과 단계 수 문구는 출하된 그대로 둔다. 바뀌는 것은 단계 문구와 Codex 읽기·목록·검색 단계의 아이콘뿐이다. 스크린 리더 안내(`turnAnnouncement`)는 바꾸지 않는다.
+- 아이콘: Codex의 단일 읽기·목록·검색 단계는 Claude의 Read·Glob·Grep처럼 Eye를 쓴다. 테스트·빌드·일반 명령은 Terminal을 유지한다.
+- 확정: 사용자가 2026-12-04에 시안을 확정했다. 스크린 리더 안내는 출하된 문구를 유지한다.
