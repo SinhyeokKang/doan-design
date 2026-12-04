@@ -930,6 +930,12 @@ describe("breadcrumb rules shared with the canvas header", () => {
     expect(forcedColours(shellCss, selector)).toEqual(forcedColours(controlsCss, selector));
   });
 
+  test("exported menu icons keep the shared forced-colours ink", () => {
+    const selector = ".doan-menu-item svg";
+    expect(forcedColours(surfacesCss, selector)).not.toEqual([]);
+    expect(forcedColours(shellCss, selector)).toEqual(forcedColours(surfacesCss, selector));
+  });
+
   test("exported inspector controls and element tree keep the app declarations", () => {
     for (const selector of [
       ".doan-canvas-head-sep", ".right", ".right.doan-insp-panel", ".doan-conv-head", ".doan-conv-body", ".doan-conv-empty",

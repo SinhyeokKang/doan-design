@@ -79,6 +79,16 @@ describe("under forced colours", () => {
     expect(forced(surfaces)).toContain(".doan-menu-sep { border-block-start: 1px solid CanvasText; }");
   });
 
+  // An SVG keeps an authored colour under forced colours (preserve-parent-color), so menu icons and checks take the
+  // row's system ink instead of their grey or near-black.
+  test("menu icons and checks follow the row's system ink", () => {
+    expect(forced(surfaces)).toContain(".doan-menu-item svg { color: inherit !important; }");
+  });
+
+  test("a disabled menu row reads as disabled", () => {
+    expect(forced(surfaces)).toContain(".doan-menu-item:is([data-disabled], [aria-disabled=\"true\"]) { color: GrayText !important; }");
+  });
+
   test("a floating notice keeps an edge", () => {
     expect(forced(surfaces)).toContain(".doan-notice.doan-panel { outline: 1px solid CanvasText; outline-offset: -1px; }");
   });
