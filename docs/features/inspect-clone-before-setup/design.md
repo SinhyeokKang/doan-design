@@ -34,6 +34,11 @@
 
 체크아웃을 목적지에 게시한 뒤 사용자가 설정을 확정하지 않고 나가면 폴더를 그대로 두고 설정 화면을 닫는다. Doan 설정 파일과 프로젝트 목록은 쓰지 않는다. 이후 같은 폴더를 선택하면 기존 로컬 폴더 설정 흐름으로 이어진다.
 
+## 한계
+
+- 소켓 요청이 창의 requestId를 재사용하면 창의 작업 응답(`project` 없는 succeeded `project_clone`)을 돌려받는다. requestId가 UUID라 실제로는 일어나지 않는다.
+- 첫 실행의 렌더러가 클론 중에 다시 로드되거나 종료되면 클론은 메인에서 끝나지만 검사·등록으로 이어지지 않는다. 다시 같은 URL을 넣으면 `destination_exists`가 나오고, Use a copy on this Mac으로 그 폴더를 골라야 한다. 취소 경계는 design 대로 유지된다.
+
 ## Draft 요청
 
 - 캔버스: `.doan/canvases/00-upcoming/inspect-clone-before-setup.html`, id `inspect-clone-before-setup`.
