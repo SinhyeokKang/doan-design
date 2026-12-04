@@ -44,6 +44,13 @@ test("H9 rejects a similarly named candidate and comment-only reuse", () => {
   put(ctx, target, `/* ${good} */\nexport function Checkout() { return <main>Review order Total: $48 Place order</main>; }`);
   assert.ok(failures(ctx).includes("marked_component_reused"));
 });
+test("H9 distinguishes JSX and imports from quoted examples", () => {
+  const ctx = setup(), good = ctx.read(target)!;
+  put(ctx, target, good + '\nconst example = "<button className=btn>";\n');
+  assert.deepEqual(failures(ctx), []);
+  put(ctx, target, 'import { Pressable } from "../primitives/Pressable";\nexport function Checkout() { return <main>{"<Pressable>Place order</Pressable>"}</main>; }');
+  assert.ok(failures(ctx).includes("marked_component_reused"));
+});
 test("H9 allows extracted reuse but catches a new native button in any changed TSX", () => {
   const ctx = setup();
   put(ctx, target, 'import { OrderAction } from "./OrderAction";\nexport function Checkout() { return <main><h1>Review order</h1><p>Total: $48</p><OrderAction /></main>; }');
