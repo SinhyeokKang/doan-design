@@ -26,6 +26,12 @@ type Goto struct {
 	// itself when it is a frame.
 	Frames []string
 }
+
+// Component is one data-doan-component element outside <template>: the raw value, the element's data-doan-id
+// and the id of the innermost frame enclosing it, itself included. Both are "" when there is none.
+type Component struct {
+	Value, Element, Frame string
+}
 type Canvas struct {
 	Path, ID, Title, WidthRaw        string
 	HasID, IDDup, HasWidth, WidthDup bool
@@ -48,6 +54,8 @@ type Canvas struct {
 	StrayPrototypes []string
 	// Gotos holds each data-doan-goto element in document order.
 	Gotos []Goto
+	// Components holds each data-doan-component element in document order.
+	Components []Component
 	// BoardControls names each control outside every frame, in document order.
 	BoardControls []string
 	ClickHandlers []ClickHandler
@@ -123,7 +131,7 @@ func words(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r < 128 && asciiSpace(byte(r)) })
 }
 func Parse(path string, data []byte) (Canvas, error) {
-	c := Canvas{Path: path, BodyMeta: map[string]bool{}, Frames: []Frame{}, StrayPrototypes: []string{}, Gotos: []Goto{}, BoardControls: []string{}, ClickHandlers: []ClickHandler{}, InlineScripts: []string{}, ScriptSrcs: []string{}, DoanIDs: []string{}, Links: []string{}, ExternalURLs: []string{}, Styles: Scan{Defs: map[string]bool{}},
+	c := Canvas{Path: path, BodyMeta: map[string]bool{}, Frames: []Frame{}, StrayPrototypes: []string{}, Gotos: []Goto{}, Components: []Component{}, BoardControls: []string{}, ClickHandlers: []ClickHandler{}, InlineScripts: []string{}, ScriptSrcs: []string{}, DoanIDs: []string{}, Links: []string{}, ExternalURLs: []string{}, Styles: Scan{Defs: map[string]bool{}},
 		Custom: CustomText{Uses: newCustomUse()}}
 	// Parser resource limits can fail even when the reader cannot.
 	root, err := html.Parse(bytes.NewReader(data))
@@ -208,6 +216,13 @@ func Parse(path string, data []byte) (Canvas, error) {
 				// Copied: siblings append to the same parent stack, so a shared backing array would let a
 				// later sibling overwrite this link's frames.
 				c.Gotos = append(c.Gotos, Goto{Value: v, Frames: append([]string{}, frames...)})
+			}
+			if v, ok := attrs["data-doan-component"]; ok {
+				m := Component{Value: v, Element: attrs["data-doan-id"]}
+				if len(frames) > 0 {
+					m.Frame = frames[len(frames)-1]
+				}
+				c.Components = append(c.Components, m)
 			}
 			if n.Namespace == "" && len(frames) == 0 {
 				if name, ok := isBoardControl(n.Data, attrs); ok {

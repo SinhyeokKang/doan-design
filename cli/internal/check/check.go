@@ -54,6 +54,10 @@ type Input struct {
 	// Scope holds the canvas paths whose findings are reported; nil reports the whole repo.
 	Scope map[string]bool
 
+	// ComponentTargets holds canvas ids: a data-doan-component marker naming one is reported even when its own
+	// canvas is outside Scope.
+	ComponentTargets map[string]bool
+
 	// Scripts holds, by canvas path, the served local scripts of each canvas with no playable frame.
 	Scripts map[string][]Script
 }
@@ -148,11 +152,32 @@ func Run(in Input) []Finding {
 	for _, entry := range withheld {
 		add(Finding{Severity: "warning", Code: "serve_withheld", Path: ".doan/config.json", Target: entry, Message: "Doan never serves a .git directory or .env files, so this serve entry is ignored. Ask the user before removing it with doan config --remove-serve."})
 	}
+	targets := componentTargets(canvases)
 	// CSS findings are shared across canvases; the first unresolved canvas wins.
 	cssSeen := map[[3]string]bool{}
 	for _, c := range canvases {
 		base := Finding{Path: c.Path, Canvas: c.ID}
 		emit := func(code string) { f := base; f.Code = code; add(f) }
+		for _, m := range c.Components {
+			id, frame, slash := strings.Cut(m.Value, "/")
+			if !inScope(c.Path) && !in.ComponentTargets[id] {
+				continue
+			}
+			code, reason := ComponentNotFound, "is not <canvas id>/<frame id>; write the design system canvas id, a slash and the frame id, such as \"controls/button\"."
+			if slash && frame != "" {
+				code, reason = componentRefusal(counts[id], targets[id], frame)
+			}
+			if code == "" {
+				continue
+			}
+			f := base
+			f.Code = code
+			f.Value = m.Value
+			f.Element = m.Element
+			f.Frame = m.Frame
+			f.Message = "data-doan-component=\"" + m.Value + "\" " + reason
+			add(f)
+		}
 		// A canvas outside the scope is skipped before it can claim a shared stylesheet's findings; only
 		// its share of an id used in the scope is reported.
 		if !inScope(c.Path) {
@@ -436,6 +461,51 @@ func Run(in Input) []Finding {
 		return false
 	})
 	return findings
+}
+
+// The codes of a data-doan-component marker that does not resolve.
+const (
+	ComponentNotFound = "component_not_found"
+	ComponentShared   = "component_shared"
+)
+
+type componentTarget struct {
+	path   string
+	frames map[string]int
+}
+
+// componentTargets indexes the canvases a marker can name by id; of canvases sharing an id, only the count matters.
+func componentTargets(canvases []canvas.Canvas) map[string]componentTarget {
+	targets := map[string]componentTarget{}
+	for _, c := range canvases {
+		if !c.ValidID() {
+			continue
+		}
+		t := componentTarget{path: c.Path, frames: map[string]int{}}
+		for _, f := range c.Frames {
+			t.frames[f.ID]++
+		}
+		targets[c.ID] = t
+	}
+	return targets
+}
+
+// componentRefusal gives the first reason a well-formed marker does not resolve, or "" for both when it does.
+// canvases counts the files with the marker's canvas id.
+func componentRefusal(canvases int, t componentTarget, frame string) (code, reason string) {
+	switch {
+	case canvases == 0:
+		return ComponentNotFound, "names a canvas id that no listed canvas has, or that canvas cannot be parsed or its canvas id is invalid; use the doan:canvas id of a canvas under .doan/ds/."
+	case canvases > 1:
+		return ComponentShared, "names a canvas id that two or more canvases share; give each canvas its own id."
+	case !strings.HasPrefix(t.path, ".doan/ds/"):
+		return ComponentNotFound, "names a canvas outside .doan/ds/; point it at a frame of a design system canvas under .doan/ds/."
+	case t.frames[frame] == 0:
+		return ComponentNotFound, "names no frame of that canvas; use the data-doan-frame id of one of its frames."
+	case t.frames[frame] > 1:
+		return ComponentShared, "names a frame id that two or more frames of that canvas share; give each frame its own id."
+	}
+	return "", ""
 }
 
 const boardClickSentence = "board clicks only select, so this click control does nothing on the board; move the click behavior into a frame marked with data-doan-prototype or draw each state as its own frame."
