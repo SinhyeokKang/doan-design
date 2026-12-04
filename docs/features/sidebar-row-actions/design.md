@@ -24,6 +24,8 @@ ShellSidebar의 캔버스 행 메뉴에서 Add to message 다음에 Copy path를
 
 실제 클립보드를 검증할 때는 사용자의 원래 내용을 보존한다. [10월 회고](../../postmortem/2026-10.md)의 “capture every exposed payload before permitting a clipboard test”를 따른다.
 
-## 행 메뉴 draft
+## 확정한 행 메뉴 디자인
 
-프로젝트 메뉴는 Overview 다음에 Mark all as read를 두고 완료를 나타내는 이중 체크 아이콘을 사용한다. 대상이 없거나 목록을 읽거나 저장하는 중에도 자리를 유지한다. 실행할 수 없는 이유는 키보드와 스크린 리더로 확인할 수 있게 한다. 저장 성공은 읽음 표시 변화로 알리고 실패 시 재시도를 제공한다. 폴더 정렬 메뉴에는 현재 적용된 항목에만 오른쪽 체크를 둔다. 캔버스의 Copy path에는 기존 Copy 아이콘을 쓴다. 메뉴가 닫히면 실행한 행의 버튼으로, 그 행이 사라졌으면 기존 사이드바 대체 포커스로 돌아간다.
+구현과 `/design-sync`는 [확정 캔버스](../../../.doan/canvases/sidebar-row-actions.html)의 `project-menu`, `folder-sort`, `canvas-copy` 프레임을 기준으로 한다.
+
+프로젝트 메뉴는 Overview 다음에 Mark all as read를 두고 완료를 나타내는 이중 체크 아이콘을 사용한다. 대상이 없거나 목록을 읽거나 저장하는 중에도 자리를 유지한다. 실행할 수 없는 이유는 키보드와 스크린 리더로 확인할 수 있게 한다. 저장 성공은 읽음 표시 변화로 알리고 실패 시 재시도를 제공한다. 그룹·폴더 정렬 메뉴의 각 항목 왼쪽에는 순서대로 16px CalendarArrowDown, ArrowDownAZ, ArrowDownZA 아이콘을 둔다. 오른쪽 체크는 현재 적용된 항목에만 표시한다. 캔버스의 Copy path에는 기존 Copy 아이콘을 쓴다. 메뉴가 닫히면 실행한 행의 버튼으로, 그 행이 사라졌으면 기존 사이드바 대체 포커스로 돌아간다.
