@@ -184,12 +184,13 @@ function acpToolStage(kind: AcpActivityKind, tool: AcpTool, root: string): TurnS
   return { kind: "tool", activity: kind, ...(tool.path ? { path: tool.path.slice(0, 512) } : {}), summary: acpToolSummary(kind, tool, root), ...toolAction(kind, tool) };
 }
 const toolAction = (kind: AcpActivityKind, tool: AcpTool) => kind === "command" && tool.action ? { action: tool.action } : {};
-// The command only in rawInput (agy: CommandLine); a title, description or toolSummary may be the agent's words or the
-// raw command, so none is read.
+// The command only in the latest rawInput (agy: CommandLine); a title, description or toolSummary may be the agent's words
+// or the raw command, so none is read.
 function inputAction(update: Record<string, unknown>, known: AcpTool): CommandAction | undefined {
-  const input = object(update.rawInput) ? update.rawInput : {};
-  const command = typeof input.command === "string" ? input.command : typeof input.CommandLine === "string" ? input.CommandLine : null;
-  return command === null ? known.action : commandAction(command) ?? undefined;
+  if (!object(update.rawInput)) return known.action;
+  const input = update.rawInput;
+  const command = typeof input.command === "string" ? input.command : typeof input.CommandLine === "string" ? input.CommandLine : "";
+  return commandAction(command) ?? undefined;
 }
 // Grok Build's first tool_call names its kind only in _meta; the standard kind follows in an update.
 function metaKind(update: Record<string, unknown>): string {
