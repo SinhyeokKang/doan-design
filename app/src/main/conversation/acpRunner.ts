@@ -175,7 +175,10 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
         const blocks = input.runtime === "antigravity" && images ? (await Promise.all(attachments.map(imageBlock))).flat() : [];
         const root = input.fence ? join(input.fence.paths.userData, "attachments") : undefined;
         const textBlocks = input.runtime === "antigravity" && root ? (await Promise.all(pastedTextAttachments(attachments, root).map(attachment => pastedTextBlock(attachment, root)))).flat() : [];
-        const result = await acp.request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }, ...blocks, ...textBlocks] }, null);
+        // ACP names no turn start of its own: the prompt going out is it.
+        const prompted = acp.request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }, ...blocks, ...textBlocks] }, null);
+        input.turnStarted?.();
+        const result = await prompted;
         if (input.runtime === "antigravity" && antigravityCompacted(result, state.segment > 0 || state.text.trim().length > 0)) input.boundary?.("compacted");
         apply(acpPromptDone(state, result, input.runtime !== "grok"));
         // A prompt the agent ran to a stop is the provider accepting the dedicated login (Copilot's status costs a

@@ -994,7 +994,7 @@ it("accepts a Claude send issued on turn.done, before the first CLI has exited",
 
 // A Codex app-server that logs lines and statuses. hold*: wait for <root>/release; reloadError: first reload refused;
 // interruptElicit: approval before the interrupt reply; completeWithReply: one chunk; uniqueTurns: native-1, native-2, ...
-function mcpCodex(plan: { readyMs?: number | null; elicit?: boolean; holdReload?: boolean; reloadError?: boolean; interruptElicit?: boolean; holdTurnStart?: boolean; uniqueTurns?: boolean; completeWithReply?: boolean }) {
+function mcpCodex(plan: { readyMs?: number | null; elicit?: boolean; holdReload?: boolean; reloadError?: boolean; interruptElicit?: boolean; holdTurnStart?: boolean; uniqueTurns?: boolean; completeWithReply?: boolean; started?: boolean }) {
   const root = mkdtempSync(join(tmpdir(), "doan-mcp-codex-")), command = join(root, "codex"), seen = join(root, "seen"), release = join(root, "release");
   writeFileSync(join(root, "config.toml"), 'model = "gpt-6"\n[mcp_servers.doan-notion]\nurl = "https://mcp.notion.com/mcp"\n');
   writeFileSync(command, `#!/usr/bin/env node
@@ -1024,6 +1024,8 @@ readline.createInterface({ input: process.stdin }).on('line', text => {
     if (plan.readyMs != null) setTimeout(() => { process.stdout.write(status('session', 'doan-notion', 'ready')); mark('ready-sent'); }, plan.readyMs);
   }
   if (r.method === 'config/read') process.stdout.write(line({ id: r.id, result: { config: {} } }));
+  if (r.method === 'thread/unsubscribe') process.stdout.write(line({ id: r.id, result: {} }));
+  if (r.method === 'thread/resume') process.stdout.write(line({ id: r.id, result: { thread: { id: 'session' } } }));
   if (r.method === 'config/mcpServer/reload') {
     if (plan.holdReload) { const held = setInterval(() => { if (fs.existsSync(release)) { clearInterval(held); mark('reload-released'); reload(r); } }, 20); }
     else reload(r);
@@ -1038,6 +1040,7 @@ readline.createInterface({ input: process.stdin }).on('line', text => {
     const held = setInterval(() => { if (fs.existsSync(release)) { clearInterval(held); mark('turn-released:' + nativeId); process.stdout.write(line({ id: r.id, result: { turn: { id: nativeId } } }) + (plan.completeWithReply ? line({ method: 'turn/completed', params: { threadId: 'session', turn: { id: nativeId, status: 'completed' } } }) : '')); } }, 20);
   } else if (r.method === 'turn/start') {
     process.stdout.write(line({ id: r.id, result: { turn: { id: 'native-turn' } } }));
+    if (plan.started) process.stdout.write(line({ method: 'turn/started', params: { threadId: 'session', turn: { id: 'native-turn', status: 'inProgress' } } }));
     if (plan.elicit) process.stdout.write(approval(7));
     else process.stdout.write(line({ method: 'turn/completed', params: { threadId: 'session', turn: { id: 'native-turn', status: 'completed' } } }));
   }
@@ -1052,6 +1055,47 @@ readline.createInterface({ input: process.stdin }).on('line', text => {
   return { root, command, owner, lines, at, last, method, release: () => writeFileSync(release, ""), cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const MCP_RUN = { generation: () => 0, labels: () => ({ "doan-example-com": "example.com", "doan-notion": "Notion" }) };
+describe("Doan's built-in control server on a Codex run", () => {
+  const SERVER = { command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } };
+  it("is given once at thread/start and every later turn neither reopens the thread nor reloads for it", async () => {
+    const h = mcpCodex({ readyMs: 0, started: true }); const events: EventPayload[] = [];
+    const control = vi.fn(() => SERVER), turnStarted = vi.fn();
+    const runner = await openRunner({ command: h.command, runtime: "codex", cwd: h.root, configDir: h.root, env: process.env, owner: h.owner, mcp: MCP_RUN, control, turnStarted }, e => events.push(e), () => {}, () => {});
+    try {
+      for (const [n, turn] of ["t1", "t2", "t3"].entries()) { await runner.send(turn, turn); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(n + 1)); }
+      const start = h.lines().filter(t => t.startsWith("{")).map(t => JSON.parse(t) as { method?: string; params?: { ephemeral?: boolean; config?: { mcp_servers?: Record<string, unknown> } } }).find(r => r.method === "thread/start" && !r.params?.ephemeral);
+      expect(start?.params?.config?.mcp_servers).toEqual({ __doan_control: SERVER });
+      for (const name of ["thread/unsubscribe", "thread/resume", "config/mcpServer/reload"]) expect(h.lines().filter(h.method(name))).toEqual([]);
+      expect(control).toHaveBeenCalledTimes(1);
+      // The turns never waited for, or showed a line about, the control server.
+      expect(events.filter(e => e.type === "activity" && /Doan/.test(e.summary))).toEqual([]);
+      expect(turnStarted).toHaveBeenCalledTimes(3);
+    } finally { await runner.close(); h.cleanup(); }
+  }, 15000);
+  it("reloads once at the next turn's start after a Connect and keeps the control server of thread/start", async () => {
+    const h = mcpCodex({ readyMs: 0, started: true }); const events: EventPayload[] = [];
+    const control = vi.fn(() => SERVER);
+    const runner = await openRunner({ command: h.command, runtime: "codex", cwd: h.root, configDir: h.root, env: process.env, owner: h.owner, mcp: MCP_RUN, control }, e => events.push(e), () => {}, () => {});
+    try {
+      await runner.send("t1", "t1"); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(1));
+      await runner.send("t2", "t2", undefined, { permissionMode: "default", reloadMcp: true });
+      await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(2));
+      expect(h.lines().filter(h.method("config/mcpServer/reload"))).toHaveLength(1);
+      expect(h.lines().filter(h.method("thread/resume"))).toEqual([]);
+      expect(control).toHaveBeenCalledTimes(1);
+    } finally { await runner.close(); h.cleanup(); }
+  }, 15000);
+  it("goes on with the turn when the reload is refused", async () => {
+    const h = mcpCodex({ readyMs: 0, started: true, reloadError: true }); const events: EventPayload[] = [];
+    const runner = await openRunner({ command: h.command, runtime: "codex", cwd: h.root, configDir: h.root, env: process.env, owner: h.owner, mcp: MCP_RUN, control: () => SERVER }, e => events.push(e), () => {}, () => {});
+    try {
+      await runner.send("t1", "t1"); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(1));
+      await runner.send("t2", "t2", undefined, { permissionMode: "default", reloadMcp: true });
+      await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(2));
+      expect(events.filter(e => e.type === "turn.failed")).toEqual([]);
+    } finally { await runner.close(); h.cleanup(); }
+  }, 15000);
+});
 it("waits for the profile's doan- servers before turn/start, counting only its own thread, and reloads on request", async () => {
   const h = mcpCodex({ readyMs: 300 }); const events: EventPayload[] = [];
   const runner = await openRunner({ command: h.command, runtime: "codex", cwd: h.root, configDir: h.root, env: process.env, owner: h.owner, mcp: MCP_RUN }, e => events.push(e), () => {}, () => {});

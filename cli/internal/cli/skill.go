@@ -44,5 +44,5 @@ func skillGuide(bundle string) (Outcome, *Error) {
 
 func bundleNote(bundle string) string {
 	cli := filepath.Join(bundle, "Contents", "Resources", "bin", "doan")
-	return "\nThis guide's CLI starts onboarding with `" + shellQuote(cli) + " onboarding start --json`.\n"
+	return "\nOnboarding starts with `" + shellQuote(cli) + " onboarding start --json`.\n"
 }

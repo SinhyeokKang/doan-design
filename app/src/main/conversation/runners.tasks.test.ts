@@ -39,7 +39,7 @@ async function play(segment, uuid) {
 }
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
   const r = JSON.parse(line);
-  if (r.type === 'control_request') { send(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response: r.request.subtype === 'get_usage' ? { rate_limits_available: true, rate_limits: {} } : { commands: [], models: [], account: {} } } })); return; }
+  if (r.type === 'control_request') { note({ control: r.request.subtype }); send(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: r.request_id, response: r.request.subtype === 'get_usage' ? { rate_limits_available: true, rate_limits: {} } : { commands: [], models: [], account: {} } } })); return; }
   if (r.type !== 'user') return;
   if (typeof r.session_id === 'string') sid = r.session_id;
   note({ read: r.uuid });
@@ -85,6 +85,23 @@ describe("Claude task frames in a turn", () => {
   }, 15000);
 });
 
+describe("Doan's built-in control server on a reused Claude process", () => {
+  it("is given once when the process opens; a send into the open input replaces no MCP server and reports its turn start", async () => {
+    const control = vi.fn(() => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } })), turnStarted = vi.fn();
+    await run(fixture("send-while-background"), async ({ runner, events, exited, root }) => {
+      const first = runner.send("start it", "turn-1").catch(() => {});
+      await vi.waitFor(() => expect(terminals(events)).toHaveLength(1), { timeout: 3000 });
+      expect(runner.holdInput!()).toBe(true);
+      const second = runner.send("meanwhile", "turn-2");
+      await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 4000 });
+      await Promise.all([first, second]);
+      expect(seen(root).filter(line => line.read)).toHaveLength(2);
+      expect(seen(root).filter(line => line.control === "mcp_set_servers")).toEqual([]);
+      expect(control).toHaveBeenCalledTimes(1);
+      expect(turnStarted.mock.calls.length).toBeGreaterThanOrEqual(2);
+    }, true, { control, turnStarted });
+  }, 15000);
+});
 describe("a report turn after a done turn's background work", () => {
   it("keeps the input open while the command runs, records it under the spawning turn, and takes the report turn Claude Code opens", async () => {
     await run(fixture("background-command"), async ({ runner, events, reports, reported, exited, root }) => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import statuses from "./fixtures/codex-mcp-startup-status.json";
-import { CodexStartupWatch, codexProfileServers, notReadyLine, waitingLine } from "./mcpStartup";
+import { CodexStartupWatch, codexProfileServers, codexReloadSettled, notReadyLine, waitingLine } from "./mcpStartup";
 import type { EventPayload } from "./types";
 
 // One thread's mcpServer/startupStatus/updated notifications: four servers start and the signed-out doan-notion fails.
@@ -163,5 +163,16 @@ describe("the startup watch of one Codex runner", () => {
     for (let index = 0; index < 100; index += 1) watch.receive(status(`t-${index}`, "doan-notion", "ready"), "");
     for (let index = 0; index < 1000; index += 1) watch.receive(status(THREAD, `doan-s-${index}`, "ready"), THREAD);
     expect(watch.size()).toBeLessThanOrEqual(8 * 256);
+  });
+});
+
+// A turn waits only for the profile's doan- connectors, so Doan's built-in control server never shows a waiting line.
+it("never names Doan's built-in control server as a profile connector", () => {
+  expect(codexProfileServers("[mcp_servers.__doan_control]\ncommand = \"doan\"\n[mcp_servers.doan-notion]\n")).toEqual(["doan-notion"]);
+});
+describe("a refused Codex reload", () => {
+  it("goes on with the turn when the reload is refused, owing it to the next turn", () => {
+    expect(codexReloadSettled(false)).toEqual({ owed: true, wait: false });
+    expect(codexReloadSettled(true)).toEqual({ owed: false, wait: true });
   });
 });

@@ -1,4 +1,5 @@
 import { INTERNAL_CONTROL_SERVER } from "../controlTransport";
+import { codexReloadSettled } from "./mcpStartup";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -118,7 +119,7 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   const launch = input.fence && mechanism === "fence" ? fencedCommand(input.command, [...input.args ?? [], "app-server"], fenceArgs("codex", input.fence.paths), input.fence.exec)
     : { command: input.command, args: [...input.args ?? [], ...input.fence ? codexProfileArgs(input.fence.paths, input.fence.denied ?? [], dirname(input.fence.socket ?? ""), (input.sources ?? []).map(source => source.path)) : [], "app-server"] };
   const child = spawn(launch.command, launch.args, { cwd: input.cwd, env: input.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
-  let controlFresh = true;
+  // Given once at thread/start: the thread keeps it for the runner's life, across turns and connector reloads.
   const internal = input.control?.();
   let startingTurn = false; const queued: unknown[] = [];
   // starting: the current send until turn/start answered; a Stop then marks that send, never the runner. latest: the
@@ -129,6 +130,9 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   let turnStarted: ((id: string | undefined) => void) | undefined;
   const startedTurn = (raw: unknown): string | undefined => object(raw) && raw.method === "turn/started" && object(raw.params) && raw.params.threadId === sessionId && object(raw.params.turn) && typeof raw.params.turn.id === "string" ? raw.params.turn.id : undefined;
   let sessionId = input.sessionId ?? "", activeTurn = "", localTurn = "", buffer = "", dead = false;
+  // The native turns whose turn/started arrived; the send's own one is reported once it is adopted (Prepared.turnStarted).
+  const startedTurns = new Set<string>();
+  const reportStart = (id: string) => { if (id === activeTurn && activeTurn !== localTurn && startedTurns.delete(id)) input.turnStarted?.(); };
   let defaults: CodexDefaults | undefined, workspace: CodexWorkspace = {};
   const write = (value: unknown) => writeLine(JSON.stringify(value) + "\n");
   let protocolFailed = false;
@@ -153,6 +157,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
       // Startup statuses name a thread but no turn, and the reply that names the thread can still be on its way here.
       try {
         const raw: unknown = JSON.parse(line); if (startup.receive(raw, sessionId)) continue;
+        const begun = startedTurn(raw);
+        if (begun) { if (startedTurns.size >= 64) startedTurns.clear(); startedTurns.add(begun); reportStart(begun); }
         if (startingTurn && object(raw) && typeof raw.method === "string") {
           if (queued.length >= 4096) throw new Error("Protocol queue limit"); queued.push(raw);
           const started = turnStarted && startedTurn(raw); if (started) turnStarted?.(started);
@@ -210,17 +216,18 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   // A turn before its servers are ready runs without their tools, so a doan run waits. A reload forgets statuses before it
   // is sent (new ones can follow its reply at once) and is awaited past a Stop to set reloadOwed. False: Stop ended it.
   const serversReady = async (phase: Start, reload: boolean, labels: Readonly<Record<string, string>>): Promise<boolean> => {
-    if (!input.owner && !input.control) return true;
-    const names = [...(input.owner ? profileServers(input.configDir) : []), ...(input.control ? [INTERNAL_CONTROL_SERVER] : [])];
+    if (!input.owner) return true;
+    // The profile's connectors only: the control server given at thread/start is never waited for or shown as waiting.
+    const names = profileServers(input.configDir);
     if (reload) {
       startup.forget(sessionId, names);
       let applied = true;
       try { await dispatcher.request("config/mcpServer/reload", {}); } catch (error) { if (!(error instanceof RpcError)) throw error; applied = false; }
-      reloadOwed = !applied;
+      const settled = codexReloadSettled(applied); reloadOwed = settled.owed;
       if (dead || closing) throw new Error("process_exited");
       if (phase.stopped) return false;
       // A server that refused the reload keeps its servers and their settled statuses, so the turn need not wait.
-      if (!applied) return true;
+      if (!settled.wait) return true;
     }
     const wait = startup.wait(sessionId, names, labels, emit);
     phase.wake = wait.cancel;
@@ -261,18 +268,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
         const tier = codexServiceTierForTurn(input.owner ? "doan" : "legacy-external", turn.fast === true);
         activeTurn = turnId; localTurn = turnId;
         const labels = { ...(input.mcp?.labels() ?? connectorLabels([])), ...(input.control ? { [INTERNAL_CONTROL_SERVER]: "Doan" } : {}) };
-        if (input.control && !controlFresh) {
-          const next = input.control();
-          startup.forget(sessionId, [INTERNAL_CONTROL_SERVER]);
-          await dispatcher.request("thread/unsubscribe", { threadId: sessionId });
-          const resumed = await dispatcher.request("thread/resume", { threadId: sessionId, config: { mcp_servers: { [INTERNAL_CONTROL_SERVER]: next } } });
-          if (!object(resumed) || !object(resumed.thread) || resumed.thread.id !== sessionId) throw new Error("session_unavailable");
-          await dispatcher.request("config/mcpServer/reload", {});
-          // oxlint-disable-next-line typescript/no-unnecessary-condition -- process exit or Stop can arrive while the server reloads
-          if (own.stopped || dead || closing) return;
-        }
-        controlFresh = false;
         dispatcher.begin({ root: input.cwd, sessionId, turnId, labels });
+        // Only a connector change (or a refused reload still owed) reloads; the control server never does.
         if (!await serversReady(own, choice?.reloadMcp === true || reloadOwed, labels)) { stopped(); return; }
         startingTurn = true;
         let result: unknown;
@@ -308,7 +305,7 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
           if (!over) await interrupt(native);
           stopped(); return;
         }
-        activeTurn = native; dispatcher.started(activeTurn);
+        activeTurn = native; dispatcher.started(activeTurn); reportStart(native);
         for (const raw of queued.splice(0)) dispatcher.receive(raw);
       } finally { if (starting === own) starting = undefined; settle(); }
     },
@@ -376,6 +373,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   // Per turn: the person's /clear and its reset, and the mode the turn's first top-level init reported (a later init is a
   // steered message the CLI runs as its next turn). latest: the mode the process reported last.
   let clearing = false, reset = false, turnInit: string | undefined, latest: string | undefined;
+  // The turn's first top-level system/init came: its start, reported once (Prepared.turnStarted).
+  let turnOpened = false;
   let consume: Promise<void> | undefined;
   const fresh = () => ({ ...initialTransport(), ...(input.fast ? { fastRequested: true as const } : {}) });
   const reportTasks = (step: TaskStep) => {
@@ -387,7 +386,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   const beginTurn = (turnId: string) => {
     turn = turnId; state = fresh(); endReportWait(); held = false; endedSince = [];
     doneTurn = false; suggestionSeen = false; suggestionEnded = false; cleanupLater = false; backgroundShown = false;
-    clearing = false; reset = false; turnInit = undefined;
+    clearing = false; reset = false; turnInit = undefined; turnOpened = false;
   };
   // Top-level background work a person's turn, or a report turn, started: only its end opens a report turn Doan takes
   // (Prepared.reportable); an agent's message keeps the process to its turn.
@@ -534,12 +533,6 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
         if (settling) await settled;
         // oxlint-disable-next-line typescript/no-unnecessary-condition -- the consume loop can end the process while this waits
         if (finished || inputClosed || !state.terminal || stopAsked) throw new Error("process_exited");
-        if (input.control) {
-          const applied = await q.setMcpServers({ [INTERNAL_CONTROL_SERVER]: input.control() });
-          if (Object.keys(applied.errors).length) throw new Error("session_unavailable");
-          // oxlint-disable-next-line typescript/no-unnecessary-condition -- the consume loop or Stop can end the process during this request
-          if (finished || inputClosed || stopAsked) throw new Error("process_exited");
-        }
         beginTurn(turnId); clearing = commandName("claude", prompt) === "clear";
         write(prompt);
         return consume;
@@ -591,6 +584,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
               if (text && !suggestionEnded) input.suggested?.(text, turn);
             }
             const frame: unknown = raw;
+            if (!after && !turnOpened && opens(raw)) { turnOpened = true; input.turnStarted?.(); }
             if (!after && object(frame) && !frame.parent_tool_use_id) {
               const boundary = claudeBoundary(frame); if (boundary) input.boundary?.(boundary);
               if (frame.type === "conversation_reset" && frame.trigger === "clear") reset = true;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ConversationEvent } from "../main/conversation/types";
-import { anchorParts, fastUnusedText, pendingAsks, questionLines, rootRelative, sameItem, scrollFollow, threadItems, withSending, type ThreadItem } from "./threadItems";
+import { anchorParts, fastUnusedText, interruptedBody, interruptedBy, pendingAsks, questionLines, rootRelative, sameItem, scrollFollow, threadItems, withSending, type ThreadItem } from "./threadItems";
 import { splitRequest } from "./homeComposer";
 import { canvasCardText } from "./canvasCardText";
 import { FOLDER_ATTACHMENT, LEGACY_ATTACHMENTS } from "../main/conversation/attachmentRecords.fixture";
@@ -79,6 +79,31 @@ describe("threadItems", () => {
       { kind: "agent", key: "mt1:m1", messageId: "m1", text: "I’ll drop the border and", streaming: false },
       { kind: "end", key: "e4", seq: 4, end: { kind: "interrupted", reason: "user" } },
     ]);
+  });
+
+  // `by` names the conversation whose agent stopped the turn; the person's own Stop carries none.
+  test("a stop another conversation's agent made keeps who made it on its end item", () => {
+    seq = 0;
+    const stopped = [...turn("t1"), ev("t1", { type: "interrupted", reason: "user", by: "c-other" })];
+    expect(threadItems(stopped, ROOT, true).slice(1)).toEqual([{ kind: "end", key: "e3", seq: 3, end: { kind: "interrupted", reason: "user", by: "c-other" } }]);
+  });
+  // The thread and the strip share one reading of `by` and one wording.
+  test("who stopped a turn is read and worded in one place", () => {
+    expect(interruptedBy(undefined, "c1")).toEqual({});
+    expect(interruptedBy("c-other", "c1")).toEqual({ by: "c-other" });
+    expect(interruptedBy("c1", "c1")).toEqual({ by: "c1", self: true });
+    expect(interruptedBody({ reason: "user" })).toBe("You stopped the agent.");
+    expect(interruptedBody({ reason: "user", by: "c-other" })).toBe("An agent in another conversation stopped this turn.");
+    expect(interruptedBody({ reason: "user", by: "c1", self: true })).toBe("The agent stopped itself.");
+    // Only the person's Stop kind of record carries a stopper; any other reason keeps its own wording.
+    expect(interruptedBody({ reason: "crashed", by: "c-other" })).toBe("The agent stopped before it finished.");
+    expect(interruptedBody({ reason: "appQuit" })).toBe("The agent stopped before it finished.");
+  });
+  // The agent of this very conversation stopped its own turn: `by` is this conversation's id.
+  test("a stop the conversation's own agent made is marked as its own", () => {
+    seq = 0;
+    const stopped = [...turn("t1"), ev("t1", { type: "interrupted", reason: "user", by: "c1" })];
+    expect(threadItems(stopped, ROOT, true).slice(1)).toEqual([{ kind: "end", key: "e3", seq: 3, end: { kind: "interrupted", reason: "user", by: "c1", self: true } }]);
   });
 
   test("a crash-folded last turn ends as stopped before it finished once main holds no live turn", () => {

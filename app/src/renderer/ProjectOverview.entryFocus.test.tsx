@@ -225,3 +225,70 @@ test.each([false, true].flatMap(replace => [false, true].map(crashed => ({ repla
   expect(begin).toHaveBeenCalledTimes(replace ? 1 : 0);
   expect(send).not.toHaveBeenCalled();
 });
+
+// A restoration belongs to the conversation it was asked in: choosing another one while Replace is open or the
+// control admission is pending still restores into the original draft, and the field keeps its focus.
+test.each(["Replace is open", "admission is pending"] as const)("Overview restoration reaches the original draft without moving focus when another conversation is chosen while %s", async stage => {
+  const B = "bbbbbbbb-0000-4000-8000-000000000002";
+  const events = [at(1, { type: "user.message", text: "Original failed request", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.failed", code: "unknown" })];
+  const { run, overview, field, activate } = backgroundOverview(events, [{ ...waiting, phase: "ended", queued: 0 }, { ...waiting, conversationId: B, phase: "ended", queued: 0 }]);
+  run.request(ROOT, A, null);
+  run.store.track(A);
+  await flush();
+  const key = `conversation:${A}`;
+  if (stage === "Replace is open") run.setDrafts(drafts => new Map(drafts).set(key, { segments: [{ kind: "text", text: "Keep this current draft" }], preset: null, attachments: [], shape: "capsule" }));
+  const restore = componentProps(render(overview), "DockedComposer")?.onRestoreRequest;
+  if (typeof restore !== "function") throw new Error("Overview restoration is unavailable");
+  let admit!: (accepted: boolean) => void;
+  const begin = vi.fn(() => new Promise<boolean>(resolve => { admit = resolve; }));
+  const pending = restore(A, begin, new AbortController().signal);
+  if (stage === "Replace is open") {
+    expect(componentProps(render(overview), "ReplaceDraftDialog")).not.toBeNull();
+    run.select(ROOT, B);
+    const dialog = componentProps(render(overview), "ReplaceDraftDialog");
+    if (typeof dialog?.onReplace !== "function") throw new Error("Replacement decision is unavailable");
+    dialog.onReplace();
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+  } else {
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+    run.select(ROOT, B);
+    render(overview);
+  }
+  admit(true);
+  expect(await pending).toBe("restored");
+  expect(run.drafts.get(key)?.segments).toEqual([{ kind: "text", text: "Original failed request" }]);
+  render(overview);
+  await activate();
+  expect(field.focus).not.toHaveBeenCalled();
+});
+
+// Leaving the screen only settles a pending Replace as Keep; an admission already granted still restores into the
+// owning conversation's draft, without focus.
+test.each(["Replace is open", "admission is pending"] as const)("Overview restoration after the screen closes while %s", async stage => {
+  const events = [at(1, { type: "user.message", text: "Original failed request", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.failed", code: "unknown" })];
+  const { run, overview, field, activate } = backgroundOverview(events, [{ ...waiting, phase: "ended", queued: 0 }]);
+  run.request(ROOT, A, null);
+  run.store.track(A);
+  await flush();
+  const key = `conversation:${A}`, kept = { segments: [{ kind: "text" as const, text: "Keep this current draft" }], preset: null, attachments: [], shape: "capsule" as const };
+  if (stage === "Replace is open") run.setDrafts(drafts => new Map(drafts).set(key, kept));
+  const restore = componentProps(render(overview), "DockedComposer")?.onRestoreRequest;
+  if (typeof restore !== "function") throw new Error("Overview restoration is unavailable");
+  let admit!: (accepted: boolean) => void;
+  const begin = vi.fn(() => new Promise<boolean>(resolve => { admit = resolve; }));
+  const pending = restore(A, begin, new AbortController().signal);
+  if (stage === "Replace is open") expect(componentProps(render(overview), "ReplaceDraftDialog")).not.toBeNull();
+  else await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+  for (const slot of hooks.effects) slot?.cleanup?.();
+  if (stage === "Replace is open") {
+    expect(await pending).toBe("cancelled");
+    expect(begin).not.toHaveBeenCalled();
+    expect(run.drafts.get(key)?.segments).toEqual(kept.segments);
+  } else {
+    admit(true);
+    expect(await pending).toBe("restored");
+    expect(run.drafts.get(key)?.segments).toEqual([{ kind: "text", text: "Original failed request" }]);
+  }
+  await activate();
+  expect(field.focus).not.toHaveBeenCalled();
+});

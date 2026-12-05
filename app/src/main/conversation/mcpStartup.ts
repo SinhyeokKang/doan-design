@@ -16,6 +16,9 @@ export function codexProfileServers(toml: string): string[] {
   return names;
 }
 
+// A refused reload keeps the server's tools and settled statuses: the turn goes on without waiting and the next owes it.
+export function codexReloadSettled(applied: boolean): { owed: boolean; wait: boolean } { return { owed: !applied, wait: applied }; }
+
 function connectors(names: readonly string[], labels: Readonly<Record<string, string>>): string {
   const shown = names.map(name => serverLabel(name, labels));
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;

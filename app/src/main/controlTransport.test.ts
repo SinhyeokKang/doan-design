@@ -26,14 +26,15 @@ it("rejects unauthenticated connections without entering a domain handler", asyn
   expect(calls).toBe(0);
 });
 
-it("pins a connected server to its issuing turn and drops it when that turn expires", async () => {
+it("keeps a runner's connection across turns, judges each call by the turn then running and drops it when the runner is revoked", async () => {
   const dir = await mkdtemp(join(tmpdir(), "doan-control-"));
   cleanup.push(() => rm(dir, { recursive: true, force: true }));
-  const authority = new ControlAuthority(); let calls = 0, active = true;
-  const grant = authority.issue({ root: "/repo", conversationId: "c", runnerId: "r", turnId: "old", provider: "codex" }, () => active ? "active" : "expired");
+  const authority = new ControlAuthority(); let calls = 0, turn: { turnId: string; permissionMode: "default" } | null = { turnId: "old", permissionMode: "default" };
+  const turns: string[] = [];
+  const grant = authority.issue({ root: "/repo", conversationId: "c", runnerId: "r", provider: "codex" }, () => turn);
   const transport = await startControlTransport(join(dir, "control.sock"), authority, (server, caller) => {
     server.registerTool("change", { inputSchema: z.object({}) }, () => {
-      expect(caller().turnId).toBe("old"); calls++; return { content: [{ type: "text", text: "changed" }] };
+      turns.push(caller().turnId); calls++; return { content: [{ type: "text", text: "changed" }] };
     });
   });
   cleanup.push(() => transport.close());
@@ -47,9 +48,17 @@ it("pins a connected server to its issuing turn and drops it when that turn expi
   socket.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "change", arguments: {} } }) + "\n");
   await once(socket, "data");
   expect(bytes).toContain("changed"); expect(calls).toBe(1);
-  active = false;
-  const closed = once(socket, "close");
+  // Between turns the call fails and the connection stays.
+  turn = null; bytes = "";
   socket.write(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "change", arguments: {} } }) + "\n");
+  await once(socket, "data");
+  expect(bytes).toContain("caller_expired"); expect(calls).toBe(1);
+  turn = { turnId: "next", permissionMode: "default" };
+  socket.write(JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "change", arguments: {} } }) + "\n");
+  await once(socket, "data");
+  expect(turns).toEqual(["old", "next"]);
+  const closed = once(socket, "close");
+  authority.revokeRunner("r");
   await closed;
-  expect(calls).toBe(1);
+  expect(calls).toBe(2);
 });
