@@ -4,8 +4,6 @@ import { MAX_SCENARIOS } from "./config.ts";
 
 export function parseControlArgs(argv: string[], now: Date): Options {
   const options = parseArgs(argv, now);
-  if (options.selfTest) throw new Error("--self-test is not wired yet (control-eval T7)");
-  if (options.judge) throw new Error("the judge is not wired yet (control-eval T5); run with --no-judge");
   if (options.scenarios && options.scenarios.length > MAX_SCENARIOS) throw new Error(`--scenarios: at most ${MAX_SCENARIOS} per round`);
   return options;
 }

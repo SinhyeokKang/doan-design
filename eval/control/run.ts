@@ -7,7 +7,9 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { acquireLock, decideLock, observeLock, releaseLock, type LockRecord } from "./lock.ts";
 import type { Provider } from "./normalize.ts";
+import { judgeControlRun } from "./judging.ts";
 import { controlScenarioIds, loadControlScenario } from "./scenario.ts";
+import { runSelfTest } from "./self-test.ts";
 import { Abort, RUNNER_SIGNAL } from "./runner/app.ts";
 import { mainCheckoutFrom, profilePaths, type ProfilePaths } from "./runner/config.ts";
 import { parseControlArgs, planRepeat } from "./runner/plan.ts";
@@ -59,6 +61,13 @@ async function restoreLeftover(paths: ProfilePaths): Promise<void> {
 
 async function main(): Promise<number> {
   const options = parseControlArgs(process.argv.slice(2), new Date());
+  if (options.selfTest) {
+    const result = await runSelfTest();
+    for (const line of result.lines) console.log(line);
+    for (const problem of result.problems) console.error(`self-test: ${problem}`);
+    console.log(result.problems.length ? `self-test FAIL (${result.problems.length} problem(s))` : `self-test PASS (${result.scenarios} scenarios)`);
+    return result.problems.length ? 1 : 0;
+  }
   const ids = options.scenarios ?? controlScenarioIds(SCENARIOS);
   const scenarios = ids.map(id => loadControlScenario(SCENARIOS, id));
   const agents = options.agents as Provider[];
@@ -99,6 +108,7 @@ async function main(): Promise<number> {
         while (planRepeat(outcomes, options.repeat)) {
           if (ctx.abort()) break;
           const record = await scenarioRun(ctx, out, scenario, agent, outcomes.length + 1);
+          if (options.judge) record.judge = await judgeControlRun(scenario, agent, { outcome: record.outcome.outcome, checks: record.checks, turns: record.turns.map(t => t.normalized), dir: record.dir });
           records.push(record);
           outcomes.push(record.outcome.outcome);
           console.log(`control-eval: ${scenario.id} ${agent}${outcomes.length > 1 ? ` (attempt ${outcomes.length})` : ""} -> ${record.outcome.outcome}${record.outcome.detail ? ` (${record.outcome.detail.slice(0, 160)})` : ""}; real-state ${record.realState?.verdict ?? "not compared"}`);

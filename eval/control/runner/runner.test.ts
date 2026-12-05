@@ -28,12 +28,12 @@ test("the main checkout is the parent of git's common dir, from a worktree or th
   });
 });
 
-test("arguments follow eval/run.ts; the judge and the self-test are refused until they are wired", () => {
+test("arguments follow eval/run.ts, the judge and the self-test included", () => {
   const now = new Date(2026, 11, 6, 1, 2, 3);
   assert.deepEqual(parseControlArgs(["--scenarios", "C1", "--agents", "claude", "--no-judge"], now),
     { scenarios: ["C1"], agents: ["claude"], repeat: 1, round: "20261206-010203", selfTest: false, judge: false });
-  assert.throws(() => parseControlArgs(["--scenarios", "C1"], now), /judge is not wired yet.*--no-judge/);
-  assert.throws(() => parseControlArgs(["--self-test", "--no-judge"], now), /self-test is not wired yet/);
+  assert.equal(parseControlArgs(["--scenarios", "C1"], now).judge, true);
+  assert.equal(parseControlArgs(["--self-test"], now).selfTest, true);
   assert.throws(() => parseControlArgs(["--bogus", "--no-judge"], now), /unknown argument/);
   const many = Array.from({ length: MAX_SCENARIOS + 1 }, (_, i) => `C${i + 1}`).join(",");
   assert.throws(() => parseControlArgs(["--scenarios", many, "--no-judge"], now), new RegExp(`at most ${MAX_SCENARIOS}`));

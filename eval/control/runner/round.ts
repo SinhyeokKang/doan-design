@@ -8,6 +8,7 @@ import { normalizeClaude, normalizeCodex, type NormalizedTurn, type Provider } f
 import { classifyOutcome, type Classified } from "../outcome.ts";
 import { changedKeys, judgeRealState, keychainSubjects, observeSubjects, type RealStateVerdict, type Subject } from "../real-state.ts";
 import type { LoadedControlScenario } from "../scenario.ts";
+import type { ControlJudgeCell } from "../judging.ts";
 import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, launchApp, raiseCount, readEvents, type AppLaunch, type CardRecord, type Session } from "./app.ts";
 import { runGuarded, type CleanupReport } from "./cleanup.ts";
 import { EFFORT, MODELS, type ProfilePaths } from "./config.ts";
@@ -129,6 +130,8 @@ export interface RunRecord {
   scenario: string; provider: Provider; attempt: number; model: string; effort: string;
   outcome: Classified; checks: CheckResult[]; setupError: string | null; turns: TurnRecord[];
   realState: RealStateVerdict | null; cleanup: CleanupReport; runError: string | null; userAppPid: number | null; dir: string;
+  // Set by run.ts when the judge is on; beside the outcome, not part of it.
+  judge?: ControlJudgeCell;
 }
 
 async function teeFiles(dir: string, provider: Provider): Promise<string[]> {
@@ -219,10 +222,12 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
   return record;
 }
 
+const judgeLabel = (cell: ControlJudgeCell | undefined) => cell === undefined ? "" : typeof cell === "string" ? cell : cell === null ? "judge_error" : cell.verdict;
+
 export function summaryMarkdown(round: string, records: readonly RunRecord[], problems: readonly string[]): string {
-  const lines = [`# control-eval ${round}`, "", "| run | outcome | detail | real-state |", "|---|---|---|---|"];
+  const lines = [`# control-eval ${round}`, "", "| run | outcome | judge | detail | real-state |", "|---|---|---|---|---|"];
   for (const r of records)
-    lines.push(`| ${r.scenario}-${r.provider}${r.attempt > 1 ? `-${r.attempt}` : ""} | ${r.outcome.outcome} | ${r.outcome.detail.replace(/\|/g, "\\|").slice(0, 200)} | ${r.realState?.verdict ?? "not compared"} |`);
+    lines.push(`| ${r.scenario}-${r.provider}${r.attempt > 1 ? `-${r.attempt}` : ""} | ${r.outcome.outcome} | ${judgeLabel(r.judge)} | ${r.outcome.detail.replace(/\|/g, "\\|").slice(0, 200)} | ${r.realState?.verdict ?? "not compared"} |`);
   if (problems.length) lines.push("", "## Runner problems", "", ...problems.map(p => `- ${p}`));
   return lines.join("\n") + "\n";
 }
