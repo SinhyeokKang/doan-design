@@ -433,7 +433,7 @@ export async function captureCheck(session: RenderSession, outer: WebFrameMain, 
   return { ok: true, tiles, width: area.width, height: area.height, scale: session.scale };
 }
 
-// The 2× attempt when it succeeded, else the 1× capture already made.
+// A target that renders at 1× never fails because of its 2× attempt.
 export function pickCheck(oneX: CheckResult, twoX: CheckResult): CheckResult {
   return twoX.ok ? twoX : oneX;
 }

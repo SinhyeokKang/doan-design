@@ -656,11 +656,12 @@ describe("a check of a frame or element up to 2×", () => {
   test("the 2× window ends at the job's one deadline and gives the 1× result", async () => {
     vi.useFakeTimers();
     measures(SMALL);
-    mocks.Window.frame = (window) => window === mocks.Window.instances[1] ? new Promise(() => {}) : Promise.resolve(true);
-    // The deadline starts with the job; the 1× window takes no timer time here.
+    // The 1× canvas loads in 20 s, so the 2× window has only what is left of the 30 s.
+    mocks.Window.frame = (window) => window === mocks.Window.instances[0] ? new Promise(resolve => setTimeout(() => resolve(true), 20_000)) : new Promise(() => {});
     const running = createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME, 2);
-    await vi.advanceTimersByTimeAsync(RENDER_JOB_LIMIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(mocks.Window.instances[1]?.outer).toBeDefined();
+    await vi.advanceTimersByTimeAsync(RENDER_JOB_LIMIT_MS - 20_000 - 1);
     expect(mocks.Window.instances[1]!.destroyed).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await running).toMatchObject({ ok: true, width: 100, height: 50, scale: 1 });
