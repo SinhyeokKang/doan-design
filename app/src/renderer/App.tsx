@@ -2180,12 +2180,12 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   function prototypeLastUsed(choice: ComposerChoice) { rememberPick(choice); }
   // `doan open` moves as a link does but answers main instead of toasting; the answer is sent once the move is decided,
   // and the frame result comes from the canvas's listed frames.
-  function openCanvasRequest(request: OpenAsk, result?: (result: OpenResult) => void) {
+  function openCanvasRequest(request: OpenAsk) {
     // Past `expires` main has already told the CLI busy and drops any answer: close no dialog and move nowhere.
     // Checked again before the move, since closing a dialog runs its handlers first.
     const expired = () => Date.now() >= request.expires;
     if (expired()) return;
-    const answer = (reply: OpenResult) => { if (result) result(reply); else void window.doan.answerOpenRequest({ id: request.id, ...reply }).catch(console.error); };
+    const answer = (reply: OpenResult) => { void window.doan.answerOpenRequest({ id: request.id, ...reply }).catch(console.error); };
     const decision = decideOpen(request, openPage());
     if (decision.kind === "busy") { answer({ kind: "busy", reason: decision.reason }); return; }
     if (decision.kind === "canvas_not_found") { answer({ kind: "canvas_not_found" }); return; }
@@ -2256,11 +2256,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     }
     if (!admitted) {
       void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "begin" }).then(accepted => { if (accepted) live.current.controlRequest(request, true); }).catch(() => complete("failed")); return;
-    }
-    if (action.kind === "navigate_canvas") {
-      openCanvasRequest({ id: request.id, expires: Number.MAX_SAFE_INTEGER, root: action.root, canvas: action.path, ...(action.frame ? { frame: action.frame } : {}) }, result => {
-        complete(result.kind === "opened" ? "completed" : "blocked", result);
-      }); return;
     }
     if (action.kind === "new_composer") {
       const overview = shownOverviewRef.current, target = panelTargetRef.current;

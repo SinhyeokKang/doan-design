@@ -228,7 +228,7 @@ it("keeps agent anchors and attachments as untrusted data without interpreting m
 // into Doan tool calls (and their approval cards).
 describe("prompts carry no app-control guidance", () => {
   const scope = { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" } };
-  const control = /app-control|doan_get_context|doan_get_operation|doan_get_workflow|operationId/;
+  const control = /app-control|doan_get_context|doan_get_operation|operationId/;
   it.each([
     ["plain", {}],
     ["Home", { home: true }],

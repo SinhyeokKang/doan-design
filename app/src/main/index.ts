@@ -1,6 +1,5 @@
 import { ControlAttachments } from "./controlAttachments";
 import { AppControl } from "./controlTools";
-import { ControlMedia } from "./controlMedia";
 import { ControlAuthority } from "./controlAuthority";
 import { ControlOperations } from "./controlOperations";
 import { startControlTransport, type ControlTransport } from "./controlTransport";
@@ -133,7 +132,7 @@ import { createTargetRelay } from "./prototype/targetRelay";
 import { parseUiState } from "../restore/uiState";
 import { createComposerSettings } from "./prototype/composerSettings";
 import { createPrototypeWindow } from "./prototypeWindow";
-import { answerCliPlay, cliPlayDecision } from "./prototype/cliPlay";
+import { answerCliPlay } from "./prototype/cliPlay";
 
 // Exits synchronously: `app.exit` would let the rest of this module run first.
 if (refusesRemoteDebugging(app.commandLine, app.isPackaged)) {
@@ -1505,8 +1504,7 @@ async function start(): Promise<void> {
       return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
     }), conversations: conversationService, operations: controlOperations, models: modelCatalog, skills: skillCatalog, entries: () => seen.decorate(ready.entries()),
     fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markInspected(root, path, fingerprint),
-    sort: request => sortFolderRequests.sort({ v: 12, ...request }), trash: canvasTrash,
-    media: new ControlMedia({ play: playSessions, registered: root => ready.entries().some(entry => entry.path === root) }), render: renderTarget, check: createRenderCheck(() => ready.entries(), webpRenderer),
+    trash: canvasTrash,
     prototype: prototype.controller,
     // Reveals only handles recognized by the canvas or prototype export service.
     revealExport(reveal) { canvasExport.reveal(reveal); boardExport.reveal(reveal); },
@@ -1518,11 +1516,6 @@ async function start(): Promise<void> {
       controlReuse: async (generation, enabled) => await mcp?.controlReuse(generation, enabled) ?? { status: "blocked", data: { reason: "not_ready" } },
       removalTarget: name => mcp?.removalTarget(name) ?? null, controlRemove: async target => await mcp?.controlRemove(target) ?? { status: "blocked", data: { reason: "not_ready" } } },
     updates: { snapshot: () => updates?.snapshot() ?? null, check: () => updates?.check(), install: () => updates?.install() ?? null },
-    // Admits listed-frame Play through the shared first-run, readiness and mark rules.
-    openPrototype(request) {
-      const decision = cliPlayDecision({ ready: openLinksReady(), firstRun: onboardingOpen || buddyIntroOpen, entries: ready.entries(), request });
-      return decision.kind === "refuse" ? decision.response : { outcome: prototype.controller.playFromCli({ target: decision.target, size: decision.size }) };
-    },
     // Returns evidence only for the requested canvas’s currently shown main-frame document.
     async document(root, path) {
       const main = await windowDebugger?.mainFrame(); if (!main) return null;
