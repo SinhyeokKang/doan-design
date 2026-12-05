@@ -7,7 +7,7 @@
 
 - 메인 체크아웃에서 `.scratch/`의 일회용 스크립트로 확인한다.
   - PoC-1: eval 전용 프로필(메인 체크아웃 `.scratch/control-eval/`)을 만들고 메인테이너가 Claude·Codex에 로그인한다. 격리 HOME과 Keychain 링크로 모델 목록을 읽고 Haiku 5.5·가장 가벼운 Codex 모델로 각각 한 턴을 돈다. 대화 이벤트에 도구 인자와 상태가 남는지, real-state가 PASS인지 본다.
-  - PoC-2: 인증이 없는 stdio 더미 connector 여러 개를 붙이고, Claude가 ToolSearch를 쓰는지 본다.
+  - PoC-2: Claude가 도구를 deferral하고 ToolSearch를 쓰는지 본다.
 - Keychain 프롬프트가 뜨면 입력하지 않고 멈춘 뒤 사용자에게 묻는다.
 - 검증: 두 provider에서 Keychain 프롬프트 0건, 한 턴 완료, real-state PASS. PoC-2는 transcript에 ToolSearch 호출이 있다. 결과는 design.md에 적는다.
 
@@ -33,7 +33,7 @@
 
 ## T4. runner
 
-- 하는 일: 체크아웃 빌드(회차당 한 번), 메인 체크아웃 Electron, 프로필 lock·preflight(로그인, 대화 0개, 프로젝트 1개, 남은 스냅숏), 스냅숏·복원, seed 되돌리기(hook과 helper 끄기), 더미 connector 축, 턴 구동, 카드 응답, 기록, 회차 디렉터리, `--repeat`, 시나리오 수 상한.
+- 하는 일: 체크아웃 빌드(회차당 한 번), 메인 체크아웃 Electron, 프로필 lock·preflight(로그인, 대화 0개, 프로젝트 1개, 남은 스냅숏, Claude 프로필 `settings.json`의 `disableClaudeAiConnectors: true`와 `env.ENABLE_TOOL_SEARCH` 없음), 스냅숏·복원, seed 되돌리기(hook과 helper 끄기), 턴 구동, 카드 응답, 기록, 회차 디렉터리, `--repeat`, 시나리오 수 상한.
 - 신호·크래시 정리: 앱 닫기, 복원, seed 되돌리기, real-state 비교, 128+신호로 종료. 앱이 살아 있으면 복원하지 않는다. 중간에 예외가 나도 정리가 도는지 테스트로 고정한다.
 - 검증:
   - `npm --prefix app run typecheck`, `node --test 'eval/**/*.test.ts'`
