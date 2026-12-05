@@ -12,6 +12,8 @@ interface Args {
   locked: boolean;
   settled: boolean;
   menuOpen: boolean;
+  // Counts Collapse all projects runs; each one cancels a drag, as ⌘B does.
+  collapsed: number;
   drop(key: string, slot: number): void;
 }
 const EDGE = 24;
@@ -138,6 +140,7 @@ export function useProjectDrag(args: Args) {
   const lock = args.locked, keySignature = args.keys.join("\n");
   const send = useRef(dispatch); send.current = dispatch;
   useEffect(() => { if (lock) send.current({ type: "cancel", reason: "lock" }); }, [lock]);
+  useEffect(() => { send.current({ type: "cancel", reason: "collapseAll" }); }, [args.collapsed]);
   useEffect(() => { send.current({ type: "projects", keys: live.current.keys }); }, [keySignature]);
   useEffect(() => () => { session.current?.stop(); session.current = null; armed.current?.(); state.current = IDLE; }, []);
   return { view, ghost, onPointerDown, consumeClick };

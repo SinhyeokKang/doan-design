@@ -539,11 +539,15 @@ it("hands a removed canvas row's focus to the next row of its group, else the pr
   // A group left empty keeps its head.
   expect(recoveryKey(previous, without(d), d.key)).toBe(canvases.key);
   expect(recoveryKey(previous, without(a, b, c), b.key)).toBe(ds.key);
-  // Any other row keeps the earlier rule, the row now at its place: a project row, and a group head.
+  // A project row keeps the earlier rule, the row now at its place.
   const other = { key: "q" };
   expect(recoveryKey([project, other, ds], [project, ds], other.key)).toBe(ds.key);
   expect(recoveryKey([project, other], [project], other.key)).toBe(project.key);
-  expect(recoveryKey(previous, [project, a, b, c, canvases, d], ds.key)).toBe(a.key);
+  // A group head goes to its project row while that shows (Collapse all projects folds it under the focus), not to
+  // the next project's row now at its place.
+  expect(recoveryKey([project, ds, a, canvases, d, other], [project, other], ds.key)).toBe(project.key);
+  expect(recoveryKey(previous, [project, a, b, c, canvases, d], ds.key)).toBe(project.key);
+  expect(recoveryKey([project, ds, other], [other], ds.key)).toBe(other.key);
 });
 
 it("judges an open canvas menu by its own row, so the project menu's rule never closes it", () => {
