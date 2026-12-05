@@ -52,7 +52,15 @@
   - PoC-1에서 이 방식으로 로그인, 모델 목록, Claude 4턴, Codex 1턴을 돌렸고 Keychain 프롬프트는 0건이었다. Electron은 메인 체크아웃의 바이너리를 썼다.
   - Keychain 프롬프트가 한 번이라도 뜨면 그 실행은 멈추고 보고한다. 프롬프트에는 입력하지 않는다.
 - **vault provider**: 프로필에 vault provider 연결이 있어도 된다(메인테이너 결정, 나중에 쓰기 위해서다). 지금은 Grok·Antigravity가 연결되어 있다. runner는 이 연결을 쓰지 않고 `agent-auth/vault/`를 건드리지 않는다. 로그인 중 `doan Safe Storage` 프롬프트는 뜨지 않았다.
-- **계정의 claude.ai connector**: Claude 계정에 붙은 claude.ai connector(Slack, Notion, Figma, Google Drive, Atlassian 등)가 Doan 프로필의 Claude 실행에도 그대로 실린다. PoC-1에서 Claude 실행의 도구는 348개였고, 그중 claude.ai connector 도구가 249개였다. 그래서 이 프로필의 Claude 턴은 더미 connector 없이도 이미 도구를 deferral한다('deferred-tool 프로필 축').
+- **계정의 claude.ai connector (사용자 결정: eval 실행에서는 끈다)**: Claude 계정에 붙은 claude.ai connector(Slack, Notion, Figma, Google Drive, Atlassian 등)는 그대로 두면 Doan 프로필의 Claude 실행에도 실린다(PoC-1: 도구 348개 중 249개).
+  - 끄는 방법: 프로필의 `agent-auth/profiles/claude/settings.json`에 `"disableClaudeAiConnectors": true`를 둔다. 계정은 건드리지 않는다.
+  - 실행 환경 변수 `ENABLE_CLAUDEAI_MCP_SERVERS=false`로는 끌 수 없다. Doan의 `providerEnv`(`app/src/main/agentAuth/environment.ts`)가 허용 목록에 있는 변수만 넘기기 때문이다.
+  - Doan은 이 파일에 빠진 allow 규칙만 더하고 다른 키는 그대로 둔다(`mergeClaudeAllow`). 그래서 설정은 앱을 다시 띄워도 남는다. 프로필을 만들 때 한 번 넣고, preflight에서 있는지 확인한다.
+  - 확인(Claude Code 2.1.337): claude.ai 서버 0개, 도구 348개 → 96개.
+- **tool search**: 같은 `settings.json`의 `env`에 `"ENABLE_TOOL_SEARCH": "false"`를 둔다. 이것이 plain 축(C2–C9)이다.
+  - Claude Code는 `ENABLE_TOOL_SEARCH`가 없으면 도구 수와 상관없이 MCP 도구를 늘 deferral한다. claude.ai connector만 끈 턴에서도 Haiku는 control 도구 전에 ToolSearch를 불렀다.
+  - 값을 `false`로 두면 ToolSearch 도구가 사라지고 control 도구의 스키마가 처음부터 실린다. 확인한 턴에서 Haiku는 `doan_get_context`를 바로 불렀다(도구 95개).
+  - Claude Code는 settings의 `env`를 자기 프로세스에 적용하므로, `providerEnv`의 허용 목록과 상관없이 이 값이 닿는다.
 - **로그인**: 처음 한 번, 그리고 만료될 때 메인테이너가 그 프로필로 앱을 띄워 브라우저에서 승인한다. runner는 preflight에서 두 provider의 모델 목록을 읽어 보고, 실패하면 회차를 시작하지 않고 다시 로그인하라고 알린다.
 - **스냅숏·복원**: 실행 전후로 다음 허용 목록 파일만 복원한다: `folders.json`, `auto-folders.json`, `canvas-seen.json`, `onboarding.json`, `preferences.json`, `ui-state.json`.
   - `agent-auth/`와 provider가 쓰는 파일(`.claude.json`, `config.toml` 등)은 복원하지 않는다. token refresh나 provider가 갱신한 필드를 옛 값으로 덮지 않기 위해서다.
@@ -91,12 +99,11 @@
 
 ## deferred-tool 프로필 축 (C1)
 
-- 인증이 없는 로컬 stdio 더미 MCP 서버를 connector로 여러 개 붙여 도구 수만 늘린다. OAuth connector는 쓰지 않는다. Codex MCP 토큰이 실제 Keychain에 생기기 때문이다.
-  - 붙이는 방법: Doan connector는 URL 서버만 받으므로, Claude 프로필(`agent-auth/profiles/claude`)에 `claude mcp add -s user dummy<n> -- node dummy-mcp.mjs …`로 등록한다. `doan-*` 이름은 reconcile이 지우므로 쓰지 않는다. 떼기는 `claude mcp remove -s user`다.
-- 더미 connector는 축을 준비할 때 붙이고, 끝나면 뗀다.
+- C1을 돌릴 때만 runner가 프로필 `settings.json`의 `env`에서 `ENABLE_TOOL_SEARCH` 항목을 빼고, 실행이 끝나면 되돌린다. 그러면 Claude Code의 기본 동작대로 MCP 도구가 deferral된다. 사용자가 기본 설정으로 쓰는 상태와 같다.
+  - 다른 키는 건드리지 않는다. 이 파일은 Claude Code와 Doan도 쓰기 때문이다. 되돌리기는 신호·크래시 정리와 남은 스냅숏 처리에 포함한다.
+  - 더미 connector는 쓰지 않는다. 기본 동작이 이미 도구 수와 상관없이 deferral하기 때문이다.
 - 사전 조건은 "Claude가 ToolSearch를 썼다"이다. 확인되지 않으면 `setup_error`로 기록한다.
-- PoC-2 결과: 더미 5개(도구 150개)를 붙인 Haiku 2턴 모두 control 도구보다 먼저 ToolSearch(`select:mcp____doan_control__doan_get_context`)를 불렀다. 한 턴은 그 전에 `mcp__doan_control__doan_get_context`(밑줄 수가 틀린 이름)를 먼저 불러 실패했다.
-- 더미가 없는 턴도 deferral한다(계정의 claude.ai connector 때문). 2턴 중 1턴은 ToolSearch를 썼고, 1턴은 스키마 없이 control 도구를 바로 불러 입력 검증 오류("This tool's input schema was not in your prompt")를 받은 뒤 다시 불렀다. 그래서 지금 프로필에는 deferral이 없는 plain 축이 없다. plain 축을 어떻게 만들지는 정해지지 않았다('위험과 미지수').
+- PoC 결과: 기본 동작(claude.ai connector 끔, `ENABLE_TOOL_SEARCH` 없음)의 Haiku 턴은 control 도구 전에 ToolSearch(`select:mcp____doan_control__doan_get_context`)를 불렀다. 더미 5개(도구 150개)를 붙인 2턴도 같았고, 그중 한 턴은 그 전에 `mcp__doan_control__doan_get_context`(밑줄 수가 틀린 이름)를 불러 실패했다. claude.ai connector가 켜진 턴 하나는 ToolSearch 없이 스키마 없는 control 도구를 바로 불러 입력 검증 오류("This tool's input schema was not in your prompt")를 받은 뒤 다시 불렀다.
 
 ## 판정
 
@@ -136,9 +143,9 @@
   - real-state: 앱 실행 6회(모델 목록 1회, 턴 5회) 중 5회 PASS. 남은 1회(Claude 턴)는 실행 중 사용자 Doan.app(pid 6373)이 종료되어 실제 userData의 `runtime.json`·`conversation-runtime.json`이 지워지고 `ui-state.json`이 바뀐 경우다. 근거 있는 판단 불가에 해당한다. 로그인 실행도 같은 사용자 앱의 변경과, 새 프로필 경로를 키로 하는 Keychain 항목 생성(로그인이 만드는 것)으로 FAIL이 났다. 로그인은 runner 밖에서 하므로 runner의 비교 대상이 아니다.
   - 허용 목록 파일 복원 후 sha256이 실행 전과 같았다. seed는 매 실행 뒤 변경이 없었다.
   - `startConversation`의 `canvas`는 대화의 기준일 뿐 canvas를 열지 않는다. 실행 중 화면은 home이었다. 사전 상태의 canvas 열기도 renderer를 거쳐야 한다.
-- **PoC-2 결과**: 더미 connector를 붙인 Claude 턴은 ToolSearch를 썼다(2/2). 다만 계정의 claude.ai connector 때문에 더미 없이도 deferral된다('deferred-tool 프로필 축').
-- **미정: plain 축**: 지금 프로필에서는 Claude 턴이 항상 deferral 상태다. plain 축이 필요하면 claude.ai connector를 끄는 방법(앱 밖 설정이나 다른 계정)을 정해야 한다. 정하지 않으면 C1 외 시나리오도 deferral 상태에서 잰다.
-- **claude.ai connector 노출**: eval 턴의 에이전트가 Slack·Notion 같은 계정 connector 도구를 부를 수 있다. 카드 응답이 허용 목록 밖을 거부하므로 실행되지는 않지만, 카드 없이 실행되는 도구가 있는지는 확인하지 않았다.
+- **PoC-2 결과**: Claude Code는 기본 동작에서 도구 수와 상관없이 deferral한다. 그래서 C1은 더미 connector 대신 `ENABLE_TOOL_SEARCH` 항목을 빼서 만든다('deferred-tool 프로필 축').
+- **claude.ai connector 노출**: eval 실행에서는 `disableClaudeAiConnectors`로 꺼서 에이전트에게 계정 connector 도구가 보이지 않는다. 설정이 빠지면 다시 실리므로 preflight가 확인한다.
+- **Claude Code 버전**: `disableClaudeAiConnectors`, `ENABLE_TOOL_SEARCH`의 기본값과 의미는 Claude Code 2.1.337의 동작으로 확인했다. 버전이 바뀌어 plain 턴에 ToolSearch가 나타나거나 C1 턴에 나타나지 않으면 `setup_error`로 드러난다.
 - **Codex 사용량**: PoC 시점 Codex 5시간 창 사용률이 97%였다(`account/rateLimits/updated`). 회차 전에 사용량을 확인하고, 한도에 걸린 실행은 `not_run`으로 기록한다. 한도 오류가 앱 이벤트에 어떤 모양으로 남는지는 확인하지 못했다.
 - **실행 시간**: 시나리오 하나에 30–60초가 걸린다. 10개 × 2 provider로 한 회차에 약 15–20분이다. PR 트리거는 영향 받는 시나리오만 돌린다.
 - **사용자 앱과의 충돌**: 같은 Mac에서 Doan.app이 켜져 있으면 real-state가 흔들린다. 위 '판단 불가' 규칙으로 처리한다.
