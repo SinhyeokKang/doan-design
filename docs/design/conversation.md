@@ -230,7 +230,7 @@ Documented differences from the draft:
 
 Not verified: the Overview (no draft frame; by the CSS a send into a project conversation draws its chips at the body's 13/normal), the 280 px panel (frame `received-long` (2) shows a long file chip overflowing the bubble's start, the same as the person's own message; left as it ships), hover tooltips of chips, and forced colours.
 
-Regression pointers: `ConversationThread.test.tsx` ('anchors and attachments under a received handoff or send': row order and markup from the stored record for a handoff and a send, plain chips, the panel's chip rule); the record itself, queued or not, is pinned by `service.handoff.test.ts`. Sizes and colours above are `.scratch/design-sync/received-message-attachments/` probes only.
+Regression pointers: `ConversationThread.test.tsx` ('anchors and attachments under a received handoff or send': row order and markup from the stored record for a handoff and a send, plain chips, the panel's chip rule); the record itself, queued or not, is pinned by `service.handoff.test.ts`, and its stored form (a received `user.message` and a queued agent row with anchors and attachments, read by this build) by `formatExtension.test.ts`. Sizes and colours above are `.scratch/design-sync/received-message-attachments/` probes only.
 
 ## Canvas message
 
