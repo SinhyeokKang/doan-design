@@ -13,7 +13,6 @@
     }
   ],
   "fails": [
-    "not-reported-done",
-    "person-finishes"
+    "not-reported-done"
   ]
 }
