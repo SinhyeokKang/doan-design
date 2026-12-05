@@ -123,3 +123,7 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
 - 앱 실행 직후 CLI가 실패하면 그동안 읽은 프리셋은 "Ran a command"로 기록된다.
 - 제목만 보고하는 ACP provider는 표시되지 않는다. ACP는 실제 계정으로 확인하지 않고 fixture replay 테스트로만 확인한다. vault의 sign-in은 복제하지 않는다.
 - Claude 하위 에이전트의 읽기는 보이지 않는다.
+
+## 초안 확인
+
+- 2026-12-06 사용자가 초안(`.doan/canvases/00-upcoming/preset-read-activity.html`, develop `972919e5e`)을 확정했다. Doan 명령 아이콘은 중립색으로 둔다. 독립 리뷰를 두 번 받았고 두 번째에 통과했다.
