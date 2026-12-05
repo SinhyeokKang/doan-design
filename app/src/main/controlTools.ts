@@ -639,6 +639,6 @@ export class AppControl {
     tool("doan_get_sort", "Read the folder's effective sidebar name/edited sort order and whether it is inherited.",
       { root, path: z.string().min(1).max(4096) }, z.object({ data: z.unknown() }), true, async args => { this.project(args.root); return { data: await this.host.sort(args) }; });
     tool("doan_set_sort", "Set a displayed folder's sidebar name/edited sort order through its existing UI workflow.",
-      { root, path: z.string().min(1).max(4096), order: z.enum(["name", "edited"]) }, z.object({ data: z.unknown() }), false, async args => { this.project(args.root); return { data: await this.host.sort(args) }; });
+      { root, path: z.string().min(1).max(4096), order: z.enum(["name", "name-desc", "edited"]) }, z.object({ data: z.unknown() }), false, async args => { this.project(args.root); return { data: await this.host.sort(args) }; });
   }
 }

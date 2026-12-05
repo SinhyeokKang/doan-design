@@ -64,3 +64,16 @@ func TestCheckWithoutPathsMatchesGolden(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckComponentFindingMatchesGolden(t *testing.T) {
+	root := initialized(t)
+	putFile(t, root, ".doan/canvases/checkout.html", componentCanvas("checkout", `<div data-doan-frame="main"><button data-doan-id="save" data-doan-component="nope/button">Save</button></div>`))
+	code, out, errout := runCheck(root, "--json")
+	want, e := os.ReadFile(filepath.Join("testdata", "check-golden", "component.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if code != 4 || errout != "" || out != string(want) {
+		t.Fatalf("exit %d stderr %q\n%s", code, errout, out)
+	}
+}

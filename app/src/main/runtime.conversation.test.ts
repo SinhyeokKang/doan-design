@@ -25,6 +25,7 @@ const requests = (credential: string) => ({
   v6: { v: 6, token: credential, root, path, frame: "checkout", mark: "390x844" },
   v8: { v: 8, token: credential, root, handoff: "a".repeat(64), path: ".doan/canvases/new.html", text: "Use the new price." },
   v9: { v: 9, token: credential, root, path: ".doan/ds", order: "name" },
+  v12: { v: 12, token: credential, root, path: ".doan/ds", order: "name-desc" },
   // `doan export --webp` from an app conversation: the app only reads and renders; the CLI writes within the agent's
   // own permissions.
   v10: { v: 10, token: credential, op: "start", root, path, element: "submit" },
@@ -42,7 +43,7 @@ test("the conversation credential answers active, work, open, handoff, prototype
   expect(service.handoff).toHaveBeenCalledOnce();
   expect(service.send).toHaveBeenCalledOnce();
   expect(service.playPrototype).toHaveBeenCalledOnce();
-  expect(service.sort).toHaveBeenCalledOnce();
+  expect(service.sort).toHaveBeenCalledTimes(2);
   expect(service.render).toHaveBeenCalledOnce();
   expect(service.renderCheck).toHaveBeenCalledOnce();
 });
@@ -63,7 +64,7 @@ test("the full token keeps every version", async () => {
     expect(await answerLine(JSON.stringify(value), token, service, conversation), name).toMatchObject({ ok: true });
   expect(service.onboarding).toHaveBeenCalledOnce();
   expect(service.remove).toHaveBeenCalledOnce();
-  expect(service.sort).toHaveBeenCalledOnce();
+  expect(service.sort).toHaveBeenCalledTimes(2);
   expect(service.render).toHaveBeenCalledOnce();
   expect(service.renderCheck).toHaveBeenCalledOnce();
 });

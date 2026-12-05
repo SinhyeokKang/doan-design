@@ -1,0 +1,377 @@
+{
+ "source": "command-activity-labels task 1 (2026-12-05); see README.md",
+ "turn": [
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-1",
+     "title": "run_terminal_command",
+     "rawInput": {
+      "command": "npm test",
+      "description": "Run the test suite"
+     },
+     "_meta": {
+      "x.ai/tool": {
+       "name": "run_terminal_command",
+       "kind": "execute"
+      }
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-1",
+     "kind": "execute",
+     "title": "Execute `npm test`",
+     "locations": [],
+     "rawInput": {
+      "variant": "Bash",
+      "command": "npm test",
+      "description": "Run the test suite",
+      "is_background": false
+     },
+     "_meta": {
+      "x.ai/tool": {
+       "name": "run_terminal_command",
+       "kind": "execute"
+      }
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-1",
+     "status": "in_progress",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-1",
+     "status": "in_progress",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-1",
+     "status": "completed",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-2",
+     "title": "run_terminal_command",
+     "rawInput": {
+      "command": "npm run build",
+      "description": "Run the production build"
+     },
+     "_meta": {
+      "x.ai/tool": {
+       "name": "run_terminal_command",
+       "kind": "execute"
+      }
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-2",
+     "kind": "execute",
+     "title": "Execute `npm run build`",
+     "locations": [],
+     "rawInput": {
+      "variant": "Bash",
+      "command": "npm run build",
+      "description": "Run the production build",
+      "is_background": false
+     },
+     "_meta": {
+      "x.ai/tool": {
+       "name": "run_terminal_command",
+       "kind": "execute"
+      }
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-2",
+     "status": "in_progress",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-2",
+     "status": "in_progress",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-2",
+     "status": "completed",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-3",
+     "title": "run_terminal_command",
+     "rawInput": {
+      "command": "npm run lint",
+      "description": "Run the linter"
+     },
+     "_meta": {
+      "x.ai/tool": {
+       "name": "run_terminal_command",
+       "kind": "execute"
+      }
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-3",
+     "kind": "execute",
+     "title": "Execute `npm run lint`",
+     "locations": [],
+     "rawInput": {
+      "variant": "Bash",
+      "command": "npm run lint",
+      "description": "Run the linter",
+      "is_background": false
+     },
+     "_meta": {
+      "x.ai/tool": {
+       "name": "run_terminal_command",
+       "kind": "execute"
+      }
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-3",
+     "status": "in_progress",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-3",
+     "status": "in_progress",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-3",
+     "status": "completed",
+     "rawOutput": {
+      "exit_code": 1
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-4",
+     "title": "run_terminal_command",
+     "rawInput": {
+      "command": "ls",
+      "description": "List files in the workspace"
+     },
+     "_meta": {
+      "x.ai/tool": {
+       "name": "run_terminal_command",
+       "kind": "execute"
+      }
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-4",
+     "kind": "execute",
+     "title": "Execute `ls`",
+     "locations": [],
+     "rawInput": {
+      "variant": "Bash",
+      "command": "ls",
+      "description": "List files in the workspace",
+      "is_background": false
+     },
+     "_meta": {
+      "x.ai/tool": {
+       "name": "run_terminal_command",
+       "kind": "execute"
+      }
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-4",
+     "status": "in_progress",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-4",
+     "status": "in_progress",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-4",
+     "status": "completed",
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  }
+ ]
+}

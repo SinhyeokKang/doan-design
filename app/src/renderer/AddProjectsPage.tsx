@@ -15,7 +15,7 @@ const READ_ERROR = "Couldn’t open Add Projects";
 const backdropActions: ProjectScreenProps["on"] = {
   back: noop, backToAgents: noop, chooseFolder: noop, chooseExisting: noop, setUrl: noop, find: noop, cancelInspect: noop,
   edit: noop, pickListed: noop, useListed: noop, pickCandidate: noop, select: noop, setUp: noop, changeDestination: noop,
-  useExisting: noop, clone: noop, cancelClone: noop, complete: noop, retry: noop, setStorage: noop, newFolder: noop,
+  useExisting: noop, clone: noop, cancelClone: noop, closeClone: noop, complete: noop, retry: noop, setStorage: noop, newFolder: noop,
   chooseSeparateFolder: noop, useExistingSeparateFolder: noop, chooseSourceRepository: noop,
   chooseAnotherName: noop, useExistingFolder: noop, newFolderElsewhere: noop,
 };
@@ -123,7 +123,7 @@ function PageBody({ inspect, readOrigin, sessionId, projects, autoRegistered, ho
   });
   const scene = useRef<HTMLDivElement | null>(null);
   const heading = useRef<HTMLHeadingElement | null>(null);
-  const { toUrl, openPicker, openSeparatePicker, keepFocus } = useProjectFocus(session, scene, heading, () => true, true);
+  const { toUrl, closeClone, openPicker, openSeparatePicker, keepFocus } = useProjectFocus(session, scene, heading, () => true, true);
   useEffect(() => {
     session.start();
     // The page opens on its heading, which names the panel.
@@ -154,7 +154,7 @@ function PageBody({ inspect, readOrigin, sessionId, projects, autoRegistered, ho
         pickListed: () => {}, useListed: () => {}, pickCandidate: path => void p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
         chooseSeparateFolder: kind => openSeparatePicker(() => void p.chooseSeparateFolder(kind)),
         useExistingSeparateFolder: () => openSeparatePicker(() => void p.useExistingSeparateFolder()), chooseSourceRepository: remote => void p.chooseSourceRepository(remote),
-        changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(),
+        changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(), closeClone,
         complete: () => void p.complete(), retry: () => void p.retry(),
         newFolder: () => openPicker(() => void p.newFolder()), chooseAnotherName: () => openPicker(() => void p.chooseAnotherName()),
         useExistingFolder: () => void p.useExistingFolder(), newFolderElsewhere: () => openPicker(() => void p.newFolderElsewhere()),

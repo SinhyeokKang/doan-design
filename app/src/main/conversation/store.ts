@@ -11,7 +11,7 @@ import { QUESTION_LIMITS } from "./question";
 import { CANVAS_ID } from "./replyAnchor";
 import { validStoredProvider, type ConversationOwner, type StoredProvider } from "../agentAuth/types";
 import { CHAIN_STEPS } from "./handoff";
-import { FAILURE_CODES, FAST_UNUSED_REASONS, INTERRUPT_REASONS, TASK_STATUSES, type AttachmentRecord, type Canvas, type ConversationEvent, type EventPayload, type HandoffOrigin, type Runtime } from "./types";
+import { ACTIVITY_ACTIONS, FAILURE_CODES, FAST_UNUSED_REASONS, INTERRUPT_REASONS, TASK_STATUSES, type AttachmentRecord, type Canvas, type ConversationEvent, type EventPayload, type HandoffOrigin, type Runtime } from "./types";
 interface SessionBinding<R> { runtime: R; origin: "resumed" | "new" | "newDesign"; sessionId: string; configDir: string; cwd: string }
 export type ExternalSession = SessionBinding<Runtime>;
 // canvasesAtStart: an earlier build's, still read, never written. fromHome: a Home newDesign whose turns carry Home's
@@ -102,8 +102,12 @@ function readClaudeRunMode(m: ConversationMetadata): ConversationMetadata {
   const { claudeRunMode: _unknown, ...rest } = m;
   return rest as ConversationMetadata;
 }
-// Validates stored event payloads while retaining agent origin and literal reference data.
-function payload(value: Record<string, unknown>): value is Record<string, unknown> & EventPayload {
+// The kind an action belongs to, or null for any other value.
+function actionOf(value: unknown): string | null {
+  return Object.entries(ACTIVITY_ACTIONS).find(([action]) => action === value)?.[1] ?? null;
+}
+// read: an activity's action is checked only when written; a stored one this build cannot place reads as absent (readable).
+function payload(value: Record<string, unknown>, read = false): value is Record<string, unknown> & EventPayload {
   switch (value.type) {
     case "turn.done": case "conversation.archived": case "conversation.restored": return true;
     case "turn.started": return value.report === undefined || (object(value.report) && Array.isArray(value.report.taskIds) && value.report.taskIds.length > 0 &&
@@ -123,7 +127,8 @@ function payload(value: Record<string, unknown>): value is Record<string, unknow
       return value.outcome === "cancelled";
     case "handoff.missed": case "canvas.drawn": return validCanvas(value.canvas);
     case "message.delta": case "message.done": return str(value.messageId) && str(value.text);
-    case "activity": return ["edit", "read", "command", "other"].includes(String(value.kind)) && str(value.summary) && (value.path === undefined || str(value.path)) && (value.insideDesign === undefined || typeof value.insideDesign === "boolean") && (value.callId === undefined || bounded(value.callId, LIMITS.label));
+    case "activity": return ["edit", "read", "command", "other"].includes(String(value.kind)) && str(value.summary) && (value.path === undefined || str(value.path)) && (value.insideDesign === undefined || typeof value.insideDesign === "boolean") && (value.callId === undefined || bounded(value.callId, LIMITS.label)) &&
+      (value.action === undefined || read || actionOf(value.action) === value.kind);
     // path takes an activity's own check: a narrower limit would end the turn on one long path.
     case "activity.result": return bounded(value.callId, LIMITS.label) && (value.path === undefined || str(value.path)) && object(value.lines) && count(value.lines.added) && count(value.lines.removed);
     case "permission.request": return str(value.requestId) && str(value.tool) && str(value.summary) && (value.reason === undefined || str(value.reason)) && Array.isArray(value.options) && value.options.length > 0 &&
@@ -176,9 +181,15 @@ export function validOrigin(value: unknown): value is HandoffOrigin {
     (Array.isArray(chain) && chain.length >= 1 && chain.length <= CHAIN_STEPS && chain.every(id => bounded(id, LIMITS.label)) && chain.at(-1) === value.conversationId));
 }
 function via(value: unknown): boolean { return value === undefined || value === "handoff" || value === "send"; }
-function event(value: unknown, id: string, seq: number): value is ConversationEvent {
+function event(value: unknown, id: string, seq: number, read = false): value is ConversationEvent {
   return object(value) && value.v === 1 && value.conversationId === id && value.seq === seq && validId(value.turnId) &&
-    typeof value.at === "string" && Number.isFinite(Date.parse(value.at)) && payload(value);
+    typeof value.at === "string" && Number.isFinite(Date.parse(value.at)) && payload(value, read);
+}
+// A later build's action, or one on another kind, is dropped so the step reads with its kind's words.
+function readable(value: ConversationEvent): ConversationEvent {
+  if (value.type !== "activity" || value.action === undefined || actionOf(value.action) === value.kind) return value;
+  const { action: _unknown, ...rest } = value;
+  return rest;
 }
 // A deletion: every other entry stays as it was, so an archived conversation of the same canvas is not made current.
 // Null when the index does not hold the conversation.
@@ -483,8 +494,8 @@ export class ConversationStore {
     for (const line of text.split("\n")) {
       if (!line) continue;
       const raw: unknown = JSON.parse(line);
-      if (!event(raw, id, result.length + 1)) throw new Error("Invalid conversation event");
-      result.push(raw);
+      if (!event(raw, id, result.length + 1, true)) throw new Error("Invalid conversation event");
+      result.push(readable(raw));
     }
     return result;
   }

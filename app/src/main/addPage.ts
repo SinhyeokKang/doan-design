@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { OnboardingOperation, OnboardingResponse, OnboardingState } from "../formats/types";
 import type { AddPageRequest } from "./addPageRequest";
-import { OperationBook, refuse, type WriteRequest } from "./onboarding/operations";
+import { OperationBook, refuse, type WindowOperation, type WriteRequest } from "./onboarding/operations";
 import { ProjectAdder, type AdderProjects, type ProjectLocks } from "./onboarding/projectAdder";
 
 // The Add Projects page's project session, answering with the onboarding session's DTOs so the renderer's Project step
@@ -14,8 +14,8 @@ export const ADD_PAGE_CHANNELS = {
   open: "add-projects:open",
 } as const;
 
-// First run's state without agents and completion, which the page has neither of.
-export type AddPageState = Pick<OnboardingState, "sessionId" | "revision" | "project" | "operations">;
+// First run's state without agents and completion, which the page has neither of; its operations are the window's.
+export type AddPageState = Pick<OnboardingState, "sessionId" | "revision" | "project"> & { operations: WindowOperation[] };
 export type AddPageResponse = { v: 2; ok: true; op: "status"; result: AddPageState } | Exclude<OnboardingResponse, { op: "start" | "status" }>;
 
 export interface AddPageOptions {
@@ -76,9 +76,10 @@ export class AddPageSession {
         this.adder.cancel(tracked);
         return this.book.reply("cancel", request.operationId);
       }
-      case "project_inspect": return this.adder.inspect(request);
+      // Every request is the window's.
+      case "project_inspect": return this.adder.inspect(request, true);
       case "project_select": return this.adder.select(request);
-      case "project_clone": return this.adder.clone(request);
+      case "project_clone": return this.adder.clone(request, true);
     }
   }
 

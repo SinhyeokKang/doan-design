@@ -25,8 +25,14 @@ export interface SortRequestsHost {
   ask(request: SortAsk): boolean;
 }
 
-function sortError(code: Exclude<SortErrorCode, "bad_request" | "bad_token">, message: string): SortResponse {
-  return { v: 9, ok: false, error: { code, message } };
+function sortError(v: 9 | 12, code: Exclude<SortErrorCode, "bad_request" | "bad_token">, message: string): SortResponse {
+  return { v, ok: false, error: { code, message } };
+}
+
+// v9 cannot carry name-desc: a v9 read of it gets the v12 reply, which an earlier CLI reports as app_protocol_mismatch
+// with its update step (its v9 bad_request becomes a fixed internal error instead).
+function sorted(v: 9 | 12, order: SortOrder, own: boolean): SortResponse {
+  return v === 12 || order === "name-desc" ? { v: 12, ok: true, order, own } : { v: 9, ok: true, order, own };
 }
 
 // A group shows whenever its root's list was read, empty or not; a folder only while a listed row sits below it.
@@ -36,16 +42,17 @@ function shown(entry: SortFolder, path: string): boolean {
 }
 
 // Resolves folder sort requests through the current main-renderer ordering workflow.
-export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): { sort(request: Pick<SortRequest, "root" | "path" | "order">): Promise<SortResponse>; answer(value: unknown): void } {
+export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): { sort(request: Pick<SortRequest, "v" | "root" | "path" | "order">): Promise<SortResponse>; answer(value: unknown): void } {
   const pending = new Map<string, { order: SortOrder | undefined; expires: number; settle(answer: SortAnswer | null): void }>();
   let next = 0;
   return {
     sort(request) {
-      if (!host.ready()) return Promise.resolve(sortError("not_ready", LOADING));
+      const { v } = request;
+      if (!host.ready()) return Promise.resolve(sortError(v, "not_ready", LOADING));
       const entry = host.entries().find(row => row.path === request.root);
-      if (!entry) return Promise.resolve(sortError("project_not_open", "The project is not open in Doan."));
-      if (entry.kind === "loading") return Promise.resolve(sortError("not_ready", LOADING));
-      if (!shown(entry, request.path)) return Promise.resolve(sortError("folder_not_found", NOT_SHOWN));
+      if (!entry) return Promise.resolve(sortError(v, "project_not_open", "The project is not open in Doan."));
+      if (entry.kind === "loading") return Promise.resolve(sortError(v, "not_ready", LOADING));
+      if (!shown(entry, request.path)) return Promise.resolve(sortError(v, "folder_not_found", NOT_SHOWN));
       const id = String(++next);
       return new Promise<SortResponse>(resolve => {
         // Taken before the timer is armed, so the renderer's cutoff is never later than main's.
@@ -55,10 +62,10 @@ export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIM
         function settle(answer: SortAnswer | null) {
           clearTimeout(timer);
           pending.delete(id);
-          if (answer === null) resolve(asked ? sortError("not_ready", "Doan did not answer in time. Try again shortly.") : sortError("busy", "Doan has no window open. Open Doan, then try again."));
-          else if (answer.kind === "sorted") resolve({ v: 9, ok: true, order: answer.order, own: answer.own });
-          else if (answer.reason === "starting") resolve(sortError("not_ready", "Doan is still starting. Try again shortly."));
-          else resolve(sortError("busy", answer.reason === "dialog" ? DIALOG : openBlockedMessage(answer.reason)));
+          if (answer === null) resolve(asked ? sortError(v, "not_ready", "Doan did not answer in time. Try again shortly.") : sortError(v, "busy", "Doan has no window open. Open Doan, then try again."));
+          else if (answer.kind === "sorted") resolve(sorted(v, answer.order, answer.own));
+          else if (answer.reason === "starting") resolve(sortError(v, "not_ready", "Doan is still starting. Try again shortly."));
+          else resolve(sortError(v, "busy", answer.reason === "dialog" ? DIALOG : openBlockedMessage(answer.reason)));
         }
         pending.set(id, { order: request.order, expires, settle });
         const ask: SortAsk = { id, root: request.root, path: request.path, ...(request.order === undefined ? {} : { order: request.order }), expires };
@@ -85,7 +92,7 @@ function sortAnswer(value: unknown): SortAnswer | null {
   if (typeof id !== "string") return null;
   if (kind === "sorted" && keys === "id,kind,order,own") {
     const order: unknown = Reflect.get(value, "order"), own: unknown = Reflect.get(value, "own");
-    return (order === "name" || order === "edited") && typeof own === "boolean" ? { id, kind, order, own } : null;
+    return (order === "name" || order === "name-desc" || order === "edited") && typeof own === "boolean" ? { id, kind, order, own } : null;
   }
   if (kind === "busy" && keys === "id,kind,reason") {
     const reason: unknown = Reflect.get(value, "reason");

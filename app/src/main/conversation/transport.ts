@@ -10,7 +10,8 @@ import { QUESTION_LIMITS, type Question, type QuestionAnswer, type StoredAnswer 
 import { LIMITS } from "./messageText";
 import { CODEX_LIMIT_NOTICE } from "./usageLimit";
 import { countStructuredPatch, countUnifiedDiff } from "./editLines";
-import type { EditLines, EventPayload, FailureCode, FastUnused, FastUnusedReason, PendingPermission, PermissionChoice, TransportResult, TransportState, TurnStage } from "./types";
+import { commandAction } from "./commandAction";
+import type { ActivityAction, EditLines, EventPayload, FailureCode, FastUnused, FastUnusedReason, PendingPermission, PermissionChoice, TransportResult, TransportState, TurnStage } from "./types";
 
 export function initialTransport(): TransportState {
   return { terminal: false, stop: null, messageId: "assistant", textBlock: null, completedMessages: [], activities: [], fileSummaries: {} };
@@ -275,11 +276,11 @@ type ActivityEvent = Extract<EventPayload, { type: "activity" }>;
 // Every agent-written string in a stored event: the store refuses U+0000 and one refused event fails the turn's whole
 // write; the text keeps every other character.
 export function storableText(text: string): string { return text.replaceAll("\0", "<U+0000>"); }
-function activity(kind: ActivityKind, path: string, line: string, root: string, callId?: string): ActivityEvent {
+function activity(kind: ActivityKind, path: string, line: string, root: string, callId?: string, action?: ActivityAction | null): ActivityEvent {
   // Paths and tool names come from the agent unbounded; the strip shows one line and every event is stored. A path with
   // U+0000 goes for storableText's reason.
   const summary = storableText(line).slice(0, 512);
-  const id = callId ? { callId } : {};
+  const id = { ...(callId ? { callId } : {}), ...(action ? { action } : {}) };
   if (!path || path.includes("\0")) return { type: "activity", kind, summary, ...id };
   const resolved = posix.resolve(root, path);
   return { type: "activity", kind, path, insideDesign: canvasDir(posix.relative(root, resolved)) !== null, summary, ...id };
@@ -349,24 +350,27 @@ function claudeToolSummary(tool: string, input: Record<string, unknown>, root: s
   const path = claudePath(input);
   return doanToolSummary(tool, labels) ?? (text(input.description) || text(input.command) || (path && displayPath(path, root)) || text(input.pattern) || GENERIC_SUMMARY[claudeKind(tool)]).slice(0, 512);
 }
-// Activity is stored and published for every call, so a shell command's text, description or arguments never go in it;
-// only the permission request shows the command. A Doan connector's tool input is never a repo file, so no path. An Agent
-// call keeps its id, which its subagent's task frames name as tool_use_id.
+// Activity is stored and published for every call, so a shell command's text, description or arguments never go in it,
+// only the action its command names; the permission request shows the command. A Doan connector's tool input is never a
+// repo file, so no path. An Agent call keeps its id, which its subagent's task frames name as tool_use_id.
 function claudeActivity(tool: string, input: Record<string, unknown>, root: string, labels: Readonly<Record<string, string>>, id: string): ActivityEvent {
   const kind = claudeKind(tool);
-  return activity(kind, DOAN_MCP_TOOL.test(tool) ? "" : claudePath(input), kind === "command" ? GENERIC_SUMMARY.command : claudeToolSummary(tool, input, root, labels), root, kind === "edit" || tool === CLAUDE_AGENT_TOOL ? callIdOf(id) : undefined);
+  if (kind === "command") return activity(kind, "", GENERIC_SUMMARY.command, root, undefined, commandAction(text(input.command)));
+  return activity(kind, DOAN_MCP_TOOL.test(tool) ? "" : claudePath(input), claudeToolSummary(tool, input, root, labels), root, kind === "edit" || tool === CLAUDE_AGENT_TOOL ? callIdOf(id) : undefined);
 }
 const CLAUDE_AGENT_TOOL = "Agent";
-// A command Codex parsed into one read-only action reads files: the stage says so, its activity stays a command, and
-// only a read's path goes in. A listFiles or search names a folder, so its stage carries no path.
-function codexReadStage(item: Record<string, unknown>, root: string): TurnStage | null {
+// A command Codex parsed into one read-only action is a read step: only a read's path goes in. A listFiles or search
+// names a folder and a query, so its step carries neither. Several actions never name the whole command.
+function codexCommandActivity(item: Record<string, unknown>, root: string): ActivityEvent {
   const actions = Array.isArray(item.commandActions) ? item.commandActions : [];
   const [only] = actions;
-  if (actions.length !== 1 || !object(only)) return null;
-  const path = text(only.path);
-  if (only.type === "read") return path ? { kind: "tool", activity: "read", path: path.slice(0, 512), summary: displayPath(path, root).slice(0, 512) } : null;
-  if (only.type === "listFiles" || only.type === "search") return { kind: "tool", activity: "read", summary: GENERIC_SUMMARY.read };
-  return null;
+  if (actions.length === 1 && object(only)) {
+    const path = text(only.path);
+    if (only.type === "read" && path) return activity("read", path, displayPath(path, root), root);
+    if (only.type === "listFiles") return activity("read", "", "Listed files", root, undefined, "list");
+    if (only.type === "search") return activity("read", "", "Searched files", root, undefined, "search");
+  }
+  return activity("command", "", GENERIC_SUMMARY.command, root, undefined, commandAction(commandText(item)));
 }
 function codexActivities(item: Record<string, unknown>, root: string, labels: Readonly<Record<string, string>>): { events: ActivityEvent[]; files: string } {
   if (item.type === "fileChange") {
@@ -375,7 +379,7 @@ function codexActivities(item: Record<string, unknown>, root: string, labels: Re
     const events = paths.length ? paths.map(path => activity("edit", path, path ? displayPath(path, root) : GENERIC_SUMMARY.edit, root, callId)) : [activity("edit", "", GENERIC_SUMMARY.edit, root, callId)];
     return { events, files: filesSummary(paths.filter(Boolean), root) };
   }
-  if (item.type === "commandExecution") return { events: [activity("command", "", GENERIC_SUMMARY.command, root)], files: "" };
+  if (item.type === "commandExecution") return { events: [codexCommandActivity(item, root)], files: "" };
   const tool = text(item.tool), server = text(item.server);
   return { events: [activity("other", "", tool ? (server ? `${tool} (${serverLabel(server, labels)})` : tool) : GENERIC_SUMMARY.other, root)], files: "" };
 }
@@ -670,8 +674,8 @@ function codexItem(state: TransportState, method: string, item: Record<string, u
     if (questions) return { state: { ...state, completedMessages: [...state.completedMessages, id] }, events: [{ type: "question.request", requestId: id, questions }], question: { requestId: id, questions } };
     return { state: { ...state, completedMessages: [...state.completedMessages, id] }, events: [{ type: "message.done", messageId: id, text: storableText(text(item.text)) }] };
   }
-  // A tool item runs from its start to its completion. Only a read has a stage of its own; any tool's completion
-  // reports general once no other tool item runs.
+  // A tool item runs from its start to its completion; its activity names it meanwhile. Any tool's completion reports
+  // general once no other tool item runs.
   const tool = item.type === "fileChange" || item.type === "commandExecution" || item.type === "mcpToolCall";
   const started = method === "item/started";
   // The main agent's wait on its subagents runs like a tool but makes no activity.
@@ -681,8 +685,7 @@ function codexItem(state: TransportState, method: string, item: Record<string, u
     return { ...unchanged(state), ...(stage ? { stage } : {}) };
   }
   if (tool && id) state = started ? withRunning(state, id) : withoutRunning(state, [id]);
-  const read = started && item.type === "commandExecution" ? codexReadStage(item, context.root) : null;
-  const stage = read ?? (tool && !started ? stageAfterEnd(state) : null);
+  const stage = tool && !started ? stageAfterEnd(state) : null;
   let events: EventPayload[] = [];
   if (id && !state.activities.includes(id) && tool) {
     const made = codexActivities(item, context.root, context.labels ?? PRESET_LABELS);

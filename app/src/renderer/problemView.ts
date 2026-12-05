@@ -4,6 +4,7 @@ import type { FolderEntry } from "../main/view";
 import type { OpenCanvas } from "./canvasView";
 import type { RowAction } from "./homeCards";
 import type { SidebarSlot } from "./canvasNotice";
+import { canvasStem } from "./canvasTree";
 import { displayPath } from "./projectDisplay";
 import { repoName } from "./sourcePresentation";
 
@@ -112,8 +113,21 @@ export function workspaceBody(screen: string, root: string | null, open: Pick<Op
 
 export type RowSlot = { kind: "problem"; icon: LucideIcon; label: string } | { kind: "reading"; label: string } | SidebarSlot;
 
-// `slow` gates the reading spinner.
-export function sidebarSlot(entry: FolderEntry, name: string, conversationSlot: SidebarSlot | null, slow: boolean): RowSlot | null {
+// A row standing for unreadable canvases (a closed group head or folder, a folded project).
+export function unreadableLabel(paths: readonly string[]): string | null {
+  if (!paths.length) return null;
+  return `Can’t read ${paths.length === 1 ? canvasStem(paths[0]!) : `${paths.length} canvases`}. Run doan check in a terminal.`;
+}
+
+// An unreadable canvas's warning: after a permission request or question, before working (PRODUCT §5 item 1). It only
+// marks, so a row carrying it acts as without it.
+export function warnedSlot(slot: RowSlot | null, label: string | null): RowSlot | null {
+  if (slot?.kind === "permission" || label === null) return slot;
+  return { kind: "problem", icon: FileWarning, label };
+}
+
+// `slow` gates the reading spinner; `unreadable` are the paths of the unreadable canvases the row stands for.
+export function sidebarSlot(entry: FolderEntry, name: string, conversationSlot: SidebarSlot | null, slow: boolean, unreadable: readonly string[] = []): RowSlot | null {
   if (conversationSlot?.kind === "permission") return conversationSlot;
   if (isProblem(entry)) {
     const { icon, heading } = scene(entry.kind, name, entry.path, null);
@@ -121,6 +135,8 @@ export function sidebarSlot(entry: FolderEntry, name: string, conversationSlot: 
   }
   const sources = sourcesUnavailable(entry);
   if (sources.length) return { kind: "problem", icon: Unlink, label: sourceScene(name, sources, null).heading };
+  const warned = warnedSlot(null, unreadableLabel(unreadable));
+  if (warned) return warned;
   if (entry.kind === "loading" && slow) return { kind: "reading", label: `Reading ${name}` };
   return conversationSlot;
 }

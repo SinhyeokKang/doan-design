@@ -334,6 +334,25 @@ export function markShown(record: RootRecord, row: { id?: string | undefined }, 
   return { ...record, canvases: { ...record.canvases, [row.id]: { html: hash } } };
 }
 
+// Mark all as read in one root. Each target still unread is recorded at the content this device judged (`fingerprint`);
+// with `hash` (a retry) only while the canvas still holds that content, so a later change stays unread. A target already
+// seen or no longer listed is skipped; one without an ID unique among `rows` or with unreadable content fails.
+export function markRead(record: RootRecord, rows: readonly (Pick<SeenRow, "path" | "id" | "fingerprint"> & { unseen: boolean })[], targets: readonly { path: string; hash?: string }[]): { record: RootRecord; failed: { path: string; hash?: string }[] } {
+  const ids = uniqueIds(rows), failed: { path: string; hash?: string }[] = [];
+  let next = record;
+  for (const target of targets) {
+    const row = rows.find(item => item.path === target.path);
+    if (!row?.unseen || (target.hash !== undefined && row.fingerprint !== null && row.fingerprint !== target.hash)) continue;
+    if (row.fingerprint === null || row.id === undefined || !ids.has(row.id)) {
+      const hash = target.hash ?? row.fingerprint ?? undefined;
+      failed.push(hash === undefined ? { path: row.path } : { path: row.path, hash });
+      continue;
+    }
+    next = markShown(next, row, row.fingerprint, rows);
+  }
+  return { record: next, failed };
+}
+
 // One root under two spellings (FolderStore's alias step): the real path's record wins per canvas and the alias's fills
 // what it lacks. Migrated if either was, and then the older memory has nothing left to do.
 export function mergeRoots(real: RootRecord | undefined, alias: RootRecord): RootRecord {

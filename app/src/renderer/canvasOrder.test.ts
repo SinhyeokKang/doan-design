@@ -98,3 +98,22 @@ it("leaves saved orders below the changed folder alone", () => {
   // Now equal to what it inherits, `inputs` keeps its saved order all the same.
   expect(chooseOrder(saved, ".doan/ds", "edited")).toEqual({ ".doan/ds/inputs": "edited", ".doan/ds/inputs/deep": "name" });
 });
+
+// Name descending: the natural label reversed; equal labels keep the path order, so a folder stays before its canvas.
+const descOrder = (items: (CanvasRow | FolderNode)[]) => sortedCanvases(items, "name-desc").map(item => item.path);
+it("reverses the natural name order, 10 before 2, and never reads times", () => {
+  expect(descOrder([row(".doan/ds/Screen 2.html", 9), row(".doan/ds/Screen 10.html", 1), dir(".doan/ds/alpha", 5)])).toEqual([".doan/ds/Screen 10.html", ".doan/ds/Screen 2.html", ".doan/ds/alpha"]);
+  expect(nameOrder([row(".doan/ds/Screen 2.html"), row(".doan/ds/Screen 10.html")])).toEqual([".doan/ds/Screen 2.html", ".doan/ds/Screen 10.html"]);
+});
+it("puts a folder before the canvas of the same name in name descending too", () => {
+  expect(descOrder([row(".doan/ds/inputs.html", 9), dir(".doan/ds/inputs", 1), row(".doan/ds/a.html")])).toEqual([".doan/ds/inputs", ".doan/ds/inputs.html", ".doan/ds/a.html"]);
+  expect(descOrder([row(".doan/ds/a.html"), row(".doan/ds/A.html")])).toEqual([".doan/ds/A.html", ".doan/ds/a.html"]);
+});
+it("inherits, stores and clears name descending like the other orders", () => {
+  expect(effectiveOrder(".doan/ds/inputs/deep", { ".doan/ds": "name-desc" })).toBe("name-desc");
+  expect(chooseOrder(undefined, ".doan/canvases", "name-desc")).toEqual({ ".doan/canvases": "name-desc" });
+  expect(chooseOrder({ ".doan/ds": "name-desc" }, ".doan/ds/inputs", "name-desc")).toEqual({ ".doan/ds": "name-desc" });
+  expect(chooseOrder({ ".doan/ds": "name-desc" }, ".doan/ds/inputs", "name")).toEqual({ ".doan/ds": "name-desc", ".doan/ds/inputs": "name" });
+  expect(chooseOrder({ ".doan/ds": "name-desc", ".doan/ds/inputs": "name" }, ".doan/ds/inputs", "name-desc")).toEqual({ ".doan/ds": "name-desc" });
+  expect(chooseOrder({ ".doan/ds": "name-desc" }, ".doan/ds", "edited")).toBeUndefined();
+});

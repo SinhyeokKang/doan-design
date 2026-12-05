@@ -9,7 +9,7 @@ import { providerLogo } from "./homeComposer";
 import { AgentStepSession } from "./agentStep";
 import { agentSignIn } from "./agentSignIn";
 import { useActivationFocus } from "./activationFocus";
-import { projectFooter, projectNoticeCode, projectNoticeSlot, ProjectStepSession, separateReady, type ProjectError, type ProjectStepState, type ProjectUse, type SetupStorage } from "./projectStep";
+import { cloneDialog, projectFooter, projectNoticeCode, projectNoticeSlot, ProjectStepSession, separateReady, type CloneDialog as CloneDialogView, type ProjectError, type ProjectStepState, type ProjectUse, type SetupStorage } from "./projectStep";
 import { canAdvance, initialScene, nextScene, setupSteps, type Scene, type SceneEvent, type SetupStep } from "./onboardingScene";
 import { projectHue, projectInitial } from "./shellNavigation";
 import { tilde } from "./onboardingView";
@@ -256,11 +256,12 @@ function rootCaption(path: string, worktree: string): string {
   return path === worktree ? "." : path.slice(worktree.length + 1);
 }
 
-function ProjectList({ group, home, added, afterChoices }: { group: ProjectRoots; home: string | null; added: boolean; afterChoices?: boolean }) {
+// spaced: under the URL field or the choice cards, the chosen card's gap.
+function ProjectList({ group, home, added, afterChoices, spaced = afterChoices }: { group: ProjectRoots; home: string | null; added: boolean; afterChoices?: boolean; spaced?: boolean | undefined }) {
   const label = useId();
   const { roots, worktreeRoot } = group;
   if (!roots?.length || !worktreeRoot) return null;
-  return <div className={afterChoices ? "ob-roots ob-spaced" : "ob-roots"}>
+  return <div className={spaced ? "ob-roots ob-spaced" : "ob-roots"}>
     <h3 className="ob-field-label ob-roots-label" id={label}>{roots.length} {roots.length === 1 ? "project" : "projects"} in {nameOf(worktreeRoot)}</h3>
     {!afterChoices && <p className="ob-path selectable">{shown(worktreeRoot, home)}</p>}
     <ul className="doan-panel ob-provider-list ob-root-list" aria-labelledby={label}>
@@ -350,11 +351,13 @@ export function projectNotice(error: ProjectError, message: string | undefined, 
   }
 }
 
-// A cancelled clone is a state with its own recoveries. On the page Add project clones again, so the notice drops Retry;
-// first run's Clone and continue stays disabled after a cancel, so its notice keeps Retry.
-export function cancelledNotice(use: ProjectUse): ProjectNotice {
-  const choose = action("chooseExisting", "Choose local folder");
-  return { status: true, body: "Cloning was cancelled. Choose a folder or try again.", actions: use === "addPage" ? [choose] : [choose, action("retry", "Retry")] };
+// A cancelled clone is a state with its own recovery; Find repository beside it opens the clone dialog again.
+export function cancelledNotice(): ProjectNotice {
+  return { status: true, body: "Cloning was cancelled. Choose a folder or try again.", actions: [action("chooseExisting", "Choose local folder")] };
+}
+// The clone's checkout stays where it was published; Retry checks it again and never clones.
+export function checkFailedNotice(checkout: string, message: string | undefined, home: string | null): ProjectNotice {
+  return { title: "Couldn’t check the cloned folder", body: `${nameOf(checkout)} was cloned to ${shown(checkout, home)}. Retry checks it again without cloning.`, ...(message ? { detail: message } : {}), actions: [action("retry", "Retry")] };
 }
 // Actions share one weight set by the surface: panel on the inset fill, subtle on first run's white notice, where panel would
 // lose its fill. The main action stays the footer's; Retry repeats a write, so it is marked as consent.
@@ -461,9 +464,10 @@ interface ScopeNode { querySelector(selector: string): FocusTarget | null }
 type PickerFocus = { node: FocusTarget; phase: string; error: ProjectStepState["error"]; separateFailure?: ProjectStepState["separate"] };
 // A sheet that closed on the same screen with no new failure returns focus to its button (a notice's button while that notice
 // stays); a failure goes to its notice. null: the person holds focus somewhere usable, which is never moved.
+// find: the clone dialog closed by Cancel or Escape, so focus returns to Find repository, which opened it.
 export function projectFocusNode(input: {
   opened: PickerFocus | null; asked: boolean; root: ScopeNode | null; active: FocusTarget | null; body: unknown;
-  heading: FocusTarget | null; state: ProjectStepState; agentReady: boolean; busy: boolean;
+  heading: FocusTarget | null; state: ProjectStepState; agentReady: boolean; busy: boolean; find?: boolean;
 }): FocusTarget | null {
   const { opened, root, active, state } = input;
   // A drop notice tells what a drop did and never takes focus, so the error after it is the one announced.
@@ -485,7 +489,11 @@ export function projectFocusNode(input: {
     }
   }
   if (input.asked && projectFocusTarget(state, true, true) === "url") return root?.querySelector("#ob-project-url") ?? null;
+  const find = () => root?.querySelector("[data-find]:not(:disabled)") ?? null;
+  if (input.find && state.phase.kind === "choose") return find();
   if (!root || (active && active !== input.body && active.isConnected && !active.matches(":disabled"))) return null;
+  // The cancelled clone's notice is a status and takes no focus; the dialog that held it was opened from Find repository.
+  if (state.phase.kind === "cloneCancelled" && !state.error) return find() ?? input.heading;
   const target = projectFocusTarget(state, input.agentReady);
   const node = target === "action" ? recoveryControl(root.querySelector(".ob-scene button:not(:disabled), .ob-scene input:not(:disabled)"))
     : notice(target);
@@ -506,6 +514,7 @@ export function useProjectFocus(session: ProjectStepSession, scope: RefObject<Sc
   const picker = useRef<PickerFocus | null>(null);
   // Edit repository URL (and Back from a cancelled or failed clone) lead to the URL field.
   const urlRequested = useRef(false);
+  const findRequested = useRef(false);
   // A clone or check can end while the window is in the background, so the focus is made again on activation, while
   // the same phase shows.
   const handFocus = useActivationFocus();
@@ -516,10 +525,10 @@ export function useProjectFocus(session: ProjectStepSession, scope: RefObject<Sc
     requestAnimationFrame(() => {
       const opened = picker.current;
       if (opened && !session.busy()) picker.current = null;
-      const asked = urlRequested.current;
-      urlRequested.current = false;
+      const asked = urlRequested.current, find = findRequested.current;
+      urlRequested.current = false; findRequested.current = false;
       const active = document.activeElement;
-      const node = projectFocusNode({ opened, asked, root: scope.current, active: active instanceof HTMLElement ? active : null, body: document.body, heading: heading.current,
+      const node = projectFocusNode({ opened, asked, find, root: scope.current, active: active instanceof HTMLElement ? active : null, body: document.body, heading: heading.current,
         state: session.state, agentReady: agentReady(), busy: session.busy() });
       if (!node) return;
       // The first call is the move itself, which `picker` and `urlRequested` were taken for; only a replay checks the phase.
@@ -534,6 +543,7 @@ export function useProjectFocus(session: ProjectStepSession, scope: RefObject<Sc
   };
   return {
     toUrl: () => { urlRequested.current = true; session.restart(); },
+    closeClone: () => { findRequested.current = true; session.closeClone(); },
     openPicker,
     openSeparatePicker: (open: () => void) => openPicker(open, 'button[aria-label="Change Doan folder"]'),
     // The plan disables the radios meanwhile, which drops focus, so the radio gets it back once the plan is made. A change with
@@ -548,8 +558,7 @@ export function useProjectFocus(session: ProjectStepSession, scope: RefObject<Sc
 const HEADINGS = {
   choose: ["Choose your project", "Start with a folder on your Mac, or a GitHub repository."],
   add: ["Add a project", "Start with a folder on your Mac, or a GitHub repository."],
-  found: ["Already on your Mac", "This GitHub repository matches a local project."],
-  clone: ["Clone repository", "Bring this project onto your Mac."],
+  found: ["Already on your Mac", "This GitHub repository is on your Mac."],
   ready: ["Your project is ready", "Start creating with the tools and code you already have."],
 } as const;
 
@@ -564,13 +573,54 @@ export interface ProjectScreenProps {
   on: {
     back(): void; backToAgents(): void; chooseFolder(): void; chooseExisting(): void; setUrl(url: string): void; find(): void; cancelInspect(): void; edit(): void;
     pickListed(path: string): void; useListed(): void; pickCandidate(path: string): void; select(): void; setUp(inspectionId: string): void;
-    changeDestination(): void; useExisting(): void; clone(): void; cancelClone(): void; complete(): void; retry(): void;
+    changeDestination(): void; useExisting(): void; clone(): void; cancelClone(): void; closeClone(): void; complete(): void; retry(): void;
     setStorage(storage: SetupStorage): void;
     chooseSeparateFolder(kind: "new" | "existing"): void;
     useExistingSeparateFolder(): void;
     chooseSourceRepository(remote: string): void;
     newFolder(): void; chooseAnotherName(): void; useExistingFolder(): void; newFolderElsewhere(): void;
   };
+}
+// Escape answers the dialog only; Tab wraps inside it, where the native order would leave for the page behind.
+export function cloneDialogKey(event: { key: string; shiftKey: boolean; nativeEvent: { isComposing: boolean }; preventDefault(): void; stopPropagation(): void },
+  controls: readonly { focus(): void }[], active: unknown, close: () => void): void {
+  if (event.key === "Escape") { dialogKeys(close)(event); return; }
+  if (event.key !== "Tab") return;
+  const next = nextFocusIndex(controls.length, controls.findIndex(node => node === active), event.shiftKey, null);
+  if (next !== null) { event.preventDefault(); controls[next]?.focus(); }
+}
+
+// The clone's confirm and download in one dialog over the URL screen (no Doan files choice: a clone keeps the setting
+// its repository brings). While it downloads, Clone stays focusable but unavailable, as the Set up dialog's running
+// action does, and Cancel stops the download.
+function CloneDialogBox({ view, home, busy, notice, run, on }: {
+  view: CloneDialogView; home: string | null; busy: boolean; notice: ProjectNotice | null; run: (command: ProjectAction) => void; on: ProjectScreenProps["on"];
+}) {
+  const cloning = view.stage === "cloning", cancelling = view.stage === "cloning" && view.cancelling;
+  // Cancel waits until main names the clone, and while it cleans up.
+  const held = view.stage === "cloning" && (view.cancelling || view.operationId === null);
+  const offered = new Set(notice?.actions.map(button => button.command) ?? []);
+  const close = () => { if (!cloning) on.closeClone(); else if (!cancelling) on.cancelClone(); };
+  return <dialog className="doan-dialog doan-scroll clone-dialog" aria-labelledby="ob-clone-title" aria-describedby="ob-clone-url" aria-busy={cloning || undefined} ref={openModal}
+    onCancel={event => { event.preventDefault(); close(); }}
+    onKeyDown={event => cloneDialogKey(event, Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)), document.activeElement, close)}>
+    <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="ob-clone-title">Clone repository</h3><p className="doan-dialog-description clone-url selectable" id="ob-clone-url">{view.url}</p></div></div>
+    <div className="clone-body">
+      <div className="ob-field-label">Save to</div>
+      <div className="doan-panel ob-destination"><ProjectThumbnail path={view.destination} />
+        <div className="ob-destination-name"><strong>{nameOf(view.destination)}</strong><p className="ob-path selectable">{shown(view.destination, home)}</p></div>
+        {!offered.has("changeLocation") && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" aria-label="Change location" disabled={busy} onClick={on.changeDestination}>Change</button>}</div>
+      {cancelling ? <Progress title="Stopping clone and cleaning up" body="Wait before starting another clone." />
+        : cloning ? <Progress title={`Cloning ${nameOf(view.destination)}`} body={shown(view.destination, home)} />
+        : notice && <ProjectNoticeView notice={notice} run={run} panel={false} />}
+      {!offered.has("useExisting") && <div className="ob-small-action"><button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} onClick={on.chooseExisting}>Use a copy on this Mac</button></div>}
+    </div>
+    <div className="doan-dialog-actions">
+      <button type="button" className="doan-button" data-ui-variant="subtle" data-clone-cancel="" autoFocus aria-disabled={held || undefined} data-disabled={held ? "" : undefined} onClick={close}>Cancel</button>
+      <button type="button" className="doan-button" data-ui-variant="prominent" data-consent="" disabled={!cloning && (busy || notice !== null)} aria-disabled={cloning || undefined} data-disabled={cloning ? "" : undefined}
+        onClick={() => { if (!cloning) on.clone(); }}>Clone</button>
+    </div>
+  </dialog>;
 }
 const SOURCE_OUTCOMES_ID = "ob-source-outcomes";
 const SOURCE_REPOSITORY_CAPTION_ID = "ob-source-repository-caption";
@@ -630,26 +680,35 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
     else if (command === "useExisting") on.useExisting(); else if (command === "chooseAnotherName") on.chooseAnotherName();
     else if (command === "useExistingFolder") on.useExistingFolder(); else if (command === "newFolderElsewhere") on.newFolderElsewhere(); else on.backToAgents();
   };
+  // The clone phases keep the URL screen behind the clone dialog, its field editable once the dialog closes.
+  const cloneScreen = p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled";
+  const dialog = cloneDialog(state);
+  // A URL screen: a match's checkout, or a folder chosen for that repository. The setup of a fresh clone's checkout is
+  // the local panel's.
+  const urlScreen = (p.kind === "candidates" && p.url !== null) || (p.kind === "setup" && p.url !== null && !p.cloned);
   // The Project states 'No agent is ready' tile: shown as soon as no provider is ready, not only after a refused save.
-  const fromUrl = p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled" || ((p.kind === "candidates" || p.kind === "setup") && p.url !== null);
+  const fromUrl = cloneScreen || urlScreen;
   // A clone destination under a registered project is what main refuses as path_unavailable on the clone screen.
   const container = p.kind === "clone" && destination !== null ? projects.find(root => destination.startsWith(`${root.replace(/\/+$/, "")}/`)) ?? null : null;
   const code = projectNoticeCode(use, state, agentReady);
-  const notice: ProjectNotice | null = error?.code === "project_save_failed" && error.path && worktree && roots?.length
+  const found: ProjectNotice | null = error?.checkout ? checkFailedNotice(error.checkout, error.message, home)
+    : error?.code === "project_save_failed" && error.path && worktree && roots?.length
     ? { title: `Couldn’t add ${nameOf(error.path)} (${rootCaption(error.path, worktree)})`,
       body: `Doan couldn’t save the project list. Retry adds the ${missing === 1 ? "project" : missing + " projects"} not added yet.`,
       actions: [action("retry", "Retry")] }
-    : code === null ? null : code === error?.code ? projectNotice(code, error.message, destination, fromUrl, error.project ?? (container && nameOf(container)), error.path ?? null, error.detail ?? null, home, error.directory ?? true) : projectNotice(code, undefined, null);
+    : code === null ? null : code === error?.code ? projectNotice(code, error.message, destination && shown(destination, home), fromUrl, error.project ?? (container && nameOf(container)), error.path ?? null, error.detail ?? null, home, error.directory ?? true) : projectNotice(code, undefined, null);
+  // Under the URL the field itself is editable, so Edit repository URL would repeat it.
+  const notice = found && cloneScreen && !dialog ? { ...found, actions: found.actions.filter(button => button.command !== "edit") } : found;
   // A notice's recovery actions and the screen's own never repeat; the notice keeps its copy. Use existing folder
   // already answers 'Already have this repository?'.
-  const offered = new Set((notice ?? (p.kind === "cloneCancelled" ? cancelledNotice(use) : null))?.actions.map(button => button.command) ?? []);
+  const offered = new Set((notice ?? (p.kind === "cloneCancelled" ? cancelledNotice() : null))?.actions.map(button => button.command) ?? []);
   // A folder's failure sits under the card on the choose screen, sharing the drop notice's slot; a URL's after the field.
   const slot = projectNoticeSlot(state);
   const repeats = (command: ProjectAction) => offered.has(command) || (command === "chooseExisting" && offered.has("useExisting"));
   const [title, lead] = cloneResult ? [count === 1 ? "1 project added" : `${count} projects added`, count === 1 ? "Doan found it in the repository you just cloned." : "Doan found them in the repository you just cloned."]
     : done ? [count > 1 ? "Your projects are ready" : HEADINGS.ready[0], HEADINGS.ready[1]]
-    : p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled" ? HEADINGS.clone
-    : (p.kind === "candidates" || p.kind === "setup") && p.url !== null ? HEADINGS.found : use === "addPage" ? HEADINGS.add : HEADINGS.choose;
+    : urlScreen ? [HEADINGS.found[0], p.kind === "candidates" && p.candidates.length > 1 ? `This GitHub repository is in ${p.candidates.length} places on your Mac. Choose one.` : HEADINGS.found[1]]
+    : use === "addPage" ? HEADINGS.add : HEADINGS.choose;
   const listNote = group?.belowTruncated && <p className="ob-provider-help ob-list-help">Doan didn’t look through every folder in {repoName}, so this list may be missing projects. To add one it missed, {done ? "add its folder from Add Projects." : "choose its folder."}</p>;
   const urlField = (readOnly: boolean) => <>
     <label className="ob-field-label" htmlFor="ob-project-url">Repository URL</label>
@@ -667,7 +726,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   const separateChosen = state.storage === "separate";
   const separateDescription = !separateChosen ? undefined : separate?.plan?.remote ? SOURCE_OUTCOMES_ID
     : separate?.plan && !fromUrl && needsRepositoryChoice(separate) ? SOURCE_REPOSITORY_CAPTION_ID : undefined;
-  const storageCard = (id: string, kept: boolean, spaced = false) => <StorageCard id={id} value={state.storage ?? "repo"} kept={kept} disabled={busy} change={on.setStorage} spaced={spaced}
+  const storageCard = (id: string, kept: boolean) => <StorageCard id={id} value={state.storage ?? "repo"} kept={kept} disabled={busy} change={on.setStorage}
     separateAvailable={!!separate?.repositories.length} separate={separate && <SeparateFolderCard preview={separate} busy={busy} home={home} fromUrl={fromUrl}
       chooseFolder={on.chooseSeparateFolder} chooseRepository={on.chooseSourceRepository}
       container={panel && typeof document !== "undefined" ? document.querySelector<HTMLElement>("dialog.ob-overlay") ?? undefined : undefined} />} />;
@@ -679,8 +738,10 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
     run={command => { if (command === "chooseAnotherName") on.chooseSeparateFolder("new"); else if (command === "useExistingFolder") on.useExistingSeparateFolder(); }} />;
   let body: React.ReactNode;
 
-  if (p.kind === "choose" || p.kind === "inspecting") {
+  if (p.kind === "choose" || p.kind === "inspecting" || cloneScreen) {
     const urlNotice = error && (error.code === "invalid_url" || error.code === "access_failed");
+    // Behind the clone dialog the URL screen tells what the dialog does not: a cancel, or a failure that closed it.
+    const underUrl = p.kind === "cloneCancelled" ? notice ?? cancelledNotice() : cloneScreen ? (dialog ? null : notice) : slot !== "card" ? notice : null;
     const changed = state.inspectedUrl !== null && state.url.trim() !== state.inspectedUrl && !error;
     body = <>
       {/* An unreachable repository keeps the screen to the URL and its recovery. */}
@@ -692,7 +753,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
       </div>}
       <LocalFolderCard busy={busy} choose={on.chooseFolder} newFolder={on.newFolder} {...(drop ? { drop } : {})} />
       {drop?.notice ? <div className={panel ? "doan-notice error doan-panel ob-project-notice ob-drop-notice" : "doan-notice error ob-project-notice ob-drop-notice"} role="alert" tabIndex={-1}><AlertIcon /><span className="ob-notice-text selectable">{drop.notice}</span></div>
-        : slot === "card" && notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
+        : !cloneScreen && slot === "card" && notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
       <div className="ob-divider"><span>or use GitHub</span></div>
       </>}
       {urlField(p.kind === "inspecting")}
@@ -715,31 +776,32 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
           <button type="button" className="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled={busy || state.url.trim() === ""} onClick={on.find}>Find repository</button>
         </div>
       </> : <>
-        {notice && slot !== "card" && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
-        <div className="ob-url-action"><button type="button" className="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled={busy || state.url.trim() === ""} onClick={on.find}>Find repository<ArrowRight aria-hidden="true" /></button></div>
+        {underUrl && <ProjectNoticeView panel={panel} notice={underUrl} run={run} />}
+        <div className="ob-url-action"><button type="button" className="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled={busy || state.url.trim() === ""} data-find="" onClick={on.find}>Find repository<ArrowRight aria-hidden="true" /></button></div>
       </>}
+      {dialog && <CloneDialogBox view={dialog} home={home} busy={busy} notice={notice} run={run} on={on} />}
     </>;
   } else if (p.kind === "candidates") {
     const one = p.candidates.length === 1 ? p.candidates[0]! : null;
     body = <>
       {p.url !== null && urlField(true)}
       {!one && <ProjectChoice paths={p.candidates.map(c => c.path)} choice={p.choice} home={home} pick={on.pickCandidate} name="Repositories in this folder" />}
-      {group && count ? <ProjectList group={group} home={home} added={false} afterChoices={!one} /> : one && <ChosenProject path={one.path} home={home} />}
+      {group && count ? <ProjectList group={group} home={home} added={false} afterChoices={!one} spaced={!one || p.url !== null} /> : one && <ChosenProject path={one.path} home={home} />}
       {notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
       {count > 0 && listNote}
       {roots?.some(root => root.code) && <p className="ob-provider-help ob-list-help">Projects with a config error are added too. They show Config error in the sidebar until their config is fixed.</p>}
       {p.url !== null && <p className="ob-fine">Use your existing files and current branch.</p>}
-      {p.url !== null ? smallActions([["Choose another folder", "chooseExisting"], ["Edit repository URL", "edit"]]) : smallActions([["Choose another folder", "chooseFolder"]])}
+      {p.url !== null ? smallActions([["Use a copy on this Mac", "chooseExisting"], ["Edit repository URL", "edit"]]) : smallActions([["Choose another folder", "chooseFolder"]])}
     </>;
   } else if (p.kind === "checking") {
     body = <Progress panel={panel} title="Checking this folder" body={shown(p.path, home)} />;
   } else if (p.kind === "setup" || p.kind === "selecting") {
     body = <>
       {/* From a URL the screen keeps that repository: its URL, another folder of it, or a different URL. */}
-      {p.kind === "setup" && p.url !== null && <>{urlField(true)}{smallActions([["Edit repository URL", "edit"]], true)}<hr className="url-divider" /></>}
-      {p.kind === "setup" && <section className={p.url === null ? "ob-setup flat" : "ob-setup flat ob-spaced"} aria-labelledby="ob-setup-title">
+      {urlScreen && <>{urlField(true)}{smallActions([["Edit repository URL", "edit"]], true)}<hr className="url-divider" /></>}
+      {p.kind === "setup" && <section className={urlScreen ? "ob-setup flat ob-spaced" : "ob-setup flat"} aria-labelledby="ob-setup-title">
         <h2 className="ob-field-label" id="ob-setup-title">Set up this folder for Doan</h2>
-        <ChosenProject path={p.path} home={home} busy={busy} change={p.url === null ? on.chooseFolder : on.chooseExisting} />
+        <ChosenProject path={p.path} home={home} busy={busy} change={urlScreen ? on.chooseExisting : on.chooseFolder} />
         {group?.belowTruncated && <p className="ob-provider-help ob-list-help">Doan didn’t look through every folder in {nameOf(p.path)}, so it may have missed a Doan project there. To add that project instead, change the folder to it.</p>}
         {storageCard("ob-setup-storage", keptLocal(p))}
         {/* The panel has no change list, so the new repository a plan outside Git creates is told here; it follows the radio. */}
@@ -755,41 +817,11 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
           title={count ? `Adding ${missing === 1 ? "1 project" : missing + " projects"}` : "Setting up your project"} body={shown(worktree ?? p.path, home)} />}
       </>}
     </>;
-  } else if (p.kind === "clone" || p.kind === "cloning" || p.kind === "cloneCancelled") {
-    body = <>
-      {urlField(true)}
-      {smallActions([["Use a copy on this Mac", "chooseExisting"], ["Edit repository URL", "edit"]], true)}
-      <hr className="url-divider" />
-      <div className="ob-field-label ob-spaced">Save to</div>
-      <div className="doan-panel ob-destination"><ProjectThumbnail path={p.destination} />
-        <div className="ob-destination-name"><strong>{nameOf(p.destination)}</strong><p className="ob-path selectable">{shown(p.destination, home)}</p></div>
-        {!offered.has("changeLocation") && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} onClick={on.changeDestination}>Change</button>}</div>
-      {/* A clone is a new repository, so it always offers the choice; while it runs the choice keeps its value, disabled. */}
-      {storageCard("ob-clone-storage", false, true)}
-      {!separateChosen && p.kind === "clone" && <p className="ob-provider-help ob-list-help" id="ob-clone-storage-note">This choice is used only if the repository doesn’t have Doan set up yet. A repository that already has it keeps its own setting.</p>}
-      {separateError}
-      {p.kind === "cloning" ? <>
-        {p.cancelling ? <Progress panel={panel} title="Stopping clone and cleaning up" body="Wait before starting another clone." /> : <Progress panel={panel} title={`Cloning ${nameOf(p.destination)}`} body={shown(p.destination, home)} />}
-        <div className="ob-state-actions">
-          {p.cancelling ? <><button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled>Choose local folder</button>
-            <button type="button" className="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled>Retry</button></>
-            : <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={p.operationId === null} onClick={on.cancelClone}>Cancel</button>}
-        </div>
-        {/* The page's locked header and sidebar, and first run's disabled Back and steps, do not say why by themselves. */}
-        <p className="ob-fine">Stay on this page until the clone finishes, or cancel it.</p>
-      </> : p.kind === "cloneCancelled" ? <>
-        {/* A folder chosen from here can fail its check; that failure is what the screen now says. */}
-        <ProjectNoticeView panel={panel} notice={notice ?? cancelledNotice(use)} run={run} />
-      </> : <>
-        {notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
-      </>}
-    </>;
   } else {
     const root = p.root;
     body = <>
       {group && count > 0 ? <ProjectList group={group} home={home} added /> : <ChosenProject path={root} home={home} />}
       {listNote}
-      {state.keptCloneMode && <p className="ob-provider-help ob-list-help">{repoName}’s Doan files are already in Git, so Doan kept them there. To keep them out of Git on this Mac, change it in Project Settings.</p>}
       {p.kind === "completing" ? <Progress panel={panel} title="Saving your setup" body="Your project is ready. Finishing setup before opening Home." /> : notice && <ProjectNoticeView panel={panel} notice={notice} run={run} />}
     </>;
   }
@@ -798,13 +830,12 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   const next = () => {
     const primary = footer?.primary;
     if (primary?.action === "select") on.select(); else if (primary?.action === "setUp") { if (primary.inspectionId) on.setUp(primary.inspectionId); }
-    else if (primary?.action === "clone") on.clone(); else if (primary?.action === "retry") on.retry(); else if (primary?.action === "complete") on.complete();
+    else if (primary?.action === "retry") on.retry(); else if (primary?.action === "complete") on.complete();
   };
   return <>
     <div className="ob-heading"><h2 tabIndex={-1} ref={heading} id={headingId}>{title}</h2><p>{lead}</p></div>
     {body}
-    {footer && <Footer use={use} footer={footer} back={on.back} next={next} describedBy={footer.primary?.action === "setUp" && gitInitShown ? GIT_INIT_ID : footer.primary?.action === "clone" && !separateChosen && p.kind === "clone" ? "ob-clone-storage-note"
-      : footer.primary?.action === "setUp" || footer.primary?.action === "clone" ? separateDescription : undefined} />}
+    {footer && <Footer use={use} footer={footer} back={on.back} next={next} describedBy={footer.primary?.action === "setUp" ? gitInitShown ? GIT_INIT_ID : separateDescription : undefined} />}
   </>;
 }
 
@@ -914,7 +945,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
   }, []);
   useSceneHeadingFocus(scene.generation, heading);
   const overlay = useRef<HTMLDialogElement | null>(null);
-  const { toUrl, openPicker, openSeparatePicker, keepFocus } = useProjectFocus(project, overlay, heading, () => canAdvance(agents.state.auth ?? null), scene.scene === "project");
+  const { toUrl, closeClone, openPicker, openSeparatePicker, keepFocus } = useProjectFocus(project, overlay, heading, () => canAdvance(agents.state.auth ?? null), scene.scene === "project");
   // Guarded with the session's auth at the time of the move, not of the click: a cancel wait can outlive a ready provider.
   const move = (event: SceneEvent) => setScene(current => nextScene(current, event, { auth: agents.state.auth ?? null, busy: project.busy() }));
   const generation = useRef(0);
@@ -958,7 +989,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
         pickListed: path => p.pickListed(path), useListed: () => void p.useListed(), pickCandidate: path => void p.pickCandidate(path), setStorage: storage => keepFocus(() => p.setStorage(storage)), select: () => void p.select(), setUp: inspectionId => void p.setUp(inspectionId),
         chooseSeparateFolder: kind => openSeparatePicker(() => void p.chooseSeparateFolder(kind)),
         useExistingSeparateFolder: () => openSeparatePicker(() => void p.useExistingSeparateFolder()), chooseSourceRepository: remote => void p.chooseSourceRepository(remote),
-        changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(),
+        changeDestination: () => openPicker(() => void p.changeDestination()), useExisting: () => void p.useExisting(), clone: () => void p.clone(), cancelClone: () => void p.cancelClone(), closeClone,
         complete: () => void p.complete(), retry: () => void p.retry(),
         newFolder: () => openPicker(() => void p.newFolder()), chooseAnotherName: () => openPicker(() => void p.chooseAnotherName()),
         useExistingFolder: () => void p.useExistingFolder(), newFolderElsewhere: () => openPicker(() => void p.newFolderElsewhere()),

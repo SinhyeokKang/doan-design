@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CanvasMenu } from "./ShellSidebar";
-const NO_CANVAS_MENU: CanvasMenu = { blocked: () => false, exporting: () => false, exportCanvas: () => {}, trash: () => {} };
+const NO_CANVAS_MENU: CanvasMenu = { blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} };
 
 // The Settings page frame and its sidebar categories, with hooks as plain state
 // (App.addProjects.test.tsx style) so the page's own effects and the sidebar's handlers run.

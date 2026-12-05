@@ -21,7 +21,7 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "app-socket.v11", "sessions.v1"}
+	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "app-socket.v11", "app-socket.v12", "sessions.v1"}
 	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
 	for _, name := range files {
 		filename := name + ".schema.json"
@@ -70,6 +70,8 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 
 		"render-check-request":  schemaBase + "app-socket.v11.schema.json#/$defs/request",
 		"render-check-response": schemaBase + "app-socket.v11.schema.json#/$defs/response",
+		"sort-v12-request":      schemaBase + "app-socket.v12.schema.json#/$defs/request",
+		"sort-v12-response":     schemaBase + "app-socket.v12.schema.json#/$defs/response",
 	}
 	compiled := make(map[string]*jsonschema.Schema, len(targets))
 	for name, url := range targets {
@@ -144,3 +146,6 @@ func ValidateSessionRecord(value any) error { return validate("sessions", value)
 
 func ValidateRenderCheckRequest(value any) error  { return validate("render-check-request", value) }
 func ValidateRenderCheckResponse(value any) error { return validate("render-check-response", value) }
+
+func ValidateSortV12Request(value any) error  { return validate("sort-v12-request", value) }
+func ValidateSortV12Response(value any) error { return validate("sort-v12-response", value) }

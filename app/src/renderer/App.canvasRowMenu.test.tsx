@@ -41,7 +41,7 @@ vi.mock("react", async original => {
 const harness = vi.hoisted(() => ({
   controller: null as null | Record<string, ReturnType<typeof vi.fn>>,
   setState: null as null | ((state: unknown) => void),
-  toast: { toast: null, element: null, show: vi.fn(), action: vi.fn(), setModal: vi.fn() },
+  toast: { toast: null, element: null, show: vi.fn(), retry: vi.fn(), action: vi.fn(), setModal: vi.fn() },
   trash: { begin: vi.fn((folder: string, path: string) => ({ folder, path })), settle: vi.fn() },
   signIn: { onToast: null as null | ((toast: { text: string; action: { label: string; target: unknown } | null }) => void), windowFocused: vi.fn() },
 }));
@@ -86,7 +86,7 @@ let tree: ReactNode;
 function reset() {
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
   listeners = {}; calls = [];
-  harness.toast.show.mockClear(); harness.trash.begin.mockClear(); harness.trash.settle.mockClear();
+  harness.toast.show.mockClear(); harness.toast.retry.mockClear(); harness.trash.begin.mockClear(); harness.trash.settle.mockClear();
   const on = (name: string) => vi.fn((listener: (...args: never[]) => void) => { calls.push(`on:${name}`); listeners[name] = listener; return () => {}; });
   doan = {
     onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), onOpenAddProjects: on("openAddProjects"),
@@ -378,6 +378,82 @@ test("Export: a fast run shows no progress toast, a cancelled save panel no toas
     sidebar().canvasMenu.exportCanvas("/w/a", row()); await flush(); render();
     expect(harness.toast.show).toHaveBeenLastCalledWith("Couldn’t export “a”. Try again.");
   } finally { vi.useRealTimers(); }
+});
+
+// Copy path: the toast only once main's clipboard write settled; any other answer is the failure line, never success.
+test("Copy path shows Path copied only after main's write settles, and a refused or failed copy never shows it", async () => {
+  await start();
+  const write = deferred<{ kind: string }>();
+  doan.copyCanvasPath = vi.fn(() => write.promise);
+  sidebar().canvasMenu.copyPath("/w/a", row()); await flush();
+  expect(doan.copyCanvasPath).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", path: A });
+  expect(harness.toast.show).not.toHaveBeenCalled();
+  write.resolve({ kind: "success" }); await flush();
+  expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith("Path copied");
+  for (const reply of [() => Promise.resolve({ kind: "error", message: "denied" }), () => Promise.resolve({ kind: "stale" }), () => Promise.reject(new Error("ipc"))]) {
+    harness.toast.show.mockClear();
+    doan.copyCanvasPath = vi.fn(reply);
+    sidebar().canvasMenu.copyPath("/w/a", row()); await flush();
+    expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith("Couldn’t copy the path.");
+  }
+});
+
+// Mark all as read: saving while main answers; a Retry toast only for what main could not save, sent again as main
+// returned it (its versions), never the whole first request.
+type MarkRead = { saving(root: string): boolean; mark(root: string, canvases: string[], conversations: string[]): void };
+const markRead = () => (all(tree).find(element => element.type === ShellSidebar)!.props as unknown as { markRead: MarkRead }).markRead;
+test("Mark all as read is saving until main answers, and offers Retry only for the targets left unread", async () => {
+  await start();
+  const reply = deferred<unknown>();
+  doan.markAllRead = vi.fn(() => reply.promise);
+  markRead().mark("/w/a", [A, B], ["c1"]); await flush(); render();
+  expect(doan.markAllRead).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", canvases: [{ path: A }, { path: B }], conversations: [{ conversationId: "c1" }] });
+  expect(markRead().saving("/w/a")).toBe(true);
+  expect(markRead().saving("/w/b")).toBe(false);
+  reply.resolve({ canvases: [{ path: B, hash: "h" }], conversations: [{ conversationId: "c1", seq: 4 }] }); await flush(); render();
+  expect(markRead().saving("/w/a")).toBe(false);
+  expect(harness.toast.retry).toHaveBeenCalledExactlyOnceWith("Couldn’t save all read marks.", "Retry", "Saving read state…", "Retrying", expect.any(Function));
+  const attempt = harness.toast.retry.mock.calls[0]![4] as () => Promise<string | null>;
+  doan.markAllRead = vi.fn(async () => ({ canvases: [{ path: B, hash: "h" }], conversations: [] }));
+  expect(await attempt()).toBe("Couldn’t save all read marks.");
+  expect(doan.markAllRead).toHaveBeenLastCalledWith({ root: "/w/a", canvases: [{ path: B, hash: "h" }], conversations: [{ conversationId: "c1", seq: 4 }] });
+  doan.markAllRead = vi.fn(async () => ({ canvases: [], conversations: [] }));
+  expect(await attempt()).toBeNull();
+  expect(doan.markAllRead).toHaveBeenLastCalledWith({ root: "/w/a", canvases: [{ path: B, hash: "h" }], conversations: [] });
+  expect(harness.toast.show).not.toHaveBeenCalled();
+});
+test("Mark all as read never sends targets again without their versions: no reply or an unjudged target asks to run it again", async () => {
+  await start();
+  const again = "Couldn’t save all read marks. Choose Mark all as read again.";
+  for (const answer of [() => Promise.reject(new Error("ipc")), async () => ({ canvases: [{ path: A }], conversations: [] }), async () => ({ canvases: [], conversations: [{ conversationId: "c1" }] })]) {
+    harness.toast.show.mockClear();
+    doan.markAllRead = vi.fn(answer);
+    markRead().mark("/w/a", [A], ["c1"]); await flush(); render();
+    expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith(again);
+    expect(doan.markAllRead).toHaveBeenCalledOnce();
+    expect(markRead().saving("/w/a")).toBe(false);
+  }
+  expect(harness.toast.retry).not.toHaveBeenCalled();
+});
+test("a Retry that gets no reply keeps its versioned targets for the next press", async () => {
+  await start();
+  doan.markAllRead = vi.fn(async () => ({ canvases: [{ path: B, hash: "h" }], conversations: [] }));
+  markRead().mark("/w/a", [B], []); await flush(); render();
+  const attempt = harness.toast.retry.mock.calls[0]![4] as () => Promise<string | null>;
+  doan.markAllRead = vi.fn(() => Promise.reject(new Error("ipc")));
+  expect(await attempt()).toBe("Couldn’t save all read marks.");
+  doan.markAllRead = vi.fn(async () => ({ canvases: [], conversations: [] }));
+  expect(await attempt()).toBeNull();
+  expect(doan.markAllRead).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", canvases: [{ path: B, hash: "h" }], conversations: [] });
+});
+test("Mark all as read shows nothing when every mark was saved or main refused the root", async () => {
+  await start();
+  for (const answer of [{ canvases: [], conversations: [] }, false]) {
+    doan.markAllRead = vi.fn(async () => answer);
+    markRead().mark("/w/a", [A], []); await flush(); render();
+  }
+  expect(harness.toast.retry).not.toHaveBeenCalled();
+  expect(harness.toast.show).not.toHaveBeenCalled();
 });
 
 // The canvas toolbar's Export runs the row menu's export on the open canvas, with the row menu's reasons.

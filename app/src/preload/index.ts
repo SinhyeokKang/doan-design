@@ -38,6 +38,7 @@ import type { StarMoment } from "../main/starPrompt";
 import type { InstallGate, UpdateSnapshot } from "../main/update/types";
 import type { InspectRefused, InspectReply, InspectRequest } from "../main/inspector";
 import type { FolderEntry, ReadStateProblem } from "../main/view";
+import type { EndingTarget, MarkReadRequest, ReadTarget } from "../main/readState";
 import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
 import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
 import type { ThumbnailReply, ThumbnailTarget } from "../main/thumbnails";
@@ -467,6 +468,11 @@ const api = {
   showCanvas: (request: { root: string; path: string } | null): Promise<boolean> => ipcRenderer.invoke("read-state:showing", request),
   // Retry, or re-entering a project: what still fails after the read state was saved and read again, or null.
   retryReadState: (request: { root: string; path?: string }): Promise<ReadStateProblem | null | false> => ipcRenderer.invoke("read-state:retry", request),
+  // Mark all as read for one root: resolves to the targets left unread, with what to retry them at, or false when main
+  // refused the root.
+  markAllRead: (request: MarkReadRequest): Promise<{ canvases: ReadTarget[]; conversations: EndingTarget[] } | false> => ipcRenderer.invoke("read-state:mark-read", request),
+  // Copies the canvas's path; stale when the root or the canvas is not listed now, leaving the clipboard alone.
+  copyCanvasPath: (request: { root: string; path: string }): Promise<CopyResult> => ipcRenderer.invoke("canvas:copy-path", request),
   // The project list (folders.json) could not be saved; saveFoldersAgain writes the list main holds now, true once saved.
   onFoldersSaveFailed(listener: () => void): () => void {
     const receive = () => listener();

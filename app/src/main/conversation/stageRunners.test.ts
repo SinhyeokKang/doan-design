@@ -90,7 +90,7 @@ describe("Claude", () => {
 });
 
 // A Codex app-server replaying the recorded listFiles-and-read turn; its second turn replays one first-turn notification
-// first. FAKE_STAGE "hold" waits for turn/interrupt, then sends a read's start and the interrupted completion.
+// first. FAKE_STAGE "hold" waits for turn/interrupt, then sends a read's start and end and the interrupted completion.
 function codexServer(root: string): string {
   const command = join(root, "codex");
   writeFileSync(command, `#!/usr/bin/env node
@@ -113,6 +113,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
  }
  if(r.method==='turn/interrupt') {
   send(under(r.params.turnId, frames[11]));
+  send(under(r.params.turnId, frames[12]));
   send({id:r.id,result:{}});
   send({method:'turn/completed',params:{threadId:'session-1',turn:{id:r.params.turnId,status:'interrupted'}}});
  }
@@ -123,14 +124,14 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 describe("Codex", () => {
   const prepare = (root: string, mode = ""): Prepare => async () => ({ command: codexServer(root), runtime: "codex", cwd: root, configDir: root, sessionId: "session-1", env: { PATH: process.env.PATH, HOME: root, FAKE_STAGE: mode } });
   const canvas = { path: ".doan/canvases/a.html" };
-  it("sends each turn's read stages under that turn on a reused server, and none for the earlier turn's notification", async () => {
+  it("sends each turn's stages under that turn on a reused server, and none for the earlier turn's notification", async () => {
     const root = temp("doan-stage-codex-"), h = service(root, prepare(root));
     try {
       const { conversationId: id } = await h.service.start({ root, mode: "resume", canvas, text: "hello", anchors: [] });
       await vi.waitFor(() => expect(terminalOf(h.store.read(id))).toHaveLength(1));
       const first = h.signals.splice(0);
-      // The listFiles command reads files, the read command its path; each one's completion is general again.
-      const turn = [["read:Reading files", 7], ["general", 7], ["read:/repo/notes.txt", 8], ["general", 8]];
+      // The listFiles and read commands' activity names them while they run; each one's completion is general again.
+      const turn = [["general", 7], ["general", 8]];
       expect(brief(first)).toEqual(turn);
       expectTurnSignals(first, h.store.read(id), join(root, "conversations", `${id}.jsonl`));
       const rawFirst = h.raw.length;
@@ -145,14 +146,14 @@ describe("Codex", () => {
       expect(h.signals[0]!.rev).toBeGreaterThan(first.at(-1)!.rev);
     } finally { await h.service.quit(); }
   }, 15000);
-  it("sends no stage from frames after Stop, though the server reports a read before its interrupted end", async () => {
+  it("sends no stage from frames after Stop, though the server reports a read's end before its interrupted end", async () => {
     const root = temp("doan-stage-codex-"), h = service(root, prepare(root, "hold"));
     try {
       const { conversationId: id } = await h.service.start({ root, mode: "resume", canvas, text: "hello", anchors: [] });
       await vi.waitFor(() => expect(h.store.read(id).at(-1)!.type).toBe("turn.started"));
       await new Promise(resolve => setTimeout(resolve, 100));
       await h.service.interrupt(id);
-      await vi.waitFor(() => expect(h.raw).toContainEqual(expect.objectContaining({ kind: "tool", activity: "read" })));
+      await vi.waitFor(() => expect(h.raw).toContainEqual({ kind: "general" }));
       expect(h.signals).toEqual([]);
       expect(terminalOf(h.store.read(id))).toEqual([expect.objectContaining({ type: "interrupted", reason: "user" })]);
     } finally { await h.service.quit(); }

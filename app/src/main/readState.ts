@@ -1,4 +1,4 @@
-import { absorbFirst, convertRaw, judge, markShown, migrateRoot, uniqueIds, type CanvasRecord, type LocalSeen, type RootRecord, type SeenRow, type Verdict } from "./canvasSeen";
+import { absorbFirst, convertRaw, judge, markRead as markReadRecord, markShown, migrateRoot, uniqueIds, type CanvasRecord, type LocalSeen, type RootRecord, type SeenRow, type Verdict } from "./canvasSeen";
 import type { HtmlFingerprint } from "./seenFingerprint";
 import { GRACE_MS, settlePending, type GitSignalEntry, type Pending } from "./gitSignal";
 import { validCanvasId, type SeenSnapshot } from "./seenRecords";
@@ -28,7 +28,7 @@ export interface ReadStateDeps {
 
 export interface ReadState {
   // Records only this inspected fingerprint, without navigating or claiming visible-document proof.
-  markRead(root: string, path: string, fingerprint: string): Promise<"marked" | "changed" | "missing" | "failed">;
+  markInspected(root: string, path: string, fingerprint: string): Promise<"marked" | "changed" | "missing" | "failed">;
   // The entries with `unseen` and `saveFailed` from the last verdicts. Synchronous: verdicts are worked out after each
   // listing and `changed` says when they moved.
   decorate(entries: readonly FolderEntry[]): FolderEntry[];
@@ -43,9 +43,16 @@ export interface ReadState {
   // `{root, path?}`: Retry, or re-entering the project. Tries the failed writes again; resolves to what still fails (the
   // canvas's own failure first when `path` is given), or null. False for a bad value.
   retry(value: unknown): Promise<ReadStateProblem | null | false>;
+  // Mark all as read for the root's `canvases`, apart from the canvas page's proof: each still unread canvas is recorded at
+  // the content judged, or at `hash` (a retry's) while the file still holds it. Resolves to the canvases left unread with
+  // the content to retry, or false for a root that is not registered.
+  markRead(root: string, canvases: readonly ReadTarget[]): Promise<ReadTarget[] | false>;
   // Resolves once no read-state work is queued (tests).
   idle(): Promise<void>;
 }
+export interface ReadTarget { path: string; hash?: string }
+export interface EndingTarget { conversationId: string; seq?: number }
+export interface MarkReadRequest { root: string; canvases: ReadTarget[]; conversations: EndingTarget[] }
 
 type ListEntry = Extract<FolderEntry, { kind: "list" }>;
 interface Failure { kind: "save" | "id"; hash: string }
@@ -73,6 +80,24 @@ interface Intent { root: string; path: string; failed: boolean }
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const recordOf = (record: RootRecord, id: string): CanvasRecord | undefined => Object.hasOwn(record.canvases, id) ? record.canvases[id] : undefined;
 const withRecord = (record: RootRecord, id: string, value: CanvasRecord): RootRecord => ({ ...record, canvases: { ...record.canvases, [id]: value } });
+
+const MAX_TARGETS = 10_000;
+// A Mark all as read request from the window, or null.
+export function parseMarkRead(value: unknown): MarkReadRequest | null {
+  if (!isObject(value) || typeof value.root !== "string" || !Array.isArray(value.canvases) || !Array.isArray(value.conversations) || Object.keys(value).length !== 3) return null;
+  if (value.canvases.length > MAX_TARGETS || value.conversations.length > MAX_TARGETS) return null;
+  const canvases: ReadTarget[] = [], conversations: EndingTarget[] = [];
+  for (const item of value.canvases as unknown[]) {
+    if (!isObject(item) || typeof item.path !== "string" || (item.hash !== undefined && typeof item.hash !== "string") || Object.keys(item).length !== (item.hash === undefined ? 1 : 2)) return null;
+    canvases.push(typeof item.hash === "string" ? { path: item.path, hash: item.hash } : { path: item.path });
+  }
+  for (const item of value.conversations as unknown[]) {
+    if (!isObject(item) || typeof item.conversationId !== "string" || Object.keys(item).length !== (item.seq === undefined ? 1 : 2)) return null;
+    if (item.seq !== undefined && (typeof item.seq !== "number" || !Number.isSafeInteger(item.seq) || item.seq < 0)) return null;
+    conversations.push(typeof item.seq === "number" ? { conversationId: item.conversationId, seq: item.seq } : { conversationId: item.conversationId });
+  }
+  return { root: value.root, canvases, conversations };
+}
 
 // Owns canvas read fingerprints and pending display proofs without marking later edits as read.
 export function createReadState(deps: ReadStateDeps): ReadState {
@@ -380,7 +405,7 @@ export function createReadState(deps: ReadStateDeps): ReadState {
       return true;
     },
     // Marks only the inspected canvas fingerprint and preserves any later content change.
-    async markRead(root, path, fingerprint) {
+    async markInspected(root, path, fingerprint) {
       let outcome: "marked" | "changed" | "missing" | "failed" = "missing";
       if (!listEntry(root)) return outcome;
       await enqueue(root, async () => {
@@ -412,6 +437,30 @@ export function createReadState(deps: ReadStateDeps): ReadState {
       if (current?.root === root && !run.failures.has(current.path)) moveIntent(() => { current.failed = false; });
       void tryMark();
       return relevant(run, root, path);
+    },
+    async markRead(root, targets) {
+      if (!deps.entries().some(entry => entry.path === root)) return false;
+      let failed: ReadTarget[] = [...targets];
+      if (!targets.length) return [];
+      await enqueue(root, async () => {
+        const entry = listEntry(root), run = runs.get(root), record = deps.local.root(root);
+        if (!entry || !run?.judged || !record) return;
+        const rows = entry.canvases.map(row => ({ path: row.path, id: row.id, fingerprint: run.rows.get(row.path)?.fingerprint ?? null, unseen: marks(run, root, row.path).unseen !== undefined }));
+        const result = markReadRecord(record, rows, targets);
+        const recorded = rows.filter(row => row.unseen && row.id !== undefined && row.fingerprint !== null && recordOf(result.record, row.id) !== recordOf(record, row.id));
+        if (result.record !== record && !deps.local.commit(root, result.record)) {
+          failed = [...result.failed, ...recorded.map(row => ({ path: row.path, hash: row.fingerprint! }))];
+          return;
+        }
+        failed = result.failed;
+        for (const row of recorded) {
+          run.pending.delete(row.id!);
+          run.baseline.delete(row.id!);
+          run.failures.delete(row.path);
+        }
+        await evaluate(root);
+      });
+      return failed;
     },
     async idle() {
       for (;;) {

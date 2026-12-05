@@ -40,7 +40,7 @@ import type { SeparatePreview } from "./onboarding/separatePlan";
 import { parseGitHubUrl, repositoryKey } from "./onboarding/repository";
 import { previewSeparate, selectSeparate } from "./onboarding/separate";
 import { readGitRemotes } from "./onboarding/gitConfig";
-import { canonicalFolder, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
+import { canonicalFolder, cloneCheckout, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
 import { groupRoots, projectKeepsLocal } from "./storage";
 import { DocumentBindings } from "./document/bindings";
 import { restoreLaunchdCaCerts, trustExtraCaCerts } from "./launchEnv";
@@ -79,7 +79,8 @@ import type { BuddyId } from "../renderer/buddies";
 import { createLocalSeen, type LocalSeen } from "./canvasSeen";
 import { compositingEnabled, createGpuLog } from "./gpuLog";
 import { createOpaqueFallback } from "./opaqueFallback";
-import { createReadState, type ReadState } from "./readState";
+import { createReadState, parseMarkRead, type ReadState } from "./readState";
+import { copyCanvasPath } from "./canvasCopyPath";
 import { createFingerprints } from "./seenFingerprint";
 import { shownDocument } from "./seenProof";
 import { readSeen } from "./seenRecords";
@@ -1285,6 +1286,12 @@ async function start(): Promise<void> {
     rereadGroup(current.doanFolder);
     return { ok: true, root: current.doanFolder };
   }, requiredRemote);
+  const cloneGit = async () => {
+    const probe = await shellForFacts();
+    const path = probe.ok ? probe.path : null;
+    const git = locateGit({ path, executable, realpath: realOrNull, developerDir });
+    return git !== null && path !== null ? { git, env: cloneEnv(process.env, path) } : null;
+  };
   const projectWork: AdderProjects = {
     folder: canonicalFolder, destination: path => cloneDestination(path, projectDeps),
     inspectPath: (real, repo, storage) => inspectPath(real, projectDeps, repo, storage), inspectUrl: (repo, storage) => inspectUrl(repo, projectDeps, storage),
@@ -1295,13 +1302,9 @@ async function start(): Promise<void> {
     clone: (url, destination, signal, commit, storage, separate, allRoots) => cloneProject(url, destination, signal, {
       ...projectDeps, allRoots: allRoots === true,
       ...(separate ? { setupSeparate: () => setupSeparate(separate) } : {}),
-      async git() {
-        const probe = await shellForFacts();
-        const path = probe.ok ? probe.path : null;
-        const git = locateGit({ path, executable, realpath: realOrNull, developerDir });
-        return git !== null && path !== null ? { git, env: cloneEnv(process.env, path) } : null;
-      },
+      git: cloneGit,
     }, commit, storage),
+    checkout: (url, destination, signal, commit) => cloneCheckout(url, destination, signal, { git: cloneGit }, commit),
   };
   // New folder: the path comes from the save panel and main makes it, so no path the renderer sends is created; it
   // registers nothing. No createDirectory: a New Folder made in this panel would move it inside and nest the project.
@@ -1485,6 +1488,13 @@ async function start(): Promise<void> {
     revokeTurn(id, turnId, reason) { controlAuthority.revokeTurn(id, turnId); if (reason) controlOperations.turnEnded(id, turnId, reason === "stopped"); },
   } : undefined);
   conversations = conversationService;
+  // Mark all as read (the sidebar's project menu): the root and every target are checked again here.
+  handle("read-state:mark-read", false, async (event, value: unknown) => {
+    const request = fromWindow(event) ? parseMarkRead(value) : null;
+    if (!request) return false;
+    const canvases = await seen.markRead(request.root, request.canvases);
+    return canvases && { canvases, conversations: conversationService.markEndingsSeen(request.root, request.conversations) };
+  });
   attachments.cleanup();
   modelCatalog = new ModelCatalog((root, runtime) => conversationService.prepareListing(root, runtime), input => conversationService.readListing(input, listModels));
   const skillCatalog = new SkillCatalog((root, provider) => conversationService.prepareListing(root, provider), input => conversationService.readListing(input, listSkills));
@@ -1493,8 +1503,8 @@ async function start(): Promise<void> {
       const entry = ready.entries().find(item => item.path === root); if (entry?.kind !== "list") return null;
       return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
     }), conversations: conversationService, operations: controlOperations, models: modelCatalog, skills: skillCatalog, entries: () => seen.decorate(ready.entries()),
-    fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markRead(root, path, fingerprint),
-    sort: request => sortFolderRequests.sort(request), trash: canvasTrash,
+    fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markInspected(root, path, fingerprint),
+    sort: request => sortFolderRequests.sort({ v: 12, ...request }), trash: canvasTrash,
     media: new ControlMedia({ play: playSessions, registered: root => ready.entries().some(entry => entry.path === root) }), render: renderTarget, check: createRenderCheck(() => ready.entries(), webpRenderer),
     prototype: prototype.controller,
     // Reveals only handles recognized by the canvas or prototype export service.
@@ -1635,6 +1645,7 @@ async function start(): Promise<void> {
   handle("folders:save-again", false, (event) => (fromWindow(event) ? ready.saveAgain() : false));
   handle("read-state:showing", false, (event, value: unknown) => fromWindow(event) ? seen.showing(value) : false);
   handle("read-state:retry", false, (event, value: unknown) => fromWindow(event) ? seen.retry(value) : false);
+  handle("canvas:copy-path", { kind: "stale" }, (event, value: unknown) => fromWindow(event) ? copyCanvasPath(shellEntries(), value, text => clipboard.writeText(text)) : { kind: "stale" });
   const flow = createAddFlow({
     ls: async target => folderState(await runLs(cli, target)),
     saved: () => ready.entries().map((entry) => entry.path),

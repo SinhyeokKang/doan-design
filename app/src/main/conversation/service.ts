@@ -16,7 +16,7 @@ import { LIMITS, messageLine } from "./messageText";
 import { sameCanvas } from "./sessions";
 import { requestTitleText } from "./requestLines";
 import { BIND_GRACE_MS, SETTLE_MS, settleDeadline } from "./project";
-import { clampSeen, conversationSummary, type AgentQueueRow, type ConversationSummary } from "./summary";
+import { clampSeen, conversationSummary, lastEndingSeq, type AgentQueueRow, type ConversationSummary } from "./summary";
 import { combineQueued, nextQueued } from "./queue";
 import { canvasById, sendCanvasAnchors } from "./canvasAnchors";
 import { DraftStore, personRows, type QueuedItem, type ReturnedDraft } from "./drafts";
@@ -1128,6 +1128,28 @@ export class ConversationService {
   }
   // Start-draft inspection never replaces the person's current composer or consumes recovery state.
   inspectStartDraft(root: string, canvas?: Canvas) { return this.drafts.inspectStart(root, canvas); }
+  // Mark all as read in one root: each conversation still showing an unread ending is marked up to that ending, or up to
+  // `seq` (a retry's), so an ending that came later stays unread. Conversations gone or in another root are skipped;
+  // those whose marker could not be saved come back with the seq to try again.
+  markEndingsSeen(root: string, targets: readonly { conversationId: string; seq?: number }[]): { conversationId: string; seq?: number }[] {
+    const failed: { conversationId: string; seq?: number }[] = [];
+    let listed: ConversationSummary[] | undefined;
+    for (const target of targets) {
+      let seq = target.seq;
+      try {
+        if (this.store.list().find(m => m.conversationId === target.conversationId)?.root !== root) continue;
+        if (seq === undefined) {
+          listed ??= this.list(root);
+          if (!listed.find(c => c.conversationId === target.conversationId)?.unseen) continue;
+          seq = lastEndingSeq(this.store.read(target.conversationId));
+        }
+        this.markSeen(target.conversationId, seq);
+      } catch {
+        failed.push(seq === undefined ? { conversationId: target.conversationId } : { conversationId: target.conversationId, seq });
+      }
+    }
+    return failed;
+  }
   // The picker changed without a send: a running turn keeps its mode; the next send naming none and a later queue flush
   // use this one. ipc refuses it for a legacy external conversation.
   setPermissionMode(id: string, permissionMode: PermissionModeId): void { this.storeMode(id, permissionMode); }

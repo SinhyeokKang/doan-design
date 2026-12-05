@@ -305,6 +305,8 @@ html:not(.js) :is(.ov-sep:not(.doan-canvas-sep-root), .ov-title-wrap, .doan-canv
 }
 @media (forced-colors: active) {
   .doan-floating { border-color: CanvasText; }
+  /* ds/surfaces.css: an SVG keeps an authored colour under forced colours. */
+  .doan-menu-item svg { color: inherit !important; }
 }
 .doan-menu {
   overflow-y: auto;

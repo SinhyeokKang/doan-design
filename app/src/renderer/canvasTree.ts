@@ -59,8 +59,7 @@ export function moveExpanded(paths: readonly string[], from: string, to: string)
   return [...next];
 }
 
-export function rowProblem(row: CanvasRow): { sentence: string; detail: string } | null {
-  const error = row.error;
-  if (!error) return null;
-  return { sentence: "Can’t read this canvas. Run doan check in a terminal.", detail: `${error.code}: ${error.message}` };
+export function rowProblem(row: CanvasRow): { sentence: string } | null {
+  if (!row.error) return null;
+  return { sentence: "Can’t read this canvas. Run doan check in a terminal." };
 }

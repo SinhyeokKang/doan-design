@@ -205,14 +205,29 @@ async function inspectFolder(real: string, deps: ProjectDeps, storage: Onboardin
   return found.length === 0 ? { ok: false, code: "project_unavailable" } : { ok: true, candidates: found };
 }
 
-// Registered projects whose configured remotes name the repository; a config that cannot be read is no candidate
-// and no mismatch either.
+// The folder holding the nearest .git at or above a root, as `ls --below` bounds its scan; null when there is none or
+// it cannot be read.
+async function checkoutOf(root: string): Promise<string | null> {
+  for (let dir = root; ; dir = dirname(dir)) {
+    const git = await hasGitEntry(dir);
+    if (git !== false) return git ? dir : null;
+    if (dirname(dir) === dir) return null;
+  }
+}
+
+// Registered projects whose checkout's configured remotes name the repository (a project below the checkout's top has
+// no .git of its own); a config that cannot be read is no candidate and no mismatch either. worktreeRoot: the checkout
+// of a project below its top, which the window opens instead.
 export async function inspectUrl(repo: GitHubRepository, deps: ProjectDeps, storage: OnboardingStorage = "repo"): Promise<Candidate[]> {
-  const found = findCandidates(repo, deps.registered().map(root => ({ root, remotes: deps.remotes(root) })));
+  const checkouts = new Map<string, string | null>();
+  for (const root of deps.registered()) checkouts.set(root, await checkoutOf(root));
+  const found = findCandidates(repo, deps.registered().map(root => ({ root, remotes: deps.remotes(checkouts.get(root) ?? root) })));
   const candidates: Candidate[] = [];
   for (const root of found.roots) {
     const item = await candidate(root, deps, storage);
-    if (item && !candidates.some(other => other.path === item.path)) candidates.push(item);
+    if (!item || candidates.some(other => other.path === item.path)) continue;
+    const checkout = checkouts.get(root) ?? await checkoutOf(item.path);
+    candidates.push(checkout && checkout !== item.path ? { ...item, worktreeRoot: checkout } : item);
   }
   return candidates;
 }
@@ -244,7 +259,8 @@ export async function selectProject(path: string, initialize: boolean, repo: Git
       return register(path, initialize, deps, storage, gitInit, state.worktreeRoot);
     }
   }
-  if (repo && folderMatch(repo, deps.remotes(path)) === "mismatch") return failed("remote_mismatch");
+  // The checkout's remotes, as inspectUrl reads them: a project below its checkout's top has no .git of its own.
+  if (repo && folderMatch(repo, deps.remotes(await checkoutOf(path) ?? path)) === "mismatch") return failed("remote_mismatch");
   return register(path, initialize, deps, storage, gitInit);
 }
 
@@ -317,15 +333,23 @@ export async function leftoverPresent(path: string): Promise<boolean> {
   try { await lstat(path); return true; } catch (error) { return !(typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"); }
 }
 
-// After commit the clone is the user's project: registration and setup run without a cancel.
-export async function cloneProject(url: string, destination: string, signal: AbortSignal, deps: CloneDeps, commit?: () => boolean, storage: "local" | null = null): Promise<ProjectOutcome | { ok: false; cancelled: true }> {
+export type CheckoutOutcome = { ok: true; path: string } | Extract<ProjectOutcome, { ok: false }> | { ok: false; cancelled: true };
+// The download alone: the published checkout, registered and set up by nobody. The window checks it as a picked folder.
+export async function cloneCheckout(url: string, destination: string, signal: AbortSignal, deps: Pick<CloneDeps, "git" | "run">, commit?: () => boolean): Promise<CheckoutOutcome> {
   const located = await deps.git();
-  if (located === null) return failed("git_missing");
+  if (located === null) return { ok: false, code: "git_missing" };
   if (signal.aborted) return { ok: false, cancelled: true };
   const result = await (deps.run ?? runClone)({ git: located.git, url, destination, env: located.env, signal, ...(commit ? { commit } : {}) });
   if (result.kind === "cancelled") return { ok: false, cancelled: true };
-  if (result.kind === "failed") return result.code === "cleanup_failed" ? { ok: false, code: result.code, leftovers: result.leftovers } : failed(result.code);
-  return deps.setupSeparate ? deps.setupSeparate() : registerClone(result.destination, deps, storage, deps.allRoots);
+  if (result.kind === "failed") return result.code === "cleanup_failed" ? { ok: false, code: result.code, leftovers: result.leftovers } : { ok: false, code: result.code };
+  return { ok: true, path: result.destination };
+}
+
+// After commit the clone is the user's project: registration and setup run without a cancel.
+export async function cloneProject(url: string, destination: string, signal: AbortSignal, deps: CloneDeps, commit?: () => boolean, storage: "local" | null = null): Promise<ProjectOutcome | { ok: false; cancelled: true }> {
+  const result = await cloneCheckout(url, destination, signal, deps, commit);
+  if (!result.ok) return result;
+  return deps.setupSeparate ? deps.setupSeparate() : registerClone(result.path, deps, storage, deps.allRoots);
 }
 
 // Read again and found registered; never registers or initializes anything itself.

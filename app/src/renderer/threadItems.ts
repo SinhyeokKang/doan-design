@@ -1,5 +1,6 @@
 import type { Question, QuestionOutcome, StoredAnswer } from "../main/conversation/question";
-import type { Anchor, AttachmentRecord, Canvas, ConversationEvent, EditLines, FailureCode, FastUnusedReason, HandoffOrigin, HandoffVia, PermissionOption, TaskKind, TaskStatus } from "../main/conversation/types";
+import { ACTIVITY_ACTIONS } from "../main/conversation/types";
+import type { ActivityAction, Anchor, AttachmentRecord, Canvas, ConversationEvent, EditLines, FailureCode, FastUnusedReason, HandoffOrigin, HandoffVia, PermissionOption, TaskKind, TaskStatus } from "../main/conversation/types";
 import { fastReason, splitRequest, type PresetRef } from "./homeComposer";
 import { boundaryLabel, type ThreadCommands } from "./commandView";
 import { PRESETS } from "../main/mcpConnectors/presets";
@@ -10,8 +11,8 @@ import type { TurnEdit } from "./turnChanges";
 
 export type MessagePart = { text: string } | { anchor: number };
 // sentence: wraps instead of staying on one line (Codex's MCP startup lines). lines: absent until the edit's
-// activity.result arrives.
-export interface ActivityStep { key: string; kind: "edit" | "read" | "command" | "other"; verb: string; path: string | null; sentence?: true; lines?: EditLines }
+// activity.result arrives. action: only on the kind it belongs to.
+export interface ActivityStep { key: string; kind: "edit" | "read" | "command" | "other"; verb: string; path: string | null; sentence?: true; lines?: EditLines; action?: ActivityAction }
 // A subagent or background command that ended (task.done). durationMs: the record's, else from the start this window
 // saw to the record; absent when neither is known.
 export interface EndedTask { taskId: string; kind: TaskKind; description: string; subagentType?: string; status: TaskStatus; toolUses?: number; durationMs?: number }
@@ -97,6 +98,11 @@ export function fastUnusedText(event: { reason?: FastUnusedReason; turnedOff?: t
 
 const DONE_VERB = { read: "Read", edit: "Edited" } as const;
 const RUNNING_VERB = { read: "Reading", edit: "Editing" } as const;
+// The words name the call, never whether it passed.
+const ACTION_WORDS = {
+  test: { running: "Running tests", done: "Ran tests" }, build: { running: "Running a build", done: "Ran a build" },
+  list: { running: "Listing files", done: "Listed files" }, search: { running: "Searching files", done: "Searched files" },
+} as const;
 type ActivityEvent = Extract<ConversationEvent, { type: "activity" }>;
 
 // main's label (`source/<rel>`, `sources/<name>/<rel>`) is kept when the path still ends with its <rel>: it was made for the
@@ -117,12 +123,13 @@ export function activityPath(path: string, root: string, sources: ReadonlyArray<
   return rootRelative(path, root);
 }
 
-// A command's text is never shown, only that one ran (transport.ts).
+// A command's text is never shown, only that one ran or the action main named (transport.ts).
 function step(event: ActivityEvent, root: string, sources?: ReadonlyArray<{ name?: string; path?: string }>): ActivityStep {
   const path = event.path && (event.kind === "read" || event.kind === "edit") ? activityPath(event.path, root, sources, event.summary) : null;
-  const verb = event.kind === "command" ? "Ran a command" : event.kind === "other" || !path ? event.summary : DONE_VERB[event.kind];
+  const action = event.action && ACTIVITY_ACTIONS[event.action] === event.kind && !path ? event.action : undefined;
+  const verb = action ? ACTION_WORDS[action].done : event.kind === "command" ? "Ran a command" : event.kind === "other" || !path ? event.summary : DONE_VERB[event.kind];
   const sentence = event.kind === "other" && startupServers(event.summary) !== null;
-  return { key: `s${event.seq}`, kind: event.kind, verb, path, ...(sentence ? { sentence: true as const } : {}) };
+  return { key: `s${event.seq}`, kind: event.kind, verb, path, ...(sentence ? { sentence: true as const } : {}), ...(action ? { action } : {}) };
 }
 // Codex's MCP startup lines (main/conversation/mcpStartup.ts). History is append-only, so main writes the not-ready
 // line after its Waiting line; the thread shows them as one step.
@@ -163,6 +170,7 @@ function endsWaiting(previous: ActivityStep, next: ActivityStep): boolean {
   return after.names.every(waited) && (after.cut === null || begins(after.cut));
 }
 export function runningHead(last: ActivityStep): string {
+  if (last.action) return ACTION_WORDS[last.action].running;
   if (last.kind === "command") return "Running a command";
   return (last.kind === "read" || last.kind === "edit") && last.path ? `${RUNNING_VERB[last.kind]} ${last.path}` : last.verb;
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { codeToCopy, ConversationThread, entryTimes, FADE_MS, fadeOpacity, flushesReply, replyStart, revealFrame, revealMode, revealStart, type ConversationThreadProps, type RevealState } from "./ConversationThread";
 import { TooltipProvider } from "./components/ui/tooltip";
 import type { ThreadItem } from "./threadItems";
@@ -25,6 +25,10 @@ describe("entry", () => {
       user("u4", 4, "Make the action say Add a card"),
       user("u5", 5, "From the terminal"),
     ];
+    // A render-phase update renders the thread twice, and the time between the two counts toward the entry's age (its
+    // animation delay): a fixed clock keeps a slow first pass on a loaded runner from adding a style to the markup.
+    const now = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    onTestFinished(() => { now.mockRestore(); });
     const out = html(items, { localSends: [{ text: "Make the action say Add a card", after: 3 }] });
     expect(out.match(/class="msg-user thread-enter"/g)).toHaveLength(1);
     expect(out).toMatch(/<div class="msg-user thread-enter"><div class="bubble">Make the action say Add a card/);

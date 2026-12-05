@@ -106,7 +106,7 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
       (Doan app conversations only)
   remove
       (removes this project from Doan's list; files stay. Only when the user asks)
-  sort <group or folder path> [name|edited]
+  sort <group or folder path> [name|name-desc|edited]
       (Doan's sidebar order; omit the order to read it. Only when the user asks)
   export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]
       (--webp: needs Doan running; never starts it)
@@ -409,7 +409,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 							o, failure = Remove(ctx, f, pos[1:])
 						}
 					case "sort":
-						// An app conversation may sort when the person asks: v9 takes the conversation token.
+						// An app conversation may sort when the person asks: v9 and v12 take the conversation token.
 						if ctx.RuntimePath, failure = runtimePath(); failure == nil {
 							o, failure = Sort(ctx, f, pos[1:])
 						}

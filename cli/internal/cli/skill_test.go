@@ -400,8 +400,8 @@ func TestSkillGuideSubfolderRules(t *testing.T) {
 	}
 }
 
-// Codex's 6,000-token cap less room for JSON re-serialization; it also covers Claude Code's byte limit (ARCHITECTURE §6 'Output budget').
-const skillOutputBudget = 5700
+// Codex's 6,000-token cap less 240 tokens for JSON re-serialization; it also covers Claude Code's byte limit (ARCHITECTURE §6 'Output budget').
+const skillOutputBudget = 5760
 
 // codexTokens is Codex's count for exec output: ceil(UTF-8 bytes / 4), not a tokenizer (ARCHITECTURE §6 'Output budget').
 func codexTokens(text string) int { return (len(text) + 3) / 4 }
@@ -940,7 +940,7 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		t.Fatalf("want one doan sort line, got %d", len(command))
 	}
 	for _, required := range []string{
-		"- `doan sort <.doan/ds, .doan/canvases or a folder in either> [name|edited] --json`",
+		"- `doan sort <.doan/ds, .doan/canvases or a folder in either> [name|name-desc|edited] --json`",
 		"Only when asked to change sidebar sort.",
 		// Without an order the command reads; an agent asked only for the current order must not set one.
 		"Omit order to read.",
