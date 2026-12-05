@@ -557,11 +557,11 @@ export class AppControl {
       });
     tool("doan_set_hidden_ui", "Only when the person asks. Set Hide UI explicitly on the shown canvas page through its existing column/focus workflow. Repeated requests preserve the saved column set; showing UI restores it. Protected pages, dialogs and menus refuse the change.",
       { hidden: z.boolean() }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "hide_ui", hidden: args.hidden }));
-    tool("doan_change_panels", "Only when the person asks. Set explicit panel visibility or width and the frame drawer through existing panel rules. Widths are clamped to the current window's bounds.",
+    tool("doan_change_panels", "Only when the person asks. Show or hide the sidebar, inspector, conversation panel or frame drawer, or set a panel's width, through existing panel rules. Widths are clamped to the current window's bounds.",
       { sidebar: z.boolean().optional(), sidebarWidth: z.number().finite().positive().max(5000).optional(), inspector: z.boolean().optional(), inspectorWidth: z.number().finite().positive().max(5000).optional(), conversation: z.boolean().optional(), conversationWidth: z.number().finite().positive().max(5000).optional(), frameDrawer: z.boolean().optional() }, operationOutput, false, (args, caller) => {
         return this.host.operations.request(caller, { kind: "panels", ...Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined)) });
       });
-    tool("doan_change_sidebar", "Only when the person asks. Set a registered project's expansion, folder expansion or displayed position. This changes local display state and never moves repository files.",
+    tool("doan_change_sidebar", "Only when the person asks. Set a registered project's expansion, folder expansion or displayed position in the sidebar. This changes local display state, never moves repository files, and never shows or hides the sidebar; use doan_change_panels for that.",
       { root, expanded: z.boolean().optional(), folders: z.object({ paths: z.array(z.string().min(1).max(4096)).min(1).max(100), open: z.boolean() }).strict().optional(), slot: z.number().int().min(0).max(1000).optional() }, operationOutput, false, (args, caller) => {
         const entry = this.project(args.root);
         if (args.folders && (entry.kind !== "list" || args.folders.paths.some(path => !entry.canvases.some(row => row.path.startsWith(path.replace(/\/$/, "") + "/"))))) throw new Error("not_found");
