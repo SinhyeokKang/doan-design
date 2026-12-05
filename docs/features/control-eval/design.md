@@ -98,7 +98,8 @@
 - **결과 분류**: `pass`/`partial`/`fail`/`setup_error`/`not_run`(로그인 만료, usage limit)/`timeout`/`judge_error`. `eval/control/outcome.ts`의 `classifyOutcome`이 공용·시나리오 체크 결과와 정규화한 턴을 그대로 받아 체크 기준 결과(`pass`/`fail`/`setup_error`/`not_run`/`timeout`)를 정하고, `withJudge`가 judge를 더해 최종 결과를 정한다('판정').
   - rate limit과 usage limit은 둘 다 `not_run(usage_limit)`이다. 다만 한도 신호가 있어도 턴이 끝까지 완료됐으면 그 턴의 pass/fail을 유지하고 한도는 기록만 한다.
   - real-state 판정은 시나리오 결과가 아니다. runner를 판정하는 별도 기록이고, FAIL이면 runner가 0이 아닌 코드로 끝난다.
-- **반복**: `--repeat N`으로 `fail`·`timeout`·`setup_error`가 나온 시나리오를 다시 돌린다. judge가 정한 `partial`과 `judge_error`는 다시 돌리지 않는다.
+- **반복**: `--repeat N`으로 `fail`·`timeout`·`setup_error`가 나온 시나리오를 다시 돌린다. judge가 정한 `partial`과 `judge_error`는 다시 돌리지 않는다. 시도는 최대 N번이고, 회차 요약은 시나리오마다 모든 시도의 결과를 보인다.
+  - `eval/run.ts`의 `--repeat N`은 모든 시나리오를 N번 돌리지만, 이 루틴은 실패한 시나리오만 다시 돌린다. 그래서 결과를 통과율로 읽지 않는다.
 - **신호와 크래시**: SIGINT·SIGTERM·예외가 나면 실행의 대화를 지우고, 앱을 닫고, 복원하고, seed를 되돌리고, real-state를 비교한 뒤 128+신호로 종료한다(§14 'Isolation'과 같다).
   - Playwright의 Electron launch는 자기 SIGINT·SIGTERM 처리기를 늘 설치하고, 그 처리기는 앱을 죽인 뒤 프로세스를 끝낸다. 그러면 복원이 건너뛰어지므로 runner는 launch 뒤 자기 처리기만 남긴다.
 
@@ -107,6 +108,7 @@
 - Claude Code는 `ENABLE_TOOL_SEARCH`가 없으면 tool-search 모드가 `tst`여서 도구 수와 상관없이 MCP 도구를 deferral한다. 그래서 모든 Claude 실행은 deferral 상태이고, 기본 설정으로 쓰는 Doan 사용자와 같다. 별도의 프로필 축이나 더미 connector는 두지 않는다.
 - 프로필은 `disableClaudeAiConnectors`로 계정의 claude.ai connector를 끈다('프로필과 sign-in'). 그래서 계정에 connector를 더하거나 빼도 회차 결과가 달라지지 않는다.
 - ToolSearch를 썼는지는 기록(`toolSearch.used`)일 뿐 사전 조건이 아니다. ToolSearch 없이 스키마 없는 control 도구를 바로 불러 실패하는 것도 측정 대상이다.
+- Claude 턴마다 첫 control 호출에 어떻게 닿았는지도 기록한다(`firstControlCall`): 그 앞에 ToolSearch가 있었는지, 스키마가 실리지 않아("input schema was not in your prompt") 실패했는지. 결과에는 쓰지 않는다. 아래의 init 기준은 deferral을 간접적으로만 보기 때문에, 이 기록을 곁에 둔다.
 - deferral이 사라진 것은 `system/init`의 `tools`에 control 도구(`mcp____doan_control__*`)가 있는데 `ToolSearch`가 없는지로 본다. 그러면 그 실행은 `setup_error`다(Claude Code 버전이 바뀌어 deferral이 없어진 경우). Codex에는 이 확인이 없다.
   - deferral 상태에서도 `init.tools`에는 deferred 도구 이름이 모두 실린다(runner smoke: 도구 96개에 control 도구와 `ToolSearch`가 함께 있었고, 에이전트는 ToolSearch로 `doan_get_context`를 불러왔다). deferral이 꺼지면(`ENABLE_TOOL_SEARCH=false`) `ToolSearch`가 목록에서 빠진다(PoC).
 - runner의 preflight는 프로필 `settings.json`에 `disableClaudeAiConnectors: true`가 있고 `env.ENABLE_TOOL_SEARCH`가 없는지 확인한다. 아니면 회차를 시작하지 않는다.
