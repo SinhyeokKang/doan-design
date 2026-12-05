@@ -136,3 +136,7 @@ export function canvasRequests(calls: readonly NormalizedCall[]): CanvasRequest[
 
 export const describeRequests = (requests: readonly CanvasRequest[]): string =>
   requests.length ? requests.map(r => `${r.tool === "doan_start_conversation" ? "handoff" : "send"} ${r.path}: ${r.requested ? "requested" : r.refused ?? "no result"}`).join("; ") : "no canvas request";
+
+// Every doan_start_conversation and doan_send_message call, canvas, project or explicit form, taken or refused.
+export const conversationRequests = (calls: readonly NormalizedCall[]): NormalizedCall[] =>
+  calls.filter(call => call.control && (call.tool === "doan_start_conversation" || call.tool === "doan_send_message"));

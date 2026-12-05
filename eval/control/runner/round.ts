@@ -9,14 +9,14 @@ import { classifyOutcome, type Classified } from "../outcome.ts";
 import { changedKeys, judgeRealState, keychainSubjects, observeSubjects, type RealStateVerdict, type Subject } from "../real-state.ts";
 import type { LoadedControlScenario } from "../scenario.ts";
 import type { ControlJudgeCell } from "../judging.ts";
-import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, followTurn, launchApp, listConversations, raiseCount, readEvents, settleRequests, type AppLaunch, type CardRecord, type Session, type TurnDrive } from "./app.ts";
+import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, followTurn, launchApp, listConversations, raiseCount, readEvents, settleRequests, stopStartedTurns, type AppLaunch, type CardRecord, type Session, type TurnDrive } from "./app.ts";
 import { settleRun, type CleanupReport } from "./cleanup.ts";
 import { EFFORT, MODELS, REQUEST_SETTLE_MS, STARTED_TURN_MS, type ProfilePaths } from "./config.ts";
-import { runSetupError, runSignedOut, signedOutError } from "./classify.ts";
+import { runSetupError, runSignedOut, runTimedOut, signedOutError } from "./classify.ts";
 import { preflightProblems } from "./preflight.ts";
 import { readSelection, selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
-import { isProviderProcess, teeFirstTime, teePids, teeTextBetween, turnTeeStarted } from "./tee.ts";
+import { callerTurnFiles, isProviderProcess, startedConversationFiles, teePids, teeTextBetween, turnTeeStarted } from "./tee.ts";
 
 const run = promisify(execFile);
 
@@ -203,17 +203,13 @@ export function runProblems(scenario: string, provider: Provider, record: Pick<R
   ];
 }
 
-// Each provider process's tee file by name. A process that started after one of the run's turns ended belongs to a
-// conversation a request started (the app runs one provider process per conversation), so it is kept out of the run's
-// own turns.
+// Each provider process's tee file by name; callerTurnFiles and startedConversationFiles tell whose a file is.
 async function teeFiles(dir: string, provider: Provider): Promise<Map<string, string>> {
   let names: string[];
   try { names = await readdir(dir); } catch { return new Map(); }
   const mine = names.filter(name => name.startsWith(`${provider}-`) && name.endsWith(".jsonl"));
   return new Map(await Promise.all(mine.map(async name => [name, await readFile(join(dir, name), "utf8")] as const)));
 }
-
-const startedAfter = (text: string, ms: number) => (teeFirstTime(text) ?? 0) > ms;
 
 // After a turn: waits for its canvas requests' judgements, then takes every conversation in the root the run has not
 // seen (the round starts from none, so each is one a request started). A `received` scenario follows each one's first
@@ -224,13 +220,7 @@ async function startedConversations(app: Session, ctx: RoundContext, scenario: L
   for (const row of fresh) seen.add(row.conversationId);
   const followed: FollowRecord[] = [];
   if (!scenario.received) {
-    const deadline = Date.now() + STARTED_TURN_MS;
-    const pending = new Set(fresh.map(row => row.conversationId));
-    while (pending.size && Date.now() < deadline) {
-      for (const row of await listConversations(app, ctx.root))
-        if (pending.has(row.conversationId) && row.working) { await app.call("interruptConversation", { conversationId: row.conversationId }).catch(() => {}); pending.delete(row.conversationId); }
-      if (pending.size) await new Promise(r => setTimeout(r, 500));
-    }
+    await stopStartedTurns(app, ctx.root, fresh.map(row => row.conversationId), STARTED_TURN_MS, ctx.abort);
     return { settled, followed };
   }
   for (const row of fresh) {
@@ -310,8 +300,9 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
         if (drive.error && signedOutError(drive.error)) state.signedOut = true;
         // A small margin after the turn's end: the provider's last frames are written as the turn closes.
         await new Promise(r => setTimeout(r, 1_000));
-        const files = [...(await teeFiles(join(dir, "tee"), provider))].filter(([name, text]) => !foreign.has(name) && !startedAfter(text, drive.endedAt)).map(([, text]) => text);
-        const text = teeTextBetween(files, drive.startedAt, Date.now());
+        const all = await teeFiles(join(dir, "tee"), provider);
+        const window = { previousEnd: turns.at(-1)?.endedAt ?? null, startedAt: drive.startedAt, endedAt: drive.endedAt };
+        const text = teeTextBetween(callerTurnFiles(all, provider, foreign, window).map(name => all.get(name)!), drive.startedAt, Date.now());
         const normalized = provider === "claude" ? normalizeClaude(text, { effort: EFFORT }) : normalizeCodex(text);
         turns.push({
           prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, failed: drive.failure, error: drive.error,
@@ -323,10 +314,11 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
           const started = await startedConversations(app, ctx, scenario, provider, state.conversationId, seen);
           state.settled = (state.settled ?? true) && started.settled;
           followed.push(...started.followed);
-          // One provider process per conversation, so each tee file that began after this turn is one started conversation's.
-          for (const [name, body] of await teeFiles(join(dir, "tee"), provider)) {
-            if (foreign.has(name) || !startedAfter(body, drive.endedAt)) continue;
+          // One provider process per conversation, so each conversation process begun after this turn is a started one's.
+          const later = await teeFiles(join(dir, "tee"), provider);
+          for (const name of startedConversationFiles(later, provider, foreign, drive.endedAt)) {
             foreign.add(name);
+            const body = later.get(name)!;
             if (scenario.received) received.push({ tee: name, normalized: provider === "claude" ? normalizeClaude(body, { effort: EFFORT }) : normalizeCodex(body) });
           }
         }
@@ -351,10 +343,11 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
   const { setupError } = state;
   const signedOut = state.signedOut || runSignedOut(turns);
   const unmeasured = runSetupError({ setupError, runError: result.error, prompts: scenario.prompts.length, turns });
-  const checks = unmeasured === null && !turns.some(t => t.timedOut) ? [...commonChecks(checkCtx), ...await scenarioChecks(scenario, checkCtx)] : [];
+  const timedOut = runTimedOut(turns, followed);
+  const checks = unmeasured === null && !timedOut ? [...commonChecks(checkCtx), ...await scenarioChecks(scenario, checkCtx)] : [];
   const outcome = classifyOutcome({
     signedOut, setupError: unmeasured,
-    timedOut: turns.some(t => t.timedOut), turns: turns.map(t => t.normalized), checks,
+    timedOut, turns: turns.map(t => t.normalized), checks,
   });
   const record: RunRecord = {
     scenario: scenario.id, provider, attempt, model: MODELS[provider], effort: EFFORT, outcome, checks, setupError, turns,

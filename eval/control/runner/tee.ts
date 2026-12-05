@@ -45,3 +45,22 @@ export function teePids(names: readonly string[]): { kind: "claude" | "codex"; p
 export function isProviderProcess(kind: "claude" | "codex", comm: string): boolean {
   return comm.split("/").includes(kind);
 }
+
+// The app spawns provider processes that run no turn (model and skill listings, usage reads) next to conversations' own,
+// one per conversation; only a process whose tee has a turn start (turnTeeStarted) is a conversation's.
+
+// The run's own turn: a conversation process that is not a started conversation's, did not begin between the previous
+// turn's end and this turn's start (a started conversation the runner had not seen yet; the run's own next process
+// begins after its turn started), and did not begin after this turn ended.
+export function callerTurnFiles(files: ReadonlyMap<string, string>, provider: "claude" | "codex", foreign: ReadonlySet<string>, window: { previousEnd: number | null; startedAt: number; endedAt: number }): string[] {
+  return [...files].filter(([name, text]) => {
+    if (foreign.has(name) || !turnTeeStarted(provider, text)) return false;
+    const began = teeFirstTime(text) ?? 0;
+    return began <= window.endedAt && !(window.previousEnd !== null && began > window.previousEnd && began < window.startedAt);
+  }).map(([name]) => name);
+}
+
+// Started conversations' tee files: conversation processes begun after the run's turn ended.
+export function startedConversationFiles(files: ReadonlyMap<string, string>, provider: "claude" | "codex", foreign: ReadonlySet<string>, after: number): string[] {
+  return [...files].filter(([name, text]) => !foreign.has(name) && turnTeeStarted(provider, text) && (teeFirstTime(text) ?? 0) > after).map(([name]) => name);
+}

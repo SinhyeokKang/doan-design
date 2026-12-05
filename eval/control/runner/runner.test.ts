@@ -9,7 +9,7 @@ import { planRepeat, parseControlArgs } from "./plan.ts";
 import { preflightProblems, type PreflightFacts } from "./preflight.ts";
 import { selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
-import { teeFirstTime, teeLine, teeTextBetween } from "./tee.ts";
+import { callerTurnFiles, startedConversationFiles, teeFirstTime, teeLine, teeTextBetween } from "./tee.ts";
 
 test("models live in one place: Claude haiku and Codex gpt-6-luna at high effort", () => {
   assert.deepEqual(MODELS, { claude: "haiku", codex: "gpt-6-luna" });
@@ -274,4 +274,35 @@ test("teeFirstTime is the time of a tee file's first line, or null", () => {
   assert.equal(teeFirstTime('{"t":7}'), 7);
   assert.equal(teeFirstTime(""), null);
   assert.equal(teeFirstTime("not json\n"), null);
+});
+
+const claudeInit = (t: number) => JSON.stringify({ t, dir: "out", frame: { type: "system", subtype: "init" } });
+const claudeControl = (t: number) => JSON.stringify({ t, dir: "in", frame: { type: "control_request", request: { subtype: "initialize" } } });
+const codexTurn = (t: number) => JSON.stringify({ t, method: "turn/start", params: {} });
+const codexRead = (t: number) => JSON.stringify({ t, method: "account/rateLimits/read", params: {} });
+
+test("a started conversation is a provider process with a turn start, begun after the run's turn ended", () => {
+  const files = new Map([
+    ["claude-1.jsonl", `${claudeInit(10)}\n`],
+    // A model or skill listing, or a usage read: a provider spawn with no turn of its own.
+    ["claude-2.jsonl", `${claudeControl(110)}\n`],
+    ["claude-3.jsonl", `${claudeInit(120)}\n`],
+  ]);
+  assert.deepEqual(startedConversationFiles(files, "claude", new Set(), 100), ["claude-3.jsonl"]);
+  assert.deepEqual(startedConversationFiles(new Map([["codex-4.jsonl", `${codexRead(110)}\n`], ["codex-5.jsonl", `${codexTurn(130)}\n`]]), "codex", new Set(), 100), ["codex-5.jsonl"]);
+});
+
+test("the run's turn keeps its own process and drops spawns with no turn and processes begun between its turns", () => {
+  const files = new Map([
+    ["codex-1.jsonl", `${codexTurn(10)}\n${codexTurn(300)}\n`],
+    ["codex-2.jsonl", `${codexRead(250)}\n`],
+    // A started conversation that began after the runner's scan of turn 1 and before turn 2.
+    ["codex-3.jsonl", `${codexTurn(240)}\n`],
+    ["codex-4.jsonl", `${codexTurn(150)}\n`],
+    ["codex-5.jsonl", `${codexTurn(500)}\n`],
+  ]);
+  assert.deepEqual(callerTurnFiles(files, "codex", new Set(["codex-4.jsonl"]), { previousEnd: 200, startedAt: 280, endedAt: 400 }), ["codex-1.jsonl"]);
+  // A Claude turn's own process begins after the turn started.
+  const claude = new Map([["claude-1.jsonl", `${claudeInit(10)}\n`], ["claude-6.jsonl", `${claudeInit(290)}\n`]]);
+  assert.deepEqual(callerTurnFiles(claude, "claude", new Set(), { previousEnd: 200, startedAt: 280, endedAt: 400 }), ["claude-1.jsonl", "claude-6.jsonl"]);
 });

@@ -361,7 +361,26 @@ export async function settleRequests(session: Session, conversationId: string, t
   }
 }
 
-export async function listConversations(session: Session, root: string): Promise<{ conversationId: string; working: boolean }[]> {
+// Interrupts each started conversation's turn once it is working, to spare the quota; one whose turn already ended
+// needs nothing. A turn that begins late (an MCP wait) is still caught up to the deadline. Returns the ids left.
+export async function stopStartedTurns(session: Pick<Session, "call">, root: string, ids: readonly string[], timeoutMs: number, abort: () => string | null, pause = sleep): Promise<string[]> {
+  const deadline = Date.now() + timeoutMs;
+  const pending = new Set(ids);
+  while (pending.size && Date.now() < deadline) {
+    const reason = abort();
+    if (reason) throw new Abort(reason);
+    for (const row of await listConversations(session, root)) {
+      if (!pending.has(row.conversationId)) continue;
+      if (row.working) { await session.call("interruptConversation", { conversationId: row.conversationId }).catch(() => {}); pending.delete(row.conversationId); continue; }
+      const events = (await session.call<ReadReply>("readConversation", { conversationId: row.conversationId })).events ?? [];
+      if (events.some(e => TERMINAL.has(e.type))) pending.delete(row.conversationId);
+    }
+    if (pending.size) await pause(500);
+  }
+  return [...pending];
+}
+
+export async function listConversations(session: Pick<Session, "call">, root: string): Promise<{ conversationId: string; working: boolean }[]> {
   const rows = await session.call<{ conversationId: string; working: boolean }[] | { error: string }>("listConversations", { root });
   if (!Array.isArray(rows)) throw new Error(`listing conversations: ${rows.error}`);
   return rows;

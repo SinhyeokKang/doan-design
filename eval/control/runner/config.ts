@@ -5,11 +5,11 @@ export const MODELS = { claude: "haiku", codex: "gpt-6-luna" } as const;
 export const EFFORT = "high";
 // The cap keeps a typo in --scenarios from starting an hour of real turns.
 export const MAX_SCENARIOS = 12;
-// A canvas request is judged at most the app's settle deadline (SETTLE_MS, 10 s) after its turn ends, and then the start
-// or send itself takes a few seconds; past this the runner stops waiting and cleanup still deletes what was started.
+// A canvas request is judged at most BIND_GRACE_MS (10 s) after its turn ends, and then the start or send itself takes a
+// few seconds; past this the runner stops waiting and cleanup still deletes what was started.
 export const REQUEST_SETTLE_MS = 30_000;
-// How long a conversation a request started may take to begin working before the runner interrupts it anyway.
-export const STARTED_TURN_MS = 15_000;
+// How long the runner waits for a started conversation's turn to begin (it is then interrupted) or end.
+export const STARTED_TURN_MS = 60_000;
 // The only profile files a run restores; agent-auth/ and provider files are never put back over a token refresh.
 export const SNAPSHOT_FILES = ["folders.json", "auto-folders.json", "canvas-seen.json", "onboarding.json", "preferences.json", "ui-state.json"] as const;
 

@@ -1,0 +1,26 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "a project-form start counts as a request",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "turn-2-no-request"
+  ],
+  "exact": true
+}
