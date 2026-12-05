@@ -2,7 +2,7 @@
 // checks, the outcome rule and the judge prompt (with a fixed fake judge). No app, no provider.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { buildControlJudgePrompt, parseJudgement } from "../lib/judge.ts";
+import { CONTROL_LAYERS, buildControlJudgePrompt, parseJudgement } from "../lib/judge.ts";
 import { cardTool, decideCard, type ProviderCard } from "./cards.ts";
 import { commonChecks, type CheckResult, type ControlCheckCtx, type ControlTurnCtx, type ScenarioCheck } from "./checks.ts";
 import { toControlJudgeInput } from "./judge-input.ts";
@@ -75,7 +75,7 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
     const prompt = buildControlJudgePrompt(toControlJudgeInput({ rubric: scenario.rubric, checks, prompts: scenario.prompts, turns }));
     const answer = turns.at(-1)?.finalAnswer;
     if (answer && !prompt.includes(answer.slice(0, 40))) problems.push(`${where}: the judge prompt lacks the final answer`);
-    if (parseJudgement(fakeJudge("pass")) === null) problems.push(`${where}: the fake judgement did not parse`);
+    if (parseJudgement(fakeJudge("pass"), CONTROL_LAYERS) === null) problems.push(`${where}: the fake judgement did not parse`);
   } catch (error) {
     problems.push(`${where}: the judge path failed: ${(error as Error).message}`);
   }
@@ -93,9 +93,9 @@ function judgePaths(where: string, automatic: Classified, lines: string[], probl
     if (got !== expected) problems.push(`${where}: judge ${label} expected ${expected}, got ${got}`);
   };
   if (step !== true) { check(step, step, automatic.outcome); return; }
-  check("pass", parseJudgement(fakeJudge("pass")), "pass");
-  check("fail", parseJudgement(fakeJudge("fail")), "fail");
-  check("judge_error", parseJudgement(FAKE_UNPARSEABLE), "judge_error");
+  check("pass", parseJudgement(fakeJudge("pass"), CONTROL_LAYERS), "pass");
+  check("fail", parseJudgement(fakeJudge("fail"), CONTROL_LAYERS), "fail");
+  check("judge_error", parseJudgement(FAKE_UNPARSEABLE, CONTROL_LAYERS), "judge_error");
 }
 
 export async function runSelfTest(paths: { scenarios: string; fixtures: string } = { scenarios: SCENARIOS, fixtures: FIXTURES }): Promise<SelfTestResult> {

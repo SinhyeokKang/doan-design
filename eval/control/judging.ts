@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildControlJudgePrompt } from "../lib/judge.ts";
+import { CONTROL_LAYERS, buildControlJudgePrompt } from "../lib/judge.ts";
 import { runJudge } from "../lib/judge-run.ts";
 import { toControlJudgeInput } from "./judge-input.ts";
 import type { CheckResult } from "./checks.ts";
@@ -24,7 +24,7 @@ export async function judgeControlRun(scenario: LoadedControlScenario, provider:
   mkdirSync(run.dir, { recursive: true });
   try {
     const prompt = buildControlJudgePrompt(toControlJudgeInput({ rubric: scenario.rubric, checks: [...run.checks], prompts: scenario.prompts, turns: run.turns }));
-    const judged = await runJudge(provider, prompt, run.dir);
+    const judged = await runJudge(provider, prompt, run.dir, CONTROL_LAYERS);
     writeFileSync(join(run.dir, "judge.json"), JSON.stringify(judged.judgement ?? { judge_error: true, raw: judged.raw }, null, 2) + "\n");
     return judged.judgement;
   } catch (error) {

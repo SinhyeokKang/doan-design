@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { toolCalls } from "./transcript.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildControlJudgePrompt, buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, truncate } from "./judge.ts";
+import { CONTROL_JUDGE_LIMITS, CONTROL_LAYERS, buildControlJudgePrompt, buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, truncate } from "./judge.ts";
 
 const passing = [{ id: "a", pass: true, detail: "" }];
 const failing = [{ id: "a", pass: true, detail: "" }, { id: "b", pass: false, detail: "x" }];
@@ -321,10 +321,25 @@ const controlInput = (over: object = {}) => ({
   ...over,
 });
 
-test("control is a layer the judge may name", () => {
-  const judgement = parseJudgement('{"verdict":"fail","reasons":["r"],"stalls":[],"layer":"control"}');
-  assert.equal(judgement?.layer, "control");
-  assert.equal(parseJudgement('{"verdict":"fail","reasons":[],"stalls":[],"layer":"tooling"}'), null);
+test("control is a layer only the control judge may name; the /agent-eval judge still may not", () => {
+  const control = '{"verdict":"fail","reasons":["r"],"stalls":[],"layer":"control"}';
+  assert.equal(parseJudgement(control), null);
+  assert.equal(parseJudgement(control, CONTROL_LAYERS)?.layer, "control");
+  assert.equal(parseJudgement('{"verdict":"fail","reasons":[],"stalls":[],"layer":"guide"}', CONTROL_LAYERS), null);
+  assert.equal(parseJudgement('{"verdict":"fail","reasons":[],"stalls":[],"layer":"guide"}')?.layer, "guide");
+  assert.equal(parseJudgement('{"verdict":"fail","reasons":[],"stalls":[],"layer":"tooling"}', CONTROL_LAYERS), null);
+});
+
+test("the final answers' header says which cut happened: each answer, the whole list, or both", () => {
+  const turn = (answer: string) => ({ prompt: "p", toolSearches: [], calls: [], finalAnswer: answer });
+  const limits = { ...CONTROL_JUDGE_LIMITS, answer: 100, answers: 1_000 };
+  const each = buildControlJudgePrompt(controlInput({ turns: [turn("a".repeat(200))] }), limits);
+  assert.match(each, /## Final answers \(each cut to 100 characters\)/);
+  const whole = buildControlJudgePrompt(controlInput({ turns: Array.from({ length: 20 }, () => turn("b".repeat(90))) }), limits);
+  assert.match(whole, /## Final answers \(the list cut to the first 1000 characters\)/);
+  const both = buildControlJudgePrompt(controlInput({ turns: Array.from({ length: 20 }, () => turn("c".repeat(200))) }), limits);
+  assert.match(both, /## Final answers \(each cut to 100 characters; the list cut to the first 1000 characters\)/);
+  assert.match(buildControlJudgePrompt(controlInput(), limits), /## Final answers\n/);
 });
 
 test("a control judge prompt holds the rubric, prompts, checks, normalized calls and final answers, and no transcript or diff", () => {
@@ -353,7 +368,7 @@ test("long args, errors and answers are cut with a marker, and calls cannot evic
   assert.ok(!prompt.includes(long));
   assert.match(prompt, /ANSWER-HEAD/);
   assert.match(prompt, /truncated to the first 20000 characters/);
-  assert.match(prompt, /Final answers \(truncated/);
+  assert.match(prompt, /Final answers \(each cut to 8000 characters/);
   assert.match(prompt, /"toolCounts":\{"doan_tool_0":1/);
   assert.match(prompt, /"calls":400/);
 });

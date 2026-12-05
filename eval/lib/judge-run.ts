@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { agentEnvironment, isolateUserInstructions, runProcess } from "./agent.ts";
 import type { Agent } from "./args.ts";
 import { LOG_BYTES, readArtifact } from "./artifact.ts";
-import { judgeCommand, judgeFor, parseJudgement, type Judgement } from "./judge.ts";
+import { judgeCommand, judgeFor, parseJudgement, type Judgement, type Layer } from "./judge.ts";
 import { claudeFinal, lastErrorLine, usageLimitOf } from "./usage-limit.ts";
 import { outsideCodexSandbox } from "./workspace.ts";
 
@@ -19,7 +19,8 @@ export function hitLimit(kind: Agent, exitCode: number | null, stdoutPath: strin
   }
 }
 
-export async function runJudge(agent: Agent, prompt: string, dir: string): Promise<{ judgement: Judgement | null | "usage_limit"; raw: string }> {
+// `layers`: the layers this judge's prompt offers (the control judge's differ from /agent-eval's).
+export async function runJudge(agent: Agent, prompt: string, dir: string, layers?: readonly Layer[]): Promise<{ judgement: Judgement | null | "usage_limit"; raw: string }> {
   const judgeAgent = judgeFor(agent);
   // The judge's Codex home holds links to the user's sign-in while the other lane's Codex agents run.
   const cwd = outsideCodexSandbox("doan-eval-judge-");
@@ -35,7 +36,7 @@ export async function runJudge(agent: Agent, prompt: string, dir: string): Promi
     const limited = judgeAgent === "claude"
       ? usageLimitOf({ kind: "claude", exitCode: result.code, finalEvent: { isError: result.code !== 0, text: readArtifact(stdoutPath, LOG_BYTES).toString("utf8") } })
       : hitLimit("codex", result.code, stdoutPath, stderrPath);
-    return { judgement: limited ? "usage_limit" : result.timedOut ? null : parseJudgement(raw), raw };
+    return { judgement: limited ? "usage_limit" : result.timedOut ? null : parseJudgement(raw, layers), raw };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

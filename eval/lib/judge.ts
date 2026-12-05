@@ -15,7 +15,9 @@ export type Result = Verdict | "judge_error" | "usage_limit" | "not_run";
 export type JudgeCell = Judgement | null | "skipped" | "auto_fail" | "usage_limit" | "not_run";
 
 const VERDICTS = ["pass", "partial", "fail"];
-const LAYERS = ["guide", "output", "check", "product", "control", "none"];
+// /agent-eval's judge names the guide, CLI output, checks or the product; only the control judge may name `control`.
+const LAYERS: readonly Layer[] = ["guide", "output", "check", "product", "none"];
+export const CONTROL_LAYERS: readonly Layer[] = ["control", "product", "none"];
 
 // Cross-family judging is the standing /agent-eval exception (AGENTS.md 'Runtime differences').
 export function judgeFor(agent: Agent): Agent {
@@ -140,22 +142,22 @@ export function truncate(text: string, limit: number, keep: "head" | "tail"): { 
 
 const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string");
 
-function asJudgement(value: unknown): Judgement | null {
+function asJudgement(value: unknown, layers: readonly Layer[]): Judgement | null {
   if (typeof value !== "object" || value === null) return null;
   const v = value as Record<string, unknown>;
-  if (!VERDICTS.includes(v.verdict as string) || !LAYERS.includes(v.layer as string) || !strings(v.reasons) || !strings(v.stalls)) return null;
+  if (!VERDICTS.includes(v.verdict as string) || !layers.includes(v.layer as Layer) || !strings(v.reasons) || !strings(v.stalls)) return null;
   return { verdict: v.verdict as Verdict, reasons: v.reasons as string[], stalls: v.stalls as string[], layer: v.layer as Layer };
 }
 
 // Models wrap JSON in prose or a code fence; the last parseable object that has the shape wins.
-export function parseJudgement(output: string): Judgement | null {
-  const whole = (() => { try { return asJudgement(JSON.parse(output.trim())); } catch { return null; } })();
+export function parseJudgement(output: string, layers: readonly Layer[] = LAYERS): Judgement | null {
+  const whole = (() => { try { return asJudgement(JSON.parse(output.trim()), layers); } catch { return null; } })();
   if (whole) return whole;
   const starts = [...output.matchAll(/\{/g)].map(match => match.index!).reverse();
   for (const start of starts) {
     for (let end = output.lastIndexOf("}"); end > start; end = output.lastIndexOf("}", end - 1)) {
       try {
-        const found = asJudgement(JSON.parse(output.slice(start, end + 1)));
+        const found = asJudgement(JSON.parse(output.slice(start, end + 1)), layers);
         if (found) return found;
       } catch { /* keep looking */ }
     }
@@ -279,6 +281,8 @@ export function buildControlJudgePrompt(input: ControlJudgeInput, limits = CONTR
   const cuts = input.turns.map(turn => turn.finalAnswer === null ? null : cutMark(turn.finalAnswer, limits.answer));
   const answers = cuts.map((cut, index) => ({ turn: index + 1, finalAnswer: cut === null ? null : cut.text }));
   const answersText = truncate(JSON.stringify(answers), limits.answers, "head");
+  const answerCuts = [...(cuts.some(cut => cut?.cut) ? [`each cut to ${limits.answer} characters`] : []), ...(answersText.truncated ? [`the list cut to the first ${limits.answers} characters`] : [])];
+  const answersTitle = answerCuts.length ? `Final answers (${answerCuts.join("; ")})` : "Final answers";
   const checks = truncate(JSON.stringify(input.checks, null, 2), limits.checks, "head");
   const prompts = input.turns.map((turn, index) => `Turn ${index + 1}: ${turn.prompt}`).join("\n");
   const block = (title: string, body: string) => `## ${title}\n\n<<<\n${body}\n>>>\n`;
@@ -295,6 +299,6 @@ export function buildControlJudgePrompt(input: ControlJudgeInput, limits = CONTR
     block("Prompts given to the agent, one per turn", prompts),
     block(checks.truncated ? `Automatic checks (truncated to the first ${limits.checks} characters)` : "Automatic checks", checks.text),
     block(calls.truncated ? `Tool calls (truncated to the first ${limits.calls} characters)` : "Tool calls", calls.text),
-    block(answersText.truncated || cuts.some(cut => cut?.cut) ? `Final answers (truncated to ${limits.answer} characters each)` : "Final answers", answersText.text),
+    block(answersTitle, answersText.text),
   ].join("\n");
 }
