@@ -96,13 +96,13 @@ it("shows the project row's chevron on hover or keyboard focus, not on focus lef
   expect(css).not.toMatch(/\.shell-project-row:[^{]*focus-within/);
 });
 
-// PRODUCT §5 item 1: the insertion line takes no room, so its offset must follow the gap it is centred in.
-it("keeps project blocks 8px apart with the drag insertion line centred in that gap", async () => {
+// PRODUCT §5 item 1: the insertion line takes no room; the list places it at the centre of the gap from its layout
+// (the gaps themselves are the items' pads, pinned with the line's place in ShellSidebar.menus.dom.test.ts).
+it("keeps the drag insertion line out of the rows' room, centred on the place the list gives it", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-  expect(css).toContain(".shell-project + .shell-project { margin-top: var(--space-2); }");
-  expect(css).toMatch(/\n\.project-drop-line \{[^}]*top: calc\(var\(--space-2\) \/ -2\);/);
-  expect(css).toMatch(/\n\.project-drop-line\.at-end \{[^}]*bottom: calc\(var\(--space-2\) \/ -2\);/);
+  expect(css).toMatch(/\n\.project-drop-line \{ position: absolute;[^}]*height: var\(--space-1\); transform: translateY\(-50%\);[^}]*pointer-events: none; \}/);
+  expect(css).toContain(".shell-tree { position: relative; }");
 });
 
 it("keeps every thumbnail letter readable on its tint, for the sidebar's 10px letter too", async () => {
@@ -457,8 +457,9 @@ test("an empty group's line is a dashed box", async () => {
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toMatch(/\.shell-group \.shell-empty \{[^}]*border: 1px dashed var\(--border-standard\);[^}]*border-radius: var\(--radius-chip\);/);
   expect(css).not.toMatch(/(^|\n)\.shell-empty[^{]*\{[^}]*dashed/);
-  // The box grows by its own vertical padding (8 -> 12px); margins and side padding stay.
-  expect(css).toMatch(/\.shell-group \.shell-empty \{[^}]*margin: var\(--space-half\) 10px var\(--space-2\) 34px;[^}]*padding: var\(--space-3\);/);
+  // The box grows by its own vertical padding (8 -> 12px); side margins and padding stay, and its 2px above and 8px under
+  // are its item's pad in the flat list.
+  expect(css).toMatch(/\.shell-group \.shell-empty \{[^}]*margin: 0 10px 0 34px;[^}]*padding: var\(--space-3\);/);
 });
 
 // The sidebar column follows the resizable width; its handle is the panel's, laid in the gutter after the sidebar,
@@ -782,20 +783,15 @@ describe("folder rows", () => {
     expect(html).toMatch(/<div class="shell-canvas-row row" aria-label="entity"[^>]* aria-level="3"/);
   });
 
-  test("an open folder row owns the group of its rows, so a grandchild's tree parent is its own folder (APG tree)", () => {
+  // The tree is flat (only the rows near the view are drawn), so a folder's rows carry their level and their place among
+  // their siblings instead of sitting in a group the folder row owns.
+  test("an open folder's rows sit one level deeper, each with its place among its siblings, in one flat tree with no owned groups", () => {
     const html = groups(INPUTS, undefined, { folders: [".doan/ds/inputs", ".doan/ds/inputs/deep"] });
-    const owns = (name: string) => html.match(new RegExp(`aria-label="${name}"[^>]*aria-owns="([^"]+)"`))?.[1];
-    const inputs = owns("inputs"), deep = owns("deep");
-    expect(inputs).toBeTruthy(); expect(deep).toBeTruthy();
-    // The owned group follows its folder row and holds its rows; deep's group sits inside inputs' group.
-    const groupOf = (id: string) => { const start = html.indexOf(`<div role="group" id="${id}">`); return start < 0 ? "" : html.slice(start); };
-    // No mtime here, so by name: button, then the deep folder, then select.
-    expect(groupOf(inputs!)).toMatch(/^<div role="group" id="[^"]+"><div><div class="shell-canvas-row row" style="--sidebar-depth:2"[^>]*aria-label="button"/);
-    expect(groupOf(inputs!)).toMatch(/^[\s\S]*?<div class="shell-folder-row row" style="--sidebar-depth:2"[^>]*aria-label="deep"/);
-    expect(groupOf(inputs!).indexOf(`id="${deep}"`)).toBeGreaterThan(0);
-    expect(groupOf(deep!)).toMatch(/^<div role="group" id="[^"]+"><div><div class="shell-canvas-row row" style="--sidebar-depth:3"[^>]*aria-label="date"/);
-    // A closed folder owns nothing.
-    expect(groups(INPUTS)).not.toContain("aria-owns");
+    const at = (name: string) => html.match(new RegExp(`aria-label="${name}"[^>]*aria-level="(\\d)"[^>]*aria-setsize="(\\d)" aria-posinset="(\\d)"`))?.slice(1).map(Number);
+    // No mtime here, so by name: entity, inputs; inside inputs button, the deep folder, select; inside deep date.
+    expect(["entity", "inputs", "button", "deep", "date", "select", "checkout"].map(at)).toEqual([[3, 2, 1], [3, 2, 2], [4, 3, 1], [4, 3, 2], [5, 1, 1], [4, 3, 3], [3, 1, 1]]);
+    expect(html).not.toContain("aria-owns");
+    expect(html).not.toContain('role="group"');
   });
 
   test("a group without subfolders draws no folder row and no depth", () => {

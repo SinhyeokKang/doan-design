@@ -59,6 +59,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Not verified in the real app
 
+- Sidebar project drag cancelled by the page locking while a 1000-canvas project is drawn virtualized: the probe could not lock the page mid-drag; the cancel path is covered by unit tests only.
 - Command activity labels for GitHub Copilot, Grok Build and Antigravity (PRODUCT §3 conversation turn indicator: Running tests, Ran a build). A lead check on develop cb7c903c7 ran real turns of all three in an isolated app (test, build, ls and grep, each allowed in Doan's permission UI): finished steps read Ran tests, Ran a build and Ran a command, the same after leaving and after a relaunch. Not seen from real providers: a failed or cancelled command call, parallel command calls from Grok Build or Antigravity, and compound commands.
 - The turn indicator right after Allow (PRODUCT §5 'Turn stages', PR #520): a lead check on develop 13bb5cfc3 ran real GitHub Copilot (two turns) and Grok Build turns in an isolated app; after the build's Allow the indicator read "Running a build", never the finished test step. Antigravity was not checked: its account had reached its individual quota. Only two of the four steps asked permission, so a third Allow in one turn was not seen.
 - Mark all as read on conversation endings (PRODUCT §5 item 1 'Mark all as read'): checked by unit tests only; the isolated real-app probes had no conversations.
@@ -216,6 +217,8 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- At the 180px minimum sidebar width a read-error line's Details button overflows the list by 1px at folder depth 1 (more when deeper), so the list reserves an 11px horizontal scrollbar band while such a row is drawn; with the virtualized sidebar the band comes and goes as the row scrolls in and out. The inline error line is to be replaced by the row-slot warning of `.doan/canvases/00-upcoming/sidebar-row-marks.html`, which removes it.
+- A canvas row's `draggable` and its menu's Add to message reason read the composer's `canTake` at render; rows kept drawn refresh them only when the sidebar's row content version moves, so after a chip is removed from the composer a row can refuse a drag until the pointer leaves and re-enters the sidebar (a wrongly allowed drag cannot happen; `startDrag` judges again).
 - Bounded root discovery (`doan ls --below`). If the scan reaches a limit before finding any root, Doan warns and still offers setup. A person can create another root in a large repository that already has one beyond the search limit.
 - Trust in a cloned repository (repo-roots). A repository can contain configured projects up to the discovery limit. Doan registers the discovered group and subsequently rereads those projects on window focus. The repository author controls that initial set.
 

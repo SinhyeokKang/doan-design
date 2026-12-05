@@ -35,9 +35,16 @@ vi.mock("react", async original => ({
     hooks.pending.push(() => { previous?.cleanup?.(); const cleanup = run(); if (typeof cleanup === "function") effect.cleanup = cleanup as () => void; });
   },
 }));
+// A pass-through spy, so a test can count how often the sidebar computes the viewed canvas's list.
+const viewed = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("./sidebarConversations", async original => {
+  const real = await original<typeof import("./sidebarConversations")>();
+  return { ...real, viewedCanvasConversations: (...args: Parameters<typeof real.viewedCanvasConversations>) => { viewed.calls++; return real.viewedCanvasConversations(...args); } };
+});
 beforeEach(() => { hooks.refs = []; hooks.states = []; hooks.cursor = 0; hooks.stable = false; hooks.stableRefs = []; hooks.refCursor = 0; hooks.effects = []; hooks.effectCursor = 0; hooks.pending = []; });
 function elements(node: ReactNode): Record<string, unknown>[] {
-  return Children.toArray(node).flatMap(child => isValidElement<{ children?: ReactNode; [key: string]: unknown }>(child) ? [child.props, ...elements(child.props.children)] : []);
+  // A drawn sidebar item renders its `draw()`, so that output is walked too.
+  return Children.toArray(node).flatMap(child => isValidElement<{ children?: ReactNode; draw?: () => ReactNode; [key: string]: unknown }>(child) ? [child.props, ...elements(child.props.children), ...(typeof child.props.draw === "function" ? elements(child.props.draw()) : [])] : []);
 }
 // The project menu's items, which end with Remove from Doan; the canvas rows' own menus follow in the tree.
 function projectItems(rendered: Record<string, unknown>[]) {
@@ -1283,6 +1290,25 @@ describe("the viewed canvas's conversation list", () => {
       rendered = render(props, PRICING);
       expect(titles(rendered)).toEqual(["Title b1", "Title b2"]);
       expect(canvasRowOf(rendered, "pricing")["aria-expanded"]).toBe(true);
+    });
+
+    it("a render whose list inputs did not change (a scroll, a pointer entering) does not compute the list again; new inputs do", () => {
+      hooks.stable = true;
+      const props = conversations();
+      // The cards as App keeps them between renders: the same canvas list.
+      const { props: base } = fixture();
+      base.cards[0]!.rows[0] = { path: "/a", kind: "list", servedRev: 0, canvases: [{ path: CHECKOUT, url: "c" }, { path: PRICING, url: "p" }] };
+      const render = (over: ReturnType<typeof conversations>) => { hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; return elements(ShellSidebar({ ...base, canvas: CHECKOUT, conversations: over } as never)); };
+      expect(titles(render(props))).toEqual(["Title c1", "Title c2", "Title c3"]);
+      const calls = viewed.calls;
+      // App sends a new conversations object and seen set each render; equal contents count as the same inputs.
+      expect(titles(render({ ...props, seen: new Set(props.seen) }))).toEqual(["Title c1", "Title c2", "Title c3"]);
+      expect(viewed.calls).toBe(calls);
+      props.setList([conversation("c1", 1), conversation("c2", 5)]);
+      expect(titles(render(props))).toEqual(["Title c1", "Title c2"]);
+      expect(viewed.calls).toBe(calls + 1);
+      render({ ...props, now: props.now + 60_000 });
+      expect(viewed.calls).toBe(calls + 2);
     });
 
     it("a press below while the list is folded moves the chevron to the new canvas at once", () => {
