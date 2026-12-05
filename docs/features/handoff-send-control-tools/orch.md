@@ -1,0 +1,37 @@
+# handoff-send-control-tools — orch
+
+- 원본: [spec](./spec.md) · [design](./design.md) · [tasks](./tasks.md). chain: [chain-261206-1](../chain-261206-1/chain.md) 링크 1.
+- 시작 hash: `3dfd3b300` (develop, control-eval 병합 뒤)
+- 통합 브랜치: `feat/handoff-send-control-tools` (이 워크트리 `handoff-send-control-tools-orch`)
+- conductor: Claude Code(Opus). worker도 Claude만 쓴다(chain: 계열 넘나들기 권한 없음).
+
+## 결정 기록
+
+- lead 전달: control-eval이 develop에 병합되었다(`3dfd3b300`). R10, R11, R14–R17의 판단은 `eval/control/scenarios/`의 새 C 시나리오로 옮긴다. design.md의 예전 fake-MCP 계획은 쓰지 않는다.
+- lead 전달: U-077..U-079(control 계층 baseline 이슈)는 범위 밖이다.
+- lead 전달: preset-read-activity conductor가 병렬로 `conversation/types.ts`, `store.ts`, `transport.ts`, `acp.ts`, renderer `threadItems.ts`, `turnStatus.ts`, `ConversationThread.tsx`를 고친다. 이 링크는 `types.ts`와 `ConversationThread.tsx` 변경을 최소로 한다. 병합 순서는 lead가 정한다.
+- conductor's call — 새 C 시나리오 id는 **C11부터** 쓴다. 근거: 링크 2(sort-to-change-sidebar) spec·tasks가 C10을 S1 이전용으로 이미 정했다. PR 본문에 적는다.
+- conductor's call — design.md 105행의 §14 도입부 인용을 control-eval 병합 뒤 문장으로 고쳤다(lead 지시).
+- conductor's call — T0 baseline과 T12 실제 앱 확인은 같은 probe worker가 맡는다. 근거: 같은 절차·같은 eval 전용 프로필을 쓰고, 기록을 비교해야 한다. probe는 끝나면 프로필을 preflight 조건(프로젝트는 seed 하나, 대화 0개, seed 원상태)으로 되돌린다.
+- conductor's call — T11(`/agent-eval` R8e·R9c·R13b, control-eval 옮긴 시나리오)도 probe worker가 T12 앞에 돈다. 근거: 둘 다 패키징한 통합 HEAD에서 실제 provider를 쓰는 측정이고, eval 전용 프로필 lock을 한 세션이 순서대로 잡아야 한다.
+- conductor's call — T13 `/verify --eval`과 T14 문서 승격·초안 이동은 conductor가 한다(`/orchestrate` §4·§5).
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| P | T0 → (통합 뒤) T11, T12 | `.scratch/` 기록만. 코드 수정 없음 | T0: 없음 / T11·T12: A·D·E 통합 | Opus `medium` — 실제 provider·프로필 격리 판단, 잘못하면 eval 프로필이나 실제 상태가 깨진다 | T0: provider × 흐름 × 모드 카드 수 기록 / T11: rounds 기록 / T12: real-state PASS | T0 대기 |
+| A | T1–T6 | `app/src/main/controlTools.ts`, `conversation/service.ts`, `conversation/handoff.ts`, `conversation/prompt.ts`, `agentAuth/providers.ts`(+`fence`), 그 테스트, `conversation/types.ts`(최소), `eval/scenarios/R8e·R9c·R13b`(새 디렉터리), `eval/lib/turn-prompt.ts` | 없음 | Opus `medium` — service 경로·첨부 수명·거부 규칙, 회귀가 많은 핵심 경로 | `npm --prefix app test`, `typecheck`, `lint`, `node --test 'eval/**/*.test.ts'` | 대기 |
+| D | T7 → (사용자 확인·A 통합 뒤) T8 | `.doan/canvases/00-upcoming/received-message-attachments.html`(+자산) / renderer 받은 버블 파일, `ConversationThread.tsx`(최소), `docs/design/*.md` | T7: 없음 / T8: 사용자 초안 확인, A 통합 | Opus `medium` — 디자인 판단과 기존 버블 규칙 보존 | T7: `doan check` 0 errors, conductor 리뷰, 사용자 확인 / T8: DOM 테스트, `/design-sync` | 대기 |
+| E | T9 → T10 | `eval/lib/*`의 handoff·send 부분, `eval/scenarios/` R8d·R9b·R10·R11·R13–R17 삭제, `eval/control/scenarios/C11+`(+fixture), `cli/internal/cli/*`(handoff·send 삭제, helper 이전), `schema/app-socket.v5·v8`·fixture, `app/src/formats/`·`cli/internal/formats/validate.go` 등록, `app/src/main/runtime.ts`(`answerLine`), `agentAuth/environment.ts`, `conversation/service.ts`(`openRunner` 키·`handoffKeys`), `conversation/handoff.ts`(`not_canvas_conversation`) | A 통합 | Opus `medium` — Go·TS·eval 전반 삭제와 두 언어 pin 이전, 남은 참조 0 확인 | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test`, `node eval/control/run.ts --self-test`, tasks T10 grep 0 | 대기 |
+| conductor | T13, T14 | `docs/` 승격, 초안 이동, feature 디렉터리 삭제 | 전부 | — | `verify.mjs --eval` PASS, T14 grep | 대기 |
+
+## 파일 겹침과 순서
+
+- 병렬 1단계: P(T0), A, D(T7). 셋은 파일이 겹치지 않는다. P의 T0는 A 변경 전 코드(시작 hash)를 잰다.
+- A와 E는 `service.ts`, `handoff.ts`가 겹친다 → E는 A 통합 뒤.
+- D(T8)는 A가 정한 `HandoffRequest` content가 받은 메시지에 어떻게 실리는지에 의존한다 → A 통합과 사용자 초안 확인 뒤.
+- P의 T11·T12는 A·D·E 통합 뒤.
+- GUI: P는 eval 전용 프로필의 Electron만 쓴다. D의 초안 확인은 사용자 앱에서 한다. 둘은 겹치지 않는다.
+
+## 진행 기록

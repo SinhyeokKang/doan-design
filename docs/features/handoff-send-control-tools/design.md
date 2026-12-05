@@ -102,7 +102,7 @@
   - 'Handoff over app-socket v5'와 'Send over app-socket v8' 절 삭제
   - v3–v8 subfolder 문장, §7 보안 경계와 'Key', 'Profiles'의 `doan-handoff.rules`
   - §11 'Shared formats'의 v5·v8과 `handoffTextLimit` pin, §12 종료 코드
-  - §14 도입부("through the shell CLI … control tools are not evaluated")와 'Isolation'의 Codex 규칙 목록, 'Handoff scenarios', 'Scenarios are fixed'의 id 목록
+  - §14 도입부("It measures how real Claude Code and Codex use Doan through the shell CLI" — handoff·send가 셸 CLI에서 빠지므로 그 측정이 'Control-tool evaluation'으로 옮겨 간다고 고친다), 'Control-tool evaluation'의 시나리오 목록(옮긴 handoff·send 시나리오), 'Isolation'의 Codex 규칙 목록, 'Handoff scenarios', 'Scenarios are fixed'의 id 목록
 - **BACKLOG**:
   - 지울 것: 26행(이전 결정), 155행(Codex가 plain 명령을 따르는지)
   - 고칠 것: 59·150–154·285행
