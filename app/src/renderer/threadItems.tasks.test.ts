@@ -25,8 +25,8 @@ describe("ended task rows", () => {
     expect(shape(items)).toEqual(["user", "activity:Read", "task:k1:completed", "activity:Read", "noReply"]);
     expect(items[2]).toEqual({ kind: "task", key: "Tt1:k1", seq: 6, task: { taskId: "k1", kind: "agent", description: "Explore the settings screens", subagentType: "Explore", status: "completed", toolUses: 14, durationMs: 201_000 } });
     // Each group counts only its own steps.
-    expect(items[1]).toMatchObject({ head: "1 step" });
-    expect(items[3]).toMatchObject({ head: "1 step" });
+    expect(items[1]).toMatchObject({ head: "Read a.ts" });
+    expect(items[3]).toMatchObject({ head: "Read b.ts" });
   });
 
   test("an Agent call without a record stays a step, also after a restart while it ran", () => {

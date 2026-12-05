@@ -13,6 +13,7 @@ export function editLinesLabel(lines: EditLines): { text: string; name: string }
   };
 }
 
-export function editHeadName(steps: number, lines: EditLines | undefined): string {
-  return lines ? `${stepCount(steps)}, ${editLinesLabel(lines).name}` : stepCount(steps);
+// The folded head's accessible name: its whole summary before folding (threadItems collapsedSummary), then the totals.
+export function headName(summary: { name: string }, lines: EditLines | undefined): string {
+  return lines ? `${summary.name}, ${editLinesLabel(lines).name}` : summary.name;
 }

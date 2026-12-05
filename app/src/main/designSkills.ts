@@ -119,3 +119,35 @@ function text(value: object, key: string): string | null {
   const field: unknown = Reflect.get(value, key);
   return typeof field === "string" ? field : null;
 }
+
+// The catalog's ids while the app runs: the last list that succeeded, kept so a turn's events can name a preset
+// read synchronously. A turn's prepare fills it while empty; a failed list leaves the last success.
+export interface PresetMemo {
+  known(id: string): boolean;
+  remember(reply: DesignSkillReply<DesignSkillList>): DesignSkillReply<DesignSkillList>;
+  fill(read: () => Promise<DesignSkillReply<DesignSkillList>>): Promise<void>;
+}
+export function createPresetMemo(): PresetMemo {
+  let ids: ReadonlySet<string> = new Set();
+  let filling: Promise<void> | null = null;
+  const memo: PresetMemo = {
+    known: id => ids.has(id),
+    remember: reply => {
+      if (reply.ok) ids = new Set(reply.result.presets.map(preset => preset.id));
+      return reply;
+    },
+    fill: read => {
+      if (ids.size) return Promise.resolve();
+      filling ??= read().then(memo.remember, () => undefined).then(() => { filling = null; });
+      return filling;
+    },
+  };
+  return memo;
+}
+export const presetMemo = createPresetMemo();
+// A turn waits at most ms for an empty memo; the read goes on and fills it when it ends.
+export function fillWithin(memo: PresetMemo, read: () => Promise<DesignSkillReply<DesignSkillList>>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cap = new Promise<void>(resolve => { timer = setTimeout(resolve, ms); });
+  return Promise.race([memo.fill(read), cap]).finally(() => clearTimeout(timer));
+}

@@ -118,7 +118,7 @@ describe("threadItems", () => {
     const crashed = threadItems(events, ROOT, false);
     expect(crashed.slice(1)).toEqual([
       { kind: "agent", key: "mt1:m1", messageId: "m1", text: "Half", streaming: false },
-      { kind: "activity", key: "a4", running: false, head: "1 step", steps: [{ key: "s4", kind: "command", verb: "Ran a command", path: null }] },
+      { kind: "activity", key: "a4", running: false, head: "Ran a command", steps: [{ key: "s4", kind: "command", verb: "Ran a command", path: null }] },
       { kind: "permission", key: "pt1:r1", seq: 5, requestId: "r1", summary: "Run doan check", options, status: "expired", answer: null },
       { kind: "end", key: "xt1", seq: null, end: { kind: "interrupted", reason: "crashed" } },
     ]);
@@ -185,24 +185,24 @@ describe("threadItems", () => {
       ev("t1", { type: "activity", kind: "read", path: `${ROOT}/docs/design.md`, summary: "docs/design.md" }),
       ev("t1", { type: "activity", kind: "edit", path: ".doan/canvases/a.html", summary: ".doan/canvases/a.html" })];
     expect(threadItems(events, ROOT, true)[1]).toEqual({
-      kind: "activity", key: "a3", running: false, head: "2 steps",
+      kind: "activity", key: "a3", running: false, head: "Edited a file · Read a file",
       steps: [{ key: "s3", kind: "read", verb: "Read", path: "docs/design.md" }, { key: "s4", kind: "edit", verb: "Edited", path: ".doan/canvases/a.html" }],
     });
     events.push(ev("t1", { type: "message.done", messageId: "m1", text: "Done." }));
-    expect(threadItems(events, ROOT, true)[1]).toMatchObject({ key: "a3", running: false, head: "2 steps" });
+    expect(threadItems(events, ROOT, true)[1]).toMatchObject({ key: "a3", running: false, head: "Edited a file · Read a file" });
     events.push(ev("t1", { type: "activity", kind: "read", path: "x.md", summary: "x.md" }), ev("t1", { type: "turn.done" }));
     const items = threadItems(events, ROOT, true);
     // The turn's edit adds its turn-end card after the end.
     expect(items.map(i => i.key)).toEqual(["u1", "a3", "mt1:m1", "a6", "tt1"]);
-    expect(items[3]).toMatchObject({ running: false, head: "1 step" });
+    expect(items[3]).toMatchObject({ running: false, head: "Read x.md" });
   });
 
   test("a command never shows its text: its step is Ran a command", () => {
     seq = 0;
     const events = [...turn("t1"), ev("t1", { type: "activity", kind: "command", summary: "Running a command" })];
-    expect(threadItems(events, ROOT, true)[1]).toMatchObject({ head: "1 step", steps: [{ kind: "command", verb: "Ran a command", path: null }] });
+    expect(threadItems(events, ROOT, true)[1]).toMatchObject({ head: "Ran a command", steps: [{ kind: "command", verb: "Ran a command", path: null }] });
     events.push(ev("t1", { type: "turn.done" }));
-    expect(threadItems(events, ROOT, true)[1]).toMatchObject({ head: "1 step", steps: [{ kind: "command", verb: "Ran a command", path: null }] });
+    expect(threadItems(events, ROOT, true)[1]).toMatchObject({ head: "Ran a command", steps: [{ kind: "command", verb: "Ran a command", path: null }] });
   });
 
   test("permission requests: pending, answered with the choice, expired when the turn ends unanswered", () => {
@@ -319,7 +319,7 @@ describe("threadItems with a Codex MCP server that was not ready", () => {
   test("the Waiting line is a sentence step", () => {
     seq = 0;
     const items = threadItems([...turn("t1"), waiting("Waiting for Notion")], ROOT, true);
-    expect(items[1]).toEqual({ kind: "activity", key: "a3", running: false, head: "1 step", steps: [{ key: "s3", kind: "other", verb: "Waiting for Notion", path: null, sentence: true }] });
+    expect(items[1]).toEqual({ kind: "activity", key: "a3", running: false, head: "Waiting for Notion", steps: [{ key: "s3", kind: "other", verb: "Waiting for Notion", path: null, sentence: true }] });
   });
 
   test("the not-ready line replaces its Waiting line: one step with the second text", () => {
@@ -327,14 +327,14 @@ describe("threadItems with a Codex MCP server that was not ready", () => {
     const events = [...turn("t1"), waiting("Waiting for Notion"), waiting("Notion wasn’t ready, so this turn started without it."),
       ev("t1", { type: "message.done", messageId: "m1", text: "I couldn’t reach Notion." }), ev("t1", { type: "turn.done" })];
     const items = threadItems(events, ROOT, true);
-    expect(items[1]).toEqual({ kind: "activity", key: "a3", running: false, head: "1 step",
+    expect(items[1]).toEqual({ kind: "activity", key: "a3", running: false, head: "Notion wasn’t ready, so this turn started without it.",
       steps: [{ key: "s4", kind: "other", verb: "Notion wasn’t ready, so this turn started without it.", path: null, sentence: true }] });
   });
 
   test("the plural lines fold the same way, also when fewer servers were not ready than were waited for", () => {
     seq = 0;
     const plural = threadItems([...turn("t1"), waiting("Waiting for Notion and Figma"), waiting("Notion and Figma weren’t ready, so this turn started without them.")], ROOT, true);
-    expect(plural[1]).toMatchObject({ head: "1 step", steps: [{ verb: "Notion and Figma weren’t ready, so this turn started without them.", sentence: true }] });
+    expect(plural[1]).toMatchObject({ head: "Notion and Figma weren’t ready, so this turn started without them.", steps: [{ verb: "Notion and Figma weren’t ready, so this turn started without them.", sentence: true }] });
     seq = 0;
     const fewer = threadItems([...turn("t1"), waiting("Waiting for Notion, Atlassian and Figma"), waiting("Figma wasn’t ready, so this turn started without it.")], ROOT, true);
     expect((fewer[1] as { steps: unknown[] }).steps).toHaveLength(1);
@@ -834,7 +834,7 @@ describe("threadItems edit line counts", () => {
   test("a result joins the edit step with its callId and stored path; the folded head adds the total", () => {
     seq = 0;
     const events = [...turn("t1"), edit("t1", `${ROOT}/src/a.ts`, "toolu_1"), result("t1", "toolu_1", `${ROOT}/src/a.ts`, 12, 3), ev("t1", { type: "turn.done" })];
-    expect(rowOf(events)).toEqual({ kind: "activity", key: "a3", running: false, head: "1 step", total: { added: 12, removed: 3 },
+    expect(rowOf(events)).toEqual({ kind: "activity", key: "a3", running: false, head: "Edited src/a.ts", total: { added: 12, removed: 3 },
       steps: [{ key: "s3", kind: "edit", verb: "Edited", path: "src/a.ts", lines: { added: 12, removed: 3 } }] });
   });
 
@@ -843,7 +843,7 @@ describe("threadItems edit line counts", () => {
     const events = [...turn("t1"), edit("t1", "a.ts", "c1"), result("t1", "c1", "a.ts", 1, 1), ev("t1", { type: "activity", kind: "read", path: "b.ts", summary: "b.ts" })];
     const items = threadItems(events, ROOT, true);
     expect(items.map(i => i.kind)).toEqual(["user", "activity"]);
-    expect(items[1]).toMatchObject({ head: "2 steps", total: { added: 1, removed: 1 } });
+    expect(items[1]).toMatchObject({ head: "Edited a file · Read a file", total: { added: 1, removed: 1 } });
   });
 
   test("an edit step without a path takes a result without one; Copilot's path-less results on one call add up", () => {
@@ -898,7 +898,7 @@ describe("threadItems edit line counts", () => {
   test("an edit step without counts keeps its head; the total adds only the known counts; a zero is a known count", () => {
     seq = 0;
     const none = [...turn("t1"), edit("t1", "a.ts", "c1"), edit("t1", "b.ts"), ev("t1", { type: "activity", kind: "command", summary: "Running a command" })];
-    expect(rowOf(none)).toEqual({ kind: "activity", key: "a3", running: false, head: "3 steps", steps: [
+    expect(rowOf(none)).toEqual({ kind: "activity", key: "a3", running: false, head: "Edited 2 files · Ran a command", steps: [
       { key: "s3", kind: "edit", verb: "Edited", path: "a.ts" }, { key: "s4", kind: "edit", verb: "Edited", path: "b.ts" }, { key: "s5", kind: "command", verb: "Ran a command", path: null }] });
     seq = 0;
     const partial = [...turn("t1"), edit("t1", "a.ts", "c1"), result("t1", "c1", "a.ts", 4, 4), edit("t1", "b.ts", "c2"), edit("t1", "c.ts", "c3"), result("t1", "c3", "c.ts", 0, 0)];
@@ -916,7 +916,7 @@ describe("threadItems edit line counts", () => {
   test("a row an earlier history wrote, without callIds, reads as before", () => {
     seq = 0;
     const events = [...turn("t1"), edit("t1", "a.ts"), ev("t1", { type: "turn.done" })];
-    expect(rowOf(events)).toEqual({ kind: "activity", key: "a3", running: false, head: "1 step", steps: [{ key: "s3", kind: "edit", verb: "Edited", path: "a.ts" }] });
+    expect(rowOf(events)).toEqual({ kind: "activity", key: "a3", running: false, head: "Edited a.ts", steps: [{ key: "s3", kind: "edit", verb: "Edited", path: "a.ts" }] });
   });
 });
 

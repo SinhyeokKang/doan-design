@@ -3,6 +3,7 @@ import { canvasDir } from "../../formats/canvasPath";
 import { object } from "./sessions";
 import { QUESTION_LIMITS, type Question } from "./question";
 import { countTextChange } from "./editLines";
+import { presetMemo } from "../designSkills";
 import { commandAction, type CommandAction } from "./commandAction";
 import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL_STAGE, GENERIC_SUMMARY, PERMISSION_SUMMARY_MAX, permissionReason, storableText, transportError } from "./transport";
 import { clip, quoted } from "./cardText";
@@ -124,7 +125,7 @@ function acpOperation(tool: Record<string, unknown>, root: string): string {
 // asks: agy's ask_question calls still open, by call id, with their latest questions; absent where the runner takes none.
 export interface AcpTransport extends TransportState { turn: string; segment: number; text: string; tools: Record<string, AcpTool>; thinking?: true; countsEdits?: true; asks?: Record<string, unknown> }
 // diffs: the last diff content of a running call; it may come before a completion that carries none. action: what its
-// latest rawInput.command names, kept in place of the command.
+// latest rawInput.command names (with a preset read's id), kept in place of the command.
 interface AcpTool { kind: string; path: string; title: string; diffs?: AcpDiff[]; action?: CommandAction }
 interface AcpDiff { path: string; oldText: string; newText: string }
 export function initialAcp(turn: string, countsEdits = false, asks = false): AcpTransport {
@@ -183,14 +184,14 @@ function acpToolSummary(kind: AcpActivityKind, tool: AcpTool, root: string): str
 function acpToolStage(kind: AcpActivityKind, tool: AcpTool, root: string): TurnStage {
   return { kind: "tool", activity: kind, ...(tool.path ? { path: tool.path.slice(0, 512) } : {}), summary: acpToolSummary(kind, tool, root), ...toolAction(kind, tool) };
 }
-const toolAction = (kind: AcpActivityKind, tool: AcpTool) => kind === "command" && tool.action ? { action: tool.action } : {};
+const toolAction = (kind: AcpActivityKind, tool: AcpTool): CommandAction | Record<string, never> => kind === "command" && tool.action ? tool.action : {};
 // The command only in the latest rawInput (agy: CommandLine); a title, description or toolSummary may be the agent's words
 // or the raw command, so none is read.
 function inputAction(update: Record<string, unknown>, known: AcpTool): CommandAction | undefined {
   if (!object(update.rawInput)) return known.action;
   const input = update.rawInput;
   const command = typeof input.command === "string" ? input.command : typeof input.CommandLine === "string" ? input.CommandLine : "";
-  return commandAction(command) ?? undefined;
+  return commandAction(command, presetMemo.known) ?? undefined;
 }
 // Grok Build's first tool_call names its kind only in _meta; the standard kind follows in an update.
 function metaKind(update: Record<string, unknown>): string {

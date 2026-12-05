@@ -56,7 +56,7 @@ function setup(list: ListView) {
   };
   const html = () => renderToStaticMarkup(<TooltipProvider><ProjectOverview {...props} /></TooltipProvider>);
   const render = () => { html(); return composer.props!.context; };
-  return { run, render, html };
+  return { run, render, html, support };
 }
 
 test("a Cursor history rejects a send before adding a pending bubble", async () => {
@@ -151,7 +151,7 @@ test("a Claude tool's row stops spinning in the render its result's general stag
   expect(html()).toContain('<span class="doan-spinner" aria-hidden="true"></span><span>Running a command</span>');
   run.store.stage({ conversationId: A, turnId: "t1", seq: 3, rev: 1, stage: { kind: "general" } });
   const out = html();
-  expect(out).toContain("<span>1 step</span>");
+  expect(out).toContain('<span class="hp hp-first">Ran a command</span>');
   expect(out).not.toContain('<span class="doan-spinner" aria-hidden="true"></span><span>Running a command</span>');
   expect(out).toContain('<span class="ti-text ti-shimmer">Claude Code is working</span>');
 });
@@ -175,7 +175,7 @@ test("a Send now message in flight under a running Claude tool keeps the row spi
   expect(out.indexOf("msg-sending")).toBeLessThan(out.indexOf('<span class="ti-text ti-shimmer">'));
   run.store.stage({ conversationId: A, turnId: "t1", seq: 3, rev: 1, stage: { kind: "general" } });
   const after = html();
-  expect(after).toContain("<span>1 step</span>");
+  expect(after).toContain('<span class="hp hp-first">Ran a command</span>');
   expect(after).not.toContain('<span class="doan-spinner" aria-hidden="true"></span><span>Running a command</span>');
   expect(after).toContain('<span class="ti-text ti-shimmer">Claude Code is working</span>');
 });
@@ -188,12 +188,12 @@ test("an ACP activity's row never spins in the render its event arrives alone; a
   run.store.track(A);
   await flush();
   run.event(at(A, 3, { type: "activity", kind: "read", path: `${ROOT}/a.ts`, summary: "a.ts" }));
-  expect(html()).toContain("<span>1 step</span>");
+  expect(html()).toContain('<span class="hp hp-first">Read a.ts</span>');
   expect(html()).not.toContain('<span class="doan-spinner" aria-hidden="true"></span><span>');
   run.store.stage({ conversationId: A, turnId: "t1", seq: 3, rev: 1, stage: { kind: "tool", activity: "command", summary: "Running a command" } });
   expect(html()).toContain('<span class="doan-spinner" aria-hidden="true"></span><span>Running a command</span>');
   run.store.stage({ conversationId: A, turnId: "t1", seq: 3, rev: 2, stage: { kind: "general" } });
-  expect(html()).toContain("<span>1 step</span>");
+  expect(html()).toContain('<span class="hp hp-first">Read a.ts</span>');
   expect(html()).not.toContain('<span class="doan-spinner" aria-hidden="true"></span><span>');
 });
 
@@ -239,4 +239,17 @@ test("the thread shows the store's running tasks under the indicator and recorde
     expect(out).toContain('<span class="t-desc">Run the header tests</span>');
     expect(out).toContain('<span class="t-item t-time"><span class="t-sep" aria-hidden="true">·</span>1m 4s</span>');
   } finally { vi.useRealTimers(); }
+});
+
+// The Overview reads the same preset list as its composer, so a preset read names its title once that list is read.
+test("a preset read names its catalog title once the presets are read, the id before, and a record without an action is a command", async () => {
+  reads[A] = [at(A, 1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(A, 2, { type: "turn.started" }),
+    at(A, 3, { type: "activity", kind: "command", summary: "Running a command", action: "preset", preset: "clarify" }),
+    at(A, 4, { type: "activity", kind: "command", summary: "Running a command" }), at(A, 5, { type: "turn.done" })];
+  const { run, html, support } = setup([summary(A)]);
+  run.select(ROOT, A);
+  await flush();
+  expect(html()).toContain('aria-label="Read preset clarify, Ran a command"><span class="hp hp-first">Preset clarify</span>');
+  support.presets = { v: 1, ok: true, result: { version: "1", presets: [{ id: "clarify", title: "Clarify copy", description: "", scope: "", group: "content" }] } } as never;
+  expect(html()).toContain('aria-label="Read preset Clarify copy, Ran a command"><span class="hp hp-first">Preset Clarify copy</span>');
 });

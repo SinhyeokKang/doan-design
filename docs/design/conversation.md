@@ -747,3 +747,32 @@ Context, not differences: names, project names and reason sentences differ betwe
 ### Regression pointers
 
 `canvasChip.test.ts` (reasons and copy), `canvasChipDrag.test.ts` (drag image, drag end), `chipField.dom.test.ts` (drop place), `DockedComposer.interaction.test.tsx` (refusal line), `ShellSidebar.interaction.test.tsx` (row drag and menu item), `ConversationThread.test.tsx` (sent chip, tooltip), `HomeComposerView.interaction.test.tsx` (root change notice). Probes: `.scratch/design-sync/canvas-chip/measure.mjs`, `.scratch/runtime-test/canvas-chip/probe.mjs`.
+
+## Preset reads and Doan command steps
+
+Reference: `.doan/canvases/04-conversation/preset-read-activity.html` (frames `expanded-steps`, `collapsed-heads`, `turn-indicator`; `turn-indicator` (5) is the wording reference). Measured on 2026-12-06 in the built app on an isolated eval profile, canvas panel 346 wide, with real Claude Code (Haiku, low) and Codex (GPT-5.6-Luna, low) turns that ran `doan design-skill context --json`, `doan check`, `doan ls` and `doan work update … --note "…"`, and again after a restart. The draft was opened in a window of the same app and read with the same computed-style script.
+
+### Measured contracts
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Preset step | `li` with the group's lucide icon (`svg.preset-icon`, here compass for the start group) 14 × 14 in `--text-accent`, then `.verb.preset-step` "Read preset <title>": body-sm 14/20, `--text-subtle` (rgb(82,82,82)), `flex: 0 1 auto`, ellipsized | DESIGN 'Accent places': the composer's preset rows use the same token. |
+| Doan command step | `svg.doan-step-icon` 14 × 14 in `--text-subtle`, the Doan mark outline (viewBox 20 30 1220 1220, stroke 101.7 = 2/24 of the box); `.verb` with the command's ended words, body-sm 14/20 `--text-subtle`, `flex: none` | DESIGN 'Accent places': the accent goes to presets only. |
+| Folded head | Text only: `.hp.hp-first` (`flex: 0 1 auto`, the only part that shrinks), `.head-sep` "·" (−4 px inline margins, `--text-metadata` rgb(95,95,95)), further `.hp` (`flex: none`), `.hp-more` "+N" (`flex: none`, −4 px start margin), then the shipped line total. The button's `aria-label` is the whole summary before folding ("Read preset Gather design context, Checked canvases, Listed canvases, 2 more steps") | Folding is measured after layout (`FoldedHead`, `ConversationThread.foldedHead.dom.test.tsx`); groups never show as fragments. |
+| Folding | Codex's five-step row (a read, the preset, three Doan commands) in the 346 panel: "Preset Gather design cont… · 4 more steps" — three and two groups did not fit, so one group stays with the preset title ellipsized; the same after a restart | Only the first group shrinks; the rest fold whole. |
+| Words | Ended: "Read preset Gather design context", "Checked canvases", "Listed canvases", "Updated work status" for both providers, live and after a restart. Running (Claude): the indicator read "Reading preset Gather design context", "Checking canvases", "Listing canvases" | PRODUCT §5 item 3 'Turn indicator' stage words. |
+
+### Documented differences from the draft
+
+- **Accent value.** `--text-accent` resolved to rgb(79,124,177) in the app and rgb(151,59,225) in the draft page: the token follows the chosen buddy's palette in the app and the default palette on the draft page. Both read the same token.
+- **Default panel fold.** At the 347 default panel the draft's mixed row folds to one group with the preset title about 4 px short (ellipsized), where the draft's static tile draws it whole; at 280 the fallback "18 steps · +1,204 −310" matches the draft (`ConversationThread.foldedHead.dom.test.tsx`).
+
+### Not verified
+
+- Codex's running words: its shell commands ended within the indicator's 300 ms settle, so neither the indicator nor the row showed them; the running words are covered by unit and ACP replay tests.
+- A Claude row spinning with "Reading preset …": with Ask first, the permission card after the step makes the card the thread's last item, so the row does not spin (shipped behaviour); with bypass, Claude replied between commands, giving one-step rows.
+- Forced colours in the app (the rule is pinned by `forcedColors.test.ts`); the `+N` head and the `N steps` fallback in a real turn; the Overview and the prototype window hosts (view tests only).
+
+### Regression pointers
+
+`threadItems.presetActivity.test.ts` (words, icons, `collapsedSummary`, `headLevels`, ACP replay through `threadItems` and `turnStatus`), `ConversationThread.presetActivity.test.tsx` (markup and names), `forcedColors.test.ts`, `ds/checks.test.ts` (`violetAllowed`). The probe is `.scratch/runtime-test/preset-read-activity/probe.mjs`.

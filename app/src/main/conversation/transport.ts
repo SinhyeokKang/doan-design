@@ -10,7 +10,8 @@ import { QUESTION_LIMITS, type Question, type QuestionAnswer, type StoredAnswer 
 import { LIMITS } from "./messageText";
 import { CODEX_LIMIT_NOTICE } from "./usageLimit";
 import { countStructuredPatch, countUnifiedDiff } from "./editLines";
-import { commandAction } from "./commandAction";
+import { presetMemo } from "../designSkills";
+import { commandAction, type CommandAction } from "./commandAction";
 import type { ActivityAction, EditLines, EventPayload, FailureCode, FastUnused, FastUnusedReason, PendingPermission, PermissionChoice, TransportResult, TransportState, TurnStage } from "./types";
 
 export function initialTransport(): TransportState {
@@ -276,11 +277,11 @@ type ActivityEvent = Extract<EventPayload, { type: "activity" }>;
 // Every agent-written string in a stored event: the store refuses U+0000 and one refused event fails the turn's whole
 // write; the text keeps every other character.
 export function storableText(text: string): string { return text.replaceAll("\0", "<U+0000>"); }
-function activity(kind: ActivityKind, path: string, line: string, root: string, callId?: string, action?: ActivityAction | null): ActivityEvent {
+function activity(kind: ActivityKind, path: string, line: string, root: string, callId?: string, action?: ActivityAction | CommandAction | null): ActivityEvent {
   // Paths and tool names come from the agent unbounded; the strip shows one line and every event is stored. A path with
   // U+0000 goes for storableText's reason.
   const summary = storableText(line).slice(0, 512);
-  const id = { ...(callId ? { callId } : {}), ...(action ? { action } : {}) };
+  const id = { ...(callId ? { callId } : {}), ...(typeof action === "string" ? { action } : action ?? {}) };
   if (!path || path.includes("\0")) return { type: "activity", kind, summary, ...id };
   const resolved = posix.resolve(root, path);
   return { type: "activity", kind, path, insideDesign: canvasDir(posix.relative(root, resolved)) !== null, summary, ...id };
@@ -356,7 +357,7 @@ function claudeToolSummary(tool: string, input: Record<string, unknown>, root: s
 // repo file, so no path. An Agent call keeps its id, which its subagent's task frames name as tool_use_id.
 function claudeActivity(tool: string, input: Record<string, unknown>, root: string, labels: Readonly<Record<string, string>>, id: string): ActivityEvent {
   const kind = claudeKind(tool);
-  if (kind === "command") return activity(kind, "", GENERIC_SUMMARY.command, root, undefined, commandAction(text(input.command)));
+  if (kind === "command") return activity(kind, "", GENERIC_SUMMARY.command, root, undefined, commandAction(text(input.command), presetMemo.known));
   return activity(kind, DOAN_MCP_TOOL.test(tool) ? "" : claudePath(input), claudeToolSummary(tool, input, root, labels), root, kind === "edit" || tool === CLAUDE_AGENT_TOOL ? callIdOf(id) : undefined);
 }
 const CLAUDE_AGENT_TOOL = "Agent";
@@ -371,7 +372,7 @@ function codexCommandActivity(item: Record<string, unknown>, root: string): Acti
     if (only.type === "listFiles") return activity("read", "", "Listed files", root, undefined, "list");
     if (only.type === "search") return activity("read", "", "Searched files", root, undefined, "search");
   }
-  return activity("command", "", GENERIC_SUMMARY.command, root, undefined, commandAction(commandText(item)));
+  return activity("command", "", GENERIC_SUMMARY.command, root, undefined, commandAction(commandText(item), presetMemo.known));
 }
 function codexActivities(item: Record<string, unknown>, root: string, labels: Readonly<Record<string, string>>): { events: ActivityEvent[]; files: string } {
   if (item.type === "fileChange") {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editHeadName, editLinesLabel } from "./editLinesLabel";
+import { editLinesLabel, headName } from "./editLinesLabel";
 
 // The visible numbers use U+2212 for the minus, so a screen reader would read them as symbols: the name says it in words.
 describe("editLinesLabel", () => {
@@ -18,15 +18,15 @@ describe("editLinesLabel", () => {
   });
 });
 
-describe("editHeadName", () => {
-  it("names the steps and the row's line totals", () => {
-    expect(editHeadName(6, { added: 42, removed: 10 })).toBe("6 steps, 42 lines added, 10 removed");
+describe("headName", () => {
+  const summary = { groups: [{ text: "Preset Clarify copy", steps: 1 }, { text: "Edited 3 files", steps: 3 }], steps: 4, name: "Read preset Clarify copy, Edited 3 files" };
+  it("names the summary and the row's line totals", () => {
+    expect(headName(summary, { added: 42, removed: 10 })).toBe("Read preset Clarify copy, Edited 3 files, 42 lines added, 10 removed");
   });
-  it("names the steps alone when the row has no line counts", () => {
-    expect(editHeadName(6, undefined)).toBe("6 steps");
+  it("names the summary alone when the row has no line counts", () => {
+    expect(headName(summary, undefined)).toBe("Read preset Clarify copy, Edited 3 files");
   });
-  it("uses the singular for one step and one line", () => {
-    expect(editHeadName(1, { added: 1, removed: 0 })).toBe("1 step, 1 line added, 0 removed");
-    expect(editHeadName(2, { added: 12_345, removed: 1 })).toBe("2 steps, 12,345 lines added, 1 removed");
+  it("uses the singular for one line", () => {
+    expect(headName(summary, { added: 1, removed: 0 })).toBe("Read preset Clarify copy, Edited 3 files, 1 line added, 0 removed");
   });
 });
