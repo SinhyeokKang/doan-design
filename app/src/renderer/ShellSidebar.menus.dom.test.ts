@@ -538,7 +538,7 @@ test("a focused row and an open row menu stay drawn while the list scrolls away;
   expect(await topOf(frame, "c-002")).not.toBeNull();
   await frame.page().keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
-  expect(await focusedLabel(frame)).toBe("c-002 menu");
+  await expect.poll(() => focusedLabel(frame)).toBe("c-002 menu");
 });
 
 test("rows that open above the view leave the row at its top where it was", { timeout: 60_000 }, async () => {
