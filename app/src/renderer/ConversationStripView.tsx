@@ -34,7 +34,7 @@ export function ConversationStrip({ conversationId, provider, state, view, onEdi
     if (!stopLeftFocused.current) return;
     stopLeftFocused.current = false;
     const active = document.activeElement;
-    if (!stop.current && focusAfterStop(view.actions) === "dismiss" && (!active || active === document.body)) handFocus(() => dismiss.current?.focus());
+    if (!stop.current && focusAfterStop(view.actions, state.kind === "interrupted" ? state.by : undefined) === "dismiss" && (!active || active === document.body)) handFocus(() => dismiss.current?.focus());
   });
   const [sendError, setSendError] = useState<StripSendError | null>(null);
   // Only the latest press's reply speaks: an earlier one's late refusal must not bring the line back.

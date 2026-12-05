@@ -17,7 +17,7 @@ export interface ActivityStep { key: string; kind: "edit" | "read" | "command" |
 // saw to the record; absent when neither is known.
 export interface EndedTask { taskId: string; kind: TaskKind; description: string; subagentType?: string; status: TaskStatus; toolUses?: number; durationMs?: number }
 // detail: a usage limit's provider wording, which may name when the limit resets.
-export type TurnEnd = { kind: "failed"; code: FailureCode; model?: string; detail?: string } | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed" };
+export type TurnEnd = { kind: "failed"; code: FailureCode; model?: string; detail?: string } | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed"; by?: string; self?: true };
 export type ThreadItem =
   // `{{n}}` parts point at `anchors` (1-based). `sending`: Send now has it in flight and the history has no event for
   // it yet (seq null).
@@ -433,7 +433,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         break;
       case "interrupted":
         endTurn(event.turnId);
-        push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "interrupted", reason: event.reason }, ...fromReport(event.turnId) }, event.turnId);
+        push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "interrupted", reason: event.reason, ...(event.by !== undefined ? { by: event.by, ...(event.by === event.conversationId ? { self: true as const } : {}) } : {}) }, ...fromReport(event.turnId) }, event.turnId);
         changes(event.turnId, true);
         break;
     }

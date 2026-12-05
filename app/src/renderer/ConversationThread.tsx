@@ -205,7 +205,7 @@ export function useLocateNote(scroller?: () => EventTarget | null): [shown: bool
 export function endView(end: TurnEnd, provider: StoredProvider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
   const p = storedProviderName(provider);
   const retired = provider === "cursor";
-  if (end.kind === "interrupted") return { title: "Stopped", body: end.reason === "user" ? "You stopped the agent." : "The agent stopped before it finished.", tone: null, signIn: false };
+  if (end.kind === "interrupted") return { title: "Stopped", body: end.reason !== "user" ? "The agent stopped before it finished." : end.by === undefined ? "You stopped the agent." : end.self ? "The agent stopped itself." : "Another agent stopped this turn.", tone: null, signIn: false };
   // The provider had no such model for this account; the turn did no work, so no file warning.
   if (end.code === "model_unavailable" && end.model) return { title: `${end.model} isn’t available for this account.`, body: "", tone: "error", signIn: false, resend: false };
   if (end.code === "not_logged_in") return { title: `${p}’s sign-in expired`, body: retired ? "" : "Sign in again, then resend your request.", tone: "error", signIn: !retired };

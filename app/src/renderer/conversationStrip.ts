@@ -11,7 +11,8 @@ export type StripState =
   // reply: it waits past its turn's end, so nothing is left to stop.
   | { kind: "question"; requestId: string; question: string; reply?: true }
   | { kind: "failed"; code: string; model?: string }
-  | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed" }
+  // by: the conversation whose agent stopped the turn; the person's own Stop has none.
+  | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed"; by?: string; self?: true }
   | { kind: "done" };
 
 // A permission request and a question share signals, toasts and turn rules.
@@ -28,7 +29,10 @@ export function stripState(events: readonly ConversationEvent[]): StripState {
   const turn = events.filter(event => event.turnId === fold.turnId);
   switch (fold.turn) {
     case "idle": return { kind: "done" };
-    case "interrupted": return { kind: "interrupted", reason: fold.interruption! };
+    case "interrupted": {
+      const by = turn.find((event): event is Extract<ConversationEvent, { type: "interrupted" }> => event.type === "interrupted")?.by;
+      return { kind: "interrupted", reason: fold.interruption!, ...(by !== undefined ? { by, ...(by === conversationId ? { self: true as const } : {}) } : {}) };
+    }
     case "failed": {
       const failed = turn.find((event): event is Extract<ConversationEvent, { type: "turn.failed" }> => event.type === "turn.failed")!;
       return { kind: "failed", code: failed.code, ...(failed.model !== undefined ? { model: failed.model } : {}) };
@@ -87,7 +91,9 @@ export function stripStacks(m: { content: number; icon: number; gap: number; tit
 }
 
 // A turn can end ~300 ms after an answer and take Stop away; focus moves on to Dismiss instead of falling to the page.
-export function focusAfterStop(actions: readonly StripAction[]): "stop" | "dismiss" | null {
+// An agent's stop (by) is not the person's Stop, so focus stays where it was.
+export function focusAfterStop(actions: readonly StripAction[], by?: string): "stop" | "dismiss" | null {
+  if (by !== undefined) return null;
   return actions.some(a => a.command === "stop") ? "stop" : actions.some(a => a.command === "dismiss") ? "dismiss" : null;
 }
 
@@ -109,7 +115,7 @@ export function stripView(state: StripState, ctx: StripContext): StripView {
       const copy = (Object.hasOwn(FAILURES, state.code) ? FAILURES[state.code]! : STOPPED)(p);
       return view(copy.title, copy.body, recover);
     }
-    case "interrupted": return view("Stopped", state.reason === "user" ? "You stopped the agent." : "The agent stopped before it finished.", recover);
+    case "interrupted": return view("Stopped", state.reason !== "user" ? "The agent stopped before it finished." : state.by === undefined ? "You stopped the agent." : state.self ? "The agent stopped itself." : "Another agent stopped this turn.", recover);
     // A handoff's toast says where the work went, so Done names no canvas.
     case "done": return view("Done", null, [dismiss]);
   }
