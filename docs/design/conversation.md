@@ -750,7 +750,7 @@ Context, not differences: names, project names and reason sentences differ betwe
 
 ## Preset reads and Doan command steps
 
-Reference: `.doan/canvases/00-upcoming/preset-read-activity.html` (frames `expanded-steps`, `collapsed-heads`, `turn-indicator`; `turn-indicator` (5) is the wording reference). Measured on 2026-12-06 in the built app on an isolated eval profile, canvas panel 346 wide, with real Claude Code (Haiku, low) and Codex (GPT-5.6-Luna, low) turns that ran `doan design-skill context --json`, `doan check`, `doan ls` and `doan work update … --note "…"`, and again after a restart. The draft was opened in a window of the same app and read with the same computed-style script.
+Reference: `.doan/canvases/04-conversation/preset-read-activity.html` (frames `expanded-steps`, `collapsed-heads`, `turn-indicator`; `turn-indicator` (5) is the wording reference). Measured on 2026-12-06 in the built app on an isolated eval profile, canvas panel 346 wide, with real Claude Code (Haiku, low) and Codex (GPT-5.6-Luna, low) turns that ran `doan design-skill context --json`, `doan check`, `doan ls` and `doan work update … --note "…"`, and again after a restart. The draft was opened in a window of the same app and read with the same computed-style script.
 
 ### Measured contracts
 
