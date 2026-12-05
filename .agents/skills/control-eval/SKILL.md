@@ -13,7 +13,7 @@ Runner commands, from the checkout being measured (never against another checkou
 
 - `node eval/control/run.ts --self-test` — fake agent over the recorded/modeled turn fixtures: every scenario's checks, the outcome rule and the judge path. No app, no provider. Run it first; it must print `self-test PASS (<n> scenarios)`.
 - `node eval/control/run.ts --scenarios C1,C3b --agents claude --repeat 2 --round control-eval-<slug>-<yymmdd>` — a real round. Flags: `--scenarios` (at most 12), `--agents claude,codex` (default both), `--repeat N` (another attempt after `fail`, `timeout` or `setup_error`, up to N; a judge `partial` or `judge_error` is not repeated), `--round` (a name that already exists is refused), `--no-judge` (checks only).
-- The runner builds the app and CLI from this checkout once per round, launches the main checkout's Electron on the eval profile, and writes `.scratch/control-eval/<round>/` (`summary.md`, `results.json`, `preflight/`, one `<id>-<agent>[-n]/` per run with `run.json`, `conversation.json`, `app.log`, `tee/`, `judge.json`).
+- The runner builds the app and CLI from this checkout once per round, launches the main checkout's Electron on the eval profile, and writes the round to `.scratch/control-eval/<round>/` of the checkout being measured (not of the main checkout, whose `.scratch/control-eval/` holds the profile, home and seed; they coincide only when the measured checkout is the main one) (`summary.md`, `results.json`, `preflight/`, one `<id>-<agent>[-n]/` per run with `run.json`, `conversation.json`, `app.log`, `tee/`, `judge.json`).
 
 Always pass a round name that starts with `control-eval`.
 
@@ -43,7 +43,7 @@ A round runs Claude Code and Codex for real on the lightest models at `high` eff
 
 ## Requirements and hard rules
 
-- The eval-only profile lives in the **main checkout** at `.scratch/control-eval/` (`profile/` is the app's userData, `home/` the isolated HOME, `seed/` the fixture repo). It is signed in once and kept; do not copy or move it (its credentials are keyed by the profile path). `npm --prefix app ci` and `node -e "require('electron')"` are done in the main checkout, whose Electron binary the runner uses.
+- The eval-only profile (AGENTS.md 'Real agent sign-ins' standing exception) lives in the **main checkout** at `.scratch/control-eval/` (`profile/` is the app's userData, `home/` the isolated HOME, `seed/` the fixture repo). It is signed in once and kept; do not copy or move it (its credentials are keyed by the profile path). `npm --prefix app ci` and `node -e "require('electron')"` are done in the main checkout, whose Electron binary the runner uses.
 - The profile's project list is exactly the seed. The runner never registers or removes projects; preflight refuses the round and says how to fix it.
 - One Electron per profile: the runner holds a lock and checks for a running app on the profile. If an app is up or another round runs, stop; never restore over a live app.
 - Never type into or click a macOS Keychain dialog. If one appears the runner aborts the turn and says so; stop and tell the user.
