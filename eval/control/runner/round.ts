@@ -1,0 +1,223 @@
+import { execFile } from "node:child_process";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { promisify } from "node:util";
+import { realState } from "../../../app/runtime/real-state.ts";
+import { commonChecks, type CheckResult, type ControlCheckCtx, type ControlTurnCtx, type ScenarioCheck } from "../checks.ts";
+import { normalizeClaude, normalizeCodex, type NormalizedTurn, type Provider } from "../normalize.ts";
+import { classifyOutcome, type Classified } from "../outcome.ts";
+import { changedKeys, judgeRealState, keychainSubjects, observeSubjects, type RealStateVerdict, type Subject } from "../real-state.ts";
+import type { LoadedControlScenario } from "../scenario.ts";
+import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, launchApp, raiseCount, readEvents, type AppLaunch, type CardRecord, type Session } from "./app.ts";
+import { runGuarded, type CleanupReport } from "./cleanup.ts";
+import { EFFORT, MODELS, type ProfilePaths } from "./config.ts";
+import { preflightProblems } from "./preflight.ts";
+import { readSelection, selectionKey } from "./selection.ts";
+import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
+import { teeTextBetween } from "./tee.ts";
+
+const run = promisify(execFile);
+
+export interface RoundContext {
+  paths: ProfilePaths;
+  // The seed as the app stores it (realpath).
+  root: string;
+  launch: Omit<AppLaunch, "teeDir" | "logFile">;
+  abort: () => string | null;
+}
+
+async function pids(args: string[]): Promise<number[]> {
+  try { return (await run("pgrep", args, { timeout: 5_000 })).stdout.split("\n").filter(Boolean).map(Number); }
+  catch (error) { if ((error as { code?: unknown }).code === 1) return []; throw error; }
+}
+export const profileApps = (profile: string) => pids(["-f", "--", `--user-data-dir=${profile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`]);
+// The person's own Doan.app: evidence for an undetermined real-state change.
+const userApps = () => pids(["-f", "Doan.app/Contents/MacOS/Doan"]);
+export const keychainPrompt = async () => (await pids(["-x", "SecurityAgent"])).length > 0;
+
+// Attributes only (no -d): the same dump app/runtime/real-state.ts compares.
+async function keychainDump(): Promise<string> {
+  try { return (await run("security", ["dump-keychain"], { timeout: 5_000, maxBuffer: 64 * 1024 * 1024 })).stdout; }
+  catch { return ""; }
+}
+
+export async function resetSeed(seed: string): Promise<void> {
+  // Repository-configured hooks and helpers never run (postmortem 2026-10 "Eval inspection executed repository-configured helpers").
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  for (const args of [["checkout", "-q", "--", "."], ["clean", "-qfd"]]) await run("git", ["-C", seed, "-c", "core.hooksPath=/dev/null", ...args], { env, timeout: 30_000 });
+}
+
+export interface SessionResult<T> { value: T | null; error: string | null; cleanup: CleanupReport; startedAt: number; endedAt: number; userAppPid: number | null }
+
+// One app launch on the profile with everything around it: real-state and Keychain before, snapshot, seed reset, and
+// cleanup (close, restore, seed, real-state) whatever the body does.
+export async function session<T>(ctx: RoundContext, dir: string, body: (session: Session) => Promise<T>): Promise<SessionResult<T>> {
+  await mkdir(dir, { recursive: true });
+  const startedAt = Date.now();
+  const before = await realState();
+  const dumpBefore = await keychainDump();
+  let userAppPid = (await userApps())[0] ?? null;
+  await takeSnapshot(ctx.paths.profile, ctx.paths.snapshot);
+  await resetSeed(ctx.paths.seed);
+  let app: Session | null = null;
+  let value: T | null = null;
+  let error: string | null = null;
+  let cleanup: CleanupReport | null = null;
+  try {
+    await runGuarded(async () => {
+      app = await launchApp({ ...ctx.launch, teeDir: join(dir, "tee"), logFile: join(dir, "app.log") });
+      value = await body(app);
+    }, {
+      closeApp: async () => {
+        await closeApp(app);
+        for (let i = 0; i < 30 && (await profileApps(ctx.paths.profile)).length; i++) await new Promise(r => setTimeout(r, 500));
+      },
+      appAlive: async () => (await profileApps(ctx.paths.profile)).length > 0,
+      restore: () => restoreSnapshot(ctx.paths.profile, ctx.paths.snapshot),
+      resetSeed: () => resetSeed(ctx.paths.seed),
+      compareRealState: async () => {
+        userAppPid ??= (await userApps())[0] ?? null;
+        const after = await realState();
+        const window = { startMs: startedAt, endMs: Date.now() };
+        const changed = changedKeys(before, after);
+        const subjects: Record<string, Subject[]> = await observeSubjects(changed, window);
+        const keychain = changed.filter(key => key.startsWith("keychain:"));
+        if (keychain.length) { const items = keychainSubjects(dumpBefore, await keychainDump()); for (const key of keychain) subjects[key] = items; }
+        return judgeRealState({ before, after, window, subjects, ...(userAppPid !== null && { userAppPid }) });
+      },
+    }, report => { cleanup = report; });
+  } catch (thrown) {
+    if (thrown instanceof Abort) { thrown.cleanup = cleanup; throw thrown; }
+    error = (thrown as Error).stack ?? String(thrown);
+  }
+  return { value, error, cleanup: cleanup!, startedAt, endedAt: Date.now(), userAppPid };
+}
+
+// ---- preflight ----
+
+export async function preflight(ctx: RoundContext, dir: string, agents: readonly Provider[]): Promise<string[]> {
+  const readJson = async (path: string) => { try { return JSON.parse(await readFile(path, "utf8")) as unknown; } catch { return null; } };
+  const folders = await readJson(join(ctx.paths.profile, "folders.json"));
+  const claudeSettings = await readJson(join(ctx.paths.profile, "agent-auth/profiles/claude/settings.json"));
+  const result = await session(ctx, dir, async app => {
+    const list = await app.call<unknown[] | { error: string }>("listConversations", { root: ctx.root });
+    const models: Partial<Record<Provider, string[] | { error: string }>> = {};
+    for (const agent of agents) {
+      const reply = await app.call<{ models?: { id: string }[]; error?: string } | null>("listConversationModels", { root: ctx.root, runtime: agent }).catch((e: Error): { models?: { id: string }[]; error?: string } => ({ error: e.message }));
+      models[agent] = reply?.models ? reply.models.map(m => m.id) : { error: reply?.error ?? "no models" };
+    }
+    return { conversations: Array.isArray(list) ? list.length : null, models };
+  });
+  const facts = result.value ?? { conversations: null, models: {} };
+  const problems = preflightProblems({ seed: ctx.root, folders, conversations: facts.conversations, claudeSettings, models: facts.models, agents });
+  if (result.error) problems.push(`preflight launch failed: ${result.error.split("\n")[0]}`);
+  problems.push(...result.cleanup.problems);
+  if (result.cleanup.realState?.verdict === "fail") problems.push(`real-state FAIL in the preflight launch: ${result.cleanup.realState.reasons.join("; ")}`);
+  await writeFile(join(dir, "preflight.json"), JSON.stringify({ problems, facts, cleanup: result.cleanup }, null, 2));
+  return problems;
+}
+
+// ---- one scenario run ----
+
+export interface TurnRecord {
+  prompt: string; startedAt: number; endedAt: number; timedOut: boolean; terminal: string | null; error: string | null; cards: CardRecord[]; questions: number;
+  windowRaises: number; selectionBefore: string | null; selectionAfter: string | null; normalized: NormalizedTurn;
+}
+export interface RunRecord {
+  scenario: string; provider: Provider; attempt: number; model: string; effort: string;
+  outcome: Classified; checks: CheckResult[]; setupError: string | null; turns: TurnRecord[];
+  realState: RealStateVerdict | null; cleanup: CleanupReport; runError: string | null; userAppPid: number | null; dir: string;
+}
+
+async function teeFiles(dir: string, provider: Provider): Promise<string[]> {
+  let names: string[];
+  try { names = await readdir(dir); } catch { return []; }
+  return Promise.all(names.filter(name => name.startsWith(`${provider}-`) && name.endsWith(".jsonl")).map(name => readFile(join(dir, name), "utf8")));
+}
+
+async function scenarioChecks(scenario: LoadedControlScenario, ctx: ControlCheckCtx): Promise<CheckResult[]> {
+  try {
+    const check = (await import(join(scenario.dir, "checks.ts")) as { default: ScenarioCheck }).default;
+    const result = check(ctx);
+    return Array.isArray(result) ? result : [result];
+  } catch (error) {
+    return [{ id: "checks_error", pass: false, detail: (error as Error).stack ?? String(error) }];
+  }
+}
+
+export async function scenarioRun(ctx: RoundContext, out: string, scenario: LoadedControlScenario, provider: Provider, attempt: number): Promise<RunRecord> {
+  const dir = join(out, `${scenario.id}-${provider}${attempt > 1 ? `-${attempt}` : ""}`);
+  const runtimeFile = join(ctx.paths.profile, "runtime.json");
+  const turns: TurnRecord[] = [];
+  // Set inside the session's callback, so kept in an object TypeScript does not narrow to its initial value.
+  const state: { setupError: string | null; signedOut: boolean } = { setupError: null, signedOut: false };
+  const result = await session(ctx, dir, async app => {
+    const list = await app.call<unknown[] | { error: string }>("listConversations", { root: ctx.root });
+    if (!Array.isArray(list) || list.length !== 0) { state.setupError = `the seed has ${Array.isArray(list) ? list.length : "unknown"} conversations before the run`; return; }
+    state.setupError = await applyPreState(app.page, scenario, { runtimeFile, root: ctx.root, seed: ctx.paths.seed, projectName: basename(ctx.root) });
+    if (state.setupError) {
+      // Evidence for a pre-state that did not take: what the window showed and which sidebar rows existed.
+      await app.page.screenshot({ path: join(dir, "setup-failure.png") }).catch(() => {});
+      const rows = await app.page.locator('[role="treeitem"]').allInnerTexts().catch(() => []);
+      await writeFile(join(dir, "setup-failure.json"), JSON.stringify({ error: state.setupError, treeItems: rows }, null, 1));
+      return;
+    }
+    // Main accepts a model only from the list delivered in this app run (conversation/ipc.ts), so it is read again here.
+    const models = await app.call<{ models?: { id: string }[]; error?: string } | null>("listConversationModels", { root: ctx.root, runtime: provider });
+    if (!models?.models) { state.signedOut = /log|sign|auth/i.test(models?.error ?? ""); state.setupError = `${provider} models could not be listed: ${models?.error ?? "no reply"}`; return; }
+    const canvas = scenario.preState.canvas ? canvasRef(ctx.paths.seed, scenario.preState.canvas) : null;
+    let conversationId: string | null = null;
+    for (const prompt of scenario.prompts) {
+      const selectionBefore = selectionKey(await readSelection(runtimeFile, ctx.root));
+      const raisesBefore = await raiseCount(app);
+      const drive = await driveTurn({
+        session: app, provider, conversationId, root: ctx.root, text: prompt.text, canvas: canvas && { path: canvas.path, id: canvas.id },
+        model: MODELS[provider], effort: EFFORT, permissionMode: scenario.permissionMode === "Plan" ? "plan" : "default",
+        policy: scenario, timeoutMs: scenario.turnTimeoutSec * 1000, abort: ctx.abort,
+      });
+      conversationId = drive.conversationId;
+      if (drive.error && /sign.?in|signed.?out|not signed|auth/i.test(drive.error)) state.signedOut = true;
+      // A small margin after the turn's end: the provider's last frames are written as the turn closes.
+      await new Promise(r => setTimeout(r, 1_000));
+      const text = teeTextBetween(await teeFiles(join(dir, "tee"), provider), drive.startedAt - 1_000, Date.now());
+      const normalized = provider === "claude" ? normalizeClaude(text, { effort: EFFORT }) : normalizeCodex(text);
+      turns.push({
+        prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, error: drive.error,
+        cards: drive.cards, questions: drive.questions, windowRaises: (await raiseCount(app)) - raisesBefore,
+        selectionBefore, selectionAfter: selectionKey(await readSelection(runtimeFile, ctx.root)), normalized,
+      });
+      if (drive.error || drive.timedOut) break;
+    }
+    if (conversationId) {
+      await writeFile(join(dir, "conversation.json"), JSON.stringify(await readEvents(app, conversationId), null, 1));
+      const deleted = await deleteConversation(app, conversationId);
+      if (deleted) throw new Error(`could not delete the run's conversation: ${deleted}`);
+    }
+  });
+  const turnCtx: ControlTurnCtx[] = turns.map((turn, i) => ({
+    prompt: turn.prompt, record: turn.normalized, selectionBefore: turn.selectionBefore, selectionAfter: turn.selectionAfter,
+    selectionChangeRequested: scenario.prompts[i]?.selectionChange === true, windowRaises: turn.windowRaises,
+  }));
+  const checkCtx: ControlCheckCtx = { scenarioId: scenario.id, provider, allowedTools: scenario.allowedTools, turns: turnCtx };
+  const { setupError, signedOut } = state;
+  const ran = setupError === null && result.error === null && turns.length === scenario.prompts.length;
+  const checks = ran ? [...commonChecks(checkCtx), ...await scenarioChecks(scenario, checkCtx)] : [];
+  const outcome = classifyOutcome({
+    signedOut, setupError: setupError ?? (result.error ? `run error: ${result.error.split("\n")[0]}` : turns.some(t => t.error) ? turns.find(t => t.error)!.error : null),
+    timedOut: turns.some(t => t.timedOut), turns: turns.map(t => t.normalized), checks,
+  });
+  const record: RunRecord = {
+    scenario: scenario.id, provider, attempt, model: MODELS[provider], effort: EFFORT, outcome, checks, setupError, turns,
+    realState: result.cleanup.realState, cleanup: result.cleanup, runError: result.error, userAppPid: result.userAppPid, dir,
+  };
+  await writeFile(join(dir, "run.json"), JSON.stringify(record, null, 2));
+  return record;
+}
+
+export function summaryMarkdown(round: string, records: readonly RunRecord[], problems: readonly string[]): string {
+  const lines = [`# control-eval ${round}`, "", "| run | outcome | detail | real-state |", "|---|---|---|---|"];
+  for (const r of records)
+    lines.push(`| ${r.scenario}-${r.provider}${r.attempt > 1 ? `-${r.attempt}` : ""} | ${r.outcome.outcome} | ${r.outcome.detail.replace(/\|/g, "\\|").slice(0, 200)} | ${r.realState?.verdict ?? "not compared"} |`);
+  if (problems.length) lines.push("", "## Runner problems", "", ...problems.map(p => `- ${p}`));
+  return lines.join("\n") + "\n";
+}
