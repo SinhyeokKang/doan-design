@@ -61,7 +61,8 @@ Two invocations; never run `/deliver` inside one, because a broken session could
    - The notes are the titles of the PRs from `hotfix/<slug>` into `main`, under the same title and download line as step 3.
    - Merge the `/deliver` PR from `hotfix/<slug>` into `main` (`gh pr merge --merge --admin` after its gate), then steps 5–7.
    - **Back to develop.** `gh pr create --base develop --head hotfix/<slug> --title "Merge hotfix <version> into develop"`; after its gate, `gh pr merge --merge --admin`. If it conflicts, merge `origin/develop` into a local `hotfix/<slug>`: for `app/package.json` and `app/package-lock.json` keep the higher version; for any other conflicting file, abort the merge, stop and report the files.
-   - Report: step 9 plus the back-merge PR (the hotfix back-merge replaces step 8).
+   - **Delete the branch.** Once the back-merge PR is `MERGED` and `git merge-base --is-ancestor origin/hotfix/<slug> origin/develop` and the same against `origin/main` both succeed, delete it remotely (`git push origin --delete hotfix/<slug>`) and locally (`git branch -D hotfix/<slug>`, after removing any worktree that has it checked out), then `git fetch --prune` and confirm `git ls-remote --heads origin hotfix/<slug>` prints nothing.
+   - Report: step 9 plus the back-merge PR and the deleted branch (the hotfix back-merge replaces step 8).
 
 ## Resume
 
