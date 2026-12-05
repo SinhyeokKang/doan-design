@@ -614,7 +614,7 @@ test("Edit and resend answered with the window in the background focuses the fie
   const list = [row("c1"), row("c2")] as never[];
   const at = (seq: number, payload: Record<string, unknown>) => ({ v: 1, conversationId: "c1", seq, turnId: "t1", at: "2026-11-01T00:00:00Z", ...payload });
   const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
-  doan.readConversation = vi.fn(async () => ({ events: [at(1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.done" })], lastSeq: 3, turn: "idle" }));
+  doan.readConversation = vi.fn(async () => ({ events: [at(1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.failed", code: "unknown" })], lastSeq: 3, turn: "idle" }));
   const win = Object.assign(new EventTarget(), { doan });
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => false, querySelectorAll: () => [] });
@@ -636,9 +636,10 @@ test("Edit and resend answered with the window in the background focuses the fie
     const tree = render(panel) as ReactElement<{ ref: { current: unknown } }>;
     const field = { focus: vi.fn() };
     tree.props.ref.current = { querySelector: (selector: string) => selector === ".composer-input" ? field : null };
+    expect(store.thread("c1")?.events.at(-1)?.type).toBe("turn.failed");
     (threadProps(tree)!.onEditAndResend as () => void)();
     await flush();
-    expect(field.focus).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(field.focus).toHaveBeenCalledOnce());
     if (switched) { run.select("c2"); await flush(); }
     win.dispatchEvent(new Event("focus"));
     await new Promise(resolve => setTimeout(resolve, 0));

@@ -47,6 +47,8 @@ func TestValidationFixtures(t *testing.T) {
 		name     string
 		validate func(any) error
 	}{
+		{"control-auth-v1/request", ValidateControlRequest},
+		{"control-auth-v1/response", ValidateControlResponse},
 		{"config", ValidateConfig},
 		{"config-v2", ValidateConfig},
 		{"config-v3", ValidateConfig},

@@ -28,6 +28,7 @@ vi.mock("react", async original => {
       return [hooks.states[index], (next: unknown) => { hooks.states[index] = typeof next === "function" ? (next as (value: unknown) => unknown)(hooks.states[index]) : next; }];
     },
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
+    useCallback: <T,>(callback: T) => callback,
     useEffect: effect, useLayoutEffect: effect,
   };
 });

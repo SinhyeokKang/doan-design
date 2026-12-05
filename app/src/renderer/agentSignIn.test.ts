@@ -53,6 +53,49 @@ function harness(focused = true) {
 }
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
+test("app control binds a connection change to its inspected generation and waits for the actual sign-in", async () => {
+  const h = harness(); h.controller.start(); await h.controller.read();
+  await expect(h.controller.control("codex", "signIn", 0)).resolves.toMatchObject({ status: "blocked" });
+  expect(h.api.signInAgent).not.toHaveBeenCalled();
+  const result = h.controller.control("codex", "signIn", 1); let finished = false;
+  void result.then(() => { finished = true; }); await flush(); expect(finished).toBe(false);
+  h.emit(snap(2, { codex: signingIn("in-1") }));
+  const next = snap(3, { codex: connected }); next.providers = next.providers.map(row => row.provider === "codex" ? { ...row, generation: 2 } : row);
+  h.emit(next); await expect(result).resolves.toMatchObject({ status: "completed", data: { provider: "codex", phase: "connected", generation: 2 } });
+  h.controller.dispose();
+});
+
+test("app control preserves the existing Stop confirmation and cancellation performs no connection write", async () => {
+  const h = harness(); h.controller.start(); await h.controller.read(); h.controller.show(h.rows);
+  h.api.signInAgent.mockResolvedValueOnce({ ok: false, reason: "stop_required" });
+  const result = h.controller.control("codex", "signIn", 1); await flush();
+  expect(h.rows.dialog).toHaveBeenCalledWith("codex", "signIn");
+  expect(h.api.signInAgent).toHaveBeenCalledTimes(1);
+  h.controller.cancelControl("codex", "signIn");
+  await expect(result).resolves.toMatchObject({ status: "cancelled" });
+  expect(h.api.signInAgent).not.toHaveBeenCalledWith("codex", { stop: true }); h.controller.dispose();
+});
+
+test("app control reports a completed account check independently of a sign-in generation change", async () => {
+  const h = harness(); h.controller.start(); await h.controller.read();
+  const result = h.controller.control("codex", "check", 1); await flush();
+  h.emit(snap(2, { codex: { attempt: { id: "check-1", kind: "check" } } }));
+  h.emit(snap(3, { codex: connected }));
+  await expect(result).resolves.toMatchObject({ status: "completed", data: { phase: "connected", generation: 1 } });
+  h.controller.dispose();
+});
+
+test("app control can cancel its pending sign-in without replacing the tracked login outcome", async () => {
+  const h = harness(); h.controller.start(); await h.controller.read();
+  const login = h.controller.control("codex", "signIn", 1); await flush();
+  h.emit(snap(2, { codex: signingIn("sign-1") }));
+  const cancellation = h.controller.control("codex", "cancel", 1); await flush();
+  expect(h.api.cancelAgentSignIn).toHaveBeenCalledWith("codex", "sign-1");
+  h.emit(snap(3));
+  await expect(login).resolves.toMatchObject({ status: "cancelled" });
+  await expect(cancellation).resolves.toMatchObject({ status: "completed" }); h.controller.dispose();
+});
+
 test("one controller subscribes once, however many screens read it", () => {
   const h = harness();
   h.controller.start(); h.controller.start();

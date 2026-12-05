@@ -188,7 +188,15 @@ func onboardingRuntime() (string, bool, *Error) {
 	path, failure := runtimePath()
 	return path, explicit, failure
 }
+// Run dispatches public CLI commands and the environment-authenticated private control transport.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "_control" {
+		if len(args) != 1 {
+			fmt.Fprintln(stderr, "Doan's internal control connection accepts no arguments.")
+			return 2
+		}
+		return controlProxy(stdin, stdout, stderr, os.Getenv("DOAN_CONTROL_SOCKET"), os.Getenv("DOAN_CONTROL_KEY"))
+	}
 	fs := flag.NewFlagSet("doan", flag.ContinueOnError)
 	var f Flags
 	fs.BoolVar(&f.Below, "below", false, "")

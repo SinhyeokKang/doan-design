@@ -10,7 +10,7 @@ import { authStatus } from "../main/agentAuth/state";
 import type { AuthState, Provider } from "../main/agentAuth/types";
 import { plainText, textSegments, type FieldSegment } from "./anchorField";
 import * as Parts from "./ComposerParts";
-import { DockedComposer, QueueRows, SEND_NOW_REFUSED_TEXT, type DockedComposerProps, type DockedOutcome } from "./DockedComposer";
+import { DockedComposer, QueueRows, SEND_NOW_REFUSED_TEXT, type DockedComposerProps, type DockedOutcome, type DockedFieldLink } from "./DockedComposer";
 import { canvasGoneText, draftKey, EMPTY_DRAFT, type DockedDraft, type DockedMode } from "./dockedRules";
 import { emptyComposer, HeroComposer } from "./HomeComposerView";
 import type { ModelPickerView } from "./homeComposer";
@@ -1875,4 +1875,39 @@ describe("a canvas row dragged onto the composer", () => {
       }
     });
   });
+});
+
+
+// Agent choices address the inspected composer and connection; they never edit its message or privilege picker.
+test("control choices preserve the draft and refuse stale connections, models and fixed sessions", () => {
+  const link: { current: DockedFieldLink | null } = { current: null };
+  const picker: ModelPickerView = { ...PICKER, groups: [{ provider: "claude", name: "Claude Code", selectable: true, cause: null, note: null, read: false,
+    rows: [{ kind: "model", id: "opus", label: "Opus", effort: true, selected: true, isDefault: true }, { kind: "model", id: "sonnet", label: "Sonnet", effort: true, selected: false, isDefault: false }] }],
+    effort: { label: "High", ariaLabel: "Effort", placeholder: false, menuLabel: "Effort", title: "Effort", unset: { label: "Default", description: "Default effort", selected: false }, options: [{ id: "high", label: "High", selected: true }], fast: { on: false } } };
+  const h = mountedPaste({ link, picker, effort: "high" }, [["conversation:a", draft("Keep my unfinished message")]]);
+  const expected = { conversationId: "a", provider: "claude" as const, generation: 1, model: "opus" };
+  expect(link.current!.controlChoices()).toMatchObject(expected);
+  expect(link.current!.controlPick({ ...expected, generation: 0 }, { kind: "fast", on: true })).toBe(false);
+  expect(link.current!.controlPick({ ...expected, model: "old" }, { kind: "effort", value: "high" })).toBe(false);
+  expect(link.current!.controlPick(expected, { kind: "model", value: "missing" })).toBe(false);
+  expect(h.props.onPickModel).not.toHaveBeenCalled(); expect(h.props.onPickFast).not.toHaveBeenCalled();
+  expect(link.current!.controlPick(expected, { kind: "fast", on: true })).toBe(true);
+  expect(h.props.onPickFast).toHaveBeenCalledWith(true);
+  h.props.fixed = true; h.render();
+  expect(link.current!.controlPick(expected, { kind: "model", value: "sonnet" })).toBe(false);
+  h.props.fixed = false; h.props.mode = B; h.render();
+  expect(link.current!.controlPick(expected, { kind: "model", value: "sonnet" })).toBe(false);
+  expect(draftText(h.store.current.get("conversation:a"))).toBe("Keep my unfinished message");
+});
+
+
+test("restoration cannot reach a different or fixed composer", async () => {
+  const link: { current: DockedFieldLink | null } = { current: null };
+  const restore = vi.fn(async () => "restored" as const), begin = vi.fn(async () => true), abort = new AbortController();
+  const h = mountedPaste({ link, onRestoreRequest: restore }, [["conversation:a", draft("Keep my draft")]]);
+  expect(await link.current!.controlRestore("b", begin, abort.signal)).toBe("unavailable");
+  h.props.fixed = true; h.render();
+  expect(await link.current!.controlRestore("a", begin, abort.signal)).toBe("unavailable");
+  expect(restore).not.toHaveBeenCalled(); expect(begin).not.toHaveBeenCalled();
+  expect(draftText(h.store.current.get("conversation:a"))).toBe("Keep my draft");
 });

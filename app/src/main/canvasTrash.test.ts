@@ -163,6 +163,20 @@ describe("createCanvasTrash", () => {
   }
   const canvas = ".doan/canvases/a.html";
 
+  test("preserves a canvas changed after inspection and rechecks busy state before an inspected Trash", async () => {
+    const root = repo(), h = harness(root);
+    const inspected = await h.trash.inspect({ root, path: canvas });
+    if (inspected.kind !== "ready") throw new Error("fixture not ready");
+    writeFileSync(join(root, canvas), "<html><head></head><body>Changed</body></html>");
+    expect(await h.trash.trashInspected({ root, path: canvas }, inspected.expectedState)).toEqual({ kind: "changed" });
+    expect(h.trashItem).not.toHaveBeenCalled();
+    const next = await h.trash.inspect({ root, path: canvas });
+    if (next.kind !== "ready") throw new Error("fixture not ready");
+    h.busy.mockReturnValue(true);
+    expect(await h.trash.trashInspected({ root, path: canvas }, next.expectedState)).toEqual({ kind: "refused", reason: "busy" });
+    expect(h.trashItem).not.toHaveBeenCalled();
+  });
+
   test("plans ready whether or not a file of the canvas id sits in .doan/comments", async () => {
     const root = repo();
     expect(await harness(root).trash.plan({ root, path: canvas })).toEqual({ kind: "ready" });

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { foldRows, modelPickerView, NO_OLDER, olderOpened, type EffortView, type ModelsState } from "./homeComposer";
-import { settingsEffortLabel, settingsEffortMenu, settingsEffortPick, settingsModelMenu, settingsModelPick } from "./newConversationSettings";
+import { settingsEffortLabel, settingsEffortMenu, settingsEffortPick, settingsModelMenu, settingsModelPick, controlDefaultChoice } from "./newConversationSettings";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import { authStatus } from "../main/agentAuth/state";
 import type { AuthState, Provider } from "../main/agentAuth/types";
@@ -133,4 +133,19 @@ test("the Effort menu keeps its Default row apart from a level named default", (
   const chosen = settingsEffortMenu(view("default"));
   expect(chosen.value).toBe(chosen.rows[1]!.value);
   expect(chosen.rows.map(row => row.selected)).toEqual([false, true, false]);
+});
+
+
+test("control defaults preserve person-owned privilege modes and reject stale or unavailable choices", () => {
+  const preferences = { preferences: { v: 1 as const, notifications: { enabled: true, approval: true, finished: true, failed: true }, updates: { autoCheck: true },
+    newConversation: { provider: "claude" as const, model: "opus", effort: "high", permissionMode: "acceptEdits" as const } }, notice: null };
+  const context = { auth: auth("claude"), preferences, project: { root: "/repo", name: "repo" }, list: CLAUDE };
+  const expected = JSON.stringify(preferences.preferences.newConversation);
+  expect(controlDefaultChoice(context, expected, { kind: "model", value: "sonnet" })).toEqual({ provider: "claude", model: "sonnet", permissionMode: "acceptEdits" });
+  expect(controlDefaultChoice(context, expected, { kind: "effort", value: null })).toEqual({ provider: "claude", model: "opus", permissionMode: "acceptEdits" });
+  expect(controlDefaultChoice(context, expected, { kind: "model", value: "unlisted" })).toBeUndefined();
+  expect(controlDefaultChoice(context, "null", { kind: "provider", value: null })).toBeUndefined();
+  expect(controlDefaultChoice(context, expected, { kind: "provider", value: "claude", generation: 999 })).toBeUndefined();
+  expect(controlDefaultChoice({ ...context, preferences: { ...preferences, notice: "newer" as const } }, expected, { kind: "provider", value: null })).toBeUndefined();
+  expect(controlDefaultChoice(context, expected, { kind: "provider", value: null })).toBeNull();
 });

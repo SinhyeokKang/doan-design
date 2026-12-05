@@ -25,7 +25,11 @@ function shouldFocusHeading(origin: Element | null) {
   return !active || active === document.body || active === origin || active.closest(".add-panel") !== null;
 }
 
-export function AddProjectsPage({ header, sidebar, projects, autoRegistered = [], homeDirectory, mainCheckout, choose, onState, onCancel, onAdded }: {
+export interface ProjectInspectionRequest { id: string; url: string; blocked(): void }
+
+// Presents the shared Add Projects session with its native choices and locked navigation.
+export function AddProjectsPage({ inspect, header, sidebar, projects, autoRegistered = [], homeDirectory, mainCheckout, choose, onState, onCancel, onAdded }: {
+  inspect?: ProjectInspectionRequest;
   header: ReactNode; sidebar: ReactNode; projects: readonly string[]; autoRegistered?: readonly string[]; homeDirectory: string | null; mainCheckout: (path: string) => boolean;
   // Raised by File > Add Projects… while the page shows; it runs Choose folder.
   choose: number;
@@ -89,12 +93,14 @@ export function AddProjectsPage({ header, sidebar, projects, autoRegistered = []
           actions: [{ name: "retry", variant: "prominent" }], busy: readState === "retrying" }}
           headingRef={problemHeading} details={false} pressed="retry" announcement={announcement} onAction={() => read(true)} />
       </>}
-      {sessionId !== null && <PageBody readOrigin={readOrigin} sessionId={sessionId} projects={projects} autoRegistered={autoRegistered} homeDirectory={homeDirectory} mainCheckout={mainCheckout} choose={choose} chosen={chosen} onState={onState} onCancel={onCancel} onAdded={onAdded} />}
+      {sessionId !== null && <PageBody {...(inspect ? { inspect } : {})} readOrigin={readOrigin} sessionId={sessionId} projects={projects} autoRegistered={autoRegistered} homeDirectory={homeDirectory} mainCheckout={mainCheckout} choose={choose} chosen={chosen} onState={onState} onCancel={onCancel} onAdded={onAdded} />}
     </main>
   </div>;
 }
 
-function PageBody({ readOrigin, sessionId, projects, autoRegistered, homeDirectory, mainCheckout, choose, chosen, onState, onCancel, onAdded }: {
+// Renders the active setup session and applies inspection without replacing a changed URL.
+function PageBody({ inspect, readOrigin, sessionId, projects, autoRegistered, homeDirectory, mainCheckout, choose, chosen, onState, onCancel, onAdded }: {
+  inspect?: ProjectInspectionRequest;
   readOrigin: RefObject<Element | null>; sessionId: string; projects: readonly string[]; autoRegistered: readonly string[]; homeDirectory: string | null; mainCheckout: (path: string) => boolean; choose: number; chosen: RefObject<number>;
   onState(report: AddPageReport): void; onCancel(): void; onAdded(root: string): void;
 }) {
@@ -129,7 +135,15 @@ function PageBody({ readOrigin, sessionId, projects, autoRegistered, homeDirecto
     chosen.current = choose;
     if (session.state.phase.kind === "choose") openPicker(() => void session.chooseFolder());
   }, [choose]);
-  const p = session;
+  const p = session, inspectId = inspect?.id, busy = p.busy(), phase = p.state.phase.kind, url = p.state.url;
+  const inspection = useRef(inspect), inspected = useRef<string | null>(null); inspection.current = inspect;
+  useEffect(() => {
+    const request = inspection.current;
+    if (!request || inspected.current === request.id || busy) return;
+    inspected.current = request.id;
+    if (phase !== "choose" || (url.trim() && url !== request.url)) { request.blocked(); return; }
+    p.setUrl(request.url); void p.findRepository();
+  }, [inspectId, p, busy, phase, url]);
   return <div className="ob-scene add-scene" ref={scene}>
     <ProjectScreen use="addPage" headingId="add-page-title" state={p.state} busy={p.busy()} agentReady projects={projects} home={homeDirectory} urlValid={p.urlValid()}
       heading={node => { heading.current = node; }}

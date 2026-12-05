@@ -818,7 +818,9 @@ export function canvasScript(lib: CanvasLib): void {
   });
 
   const optionalString = (value: unknown) => value === undefined || typeof value === "string";
+  // Applies board commands to this document and returns its current inspection or selection evidence.
   const command = (data: Record<string, unknown>) => {
+    if (data.controlDocument !== undefined && (data.controlDocument !== documentToken || typeof data.controlExpires !== "number" || !Number.isFinite(data.controlExpires) || data.controlExpires <= Date.now())) return;
     const next = data.seq;
     if (typeof next !== "number" || !Number.isInteger(next)) return;
     const { type, frame, doanId, selector, index, id, x, y } = data;

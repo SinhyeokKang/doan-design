@@ -102,6 +102,7 @@ function readClaudeRunMode(m: ConversationMetadata): ConversationMetadata {
   const { claudeRunMode: _unknown, ...rest } = m;
   return rest as ConversationMetadata;
 }
+// Validates stored event payloads while retaining agent origin and literal reference data.
 function payload(value: Record<string, unknown>): value is Record<string, unknown> & EventPayload {
   switch (value.type) {
     case "turn.done": case "conversation.archived": case "conversation.restored": return true;
@@ -110,8 +111,8 @@ function payload(value: Record<string, unknown>): value is Record<string, unknow
     case "conversation.bound": return validCanvas(value.canvas);
     // A handoff's first message holds the earlier agent's text as written, so its markers are not anchor tokens.
     case "user.message": return str(value.text) && Array.isArray(value.anchors) && [...value.anchors].every(validAnchor) &&
-      (value.origin === undefined ? anchorTokens(value.text, value.anchors) !== null : validOrigin(value.origin) && value.anchors.length === 0 && bounded(value.text, LIMITS.text)) &&
-      (value.attachments === undefined || (Array.isArray(value.attachments) && [...value.attachments].every(validAttachment)));
+      (value.origin === undefined ? anchorTokens(value.text, value.anchors) !== null : validOrigin(value.origin) && value.anchors.length <= LIMITS.anchors && bounded(value.text, LIMITS.text)) &&
+      (value.attachments === undefined || (Array.isArray(value.attachments) && (value.origin === undefined || value.attachments.length <= LIMITS.attachments) && [...value.attachments].every(validAttachment)));
     case "handoff.requested": return object(value.canvas) && bounded(value.canvas.path, LIMITS.path) && bounded(value.text, LIMITS.text) && via(value.via);
     case "handoff.resolved":
       if ((value.canvas !== undefined && !(object(value.canvas) && bounded(value.canvas.path, LIMITS.path))) || !via(value.via)) return false;

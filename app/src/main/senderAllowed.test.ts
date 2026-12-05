@@ -235,3 +235,9 @@ test("the board exports take the main window only, and their running event is no
   }
   for (const kind of ["main", "prototype"]) expect(senderAllowed("board:exportRunning", kind)).toBe(false);
 });
+
+test("keeps internal control decisions in the registered main frame only", () => {
+  expect(senderAllowed("control:decision", "main")).toBe(true);
+  expect(senderAllowed("control:decision", "prototype")).toBe(false);
+  expect(senderAllowed("control:decision", "canvas")).toBe(false);
+});

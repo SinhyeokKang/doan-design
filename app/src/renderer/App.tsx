@@ -1,3 +1,5 @@
+import { ControlBatchDialog } from "./ControlBatchDialog";
+import type { ControlReceipt, ControlUiRequest } from "../main/controlOperations";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ShellSidebar } from "./ShellSidebar";
@@ -293,6 +295,36 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const trashSeq = useRef(0);
   // Set through `changeDeleting`, so the reply sees the dialog as it is. `afterDelete` is where focus goes once
   // deleted: the shown conversation's composer (`field`), or the row or title the list chose.
+  const [controlAddRequest, setControlAddRequest] = useState<ControlUiRequest | null>(null);
+  const controlAdd = useRef<{ request: ControlUiRequest; opened: boolean; started: boolean; before: string[] } | null>(null);
+  const controlRestore = useRef<{ id: string; abort: AbortController } | null>(null);
+  const controlRemoval = useRef<{ request: ControlUiRequest; shown: boolean } | null>(null);
+  const controlCapture = useRef<{ request: ControlUiRequest; phase: "selecting" | "taking"; seen: boolean } | null>(null);
+  const [controlBatch, setControlBatch] = useState<{ request: ControlUiRequest; pending: boolean } | null>(null);
+  const [controlBuddy, setControlBuddy] = useState<ControlUiRequest | null>(null);
+  const [controlConnectorDialog, setControlConnectorDialog] = useState<ControlUiRequest | null>(null);
+  const controlConnectorDialogRef = useRef(controlConnectorDialog);
+  // A connector dialog owns one pending main operation until its decision or actual domain result.
+  function changeControlConnectorDialog(value: ControlUiRequest | null): void { controlConnectorDialogRef.current = value; setControlConnectorDialog(value); }
+  const [controlConfig, setControlConfig] = useState<ControlUiRequest | null>(null);
+  const controlConfigRef = useRef(controlConfig);
+  // Keep the current project-configuration request aligned with its page lifecycle.
+  function changeControlConfig(value: ControlUiRequest | null): void { controlConfigRef.current = value; setControlConfig(value); }
+  const [controlDefaults, setControlDefaults] = useState<ControlUiRequest | null>(null);
+  const controlDefaultsRef = useRef(controlDefaults);
+  // Keep admission synchronous with the pending Settings request.
+  function changeControlDefaults(value: ControlUiRequest | null): void { controlDefaultsRef.current = value; setControlDefaults(value); }
+  const [controlConnection, setControlConnection] = useState<ControlUiRequest | null>(null);
+  const controlConnectionRef = useRef(controlConnection);
+  const controlConnectionStarted = useRef<string | null>(null);
+  // Connection requests keep their identity while the shared sign-in controller outlives a Settings category.
+  function changeControlConnection(value: ControlUiRequest | null): void { controlConnectionStarted.current = null; controlConnectionRef.current = value; setControlConnection(value); }
+  const controlBuddyRef = useRef(controlBuddy);
+  // A waiting Buddy request is cleared synchronously before its category can render another confirmation.
+  function changeControlBuddy(value: ControlUiRequest | null): void { controlBuddyRef.current = value; setControlBuddy(value); }
+  const controlBatchRef = useRef(controlBatch);
+  // The ref freezes modal ownership before React commits a state update.
+  function changeControlBatch(value: typeof controlBatch): void { controlBatchRef.current = value; setControlBatch(value); }
   const [deletingConversation, setDeletingConversation] = useState<{ target: DeleteTarget; pending: boolean } | null>(null);
   const deletingRef = useRef(deletingConversation);
   const changeDeleting = (next: typeof deletingConversation) => { deletingRef.current = next; setDeletingConversation(next); };
@@ -945,10 +977,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     else controller.current?.openWorkspace(root, next => completeNavigation(next), false);
   };
   // opened: after the canvas shows, for a caller that records something only once the open went through.
-  const openShellCanvas = (root: string, row: CanvasRow, cursor?: number, opened?: () => void, keepView = false) => {
-    if (locked()) return;
+  const openShellCanvas = (root: string, row: CanvasRow, cursor?: number, opened?: () => void, keepView = false, refused?: () => void) => {
+    if (locked()) { refused?.(); return; }
     cancelRestore();
-    controller.current?.openCanvas(root, row, undefined, { ...(keepView ? { keepView } : {}), opened: () => { completeNavigation(root, cursor); opened?.(); }, unavailable: entry => live.current.toast.show(unavailableCanvasMessage(entry, row.path, live.current.projectLabel(root))) });
+    controller.current?.openCanvas(root, row, undefined, { ...(keepView ? { keepView } : {}), opened: () => { completeNavigation(root, cursor); opened?.(); }, unavailable: entry => { if (refused) refused(); else live.current.toast.show(unavailableCanvasMessage(entry, row.path, live.current.projectLabel(root))); } });
   };
   const switchCanvasWorktree = (root: string, path: string) => {
     const entry = entriesRef.current.find(entry => entry.path === root);
@@ -958,11 +990,11 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     else toast.show(unavailableCanvasMessage(entry, path, projectLabel(root)));
   };
   // arrived: after the move commits, for an entry point that asks the Overview for a conversation.
-  const showShellOverview = (root: string, cursor?: number, arrived?: () => void) => {
-    if (locked()) return;
+  const showShellOverview = (root: string, cursor?: number, arrived?: () => void, refused?: () => void) => {
+    if (locked()) { refused?.(); return; }
     cancelRestore();
     if (root === loadedRoot) controller.current?.showOverview(() => { arrived?.(); completeNavigation(root, cursor); });
-    else controller.current?.openWorkspace(root, next => { arrived?.(); completeNavigation(next, cursor); }, false, undefined, true);
+    else controller.current?.openWorkspace(root, next => { arrived?.(); completeNavigation(next, cursor); }, false, refused, true, refused);
   };
   // An entry point's conversation: the root's Overview shows it (a waiting one scrolled to its request), a canvas one
   // opens its canvas.
@@ -1115,16 +1147,17 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, [groupSignature, entries, allEntries, loadedRoot, restore, foldersSeen]);
   const validVisit = (visit: Visit) => validHistoryVisit(entries, visit);
   const back = historyTarget(history, -1, validVisit), forward = historyTarget(history, 1, validVisit);
-  const travel = (cursor: number | null) => {
-    if (cursor === null || locked()) return;
-    const visit = history.visits[cursor]; if (!visit) return;
+  // Restores a navigation-history entry and reports arrival after its displayed target settles.
+  const travel = (cursor: number | null, arrived?: () => void, refused?: () => void) => {
+    if (cursor === null || locked()) { refused?.(); return; }
+    const visit = history.visits[cursor]; if (!visit) { refused?.(); return; }
     const entry = entries.find(entry => entry.path === visit.root);
     // A root in a problem (or being read) enters its Overview, where the overlay shows it; canvases open only on a list
     // (PRODUCT §5 item 3 'Problem states'). A deleted root never gets here (validHistoryVisit).
-    if (entry?.kind !== "list") { showShellOverview(visit.root, cursor); return; }
+    if (entry?.kind !== "list") { showShellOverview(visit.root, cursor, arrived, refused); return; }
     const row = entry.canvases.find(row => row.path === visit.canvas);
-    if (visit.canvas && row) openShellCanvas(visit.root, row, cursor);
-    else showShellOverview(visit.root, cursor);
+    if (visit.canvas && row) openShellCanvas(visit.root, row, cursor, arrived, false, refused);
+    else showShellOverview(visit.root, cursor, arrived, refused);
   };
   // Opens a canvas named by an explicit entry (the board's other worktree notice), or says why it cannot.
   const openNotice = (notice: { root: string; path: string }) => {
@@ -1239,13 +1272,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (currentScreen.current === "home") document.querySelector<HTMLElement>(".home-shell .composer-input")?.focus();
     else focusCurrent();
   }, [buddyIntro.open]);
-  const modal = wizard !== null || buddyIntro.open || setup !== null || quickOpen || homeRun.current.removing !== null || trashing !== null || deletingConversation !== null;
+  const modal = controlBatch !== null || wizard !== null || buddyIntro.open || setup !== null || quickOpen || homeRun.current.removing !== null || trashing !== null || deletingConversation !== null;
   // A locked Project Settings page holds the toast too: its Share confirmation makes the toast inert while the page
   // itself is not modal (POSTMORTEM 2026-10-25).
   const toastHeld = modal || (screen === "projectSettings" && projectSettings.locked);
   useLayoutEffect(() => { toast.setModal(toastHeld); }, [toastHeld]);
-  const live = useRef({ home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, sortRequest: (_request: SortAsk) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
-  live.current = { home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, sortRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
+  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, sortRequest: (_request: SortAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
+  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, sortRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
   const rememberFocus = () => { beforeModal.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
   const modalClosed = () => { focusAfterModal.current = true; };
   useEffect(() => {
@@ -1446,7 +1479,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // A registered project goes Home chosen and flashed. The registration can answer before the folder list has the root,
   // so the choice waits for the list (POSTMORTEM 2026-10-25).
   const [pendingAdd, setPendingAdd] = useState<string | null>(null);
+  // Settles registration and returns the Add Projects page to the newly added root.
   function pageAdded(root: string) {
+    const active = controlAdd.current;
+    if (active) {
+      controlAdd.current = null; setControlAddRequest(null);
+      void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "complete", status: "completed", data: { root, added: !active.before.includes(root) } });
+    }
     if (currentScreen.current !== "addProjects") return;
     const to = addPageReturn(pageRef.current.origin, { kind: "added", root }, entriesRef.current.map(entry => entry.path));
     if (to.kind !== "home") return;
@@ -1458,7 +1497,23 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (!pendingAdd || !entries.some(entry => entry.path === pendingAdd)) return;
     choose(pendingAdd); setHighlight([pendingAdd]); setPendingAdd(null);
   }, [entries, pendingAdd]);
+  useLayoutEffect(() => {
+    const active = controlAdd.current; if (!active) return;
+    if (screen === "addProjects") {
+      if (!active.opened) { active.opened = true; void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "waiting", data: { requiresUser: true } }); }
+    } else if (active.opened) {
+      controlAdd.current = null; setControlAddRequest(null);
+      void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "complete", status: active.started ? "partial" : "cancelled",
+        data: { outcome: "flow_closed", registeredRoots: allEntriesRef.current.filter(entry => !active.before.includes(entry.path)).map(entry => entry.path) } });
+    }
+  }, [screen, controlAddRequest]);
+  // Publishes page locks and settles an Add Projects control request from its actual workflow state.
   const pageReport = (report: AddPageReport) => {
+    const active = controlAdd.current;
+    if (active) {
+      active.started ||= report.locked;
+      void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: report.locked ? "begin" : "waiting", data: { protected: report.locked, choosing: report.choose } });
+    }
     // A move started on the page before the lock (a project still being read, a row reading its worktrees'
     // activity) would otherwise land after it and leave the page mid-clone.
     if (report.locked && !pageRef.current.locked) { navigationIntent.current++; controller.current?.cancelWorkspaceOpen(); }
@@ -1481,6 +1536,23 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // `doan open` requests: main sends them only once links are ready, and each is answered by its id.
   useEffect(() => window.doan.onOpenRequest(request => live.current.openCanvasRequest(request)), []);
   useEffect(() => window.doan.onSortRequest(request => live.current.sortRequest(request)), []);
+  useEffect(() => window.doan.onControlRequest(request => live.current.controlRequest(request)), []);
+  useEffect(() => window.doan.onControlCancelled(id => {
+    if (controlBatchRef.current?.request.id === id && !controlBatchRef.current.pending) { changeControlBatch(null); modalClosed(); }
+    if (controlRestore.current?.id === id) { controlRestore.current.abort.abort(); controlRestore.current = null; }
+    if (controlCapture.current?.request.id === id && controlCapture.current.phase === "selecting") { controlCapture.current = null; controller.current?.cancelCapture(); }
+    if (controlRemoval.current?.request.id === id && !homeRun.current.removing?.pending) { controlRemoval.current = null; homeRun.current.cancelRemove(); modalClosed(); }
+    if (controlConnectorDialogRef.current?.id === id) changeControlConnectorDialog(null);
+    if (controlAdd.current?.request.id === id && !pageRef.current.locked) { controlAdd.current = null; setControlAddRequest(null); live.current.leavePage({ kind: "cancel" }); }
+    if (controlConfigRef.current?.id === id) changeControlConfig(null);
+    if (controlDefaultsRef.current?.id === id) changeControlDefaults(null);
+    if (controlBuddyRef.current?.id === id) changeControlBuddy(null);
+    const connection = controlConnectionRef.current;
+    if (connection?.id === id && connection.action.kind === "connection") {
+      agentSignIn().cancelControl(connection.action.provider, connection.action.action === "signOut" ? "signOut" : "signIn"); changeControlConnection(null);
+    }
+  }), []);
+
   // A started handoff, and every later render's check of the one still waiting for its read.
   useEffect(() => window.doan.onConversationHandoff(notice => live.current.conversationHandoff(notice)), []);
   useEffect(() => window.doan.onFoldersRemoved(paths => live.current.forgetRemoved(paths)), []);
@@ -1611,11 +1683,40 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     rememberFocus();
     return homeRun.current.remove(paths, removalQuestionLabel(cards, paths, names), currentGroup);
   }
+  // Cancels the current removal decision and its pending app-control request.
   function cancelRemove() {
     if (homeRun.current.removing?.pending) return;
+    const active = controlRemoval.current, dialog = homeRun.current.removing;
+    controlRemoval.current = null;
     homeRun.current.cancelRemove();
+    if (active) void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "complete", status: "cancelled", data: { roots: dialog?.paths ?? [], stopped: dialog?.stopped ?? [] } });
     modalClosed();
   }
+  // Human confirmation admits exactly the current removal dialog, including any required group reconfirmation.
+  async function confirmProjectRemoval(): Promise<void> {
+    const active = controlRemoval.current, dialog = homeRun.current.removing;
+    if (!dialog || dialog.pending) return;
+    if (active) {
+      const accepted = await window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "begin" });
+      if (!accepted || controlRemoval.current !== active || homeRun.current.removing !== dialog) return;
+    }
+    modalClosed(); await homeRun.current.confirmRemove();
+    if (!active || controlRemoval.current !== active) return;
+    const current = homeRun.current.removing;
+    if (current) {
+      void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "waiting", data: { roots: current.paths, stopped: current.stopped, error: current.error } });
+    } else {
+      controlRemoval.current = null;
+      void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "complete", status: "completed", data: { roots: dialog.paths, stopped: dialog.stopped } });
+    }
+  }
+  useLayoutEffect(() => {
+    const active = controlRemoval.current;
+    if (active && homeRun.current.removing && !active.shown) {
+      active.shown = true;
+      void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "waiting", data: { roots: homeRun.current.removing.paths } });
+    }
+  });
   // A project's Remove from Doan (the sidebar, the problem overlay, Project Settings) takes the whole group as
   // `doan remove` does, an auto-registered worktree hidden from the shown rows included (PRODUCT §5 item 1).
   // The order comes from every saved root, hidden auto-registered worktrees included; main answers with the list push.
@@ -1739,8 +1840,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
           const overviewView = overviewRuns.view(root), canvasView = canvasRuns.view();
           const shown = from === "overview" ? overviewView.kind === "conversation" && overviewView.conversationId === conversationId
             : from === "canvas" && canvasView?.kind === "conversation" && canvasView.conversationId === conversationId;
-          overviewRuns.deleted(conversationId); canvasRuns.deleted(conversationId); homeRun.current.deleted(conversationId);
-          forgetCanvasConversation(withoutConversation(conversationByCanvas.current, conversationId));
+          forgetDeletedConversation(conversationId);
           // The row the list chose can leave too before focus moves (another deletion, a re-read); the title stays, and
           // the deleted row's Delete, where focus would otherwise go back, leaves with its row.
           if (target.from === "canvasList") afterDelete.current = target.after.kind === "row"
@@ -1750,13 +1850,21 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
           // for the shown conversation: focus stays in the list it was pressed in.
           else if (target.from === "sidebar") afterDelete.current = { field: false, selector: sidebarRow(target.after), fallback: sidebarRow(target.canvasRow) };
           else if (shown) afterDelete.current = from === "overview" ? { field: true, selector: ".workspace .ov-main .composer-input" } : { field: false, selector: ".doan-conv-panel .doan-conv-title .ov-title" };
-        } finally { store.deleted(conversationId); }
+        } finally { if (store.deleting(conversationId)) store.deleted(conversationId); }
       } else { store.cancelDelete(conversationId); overviewRuns.sync(); canvasRuns.sync(); }
     } catch (error) { console.error(error); }
     finally {
       closeDelete();
       if (code !== null && !quitting()) live.current.toast.show(deleteRefusalText(code, title));
     }
+  }
+  // Removes a deleted conversation from every surface and releases its local draft and remembered canvas entry.
+  function forgetDeletedConversation(conversationId: string): void {
+    const store = overviewRun.current!.store;
+    try {
+      overviewRun.current!.deleted(conversationId); canvasRun.current!.deleted(conversationId); homeRun.current.deleted(conversationId);
+      forgetCanvasConversation(withoutConversation(conversationByCanvas.current, conversationId));
+    } finally { store.deleted(conversationId); }
   }
   function sidebarRow(key: string): string { return `.shell-side [role="treeitem"][data-key="${CSS.escape(key)}"]`; }
   const trashHeld = trashing !== null && trashWorking(trashing.root, trashing.row);
@@ -1861,7 +1969,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, []);
   // notice: a caller that shows the action's own feedback itself (the Project Settings page, under its notice);
   // otherwise the toast. settled: once main has answered a Retry or a Locate (the problem overlay's busy press).
-  function action(name: RowAction, root: string, notice: (text: string) => void = text => toast.show(text), settled?: () => void) {
+  function action(name: RowAction, root: string, notice: (text: string) => void = text => toast.show(text), settled?: (result?: Awaited<ReturnType<typeof window.doan.locateProject>> | { kind: "refreshed" | "failed" }) => void) {
     cancelRestore();
     if ((name === "retry" || name === "locate") && document.activeElement instanceof HTMLElement) recoveryFocus.current = { element: document.activeElement, root };
     if (name === "details") {
@@ -1873,17 +1981,18 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     else if (name === "remove") void remove([root]);
     else if (name === "showInFinder") void window.doan.revealProject(root).catch(console.error);
     else if (name === "projectSettings") openProjectSettings(root);
-    else if (name === "retry") return window.doan.reopenFolder(root).catch(console.error).finally(() => settled?.());
+    else if (name === "retry") return window.doan.reopenFolder(root).then(() => settled?.({ kind: "refreshed" }), error => { console.error(error); settled?.({ kind: "failed" }); });
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- keeps a new RowAction from falling into the locate branch
     else if (name === "locate") {
       const workspace = loadedRoot === root && currentScreen.current === "workspace";
       if (workspace) setLocating({ from: root, root: null });
       locateFrom.current = root;
-      void window.doan.locateProject(root).then(result => {
+      return window.doan.locateProject(root).then(result => {
         if (result.kind === "refused") notice(result.message);
         if (workspace && result.kind === "located") { setLoadedRoot(result.root); setLocating({ from: root, root: result.root }); }
         else if (workspace) setLocating(null);
-      }).catch(error => { if (workspace) setLocating(null); console.error(error); }).finally(() => { if (locateFrom.current === root) locateFrom.current = null; settled?.(); });
+        settled?.(result);
+      }).catch(error => { if (workspace) setLocating(null); console.error(error); settled?.({ kind: "failed" }); }).finally(() => { if (locateFrom.current === root) locateFrom.current = null; });
     }
   }
   useEffect(() => window.doan.onMenuCommand(name => {
@@ -1914,6 +2023,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const open = openRef.current;
     if (!open || !rightPanelRef.current.open) return null;
     return { kind: "canvas", root: open.folder, path: open.canvas, conversationId: canvasRun.current!.showing()?.conversationId ?? null };
+  }
+  // Identifies the editable composer without returning its private draft contents.
+  function shownComposer() {
+    const shown = shownConversation();
+    if (!shown) return null;
+    const key = shown.kind === "overview" ? shown.conversationId ? `conversation:${shown.conversationId}` : `root:${shown.root}` : canvasRun.current?.composerKey();
+    return key ? { ...shown, key } : null;
   }
   // The conversation already on screen only takes focus: no move and no visit. One that can no longer be opened returns
   // false, so Quick Open hands focus back to where it was opened.
@@ -2031,12 +2147,12 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   function prototypeLastUsed(choice: ComposerChoice) { rememberPick(choice); }
   // `doan open` moves as a link does but answers main instead of toasting; the answer is sent once the move is decided,
   // and the frame result comes from the canvas's listed frames.
-  function openCanvasRequest(request: OpenAsk) {
+  function openCanvasRequest(request: OpenAsk, result?: (result: OpenResult) => void) {
     // Past `expires` main has already told the CLI busy and drops any answer: close no dialog and move nowhere.
     // Checked again before the move, since closing a dialog runs its handlers first.
     const expired = () => Date.now() >= request.expires;
     if (expired()) return;
-    const answer = (result: OpenResult) => void window.doan.answerOpenRequest({ id: request.id, ...result }).catch(console.error);
+    const answer = (reply: OpenResult) => { if (result) result(reply); else void window.doan.answerOpenRequest({ id: request.id, ...reply }).catch(console.error); };
     const decision = decideOpen(request, openPage());
     if (decision.kind === "busy") { answer({ kind: "busy", reason: decision.reason }); return; }
     if (decision.kind === "canvas_not_found") { answer({ kind: "canvas_not_found" }); return; }
@@ -2051,6 +2167,247 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // `doan sort` applies the menu's choice to the project of `root`, whichever worktree shows. It moves nothing and closes no
   // dialog. Before ui-state is read neither a read nor "same as the parent clears it" can be judged, so it is busy then.
   // Decided, written and answered here from one snapshot at one moment (never in an updater React may rerun or delay).
+  // App control never closes an unrelated modal or takes over a protected page.
+  function controlRequest(request: ControlUiRequest, admitted = false): void {
+    const page = openPage();
+    // Reports the terminal UI outcome only to the private operation that owns this request.
+    let completed = false;
+    const complete = (status: "blocked" | "completed" | "failed" | "cancelled", data?: unknown): void => { if (completed) return; completed = true; void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "complete", status, data }).catch(console.error); };
+    const action = request.action;
+    if (action.kind === "composer_choices") {
+      const shown = shownConversation(), link = shown?.kind === "overview" ? overviewComposerLink.current : composerLink.current;
+      const facts = link?.controlChoices();
+      complete(shown?.root === action.root && shown.conversationId === action.conversationId && facts ? "completed" : "blocked", facts ?? { reason: "conversation_not_shown" }); return;
+    }
+    if (action.kind === "read_view") {
+      complete("completed", { screen: currentScreen.current, canvas: controller.current?.controlFacts() ?? null, protected: page.locked || !!modal || !!topDialog(),
+        composer: shownComposer(), canvasComposerKey: canvasRun.current?.composerKey() ?? null, capturing: state.capturing, hiddenUi: canvasPageShown && uiHidden(shownColumns), panels: { sidebar: !sidebarHiddenRef.current, sidebarWidth: shownSidebar, inspector: inspectorPanel.open, inspectorWidth: shownInspector, conversation: rightPanelRef.current.open, conversationWidth: shownPanel, frameDrawer: playOpen },
+        projects: cards.map(card => ({ roots: card.rows.map(row => row.path), expanded: projectExpanded(shellRef.current[card.key] ?? { expanded: false, roots: card.rows.map(row => row.path) }, loadedRoot), folders: shellRef.current[card.key]?.folders ?? [] })),
+        canBack: back !== null, canForward: forward !== null }); return;
+    }
+    if (!memoryRead.current || page.locked || page.firstRun || modal || topDialog() || controlBatchRef.current || controlBuddyRef.current || controlDefaultsRef.current || controlConfigRef.current || controlConnectorDialogRef.current || controlAdd.current || controlCapture.current || controlRestore.current || controlRemoval.current ||
+      (controlConnectionRef.current && !(action.kind === "connection" && action.action === "cancel") &&
+        (action.kind === "connection" || controlConnectionStarted.current !== controlConnectionRef.current.id))) { complete("blocked", { reason: "ui_busy" }); return; }
+    if (action.kind === "confirm_batch") { rememberFocus(); changeControlBatch({ request, pending: false }); return; }
+    if (action.kind === "remove_project") {
+      if (!allEntriesRef.current.some(entry => entry.path === action.root)) { complete("blocked", { reason: "project_not_open" }); return; }
+      controlRemoval.current = { request, shown: false };
+      void removeProject([action.root]).catch(() => { controlRemoval.current = null; complete("failed"); }); return;
+    }
+    if (action.kind === "add_projects") {
+      if (currentScreen.current === "addProjects" && !pageRef.current.choose) { complete("blocked", { reason: "ui_busy" }); return; }
+      controlAdd.current = { request, opened: false, started: false, before: allEntriesRef.current.map(entry => entry.path) }; setControlAddRequest(request);
+      openAddProjects(); return;
+    }
+    if ((action.kind === "connector_add" || action.kind === "connector_remove" || action.kind === "connector" || action.kind === "connector_reuse") && !mcpShownRef.current) {
+      complete("blocked", { reason: "settings_unavailable" }); return;
+    }
+    if (action.kind === "connector_add" || action.kind === "connector_remove") { openSettings({ section: "mcp" }); changeControlConnectorDialog(request); return; }
+    if (action.kind === "project_config") { openProjectSettings(action.root); changeControlConfig(request); return; }
+    if (action.kind === "defaults") { openSettings({ section: "agents" }); changeControlDefaults(request); return; }
+    if (action.kind === "buddy") { openSettings({ section: "general" }); changeControlBuddy(request); return; }
+    if (action.kind === "connection" && action.action !== "cancel") { openSettings({ section: "agents", provider: action.provider }); changeControlConnection(request); return; }
+    if (action.kind === "connector" || action.kind === "connector_reuse") {
+      openSettings({ section: "mcp" });
+      void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "begin" }).catch(() => complete("failed")); return;
+    }
+    if (action.kind === "restore_request") {
+      const shown = shownConversation(), link = shown?.kind === "overview" ? overviewComposerLink.current : composerLink.current;
+      if (shown?.root !== action.root || shown.conversationId !== action.conversationId || !link) { complete("blocked", { reason: "conversation_not_shown" }); return; }
+      const owned = { id: request.id, abort: new AbortController() }; controlRestore.current = owned;
+      void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "waiting" });
+      void link.controlRestore(action.conversationId, () => window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "begin" }), owned.abort.signal)
+        .then(outcome => complete(outcome === "restored" ? "completed" : outcome === "cancelled" ? "cancelled" : "blocked", { outcome, sent: false }))
+        .catch(() => complete("failed"))
+        .finally(() => { if (controlRestore.current === owned) controlRestore.current = null; }); return;
+    }
+    if (!admitted) {
+      void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "begin" }).then(accepted => { if (accepted) live.current.controlRequest(request, true); }).catch(() => complete("failed")); return;
+    }
+    if (action.kind === "navigate_canvas") {
+      openCanvasRequest({ id: request.id, expires: Number.MAX_SAFE_INTEGER, root: action.root, canvas: action.path, ...(action.frame ? { frame: action.frame } : {}) }, result => {
+        complete(result.kind === "opened" ? "completed" : "blocked", result);
+      }); return;
+    }
+    if (action.kind === "new_composer") {
+      const overview = shownOverviewRef.current, target = panelTargetRef.current;
+      const matches = action.path === undefined ? overview === action.root : overview === null && target?.root === action.root && target.canvas.path === action.path;
+      if (currentScreen.current !== "workspace" || !matches || overlaidRef.current) { complete("blocked", { reason: "composer_target_not_shown" }); return; }
+      newConversation(); complete("completed", { opened: true, sent: false }); return;
+    }
+    if (action.kind === "recover_draft") {
+      const shown = shownComposer(), link = shown?.kind === "overview" ? overviewComposerLink.current : composerLink.current;
+      if (shown?.root !== action.root || shown.key !== action.composerKey || !link) { complete("blocked", { reason: "composer_target_changed" }); return; }
+      void link.controlRecover(action.composerKey).then(outcome => complete(outcome === "failed" ? "failed" : outcome === "cancelled" ? "cancelled" : "completed", { outcome, sent: false })).catch(() => complete("failed")); return;
+    }
+    if (action.kind === "recover_project") {
+      if (!allEntriesRef.current.some(entry => entry.path === action.root)) { complete("blocked", { reason: "project_not_open" }); return; }
+      const job = live.current.action(action.action === "locate" ? "locate" : "retry", action.root, text => toast.show(text), result => {
+        complete(!result || result.kind === "failed" || result.kind === "refused" || result.kind === "unavailable" ? "blocked" : result.kind === "cancelled" ? "cancelled" : "completed", { result });
+      });
+      if (!job) { complete("blocked", { reason: "recovery_unavailable" }); return; }
+      void job.catch(() => complete("failed")); return;
+    }
+    if (action.kind === "capture") {
+      const facts = controller.current?.controlFacts();
+      if (!facts || facts.root !== action.root || facts.path !== action.path || facts.document !== action.document || canvasRun.current?.composerKey() !== action.composerKey || !captureView.enabled || state.capturing) {
+        complete("blocked", { reason: "capture_target_changed_or_unavailable" }); return;
+      }
+      controlCapture.current = { request, phase: "selecting", seen: false };
+      if (picking) pressedCancel();
+      if (!controller.current?.startCapture()) { controlCapture.current = null; complete("blocked", { reason: "capture_unavailable" }); return; }
+      void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "waiting" }); return;
+    }
+    if (action.kind === "composer_choice") {
+      const shown = shownConversation(), link = shown?.kind === "overview" ? overviewComposerLink.current : composerLink.current;
+      if (shown?.root !== action.root || shown.conversationId !== action.target.conversationId || !link?.controlPick(action.target, action.change)) {
+        complete("blocked", { reason: "choice_changed_or_unavailable" }); return;
+      }
+      requestAnimationFrame(() => {
+        const current = link.controlChoices(), visible = shownConversation();
+        const applied = visible?.root === action.root && visible.conversationId === action.target.conversationId && current?.generation === action.target.generation &&
+          (action.change.kind === "model" ? current.model === action.change.value : action.change.kind === "effort" ? current.effort === action.change.value : current.fast === action.change.on);
+        complete(applied ? "completed" : "blocked", { outcome: applied ? "applied" : "changed", choices: current });
+      }); return;
+    }
+    if (action.kind === "view") {
+      const applied = controller.current?.controlView(action, action.change) ?? false;
+      complete(applied ? "completed" : "blocked", applied ? controller.current?.controlFacts() : { reason: "document_changed" }); return;
+    }
+    if (action.kind === "selection" || action.kind === "tree") {
+      const job = action.kind === "selection" ? controller.current?.controlSelection(action, action.change) : controller.current?.controlTree(action);
+      if (!job) { complete("blocked", { reason: "document_not_shown" }); return; }
+      void job.then(result => complete(result.outcome === "selected" || result.outcome === "cleared" || result.outcome === "read" ? "completed" : "blocked", result)).catch(() => complete("failed")); return;
+    }
+    if (action.kind === "copy_text") {
+      const result = controller.current?.controlCopy(action); complete(result?.outcome === "copied" ? "completed" : result?.outcome === "failed" ? "failed" : "blocked", result); return;
+    }
+    if (action.kind === "read_text") {
+      const result = controller.current?.controlText(action); complete(result?.outcome === "read" ? "completed" : "blocked", result); return;
+    }
+    if (action.kind === "locate") {
+      const facts = controller.current?.controlFacts();
+      if (!facts || facts.root !== action.root || facts.path !== action.path || facts.document !== action.document || !canvasPage || overlaidRef.current) { complete("blocked", { reason: "document_changed" }); return; }
+      const anchor: Anchor = { ...(action.anchor.frame ? { frame: { id: action.anchor.frame } } : {}),
+        ...(action.anchor.selector || action.anchor.doanId ? { element: { ...(action.anchor.selector ? { selector: action.anchor.selector } : {}), ...(action.anchor.doanId ? { doanId: action.anchor.doanId } : {}) } } : {}) };
+      let finished = false;
+      const timer = setTimeout(() => { if (!finished) { finished = true; complete("blocked", { outcome: "timeout" }); } }, 2000);
+      const asked = controller.current?.locate(anchor, outcome => { if (finished) return; finished = true; clearTimeout(timer); complete(outcome === "shown" ? "completed" : "blocked", { outcome }); });
+      if (!asked) { finished = true; clearTimeout(timer); complete("blocked", { reason: "document_not_shown" }); }
+      return;
+    }
+    if (action.kind === "navigation") {
+      if (action.destination === "home") { home(); complete("completed", { screen: "home" }); }
+      else if (action.destination === "quick_open") { search(); complete("completed", { screen: "quick_open" }); }
+      else if (action.destination === "back" || action.destination === "forward") {
+        const cursor = action.destination === "back" ? back : forward;
+        if (cursor === null) complete("blocked", { reason: "history_end" });
+        else travel(cursor, () => complete("completed", controller.current?.controlFacts()), () => complete("blocked", { reason: "navigation_cancelled" }));
+      } else if (action.destination === "conversation") {
+        const list = action.root ? homeRun.current.listState(action.root) : null;
+        const found = Array.isArray(list) ? list.find(row => row.conversationId === action.conversationId) : null;
+        if (!action.root || !found) { complete("blocked", { reason: "conversation_not_found" }); return; }
+        const target = { kind: "conversation" as const, root: action.root, conversationId: found.conversationId, title: found.title,
+          lastActivityAt: found.lastActivityAt, ...(found.canvas ? { canvas: { path: found.canvas.path, label: found.canvas.path.split("/").at(-1) ?? found.canvas.path } } : {}) };
+        complete(pickConversation(target) ? "completed" : "blocked", target);
+      } else if (action.root && entriesRef.current.some(entry => entry.path === action.root)) {
+        showShellOverview(action.root, undefined, () => {
+          complete("completed", { root: action.root, screen: "overview", conversationId: action.conversationId ?? null });
+        }, () => complete("blocked", { reason: "navigation_cancelled" }));
+      } else complete("blocked", { reason: "project_not_open" });
+      return;
+    }
+    if (action.kind === "hide_ui") {
+      if (!canvasPageShown || overlaidRef.current || overlayOpen(document)) { complete("blocked", { reason: "canvas_page_unavailable" }); return; }
+      if (action.hidden !== uiHidden(shownColumns) && !toggleHiddenUi()) { complete("blocked", { reason: "ui_busy" }); return; }
+      complete("completed", { hidden: action.hidden }); return;
+    }
+    if (action.kind === "panels") {
+      if (action.inspector === true && (!canvasPage || !canvasPanels.inspectorFits)) { complete("blocked", { reason: "panel_unavailable" }); return; }
+      if (action.frameDrawer !== undefined && !playDrawerState) { complete("blocked", { reason: "frame_drawer_unavailable" }); return; }
+      if (action.sidebar !== undefined && action.sidebar === sidebarHiddenRef.current) toggleSidebar();
+      if (action.sidebarWidth !== undefined) { sidebarTouched.current = true; setSidebarSaved(Math.max(SIDEBAR_BOUNDS.min, Math.min(SIDEBAR_BOUNDS.max, action.sidebarWidth))); }
+      if (action.inspector !== undefined) foldInspector(action.inspector);
+      if (action.inspectorWidth !== undefined) resizeInspector(Math.max(inspectorLimits.min, Math.min(inspectorLimits.max, action.inspectorWidth)));
+      if (action.conversation !== undefined) foldPanel(action.conversation);
+      if (action.conversationWidth !== undefined) resizePanel(Math.max(conversationLimits.min, Math.min(conversationLimits.max, action.conversationWidth)));
+      if (action.frameDrawer !== undefined) setPlayOpen(action.frameDrawer);
+      complete("completed", { applied: action }); return;
+    }
+    if (action.kind === "sidebar") {
+      const card = cards.find(card => card.rows.some(row => row.path === action.root));
+      if (!card) { complete("blocked", { reason: "project_not_open" }); return; }
+      if (action.expanded !== undefined && projectExpanded(shellRef.current[card.key] ?? { expanded: false, roots: card.rows.map(row => row.path) }, loadedRoot) !== action.expanded) discloseProject(card.key);
+      if (action.folders) setShellFolders(card.key, action.folders.paths, action.folders.open);
+      if (action.slot !== undefined) { void reorderProject(card.key, action.slot, "menu").then(moved => complete("completed", { moved })).catch(() => complete("failed")); return; }
+      complete("completed", { applied: action }); return;
+    }
+    if (action.kind === "export") {
+      const job = action.format === "html" ? window.doan.exportCanvas(action.root, action.path)
+        : action.format === "prototype" && action.frame ? window.doan.exportBoardPrototype({ root: action.root, path: action.path, frame: action.frame })
+        : action.format === "webp" && (action.frame || action.element) ? window.doan.exportWebp({ root: action.root, path: action.path, anchor: action.element ? { doanId: action.element } : { frame: action.frame! } }) : null;
+      if (!job) { complete("blocked", { reason: "target_required" }); return; }
+      void job.then(result => complete(result.kind === "exported" ? "completed" : result.kind === "cancelled" ? "cancelled" : result.kind === "refused" ? "blocked" : "failed", result)).catch(() => complete("failed")); return;
+    }
+    if (action.kind === "settings") {
+      openSettings({ ...(action.section ? { section: action.section } : {}), ...(action.provider ? { provider: action.provider } : {}) });
+      complete("completed", { opened: "settings", section: shownSettingsSection(action.section ?? settings.section, mcpShownRef.current) }); return;
+    }
+    if (action.kind === "project_settings") { openProjectSettings(action.root); complete("completed", { opened: "project_settings", root: action.root }); return; }
+    if (action.kind === "preferences") {
+      void savePreferences(action.patch).then(reply => complete(reply?.ok ? "completed" : "blocked", reply)).catch(() => complete("failed")); return;
+    }
+    if (action.kind === "app_action") {
+      if (action.action === "copy_details") { void window.doan.copyAbout().then(reply => complete(reply.kind === "success" ? "completed" : "blocked", reply)).catch(() => complete("failed")); return; }
+      if (action.action === "test_notification") { void window.doan.sendTestNotification().then(reply => complete(reply?.kind === "sent" ? "completed" : "failed", reply)).catch(() => complete("failed")); return; }
+      const job = action.action === "notification_settings" ? window.doan.openNotificationSettings()
+        : action.action === "release_notes" ? window.doan.openReleaseNotes()
+        : action.action === "install" && action.provider ? window.doan.openInstall(action.provider)
+        : action.action === "install_page" && action.provider ? window.doan.openInstallPage(action.provider) : null;
+      if (!job) { complete("blocked", { reason: "provider_required" }); return; }
+      void job.then(result => complete(result === false || result === "failed" || result === "pageFailed" ? "blocked" : "completed", { result })).catch(() => complete("failed")); return;
+    }
+    void agentSignIn().control(action.provider, action.action, action.expectedGeneration).then(result => complete(result.status, result.data)).catch(() => complete("failed"));
+  }
+  // A cancelled confirmation returns focus without asking main to execute its fixed target set.
+  function cancelControlBatch(): void {
+    const current = controlBatchRef.current; if (!current || current.pending) return;
+    changeControlBatch(null); modalClosed();
+    void window.doan.controlDecision({ id: current.request.id, nonce: current.request.nonce, phase: "cancel" }).catch(console.error);
+  }
+  // Pins local deletion marks before main can publish a changed list, then applies only its actual per-target outcomes.
+  function confirmControlBatch(): void {
+    const current = controlBatchRef.current;
+    if (!current || current.pending || current.request.action.kind !== "confirm_batch") return;
+    const action = current.request.action, store = overviewRun.current!.store, marks = controller.current?.trash;
+    const entry = entriesRef.current.find(entry => entry.path === action.root);
+    const rows = new Map((entry?.kind === "list" ? entry.canvases : []).map(row => [row.path, row]));
+    const trash = action.resource === "canvas" ? action.targets.map(target => ({ path: target.id, mark: marks?.begin(action.root, target.id) })) : [];
+    if (action.resource === "conversation") for (const target of action.targets) store.startDelete(target.id);
+    changeControlBatch({ ...current, pending: true });
+    // A result is trusted only from the private confirmation bridge and only for this fixed operation.
+    const finish = (receipt: ControlReceipt | null): void => {
+      const data = receipt?.operationId === current.request.id ? receipt.data : null;
+      const items: unknown[] = typeof data === "object" && data !== null && "items" in data && Array.isArray(data.items) ? data.items : [];
+      if (action.resource === "conversation") {
+        for (const target of action.targets) {
+          const removed = items.some(item => typeof item === "object" && item !== null && "conversationId" in item && item.conversationId === target.id && "outcome" in item && (item.outcome === "deleted" || item.outcome === "missing"));
+          if (removed) forgetDeletedConversation(target.id); else store.cancelDelete(target.id);
+        }
+        overviewRun.current!.sync(); canvasRun.current!.sync();
+      } else {
+        for (const target of trash) {
+          const removed = items.some(item => typeof item === "object" && item !== null && "path" in item && item.path === target.path && "kind" in item && item.kind === "trashed");
+          if (target.mark) marks!.settle(target.mark, removed ? "trashed" : "refused");
+          if (removed) forgetCanvasConversation(withoutCanvas(conversationByCanvas.current, action.root, rows.get(target.path) ?? { path: target.path }));
+        }
+      }
+      if (controlBatchRef.current?.request.id === current.request.id) { changeControlBatch(null); modalClosed(); }
+    };
+    void window.doan.controlConfirmBatch({ id: current.request.id, nonce: current.request.nonce }).then(finish).catch(() => {
+      finish(null); toast.show("Doan couldn’t finish this request. Check the conversation for its result.");
+    });
+  }
   function sortRequest(request: SortAsk) {
     const now = Date.now();
     if (now >= request.expires) return;
@@ -2494,24 +2851,56 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Capture mode outlives composer changes (a terminal session, another conversation, a full draft), so the composer is
   // checked again with captureAvailability's order and copy; a folded panel unfolds only once main has read the pixels.
   function captured(rect: Rect): (() => Promise<unknown>) | null {
+    const active = controlCapture.current, request = active?.request, action = request?.action;
+    const finish = (status: "completed" | "failed" | "blocked" | "cancelled", data?: unknown): void => {
+      if (!request) return;
+      if (controlCapture.current === active) controlCapture.current = null;
+      void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "complete", status, data });
+    };
+    // Retains capture ownership only while its document and composer remain the inspected targets.
+    const matches = (): boolean => {
+      if (action?.kind !== "capture") return true;
+      const facts = controller.current?.controlFacts();
+      return !!facts && facts.root === action.root && facts.path === action.path && facts.document === action.document && canvasRun.current?.composerKey() === action.composerKey;
+    };
+    if (active && action?.kind === "capture") {
+      if (!matches()) {
+        finish("blocked", { reason: "capture_target_changed" }); return null;
+      }
+      active.phase = "taking";
+    }
     const at = canvasRun.current!.composerKey();
-    if (at === null) return null;
+    if (at === null) { finish("blocked", { reason: "composer_unavailable" }); return null; }
     const store = overviewRun.current!.store;
     const now = captureAvailability({ canvas: canvasLoad, composer: panelBlocked, fixed: composerFixed(canvasRun.current!.view() ?? { kind: "wait" }, panelList, work), attachments: 0 });
-    if (!now.enabled) { if (now.reason) toast.show(now.reason); return null; }
+    if (!now.enabled) { if (now.reason) toast.show(now.reason); finish("blocked", { reason: "capture_unavailable" }); return null; }
     const limit = attachmentLimit((store.drafts.get(at) ?? EMPTY_DRAFT).attachments.length, [{ pasted: false, size: 0 }]);
-    if (!limit.accept.length) { toast.show(limit.notices.join(" ")); return null; }
+    if (!limit.accept.length) { toast.show(limit.notices.join(" ")); finish("blocked", { reason: "attachment_limit" }); return null; }
     // Named like main's capture file, so the chip reads "Canvas capture" while main checks it (homeComposer.ts).
     const chip: AttachmentDraft = { key: crypto.randomUUID(), name: "canvas-capture-checking.png", kind: "image", pasted: true, status: "checking" };
     store.setDrafts(drafts => {
       const current = drafts.get(at) ?? EMPTY_DRAFT;
       return new Map(drafts).set(at, { ...current, attachments: [...current.attachments, chip] });
     });
-    return () => window.doan.captureCanvas(rect).catch(() => null).then(answer => {
+    return async () => {
+      const accepted = !request || await window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "begin" });
+      const valid = matches();
+      let answer = accepted && valid ? await window.doan.captureCanvas(rect).catch(() => null) : null;
+      if (answer?.ok && !matches()) { await window.doan.removeAttachment(answer.attachment.id); answer = null; }
       settleChips(store, support.current!, [chip.key], [answer ?? CAPTURE_FAILED], text => live.current.toast.show(text));
       if (canvasRun.current!.composerKey() === at) revealPanel("composer");
-    });
+      finish(accepted ? !valid || !matches() ? "blocked" : answer?.ok ? "completed" : "failed" : "cancelled", { outcome: answer?.ok ? "attached" : "not_attached", composerKey: at });
+    };
   }
+  useLayoutEffect(() => {
+    const active = controlCapture.current;
+    if (!active || active.phase !== "selecting") return;
+    if (state.capturing) { active.seen = true; return; }
+    if (active.seen) {
+      controlCapture.current = null;
+      void window.doan.controlDecision({ id: active.request.id, nonce: active.request.nonce, phase: "complete", status: "cancelled" });
+    }
+  }, [state.capturing]);
   // The picker stops when its composer changes (another conversation from the menu, New) or stops taking chips;
   // a reload or a same-ID move keeps both, so the pick goes on.
   useEffect(() => { controller.current?.cancelPick(); }, [composerKey]);
@@ -2720,9 +3109,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const uiFocusReturn = useRef<HTMLElement | null>(null);
   const uiFocusAfter = useRef<HTMLElement | null>(null);
   useEffect(() => { uiSaved.current = keptColumns(shownColumns, uiSaved.current); });
-  function toggleHiddenUi() {
+  // Toggles the canvas columns together while retaining their restoration and focus state.
+  function toggleHiddenUi(): boolean {
     // An open menu or popover would stay over a column that folds away under it.
-    if (!canvasPageShown || overlaidRef.current || live.current.modal || overlayOpen(document)) return;
+    if (!canvasPageShown || overlaidRef.current || live.current.modal || overlayOpen(document)) return false;
     const next = toggleUi(shownColumns, uiSaved.current);
     uiSaved.current = next.saved;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -2758,6 +3148,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       setInspectorMotion(true);
       changeInspector(previous => ({ ...previous, open: next.shown.inspector }));
     }
+    return true;
   }
   useEffect(() => {
     const to = uiFocusAfter.current;
@@ -2993,14 +3384,58 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     })} addProjects={openAddProjects}
     defaults={preferences ? preferences.preferences.newConversation : undefined} openSettings={openSettings} onRemember={rememberPick} onCanvasChip={canvasChip} buddy={buddySelection.shown} />}
   {onSettings && <SettingsPage header={topBar(true)} sidebar={sidebar(true)} section={settings.section} arrival={settings.arrival} onState={settingsReport}
-    agents={{ signIn: agentSignIn(), preferences, save: savePreferences, project: settingsProject }} buddy={buddySelection}
-    mcp={{ watch: mcpWatch.current, openAgents: provider => openSettings({ section: "agents", provider }), setAntigravityReuse,
+    agents={{ signIn: agentSignIn(), preferences, save: savePreferences, project: settingsProject,
+      ...(controlDefaults?.action.kind === "defaults" ? { defaultsControl: { id: controlDefaults.id, change: controlDefaults.action.change,
+        ...(controlDefaults.action.expected !== undefined ? { expected: controlDefaults.action.expected } : {}),
+        begin: () => window.doan.controlDecision({ id: controlDefaults.id, nonce: controlDefaults.nonce, phase: "begin" }),
+        finish: (result: import("../main/controlOperations").ControlExecution) => {
+          if (controlDefaultsRef.current?.id === controlDefaults.id) changeControlDefaults(null);
+          void window.doan.controlDecision({ id: controlDefaults.id, nonce: controlDefaults.nonce, phase: "complete", status: result.status, data: result.data });
+        } } } : {}),
+      ...(controlConnection?.action.kind === "connection" ? { control: { id: controlConnection.id, provider: controlConnection.action.provider, action: controlConnection.action.action, expectedGeneration: controlConnection.action.expectedGeneration,
+        begin: async () => {
+          const accepted = await window.doan.controlDecision({ id: controlConnection.id, nonce: controlConnection.nonce, phase: "begin" });
+          if (accepted && controlConnectionRef.current?.id === controlConnection.id) controlConnectionStarted.current = controlConnection.id;
+          return accepted;
+        },
+        waiting: () => { void window.doan.controlDecision({ id: controlConnection.id, nonce: controlConnection.nonce, phase: "waiting" }); },
+        finish: (result: { status: "completed" | "cancelled" | "blocked" | "failed"; data: unknown }) => {
+          if (controlConnectionRef.current?.id === controlConnection.id) changeControlConnection(null);
+          void window.doan.controlDecision({ id: controlConnection.id, nonce: controlConnection.nonce, phase: "complete", status: result.status, data: result.data });
+        } } } : {}) }} buddy={buddySelection}
+    {...(controlBuddy?.action.kind === "buddy" ? { buddyControl: { id: controlBuddy.id, buddy: controlBuddy.action.buddy,
+      shown: () => { void window.doan.controlDecision({ id: controlBuddy.id, nonce: controlBuddy.nonce, phase: "waiting" }); },
+      begin: () => window.doan.controlDecision({ id: controlBuddy.id, nonce: controlBuddy.nonce, phase: "begin" }),
+      finish: (status: "completed" | "cancelled" | "blocked" | "failed", data: unknown) => {
+        if (controlBuddyRef.current?.id === controlBuddy.id) changeControlBuddy(null);
+        void window.doan.controlDecision({ id: controlBuddy.id, nonce: controlBuddy.nonce, phase: "complete", status, data });
+      } } } : {})}
+    mcp={{ ...(controlConnectorDialog?.action.kind === "connector_add" || controlConnectorDialog?.action.kind === "connector_remove" ? { control: { id: controlConnectorDialog.id, action: controlConnectorDialog.action,
+        begin: () => window.doan.controlDecision({ id: controlConnectorDialog.id, nonce: controlConnectorDialog.nonce, phase: "begin" }),
+        confirm: async () => {
+          try { return await window.doan.controlDecision({ id: controlConnectorDialog.id, nonce: controlConnectorDialog.nonce, phase: "confirm" }); }
+          finally { if (controlConnectorDialogRef.current?.id === controlConnectorDialog.id) changeControlConnectorDialog(null); }
+        },
+        waiting: () => { void window.doan.controlDecision({ id: controlConnectorDialog.id, nonce: controlConnectorDialog.nonce, phase: "waiting" }); },
+        finish: (result: import("../main/controlOperations").ControlExecution) => {
+          if (controlConnectorDialogRef.current?.id === controlConnectorDialog.id) changeControlConnectorDialog(null);
+          void window.doan.controlDecision({ id: controlConnectorDialog.id, nonce: controlConnectorDialog.nonce, ...(result.status === "cancelled" ? { phase: "cancel" as const } : { phase: "complete" as const, status: result.status, data: result.data }) });
+        } } } : {}), watch: mcpWatch.current, openAgents: provider => openSettings({ section: "agents", provider }), setAntigravityReuse,
       antigravityTurnDeferred }} announcement={settingsAnnouncement} />}
-  {onProjectSettings && <ProjectSettingsPage key={projectSettings.key} header={topBar(true)} sidebar={sidebar(true)} root={projectSettings.root} entries={entries} reroot={reroot}
+  {onProjectSettings && <ProjectSettingsPage key={projectSettings.key} {...(controlConfig?.action.kind === "project_config" ? { control: { id: controlConfig.id, root: controlConfig.action.root, expectedState: controlConfig.action.expectedState, change: controlConfig.action.change,
+      begin: () => window.doan.controlDecision({ id: controlConfig.id, nonce: controlConfig.nonce, phase: "begin" }),
+      waiting: () => { void window.doan.controlDecision({ id: controlConfig.id, nonce: controlConfig.nonce, phase: "waiting" }); },
+      finish: (result: import("../main/controlOperations").ControlExecution) => {
+        if (controlConfigRef.current?.id === controlConfig.id) changeControlConfig(null);
+        void window.doan.controlDecision({ id: controlConfig.id, nonce: controlConfig.nonce, phase: "complete", status: result.status, data: result.data });
+      } } } : {})} header={topBar(true)} sidebar={sidebar(true)} root={projectSettings.root} entries={entries} reroot={reroot}
     origin={page.origin} homeDirectory={homeDirectory} arrival={projectSettings.arrival} onState={projectSettingsReport} onGone={() => leavePage({ kind: "gone" })}
     onRerooted={projectSettingsRerooted} onAction={(name, root, notice) => void action(name, root, notice)}
     onRemove={() => void removeProject([projectSettings.root])} />}
-  {onPage && <AddProjectsPage key={page.seq} header={topBar(true)} sidebar={sidebar(true)} projects={entries.map(entry => entry.path)} autoRegistered={autoRoots} homeDirectory={homeDirectory}
+  {onPage && <AddProjectsPage key={page.seq} {...(controlAddRequest?.action.kind === "add_projects" && controlAddRequest.action.url ? { inspect: { id: controlAddRequest.id, url: controlAddRequest.action.url, blocked: () => {
+      if (controlAdd.current?.request.id === controlAddRequest.id) { controlAdd.current = null; setControlAddRequest(null); }
+      void window.doan.controlDecision({ id: controlAddRequest.id, nonce: controlAddRequest.nonce, phase: "complete", status: "blocked", data: { reason: "existing_project_input" } });
+    } } } : {})} header={topBar(true)} sidebar={sidebar(true)} projects={entries.map(entry => entry.path)} autoRegistered={autoRoots} homeDirectory={homeDirectory}
     mainCheckout={path => isMainCheckout(entries, path)} choose={page.chooseSeq} onState={pageReport} onCancel={() => leavePage({ kind: "cancel" })} onAdded={pageAdded} />}
   <main ref={shellRoot} className={`app-shell workspace${overlaid ? " overlaid" : ""}${strip ? " with-strip" : ""}`}
     style={{ visibility: screen !== "workspace" ? "hidden" : "visible" }}
@@ -3071,7 +3506,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     {run.removing.error && <p className="doan-notice error" role="alert" id="project-remove-error"><AlertIcon /><span className="selectable">{run.removing.error}</span></p>}
     <div className="doan-dialog-actions">{!run.removing.pending && <button type="button" className="doan-button" data-ui-variant="subtle" autoFocus={!run.removing.error} onClick={cancelRemove}>{run.removing.cancel}</button>}
       <button type="button" className="doan-button" data-ui-variant="prominent" aria-busy={run.removing.pending || undefined} aria-disabled={run.removing.pending || undefined}
-        aria-describedby={run.removing.error ? "project-remove-error" : undefined} onClick={() => { modalClosed(); void run.confirmRemove(); }}>
+        aria-describedby={run.removing.error ? "project-remove-error" : undefined} onClick={() => { void confirmProjectRemoval(); }}>
         {run.removing.pending ? <><span className="doan-spinner" aria-hidden="true" />{run.removing.confirm}</> : run.removing.confirm}</button></div>
   </dialog>}
   {deletingConversation && (() => {
@@ -3083,6 +3518,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     return <ConversationDeleteDialog view={deleteDialogView(target.title, target.provider, draft, queued)} reason={availability.available ? null : availability.reason} pending={pending}
       cancel={closeDelete} confirm={() => void confirmDelete()} />;
   })()}
+  {controlBatch && <ControlBatchDialog request={controlBatch.request} pending={controlBatch.pending} confirm={confirmControlBatch} cancel={cancelControlBatch} />}
   {trashing && <CanvasTrashDialog view={trashDialogView(canvasStem(trashing.row.path), trashing.row.path, trashing.plan, trashHeld, trashing.move)} cancel={cancelTrash} confirm={confirmTrash} />}
   {toast.element}
   <PrototypeClosedFocus controller={controller} toolbar={playButton} />

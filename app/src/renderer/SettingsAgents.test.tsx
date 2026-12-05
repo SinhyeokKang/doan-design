@@ -83,6 +83,7 @@ beforeEach(() => {
 });
 // The Settings page shares the main window's preload, so nothing here may start or send a conversation.
 afterEach(() => {
+  signIn.dispose();
   expect(api.startConversation).not.toHaveBeenCalled();
   expect(api.sendConversation).not.toHaveBeenCalled();
   vi.unstubAllGlobals(); vi.useRealTimers();
@@ -102,6 +103,27 @@ async function settle(next: Partial<typeof props> = {}) {
   for (let i = 0; i < 5; i++) await Promise.resolve();
   return render();
 }
+
+test("app control starts an inspected sign-in once and completes after its actual account change", async () => {
+  const control = { id: "request", provider: "codex" as const, action: "signIn" as const, expectedGeneration: 1, begin: vi.fn(async () => true), waiting: vi.fn(), finish: vi.fn() };
+  await settle({ control }); await settle();
+  expect(api.signInAgent).toHaveBeenCalledTimes(1); expect(control.finish).not.toHaveBeenCalled();
+  const signing = dto("codex", { account: false, attempt: { id: "a1", kind: "signIn" } }, 2);
+  authListener({ revision: 2, providers: [dto("claude"), signing] }); await settle();
+  authListener({ revision: 3, providers: [dto("claude"), { ...dto("codex", {}, 3), generation: 2 }] }); await settle();
+  expect(control.finish).toHaveBeenCalledWith(expect.objectContaining({ status: "completed", data: expect.objectContaining({ provider: "codex", generation: 2 }) }));
+});
+
+test("an app-control sign-out keeps the existing human Stop dialog and reports its cancellation", async () => {
+  api.signOutAgent!.mockResolvedValueOnce({ ok: false, reason: "stop_required" });
+  const control = { id: "request", provider: "claude" as const, action: "signOut" as const, expectedGeneration: 1, begin: vi.fn(async () => true), waiting: vi.fn(), finish: vi.fn() };
+  await settle({ control }); await settle();
+  const stop = all(tree).find(element => element.type === StopDialog)!;
+  expect(stop).toBeDefined(); expect(control.waiting).toHaveBeenCalledTimes(1);
+  (stop.props.close as () => void)(); await settle();
+  expect(control.finish).toHaveBeenCalledWith(expect.objectContaining({ status: "cancelled" }));
+  expect(api.signOutAgent).not.toHaveBeenCalledWith("claude", { stop: true });
+});
 function unmount() { for (const slot of hooks.effects) slot?.cleanup?.(); hooks.states = []; hooks.refs = []; hooks.effects = []; }
 function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   if (Array.isArray(node)) return node.flatMap(all);
@@ -708,4 +730,13 @@ test("an earlier choice's save failing after a later one was sent shows no failu
   replies[1]!({ ok: true, snapshot: { preferences: prefs({ provider: "claude" }), notice: null } });
   await settle();
   expect(text()).not.toContain("Couldn’t save your new conversation choices.");
+});
+
+test("leaving while auth is loading settles the control request once without starting a write", async () => {
+  signIn.state.auth = undefined;
+  const control = { id: "loading", provider: "codex" as const, action: "signIn" as const, expectedGeneration: 1, begin: vi.fn(async () => true), waiting: vi.fn(), finish: vi.fn() };
+  render({ control }); unmount();
+  expect(control.finish).toHaveBeenCalledTimes(1);
+  expect(control.finish).toHaveBeenCalledWith({ status: "cancelled", data: { reason: "request_expired" } });
+  expect(control.begin).not.toHaveBeenCalled(); expect(api.signInAgent).not.toHaveBeenCalled();
 });

@@ -1,3 +1,9 @@
+import { ControlAttachments } from "./controlAttachments";
+import { AppControl } from "./controlTools";
+import { ControlMedia } from "./controlMedia";
+import { ControlAuthority } from "./controlAuthority";
+import { ControlOperations } from "./controlOperations";
+import { startControlTransport, type ControlTransport } from "./controlTransport";
 import { groupRoots as removalGroup } from "../renderer/homeCards";
 import { parseActivityRoots, readShellActivity, type ActivityCache } from "./shellActivity";
 import { ConversationService, resolveListedCanvas, type Prepare } from "./conversation/service";
@@ -43,7 +49,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PrototypeRequest, PrototypeResponse, Selection } from "../formats/types";
 import { validateSelection } from "../formats/validate";
@@ -126,7 +132,7 @@ import { createTargetRelay } from "./prototype/targetRelay";
 import { parseUiState } from "../restore/uiState";
 import { createComposerSettings } from "./prototype/composerSettings";
 import { createPrototypeWindow } from "./prototypeWindow";
-import { answerCliPlay } from "./prototype/cliPlay";
+import { answerCliPlay, cliPlayDecision } from "./prototype/cliPlay";
 
 // Exits synchronously: `app.exit` would let the rest of this module run first.
 if (refusesRemoteDebugging(app.commandLine, app.isPackaged)) {
@@ -180,6 +186,19 @@ let win: BrowserWindow | undefined;
 let configBridge: ConfigBridge | undefined;
 let shell: Shell | undefined;
 let runtime: Runtime | undefined;
+let controlTransport: ControlTransport | undefined;
+const controlAuthority = new ControlAuthority();
+const controlOperations = new ControlOperations({
+  // Requires the exact live grant that admitted the operation’s caller.
+  authorize: caller => controlAuthority.requireActive(caller),
+  // Presents a private request only to the registered, ready main renderer.
+  present(request) {
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed() || !linksRendererReady) return false;
+    win.webContents.send("control:request", request); if (request.action.kind !== "read_view" && request.action.kind !== "tree" && request.action.kind !== "read_text" && request.action.kind !== "composer_choices") showWindow(win); return true;
+  },
+  // Withdraws the matching app-owned UI request from the main renderer.
+  cancel(id) { send("control:cancelled", id); },
+});
 let workState: WorkState = { roots: [], sessions: [] };
 const workChanges = new Map<string, Map<string, number>>();
 let workTimer: ReturnType<typeof setTimeout> | undefined;
@@ -681,6 +700,9 @@ function createWindow(buddy: BuddyId): BrowserWindow {
       additionalArguments: [clockArgument(systemClockHour12())],
     },
   });
+  window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) controlOperations.rendererGone(); });
+  window.webContents.on("render-process-gone", () => controlOperations.rendererGone());
+  window.webContents.on("destroyed", () => controlOperations.rendererGone());
   const devUrl = process.env.ELECTRON_RENDERER_URL;
   if (!app.isPackaged && devUrl) {
     const url = new URL(devUrl);
@@ -852,6 +874,7 @@ function storedPath(value: unknown): string | null {
   return shell?.entries().some((entry) => entry.path === path) ? path : null;
 }
 
+// Initializes main-owned services, registered renderer IPC and the app window lifecycle.
 async function start(): Promise<void> {
   // The UI has one light theme. Native controls, scrollbars and the canvas iframe's
   // prefers-color-scheme follow this instead of the macOS appearance.
@@ -966,6 +989,9 @@ async function start(): Promise<void> {
   });
   handle("doan-open:answer", undefined, (_event, value: unknown) => { openCanvasRequests.answer(value); });
   handle("doan-sort:answer", undefined, (_event, value: unknown) => { sortFolderRequests.answer(value); });
+  handle("control:decision", undefined, (_event, value: unknown) =>
+    typeof value === "object" && value !== null && "phase" in value && value.phase === "confirm" && "receipt" in value && value.receipt === true
+      ? controlOperations.confirmResult(value) : controlOperations.answer(value));
   // The main window names a frame of a listed canvas; main builds the URL itself. Each window request is checked again
   // for the prototype role inside the controller.
   handle(PROTOTYPE_CHANNELS.play, undefined, (_event, value: unknown, kind) => { prototype.controller.play(kind, value); });
@@ -1423,6 +1449,13 @@ async function start(): Promise<void> {
     const list = message.channel === "conversation:event" || message.channel === "conversation:stage" || message.channel === "conversation:boundary" || message.channel === "conversation:tasks" ? knownFor(message.value.conversationId) : known ?? [];
     if (prototypeReceives(message, prototype.controller.playing(), list)) prototype.send(message.channel, message.value);
   };
+  let control: AppControl | undefined;
+  // Credentials are issued only after the services are wired; a failed control socket leaves the ordinary app available.
+  if (runtime) try {
+    controlTransport = await startControlTransport(join(dirname(runtime.socket), "control.sock"), controlAuthority, (server, caller) => {
+      if (!control) throw new Error("not_ready"); control.register(server, caller);
+    });
+  } catch (error) { console.error("doan: app control unavailable", error); }
   const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas, start) => {
     const project = ready.entries().find(entry => entry.path === root);
     if (!project) throw new Error("project_not_open");
@@ -1441,12 +1474,54 @@ async function start(): Promise<void> {
   // A stage is a live signal beside the events, never one of them: its own channel, sent to the same windows as events.
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
   // A command turn's boundary, as a stage: its own channel to the same windows as events, never written to the history.
-  signal => broadcast({ channel: "conversation:boundary", value: signal }), signal => broadcast({ channel: "conversation:tasks", value: signal }));
+  signal => broadcast({ channel: "conversation:boundary", value: signal }), signal => broadcast({ channel: "conversation:tasks", value: signal }), controlTransport ? {
+    // Issues a runner/turn credential for the bundled proxy and private control socket.
+    issue(caller, phase, permission) {
+      if (!controlTransport) throw new Error("session_unavailable");
+      const issued = controlAuthority.issue(caller, phase, permission);
+      return { command: cli, args: ["_control"], env: { DOAN_CONTROL_SOCKET: controlTransport.socket, DOAN_CONTROL_KEY: issued.key } };
+    },
+    // Revokes the turn and settles source-dependent operations when its terminal reason is known.
+    revokeTurn(id, turnId, reason) { controlAuthority.revokeTurn(id, turnId); if (reason) controlOperations.turnEnded(id, turnId, reason === "stopped"); },
+  } : undefined);
   conversations = conversationService;
   attachments.cleanup();
   modelCatalog = new ModelCatalog((root, runtime) => conversationService.prepareListing(root, runtime), input => conversationService.readListing(input, listModels));
   const skillCatalog = new SkillCatalog((root, provider) => conversationService.prepareListing(root, provider), input => conversationService.readListing(input, listSkills));
   const conversationRequest = conversationHandler(conversationService, prepareConversation, () => ready.entries(), { models: modelCatalog, skills: skillCatalog, attachments });
+  control = new AppControl({ attachments: new ControlAttachments(attachments, root => {
+      const entry = ready.entries().find(item => item.path === root); if (entry?.kind !== "list") return null;
+      return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
+    }), conversations: conversationService, operations: controlOperations, models: modelCatalog, skills: skillCatalog, entries: () => seen.decorate(ready.entries()),
+    fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markRead(root, path, fingerprint),
+    sort: request => sortFolderRequests.sort(request), trash: canvasTrash,
+    media: new ControlMedia({ play: playSessions, registered: root => ready.entries().some(entry => entry.path === root) }), render: renderTarget, check: createRenderCheck(() => ready.entries(), webpRenderer),
+    prototype: prototype.controller,
+    // Reveals only handles recognized by the canvas or prototype export service.
+    revealExport(reveal) { canvasExport.reveal(reveal); boardExport.reveal(reveal); },
+    settings: { preferences: () => preferences.read(), providers: async () => await authIpc?.read() ?? null, connectors: () => mcp?.snapshot() ?? null,
+      usage: () => usage?.entries() ?? [], about: () => readAbout(), update: () => updates?.snapshot() ?? null, config: root => bridge.read({ root }) },
+    projectWorkflow: () => { const state = page.state(); return { revision: state.revision, project: state.project, operations: state.operations }; },
+    work: root => ({ terminal: workItems(workState).filter(item => item.root === root), conversations: conversationWork.filter(item => item.root === root) }),
+    connectors: { connectorTarget: (provider, name) => mcp?.connectorTarget(provider, name) ?? null, control: async (target, action) => await mcp?.control(target, action) ?? { status: "blocked", data: { reason: "not_ready" } },
+      controlReuse: async (generation, enabled) => await mcp?.controlReuse(generation, enabled) ?? { status: "blocked", data: { reason: "not_ready" } },
+      removalTarget: name => mcp?.removalTarget(name) ?? null, controlRemove: async target => await mcp?.controlRemove(target) ?? { status: "blocked", data: { reason: "not_ready" } } },
+    updates: { snapshot: () => updates?.snapshot() ?? null, check: () => updates?.check(), install: () => updates?.install() ?? null },
+    // Admits listed-frame Play through the shared first-run, readiness and mark rules.
+    openPrototype(request) {
+      const decision = cliPlayDecision({ ready: openLinksReady(), firstRun: onboardingOpen || buddyIntroOpen, entries: ready.entries(), request });
+      return decision.kind === "refuse" ? decision.response : { outcome: prototype.controller.playFromCli({ target: decision.target, size: decision.size }) };
+    },
+    // Returns evidence only for the requested canvas’s currently shown main-frame document.
+    async document(root, path) {
+      const main = await windowDebugger?.mainFrame(); if (!main) return null;
+      const entry = ready.entries().find(entry => entry.path === root), row = entry?.kind === "list" ? entry.canvases.find(row => row.path === path) : undefined;
+      if (!row) return null;
+      const shown = shownDocument(documents.frames(), (frame, url) => documents.current(frame, url), main, { root, path, url: row.url });
+      return shown ? { generation: shown.generation, fingerprint: shown.hash } : null;
+    },
+    inspect: (root, path, selector) => inspector?.inspect({ canvas: { root, path }, selector, seq: 0 }) ?? Promise.resolve({ ok: false, reason: "unavailable" }),
+    view: () => selection ? { root: selection.root, canvas: selection.canvas, frame: selection.frame, element: selection.element ? { doanId: selection.element.doanId, selector: selection.element.selector } : null } : null });
   // A start, send or queue carries the sender's draft attachments, which main checks are that window's own and, once
   // accepted, takes from its draft (attachmentHandlers.ts).
   const carriesAttachments = (method: string): boolean => method === "start" || method === "send" || method === "queue";
@@ -1997,6 +2072,8 @@ app.on("will-quit", () => {
   workTimer = undefined;
   uiState?.flushSync();
   canvasSeen?.flushSync();
+  controlAuthority.close();
+  void controlTransport?.close().catch(error => console.error("doan: control transport cleanup failed", error));
   runtime?.disposeSync();
   void shell?.dispose();
 });

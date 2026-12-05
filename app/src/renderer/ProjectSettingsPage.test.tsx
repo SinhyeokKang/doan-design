@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], refs: [] as { current: unknown }[], effects: [] as ({ deps: unknown[] | undefined; cleanup?: () => void } | undefined)[],
-  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0,
+  pending: [] as (() => void)[], callbacks: [] as { callback: unknown; deps: unknown[] }[], callbackCursor: 0, cursor: 0, refCursor: 0, effectCursor: 0,
 }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
@@ -26,7 +26,11 @@ vi.mock("react", async original => {
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
     useEffect: effect, useLayoutEffect: effect,
     useMemo: <T,>(factory: () => T) => factory(),
-    useCallback: <T,>(callback: T) => callback,
+    useCallback: (callback: unknown, deps: unknown[]) => {
+      const index = hooks.callbackCursor++, previous = hooks.callbacks[index];
+      if (previous && deps.length === previous.deps.length && deps.every((value, at) => Object.is(value, previous.deps[at]))) return previous.callback;
+      hooks.callbacks[index] = { callback, deps }; return callback;
+    },
   };
 });
 // A portal renders in place here, so the header actions it places are in the tree.
@@ -42,7 +46,7 @@ function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
 const words = (node: unknown): string => Array.isArray(node) ? node.map(words).join("") : typeof node === "string" || typeof node === "number" ? String(node) : isValidElement<Record<string, unknown>>(node) ? words(node.props.children) : "";
 let tree: ReactNode;
 function run(make: () => ReactNode): ReactNode {
-  hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = [];
+  hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.callbackCursor = 0; hooks.pending = [];
   tree = make();
   for (const effect of hooks.pending) effect();
   return tree;
@@ -52,7 +56,7 @@ const unmount = () => { for (const slot of hooks.effects) slot?.cleanup?.(); };
 const button = (label: string) => { const found = all(tree).find(element => element.type === "button" && (element.props["aria-label"] === label || words(element.props.children) === label)); if (!found) throw new Error(`no button ${label}`); return found; };
 const click = (label: string) => (button(label).props.onClick as () => void)();
 const text = () => words(all(tree).filter(element => typeof element.type === "string").map(element => element.props.children));
-function resetHooks() { hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; }
+function resetHooks() { hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.callbacks = []; }
 
 const { ProjectSettingsPage } = await import("./ProjectSettingsPage");
 const { SettingsDialog } = await import("./SettingsDialog");
@@ -1573,4 +1577,33 @@ test("v2→v3 guidance stays through the next write until Dismiss, which returns
   render({ entries: [withSources(WEB, MOBILE)] });
   expect(guidance()).toBe(false);
   expect(add.focus).toHaveBeenCalled();
+});
+
+
+test("control sharing keeps the existing person confirmation and refuses a stale configuration", async () => {
+  const begin = vi.fn(async () => true), finish = vi.fn(), waiting = vi.fn();
+  await open({ control: { id: "stale", root: ROOT, expectedState: "stale", change: { kind: "serve_add" }, begin, finish, waiting } });
+  expect(doan.chooseConfigPath).not.toHaveBeenCalled();
+  expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "blocked" }));
+  finish.mockClear();
+  render({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]), change: { kind: "serve_add" }, begin, finish, waiting } });
+  await flush(); render();
+  expect(confirmation()?.props.verb).toBe("Share"); expect(doan.writeConfig).not.toHaveBeenCalled();
+  (confirmation()!.props.answer as (allow: boolean) => void)(false); render();
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "cancelled" }));
+});
+
+
+test("control configuration admits a confirmed write once while the operation answer is pending", async () => {
+  let admit!: (value: boolean) => void;
+  const begin = vi.fn(() => new Promise<boolean>(resolve => { admit = resolve; })), finish = vi.fn();
+  await open({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]), change: { kind: "serve_add" }, begin, finish, waiting: () => {} } });
+  await flush(); render();
+  const answer = confirmation()!.props.answer as (allow: boolean) => void;
+  answer(true); answer(true);
+  expect(begin).toHaveBeenCalledTimes(1); expect(doan.writeConfig).not.toHaveBeenCalled();
+  admit(true); await flush(); render();
+  expect(doan.writeConfig).toHaveBeenCalledTimes(1);
+  expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }));
 });

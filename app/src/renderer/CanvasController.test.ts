@@ -261,6 +261,35 @@ function stepAnswer(h: { current: () => { contentWindow: { postMessage: ReturnTy
   h.receive({ type: "clear", seq: step?.seq, answer: "select-parent", ...over });
 }
 
+it("binds app-control view writes to the shown canvas document and omits selected HTML from facts", () => {
+  const h = selectionHarness(); h.layout({ document: "one" }); h.select(1);
+  const before = h.controller.currentView();
+  expect(h.controller.controlView({ root: "/repo", path: h.row.path, document: "old" }, { kind: "pan", dx: 12, dy: 8 })).toBe(false);
+  expect(h.controller.currentView()).toEqual(before);
+  expect(h.controller.controlView({ root: "/other", path: h.row.path, document: "one" }, { kind: "pan", dx: 12, dy: 8 })).toBe(false);
+  expect(h.controller.controlView({ root: "/repo", path: h.row.path, document: "one" }, { kind: "pan", dx: 12, dy: 8 })).toBe(true);
+  expect(h.controller.currentView()).toEqual({ ...before, x: before.x + 12, y: before.y + 8 });
+  expect(JSON.stringify(h.controller.controlFacts())).not.toContain("<span>");
+  h.layout({ document: "two" });
+  expect(h.controller.controlView({ root: "/repo", path: h.row.path, document: "one" }, { kind: "tool", tool: "hand" })).toBe(false);
+  h.controller.dispose();
+});
+
+it("reports app-control selection only after the matching answer and rejects a replaced document", async () => {
+  const h = selectionHarness(); h.layout({ document: "one" });
+  const target = { root: "/repo", path: h.row.path, document: "one" };
+  const result = h.controller.controlSelection(target, { kind: "select", anchor: { selector: "#cta" } });
+  let settled = false; void result.then(() => { settled = true; }); await Promise.resolve(); expect(settled).toBe(false);
+  const command = h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>).filter(message => message.type === "select-anchor").at(-1)!;
+  expect(command.controlDocument).toBe("one");
+  h.select(Number(command.seq), { answer: "select-anchor" });
+  await expect(result).resolves.toMatchObject({ outcome: "selected" });
+  const replaced = h.controller.controlSelection(target, { kind: "parent" });
+  h.layout({ document: "two" });
+  await expect(replaced).resolves.toMatchObject({ outcome: "changed" });
+  h.controller.dispose();
+});
+
 describe("selection", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -6317,6 +6346,20 @@ describe("canvas text", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("copies the full inspected canvas text and refuses a replaced document", async () => {
+    const h = harness(), clipboard = await import("./copyText"), write = vi.spyOn(clipboard, "copyText").mockReturnValue(true);
+    try {
+      const text = "x".repeat(12000); await range(h, { text });
+      expect(h.controller.controlCopy({ root: "/repo", path: h.row.path, document: "old" })).toMatchObject({ outcome: "changed" });
+      expect(write).not.toHaveBeenCalled();
+      expect(h.controller.controlCopy({ root: "/repo", path: h.row.path, document: "doc" })).toMatchObject({ outcome: "copied" });
+      expect(write).toHaveBeenCalledExactlyOnceWith(text);
+      h.layout({ document: "next" });
+      expect(h.controller.controlCopy({ root: "/repo", path: h.row.path, document: "doc" })).toMatchObject({ outcome: "changed" });
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally { write.mockRestore(); h.controller.dispose(); }
+  });
+
   it("moves the painted range with the board's pan and zoom", async () => {
     const h = harness();
     try {
@@ -6867,6 +6910,18 @@ describe("the inspector's element tree", () => {
       h.controller.selectElement({ selector: "#cta", doanId: "cta" });
       expect(posted(h).at(-1)).toEqual({ type: "select-anchor", selector: "#cta", doanId: "cta", seq: 1 });
     } finally { h.controller.dispose(); }
+  });
+
+  it("returns a bound app-control tree without replacing the inspector's listener", async () => {
+    const h = harness(), listener = vi.fn();
+    h.controller.onElementTree(listener);
+    const result = h.controller.controlTree({ root: "/repo", path: h.row.path, document: "doc" });
+    h.receive(answer());
+    await expect(result).resolves.toMatchObject({ outcome: "read", nodes: [{ name: "Hero" }] });
+    expect(listener).toHaveBeenCalledTimes(1);
+    const stale = h.controller.controlTree({ root: "/repo", path: h.row.path, document: "doc" });
+    h.layout({ document: "doc2" }); await expect(stale).resolves.toMatchObject({ outcome: "changed" });
+    h.controller.dispose();
   });
 
   it("nothing is asked before a canvas has laid out", () => {
@@ -9307,4 +9362,19 @@ describe("selection element pointer drag", () => {
       s.controller.dispose();
     }
   });
+});
+
+it("settles a deferred control destination once on replacement, departure or target loss", () => {
+  const { controller, row } = loadedController();
+  try {
+    const repo: FolderEntry = { path: "/repo", kind: "list", servedRev: 0, canvases: [row] };
+    for (const cancel of [() => controller.cancelWorkspaceOpen(), () => controller.showOverview(), () => controller.updateEntries([repo])]) {
+      controller.updateEntries([repo, { path: "/added", kind: "loading" }]);
+      const entered = vi.fn(), unavailable = vi.fn();
+      controller.openWorkspace("/added", entered, false, unavailable, true, unavailable);
+      cancel();
+      controller.updateEntries([repo, { path: "/added", kind: "list", servedRev: 0, canvases: [] }]);
+      expect(entered).not.toHaveBeenCalled(); expect(unavailable).toHaveBeenCalledTimes(1);
+    }
+  } finally { controller.dispose(); }
 });

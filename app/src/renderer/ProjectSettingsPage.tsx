@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ControlExecution, ControlProjectConfigChange } from "../main/controlOperations";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, CircleAlert, Copy, File as FileIcon, Folder as FolderIcon, GitBranch } from "lucide-react";
 import type { ConfigChoice, ConfigKind, ConfigReply, ConfiguredSource } from "../main/configBridge";
 import type { FolderFocus } from "../main/shell";
@@ -13,7 +14,7 @@ import { copyText } from "./copyText";
 import { cardRow, groupProjects, ROW_ACTION_LABELS as LABELS, type RowAction } from "./homeCards";
 import { displayPath } from "./projectDisplay";
 import {
-  followProjectSettings, projectSettingsFocusAfter, projectSettingsLocked, projectSettingsPageView, projectSettingsView, sharedPathLabel, writeErrorMessage,
+  projectConfigState, followProjectSettings, projectSettingsFocusAfter, projectSettingsLocked, projectSettingsPageView, projectSettingsView, sharedPathLabel, writeErrorMessage,
   type PageAction, type ProjectSettingsView, type ReadState,
 } from "./projectSettingsRules";
 import { SettingsDialog } from "./SettingsDialog";
@@ -56,7 +57,11 @@ type Recovery = Extract<RowAction, "setUp" | "locate" | "retry">;
 
 // Edits one worktree's .doan/config.json and follows that worktree (projectSettingsRules). App owns navigation, the lock and
 // Remove from Doan; the page follows a reroot itself, so App remounts it only for another worktree.
-export function ProjectSettingsPage({ header, sidebar, root: opened, entries, reroot, origin, homeDirectory, arrival, onState, onGone, onRerooted, onAction, onRemove }: {
+export interface ProjectConfigControlRequest { id: string; root: string; expectedState: string; change: ControlProjectConfigChange; begin(): Promise<boolean>; waiting(): void; finish(result: ControlExecution): void }
+
+// Applies root-bound configuration choices through the shared picker, consent and write lifecycle.
+export function ProjectSettingsPage({ control, header, sidebar, root: opened, entries, reroot, origin, homeDirectory, arrival, onState, onGone, onRerooted, onAction, onRemove }: {
+  control?: ProjectConfigControlRequest;
   header: ReactNode; sidebar: ReactNode; root: string; entries: readonly FolderEntry[];
   reroot: (FolderFocus & { seq: number }) | null; origin: AddPageOrigin; homeDirectory: string | null;
   // Arrival and picking the same worktree again focus the title; seq makes a repeat distinct.
@@ -70,6 +75,13 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   onAction(action: Recovery, root: string, notice: (text: string) => void): void;
   onRemove(): void;
 }) {
+  const controlActive = useRef<ProjectConfigControlRequest | null>(null), controlWriting = useRef(false);
+  // An admitted write reports its actual result; closing a pending picker or confirmation cancels only unstarted work.
+  const finishControl = useCallback((result: ControlExecution, active = controlActive.current): void => {
+    if (!active || controlActive.current !== active) return;
+    controlActive.current = null; controlWriting.current = false; active.finish(result);
+  }, []);
+  useEffect(() => () => { if (!controlWriting.current) finishControl({ status: "cancelled" }); }, [finishControl]);
   const initial = entries.find(item => item.path === opened);
   // A worktree still loading starts on the problem view, so becoming a list reads it.
   const [view, setView] = useState<{ root: string; view: ProjectSettingsView }>(() => ({ root: opened, view: initial ? projectSettingsView(initial) ?? "problem" : "problem" }));
@@ -213,11 +225,21 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   }
   // picked: a source folder write's folder, with the source it relinks and the configured source an add would repeat.
   async function send(request: ConfigWrite, section: Section, picked?: { path: string; target?: SourceRow; linked?: SourceRow }) {
+    const active = controlActive.current;
+    if (active) {
+      if (controlWriting.current) return;
+      const current = config$.current;
+      if (!current || request.root !== active.root || projectConfigState(current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "config_changed" } }, active); return; }
+      controlWriting.current = true;
+      const accepted = await active.begin();
+      if (!accepted || !live.current || controlActive.current !== active || !config$.current || projectConfigState(config$.current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "request_expired_or_changed" } }, active); return; }
+    }
     const stale = generation.current, before = config$.current?.storage;
     setBusy(section); setError(null); setSaved(null); setSwitched(null);
     changedDuringWrite.current = false;
     try {
       const reply = await window.doan.writeConfig(request);
+      finishControl({ status: reply.kind === "config" ? "completed" : "failed", data: reply }, active);
       if (!live.current || stale !== generation.current) return;
       if (reply.kind === "config") { setConfig(reply); setSaved(section); if (section === "source" && reply.guidance && reply.sources?.[0]?.name) setGuidance(reply.sources[0].name); if (section === "storage") setSwitched(switchNote(before, reply.storage, reply.repositoryCreated === true)); changedDuringWrite.current = false; await read(request.root, section === "source"); }
       else {
@@ -226,7 +248,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
         // and the confirmation away while the error stays.
         if ("gitInit" in request) await read(request.root, true);
       }
-    } catch (failure) { if (live.current && stale === generation.current) setError({ section, message: failure instanceof Error ? failure.message : String(failure) }); }
+    } catch (failure) { finishControl({ status: "failed" }, active); if (live.current && stale === generation.current) setError({ section, message: failure instanceof Error ? failure.message : String(failure) }); }
     finally {
       if (live.current) { setBusy(null); setWritingStorage(null); }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a field change sets this ref while the write awaits
@@ -242,9 +264,10 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
     setWritingStorage(storage);
     void send({ root, op: "setStorage", storage }, "storage");
   }
+  // Applies Git creation only after the current storage confirmation grants it.
   function createRepository(allow: boolean) {
     setCreating(false);
-    if (!allow) return;
+    if (!allow) { finishControl({ status: "cancelled" }); return; }
     setWritingStorage("local");
     void send({ root, op: "setStorage", storage: "local", gitInit: true }, "storage");
   }
@@ -261,30 +284,33 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
     const timer = setTimeout(() => setCopied("idle"), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
+  // Runs a section’s native path choice and keeps its resulting write on the inspected root.
   async function choose(kind: ConfigKind, target: SourceTarget = { kind: "add" }) {
     // The confirmation counts: its controls are drawn enabled and only the modal dialog keeps a press from getting here.
     if (busy || picking || reading || confirming) return;
     rememberFocus(kind);
+    const active = controlActive.current;
     const stale = generation.current;
     setPicking(true); setSaved(null); setError(null);
     try {
       const selected = await window.doan.chooseConfigPath(root, kind);
       // The worktree moved or turned into a problem while the sheet was open: its answer is for another page.
-      if (!live.current || stale !== generation.current) return;
+      if (!live.current || stale !== generation.current || (active && controlActive.current !== active)) return;
       if (selected.kind === "selected") {
         if (kind === "source") {
           const configured = config$.current?.sources ?? [];
           const only = selected.repositories?.length === 1 && !selected.uncertain ? configuredFor(selected.repositories[0]!.remote, configured) : undefined;
           // The pressed row is sent by its repository, which main pins; a row that changed meanwhile is dropped like a
           // vanished one.
-          if (target.kind === "set") { if (configured.some(item => sameSource(item, target.row))) await send({ root, op: "setSource", choiceId: selected.choiceId, remote: target.row.remote }, "source", { path: selected.path, target: target.row }); }
-          else if (only) setError({ section: "source", message: alreadyLinked(only) });
+          if (target.kind === "set") { if (configured.some(item => sameSource(item, target.row))) await send({ root, op: "setSource", choiceId: selected.choiceId, remote: target.row.remote }, "source", { path: selected.path, target: target.row }); else finishControl({ status: "blocked", data: { reason: "source_changed" } }, active); }
+          else if (only) { setError({ section: "source", message: alreadyLinked(only) }); finishControl({ status: "blocked", data: { reason: "already_linked" } }, active); }
           else if (needsRepositoryChoice(selected)) setSourcePick(selected);
           else await addSource(selected);
         } else if (kind === "serve") setChoice(selected);
         else await write({ root, op: "setTokenCss", choiceId: selected.choiceId }, kind);
-      } else if (selected.kind === "unavailable") setError({ section: kind, message: writeErrorMessage(kind, selected, title, sourceRows.length > 0) });
-    } catch (failure) { if (live.current && stale === generation.current) setError({ section: kind, message: failure instanceof Error ? failure.message : String(failure) }); }
+      } else if (selected.kind === "unavailable") { setError({ section: kind, message: writeErrorMessage(kind, selected, title, sourceRows.length > 0) }); finishControl({ status: "blocked", data: selected }, active); }
+      else finishControl({ status: "cancelled" }, active);
+    } catch (failure) { finishControl({ status: "failed" }, active); if (live.current && stale === generation.current) setError({ section: kind, message: failure instanceof Error ? failure.message : String(failure) }); }
     finally { if (live.current) setPicking(false); }
   }
   function addSource(pick: PickedPath, remote?: string) {
@@ -376,7 +402,7 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const shared = choice && sharedPathLabel(root, choice.path, listedSources);
   const addButton$ = <button ref={sourceAdd} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled} onClick={() => void choose("source")}>Add repository</button>;
   const sourceAddControl = sourcePick ? <SourceRepositoryMenu repositories={sourcePick.repositories ?? []} linked={linkedRepositories(sourcePick.repositories ?? [], config?.sources ?? [])} open trigger={addButton$}
-    onOpenChange={open => { if (!open) setSourcePick(null); }} choose={remote => void addSource(sourcePick, remote)} /> : addButton$;
+    onOpenChange={open => { if (!open) { setSourcePick(null); if (!controlWriting.current) finishControl({ status: "cancelled" }); } }} choose={remote => void addSource(sourcePick, remote)} /> : addButton$;
   const sourceRow = (row: SourceRow) => {
     const id = sourceId(row), view = sourceRowView(row, homeDirectory), names = sourceActionLabels(row);
     // One element for Change and Locate folder, so focus stays on it when a relink turns the row healthy.
@@ -396,6 +422,39 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
   const removeCopy = removing && config && removeSourceCopy(removing, config);
   const storage = config && storageSectionView(config, writingStorage, home);
   // The settings radio rows, as the thread draws them.
+  const controlId = control?.id, handledControl = useRef<string | null>(null);
+  const controlDispatch = useRef({ control, config, root, reading, readError, busy, picking, confirming, sourceRows, storage, choose, write, removeSource, writeStorage });
+  controlDispatch.current = { control, config, root, reading, readError, busy, picking, confirming, sourceRows, storage, choose, write, removeSource, writeStorage };
+  useEffect(() => {
+    const current = controlDispatch.current, request = current.control, active = controlActive.current;
+    if (active && !controlWriting.current && (request?.id !== active.id || current.root !== active.root || !current.config || projectConfigState(current.config) !== active.expectedState)) {
+      setChoice(null); setCreating(false); setSourcePick(null); setRemovingSource(null); finishControl({ status: "blocked", data: { reason: "config_changed_or_closed" } }, active);
+    }
+    if (!request || handledControl.current === request.id || current.reading || (!current.config && !current.readError)) return;
+    handledControl.current = request.id;
+    if (current.root !== request.root || !current.config || projectConfigState(current.config) !== request.expectedState || current.busy || current.picking || current.confirming) {
+      request.finish({ status: "blocked", data: { reason: "config_changed_or_busy" } }); return;
+    }
+    controlActive.current = request; request.waiting();
+    const change = request.change;
+    if (change.kind === "token_choose") void current.choose("tokenCss");
+    else if (change.kind === "token_clear") void current.write({ root: current.root, op: "clearTokenCss" }, "tokenCss");
+    else if (change.kind === "serve_add") void current.choose("serve");
+    else if (change.kind === "serve_remove") {
+      if (!current.config.serve.includes(change.path)) { finishControl({ status: "blocked", data: { reason: "path_changed" } }); return; }
+      void current.write({ root: current.root, op: "removeServe", path: change.path }, "serve", change.path);
+    } else if (change.kind === "source_add") void current.choose("source");
+    else if (change.kind === "source_relink" || change.kind === "source_remove") {
+      const row = current.sourceRows.find(row => sameSource(row, change.source));
+      if (!row) { finishControl({ status: "blocked", data: { reason: "source_changed" } }); return; }
+      if (change.kind === "source_remove") current.removeSource(row); else void current.choose("source", { kind: "set", row });
+    } else {
+      const input = storageInputs.current.get(change.value);
+      if (!input || !current.storage || current.storage.disabled[change.value]) { finishControl({ status: "blocked", data: { reason: "storage_unavailable" } }); return; }
+      if (current.storage.checked === change.value) { finishControl({ status: "completed", data: { changed: false, storage: change.value } }); return; }
+      current.writeStorage(change.value, input);
+    }
+  }, [controlId, config, root, reading, readError, finishControl]);
   const storageSection = storage && <section>
     <div className="settings-section-header"><div>
       <h2 className="settings-section-title" id="project-settings-storage-title">Doan files</h2>
@@ -536,12 +595,12 @@ export function ProjectSettingsPage({ header, sidebar, root: opened, entries, re
           {removeSection}
         </div>}
         {choice && <SettingsDialog title={<>Share <code>{shared}</code> with canvases?</>} label={`Share ${shared} with canvases?`} verb="Share" description={<>Canvases in this worktree will be able to read <code className="selectable">{shared}</code>.</>}
-          answer={allow => { const selected = choice; setChoice(null); if (allow) void write({ root, op: "addServe", choiceId: selected.choiceId }, "serve"); }} />}
+          answer={allow => { const selected = choice; setChoice(null); if (allow) void write({ root, op: "addServe", choiceId: selected.choiceId }, "serve"); else finishControl({ status: "cancelled" }); }} />}
         {creating && entry && <SettingsDialog title={<>Create a Git repository in <code>{displayPath(entry.path, homeDirectory)}</code>?</>} label={`Create a Git repository in ${displayPath(entry.path, homeDirectory)}?`} verb="Create repository"
           description={withChips("Keep out of Git needs a Git repository. Doan will run git init here, then keep .doan/ out of it. Doan makes no commit, branch or remote, and the repository stays if you switch back to Include in Git.")}
           answer={createRepository} />}
         {removing && removeCopy && <SettingsDialog title={removeCopy.title} verb="Remove" description={removeCopy.description}
-          answer={allow => { setRemovingSource(null); if (allow) void send({ root, op: "removeSource", source: sourceId(removing) }, "source"); }} />}
+          answer={allow => { setRemovingSource(null); if (allow) void send({ root, op: "removeSource", source: sourceId(removing) }, "source"); else finishControl({ status: "cancelled" }); }} />}
       </div>
     </main>
   </div>;

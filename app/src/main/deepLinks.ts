@@ -101,7 +101,8 @@ export interface OpenRequestsHost {
   ask(request: OpenAsk): boolean;
   opened(): void;
 }
-export function openRequests(host: OpenRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): { open(request: OpenRequest): Promise<OpenResponse>; answer(value: unknown): void } {
+// Resolves a listed canvas request only from its current main-renderer navigation answer.
+export function openRequests(host: OpenRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): { open(request: Pick<OpenRequest, "root" | "path" | "frame">): Promise<OpenResponse>; answer(value: unknown): void } {
   const pending = new Map<string, { frame: boolean; settle(answer: OpenAnswer | null): void }>();
   let next = 0;
   return {

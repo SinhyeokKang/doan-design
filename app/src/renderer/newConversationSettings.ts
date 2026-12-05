@@ -1,3 +1,7 @@
+import type { ControlDefaultChange } from "../main/controlOperations";
+import type { PreferencesSnapshot, NewConversationPreference } from "../main/preferences";
+import type { AuthSnapshot } from "../main/agentAuth/ipc";
+import { modelPickerView, selectableProvider } from "./homeComposer";
 import type { Provider } from "../main/agentAuth/types";
 import type { EffortView, ModelsState } from "./homeComposer";
 
@@ -70,4 +74,28 @@ export function settingsEffortMenu(effort: EffortView): SettingsEffortMenu {
 export function settingsEffortPick(menu: SettingsEffortMenu, value: string): string | null {
   const row = menu.rows.find(item => item.value === value);
   return row?.kind === "level" ? row.id : null;
+}
+
+
+// Validates a fixed preference snapshot against the same public account and model choices shown in Settings.
+export function controlDefaultChoice(context: { auth: AuthSnapshot | null | undefined; preferences: PreferencesSnapshot | null; project: { root: string; name: string } | null; list: ModelsState }, expected: string | undefined, change: Exclude<ControlDefaultChange, { kind: "inspect" }>): NewConversationPreference | null | undefined {
+  const pref = context.preferences?.preferences.newConversation ?? null;
+  if (!context.preferences || context.preferences.notice === "newer" || JSON.stringify(pref) !== expected) return undefined;
+  if (change.kind === "provider") {
+    if (change.value === null) return null;
+    const status = context.auth?.providers.find(item => item.provider === change.value);
+    if (!status?.account || !selectableProvider(status) || status.generation !== change.generation) return undefined;
+    return { provider: change.value, ...(pref?.provider === change.value && pref.permissionMode ? { permissionMode: pref.permissionMode } : {}) };
+  }
+  const provider = pref?.provider, status = context.auth?.providers.find(item => item.provider === provider);
+  if (!provider || !status || !selectableProvider(status) || !context.project || !context.list || context.list === "loading" || !("models" in context.list)) return undefined;
+  const keepMode = pref.permissionMode ? { permissionMode: pref.permissionMode } : {}, menu = settingsModelMenu(provider, context.list, pref.model);
+  if (change.kind === "model") {
+    if (change.value !== null && !menu.rows.some(row => row.kind === "model" && row.id === change.value)) return undefined;
+    return { provider, ...(change.value === null ? {} : { model: change.value }), ...keepMode };
+  }
+  const model = menu.pinned ?? context.list.models.find(item => item.default)?.id;
+  const effort = model ? modelPickerView(context.auth, { [provider]: context.list }, { provider, model, effort: pref.effort ?? null }).effort : null;
+  if (!effort || (change.value !== null && !effort.options.some(option => option.id === change.value))) return undefined;
+  return { provider, ...(menu.pinned ? { model: menu.pinned } : {}), ...(change.value === null ? {} : { effort: change.value }), ...keepMode };
 }

@@ -65,6 +65,7 @@ export function canvasKey(target: CanvasTarget): string {
   return draftKey({ kind: "new", root: target.root, canvas: target.canvas });
 }
 
+// Owns the shown canvas conversation, its composer key and draft recovery across list and document changes.
 export class CanvasRun {
   private canvases = new Map<string, CanvasState>();
   private visible: string | null = null;
@@ -83,7 +84,7 @@ export class CanvasRun {
       this.checkSeen();
       if (change !== "read") return;
       const s = this.shownState();
-      if (s?.shown === conversationId) this.store.takeDraft(s.target.root, conversationId);
+      if (s?.shown === conversationId) void this.store.takeDraft(s.target.root, conversationId);
     });
   }
 
@@ -235,9 +236,9 @@ export class CanvasRun {
       // alone, so the mode it was sent with stays.
       if (s.shown === null && s.askedIds !== undefined && Array.isArray(list) && listedKey(list) !== s.askedIds && !this.starting.has(canvasKey(s.target)) && !unverified(s)) this.askResume(s, true);
       const shown = s.shown;
-      if (shown && this.store.thread(shown)?.read === "ready") this.store.takeDraft(s.target.root, shown);
+      if (shown && this.store.thread(shown)?.read === "ready") void this.store.takeDraft(s.target.root, shown);
       // Once a run; main hands it over once.
-      this.store.takeStartDraft(s.target.root, s.target.canvas);
+      void this.store.takeStartDraft(s.target.root, s.target.canvas);
       if (shown) this.store.readScheduled(s.target.root, shown);
     }
     this.store.syncQueues();
@@ -260,7 +261,7 @@ export class CanvasRun {
     const was = s.shown;
     if (s.shown !== conversationId) s.revision++;
     s.shown = conversationId;
-    if (conversationId !== null && this.store.track(conversationId)) this.store.takeDraft(s.target.root, conversationId);
+    if (conversationId !== null && this.store.track(conversationId)) void this.store.takeDraft(s.target.root, conversationId);
     // Asked every time it comes back: the conversation shown meanwhile may hold the session now.
     if (conversationId === null && ((typeof was === "string" && !unverified(s)) || (s.resume === undefined && s.ask === 0))) this.askResume(s, typeof was === "string");
     this.checkSeen();

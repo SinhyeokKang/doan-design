@@ -58,6 +58,17 @@ function opened() {
 }
 
 describe("prototype controller", () => {
+  test("rejects app-control writes for a replaced prototype run or a different canvas", () => {
+    const t = opened(), target = { root: "/r", path: proto.path, gen: 1 };
+    expect(t.controller.control({ ...target, gen: 0 }, { kind: "mode", mode: "responsive" })).toBe(false);
+    expect(t.controller.control({ ...target, path: other.path }, { kind: "close" })).toBe(false);
+    expect(t.controller.snapshot()?.mode).toBe("fit");
+    expect(t.controller.control(target, { kind: "mode", mode: "responsive" })).toBe(true);
+    expect(t.controller.snapshot()?.mode).toBe("responsive");
+    expect(t.controller.control(target, { kind: "reload" })).toBe(true);
+    expect(t.controller.control(target, { kind: "close" })).toBe(false);
+    expect(t.controller.snapshot()?.gen).toBe(2);
+  });
   test("a play from the main window creates the window, arms the run and sends its view", () => {
     const t = setup();
     t.controller.play("main", play);

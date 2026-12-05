@@ -691,6 +691,14 @@ describe("threadItems canvas cards", () => {
     expect(items.at(-1)).toMatchObject({ kind: "user" });
   });
 
+  test("keeps agent-origin anchors and files on the handoff card without interpreting its text", () => {
+    seq = 0;
+    const anchors = [{ frame: { id: "details", title: "Details" } }], attachments = [{ name: "brief.txt", kind: "file" as const, path: "/repo/brief.txt", size: 4 }];
+    const origin = { kind: "handoff" as const, conversationId: "source", canvas: { path: ".doan/canvases/source.html", id: "source" } };
+    const items = threadItems([ev("t1", { type: "user.message", text: "Review {{1}} literally", anchors, attachments, origin })], ROOT, false);
+    expect(items[0]).toMatchObject({ kind: "handoffCard", text: "Review {{1}} literally", anchors, attachments, origin });
+  });
+
   test("a send's card carries via from its request through waiting, sent, queued, refused and cancelled", () => {
     const send = (turnId: string, path: string) => ev(turnId, { type: "handoff.requested", canvas: { path }, text: "Use it.", via: "send" });
     const target = { conversationId: "c9", canvas: { path: CHECKOUT, id: "checkout" } };

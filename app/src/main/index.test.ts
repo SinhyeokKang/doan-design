@@ -175,6 +175,8 @@ vi.mock("./conversation/service", async (importOriginal) => {
     constructor(...args: ConstructorParameters<typeof actual.ConversationService>) { super(...args); mocks.publishConversation = args[3] as never; mocks.deletedConversation = args[9] as never; mocks.workEnded = args[10] as never; mocks.stageConversation = args[12] as never; mocks.tasksConversation = args[14] as never; mocks.conversationService = this; }
   } };
 });
+// Control transport is exercised in its own socket tests; main wiring fixtures never open machine runtime sockets.
+vi.mock("./controlTransport", () => ({ startControlTransport: vi.fn(async () => ({ socket: "/tmp/doan-x/control.sock", close: async () => {} })) }));
 vi.mock("./starPromptStore", () => ({ createStarPrompt: mocks.createStarPrompt }));
 vi.mock("./dockIcon", () => ({ dockIconDir: () => "/icons", createDockIcon: () => mocks.dockIcon }));
 vi.mock("./preferences", async (importOriginal) => ({ ...await importOriginal<typeof import("./preferences")>(), createPreferencesStore: mocks.createPreferencesStore }));
@@ -724,6 +726,18 @@ test("still opens the window when the runtime cannot start", async () => {
     await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
     expect(mocks.app.exit).not.toHaveBeenCalled();
     expect(() => mocks.app.emit("will-quit")).not.toThrow();
+  } finally { error.mockRestore(); }
+});
+
+test("keeps the app available when the private control transport cannot start", async () => {
+  vi.resetModules(); mocks.app.removeAllListeners(); mocks.Window.instances.length = 0; mocks.ipc.clear();
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const { startControlTransport } = await import("./controlTransport");
+    vi.mocked(startControlTransport).mockRejectedValueOnce(new Error("listen EADDRINUSE"));
+    await import("./index");
+    await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
+    expect(mocks.app.exit).not.toHaveBeenCalled();
   } finally { error.mockRestore(); }
 });
 

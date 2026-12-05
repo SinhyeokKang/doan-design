@@ -5,6 +5,8 @@ import appSocketV5Schema from "../../../schema/app-socket.v5.schema.json";
 import appSocketV8Schema from "../../../schema/app-socket.v8.schema.json";
 import appSocketV10Schema from "../../../schema/app-socket.v10.schema.json";
 import {
+  validateControlRequest,
+  validateControlResponse,
   validateConfig,
   validateEnvelope,
   validateHandoffRequest,
@@ -43,6 +45,8 @@ const fixtureFiles = (name: string, validity: string) =>
   readdirSync(fixtureDirectory(name, validity)).filter((file) => file.endsWith(".json")).sort();
 
 const groups: { name: string; validate: Validate }[] = [
+  { name: "control-auth-v1/request", validate: validateControlRequest },
+  { name: "control-auth-v1/response", validate: validateControlResponse },
   { name: "config", validate: validateConfig },
   { name: "config-v2", validate: validateConfig },
   { name: "config-v3", validate: validateConfig },

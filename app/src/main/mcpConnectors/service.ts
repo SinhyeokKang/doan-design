@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import type { ControlExecution } from "../controlOperations";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,6 +22,9 @@ import type { ConnectorStore } from "./store";
 
 // Kept on its row until that row's next Connect, Retry or Cancel. no_link: Claude's BROWSER hook received no acceptable
 // link (a Claude `browser` setting). storage_failed: a plaintext token file.
+export interface ControlConnectorTarget { provider: McpProvider; name: string; serverState: string; generation: number; accountGeneration: number }
+export interface ControlConnectorRemoval { name: string; expectedState: string }
+export type ControlConnectorAction = "connect" | "reconnect" | "disconnect" | "cancel" | "retry" | "open_link";
 export type McpFailure = "busy" | "not_ready" | "pending_logout" | "no_link" | "approval_timeout" | "storage_failed" | "failed" | "disconnect_failed";
 export type McpRefusal = "invalid" | "busy" | "not_found" | "file_unreadable" | "stale" | "open_failed";
 export type McpReply = { ok: true } | { ok: false; reason: McpRefusal };
@@ -196,14 +200,21 @@ export class McpService implements McpConversationFacts {
   }
 
   setAntigravityReuse(enabled: boolean): Promise<McpAntigravityReuseReply> {
+    const generation = this.options.auth.state("antigravity").generation;
     return this.exclusive("antigravity", async () => {
       const { auth, preferences, userDataDir, antigravityProfileDir } = this.options;
-      const { connection, attempt } = auth.state("antigravity");
+      const state = auth.state("antigravity"), { connection, attempt } = state;
+      if (state.generation !== generation) return { ok: false, reason: "not_ready" };
       // A sign-out or replacement must win over a toggle from the section it is closing.
       if (this.closed || (attempt && attempt.kind !== "check") || auth.settling("antigravity")) return { ok: false, reason: "busy" };
       if (!connection) return { ok: false, reason: "not_ready" };
       const reply = await preferences.update({ antigravityReuseMcp: enabled });
       if (!reply.ok) return reply;
+      const current = auth.state("antigravity");
+      if (current.generation !== generation || current.connection?.connectionId !== connection.connectionId) {
+        await this.resetAntigravityPreference();
+        return { ok: false, reason: "not_ready", snapshot: preferences.read() };
+      }
 
       const profileDir = antigravityProfileDir(connection.profile);
       try {
@@ -323,6 +334,73 @@ export class McpService implements McpConversationFacts {
     // The new server has no status yet, so it reads as Checking with Connect disabled until a read answers for it.
     for (const provider of MCP_PROVIDERS) this.refresh(provider);
     return { ok: true, name };
+  }
+
+  // An inspected connector exposes an opaque endpoint proof instead of authentication-bearing URL fields.
+  connectorTarget(provider: McpProvider, name: string): ControlConnectorTarget | null {
+    const snapshot = this.snapshot(), section = snapshot.providers.find(item => item.provider === provider), server = snapshot.servers.find(item => item.name === name);
+    if (this.closed || !section || !server) return null;
+    return { provider, name, serverState: createHash("sha256").update(server.url).digest("hex"), generation: section.generation, accountGeneration: this.options.auth.state(provider).generation };
+  }
+
+  // A generation-bound reuse toggle reports its saved facts and whether active ACP turns keep their tools.
+  async controlReuse(generation: number, enabled: boolean): Promise<ControlExecution> {
+    const auth = this.options.auth.state("antigravity");
+    if (!auth.connection || auth.generation !== generation) return { status: "blocked", data: { reason: "state_changed" } };
+    const reply = await this.setAntigravityReuse(enabled), current = this.options.auth.state("antigravity");
+    return { status: current.generation !== generation ? "blocked" : reply.ok ? "completed" : reply.reason === "busy" || reply.reason === "not_ready" ? "blocked" : "failed",
+      data: { reply, enabled: this.snapshot().antigravity.enabled, configState: this.snapshot().antigravity.configState, appliesFromNextTurn: this.antigravityTurns.size > 0 } };
+  }
+
+  // A removal proof includes the fixed URL and every provider/account generation affected by global removal.
+  removalTarget(name: string): ControlConnectorRemoval | null {
+    if (this.closed) return null;
+    const snapshot = this.snapshot(), server = snapshot.servers.find(item => item.name === name && item.removable);
+    if (!server) return null;
+    const states = snapshot.providers.map(section => { const auth = this.options.auth.state(section.provider); return [section.provider, section.generation, auth.generation, auth.connection?.connectionId ?? null]; });
+    return { name, expectedState: createHash("sha256").update(JSON.stringify([name, server.url, states])).digest("hex") };
+  }
+
+  // Executes only a still-current inspected removal and reports the actual shared cleanup result.
+  async controlRemove(target: ControlConnectorRemoval): Promise<ControlExecution> {
+    const current = this.removalTarget(target.name);
+    if (!current || current.expectedState !== target.expectedState) return { status: "blocked", data: { reason: "state_changed" } };
+    const reply = this.remove(target.name); if (!reply.ok) return { status: "blocked", data: reply };
+    const attempt = this.attempts.get("claude"); if (!attempt) return { status: "failed", data: { outcome: "unknown" } };
+    await this.works.get(attempt);
+    const snapshot = this.snapshot(), removed = !snapshot.servers.some(server => server.name === target.name);
+    return { status: removed ? "completed" : "partial", data: { removed, providers: snapshot.providers.map(section => ({ provider: section.provider, generation: section.generation, row: section.rows.find(row => row.name === target.name) ?? null })) } };
+  }
+
+  // Pins an inspected server and account, then observes only the admitted attempt and its settled public facts.
+  async control(target: ControlConnectorTarget, action: ControlConnectorAction): Promise<ControlExecution> {
+    const snapshot = this.snapshot(), section = snapshot.providers.find(item => item.provider === target.provider);
+    const server = snapshot.servers.find(item => item.name === target.name), row = section?.rows.find(item => item.name === target.name);
+    const auth = this.options.auth.state(target.provider), account = auth.connection?.connectionId;
+    if (this.closed || !account || auth.generation !== target.accountGeneration || section?.generation !== target.generation || !server || createHash("sha256").update(server.url).digest("hex") !== target.serverState || !row ||
+      (action === "open_link" ? !row.link : row.view.action !== action || row.view.disabled !== null)) return { status: "blocked", data: { reason: "state_changed" } };
+    if (action === "open_link") { const reply = await this.openLink(target.provider, target.name); return { status: reply.ok ? "completed" : "blocked", data: reply }; }
+    let attempt = this.attempts.get(target.provider);
+    if (action === "retry") this.refresh(target.provider);
+    else {
+      const reply = action === "cancel" ? this.cancel(target.provider, target.name) : action === "disconnect" ? this.disconnect(target.provider, target.name) : this.connect(target.provider, target.name);
+      if (!reply.ok) return { status: "blocked", data: reply };
+      attempt = this.attempts.get(target.provider) ?? attempt;
+      if (attempt) await this.works.get(attempt);
+    }
+    // end() refreshes status; a read already in flight may be followed once by the required fresh read.
+    for (let read = 0; read < 2; read++) {
+      const owner = this.reads.get(target.provider); if (!owner) break;
+      await this.works.get(owner);
+    }
+    const current = this.options.auth.state(target.provider), after = this.snapshot();
+    if (current.generation !== target.accountGeneration || current.connection?.connectionId !== account || after.servers.find(item => item.name === target.name)?.url !== server.url)
+      return { status: "blocked", data: { reason: "state_changed" } };
+    const result = after.providers.find(item => item.provider === target.provider)?.rows.find(item => item.name === target.name);
+    if (attempt?.stopped && action !== "retry") return { status: action === "cancel" ? "completed" : "cancelled", data: { outcome: "cancelled", row: result } };
+    const completed = !!result && !result.failure && (action === "disconnect" ? result.view.status === "not_connected" : action === "retry" ?
+      !["checking", "check_failed", "connecting", "disconnecting", "removing"].includes(result.view.status) : result.view.status === "connected");
+    return { status: completed ? "completed" : "failed", data: { row: result ?? null } };
   }
 
   connect(provider: McpProvider, name: string): McpReply {

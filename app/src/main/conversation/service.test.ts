@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ControlAuthority } from "../controlAuthority";
+import type { ConversationControl } from "./service";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +14,8 @@ import { storedAnswers } from "./transport";
 import { foldConversation } from "./state";
 import { othersOnCanvas } from "../workOthers";
 const paths: string[] = []; afterEach(() => { vi.restoreAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
-function fixture() {
+// Creates an isolated conversation store and runner with optional internal-control issuance.
+function fixture(control?: ConversationControl, drafts?: DraftStore) {
   const dir = mkdtempSync(join(tmpdir(), "doan-service-")); paths.push(dir);
   const store = new ConversationStore(dir); const runners: Runner[] = []; const exits: (() => void)[] = [];
   let hold: (() => void) | undefined;
@@ -23,7 +26,7 @@ function fixture() {
   });
   const prepare = vi.fn<Prepare>(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} }));
   const ended: string[] = [];
-  const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, id => { ended.push(id); });
+  const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, undefined, drafts ? { drafts } : {}, undefined, id => { ended.push(id); }, undefined, undefined, undefined, undefined, control);
   return { service, store, dir, runners, exits, prepare, open, ended, hold: () => { hold = () => {}; }, release: () => hold?.() };
 }
 const request = { root: "/repo", mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
@@ -3335,5 +3338,139 @@ describe("a history that stopped taking writes", () => {
     h.service.receive(first, { type: "activity", kind: "read", summary: "Read a.html" });
     h.open.mock.calls[0]![2]();
     expect(row(h, first)).toMatchObject({ working: false });
+  });
+});
+
+
+describe("internal control caller lifetime", () => {
+  it.each(["plan", "default"] as const)("pins a %s send while the opposite next-send mode is picked during preparation", async permissionMode => {
+    const authority = new ControlAuthority();
+    const h = fixture({ issue(caller, phase, permission) { const grant = authority.issue(caller, phase, permission); return { command: "/doan", args: [], env: { key: grant.key } }; }, revokeTurn: (id, turn) => authority.revokeTurn(id, turn) });
+    const id = (await h.service.start(request)).conversationId;
+    h.service.receive(id, { type: "turn.done" });
+    let resume!: () => void;
+    const gate = new Promise<void>(resolve => { resume = resolve; }), prepare = h.prepare.getMockImplementation()!;
+    h.prepare.mockImplementationOnce(async (...args) => { await gate; return prepare(...args); });
+    const sending = h.service.send(id, "Prepared turn", [], { permissionMode });
+    await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(2));
+    h.service.setPermissionMode(id, permissionMode === "plan" ? "default" : "plan");
+    resume(); await sending;
+    const grant = h.open.mock.calls.at(-1)![0].control!();
+    expect(authority.authorize(grant.env.key!).permissionMode).toBe(permissionMode);
+  });
+
+  it("applies a verified Claude Plan approval to the issuing grant even when the next-send picker changed", async () => {
+    const authority = new ControlAuthority();
+    const h = fixture({ issue(caller, phase, permission) { const grant = authority.issue(caller, phase, permission); return { command: "/doan", args: [], env: { key: grant.key } }; }, revokeTurn: (id, turn) => authority.revokeTurn(id, turn) });
+    h.prepare.mockResolvedValue({ runtime: "claude", configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} });
+    const id = (await h.service.start({ ...request, permissionMode: "plan" })).conversationId;
+    const input = h.open.mock.calls[0]![0], grant = input.control!();
+    const caller = authority.authorize(grant.env.key!);
+    h.service.setPermissionMode(id, "bypass");
+    input.modeReported!({ source: "status", mode: "acceptEdits" }, "plan", "plan");
+    expect(caller.permissionMode).toBe("acceptEdits");
+    expect(h.store.list()[0]?.permissionMode).toBe("bypass");
+    expect(() => h.service.controlStart(id, caller.turnId, { root: request.root, mode: "new", canvas: { path: ".doan/canvases/b.html" }, text: "Draw" })).not.toThrow();
+    await h.service.interrupt(id);
+    input.modeReported!({ source: "status", mode: "bypassPermissions" }, "plan", "plan");
+    expect(caller.permissionMode).toBe("acceptEdits");
+    expect(() => authority.authorize(grant.env.key!)).toThrow("caller_expired");
+  });
+  it("keeps reused turn permission independent of the next-send picker", async () => {
+    const authority = new ControlAuthority();
+    const h = fixture({ issue(caller, phase, permission) { const grant = authority.issue(caller, phase, permission); return { command: "/doan", args: [], env: { key: grant.key } }; }, revokeTurn: (id, turn) => authority.revokeTurn(id, turn) });
+    const id = (await h.service.start({ ...request, permissionMode: "plan" })).conversationId;
+    const create = h.open.mock.calls[0]![0].control!;
+    h.service.setPermissionMode(id, "default");
+    const first = create();
+    expect(authority.authorize(first.env.key!).permissionMode).toBe("plan");
+    const firstCaller = authority.authorize(first.env.key!);
+    expect(() => h.service.controlStart(id, firstCaller.turnId, { root: request.root, mode: "new", canvas: { path: ".doan/canvases/b.html" }, text: "Draw" })).toThrow("plan_mode");
+    h.service.receive(id, { type: "turn.done" });
+    await h.service.send(id, "Default turn", [], { permissionMode: "default" });
+    h.service.setPermissionMode(id, "plan");
+    const next = create();
+    expect(authority.authorize(next.env.key!).permissionMode).toBe("default");
+    const nextCaller = authority.authorize(next.env.key!);
+    expect(() => h.service.controlStart(id, nextCaller.turnId, { root: request.root, mode: "new", canvas: { path: ".doan/canvases/b.html" }, text: "Draw" })).not.toThrow();
+    await h.service.interrupt(id);
+    expect(() => authority.authorize(next.env.key!)).toThrow("caller_expired");
+  });
+
+  it("expires the finished turn without granting its old connection authority on a reused Codex runner", async () => {
+    const authority = new ControlAuthority();
+    const control: ConversationControl = {
+      issue(caller, phase, permission) { const grant = authority.issue(caller, phase, permission); return { command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: grant.key } }; },
+      revokeTurn: (id, turn) => authority.revokeTurn(id, turn),
+    };
+    const h = fixture(control), id = (await h.service.start(request)).conversationId;
+    const create = h.open.mock.calls[0]?.[0].control;
+    if (!create) throw new Error("conversation runner has no internal control issuer");
+    const first = create();
+    const caller = authority.authorize(first.env.DOAN_CONTROL_KEY!);
+    expect(caller.conversationId).toBe(id); expect(caller.root).toBe(request.root);
+    h.service.receive(id, { type: "turn.done" });
+    expect(() => authority.authorize(first.env.DOAN_CONTROL_KEY!)).toThrow("caller_expired");
+    await h.service.send(id, "Next turn", []);
+    const next = create();
+    expect(authority.authorize(next.env.DOAN_CONTROL_KEY!).turnId).not.toBe(caller.turnId);
+    expect(() => authority.authorize(first.env.DOAN_CONTROL_KEY!)).toThrow("caller_expired");
+    await h.service.interrupt(id);
+    expect(() => authority.authorize(next.env.DOAN_CONTROL_KEY!)).toThrow("caller_expired");
+  });
+});
+
+
+describe("inspected conversation cleanup", () => {
+  it("preserves queued messages changed after inspection and cancels only an unchanged selected row", async () => {
+    const h = fixture(), id = (await h.service.start(request)).conversationId;
+    const first = h.service.queue(id, { text: "First", anchors: [] }), inspected = h.service.inspectControl(id);
+    const second = h.service.queue(id, { text: "Later", anchors: [] });
+    await expect(h.service.changeQueueInspected(request.root, id, first.itemId, inspected.expectedState, "cancel")).rejects.toThrow("state_changed");
+    expect(h.service.inspectControl(id).queued.map(item => item.itemId)).toEqual([first.itemId, second.itemId]);
+    const fresh = h.service.inspectControl(id);
+    await h.service.changeQueueInspected(request.root, id, first.itemId, fresh.expectedState, "cancel");
+    expect(h.service.inspectControl(id).queued.map(item => item.itemId)).toEqual([second.itemId]);
+  });
+  it("does not interrupt a replacement turn or an out-of-root conversation", async () => {
+    const h = fixture(), id = (await h.service.start(request)).conversationId;
+    expect(await h.service.interruptInspected(request.root, id, "old-turn")).toBe("changed");
+    expect(await h.service.interruptInspected("/other", id)).toBe("missing");
+    expect(h.runners[0]?.stop).not.toHaveBeenCalled();
+    expect(await h.service.interruptInspected(request.root, id)).toBe("stopped");
+    expect(h.runners[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(await h.service.interruptInspected(request.root, id)).toBe("not_running");
+  });
+  it("preserves a conversation whose queue changes after inspection even when history is unchanged", async () => {
+    const drafts = new DraftStore(null), h = fixture(undefined, drafts);
+    const id = (await h.service.start(request)).conversationId; h.service.receive(id, { type: "turn.done" });
+    const inspected = h.service.inspectControl(id);
+    drafts.add(id, { itemId: "later", text: "Do not lose me", anchors: [], attachments: [] });
+    expect(h.service.deleteInspected(request.root, [{ conversationId: id, expectedState: inspected.expectedState }])).toEqual([{ conversationId: id, outcome: "changed" }]);
+    expect(h.store.list().some(c => c.conversationId === id)).toBe(true);
+    expect(drafts.queued(id)[0]?.text).toBe("Do not lose me");
+  });
+
+  it("inspects returned drafts without consuming them and detects edits to an already-present draft", async () => {
+    const drafts = new DraftStore(null), h = fixture(undefined, drafts);
+    const id = (await h.service.start(request)).conversationId; h.service.receive(id, { type: "turn.done" });
+    drafts.giveBack(id, { text: "First", anchors: [], attachments: [] }, "interrupted");
+    const inspected = h.service.inspectControl(id);
+    expect(inspected.draft?.text).toBe("First");
+    expect(h.service.inspectControl(id).draft?.text).toBe("First");
+    drafts.giveBack(id, { text: "Later", anchors: [], attachments: [] }, "interrupted");
+    expect(h.service.deleteInspected(request.root, [{ conversationId: id, expectedState: inspected.expectedState }])[0]?.outcome).toBe("changed");
+    expect(h.service.takeDraft(id)?.text).toContain("Later");
+  });
+
+  it("reports busy and out-of-root targets without deleting or stopping them", async () => {
+    const h = fixture(), id = (await h.service.start(request)).conversationId;
+    const inspected = h.service.inspectControl(id);
+    expect(h.service.deleteInspected(request.root, [{ conversationId: id, expectedState: inspected.expectedState }])[0]?.outcome).toBe("busy");
+    h.service.receive(id, { type: "turn.done" });
+    const ended = h.service.inspectControl(id);
+    expect(h.service.deleteInspected("/other", [{ conversationId: id, expectedState: ended.expectedState }])[0]?.outcome).toBe("missing");
+    expect(h.store.list()).toHaveLength(1); expect(h.runners[0]?.stop).not.toHaveBeenCalled();
+    expect(h.service.deleteInspected(request.root, [{ conversationId: id, expectedState: ended.expectedState }])[0]?.outcome).toBe("deleted");
   });
 });
