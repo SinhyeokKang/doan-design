@@ -354,6 +354,9 @@ describe("readable activity and permission summaries", () => {
     expect(claudePermissionSummary("mcp__doan-figma__get__node", {}, "/repo")).toBe("Run get__node on Figma");
     // A connector missing from the labels (removed meanwhile) shows its slug.
     expect(claudePermissionSummary("mcp__doan-example-com__search", input, "/repo")).toBe("Run search on example-com");
+    // Doan's built-in control server reads as Doan, never its internal name.
+    expect(claudePermissionSummary("mcp____doan_control__doan_get_context", {}, "/repo", { __doan_control: "Doan" })).toBe("Run doan_get_context on Doan");
+    expect(claudePermission("r2", "mcp____doan_control__doan_change_panels", { sidebar: false }, [], "/repo", { __doan_control: "Doan" }).event.summary).toBe("Run doan_change_panels on Doan\n{\"sidebar\":false}");
     expect(claudePermissionSummary(`mcp__doan-notion__${"t".repeat(2000)}`, {}, "/repo")).toHaveLength(512);
     expect(claudePermissionSummary(`mcp__doan-notion__${"t".repeat(2000)}`, {}, "/repo").endsWith("…")).toBe(true);
     expect(claudePermission("r1", "mcp__doan-notion__notion-fetch", input, [], "/repo").event.summary).toBe("Run notion-fetch on Notion");

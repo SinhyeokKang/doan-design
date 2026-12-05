@@ -1,5 +1,5 @@
 import { ControlAttachments } from "./controlAttachments";
-import { AppControl } from "./controlTools";
+import { AppControl, contextView, shownCanvasAfter } from "./controlTools";
 import { ControlAuthority } from "./controlAuthority";
 import { ControlOperations } from "./controlOperations";
 import { startControlTransport, type ControlTransport } from "./controlTransport";
@@ -302,6 +302,8 @@ let inspector: Inspector | undefined;
 // One selection app-wide; the socket answers it only for
 // its own project. Memory only, never written to disk.
 let selection: Selection | null = null;
+// The canvas page's canvas as read state accepted it (read-state:showing).
+let shownCanvas: { root: string; path: string } | null = null;
 const documents = new DocumentBindings();
 // First run is open from a launch without a v1 completion record (the legacy `{}` is not one) until the session
 // reports completion. Settings and the menu wait for it.
@@ -724,8 +726,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { selection = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { selection = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -1527,7 +1529,7 @@ async function start(): Promise<void> {
       return shown ? { generation: shown.generation, fingerprint: shown.hash } : null;
     },
     inspect: (root, path, selector) => inspector?.inspect({ canvas: { root, path }, selector, seq: 0 }) ?? Promise.resolve({ ok: false, reason: "unavailable" }),
-    view: () => selection ? { root: selection.root, canvas: selection.canvas, frame: selection.frame, element: selection.element ? { doanId: selection.element.doanId, selector: selection.element.selector } : null } : null });
+    view: () => contextView(menuInputs, shownCanvas, selection) });
   // A start, send or queue carries the sender's draft attachments, which main checks are that window's own and, once
   // accepted, takes from its draft (attachmentHandlers.ts).
   const carriesAttachments = (method: string): boolean => method === "start" || method === "send" || method === "queue";
@@ -1639,7 +1641,11 @@ async function start(): Promise<void> {
   handle("window:fullscreen", null, event => fromWindow(event) ? { fullScreen: win!.isFullScreen() } : null);
   handle("folders:get", [], (event) => (fromWindow(event) ? seen.decorate(ready.entries()) : []));
   handle("folders:save-again", false, (event) => (fromWindow(event) ? ready.saveAgain() : false));
-  handle("read-state:showing", false, (event, value: unknown) => fromWindow(event) ? seen.showing(value) : false);
+  handle("read-state:showing", false, (event, value: unknown) => {
+    if (!fromWindow(event)) return false;
+    const accepted = seen.showing(value); shownCanvas = shownCanvasAfter(value, accepted);
+    return accepted;
+  });
   handle("read-state:retry", false, (event, value: unknown) => fromWindow(event) ? seen.retry(value) : false);
   handle("canvas:copy-path", { kind: "stale" }, (event, value: unknown) => fromWindow(event) ? copyCanvasPath(shellEntries(), value, text => clipboard.writeText(text)) : { kind: "stale" });
   const flow = createAddFlow({
