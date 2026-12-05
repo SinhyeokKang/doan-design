@@ -301,7 +301,7 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 		}
 	}
 	// The line's conditions besides the lists: what exit 0 and 4 mean, what a glob matches, and where to read next.
-	for _, required := range []string{"0 success (warnings too)", "4 check errors (`ok:true`)", "Read `error.nextSteps`."} {
+	for _, required := range []string{"0 success (warnings too)", "4 check errors (`ok:true`)", "Globs match `error.code`. Read `error.nextSteps`."} {
 		if !strings.Contains(exits, required) {
 			t.Errorf("exit code line misses %q", required)
 		}
@@ -470,14 +470,14 @@ func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 // The note names the bundle's CLI once, shell-quoted, on its own line before the end marker.
 func TestSkillBundleNote(t *testing.T) {
 	cli := "/Users/me/My Apps/Doan.app/Contents/Resources/bin/doan"
-	if got := bundleNote("/Users/me/My Apps/Doan.app"); got != "\nThis guide's CLI starts onboarding with `'"+cli+"' onboarding start --json`.\n" {
+	if got := bundleNote("/Users/me/My Apps/Doan.app"); got != "\nOnboarding starts with `'"+cli+"' onboarding start --json`.\n" {
 		t.Fatalf("%q", got)
 	}
 }
 
 func TestSkillGuideNamesMidOutputTruncation(t *testing.T) {
 	head, _, _ := strings.Cut(skillBody, "# Doan Design guide")
-	if !strings.Contains(head, "If your tool marks this output truncated (e.g. “tokens truncated”), it is incomplete despite the end marker: save `doan skill` output to a file and read it in parts.") {
+	if !strings.Contains(head, "If your tool marks this output truncated (e.g. “tokens truncated”), it is incomplete despite the end marker: save the output to a file and read it in parts.") {
 		t.Fatal("missing truncation notice guidance near the top")
 	}
 }
@@ -555,7 +555,7 @@ func TestSkillGuideOpenOffer(t *testing.T) {
 // The onboarding section says which commands open the app; `doan open` is the second one.
 func TestSkillGuideSaysOnlyOpenAlsoOpensTheApp(t *testing.T) {
 	// The open line does not repeat this: the onboarding section is where the guide says the bundled CLI starts a closed Doan once.
-	if !strings.Contains(skillBody, "the bundled CLI opens its app once and waits up to 15s") {
+	if !strings.Contains(skillBody, "the bundled CLI opens its app once, waiting up to 15s") {
 		t.Error("the onboarding section does not say that the bundled CLI opens a closed Doan once")
 	}
 	if !strings.Contains(skillBody, "Only `doan open` also opens the app; `doan active` never does.") {
@@ -1007,7 +1007,7 @@ func TestSkillGuideAppConversationTools(t *testing.T) {
 		t.Fatalf("section at %d, Agent rules %d, Commands %d", start, rules, commands)
 	}
 	section := skillBody[start:commands]
-	for _, s := range []string{"Only app conversations have `doan_*` tools", "use the CLI", "Screen tools", "unconfirmed changes to the person's state", "only on request", "`operationId` means accepted, not done", "if the work waits for your turn, end it"} {
+	for _, s := range []string{"Only app conversations have `doan_*` tools", "use the CLI", "Screen tools, unconfirmed changes to the person's state: only on request", "`operationId` means accepted, not done", "if the work waits for your turn, end it"} {
 		if !strings.Contains(section, s) {
 			t.Errorf("section misses %q", s)
 		}
