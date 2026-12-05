@@ -15,6 +15,11 @@ export interface AuthMetadata { v: 1; accounts: AccountConnection[]; signOutFail
 export type ConversationOwner =
   | { kind: "legacy-external" }
   | { kind: "doan"; provider: StoredProvider; connectionId: string; accountId: string | null; workspaceId: string | null; profile: string };
+// A conversation takes a new turn only on a Doan connection of a current provider; a legacy external or retired
+// provider's conversation stays read-only, refused session_unavailable before any reservation or working state.
+export function takesTurns(owner: ConversationOwner): owner is Extract<ConversationOwner, { kind: "doan" }> & { provider: Provider } {
+  return owner.kind === "doan" && validProvider(owner.provider);
+}
 export type AuthPhase = "disconnected" | "checking" | "signingIn" | "connected" | "reauthRequired" | "signingOut" | "error";
 // Retained for older public error envelopes.
 export type AuthErrorCode = "sign_in_failed" | "network" | "storage_failed" | "check_failed" | "account_mismatch" | "sign_out_failed" | "cli_install_failed";

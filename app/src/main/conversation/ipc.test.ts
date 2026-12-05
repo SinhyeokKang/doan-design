@@ -502,16 +502,19 @@ describe("conversation list, seen marker and send extras", () => {
       }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
-  // project_busy is not a code a send answers, so it reads as an unknown failure.
-  it("refuses extras on a legacy external conversation, and answers an unknown failure for project_busy", async () => {
+  // A legacy external conversation is read-only, whatever the send carries. project_busy is not a code a send answers,
+  // so it reads as an unknown failure.
+  it("refuses any send to a legacy external conversation, and answers an unknown failure for project_busy", async () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
     try {
       const h = sendFixture(dir);
       h.store.save([{ conversationId: "legacy", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: "s", configDir: "/c", cwd: "/repo" } }]);
       await h.handle(true, "models", { root: "/repo", runtime: "claude" });
-      for (const extra of [{ model: "sonnet" }, { attachments: [{ id: "a" }] }, { permissionMode: "plan" }]) expect(await h.handle(true, "send", { conversationId: "legacy", text: "y", ...extra })).toEqual({ error: "bad_request" });
+      for (const extra of [{}, { model: "sonnet" }, { attachments: [{ id: "a" }] }, { permissionMode: "plan" }]) expect(await h.handle(true, "send", { conversationId: "legacy", text: "y", ...extra })).toEqual({ error: "session_unavailable" });
+      expect(h.send).not.toHaveBeenCalled();
+      const id = (await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x" }) as { conversationId: string }).conversationId;
       h.send.mockRejectedValueOnce(new Error("project_busy"));
-      expect(await h.handle(true, "send", { conversationId: "legacy", text: "y" })).toEqual({ error: "unknown" });
+      expect(await h.handle(true, "send", { conversationId: id, text: "y" })).toEqual({ error: "unknown" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   // An earlier sign-in's conversation is its own refusal, not collapsed into unknown or session_unavailable.
@@ -519,10 +522,10 @@ describe("conversation list, seen marker and send extras", () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
     try {
       const h = sendFixture(dir);
-      h.store.save([{ conversationId: "legacy", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: "s", configDir: "/c", cwd: "/repo" } }]);
+      const id = (await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x" }) as { conversationId: string }).conversationId;
       for (const code of ["account_changed", "workspace_changed", "sign_in_changed"]) {
         h.send.mockRejectedValueOnce(new Error(code));
-        expect(await h.handle(true, "send", { conversationId: "legacy", text: "y" })).toEqual({ error: code });
+        expect(await h.handle(true, "send", { conversationId: id, text: "y" })).toEqual({ error: code });
       }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -568,7 +571,7 @@ describe("queue channels", () => {
   });
   // A queue goes out in the mode stored when it is flushed, so a queued message carries none; a picker change goes
   // through setPermissionMode instead.
-  it("refuses a queued message's mode, and stores a picker change except on a legacy external conversation", async () => {
+  it("refuses a queued message's mode, and stores a picker change except on a legacy external conversation, which is read-only", async () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
     try {
       const h = queueFixture(dir);
@@ -584,8 +587,8 @@ describe("queue channels", () => {
       expect(await h.handle(true, "setPermissionMode", { conversationId: id, permissionMode: "default" })).toBeUndefined();
       expect(h.service.list("/repo")[0]).not.toHaveProperty("permissionMode");
       h.store.save([...h.store.list(), { conversationId: "legacy", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: "s", configDir: "/c", cwd: "/repo" } }]);
-      expect(await h.handle(true, "setPermissionMode", { conversationId: "legacy", permissionMode: "plan" })).toEqual({ error: "bad_request" });
-      expect(await h.handle(true, "setPermissionMode", { conversationId: "legacy", permissionMode: "default" })).toEqual({ error: "bad_request" });
+      expect(await h.handle(true, "setPermissionMode", { conversationId: "legacy", permissionMode: "plan" })).toEqual({ error: "session_unavailable" });
+      expect(await h.handle(true, "setPermissionMode", { conversationId: "legacy", permissionMode: "default" })).toEqual({ error: "session_unavailable" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it("hands a returned draft over once", async () => {
@@ -933,7 +936,7 @@ describe("fast through the channels", () => {
     try {
       const h = fixture(dir, FAST, "codex"); await listed(h, "codex");
       h.store.save([...h.store.list(), { conversationId: "legacy", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: "s", configDir: "/c", cwd: "/repo" } }]);
-      for (const fast of [true, false]) expect(await h.handle(true, "send", { conversationId: "legacy", text: "y", fast })).toEqual({ error: "bad_request" });
+      for (const fast of [true, false]) expect(await h.handle(true, "send", { conversationId: "legacy", text: "y", fast })).toEqual({ error: "session_unavailable" });
       h.send.mockRestore();
       const id = await h.started();
       const queued = await h.handle(true, "queue", { conversationId: id, text: "q" }) as { itemId: string };

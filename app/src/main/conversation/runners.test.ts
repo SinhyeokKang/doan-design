@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdtempSync, renameSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -180,7 +181,7 @@ descendant.once('message',()=>{
 `, { mode: 0o700 });
   const store = new ConversationStore(root), exited = vi.fn();
   const service = new ConversationService(store,
-    async (request, session) => ({ command, runtime: "codex", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root }, ...(session || request.mode === "resume" ? { sessionId: "s" } : {}) }),
+    async (request, session) => ({ command, runtime: "codex", owner: CODEX_OWNER, cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root }, ...(session || request.mode === "resume" ? { sessionId: "s" } : {}) }),
     (input, emit, onExit, registerStop) => openRunner(input, emit, () => { exited(); onExit(); }, registerStop), () => {});
   try {
     const request = { root, mode: "new" as const, runtime: "codex" as const, text: "hello", anchors: [] };
@@ -982,7 +983,7 @@ it("accepts a Claude send issued on turn.done, before the first CLI has exited",
   const root = mkdtempSync(join(tmpdir(), "doan-claude-next-")), command = steerClaude(root);
   const store = new ConversationStore(root);
   const service = new ConversationService(store,
-    async (_request, stored) => ({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STEER: "single" }, ...(stored ? { sessionId: stored.session.sessionId } : {}) }),
+    async (_request, stored) => ({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STEER: "single" }, ...(stored ? { sessionId: stored.session.sessionId } : {}) }),
     openRunner, () => {});
   try {
     const { conversationId } = await service.start({ root, mode: "new", runtime: "claude", text: "hello", anchors: [] });
@@ -1595,7 +1596,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const command = fakeClaude(root), store = new ConversationStore(root);
       const env = { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_NO_USAGE: "1", FAKE_EXIT_MS: "2100", FAKE_RESULT_MS: "500" };
       const service = new ConversationService(store, async (_request, stored) => ({
-        command, runtime: "claude", cwd: root, configDir: root, env, ...(stored ? { sessionId: stored.session.sessionId } : {}),
+        command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env, ...(stored ? { sessionId: stored.session.sessionId } : {}),
         usageAtTurnEnd: read => read().then(() => {}, () => {}),
       }), openRunner, () => {});
       return { store, service, start: () => service.start({ root, mode: "new", runtime: "claude", canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] }) };

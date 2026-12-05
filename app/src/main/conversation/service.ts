@@ -20,7 +20,7 @@ import { clampSeen, conversationSummary, lastEndingSeq, type AgentQueueRow, type
 import { combineQueued, nextQueued } from "./queue";
 import { canvasById, sendCanvasAnchors } from "./canvasAnchors";
 import { DraftStore, personRows, type QueuedItem, type ReturnedDraft } from "./drafts";
-import { validProvider, type ConversationOwner, type Provider } from "../agentAuth/types";
+import { takesTurns, validProvider, type ConversationOwner, type Provider } from "../agentAuth/types";
 import { codexRestart, type FenceEntry, type FenceMechanism, type FencePaths } from "../agentAuth/fence";
 import type { ModelList } from "./models";
 import type { PermissionModeId } from "./permissionMode";
@@ -523,14 +523,14 @@ export class ConversationService {
     let metadata = this.metadata(id); if (this.quitting) throw new Error("busy");
     metadata = this.refreshCanvas(metadata);
     const rawRuntime = metadata.session.runtime;
-    if (!validProvider(rawRuntime)) throw new Error("session_unavailable");
+    if (!validProvider(rawRuntime) || !takesTurns(metadata.owner)) throw new Error("session_unavailable");
     const runtime: Provider = rawRuntime;
     // command: one of the provider's table, which the thread draws; asIs: also an ACP server's unconfirmed one. Either
     // goes out as its own text.
     const command = agent ? null : commandName(runtime, text), asIsName = agent ? null : command ?? passthroughName(text, this.passthroughOf(id, runtime)), asIs = !!asIsName;
     if (!agent) {
       checkCommand(runtime, text, anchors, extras.attachments?.length || attached ? 1 : 0, asIs);
-      checkReview(runtime, text, metadata.owner.kind === "doan", this.statedModes.get(id), (extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) ?? "default");
+      checkReview(runtime, text, true, this.statedModes.get(id), (extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) ?? "default");
     }
     // A history that stopped taking writes is left behind once its process is gone (releaseFailed): the send starts a
     // new turn on a new entry, and is refused like any first write when the history still takes none.
@@ -1157,7 +1157,7 @@ export class ConversationService {
   // What ipc needs to check a send's extras: the conversation's folder, its fixed provider and its owner kind.
   sendTarget(id: string): { root: string; provider: Provider; owner: ConversationOwner["kind"]; model?: string; effort?: string; fast?: true } {
     const m = this.metadata(id);
-    if (!validProvider(m.session.runtime)) throw new Error("session_unavailable");
+    if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
     return { root: m.root, provider: m.session.runtime, owner: m.owner.kind, ...choice(m), ...fastOf(m) };
   }
   answer(id: string, requestId: string, option: string): void { this.metadata(id); if (!this.live.get(id)?.runner?.answer(requestId, option)) throw new Error("stale"); }
@@ -1367,7 +1367,7 @@ export class ConversationService {
   // held until it goes out. The queue goes out in the mode stored when it is flushed, not one of its messages'.
   queue(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }): { itemId: string } {
     const m = this.metadata(id);
-    if (!validProvider(m.session.runtime)) throw new Error("session_unavailable");
+    if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
     checkCommand(m.session.runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, m.session.runtime, item.text));
     if (this.quitting) throw new Error("busy");
     if (!this.working(id)) throw new Error("not_running");
@@ -1409,6 +1409,7 @@ export class ConversationService {
   // after the provider's answer (POSTMORTEM 2026-10-27). async only so every refusal is a rejection; the rest is sync.
   async sendNow(id: string, itemId: string): Promise<void> {
     const m = this.metadata(id), live = this.live.get(id);
+    if (!takesTurns(m.owner)) throw new Error("session_unavailable");
     // A command goes out alone in its own turn, never into a running one.
     // An agent's message goes only as its own turn after a done one.
     const queued = this.drafts.queued(id).find(entry => entry.itemId === itemId);
@@ -1453,8 +1454,8 @@ export class ConversationService {
   // run, or null for one only its path can issue again (an earlier run's queue).
   takeDraft(id: string): TakenDraft | null {
     const m = this.metadata(id);
-    // A retired conversation has no composer to receive the draft.
-    if (!validProvider(m.session.runtime)) return null;
+    // A read-only conversation has no composer to receive the draft.
+    if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) return null;
     const draft = this.drafts.take(id);
     if (!draft) return null;
     const left = [...this.returnedHeld.get(id) ?? []]; this.returnedHeld.delete(id);
@@ -1479,7 +1480,7 @@ export class ConversationService {
   // memory. ids: the attachment ids main holds for it, as for queue. busy: it is not a send that waits (scheduling).
   schedule(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }): { itemId: string; at: string } {
     const runtime = this.metadata(id).session.runtime;
-    if (!validProvider(runtime)) throw new Error("session_unavailable");
+    if (!validProvider(runtime) || !takesTurns(this.metadata(id).owner)) throw new Error("session_unavailable");
     checkCommand(runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, runtime, item.text));
     const m = this.metadata(id);
     if (!this.scheduling(id) || m.owner.kind !== "doan" || !validProvider(m.owner.provider)) throw new Error("busy");
@@ -1917,7 +1918,7 @@ export class ConversationService {
   private sendCandidates(root: string, canvas: Canvas): SendCandidate[] {
     return this.store.list().filter(m => m.root === root && !!m.canvas && sameCanvas(m.canvas, canvas)).map(m => {
       const row = { conversationId: m.conversationId, root: m.root, ...(m.canvas ? { canvas: m.canvas } : {}), owner: m.owner.kind,
-        signedIn: m.owner.kind === "doan" && this.connectionOf(m.owner) !== undefined };
+        signedIn: takesTurns(m.owner) && this.connectionOf(m.owner) !== undefined };
       if (!row.signedIn) return { ...row, lastActivityAt: "" };
       try { return { ...row, lastActivityAt: this.store.readRequired(m.conversationId).at(-1)?.at ?? "" }; }
       catch { return { ...row, lastActivityAt: "", readError: true as const }; }
@@ -2465,7 +2466,7 @@ export class ConversationService {
   // the send, so no row goes out with other picks.
   queueBehind(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }, extras: Pick<SendExtras, "model" | "effort" | "fast" | "permissionMode">, place: { fresh: boolean; first?: boolean }): { itemId: string } {
     const entries = this.store.list(), m = entries.find(e => e.conversationId === id); if (!m) throw new Error("not_found");
-    if (!validProvider(m.session.runtime)) throw new Error("session_unavailable");
+    if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
     checkCommand(m.session.runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, m.session.runtime, item.text));
     if (this.quitting) throw new Error("busy");
     const { model: _model, effort: _effort, fast: _fast, permissionMode: _mode, ...rest } = m;

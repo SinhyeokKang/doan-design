@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { doanOwner } from "../conversation/owner.fixture";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -590,7 +591,7 @@ describe("which release the feed offers", () => {
 // real service.
 describe("the gate follows the real conversation service", () => {
   beforeEach(() => { vi.useRealTimers(); });
-  const prepared = { runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} };
+  const prepared = { runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} };
   const request = { root: "/repo", mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
   const ask = { type: "permission.request" as const, requestId: "r1", tool: "Bash", summary: "ls", options: [{ id: "allow", label: "Allow", kind: "allow" as const }] };
 

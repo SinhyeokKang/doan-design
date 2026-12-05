@@ -1419,11 +1419,19 @@ describe("a send", () => {
   const d = { path: ".doan/canvases/d.html", id: "d" };
   const agentRows = (h: ReturnType<typeof fixture>, id: string) => h.drafts.queued(id).filter(item => item.origin);
   const userMessages = (h: ReturnType<typeof fixture>, id: string) => h.store.read(id).flatMap(e => e.type === "user.message" ? [e] : []);
-  const retired = (id: string): ConversationMetadata => ({
-    conversationId: id, root: "/repo", canvas: b, title: "Older Cursor conversation",
-    owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
-    session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
-  });
+  // The read-only conversations: a retired provider's and one that ran on the person's own setup (legacy external).
+  const readOnly = {
+    "retired Cursor": (id: string): ConversationMetadata => ({
+      conversationId: id, root: "/repo", canvas: b, title: "Older Cursor conversation",
+      owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
+      session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
+    }),
+    "legacy external": (id: string): ConversationMetadata => ({
+      conversationId: id, root: "/repo", canvas: b, title: "Older terminal conversation", owner: { kind: "legacy-external" },
+      session: { runtime: "claude", origin: "resumed", sessionId: "terminal-session", configDir: "/Users/me/.claude", cwd: "/repo" },
+    }),
+  };
+  const kinds = Object.keys(readOnly) as (keyof typeof readOnly)[];
   const heldRow: QueuedItem = { itemId: "held", text: "Already queued", anchors: [], attachments: [],
     origin: { kind: "handoff", via: "send", conversationId: "earlier" } };
   // x: the receiving conversation on b (runner 0), resting unless busy; s: the sender on a (runner 1).
@@ -1434,9 +1442,9 @@ describe("a send", () => {
     const s = await h.start();
     return { h, x, s };
   }
-  it("skips the latest retired Cursor recipient and sends to the earlier active conversation", async () => {
+  it.each(kinds)("skips the latest %s recipient and sends to the earlier active conversation", async kind => {
     const { h, x, s } = await pair();
-    const old = retired("retired");
+    const old = readOnly[kind]("retired");
     h.store.save([...h.store.list(), old]);
     vi.setSystemTime(new Date(Date.parse(h.last(x).at) + 1_000));
     h.store.append(old.conversationId, "t", { type: "user.message", text: "Latest message", anchors: [] });
@@ -1447,8 +1455,8 @@ describe("a send", () => {
     expect(h.texts(x)).toEqual(["mine", "Use the new price on the summary."]);
     expect(h.texts(old.conversationId)).toEqual(["Latest message"]);
   });
-  it.each([false, true])("starts a new recipient when only a retired Cursor conversation exists (held row: %s)", async held => {
-    const h = fixture({ listed: [a, b] }), old = retired("retired");
+  it.each(kinds.flatMap(kind => [[kind, false], [kind, true]] as const))("starts a new recipient when only a %s conversation exists (held row: %s)", async (kind, held) => {
+    const h = fixture({ listed: [a, b] }), old = readOnly[kind]("retired");
     h.store.save([old]);
     h.store.append(old.conversationId, "t", { type: "user.message", text: "Older conversation", anchors: [] });
     if (held) h.drafts.add(old.conversationId, heldRow);
@@ -1462,7 +1470,7 @@ describe("a send", () => {
     expect(h.last(s)).toMatchObject({ outcome: "sent", target: { conversationId: newRecipient, canvas: b }, queued: false });
     expect(agentRows(h, old.conversationId)).toEqual(before);
   });
-  it("refuses a recipient whose stored provider became retired before queue admission", async () => {
+  it.each(kinds)("refuses a recipient that became a %s conversation before queue admission", async kind => {
     const { h, x, s } = await pair();
     expect(h.ask(h.key(1), c.path)).toBeNull();
     expect(h.send(h.key(1), b.path)).toBeNull();
@@ -1473,7 +1481,7 @@ describe("a send", () => {
     h.service.receive(s, { type: "turn.done" });
     try {
       await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(3));
-      h.store.save(h.store.list().map(entry => entry.conversationId === x ? retired(x) : entry));
+      h.store.save(h.store.list().map(entry => entry.conversationId === x ? readOnly[kind](x) : entry));
       h.drafts.add(x, heldRow);
     } finally { release(); }
     await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(2));

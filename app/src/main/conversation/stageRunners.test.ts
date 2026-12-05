@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,7 +62,7 @@ input.on('close', () => setTimeout(() => process.exit(0), 20));
   return command;
 }
 describe("Claude", () => {
-  const prepare = (root: string, mode = ""): Prepare => async () => ({ command: claudeCli(root), runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STAGE: mode } });
+  const prepare = (root: string, mode = ""): Prepare => async () => ({ command: claudeCli(root), runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STAGE: mode } });
   it("sends the recorded turn's stages in order, once each, and none after its terminal", async () => {
     const root = temp("doan-stage-claude-"), h = service(root, prepare(root));
     try {
@@ -122,7 +123,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
   return command;
 }
 describe("Codex", () => {
-  const prepare = (root: string, mode = ""): Prepare => async () => ({ command: codexServer(root), runtime: "codex", cwd: root, configDir: root, sessionId: "session-1", env: { PATH: process.env.PATH, HOME: root, FAKE_STAGE: mode } });
+  const prepare = (root: string, mode = ""): Prepare => async () => ({ command: codexServer(root), runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, sessionId: "session-1", env: { PATH: process.env.PATH, HOME: root, FAKE_STAGE: mode } });
   const canvas = { path: ".doan/canvases/a.html" };
   it("sends each turn's stages under that turn on a reused server, and none for the earlier turn's notification", async () => {
     const root = temp("doan-stage-codex-"), h = service(root, prepare(root));

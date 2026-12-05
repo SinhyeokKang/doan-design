@@ -13,8 +13,7 @@ import { judgeConnection } from "../agentAuth/connection";
 import { CLAUDE_REGISTRY_FLOOR, CODEX_ROLLOUT_FLOOR, MINIMUM_VERSIONS, storedVersionAtLeast } from "./sessions";
 import { conversationHandler } from "./ipc";
 import { processStart } from "./io";
-import { ConversationService, type OpenRunner } from "./service";
-import type { EventPayload } from "./types";
+import { ConversationService } from "./service";
 import { ConversationStore } from "./store";
 import { DOCK, TERMINAL } from "../launchEnv.fixture";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
@@ -88,31 +87,6 @@ it("names a linked Claude session that a live terminal process holds, and still 
   expect(await handler(true, "start", { root, canvas, mode: "resume", text: "hello" })).toEqual({ error: "session_in_use" });
 });
 
-// A send into the conversation's own open Claude process (background work runs): that process's live registry record
-// holds the session, and is no other occupant.
-it("lets a send go into the conversation's own open Claude process, whose live registry record holds its session", async () => {
-  const root = temp(); const config = join(root, "profile");
-  mkdirSync(join(config, "sessions"), { recursive: true }); mkdirSync(join(config, "projects", "repo"), { recursive: true }); writeFileSync(join(root, "claude"), "fake", { mode: 0o700 });
-  mocks.probe.mockResolvedValue({ ok: true, path: root, claudeConfigDir: config }); mocks.run.mockResolvedValue({ exitCode: 0, stdout: "2.1.312 (Claude Code)" });
-  const sessionId = "5f0c2a9e-claude-session";
-  let emit: ((event: EventPayload) => void) | undefined;
-  const runner = { sessionId, send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}), endAfterTurn: vi.fn(() => "term" as const), inputOpen: () => true, holdInput: vi.fn(() => true), releaseInput: vi.fn() };
-  const open = vi.fn<OpenRunner>(async (_input, events) => { emit = events; return runner; });
-  const routed = routePrepare(createPrepare(root, join(root, "runtime.json"), { HOME: root }), () => Promise.reject(new Error("not_logged_in")));
-  const service = new ConversationService(new ConversationStore(root), routed, open, () => {});
-  // A terminal session the conversation resumes on the external profile.
-  const canvas = { id: "a", path: ".doan/canvases/a.html" };
-  writeFileSync(join(root, "sessions.jsonl"), JSON.stringify({ v: 1, at: "2026-11-01T00:00:00.000Z", root, canvas, hash: "sha256:" + "a".repeat(64), runtime: "claude", sessionId, configDir: config, cwd: root }) + "\n");
-  writeFileSync(join(config, "projects", "repo", `${sessionId}.jsonl`), "{}\n");
-  const { conversationId } = await service.start({ root, mode: "resume", canvas, text: "hello", anchors: [] });
-  writeFileSync(join(config, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId, procStart: await processStart(process.pid), cwd: root, version: "2.1.312", kind: "sdk-ts" }));
-  emit!({ type: "turn.done" });
-  await service.send(conversationId, "meanwhile", []);
-  await vi.waitFor(() => expect(runner.send).toHaveBeenCalledTimes(2));
-  expect(open).toHaveBeenCalledOnce();
-  expect(runner.endAfterTurn).not.toHaveBeenCalled();
-});
-
 it("lets a Doan Claude send reuse its own open process, whose live registry record holds the session, and refuses any other", async () => {
   const profile = temp(), root = temp();
   mkdirSync(join(profile, "projects", "repo"), { recursive: true }); mkdirSync(join(profile, "sessions"), { recursive: true });
@@ -158,29 +132,6 @@ it("names a linked Codex session whose writer lock a live process holds, and ref
   rmSync(locks, { recursive: true }); symlinkSync(temp(), locks);
   await expect(prepare({ root, mode: "resume", canvas, text: "", anchors: [] })).rejects.toThrow("session_unavailable");
   expect(await handler(true, "resumeTarget", { root, canvas })).toEqual({ available: false, reason: "session_unavailable" });
-});
-
-// The reused Codex server Doan opened holds the thread's lock, and the next send must not read it as a
-// terminal. This test process holds the lock open, so only skipping the check for a reused server lets the send through.
-it("sends again on the Codex server Doan reused although the thread's lock is held", async () => {
-  const root = temp(); writeFileSync(join(root, "codex"), "fake", { mode: 0o700 });
-  mocks.probe.mockResolvedValue({ ok: true, path: root, codexHome: root }); mocks.run.mockResolvedValue({ exitCode: 0, stdout: "codex-cli 0.166.0" });
-  const canvas = { id: "a", path: ".doan/canvases/a.html" }, sessionId = "01a1a1f0-3466-7691-96f0-37f5415d3cb9";
-  const directory = join(root, "sessions", "2026", "11", "04"); mkdirSync(directory, { recursive: true });
-  writeFileSync(join(directory, `rollout-2026-11-04T00-03-56-${sessionId}.jsonl`), JSON.stringify({ type: "session_meta", payload: { id: sessionId, cwd: root, cli_version: "0.166.0" } }) + "\n");
-  writeFileSync(join(root, "sessions.jsonl"), JSON.stringify({ v: 1, at: "2026-11-04T00:00:00.000Z", root, canvas, hash: "sha256:" + "a".repeat(64), runtime: "codex", sessionId, configDir: root, cwd: root }) + "\n");
-  const routed = routePrepare(createPrepare(root, join(root, "runtime.json"), { HOME: root }), () => Promise.reject(new Error("not_logged_in")));
-  const send = vi.fn(async () => {});
-  const open = vi.fn(async () => ({ sessionId, send, answer: () => false, stop: async () => {}, close: async () => {} }));
-  const service = new ConversationService(new ConversationStore(root), routed, open, () => {}, () => canvas);
-  const { conversationId } = await service.start({ root, mode: "resume", canvas, text: "first", anchors: [] });
-  const locks = join(root, "thread-writer-locks"); mkdirSync(locks); writeFileSync(join(locks, `${sessionId}.lock`), "");
-  const fd = openSync(join(locks, `${sessionId}.lock`), "r");
-  try {
-    service.receive(conversationId, { type: "turn.done" });
-    await service.send(conversationId, "second", []);
-    expect(open).toHaveBeenCalledOnce(); expect(send).toHaveBeenCalledTimes(2);
-  } finally { closeSync(fd); }
 });
 
 it.each(["valid", "valid-0.158.0", "valid-0.170.0", "wrong-id", "wrong-cwd", "wrong-version", "version-prefixed", "version-trailing", "version-number", "version-null", "version-missing", "malformed", "linked", "linked-directory", "oversized-header", "duplicate"])("checks Codex stored session evidence: %s", async kind => {

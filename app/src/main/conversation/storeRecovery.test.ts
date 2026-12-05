@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync, statSync, existsSync, symlinkSync, linkSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,7 +77,7 @@ it("appends several events in one write, or none when they cross the bound toget
 // renderer has no message alone to open a live turn from.
 it("rejects a next send whose turn.started cannot be saved without saving or publishing its message", async () => {
   const f = setup(), published: ConversationEvent[] = []; let session = 0;
-  const service = new ConversationService(f.store, async () => ({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }), async () => ({ sessionId: `s${++session}`, send: async () => {}, answer: () => false, stop: async () => {}, close: async () => {} }), e => published.push(e));
+  const service = new ConversationService(f.store, async () => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }), async () => ({ sessionId: `s${++session}`, send: async () => {}, answer: () => false, stop: async () => {}, close: async () => {} }), e => published.push(e));
   const request = { root: "/repo", canvas: { path: ".doan/canvases/a.html" }, mode: "new" as const, runtime: "codex" as const, text: "hello", anchors: [] };
   const id = (await service.start(request)).conversationId; service.receive(id, { type: "turn.done" });
   const bytes = readFileSync(f.path(id)), count = published.length;
@@ -92,7 +93,7 @@ it("rejects a next send whose turn.started cannot be saved without saving or pub
 // cross the bound leaves nothing behind.
 it("rejects a second start on a canvas whose first events cross the bound, leaving the first conversation as it was", async () => {
   const f = setup(), published: unknown[] = []; let session = 0;
-  const service = new ConversationService(f.store, async () => ({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }), async () => ({ sessionId: `s${++session}`, send: async () => {}, answer: () => false, stop: async () => {}, close: async () => {} }), e => published.push(e));
+  const service = new ConversationService(f.store, async () => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }), async () => ({ sessionId: `s${++session}`, send: async () => {}, answer: () => false, stop: async () => {}, close: async () => {} }), e => published.push(e));
   const request = { root: "/repo", canvas: { path: ".doan/canvases/a.html" }, mode: "new" as const, runtime: "codex" as const, text: "hello", anchors: [] };
   const old = (await service.start(request)).conversationId; service.receive(old, { type: "turn.done" });
   const bytes = readFileSync(f.path(old)), index = readFileSync(f.index), count = published.length;
@@ -368,9 +369,9 @@ it("lists a conversation archived in a v2 index as seen, and its end after a lat
   const done: EventPayload[] = [{ type: "user.message", text: "hi", anchors: [] }, { type: "turn.started" }, { type: "turn.done" }];
   for (const body of archived) f.store.append("arch", "t", body);
   for (const body of done) f.store.append("cur", "u", body);
-  writeFileSync(f.index, v2Index([{ ...meta("arch"), state: "archived", seenSeq: 0 }, { ...meta("cur"), seenSeq: 3 }]));
+  writeFileSync(f.index, v2Index([{ ...meta("arch"), owner: doanOwner("codex"), state: "archived", seenSeq: 0 }, { ...meta("cur"), seenSeq: 3 }]));
   let session = 0;
-  const service = new ConversationService(new ConversationStore(f.root), async (_request, stored) => ({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, ...(stored ? { sessionId: stored.session.sessionId } : {}) }), async input => ({ sessionId: input.sessionId ?? `s${++session}`, send: async () => {}, answer: () => false, stop: async () => {}, close: async () => {} }), () => {});
+  const service = new ConversationService(new ConversationStore(f.root), async (_request, stored) => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, ...(stored ? { sessionId: stored.session.sessionId } : {}) }), async input => ({ sessionId: input.sessionId ?? `s${++session}`, send: async () => {}, answer: () => false, stop: async () => {}, close: async () => {} }), () => {});
   expect(service.list("/repo").map(c => [c.conversationId, c.phase, c.unseen])).toEqual([["arch", "ended", false], ["cur", "ended", false]]);
   await service.send("arch", "again", []);
   service.receive("arch", { type: "turn.done" });

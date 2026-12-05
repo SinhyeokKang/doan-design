@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,7 @@ function fixture() {
   let next = 0;
   const open = vi.fn<OpenRunner>(async input => ({ sessionId: input.sessionId!, send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) } satisfies Runner));
   // The session's folder is the conversation's root, as prepare's canonical cwd is for a root-level run.
-  const prepare = vi.fn<Prepare>(async (request, stored) => ({ runtime: "codex" as const, configDir: "/profile", cwd: stored?.session.cwd ?? request.root, sessionId: stored?.session.sessionId ?? `s-${++next}`, command: "/fake", env: {} }));
+  const prepare = vi.fn<Prepare>(async (request, stored) => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: stored?.session.cwd ?? request.root, sessionId: stored?.session.sessionId ?? `s-${++next}`, command: "/fake", env: {} }));
   const listChanged = vi.fn<(root: string) => void>();
   const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, listChanged);
   return { service, store, prepare, open, listChanged };
