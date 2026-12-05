@@ -118,10 +118,11 @@ export async function closeApp(session: Session | null): Promise<void> {
 }
 
 // Quit, then close, then kill: an app stuck behind a prompt must not outlive the run.
+// The child is read before closing: Playwright drops the process handle once the app is closed.
 async function closeElectron(app: ElectronApplication): Promise<void> {
+  const child = app.process();
   await guarded(app.evaluate(({ app }) => app.quit()), { timeoutMs: CLEANUP_CALL_MS, abort: () => null, what: "quit" }).catch(() => {});
   await Promise.race([app.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 15_000))]);
-  const child = app.process();
   if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
 }
 
