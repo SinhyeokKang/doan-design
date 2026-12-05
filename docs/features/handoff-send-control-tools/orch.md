@@ -35,3 +35,8 @@
 - GUI: P는 eval 전용 프로필의 Electron만 쓴다. D의 초안 확인은 사용자 앱에서 한다. 둘은 겹치지 않는다.
 
 ## 진행 기록
+
+- Run `run_fdc51f2bbf66`. 1단계 시작(Opus `medium`, base `0480e14f7`):
+  - P: dispatch `ctx_7e72fcfd99df`, 워크트리 `hsct-probe`(브랜치 `SinhyeokKang/hsct-probe`), T0
+  - A: dispatch `ctx_be8365ee8521`, 워크트리 `hsct-app`(브랜치 `SinhyeokKang/hsct-app`), T1–T6
+  - D: dispatch `ctx_cc1dadb35cde`, 워크트리 `hsct-draft`(브랜치 `SinhyeokKang/hsct-draft`), T7
