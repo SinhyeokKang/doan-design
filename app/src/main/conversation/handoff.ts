@@ -7,13 +7,12 @@ import type { Canvas, HandoffOrigin, HandoffResolution, HandoffVia } from "./typ
 // The renderer imports this module's notice types with `import type` only: its value imports reach Node modules
 // (POSTMORTEM 2026-10-30).
 
-// The v5 schema's text maxLength, in code points (handoff.test.ts reads the schema to keep them equal).
+// The control tools' text max for a canvas request, in code points as zod counts them (controlTools.test.ts).
 export const HANDOFF_TEXT_LIMIT = 10_000;
 // A turn at this step sends nothing: a chain ends at five links.
 export const CHAIN_STEPS = 5;
-// After the socket's own checks (schema, token, registered root) and the key. not_canvas_conversation and handoff_turn
-// stay in the v5 enum for an earlier app; this one refuses with neither.
-export type HandoffRefusal = "root_mismatch" | "not_running" | "not_canvas_conversation" | "plan_mode" | "already_requested" | "same_canvas" | "chain_limit" | "chain_one";
+// After the control call's own checks (arguments, caller turn, registered root).
+export type HandoffRefusal = "root_mismatch" | "not_running" | "plan_mode" | "already_requested" | "same_canvas" | "chain_limit" | "chain_one";
 // Why a judged request did not start or send; a refused start or send adds its own code instead (resolved.reason).
 // Earlier builds also wrote has_conversation and not_new; the renderer still words those lines (handoffView.ts).
 export type HandoffReason = "not_listed" | "same_canvas" | "chain_return";

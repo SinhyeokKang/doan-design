@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Canvas } from "./types";
-import { CHAIN_STEPS, HANDOFF_TEXT_LIMIT, blankMessage, canvasRequestPath, canvasesAt, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, heldReferences, latestConversation, missedHandoffs, nextOrigin, originLink, type HandoffAsker, type HandoffJudgement, type MissedInput, type SendCandidate } from "./handoff";
+import { CHAIN_STEPS, blankMessage, canvasRequestPath, canvasesAt, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, heldReferences, latestConversation, missedHandoffs, nextOrigin, originLink, type HandoffAsker, type HandoffJudgement, type MissedInput, type SendCandidate } from "./handoff";
 
-// The request-time order, the judgement and the prompt condition (ARCHITECTURE §4 'Handoff over app-socket v5' 'Dispatch',
+// The request-time order, the judgement and the prompt condition (ARCHITECTURE §4 'Handoff' 'Dispatch',
 // §7 'Handoff').
 const source = { path: ".doan/canvases/a.html", id: "a" };
 const asker: HandoffAsker = { root: "/repo", canvas: source, running: true, step: 0, requested: [] };
@@ -358,7 +358,3 @@ describe("heldReferences", () => {
   });
 });
 
-it("keeps HANDOFF_TEXT_LIMIT at the v5 schema's text maxLength", () => {
-  const schema = JSON.parse(readFileSync(join(__dirname, "../../../../schema/app-socket.v5.schema.json"), "utf8")) as { $defs: { request: { properties: { text: { maxLength: number } } } } };
-  expect(HANDOFF_TEXT_LIMIT).toBe(schema.$defs.request.properties.text.maxLength);
-});

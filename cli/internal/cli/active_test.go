@@ -485,3 +485,25 @@ func requireRecoveryOrder(t *testing.T, steps []string, want [][]string) {
 		}
 	}
 }
+
+func stringsOf(v any) []string {
+	out := []string{}
+	for _, s := range v.([]any) {
+		out = append(out, s.(string))
+	}
+	return out
+}
+
+// wireLine is the line exchange sends: the request with a 64-hex token, marshalled and newline-terminated.
+func wireLine(t *testing.T, request map[string]any) []byte {
+	t.Helper()
+	wire := map[string]any{"token": testToken}
+	for k, v := range request {
+		wire[k] = v
+	}
+	b, err := json.Marshal(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(b, '\n')
+}

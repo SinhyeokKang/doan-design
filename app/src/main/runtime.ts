@@ -4,9 +4,9 @@ import { chmod, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HandoffErrorCode, HandoffRequest, HandoffResponse, SendRequest, SendResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, SortRequest, SortResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckV13Request, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
+import type { OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, SortRequest, SortResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckV13Request, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
 import { checkRefusal, type CheckAnswer } from "./renderCheckRequests";
-import { validateRenderCheckRequest, validateRenderCheckV13Request, validateHandoffRequest, validateSendRequest, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateSortRequest, validateSortV12Request, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
+import { validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateSortRequest, validateSortV12Request, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
 import { autoRegisterRoot } from "./autoFolders";
 import { canvasKind } from "../formats/canvasPath";
 import type { ConversationUpdate } from "./conversationWork";
@@ -15,7 +15,6 @@ import type { FolderState } from "./folderState";
 // Electron-free on purpose, like shell.ts: index.ts supplies the open projects
 // and the selection, and owns the app lifecycle around this.
 
-// The CLI's socketLineLimit; handoff_rules_test.go reads this line.
 const LINE_LIMIT = 64 * 1024;
 export const LINE_WAIT_MS = 2000;
 // The CLI's 2 s (`activeTimeout`) starts before it dials and LINE_WAIT_MS at the connection, so a registration
@@ -40,11 +39,6 @@ export interface RuntimeState extends ActiveState {
   // Called only with a schema-valid v4 request whose token matched and whose root is registered. It must answer
   // inside the 2 s deadline (deepLinks.ts OPEN_ANSWER_TIMEOUT_MS).
   open(request: OpenRequest): Promise<OpenResponse>;
-  // Called only with a schema-valid v5 request whose token matched and whose root is registered: the conversation
-  // service's checks from the key on (ConversationService.requestHandoff), null when it took the request.
-  handoff(request: HandoffRequest): HandoffRefusalCode | null;
-  // The same for a schema-valid v8 request (ConversationService.requestSend).
-  send(request: SendRequest): HandoffRefusalCode | null;
   // `doan open --prototype` (app-socket v6) once its schema, token and registered root passed. Answers at once: the
   // play starts, or the window comes forward, before the reply.
   playPrototype(request: PrototypeRequest): PrototypeResponse;
@@ -132,30 +126,6 @@ function openError(code: "bad_request" | "bad_token" | "project_not_open", messa
   return { v: 4, ok: false, error: { code, message } };
 }
 
-export type HandoffRefusalCode = Exclude<HandoffErrorCode, "bad_request" | "bad_token" | "project_not_open">;
-// The CLI writes its own message and next steps from the code; these only name the refusal.
-const HANDOFF_MESSAGES: Record<HandoffErrorCode, string> = {
-  bad_request: "Doan could not handle this request.",
-  bad_token: "The token does not match this app.",
-  project_not_open: "The project is not open in Doan.",
-  not_app_conversation: "The request comes from no running Doan app conversation.",
-  root_mismatch: "The project differs from the conversation's.",
-  not_running: "The conversation's turn is not running.",
-  not_canvas_conversation: "Only a canvas conversation can hand off.",
-  plan_mode: "The conversation is in Plan mode.",
-  handoff_turn: "A turn started by a handoff cannot hand off.",
-  already_requested: "This turn already handed off to this canvas.",
-  same_canvas: "The canvas is the conversation's own.",
-  chain_limit: "This chain reached 5 steps.",
-  chain_one: "A turn started by a message can send only once.",
-};
-function handoffError(code: HandoffErrorCode, message = HANDOFF_MESSAGES[code]): HandoffResponse {
-  return { v: 5, ok: false, error: { code, message } };
-}
-function sendError(code: HandoffErrorCode, message = HANDOFF_MESSAGES[code]): SendResponse {
-  return { v: 8, ok: false, error: { code, message } };
-}
-
 function prototypeError(code: "bad_request" | "bad_token" | "project_not_open", message: string): PrototypeResponse {
   return { v: 6, ok: false, error: { code, message } };
 }
@@ -232,8 +202,8 @@ function workApplied(state: RuntimeState, request: WorkRequest): WorkResponse {
 }
 
 // Unknown versions keep the v1 refusal. No version exposes state before its token matched. conversation: the app
-// conversations' credential, accepted for v1, v3–v6 and v8–v13; onboarding and removal take the full token.
-type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | HandoffResponse | PrototypeResponse | RemoveResponse | SendResponse | SortResponse | RenderResponse | CheckAnswer;
+// conversations' credential, accepted for v1, v3, v4, v6 and v9–v13; onboarding and removal take the full token.
+type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | PrototypeResponse | RemoveResponse | SortResponse | RenderResponse | CheckAnswer;
 export async function answerLine(line: string, token: string, state: RuntimeState, conversation?: string): Promise<Answer> {
   let value: unknown;
   try { value = JSON.parse(line); } catch { value = null; }
@@ -264,13 +234,6 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     try { return await state.sort(value); }
     catch (error) { console.error("doan: sort request failed", error); return sortError(sortV, "bad_request", "Doan could not handle this request."); }
   }
-  if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 8) {
-    if (!validateSendRequest(value)) return sendError("bad_request", "The request is not an app-socket v8 request.");
-    if (!scoped(value.token)) return sendError("bad_token");
-    if (!state.isOpen(value.root)) return sendError("project_not_open");
-    try { const refused = state.send(value); return refused ? sendError(refused) : { v: 8, ok: true, requested: true }; }
-    catch (error) { console.error("doan: send request failed", error); return sendError("bad_request"); }
-  }
   if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 7) {
     if (!validateRemoveRequest(value)) return removeError("bad_request", "The request is not an app-socket v7 request.");
     if (!tokenMatches(value.token, token)) return removeError("bad_token", "The token does not match this app.");
@@ -284,13 +247,6 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     if (!state.isOpen(value.root)) return prototypeError("project_not_open", "The project is not open in Doan.");
     try { return state.playPrototype(value); }
     catch (error) { console.error("doan: prototype request failed", error); return prototypeError("bad_request", "Doan could not handle this request."); }
-  }
-  if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 5) {
-    if (!validateHandoffRequest(value)) return handoffError("bad_request", "The request is not an app-socket v5 request.");
-    if (!scoped(value.token)) return handoffError("bad_token");
-    if (!state.isOpen(value.root)) return handoffError("project_not_open");
-    try { const refused = state.handoff(value); return refused ? handoffError(refused) : { v: 5, ok: true, requested: true }; }
-    catch (error) { console.error("doan: handoff request failed", error); return handoffError("bad_request"); }
   }
   if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 4) {
     if (!validateOpenRequest(value)) return openError("bad_request", "The request is not an app-socket v4 request.");

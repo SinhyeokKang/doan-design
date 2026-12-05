@@ -20,9 +20,9 @@ const a = { path: ".doan/canvases/a.html", id: "a" }, b = { path: ".doan/canvase
 type Steering = Runner & { steer: NonNullable<Runner["steer"]> };
 // A runner opened with the control tools, as every Doan runner is when the app's control socket runs; null: without them.
 const controlStub = (): ConversationControl => ({ issue: () => ({ command: "/fake", args: [], env: {} }), revokeRunner: vi.fn(), turnEnded: vi.fn() });
-function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl | null; sources?: QueueOptions["sources"]; entry?: "control" | "socket" } = {}) {
+function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl | null; sources?: QueueOptions["sources"] } = {}) {
   const provider = options.provider ?? "codex";
-  const dir = mkdtempSync(join(tmpdir(), "doan-handoff-")); paths.push(dir);
+  const dir = mkdtempSync(join(tmpdir(), "canvas-handoff-")); paths.push(dir);
   const store = new ConversationStore(dir); const runners: Steering[] = []; let session = 0;
   const open = vi.fn<OpenRunner>(async input => {
     const runner: Steering = { sessionId: input.sessionId ?? `s${++session}`, send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}), steer: vi.fn(async () => {}) };
@@ -43,12 +43,10 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; fi
   };
   const service = new ConversationService(store, prepare, open, e => published.push(e), admit, options.exitWaitMs ?? 10_000, () => listed, () => {}, { drafts, ...(options.sources ? { sources: options.sources } : {}), ...(options.files ? { files: options.files } : {}), ...(options.fast ? { fast: options.fast } : {}), ...(options.defaultEffort ? { defaultEffort: options.defaultEffort } : {}), ...(options.limitWindows ? { limitWindows: options.limitWindows } : {}) }, undefined, undefined, notice => notices.push(notice), undefined, undefined, undefined, options.control === null ? undefined : options.control ?? controlStub());
   const sourceRequest: StartRequest = { root: "/repo", mode: "new", runtime: provider, canvas: a, text: "Make a checkout page", anchors: [], model: "gpt-x", effort: "high", permissionMode: "acceptEdits" };
-  // entry: how a request comes in. control (the default): a canvas-form control tool call for the runner's conversation's
-  // current turn, as the control authority pins it; socket: `doan handoff` and `doan send` with the runner's DOAN_HANDOFF.
-  const via = options.entry ?? "control";
-  const key = (runner: number) => via === "socket" ? open.mock.calls[runner]![0].env.DOAN_HANDOFF : open.mock.calls[runner]![0].env.DOAN_CONVERSATION_ID;
+  // A request comes in as a canvas-form control tool call for the runner's conversation's current turn, as the control
+  // authority pins it; key names that conversation.
+  const key = (runner: number) => open.mock.calls[runner]![0].env.DOAN_CONVERSATION_ID;
   const request = (kind: "handoff" | "send", handoff: string | undefined, path: string, root: string, text: string, content?: HandoffContent) => {
-    if (options.entry === "socket") return kind === "send" ? service.requestSend({ root, handoff: handoff ?? "", path, text }) : service.requestHandoff({ root, handoff: handoff ?? "", path, text });
     const turnId = handoff ? store.read(handoff).filter(e => e.type === "turn.started").at(-1)?.turnId ?? "" : "";
     return service.requestCanvas(handoff ?? "", turnId, { root, path, text, via: kind, ...(content ? { content } : {}) });
   };
@@ -87,13 +85,12 @@ it("starts an agent-origin project conversation only after the exact source turn
   expect(h.prompt(1)).toContain('"handoffText":"Continue {{1}} as agent data"');
 });
 
-it("shares the agent-message request budget with CLI handoffs and preserves Plan and root restrictions", async () => {
+it("shares the agent-message request budget with canvas requests and preserves Plan and root restrictions", async () => {
   const h = fixture({ listed: [a, b, c] }), source = await h.start(), turn = h.turnOf(source);
   expect(() => h.service.controlStart(source, turn, { root: "/other", mode: "newDesign", text: "Go" })).toThrow("root_mismatch");
-  const start = h.service.controlStart(source, turn, { root: "/repo", mode: "new", canvas: b, text: "Go" });
-  expect(h.ask(h.key(0), b.path)).toBe("already_requested");
+  const start = h.service.controlStart(source, turn, { root: "/repo", mode: "newDesign", text: "Go" });
   h.service.receive(source, { type: "turn.done" }); const target = (await start()).conversationId;
-  h.service.controlStart(target, h.turnOf(target), { root: "/repo", mode: "new", canvas: c, text: "Next" });
+  h.service.controlStart(target, h.turnOf(target), { root: "/repo", mode: "newDesign", text: "Next" });
   expect(h.ask(h.key(1), a.path)).toBe("chain_one");
   const planned = fixture(), plan = await planned.start({ permissionMode: "plan" });
   expect(() => planned.service.controlStart(plan, planned.turnOf(plan), { root: "/repo", mode: "newDesign", text: "Go" })).toThrow("plan_mode");
@@ -130,42 +127,11 @@ it("cancels accepted source-dependent control work when the source event cannot 
   expect(h.store.list()).toHaveLength(1);
 });
 
-describe("the handoff key", () => {
-  it("gives each runner of a Doan-connected conversation its own 64-hex DOAN_HANDOFF next to its id", async () => {
-    const h = fixture({ listed: [a, b], entry: "socket" });
-    const first = await h.start(), second = await h.start({ canvas: b });
-    expect(h.key(0)).toMatch(/^[0-9a-f]{64}$/);
-    expect(h.key(1)).toMatch(/^[0-9a-f]{64}$/);
-    expect(h.key(0)).not.toBe(h.key(1));
-    expect(h.open.mock.calls[0]![0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: first, DOAN_HANDOFF: h.key(0) });
-    expect(h.open.mock.calls[1]![0].env.DOAN_CONVERSATION_ID).toBe(second);
-  });
-  it("gives a project conversation a key too", async () => {
-    const project = fixture({ entry: "socket" });
-    await project.start({ mode: "newDesign" }, ["canvas"]);
-    expect(project.key(0)).toMatch(/^[0-9a-f]{64}$/);
-  });
-  it("forgets a key once its runner's process is gone, and the next runner has a new one", async () => {
-    const h = fixture({ provider: "claude", entry: "socket" });
-    const id = await h.start(); const first = h.key(0)!;
-    h.service.receive(id, { type: "turn.done" });
-    h.open.mock.calls[0]![2]();
-    expect(h.ask(first, b.path)).toBe("not_app_conversation");
-    await h.service.send(id, "again", []);
-    expect(h.key(1)).toMatch(/^[0-9a-f]{64}$/);
-    expect(h.key(1)).not.toBe(first);
-    expect(h.ask(first, b.path)).toBe("not_app_conversation");
-    expect(h.ask(h.key(1), b.path)).toBeNull();
-  });
-  it("answers an unknown key as not an app conversation", async () => {
-    const h = fixture({ entry: "socket" }); await h.start();
-    expect(h.ask("f".repeat(64), b.path)).toBe("not_app_conversation");
-  });
-  it("refuses a key whose turn ended as not running", async () => {
-    const h = fixture({ entry: "socket" }); const id = await h.start();
-    h.service.receive(id, { type: "turn.done" });
-    expect(h.ask(h.key(0), b.path)).toBe("not_running");
-  });
+// The control tools name a canvas request's caller; no per-runner key goes into the environment.
+it("gives a runner its conversation id and no handoff key", async () => {
+  const h = fixture();
+  const id = await h.start();
+  expect(h.open.mock.calls[0]![0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id });
 });
 
 describe("a handoff request", () => {
@@ -1133,7 +1099,7 @@ describe("a turn that asks for several canvases", () => {
     expect(h.on(c)).toBeUndefined();
   });
   it("keeps a queue on disk when the app quits between two starts, and the next start returns it as a draft", async () => {
-    const draftsDir = mkdtempSync(join(tmpdir(), "doan-handoff-drafts-")); paths.push(draftsDir);
+    const draftsDir = mkdtempSync(join(tmpdir(), "canvas-handoff-drafts-")); paths.push(draftsDir);
     const h = fixture({ draftsDir }); const id = await h.start();
     asks(h, b.path, c.path); h.listed.push(b, c);
     h.service.queue(id, { text: "and the cart", anchors: [] });
@@ -1420,7 +1386,7 @@ describe("effort", () => {
   });
 });
 
-// `doan send`: the message goes to the canvas's latest conversation once the asking turn ended done, at once when that
+// A canvas send: the message goes to the canvas's latest conversation once the asking turn ended done, at once when that
 // conversation rests and queued behind its turn otherwise (ARCHITECTURE §7 'Handoff').
 describe("a send", () => {
   const d = { path: ".doan/canvases/d.html", id: "d" };
@@ -1785,7 +1751,7 @@ describe("a send", () => {
   });
 });
 
-// chain_one and chain_limit are refused on the socket and also written to the asking turn's history as a request and its
+// chain_one and chain_limit are refused to the caller and also written to the asking turn's history as a request and its
 // refused resolution, so the source's canvas card words them as it words chain_return.
 describe("a chain refusal's record", () => {
   const e = { path: ".doan/canvases/e.html", id: "e" }, f = { path: ".doan/canvases/f.html", id: "f" }, d = { path: ".doan/canvases/d.html", id: "d" };

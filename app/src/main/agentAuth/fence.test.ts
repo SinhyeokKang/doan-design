@@ -332,7 +332,7 @@ describe("codexProfileArgs", () => {
     expect(codexProfileArgs(codex, denied, sock)[3]).toContain(`network={enabled=true,unix_sockets={"${sock}"="allow"}}`);
   });
   // An approved escalated command keeps a profile's deny entries but not the narrower read and write ones under them,
-  // so a deny over userData as a whole would take runtime.json from `doan handoff`.
+  // so a deny over userData as a whole would take runtime.json from the doan CLI.
   it("denies neither userData nor an ancestor of an allowed path", () => {
     const text = codexProfileArgs(codex, denied, sock).join(" ");
     for (const path of [U, `${U}/agent-auth`, `${U}/agent-auth/profiles`, profile, `${U}/conversation-runtime.json`, `${U}/attachments`]) expect(text).not.toContain(`${JSON.stringify(path)}="deny"`);

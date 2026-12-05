@@ -2,7 +2,7 @@ import { attachmentsWithinRoots } from "../attachments";
 import { controlTurn, type ControlMcpServer, type ControlRunner, type ControlTurn } from "../controlAuthority";
 import { isAbsolute, normalize, resolve } from "node:path";
 import { sameLinkedSources, sourceLabel, type LinkedSource } from "../source";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { ConversationStore, refusesForGood, type ConversationMetadata, type JournalWrite } from "./store";
 import { foldConversation } from "./state";
@@ -193,7 +193,7 @@ const CLOCK: ScheduleClock = {
 interface Schedule { at: number; reset: number; provider: Provider; connectionId: string; retried: boolean; timer?: unknown; due?: true }
 // holding: one object per hold, so a late flush never frees a later turn's. asking: by kind and id, so one kind never
 // settles the other. closed: never reused. held: the end waits for the group; unheld: being written, not held again.
-interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runner; cleanup?: () => Promise<void>; terminal: boolean; events: EventPayload[]; failedPersistence: boolean; exited: boolean; provider?: Provider; since: number; endedAt?: number; closed?: boolean; holding?: object; mcpGeneration?: number | undefined; asking?: Set<string>; done?: boolean; handoffKey?: string; lastSeq?: number; stage?: StageSignal; stageRev?: number; pastedStore?: string;
+interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runner; cleanup?: () => Promise<void>; terminal: boolean; events: EventPayload[]; failedPersistence: boolean; exited: boolean; provider?: Provider; since: number; endedAt?: number; closed?: boolean; holding?: object; mcpGeneration?: number | undefined; asking?: Set<string>; done?: boolean; lastSeq?: number; stage?: StageSignal; stageRev?: number; pastedStore?: string;
   exitedAt?: number; cleaned?: boolean; background?: { turnId: string; stopping?: true }; stopping?: true; quiet?: (on: boolean) => void;
   transcript?: { configDir: string; sessionId: string; size?: number }; held?: { event: EventPayload; timer: ReturnType<typeof setTimeout> };
   lookup?: { steers: { messageId: string; itemId: string }[]; timer: ReturnType<typeof setTimeout>; giveBack: boolean }; unheld?: true;
@@ -299,8 +299,6 @@ export class ConversationService {
   // Each provider's connection as auth last reported it (connectionChanged; undefined: signed out). A run on another
   // connection may still send its suggestion after the change, and must not bring it back.
   private connections = new Map<Provider, string | undefined>();
-  // DOAN_HANDOFF value → conversation, for each runner process still alive; never on disk.
-  private handoffKeys = new Map<string, string>();
   private handoffTurns = new Map<string, HandoffTurn>();
   private controlMessageBudgets = new Map<string, ControlMessageBudget>();
   // By the guided turn's id: a conversation's next turn may end before the earlier one's wait is over.
@@ -721,8 +719,7 @@ export class ConversationService {
   private runFast(on: boolean, root: string, input: Prepared, model: string | undefined): { fast?: true } {
     return on && this.queueOptions.fast?.(root, input.runtime, model) === true ? { fast: true } : {};
   }
-  // The lease goes when this runner's group is gone, or at once if nothing spawned. DOAN_HANDOFF: a per-runner key that
-  // only says which conversation asks (the socket token is the boundary), forgotten once the runner's process is gone.
+  // The lease goes when this runner's group is gone, or at once if nothing spawned.
   private async openRunner(id: string, live: Live, input: Prepared, root: string): Promise<Runner> {
     let spawned = false;
     // A fenced Claude turn opened only the pasted files it started with (Codex opens the whole store, ACP has no steer).
@@ -732,8 +729,6 @@ export class ConversationService {
     live.turnPermission = input.permissionMode ?? "default";
     live.run = { ...choice(input), fast: input.fast === true, permissionMode: input.permissionMode ?? "default" };
     if (input.mcp) live.mcp = input.mcp; else delete live.mcp;
-    const key = randomBytes(32).toString("hex");
-    this.handoffKeys.set(key, id); live.handoffKey = key;
     const runnerId = randomUUID();
     // One credential for the runner's life; each call acts for the runner's turn then in progress. Without the control socket the runner goes on without the tools.
     const control = this.control ? this.issueControl(this.control, { root, conversationId: id, runnerId, provider: input.runtime }, () => {
@@ -742,9 +737,9 @@ export class ConversationService {
       return controlTurn({ turnId: live.turnId, permissionMode: live.turnPermission ?? "default", accepted: live.accepted, busy: live.busy, started: live.started === true, ended });
     }) : undefined;
     if (control) live.controlled = true; else delete live.controlled;
-    const release = () => { this.control?.revokeRunner(runnerId); freeLease(input); this.handoffKeys.delete(key); };
+    const release = () => { this.control?.revokeRunner(runnerId); freeLease(input); };
     try {
-      return await this.open({ ...input, ...(control ? { control: () => control } : {}), turnStarted: () => { if (this.live.get(id) === live) live.started = true; }, env: { ...input.env, DOAN_CONVERSATION_ID: id, ...(key ? { DOAN_HANDOFF: key } : {}) } }, event => { if (this.live.get(id) === live) this.receive(id, event); }, () => { release(); if (this.live.get(id) === live) this.exited(id); }, stop => {
+      return await this.open({ ...input, ...(control ? { control: () => control } : {}), turnStarted: () => { if (this.live.get(id) === live) live.started = true; }, env: { ...input.env, DOAN_CONVERSATION_ID: id } }, event => { if (this.live.get(id) === live) this.receive(id, event); }, () => { release(); if (this.live.get(id) === live) this.exited(id); }, stop => {
         spawned = true; live.cleanup = stop;
         if (!this.closeRemovalRunner(live) && (this.quitting || this.stopped(live))) void stop();
       });
@@ -754,24 +749,20 @@ export class ConversationService {
   private issueControl(control: ConversationControl, runner: ControlRunner, turn: () => ControlTurn | null): ControlMcpServer | undefined {
     try { return control.issue(runner, turn); } catch (error) { console.error("doan: app control not issued", error); return undefined; }
   }
-  // A `doan handoff` request after the socket's own checks: null when it was taken and written as handoff.requested. The
-  // key must be the current runner's, so a previous turn's still-exiting process asks for no turn.
-  requestHandoff(request: { root: string; handoff: string; path: string; text: string }): "not_app_conversation" | HandoffRefusal | null { return this.takeRequest(request, "handoff"); }
-  // A `doan send` request, taken and judged as a handoff is.
-  requestSend(request: { root: string; handoff: string; path: string; text: string }): "not_app_conversation" | HandoffRefusal | null { return this.takeRequest(request, "send"); }
-  // A canvas-form doan_start_conversation (handoff) or doan_send_message (send) of the caller's turn, taken and judged as
-  // a socket request is: null when it was taken and written as handoff.requested, and the request
-  // then owns content's file references; on a refusal the caller still owns them.
+  // A canvas-form doan_start_conversation (handoff) or doan_send_message (send) of the caller's turn: null when it was
+  // taken and written as handoff.requested, and the request then owns content's file references; on a refusal the
+  // caller still owns them.
   requestCanvas(id: string, turnId: string, request: { root: string; path: string; text: string; via: HandoffVia; content?: HandoffContent }): "caller_expired" | HandoffRefusal | null {
     const live = this.live.get(id);
     if (!live || live.turnId !== turnId || !live.accepted || !live.busy || live.terminal || live.closed || live.stopping || live.failedPersistence || this.quitting || this.stopped(live)) return "caller_expired";
-    const refused = this.take(id, request, request.via, true, request.content);
+    const refused = this.take(id, request, request.via, request.content);
     return refused === "not_app_conversation" ? "caller_expired" : refused;
   }
-  // Reserves a fixed new target under the source turn's shared agent-message budget.
-  controlStart(id: string, turnId: string, request: { root: string; mode: "new" | "newDesign"; canvas?: Canvas; text: string }): (content?: AgentMessageContent) => Promise<{ conversationId: string }> {
+  // Reserves a new project conversation under the source turn's shared agent-message budget; a canvas start goes
+  // through requestCanvas.
+  controlStart(id: string, turnId: string, request: { root: string; mode: "newDesign"; text: string }): (content?: AgentMessageContent) => Promise<{ conversationId: string }> {
     const fixed = structuredClone(request);
-    if ((fixed.mode as string) !== "new" && fixed.mode !== "newDesign") throw new Error("bad_request");
+    if ((fixed.mode as string) !== "newDesign") throw new Error("bad_request");
     if (!fixed.text.trim()) throw new Error("bad_request");
     const source = this.acceptControlSource(id, turnId, fixed, "handoff"), runtime = source.metadata.session.runtime;
     if (!validProvider(runtime)) throw new Error("session_unavailable");
@@ -844,16 +835,11 @@ export class ConversationService {
   private checkMessageSource(id: string, source: AgentMessageSource): void {
     if ("checkSource" in source) source.checkSource(); else this.checkHandoffSource(id, source.turnId, source.path);
   }
-  private takeRequest(request: { root: string; handoff: string; path: string; text: string }, via: HandoffVia): "not_app_conversation" | HandoffRefusal | null {
-    const id = this.handoffKeys.get(request.handoff); if (id === undefined) return "not_app_conversation";
-    return this.take(id, request, via, this.live.get(id)?.handoffKey === request.handoff);
-  }
-  // current: the request comes from the runner's current process (its key, or a control caller of its turn). A report
-  // turn has no handoff turn of its own, so it is not running here.
-  private take(id: string, request: { root: string; path: string; text: string }, via: HandoffVia, current: boolean, content?: HandoffContent): "not_app_conversation" | HandoffRefusal | null {
+  // A report turn has no handoff turn of its own, so it is not running here.
+  private take(id: string, request: { root: string; path: string; text: string }, via: HandoffVia, content?: HandoffContent): "not_app_conversation" | HandoffRefusal | null {
     const m = this.store.list().find(e => e.conversationId === id); if (!m) return "not_app_conversation";
     const live = this.live.get(id), turn = this.handoffTurns.get(id);
-    const running = !!live && !!turn && current && turn.turnId === live.turnId && live.accepted && live.busy && !live.terminal &&
+    const running = !!live && !!turn && turn.turnId === live.turnId && live.accepted && live.busy && !live.terminal &&
       !live.closed && !live.failedPersistence && !this.quitting;
     const refused = handoffEligibility(request, { root: m.root, ...(m.canvas ? { canvas: m.canvas } : {}), permissionMode: live?.turnPermission ?? "default",
       running, step: turn?.chain.length ?? 0, requested: [...(turn?.requests.map(r => r.path) ?? []), ...(turn?.controlTargets ?? [])] });

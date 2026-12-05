@@ -292,7 +292,6 @@ func TestSortInAnAppConversationReachesTheApp(t *testing.T) {
 	root := sortProject(t)
 	app := startRemoveApp(t)
 	t.Setenv("DOAN_APP_CONVERSATION", "1")
-	t.Setenv("DOAN_HANDOFF", testHandoffKey)
 	app.replies <- `{"v":12,"ok":true,"order":"name","own":true}`
 	if v, exit := runSort(t, root, ".doan/ds", "name"); exit != 0 || v["ok"] != true {
 		t.Fatal(exit, v)

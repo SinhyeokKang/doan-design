@@ -22,7 +22,6 @@ type Context struct {
 	WorkSession, WorkProvider string
 	AppConversation           bool
 	WorkConversation          string // DOAN_CONVERSATION_ID, already checked; it identifies update only inside an app conversation.
-	Handoff                   string // DOAN_HANDOFF, already checked; empty outside an app conversation that may hand off.
 	Start                     string
 	Home                      string
 	Terminal                  bool
@@ -66,8 +65,6 @@ type Flags struct {
 	// Frames keeps every --frame so a repeated one is an error rather than the last one winning.
 	Frames []string
 	Note   string
-	// Message is handoff's and send's --message; Given tells an empty one from an absent one.
-	Message string
 
 	Session, Operation, Provider, Request, Path, URL, Destination, Inspection string
 	DoanFolder                                                                string
@@ -99,10 +96,6 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   work update <canvas path> [--frame <id>] [--note <text>]
   work done [<canvas path>...]
   open <canvas path> [--frame <id> [--prototype]]
-  handoff <canvas path> --message <text|->
-      (Doan app conversations only)
-  send <canvas path> --message <text|->
-      (Doan app conversations only)
   remove
       (removes this project from Doan's list; files stay. Only when the user asks)
   sort <group or folder path> [name|name-desc|edited]
@@ -178,7 +171,7 @@ func findRepository(ctx Context, f Flags) (repo.Repository, *Error, string) {
 	return r, nil, ""
 }
 
-// runtimePath is resolved only for active, work, open, handoff, send, remove, sort and onboarding, so a bad DOAN_RUNTIME cannot break file-only commands.
+// runtimePath is resolved only for active, work, open, remove, sort and onboarding, so a bad DOAN_RUNTIME cannot break file-only commands.
 // An e2e or dev app started with --user-data-dir writes runtime.json there, and this variable points the CLI at it.
 func runtimePath() (string, *Error) {
 	if p := os.Getenv("DOAN_RUNTIME"); p != "" {
@@ -201,6 +194,7 @@ func onboardingRuntime() (string, bool, *Error) {
 	path, failure := runtimePath()
 	return path, explicit, failure
 }
+
 // Run dispatches public CLI commands and the environment-authenticated private control transport.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "_control" {
@@ -229,7 +223,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Func("frame", "", func(s string) error { f.Frames = append(f.Frames, s); return nil })
 	fs.Func("element", "", func(s string) error { f.Elements = append(f.Elements, s); return nil })
 	fs.StringVar(&f.Note, "note", "", "")
-	fs.StringVar(&f.Message, "message", "", "")
 	for name, target := range map[string]*string{"session": &f.Session, "operation": &f.Operation, "provider": &f.Provider, "request": &f.Request, "path": &f.Path, "url": &f.URL, "destination": &f.Destination, "inspection": &f.Inspection, "doan-folder": &f.DoanFolder} {
 		fs.StringVar(target, name, "", "")
 	}
@@ -297,8 +290,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case "open":
 			allowed["frame"] = true
 			allowed["prototype"] = true
-		case "handoff", "send":
-			allowed["message"] = true
 		case "work":
 			if len(pos) > 1 && pos[1] == "update" {
 				allowed["frame"] = true
@@ -404,18 +395,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 					case "open":
 						if ctx.RuntimePath, ctx.RuntimeExplicit, failure = onboardingRuntime(); failure == nil {
 							o, failure = Open(ctx, f, pos[1:])
-						}
-					case "handoff":
-						ctx.Handoff = handoffKey(os.Getenv("DOAN_HANDOFF"))
-						ctx.Input = reader
-						if ctx.RuntimePath, failure = runtimePath(); failure == nil {
-							o, failure = Handoff(ctx, f, pos[1:])
-						}
-					case "send":
-						ctx.Handoff = handoffKey(os.Getenv("DOAN_HANDOFF"))
-						ctx.Input = reader
-						if ctx.RuntimePath, failure = runtimePath(); failure == nil {
-							o, failure = Send(ctx, f, pos[1:])
 						}
 					case "remove":
 						if appConversation() {
