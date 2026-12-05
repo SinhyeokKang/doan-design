@@ -174,7 +174,7 @@ export class AppControl {
         const change = "source" in args.change ? { kind: args.change.kind, source: { remote: args.change.source.remote, ...(args.change.source.name !== undefined ? { name: args.change.source.name } : {}) } } : args.change;
         return this.host.operations.request(caller, { kind: "project_config", root: args.root, expectedState: args.expectedState, change }, undefined, true);
       });
-    tool("doan_set_antigravity_reuse", "Set the existing Antigravity MCP reuse preference for an inspected account generation. Reports the saved public facts and next-turn application; active turns keep their current tools and the user's Antigravity configuration is preserved.",
+    tool("doan_set_antigravity_reuse", "Only when the person asks. Set the existing Antigravity MCP reuse preference for an inspected account generation. Reports the saved public facts and next-turn application; active turns keep their current tools and the user's Antigravity configuration is preserved.",
       { generation: z.number().int().nonnegative(), enabled: z.boolean() }, operationOutput, false, (args, caller) => this.host.operations.startFromUi(caller, { kind: "connector_reuse", ...args }, () => this.host.connectors.controlReuse(args.generation, args.enabled)));
     tool("doan_add_connector", "Open the existing Add server by URL dialog after this turn finishes, optionally prefilled. The person reviews/edits and submits the URL; service validation and terminal-profile isolation remain effective. Opening the dialog is acceptance, not a completed addition.",
       { url: z.string().max(4096).optional() }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "connector_add", ...(args.url !== undefined ? { url: args.url } : {}) }, undefined, true));
@@ -204,20 +204,20 @@ export class AppControl {
         if (args.url && !parseGitHubUrl(args.url)) throw new Error("bad_request");
         return this.host.operations.request(caller, { kind: "add_projects", ...(args.url ? { url: args.url } : {}) }, undefined, true);
       });
-    tool("doan_new_defaults", "Inspect or change Settings > Agents New conversations defaults. First inspect and reuse its exact expected snapshot. Choose Last used with provider=null, or one connected provider using its generation; then choose that provider's listed model/effort or null for Default. Existing person-owned permission modes are preserved. The operation reports the actual preference save.",
+    tool("doan_new_defaults", "Only when the person asks. Inspect or change Settings > Agents New conversations defaults. First inspect and reuse its exact expected snapshot. Choose Last used with provider=null, or one connected provider using its generation; then choose that provider's listed model/effort or null for Default. Existing person-owned permission modes are preserved. The operation reports the actual preference save.",
       { expected: z.string().max(2048).optional(), change: z.discriminatedUnion("kind", [z.object({ kind: z.literal("inspect") }).strict(),
         z.object({ kind: z.literal("provider"), value: provider.nullable(), generation: z.number().int().nonnegative().optional() }).strict(),
         z.object({ kind: z.literal("model"), value: z.string().max(512).nullable() }).strict(), z.object({ kind: z.literal("effort"), value: z.string().max(512).nullable() }).strict(),
       ]) }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "defaults", change: args.change.kind === "provider" ? { kind: "provider", value: args.change.value, ...(args.change.generation !== undefined ? { generation: args.change.generation } : {}) } : args.change, ...(args.expected !== undefined ? { expected: args.expected } : {}) }));
     tool("doan_change_buddy", "Request a Buddy switch through Settings' existing human confirmation and 24-hour cooldown. The requested Buddy is saved only after the person confirms.",
       { buddy: z.enum(BUDDY_IDS) }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "buddy", buddy: args.buddy }));
-    tool("doan_change_preferences", "Save explicit notification switches or automatic-update checks through the existing validated preference workflow.",
+    tool("doan_change_preferences", "Only when the person asks. Save explicit notification switches or automatic-update checks through the existing validated preference workflow.",
       { notifications: z.object({ enabled: z.boolean().optional(), approval: z.boolean().optional(), finished: z.boolean().optional(), failed: z.boolean().optional() }).strict().optional(), autoCheckUpdates: z.boolean().optional() }, operationOutput, false, (args, caller) => {
         if (!args.notifications && args.autoCheckUpdates === undefined) throw new Error("bad_request");
         const notifications = args.notifications ? Object.fromEntries(Object.entries(args.notifications).filter(([, value]) => value !== undefined)) : undefined;
         return this.host.operations.request(caller, { kind: "preferences", patch: { ...(notifications ? { notifications } : {}), ...(args.autoCheckUpdates !== undefined ? { updates: { autoCheck: args.autoCheckUpdates } } : {}) } });
       });
-    tool("doan_app_action", "Copy fixed version/setup details, send a test notification, open macOS notification settings, fixed provider installation help, or the current update's release notes. No arbitrary URL or command is accepted.",
+    tool("doan_app_action", "Only when the person asks. Copy fixed version/setup details, send a test notification, open macOS notification settings, fixed provider installation help, or the current update's release notes. No arbitrary URL or command is accepted.",
       { action: z.enum(["copy_details", "test_notification", "notification_settings", "install", "install_page", "release_notes"]), provider: provider.optional() }, operationOutput, false, (args, caller) => {
         if ((args.action === "install" || args.action === "install_page") && !args.provider) throw new Error("bad_request");
         return this.host.operations.request(caller, { kind: "app_action", action: args.action, ...(args.provider ? { provider: args.provider } : {}) });
@@ -329,7 +329,7 @@ export class AppControl {
           return [...chunks("state", { expectedState: inspected.expectedState, scheduled: this.host.conversations.scheduled(args.conversationId) }), ...inspected.queued.flatMap(item => chunks(item.itemId, item))];
         }, Math.min(args.limit, 12), cursor);
       });
-    tool("doan_change_queue", "Cancel or send now one inspected queued message through existing provider/steering rules. A changed conversation or queue is preserved and requires inspection again.",
+    tool("doan_change_queue", "Only when the person asks. Cancel or send now one inspected queued message through existing provider/steering rules. A changed conversation or queue is preserved and requires inspection again.",
       { root, conversationId: id, itemId: id, expectedState: z.string().regex(/^[a-f0-9]{64}$/), action: z.enum(["cancel", "send_now"]) }, operationOutput, false, (args, caller) => {
         requireAgentMessagePermission(caller.permissionMode);
         this.conversation(args.root, args.conversationId);
@@ -367,7 +367,7 @@ export class AppControl {
           return { status: items.every(item => item.outcome === "deleted") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_mark_read", "Mark only inspected conversation sequences or canvas content fingerprints read. Later events or edits remain unread.",
+    tool("doan_mark_read", "Only when the person asks. Mark only inspected conversation sequences or canvas content fingerprints read. Later events or edits remain unread.",
       { root, resource: z.enum(["conversation", "canvas"]), targets: z.array(z.object({ id, readToken: z.string().uuid() }).strict()).min(1).max(100) }, operationOutput, false, (args, caller) => {
         this.project(args.root);
         return this.host.operations.run(caller, async () => {
@@ -383,9 +383,9 @@ export class AppControl {
         return { status: items.every(item => item.outcome === "marked") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_get_operation", "Read an app-owned operation accepted by this conversation, including after its originating turn ended.",
+    tool("doan_get_operation", "Read an app-owned operation accepted by this conversation, including after its originating turn ended. Accepted is not done: report it as accepted, and end your turn when the work waits for it.",
       { operationId: z.string().uuid() }, operationOutput, true, (args, caller) => this.host.operations.get(caller, args.operationId));
-    tool("doan_interrupt_conversations", "Accept turn-specific interruptions into app-owned state and return before a self-interruption can end the tool connection.",
+    tool("doan_interrupt_conversations", "Only when the person asks. Accept turn-specific interruptions into app-owned state and return before a self-interruption can end the tool connection.",
       { root, targets: z.array(z.object({ conversationId: id, turnId: id.optional() }).strict()).min(1).max(100) }, operationOutput, false, (args, caller) => {
         requireAgentMessagePermission(caller.permissionMode);
         for (const target of args.targets) this.conversation(args.root, target.conversationId);
@@ -489,7 +489,7 @@ export class AppControl {
     };
     tool("doan_get_prototype", "Read the visible prototype's current run, frames, links, mode, panel and readiness independently of any CLI play session.",
       {}, z.object({ data: z.unknown() }), true, () => ({ data: prototypeFacts() }));
-    tool("doan_change_prototype", "Apply visible Back, Forward, frame choice, reload, Close, Fit/Responsive or panel state only to the inspected canvas/run.",
+    tool("doan_change_prototype", "Only when the person asks. Apply visible Back, Forward, frame choice, reload, Close, Fit/Responsive or panel state only to the inspected canvas/run.",
       { root, path: z.string().min(1).max(4096), gen: z.number().int().min(0), change: prototypeChange }, z.object({ status: z.enum(["completed", "blocked"]), data: z.unknown() }), false, args => {
         this.project(args.root);
         const change = args.change.kind === "panel" ? { kind: "panel" as const, open: args.change.open, ...(args.change.width !== undefined ? { width: args.change.width } : {}) } : args.change;
@@ -510,58 +510,58 @@ export class AppControl {
       });
     tool("doan_get_view", "Request current screen, bound canvas document, selection, viewport, panels, sidebar folders and navigation facts. Read operation data with doan_get_operation.",
       {}, operationOutput, true, (_args, caller) => this.host.operations.request(caller, { kind: "read_view" }));
-    tool("doan_change_view", "Apply a zoom, pan, tool or view command only to the exact shown document returned by doan_get_view. Read its actual result with doan_get_operation.",
+    tool("doan_change_view", "Only when the person asks. Apply a zoom, pan, tool or view command only to the exact shown document returned by doan_get_view. Read its actual result with doan_get_operation.",
       { root, path: z.string().min(1).max(4096), document: id, change: viewChange }, operationOutput, false, (args, caller) => {
         this.project(args.root); return this.host.operations.request(caller, { kind: "view", ...args });
       });
-    tool("doan_change_selection", "Select an element/frame, step to its ancestor or clear selection on the exact shown document. Completion waits for its actual selection answer.",
+    tool("doan_change_selection", "Only when the person asks. Select an element/frame, step to its ancestor or clear selection on the exact shown document. Completion waits for its actual selection answer.",
       { root, path: z.string().min(1).max(4096), document: id, change: selectionChange }, operationOutput, false, (args, caller) => {
         this.project(args.root);
         if (args.change.kind === "select" && !Object.values(args.change.anchor).some(Boolean)) throw new Error("bad_request");
         const change = args.change.kind === "select" ? { kind: "select" as const, anchor: Object.fromEntries(Object.entries(args.change.anchor).filter(([, value]) => value !== undefined)) } : args.change;
         return this.host.operations.request(caller, { kind: "selection", root: args.root, path: args.path, document: args.document, change });
       });
-    tool("doan_capture_area", "Start the existing human area-capture interaction on the inspected canvas and composer key from doan_get_view. The person drags the area; its image is added to that composer only after the target is rechecked. No message is sent and changing document/composer refuses the capture.",
+    tool("doan_capture_area", "Only when the person asks. Start the existing human area-capture interaction on the inspected canvas and composer key from doan_get_view. The person drags the area; its image is added to that composer only after the target is rechecked. No message is sent and changing document/composer refuses the capture.",
       { root, path: z.string().min(1).max(4096), document: id, composerKey: z.string().min(1).max(8192) }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "capture", ...args }); });
-    tool("doan_open_new_composer", "Open the existing New conversation composer on the identified shown Overview or canvas (path required for a canvas). Existing drafts stay in their own composers. This sends nothing; saved start-draft recovery uses the normal composer workflow.",
+    tool("doan_open_new_composer", "Only when the person asks. Open the existing New conversation composer on the identified shown Overview or canvas (path required for a canvas). Existing drafts stay in their own composers. This sends nothing; saved start-draft recovery uses the normal composer workflow.",
       { root, path: z.string().min(1).max(4096).optional() }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "new_composer", root: args.root, ...(args.path !== undefined ? { path: args.path } : {}) }); });
-    tool("doan_recover_composer_draft", "Recover a saved returned/start draft into the identified shown composer from doan_get_view. Wait for file-reference recovery and preserve the person's current typing by merging after it. An already recovered or absent saved draft returns none. This does not send a message.",
+    tool("doan_recover_composer_draft", "Only when the person asks. Recover a saved returned/start draft into the identified shown composer from doan_get_view. Wait for file-reference recovery and preserve the person's current typing by merging after it. An already recovered or absent saved draft returns none. This does not send a message.",
       { root, composerKey: z.string().min(1).max(8192) }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "recover_draft", ...args }, undefined, true); });
-    tool("doan_restore_failed_request", "Restore the identified shown conversation's failed or stopped person request into its editable composer. The existing Replace draft dialog requires the person's decision when needed; Replace takes the draft as it stands at that decision. Reject agent-origin requests and do not send. Retrieve the final operation outcome after the source turn completes.",
+    tool("doan_restore_failed_request", "Only when the person asks. Restore the identified shown conversation's failed or stopped person request into its editable composer. The existing Replace draft dialog requires the person's decision when needed; Replace takes the draft as it stands at that decision. Reject agent-origin requests and do not send. Retrieve the final operation outcome after the source turn completes.",
       { root, conversationId: id }, operationOutput, false, (args, caller) => {
         this.conversation(args.root, args.conversationId);
         return this.host.operations.request(caller, { kind: "restore_request", ...args }, undefined, true);
       });
     tool("doan_get_next_send_choices", "Read the identified conversation's shown composer, actual model/effort/Fast choices and connection generation. Navigate to that conversation first. This does not change drafts or privilege modes.",
       { root, conversationId: id }, operationOutput, true, (args, caller) => { this.conversation(args.root, args.conversationId); return this.host.operations.request(caller, { kind: "composer_choices", ...args }); });
-    tool("doan_choose_next_send", "Change one offered next-send model, effort or Fast choice in the inspected shown composer. Pin its connection generation and current model. Terminal/fixed sessions and person-owned privilege choices remain protected.",
+    tool("doan_choose_next_send", "Only when the person asks. Change one offered next-send model, effort or Fast choice in the inspected shown composer. Pin its connection generation and current model. Terminal/fixed sessions and person-owned privilege choices remain protected.",
       { root, target: z.object({ conversationId: id, provider, generation: z.number().int().nonnegative(), model: z.string().nullable() }).strict(), change: z.discriminatedUnion("kind", [
         z.object({ kind: z.literal("model"), value: z.string().max(512).nullable() }).strict(), z.object({ kind: z.literal("effort"), value: id }).strict(), z.object({ kind: z.literal("fast"), on: z.boolean() }).strict(),
       ]) }, operationOutput, false, (args, caller) => { this.conversation(args.root, args.target.conversationId); return this.host.operations.request(caller, { kind: "composer_choice", ...args }); });
     tool("doan_get_element_tree", "Read the existing inspector's bounded element tree without changing selection or replacing its listener. Read the completed operation's nodes.",
       { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "tree", ...args }); });
-    tool("doan_copy_selection_text", "Copy the actual selected canvas text range to the clipboard through the existing plain-text copy workflow. Pin its shown document; this copies the full current range and does not alter the composer or focus.",
+    tool("doan_copy_selection_text", "Only when the person asks. Copy the actual selected canvas text range to the clipboard through the existing plain-text copy workflow. Pin its shown document; this copies the full current range and does not alter the composer or focus.",
       { root, path: z.string().min(1).max(4096), document: id }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "copy_text", ...args }); });
     tool("doan_read_selection_text", "Read bounded selected canvas text from an identified shown document. It is returned as data and does not alter the clipboard or composer.",
       { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "read_text", ...args }); });
-    tool("doan_locate", "Locate and highlight a frame or element without changing selection or the composer. The request is bound to the shown document.",
+    tool("doan_locate", "Only when the person asks. Locate and highlight a frame or element without changing selection or the composer. The request is bound to the shown document.",
       { root, path: z.string().min(1).max(4096), document: id, anchor: elementAnchor }, operationOutput, false, (args, caller) => {
         this.project(args.root); if (!Object.values(args.anchor).some(Boolean)) throw new Error("bad_request");
         return this.host.operations.request(caller, { kind: "locate", root: args.root, path: args.path, document: args.document, anchor: Object.fromEntries(Object.entries(args.anchor).filter(([, value]) => value !== undefined)) });
       });
-    tool("doan_change_screen", "Use Home, Overview, navigation history, Quick Open or an identified conversation through the existing main-window workflow.",
+    tool("doan_change_screen", "Only when the person asks. Use Home, Overview, navigation history, Quick Open or an identified conversation through the existing main-window workflow.",
       { destination: z.enum(["home", "overview", "back", "forward", "quick_open", "conversation"]), root: root.optional(), conversationId: id.optional() }, operationOutput, false, (args, caller) => {
         if (args.destination === "overview" || args.destination === "conversation") { if (!args.root) throw new Error("project_not_open"); this.project(args.root); }
         if (args.destination === "conversation") { if (!args.root || !args.conversationId) throw new Error("conversation_not_found"); this.conversation(args.root, args.conversationId); }
         return this.host.operations.request(caller, { kind: "navigation", destination: args.destination, ...(args.root ? { root: args.root } : {}), ...(args.conversationId ? { conversationId: args.conversationId } : {}) });
       });
-    tool("doan_set_hidden_ui", "Set Hide UI explicitly on the shown canvas page through its existing column/focus workflow. Repeated requests preserve the saved column set; showing UI restores it. Protected pages, dialogs and menus refuse the change.",
+    tool("doan_set_hidden_ui", "Only when the person asks. Set Hide UI explicitly on the shown canvas page through its existing column/focus workflow. Repeated requests preserve the saved column set; showing UI restores it. Protected pages, dialogs and menus refuse the change.",
       { hidden: z.boolean() }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "hide_ui", hidden: args.hidden }));
-    tool("doan_change_panels", "Set explicit panel visibility or width and the frame drawer through existing panel rules. Widths are clamped to the current window's bounds.",
+    tool("doan_change_panels", "Only when the person asks. Set explicit panel visibility or width and the frame drawer through existing panel rules. Widths are clamped to the current window's bounds.",
       { sidebar: z.boolean().optional(), sidebarWidth: z.number().finite().positive().max(5000).optional(), inspector: z.boolean().optional(), inspectorWidth: z.number().finite().positive().max(5000).optional(), conversation: z.boolean().optional(), conversationWidth: z.number().finite().positive().max(5000).optional(), frameDrawer: z.boolean().optional() }, operationOutput, false, (args, caller) => {
         return this.host.operations.request(caller, { kind: "panels", ...Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined)) });
       });
-    tool("doan_change_sidebar", "Set a registered project's expansion, folder expansion or displayed position. This changes local display state and never moves repository files.",
+    tool("doan_change_sidebar", "Only when the person asks. Set a registered project's expansion, folder expansion or displayed position. This changes local display state and never moves repository files.",
       { root, expanded: z.boolean().optional(), folders: z.object({ paths: z.array(z.string().min(1).max(4096)).min(1).max(100), open: z.boolean() }).strict().optional(), slot: z.number().int().min(0).max(1000).optional() }, operationOutput, false, (args, caller) => {
         const entry = this.project(args.root);
         if (args.folders && (entry.kind !== "list" || args.folders.paths.some(path => !entry.canvases.some(row => row.path.startsWith(path.replace(/\/$/, "") + "/"))))) throw new Error("not_found");
