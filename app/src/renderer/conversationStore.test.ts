@@ -910,6 +910,19 @@ describe("restoring a failed request with a draft decision", () => {
     expect(await result).toBe("restored");
     expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
   });
+  // The draft is the person's from the decision point on: typing while the control admission waits is kept.
+  test.each(["without a dialog", "after Replace"] as const)("typing while the control admission is pending is kept %s", async stage => {
+    const h = await failed(), admission = deferred<boolean>(), key = `conversation:${A}`;
+    if (stage === "without a dialog") h.store.setDrafts(drafts => { const next = new Map(drafts); next.delete(key); return next; });
+    const consent = deferred<boolean>(), begin = vi.fn(() => admission.promise);
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin, current: () => true });
+    consent.resolve(true);
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+    h.store.setDrafts(drafts => new Map(drafts).set(key, draft("Typed during admission")));
+    admission.resolve(true);
+    expect(await result).toBe("changed");
+    expect(h.store.drafts.get(key)?.segments).toEqual(draft("Typed during admission").segments);
+  });
   test("a new turn during Replace preserves the person's draft", async () => {
     const h = await failed(), consent = deferred<boolean>();
     const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin: async () => true, current: () => true });

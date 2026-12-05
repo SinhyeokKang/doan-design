@@ -261,3 +261,34 @@ test.each(["Replace is open", "admission is pending"] as const)("Overview restor
   await activate();
   expect(field.focus).not.toHaveBeenCalled();
 });
+
+// Leaving the screen only settles a pending Replace as Keep; an admission already granted still restores into the
+// owning conversation's draft, without focus.
+test.each(["Replace is open", "admission is pending"] as const)("Overview restoration after the screen closes while %s", async stage => {
+  const events = [at(1, { type: "user.message", text: "Original failed request", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.failed", code: "unknown" })];
+  const { run, overview, field, activate } = backgroundOverview(events, [{ ...waiting, phase: "ended", queued: 0 }]);
+  run.request(ROOT, A, null);
+  run.store.track(A);
+  await flush();
+  const key = `conversation:${A}`, kept = { segments: [{ kind: "text" as const, text: "Keep this current draft" }], preset: null, attachments: [], shape: "capsule" as const };
+  if (stage === "Replace is open") run.setDrafts(drafts => new Map(drafts).set(key, kept));
+  const restore = componentProps(render(overview), "DockedComposer")?.onRestoreRequest;
+  if (typeof restore !== "function") throw new Error("Overview restoration is unavailable");
+  let admit!: (accepted: boolean) => void;
+  const begin = vi.fn(() => new Promise<boolean>(resolve => { admit = resolve; }));
+  const pending = restore(A, begin, new AbortController().signal);
+  if (stage === "Replace is open") expect(componentProps(render(overview), "ReplaceDraftDialog")).not.toBeNull();
+  else await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+  for (const slot of hooks.effects) slot?.cleanup?.();
+  if (stage === "Replace is open") {
+    expect(await pending).toBe("cancelled");
+    expect(begin).not.toHaveBeenCalled();
+    expect(run.drafts.get(key)?.segments).toEqual(kept.segments);
+  } else {
+    admit(true);
+    expect(await pending).toBe("restored");
+    expect(run.drafts.get(key)?.segments).toEqual([{ kind: "text", text: "Original failed request" }]);
+  }
+  await activate();
+  expect(field.focus).not.toHaveBeenCalled();
+});
