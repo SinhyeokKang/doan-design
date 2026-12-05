@@ -16,7 +16,8 @@ export interface LockFacts {
 export type LockDecision =
   | { state: "free" }
   | { state: "restore-first" }
-  | { state: "stale"; pid: number; restoreFirst: boolean }
+  // The record lets the runner remove the lock through releaseLock; acquireLock's O_EXCL still settles two runners racing for it.
+  | { state: "stale"; lock: LockRecord; restoreFirst: boolean }
   | { state: "held"; pid: number }
   | { state: "app-alive"; pids: number[] }
   | { state: "unreadable" };
@@ -28,7 +29,7 @@ export function decideLock(facts: LockFacts): LockDecision {
   // Restoring under a live app would be overwritten by it, so stop without restoring.
   if (facts.appPids.length > 0) return { state: "app-alive", pids: facts.appPids };
   if (lock === "unreadable") return { state: "unreadable" };
-  if (typeof lock === "object") return { state: "stale", pid: lock.pid, restoreFirst: facts.leftoverSnapshot };
+  if (typeof lock === "object") return { state: "stale", lock, restoreFirst: facts.leftoverSnapshot };
   return facts.leftoverSnapshot ? { state: "restore-first" } : { state: "free" };
 }
 

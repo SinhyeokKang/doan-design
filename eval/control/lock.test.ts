@@ -25,13 +25,13 @@ test("a lock whose owner is alive and started before it is held by a live run, w
 });
 
 test("a lock whose pid is dead is stale, and says whether a snapshot must be restored first", () => {
-  assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T }, owner: { alive: false } })), { state: "stale", pid: 500, restoreFirst: false });
-  assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T }, owner: { alive: false }, leftoverSnapshot: true })), { state: "stale", pid: 500, restoreFirst: true });
-  assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T } })), { state: "stale", pid: 500, restoreFirst: false });
+  assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T }, owner: { alive: false } })), { state: "stale", lock: { pid: 500, startedAt: T }, restoreFirst: false });
+  assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T }, owner: { alive: false }, leftoverSnapshot: true })), { state: "stale", lock: { pid: 500, startedAt: T }, restoreFirst: true });
+  assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T } })), { state: "stale", lock: { pid: 500, startedAt: T }, restoreFirst: false });
 });
 
 test("a lock whose pid now belongs to a process started after the lock is stale (pid reuse)", () => {
-  assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T }, owner: { alive: true, startedAtMs: T + 5000 } })), { state: "stale", pid: 500, restoreFirst: false });
+  assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T }, owner: { alive: true, startedAtMs: T + 5000 } })), { state: "stale", lock: { pid: 500, startedAt: T }, restoreFirst: false });
   // ps reports start times to the second, so a start within the same second is the owner.
   assert.deepEqual(decideLock(facts({ lock: { pid: 500, startedAt: T + 400 }, owner: { alive: true, startedAtMs: T + 1000 } })), { state: "held", pid: 500 });
 });
@@ -77,8 +77,13 @@ test("observeLock reports an absent, live, dead and unreadable lock and a leftov
     // A pid that has exited: spawn and wait for exit.
     const dead = spawn(process.execPath, ["-e", ""]);
     await new Promise(resolve => dead.once("exit", resolve));
-    await writeFile(join(profile, LOCK_FILE), JSON.stringify({ pid: dead.pid, startedAt: Date.now() }));
-    assert.deepEqual(decideLock(await observeLock(profile, snapshot)), { state: "stale", pid: dead.pid, restoreFirst: true });
+    const staleRecord = { pid: dead.pid ?? 0, startedAt: Date.now() };
+    await writeFile(join(profile, LOCK_FILE), JSON.stringify(staleRecord));
+    const stale = decideLock(await observeLock(profile, snapshot));
+    assert.deepEqual(stale, { state: "stale", lock: staleRecord, restoreFirst: true });
+    // The runner releases a stale lock through releaseLock with the record the decision returns.
+    assert.equal(stale.state === "stale" && await releaseLock(profile, stale.lock), true);
+    assert.equal((await observeLock(profile, snapshot)).lock, "absent");
     await writeFile(join(profile, LOCK_FILE), "{");
     assert.equal((await observeLock(profile, snapshot)).lock, "unreadable");
   } finally { await rm(root, { recursive: true, force: true }); }
