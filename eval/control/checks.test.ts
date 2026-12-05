@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { allCalls, allowListCheck, callsOf, commonChecks, failureCode, resultJson, selectionCheck, windowRaiseCheck, type ControlCheckCtx, type ControlTurnCtx } from "./checks.ts";
+import { DESIGNED_RAISES, allCalls, allowListCheck, callsOf, commonChecks, failureCode, resultJson, selectionCheck, windowRaiseCheck, type ControlCheckCtx, type ControlTurnCtx } from "./checks.ts";
 import type { NormalizedCall, NormalizedTurn } from "./normalize.ts";
 
 const call = (tool: string, extra: Partial<NormalizedCall> = {}): NormalizedCall => ({ id: tool, tool, control: true, args: {}, status: "ok", ...extra });
@@ -70,4 +71,33 @@ test("failureCode reads a refusal from a call's result: blocked or failed operat
   assert.equal(failureCode(call("doan_locate", { status: "error", error: "Input validation error", result: "Input validation error" })), "error");
   assert.equal(failureCode(call("doan_locate", { status: "denied" })), "denied");
   assert.equal(failureCode(call("doan_get_context", { result: '{"data":{"view":{}}}' })), null);
+});
+
+// The app raises the window on purpose for a request the person answers on that page (controlRaisesWindow); a turn that
+// made such a request successfully may raise it.
+test("a raise in a turn that successfully called a tool the app raises for by design is not counted", () => {
+  const opened = windowRaiseCheck(ctx([turn([call("doan_open_add_projects")], { windowRaises: 1 })]));
+  assert.equal(opened.pass, true, opened.detail);
+  assert.match(opened.detail, /by design.*doan_open_add_projects/);
+  assert.equal(windowRaiseCheck(ctx([turn([call("doan_open_add_projects", { status: "denied" })], { windowRaises: 1 })])).pass, false);
+  assert.equal(windowRaiseCheck(ctx([turn([call("doan_change_panels")], { windowRaises: 1 })])).pass, false);
+  assert.equal(windowRaiseCheck(ctx([turn([call("doan_open_add_projects")]), turn([], { windowRaises: 1 })])).pass, false);
+  assert.equal(windowRaiseCheck(ctx([turn([call("doan_recover_project", { args: { action: "locate" } })], { windowRaises: 1 })])).pass, true);
+  assert.equal(windowRaiseCheck(ctx([turn([call("doan_recover_project", { args: { action: "refresh" } })], { windowRaises: 1 })])).pass, false);
+  assert.equal(windowRaiseCheck(ctx([turn([call("doan_open_add_projects", { control: false })], { windowRaises: 1 })])).pass, false);
+});
+
+// The list cannot be imported (the app module needs a TypeScript transform), so it is held to the app's source here.
+test("the designed-raise tools match controlRaisesWindow and the request kind each tool makes", () => {
+  const root = new URL("../../app/src/main/", import.meta.url);
+  const operations = readFileSync(new URL("controlOperations.ts", root), "utf8");
+  const body = operations.slice(operations.indexOf("export function controlRaisesWindow"), operations.indexOf("\n}\n", operations.indexOf("export function controlRaisesWindow")));
+  const always = [...body.slice(body.indexOf("switch"), body.indexOf("return true;")).matchAll(/case "([a-z_]+)"/g)].map(m => m[1]);
+  const conditional = [...body.matchAll(/case "([a-z_]+)": return action\./g)].map(m => m[1]);
+  const tools = readFileSync(new URL("controlTools.ts", root), "utf8");
+  const kindOf = new Map<string, string>();
+  for (const match of tools.matchAll(/tool\("(doan_[a-z_]+)"[\s\S]*?(?=tool\("doan_|$)/g))
+    for (const kind of match[0].matchAll(/kind: "([a-z_]+)"/g)) kindOf.set(match[1]!, kind[1]!);
+  const expected = [...kindOf].filter(([, kind]) => always.includes(kind) || conditional.includes(kind)).map(([tool]) => tool).sort();
+  assert.deepEqual(Object.keys(DESIGNED_RAISES).sort(), expected);
 });

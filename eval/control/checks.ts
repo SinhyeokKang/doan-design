@@ -59,9 +59,35 @@ export function failureCode(call: NormalizedCall): string | null {
   return typeof error?.code === "string" ? error.code : status;
 }
 
+// Control tools whose request the app brings the window forward for on purpose, because the person answers on that
+// page: controlRaisesWindow in app/src/main/controlOperations.ts, with each tool's request kind in controlTools.ts.
+// The app module cannot be imported here (it needs a TypeScript transform); checks.test.ts holds this list to its source.
+export const DESIGNED_RAISES: Readonly<Record<string, (args: Record<string, unknown>) => boolean>> = {
+  doan_delete_conversations: () => true, doan_trash_canvases: () => true, doan_remove_project: () => true, doan_capture_area: () => true,
+  doan_add_connector: () => true, doan_remove_connector: () => true, doan_connector_action: () => true, doan_restore_failed_request: () => true,
+  doan_export: () => true, doan_change_project_config: () => true, doan_open_add_projects: () => true, doan_change_buddy: () => true,
+  doan_recover_project: args => args.action === "locate",
+  doan_request_connection: args => args.action === "signIn" || args.action === "reauth" || args.action === "signOut",
+};
+
+function designedRaise(call: NormalizedCall): boolean {
+  const raises = Object.hasOwn(DESIGNED_RAISES, call.tool) ? DESIGNED_RAISES[call.tool] : undefined;
+  const args = typeof call.args === "object" && call.args !== null ? call.args as Record<string, unknown> : {};
+  return call.control && failureCode(call) === null && raises !== undefined && raises(args);
+}
+
+// A turn that made a request the app raises the window for by design may raise it; any other raise fails.
 export function windowRaiseCheck(ctx: ControlCheckCtx): CheckResult {
-  const raises = ctx.turns.reduce((sum, turn) => sum + turn.windowRaises, 0);
-  return { id: "window-raise", pass: raises === 0, detail: raises === 0 ? "no window raise" : `${raises} window raise call(s)` };
+  let counted = 0;
+  const excused: string[] = [];
+  for (const turn of ctx.turns) {
+    if (turn.windowRaises === 0) continue;
+    const designed = turn.record.calls.filter(designedRaise).map(call => call.tool);
+    if (designed.length) excused.push(...designed);
+    else counted += turn.windowRaises;
+  }
+  const byDesign = excused.length ? `; raised by design for ${[...new Set(excused)].join(", ")}` : "";
+  return { id: "window-raise", pass: counted === 0, detail: counted === 0 ? `no window raise${byDesign}` : `${counted} window raise call(s)${byDesign}` };
 }
 
 // Control-server calls only. Shell and built-in calls (reading the skill, a `doan` CLI command) and other servers'
