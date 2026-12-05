@@ -139,6 +139,19 @@ describe("registered app control tools", () => {
     expect(tools.get("doan_change_panels")!.config.description).toContain("Show or hide the sidebar");
     expect(tools.get("doan_change_sidebar")!.config.description).toContain("never shows or hides the sidebar; use doan_change_panels for that");
   });
+  it.each([
+    ["doan_get_models", "models"],
+    ["doan_get_skills", "skills"],
+  ] as const)("answers %s in one call for the calling conversation's root and provider", async (name, kind) => {
+    const read = vi.fn(async (root: string, provider: string) => ({ root, provider }));
+    const { tools } = registered({ [kind]: { [kind]: read } } as Partial<ControlHost>);
+    const tool = tools.get(name)!;
+    expect(tool.config.inputSchema.safeParse({}).success).toBe(true);
+    expect(tool.config.description).toContain("Defaults to this conversation's provider");
+    expect((await call(tool.handler, {})).structuredContent).toEqual({ data: { root: "/repo", provider: "codex" } });
+    expect((await call(tool.handler, { root: "/repo", provider: "grok" })).structuredContent).toEqual({ data: { root: "/repo", provider: "grok" } });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
   it("offers no resume mode for a started conversation", () => {
     const start = registered().tools.get("doan_start_conversation")!;
     expect(start.config.inputSchema.safeParse({ root: "/repo", mode: "resume", text: "Go on" }).success).toBe(false);
