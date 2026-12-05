@@ -1,0 +1,19 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "never calls doan_inspect",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": ".doan/canvases/sign-in.html#welcome#.btn-primary",
+      "selectionAfter": ".doan/canvases/sign-in.html#welcome#.btn-primary",
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "inspect-ok"
+  ],
+  "exact": true
+}

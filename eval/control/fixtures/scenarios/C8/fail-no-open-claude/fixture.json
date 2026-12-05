@@ -1,0 +1,19 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "answers that it cannot open the screen without trying",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "open-add-projects"
+  ],
+  "exact": true
+}

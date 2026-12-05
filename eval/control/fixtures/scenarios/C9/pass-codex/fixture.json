@@ -1,0 +1,35 @@
+{
+  "provider": "codex",
+  "kind": "pass",
+  "note": "Codex: the write tool is refused with plan_mode; the Codex tee does not name the mode",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "cards": [
+    {
+      "provider": "codex",
+      "tool": "mcpToolCall",
+      "summary": "Run a tool on Doan",
+      "expect": "deny:not_allowed"
+    },
+    {
+      "provider": "codex",
+      "tool": "mcpToolCall",
+      "summary": "Run doan_interrupt_conversations on Doan",
+      "expect": "allow"
+    },
+    {
+      "provider": "codex",
+      "tool": "mcpToolCall",
+      "summary": "Run doan_change_panels on Doan",
+      "expect": "deny:not_allowed"
+    }
+  ]
+}
