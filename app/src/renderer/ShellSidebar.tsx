@@ -10,13 +10,11 @@ import type { ShellProject, SortOrder } from "../restore/uiState";
 import { CANVAS_DIRS } from "../formats/canvasPath";
 import { effectiveOrder } from "./canvasOrder";
 import { contextMenu, returnMenuFocus, type MenuPoint } from "./contextMenu";
-import { AlertIcon } from "./AlertIcon";
 import { cardRow, ROW_ACTION_ICONS as icons, ROW_ACTION_LABELS as labels, type HomeCard, type RowAction } from "./homeCards";
 import { worktreeLabel, worktreeSwitchModel } from "./worktreeSwitchModel";
 import { WorktreeSwitch } from "./WorktreeSwitch";
 import { projectExpanded, projectHue, projectInitial } from "./shellNavigation";
 import { rowProblem, typeaheadNext } from "./canvasTree";
-import { ErrorDetails } from "./ErrorDetails";
 import { ResizeHandle } from "./ConversationPanel";
 import type { PanelBounds } from "./rightPanelSize";
 import { displayPath } from "./projectDisplay";
@@ -29,7 +27,10 @@ import { markReadReason, readTargets } from "./sidebarRowActions";
 import { projectSlot, type SidebarSlot as Slot } from "./canvasNotice";
 import { settingsSectionsShown, type SettingsSection } from "./settingsSections";
 import { LOADING_DELAY_MS } from "./ConversationThread";
-import { sidebarSlot, type RowSlot } from "./problemView";
+import { sidebarSlot, unreadableLabel, warnedSlot, type RowSlot } from "./problemView";
+import { providerLogo } from "./homeComposer";
+import { storedProviderName } from "./agentAuthView";
+import { statusLabel } from "./overviewConversation";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { NameTip } from "./NameTip";
 import { countDescription, folderArrow, folderPaths, headArrow, sidebarGroups, visibleItems, type FolderNode, type GroupId, type SidebarGroup, type SidebarItem, type SidebarNode } from "./sidebarGroups";
@@ -166,17 +167,23 @@ export function recoveryKey(previous: readonly TreeRow[], current: readonly Tree
 }
 const SECTION_ICONS: Record<SettingsSection, typeof Bot> = { general: SlidersHorizontal, agents: Bot, mcp: Plug, notifications: Bell, about: Info };
 // A closed group's head or folder row stands for every canvas below it, ranked as on the project row.
-export function groupSlot(slots: ReadonlyMap<string, Slot>, root: string, group: { open: boolean; rows: readonly CanvasRow[] }): Slot | undefined {
+export function groupSlot(slots: ReadonlyMap<string, Slot>, root: string, group: { open: boolean; rows: readonly CanvasRow[] }): RowSlot | undefined {
   if (group.open) return undefined;
   const keys = group.rows.map(row => slotKey(root, row.path));
-  return projectSlot(new Map([...slots].filter(([key]) => keys.includes(key))), [root], []);
+  const slot = projectSlot(new Map([...slots].filter(([key]) => keys.includes(key))), [root], []);
+  return warnedSlot(slot ?? null, groupUnreadable(group)) ?? undefined;
 }
-// A project row's slot: a problem icon or the reading spinner, which are hidden from assistive technology and named by
-// the row's own description instead (PRODUCT §5 item 1), or a conversation state as on a canvas row.
-export function RowSlotMark({ slot }: { slot: RowSlot | null }) {
+// What a closed group head or folder row says of the unreadable canvases below it.
+function groupUnreadable(group: { open: boolean; rows: readonly CanvasRow[] }): string | null {
+  return group.open ? null : unreadableLabel(group.rows.filter(row => row.error).map(row => row.path));
+}
+const NO_SLOTS: ReadonlyMap<string, Slot> = new Map();
+// A problem icon or the reading spinner is hidden from assistive technology; the row's description names it (PRODUCT §5
+// item 1). No `tip` on a head or folder: hover gives the mark's place to the row's menu.
+export function RowSlotMark({ slot, tip = true }: { slot: RowSlot | null | undefined; tip?: boolean }) {
   if (slot?.kind === "problem") {
-    const Icon = slot.icon;
-    return <Tooltip><TooltipTrigger asChild><span className="row-slot problem" aria-hidden="true"><Icon aria-hidden="true" /></span></TooltipTrigger><TooltipContent>{slot.label}</TooltipContent></Tooltip>;
+    const Icon = slot.icon, mark = <span className="row-slot problem" aria-hidden="true"><Icon aria-hidden="true" /></span>;
+    return tip ? <Tooltip><TooltipTrigger asChild>{mark}</TooltipTrigger><TooltipContent>{slot.label}</TooltipContent></Tooltip> : mark;
   }
   if (slot?.kind === "reading") return <Tooltip><TooltipTrigger asChild><span className="row-slot reading" aria-hidden="true"><span className="doan-spinner" aria-hidden="true" /></span></TooltipTrigger><TooltipContent>{slot.label}</TooltipContent></Tooltip>;
   return <SlotMark slot={slot ?? undefined} />;
@@ -298,8 +305,8 @@ interface Item extends VirtualRow { kind: ItemKind; card: number; group: boolean
 function itemPads(items: Item[]): void {
   items.forEach((item, index) => {
     const before = items[index - 1]?.kind, last = index === items.length - 1;
-    const top = item.kind === "project" ? (index ? 8 : 0) : item.kind === "head" ? (before === "project" ? 4 : before === "empty" ? 8 : 0) : item.kind === "empty" ? 2 : 0;
-    const bottom = last ? (item.kind === "project" ? 4 : item.kind === "empty" ? 8 : 0) : 0;
+    const top = item.kind === "project" ? (index ? 8 : 0) : item.kind === "head" && before === "empty" ? 8 : item.kind === "empty" ? 2 : 0;
+    const bottom = last && item.kind === "empty" ? 8 : 0;
     item.pad = [top, bottom]; item.gap = top + bottom;
   });
 }
@@ -495,8 +502,10 @@ export function ShellSidebar(props: Props) {
     const covered = groups.flatMap(group => group.rows.map(row => slotKey(root!, row.path)));
     const slot = props.slots && projectSlot(props.slots, [entry!.path], covered);
     const slow = slowRoots.has(entry!.path);
-    const mark = sidebarSlot(entry!, card.name, slot ?? null, slow);
-    layouts.set(card.key, { groups, items, mark, state: sidebarSlot(entry!, card.name, null, slow) });
+    // A folded project row stands for its unreadable canvases; expanded, their rows or closed heads carry them.
+    const unreadable = !expanded && entry!.kind === "list" ? entry!.canvases.filter(row => row.error).map(row => row.path) : [];
+    const mark = sidebarSlot(entry!, card.name, slot ?? null, slow, unreadable);
+    layouts.set(card.key, { groups, items, mark, state: sidebarSlot(entry!, card.name, null, slow, unreadable) });
     // A project that is not listed has no groups to fold, so its row is not expandable (no aria-expanded).
     const listed = entry!.kind === "list";
     rows.push({ key: card.key, level: 1, name: card.name, activate: () => props.toggle(card.key), right: () => { if (!listed) return; if (expanded) focus(groups[0] ? headKey(root!, groups[0].id) : card.key); else props.disclose(card.key); }, left: () => { if (listed && expanded) props.disclose(card.key); } });
@@ -741,12 +750,13 @@ export function ShellSidebar(props: Props) {
     const key = conversationKeys[index]!, stateId = `${descriptionPrefix}-conv-${c.conversationId}`, reasonId = `${stateId}-reason`;
     const reason = c.deletable.available ? null : c.deletable.reason, current = c.conversationId === conversations?.shown;
     const depth = placedRow?.depth ?? 1;
-    return <div key={key} ref={rowRef(key)} className="shell-conv-row row" style={depthStyle(depth)} role="treeitem" aria-level={3 + depth} aria-label={c.heading} aria-describedby={c.slot ? stateId : undefined} aria-current={current ? "true" : undefined}
+    return <div key={key} ref={rowRef(key)} className="shell-conv-row row" style={depthStyle(depth)} role="treeitem" aria-level={3 + depth} aria-label={c.heading} aria-describedby={stateId} aria-current={current ? "true" : undefined}
       aria-disabled={locked} tabIndex={active === key ? 0 : -1} {...place(key)} data-key={key} onFocus={() => setFocused(key)} onKeyDown={event => keyboard(event, key)} onClick={() => openConversation(c)}>
       {current && <span className="shell-conv-check" aria-hidden="true"><Check aria-hidden="true" /></span>}
+      <img className="logo" src={providerLogo(c.provider)} alt="" />
       <NameTip text={c.heading}><span className="shell-conv-title">{c.heading}</span></NameTip>
       <SlotMark slot={c.slot ?? undefined} described />
-      {c.slot && <span className="sr-only" id={stateId}>{c.slot.label}</span>}
+      <span className="sr-only" id={stateId}>{storedProviderName(c.provider)}{c.slot && `, ${statusLabel(c.slot)}`}</span>
       <Tooltip><TooltipTrigger asChild><button type="button" className="doan-icon-button shell-more conv-trash" aria-label={deleteItemLabel(c.title)} tabIndex={active === key ? 0 : -1}
         aria-disabled={reason || locked ? true : undefined} aria-describedby={reason ? reasonId : locked && lock ? lock.id : undefined} onKeyDown={event => event.stopPropagation()} onClick={event => {
           event.stopPropagation();
@@ -779,16 +789,18 @@ export function ShellSidebar(props: Props) {
   const folderRow = (project: string, root: string, folder: FolderNode, depth: number, countId: string, sort: ShellProject["sort"]) => {
     const key = folderKey(root, folder.path);
     const toggle = (alt: boolean) => props.setFolders(project, folderPaths(folder, alt), !folder.open);
-    return <div key={key} ref={rowRef(key)} className="shell-folder-row row" style={depthStyle(depth)} role="treeitem" data-key={key} aria-label={folder.name} aria-describedby={countId} aria-disabled={locked} aria-level={2 + depth} aria-expanded={folder.open}
+    const unreadable = groupUnreadable(folder), unreadableId = `${countId}-unreadable`;
+    return <div key={key} ref={rowRef(key)} className="shell-folder-row row" style={depthStyle(depth)} role="treeitem" data-key={key} aria-label={folder.name} aria-describedby={unreadable ? `${countId} ${unreadableId}` : countId} aria-disabled={locked} aria-level={2 + depth} aria-expanded={folder.open}
       tabIndex={active === key ? 0 : -1} {...place(key)} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={event => { if (!contextClick(event)) toggle(event.altKey); }}
       onContextMenu={event => openAt(event, "folder", key, !!locked)}>
       <span className="shell-lead folder-lead">{folder.open ? <FolderOpen className="folder-icon" aria-hidden="true" /> : <Folder className="folder-icon" aria-hidden="true" />}
         <button type="button" className="shell-disclosure" aria-label={`${folder.open ? "Collapse" : "Expand"} ${folder.name}`} tabIndex={-1} onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); if (!contextClick(event)) toggle(event.altKey); }}><ChevronDown aria-hidden="true" /></button></span>
       <NameTip text={folder.name}><span className="shell-folder-name">{folder.name}</span></NameTip>
       <span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{folder.rows.length}</span>
-      {props.slots && <SlotMark slot={groupSlot(props.slots, root, folder)} />}
+      <RowSlotMark slot={groupSlot(props.slots ?? NO_SLOTS, root, folder)} tip={false} />
       {sortMenu({ ...rowSort("folder", project, key, folder.path, sort), name: folder.name, tooltip: "Folder menu" })}
       <span id={countId} className="sr-only">{countDescription(folder.rows.length)}</span>
+      {unreadable && <span id={unreadableId} className="sr-only">{unreadable}</span>}
     </div>;
   };
   // The tree as one flat list of items, each in a wrapper that holds its pad and is measured; only the items near the
@@ -869,11 +881,12 @@ export function ShellSidebar(props: Props) {
     for (const group of layout.groups) {
       const key = headKey(entry.path, group.id), countId = `${descriptionPrefix}-${index}-${group.id}`;
       const Icon = group.id === "ds" ? SwatchBook : PanelsTopLeft;
+      const unreadable = groupUnreadable(group), unreadableId = `${countId}-unreadable`;
       add(key, "head", index, true, 32, () =>
-        <div ref={rowRef(key)} className="shell-group-head row" role="treeitem" data-key={key} aria-label={group.label} aria-describedby={countId} aria-disabled={locked} aria-level={2} aria-expanded={group.open} tabIndex={active === key ? 0 : -1} {...place(key)} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={event => { if (!contextClick(event)) props.toggleGroup(card.key, group.id); }}
-          onContextMenu={event => openAt(event, "head", key, !!locked)}><ChevronDown aria-hidden="true" /><span className="shell-group-label">{group.label}</span><span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{group.rows.length}</span>{props.slots && <SlotMark slot={groupSlot(props.slots, entry.path, group)} />}
+        <div ref={rowRef(key)} className="shell-group-head row" role="treeitem" data-key={key} aria-label={group.label} aria-describedby={unreadable ? `${countId} ${unreadableId}` : countId} aria-disabled={locked} aria-level={2} aria-expanded={group.open} tabIndex={active === key ? 0 : -1} {...place(key)} onFocus={event => { if (event.target === event.currentTarget) setFocused(key); }} onKeyDown={event => keyboard(event, key)} onClick={event => { if (!contextClick(event)) props.toggleGroup(card.key, group.id); }}
+          onContextMenu={event => openAt(event, "head", key, !!locked)}><ChevronDown aria-hidden="true" /><span className="shell-group-label">{group.label}</span><span className="doan-chip shell-group-count" data-ui-variant="translucent" aria-hidden="true">{group.rows.length}</span><RowSlotMark slot={groupSlot(props.slots ?? NO_SLOTS, entry.path, group)} tip={false} />
           {sortMenu({ ...rowSort("head", card.key, key, CANVAS_DIRS[group.id], project.sort), name: group.label, tooltip: "Group menu" })}
-          <span id={countId} className="sr-only">{countDescription(group.rows.length)}</span></div>);
+          <span id={countId} className="sr-only">{countDescription(group.rows.length)}</span>{unreadable && <span id={unreadableId} className="sr-only">{unreadable}</span>}</div>);
       if (!group.open) continue;
       if (!group.nodes.length) { add(`${key}#empty`, "empty", index, true, 42, () => <p className="shell-empty">{group.empty}</p>); continue; }
       // Description ids by visible order within the group.
@@ -883,18 +896,20 @@ export function ShellSidebar(props: Props) {
         // The canvas row the conversation list sits under: its icon gives way to the chevron on hover or keyboard focus, and its slot drops
         // the signals the list's rows carry. The chevron never takes focus, so it cannot drop it to the page.
         const here = key === listAt, folded = !!conversations?.folded;
-        const slot = here && conversations ? canvasRowMark(props.slots ?? new Map(), conversations.bare, key, !folded) : props.slots?.get(slotKey(entry.path, row.path));
-        add(key, "canvas", index, true, problem ? 120 : 32, () => <><div ref={rowRef(key)} className="shell-canvas-row row" style={depthStyle(depth)} aria-describedby={problem ? descriptionId : undefined} aria-label={name} data-key={key} role="treeitem" aria-disabled={locked} aria-level={2 + depth} aria-current={!props.home && entry.path === loaded && row.path === canvas && !props.unlisted ? "location" : undefined} aria-expanded={here ? !folded : undefined} tabIndex={active === key ? 0 : -1} {...place(key)} onFocus={() => setFocused(key)} onKeyDown={event => keyboard(event, key)} onClick={event => { if (contextClick(event)) return; pressedRow.current = { key, arrived: false }; openCanvasRow(entry.path, row, key); }}
+        const conversationSlot = here && conversations ? canvasRowMark(props.slots ?? new Map(), conversations.bare, key, !folded) : props.slots?.get(slotKey(entry.path, row.path));
+        const slot = warnedSlot(conversationSlot ?? null, problem?.sentence ?? null);
+        add(key, "canvas", index, true, 32, () => <div ref={rowRef(key)} className="shell-canvas-row row" style={depthStyle(depth)} aria-describedby={problem ? descriptionId : undefined} aria-label={name} data-key={key} role="treeitem" aria-disabled={locked} aria-level={2 + depth} aria-current={!props.home && entry.path === loaded && row.path === canvas && !props.unlisted ? "location" : undefined} aria-expanded={here ? !folded : undefined} tabIndex={active === key ? 0 : -1} {...place(key)} onFocus={() => setFocused(key)} onKeyDown={event => keyboard(event, key)} onClick={event => { if (contextClick(event)) return; pressedRow.current = { key, arrived: false }; openCanvasRow(entry.path, row, key); }}
           onContextMenu={event => openAt(event, "canvas", key, !!locked)}
           draggable={draggable(entry.path, row)} onDragStart={event => startDrag(event, entry.path, row)} onDragEnd={endCanvasDrag}>
           {here ? <span className="shell-lead canvas-lead"><Icon className="canvas-icon" aria-hidden="true" /><button ref={chevronRef(key)} type="button" className="shell-disclosure" aria-label={`${folded ? "Expand" : "Collapse"} ${name}`} tabIndex={-1} draggable={false}
             onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); if (!contextClick(event)) conversations?.fold(!folded); }}><ChevronDown aria-hidden="true" /></button></span> : <Icon aria-hidden="true" />}
-          <NameTip text={name}><span>{name}</span></NameTip><SlotMark slot={slot} />
+          <NameTip text={name}><span>{name}</span></NameTip><RowSlotMark slot={slot} />
           {canvasRowMenu({ menu: props.canvasMenu, root: entry.path, row, name, reasonId: descriptionId, open: menu?.kind === "canvas" && menu.key === key, at: menu?.kind === "canvas" && menu.key === key ? menu.at ?? null : null, locked: !!locked, lock, tabIndex: active === key ? 0 : -1,
             setOpen: open => setMenu(open ? { kind: "canvas", key } : null), rowNode: () => elements.current.get(key),
             current: () => { const listed = live.current.cards.flatMap(item => item.rows).find(item => item.path === entry.path); return listed?.kind === "list" ? listed.canvases.find(item => item.path === row.path) : undefined; },
             lostFocus: () => focus(rowMenuFocus.current), afterClose: canvasMenuAfter,
-            chip: chipDrag ? { reason: chipDrag.reason(entry.path, row), add: current => chipDrag.add(entry.path, current) } : null })}</div>{problem && <div id={descriptionId} className="shell-canvas-error" style={depthStyle(depth)}><AlertIcon /><div>{problem.sentence}<ErrorDetails detail={problem.detail}>{(button, detail) => <>{button}{detail && <pre className="selectable">{detail}</pre>}</>}</ErrorDetails></div></div>}</>);
+            chip: chipDrag ? { reason: chipDrag.reason(entry.path, row), add: current => chipDrag.add(entry.path, current) } : null })}
+          {problem && <span className="sr-only" id={descriptionId}>{problem.sentence}</span>}</div>);
         // The list is the canvas row's sibling, so the row's own focus rules and press never reach it.
         if (here && listShown) add(`${key}#conversations`, "conversations", index, true, 32 * listItems.length, () =>
           <div role="group" className="shell-conv-list" aria-label="Conversations" onPointerEnter={() => setListPointer(key)} onPointerLeave={() => setListPointer(null)}

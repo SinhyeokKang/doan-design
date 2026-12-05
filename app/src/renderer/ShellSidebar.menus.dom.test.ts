@@ -423,11 +423,11 @@ test("the tree reads each row's name, level, expanded state, place among its sib
   ]);
 });
 
-test("rows, the empty group's line, the read error and the conversation list keep their places and sizes", { timeout: 60_000 }, async () => {
+test("rows, the empty group's line and the conversation list keep their places and sizes, an unreadable row adding no line", { timeout: 60_000 }, async () => {
   const frame = await probe({ ...MIXED, height: 900 });
   const boxes = await frame.evaluate(() => {
     const list = document.querySelector<HTMLElement>(".shell-projects")!, origin = list.getBoundingClientRect().top - list.scrollTop;
-    return { height: list.scrollHeight, boxes: [...list.querySelectorAll<HTMLElement>('[role="treeitem"], .shell-empty, .shell-canvas-error, .shell-conv-list')].map(node => {
+    return { height: list.scrollHeight, boxes: [...list.querySelectorAll<HTMLElement>('[role="treeitem"], .shell-empty, .shell-conv-list')].map(node => {
       const r = node.getBoundingClientRect(), lead = node.querySelector(":scope > .shell-lead, :scope > svg, :scope > .shell-conv-title");
       return [node.getAttribute("aria-label") ?? node.className, Math.round(r.top - origin), Math.round(r.left), Math.round(r.width), Math.round(r.height), ...(lead ? [Math.round(lead.getBoundingClientRect().left)] : [])];
     }) };
@@ -486,25 +486,25 @@ test("a drag held at the list's top edge scrolls it up and shows the line once t
   await expect.poll(() => frame.locator("body").getAttribute("data-reordered")).toBe("zeta 0");
 });
 // Measured on the nested tree at 220px: [name or class, top in the scrolled list, left, width, height, lead's left].
-const GEOMETRY = { height: 692, boxes: [
+// A group head starts directly under its project row; a conversation row's title follows its 14px logo and the 8px gap.
+const GEOMETRY = { height: 596, boxes: [
   ["demo", 28, 8, 204, 32, 18],
-  ["Design system", 64, 8, 204, 32, 18],
-  ["b-color", 96, 8, 204, 32, 42],
-  ["inputs", 128, 8, 204, 32, 42],
-  ["a-button", 160, 8, 204, 32, 66],
-  ["Conversations", 192, 8, 204, 64],
-  ["One", 192, 8, 204, 32, 90],
-  ["Two", 224, 8, 204, 32, 90],
-  ["Canvases", 256, 8, 204, 32, 18],
-  ["broken", 288, 8, 204, 32, 42],
-  ["shell-canvas-error", 320, 8, 204, 88, 64],
-  ["zeta", 416, 8, 204, 32, 18],
-  ["omega", 456, 8, 204, 32, 18],
-  ["Design system", 492, 8, 204, 32, 18],
-  ["shell-empty", 526, 42, 160, 42],
-  ["Canvases", 576, 8, 204, 32, 18],
-  ["x", 608, 8, 204, 32, 42],
-  ["y", 640, 8, 204, 32, 42],
+  ["Design system", 60, 8, 204, 32, 18],
+  ["b-color", 92, 8, 204, 32, 42],
+  ["inputs", 124, 8, 204, 32, 42],
+  ["a-button", 156, 8, 204, 32, 66],
+  ["Conversations", 188, 8, 204, 64],
+  ["One", 188, 8, 204, 32, 112],
+  ["Two", 220, 8, 204, 32, 112],
+  ["Canvases", 252, 8, 204, 32, 18],
+  ["broken", 284, 8, 204, 32, 42],
+  ["zeta", 324, 8, 204, 32, 18],
+  ["omega", 364, 8, 204, 32, 18],
+  ["Design system", 396, 8, 204, 32, 18],
+  ["shell-empty", 430, 42, 160, 42],
+  ["Canvases", 480, 8, 204, 32, 18],
+  ["x", 512, 8, 204, 32, 42],
+  ["y", 544, 8, 204, 32, 42],
 ] };
 
 // The virtual list (PRODUCT §5 item 1 rules kept with only the rows near the view drawn).

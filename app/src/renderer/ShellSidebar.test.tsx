@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup as serverMarkup } from "react-dom/server";
 // Names and details show in the shared tooltip, which needs the app's provider.
 const renderToStaticMarkup = (node: ReactNode) => serverMarkup(<TooltipProvider>{node}</TooltipProvider>);
+import { FileWarning } from "lucide-react";
 import { describe, expect, it, test, vi } from "vitest";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { groupSlot, projectSlot, recoveryKey, ShellSidebar, staleMenu } from "./ShellSidebar";
@@ -31,10 +32,11 @@ it("shows only the remembered worktree and keeps other projects collapsed", () =
   expect(render(null, "/other", true)).toContain("No canvases yet");
   expect(render(null, "/other", true)).not.toContain('aria-label="canvas"');
 });
-it("shows an unreadable canvas's sentence and Details under its row", () => {
+it("describes an unreadable canvas row by its sentence, with no Details or raw error", () => {
   const html = render("/repo", "/repo", true, true);
   expect(html).toContain("Can’t read this canvas. Run doan check in a terminal.");
-  expect(html).toContain('aria-label="Details"');
+  expect(html).not.toContain('aria-label="Details"');
+  expect(html).not.toContain("Unreadable");
 });
 
 // Comment counts are not part of a canvas row's description.
@@ -440,6 +442,18 @@ describe("groupSlot", () => {
   test("an empty closed group carries nothing", () => {
     expect(groupSlot(new Map([["/a\n.doan/ds/button.html", { kind: "permission", label: "p" }]]), "/a", group("ds", []))).toBeUndefined();
   });
+  // PRODUCT §5 item 1: an unreadable canvas warns after a permission request or question and before working.
+  test("a closed group's unreadable canvases warn between a permission request and working, named by stem or count", () => {
+    const error = { code: "canvas_unreadable", message: "EACCES" };
+    const rows = (broken: number) => ({ id: "canvases" as const, label: "Canvases", empty: "", open: false,
+      rows: ["checkout", "refunds", "home"].map((name, index) => ({ path: `.doan/canvases/${name}.html`, url: name, ...(index < broken ? { error } : {}) })) });
+    const working = new Map<string, Slot>([["/a\n.doan/canvases/home.html", { kind: "working", label: "w" }]]);
+    expect(groupSlot(working, "/a", rows(1))).toEqual({ kind: "problem", icon: FileWarning, label: "Can’t read checkout. Run doan check in a terminal." });
+    expect(groupSlot(working, "/a", rows(2))).toEqual({ kind: "problem", icon: FileWarning, label: "Can’t read 2 canvases. Run doan check in a terminal." });
+    const permission = new Map<string, Slot>([["/a\n.doan/canvases/home.html", { kind: "permission", label: "p" }]]);
+    expect(groupSlot(permission, "/a", rows(2))).toEqual({ kind: "permission", label: "p" });
+    expect(groupSlot(working, "/a", { ...rows(2), open: true })).toBeUndefined();
+  });
 });
 
 test("on the project row a conversation slot beats a canvas notice; among notices the first listed wins", () => {
@@ -449,6 +463,22 @@ test("on the project row a conversation slot beats a canvas notice; among notice
   expect(projectSlot(notices, ["/a"], ["/a\n.doan/canvases/x.html"])).toBe(second);
   const unseen = { kind: "unseen" as const, label: "u" };
   expect(projectSlot(new Map<string, Slot>([...notices, ["/a\n.doan/canvases/z.html", unseen]]), ["/a"], [])).toBe(unseen);
+});
+
+// The rows under a project row start directly below it; project blocks stay 8px apart.
+test("a project row's first group head has no gap above it", () => {
+  const html = groups(["ds/button", "canvases/checkout"]);
+  const head = html.match(/<div data-item="\/a\n#ds"[^>]*>|<div[^>]*data-item="[^"]*#ds"[^>]*>/)![0];
+  expect(head).not.toContain("padding-top");
+});
+
+test("CSS: an unreadable canvas row's warning stays beside its menu button on hover, and a conversation row's logo is the small icon", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  expect(css).toContain('.shell-canvas-row:has(> .row-slot.problem):is(:hover, :focus-visible, :has(:focus-visible), :has(> .shell-more[aria-expanded="true"])) > .row-slot.problem { position: static; width: var(--size-icon); height: var(--size-icon); overflow: visible; clip-path: none; }');
+  expect(css).toContain(".shell-canvas-row:has(> .row-slot.problem) > .shell-more { margin-left: 0; }");
+  expect(css).toContain(".shell-conv-row > .logo { width: var(--size-icon-sm); height: var(--size-icon-sm); }");
+  expect(css).not.toContain(".shell-canvas-error");
 });
 
 // An empty group's line is a dashed box under its head; the project-level line (info.chip) stays plain text.
@@ -633,9 +663,23 @@ describe("the viewed canvas's conversation list", () => {
   test("each row's state is its described status, read even while Delete covers the mark; both are always mounted", () => {
     const row = rowOf(markup(), "Title c2");
     const described = row.match(/aria-describedby="([^"]+)"/)![1]!;
-    expect(row).toContain(`<span class="sr-only" id="${described}">Claude Code is working</span>`);
+    expect(row).toContain(`<span class="sr-only" id="${described}">Claude Code, Working</span>`);
     expect(row).toMatch(/<span class="row-slot working" aria-hidden="true">/);
     expect(row).toMatch(/<button type="button" class="doan-icon-button shell-more conv-trash"[^>]*aria-label="Delete “Title c2”"/);
+  });
+
+  // The provider logo sits after the check column, before the title; the description names the provider, then the state
+  // as the Overview's rows word it.
+  test("each row shows its provider's logo before the title and describes the provider and its state", () => {
+    const html = markup({ list: [conversation("c1", { lastActivityAt: "2026-11-14T11:59:00.000Z" }), conversation("c2", { provider: "codex", phase: "running", working: true }), conversation("c3", { provider: "grok", unseen: true, lastActivityAt: "2026-11-14T10:00:00.000Z" })] });
+    const current = rowOf(html, "Title c1");
+    expect(current).toMatch(/<span class="shell-conv-check" aria-hidden="true">.*?<\/span><img class="logo" src="provider-logos\/[^"]+" alt=""\/><span class="shell-conv-title"/);
+    const description = (row: string) => html.match(new RegExp(`<span class="sr-only" id="${row.match(/aria-describedby="([^"]+)"/)![1]!}">([^<]*)</span>`))![1];
+    expect(description(current)).toBe("Claude Code");
+    const working = rowOf(html, "Title c2");
+    expect(working).toMatch(/^<div[^>]*><img class="logo" src="provider-logos\/codex\.png" alt=""\/><span class="shell-conv-title"/);
+    expect(description(working)).toBe("Codex, Working");
+    expect(description(rowOf(html, "Title c3"))).toBe("Grok Build, Conversation finished — unread");
   });
 
   test("an unavailable Delete stays reachable with aria-disabled and reads its reason; an available one has neither", () => {
@@ -819,11 +863,18 @@ describe("folder rows", () => {
     expect(folderRows(groups(INPUTS, undefined, { locked: true }))[0]).toMatch(/aria-disabled="true"/);
   });
 
-  test("a canvas row with a read error inside a folder indents its error line with it", () => {
+  test("a closed folder with an unreadable canvas carries the warning after its count and reads it in its description", () => {
     const entry: FolderEntry = { path: "/a", kind: "list", servedRev: 0, canvases: [{ path: ".doan/ds/table/broken.html", url: "b", error: { code: "read_failed", message: "Unreadable" } }] };
-    const html = groups([], undefined, { entry, folders: [".doan/ds/table"] });
-    expect(folderRows(html)[0]).toContain(">1</span>");
-    expect(html).toMatch(/<div id="[^"]+" class="shell-canvas-error" style="--sidebar-depth:2">/);
+    const closed = groups([], undefined, { entry });
+    const folder = folderRows(closed)[0]!;
+    expect(folder).toMatch(/>1<\/span><span class="row-slot problem" aria-hidden="true"><svg[^>]*lucide-file-/);
+    const ids = folder.match(/aria-describedby="([^"]+)"/)![1]!.split(" ");
+    expect(ids).toHaveLength(2);
+    expect(closed).toContain(`<span id="${ids[1]}" class="sr-only">Can’t read broken. Run doan check in a terminal.</span>`);
+    const open = groups([], undefined, { entry, folders: [".doan/ds/table"] });
+    expect(folderRows(open)[0]).not.toContain("row-slot");
+    expect(open).not.toContain("shell-canvas-error");
+    expect(open).toMatch(/aria-label="broken"[^>]*>.*?<span class="row-slot problem" aria-hidden="true"/s);
   });
 
   test("CSS: rows indent by 24 px a level from the depth, a folder row reveals its chevron on hover or keyboard focus only", async () => {
@@ -832,6 +883,62 @@ describe("folder rows", () => {
     expect(css).toContain(".shell-side .shell-group :is(.shell-canvas-row, .shell-folder-row) { padding-left: calc(10px + var(--sidebar-depth) * (var(--size-icon) + var(--space-2))); }");
     expect(css).toMatch(/\.shell-folder-row:is\(:hover, :focus-visible, :has\(:focus-visible\)\) \.shell-disclosure \{ visibility: visible; \}/);
     expect(css).not.toMatch(/\.shell-folder-row[^{]*focus-within/);
+  });
+});
+
+// PRODUCT §5 'Row read errors': an unreadable canvas row warns in its slot, as a problem project row does; no line or
+// Details under it.
+describe("an unreadable canvas row", () => {
+  const error = { code: "canvas_unreadable", message: "EACCES" };
+  const listed = (broken: string[]): FolderEntry => ({ path: "/a", kind: "list", servedRev: 0,
+    canvases: ["checkout", "refunds", "home"].map(name => ({ path: `.doan/canvases/${name}.html`, url: name, ...(broken.includes(name) ? { error } : {}) })) });
+  const canvasRow = (html: string, name: string) => html.match(new RegExp(`<div class="shell-canvas-row row"[^>]*aria-label="${name}"[\\s\\S]*?${name} menu[\\s\\S]*?</div>`))![0];
+  const SENTENCE = "Can’t read this canvas. Run doan check in a terminal.";
+
+  test("shows the warning in its slot, hidden from assistive technology, and reads the sentence as its description", () => {
+    const html = groups([], undefined, { entry: listed(["checkout"]) });
+    const row = canvasRow(html, "checkout");
+    expect(row).toMatch(/<span class="row-slot problem" aria-hidden="true"[^>]*><svg[^>]*lucide-file-/);
+    const described = row.match(/aria-describedby="([^"]+)"/)![1]!;
+    expect(html).toContain(`<span class="sr-only" id="${described}">${SENTENCE}</span>`);
+    expect(html).not.toContain("shell-canvas-error");
+    expect(html).not.toContain("Details");
+    expect(html).not.toContain("EACCES");
+    expect(canvasRow(html, "home")).not.toContain("aria-describedby");
+  });
+
+  test("a permission request or question wins its slot, and the row still describes the error; working loses", () => {
+    const key = "/a\n.doan/canvases/checkout.html";
+    const permission = groups([], undefined, { entry: listed(["checkout"]), slots: new Map<string, Slot>([[key, { kind: "permission", label: "Claude Code needs your answer" }]]) });
+    const row = canvasRow(permission, "checkout");
+    expect(row).toContain('<span class="row-slot permission" role="img" aria-label="Claude Code needs your answer">');
+    expect(row).not.toContain("row-slot problem");
+    expect(row).toMatch(/aria-describedby="[^"]+"/);
+    expect(permission).toContain(SENTENCE);
+    const working = canvasRow(groups([], undefined, { entry: listed(["checkout"]), slots: new Map<string, Slot>([[key, { kind: "working", label: "w" }]]) }), "checkout");
+    expect(working).toContain("row-slot problem");
+    expect(working).not.toContain("row-slot working");
+  });
+
+  test("a closed group's head carries one warning and names the canvases in its description", () => {
+    const html = groups([], { canvases: false }, { entry: listed(["checkout", "refunds"]) });
+    const head = heads(html)[1]!;
+    expect(head).toMatch(/>3<\/span><span class="row-slot problem" aria-hidden="true"><svg/);
+    const ids = head.match(/aria-describedby="([^"]+)"/)![1]!.split(" ");
+    expect(html).toContain(`<span id="${ids[1]}" class="sr-only">Can’t read 2 canvases. Run doan check in a terminal.</span>`);
+    // Open, the head carries nothing and describes only its count.
+    expect(heads(groups([], undefined, { entry: listed(["checkout"]) }))[1]).not.toContain("row-slot");
+  });
+
+  test("a folded project row only marks: the warning and description, its press and expansion unchanged", () => {
+    const html = groups([], undefined, { entry: listed(["checkout"]), expanded: false });
+    const row = projectRow(html);
+    expect(row).toMatch(/<span class="row-slot problem" aria-hidden="true"[^>]*><svg[^>]*lucide-file-/);
+    expect(rowTag(row)).toContain('aria-expanded="false"');
+    const described = rowTag(row).match(/aria-describedby="([^"]+)"/)![1]!;
+    expect(html).toContain(`<span id="${described}" class="sr-only">Can’t read checkout. Run doan check in a terminal.</span>`);
+    // Expanded, every canvas is carried by its own row or its closed head, so the project row has none.
+    expect(projectRow(groups([], undefined, { entry: listed(["checkout"]) }))).not.toContain("row-slot");
   });
 });
 

@@ -1,5 +1,4 @@
 import { Children, isValidElement, type ReactNode } from "react";
-import { AlertIcon } from "./AlertIcon";
 import { Info, RotateCw } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CANVAS_DRAG_TYPE, canvasDragging, canvasDragOf, endCanvasDrag } from "./canvasChipDrag";
@@ -368,9 +367,9 @@ it("a closed head's slot has no action of its own: pressing the head opens the g
   const tree = groupsFixture({ ds: false }, undefined, { slots });
   const head = tree.row("Design system");
   const parts = elements(head.children as ReactNode);
-  // The mark is the canvas rows' own SlotMark (its markup: ShellSidebar.test.tsx), handed the slot and no handler.
+  // The mark is the rows' own RowSlotMark (its markup: ShellSidebar.test.tsx), handed the slot, no tooltip and no handler.
   const mark = parts.find(item => "slot" in item)!;
-  expect(mark).toEqual({ slot: { kind: "permission", label: "Codex needs your answer" } });
+  expect(mark).toEqual({ slot: { kind: "permission", label: "Codex needs your answer" }, tip: false });
   (head.onClick as () => void)();
   expect(tree.props.toggleGroup).toHaveBeenCalledWith("common", "ds");
   expect(tree.props.open).not.toHaveBeenCalled();
@@ -625,18 +624,11 @@ it.each([
   expect(tree.canvasMenu.trash).not.toHaveBeenCalled();
 });
 
-// ErrorDetails is a component the shallow tree never expands, so its render prop is called with the open state by hand.
-it("an unreadable canvas's open Details block is selectable, its Details button is not", () => {
+// PRODUCT §5 'Row read errors': the row's slot warns; nothing under the row shows the raw error.
+it("an unreadable canvas row draws no error line or Details, only the warning in its slot", () => {
   const tree = canvasMenuFixture({}, {}, { path: CANVAS, url: "u", error: { code: "bad", message: "Unreadable" } });
-  const details = tree.rendered().find(item => typeof item.children === "function" && item.detail === "bad: Unreadable")!;
-  const open = (details.children as (button: ReactNode, detail: string | null) => ReactNode)(null, "bad: Unreadable");
-  const block = elements(open).find(item => item.children === "bad: Unreadable")!;
-  expect(block.className).toBe("selectable");
-  // No `btn` class: no rule reads it, the button is a plain doan-button.
-  expect(details.className).toBeUndefined();
-  // DESIGN 'No coloured edge stripes': the unreadable line leads with the alert icon.
-  const line = tree.rendered().find(item => item.className === "shell-canvas-error")!;
-  expect(Children.toArray(line.children as ReactNode).some(child => isValidElement(child) && child.type === AlertIcon)).toBe(true);
+  expect(tree.rendered().some(item => item.className === "shell-canvas-error" || item.detail !== undefined)).toBe(false);
+  expect(tree.rendered().some(item => (item.slot as { kind?: string } | undefined)?.kind === "problem")).toBe(true);
 });
 
 it("keeps a locked row's button in the focus order as aria-disabled, and it opens nothing", () => {

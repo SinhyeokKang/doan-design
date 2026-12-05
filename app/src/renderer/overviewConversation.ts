@@ -36,9 +36,11 @@ const STATUS_LABELS: Record<Exclude<Slot["kind"], "scheduled">, string> = { perm
 // conversation counts here, not only those started from Home.
 export function conversationStatus(c: ConversationSummary, seen: ReadonlySet<string>, scheduled: Slot | null = null): ConversationStatus | null {
   const slot = conversationWork(c, seen, scheduled);
-  if (!slot) return null;
-  return { kind: slot.kind, label: slot.kind === "scheduled" ? slot.label : STATUS_LABELS[slot.kind] };
+  return slot && { kind: slot.kind, label: statusLabel(slot) };
 }
+
+// Also the sidebar's conversation rows' wording, after the provider.
+export function statusLabel(slot: Slot): string { return slot.kind === "scheduled" ? slot.label : STATUS_LABELS[slot.kind]; }
 
 // The same component draws both.
 export interface ConversationLine {
