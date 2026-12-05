@@ -3,7 +3,7 @@ import type { DoanAction } from "./types";
 
 // What one shell call is, when its own text says so: a test run, a build, a Doan command or a design preset read. Only a
 // single call of a known tool counts; any shell syntax (&&, |, ;, redirects, $, an env prefix) or a word merely naming
-// one is null. A display parse only: never a permission summary (postmortem 2026-11).
+// one is null. A display parse only, never a permission summary (ARCHITECTURE 'Command actions').
 export type CommandAction = { action: "test" | "build" | DoanAction } | { action: "preset"; preset: string };
 const PLAIN = /^[\w./:=@,+%-]+(?: +[\w./:=@,+%-]+)*$/;
 // A Doan call may quote an argument (`--note "…"`), but a quote holding $, a backtick, a backslash or a newline is shell
@@ -37,7 +37,8 @@ function doanAction(line: string, knownPreset: (id: string) => boolean): Command
   if (line.split(/ +/)[1] === "design-skill") return presetRead(line, knownPreset);
   if (!DOAN_ARGS.test(line)) return null;
   const words = line.match(WORD)!.slice(1);
-  if (words.some(word => /^(?:--help|-h)$/.test(word.replace(/["']/g, "")))) return null;
+  // Go's flag package prints help for -h, -help, --h and --help.
+  if (words.some(word => /^--?(?:h|help)$/.test(word.replace(/["']/g, "")))) return null;
   const [name, sub] = words;
   const action = name !== undefined && Object.hasOwn(DOAN, name) ? DOAN[name]! : null;
   if (action === "doan-work") return sub !== undefined && WORK.has(sub) ? { action } : null;

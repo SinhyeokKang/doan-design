@@ -148,14 +148,15 @@ describe("stored preset reads and Doan commands", () => {
   // A later build may write an action this one does not know, with an id: the step reads as a command again.
   it("drops an unknown action and its id together, and a preset id the record cannot back", () => {
     const s = store();
-    s.appendAll("c", "t", [{ type: "turn.started" }, COMMAND, COMMAND, COMMAND, READ_CLARIFY, { type: "turn.done" }]);
+    s.appendAll("c", "t", [{ type: "turn.started" }, COMMAND, COMMAND, COMMAND, READ_CLARIFY, COMMAND, { type: "turn.done" }]);
     const path = join(roots.at(-1)!, "conversations", "c.jsonl");
     const lines = readFileSync(path, "utf8").split("\n");
     lines[1] = JSON.stringify({ ...JSON.parse(lines[1]!), action: "later", preset: "x" });
     lines[2] = JSON.stringify({ ...JSON.parse(lines[2]!), action: "preset" });
     lines[3] = JSON.stringify({ ...JSON.parse(lines[3]!), action: "preset", preset: "Not An Id" });
     lines[4] = JSON.stringify({ ...JSON.parse(lines[4]!), action: "test" });
+    lines[5] = JSON.stringify({ ...JSON.parse(lines[5]!), preset: "clarify" });
     writeFileSync(path, lines.join("\n"));
-    expect(s.read("c").filter(e => e.type === "activity").map(body)).toEqual([COMMAND, COMMAND, COMMAND, { ...COMMAND, action: "test" }]);
+    expect(s.read("c").filter(e => e.type === "activity").map(body)).toEqual([COMMAND, COMMAND, COMMAND, { ...COMMAND, action: "test" }, COMMAND]);
   });
 });
