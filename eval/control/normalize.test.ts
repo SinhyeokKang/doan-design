@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { normalizeClaude, normalizeCodex, normalizeTurn, stripControlPrefix } from "./normalize.ts";
+
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+
+test("the control prefix is stripped exactly, and a wrong-count prefix stays whole", () => {
+  assert.equal(stripControlPrefix("mcp____doan_control__doan_get_view"), "doan_get_view");
+  assert.equal(stripControlPrefix("mcp__doan_control__doan_get_view"), "mcp__doan_control__doan_get_view");
+  assert.equal(stripControlPrefix("ToolSearch"), "ToolSearch");
+});
+
+test("Claude: wrong-name call fails, ToolSearch is split out, control calls lose the prefix", () => {
+  const turn = normalizeClaude(fixture("claude-wrong-name-toolsearch.jsonl"));
+  assert.equal(turn.provider, "claude");
+  assert.equal(turn.model, "claude-haiku-5-5");
+  assert.equal(turn.completed, true);
+  assert.deepEqual(turn.toolSearch, { used: true, queries: ["select:mcp____doan_control__doan_get_context"] });
+  assert.deepEqual(turn.calls.map(call => [call.tool, call.status]), [
+    ["mcp__doan_control__doan_get_context", "error"],
+    ["doan_get_context", "ok"],
+    ["doan_get_view", "ok"],
+    ["doan_get_operation", "ok"],
+  ]);
+  assert.equal(turn.calls[0]?.unknownTool, true);
+  assert.match(turn.calls[0]?.error ?? "", /No such tool available/);
+  assert.deepEqual(turn.calls[1]?.args, { sections: ["view"] });
+  assert.equal(turn.calls[1]?.error, undefined);
+  assert.match(turn.finalAnswer ?? "", /홈 화면/);
+  assert.equal(turn.limit, null);
+});
+
+test("Claude: a denied card is status denied, and the agent's final answer is kept", () => {
+  const turn = normalizeClaude(fixture("claude-denied.jsonl"));
+  assert.equal(turn.toolSearch.used, true);
+  assert.deepEqual(turn.calls.map(call => [call.tool, call.status]), [["doan_get_context", "denied"]]);
+  assert.equal(turn.calls[0]?.error, "Denied by the user.");
+  assert.match(turn.finalAnswer ?? "", /거부/);
+});
+
+test("Claude: schema-missing validation error is an error, then the retry succeeds", () => {
+  const turn = normalizeClaude(fixture("claude-schema-missing.jsonl"), { effort: "high" });
+  assert.equal(turn.effort, "high");
+  assert.equal(turn.toolSearch.used, false);
+  assert.deepEqual(turn.calls.map(call => call.status), ["error", "ok"]);
+  assert.match(turn.calls[0]?.error ?? "", /Input validation error/);
+  assert.equal(turn.calls[0]?.unknownTool, undefined);
+  assert.deepEqual(turn.calls[1]?.args, { sections: ["origin", "view"] });
+});
+
+test("Claude: permission_denials in the result mark a call denied even without a denial text", () => {
+  const text = [
+    { frame: { type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "mcp____doan_control__doan_change_panels", input: {} }] } } },
+    { frame: { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", is_error: true, content: "blocked" }] } } },
+    { frame: { type: "result", subtype: "success", is_error: false, result: "x", permission_denials: [{ tool_use_id: "t1" }] } },
+  ].map(row => JSON.stringify(row)).join("\n");
+  assert.equal(normalizeClaude(text).calls[0]?.status, "denied");
+});
+
+test("Claude: a call with no result stays an error, bare frames and stream_event rows are handled, stdin rows are skipped", () => {
+  const text = [
+    JSON.stringify({ type: "stream_event", event: { type: "content_block_delta" } }),
+    JSON.stringify({ dir: "in", frame: { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ignored" }] } } }),
+    JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "mcp____doan_control__doan_locate", input: { document: "d" } }] } }),
+    "{truncated",
+  ].join("\n");
+  const turn = normalizeClaude(text);
+  assert.equal(turn.completed, false);
+  assert.deepEqual(turn.calls.map(call => [call.tool, call.status, call.error]), [["doan_locate", "error", "no result recorded"]]);
+});
+
+test("Claude: rate-limit and usage-limit signals", () => {
+  const rejected = normalizeClaude(JSON.stringify({ frame: { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour" } } }));
+  assert.deepEqual(rejected.limit, { kind: "rate-limit", detail: "rejected (five_hour)" });
+  const warning = normalizeClaude(JSON.stringify({ frame: { type: "rate_limit_event", rate_limit_info: { status: "allowed_warning" } } }));
+  assert.equal(warning.limit, null);
+  const usage = normalizeClaude(JSON.stringify({ frame: { type: "result", subtype: "error_during_execution", is_error: true, result: "You've hit your usage limit" } }));
+  assert.equal(usage.limit?.kind, "usage-limit");
+  assert.equal(usage.completed, true);
+});
+
+test("Codex: mcpToolCall, turn/start model and effort, final answer, rate limit numbers without a signal", () => {
+  const turn = normalizeCodex(fixture("codex-plain.jsonl"));
+  assert.equal(turn.provider, "codex");
+  assert.equal(turn.model, "gpt-6-luna");
+  assert.equal(turn.effort, "high");
+  assert.equal(turn.completed, true);
+  assert.equal(turn.toolSearch.used, false);
+  assert.deepEqual(turn.calls.map(call => [call.tool, call.status, call.args]), [["doan_get_context", "ok", { sections: ["view"] }]]);
+  assert.match(turn.finalAnswer ?? "", /홈 화면/);
+  assert.equal(turn.limit, null);
+});
+
+test("Codex: shell calls are named shell, never undefined, and a failed exit is an error", () => {
+  const turn = normalizeCodex(fixture("codex-shell-and-mcp.jsonl"));
+  assert.equal(turn.model, "gpt-5.6-luna");
+  assert.equal(turn.effort, "low");
+  assert.ok(!turn.calls.some(call => call.tool === "undefined" || call.tool === ""));
+  const shell = turn.calls.filter(call => call.tool === "shell");
+  assert.equal(shell.length, 5);
+  assert.match((shell[0]?.args as { command: string }).command, /zsh/);
+  const failed = shell.find(call => /onboarding/.test((call.args as { command: string }).command));
+  assert.equal(failed?.status, "error");
+  assert.match(failed?.error ?? "", /conversation_refused/);
+  assert.equal(turn.calls.filter(call => call.tool === "doan_get_models").length, 5);
+  assert.ok(turn.calls.filter(call => call.tool !== "shell").every(call => call.status === "ok"));
+  // Calls come back once each, in start order, though each has a started and a completed row.
+  assert.equal(new Set(turn.calls.map(call => call.id)).size, turn.calls.length);
+});
+
+test("Codex: a shell item with no tool field and an mcp item named undefined both avoid the undefined name", () => {
+  const rows = [
+    { method: "item/completed", item: { type: "commandExecution", id: "a", command: "doan help", status: "completed", exitCode: 0 } },
+    { method: "item/completed", item: { type: "mcpToolCall", id: "b", server: "__doan_control", tool: "undefined", status: "completed", arguments: {} } },
+    { method: "item/completed", item: { type: "mcpToolCall", id: "c", server: "other", tool: "search", status: "completed", arguments: {} } },
+  ].map(row => JSON.stringify(row)).join("\n");
+  assert.deepEqual(normalizeCodex(rows).calls.map(call => call.tool), ["shell", "unknown", "other:search"]);
+});
+
+test("Codex: failed, declined and isError results map to error and denied", () => {
+  const item = (id: string, extra: object) => ({ method: "item/completed", item: { type: "mcpToolCall", id, server: "__doan_control", tool: "doan_locate", arguments: {}, ...extra } });
+  const turn = normalizeCodex([
+    item("1", { status: "failed", error: { message: "boom" } }),
+    item("2", { status: "declined" }),
+    item("3", { status: "failed", error: { message: "user cancelled MCP tool call" } }),
+    item("4", { status: "completed", result: { isError: true, content: [{ type: "text", text: "bad input" }] } }),
+    item("5", { status: "completed", result: { content: [] } }),
+  ].map(row => JSON.stringify(row)).join("\n"));
+  assert.deepEqual(turn.calls.map(call => [call.status, call.error]), [["error", "boom"], ["denied", "declined"], ["denied", "user cancelled MCP tool call"], ["error", "bad input"], ["ok", undefined]]);
+});
+
+test("Codex: a started row without completion stays an error; both turn/completed shapes finish the turn", () => {
+  const started = normalizeCodex(JSON.stringify({ method: "item/started", item: { type: "mcpToolCall", id: "x", server: "__doan_control", tool: "doan_get_view", status: "inProgress", arguments: {} } }));
+  assert.deepEqual(started.calls.map(call => [call.status, call.error]), [["error", "no result recorded"]]);
+  assert.equal(started.completed, false);
+  assert.equal(normalizeCodex(JSON.stringify({ method: "turn/completed", turnId: "t", status: "completed" })).completed, true);
+});
+
+test("Codex: usage-limit signals from the rate limit update and a failed turn", () => {
+  const reached = normalizeCodex(JSON.stringify({ method: "account/rateLimits/updated", params: { rateLimits: { primary: { usedPercent: 40 }, rateLimitReachedType: "primary" } } }));
+  assert.deepEqual(reached.limit, { kind: "usage-limit", detail: "primary" });
+  const full = normalizeCodex(JSON.stringify({ method: "account/rateLimits/updated", params: { rateLimits: { primary: { usedPercent: 100 }, rateLimitReachedType: null } } }));
+  assert.equal(full.limit?.kind, "usage-limit");
+  const failed = normalizeCodex(JSON.stringify({ method: "turn/completed", params: { turn: { status: "failed", items: [], error: { message: "You've hit your usage limit" } } } }));
+  assert.equal(failed.limit?.kind, "usage-limit");
+  assert.equal(failed.completed, true);
+});
+
+test("normalizeTurn dispatches by provider", () => {
+  assert.equal(normalizeTurn("claude", fixture("claude-denied.jsonl")).provider, "claude");
+  assert.equal(normalizeTurn("codex", fixture("codex-plain.jsonl")).provider, "codex");
+});
