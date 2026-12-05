@@ -294,6 +294,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Fast switch | [design/conversation.md](design/conversation.md) |
 | Sent bubble lists | [design/conversation.md](design/conversation.md) |
 | Turn indicator | [design/conversation.md](design/conversation.md) |
+| Preset reads and Doan command steps | [design/conversation.md](design/conversation.md) |
 | Thread motion | [design/conversation.md](design/conversation.md) |
 | Edit line counts | [design/conversation.md](design/conversation.md) |
 | Turn-end card | [design/conversation.md](design/conversation.md) |
