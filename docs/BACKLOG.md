@@ -217,7 +217,6 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
-- At the 180px minimum sidebar width a read-error line's Details button overflows the list by 1px at folder depth 1 (more when deeper), so the list reserves an 11px horizontal scrollbar band while such a row is drawn; with the virtualized sidebar the band comes and goes as the row scrolls in and out. The inline error line is to be replaced by the row-slot warning of `.doan/canvases/00-upcoming/sidebar-row-marks.html`, which removes it.
 - A canvas row's `draggable` and its menu's Add to message reason read the composer's `canTake` at render; rows kept drawn refresh them only when the sidebar's row content version moves, so after a chip is removed from the composer a row can refuse a drag until the pointer leaves and re-enters the sidebar (a wrongly allowed drag cannot happen; `startDrag` judges again).
 - Bounded root discovery (`doan ls --below`). If the scan reaches a limit before finding any root, Doan warns and still offers setup. A person can create another root in a large repository that already has one beyond the search limit.
 - Trust in a cloned repository (repo-roots). A repository can contain configured projects up to the discovery limit. Doan registers the discovered group and subsequently rereads those projects on window focus. The repository author controls that initial set.
