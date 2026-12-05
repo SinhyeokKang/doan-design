@@ -60,3 +60,5 @@
 - 리뷰 RA 시작: dispatch `ctx_4ea05193a2d2`, 워크트리 `hsct-review-a`, Opus `medium`(핵심 경로·첨부 수명·경로 이탈 판단).
 - D에 T8 follow-up(dispatch `ctx_c3fc1fa81350`): feat merge 뒤 받은 버블 DOM 테스트와 `/design-sync`. chip은 누를 수 없게 둔다(사용자 답이 다르면 follow-up). E는 A 리뷰 수정이 끝난 뒤 시작한다(`service.ts`·`handoff.ts` 겹침).
 - 리뷰 A: 🔴0 🟡3 ⚪8(`hsct-review-a/.scratch/review-A.md`). 🟡1(transport가 거부한 runner)은 conductor's call로 한계 기록(design.md). 근거: AGENTS 'rare edge cases → design.md limits', ARCHITECTURE가 이미 받아들인 경우. 🟡2·🟡3·⚪1·2·3·5는 A fix round 1(dispatch `ctx_dc197481bf44`), ⚪6은 E로.
+- A fix round 1 통합(`5e4d8832c`, `d1ec7d0ac` cherry-pick): 🟡2·🟡3·⚪1·2·3·5. app test에서 `renderWindow.pixels.test.ts` 1건 실패(앱 포커스에 따라 달라짐, 단독으로 50/50 통과, 이번 변경과 무관). A와 리뷰 RA worker를 release했다(워크트리는 정리 때 지운다).
+- E 시작: dispatch `ctx_4a8f35b0b46f`, 워크트리 `hsct-remove`, Opus `medium`, T9→T10과 리뷰 A ⚪6.
