@@ -1,6 +1,6 @@
 # 스레드에 프리셋 읽기 표시 — design
 
-spec '확인 필요' U1–U4는 추천안으로 설계했다. 답이 다르면 이 문서를 고친다.
+spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
 
 ## 영향 받는 컴포넌트
 
@@ -39,6 +39,7 @@ spec '확인 필요' U1–U4는 추천안으로 설계했다. 답이 다르면 �
 - main이 id를 실었는데 renderer 카탈로그 읽기가 실패했거나 그 id가 없으면 `Read preset <id>`와 기본 `PRESET_ICON`(액센트)을 쓴다.
 - 기록에 action이 없거나 이전 기록이면 "Ran a command"다.
 - 턴 표시기에는 단계 아이콘이 없다(PRODUCT의 표시기 정의). 말만 바뀐다.
+- 접힌 활동 줄 머리(U3): 줄에 프리셋 읽기 단계가 있으면 머리 앞에 첫 프리셋의 아이콘(액센트)과 `Read preset <title>`을 두고, 둘 이상이면 `+N`을 붙인다. 그 뒤에 지금의 `N steps · +a −b`가 온다. 폭이 모자라면 title을 먼저 말줄임한다. 실행 중에 줄이 스피너로 돌 때의 머리 규칙(표시기를 따름)은 그대로다. 정확한 모양은 초안에서 정하고 `/design-sync`로 맞춘다.
 
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
 
@@ -50,6 +51,7 @@ spec '확인 필요' U1–U4는 추천안으로 설계했다. 답이 다르면 �
 - ACP: `rawInput.command`, Antigravity의 `rawInput.CommandLine`, 제목만 있는 경우, 업데이트 사이에 명령이 바뀌는 경우(`inputAction`은 마지막 `rawInput`을 따른다), 실행 중 `TurnStage.preset`
 - store: append 검증 경계, `readable()`가 모르는 action과 함께 `preset`도 버림
 - 말·아이콘 고르기: 카탈로그 있음 / renderer 카탈로그 없음 / 기록에 action 없음 / group 없음
+- 접힌 머리 고르기: 프리셋 0개·1개·여러 개, 같은 프리셋을 두 번 읽은 경우(한 번으로 센다), 접근 이름
 
 ## 형식 변경
 
@@ -64,6 +66,7 @@ spec '확인 필요' U1–U4는 추천안으로 설계했다. 답이 다르면 �
   - 같은 절의 "every other call … reads as a command" 문장: 프리셋 읽기를 예외로 둔다.
   - 같은 절의 "no command text … is shown" 문장: 카탈로그 title은 명령 텍스트가 아니라는 점을 적는다.
   - §3 'Turn stages': provider가 명령 원문을 알려 줄 때만 프리셋 읽기를 보인다고 적는다.
+  - §5 item 3 활동 줄의 접힌 머리 규칙: 프리셋 읽기가 있으면 머리에 드러낸다(U3).
 - **ARCHITECTURE**: 아래 네 절을 고친다.
   - §7 'Summaries': "never carry shell command text"에 카탈로그 id 예외를 적는다(U1).
   - 'Command actions': `ActivityAction` 목록과 "Only a single known test or build command counts" 문장.

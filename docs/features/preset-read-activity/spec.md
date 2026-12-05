@@ -27,13 +27,14 @@
 7. 같은 결과가 Claude Code, Codex, 그리고 명령 원문을 보고하는 ACP provider에서 나온다. ACP의 실행 중 표시기도 같은 말을 쓴다. ACP provider가 원문 없이 제목만 보고하면 지금처럼 "Ran a command"다. PRODUCT에 "provider가 명령 원문을 알려 줄 때만"이라고 적는다.
    - main이 확인한 id인데 renderer가 카탈로그를 읽지 못했으면 "Read preset <id>"와 기본 프리셋 아이콘으로 읽는다.
 8. 캔버스 패널, Overview, 프로토타입 창의 스레드가 모두 같은 규칙을 따른다.
+9. 접힌 활동 줄의 머리에도 그 줄에서 읽은 프리셋이 보인다(U3). 머리의 프리셋 아이콘도 액센트다. 접힌 머리의 접근 이름에 프리셋 이름이 들어간다.
 
-## 확인 필요 (사용자 결정, 아침에 묻는다)
+## 바뀌는 결정 (사용자 결정)
 
-- **U1. 기록에 프리셋 id를 남긴다.** 이것은 ARCHITECTURE §7의 "activity와 stage summary에는 셸 명령 텍스트를 싣지 않고, action은 고정값"이라는 불변식에 "카탈로그로 확인한 id만 예외"를 두는 일이다. 추천: 남긴다. renderer는 명령을 보지 못하므로 main이 무언가를 남겨야 한다. 카탈로그로 확인한 id는 CLI가 정한 상수다.
-- **U2. main이 프리셋 카탈로그를 실행 중 메모한다.** 지금 ARCHITECTURE 'Design preset reads' 'Execution'은 "no cache"다. 추천: 앱이 실행되는 동안 한 번 읽어 메모하고, 턴을 준비(`prepare`)할 때 비어 있으면 읽어 채운다. 그러면 "카탈로그를 아직 못 읽음" 구간은 CLI가 실패할 때만 생긴다.
-- **U3. 활동 줄이 접혀 있을 때 프리셋 읽기를 머리에 드러낼지.** 지금 접힌 줄 머리는 "N steps · +a −b"다. 추천: 이번에는 펼친 줄에서만 보인다. 머리 규칙은 모든 단계에 걸친 문제라 따로 다룬다.
-- **U4. 액센트 자리 추가.** 사용자의 액센트 지시에 따라 DESIGN.md 'Accent places'(닫힌 목록, `checks.test.ts`의 `violetAllowed`로 고정)에 "스레드의 프리셋 읽기 단계 아이콘"을 더한다. 이것을 승인으로 보고 진행해도 되는지 확인한다.
+- U1. 기록에는 카탈로그로 확인한 프리셋 id만 남긴다. ARCHITECTURE §7 "activity와 stage summary에는 셸 명령 텍스트를 싣지 않는다" 불변식에 이 예외를 둔다.
+- U2. main은 앱이 실행되는 동안 프리셋 카탈로그를 메모한다. 턴을 준비할 때 메모가 비어 있으면 읽어 채운다. ARCHITECTURE 'Design preset reads'의 "no cache"를 바꾼다.
+- U3. 활동 줄이 접혀 있을 때도 머리에 읽은 프리셋을 드러낸다. 모양은 초안(T1)에서 정한다. 시안은 `Read preset Clarify copy · 5 steps`이고, 여러 개를 읽었으면 첫 프리셋 이름 뒤에 "+N"을 붙인다. PRODUCT의 접힌 머리 규칙("N steps · +a −b")이 바뀐다.
+- U4. DESIGN.md 'Accent places'와 Icon colour 행에 스레드의 프리셋 단계 아이콘을 더한다.
 
 ## 비목표
 

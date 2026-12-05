@@ -1,12 +1,12 @@
 # 스레드에 프리셋 읽기 표시 — tasks
 
-선행 조건: spec '확인 필요' U1–U4를 사용자가 답한다. 순서: 초안 → 순수 함수 → main → renderer → 실제 확인 → 리뷰 → 게이트 → 문서. `---`는 commit 경계다. guide가 바뀌지 않으므로 `/agent-eval` 대상이 아니다.
+순서: 초안 → 순수 함수 → main → renderer → 실제 확인 → 리뷰 → 게이트 → 문서. `---`는 commit 경계다. guide가 바뀌지 않으므로 `/agent-eval` 대상이 아니다.
 
 ## T1. `/design-draft`
 
 - `.doan/canvases/00-upcoming/preset-read-activity.html`에 다음 상태를 그린다.
   - 펼친 활동 줄의 끝난 단계: 가장 짧은 title과 가장 긴 title(말줄임), 그룹 5종의 아이콘
-  - 다른 단계와 섞인 줄, 접힌 줄(U3에 따라 머리는 그대로)
+  - 다른 단계와 섞인 줄, 접힌 줄 머리(U3: 프리셋 1개, 여러 개 `+N`, 좁은 폭의 말줄임)
   - 실행 중 턴 표시기
   - renderer 카탈로그가 없을 때의 `Read preset <id>`
   - 이전 기록의 "Ran a command"
