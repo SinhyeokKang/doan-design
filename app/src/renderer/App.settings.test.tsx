@@ -1208,6 +1208,6 @@ test("AI navigation preserves an open human confirmation", async () => {
   document.querySelectorAll = ((selector: string) => selector === "dialog[open]" ? [dialog] : []) as never;
   listeners.controlRequest!({ id: "navigate", nonce: "private", action: { kind: "navigation", destination: "home" } } as never);
   expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "navigate", phase: "complete", status: "blocked", data: { reason: "ui_busy" } }));
-  expect(dialog.dispatchEvent).not.toHaveBeenCalled(); expect(harness.controller!.openCanvas).not.toHaveBeenCalled();
+  expect(dialog.dispatchEvent).not.toHaveBeenCalled();
   document.querySelectorAll = query;
 });

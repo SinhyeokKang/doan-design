@@ -469,7 +469,7 @@ export class AppControl {
           return { status: items.every(item => item.kind === "trashed") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_get_document", "Read the actual currently shown canvas generation. Another canvas must be opened explicitly before inspecting it.",
+    tool("doan_get_document", "Read the actual currently shown canvas generation. Another canvas must be opened explicitly (the CLI `doan open`) before inspecting it.",
       { root, path: z.string().min(1).max(4096) }, z.object({ data: z.unknown() }), true, async args => {
         this.project(args.root); const document = await this.host.document(args.root, args.path);
         if (!document) throw new Error("document_not_shown"); return { data: { root: args.root, path: args.path, ...document } };
@@ -487,7 +487,7 @@ export class AppControl {
       const view = this.host.prototype.snapshot(); if (!view) return null;
       const { run, ...facts } = view; return { ...facts, run: run ? { markWidth: run.markWidth, markHeight: run.markHeight } : null };
     };
-    tool("doan_get_prototype", "Read the visible prototype's current run, frames, links, mode, panel and readiness independently of hidden play sessions.",
+    tool("doan_get_prototype", "Read the visible prototype's current run, frames, links, mode, panel and readiness independently of any CLI play session.",
       {}, z.object({ data: z.unknown() }), true, () => ({ data: prototypeFacts() }));
     tool("doan_change_prototype", "Apply visible Back, Forward, frame choice, reload, Close, Fit/Responsive or panel state only to the inspected canvas/run.",
       { root, path: z.string().min(1).max(4096), gen: z.number().int().min(0), change: prototypeChange }, z.object({ status: z.enum(["completed", "blocked"]), data: z.unknown() }), false, args => {
