@@ -413,11 +413,16 @@ export class ConversationStore {
         [...current].reverse().find(event => event.type === "user.message") === message &&
         [...current].reverse().find(event => event.type === "turn.started" || event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") === boundary && recoverable() && !this.resendHidden(conversationId);
     };
-    const confirm = this.editAndResendConfirm(conversationId);
-    if (confirm && !await decisions.replace(confirm)) return "cancelled";
+    const key = `conversation:${conversationId}`, confirm = this.editAndResendConfirm(conversationId);
+    let decided = this.drafts.get(key);
+    if (confirm) {
+      if (!await decisions.replace(confirm)) return "cancelled";
+      decided = this.drafts.get(key);
+    }
     if (!unchanged()) return "changed";
     if (!await decisions.begin()) return "cancelled";
-    if (!unchanged()) return "changed";
+    // Typing after the decision point is the person's own, so it is kept.
+    if (!unchanged() || this.drafts.get(key) !== decided) return "changed";
     return await this.editAndResend(conversationId, unchanged) ? "restored" : "changed";
   }
   // Not applied when the person changed that draft while its files were issued again.
