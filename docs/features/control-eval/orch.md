@@ -31,7 +31,7 @@
 | B3 | T3 | `eval/control/real-state.ts`, `eval/control/lock.ts`와 각 테스트 | — | Opus medium (FAIL과 판단 불가의 경계가 잘못되면 사용자 상태 누수를 놓친다) | `node --test 'eval/**/*.test.ts'` red → green | 진행 중 |
 | B2 | T2 | `eval/control/normalize.ts`, `eval/control/checks.ts`(공용 체크·`ctx`), `eval/control/redact.ts`, `eval/control/fixtures/` | B0 | Sonnet high (실제 기록 형식 정리) | `node --test 'eval/**/*.test.ts'`, `npm --prefix app run typecheck` | 진행 중 |
 | B4 | T4 | `eval/control/run.ts`, `eval/control/runner/**` | B1·B2·B3 | Opus medium (I/O·신호·복원, 실패하면 실제 프로필 손상) | typecheck, eval 테스트, smoke 1×1 | 대기 |
-| B5 | T5 | `eval/lib/judge.ts`(+테스트) | B4 | Sonnet medium (좁은 타입 확장) | `node --test 'eval/**/*.test.ts'` | 대기 |
+| B5 | T5 | `eval/lib/judge.ts`(+테스트), `eval/control/judge-input.ts` | B2(정규화 타입) — B4와 병렬 | Sonnet medium (좁은 타입 확장) | `node --test 'eval/**/*.test.ts'` | 대기 |
 | B6 | T6·T7 | `eval/control/scenarios/**`, self-test fixture | B5 | Opus medium (체크가 회귀를 실제로 잡는지 판단) | self-test PASS | 대기 |
 | B8 | T8·T9 | `.agents/skills/control-eval/`, `.claude/skills/control-eval`, `verify.mjs` | B6 | Sonnet medium (문서·한 줄 gate) | `readlink`, `verify.mjs --eval` PASS | 대기 |
 | B10 | T10 | `.scratch/` 회차 디렉터리, `docs/usability-eval/rounds-<YYYY-MM>.md`, `docs/USABILITY-EVAL.md` | B8 + 사용자 범위 승인 | Sonnet high (실행·기록, 단계가 많음) | 회차 디렉터리·기록, real-state PASS/근거 있는 판단 불가 | 대기 |
@@ -48,3 +48,5 @@
 ## 리뷰 기록
 
 - R1(Opus medium, T1–T3, `9daddf0d4..5874eb31a`): 🔴0 🟡9 ⚪7. 보고서 사본 `.scratch/control-eval-handoffs/review-R1.md`. 수정 1회차: B1 worker가 B1+B2 항목(🟡1–7·9, ⚪1·2·6)과 design.md를, B3 worker가 🟡8·⚪3·⚪4를 맡았다. ⚪5는 한계로 둔다(사용자 앱이 실행 중이면 창 안 변경을 넓게 판단 불가로 둔다).
+- 수정 1회차 통합: B3 `0736cdc5c`..`706b7a222`, B1+B2 `59e59ace8`..`7d3846fdd`. eval/control 테스트 91/91.
+- B4는 B3 worker(Opus medium)가, B5는 B1 worker(Sonnet high)가 이어서 맡는다. 맥락을 이미 갖고 있고, judge.ts는 runner와 파일이 겹치지 않아 병렬로 돌린다.
