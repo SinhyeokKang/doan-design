@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CheckResult } from "./checks.ts";
 import type { LimitSignal } from "./normalize.ts";
-import { classifyOutcome, type RunSignals, type TurnSignals } from "./outcome.ts";
+import { classifyOutcome, withJudge, type Classified, type RunSignals, type TurnSignals } from "./outcome.ts";
 
 const done: TurnSignals = { completed: true, limit: null, controlToolsAtInit: false };
 const check = (id: string, pass: boolean): CheckResult => ({ id, pass, detail: `${id} detail` });
@@ -66,4 +66,37 @@ test("control tools already loaded at init mean the deferral is gone: setup_erro
 
 test("a run with no checks was not measured", () => {
   assert.deepEqual(classifyOutcome({ ...base, checks: [] }), { outcome: "setup_error", detail: "no checks ran", limit: null });
+});
+
+const judgement = (verdict: "pass" | "partial" | "fail") => ({ verdict, reasons: ["r1", "r2"], stalls: [], layer: "none" as const });
+const auto = (outcome: Classified["outcome"], detail = ""): Classified => ({ outcome, detail, limit: null });
+
+test("the judge's verdict decides a run whose automatic checks passed", () => {
+  assert.deepEqual(withJudge(auto("pass"), judgement("pass")), auto("pass"));
+  assert.deepEqual(withJudge(auto("pass"), judgement("partial")), auto("partial", "r1; r2"));
+  assert.deepEqual(withJudge(auto("pass"), judgement("fail")), auto("fail", "r1; r2"));
+});
+
+test("a skipped judge (--no-judge) or none yet leaves the checks' pass", () => {
+  assert.deepEqual(withJudge(auto("pass"), "skipped"), auto("pass"));
+  assert.deepEqual(withJudge(auto("pass"), undefined), auto("pass"));
+});
+
+test("a missing or auto-failed judgement is judge_error, never a vacuous pass", () => {
+  for (const cell of [null, "auto_fail", "not_judged"] as const) assert.deepEqual(withJudge(auto("pass"), cell), auto("judge_error", "no usable judgement"), String(cell));
+});
+
+test("the judge's own usage limit leaves the run not_run", () => {
+  assert.deepEqual(withJudge(auto("pass"), "usage_limit"), auto("not_run", "usage_limit"));
+});
+
+test("the judge never turns a failed check, a timeout, a setup error or a limit into anything else", () => {
+  for (const decided of [auto("fail", "x"), auto("timeout"), auto("setup_error", "s"), auto("not_run", "signed_out")])
+    for (const cell of [judgement("pass"), judgement("fail"), null, "usage_limit", "skipped"] as const) assert.deepEqual(withJudge(decided, cell), decided);
+});
+
+test("the limit signal the checks' outcome recorded survives the judge", () => {
+  const limited: Classified = { outcome: "pass", detail: "", limit: { kind: "usage_limit", detail: "x" } };
+  assert.deepEqual(withJudge(limited, judgement("fail")).limit, limited.limit);
+  assert.deepEqual(withJudge(limited, null).limit, limited.limit);
 });

@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { acquireLock, decideLock, observeLock, releaseLock, type LockRecord } from "./lock.ts";
 import type { Provider } from "./normalize.ts";
-import { judgeControlRun } from "./judging.ts";
+import { judgeRecord } from "./judging.ts";
 import { controlScenarioIds, loadControlScenario } from "./scenario.ts";
 import { runSelfTest } from "./self-test.ts";
 import { Abort, RUNNER_SIGNAL } from "./runner/app.ts";
@@ -108,7 +108,7 @@ async function main(): Promise<number> {
         while (planRepeat(outcomes, options.repeat)) {
           if (ctx.abort()) break;
           const record = await scenarioRun(ctx, out, scenario, agent, outcomes.length + 1);
-          if (options.judge) record.judge = await judgeControlRun(scenario, agent, { outcome: record.outcome.outcome, checks: record.checks, turns: record.turns.map(t => t.normalized), dir: record.dir });
+          if (options.judge) await judgeRecord(scenario, agent, record);
           records.push(record);
           outcomes.push(record.outcome.outcome);
           console.log(`control-eval: ${scenario.id} ${agent}${outcomes.length > 1 ? ` (attempt ${outcomes.length})` : ""} -> ${record.outcome.outcome}${record.outcome.detail ? ` (${record.outcome.detail.slice(0, 160)})` : ""}; real-state ${record.realState?.verdict ?? "not compared"}`);

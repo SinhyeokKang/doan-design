@@ -7,7 +7,8 @@ import { cardTool, decideCard, type ProviderCard } from "./cards.ts";
 import { commonChecks, type CheckResult, type ControlCheckCtx, type ControlTurnCtx, type ScenarioCheck } from "./checks.ts";
 import { toControlJudgeInput } from "./judge-input.ts";
 import { normalizeClaude, normalizeCodex, type NormalizedTurn, type Provider } from "./normalize.ts";
-import { classifyOutcome } from "./outcome.ts";
+import { judgeStep } from "./judging.ts";
+import { classifyOutcome, withJudge, type Classified, type ControlJudgeCell } from "./outcome.ts";
 import { controlScenarioIds, loadControlScenario, type LoadedControlScenario } from "./scenario.ts";
 
 export const SCENARIOS = join(import.meta.dirname, "scenarios");
@@ -30,7 +31,9 @@ async function scenarioChecks(scenario: LoadedControlScenario, ctx: ControlCheck
   }
 }
 
-const FAKE_JUDGE = JSON.stringify({ verdict: "pass", reasons: ["fake judge"], stalls: [], layer: "none" });
+// Fixed judge answers, parsed as a real judge's would be: a pass, a fail, and output that is no judgement at all.
+const fakeJudge = (verdict: "pass" | "fail") => JSON.stringify({ verdict, reasons: [`fake judge: ${verdict}`], stalls: [], layer: "none" });
+const FAKE_UNPARSEABLE = "I could not decide.";
 
 async function replay(scenario: LoadedControlScenario, name: string, dir: string, lines: string[], problems: string[]): Promise<"pass" | "fail" | null> {
   const where = `${scenario.id} ${name}`;
@@ -72,11 +75,27 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
     const prompt = buildControlJudgePrompt(toControlJudgeInput({ rubric: scenario.rubric, checks, prompts: scenario.prompts, turns }));
     const answer = turns.at(-1)?.finalAnswer;
     if (answer && !prompt.includes(answer.slice(0, 40))) problems.push(`${where}: the judge prompt lacks the final answer`);
-    if (parseJudgement(FAKE_JUDGE) === null) problems.push(`${where}: the fake judgement did not parse`);
+    if (parseJudgement(fakeJudge("pass")) === null) problems.push(`${where}: the fake judgement did not parse`);
   } catch (error) {
     problems.push(`${where}: the judge path failed: ${(error as Error).message}`);
   }
+  judgePaths(where, outcome, lines, problems);
   return fixture.kind;
+}
+
+// The final result under each judge answer: a failed run is never judged and stays failed; a run that passed its checks
+// takes the judge's verdict, and is judge_error when the judge gave nothing usable.
+function judgePaths(where: string, automatic: Classified, lines: string[], problems: string[]): void {
+  const step = judgeStep(automatic.outcome, true);
+  const check = (label: string, cell: ControlJudgeCell, expected: Classified["outcome"]) => {
+    const got = withJudge(automatic, cell).outcome;
+    lines.push(`self-test: ${where} judge ${label} -> ${got}`);
+    if (got !== expected) problems.push(`${where}: judge ${label} expected ${expected}, got ${got}`);
+  };
+  if (step !== true) { check(step, step, automatic.outcome); return; }
+  check("pass", parseJudgement(fakeJudge("pass")), "pass");
+  check("fail", parseJudgement(fakeJudge("fail")), "fail");
+  check("judge_error", parseJudgement(FAKE_UNPARSEABLE), "judge_error");
 }
 
 export async function runSelfTest(paths: { scenarios: string; fixtures: string } = { scenarios: SCENARIOS, fixtures: FIXTURES }): Promise<SelfTestResult> {

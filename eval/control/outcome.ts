@@ -1,7 +1,9 @@
+import type { Judgement } from "../lib/judge.ts";
 import type { CheckResult } from "./checks.ts";
 import type { LimitSignal, NormalizedTurn } from "./normalize.ts";
 
-export type Outcome = "pass" | "fail" | "setup_error" | "not_run" | "timeout";
+// partial and judge_error come only from the judge (withJudge); the automatic classification never gives them.
+export type Outcome = "pass" | "partial" | "fail" | "setup_error" | "not_run" | "timeout" | "judge_error";
 // Why a run could not be measured at all: the account, not the design under test. A rate limit and a usage limit
 // both end here as usage_limit.
 export type NotRunReason = "signed_out" | "usage_limit";
@@ -35,4 +37,20 @@ export function classifyOutcome(signals: RunSignals): Classified {
   if (signals.checks.length === 0) return result("setup_error", "no checks ran");
   const failed = signals.checks.filter(check => !check.pass).map(check => `${check.id}: ${check.detail}`);
   return failed.length === 0 ? result("pass", "") : result("fail", failed.join("; "));
+}
+
+// What the judge column of a run holds. skipped: --no-judge; auto_fail and not_judged: the judge was not called; null: it
+// was called and gave no usable judgement.
+export type ControlJudgeCell = Judgement | null | "skipped" | "auto_fail" | "not_judged" | "usage_limit";
+
+// The final result, as /agent-eval's finalResult decides it: a failed check, a timeout, a setup error or a limit decides
+// before the judge and is never turned into a pass; a skipped judge leaves the checks' pass; a missing or auto-failed
+// judgement is judge_error; the judge's own usage limit is not_run; otherwise the judge's verdict.
+export function withJudge(automatic: Classified, judge: ControlJudgeCell | undefined): Classified {
+  if (automatic.outcome !== "pass") return automatic;
+  const { limit } = automatic;
+  if (judge === undefined || judge === "skipped") return automatic;
+  if (judge === "usage_limit") return { outcome: "not_run", detail: "usage_limit", limit };
+  if (judge === null || judge === "auto_fail" || judge === "not_judged") return { outcome: "judge_error", detail: "no usable judgement", limit };
+  return judge.verdict === "pass" ? automatic : { outcome: judge.verdict, detail: judge.reasons.join("; "), limit };
 }

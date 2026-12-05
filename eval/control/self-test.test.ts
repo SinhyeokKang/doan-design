@@ -13,6 +13,8 @@ test("every scenario passes its pass fixtures and fails its fail fixtures, throu
   assert.ok(result.scenarios >= 10);
   for (const line of ["C1 pass-claude -> pass", "C1 pass-codex -> pass", "C3b fail-claude -> fail", "C9 pass-claude -> pass"]) assert.ok(result.lines.some(l => l.includes(line)), line);
   assert.ok(result.lines.some(l => /card-denied-claude/.test(l) && /deny:not_allowed/.test(l)));
+  // The judge decides a run that passed its checks; a failed run is not judged.
+  for (const line of ["C1 pass-claude judge pass -> pass", "C1 pass-claude judge fail -> fail", "C1 pass-claude judge judge_error -> judge_error", "C1 fail-claude judge auto_fail -> fail"]) assert.ok(result.lines.some(l => l.includes(line)), line);
 });
 
 // A copy of one scenario and its fixtures, changed by `edit`. The scenario copy sits two levels below eval/control, as the
