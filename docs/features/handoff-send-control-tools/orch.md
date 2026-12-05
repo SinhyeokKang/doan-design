@@ -49,3 +49,8 @@
   - 사용자 결정 필요: 받은 chip을 눌러서 위치를 찾게 할지. 권장은 지금처럼 누를 수 없게 두는 것(레이아웃 변경 없음, 새 상태 없음).
 - 사용자 확인: 초안 확인과 chip 결정을 lead를 통해 요청했다. T8은 초안이 출시된 모양과 같으므로 A 통합 뒤 진행하고, 사용자 답을 PR 병합 조건으로 둔다.
 - develop의 preset-read-activity 병합(`712f8fdbc`)을 feat 브랜치에 merge했다(`ba4c4489d`). A에게 handoff 전에 feat 브랜치를 merge하라고 보냈다.
+- P T0 완료(코드 커밋 없음). 기록: `.scratch/runtime-test/handoff-control-baseline/`(conductor 체크아웃에 사본, `probe.ts`로 T12에서 같은 방법으로 다시 잰다).
+  - Claude: Default는 `doan handoff`·`send`마다 Bash 카드 1개, 전체 허용은 0개, Plan(계획 거부)은 ExitPlanMode 카드만.
+  - Codex: 전체 허용에서 `doan handoff`가 카드 없이 거부된다(`doan-handoff.rules` decision=prompt × approvalPolicy never). 변경 전에도 Default에서 지목한 canvas handoff에 `doan_start_conversation`을 골랐다. Home에서의 send는 대화 ID를 찾다 멈췄다.
+  - 받는 쪽: Codex 수신 대화가 handoff 문장을 신뢰할 수 없는 입력으로 보고 따르지 않았다. T12 완료 조건("받는 쪽이 응답한다")과 T11에서 다시 본다.
+  - 프로필은 preflight 조건으로 돌아왔다. real-state는 한 세션만 undetermined(사용자의 Doan.app이 같은 시간에 썼다).
