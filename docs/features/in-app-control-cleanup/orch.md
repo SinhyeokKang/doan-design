@@ -36,6 +36,11 @@
 - S1-RT, S2, S3, S4는 앞 단계 통합 뒤 순서대로.
 - tasks.md 체크 항목 1~21은 모두 위 표의 한 배치에 속한다(7·8은 S1A·S1B로 나눔).
 
+## 통합 검증
+
+- 1단계 통합 HEAD(`8e9afe7f9`): `verify.mjs --eval` PASS(13단계, self-test PASS 62 scenarios). 설치된 Doan.app을 끈 상태에서 돌렸다.
+- 정리: S1A·S1B worktree와 브랜치 삭제. `iacc-s1rt`는 S2가 probe 스크립트를 복사할 때까지 남긴다. handoff·리뷰·probe 증거는 이 checkout의 `.scratch/iacc/`에 복사했다.
+
 ## 리뷰 기록
 
 - S1B 리뷰(Sonnet `high`): 🔴0 🟡3 — 승인 대기 중 입력이 덮임, postmortem Prevention 모순, handoff의 취소 서술. 1라운드에서 모두 고침(22010 통과, typecheck·lint 통과).
