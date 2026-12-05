@@ -64,25 +64,28 @@ export function keychainSubjects(beforeDump: string, afterDump: string): Subject
   });
 }
 
-// A directory's own mtime misses nested rewrites, so it is the newest mtime in its tree.
-async function newestMtime(path: string): Promise<number> {
+// A directory's own mtime misses nested rewrites, so every mtime in its tree is collected.
+async function treeMtimes(path: string): Promise<number[]> {
   const info = await lstat(path);
-  if (!info.isDirectory()) return info.mtimeMs;
-  const children = await Promise.all((await readdir(path)).map(name => newestMtime(join(path, name)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return 0;
+  if (!info.isDirectory()) return [info.mtimeMs];
+  const children = await Promise.all((await readdir(path)).map(name => treeMtimes(join(path, name)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
     throw error;
   })));
-  return Math.max(info.mtimeMs, ...children);
+  return [info.mtimeMs, ...children.flat()];
 }
 
-// I/O edge: the mtime of each changed key's path; absent paths and pathless keys carry no evidence.
-export async function observeSubjects(keys: string[]): Promise<Record<string, Subject[]>> {
+// I/O edge: the evidence mtime of each changed key's path; absent paths and pathless keys carry none.
+// Any mtime inside the window is reported, so a later outside write cannot hide one the run made.
+export async function observeSubjects(keys: string[], window: RealStateFacts["window"]): Promise<Record<string, Subject[]>> {
   const result: Record<string, Subject[]> = {};
   for (const key of keys) {
     const path = keyPath(key);
     if (!path) continue;
-    try { result[key] = [{ path, modifiedMs: await newestMtime(path) }]; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; result[key] = [{ path }]; }
+    try {
+      const mtimes = await treeMtimes(path);
+      result[key] = [{ path, modifiedMs: mtimes.find(ms => ms >= window.startMs && ms <= window.endMs) ?? Math.max(...mtimes) }];
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; result[key] = [{ path }]; }
   }
   return result;
 }

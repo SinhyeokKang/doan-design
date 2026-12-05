@@ -132,7 +132,7 @@ test("observeSubjects reads each changed key's path mtime and leaves absent and 
     await writeFile(file, "{}");
     const at = new Date(START - 60_000);
     await utimes(file, at, at);
-    const observed = await observeSubjects([`${file}:kind`, join(dir, "absent.json"), "keychain:provider-items"]);
+    const observed = await observeSubjects([`${file}:kind`, join(dir, "absent.json"), "keychain:provider-items"], window);
     assert.deepEqual(observed, {
       [`${file}:kind`]: [{ path: file, modifiedMs: at.getTime() }],
       [join(dir, "absent.json")]: [{ path: join(dir, "absent.json") }],
@@ -152,8 +152,32 @@ test("observeSubjects takes a directory key's newest mtime across its tree", asy
     for (const path of [conversations, join(conversations, "nested")]) await utimes(path, old, old);
     const during = new Date(START + 60_000);
     await utimes(file, during, during);
-    const subjects = await observeSubjects([conversations]);
+    const subjects = await observeSubjects([conversations], window);
     assert.deepEqual(subjects, { [conversations]: [{ path: conversations, modifiedMs: during.getTime() }] });
     assert.equal(judgeRealState({ before: { [conversations]: "a" }, after: { [conversations]: "b" }, window, subjects }).verdict, "fail");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+// A later write outside the window must not hide a write the run made inside it.
+test("observeSubjects reports a directory as changed inside the window when any entry was, even if a later one is newer", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "doan-control-state-"));
+  try {
+    const conversations = join(dir, "conversations");
+    await mkdir(conversations);
+    const leaked = join(conversations, "leaked.jsonl");
+    const later = join(conversations, "later.jsonl");
+    await writeFile(leaked, "{}");
+    await writeFile(later, "{}");
+    const inside = new Date(START + 50_000);
+    const after = new Date(END + 50_000);
+    await utimes(leaked, inside, inside);
+    await utimes(later, after, after);
+    await utimes(conversations, after, after);
+    const subjects = await observeSubjects([conversations], window);
+    assert.deepEqual(subjects, { [conversations]: [{ path: conversations, modifiedMs: inside.getTime() }] });
+    assert.equal(judgeRealState({ before: { [conversations]: "a" }, after: { [conversations]: "b" }, window, subjects }).verdict, "fail");
+    // With every entry outside the window, the newest one is the evidence.
+    await utimes(leaked, new Date(START - 1000), new Date(START - 1000));
+    assert.deepEqual(await observeSubjects([conversations], window), { [conversations]: [{ path: conversations, modifiedMs: after.getTime() }] });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
