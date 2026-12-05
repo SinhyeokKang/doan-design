@@ -25,7 +25,14 @@ spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
     - 색은 `--text-accent`(U4)다. `.activity-steps li svg`의 기본 `--text-subtle`에서 이 단계만 바꾼다. forced-colours 규칙을 두고(postmortem 2026-12-05 "Menu icons and checks kept their grey…"), dark에서도 확인한다.
 - **초안**: `.doan/canvases/00-upcoming/preset-read-activity.html`. 구현 뒤 `04-conversation/`으로 옮긴다.
 
-## 명령 판정
+## Doan 명령 판정 (U5)
+
+- `commandAction`이 맨 `doan <명령>`(첫 단어 `doan`, 절대 경로 아님)을 표의 action으로 바꾼다: `doan-check`, `doan-ls`, `doan-active`, `doan-render`, `doan-export`, `doan-open`, `doan-play`, `doan-work`, `doan-presets`. 뒤 인자는 `PLAIN`을 만족하면 무엇이든 받되 기록하지 않는다.
+- `ActivityAction`과 `ACTIVITY_ACTIONS`(command 종류)에 이 값을 더한다. 이전 빌드는 모르는 action을 버리므로 "Ran a command"로 읽는다.
+- renderer `ACTION_WORDS`에 말(spec U5 표)을 더하고, 단계 아이콘은 Doan 명령 공통 아이콘(중립)이다.
+- 체인 링크(handoff·send·sort 은퇴)가 병합되면 그 명령은 CLI에서 사라지므로 표에 넣지 않는다.
+
+## 프리셋 명령 판정
 
 - 지금 `PLAIN` 규칙을 쓴다. 받는 형태는 맨 `doan design-skill <id>`, `doan design-skill <id> --json`, `doan design-skill --json <id>`다.
 - 절대 경로는 받지 않는다. 앱이 bundled CLI 폴더를 PATH 맨 앞에 넣고(`prepare.ts`), guide와 `PRESET_GUIDANCE`도 `doan`이라고만 쓴다. 이렇게 해야 `/tmp/x/doan design-skill clarify`처럼 마지막 이름만 같은 다른 실행 파일을 받지 않는다.
@@ -43,7 +50,8 @@ spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
 
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
 
-- `commandAction`
+- `commandAction`(Doan 명령): 표의 명령마다 맨 호출, 인자 있는 호출(`doan render a.html --frame x`), 셸 문법 섞임, 절대 경로, 표에 없는 명령(`doan init`, `doan skill`)
+- `commandAction`(프리셋)
   - 받는 경우: 받는 형태 3가지, Codex 래퍼(`/bin/zsh -c '…'`, `-lc`)
   - 받지 않는 경우: 절대 경로 `doan`, `--`, 다른 인자, `&&`, 리다이렉트(`> /tmp/x`, `2>&1`), `$(…)`, 앞의 `env`·`timeout`, 줄 이음, `doan design-skill`(id 없음), `doan skill`, 다른 실행 파일 이름(`doan2`), 대문자
 - id 검증: 메모 있음·없음·빈 메모
@@ -62,14 +70,14 @@ spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
 
 - ARCHITECTURE §1 'Conventions'와 `doan check`는 바뀌지 않는다.
 - **PRODUCT**: 아래 네 곳을 고친다.
-  - §5 item 3 'Stages': 단계 말 목록에 "Reading preset <name>"과 "Read preset <name>"을 더한다.
+  - §5 item 3 'Stages': 단계 말 목록에 "Reading preset <name>"·"Read preset <name>"과 Doan 명령의 말(U5)을 더한다.
   - 같은 절의 "every other call … reads as a command" 문장: 프리셋 읽기를 예외로 둔다.
   - 같은 절의 "no command text … is shown" 문장: 카탈로그 title은 명령 텍스트가 아니라는 점을 적는다.
   - §3 'Turn stages': provider가 명령 원문을 알려 줄 때만 프리셋 읽기를 보인다고 적는다.
   - §5 item 3 활동 줄의 접힌 머리 규칙: "N steps · +a −b"를 종류별 요약으로 바꾼다(U3).
 - **ARCHITECTURE**: 아래 네 절을 고친다.
   - §7 'Summaries': "never carry shell command text"에 카탈로그 id 예외를 적는다(U1).
-  - 'Command actions': `ActivityAction` 목록과 "Only a single known test or build command counts" 문장.
+  - 'Command actions': `ActivityAction` 목록(Doan 명령 action 포함)과 "Only a single known test or build command counts" 문장.
   - 'Design preset reads' 'Execution': "no cache"를 실행 중 메모로 바꾼다(U2). 'Conversations'의 "the app cannot show which preset a request will map to" 문장 옆에, 읽은 뒤에는 보인다고 적는다.
   - "unknown keys are not refused" 예외 목록에 `activity.preset`을 더한다.
 - **DESIGN.md**: 'Accent places'와 Icon colour 행에 스레드 프리셋 단계 아이콘을 더한다(U4). `checks.test.ts`의 `violetAllowed`에 선택자를 더한다.

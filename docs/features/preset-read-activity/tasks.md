@@ -1,4 +1,4 @@
-# 스레드에 프리셋 읽기 표시 — tasks
+# 스레드에 프리셋 읽기·Doan 명령 표시 — tasks
 
 순서: 초안 → 순수 함수 → main → renderer → 실제 확인 → 리뷰 → 게이트 → 문서. `---`는 commit 경계다. guide가 바뀌지 않으므로 `/agent-eval` 대상이 아니다.
 
@@ -10,6 +10,7 @@
   - 실행 중 턴 표시기
   - renderer 카탈로그가 없을 때의 `Read preset <id>`
   - 이전 기록의 "Ran a command"
+  - Doan 명령 단계(U5 표의 말과 공통 아이콘), Doan 명령이 섞인 접힌 머리
   - 캔버스 패널 기본 폭, dark, forced colours
 - 아이콘은 액센트 토큰을 쓰고, 나머지는 shipped 스레드 스타일을 따른다.
 - 검증: `doan check` 0 errors, 독립 리뷰 통과, 사용자 확인
@@ -46,7 +47,7 @@
 
 - `/runtime-test`
   - 대상: Claude Code와 Codex의 실제 앱 대화. AGENTS.md 'Real agent sign-ins'를 따르고(임시 홈에 복제, 가장 가벼운 모델과 최저 effort, 끝나면 삭제), control-eval의 eval 전용 프로필이 있으면 그것을 쓴다.
-  - 각 provider에서 맨 `doan design-skill <id> --json` 호출을 확인한다: 실행 중에는 "Reading preset …", 끝나면 "Read preset …"이다.
+  - 각 provider에서 맨 `doan design-skill <id> --json` 호출을 확인한다: 실행 중에는 "Reading preset …", 끝나면 "Read preset …"이다. `doan check`·`doan ls`도 각자 말로 읽히는지 확인한다.
   - 재시작한 뒤 DOM에서도 같은지 확인한다.
   - 앱 시작 직후 첫 턴도 확인한다(U2).
 - `/design-sync`: 초안과 실제 앱의 아이콘 색, 크기, 말을 맞추고 `docs/design/conversation.md`에 기록한다.
