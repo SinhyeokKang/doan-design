@@ -1,0 +1,51 @@
+{
+ "v": 3,
+ "conversations": [
+  {
+   "conversationId": "aaaaaaaa-1111-4111-8111-111111111111",
+   "root": "/repo",
+   "title": "Extended",
+   "canvas": {
+    "path": ".doan/canvases/a.html"
+   },
+   "owner": {
+    "kind": "doan",
+    "provider": "codex",
+    "connectionId": "conn-1",
+    "accountId": "acct-1",
+    "workspaceId": null,
+    "profile": "codex"
+   },
+   "session": {
+    "runtime": "codex",
+    "origin": "new",
+    "sessionId": "aaaaaaaa-1111-4111-8111-111111111111",
+    "configDir": "/profiles/codex",
+    "cwd": "/repo"
+   }
+  },
+  {
+   "conversationId": "bbbbbbbb-2222-4222-8222-222222222222",
+   "root": "/repo",
+   "title": "Plain",
+   "canvas": {
+    "path": ".doan/canvases/b.html"
+   },
+   "owner": {
+    "kind": "doan",
+    "provider": "codex",
+    "connectionId": "conn-1",
+    "accountId": "acct-1",
+    "workspaceId": null,
+    "profile": "codex"
+   },
+   "session": {
+    "runtime": "codex",
+    "origin": "new",
+    "sessionId": "bbbbbbbb-2222-4222-8222-222222222222",
+    "configDir": "/profiles/codex",
+    "cwd": "/repo"
+   }
+  }
+ ]
+}

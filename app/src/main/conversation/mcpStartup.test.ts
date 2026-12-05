@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import statuses from "./fixtures/codex-mcp-startup-status.json";
-import { CodexStartupWatch, codexProfileServers, notReadyLine, waitingLine } from "./mcpStartup";
+import { CodexStartupWatch, codexProfileServers, codexReloadSettled, codexTurnServers, notReadyLine, startupWaitNames, waitingLine } from "./mcpStartup";
+import { INTERNAL_CONTROL_SERVER } from "../controlTransport";
 import type { EventPayload } from "./types";
 
 // One thread's mcpServer/startupStatus/updated notifications: four servers start and the signed-out doan-notion fails.
@@ -163,5 +164,24 @@ describe("the startup watch of one Codex runner", () => {
     for (let index = 0; index < 100; index += 1) watch.receive(status(`t-${index}`, "doan-notion", "ready"), "");
     for (let index = 0; index < 1000; index += 1) watch.receive(status(THREAD, `doan-s-${index}`, "ready"), THREAD);
     expect(watch.size()).toBeLessThanOrEqual(8 * 256);
+  });
+});
+
+describe("Codex turn start and its startup wait", () => {
+  it("never waits for or labels Doan's built-in control server as a connector", () => {
+    expect(startupWaitNames(["doan-notion", INTERNAL_CONTROL_SERVER, "doan-figma"])).toEqual(["doan-notion", "doan-figma"]);
+    expect(startupWaitNames([INTERNAL_CONTROL_SERVER])).toEqual([]);
+  });
+  it("neither reopens the thread nor reloads for the control server", () => {
+    expect(codexTurnServers({ control: true, reloadMcp: false, reloadOwed: false })).toEqual({ resumeThread: false, reload: false });
+    expect(codexTurnServers({ control: false, reloadMcp: false, reloadOwed: false })).toEqual({ resumeThread: false, reload: false });
+  });
+  it("reloads once at the next turn's start after the connector generation changed, or when a refused reload is owed", () => {
+    expect(codexTurnServers({ control: true, reloadMcp: true, reloadOwed: false })).toEqual({ resumeThread: false, reload: true });
+    expect(codexTurnServers({ control: true, reloadMcp: false, reloadOwed: true })).toEqual({ resumeThread: false, reload: true });
+  });
+  it("goes on with the turn when the reload is refused, owing it to the next turn", () => {
+    expect(codexReloadSettled(false)).toEqual({ owed: true, wait: false });
+    expect(codexReloadSettled(true)).toEqual({ owed: false, wait: true });
   });
 });

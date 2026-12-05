@@ -223,3 +223,29 @@ it("keeps agent anchors and attachments as untrusted data without interpreting m
   expect(data.attachments).toEqual([{ name: FOLDER_ATTACHMENT.name, kind: FOLDER_ATTACHMENT.kind, path: FOLDER_ATTACHMENT.path }]);
   expect(handoffPrompt("Review", { root: "/repo" }, undefined, { anchors: [{ point: { dx: NaN, dy: 0 } }] })).toBeNull();
 });
+
+// App-control instructions stay out of every prompt: a person's request that needs no app control must not be steered
+// into Doan tool calls (and their approval cards).
+describe("prompts carry no app-control guidance", () => {
+  const scope = { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" } };
+  const control = /app-control|doan_get_context|doan_get_operation|doan_get_workflow|operationId/;
+  it.each([
+    ["plain", {}],
+    ["Home", { home: true }],
+    ["a person's handoff turn", { handoff: "person" as const }],
+    ["a received turn", { handoff: "received" as const }],
+  ])("turnPrompt for %s", (_name, extras) => {
+    const prompt = turnPrompt([], "Make the header blue", scope, extras);
+    expect(prompt).not.toBeNull();
+    expect(prompt).not.toMatch(control);
+  });
+  it.each([
+    ["a handoff", {}],
+    ["a send", { via: "send" as const }],
+    ["a handoff that may send on", { handoff: true }],
+  ])("handoffPrompt for %s", (_name, extras) => {
+    const prompt = handoffPrompt("Continue the header work", scope, { path: ".doan/canvases/b.html" }, extras);
+    expect(prompt).not.toBeNull();
+    expect(prompt).not.toMatch(control);
+  });
+});
