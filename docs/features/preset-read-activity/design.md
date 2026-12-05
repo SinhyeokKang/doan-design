@@ -22,7 +22,7 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
     - 프로토타입 창은 `CanvasConversation`을 다시 쓰고, mount할 때 `support.readPresets()`를 부르므로 카탈로그를 받는다. Overview도 같다.
   - 아이콘
     - thread의 `STEP_ICONS`(`ConversationThread.tsx`)는 새 표를 만들지 않는다. 기존 `homeComposer.ts`의 `groupIcon`과 `ComposerParts.tsx`의 `GROUP_ICONS`를 다시 쓴다. group이 없으면 `PRESET_ICON`이다.
-    - 색은 `--text-accent`(U4)다. `.activity-steps li svg`의 기본 `--text-subtle`에서 이 단계만 바꾼다. forced-colours 규칙을 두고(postmortem 2026-12-05 "Menu icons and checks kept their grey…"), 그 선택자는 `svg.preset-icon`을 포함해 액센트 규칙보다 우선해야 한다. 앱은 Light only(DESIGN.md)이므로 dark 테마는 없다. 여기서 dark는 dark scheme의 forced colours이고, light와 함께 확인한다.
+    - 색은 `--text-accent`(U4)다. `.activity-steps li svg`의 기본 `--text-subtle`에서 이 단계만 바꾼다. forced-colours 규칙을 두고(postmortem 2026-12-05 "Menu icons and checks kept their grey…"), 그 선택자는 액센트 규칙(`.conversation-thread .activity-steps li svg.preset-icon`, 0,3,2)보다 우선해야 하므로 `.conversation-thread ul.activity-steps li :is(svg, svg.preset-icon)`(0,3,3)처럼 쓴다. 앱은 Light only(DESIGN.md)이므로 dark 테마는 없다. 여기서 dark는 dark scheme의 forced colours이고, light와 함께 확인한다.
 - **초안**: `.doan/canvases/00-upcoming/preset-read-activity.html`. 구현 뒤 `04-conversation/`으로 옮긴다.
   - 초안 요청: canvas id `preset-read-activity`, 폭은 `04-conversation/`의 기존 대화 초안을 따른다(1440). 문구는 영어로, spec U5 표와 아래 '접힌 머리 요약' 규칙의 실제 문자열을 그린다. 문구를 확정하기 전에 `clarify` preset을 읽고 적용하며, 정해진 말을 바꾸고 싶으면 초안에서 바꾸지 않고 제안으로 보고한다. 토큰은 `app/src/renderer/tokens.css`를 쓰고, 펼친 프리셋 단계 아이콘의 액센트는 컴포저 프리셋 목록 타일 아이콘과 같은 토큰이다.
   - `expanded-steps`: 펼친 활동 줄의 끝난 단계. 가장 짧은 title과 가장 긴 title(말줄임)의 프리셋 읽기, 액센트 색의 프리셋 그룹 아이콘 5종(`doan design-skill --json`의 id·title·group), spec U5 말의 Doan 명령 단계(중립색 Doan 명령 공통 아이콘), 일반 단계(+a −b 편집, Ran tests, Ran a command)와 섞인 단계, renderer 카탈로그에 없는 main 확인 id(`Read preset clarify`와 기본 프리셋 아이콘), 이전 기록의 단계("Ran a command").
@@ -66,8 +66,8 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
   - 그 밖의 명령: `Ran a command` / `Ran N commands`.
   - 목록·검색: `Listed files`, `Searched files`.
   - 기타(MCP·provider 도구): `Used a tool` / `Used N tools`.
-- 상한: 묶음은 세 개까지 보인다. 나머지는 ` · N more steps`(남은 단계 수)로 접는다. 그 뒤에 지금의 `+a −b`를 붙인다. 폭이 모자라면 머리가 들어갈 때까지 뒤쪽 묶음부터 ` · N more steps`로 접는다. 첫 묶음(대개 프리셋 title)만 말줄임하고, `+N`·`N more steps`·`+a −b`는 줄어들지 않는다. 묶음 조각(`E…`)은 보이지 않는다(lead 결정). 어느 접기 단계도 들어가지 않으면 가장 좁은 단계를 쓴다. 그래도 첫 묶음이 첫 단어조차 지키지 못하면 머리는 지금의 `N steps · +a −b`로 돌아간다(사용자 결정, 초안 E안).
-- 단계가 하나뿐인 줄은 그 단계 자체를 머리로 둔다(새 동작이다. 지금은 "1 step"이다). 편집 하나뿐인 줄은 `Edited <path>`와 `+a −b`다.
+- 상한: 묶음은 세 개까지 보인다. 나머지는 ` · N more steps`(남은 단계 수)로 접는다. 그 뒤에 지금의 `+a −b`를 붙인다. 폭이 모자라면 머리가 들어갈 때까지 뒤쪽 묶음부터 ` · N more steps`로 접는다. 첫 묶음(대개 프리셋 title)만 말줄임하고, `+N`·`N more steps`·`+a −b`는 줄어들지 않는다. 묶음 조각(`E…`)은 보이지 않는다(lead 결정). `N more steps`가 묶음 하나만 대신하는 일은 없다. 아직 접은 묶음이 없을 때 뒤에 남은 묶음이 하나뿐이면 접지 않고, 접어야 하면 두 묶음을 한꺼번에 접는다(lead 결정). 어느 접기 단계도 들어가지 않으면 가장 좁은 단계를 쓴다. 그래도 첫 묶음이 첫 단어조차 지키지 못하면 머리는 지금의 `N steps · +a −b`로 돌아간다(사용자 결정, 초안 E안).
+- 단계가 하나뿐인 줄은 그 단계 자체를 머리로 둔다(새 동작이다. 지금은 "1 step"이다). 이것은 A안의 예외라서 프리셋 하나뿐인 줄의 머리는 `Read preset <title>`이다. 편집 하나뿐인 줄은 `Edited <path>`와 `+a −b`다.
 - Codex MCP 시작 줄: 턴이 도는 동안은 지금처럼 머리에서 돈다. 턴이 끝나면 시작 줄은 요약에서 빼고, 펼친 단계의 첫 줄로 남는다.
 - 실행 중에 머리가 표시기를 따르는 규칙은 그대로다. 표시기가 도구를 말하지 않는 동안에는 지금까지의 요약을 보인다(지금 "N steps" 자리).
 - 접근 이름: 접기 전 요약 전체(프리셋은 `Read preset <title>`)에, 줄 수가 있으면 `, N lines added, M removed`를 붙인다. 지금 `editHeadName`을 대신한다.
