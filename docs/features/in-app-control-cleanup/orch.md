@@ -21,10 +21,10 @@
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
-| S1A | tasks 1~6, 8(프롬프트 `CONTROL_GUIDANCE` 제거와 그 테스트), 9, 11 | `app/src/main/**`, `app/src/formats/**`, `app/src/preload/**`, `app/package.json`·lock, `docs/PRODUCT.md`·`docs/ARCHITECTURE.md`(1단계 줄), design.md 'PoC 의존' | 없음 | Opus `medium` — 자격 증명 수명·턴 판정은 보안·동시성 판단이 크다 | 각 task 검증, `verify.mjs --eval` | 8커밋 통합(`0176b676a`~`4c82b3538`). 리뷰 🔴0·🟡1, 수정 1라운드 중 |
-| S1B | task 7·8의 renderer 부분: Edit and resend 복원(즉시), 중단 표시(`by`, 후속) | `app/src/renderer/**`(main·formats·preload 제외) | 중단 표시만 S1A 구현 커밋 B 통합 뒤 | Sonnet `high` — `d7fa924a7` 동작으로 되돌리는 범위가 정해져 있다 | `npm --prefix app test`·typecheck·lint | Edit and resend 통합(`14a3b12d0`~`7814e08e9`, 리뷰 1라운드 🔴0·🟡3 수정). 중단 표시 대기 |
-| S1-RT | task 10 격리 앱 확인, 결과로 design.md '한계' 갱신 | `.scratch/`, design.md '한계' | S1A·S1B 통합 | Opus `medium` — 실제 provider·real-state 판단 | real-state 전후 비교, 항목별 증거 | 대기 |
-| S2 | tasks 12~15 | `app/src/**`, `cli/internal/cli/skill.md`(도구 이름만), 문서 2단계 줄 | 1단계 통합 | Sonnet `high` — 정해진 11개 도구와 고아 제거, 단계 수가 많다 | `verify.mjs`, `rg` 0건, 격리 앱 66개 | 대기 |
+| S1A | tasks 1~6, 8(프롬프트 `CONTROL_GUIDANCE` 제거와 그 테스트), 9, 11 | `app/src/main/**`, `app/src/formats/**`, `app/src/preload/**`, `app/package.json`·lock, `docs/PRODUCT.md`·`docs/ARCHITECTURE.md`(1단계 줄), design.md 'PoC 의존' | 없음 | Opus `medium` — 자격 증명 수명·턴 판정은 보안·동시성 판단이 크다 | 각 task 검증, `verify.mjs --eval` | 통합 완료(`0176b676a`~`4c82b3538`, 수정 `ca24fbd80`~`23ae00702`). 리뷰 🔴0·🟡1 |
+| S1B | task 7·8의 renderer 부분: Edit and resend 복원(즉시), 중단 표시(`by`, 후속) | `app/src/renderer/**`(main·formats·preload 제외) | 중단 표시만 S1A 구현 커밋 B 통합 뒤 | Sonnet `high` — `d7fa924a7` 동작으로 되돌리는 범위가 정해져 있다 | `npm --prefix app test`·typecheck·lint | Edit and resend 통합(`14a3b12d0`~`7814e08e9`, 리뷰 1라운드 🔴0·🟡3 수정), 중단 표시 통합(`dfda94b63`까지, 리뷰 🔴0·🟡2 수정) |
+| S1-RT | task 10 격리 앱 확인, 결과로 design.md '한계' 갱신 | `.scratch/`, design.md '한계' | S1A·S1B 통합 | Opus `medium` — 실제 provider·real-state 판단 | real-state 전후 비교, 항목별 증거 | 1~8 통과(3은 Codex에서 Remove로, Claude는 해당 없음), real-state 통과(probe의 `doan check` 기록을 검증 뒤 되돌림). `8e9afe7f9` |
+| S2 | tasks 12~15 | `app/src/**`, `cli/internal/cli/skill.md`(도구 이름만), 문서 2단계 줄 | 1단계 통합 | Sonnet `high` — 정해진 11개 도구와 고아 제거, 단계 수가 많다 | `verify.mjs`, `rg` 0건, 격리 앱 66개 | 진행 중 |
 | S3 | tasks 16~20 | `cli/**`, `eval/scenarios/W21b`, `docs/usability-eval/rounds-2026-12.md`, 문서 3단계 줄 | 2단계 통합 | Opus `medium` — 가이드 크기 예산 안의 문구와 eval 판정 | `go test ./...`, `verify.mjs --eval`, `/agent-eval` | 대기 |
 | S4 | task 21 | `docs/**`, 이 디렉터리 삭제 | 3단계 통합 | conductor | `verify.mjs`, `test ! -d` | 대기 |
 
@@ -42,3 +42,9 @@
 - S1A 리뷰(Opus `medium`): 🔴0 🟡1(자기 중단의 `by`, 사용자 결정) ⚪6. PoC는 가짜 모델 API로 진짜 Codex app-server·Claude Code를 돌렸다(sign-in 만료). verify `--eval`은 self-test PASS 뒤 real-state guard(실제 Doan.app 사용 중)로 실패 — 통합 시점에 다시 돌린다.
 - S1-RT 때 design.md '한계'에 더할 줄: held end 창(`HELD_END_MS`) 동안 끝난 턴의 control 호출이 승인된다(#525 이전부터).
 - S1-RT 때 design.md '한계'에 더할 줄: 새 사람 메시지나 턴 경계가 생기면 Edit and resend 복원이 표시 없이 `changed`로 끝난다(사용량 한도 재큐로 같은 요청이 두 번 나가는 것을 막는 가드).
+
+## 4단계 BACKLOG 후보 (S1-RT 관찰)
+
+- Codex 0.173은 커넥터 Remove 뒤 `config/mcpServer/reload`를 매번 거절한다(`invalid transport`). runner는 reload를 다음 턴마다 다시 보내고 턴은 실패하지 않는다.
+- Claude의 control 도구 승인 카드가 내부 서버 이름 `__doan_control`을 보인다(Codex 활동 줄은 "Doan").
+- 새 Codex runner의 첫 턴이 control 서버 준비 전에 시작되면 그 턴에는 Doan 도구가 없다(설계가 받아들인 결과).
