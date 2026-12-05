@@ -80,3 +80,4 @@
 - DOC 완료, 통합(cherry-pick 8개). conductor가 PRODUCT diff를 읽었다(In scope 10 예외, 승인은 모드를 따름, 받은 버블 chip 행, 도구 없는 턴의 Missed 없음). 남은 것: PRODUCT 승인 문장은 T12 결과(Accept edits와 Plan의 차단 위치)로 확인하고 고친다. chip은 사용자 답이 오기 전까지 누를 수 없는 것으로 적었다. 64 KiB pin 문장은 E fix의 테스트를 전제로 한다. DOC release.
 - E fix round 1 통합(`d70c70cff`, `0742d499b`): tee는 턴 시작이 있는 파일만 받고 턴 사이에 시작한 파일은 뺀다, 시작된 대화 정지는 턴 시작·끝까지 기다리고 abort를 본다, 받은 턴 timeout은 timeout, C12 1턴·C14는 모든 형태를 센다, CLI 고아 코드·주석 제거, `LINE_LIMIT`↔`maxResponseLine` Go 테스트. 🟡1은 최소 수정(renderer IPC가 provider session id를 주지 않는다). E는 T11에서 runner 결함이 나오면 고치도록 남겨 둔다.
 - P에 T11·T12 follow-up(dispatch `ctx_f5a9c40b6b4a`). conductor는 통합 HEAD에서 T13 `/verify --eval`을 돈다.
+- T13: 통합 HEAD `dc8b3584d`에서 `verify.mjs --eval` PASS(verify-tests, runtime-support, goldens, viewer-inspect, go-test, go-vet, typecheck, lint, app-test, eval-tests, eval-self-test, control-eval-self-test, build). P의 T11 기록과 최종 문서 커밋 뒤 다시 돈다.
