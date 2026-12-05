@@ -1,47 +1,70 @@
 # 스레드에 프리셋 읽기 표시 — tasks
 
-순서: 초안 → 순수 함수 → main 연결 → renderer → 실제 확인 → 문서. `---`는 commit 경계다.
+선행 조건: spec '확인 필요' U1–U4를 사용자가 답한다. 순서: 초안 → 순수 함수 → main → renderer → 실제 확인 → 리뷰 → 게이트 → 문서. `---`는 commit 경계다. guide가 바뀌지 않으므로 `/agent-eval` 대상이 아니다.
 
 ## T1. `/design-draft`
 
-- `.doan/canvases/00-upcoming/preset-read-activity.html`: 활동 줄(접힘·펼침), 실행 중 턴 표시기, 끝난 단계, 카탈로그에 없는 경우("Ran a command")를 그린다. 실제 그룹 아이콘을 액센트 색으로 칠하고(컴포저 프리셋 목록의 액센트 토큰), 나머지는 shipped 스레드 스타일을 쓴다.
+- `.doan/canvases/00-upcoming/preset-read-activity.html`에 다음 상태를 그린다.
+  - 펼친 활동 줄의 끝난 단계: 가장 짧은 title과 가장 긴 title(말줄임), 그룹 5종의 아이콘
+  - 다른 단계와 섞인 줄, 접힌 줄(U3에 따라 머리는 그대로)
+  - 실행 중 턴 표시기
+  - renderer 카탈로그가 없을 때의 `Read preset <id>`
+  - 이전 기록의 "Ran a command"
+  - 캔버스 패널 기본 폭, dark, forced colours
+- 아이콘은 액센트 토큰을 쓰고, 나머지는 shipped 스레드 스타일을 따른다.
 - 검증: `doan check` 0 errors, 독립 리뷰 통과, 사용자 확인
 
 ---
 
-## T2. 순수 함수: `commandAction` 확장, id 검증, 말 고르기
+## T2. 순수 함수: `commandAction`, id 검증, 말·아이콘 고르기
 
+- design.md '순수 함수'의 케이스를 모두 넣는다.
 - 검증: `npm --prefix app test` (새 테스트 red → green)
 
 ---
 
-## T3. main: transport·acp가 `preset`을 싣고, types와 `ACTIVITY_ACTIONS`를 고친다
+## T3. main: 메모(U2), transport·acp·store, types·`ACTIVITY_ACTIONS`·`TurnStage`
 
-- 이전 빌드가 모르는 action을 이전 말로 읽는지 테스트로 고정한다.
-- 검증: `npm --prefix app test`, `npm --prefix app run typecheck`
+- store 테스트
+  - `action: "later", preset: "x"`는 읽기 경로를 통과하고, `readable()`이 action과 preset을 떨어뜨려 "Ran a command"로 읽힌다.
+  - `action: "preset"`인데 `preset`이 없거나, `preset`만 있는 append는 거부된다.
+- ACP replay 테스트를 `threadItems`와 `turnStatus`에 함께 넣는다.
+- 검증: `npm --prefix app test` (red → green), `npm --prefix app run typecheck`
 
-## T4. renderer: `threadItems.ts`의 말과 아이콘, 턴 표시기
+## T4. renderer: 말, 아이콘(액센트, forced colours), 표시기, 호출처 시그니처
 
-- 캔버스 패널, Overview, 프로토타입 창 스레드에 같은 규칙이 적용되는지 확인한다.
-- 검증: `npm --prefix app test`, `npm --prefix app run lint`
+- view 테스트
+  - `ConversationThread`, Overview, `PrototypeConversation.view.test.tsx`에서 카탈로그가 있으면 "Read preset Clarify copy", 카탈로그가 없거나 실패하면 `Read preset clarify`, action이 없으면 "Ran a command"가 나온다.
+  - `li` 텍스트가 접근 이름이고, 아이콘은 `aria-hidden`이다.
+  - 실행 중 행과 표시기가 모두 "Reading preset …"이다.
+- `forcedColors.test.ts`와 `checks.test.ts`의 `violetAllowed`를 고친다.
+- 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint`
 
 ---
 
-## T5. 실제 확인
+## T5. 실제 확인과 `/design-sync`
 
-- `/runtime-test`: Claude Code와 Codex의 실제 앱 대화(가벼운 모델)에서 프리셋을 지정한 요청을 보낸다. 활동 줄과 턴 표시기에 "Reading preset <이름>"과 "Read preset <이름>"이 나오는지 확인한다. 이어서 앱을 다시 열어 같은 말이 유지되는지 본다.
-- 프로필은 control-eval의 eval 전용 프로필이 있으면 그것을 쓰고, 없으면 AGENTS.md 'Real agent sign-ins'를 따른다.
-- 검증: 스크린샷과 DOM 읽기, real-state PASS
+- `/runtime-test`
+  - 대상: Claude Code와 Codex의 실제 앱 대화. AGENTS.md 'Real agent sign-ins'를 따르고(임시 홈에 복제, 가장 가벼운 모델과 최저 effort, 끝나면 삭제), control-eval의 eval 전용 프로필이 있으면 그것을 쓴다.
+  - 각 provider에서 맨 `doan design-skill <id> --json` 호출을 확인한다: 실행 중에는 "Reading preset …", 끝나면 "Read preset …"이다.
+  - 재시작한 뒤 DOM에서도 같은지 확인한다.
+  - 앱 시작 직후 첫 턴도 확인한다(U2).
+- `/design-sync`: 초안과 실제 앱의 아이콘 색, 크기, 말을 맞추고 `docs/design/conversation.md`에 기록한다.
+- 검증: 스크린샷 경로가 있고, 각 확인 항목이 일치하고, real-state가 PASS다.
 
-## T6. 최종 게이트
+## T6. `/code-review` → `/refactor`
+
+- 검증: 🔴 0
+
+## T7. 최종 게이트
 
 - 검증: `node .agents/skills/verify/scripts/verify.mjs` PASS
 
 ---
 
-## T7. 문서 승격과 정리
+## T8. 문서 승격과 정리
 
-- PRODUCT §5 item 3 'Stages'와 ARCHITECTURE §7 활동 이벤트, 'Design preset reads'를 고친다(영어).
-- 초안을 `04-conversation/`으로 옮기고, `doan ls`와 `doan check`로 확인한다.
+- design.md 'Conventions·Decision 영향'의 PRODUCT·ARCHITECTURE·DESIGN 항목을 고친다(영어).
+- 초안을 `04-conversation/`으로 옮기고 `doan ls`·`doan check`로 확인한다.
 - `docs/features/preset-read-activity/`를 지운다.
-- 검증: `doan check` 0 errors, `rg -n 'preset-read-activity' docs .doan` → 0
+- 검증: `doan check` 0 errors, `rg -n 'features/preset-read-activity|00-upcoming/preset-read-activity' docs .doan` → 0

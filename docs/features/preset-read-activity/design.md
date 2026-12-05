@@ -1,63 +1,86 @@
 # 스레드에 프리셋 읽기 표시 — design
 
+spec '확인 필요' U1–U4는 추천안으로 설계했다. 답이 다르면 이 문서를 고친다.
+
 ## 영향 받는 컴포넌트
 
-- **main**:
-  - `conversation/commandAction.ts`: 지금 반환값은 `"test" | "build"`다. 여기에 `{action: "preset", preset: <id>}`를 더한다.
-  - `transport.ts`(Claude·Codex)와 `acp.ts`(ACP)는 이 결과를 activity 이벤트에 그대로 싣는다.
+- **main**
+  - `conversation/commandAction.ts`: 반환값을 `{action: "test" | "build"} | {action: "preset", preset: <id>}`로 넓힌다.
+  - `transport.ts`: Claude·Codex 경로에서 결과를 activity에 싣는다. Codex 명령은 `commandText`(transport.ts)가 `/bin/(zsh|bash|sh) -l?c '…'` 래퍼를 이미 벗기므로 그대로 판정된다(fixture `codex-home.json`의 `/bin/zsh -c 'doan skill'`).
+  - `acp.ts`: `AcpTool.action`에서 `toolAction`, `acpToolStage`를 거쳐 실행 중 `TurnStage`까지 `preset`을 싣는다. ACP는 activity를 호출이 끝날 때 쓰므로, 실행 중 표시기는 `TurnStage`가 정한다.
+  - `conversation/store.ts`
+    - `payload()`: `preset`은 `kind: "command"`이고 `action: "preset"`일 때만, 길이 상한(`LIMITS.label`)과 id 문자 규칙(`^[a-z0-9-]+$`)을 지킬 때만 받는다. `action: "preset"`인데 `preset`이 없거나, `preset`만 있으면 거부한다.
+    - `readable()`: 모르는 action을 버릴 때 `preset`도 같이 버린다.
+  - `designSkills.ts`(U2): 실행 중 마지막 성공 목록을 메모한다. 턴 `prepare`에서 비어 있으면 읽어 채운다. 이벤트를 쓸 때는 메모만 동기적으로 본다.
 - **형식**: `conversation/types.ts`
-  - `ActivityAction`에 `"preset"`을 추가한다.
-  - activity 이벤트에 `preset?: string`을 추가한다. `kind: "command"`에서 `action: "preset"`일 때만 붙는다.
+  - `ActivityAction`에 `"preset"`을 더하고, activity 이벤트와 `TurnStage`에 `preset?: string`을 더한다.
   - `ACTIVITY_ACTIONS`에서 `preset`은 `command` 종류에만 허용한다.
-- **renderer**: `threadItems.ts`
-  - `ACTION_WORDS`에 `preset`을 추가한다. 말은 `Reading preset <이름>` / `Read preset <이름>`이다.
-  - 이름과 그룹 아이콘은 renderer가 이미 읽는 프리셋 카탈로그(`design-skills:list`)에서 찾는다. 아이콘은 액센트 색이다(컴포저 프리셋 목록과 같은 토큰). 다른 단계의 아이콘은 지금 색 그대로다. 카탈로그에 없거나 아직 읽지 못했으면 "Ran a command"로 읽는다.
-  - 턴 표시기는 지금처럼 활동 줄의 말을 쓴다.
-- **초안**: 활동 줄 단계와 턴 표시기의 아이콘·말을 그린다.
-  - 위치: `.doan/canvases/00-upcoming/preset-read-activity.html`
-  - 구현 뒤에는 `04-conversation/`으로 옮긴다.
+- **renderer**
+  - `threadItems.ts`: `ACTION_WORDS`에 `preset`을 더한다(`Reading preset <title>` / `Read preset <title>`).
+  - `turnStatus.ts`: 실행 중 말(`runningHead`, own-step 규칙).
+  - 카탈로그를 받는 시그니처 변경: 호출처는 `CanvasConversationPanel.tsx`, `ProjectOverview.tsx`, `conversationStore.ts`(restore 판정), `turnStatus.ts`다.
+    - 프로토타입 창은 `CanvasConversation`을 다시 쓰고, mount할 때 `support.readPresets()`를 부르므로 카탈로그를 받는다. Overview도 같다.
+  - 아이콘
+    - thread의 `STEP_ICONS`(`ConversationThread.tsx`)는 새 표를 만들지 않는다. 기존 `homeComposer.ts`의 `groupIcon`과 `ComposerParts.tsx`의 `GROUP_ICONS`를 다시 쓴다. group이 없으면 `PRESET_ICON`이다.
+    - 색은 `--text-accent`(U4)다. `.activity-steps li svg`의 기본 `--text-subtle`에서 이 단계만 바꾼다. forced-colours 규칙을 두고(postmortem 2026-12-05 "Menu icons and checks kept their grey…"), dark에서도 확인한다.
+- **초안**: `.doan/canvases/00-upcoming/preset-read-activity.html`. 구현 뒤 `04-conversation/`으로 옮긴다.
 
 ## 명령 판정
 
-- 지금 `commandAction`의 `PLAIN` 규칙을 그대로 쓴다. 셸 문법이 있으면 아니다.
-- 첫 단어는 `doan`이거나, 경로의 마지막 이름이 `doan`인 실행 파일이다. 앱이 넘기는 bundled CLI의 절대 경로도 여기에 해당한다. 둘째 단어는 `design-skill`, 셋째 단어는 id다.
-- 그 뒤에는 `--json`만 허용한다. 다른 인자나 `--`가 있으면 아니다.
-  - `doan design-skill -- <id>` 형태를 받을지는 리뷰에서 정한다. 앱은 `--`를 쓰지만 에이전트 guide는 쓰지 않는다.
-- **id 검증**: main은 이벤트를 쓰기 전에 id가 프리셋 카탈로그에 있는지 확인한다. 카탈로그는 `designSkills.ts`의 `list()` 결과이고, main이 들고 있는 마지막 성공값을 쓴다. 없거나 카탈로그를 아직 읽지 못했으면 `preset`을 붙이지 않는다.
-  - 이렇게 하면 기록에는 카탈로그 id만 남는다. "never the command or its arguments" 불변식(types.ts 주석, ARCHITECTURE §7)은 "카탈로그 id만 예외"로 고친다.
+- 지금 `PLAIN` 규칙을 쓴다. 받는 형태는 맨 `doan design-skill <id>`, `doan design-skill <id> --json`, `doan design-skill --json <id>`다.
+- 절대 경로는 받지 않는다. 앱이 bundled CLI 폴더를 PATH 맨 앞에 넣고(`prepare.ts`), guide와 `PRESET_GUIDANCE`도 `doan`이라고만 쓴다. 이렇게 해야 `/tmp/x/doan design-skill clarify`처럼 마지막 이름만 같은 다른 실행 파일을 받지 않는다.
+- `--`는 받지 않는다. `--`는 앱 내부 호출(`designSkills.ts`)에서만 쓴다.
+- id 검증: main의 메모(U2)에 그 id가 있을 때만 `preset`을 싣는다. 메모가 비었거나 id가 없으면 싣지 않는다. 그러면 "Ran a command"로 읽힌다.
+- 이 판정은 표시용 해석이다. permission summary에는 쓰지 않는다(postmortem 2026-11, `commandActions`는 display parse).
+
+## renderer 표시 규칙
+
+- 카탈로그에 id가 있으면 title과 그룹 아이콘(액센트)을 쓴다.
+- main이 id를 실었는데 renderer 카탈로그 읽기가 실패했거나 그 id가 없으면 `Read preset <id>`와 기본 `PRESET_ICON`(액센트)을 쓴다.
+- 기록에 action이 없거나 이전 기록이면 "Ran a command"다.
+- 턴 표시기에는 단계 아이콘이 없다(PRODUCT의 표시기 정의). 말만 바뀐다.
 
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
 
-- `commandAction` 확장. 다음 경우를 테스트한다.
-  - `doan design-skill clarify`
-  - 절대 경로의 `doan`
-  - `--json`
-  - 다른 인자
-  - `&&` 결합
-  - `doan design-skill`(id 없음)
-  - `doan skill`
-  - 대소문자
-  - 다른 실행 파일 이름(`doan2`)
-- id 검증: 카탈로그 → `preset` 붙임 여부
-- `step()`의 말 고르기: preset id와 카탈로그 → 말·아이콘, 카탈로그에 없으면 "Ran a command"
-- ACP 경로가 원문 없이 제목만 줄 때 `preset`이 붙지 않는지
+- `commandAction`
+  - 받는 경우: 받는 형태 3가지, Codex 래퍼(`/bin/zsh -c '…'`, `-lc`)
+  - 받지 않는 경우: 절대 경로 `doan`, `--`, 다른 인자, `&&`, 리다이렉트(`> /tmp/x`, `2>&1`), `$(…)`, 앞의 `env`·`timeout`, 줄 이음, `doan design-skill`(id 없음), `doan skill`, 다른 실행 파일 이름(`doan2`), 대문자
+- id 검증: 메모 있음·없음·빈 메모
+- `codexCommandActivity({command: "/bin/zsh -c 'doan design-skill clarify --json'", commandActions: [{type: "unknown", …}]})`
+- ACP: `rawInput.command`, Antigravity의 `rawInput.CommandLine`, 제목만 있는 경우, 업데이트 사이에 명령이 바뀌는 경우(`inputAction`은 마지막 `rawInput`을 따른다), 실행 중 `TurnStage.preset`
+- store: append 검증 경계, `readable()`가 모르는 action과 함께 `preset`도 버림
+- 말·아이콘 고르기: 카탈로그 있음 / renderer 카탈로그 없음 / 기록에 action 없음 / group 없음
 
 ## 형식 변경
 
-- 대화 이벤트 JSONL v1에 선택 필드 `preset`과 `action` 값 `preset`이 더해진다. v는 그대로다. 대화 이벤트는 TS 내부 형식이고, 모르는 값은 기존 규칙대로 그 종류의 이전 말로 읽힌다(PRODUCT "a step … with one this build does not know, reads with its kind's earlier words").
-- 이 규칙 덕분에 이전 빌드가 새 기록을 열어도 "Ran a command"로 읽는다. 테스트로 고정한다.
+- 대화 이벤트 JSONL v1에 activity와 `TurnStage`의 선택 필드 `preset`과 action 값 `preset`이 더해진다. v는 그대로다.
+- 이전 빌드 호환의 근거는 코드에 있다. `store.ts`의 읽기 경로는 모르는 키를 막지 않고(ARCHITECTURE §7 "unknown keys are not refused"), `readable()`은 모르는 action을 버린다. 그래서 이전 빌드는 새 기록을 "Ran a command"로 읽는다.
 
 ## Conventions·Decision 영향
 
 - ARCHITECTURE §1 'Conventions'와 `doan check`는 바뀌지 않는다.
-- PRODUCT §5 item 3 'Turn indicator' 'Stages'에 프리셋 읽기의 말을 추가한다.
-- ARCHITECTURE §7: 활동 이벤트의 "fixed action, never arguments" 문장에 카탈로그 id 예외를 적는다. 'Design preset reads'의 "the app cannot show which preset a request will map to" 문장 옆에, 읽은 뒤에는 보인다는 점을 적는다.
+- **PRODUCT**: 아래 네 곳을 고친다.
+  - §5 item 3 'Stages': 단계 말 목록에 "Reading preset <name>"과 "Read preset <name>"을 더한다.
+  - 같은 절의 "every other call … reads as a command" 문장: 프리셋 읽기를 예외로 둔다.
+  - 같은 절의 "no command text … is shown" 문장: 카탈로그 title은 명령 텍스트가 아니라는 점을 적는다.
+  - §3 'Turn stages': provider가 명령 원문을 알려 줄 때만 프리셋 읽기를 보인다고 적는다.
+- **ARCHITECTURE**: 아래 네 절을 고친다.
+  - §7 'Summaries': "never carry shell command text"에 카탈로그 id 예외를 적는다(U1).
+  - 'Command actions': `ActivityAction` 목록과 "Only a single known test or build command counts" 문장.
+  - 'Design preset reads' 'Execution': "no cache"를 실행 중 메모로 바꾼다(U2). 'Conversations'의 "the app cannot show which preset a request will map to" 문장 옆에, 읽은 뒤에는 보인다고 적는다.
+  - "unknown keys are not refused" 예외 목록에 `activity.preset`을 더한다.
+- **DESIGN.md**: 'Accent places'와 Icon colour 행에 스레드 프리셋 단계 아이콘을 더한다(U4). `checks.test.ts`의 `violetAllowed`에 선택자를 더한다.
 
 ## Postmortem에서 가져온 함정
 
-- 구현할 때 `grep -rn 'commandAction\|ACTIVITY_ACTIONS\|activity' docs/postmortem/`로 활동 줄 관련 함정을 다시 확인한다.
+- 2026-12-05 "After Allow, an ACP turn indicator…": recorded ACP 순서를 `threadItems`와 `turnStatus`에 함께 넣어 테스트한다.
+- 2026-12-05 "Menu icons and checks kept their grey…": `color`를 직접 지정한 SVG는 forced colours에서 그 색을 유지한다. 액센트 아이콘에 forced-colours 규칙을 두고 `forcedColors.test.ts`로 고정한다.
+- 2026-11 `commandActions`는 display parse다. permission summary에 쓰지 않는다.
+- 2026-11-16·17(실제 호출 형태): heredoc, `$(…)`, 반복문, 리다이렉트로 읽는 경우가 많다. 이런 호출은 "Ran a command"로 남는다(spec의 받아들인 한계).
 
-## 위험과 미지수
+## 한계
 
-- **Codex 샌드박스**: Codex의 명령 원문이 `bash -lc '...'`처럼 감싸여 오면 `PLAIN`에 걸리지 않는다. 지금 테스트·빌드 판정이 Codex에서 동작하는 방식(`commandText`)을 따르고, 실제 앱에서 확인한다.
-- **카탈로그 미독**: 앱이 시작한 직후나 CLI가 없으면 카탈로그가 비어 있어, 그동안 읽은 프리셋은 "Ran a command"로 기록된다. 받아들일 한계로 적는다.
+- 셸 문법이 섞인 프리셋 읽기는 "Ran a command"로 남는다.
+- 앱 실행 직후 CLI가 실패하면 그동안 읽은 프리셋은 "Ran a command"로 기록된다.
+- 제목만 보고하는 ACP provider는 표시되지 않는다. ACP는 실제 계정으로 확인하지 않고 fixture replay 테스트로만 확인한다. vault의 sign-in은 복제하지 않는다.
+- Claude 하위 에이전트의 읽기는 보이지 않는다.
