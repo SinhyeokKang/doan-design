@@ -5,7 +5,7 @@
 0. **draft (`/design-draft`, `/tdd` 전).** design.md 'draft'의 네 frame을 그린다. clarify preset을 읽고 문구를 정한다. 작성자가 아닌 리뷰어가 출시 코드·`docs/DESIGN.md`·이 문서 기준으로 검토해 통과한 뒤 사용자가 앱에서 확인한다. 확인 결과(아이콘 포함)를 design.md에 적는다.
    - 검증 — 독립 리뷰 통과, 사용자 확인, `doan check --json`에 이 canvas의 error 없음, `doan ls --json`의 frame id가 요청과 같다.
 1. **순수 함수 커밋.** `collapseTargets`, `isCollapseShortcut`, `menuState`의 "Collapse All Projects" 활성. 테스트:
-   - 대상: 캔버스·Overview에서 불러온 프로젝트 제외(비-main worktree를 불러온 묶음 포함), Home·Add Projects·Project Settings에서 불러온 프로젝트 포함, 문제·Missing·읽는 중 프로젝트 제외, 폴더·group 무시, 모두 접혔거나 프로젝트가 불러온 하나뿐이면 빈 목록.
+   - 남길 경로와 대상: 캔버스 화면은 열린 캔버스까지의 경로(프로젝트·group·폴더 체인)만 남기고 같은 프로젝트의 다른 group·폴더도 접는다(비-main worktree를 불러온 묶음 포함). Overview는 불러온 프로젝트 행만 남기고 그 안을 접는다. Home·Add Projects·Project Settings는 모두 접는다. 문제·Missing·읽는 중 프로젝트 제외. 남길 경로 밖이 모두 접혔으면 빈 목록.
    - ⌥L: ⌥L만 참, ⌘⌥L·⇧⌥L·⌃⌥L 거짓, 편집 가능한 대상·IME 조합(`isComposing`, `keyCode 229`)·`defaultPrevented`·열린 overlay·modal·first run·Settings 페이지에서 거짓, `repeat` 참.
    - 메뉴: 대상 없음·Settings 페이지·modal·first run·`prototypeFocused`에서 꺼짐, 캔버스·Project Settings·사이드바 숨김·페이지 잠금에서 켜짐.
    - 검증 — `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint` 통과.
@@ -16,7 +16,7 @@
 4. **`/design-sync`.** draft와 구현의 heading 줄을 비교해 맞추고 `docs/design/shell.md`에 측정값을 적는다(heading 24px, 첫 블록 4px 유지 확인). 회귀 테스트가 생기면 이 커밋에 둔다.
    - 검증 — `/design-sync` 리뷰 통과, `node .agents/skills/verify/scripts/verify.mjs` 통과.
 5. **격리 앱 확인 (커밋 없음).** `/runtime-test`로 프로젝트 넷(하나 불러옴, 둘 펼침, 하나 문제 행, 하나에 펼친 폴더, 비-main worktree 묶음 포함)에서 확인한다. 메뉴는 `app/runtime/windows.ts`의 `clickMenu`로 누른다.
-   - 캔버스에서 버튼·⌥L·View 메뉴로 접으면 불러온 프로젝트가 남고, Home에서는 모두 접힌다. 재시작 뒤 접힘이 남는다.
+   - 캔버스에서 버튼·⌥L·View 메뉴로 접으면 열린 캔버스까지의 경로만 남고 다른 폴더·group·프로젝트가 접힌다. Overview에서는 불러온 프로젝트 행만 남는다. Home에서는 모든 깊이가 접힌다. 재시작 뒤 접힘이 남는다.
    - Add Projects에서 "+"와 메뉴, Settings에서 메뉴 꺼짐, 페이지 잠금에서 접기 동작과 "+" 꺼짐.
    - 드래그 중 heading 버튼의 hover 잔상 없음, 드래그 중 ⌥L이 드래그를 취소하고 접음.
    - 키보드만으로 Tab → 버튼 → Enter, 포커스 이동, VoiceOver 없이 status 텍스트 확인.

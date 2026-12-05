@@ -11,10 +11,10 @@
 
 ## 동작
 
-- **불러온 프로젝트**: `loadedRoot`가 `card.rows`에 든 프로젝트 카드(worktree 묶음 전체). 캔버스나 Overview가 보이는 동안만 대상에서 뺀다. Home·Add Projects·Project Settings에서는 대상에 넣고, 그 접힘은 지금 chevron과 같이 `collapsed`로 처리해 불러온 동안만 유지한다(`discloseProject`와 같은 경로).
-- **대상**: `projectExpanded(project, loadedRoot)`(`shellNavigation.ts`)가 참이고 목록을 읽은(`listed`, chevron이 보이는) 프로젝트. 문제·Missing·읽는 중인 프로젝트는 대상이 아니고 저장값도 건드리지 않는다. 각 대상에 `touchFold(key)`를 불러, 복원보다 먼저 온 접기가 복원 결과에 덮이지 않게 한다.
+- **남길 경로**: 캔버스 화면은 `loadedRoot`의 프로젝트 행, 열린 캔버스가 든 group, 그 캔버스의 폴더 체인. Overview 화면은 `loadedRoot`의 프로젝트 행만. Home·Add Projects·Project Settings는 없다. 불러온 프로젝트는 `loadedRoot`가 `card.rows`에 든 프로젝트 카드(worktree 묶음 전체)다. Home·Add Projects·Project Settings에서는 대상에 넣고, 그 접힘은 지금 chevron과 같이 `collapsed`로 처리해 불러온 동안만 유지한다(`discloseProject`와 같은 경로).
+- **대상**: 남길 경로 밖에서 펼쳐진 행. 프로젝트는 `projectExpanded(project, loadedRoot)`가 참이고 목록을 읽은(`listed`) 것, group과 폴더는 지금 tree 펼침 상태(device-local)가 펼침인 것. 문제·Missing·읽는 중 프로젝트는 대상이 아니고 저장값도 건드리지 않는다. 각 프로젝트 대상에 `touchFold(key)`를 불러, 복원보다 먼저 온 접기가 복원 결과에 덮이지 않게 한다. group·폴더 펼침도 같은 복원 경합이 있는지 구현 전에 확인한다.
 - **버튼 표시**: 대상이 하나 이상이면 보인다. hover로 숨기지 않는다. "+"가 줄 끝이라 전체 접기가 사라져도 "+"는 움직이지 않는다.
-- **포커스**: 포커스가 있던 전체 접기 버튼이 사라지면(버튼·⌥L·메뉴 어느 경로든) "+"로 옮긴다. 접히는 프로젝트 안의 행에 있던 포커스는 기존 행 복구(`ownedFocus`·`recoveryKey`)가 그 프로젝트 행으로 옮긴다. 그 밖에는 옮기지 않는다. 접히는 프로젝트의 열린 행 메뉴는 기존 규칙대로 닫힌다.
+- **포커스**: 포커스가 있던 전체 접기 버튼이 사라지면(버튼·⌥L·메뉴 어느 경로든) "+"로 옮긴다. 접혀 사라지는 행에 있던 포커스는 기존 행 복구(`ownedFocus`·`recoveryKey`)가 가장 가까운 보이는 조상 행으로 옮긴다. 그 밖에는 옮기지 않는다. 접히는 프로젝트의 열린 행 메뉴는 기존 규칙대로 닫힌다.
 - **알림**: 사이드바의 `role="status"`(순서 이동 알림에 쓰는 것)에 "Projects collapsed."를 넣는다.
 - **⌥L**: App이 main window의 `keydown`에서 `code === "KeyL"`, `altKey`만 눌림(⌘·Ctrl·Shift 없음), `!isComposing`, `keyCode !== 229`, `!defaultPrevented`, 편집 가능한 대상이 아님(`editableTarget`), 열린 overlay 안이 아님(`inOpenOverlay`), modal·first run이 아님, Settings 페이지가 아님일 때 실행하고 `preventDefault`한다. `repeat`은 같은 결과라 허용한다. macOS에서 ⌥L의 `key`는 "¬"이므로 `code`로 판정한다. 메뉴에는 단축키를 등록하지 않는다: Electron 45.3.4의 `registerAccelerator`는 `@platform linux,win32`라 macOS에서 등록하면 입력란의 ⌥L도 메뉴가 가로챈다(PRODUCT 'Zoom controller'의 ⇧2와 같은 선례).
 - **메뉴 활성**: `collapsible`(대상이 있음)이고, Settings 페이지가 아니며(Project Settings는 켜짐, `projectSettings`로 구분), modal·first run·`prototypeFocused`가 아닐 때. 메뉴 Screen 값 `home`, `workspace`, `canvas`, `addProjects`, Project Settings에서 켜질 수 있다. 사이드바 숨김·페이지 잠금은 끄지 않는다.
@@ -25,7 +25,8 @@
 
 ## 순수 함수 (`/tdd` 대상)
 
-- `collapseTargets(cards, shellProjects, loadedRoot, keepLoaded)`: 대상 키 목록. App의 실행과 메뉴 입력(`collapsible`)이 같은 함수를 쓴다.
+- `keepPath(screen, loadedRoot, openCanvas)`: 남길 프로젝트·group·폴더 키.
+- `collapseTargets(cards, shellProjects, treeExpansion, keepPath)`: 접을 프로젝트·group·폴더 키. App의 실행과 메뉴 입력(`collapsible`)이 같은 함수를 쓴다.
 - `isCollapseShortcut(event, state)`: 위 '⌥L'의 판정.
 - `menuState`: "Collapse All Projects" 활성.
 
@@ -35,7 +36,7 @@
 
 ## 관례·결정 영향
 
-- PRODUCT §5 item 1의 "only that chevron (or ←/→) folds or unfolds a project" 규칙에 전체 접기라는 두 번째 접는 길이 생긴다. 사이드바 숨김 bullet(⌘B) 옆에 ⌥L과 View 메뉴 항목을 적는다. 'Project order'의 드래그 취소 목록에 전체 접기를 더한다.
+- PRODUCT §5 item 1의 "only that chevron (or ←/→) folds or unfolds a project" 규칙과 폴더·group 접기 규칙에 전체 접기라는 두 번째 접는 길이 생긴다. 사이드바 숨김 bullet(⌘B) 옆에 ⌥L과 View 메뉴 항목을 적는다. 'Project order'의 드래그 취소 목록에 전체 접기를 더한다.
 - ARCHITECTURE §7 'App menu'에 "Collapse All Projects는 메뉴에 단축키를 두지 않고 렌더러가 ⌥L을 처리한다(macOS에서 등록하면 입력란의 ⌥ 문자를 가로챈다)"를 한 줄 적는다.
 - `doan check` 규칙 변경 없음.
 
@@ -43,7 +44,7 @@
 
 - canvas: `.doan/canvases/00-upcoming/sidebar-projects-actions.html`, id `sidebar-projects-actions`. 구현 PR의 마지막 문서 정리에서 `01-shell/`로 옮긴다.
 - frame `heading-actions` "Projects heading with both actions": 펼쳐진 프로젝트가 있어 두 버튼이 보이는 사이드바.
-- frame `heading-add-only` "Projects heading, nothing to collapse": 캔버스에서 불러온 프로젝트만 펼쳐져 "+"만 보이는 사이드바.
+- frame `heading-add-only` "Projects heading, nothing to collapse": 캔버스 화면에서 열린 캔버스까지의 경로만 펼쳐져 "+"만 보이는 사이드바.
 - frame `heading-focus` "Keyboard focus and tooltip": 전체 접기 버튼의 포커스 링과 tooltip(이름 + ⌥L chip).
 - frame `heading-locked-narrow` "Page lock at the narrowest sidebar": 최소 폭(180px)에서 페이지 잠금으로 "+"가 꺼지고 전체 접기는 켜진 상태.
 - 사이드바의 다른 부분은 출시된 화면(`01-shell/` 최신 draft와 `ShellSidebar.tsx`)을 복사한다.
