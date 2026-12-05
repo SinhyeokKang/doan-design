@@ -17,6 +17,9 @@
 | D7 | eval 실행에서는 Claude 계정의 claude.ai connector를 끈다. 방법은 프로필 settings `disableClaudeAiConnectors`다(D9가 축 구성을 대체) | 사용자 결정 — PoC-1에서 계정 connector 249개 때문에 모든 Claude 턴이 deferred였다 |
 | D8 | 도구 호출 수집은 spawn tee로 한다 | PoC-1 — 앱 이벤트에 인자·상태가 없다 |
 | D9 | 모든 시나리오를 Claude Code 기본값(MCP 도구 항상 deferral)에서 잰다. plain/deferred 축과 더미 connector는 없다. 프로필은 settings `disableClaudeAiConnectors`로 계정 connector를 끈다 | 사용자 결정 — B0 후속에서 CLI 기본값이 항상 deferral임을 확인했다 |
+| D10 | ToolSearch 사용은 기록만 한다. Claude `system/init` 도구 목록에 control 도구가 바로 실려 있으면(deferral 없음) `setup_error`다 | 사용자 결정 (R1 🟡2) |
+| D11 | 공용 체크 '허용 목록 밖 호출 없음'은 control 서버 도구만 본다. 셸·내장 도구와 `doan` CLI 우회는 시나리오 체크와 judge가 본다 | 사용자 결정 (R1 🟡9) |
+| D12 | real-state 판정은 시나리오 결과(outcome)에 넣지 않고 따로 기록한다. FAIL이면 runner가 0이 아닌 코드로 끝난다 | conductor 판단 — real-state는 에이전트가 아니라 runner를 판정한다 |
 | D5 | T10의 범위(시나리오, 에이전트)는 T9 통과 뒤 사용자에게 묻는다 | tasks T10 |
 
 ## 배치
@@ -41,3 +44,7 @@
 - 병렬: B0 ∥ B1 ∥ B3 (파일 겹침 없음).
 - B2는 B0 뒤(D4). B4 이후는 순서대로 진행한다.
 - B5는 `eval/lib/judge.ts`를 고치므로 기존 `/agent-eval` 테스트에 닿는다. 다른 배치와 겹치지 않는다.
+
+## 리뷰 기록
+
+- R1(Opus medium, T1–T3, `9daddf0d4..5874eb31a`): 🔴0 🟡9 ⚪7. 보고서 사본 `.scratch/control-eval-handoffs/review-R1.md`. 수정 1회차: B1 worker가 B1+B2 항목(🟡1–7·9, ⚪1·2·6)과 design.md를, B3 worker가 🟡8·⚪3·⚪4를 맡았다. ⚪5는 한계로 둔다(사용자 앱이 실행 중이면 창 안 변경을 넓게 판단 불가로 둔다).
