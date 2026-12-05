@@ -17,7 +17,12 @@ type checkClient struct {
 	end     time.Time
 	ctx     Context
 	command string
+	// The job's socket version: 13 for a render, which names its scale, until an earlier app refuses it; 11 for play.
+	v int
 }
+
+// earlierCheckApp is an app from before v13 refusing a v13 render-start on its v1 path; it never leaves this package.
+var earlierCheckApp = &Error{Code: "earlier_app"}
 
 func (c checkClient) failure(code, message string) *Error {
 	var steps []string
@@ -103,16 +108,24 @@ func (c checkClient) ask(req map[string]any, job string, deadline time.Time) (ma
 	if decoder.Decode(&obj) != nil || decoder.Decode(&extra) != io.EOF {
 		return nil, internal(errors.New("Doan sent an invalid JSON reply"))
 	}
+	op := req["op"].(string)
+	// render-start changes nothing, so only the exact v1 refusal of an earlier app is asked again, over v11.
+	if c.v == 13 && op == "render-start" && earlierAppRefusal(line) {
+		return nil, earlierCheckApp
+	}
 	if n, ok := obj["v"].(json.Number); ok {
 		v, ok := jsonInt(n)
-		if !ok || v != 11 {
+		if !ok || v != int64(c.v) {
 			return nil, c.failure("app_protocol_mismatch", "Doan answered with another protocol version")
 		}
 	}
-	if formats.ValidateRenderCheckResponse(obj) != nil || !withoutSecrets(obj, []string{token, c.ctx.RuntimePath}) {
-		return nil, internal(errors.New("Doan sent an invalid v11 reply"))
+	validate := formats.ValidateRenderCheckResponse
+	if c.v == 13 {
+		validate = formats.ValidateRenderCheckV13Response
 	}
-	op := req["op"].(string)
+	if validate(obj) != nil || !withoutSecrets(obj, []string{token, c.ctx.RuntimePath}) {
+		return nil, internal(fmt.Errorf("Doan sent an invalid v%d reply", c.v))
+	}
 	mismatch := internal(fmt.Errorf("Doan sent a reply that does not answer %s for %s", op, job))
 	if obj["ok"] == false {
 		err := obj["error"].(map[string]any)

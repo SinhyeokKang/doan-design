@@ -73,7 +73,7 @@ func (c checkClient) readTile(id string, index int, tile checkTile, size int64) 
 		}
 	}()
 	for offset := int64(0); offset < size; {
-		req := map[string]any{"v": 11, "op": "read", "requestId": id, "part": index, "offset": offset}
+		req := map[string]any{"v": c.v, "op": "read", "requestId": id, "part": index, "offset": offset}
 		reply, e := c.ask(req, "read", c.ctx.Now().Add(activeTimeout))
 		if e != nil {
 			return e
