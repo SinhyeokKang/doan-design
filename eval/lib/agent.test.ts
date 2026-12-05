@@ -368,7 +368,7 @@ test("no scenario seed carries a project memory file the Claude isolation would 
 // A Doan conversation's shell carries its identity and the provider profile Doan signs the agent in with
 // (app/src/main/conversation/environment.ts, agentAuth/environment.ts); none of it is the runner's to pass on.
 test("agents get no Doan conversation identity, and a conversation's profile homes are not the user's", () => {
-  const ids = { CLAUDE_CODE_SESSION_ID: "s", CODEX_THREAD_ID: "t", CODEX_SESSION_ID: "c", DOAN_HANDOFF: "h", DOAN_CONVERSATION_ID: "conv" };
+  const ids = { CLAUDE_CODE_SESSION_ID: "s", CODEX_THREAD_ID: "t", CODEX_SESSION_ID: "c", DOAN_CONVERSATION_ID: "conv" };
   const homes = { CLAUDE_CONFIG_DIR: "/profiles/claude", CODEX_HOME: "/profiles/codex" };
   assert.deepEqual(agentEnvironment({ PATH: "/bin", HOME: "/Users/u", DOAN_APP_CONVERSATION: "1", ...ids, ...homes }), { PATH: "/bin", HOME: "/Users/u" });
   // Outside a Doan conversation the homes are the user's own configuration (an Orca or shell profile, say).

@@ -507,7 +507,7 @@ test("DOAN_COMMANDS is run.go's command switch, and eval compares only with thos
     for (const m of text.matchAll(/command: ("[\w-]+"(?:\s*\|\s*"[\w-]+")*)/g)) for (const name of m[1]!.matchAll(/"([\w-]+)"/g)) compared.add(name[1]!);
   }
   // The search above must keep finding the comparisons it was written for.
-  for (const name of ["active", "config", "design-skill", "export", "handoff", "init", "onboarding", "open"]) assert.ok(compared.has(name), `no comparison with ${name} found`);
+  for (const name of ["active", "config", "design-skill", "export", "init", "onboarding", "open"]) assert.ok(compared.has(name), `no comparison with ${name} found`);
   for (const name of compared) assert.ok(DOAN_COMMANDS.includes(name), `eval compares with ${name}, which run.go does not dispatch`);
 });
 
