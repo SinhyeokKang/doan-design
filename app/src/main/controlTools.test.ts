@@ -72,10 +72,38 @@ const TOOLS = [
   "doan_trash_canvases",
   "doan_wait_conversation",
 ];
+// The guide's App conversation tools rule, summarized on each tool that moves the person's screen or changes their state
+// without a confirmation of Doan's own.
+const ON_REQUEST = [
+  "doan_app_action",
+  "doan_capture_area",
+  "doan_change_panels",
+  "doan_change_preferences",
+  "doan_change_prototype",
+  "doan_change_queue",
+  "doan_change_screen",
+  "doan_change_selection",
+  "doan_change_sidebar",
+  "doan_change_view",
+  "doan_choose_next_send",
+  "doan_connector_action",
+  "doan_copy_selection_text",
+  "doan_interrupt_conversations",
+  "doan_locate",
+  "doan_mark_read",
+  "doan_new_defaults",
+  "doan_open_new_composer",
+  "doan_open_project_settings",
+  "doan_open_settings",
+  "doan_recover_composer_draft",
+  "doan_restore_failed_request",
+  "doan_set_antigravity_reuse",
+  "doan_set_hidden_ui",
+];
 const caller = (permissionMode: NonNullable<ControlCaller["permissionMode"]>): ControlCaller => ({ root: "/repo", conversationId: "source", runnerId: "runner", turnId: "turn", provider: "codex", permissionMode });
 type Handler = (args: Record<string, unknown>, context: { mcpReq: { signal: AbortSignal } }) => Promise<{ structuredContent: Record<string, unknown> }>;
 function registered(host: Partial<ControlHost> = {}, mode: NonNullable<ControlCaller["permissionMode"]> = "default") {
-  const tools = new Map<string, { config: { inputSchema: { safeParse(value: unknown): { success: boolean } } }; handler: Handler }>();
+  const tools = new Map<string, { config: { description: string; inputSchema: { safeParse(value: unknown): { success: boolean } } }; handler: Handler }>();
   const server = { registerTool: (name: string, config: never, handler: Handler) => { tools.set(name, { config, handler }); } } as unknown as McpServer;
   const operations = { run: vi.fn(), afterTurn: vi.fn(), request: vi.fn(), startFromUi: vi.fn() };
   const full = { entries: () => [{ path: "/repo", kind: "ok" }], conversations: { list: () => [{ conversationId: "target" }] }, operations, ...host } as unknown as ControlHost;
@@ -87,6 +115,11 @@ const call = (handler: Handler, args: Record<string, unknown>) => handler(args, 
 describe("registered app control tools", () => {
   it("registers exactly the remaining tools", () => {
     expect([...registered().tools.keys()].sort()).toEqual(TOOLS);
+  });
+  it("marks exactly the on-request tools and says an accepted operation is not done", () => {
+    const tools = registered().tools;
+    expect([...tools].filter(([, tool]) => tool.config.description.startsWith("Only when the person asks. ")).map(([name]) => name).sort()).toEqual(ON_REQUEST);
+    expect(tools.get("doan_get_operation")!.config.description).toContain("Accepted is not done: report it as accepted, and end your turn when the work waits for it.");
   });
   it("offers no resume mode for a started conversation", () => {
     const start = registered().tools.get("doan_start_conversation")!;
