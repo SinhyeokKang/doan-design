@@ -635,3 +635,20 @@ test("a scroll that keeps rows drawn renders only the rows it newly draws", { ti
   expect(after.names.filter(name => before.names.includes(name)).length).toBeGreaterThan(10);
   expect(after.renders - before.renders).toBeLessThanOrEqual(added.length);
 });
+
+// Rows that stay drawn are drawn again when what they show changes without a scroll: a prop (the page lock) and the
+// sidebar's own state (the roving row). Catches a content version that misses an input.
+test("rows that stay drawn update when the page locks or the roving row moves, with no scroll", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  const disabled = () => frame.evaluate(() => [...document.querySelectorAll('[role="treeitem"]')].map(row => row.getAttribute("aria-disabled")));
+  const roving = () => frame.evaluate(() => [...document.querySelectorAll('[role="treeitem"][tabindex="0"]')].map(row => row.getAttribute("aria-label")));
+  expect(new Set(await disabled())).toEqual(new Set([null]));
+  await set(frame, { locked: true });
+  await expect.poll(async () => new Set(await disabled())).toEqual(new Set(["true"]));
+  await set(frame, { locked: false });
+  await treeitem(frame, "demo").focus();
+  expect(await roving()).toEqual(["demo"]);
+  await frame.page().keyboard.press("ArrowDown");
+  await expect.poll(() => focusedLabel(frame)).toBe("Design system");
+  await expect.poll(roving).toEqual(["Design system"]);
+});
