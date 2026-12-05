@@ -59,3 +59,16 @@ test("driveTurn hands cleanup the conversation a timed-out start made", async ()
   await assert.rejects(driveTurn({ ...request(session), onConversation: id => { handed.push(id); } }), /timed out/);
   assert.deepEqual(handed, ["made-late"]);
 });
+
+// Baseline -3 C6-claude: the agent asked a question, the runner interrupted the turn, the app ended it with `interrupted`,
+// and the runner waited for turn.done/failed until its timeout.
+test("a turn the runner interrupted for a question ends at the app's interrupted event, not at the timeout", async () => {
+  const { session } = fakeSession([
+    { events: [{ type: "question.request", requestId: "q1" }] },
+    { events: [{ type: "question.request", requestId: "q1" }, { type: "question.resolved", requestId: "q1" }, { type: "interrupted", reason: "user" }] },
+  ]);
+  const drive = await driveTurn({ ...request(session), timeoutMs: 3_000 });
+  assert.equal(drive.timedOut, false);
+  assert.equal(drive.terminal, "interrupted");
+  assert.equal(drive.questions, 1);
+});

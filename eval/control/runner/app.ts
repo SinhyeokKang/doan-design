@@ -250,7 +250,8 @@ interface PendingPermission { requestId: string; tool: string; summary: string; 
 interface Event { type: string; requestId?: string; code?: string; detail?: string }
 interface ReadReply { events?: Event[]; pendingPermission?: PendingPermission; error?: string }
 
-const TERMINAL = new Set(["turn.done", "turn.failed", "turn.stopped"]);
+// How the app ends a turn: done, failed, or interrupted (the runner stops a turn that asks a question).
+const TERMINAL = new Set(["turn.done", "turn.failed", "interrupted"]);
 
 export interface TurnRequest {
   session: Session; provider: Provider; conversationId: string | null; onConversation: (id: string) => void; root: string; text: string; canvas: { path: string; id: string } | null;
