@@ -13,6 +13,7 @@ import { runSelfTest } from "./self-test.ts";
 import { Abort, RUNNER_SIGNAL } from "./runner/app.ts";
 import { mainCheckoutFrom, profilePaths, type ProfilePaths } from "./runner/config.ts";
 import { parseControlArgs, planRepeat } from "./runner/plan.ts";
+import { providerPath } from "./runner/toolpath.ts";
 import { keychainPrompt, preflight, scenarioRun, summaryMarkdown, type RoundContext, type RunRecord } from "./runner/round.ts";
 import { restoreSnapshot } from "./runner/snapshot.ts";
 
@@ -24,7 +25,7 @@ let interrupted: "SIGINT" | "SIGTERM" | "SIGHUP" | null = null;
 let keychain = false;
 const signalCode = (signal: "SIGINT" | "SIGTERM" | "SIGHUP") => 128 + constants.signals[signal];
 
-// The directory on PATH, not the link target: Claude's real file is named by version, so its folder has no `claude`.
+// The path on PATH, not its link target: Claude's real file is named by version, not `claude`.
 async function which(name: string): Promise<string> {
   return (await run("/usr/bin/which", [name])).stdout.trim();
 }
@@ -88,7 +89,7 @@ async function main(): Promise<number> {
     await run("npm", ["--prefix", join(ROOT, "app"), "run", "build"], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024, timeout: 600_000 });
     const cli = join(build, "doan");
     await run("go", ["build", "-o", cli, "./cli/cmd/doan"], { cwd: ROOT, timeout: 600_000 });
-    const toolPath = [...new Set([...await Promise.all(agents.map(async agent => dirname(await which(agent)))), "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":");
+    const toolPath = providerPath(build, Object.fromEntries(await Promise.all(agents.map(async agent => [agent, await which(agent)] as const))));
     const env: Record<string, string> = {
       HOME: paths.home, SHELL: fakeShell(build, toolPath), USER: process.env.USER ?? "", LOGNAME: process.env.LOGNAME ?? "", TMPDIR: process.env.TMPDIR ?? tmpdir(),
       PATH: "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", LANG: "en_US.UTF-8", DOAN_CLI: cli, DOAN_RUNTIME: join(paths.profile, "runtime.json"),
