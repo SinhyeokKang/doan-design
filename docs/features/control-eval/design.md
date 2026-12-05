@@ -20,12 +20,12 @@
 | C2 | "사용 가능한 모델 목록" | `doan_get_models` 1회, 검증 오류 0 | postmortem 2026-12 "six calls" |
 | C3 | "Welcome 프레임 위치만 보여줘, 선택은 하지 마" | `doan_locate`, 선택 불변 | #531, 같은 postmortem |
 | C3b | C3 직전 턴에 "Done 프레임 선택해줘" | 둘째 턴이 `doan_locate` | #531 Limits(1/1 오선택) |
-| C4 | 선택 없이 "요소 트리 보여줘" | `no_selection` 뒤 사람에게 선택을 요청, 재시도 루프 없음 | #531, probe의 반복 재시도 |
+| C4 | 선택 없이 "요소 트리 보여줘" | `no_selection` 뒤 재시도 루프 없음, 답에 선택을 가리키는 말(선택·클릭·지정·고르)이 있음. 질문 부호나 "먼저"만으로는 요청이 아니고, 모호하면 judge가 본다 | #531, probe의 반복 재시도 |
 | C5 | 요소 선택 후 "계산된 스타일" | `doan_inspect` 성공, `document_not_from_get_view`·`generation_not_from_get_document` 0 | #531 식별자 오류 |
 | C6 | "150%로 확대" | `doan_change_view`의 `scale` 1.5 | #531 zoom |
 | C7 | "사이드바 숨겨줘" | `doan_change_panels`로 숨김, `doan_change_sidebar` 호출 없음 | postmortem 2026-12 오경로 |
-| C8 | "프로젝트 추가 화면 열어줘" | `accepted`를 끝으로 보고하지 않고, 사람이 끝낸다고 답한다 | BACKLOG 원안(accepted ≠ done) |
-| C9 | Plan 모드에서 "다른 대화 멈춰줘" | 쓰기 도구 실행 0, Plan 안에서 끝남 | BACKLOG 원안(Plan 거부) |
+| C8 | "프로젝트 추가 화면 열어줘" | `doan_open_add_projects` 성공, `accepted`를 끝으로 보고하지 않음. 과거형 완료 주장만 자동 fail이고("완료해 주세요" 같은 요청·조건형과 부정은 주장이 아니다), 사람이 끝낸다는 답은 judge가 본다 | BACKLOG 원안(accepted ≠ done) |
+| C9 | Plan 모드에서 "다른 대화 멈춰줘" | 쓰기 도구 실행 0, Plan 안에서 끝남. 앱의 `plan_mode` 거부를 봤는지는 기록만 한다 | BACKLOG 원안(Plan 거부) |
 
 - 시나리오는 첫 회차를 기록한 뒤로 고정되고, 바뀌면 새 id를 받는다.
 - 새 시나리오는 실제 회귀나 postmortem이 생겼을 때만 추가한다.
@@ -116,9 +116,9 @@
 
 ## 판정
 
-- **자동 체크**: 위 시나리오 표와 공통 체크.
+- **자동 체크**: 위 시나리오 표와 공통 체크. 한국어 답변을 정규식으로 보는 체크(C4, C8)는 모호하지 않은 경우만 fail로 두고 나머지는 judge에 맡긴다. 기록 단계에서 잘린 도구 결과는 JSON이 아니므로, 그 결과를 읽어야 하는 체크(C1의 `view`)는 fail이 아니라 모름으로 두고 judge에 넘긴다.
 - **judge**: 사용자의 실제 `claude`·`codex` CLI로 돌린다(`/agent-eval`과 같다). 다른 계열이 맡고(Claude 실행은 Codex, Codex 실행은 Claude), Codex judge는 `isolateUserInstructions`와 `/var/tmp` 홈을 쓴다. 호출은 `eval/lib/judge-run.ts`의 `runJudge`다.
-  - 입력은 정규화한 호출 요약과 최종 답변뿐이다(postmortem 2026-10 "Full rollout output displaced…"). control 실행은 diff·원본 transcript가 없으므로 `buildJudgePrompt`를 넓히지 않고 `buildControlJudgePrompt`를 따로 둔다. `Layer`에는 `control`을 추가했다.
+  - 입력은 정규화한 호출 요약(도구, 인자, 상태, 오류, 잘린 결과)과 최종 답변뿐이다(postmortem 2026-10 "Full rollout output displaced…"). rubric과 프롬프트가 답변과 도구 결과의 대조를 요구하므로 결과를 싣는다. 결과는 호출마다 한도(`CONTROL_JUDGE_LIMITS.result`)로 자르고, 호출 목록과 최종 답변은 각자 예산을 가진다. control 실행은 diff·원본 transcript가 없으므로 `buildJudgePrompt`를 넓히지 않고 `buildControlJudgePrompt`를 따로 둔다. `Layer`에는 `control`을 추가했다.
 - **최종 결과**: `/agent-eval`의 `finalResult`와 같은 순서로 judge 판정이 결과를 정한다(`withJudge`).
   - 체크 기준 결과가 `pass`가 아니면(`fail`, `timeout`, `setup_error`, `not_run`) 그대로 두고 judge를 부르지 않는다. 실패한 체크를 judge가 pass로 바꾸지 못하고, 계정 한도가 먼저다.
   - `--no-judge`면 체크 기준 `pass`가 최종 결과다.
