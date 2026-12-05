@@ -13,16 +13,19 @@
 | D2 | T0 로그인은 지금 바로 진행한다. worker가 준비하면 conductor가 사용자에게 승인을 요청한다 | 사용자 결정 |
 | D3 | Codex 실행 모델은 Doan 연결 목록에 있는 가장 가벼운 최신 모델이다(models_cache 기준 `gpt-6-luna`, 없으면 `gpt-5.6-luna`). PoC-1이 확정한다 | conductor 판단 — spec '모델'의 "그 시점 가장 가벼운 모델" |
 | D4 | T2는 T0 뒤에 시작한다. PoC-1 결과에 따라 도구 호출 수집 경로(대화 이벤트 또는 spawn tee)가 바뀌고, 정규화 입력도 같이 바뀌기 때문이다 | conductor 판단 — design '위험과 미지수' |
+| D6 | eval 전용 프로필에 vault provider(Grok·Antigravity·Cursor) 연결을 둔다. runner는 쓰지 않고 `agent-auth/vault/`에 닿지 않는다. design.md '프로필과 sign-in'을 이 규칙으로 고친다(B0) | 사용자 결정 — 나중에 Gemini·Grok 모델에 쓸 수 있음. 측정 대상은 Claude Code·Codex 둘로 그대로다 |
+| D7 | eval 실행에서는 Claude 계정의 claude.ai connector를 끈다. plain 축(C2–C9)은 connector 없음, deferred 축(C1)은 더미 stdio connector다. 방법 확인과 design.md 반영은 B0 후속이다 | 사용자 결정 — PoC-1에서 계정 connector 249개 때문에 모든 Claude 턴이 deferred였다 |
+| D8 | 도구 호출 수집은 spawn tee로 한다 | PoC-1 — 앱 이벤트에 인자·상태가 없다 |
 | D5 | T10의 범위(시나리오, 에이전트)는 T9 통과 뒤 사용자에게 묻는다 | tasks T10 |
 
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| B0 | T0 | 메인 체크아웃 `.scratch/control-eval/`(PoC 스크립트, 프로필), `docs/features/control-eval/design.md`(PoC 결과) | — | Opus medium (실제 계정·Keychain 위험, 판단 많음) | Keychain 프롬프트 0건, 두 provider 한 턴, real-state PASS, PoC-2 ToolSearch 호출 | 대기 |
-| B1 | T1 | `eval/control/scenario.ts`, `eval/control/cards.ts`, `eval/control/outcome.ts`와 각 테스트 | — | Sonnet high (순수 함수, 단계가 많음) | `node --test 'eval/**/*.test.ts'` red → green | 대기 |
-| B3 | T3 | `eval/control/real-state.ts`, `eval/control/lock.ts`와 각 테스트 | — | Opus medium (FAIL과 판단 불가의 경계가 잘못되면 사용자 상태 누수를 놓친다) | `node --test 'eval/**/*.test.ts'` red → green | 대기 |
-| B2 | T2 | `eval/control/normalize.ts`, `eval/control/checks.ts`(공용 체크·`ctx`), `eval/control/redact.ts`, `eval/control/fixtures/` | B0 | Sonnet high (실제 기록 형식 정리) | `node --test 'eval/**/*.test.ts'`, `npm --prefix app run typecheck` | 대기 |
+| B0 | T0 (+후속: claude.ai connector 끄기 확인) | 메인 체크아웃 `.scratch/control-eval/`(PoC 스크립트, 프로필), `docs/features/control-eval/design.md`(PoC 결과) | — | Opus medium (실제 계정·Keychain 위험, 판단 많음) | Keychain 프롬프트 0건, 두 provider 한 턴, real-state PASS, PoC-2 ToolSearch 호출 | PoC 완료·통합 `d727c3c94`, 후속 진행 중 |
+| B1 | T1 | `eval/control/scenario.ts`, `eval/control/cards.ts`, `eval/control/outcome.ts`와 각 테스트 | — | Sonnet high (순수 함수, 단계가 많음) | `node --test 'eval/**/*.test.ts'` red → green | 진행 중 |
+| B3 | T3 | `eval/control/real-state.ts`, `eval/control/lock.ts`와 각 테스트 | — | Opus medium (FAIL과 판단 불가의 경계가 잘못되면 사용자 상태 누수를 놓친다) | `node --test 'eval/**/*.test.ts'` red → green | 진행 중 |
+| B2 | T2 | `eval/control/normalize.ts`, `eval/control/checks.ts`(공용 체크·`ctx`), `eval/control/redact.ts`, `eval/control/fixtures/` | B0 | Sonnet high (실제 기록 형식 정리) | `node --test 'eval/**/*.test.ts'`, `npm --prefix app run typecheck` | 진행 중 |
 | B4 | T4 | `eval/control/run.ts`, `eval/control/runner/**` | B1·B2·B3 | Opus medium (I/O·신호·복원, 실패하면 실제 프로필 손상) | typecheck, eval 테스트, smoke 1×1 | 대기 |
 | B5 | T5 | `eval/lib/judge.ts`(+테스트) | B4 | Sonnet medium (좁은 타입 확장) | `node --test 'eval/**/*.test.ts'` | 대기 |
 | B6 | T6·T7 | `eval/control/scenarios/**`, self-test fixture | B5 | Opus medium (체크가 회귀를 실제로 잡는지 판단) | self-test PASS | 대기 |
