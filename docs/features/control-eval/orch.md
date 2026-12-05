@@ -14,7 +14,7 @@
 | D3 | Codex 실행 모델은 Doan 연결 목록에 있는 가장 가벼운 최신 모델이다(models_cache 기준 `gpt-6-luna`, 없으면 `gpt-5.6-luna`). PoC-1이 확정한다 | conductor 판단 — spec '모델'의 "그 시점 가장 가벼운 모델" |
 | D4 | T2는 T0 뒤에 시작한다. PoC-1 결과에 따라 도구 호출 수집 경로(대화 이벤트 또는 spawn tee)가 바뀌고, 정규화 입력도 같이 바뀌기 때문이다 | conductor 판단 — design '위험과 미지수' |
 | D6 | eval 전용 프로필에 vault provider(Grok·Antigravity·Cursor) 연결을 둔다. runner는 쓰지 않고 `agent-auth/vault/`에 닿지 않는다. design.md '프로필과 sign-in'을 이 규칙으로 고친다(B0) | 사용자 결정 — 나중에 Gemini·Grok 모델에 쓸 수 있음. 측정 대상은 Claude Code·Codex 둘로 그대로다 |
-| D7 | eval 실행에서는 Claude 계정의 claude.ai connector를 끈다. plain 축(C2–C9)은 connector 없음, deferred 축(C1)은 더미 stdio connector다. 방법 확인과 design.md 반영은 B0 후속이다 | 사용자 결정 — PoC-1에서 계정 connector 249개 때문에 모든 Claude 턴이 deferred였다 |
+| D7 | eval 실행에서는 Claude 계정의 claude.ai connector를 끈다. 방법은 프로필 settings `disableClaudeAiConnectors`다(D9가 축 구성을 대체) | 사용자 결정 — PoC-1에서 계정 connector 249개 때문에 모든 Claude 턴이 deferred였다 |
 | D8 | 도구 호출 수집은 spawn tee로 한다 | PoC-1 — 앱 이벤트에 인자·상태가 없다 |
 | D9 | 모든 시나리오를 Claude Code 기본값(MCP 도구 항상 deferral)에서 잰다. plain/deferred 축과 더미 connector는 없다. 프로필은 settings `disableClaudeAiConnectors`로 계정 connector를 끈다 | 사용자 결정 — B0 후속에서 CLI 기본값이 항상 deferral임을 확인했다 |
 | D5 | T10의 범위(시나리오, 에이전트)는 T9 통과 뒤 사용자에게 묻는다 | tasks T10 |
