@@ -54,3 +54,8 @@
   - Codex: 전체 허용에서 `doan handoff`가 카드 없이 거부된다(`doan-handoff.rules` decision=prompt × approvalPolicy never). 변경 전에도 Default에서 지목한 canvas handoff에 `doan_start_conversation`을 골랐다. Home에서의 send는 대화 ID를 찾다 멈췄다.
   - 받는 쪽: Codex 수신 대화가 handoff 문장을 신뢰할 수 없는 입력으로 보고 따르지 않았다. T12 완료 조건("받는 쪽이 응답한다")과 T11에서 다시 본다.
   - 프로필은 preflight 조건으로 돌아왔다. real-state는 한 세션만 undetermined(사용자의 Doan.app이 같은 시간에 썼다).
+- A T1–T6 완료, 통합: `c2c50e9d3..058957770`(cherry-pick 7개, A 브랜치 트리와 diff 없음). A 보고의 게이트: app test 623 파일 통과, typecheck·lint 0, eval test 882 pass(옛 시나리오 9개 skip, E가 지운다), `eval/run.ts --self-test` PASS 66.
+  - 계획과 다른 점: zod 4는 code point로 센다(design.md의 UTF-16 서술이 틀렸다, ARCHITECTURE §11에 code point로 적는다). 경로 정규화 `canvasRequestPath` 추가. 거부 코드에 `attachment_missing`·`file_outside_project`·`project_not_open` 추가. `manager.ts` 한 줄(남은 규칙 파일 삭제).
+  - T3 서비스 테스트는 구현 뒤에 쓰고 mutation으로 red를 확인했다.
+- 리뷰 RA 시작: dispatch `ctx_4ea05193a2d2`, 워크트리 `hsct-review-a`, Opus `medium`(핵심 경로·첨부 수명·경로 이탈 판단).
+- D에 T8 follow-up(dispatch `ctx_c3fc1fa81350`): feat merge 뒤 받은 버블 DOM 테스트와 `/design-sync`. chip은 누를 수 없게 둔다(사용자 답이 다르면 follow-up). E는 A 리뷰 수정이 끝난 뒤 시작한다(`service.ts`·`handoff.ts` 겹침).
