@@ -54,3 +54,5 @@
 - B4는 B3 worker(Opus medium)가, B5는 B1 worker(Sonnet high)가 이어서 맡는다. 맥락을 이미 갖고 있고, judge.ts는 runner와 파일이 겹치지 않아 병렬로 돌린다.
 - B4 통합 `fc64b4d20`..`0c66eec94`(Claude smoke C1 PASS, SIGINT 정리 확인). B5 통합 `ae4ada15e`·`da66eb614`. R2(Opus medium)가 T4·T5를 리뷰하고, B6은 그동안 병렬로 진행한다(runner 파일은 `--self-test` 연결만 건드린다).
 - 프로필 준비: B4가 eval 프로필 목록에서 bugshot-2를 빼고 seed를 등록했다(conductor 판단, eval 전용 프로필이고 repo는 건드리지 않는다).
+- 통합 HEAD `4570d9d27`에서 `verify.mjs --eval` PASS(첫 실행은 내 체크아웃의 Electron 바이너리 준비 누락으로 app-test가 실패했고, 준비 후 PASS). 로그 `.scratch/verify-integration.log`.
+- 병렬 진행: B10(T10 첫 기준 회차, B4 worker), R3(T6–T9와 R2 수정 리뷰, Sonnet high, 실제 실행 없음), B11a(T11 문서 승격 중 USABILITY-EVAL과 feature 디렉터리 삭제를 뺀 부분, B1 worker).
