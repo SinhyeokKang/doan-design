@@ -12,10 +12,11 @@ import type { ControlJudgeCell } from "../judging.ts";
 import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, launchApp, raiseCount, readEvents, type AppLaunch, type CardRecord, type Session } from "./app.ts";
 import { runGuarded, type CleanupReport } from "./cleanup.ts";
 import { EFFORT, MODELS, type ProfilePaths } from "./config.ts";
+import { runSetupError, signedOutError } from "./classify.ts";
 import { preflightProblems } from "./preflight.ts";
 import { readSelection, selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
-import { teeTextBetween } from "./tee.ts";
+import { teeTextBetween, turnTeeStarted } from "./tee.ts";
 
 const run = promisify(execFile);
 
@@ -134,6 +135,8 @@ export async function preflight(ctx: RoundContext, dir: string, agents: readonly
 export interface TurnRecord {
   prompt: string; startedAt: number; endedAt: number; timedOut: boolean; terminal: string | null; error: string | null; cards: CardRecord[]; questions: number;
   windowRaises: number; selectionBefore: string | null; selectionAfter: string | null; normalized: NormalizedTurn;
+  // The tee window held the provider's init or turn/start; without it the record is empty, not the agent's.
+  teeStarted: boolean;
 }
 export interface RunRecord {
   scenario: string; provider: Provider; attempt: number; model: string; effort: string;
@@ -187,7 +190,7 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
     }
     // Main accepts a model only from the list delivered in this app run (conversation/ipc.ts), so it is read again here.
     const models = await app.call<{ models?: { id: string }[]; error?: string } | null>("listConversationModels", { root: ctx.root, runtime: provider });
-    if (!models?.models) { state.signedOut = /log|sign|auth/i.test(models?.error ?? ""); state.setupError = `${provider} models could not be listed: ${models?.error ?? "no reply"}`; return; }
+    if (!models?.models) { state.signedOut = signedOutError(models?.error ?? ""); state.setupError = `${provider} models could not be listed: ${models?.error ?? "no reply"}`; return; }
     const canvas = scenario.preState.canvas ? canvasRef(ctx.paths.seed, scenario.preState.canvas) : null;
     for (const prompt of scenario.prompts) {
       const selectionBefore = selectionKey(await readSelection(runtimeFile, ctx.root));
@@ -197,7 +200,7 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
         model: MODELS[provider], effort: EFFORT, permissionMode: scenario.permissionMode === "Plan" ? "plan" : "default",
         policy: scenario, timeoutMs: scenario.turnTimeoutSec * 1000, abort: ctx.abort,
       });
-      if (drive.error && /sign.?in|signed.?out|not signed|auth/i.test(drive.error)) state.signedOut = true;
+      if (drive.error && signedOutError(drive.error)) state.signedOut = true;
       // A small margin after the turn's end: the provider's last frames are written as the turn closes.
       await new Promise(r => setTimeout(r, 1_000));
       const text = teeTextBetween(await teeFiles(join(dir, "tee"), provider), drive.startedAt, Date.now());
@@ -205,9 +208,9 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
       turns.push({
         prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, error: drive.error,
         cards: drive.cards, questions: drive.questions, windowRaises: (await raiseCount(app)) - raisesBefore,
-        selectionBefore, selectionAfter: selectionKey(await readSelection(runtimeFile, ctx.root)), normalized,
+        selectionBefore, selectionAfter: selectionKey(await readSelection(runtimeFile, ctx.root)), normalized, teeStarted: turnTeeStarted(provider, text),
       });
-      if (drive.error || drive.timedOut) break;
+      if (drive.error || drive.timedOut || !turns.at(-1)!.teeStarted) break;
     }
     await removeConversation(app);
   }, removeConversation);
@@ -217,10 +220,10 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
   }));
   const checkCtx: ControlCheckCtx = { scenarioId: scenario.id, provider, allowedTools: scenario.allowedTools, turns: turnCtx };
   const { setupError, signedOut } = state;
-  const ran = setupError === null && result.error === null && turns.length === scenario.prompts.length;
-  const checks = ran ? [...commonChecks(checkCtx), ...await scenarioChecks(scenario, checkCtx)] : [];
+  const unmeasured = runSetupError({ setupError, runError: result.error, prompts: scenario.prompts.length, turns });
+  const checks = unmeasured === null && !turns.some(t => t.timedOut) ? [...commonChecks(checkCtx), ...await scenarioChecks(scenario, checkCtx)] : [];
   const outcome = classifyOutcome({
-    signedOut, setupError: setupError ?? (result.error ? `run error: ${result.error.split("\n")[0]}` : turns.some(t => t.error) ? turns.find(t => t.error)!.error : null),
+    signedOut, setupError: unmeasured,
     timedOut: turns.some(t => t.timedOut), turns: turns.map(t => t.normalized), checks,
   });
   const record: RunRecord = {

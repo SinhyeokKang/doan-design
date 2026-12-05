@@ -16,3 +16,13 @@ export function teeTextBetween(files: readonly string[], fromMs: number, toMs: n
     }
   return rows.sort((a, b) => a.t - b.t).map(row => row.line).join("\n");
 }
+
+// Whether a turn's tee text holds the provider's start of a turn: Claude's system/init, Codex's turn/start.
+export function turnTeeStarted(provider: "claude" | "codex", text: string): boolean {
+  for (const line of text.split("\n")) {
+    let row: { dir?: unknown; method?: unknown; frame?: { type?: unknown; subtype?: unknown } };
+    try { row = JSON.parse(line) as typeof row; } catch { continue; }
+    if (provider === "claude" ? row.frame?.type === "system" && row.frame.subtype === "init" : row.method === "turn/start") return true;
+  }
+  return false;
+}
