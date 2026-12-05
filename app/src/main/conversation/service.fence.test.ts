@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,10 +19,10 @@ function fixture() {
       stop: vi.fn(async () => {}), close: vi.fn(async () => { setTimeout(exited, 5); }) };
     runners.push(runner); return runner;
   });
-  const prepare = vi.fn<Prepare>(async () => ({ runtime: "codex" as const, configDir: "/u/agent-auth/profiles/codex", cwd: "/repo", sessionId: "thread-1", command: "/fake", env: {}, fence: FENCE }));
+  const prepare = vi.fn<Prepare>(async () => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/u/agent-auth/profiles/codex", cwd: "/repo", sessionId: "thread-1", command: "/fake", env: {}, fence: FENCE }));
   return { service: new ConversationService(store, prepare, open, () => {}), runners, inputs, open, prepare };
 }
-const request = { root: "/repo", mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
+const request = { root: "/repo", mode: "new" as const, runtime: "codex" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
 
 it("restarts a fenced Codex server when a send moves into or out of Full access, and reuses it otherwise", async () => {
   const h = fixture(); const id = (await h.service.start(request)).conversationId;
@@ -66,7 +67,7 @@ it("refuses Send now of a pasted image into a fenced Claude turn and keeps it qu
   const dir = mkdtempSync(join(tmpdir(), "doan-service-fence-")); dirs.push(dir);
   const steer = vi.fn(async () => {});
   const open = vi.fn<OpenRunner>(async input => ({ sessionId: input.sessionId ?? "s1", send: vi.fn(async () => {}), steer, answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) }));
-  const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude" as const, configDir: "/u/agent-auth/profiles/claude", cwd: "/repo", command: "/fake", env: {}, fence: { paths: { userData: "/u", profile: "/u/agent-auth/profiles/claude", attachments: [] } } }));
+  const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude" as const, owner: doanOwner("claude"), configDir: "/u/agent-auth/profiles/claude", cwd: "/repo", command: "/fake", env: {}, fence: { paths: { userData: "/u", profile: "/u/agent-auth/profiles/claude", attachments: [] } } }));
   const service = new ConversationService(new ConversationStore(dir), prepare, open, () => {});
   const id = (await service.start({ ...request, mode: "new", runtime: "claude" })).conversationId;
   const pasted = service.queue(id, { text: "look", anchors: [], attachments: [{ name: "Pasted image", size: 1, kind: "image", path: "/u/attachments/0f4e/pasted.png" }] });
@@ -85,7 +86,7 @@ it("refuses Send now of a pasted image recorded through a link to the resolved u
   const real = realpathSync.native(linked); expect(real).not.toBe(linked);
   const steer = vi.fn(async () => {});
   const open = vi.fn<OpenRunner>(async input => ({ sessionId: input.sessionId ?? "s1", send: vi.fn(async () => {}), steer, answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) }));
-  const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude" as const, configDir: `${real}/agent-auth/profiles/claude`, cwd: "/repo", command: "/fake", env: {}, fence: { paths: { userData: real, profile: `${real}/agent-auth/profiles/claude`, attachments: [] } } }));
+  const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude" as const, owner: doanOwner("claude"), configDir: `${real}/agent-auth/profiles/claude`, cwd: "/repo", command: "/fake", env: {}, fence: { paths: { userData: real, profile: `${real}/agent-auth/profiles/claude`, attachments: [] } } }));
   const service = new ConversationService(new ConversationStore(dir), prepare, open, () => {});
   const id = (await service.start({ ...request, mode: "new", runtime: "claude" })).conversationId;
   const item = service.queue(id, { text: "look", anchors: [], attachments: [{ name: "Pasted image", size: 1, kind: "image", path: image }] });

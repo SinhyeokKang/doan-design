@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -30,7 +31,7 @@ afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: tru
 const CWD = realpathSync(mkdtempSync(join(tmpdir(), "doan-acp-")));
 afterAll(() => rmSync(CWD, { recursive: true, force: true }));
 function input(provider: "grok" | "copilot", over: Partial<Prepared> = {}, mode = ""): Prepared {
-  return { runtime: provider, command: process.execPath, args: [SERVER, join(__dirname, "fixtures", `acp-${provider}.json`)], cwd: CWD, configDir: "/profile",
+  return { runtime: provider, owner: doanOwner(provider), command: process.execPath, args: [SERVER, join(__dirname, "fixtures", `acp-${provider}.json`)], cwd: CWD, configDir: "/profile",
     env: { PATH: process.env.PATH ?? "", FAKE_ACP: mode }, ...over };
 }
 async function open(provider: "grok" | "copilot", answer: "allow" | "deny" | null, over: Partial<Prepared> = {}, mode = "") {

@@ -1,75 +1,30 @@
-import { accessSync, closeSync, constants, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { closeSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { probeShell, runProcess } from "../onboarding/machine";
-import { findOnPath } from "../onboarding/states";
-import { agentEnv, promptSuggestionEnv } from "./environment";
-import { launchEnv } from "../launchEnv";
-import { canonicalDirectory, claudeOccupancy, claudeProjectFind, codexOccupancy, codexSessionExists, openRegular, readSessionTail } from "./io";
+import { runProcess } from "../onboarding/machine";
+import { promptSuggestionEnv } from "./environment";
+import { canonicalDirectory, claudeOccupancy, claudeProjectFind, codexSessionExists, openRegular } from "./io";
 import { PROVIDER_AUTH } from "../agentAuth/providers";
-import { insideRoot, parseCliVersion, pickSession, versionStatus } from "./sessions";
+import { insideRoot, parseCliVersion, versionStatus } from "./sessions";
 import { judgeConnection } from "../agentAuth/connection";
 import { fenceDenied, fencedEverywhere, fenceListingDirs, profileFencedCommand, resolveFencePaths, sandboxRefused, type FenceEntry, type FencePaths } from "../agentAuth/fence";
 import type { Lease, Started } from "../agentAuth/manager";
 import { validProvider, type AuthState, type ConnectionJudgment, type Provider } from "../agentAuth/types";
-import type { McpRun, Prepare, Prepared, StartRequest } from "./service";
+import type { McpRun, Prepare, Prepared, PrepareRequest } from "./service";
 import { connectorLabels, MCP_PROVIDERS, type McpProvider } from "../mcpConnectors/presets";
-import { externalConversation, type ConversationMetadata, type ExternalSession } from "./store";
+import type { ConversationMetadata } from "./store";
 // The pinned @anthropic-ai/claude-agent-sdk in app/package.json. It ships with the app, so a test pins it rather
 // than a check at run time.
 export const BUNDLED_CLAUDE_SDK = "0.3.312";
-// reusing: the send goes to this conversation's live Codex server or open Claude process, which already holds the session.
-export type ExternalPrepare = (request: StartRequest, stored?: ExternalSession, reusing?: boolean) => Promise<Prepared>;
 // reusing: the send goes to this conversation's live Codex server or open Claude process, which keeps the fence it started
 // with and holds the session itself.
-export type AccountPrepare = (request: StartRequest, stored?: ConversationMetadata & { owner: { kind: "doan" } }, use?: "run" | "listing", reusing?: boolean) => Promise<Prepared>;
-// New conversations run on the doan account; a resumed external association and legacy entries keep the external
-// profile. Neither path falls back to the other.
-export function routePrepare(external: ExternalPrepare, account: AccountPrepare): Prepare {
+export type AccountPrepare = (request: PrepareRequest, stored?: ConversationMetadata & { owner: { kind: "doan" } }, use?: "run" | "listing", reusing?: boolean) => Promise<Prepared>;
+// Every conversation runs on the doan account. A stored legacy external one ran on the person's own setup and is
+// read-only: it never runs (service.ts refuses it earlier too).
+export function routePrepare(account: AccountPrepare): Prepare {
   return (request, stored, use, reusing) => {
-    if (!stored) return request.mode === "resume" ? external(request) : account(request, undefined, use);
-    if (externalConversation(stored)) return reusing ? external(request, stored.session, true) : external(request, stored.session);
+    if (!stored) return account(request, undefined, use);
+    if (stored.owner.kind !== "doan") return Promise.reject(new Error("session_unavailable"));
     return account(request, { ...stored, owner: stored.owner }, undefined, reusing);
-  };
-}
-export function createPrepare(userData: string, appRuntime: string, inherited: NodeJS.ProcessEnv): ExternalPrepare {
-  return async (request: StartRequest, stored?: ExternalSession, reusing = false): Promise<Prepared> => {
-    const picked = request.mode === "resume" && !stored ? pickSession(readSessionTail(userData), request.root, request.canvas ?? null, () => null) : null;
-    if (picked && !picked.available) throw new Error("no_session");
-    const session = stored ?? (picked?.available ? picked.record : undefined);
-    const runtime = session?.runtime ?? request.runtime; if (!runtime) throw new Error("no_agent");
-    // External profiles exist only for the shared sessions' two runtimes.
-    if (runtime !== "claude" && runtime !== "codex") throw new Error("session_unavailable");
-    const probe = await probeShell(inherited); if (!probe.ok) throw new Error("cli_missing");
-    const command = findOnPath(probe.path, runtime, path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; } });
-    if (!command) throw new Error("cli_missing");
-    const version = await runProcess(command, ["--version"], { ...launchEnv(inherited), PATH: probe.path }, 5000);
-    if (version.exitCode !== 0 || version.timedOut || versionStatus(runtime, version.stdout) !== "supported") throw new Error(request.mode === "resume" ? "session_unavailable" : "runtime_unsupported");
-    let root: string, cwd: string, configDir: string;
-    try {
-      root = canonicalDirectory(request.root); cwd = canonicalDirectory(session?.cwd ?? root);
-      configDir = canonicalDirectory((runtime === "claude" ? probe.claudeConfigDir : probe.codexHome) || join(inherited.HOME ?? "", runtime === "claude" ? ".claude" : ".codex"));
-      if (root !== request.root || (session && (canonicalDirectory(session.configDir) !== session.configDir || configDir !== session.configDir))) throw new Error("session_unavailable");
-    } catch { throw new Error("session_unavailable"); }
-    if (!insideRoot(root, cwd)) throw new Error("outside_root");
-    if (session && runtime === "claude") {
-      // A reused process is that session's live registry record; Doan's reservation keeps every other runner off it.
-      const occupancy = reusing ? "free" : await claudeOccupancy(configDir, session.sessionId);
-      // The resume target still names a session a terminal process holds, so the panel can show it waiting.
-      if (occupancy === "occupied") throw Object.assign(new Error("session_in_use"), { runtime, sessionId: session.sessionId });
-      // A live registry record Doan cannot read may hold it: still refused, but the resume target says why (ipc.ts).
-      if (occupancy !== "free") throw Object.assign(new Error("session_unavailable"), { unverified: true, runtime, sessionId: session.sessionId });
-      if (!claudeSessionExists(configDir, session.sessionId)) throw new Error("session_unavailable");
-    }
-    // A reused server opens no thread/resume, and Doan's reservation already makes it the session's only owner.
-    if (session && runtime === "codex" && !reusing) {
-      const occupancy = await codexOccupancy(configDir, session.sessionId);
-      if (occupancy === "occupied") throw Object.assign(new Error("session_in_use"), { runtime, sessionId: session.sessionId });
-      if (occupancy !== "free") throw new Error("session_unavailable");
-      if (!codexSessionExists(configDir, session.sessionId, cwd)) throw new Error("session_unavailable");
-    }
-    const env = agentEnv({ env: inherited, path: probe.path, configDir, ...(probe.promptSuggestion ? { promptSuggestion: probe.promptSuggestion } : {}) }, runtime, appRuntime, { root, cwd, configDir });
-    if (!env) throw new Error("session_unavailable");
-    return { runtime, command, configDir, cwd, env: env.env, ...(session ? { sessionId: session.sessionId } : {}), ...(picked?.available ? { lastCheckAt: picked.record.at } : {}) };
   };
 }
 export function claudeSessionExists(config: string, id: string): boolean {
@@ -91,7 +46,6 @@ function accountCode(cause: string): string {
 // brings it back); workspace_changed: a known Claude organization differs; sign_in_changed: unprovable or another profile.
 export function judgmentCode(judgment: Exclude<ConnectionJudgment, { decision: "resume" }>, provider: Provider): string {
   if (judgment.decision === "reauth") return "not_logged_in";
-  if (judgment.decision === "legacy") return "session_unavailable";
   if (judgment.cause === "workspace_mismatch" && provider === "claude" && judgment.organizationsKnown) return "workspace_changed";
   if (judgment.cause === "account_mismatch" || judgment.cause === "workspace_mismatch") return "account_changed";
   if (judgment.cause === "account_unverifiable" || judgment.cause === "profile_mismatch") return "sign_in_changed";
@@ -184,7 +138,7 @@ export function wireAccountPrepare(account: AccountPrepare, ready: () => boolean
 // missing, too old or unreadable, so launch readiness facts may be stale.
 export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFailed: (provider: Provider) => void = () => {}, versions?: VersionRecords, connectors: McpConnectorFacts = NO_CONNECTORS, fence?: FenceSetup): AccountPrepare {
   return async (request, stored, use = "run", reusing = false) => {
-    const rawProvider = stored ? stored.session.runtime : request.runtime;
+    const rawProvider = stored ? stored.session.runtime : request.mode === "send" ? undefined : request.runtime;
     if (!rawProvider) throw new Error("no_agent");
     if (!validProvider(rawProvider)) throw new Error("session_unavailable");
     const provider: Provider = rawProvider;

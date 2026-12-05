@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -236,7 +237,7 @@ describe("a send that cannot go into the open process", () => {
   });
   it("is refused as deferred when the MCP connectors changed since the process opened", async () => {
     const h = harness(); let generation = 1;
-    h.prepare.mockImplementation(async (_request, stored) => ({ runtime: "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, mcp: { generation: () => generation, labels: () => ({}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
+    h.prepare.mockImplementation(async (_request, stored) => ({ runtime: "claude", owner: doanOwner("claude"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, mcp: { generation: () => generation, labels: () => ({}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
     const id = await h.start();
     h.runs[0]!.emit({ type: "turn.done" });
     const runner = opened(h); generation = 2;

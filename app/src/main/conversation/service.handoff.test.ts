@@ -18,7 +18,7 @@ const paths: string[] = [];
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 const a = { path: ".doan/canvases/a.html", id: "a" }, b = { path: ".doan/canvases/b.html", id: "b" }, c = { path: ".doan/canvases/c.html", id: "c" };
 type Steering = Runner & { steer: NonNullable<Runner["steer"]> };
-function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; legacy?: boolean; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl; sources?: QueueOptions["sources"] } = {}) {
+function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl; sources?: QueueOptions["sources"] } = {}) {
   const provider = options.provider ?? "codex";
   const dir = mkdtempSync(join(tmpdir(), "doan-handoff-")); paths.push(dir);
   const store = new ConversationStore(dir); const runners: Steering[] = []; let session = 0;
@@ -27,7 +27,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
     runners.push(runner); return runner;
   });
   const owner = { kind: "doan" as const, provider, connectionId: "conn", accountId: "acct", workspaceId: null, profile: provider };
-  const prepared: Prepare = async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: { KEEP: "1" }, ...(options.sources ? { sources: options.sources(_request.root) } : {}), ...(options.legacy ? {} : { owner }), ...(stored ? { sessionId: stored.session.sessionId } : {}) });
+  const prepared: Prepare = async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: { KEEP: "1" }, ...(options.sources ? { sources: options.sources(_request.root) } : {}), owner, ...(stored ? { sessionId: stored.session.sessionId } : {}) });
   const prepare = vi.fn<Prepare>(prepared);
   const listed: Canvas[] = [...options.listed ?? [a]];
   const drafts = new DraftStore(options.draftsDir ?? null);
@@ -52,7 +52,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
   const all = (canvas: Canvas) => store.list().filter(m => m.canvas?.id === canvas.id).map(m => m.conversationId);
   const last = (id: string) => store.read(id).at(-1)!;
   const turnOf = (id: string) => store.read(id).filter(e => e.type === "turn.started").at(-1)!.turnId;
-  // omit: fields of the canvas request a project or legacy start leaves out.
+  // omit: fields of the canvas request a project start leaves out.
   const start = async (request: Partial<StartRequest> = {}, omit: ("canvas" | "runtime" | "effort")[] = []) => {
     const full: Partial<StartRequest> = { ...sourceRequest, ...request };
     for (const field of omit) delete full[field];
@@ -132,14 +132,10 @@ describe("the handoff key", () => {
     expect(h.open.mock.calls[0]![0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: first, DOAN_HANDOFF: h.key(0) });
     expect(h.open.mock.calls[1]![0].env.DOAN_CONVERSATION_ID).toBe(second);
   });
-  it("gives a project conversation a key too, but never a legacy external one", async () => {
+  it("gives a project conversation a key too", async () => {
     const project = fixture();
     await project.start({ mode: "newDesign" }, ["canvas"]);
     expect(project.key(0)).toMatch(/^[0-9a-f]{64}$/);
-    const legacy = fixture({ legacy: true });
-    const id = await legacy.start({ mode: "resume" }, ["runtime"]);
-    expect(legacy.open.mock.calls[0]![0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id });
-    expect(legacy.prompt(0)).not.toContain(HANDOFF_GUIDANCE);
   });
   it("forgets a key once its runner's process is gone, and the next runner has a new one", async () => {
     const h = fixture({ provider: "claude" });
@@ -735,7 +731,6 @@ describe("a project with an unavailable source", () => {
     const h = fixture(); h.sources.unavailable = true;
     await expect(h.start()).rejects.toThrow("project_not_open");
     await expect(h.start({ mode: "newDesign" }, ["canvas"])).rejects.toThrow("project_not_open");
-    await expect(h.start({ mode: "resume" }, ["runtime"])).rejects.toThrow("project_not_open");
     expect(h.prepare).not.toHaveBeenCalled();
   });
 });
@@ -1419,11 +1414,19 @@ describe("a send", () => {
   const d = { path: ".doan/canvases/d.html", id: "d" };
   const agentRows = (h: ReturnType<typeof fixture>, id: string) => h.drafts.queued(id).filter(item => item.origin);
   const userMessages = (h: ReturnType<typeof fixture>, id: string) => h.store.read(id).flatMap(e => e.type === "user.message" ? [e] : []);
-  const retired = (id: string): ConversationMetadata => ({
-    conversationId: id, root: "/repo", canvas: b, title: "Older Cursor conversation",
-    owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
-    session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
-  });
+  // The read-only conversations: a retired provider's and one that ran on the person's own setup (legacy external).
+  const readOnly = {
+    "retired Cursor": (id: string): ConversationMetadata => ({
+      conversationId: id, root: "/repo", canvas: b, title: "Older Cursor conversation",
+      owner: { kind: "doan", provider: "cursor", connectionId: "old", accountId: null, workspaceId: null, profile: "cursor" },
+      session: { runtime: "cursor", origin: "new", sessionId: "old-session", configDir: "/profile", cwd: "/repo" },
+    }),
+    "legacy external": (id: string): ConversationMetadata => ({
+      conversationId: id, root: "/repo", canvas: b, title: "Older terminal conversation", owner: { kind: "legacy-external" },
+      session: { runtime: "claude", origin: "resumed", sessionId: "terminal-session", configDir: "/Users/me/.claude", cwd: "/repo" },
+    }),
+  };
+  const kinds = Object.keys(readOnly) as (keyof typeof readOnly)[];
   const heldRow: QueuedItem = { itemId: "held", text: "Already queued", anchors: [], attachments: [],
     origin: { kind: "handoff", via: "send", conversationId: "earlier" } };
   // x: the receiving conversation on b (runner 0), resting unless busy; s: the sender on a (runner 1).
@@ -1434,9 +1437,9 @@ describe("a send", () => {
     const s = await h.start();
     return { h, x, s };
   }
-  it("skips the latest retired Cursor recipient and sends to the earlier active conversation", async () => {
+  it.each(kinds)("skips the latest %s recipient and sends to the earlier active conversation", async kind => {
     const { h, x, s } = await pair();
-    const old = retired("retired");
+    const old = readOnly[kind]("retired");
     h.store.save([...h.store.list(), old]);
     vi.setSystemTime(new Date(Date.parse(h.last(x).at) + 1_000));
     h.store.append(old.conversationId, "t", { type: "user.message", text: "Latest message", anchors: [] });
@@ -1447,8 +1450,8 @@ describe("a send", () => {
     expect(h.texts(x)).toEqual(["mine", "Use the new price on the summary."]);
     expect(h.texts(old.conversationId)).toEqual(["Latest message"]);
   });
-  it.each([false, true])("starts a new recipient when only a retired Cursor conversation exists (held row: %s)", async held => {
-    const h = fixture({ listed: [a, b] }), old = retired("retired");
+  it.each(kinds.flatMap(kind => [[kind, false], [kind, true]] as const))("starts a new recipient when only a %s conversation exists (held row: %s)", async (kind, held) => {
+    const h = fixture({ listed: [a, b] }), old = readOnly[kind]("retired");
     h.store.save([old]);
     h.store.append(old.conversationId, "t", { type: "user.message", text: "Older conversation", anchors: [] });
     if (held) h.drafts.add(old.conversationId, heldRow);
@@ -1462,7 +1465,7 @@ describe("a send", () => {
     expect(h.last(s)).toMatchObject({ outcome: "sent", target: { conversationId: newRecipient, canvas: b }, queued: false });
     expect(agentRows(h, old.conversationId)).toEqual(before);
   });
-  it("refuses a recipient whose stored provider became retired before queue admission", async () => {
+  it.each(kinds)("refuses a recipient that became a %s conversation before queue admission", async kind => {
     const { h, x, s } = await pair();
     expect(h.ask(h.key(1), c.path)).toBeNull();
     expect(h.send(h.key(1), b.path)).toBeNull();
@@ -1473,7 +1476,7 @@ describe("a send", () => {
     h.service.receive(s, { type: "turn.done" });
     try {
       await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(3));
-      h.store.save(h.store.list().map(entry => entry.conversationId === x ? retired(x) : entry));
+      h.store.save(h.store.list().map(entry => entry.conversationId === x ? readOnly[kind](x) : entry));
       h.drafts.add(x, heldRow);
     } finally { release(); }
     await vi.waitFor(() => expect(h.resolutions(s)).toHaveLength(2));

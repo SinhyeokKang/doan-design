@@ -336,7 +336,7 @@ it("validates named picks and keeps Fast available for a stored Claude default",
   expect(c.models.fast("/repo", "claude", "default")).toBe(true);
   const stored = { model: "default" };
   const validate = (request: Record<string, unknown>, previous?: typeof stored) =>
-    validateSendExtras(request, "/repo", "claude", "doan", c, previous);
+    validateSendExtras(request, "/repo", "claude", c, previous);
   expect(validate({}, stored)).toEqual({ ids: [] });
   expect(validate(stored, stored)).toMatchObject(stored);
   expect(() => validate(stored)).toThrow("bad_request");

@@ -6,7 +6,6 @@ import type { ConversationHandoffNotice } from "../conversation/handoff";
 import type { Preferences } from "../preferences";
 import type { BoundarySignal, Canvas, ConversationEvent, StageSignal, TasksSignal } from "../conversation/types";
 import type { FolderEntry } from "../view";
-import type { WorkItem } from "../workState";
 import type { PrototypeComposerSettings, PrototypeReveal, RevealPayload } from "./ipc";
 import { resolveTarget, type CanvasKey } from "./targets";
 
@@ -28,13 +27,13 @@ export interface ScopedConversation {
 // Every conversation method the panel calls; delete reaches only the playing canvas's conversations, like every by-id
 // method. newDesign is not here: the window starts only conversations of the playing canvas.
 export const PROTOTYPE_CONVERSATION_METHODS: ReadonlySet<string> = new Set([
-  "read", "list", "resumeTarget", "start", "send", "queue", "removeQueued", "sendQueuedNow", "takeDraft", "interrupt",
+  "read", "list", "start", "send", "queue", "removeQueued", "sendQueuedNow", "takeDraft", "interrupt",
   "answerPermission", "answerQuestion", "markSeen", "models", "skills", "setPermissionMode", "scheduled", "delete",
 ]);
 const ROOT_ONLY: ReadonlySet<string> = new Set(["models", "skills"]);
 // A list names its canvas too: the window's view can trail main's play, and rows of the canvas playing now must not be
 // taken for the conversations of the one it still shows (prototypeListElsewhere).
-const BY_CANVAS: ReadonlySet<string> = new Set(["list", "resumeTarget", "start"]);
+const BY_CANVAS: ReadonlySet<string> = new Set(["list", "start"]);
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -82,7 +81,7 @@ export function prototypeConversationScope(method: string, payload: unknown, pla
   // An ACP conversation's command list names its conversation too, which must be one of the playing canvas.
   if (ROOT_ONLY.has(method)) return request.root === playing.root && (request.conversationId === undefined || conversationInScope(request.conversationId, playing, row, conversations, entries) !== null);
   if (BY_CANVAS.has(method)) {
-    if (method === "start" && request.mode !== "new" && request.mode !== "resume") return false;
+    if (method === "start" && request.mode !== "new") return false;
     const canvas = canvasValue(request.canvas);
     return typeof request.root === "string" && canvas !== null && onPlayingCanvas(canvas, request.root, playing, row, entries);
   }
@@ -170,19 +169,6 @@ export function prototypeRevealRequest(payload: RevealPayload, playing: PlayingC
       return { kind: "handoff", root: playing.root, canvas: payload.canvas, ...(payload.conversationId !== undefined ? { conversationId: payload.conversationId } : {}) };
     }
   }
-}
-
-// The terminal session the playing canvas would resume, as main last answered the window's resumeTarget.
-export interface ResumeSession {
-  session: string;
-  runtime: string;
-}
-
-// The composer holds its terminal session choice while that session still works in a terminal, in whatever project
-// (PRODUCT §5 item 2 'Terminal session'), so the root is not filtered; other sessions' work is not the window's.
-export function prototypeWorkItems(items: readonly WorkItem[], held: ResumeSession | null): WorkItem[] {
-  if (held === null) return [];
-  return items.filter(item => item.session === held.session && item.provider === held.runtime);
 }
 
 // Provider readiness for the composer: whether each provider is signed in and can run, never who is signed in. An

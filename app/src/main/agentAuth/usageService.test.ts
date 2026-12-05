@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { doanOwner } from "../conversation/owner.fixture";
 import { describe, expect, it, vi } from "vitest";
 import type { CheckStarted, Lease } from "./manager";
 import { READ_INTERVAL_MS } from "./usageSchedule";
@@ -484,11 +485,11 @@ describe("UsageService turn ends", () => {
     expect(read).not.toHaveBeenCalled();
     gate.resolve(ok(h.now())); await usage.settled();
   });
-  it("hooks only a Doan-account Claude or Codex run; a legacy external run and ACP runs get none", async () => {
+  it("hooks a Claude or Codex run; ACP runs get none", async () => {
     const usage = { turnEnd: vi.fn(async () => {}), limitWindows: vi.fn(async () => []) };
-    const base: Prepared = { runtime: "claude", configDir: "/p", cwd: "/r", command: "/bin/claude", env: {} };
+    const base: Prepared = { runtime: "claude", owner: doanOwner("claude"), configDir: "/p", cwd: "/r", command: "/bin/claude", env: {} };
     const owner = (provider: Provider) => ({ kind: "doan" as const, provider, connectionId: `conn-${provider}`, accountId: null, workspaceId: null, profile: provider });
-    expect(withTurnUsage(base, usage).usageAtTurnEnd).toBeUndefined();
+    expect(withTurnUsage(base, usage).usageAtTurnEnd).toBeDefined();
     expect(withTurnUsage({ ...base, runtime: "grok", owner: owner("grok") }, usage).usageAtTurnEnd).toBeUndefined();
     const hooked = withTurnUsage({ ...base, runtime: "codex", owner: owner("codex") }, usage);
     const read = async () => codexFixture;

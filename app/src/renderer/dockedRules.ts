@@ -13,12 +13,28 @@ import {
 // The docked composer's rules: its host owns the conversation, lists and calls to main; these only decide.
 
 export const LEGACY_CURSOR_NOTICE = "Cursor was replaced by Grok Build, so this conversation can’t continue.";
+export const LEGACY_EXTERNAL_NOTICE = "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue. Start a new conversation to keep working.";
 
-// resume: Send continues the canvas's terminal session, whose provider, model and effort are its own.
+// owner: absent for a Doan connection's conversation; "legacy-external" for one that ran on the person's own setup.
 export type DockedMode =
-  | { kind: "existing"; conversationId: string; provider: StoredProvider }
-  | { kind: "new"; root: string; canvas?: Canvas }
-  | { kind: "resume"; root: string; canvas: Canvas; provider: Provider };
+  | { kind: "existing"; conversationId: string; provider: StoredProvider; owner?: "legacy-external" }
+  | { kind: "new"; root: string; canvas?: Canvas };
+
+// A conversation that can't continue shows this notice in the composer's place: a retired provider's, or one that ran on
+// the person's own setup. The provider is the one whose mark the notice carries.
+export function readOnlyNotice(mode: DockedMode): { text: string; provider: StoredProvider } | null {
+  if (mode.kind !== "existing") return null;
+  if (mode.provider === "cursor") return { text: LEGACY_CURSOR_NOTICE, provider: "cursor" };
+  return mode.owner === "legacy-external" ? { text: LEGACY_EXTERNAL_NOTICE, provider: mode.provider } : null;
+}
+// The notice's first sentence, which describes a tool turned off by it.
+export function readOnlyDescription(notice: { text: string }): string {
+  return notice.text.split(/(?<=\.)\s/, 1)[0]!;
+}
+// The host's mode for a listed or started conversation, with its owner as the list names it.
+export function existingMode(conversationId: string, provider: StoredProvider, owner: ConversationSummary["owner"] | undefined): DockedMode {
+  return { kind: "existing", conversationId, provider, ...(owner === "legacy-external" ? { owner } : {}) };
+}
 
 export interface DockedDraft {
   // Converted to {text, anchors} only when sent.
@@ -28,8 +44,7 @@ export interface DockedDraft {
 }
 export const EMPTY_DRAFT: DockedDraft = { segments: [], preset: null, attachments: [], shape: "capsule" };
 
-// The terminal session shares its canvas's new-conversation draft, so switching between the two keeps the text. A
-// canvas is keyed by its id when it has one, so a moved canvas keeps its draft.
+// A canvas is keyed by its id when it has one, so a moved canvas keeps its draft.
 export function draftKey(mode: DockedMode): string {
   if (mode.kind === "existing") return `conversation:${mode.conversationId}`;
   const canvas = mode.canvas;
@@ -53,8 +68,6 @@ export interface DockedInput {
   sending: boolean;
   // Send waits with Home's reason, whatever the draft holds.
   unavailable?: string | null;
-  // A legacy external terminal's own sign-in, so Doan's accounts do not decide.
-  external?: boolean;
 }
 
 // The list lags the merged events. An ended turn while the list still says working holds, as steerPhaseOf orders it;
@@ -84,11 +97,11 @@ export function dockedAvailability(input: DockedInput): { enabled: boolean; reas
   const { draft, mode } = input;
   const off = (reason: DockedReason | null) => ({ enabled: false, reason });
   const existing = mode.kind === "existing" ? mode.provider : null;
-  if (existing === "cursor") return off({ text: LEGACY_CURSOR_NOTICE });
+  const readOnly = readOnlyNotice(mode);
+  if (readOnly) return off({ text: readOnly.text });
   if (input.sending) return off(null);
   if (input.unavailable) return off({ text: input.unavailable });
-  // A terminal session runs on the terminal's own sign-in, so Doan's accounts do not decide whether it can be sent to.
-  const agent = mode.kind === "new" ? agentProblem(input.auth, input.provider) : existing === null || input.external ? null : providerProblem(input.auth, existing);
+  const agent = mode.kind === "new" ? agentProblem(input.auth, input.provider) : existing === null || existing === "cursor" ? null : providerProblem(input.auth, existing);
   if (agent) return off({ text: agent.text, ...("kind" in agent && agent.kind === "noAgent" ? { tipOnly: true as const } : {}), ...("action" in agent ? { action: agent.action } : {}) });
   if (input.turn === "waiting") return off({ text: waitReason(input.asks), tipOnly: true });
   if (!hasContent(draft.segments) && !draft.preset && draft.attachments.length === 0) return off(null);
@@ -144,7 +157,6 @@ export function dockedRefusal(code: string, mode: DockedMode, provider: Provider
     const view = startErrorView(code, provider, project, resets);
     return { kind: "notice", text: view.text, ...(view.retry ? { retry: true } : {}) };
   }
-  if (mode.kind === "resume") return { kind: "notice", text: resumeRefusalText(code, provider) };
   const p = PROVIDER_NAMES[provider];
   // Retry never runs a conversation another sign-in owns, so the notice offers a new conversation instead.
   if (Object.hasOwn(OTHER_SIGN_IN, code)) return { kind: "notice", text: OTHER_SIGN_IN[code]!(p), startNew: true };
@@ -167,24 +179,6 @@ const SEND_ERRORS: Record<string, (p: string) => string> = {
   rate_limited: p => `${p} reached a usage limit. Send again after it resets.`,
   // The holder may be a terminal or a Doan conversation's background work; the window cannot tell which.
   session_in_use: p => `${p} is still using this session. Try again when it finishes.`,
-};
-
-// Never "Choose another agent": the provider is the terminal's, and the notice's own button starts a new conversation.
-export function resumeRefusalText(code: string, provider: Provider): string {
-  const reason = Object.hasOwn(RESUME_REASONS, code) ? RESUME_REASONS[code]!(PROVIDER_NAMES[provider]) : null;
-  return reason ? `Couldn’t continue the terminal session: ${reason}.` : "Couldn’t continue the terminal session.";
-}
-const RESUME_REASONS: Record<string, (p: string) => string> = {
-  no_session: () => "it’s no longer available",
-  session_unavailable: () => "it isn’t available right now",
-  session_in_use: p => `${p} is still using it`,
-  // The code alone does not tell an expired sign-in from none.
-  not_logged_in: p => `sign in to ${p} in Settings > Agents, then send again`,
-  cli_missing: p => `${p} isn’t installed on this Mac`,
-  runtime_unsupported: p => `Doan doesn’t support this version of ${p}`,
-  process_exited: p => `${p} stopped before it could continue`,
-  rate_limited: p => `${p} reached a usage limit`,
-  busy: p => `${p} is finishing a previous run`,
 };
 
 // One rule for both hosts, so the → key (takesSuggestion) reads the same answer the field draws. `empty`: no text and

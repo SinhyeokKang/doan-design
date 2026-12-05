@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,12 +19,12 @@ function fixture(runtime: "claude" | "codex" = "claude") {
     const runner: Runner = { sessionId: input.sessionId ?? `new-${opened.length}`, send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) };
     opened.push({ input, emit, exited, runner }); return runner;
   });
-  const prepare = vi.fn<Prepare>(async () => ({ runtime, configDir: "/profile", cwd: "/repo", sessionId: "session", command: "/fake", env: {} }));
+  const prepare = vi.fn<Prepare>(async () => ({ runtime, owner: doanOwner(runtime), configDir: "/profile", cwd: "/repo", sessionId: "session", command: "/fake", env: {} }));
   const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, listChanged, undefined, undefined, undefined, undefined, signal => signals.push(signal));
   const last = () => opened.at(-1)!;
   return { service, store, opened, signals, listChanged, prepare, last, stage: (stage: TurnStage) => last().input.stage!(stage), history: (id: string) => readFileSync(join(dir, "conversations", `${id}.jsonl`), "utf8") };
 }
-const request = { root: "/repo", mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
+const request = { root: "/repo", mode: "new" as const, runtime: "claude" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
 
 it("sends a running turn's stage with the turn, the last written seq and a rising rev, and keeps it for a read", async () => {
   const h = fixture(); const { conversationId: id } = await h.service.start(request);
@@ -62,7 +63,7 @@ it("sends nothing once the turn ended, for each terminal", async () => {
 it("sends nothing before the turn is accepted", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-stage-")); dirs.push(dir);
   const opened: Prepared[] = [], signals: StageSignal[] = []; let hold!: () => void;
-  const service = new ConversationService(new ConversationStore(dir), async () => ({ runtime: "claude", configDir: "/profile", cwd: "/repo", sessionId: "session", command: "/fake", env: {} }), async input => {
+  const service = new ConversationService(new ConversationStore(dir), async () => ({ runtime: "claude", owner: doanOwner("claude"), configDir: "/profile", cwd: "/repo", sessionId: "session", command: "/fake", env: {} }), async input => {
     opened.push(input); await new Promise<void>(resolve => { hold = resolve; });
     return { sessionId: "session", send: async () => {}, answer: () => false, stop: async () => {}, close: async () => {} };
   }, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, signal => signals.push(signal));
@@ -92,7 +93,7 @@ it("drops the stage when the process dies while thinking, and takes no late one"
 
 it("keeps the running conversation's stage when another conversation starts on the same canvas", async () => {
   const h = fixture(); const first = (await h.service.start(request)).conversationId; h.stage(THINKING);
-  h.prepare.mockResolvedValueOnce({ runtime: "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "claude", owner: doanOwner("claude"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
   await h.service.start({ ...request, mode: "new" as const, runtime: "claude" as const });
   h.opened[0]!.input.stage!(GENERAL);
   expect(h.service.read(first).stage?.stage).toEqual(GENERAL);

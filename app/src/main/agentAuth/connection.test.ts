@@ -50,10 +50,6 @@ describe("conversation account judgment", () => {
     const anonymous = connection({ account: { id: null, workspace: "team-2", email: "ada@example.com" } });
     expect(judgeConnection({ ...owner, accountId: null }, connected(anonymous), session)).toEqual({ decision: "reject", cause: "workspace_mismatch", organizationsKnown: true });
   });
-  it("routes legacy external conversations to their existing profile checks", () => {
-    expect(judgeConnection({ kind: "legacy-external" }, connected(), session)).toEqual({ decision: "legacy" });
-    expect(judgeConnection({ kind: "legacy-external" }, initialAuthState("claude", null), session)).toEqual({ decision: "legacy" });
-  });
   it("asks for authentication when the account is gone or expired", () => {
     expect(judgeConnection(owner, initialAuthState("claude", null), session)).toEqual({ decision: "reauth", cause: "not_connected" });
     const expired = step(step(connected(), { type: "check", attemptId: "c1" }), { type: "checked", attemptId: "c1", result: { status: "expired" } });

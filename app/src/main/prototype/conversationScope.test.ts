@@ -3,10 +3,9 @@ import { conversationCanvasKey, parseUiState } from "../../restore/uiState";
 import type { ConversationEvent, StageSignal } from "../conversation/types";
 import type { CanvasRow, FolderEntry } from "../view";
 import {
-  PROTOTYPE_CONVERSATION_METHODS, prototypeAuthSnapshot, prototypeConversationListed, prototypeRememberedConversation, prototypeComposerSettings, prototypeEntry, prototypeConversationScope, prototypeListElsewhere, prototypeListRows, prototypeReceives, prototypeRevealRequest, prototypeWorkItems,
+  PROTOTYPE_CONVERSATION_METHODS, prototypeAuthSnapshot, prototypeConversationListed, prototypeRememberedConversation, prototypeComposerSettings, prototypeEntry, prototypeConversationScope, prototypeListElsewhere, prototypeListRows, prototypeReceives, prototypeRevealRequest,
   type PlayingCanvas, type ScopedConversation,
 } from "./conversationScope";
-import type { WorkItem } from "../workState";
 import type { AuthStatusDto } from "../agentAuth/types";
 import { DEFAULT_PREFERENCES } from "../preferences";
 
@@ -44,7 +43,7 @@ describe("prototypeConversationScope", () => {
     prototypeConversationScope(method, payload, playing, CONVERSATIONS, entries);
 
   test("the allowed methods are the panel's, delete included; newDesign and forCanvas are not among them", () => {
-    expect([...PROTOTYPE_CONVERSATION_METHODS].sort()).toEqual([...BY_ID, ...ROOT_ONLY, "list", "resumeTarget", "start", "delete"].sort());
+    expect([...PROTOTYPE_CONVERSATION_METHODS].sort()).toEqual([...BY_ID, ...ROOT_ONLY, "list", "start", "delete"].sort());
     expect(allowed("start", { root: "/r", mode: "newDesign", text: "x", runtime: "claude" })).toBe(false);
     expect(allowed("forCanvas", { root: "/r", canvas: { id: "proto", path: PROTO } })).toBe(false);
     for (const method of ["", "toString", "__proto__", "deleteAll"]) expect(allowed(method, { conversationId: "c-proto" }), method).toBe(false);
@@ -79,8 +78,8 @@ describe("prototypeConversationScope", () => {
     expect(allowed("delete", { conversationId: "c-proto" }, null)).toBe(false);
   });
 
-  test("list and resumeTarget name the playing canvas in the playing root only", () => {
-    for (const method of ["list", "resumeTarget"]) {
+  test("list names the playing canvas in the playing root only", () => {
+    for (const method of ["list"]) {
       expect(allowed(method, { root: "/r", canvas: { id: "proto", path: PROTO } }), method).toBe(true);
       expect(allowed(method, { root: "/r", canvas: { id: "other", path: OTHER } }), method).toBe(false);
       expect(allowed(method, { root: "/r-wt", canvas: { id: "proto", path: PROTO } }), method).toBe(false);
@@ -89,10 +88,10 @@ describe("prototypeConversationScope", () => {
     }
   });
 
-  test("start may begin the playing canvas's new conversation or resume its association, nothing else", () => {
+  test("start may begin the playing canvas's new conversation, nothing else", () => {
     const start = (over: Record<string, unknown>) => allowed("start", { root: "/r", canvas: { id: "proto", path: PROTO }, text: "x", runtime: "claude", ...over });
     expect(start({ mode: "new" })).toBe(true);
-    expect(start({ mode: "resume" })).toBe(true);
+    expect(start({ mode: "resume" })).toBe(false);
     expect(start({ mode: "newDesign" })).toBe(false);
     expect(start({ mode: "new", canvas: { id: "other", path: OTHER } })).toBe(false);
     expect(start({ mode: "new", root: "/r-wt" })).toBe(false);
@@ -352,15 +351,6 @@ describe("prototypeRememberedConversation against ui-state", () => {
   test("looks a canvas up under ui-state's key, by id and by path", () => {
     expect(prototypeRememberedConversation(savedWith(conversationCanvasKey({ path: PROTO, id: "proto" }), ID), PLAYING, ENTRIES)).toBe(ID);
     expect(prototypeRememberedConversation(savedWith(conversationCanvasKey({ path: LOOSE }), ID), PLAYING_LOOSE, ENTRIES)).toBe(ID);
-  });
-});
-
-describe("prototypeWorkItems", () => {
-  const item = (session: string | null, provider: WorkItem["provider"], root = "/elsewhere"): WorkItem => ({ session, provider, root, path: ".doan/canvases/x.html", touched: 1, turn: "t" });
-  test("keeps only the terminal work of the session the playing canvas would resume, whatever its root", () => {
-    const items = [item("s1", "claude"), item("s1", "codex"), item("s2", "claude", "/r"), item(null, null, "/r")];
-    expect(prototypeWorkItems(items, { session: "s1", runtime: "claude" })).toEqual([item("s1", "claude")]);
-    expect(prototypeWorkItems(items, null)).toEqual([]);
   });
 });
 

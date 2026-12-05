@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { CAPTURE_LIMIT, CAPTURE_TERMINAL, CAPTURE_UNAVAILABLE, captureAvailability, captureRect, MIN_CAPTURE } from "./canvasCapture";
+import { CAPTURE_LIMIT, CAPTURE_UNAVAILABLE, captureAvailability, captureRect, MIN_CAPTURE } from "./canvasCapture";
+import { READ_ONLY_REASON } from "./canvasPicker";
 
 // Area is in `.area` px.
 describe("captureRect", () => {
@@ -53,7 +54,8 @@ describe("captureRect", () => {
 });
 
 describe("captureAvailability", () => {
-  const ready = { canvas: "loaded" as const, composer: null, fixed: false, attachments: 0 };
+  const ready = { canvas: "loaded" as const, composer: null, readOnly: null, attachments: 0 };
+  const LEGACY = { description: "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue." };
 
   test("on while the canvas is loaded and the composer takes another file", () => {
     expect(captureAvailability(ready)).toEqual({ enabled: true, reason: null });
@@ -62,18 +64,19 @@ describe("captureAvailability", () => {
 
   test.each(["loading", "failed", "noWidth", "unlisted"] as const)("a canvas that can't be shown (%s) gives the canvas reason first", canvas => {
     expect(captureAvailability({ ...ready, canvas })).toEqual({ enabled: false, reason: CAPTURE_UNAVAILABLE });
-    expect(captureAvailability({ canvas, composer: "The composer is blocked.", fixed: true, attachments: 10 }).reason).toBe(CAPTURE_UNAVAILABLE);
+    expect(captureAvailability({ canvas, composer: "The composer is blocked.", readOnly: LEGACY, attachments: 10 }).reason).toBe(CAPTURE_UNAVAILABLE);
   });
 
-  test("a composer that takes no input gives its own reason line, ahead of the terminal session and the limit", () => {
+  test("a composer that takes no input gives its own reason line, ahead of a read-only conversation and the limit", () => {
     const composer = "This canvas isn’t listed in acme-web, so its conversation can’t continue.";
     expect(captureAvailability({ ...ready, composer })).toEqual({ enabled: false, reason: composer });
-    expect(captureAvailability({ ...ready, composer, fixed: true, attachments: 10 }).reason).toBe(composer);
+    expect(captureAvailability({ ...ready, composer, readOnly: LEGACY, attachments: 10 }).reason).toBe(composer);
   });
 
-  test("a terminal session or a legacy external conversation gives Attach's reason, ahead of the limit", () => {
-    expect(captureAvailability({ ...ready, fixed: true })).toEqual({ enabled: false, reason: CAPTURE_TERMINAL });
-    expect(captureAvailability({ ...ready, fixed: true, attachments: 10 }).reason).toBe(CAPTURE_TERMINAL);
+  // The tooltip says what the conversation can't do; a screen reader hears the notice's first sentence.
+  test("a conversation that can't continue gives its reason and the notice's first sentence, ahead of the limit", () => {
+    expect(captureAvailability({ ...ready, readOnly: LEGACY })).toEqual({ enabled: false, reason: "This conversation can’t continue.", description: LEGACY.description });
+    expect(captureAvailability({ ...ready, readOnly: LEGACY, attachments: 10 }).reason).toBe(READ_ONLY_REASON);
   });
 
   test("10 attachments give the limit reason", () => {
@@ -83,7 +86,6 @@ describe("captureAvailability", () => {
 
   test("uses the confirmed copy", () => {
     expect(CAPTURE_UNAVAILABLE).toBe("Capture area isn’t available while the canvas can’t be shown.");
-    expect(CAPTURE_TERMINAL).toBe("Attachments can’t be added to a terminal session");
     expect(CAPTURE_LIMIT).toBe("Only 10 attachments can be added. Remove one to add another.");
   });
 });

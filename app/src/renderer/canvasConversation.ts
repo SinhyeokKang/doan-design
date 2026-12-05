@@ -1,8 +1,7 @@
 import type { Provider } from "../main/agentAuth/types";
 import type { ConversationSummary } from "../main/conversation/summary";
-import type { Canvas, Runtime } from "../main/conversation/types";
-import type { WorkItem } from "../main/workState";
-import { PROVIDER_NAMES, type SettingsAction } from "./agentAuthView";
+import type { Canvas } from "../main/conversation/types";
+import { type SettingsAction } from "./agentAuthView";
 import { sameCanvas } from "./canvasConversationRows";
 import { conversationWork } from "./conversationList";
 import { dockedRefusal, type DockedMode } from "./dockedRules";
@@ -98,34 +97,6 @@ export function shouldMarkSeen(panelOpen: boolean, focused: boolean, shown: stri
   return seq.end !== null && seq.end > seq.seen;
 }
 
-// A session_in_use refusal names its session too: a terminal process holds it, so it cannot run now.
-export type ResumeTarget = { available: true; runtime: Runtime; session?: string } | { available: false; reason: string; runtime?: Runtime; session?: string } | { error: string };
-
-// In any project. An anonymous session cannot be matched with the link, so it holds nothing.
-export function resumeHeld(target: ResumeTarget | undefined, work: readonly WorkItem[]): boolean {
-  if (!target || !("available" in target) || !target.session || !target.runtime || (!target.available && target.reason !== "session_in_use")) return false;
-  return work.some(item => item.session === target.session && item.provider === target.runtime);
-}
-export interface NewConversationView {
-  mode: "resume" | "new";
-  offer: Runtime | null;
-  // Send waits rather than sending in a mode a late choice would change.
-  pending: boolean;
-  // Said only when Doan could not check whether the session is still in use.
-  reason?: string;
-}
-
-// Another conversation working on the canvas never holds a new one: they run side by side.
-export function newConversationMode(resumeTarget: ResumeTarget | undefined, prefs: { choice?: "resume" | "new" }): NewConversationView {
-  if (resumeTarget === undefined) return { mode: "new", offer: null, pending: true };
-  if ("available" in resumeTarget && resumeTarget.available) return { mode: prefs.choice ?? "resume", offer: resumeTarget.runtime, pending: false };
-  if ("available" in resumeTarget && resumeTarget.reason === "session_unverified" && resumeTarget.runtime) return { mode: "new", offer: null, pending: false, reason: unverifiedResumeText(resumeTarget.runtime) };
-  return { mode: "new", offer: null, pending: false };
-}
-
-export function unverifiedResumeText(runtime: Runtime): string {
-  return `Can’t continue the ${PROVIDER_NAMES[runtime]} session from your terminal: Doan couldn’t check whether it’s still in use. Sending starts a new conversation.`;
-}
 export function canvasUnlistedText(project: string): string { return `This canvas isn’t listed in ${project}, so its conversation can’t continue.`; }
 export const ATTACHMENT_LIMIT_TEXT = `Only ${MAX_ATTACHMENTS} attachments can be added to a message. Remove some, then send again.`;
 export const DUPLICATE_CANVAS_TEXT = "Another canvas has the same ID, so this conversation can’t continue. Run doan check in a terminal to find it.";
@@ -150,6 +121,5 @@ export function canvasConversationError(code: string, mode: DockedMode, provider
   const refusal = dockedRefusal(code, mode, provider, project, resets);
   // dockedRefusal's gone is canvas_not_found, answered above.
   const text = refusal.kind === "notice" ? refusal.text : canvasUnlistedText(project);
-  if (mode.kind === "resume") return { kind: "notice", text, retry: false, startNew: true };
   return { kind: "notice", text, retry: mode.kind === "new" && startErrorView(code, provider, project).retry, startNew: refusal.kind === "notice" && refusal.startNew === true };
 }

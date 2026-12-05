@@ -34,7 +34,7 @@ func TestCheckInputReadsEachDirectoryOnce(t *testing.T) {
 		reads[dir]++
 		return os.ReadDir(dir)
 	})
-	in, e := checkInput(r, resolver, nil)
+	in, e := checkInput(r, resolver)
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -28,9 +28,9 @@ function histories() {
   // Reads with the kept cache, then holds the answer to what the same state answers without one.
   const request = (roots = ["/a", "/b"]) => {
     reads.mockClear();
-    const answer = readShellActivity(path, store, roots, cache);
+    const answer = readShellActivity(store, roots, cache);
     const read = reads.mock.calls.map(call => call[0]);
-    expect(answer).toEqual(readShellActivity(path, store, roots, new Map()));
+    expect(answer).toEqual(readShellActivity(store, roots, new Map()));
     return { answer, read };
   };
   return { path, store, cache, file, request };
@@ -44,20 +44,18 @@ it("accepts only a dense unique subset of registered roots", () => {
 });
 it("distinguishes missing referenced history from normal empty history", () => {
   const { path, store } = fixture();
-  expect(readShellActivity(path, store, ["/a", "/b"], new Map())).toEqual([{ root: "/a", incomplete: true }, { root: "/b", incomplete: false }]);
+  expect(readShellActivity(store, ["/a", "/b"], new Map())).toEqual([{ root: "/a", incomplete: true }, { root: "/b", incomplete: false }]);
   writeFileSync(join(path, "conversations/one.jsonl"), "");
-  expect(readShellActivity(path, store, ["/a"], new Map())).toEqual([{ root: "/a", incomplete: false }]);
+  expect(readShellActivity(store, ["/a"], new Map())).toEqual([{ root: "/a", incomplete: false }]);
 });
 it("uses only activity timestamps, retains known maxima on source failure, and exposes no text", () => {
   const { path, store } = fixture(), cache: ActivityCache = new Map();
   store.append("one", "turn", { type: "activity", kind: "read", summary: "private" });
   const at = Date.parse(store.read("one")[0]!.at);
   store.append("one", "turn", { type: "message.done", messageId: "message", text: "private" });
-  expect(readShellActivity(path, store, ["/a"], cache)).toEqual([{ root: "/a", at, incomplete: false }]);
-  writeFileSync(join(path, "sessions.jsonl"), "");
-  rmSync(join(path, "sessions.jsonl"));
+  expect(readShellActivity(store, ["/a"], cache)).toEqual([{ root: "/a", at, incomplete: false }]);
   writeFileSync(join(path, "conversations/index.json"), "broken");
-  expect(readShellActivity(path, store, ["/a"], cache)).toEqual([{ root: "/a", incomplete: true }]);
+  expect(readShellActivity(store, ["/a"], cache)).toEqual([{ root: "/a", incomplete: true }]);
 });
 
 const activity = (at: string) => ({ type: "activity", at }) as ConversationEvent;
@@ -215,11 +213,18 @@ describe("repeated shell activity requests", () => {
     expect(request()).toEqual({ answer: [known("/a", FIRST), known("/b", FIRST)], read: [] });
   });
 
-  it("answers every root incomplete when the session list is unreadable, cache or not", () => {
+  // An earlier CLI may still write sessions.jsonl beside the app's data; the app never reads it.
+  it.each([
+    ["a later record", (root: string) => JSON.stringify({ v: 1, at: LATEST, root, canvas: { path: ".doan/canvases/a.html" }, hash: "sha256:" + "a".repeat(64), runtime: "claude", sessionId: "s", cwd: root, configDir: "/c" }) + "\n"],
+    ["a torn line", () => "{\"v\":1,\"at\":"],
+    ["a directory", null],
+  ] as const)("answers from the app's histories only, whatever sessions.jsonl holds (%s)", (_name, write) => {
     const { path, request } = histories();
-    request();
-    mkdirSync(join(path, "sessions.jsonl"));
-    expect(request()).toEqual({ answer: [{ ...known("/a", FIRST), incomplete: true }, { ...known("/b", FIRST), incomplete: true }], read: [] });
+    const before = request();
+    if (write) writeFileSync(join(path, "sessions.jsonl"), write("/a") + write("/b"));
+    else mkdirSync(join(path, "sessions.jsonl"));
+    expect(request()).toEqual({ answer: before.answer, read: [] });
+    expect(before.answer).toEqual([known("/a", FIRST), known("/b", FIRST)]);
   });
 
   it("drops a deleted conversation from the cache, even from a root not asked for", () => {

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -103,7 +104,7 @@ it("refuses a fenced version check that sandbox-exec could not start as process_
       const run = createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, undefined, undefined, { userData: w.userData, socket: () => w.socket });
       const record = stored ? { conversationId: "c", root: w.project, title: "t", owner: { kind: "doan" as const, provider: "copilot" as const, connectionId: "conn-1", accountId: "acct-1", workspaceId: null, profile: "copilot" },
         session: { runtime: "copilot" as const, origin: "new" as const, sessionId: "s", configDir: w.profile, cwd: w.project } } : undefined;
-      await expect(run({ root: w.project, mode: stored ? "resume" : "new", runtime: "copilot", text: "", anchors: [] }, record)).rejects.toThrow(/^process_exited$/);
+      await expect(run(stored ? { root: w.project, mode: "send", text: "", anchors: [] } : { root: w.project, mode: "new", runtime: "copilot", text: "", anchors: [] }, record)).rejects.toThrow(/^process_exited$/);
       expect(toolsFailed).not.toHaveBeenCalled();
       expect(release).toHaveBeenCalled();
     }
@@ -232,20 +233,20 @@ it("builds no fence for a send to a reused Codex server", async () => {
   expect(() => statSync(join(w.userData, "attachments"))).toThrow();
 });
 it("tells the Doan-account prepare when a send reuses the live Codex server", async () => {
-  const account = vi.fn<AccountPrepare>(async () => ({ runtime: "codex", configDir: "/p", cwd: "/r", command: "/c", env: {} }));
+  const account = vi.fn<AccountPrepare>(async () => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/p", cwd: "/r", command: "/c", env: {} }));
   const stored = { conversationId: "c", root: "/r", title: "t", owner: { kind: "doan" as const, provider: "codex" as const, connectionId: "x", accountId: "a", workspaceId: null, profile: "codex" },
     session: { runtime: "codex" as const, origin: "new" as const, sessionId: "s", configDir: "/p", cwd: "/r" } };
-  await routePrepare(vi.fn(), account)({ root: "/r", mode: "resume", text: "", anchors: [] }, stored, undefined, true);
+  await routePrepare(account)({ root: "/r", mode: "send", text: "", anchors: [] }, stored, undefined, true);
   expect(account.mock.calls[0]?.[3]).toBe(true);
 });
 // main's wiring of the Doan-account side: every argument reaches the account prepare, reusing included.
 it("passes a reused Codex send through main's account wiring", async () => {
-  const account = vi.fn<AccountPrepare>(async () => ({ runtime: "codex", configDir: "/p", cwd: "/r", command: "/c", env: {} }));
+  const account = vi.fn<AccountPrepare>(async () => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/p", cwd: "/r", command: "/c", env: {} }));
   const wired = wireAccountPrepare(account, () => true, prepared => prepared);
-  await wired({ root: "/r", mode: "resume", text: "", anchors: [] }, undefined, "run", true);
+  await wired({ root: "/r", mode: "send", text: "", anchors: [] }, undefined, "run", true);
   expect(account.mock.calls[0]?.slice(2)).toEqual(["run", true]);
-  await expect(wireAccountPrepare(account, () => false, prepared => prepared)({ root: "/r", mode: "new", text: "", anchors: [] })).rejects.toThrow("not_logged_in");
+  await expect(wireAccountPrepare(account, () => false, prepared => prepared)({ root: "/r", mode: "new", runtime: "codex", text: "", anchors: [] })).rejects.toThrow("not_logged_in");
   const withUsage = vi.fn((prepared: Awaited<ReturnType<AccountPrepare>>) => ({ ...prepared, installed: "x" }));
-  expect((await wireAccountPrepare(account, () => true, withUsage)({ root: "/r", mode: "new", text: "", anchors: [] }, undefined, "listing")).installed).toBeUndefined();
-  expect((await wireAccountPrepare(account, () => true, withUsage)({ root: "/r", mode: "new", text: "", anchors: [] })).installed).toBe("x");
+  expect((await wireAccountPrepare(account, () => true, withUsage)({ root: "/r", mode: "new", runtime: "codex", text: "", anchors: [] }, undefined, "listing")).installed).toBeUndefined();
+  expect((await wireAccountPrepare(account, () => true, withUsage)({ root: "/r", mode: "new", runtime: "codex", text: "", anchors: [] })).installed).toBe("x");
 });

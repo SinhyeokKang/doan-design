@@ -1,8 +1,7 @@
 import type { Provider } from "../main/agentAuth/types";
 import type { ConversationSummary } from "../main/conversation/summary";
-import type { Canvas, Runtime } from "../main/conversation/types";
-import type { DoanApi } from "../preload";
-import { newConversationMode, pickShownConversation, shouldMarkSeen, type NewConversationView, type ResumeTarget } from "./canvasConversation";
+import type { Canvas } from "../main/conversation/types";
+import { pickShownConversation, shouldMarkSeen } from "./canvasConversation";
 import type { ConversationStore, ListView } from "./conversationStore";
 import { carryDraft, draftKey, hasDraft, type DockedMode } from "./dockedRules";
 import { LIST_RETRY_IDLE, type ListRetry } from "./listRetry";
@@ -28,14 +27,11 @@ export interface CanvasRunHost {
   changed(): void;
 }
 
-export type ResumeCalls = Pick<DoanApi, "conversationResumeTarget">;
-
 export interface CanvasTarget { root: string; canvas: Canvas }
-export type ResumeReply = ResumeTarget & { lastCheckAt?: string };
 
 export type CanvasView =
   | { kind: "wait" }
-  | { kind: "new"; listError: boolean; start: NewConversationView; resume: ResumeReply | undefined; mode: DockedMode }
+  | { kind: "new"; listError: boolean; mode: DockedMode }
   | { kind: "conversation"; conversationId: string };
 
 interface CanvasState {
@@ -46,12 +42,6 @@ interface CanvasState {
   revision: number;
   // asked: the list was read again for it once; after: reads started before the request.
   request: { conversationId: string; after: number; asked: boolean; scroll: ScrollTo | null } | null;
-  // Asked once while the canvas shows. `ask` (0: not asked) drops a reply that lands after the person left the canvas.
-  resume?: ResumeReply;
-  ask: number;
-  // One session is one conversation, so a start or a deletion can change whether main offers it: a change asks again.
-  askedIds?: string;
-  choice?: "resume" | "new";
   // Kept until a list read names it, so an older read or one in flight cannot replace it (the Overview's `listed`
   // rule).
   unconfirmed: string | null;
@@ -73,13 +63,12 @@ export class CanvasRun {
   private seenEnd = new Map<string, number>();
   private scroll: { conversationId: string; to: ScrollTo; seq: number } | null = null;
   private scrolls = 0;
-  private resumeAsks = 0;
   // Starts from this panel until main answers; their draft is the message being sent.
   private starting = new Map<string, number>();
   // The host's list still names one until its next read, and deleted() picks before the store forgets it.
   private gone = new Set<string>();
 
-  constructor(private host: CanvasRunHost, readonly store: ConversationStore, private calls: ResumeCalls) {
+  constructor(private host: CanvasRunHost, readonly store: ConversationStore) {
     store.subscribe((conversationId, change) => {
       this.checkSeen();
       if (change !== "read") return;
@@ -91,12 +80,7 @@ export class CanvasRun {
   // A moved canvas (same id) keeps its state.
   show(target: CanvasTarget | null): void {
     const key = target ? canvasKey(target) : null;
-    if (key !== this.visible) {
-      // The terminal session is asked again on the next visit: a reply for the canvas left behind is dropped.
-      const left = this.visible ? this.canvases.get(this.visible) : undefined;
-      if (left) { delete left.resume; left.ask = 0; delete left.askedIds; delete left.choice; }
-      this.visible = key;
-    }
+    this.visible = key;
     if (target) { const s = this.state(target); s.target = target; this.resolve(s); }
     this.checkSeen();
     this.host.changed();
@@ -106,13 +90,7 @@ export class CanvasRun {
   seenFailed(conversationId: string, seq: number): void {
     if (this.seenEnd.get(conversationId) === seq) this.seenEnd.delete(conversationId);
   }
-  focusChanged(): void { this.checkSeen(); this.recheckResume(); }
-  // Nothing says when the terminal process holding the session exits, so the target is read again when the terminal
-  // work list changes and when the window comes back.
-  recheckResume(): void {
-    const s = this.shownState();
-    if (s?.shown === null && s.resume && "available" in s.resume && !s.resume.available && s.resume.reason === "session_in_use") this.askResume(s);
-  }
+  focusChanged(): void { this.checkSeen(); }
 
   view(): CanvasView | null {
     const s = this.shownState();
@@ -158,12 +136,6 @@ export class CanvasRun {
     if (canvasKey(target) === this.visible) this.resolve(s);
     this.host.changed();
   }
-  choose(choice: "resume" | "new"): void {
-    const s = this.shownState();
-    if (!s || s.choice === choice) return;
-    s.choice = choice;
-    this.host.changed();
-  }
   startSending(target: CanvasTarget): () => void {
     const key = canvasKey(target);
     this.starting.set(key, (this.starting.get(key) ?? 0) + 1);
@@ -193,7 +165,6 @@ export class CanvasRun {
     const s = this.canvases.get(canvasKey(target));
     if (!s || s.revision !== revision) return;
     s.request = null;
-    delete s.choice;
     const list = this.host.list(target.root);
     s.unconfirmed = Array.isArray(list) && list.some(c => c.conversationId === conversationId) ? null : conversationId;
     this.setShown(s, conversationId);
@@ -218,7 +189,7 @@ export class CanvasRun {
       s.unconfirmed = null;
       s.revision++;
       delete s.defaultNew;
-      // A canvas not on screen picks when it shows again, and asks for its terminal session then.
+      // A canvas not on screen picks when it shows again.
       delete s.shown;
       if (key === this.visible) this.resolve(s);
     }
@@ -229,12 +200,8 @@ export class CanvasRun {
 
   sync(): void {
     for (const s of this.canvases.values()) {
-      const list = this.host.list(s.target.root);
       if (canvasKey(s.target) !== this.visible) continue;
       this.resolve(s);
-      // A conversation started or deleted elsewhere can take or free the terminal session; this panel's own start is left
-      // alone, so the mode it was sent with stays.
-      if (s.shown === null && s.askedIds !== undefined && Array.isArray(list) && listedKey(list) !== s.askedIds && !this.starting.has(canvasKey(s.target)) && !unverified(s)) this.askResume(s, true);
       const shown = s.shown;
       if (shown && this.store.thread(shown)?.read === "ready") void this.store.takeDraft(s.target.root, shown);
       // Once a run; main hands it over once.
@@ -249,7 +216,7 @@ export class CanvasRun {
   private state(target: CanvasTarget): CanvasState {
     const key = canvasKey(target);
     let s = this.canvases.get(key);
-    if (!s) { s = { target, revision: 0, request: null, ask: 0, unconfirmed: null }; this.canvases.set(key, s); }
+    if (!s) { s = { target, revision: 0, request: null, unconfirmed: null }; this.canvases.set(key, s); }
     return s;
   }
   private listedIds(root: string): ReadonlySet<string> { return new Set(this.listed(root).map(c => c.conversationId)); }
@@ -258,12 +225,9 @@ export class CanvasRun {
     return Array.isArray(list) ? list : [];
   }
   private setShown(s: CanvasState, conversationId: string | null): void {
-    const was = s.shown;
     if (s.shown !== conversationId) s.revision++;
     s.shown = conversationId;
     if (conversationId !== null && this.store.track(conversationId)) void this.store.takeDraft(s.target.root, conversationId);
-    // Asked every time it comes back: the conversation shown meanwhile may hold the session now.
-    if (conversationId === null && ((typeof was === "string" && !unverified(s)) || (s.resume === undefined && s.ask === 0))) this.askResume(s, typeof was === "string");
     this.checkSeen();
   }
   private resolve(s: CanvasState): void {
@@ -303,7 +267,7 @@ export class CanvasRun {
     if (s.shown === null && s.defaultNew && Array.isArray(list) && this.followNew(s, s.defaultNew, list)) return;
     const pick = pickShownConversation({ list, canvas, requested: null, shown: s.shown, remembered });
     // A failed first read shows the new conversation state without picking: the next read that answers picks.
-    if (pick.kind === "new" && pick.listError) { if (s.shown === undefined && s.resume === undefined && s.ask === 0) this.askResume(s); return; }
+    if (pick.kind === "new" && pick.listError) return;
     if (pick.kind !== "conversation" && pick.kind !== "new") return;
     const shown = pick.kind === "conversation" ? pick.conversationId : null;
     // The person's New (select(null) leaves shown null without defaultNew) stays theirs across reads.
@@ -323,26 +287,7 @@ export class CanvasRun {
     return true;
   }
   private newView(s: CanvasState, listError: boolean): CanvasView {
-    const resume = s.resume;
-    const start = newConversationMode(resume, { ...(s.choice ? { choice: s.choice } : {}) });
-    const docked: DockedMode = start.mode === "resume" && start.offer
-      ? { kind: "resume", root: s.target.root, canvas: s.target.canvas, provider: start.offer as Runtime }
-      : { kind: "new", root: s.target.root, canvas: s.target.canvas };
-    return { kind: "new", listError, start, resume, mode: docked };
-  }
-  // The answer is reused until then; Send waits for it, so a choice that appears late never changes a send already made.
-  // `again`: the earlier answer may name a session taken since, so Send waits for this one instead.
-  private askResume(s: CanvasState, again = false): void {
-    const ask = s.ask = ++this.resumeAsks;
-    const { root, canvas } = s.target;
-    const list = this.host.list(root);
-    if (Array.isArray(list)) s.askedIds = listedKey(list); else delete s.askedIds;
-    if (again) delete s.resume;
-    void this.calls.conversationResumeTarget({ root, canvas }).catch(() => ({ error: "unknown" })).then(reply => {
-      if (s.ask !== ask) return;
-      s.resume = "error" in reply ? { error: reply.error } : reply.available ? { available: true, runtime: reply.runtime, lastCheckAt: reply.lastCheckAt, ...(reply.session ? { session: reply.session } : {}) } : { available: false, reason: reply.reason, ...(reply.runtime && reply.session ? { runtime: reply.runtime, session: reply.session } : reply.runtime && reply.reason === "session_unverified" ? { runtime: reply.runtime } : {}) };
-      this.host.changed();
-    });
+    return { kind: "new", listError, mode: { kind: "new", root: s.target.root, canvas: s.target.canvas } };
   }
   // A seen conversation also becomes the canvas's last seen one on this device, once a list names it there.
   private checkSeen(): void {
@@ -360,16 +305,7 @@ export class CanvasRun {
   }
 }
 
-// Asking again would check the same registry records, and the reason line would flicker away while it waits.
-function unverified(s: CanvasState): boolean {
-  return !!s.resume && "available" in s.resume && !s.resume.available && s.resume.reason === "session_unverified";
-}
-
 // main's rule, as canvasConversationRows states it.
 function sameTarget(a: Canvas, b: Canvas): boolean {
   return a.id !== undefined || b.id !== undefined ? a.id !== undefined && a.id === b.id : a.path === b.path;
-}
-
-function listedKey(list: readonly ConversationSummary[]): string {
-  return list.map(c => c.conversationId).sort().join("\n");
 }

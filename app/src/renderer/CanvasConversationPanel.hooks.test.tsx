@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import type { Canvas } from "../main/conversation/types";
 import type { FolderEntry } from "../main/view";
-import type { WorkItem } from "../main/workState";
 
 // Hooks run as plain state: a chosen terminal session choice falls back to a new conversation while that session works
 // in a terminal, and stays new once it ends, so the choice never flips back under a draft.
@@ -47,7 +46,7 @@ const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve();
 beforeEach(() => {
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
   vi.stubGlobal("window", { doan: { listConversationSkills: vi.fn(async () => ({ skills: [] })),
-    conversationResumeTarget: vi.fn(async () => ({ available: true, runtime: "codex", lastCheckAt: "2026-11-01T14:02:00", session: "s1" })),
+   
     onAgentAuth: vi.fn(() => () => {}), onAgentUsage: vi.fn(() => () => {}), readAgentUsage: vi.fn(async () => []),
   } });
 });
@@ -63,112 +62,10 @@ function render(component: () => ReactNode): ReactNode {
   throw new Error("did not settle");
 }
 
-test("a chosen terminal session becomes a new conversation while it works, and stays one after", async () => {
-  const store = new ConversationStore({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
-  run.show({ root: ROOT, canvas: CANVAS });
-  run.sync();
-  await flush();
-  run.choose("resume");
-  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
-  const panel = (work: readonly WorkItem[]) => () => CanvasConversation({
-    calls: window.doan, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list: [], seen: new Set(),
-    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work,
-  });
-  const mode = () => { const view = run.view(); return view?.kind === "new" ? view.start.mode : null; };
-  render(panel([]));
-  expect(mode()).toBe("resume");
-  render(panel([{ touched: 0, turn: "none:t", session: "s1", provider: "codex", root: "/w/other", path: ".doan/canvases/x.html" }]));
-  expect(mode()).toBe("new");
-  render(panel([]));
-  expect(mode()).toBe("new");
-  // The person can pick it again once the session is done.
-  run.choose("resume");
-  render(panel([]));
-  expect(mode()).toBe("resume");
-});
-
-// The ResumeChoice element the panel renders, found in its element tree (nothing below it renders here).
-function resumeChoice(node: ReactNode): { offer: string; held: boolean } | null {
-  if (Array.isArray(node)) { for (const child of node) { const found = resumeChoice(child); if (found) return found; } return null; }
-  if (!node || typeof node !== "object" || !("props" in node)) return null;
-  const element = node as { type: unknown; props: { children?: ReactNode; offer?: string; held?: boolean } };
-  if (typeof element.type === "function" && element.type.name === "ResumeChoice") return { offer: element.props.offer!, held: element.props.held! };
-  return resumeChoice(element.props.children);
-}
-
-// The linked Claude session's terminal process holds it (session_in_use), so the choice waits. Nothing tells the run when
-// that process exits, so the target is read again when the work list changes and when the window comes back.
-test("a Claude session a terminal process holds waits on first entry and returns once it can run", async () => {
-  const target = vi.fn(async () => ({ available: false, reason: "session_in_use", runtime: "claude", session: "s1" }) as unknown);
-  (window as unknown as { doan: { conversationResumeTarget: unknown } }).doan.conversationResumeTarget = target;
-  const store = new ConversationStore({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
-  run.show({ root: ROOT, canvas: CANVAS });
-  run.sync();
-  await flush();
-  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
-  const panel = (work: readonly WorkItem[]) => () => CanvasConversation({
-    calls: window.doan, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list: [], seen: new Set(),
-    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work,
-  });
-  const working: readonly WorkItem[] = [{ touched: 0, turn: "none:t", session: "s1", provider: "claude", root: ROOT, path: CANVAS.path }], none: readonly WorkItem[] = [];
-  expect(resumeChoice(render(panel(working)))).toEqual({ offer: "claude", held: true });
-  await flush();
-  // The turn ends but the terminal's claude still runs: the session is still held, and not offered.
-  let asked = target.mock.calls.length;
-  render(panel(none));
-  await flush();
-  expect(target).toHaveBeenCalledTimes(asked + 1);
-  expect(resumeChoice(render(panel(none)))).toBeNull();
-  // The person quits claude and comes back to the window.
-  target.mockResolvedValue({ available: true, runtime: "claude", lastCheckAt: "2026-11-01T14:02:00", session: "s1" });
-  asked = target.mock.calls.length;
-  run.focusChanged();
-  await flush();
-  expect(target).toHaveBeenCalledTimes(asked + 1);
-  expect(resumeChoice(render(panel(none)))).toEqual({ offer: "claude", held: false });
-  // A runnable target is not asked again on later changes.
-  asked = target.mock.calls.length;
-  run.focusChanged(); render(panel(working)); render(panel(none));
-  await flush();
-  expect(target).toHaveBeenCalledTimes(asked);
-});
-
-// The work ending with the process gone (the read after the change answers) brings the choice back at once.
-test("a held Claude session returns when its work ends and the process is free", async () => {
-  const target = vi.fn(async () => ({ available: false, reason: "session_in_use", runtime: "claude", session: "s1" }) as unknown);
-  (window as unknown as { doan: { conversationResumeTarget: unknown } }).doan.conversationResumeTarget = target;
-  const store = new ConversationStore({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
-  run.show({ root: ROOT, canvas: CANVAS });
-  run.sync();
-  await flush();
-  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
-  const panel = (work: readonly WorkItem[]) => () => CanvasConversation({
-    calls: window.doan, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list: [], seen: new Set(),
-    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work,
-  });
-  expect(resumeChoice(render(panel([{ touched: 0, turn: "none:t", session: "s1", provider: "claude", root: "/w/other", path: ".doan/canvases/x.html" }])))).toEqual({ offer: "claude", held: true });
-  target.mockResolvedValue({ available: true, runtime: "claude", lastCheckAt: "2026-11-01T14:02:00", session: "s1" });
-  render(panel([]));
-  await flush();
-  expect(resumeChoice(render(panel([])))).toEqual({ offer: "claude", held: false });
-  // The new conversation the hold set stays the mode until the person picks the session.
-  const view = run.view();
-  expect(view?.kind === "new" ? view.start.mode : null).toBe("new");
-});
-
 // The page's canvas press signal reaches the panel's composer unchanged, so its preset lists close on a canvas press.
 test("the panel hands the page's canvas press signal to its composer", async () => {
   const store = new ConversationStore({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -178,7 +75,7 @@ test("the panel hands the page's canvas press signal to its composer", async () 
     calls: window.doan, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list: [], seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
     onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work: [], canvasPress,
+    onSettings: vi.fn(), onNotice: vi.fn(), canvasPress,
   }));
   const composer = (node: ReactNode): Record<string, unknown> | null => {
     if (Array.isArray(node)) { for (const child of node) { const found = composer(child); if (found) return found; } return null; }
@@ -202,7 +99,7 @@ test("a handoff arrival waits for the receiving canvas and conversation, then is
   (window as unknown as { doan: Record<string, unknown> }).doan.readConversation = vi.fn(async ({ conversationId }: { conversationId: string }) => conversationId === "c-recv" ? { events: [card], lastSeq: 1, turn: "idle" } : { events: [], lastSeq: 0, turn: "idle" });
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: DRAFTS });
   run.sync();
   await flush();
@@ -213,7 +110,7 @@ test("a handoff arrival waits for the receiving canvas and conversation, then is
     calls: window.doan, run, support, target: { root: ROOT, canvas }, canvasName: "x", project: "acme-web", entry, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival, onArrived,
     onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onSettings: vi.fn(), onNotice: vi.fn(),
   });
   // The render that brings the arrival still draws the old canvas's conversation; the page's layout effect then shows
   // the new canvas before the panel's effect runs.
@@ -244,11 +141,11 @@ test("a new conversation started from the panel sends the Fast it shows and reme
   const { authStatus } = await import("../main/agentAuth/state");
   const start = vi.fn(async (_request: unknown) => ({ conversationId: "c9" }));
   Object.assign((window as unknown as { doan: Record<string, unknown> }).doan, {
-    conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), startConversation: start,
+    startConversation: start,
     readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null), listConversations: vi.fn(() => new Promise(() => {})),
   });
   const store = new ConversationStore({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: () => [], readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -260,7 +157,7 @@ test("a new conversation started from the panel sends the Fast it shows and reme
     calls: window.doan, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list: [], seen: new Set(),
     prefs: { lastProvider: "claude", fast: { claude: true } }, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
     onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work: [], onRemember,
+    onSettings: vi.fn(), onNotice: vi.fn(), onRemember,
   });
   const composer = dockedProps(render(panel))! as { picker: { effort: { ariaLabel: string } | null }; onSend(request: unknown): Promise<unknown> };
   expect(composer.picker.effort?.ariaLabel).toBe("Effort: default, Fast on");
@@ -278,7 +175,7 @@ test("the title menu keeps the order it opened with while open; a new conversati
   let list: import("./conversationStore").ListView = [summary("a", "2026-11-01T00:01:00.000Z"), summary("b", "2026-11-01T00:02:00.000Z")];
   const calls = { ...window.doan, readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null) } as unknown as typeof window.doan;
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, remembered: () => null, changed: vi.fn() }, store, calls);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, remembered: () => null, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   run.select("a");
@@ -315,7 +212,7 @@ test("rows added while the title menu is open keep their places across later lis
   let list: import("./conversationStore").ListView = [summary("a", "2026-11-01T00:01:00.000Z")];
   const calls = { ...window.doan, readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null) } as unknown as typeof window.doan;
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, remembered: () => null, changed: vi.fn() }, store, calls);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, remembered: () => null, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   const all = (node: ReactNode): ReactElement<Record<string, unknown>>[] => {
@@ -355,19 +252,19 @@ function composerProps(node: ReactNode): Record<string, unknown> | null {
 
 // The context ring's drawer: the panel subscribes to usage through its calls object (the main window's `window.doan`
 // or the prototype window's preload) and hides it for a conversation that runs on the person's CLI profile.
-test("the panel hands the ring usage from its calls object, hidden for a legacy external conversation", async () => {
+test("the panel hands the ring usage from its calls object", async () => {
   const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
   let deliver: (entries: unknown[]) => void = () => {};
   const unsubscribe = vi.fn();
   doan.onAgentUsage = vi.fn((listener: (entries: unknown[]) => void) => { deliver = listener; return unsubscribe; });
   doan.readAgentUsage = vi.fn(async () => []);
   doan.readConversation = vi.fn(() => new Promise(() => {}));
-  const summary = (owner: "doan" | "legacy-external") => ({ conversationId: "c1", root: ROOT, canvas: CANVAS, title: "t", provider: "claude", owner, fromHome: false, phase: "idle", updatedAt: "2026-11-01T14:00:00Z", lastSeq: 1 });
-  for (const owner of ["doan", "legacy-external"] as const) {
+  const summary = (owner: "doan") => ({ conversationId: "c1", root: ROOT, canvas: CANVAS, title: "t", provider: "claude", owner, fromHome: false, phase: "idle", updatedAt: "2026-11-01T14:00:00Z", lastSeq: 1 });
+  for (const owner of ["doan"] as const) {
     hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
     const list = [summary(owner)] as never;
     const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-    const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+    const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
     run.show({ root: ROOT, canvas: CANVAS });
     run.sync();
     run.select("c1");
@@ -376,47 +273,19 @@ test("the panel hands the ring usage from its calls object, hidden for a legacy 
       calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
       prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
       onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-      onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+      onSettings: vi.fn(), onNotice: vi.fn(),
     });
     render(panel);
     const entries = [{ provider: "claude", inFlight: false }];
     deliver(entries);
-    const usage = composerProps(render(panel))!.usage as { entries: unknown[]; hidden: boolean; read(trigger: string): void };
+    const usage = composerProps(render(panel))!.usage as { entries: unknown[]; read(trigger: string): void };
     expect(usage.entries).toEqual(entries);
-    expect(usage.hidden).toBe(owner === "legacy-external");
     usage.read("open");
     expect(doan.readAgentUsage).toHaveBeenLastCalledWith("open");
   }
-  expect(doan.onAgentUsage).toHaveBeenCalledTimes(2);
+  expect(doan.onAgentUsage).toHaveBeenCalledTimes(1);
   for (const effect of hooks.effects) effect?.cleanup?.();
   expect(unsubscribe).toHaveBeenCalled();
-});
-
-// Before the list holds the shown conversation's summary its owner is unknown, so a legacy conversation's first frame
-// would show a Doan connection's row and read on open: until the summary arrives the usage is hidden.
-test("the ring's usage stays hidden until the shown conversation's summary arrives", () => {
-  const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
-  doan.onAgentUsage = vi.fn(() => () => {});
-  doan.readAgentUsage = vi.fn(async () => []);
-  doan.readConversation = vi.fn(() => new Promise(() => {}));
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
-  const known = [{ conversationId: "c1", root: ROOT, canvas: CANVAS, title: "t", provider: "claude", owner: "legacy-external", fromHome: false, phase: "idle", updatedAt: "2026-11-01T14:00:00Z", lastSeq: 1 }] as never;
-  const store = new ConversationStore({ list: () => known, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => known, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
-  run.show({ root: ROOT, canvas: CANVAS });
-  run.sync();
-  run.select("c1");
-  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
-  const panel = (list: never) => () => CanvasConversation({
-    calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
-    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work: [],
-  });
-  const usage = (list: never) => (composerProps(render(panel(list)))!.usage as { hidden: boolean }).hidden;
-  expect(run.view()).toMatchObject({ kind: "conversation", conversationId: "c1" });
-  expect(usage([] as never)).toBe(true);
-  expect(usage(known)).toBe(true);
 });
 
 // The props the panel hands its ConversationThread, found in its element tree.
@@ -454,7 +323,7 @@ test.each(["permission", "question"] as const)("an entry's request on a waiting 
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.request({ root: ROOT, canvas: CANVAS }, "c-wait", null);
   run.sync();
@@ -465,7 +334,7 @@ test.each(["permission", "question"] as const)("an entry's request on a waiting 
     calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
     onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onSettings: vi.fn(), onNotice: vi.fn(),
   });
   const ref = threadRef(render(panel));
   const handle = { scrollToItem: vi.fn(), focusItem: vi.fn(() => true) };
@@ -495,7 +364,7 @@ test.each(["permission", "question"] as const)("a permission arrival on a waitin
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.request({ root: ROOT, canvas: CANVAS }, "c-wait", null);
   run.sync();
@@ -508,7 +377,7 @@ test.each(["permission", "question"] as const)("a permission arrival on a waitin
     calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival, onArrived,
     onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onSettings: vi.fn(), onNotice: vi.fn(),
   });
   const ref = threadRef(render(panel));
   const handle = { scrollToItem: vi.fn(), focusItem: vi.fn(() => true) };
@@ -537,7 +406,7 @@ test("the fold and a question's step survive switching to another conversation a
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.request({ root: ROOT, canvas: CANVAS }, "c-q", null);
   run.sync();
@@ -547,7 +416,7 @@ test("the fold and a question's step survive switching to another conversation a
     calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
     onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onSettings: vi.fn(), onNotice: vi.fn(),
   });
   let thread = threadProps(render(panel))!;
   (thread.onQuestionDraft as (id: string, action: unknown) => void)("q1", { type: "choose", question: questions[0], option: 0 });
@@ -581,7 +450,7 @@ test("a handoff arrival with the window in the background focuses the card or th
   for (const { switched, drawn } of [{ switched: false, drawn: true }, { switched: true, drawn: true }, { switched: false, drawn: false }]) {
     hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
     const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-    const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+    const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
     run.show({ root: ROOT, canvas: CANVAS });
     run.request({ root: ROOT, canvas: CANVAS }, "c-recv", null);
     run.sync();
@@ -592,7 +461,7 @@ test("a handoff arrival with the window in the background focuses the card or th
       calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
       prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival, onArrived: vi.fn(),
       onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-      onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+      onSettings: vi.fn(), onNotice: vi.fn(),
     });
     const tree = render(panel) as ReactElement<{ ref: { current: unknown } }>;
     const field = { focus: vi.fn() };
@@ -629,7 +498,7 @@ test("Edit and resend answered with the window in the background focuses the fie
   for (const switched of [false, true]) {
     hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
     const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-    const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+    const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
     run.show({ root: ROOT, canvas: CANVAS });
     run.request({ root: ROOT, canvas: CANVAS }, "c1", null);
     run.sync();
@@ -639,7 +508,7 @@ test("Edit and resend answered with the window in the background focuses the fie
       calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
       prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
       onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-      onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+      onSettings: vi.fn(), onNotice: vi.fn(),
     });
     const tree = render(panel) as ReactElement<{ ref: { current: unknown } }>;
     const field = { focus: vi.fn() };
@@ -668,7 +537,7 @@ test.each(["Replace is open", "admission is pending"] as const)("Edit and resend
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => false, querySelectorAll: () => [] });
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.request({ root: ROOT, canvas: CANVAS }, "c1", null);
   run.sync();
@@ -678,7 +547,7 @@ test.each(["Replace is open", "admission is pending"] as const)("Edit and resend
     calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
     onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-    onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onSettings: vi.fn(), onNotice: vi.fn(),
   });
   const tree = render(panel) as ReactElement<{ ref: { current: unknown } }>;
   const field = { focus: vi.fn() };
@@ -709,4 +578,42 @@ test.each(["Replace is open", "admission is pending"] as const)("Edit and resend
   win.dispatchEvent(new Event("focus"));
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(field.focus).not.toHaveBeenCalled();
+});
+
+// A read-only conversation has no field: its arrival waits for the history it focuses, and a shown conversation the
+// list has not named yet waits for the list.
+test("a read-only conversation's arrival waits until its history and owner are known", async () => {
+  const row = { conversationId: "c-old", title: "c-old", owner: "legacy-external", provider: "claude", fromHome: false, canvas: CANVAS,
+    phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" };
+  let list = [] as never;
+  let answer!: (value: unknown) => void;
+  const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
+  doan.readConversation = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+  vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
+  run.show({ root: ROOT, canvas: CANVAS });
+  run.select("c-old");
+  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
+  const onArrived = vi.fn();
+  const panel = () => CanvasConversation({
+    calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
+    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: { focus: "composer", seq: 7 }, onArrived,
+    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
+    onSettings: vi.fn(), onNotice: vi.fn(),
+  });
+  // The list has not named it: its owner is unknown.
+  render(panel);
+  expect(onArrived).not.toHaveBeenCalled();
+  // Named read-only, with its history still being read.
+  list = [row] as never;
+  run.sync();
+  render(panel);
+  await flush();
+  expect(onArrived).not.toHaveBeenCalled();
+  answer({ events: [{ v: 1, conversationId: "c-old", seq: 1, turnId: "t1", at: "2026-11-01T00:00:00Z", type: "user.message", text: "Go", anchors: [] }], lastSeq: 1, turn: "idle" });
+  await flush();
+  render(panel);
+  expect(onArrived).toHaveBeenCalledWith(7);
 });

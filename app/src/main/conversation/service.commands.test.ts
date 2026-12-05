@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -196,7 +197,7 @@ describe("Claude /clear", () => {
     await h.service.send(id, "next", []);
     expect(h.inputs[2]!.sessionId).toBe(NEXT);
     // The previous session is no longer held by this conversation.
-    expect(h.service.sessionHeld("claude", h.profile, OLD)).toBe(false);
+    expect(h.store.list().find(m => m.conversationId === id)?.session.sessionId).toBe(NEXT);
   });
   it("fails the turn and keeps the binding when the new session is not in the profile", async () => {
     const h = fixture("claude");
@@ -224,7 +225,7 @@ describe("Claude /clear", () => {
   it("refuses a session another conversation holds, even one that ended", async () => {
     const h = fixture("claude");
     h.prepare.mockImplementationOnce(async () => ({ runtime: "claude", configDir: h.profile, cwd: h.cwd, command: "/fake", env: {}, sessionId: NEXT, owner: { kind: "doan", provider: "claude", connectionId: "conn-1", accountId: "acct", workspaceId: "org", profile: "p" }, installed: "2.1.326" }));
-    const other = await h.start("other", { mode: "resume", canvas: { path: ".doan/canvases/b.html" } });
+    const other = await h.start("other", { canvas: { path: ".doan/canvases/b.html" } });
     h.service.receive(other, { type: "turn.done" }); h.exits[0]!();
     h.inputs.shift(); h.runners.shift(); h.exits.shift();
     const id = await cleared(h);
@@ -382,7 +383,7 @@ describe("commands held until acceptance", () => {
     const h = fixture();
     const id = await h.start("hello"); h.service.receive(id, { type: "turn.done" });
     let release = () => {};
-    h.prepare.mockImplementationOnce(async (_request, stored) => { await new Promise<void>(resolve => { release = resolve; }); return { runtime: "codex", configDir: h.profile, cwd: h.cwd, command: "/fake", env: {}, sessionId: stored!.session.sessionId }; });
+    h.prepare.mockImplementationOnce(async (_request, stored) => { await new Promise<void>(resolve => { release = resolve; }); return { runtime: "codex", owner: doanOwner("codex"), configDir: h.profile, cwd: h.cwd, command: "/fake", env: {}, sessionId: stored!.session.sessionId }; });
     const pending = h.service.send(id, "/compact", []);
     await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(2));
     await h.service.quit(); release(); await expect(pending).rejects.toThrow("busy");

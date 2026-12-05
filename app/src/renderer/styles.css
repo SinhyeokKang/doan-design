@@ -1767,11 +1767,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   :is(.cp-foot, .ov-foot) { background: var(--surface-panel); }
 }
-.cp-resume { margin-top: auto; margin-bottom: var(--space-1); }
 .docked-reason.reason-stack { flex-wrap: wrap; }
 .docked-reason.reason-stack > span { flex-basis: 100%; }
-/* A terminal session sets its own model and effort, so the triggers are not interactive. */
-.composer-tray .doan-button.is-fixed { cursor: default; }
 /* The speech bubble is filled with the surface so the button's icon does not show through. */
 .doan-icon-button[data-badge] { position: relative; }
 .badge-bubble { position: absolute; top: var(--space-half); right: var(--space-half); width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-accent); background: var(--surface-panel); border-radius: var(--radius-inline); box-shadow: 0 0 0 var(--space-half) var(--surface-panel); pointer-events: none; }

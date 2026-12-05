@@ -193,7 +193,7 @@ export class SkillCatalog {
   async skills(root: string, provider: Provider): Promise<{ skills: SkillSummary[] }> {
     if (provider !== "claude" && provider !== "codex" && provider !== "antigravity") return { skills: [] };
     const input = await this.prepare(root, provider);
-    const key = JSON.stringify([root, provider, input.owner?.connectionId ?? "", input.installed ?? ""]);
+    const key = JSON.stringify([root, provider, input.owner.connectionId, input.installed ?? ""]);
     const last = this.last.get(key);
     if (last && this.now() - last.at < FRESH_MS) { free(input); return { skills: last.skills }; }
     let reading = this.reading.get(key);

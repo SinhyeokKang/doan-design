@@ -23,7 +23,6 @@ type Context struct {
 	AppConversation           bool
 	WorkConversation          string // DOAN_CONVERSATION_ID, already checked; it identifies update only inside an app conversation.
 	Handoff                   string // DOAN_HANDOFF, already checked; empty outside an app conversation that may hand off.
-	Session                   *sessionRecording
 	Start                     string
 	Home                      string
 	Terminal                  bool
@@ -381,7 +380,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 					case "design-skill":
 						o, failure = DesignSkill(pos[1:])
 					case "check":
-						ctx.Session = sessionFromEnvironment(ctx.Home)
 						o, failure = Check(ctx, f, pos[1:])
 					case "work":
 						ctx.WorkProvider, ctx.WorkSession = workSession(os.Getenv("CLAUDE_CODE_SESSION_ID"), os.Getenv("CODEX_THREAD_ID"), os.Getenv("CODEX_SESSION_ID"))

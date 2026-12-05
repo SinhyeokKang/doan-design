@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { doanOwner, preparedRun } from "./owner.fixture";
 import { conversationHandler, conversationMethods, queueFiles, validateSendExtras } from "./ipc";
 import { ConversationService, type OpenRunner, type Prepare, type Prepared } from "./service";
 import { ModelCatalog, parseCodexModels, type ModelOption } from "./models";
@@ -13,7 +14,7 @@ it("rejects wrong senders, unsaved roots, unlisted canvases and sparse anchors b
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-")); const prepare = vi.fn();
   try {
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }]);
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }]);
     expect(await handle(false, "start", {})).toEqual({ error: "bad_request" });
     const request = { root: "/repo", mode: "new", runtime: "claude", canvas: { path: ".doan/canvases/a.html" }, text: "hello" };
     expect(await handle(true, "start", { ...request, root: "/missing" })).toEqual({ error: "project_not_open" });
@@ -28,7 +29,7 @@ it("refuses a start in a project with an unavailable source, and starts again on
   try {
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
     let state = "missing";
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }], sources: [{ name: "web", remote: "github.com/acme/web", state, scope: [] }] }]);
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }], sources: [{ name: "web", remote: "github.com/acme/web", state, scope: [] }] }]);
     const request = { root: "/repo", mode: "new", runtime: "claude", canvas: { path: ".doan/canvases/a.html" }, text: "hello" };
     expect(await handle(true, "start", request)).toEqual({ error: "project_not_open" });
     expect(await handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "hello" })).toEqual({ error: "project_not_open" });
@@ -44,7 +45,7 @@ it("answers conversation:takeStartDraft only for a registered root and a well-fo
   try {
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
     const take = vi.spyOn(service, "takeStartDraft").mockReturnValue(null);
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }]);
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }]);
     const canvas = { path: ".doan/canvases/a.html", id: "a" };
     expect(await handle(false, "takeStartDraft", { root: "/repo" })).toEqual({ error: "bad_request" });
     expect(await handle(true, "takeStartDraft", { root: 1 })).toEqual({ error: "bad_request" });
@@ -62,7 +63,7 @@ it("passes a provider runtime install failure through as its own code", async ()
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-")); const prepare = vi.fn(async () => { throw new Error("cli_install_failed"); });
   try {
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }]);
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }]);
     expect(await handle(true, "start", { root: "/repo", mode: "new", runtime: "antigravity", canvas: { path: ".doan/canvases/a.html" }, text: "hello" })).toEqual({ error: "cli_install_failed" });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -73,7 +74,7 @@ it("logs a start refused as unknown or bad_request, with the cause it came from 
   const prepare = vi.fn<Prepare>(async () => { throw new Error("fence_unbuilt"); });
   try {
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }]);
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }]);
     const start = (over: Record<string, unknown> = {}) => handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "hello", ...over });
     expect(await start()).toEqual({ error: "unknown" });
     prepare.mockRejectedValueOnce(new Error("API Error: 400 {\"error\":\"the provider's reply\"}"));
@@ -96,12 +97,12 @@ it("logs a start refused as unknown or bad_request, with the cause it came from 
 function home(dir: string, models?: ModelOption[], canvases: { path: string }[] = []) {
   let session = 0;
   const open = vi.fn(async () => ({ sessionId: `s${++session}`, send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) }));
-  const prepare = vi.fn<Prepare>(async request => ({ runtime: request.runtime ?? "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
+  const prepare = vi.fn<Prepare>(async request => ({ ...preparedRun(request, "claude"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
   const service = new ConversationService(new ConversationStore(dir), prepare, open, () => {});
   const start = vi.spyOn(service, "start");
   const catalog = new ModelCatalog((root, runtime) => prepare({ root, mode: "new", runtime, text: "", anchors: [] }), async () => ({ models: models ?? [] }));
   const attachments = { resolve: vi.fn(), markSent: vi.fn(), consume: vi.fn() };
-  const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases }], { models: catalog, attachments: attachments as unknown as AttachmentStore });
+  const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases }], { models: catalog, attachments: attachments as unknown as AttachmentStore });
   return { handle, start, prepare, catalog, attachments, service };
 }
 it("has no forCanvas method: main lists a canvas's conversations only through list", async () => {
@@ -112,38 +113,15 @@ it("has no forCanvas method: main lists a canvas's conversations only through li
     expect(await h.handle(true, "forCanvas" as never, { root: "/repo", canvas: { path: ".doan/canvases/a.html" } })).not.toHaveProperty("current");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-// The renderer holds the terminal session choice while that session (provider:id) works in a
-// terminal, so the resume target names its session.
-it("names the terminal session in the resume target", async () => {
+// Every conversation starts on a Doan connection: no start continues a terminal session.
+it("refuses a resume start before preparation", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
   try {
     const h = home(dir, undefined, [{ path: ".doan/canvases/a.html" }]);
-    h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, sessionId: "019a-thread", lastCheckAt: "2026-11-01T14:02:00.000Z" });
-    expect(await h.handle(true, "resumeTarget", { root: "/repo", canvas: { path: ".doan/canvases/a.html" } }))
-      .toEqual({ available: true, runtime: "codex", lastCheckAt: "2026-11-01T14:02:00.000Z", session: "019a-thread" });
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-// One session is one conversation: while a conversation holds the terminal session, the panel offers no resume of it,
-// as when there is no record to continue; deleting that conversation brings the offer back.
-it("offers no resume of a terminal session a conversation holds, and offers it again once that conversation is deleted", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
-  try {
-    const h = home(dir, undefined, [{ path: ".doan/canvases/a.html" }]);
-    const target = { root: "/repo", canvas: { path: ".doan/canvases/a.html" } };
-    const held = (await h.service.start({ root: "/repo", mode: "new", runtime: "claude", canvas: target.canvas, text: "hi", anchors: [] })).conversationId;
-    const terminal = (sessionId: string, configDir = "/profile") => ({ runtime: "claude" as const, configDir, cwd: "/repo", command: "/fake", env: {}, sessionId, lastCheckAt: "2026-11-01T14:02:00.000Z" });
-    h.prepare.mockResolvedValueOnce(terminal("s1"));
-    expect(await h.handle(true, "resumeTarget", target)).toEqual({ available: false, reason: "no_record" });
-    // A terminal process holding it now (session_in_use) is still the conversation's session.
-    h.prepare.mockRejectedValueOnce(Object.assign(new Error("session_in_use"), { runtime: "claude", sessionId: "s1" }));
-    expect(await h.handle(true, "resumeTarget", target)).toEqual({ available: false, reason: "no_record" });
-    h.prepare.mockResolvedValueOnce(terminal("other"));
-    expect(await h.handle(true, "resumeTarget", target)).toEqual({ available: true, runtime: "claude", lastCheckAt: "2026-11-01T14:02:00.000Z", session: "other" });
-    h.prepare.mockResolvedValueOnce(terminal("s1", "/another-profile"));
-    expect(await h.handle(true, "resumeTarget", target)).toMatchObject({ available: true, session: "s1" });
-    h.service.receive(held, { type: "turn.done" }); h.service.delete(held);
-    h.prepare.mockResolvedValueOnce(terminal("s1"));
-    expect(await h.handle(true, "resumeTarget", target)).toMatchObject({ available: true, session: "s1" });
+    const canvas = { path: ".doan/canvases/a.html" };
+    expect(await h.handle(true, "start", { root: "/repo", mode: "resume", canvas, text: "hello" })).toEqual({ error: "bad_request" });
+    expect(await h.handle(true, "start", { root: "/repo", mode: "resume", canvas, runtime: "claude", text: "hello" })).toEqual({ error: "bad_request" });
+    expect(h.prepare).not.toHaveBeenCalled(); expect(h.start).not.toHaveBeenCalled();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 const MODELS: ModelOption[] = [{ id: "sonnet", label: "Sonnet", default: true, efforts: ["low", "high"] }, { id: "haiku", label: "Haiku", default: false }];
@@ -179,11 +157,11 @@ it("accepts a model and effort only from the list delivered in this run for that
 it("answers conversation:skills for an open project and refuses other windows, frames and inputs", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
   try {
-    const prepare = vi.fn<Prepare>(async request => ({ runtime: request.runtime ?? "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
+    const prepare = vi.fn<Prepare>(async request => ({ ...preparedRun(request, "claude"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
     const list = vi.fn(async () => [{ kind: "skill" as const, name: "deploy", description: "Ship." }]);
     const skills = new SkillCatalog((root, provider) => prepare({ root, mode: "new", runtime: provider, text: "", anchors: [] }), list);
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
     expect(conversationMethods).toContain("skills");
     expect(await handle(false, "skills", { root: "/repo", provider: "claude" })).toEqual({ error: "bad_request" });
     expect(await handle(true, "skills", { root: "/missing", provider: "claude" })).toEqual({ error: "project_not_open" });
@@ -200,11 +178,11 @@ it("answers conversation:skills for an open project and refuses other windows, f
 it("adds an ACP conversation's commands to conversation:skills when the request names it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
   try {
-    const prepare = vi.fn<Prepare>(async request => ({ runtime: request.runtime ?? "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
+    const prepare = vi.fn<Prepare>(async request => ({ ...preparedRun(request, "claude"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
     const acp = vi.spyOn(service, "acpCommands").mockReturnValue([{ kind: "command", name: "compact", description: "Compact." }]);
     const skills = new SkillCatalog((root, provider) => prepare({ root, mode: "new", runtime: provider, text: "", anchors: [] }), vi.fn());
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
     const id = "6190301c-24ce-42a9-8a51-ad4fdf91835e";
     const pass = vi.spyOn(service, "acpPassthrough").mockReturnValue(["fleet"]);
     expect(await handle(true, "skills", { root: "/repo", provider: "copilot", conversationId: id })).toEqual({ skills: [{ kind: "command", name: "compact", description: "Compact." }], passthrough: ["fleet"] });
@@ -217,7 +195,7 @@ it("adds an ACP conversation's commands to conversation:skills when the request 
 it("does not duplicate Antigravity fixed commands with acpCommands while keeping acpPassthrough", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
   try {
-    const prepare = vi.fn<Prepare>(async request => ({ runtime: request.runtime ?? "antigravity", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, installed: "1.5.21" }));
+    const prepare = vi.fn<Prepare>(async request => ({ ...preparedRun(request, "antigravity"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, installed: "1.5.21" }));
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
     const acp = vi.spyOn(service, "acpCommands").mockReturnValue([{ kind: "command", name: "compact", description: "Server compact." }]);
     const pass = vi.spyOn(service, "acpPassthrough").mockReturnValue(["goal", "learn"]);
@@ -226,7 +204,7 @@ it("does not duplicate Antigravity fixed commands with acpCommands while keeping
       { kind: "command" as const, name: "compact", description: "Compact." },
     ]);
     const skills = new SkillCatalog((root, provider) => prepare({ root, mode: "new", runtime: provider, text: "", anchors: [] }), list);
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
     const id = "6190301c-24ce-42a9-8a51-ad4fdf91835e";
     expect(await handle(true, "skills", { root: "/repo", provider: "antigravity", conversationId: id })).toEqual({
       skills: [
@@ -246,7 +224,7 @@ it("answers conversation:skills with the start code when the provider cannot be 
       const prepare = vi.fn<Prepare>(async () => { throw new Error(code); });
       const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
       const skills = new SkillCatalog((root, provider) => prepare({ root, mode: "new", runtime: provider, text: "", anchors: [] }), vi.fn());
-      const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
+      const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
       const expected = code === "outside_root" ? "session_unavailable" : code === "something else" ? "unknown" : code;
       expect(await handle(true, "skills", { root: "/repo", provider: "codex" })).toEqual({ error: expected });
     }
@@ -301,11 +279,11 @@ it("refuses a start whose folder was replaced while the runner was opening, nami
   try {
     let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; });
     const open = vi.fn(async () => { await held; return { sessionId: "s1", send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) }; });
-    const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
+    const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude", owner: doanOwner("claude"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
     const store = new ConversationStore(dir);
     const service = new ConversationService(store, prepare, open, () => {});
     const attachments = new AttachmentStore(join(dir, "attachments"), { thumbnail: () => null, reencode: () => null });
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments });
     const folder = join(realpathSync(files), "refs"); mkdirSync(folder);
     const added = attachments.addPaths({ paths: [folder] })![0]!; if (!added.ok) throw new Error("refused");
     const starting = handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x", attachments: [{ id: added.attachment.id }] });
@@ -327,11 +305,11 @@ it("refuses a start whose attachment vanished while the runner was opening, befo
   try {
     let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; });
     const open = vi.fn(async () => { await held; return { sessionId: "s1", send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) }; });
-    const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
+    const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude", owner: doanOwner("claude"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
     const store = new ConversationStore(dir);
     const service = new ConversationService(store, prepare, open, () => {});
     const attachments = new AttachmentStore(join(dir, "attachments"), { thumbnail: () => null, reencode: () => null });
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments });
     const file = join(realpathSync(files), "a.txt"); writeFileSync(file, "a");
     const added = attachments.addPaths({ paths: [file] })![0]!; if (!added.ok) throw new Error("refused");
     const starting = handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x", attachments: [{ id: added.attachment.id }] });
@@ -347,7 +325,7 @@ describe("validateSendExtras", () => {
   const catalog = { accepts: vi.fn((root: string, runtime: string, model: string, effort?: string) => root === "/repo" && runtime === "claude" && model === "sonnet" && (effort === undefined || effort === "high")) };
   const attachments = { resolve: vi.fn((value: unknown) => Array.isArray(value) && value.every(v => v.id === "a") ? { ok: true, records } : Array.isArray(value) && value.some(v => v.id === "gone") ? { ok: false, error: "attachment_missing", missing: ["gone"] } : { ok: false, error: "bad_request" }) };
   const home = { models: catalog as unknown as ModelCatalog, attachments: attachments as unknown as AttachmentStore };
-  const check = (request: Record<string, unknown>, owner: "doan" | "legacy-external" = "doan") => { try { return validateSendExtras(request, "/repo", "claude", owner, home); } catch (error) { return { error: (error as Error).message, ...("missing" in (error as object) ? { missing: (error as { missing: string[] }).missing } : {}) }; } };
+  const check = (request: Record<string, unknown>) => { try { return validateSendExtras(request, "/repo", "claude", home); } catch (error) { return { error: (error as Error).message, ...("missing" in (error as object) ? { missing: (error as { missing: string[] }).missing } : {}) }; } };
   it("passes nothing through when nothing changed", () => {
     expect(check({ conversationId: "c", text: "x" })).toEqual({ ids: [] });
   });
@@ -371,14 +349,6 @@ describe("validateSendExtras", () => {
     expect(check({ model: "sonnet", permissionMode: "plan" })).toEqual({ model: "sonnet", permissionMode: "plan", ids: [] });
     for (const permissionMode of ["bypassPermissions", "auto", "", 1, null, "Plan"]) expect(check({ permissionMode })).toEqual({ error: "bad_request" });
   });
-  it("refuses a permission mode on a legacy external conversation", () => {
-    expect(check({ permissionMode: "plan" }, "legacy-external")).toEqual({ error: "bad_request" });
-    expect(check({ permissionMode: "default" }, "legacy-external")).toEqual({ error: "bad_request" });
-  });
-  it("refuses any of the three on a legacy external conversation", () => {
-    for (const extra of [{ model: "sonnet" }, { effort: "high" }, { attachments: [{ id: "a" }] }]) expect(check(extra, "legacy-external")).toEqual({ error: "bad_request" });
-    expect(check({ text: "x" }, "legacy-external")).toEqual({ ids: [] });
-  });
 });
 
 // The list, the seen marker and a send's extras through IPC.
@@ -392,7 +362,7 @@ describe("conversation list, seen marker and send extras", () => {
     const catalog = new ModelCatalog((root, runtime) => prepare({ root, mode: "new", runtime, text: "", anchors: [] }), async () => ({ models: list }));
     const records = [{ name: "a.png", size: 3, kind: "image", path: "/Users/me/a.png" }];
     const attachments = { resolve: vi.fn((value: unknown[]) => value.some(v => (v as { id: string }).id === "gone") ? { ok: false, error: "attachment_missing", missing: ["gone"] } : { ok: true, records }), markSent: vi.fn(), consume: vi.fn() };
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { models: catalog, attachments: attachments as unknown as AttachmentStore });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { models: catalog, attachments: attachments as unknown as AttachmentStore });
     const send = vi.spyOn(service, "send").mockResolvedValue(undefined);
     return { handle, service, store, send, attachments, records, open };
   }
@@ -502,16 +472,19 @@ describe("conversation list, seen marker and send extras", () => {
       }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
-  // project_busy is not a code a send answers, so it reads as an unknown failure.
-  it("refuses extras on a legacy external conversation, and answers an unknown failure for project_busy", async () => {
+  // A legacy external conversation is read-only, whatever the send carries. project_busy is not a code a send answers,
+  // so it reads as an unknown failure.
+  it("refuses any send to a legacy external conversation, and answers an unknown failure for project_busy", async () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
     try {
       const h = sendFixture(dir);
       h.store.save([{ conversationId: "legacy", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: "s", configDir: "/c", cwd: "/repo" } }]);
       await h.handle(true, "models", { root: "/repo", runtime: "claude" });
-      for (const extra of [{ model: "sonnet" }, { attachments: [{ id: "a" }] }, { permissionMode: "plan" }]) expect(await h.handle(true, "send", { conversationId: "legacy", text: "y", ...extra })).toEqual({ error: "bad_request" });
+      for (const extra of [{}, { model: "sonnet" }, { attachments: [{ id: "a" }] }, { permissionMode: "plan" }]) expect(await h.handle(true, "send", { conversationId: "legacy", text: "y", ...extra })).toEqual({ error: "session_unavailable" });
+      expect(h.send).not.toHaveBeenCalled();
+      const id = (await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x" }) as { conversationId: string }).conversationId;
       h.send.mockRejectedValueOnce(new Error("project_busy"));
-      expect(await h.handle(true, "send", { conversationId: "legacy", text: "y" })).toEqual({ error: "unknown" });
+      expect(await h.handle(true, "send", { conversationId: id, text: "y" })).toEqual({ error: "unknown" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   // An earlier sign-in's conversation is its own refusal, not collapsed into unknown or session_unavailable.
@@ -519,10 +492,10 @@ describe("conversation list, seen marker and send extras", () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
     try {
       const h = sendFixture(dir);
-      h.store.save([{ conversationId: "legacy", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: "s", configDir: "/c", cwd: "/repo" } }]);
+      const id = (await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x" }) as { conversationId: string }).conversationId;
       for (const code of ["account_changed", "workspace_changed", "sign_in_changed"]) {
         h.send.mockRejectedValueOnce(new Error(code));
-        expect(await h.handle(true, "send", { conversationId: "legacy", text: "y" })).toEqual({ error: code });
+        expect(await h.handle(true, "send", { conversationId: id, text: "y" })).toEqual({ error: code });
       }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -538,7 +511,7 @@ describe("queue channels", () => {
     const service = new ConversationService(store, prepare, open, () => {});
     const records = [{ name: "a.png", size: 3, kind: "image", path: "/Users/me/a.png" }];
     const attachments = { resolve: vi.fn((value: unknown[]) => value.some(v => (v as { id: string }).id === "gone") ? { ok: false, error: "attachment_missing", missing: ["gone"] } : { ok: true, records }), markSent: vi.fn(), consume: vi.fn() };
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments: attachments as unknown as AttachmentStore });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments: attachments as unknown as AttachmentStore });
     return { handle, service, store, attachments, records };
   }
   it("names the queue channels among the conversation methods", () => {
@@ -568,7 +541,7 @@ describe("queue channels", () => {
   });
   // A queue goes out in the mode stored when it is flushed, so a queued message carries none; a picker change goes
   // through setPermissionMode instead.
-  it("refuses a queued message's mode, and stores a picker change except on a legacy external conversation", async () => {
+  it("refuses a queued message's mode, and stores a picker change except on a legacy external conversation, which is read-only", async () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
     try {
       const h = queueFixture(dir);
@@ -584,8 +557,8 @@ describe("queue channels", () => {
       expect(await h.handle(true, "setPermissionMode", { conversationId: id, permissionMode: "default" })).toBeUndefined();
       expect(h.service.list("/repo")[0]).not.toHaveProperty("permissionMode");
       h.store.save([...h.store.list(), { conversationId: "legacy", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: "s", configDir: "/c", cwd: "/repo" } }]);
-      expect(await h.handle(true, "setPermissionMode", { conversationId: "legacy", permissionMode: "plan" })).toEqual({ error: "bad_request" });
-      expect(await h.handle(true, "setPermissionMode", { conversationId: "legacy", permissionMode: "default" })).toEqual({ error: "bad_request" });
+      expect(await h.handle(true, "setPermissionMode", { conversationId: "legacy", permissionMode: "plan" })).toEqual({ error: "session_unavailable" });
+      expect(await h.handle(true, "setPermissionMode", { conversationId: "legacy", permissionMode: "default" })).toEqual({ error: "session_unavailable" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it("hands a returned draft over once", async () => {
@@ -610,12 +583,12 @@ describe("delete channel", () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
     try {
       expect(conversationMethods).toContain("delete");
-      const prepare = vi.fn<Prepare>(async (_request, stored) => ({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, sessionId: stored?.session.sessionId ?? "s1" }));
+      const prepare = vi.fn<Prepare>(async (_request, stored) => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, sessionId: stored?.session.sessionId ?? "s1" }));
       const exits: (() => void)[] = [];
       const open = vi.fn<OpenRunner>(async (_input, _emit, exited) => { exits.push(exited); return { sessionId: "s1", send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) }; });
       const store = new ConversationStore(dir), service = new ConversationService(store, prepare, open, () => {});
-      const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }]);
-      const id = (await handle(true, "start", { root: "/repo", mode: "resume", canvas: { path: ".doan/canvases/a.html" }, text: "x" }) as { conversationId: string }).conversationId;
+      const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }]);
+      const id = (await handle(true, "start", { root: "/repo", mode: "new", runtime: "claude", canvas: { path: ".doan/canvases/a.html" }, text: "x" }) as { conversationId: string }).conversationId;
       expect(await handle(true, "delete", { conversationId: id })).toEqual({ error: "busy" });
       for (const conversationId of [undefined, "", "../x", 1]) expect(await handle(true, "delete", { conversationId })).toEqual({ error: "bad_request" });
       expect(await handle(false, "delete", { conversationId: id })).toEqual({ error: "bad_request" });
@@ -638,7 +611,7 @@ describe("queue acceptance", () => {
     const service = new ConversationService(new ConversationStore(dir), prepare, open, () => {});
     const records = [{ name: "a.png", size: 3, kind: "image", path: "/Users/me/a.png" }];
     const attachments = { resolve: vi.fn(() => ({ ok: true, records })), markSent: vi.fn(markSent), consume: vi.fn() };
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments: attachments as unknown as AttachmentStore });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments: attachments as unknown as AttachmentStore });
     return { handle, service, attachments };
   }
   it("refuses a queued message whose pasted image could not be marked, with nothing queued and the image still the renderer's", async () => {
@@ -703,7 +676,7 @@ describe("send queued now channel", () => {
       const steer = vi.fn(async () => {});
       const open = vi.fn<OpenRunner>(async () => ({ sessionId: "s1", send: vi.fn(async () => {}), steer, answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) }));
       const service = new ConversationService(new ConversationStore(dir), prepare, open, () => {});
-      const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }]);
+      const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }]);
       expect(conversationMethods).toContain("sendQueuedNow");
       const id = (await handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "codex", text: "x" }) as { conversationId: string }).conversationId;
       const queued = await handle(true, "queue", { conversationId: id, text: "y" }) as { itemId: string };
@@ -730,9 +703,9 @@ describe("answerQuestion", () => {
   function questions(result: "ok" | "stale" | "bad_request" = "ok") {
     const dir = mkdtempSync(join(tmpdir(), "doan-ipc-")); const answerQuestion = vi.fn(() => result);
     const open = vi.fn(async (_input: Prepared) => ({ sessionId: "s1", send: vi.fn(async () => {}), answer: () => false, answerQuestion, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) }));
-    const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude" as const, configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
+    const prepare = vi.fn<Prepare>(async () => ({ runtime: "claude" as const, owner: doanOwner("claude"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} }));
     const service = new ConversationService(new ConversationStore(dir), prepare, open, () => {});
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }]);
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }]);
     return { dir, service, handle, answerQuestion };
   }
   const start = { root: "/repo", mode: "new", runtime: "claude", canvas: { path: ".doan/canvases/a.html" }, text: "hello" };
@@ -808,28 +781,27 @@ describe("fast", () => {
     fast: vi.fn((_root: string, runtime: string, model?: string) => (runtime === "claude" || runtime === "codex") && (model === undefined || model === "opus")),
   };
   const home = { models: catalog as unknown as ModelCatalog };
-  const check = (request: Record<string, unknown>, provider: "claude" | "codex" | "grok" | "copilot" | "antigravity" = "claude", owner: "doan" | "legacy-external" = "doan", stored: { model?: string } = {}) => {
-    try { return validateSendExtras(request, "/repo", provider, owner, home, stored); } catch (error) { return { error: (error as Error).message }; }
+  const check = (request: Record<string, unknown>, provider: "claude" | "codex" | "grok" | "copilot" | "antigravity" = "claude", stored: { model?: string } = {}) => {
+    try { return validateSendExtras(request, "/repo", provider, home, stored); } catch (error) { return { error: (error as Error).message }; }
   };
   it("accepts Fast on a doan Claude or Codex conversation when the judged model takes it, a Fast-only send included", () => {
-    expect(check({ fast: true }, "claude", "doan", { model: "opus" })).toEqual({ fast: true, ids: [] });
-    expect(check({ fast: true }, "codex", "doan", { model: "opus" })).toEqual({ fast: true, ids: [] });
+    expect(check({ fast: true }, "claude", { model: "opus" })).toEqual({ fast: true, ids: [] });
+    expect(check({ fast: true }, "codex", { model: "opus" })).toEqual({ fast: true, ids: [] });
     expect(catalog.fast).toHaveBeenLastCalledWith("/repo", "codex", "opus");
     // No stored model: the list's default row judges it.
     expect(check({ fast: true })).toEqual({ fast: true, ids: [] });
     expect(catalog.fast).toHaveBeenLastCalledWith("/repo", "claude", undefined);
     // The request's model judges it over the stored one.
-    expect(check({ model: "opus", fast: true }, "claude", "doan", { model: "haiku" })).toEqual({ model: "opus", fast: true, ids: [] });
-    expect(check({ model: "haiku", fast: true }, "claude", "doan", { model: "opus" })).toEqual({ error: "bad_request" });
-    expect(check({ fast: true }, "claude", "doan", { model: "haiku" })).toEqual({ error: "bad_request" });
+    expect(check({ model: "opus", fast: true }, "claude", { model: "haiku" })).toEqual({ model: "opus", fast: true, ids: [] });
+    expect(check({ model: "haiku", fast: true }, "claude", { model: "opus" })).toEqual({ error: "bad_request" });
+    expect(check({ fast: true }, "claude", { model: "haiku" })).toEqual({ error: "bad_request" });
   });
   it("accepts turning Fast off without a list", () => {
-    expect(check({ fast: false }, "claude", "doan", { model: "haiku" })).toEqual({ fast: false, ids: [] });
-    expect(validateSendExtras({ fast: false }, "/repo", "codex", "doan", {})).toEqual({ fast: false, ids: [] });
+    expect(check({ fast: false }, "claude", { model: "haiku" })).toEqual({ fast: false, ids: [] });
+    expect(validateSendExtras({ fast: false }, "/repo", "codex", {})).toEqual({ fast: false, ids: [] });
   });
-  it("refuses Fast on ACP providers, legacy external conversations and in any shape but a boolean", () => {
+  it("refuses Fast on ACP providers and in any shape but a boolean", () => {
     for (const provider of ["grok", "copilot", "antigravity"] as const) for (const fast of [true, false]) expect(check({ fast }, provider)).toEqual({ error: "bad_request" });
-    for (const fast of [true, false]) expect(check({ fast }, "claude", "legacy-external")).toEqual({ error: "bad_request" });
     for (const fast of ["true", 1, null]) expect(check({ fast })).toEqual({ error: "bad_request" });
   });
 });
@@ -848,7 +820,7 @@ describe("fast through the channels", () => {
     const store = new ConversationStore(dir);
     const service = new ConversationService(store, prepare, open, () => {});
     const catalog = new ModelCatalog((root, r) => prepare({ root, mode: "new", runtime: r, text: "", anchors: [] }), async () => ({ models: list }));
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }, { path: ".doan/canvases/b.html" }] }], { models: catalog });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }, { path: ".doan/canvases/b.html" }] }], { models: catalog });
     const start = vi.spyOn(service, "start");
     const send = vi.spyOn(service, "send").mockResolvedValue(undefined);
     const entry = (id: string, change: Record<string, unknown>) => store.save(store.list().map(m => m.conversationId === id ? { ...m, ...change } : m));
@@ -933,7 +905,7 @@ describe("fast through the channels", () => {
     try {
       const h = fixture(dir, FAST, "codex"); await listed(h, "codex");
       h.store.save([...h.store.list(), { conversationId: "legacy", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: "s", configDir: "/c", cwd: "/repo" } }]);
-      for (const fast of [true, false]) expect(await h.handle(true, "send", { conversationId: "legacy", text: "y", fast })).toEqual({ error: "bad_request" });
+      for (const fast of [true, false]) expect(await h.handle(true, "send", { conversationId: "legacy", text: "y", fast })).toEqual({ error: "session_unavailable" });
       h.send.mockRestore();
       const id = await h.started();
       const queued = await h.handle(true, "queue", { conversationId: id, text: "q" }) as { itemId: string };
@@ -971,7 +943,7 @@ it("passes a Stop's turn on to the service and refuses a malformed one", async (
   try {
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
     const interrupt = vi.spyOn(service, "interrupt").mockResolvedValue();
-    const handle = conversationHandler(service, prepare, () => []);
+    const handle = conversationHandler(service, () => []);
     const id = "11111111-1111-4111-8111-111111111111", turnId = "22222222-2222-4222-8222-222222222222";
     expect(await handle(true, "interrupt", { conversationId: id, turnId })).toBeUndefined();
     expect(interrupt).toHaveBeenLastCalledWith(id, turnId);
@@ -997,7 +969,7 @@ describe("usage-limit schedule channels", () => {
     const windows = [{ id: "five_hour", label: "5-hour", periodMins: 300, usedPercent: 100, resetsAt: RESET, limited: true as const }];
     const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, undefined, { limitWindows: async () => windows, clock });
     service.connectionChanged("claude", "c1");
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments: attachments as unknown as AttachmentStore });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments: attachments as unknown as AttachmentStore });
     return { handle, service, attachments, records };
   }
   // The turn worked before the limit stopped it, so nothing is scheduled by itself; the limit is known from then on.
@@ -1122,7 +1094,7 @@ it("answers list through the sender's row filter when one is given", async () =>
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-")); const prepare = vi.fn();
   try {
     const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }]);
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }]);
     const kept = { conversationId: "kept" } as const;
     const rows = vi.fn(() => [kept]);
     expect(await handle(true, "list", { root: "/repo" }, rows as never)).toEqual([kept]);

@@ -48,7 +48,7 @@ func scopeInputs(t *testing.T, root string) (string, check.Input, []string) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	in, e := checkInput(r, repo.NewResolver(r.Root), nil)
+	in, e := checkInput(r, repo.NewResolver(r.Root))
 	if e != nil {
 		t.Fatal(e)
 	}

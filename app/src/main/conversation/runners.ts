@@ -64,9 +64,9 @@ function claudeRunSettings(fast: boolean | undefined, fence: Prepared["fence"]):
   return Object.keys(settings).length ? { settings } : {};
 }
 // Fast for a Codex turn: a doan turn always names its tier, standard included, so a catalog default of Fast still runs
-// standard when off; it holds for that turn only. A terminal session's turn names none, as with permission modes.
-export function codexServiceTierForTurn(owner: "doan" | "legacy-external", fast: boolean): { serviceTierForTurn?: "priority" | "default" } {
-  return owner === "doan" ? { serviceTierForTurn: fast ? "priority" : "default" } : {};
+// standard when off; it holds for that turn only.
+export function codexServiceTierForTurn(fast: boolean): { serviceTierForTurn: "priority" | "default" } {
+  return { serviceTierForTurn: fast ? "priority" : "default" };
 }
 // Account and ownership answers say nothing about the protocol shape, so they never record an installed version.
 const NOT_EVIDENCE: readonly FailureCode[] = ["not_logged_in", "rate_limited", "session_in_use"];
@@ -196,27 +196,24 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
     sessionId = result.thread.id;
     if (input.sessionId && sessionId !== input.sessionId) throw new Error("session_unavailable");
     // Default is stated on every turn, since an override holds across turns and thread/resume; an ephemeral thread/start
-    // reads its values, and a failed probe refuses the open. An external profile's run states nothing, keeping its override.
-    if (input.owner) {
-      const config = await dispatcher.request("config/read", { cwd: input.cwd }).catch((error: unknown) => { if (error instanceof RpcError) return null; throw error; });
-      // The probe turns off every configured MCP server and plugin, and always the apps feature (config/read reports it only
-      // when set), so it starts none; the approval and sandbox it reports are unchanged.
-      const off = (names: string[]) => names.length ? Object.fromEntries(names.map(name => [name, { enabled: false }])) : undefined;
-      const servers = off(codexServerNames(config)), plugins = off(codexPluginNames(config));
-      const probe = await dispatcher.request("thread/start", { cwd: input.cwd, ephemeral: true, config: { ...(servers ? { mcp_servers: servers } : {}), ...(plugins ? { plugins } : {}), features: { apps: false } } }).catch((error: unknown) => { if (error instanceof RpcError) throw new Error("session_unavailable"); throw error; });
-      const read = codexDefaults(probe); if (!read) throw new Error("session_unavailable");
-      defaults = read;
-      // Accept edits carries the configured network access and roots; without config/read it sends the narrower bare policy.
-      workspace = codexWorkspace(config);
-      if (input.sources?.length && !mechanism) workspace.writableRoots = [...new Set([...(workspace.writableRoots ?? []), ...input.sources.map(source => source.path)])];
-    }
+    // reads its values, and a failed probe refuses the open.
+    const config = await dispatcher.request("config/read", { cwd: input.cwd }).catch((error: unknown) => { if (error instanceof RpcError) return null; throw error; });
+    // The probe turns off every configured MCP server and plugin, and always the apps feature (config/read reports it only
+    // when set), so it starts none; the approval and sandbox it reports are unchanged.
+    const off = (names: string[]) => names.length ? Object.fromEntries(names.map(name => [name, { enabled: false }])) : undefined;
+    const servers = off(codexServerNames(config)), plugins = off(codexPluginNames(config));
+    const probe = await dispatcher.request("thread/start", { cwd: input.cwd, ephemeral: true, config: { ...(servers ? { mcp_servers: servers } : {}), ...(plugins ? { plugins } : {}), features: { apps: false } } }).catch((error: unknown) => { if (error instanceof RpcError) throw new Error("session_unavailable"); throw error; });
+    const read = codexDefaults(probe); if (!read) throw new Error("session_unavailable");
+    defaults = read;
+    // Accept edits carries the configured network access and roots; without config/read it sends the narrower bare policy.
+    workspace = codexWorkspace(config);
+    if (input.sources?.length && !mechanism) workspace.writableRoots = [...new Set([...(workspace.writableRoots ?? []), ...input.sources.map(source => source.path)])];
     if (ending()) throw new Error("process_exited");
   // oxlint-disable-next-line typescript/no-unnecessary-condition -- the child exit callback sets this while the thread opens
   } catch (error) { dispatcher.close(); void group?.stop(); throw new Error(dead || (error instanceof Error && error.message === "process_exited") ? "process_exited" : transportError(error instanceof Error ? error.message : "")); }
   // A turn before its servers are ready runs without their tools, so a doan run waits. A reload forgets statuses before it
   // is sent (new ones can follow its reply at once) and is awaited past a Stop to set reloadOwed. False: Stop ended it.
   const serversReady = async (phase: Start, reload: boolean, labels: Readonly<Record<string, string>>): Promise<boolean> => {
-    if (!input.owner) return true;
     // The profile's connectors only: the control server given at thread/start is never waited for or shown as waiting.
     const names = profileServers(input.configDir);
     if (reload) {
@@ -264,8 +261,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
         if (dead || closing) throw new Error("process_exited");
         if (own.stopped) { stopped(); return; }
         // The server was opened with the conversation's choice then; a send may have changed it since.
-        const turn = choice ?? input, permission = defaults ? codexTurnPermission(turn.permissionMode ?? "default", defaults, workspace, mechanism) : {};
-        const tier = codexServiceTierForTurn(input.owner ? "doan" : "legacy-external", turn.fast === true);
+        const turn = choice ?? input, permission = codexTurnPermission(turn.permissionMode ?? "default", defaults, workspace, mechanism);
+        const tier = codexServiceTierForTurn(turn.fast === true);
         activeTurn = turnId; localTurn = turnId;
         const labels = { ...(input.mcp?.labels() ?? connectorLabels([])), ...(input.control ? { [INTERNAL_CONTROL_SERVER]: "Doan" } : {}) };
         dispatcher.begin({ root: input.cwd, sessionId, turnId, labels });
@@ -343,7 +340,7 @@ const PIN_REFUSED = /managed settings require a first-party login/i;
 async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void): Promise<SteeringRunner> {
   // A doan Claude run is only ever pinned to its login's organization: without one, a repo's API key could replace the
   // login, so the connection must be signed in again instead of running unpinned.
-  const organization = input.owner ? input.owner.workspaceId : undefined;
+  const organization = input.owner.workspaceId;
   if (organization === null || organization === "") throw new Error("not_logged_in");
   const sessionId = input.sessionId ?? randomUUID(); const controller = new AbortController();
   // A Claude run opens for one turn, so the connector names read here are current for it.
@@ -444,9 +441,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     ...(input.model ? { model: input.model } : {}), ...(input.effort ? { effort: input.effort as EffortLevel } : {}),
     // Every run with Fast asks for it, as each turn opens a new process; a run without it passes nothing.
     ...claudeRunSettings(input.fast, input.fence),
-    // Default passes nothing, so the Doan profile's and the project's settings decide. A terminal session's run (no doan
-    // owner) keeps the person's own profile settings, as Codex does.
-    ...(input.owner ? claudePermission(input.permissionMode ?? "default") : {}),
+    // Default passes nothing, so the Doan profile's and the project's settings decide.
+    ...claudePermission(input.permissionMode ?? "default"),
     spawnClaudeCodeProcess(options) {
       const launch = fencedCommand(options.command, options.args, input.fence ? fenceArgs("claude", input.fence.paths) : undefined, input.fence?.exec);
       const child = spawn(launch.command, launch.args, { cwd: options.cwd, env: options.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -498,7 +494,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   let initialized: unknown;
   try { initialized = await timeout(q.initializationResult()); } catch (error) {
     controller.abort(); closeInput(); void term();
-    if (input.owner) { await Promise.race([stderrDone, new Promise(resolve => setTimeout(resolve, 1000).unref())]); if (PIN_REFUSED.test(stderr)) throw new Error("credential_override"); }
+    await Promise.race([stderrDone, new Promise(resolve => setTimeout(resolve, 1000).unref())]); if (PIN_REFUSED.test(stderr)) throw new Error("credential_override");
     // A fenced start that could not run (sandbox-exec missing, or refusing with 65 or 71) is a process failure, never the
     // SDK's missing-CLI message. The CLI's own early exit keeps the SDK's error.
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the child exit callback sets this while the SDK starts

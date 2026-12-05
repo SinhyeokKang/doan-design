@@ -879,7 +879,7 @@ const designSkills: Record<Exclude<keyof typeof DESIGN_SKILL_CHANNELS, "get">, C
 const usage: Record<Exclude<keyof typeof USAGE_CHANNELS, "changed">, Call> = { read: a => a.readAgentUsage() };
 const request = { conversationId: "c" };
 const conversation: Record<ConversationMethod, Call> = {
-  resumeTarget: a => a.conversationResumeTarget({ root: "/r", canvas: { path: "a" } }), start: a => a.startConversation({ root: "/r", mode: "new", runtime: "claude", text: "x" }),
+  start: a => a.startConversation({ root: "/r", mode: "new", runtime: "claude", text: "x" }),
   send: a => a.sendConversation({ ...request, text: "x" }), interrupt: a => a.interruptConversation(request),
   answerPermission: a => a.answerConversationPermission({ ...request, requestId: "r", optionId: "o" }),
   answerQuestion: a => a.answerConversationQuestion({ ...request, requestId: "r", outcome: "skipped" }), read: a => a.readConversation(request),

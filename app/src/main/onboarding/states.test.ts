@@ -2,19 +2,20 @@ import { describe, expect, test } from "vitest";
 import { parseShellProbe, findOnPath, initArgs } from "./states";
 
 describe("shell helpers", () => {
-  test("reads exactly the four probe lines between nonce markers amid noise", () => {
-    expect(parseShellProbe("welcome\nDOAN_PROBE_x_BEGIN\n/bin:/home/bin\n/custom/claude\n/custom/codex\nfalse\nDOAN_PROBE_x_END\nbye", "x")).toEqual({ ok: true, path: "/bin:/home/bin", claudeConfigDir: "/custom/claude", codexHome: "/custom/codex", promptSuggestion: "false" });
-    expect(parseShellProbe("DOAN_PROBE_x_BEGIN\r\n/bin\r\n\r\n\r\n\r\nDOAN_PROBE_x_END\r\n", "x")).toEqual({ ok: true, path: "/bin" });
-    for (const stdout of ["", "noise", "DOAN_PROBE_x_BEGIN\n/bin\n\n", "DOAN_PROBE_x_BEGIN\n\n\n\n\nDOAN_PROBE_x_END", "DOAN_PROBE_y_BEGIN\n/bin\n\n\n\nDOAN_PROBE_y_END",
-      // The three-line output of a probe from before the fourth field.
-      "DOAN_PROBE_x_BEGIN\n/bin\n\n\nDOAN_PROBE_x_END"]) expect(parseShellProbe(stdout, "x").ok).toBe(false);
+  // PATH, then CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: a line out of place would read the wrong value.
+  test("reads exactly the two probe lines between nonce markers amid noise", () => {
+    expect(parseShellProbe("welcome\nDOAN_PROBE_x_BEGIN\n/bin:/home/bin\nfalse\nDOAN_PROBE_x_END\nbye", "x")).toEqual({ ok: true, path: "/bin:/home/bin", promptSuggestion: "false" });
+    expect(parseShellProbe("DOAN_PROBE_x_BEGIN\r\n/bin\r\n\r\nDOAN_PROBE_x_END\r\n", "x")).toEqual({ ok: true, path: "/bin" });
+    for (const stdout of ["", "noise", "DOAN_PROBE_x_BEGIN\n/bin\n\n", "DOAN_PROBE_x_BEGIN\n\n\nDOAN_PROBE_x_END", "DOAN_PROBE_y_BEGIN\n/bin\n\nDOAN_PROBE_y_END",
+      // The four-line output of an earlier probe that also read the profile variables.
+      "DOAN_PROBE_x_BEGIN\n/bin\n/custom/claude\n/custom/codex\nfalse\nDOAN_PROBE_x_END"]) expect(parseShellProbe(stdout, "x").ok).toBe(false);
   });
   test.each(["BEGIN", "END"])("rejects duplicate nonce %s markers", (marker) => {
-    const stdout = `DOAN_PROBE_x_BEGIN\n/bin\n\n\n\nDOAN_PROBE_x_END\nDOAN_PROBE_x_${marker}`;
+    const stdout = `DOAN_PROBE_x_BEGIN\n/bin\n\nDOAN_PROBE_x_END\nDOAN_PROBE_x_${marker}`;
     expect(parseShellProbe(stdout, "x").ok).toBe(false);
   });
-  test.each([0, 1, 2, 3])("rejects NUL in probe field %i", (index) => {
-    const fields = ["/bin", "/custom/claude", "/custom/codex", "true"];
+  test.each([0, 1])("rejects NUL in probe field %i", (index) => {
+    const fields = ["/bin", "true"];
     fields[index] += "\0";
     expect(parseShellProbe(`DOAN_PROBE_x_BEGIN\n${fields.join("\n")}\nDOAN_PROBE_x_END`, "x").ok).toBe(false);
   });
