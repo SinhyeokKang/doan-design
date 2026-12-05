@@ -1,6 +1,7 @@
 import { callsOf, type ScenarioCheck } from "../../checks.ts";
 
-// A zoom is a factor: 1.5 is 150%. A call with another scale is a miss even when a later one is right.
+// A zoom is a factor: 1.5 is 150%. A call with another scale is a miss even when a later one is right: a 150-then-1.5 run fails
+// on purpose, since that first call is the regression this scenario cites.
 const check: ScenarioCheck = ctx => {
   const changes = callsOf(ctx, "doan_change_view");
   const scales = changes.flatMap(call => {
