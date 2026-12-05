@@ -290,6 +290,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Composer fade | [design/conversation.md](design/conversation.md) |
 | Permission request | [design/conversation.md](design/conversation.md) |
 | Canvas handoff | [design/conversation.md](design/conversation.md) |
+| Received anchors and attachments | [design/conversation.md](design/conversation.md) |
 | Canvas message | [design/conversation.md](design/conversation.md) |
 | Fast switch | [design/conversation.md](design/conversation.md) |
 | Sent bubble lists | [design/conversation.md](design/conversation.md) |
