@@ -49,7 +49,7 @@
 
 - ARCHITECTURE §1 'Conventions'와 `doan check` 규칙은 바뀌지 않는다.
 - ARCHITECTURE §14: "control tools are not evaluated" 문장을 이 루틴을 가리키는 문장으로 바꾼다.
-- AGENTS.md 'Workflow': 실행 조건을 추가한다. Q1의 결과에 따라 'Real agent sign-ins'에 상설 예외를 추가한다. 'Runtime differences'의 모델 경계 예외("`/agent-eval` always runs both…")를 이 루틴에도 넓힌다.
+- AGENTS.md 'Workflow': 실행 조건을 추가한다. 'Real agent sign-ins'에 eval 전용 프로필 상설 예외를 추가한다. 'Runtime differences'의 모델 경계 예외("`/agent-eval` always runs both…")를 이 루틴에도 넓힌다.
 - BACKLOG 27행을 지운다.
 
 ## Postmortem에서 가져온 함정
