@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { AppControl, contextView, shownCanvasAfter, type ControlHost } from "./controlTools";
@@ -175,6 +176,14 @@ describe("registered app control tools", () => {
     operations.request.mockReturnValue({ operationId: "op", status: "accepted" });
     await call(tools.get(name)!.handler, { ...shown, document: "1733390000000-0.123456789", ...rest });
     expect(operations.request).toHaveBeenCalledTimes(1);
+  });
+  it("accepts the token the canvas script actually makes", async () => {
+    // The tools' format check mirrors this template; a new template must change both.
+    expect(readFileSync(new URL("./canvasScript.ts", import.meta.url), "utf8")).toContain("const documentToken = `${Date.now()}-${Math.random()}`;");
+    const { tools, operations } = registered();
+    operations.request.mockReturnValue({ operationId: "op", status: "accepted" });
+    for (const random of [Math.random(), 0, 1e-7]) await call(tools.get("doan_get_element_tree")!.handler, { ...shown, document: `${Date.now()}-${random}` });
+    expect(operations.request).toHaveBeenCalledTimes(3);
   });
   it("tells doan_inspect's generation from a doan_get_view token", async () => {
     const document = vi.fn(async () => ({ generation: "8F1C2A3B4D5E6F708192A3B4C5D6E7F8", fingerprint: "f" }));
