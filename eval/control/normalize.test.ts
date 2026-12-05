@@ -209,3 +209,35 @@ test("Codex: one tee text holding several turns normalizes per turn, split at ea
   const noStart = normalizeCodexTurns(row({ method: "item/completed", item: { type: "commandExecution", id: "a", command: "ls", status: "completed", exitCode: 0 } }));
   assert.equal(noStart.length, 1);
 });
+
+test("Claude: a call keeps its result text, for ok and error results alike, and the turn keeps the init permission mode", () => {
+  const view = JSON.stringify({ data: { view: { screen: "canvas", frame: null } } });
+  const text = [
+    { frame: { type: "system", subtype: "init", model: "m", permissionMode: "plan" } },
+    { frame: { type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "mcp____doan_control__doan_get_context", input: {} }, { type: "tool_use", id: "b", name: "mcp____doan_control__doan_locate", input: {} }] } } },
+    { frame: { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", content: view }, { type: "tool_result", tool_use_id: "b", is_error: true, content: [{ type: "text", text: "Input validation error" }] }] } } },
+  ].map(row).join("\n");
+  const turn = normalizeClaude(text);
+  assert.equal(turn.permissionMode, "plan");
+  assert.deepEqual(turn.calls.map(call => [call.status, call.result]), [["ok", view], ["error", "Input validation error"]]);
+  assert.equal(normalizeClaude(row({ frame: { type: "system", subtype: "init", model: "m" } })).permissionMode, undefined);
+});
+
+test("Codex: an mcpToolCall keeps its result text; a shell call has none", () => {
+  const body = JSON.stringify({ data: { models: ["a"] } });
+  const rows = [
+    { method: "item/completed", params: { item: { type: "mcpToolCall", id: "m", server: "__doan_control", tool: "doan_get_models", status: "completed", arguments: {}, result: { content: [{ type: "text", text: body }] } } } },
+    { method: "item/completed", params: { item: { type: "commandExecution", id: "s", command: "ls", status: "completed", exitCode: 0, aggregatedOutput: "x" } } },
+  ].map(row).join("\n");
+  assert.deepEqual(normalizeCodex(rows).calls.map(call => call.result), [body, undefined]);
+});
+
+test("a very long result is cut, so a check that parses it finds no JSON rather than half of it", () => {
+  const long = "x".repeat(30_000);
+  const text = [
+    { frame: { type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "mcp____doan_control__doan_get_view", input: {} }] } } },
+    { frame: { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", content: long }] } } },
+  ].map(row).join("\n");
+  const result = normalizeClaude(text).calls[0]?.result ?? "";
+  assert.ok(result.length < 21_000 && result.endsWith("…"));
+});

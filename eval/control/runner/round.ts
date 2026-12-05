@@ -201,7 +201,7 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
   }, removeConversation);
   const turnCtx: ControlTurnCtx[] = turns.map((turn, i) => ({
     prompt: turn.prompt, record: turn.normalized, selectionBefore: turn.selectionBefore, selectionAfter: turn.selectionAfter,
-    selectionChangeRequested: scenario.prompts[i]?.selectionChange === true, windowRaises: turn.windowRaises,
+    selectionChangeRequested: scenario.prompts[i]?.selectionChange === true, windowRaises: turn.windowRaises, questions: turn.questions,
   }));
   const checkCtx: ControlCheckCtx = { scenarioId: scenario.id, provider, allowedTools: scenario.allowedTools, turns: turnCtx };
   const { setupError, signedOut } = state;

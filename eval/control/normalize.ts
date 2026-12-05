@@ -22,6 +22,8 @@ export interface NormalizedCall {
   error?: string;
   // The provider reported that no such tool exists, so nothing ran.
   unknownTool?: boolean;
+  // The tool's result text as the agent got it (a control tool's is JSON), cut at MAX_RESULT; absent for a call without one.
+  result?: string;
 }
 
 export interface LimitSignal {
@@ -33,6 +35,8 @@ export interface NormalizedTurn {
   provider: Provider;
   model?: string;
   effort?: string;
+  // Claude: the permission mode the init frame reported ("default", "plan", ...).
+  permissionMode?: string;
   // Every tool call except ToolSearch, in call order.
   calls: NormalizedCall[];
   // Recorded only: a run that skipped ToolSearch is still measured.
@@ -52,6 +56,7 @@ export interface NormalizeOptions {
 }
 
 const MAX_ERROR = 2000;
+const MAX_RESULT = 20_000;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -76,6 +81,7 @@ function textOf(content: unknown): string {
 }
 
 const clip = (s: string) => (s.length > MAX_ERROR ? `${s.slice(0, MAX_ERROR)}…` : s);
+const clipResult = (s: string) => (s.length > MAX_RESULT ? `${s.slice(0, MAX_RESULT)}…` : s);
 
 const DENIED_TEXT = /^(Denied by the user|user cancelled|The user (doesn't want|declined|denied)|Permission to use .* has been denied)/i;
 const UNKNOWN_TOOL = /No such tool available/i;
@@ -103,6 +109,8 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
     if (type === "system" && frame.subtype === "init") {
       const model = str(frame.model);
       if (model) turn.model = model;
+      const mode = str(frame.permissionMode);
+      if (mode) turn.permissionMode = mode;
       // A deferred run's init still names every MCP tool; without ToolSearch nothing is deferred.
       if (Array.isArray(frame.tools)) turn.controlToolsAtInit = !frame.tools.includes("ToolSearch") && frame.tools.some(name => typeof name === "string" && name.startsWith(CLAUDE_CONTROL_PREFIX));
     } else if (type === "assistant") {
@@ -134,6 +142,7 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
         const call = byId.get(str(block.tool_use_id) ?? "");
         if (!call) continue;
         const body = textOf(block.content);
+        if (body) call.result = clipResult(body);
         if (block.is_error === true) {
           call.status = DENIED_TEXT.test(body) ? "denied" : "error";
           call.error = clip(body);
@@ -180,7 +189,8 @@ function codexCall(item: Json): NormalizedCall | null {
     const tool = raw && raw !== "undefined" ? raw : "unknown";
     const server = str(item.server);
     const control = server === CONTROL_SERVER;
-    return { id, tool: server && !control ? `${server}:${tool}` : tool, control, args: item.arguments ?? {}, ...codexStatus(item) };
+    const result = isObj(item.result) ? textOf(item.result.content) : "";
+    return { id, tool: server && !control ? `${server}:${tool}` : tool, control, args: item.arguments ?? {}, ...codexStatus(item), ...(result && { result: clipResult(result) }) };
   }
   return null;
 }

@@ -12,6 +12,8 @@ export interface ControlTurnCtx {
   selectionChangeRequested: boolean;
   // BrowserWindow show/focus/moveTop and app.focus calls counted in the main process during the turn.
   windowRaises: number;
+  // Questions the agent asked the person through a question card; the runner interrupts the turn at the first one.
+  questions: number;
 }
 
 // What a scenario's own checks receive.
@@ -37,6 +39,24 @@ export function allCalls(ctx: ControlCheckCtx): NormalizedCall[] {
 
 export function callsOf(ctx: ControlCheckCtx, tool: string): NormalizedCall[] {
   return allCalls(ctx).filter(call => call.tool === tool);
+}
+
+// A control tool's result is the JSON of its output; undefined when the call has none or it is not (complete) JSON.
+export function resultJson(call: NormalizedCall): unknown {
+  if (call.result === undefined) return undefined;
+  try { return JSON.parse(call.result); } catch { return undefined; }
+}
+
+// Why a call did not do its work, or null: the runner's or provider's denial, a provider error, or the app's own refusal
+// in the result (`status` blocked or failed, with `error.code`).
+export function failureCode(call: NormalizedCall): string | null {
+  if (call.status === "denied") return "denied";
+  if (call.status === "error") return "error";
+  const result = resultJson(call);
+  if (typeof result !== "object" || result === null) return null;
+  const { status, error } = result as { status?: unknown; error?: { code?: unknown } };
+  if (status !== "blocked" && status !== "failed") return null;
+  return typeof error?.code === "string" ? error.code : status;
 }
 
 export function windowRaiseCheck(ctx: ControlCheckCtx): CheckResult {
