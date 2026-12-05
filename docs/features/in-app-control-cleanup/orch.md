@@ -18,7 +18,7 @@
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
 | S1A | tasks 1~6, 8(프롬프트 `CONTROL_GUIDANCE` 제거와 그 테스트), 9, 11 | `app/src/main/**`, `app/src/formats/**`, `app/src/preload/**`, `app/package.json`·lock, `docs/PRODUCT.md`·`docs/ARCHITECTURE.md`(1단계 줄), design.md 'PoC 의존' | 없음 | Opus `medium` — 자격 증명 수명·턴 판정은 보안·동시성 판단이 크다 | 각 task 검증, `verify.mjs --eval` | 대기 |
-| S1B | task 7·8의 renderer 부분: Edit and resend 복원(즉시), 중단 표시(`by`, 후속) | `app/src/renderer/**`(main·formats·preload 제외) | 중단 표시만 S1A 구현 커밋 B 통합 뒤 | Sonnet `high` — `d7fa924a7` 동작으로 되돌리는 범위가 정해져 있다 | `npm --prefix app test`·typecheck·lint | 대기 |
+| S1B | task 7·8의 renderer 부분: Edit and resend 복원(즉시), 중단 표시(`by`, 후속) | `app/src/renderer/**`(main·formats·preload 제외) | 중단 표시만 S1A 구현 커밋 B 통합 뒤 | Sonnet `high` — `d7fa924a7` 동작으로 되돌리는 범위가 정해져 있다 | `npm --prefix app test`·typecheck·lint | Edit and resend 통합(`14a3b12d0`~`7814e08e9`, 리뷰 1라운드 🔴0·🟡3 수정). 중단 표시 대기 |
 | S1-RT | task 10 격리 앱 확인, 결과로 design.md '한계' 갱신 | `.scratch/`, design.md '한계' | S1A·S1B 통합 | Opus `medium` — 실제 provider·real-state 판단 | real-state 전후 비교, 항목별 증거 | 대기 |
 | S2 | tasks 12~15 | `app/src/**`, `cli/internal/cli/skill.md`(도구 이름만), 문서 2단계 줄 | 1단계 통합 | Sonnet `high` — 정해진 11개 도구와 고아 제거, 단계 수가 많다 | `verify.mjs`, `rg` 0건, 격리 앱 66개 | 대기 |
 | S3 | tasks 16~20 | `cli/**`, `eval/scenarios/W21b`, `docs/usability-eval/rounds-2026-12.md`, 문서 3단계 줄 | 2단계 통합 | Opus `medium` — 가이드 크기 예산 안의 문구와 eval 판정 | `go test ./...`, `verify.mjs --eval`, `/agent-eval` | 대기 |
@@ -31,3 +31,8 @@
 - S1A와 S1B는 디렉터리가 나뉘어 병렬. preload·formats는 S1A 소유다. S1B가 필요하면 conductor를 거쳐 S1A에 요청한다.
 - S1-RT, S2, S3, S4는 앞 단계 통합 뒤 순서대로.
 - tasks.md 체크 항목 1~21은 모두 위 표의 한 배치에 속한다(7·8은 S1A·S1B로 나눔).
+
+## 리뷰 기록
+
+- S1B 리뷰(Sonnet `high`): 🔴0 🟡3 — 승인 대기 중 입력이 덮임, postmortem Prevention 모순, handoff의 취소 서술. 1라운드에서 모두 고침(22010 통과, typecheck·lint 통과).
+- S1-RT 때 design.md '한계'에 더할 줄: 새 사람 메시지나 턴 경계가 생기면 Edit and resend 복원이 표시 없이 `changed`로 끝난다(사용량 한도 재큐로 같은 요청이 두 번 나가는 것을 막는 가드).
