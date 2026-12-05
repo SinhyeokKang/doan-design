@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow, FolderEntry } from "../main/view";
-import { copiedPath, markReadReason, readTargets } from "./sidebarRowActions";
+import { copiedPath, markReadState, readTargets } from "./sidebarRowActions";
 
 const row = (path: string, unseen?: "new" | "changed"): CanvasRow => ({ path, url: path, ...(unseen ? { unseen } : {}) });
 const list = (path: string, canvases: CanvasRow[]): FolderEntry => ({ path, kind: "list", canvases, servedRev: 0 });
@@ -34,12 +34,14 @@ it("waits while the listing or the conversation list is loading, and reads canva
   }
 });
 
-it("gives the reason Mark all as read is unavailable, saving first", () => {
-  expect(markReadReason({ kind: "ready", canvases: ["a"], conversations: [] }, false)).toBeNull();
-  expect(markReadReason({ kind: "ready", canvases: ["a"], conversations: [] }, true)).toBe("Saving read state…");
-  expect(markReadReason({ kind: "loading" }, false)).toBe("Reading this worktree…");
-  expect(markReadReason({ kind: "none" }, false)).toBe("Nothing unread in this worktree.");
-  expect(markReadReason({ kind: "unreadable" }, false)).toBe("Can’t read this worktree.");
+it("gives the reason Mark all as read is unavailable, saving first, and hides it when nothing is unread", () => {
+  expect(markReadState({ kind: "ready", canvases: ["a"], conversations: [] }, false)).toEqual({ reason: null });
+  expect(markReadState({ kind: "ready", canvases: ["a"], conversations: [] }, true)).toEqual({ reason: "Saving read state…" });
+  expect(markReadState({ kind: "loading" }, false)).toEqual({ reason: "Reading this worktree…" });
+  expect(markReadState({ kind: "unreadable" }, false)).toEqual({ reason: "Can’t read this worktree." });
+  expect(markReadState({ kind: "none" }, false)).toBeNull();
+  // The marks being saved leave nothing unread, but the item stays until the save is answered.
+  expect(markReadState({ kind: "none" }, true)).toEqual({ reason: "Saving read state…" });
 });
 
 it("copies the path from the Git worktree's top, or from the registered folder outside Git, keeping file names as they are", () => {

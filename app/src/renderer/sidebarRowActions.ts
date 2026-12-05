@@ -16,12 +16,13 @@ export function readTargets(entry: FolderEntry | undefined, conversations: reado
   return canvases.length || ended.length ? { kind: "ready", canvases, conversations: ended } : { kind: "none" };
 }
 
-// Why Mark all as read cannot run now, or null.
-export function markReadReason(targets: ReadTargets, saving: boolean): string | null {
-  if (saving) return "Saving read state…";
-  if (targets.kind === "loading") return "Reading this worktree…";
-  if (targets.kind === "unreadable") return "Can’t read this worktree.";
-  return targets.kind === "none" ? "Nothing unread in this worktree." : null;
+// How Mark all as read shows: null when it is not drawn (nothing unread, no save in flight), else why it cannot run now
+// (reason) or null (reason) when it can.
+export function markReadState(targets: ReadTargets, saving: boolean): { reason: string | null } | null {
+  if (saving) return { reason: "Saving read state…" };
+  if (targets.kind === "loading") return { reason: "Reading this worktree…" };
+  if (targets.kind === "unreadable") return { reason: "Can’t read this worktree." };
+  return targets.kind === "none" ? null : { reason: null };
 }
 
 // The canvas's path from the top of its Git worktree, so another checkout of the same repository finds it; outside Git
