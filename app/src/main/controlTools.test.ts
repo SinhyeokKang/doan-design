@@ -166,9 +166,9 @@ describe("registered app control tools", () => {
   it.each(viewTools)("names doan_get_view's canvas.document as the identifier %s takes", name => {
     expect(registered().tools.get(name)!.config.description).toContain("`document` is canvas.document from doan_get_view");
   });
-  it.each(viewTools.flatMap(([name, rest]) => ["welcome", "8F1C2A3B4D5E6F708192A3B4C5D6E7F8"].map(document => [name, rest, document] as const)))("refuses %s given another kind of identifier as document_unknown", async (name, rest, document) => {
+  it.each(viewTools.flatMap(([name, rest]) => ["welcome", "8F1C2A3B4D5E6F708192A3B4C5D6E7F8"].map(document => [name, rest, document] as const)))("refuses %s given another kind of identifier with a code naming the right source", async (name, rest, document) => {
     const { tools, operations } = registered();
-    expect((await call(tools.get(name)!.handler, { ...shown, document, ...rest })).structuredContent).toEqual({ status: "blocked", error: { code: "document_unknown" } });
+    expect((await call(tools.get(name)!.handler, { ...shown, document, ...rest })).structuredContent).toEqual({ status: "blocked", error: { code: "document_not_from_get_view" } });
     expect(operations.request).not.toHaveBeenCalled();
   });
   it.each(viewTools)("passes a doan_get_view document token through %s", async (name, rest) => {
@@ -191,8 +191,8 @@ describe("registered app control tools", () => {
     const tool = registered({ document, inspect } as Partial<ControlHost>).tools.get("doan_inspect")!;
     expect(tool.config.description).toContain("`generation` is generation from doan_get_document");
     const ask = (generation: string) => call(tool.handler, { ...shown, generation, selector: "h1" });
-    expect((await ask("1733390000000-0.123456789")).structuredContent).toEqual({ status: "blocked", error: { code: "document_unknown" } });
-    expect((await ask("welcome")).structuredContent).toEqual({ status: "blocked", error: { code: "document_unknown" } });
+    expect((await ask("1733390000000-0.123456789")).structuredContent).toEqual({ status: "blocked", error: { code: "generation_not_from_get_document" } });
+    expect((await ask("welcome")).structuredContent).toEqual({ status: "blocked", error: { code: "generation_not_from_get_document" } });
     expect((await ask("0000000000000000000000000000000A")).structuredContent).toEqual({ status: "blocked", error: { code: "document_changed" } });
     expect((await ask("8F1C2A3B4D5E6F708192A3B4C5D6E7F8")).structuredContent).toEqual({ data: { ok: true } });
     expect(inspect).toHaveBeenCalledTimes(1);

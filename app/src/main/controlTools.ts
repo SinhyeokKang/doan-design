@@ -65,10 +65,10 @@ interface RecordChunk { key: string; offset: number; json: string; complete: boo
 const root = z.string().min(1).max(4096), id = z.string().min(1).max(512);
 const page = { limit: z.number().int().min(1).max(100).default(50), cursor: z.string().uuid().optional() };
 // The canvas script's document token (`documentToken` in canvasScript.ts) and the CDP loader id doan_get_document
-// returns look nothing alike, so an identifier of the other kind is refused as unknown rather than as a changed document.
+// returns look nothing alike, so an identifier of the other kind is refused with a code naming its source rather than as a changed document.
 const VIEW_DOCUMENT = /^\d+-[\d.e-]+$/, GENERATION = /^[0-9A-F]+$/i;
 const VIEW_DOCUMENT_NOTE = " `document` is canvas.document from doan_get_view, not a canvas id or doan_get_document's generation.";
-function viewDocument(document: string): void { if (!VIEW_DOCUMENT.test(document)) throw new Error("document_unknown"); }
+function viewDocument(document: string): void { if (!VIEW_DOCUMENT.test(document)) throw new Error("document_not_from_get_view"); }
 const provider = z.enum(["claude", "codex", "grok", "antigravity", "copilot"]);
 const canvas = z.object({ path: z.string().min(1).max(4096), id: z.string().optional() }).strict();
 const elementAnchor = z.object({ selector: z.string().min(1).max(4096).optional(), doanId: id.optional(), frame: id.optional() }).strict();
@@ -98,7 +98,7 @@ const prototypeChange = z.union([
 const errorOutput = z.object({ status: z.literal("blocked"), error: z.object({ code: z.string() }) });
 const pageOutput = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
 const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional() });
-const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_unknown", "document_not_shown", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "file_outside_project", "result_limit"]);
+const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "file_outside_project", "result_limit"]);
 
 // Domain refusals stay distinct from MCP protocol failures and never echo exception details or credentials.
 function refused(error: unknown): { status: "blocked"; error: { code: string } } {
@@ -495,7 +495,7 @@ export class AppControl {
       });
     tool("doan_inspect", "Read computed layout, typography, colors, tokens and inheritance from a selector on the identified shown generation. `generation` is generation from doan_get_document, not doan_get_view's canvas.document.",
       { root, path: z.string().min(1).max(4096), generation: id, selector: z.string().min(1).max(4096) }, z.object({ data: z.unknown() }), true, async args => {
-        this.project(args.root); if (!GENERATION.test(args.generation)) throw new Error("document_unknown");
+        this.project(args.root); if (!GENERATION.test(args.generation)) throw new Error("generation_not_from_get_document");
         if ((await this.host.document(args.root, args.path))?.generation !== args.generation) throw new Error("document_changed");
         const data = await this.host.inspect(args.root, args.path, args.selector);
         if ((await this.host.document(args.root, args.path))?.generation !== args.generation) throw new Error("document_changed");
