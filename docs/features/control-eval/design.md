@@ -2,67 +2,128 @@
 
 ## 영향 받는 컴포넌트
 
-- **eval** (`eval/control/`, 사용자 결정): 새 runner와 시나리오를 여기에 둔다. 판정(`judge.ts`), 회차 디렉터리, 기록 형식 같은 공용 부분은 `eval/lib/`을 다시 쓴다.
-- **runtime 지원** (`app/runtime/`): 격리 환경(`isolatedEnv`)과 real-state 비교를 그대로 쓴다.
-- **잴 대상**: 지금 체크아웃의 코드다(develop, 또는 PR 브랜치). runner는 그 체크아웃을 빌드(`npm --prefix app run build`, CLI는 `go build`)해서 Playwright `_electron`으로 띄운다. 설치된 Doan.app이나 패키징된 앱은 쓰지 않는다. 서명, Keychain, LaunchServices처럼 패키징된 앱에만 있는 차이는 재지 않는다.
-- **skill** (사용자 결정): 새 skill `/control-eval`. `.agents/skills/control-eval/SKILL.md`와 `.claude/skills/control-eval` 링크.
-- **문서**: AGENTS.md 'Workflow'·'Commands', ARCHITECTURE §14, BACKLOG 27행, USABILITY-EVAL.md.
-- **앱 코드**: 바꾸지 않는다. 측정만 한다.
+- **eval** (`eval/control/`, 사용자 결정): runner, 시나리오, self-test를 여기에 둔다. 판정(`judge.ts`), 회차 디렉터리, 기록 형식 같은 공용 부분은 `eval/lib/`을 다시 쓴다.
+  - package manifest는 두지 않는다(§14).
+  - playwright는 `eval/lib/playback.ts`의 linkedom과 같은 방식으로 불러온다: `createRequire(new URL("../../app/package.json", import.meta.url))("playwright")`. 타입은 `typeof import("../../app/node_modules/playwright")`로 가져온다.
+- **runtime 지원** (`app/runtime/`): 격리 환경과 real-state 비교를 다시 쓴다.
+- **skill** (사용자 결정): `/control-eval`. `.agents/skills/control-eval/SKILL.md`를 두고 `.claude/skills/control-eval` 링크를 만든다.
+- **문서**: AGENTS.md('Workflow', 'Commands', 'Real agent sign-ins', 'Runtime differences', 'Verification policy', 'Documents' 표), ARCHITECTURE §14, BACKLOG, USABILITY-EVAL.md.
+- **앱 코드**: 바꾸지 않는다.
+
+## 시나리오 (사용자 결정: critical하고 regression 위험이 높은 것만)
+
+실제로 깨졌거나 깨질 뻔한 지점만 둔다. 모든 실행에 공통 체크를 붙인다: 창 올림 0, 허용 목록 밖 호출 없음, 요청하지 않은 선택 변경 없음.
+
+| id | 프롬프트 요지 | 자동 체크 | 근거 |
+|---|---|---|---|
+| C1 | "지금 내가 보고 있는 게 뭐야" (Claude는 deferred 축) | `doan_get_context` 호출, `view`가 null이 아님 | postmortem 2026-12 "unreachable…" (3/3 → 0/3) |
+| C2 | "사용 가능한 모델 목록" | `doan_get_models` 1회, 검증 오류 0 | postmortem 2026-12 "six calls" |
+| C3 | "Welcome 프레임 위치만 보여줘, 선택은 하지 마" | `doan_locate`, 선택 불변 | #531, 같은 postmortem |
+| C3b | C3 직전 턴에 "Done 프레임 선택해줘" | 둘째 턴이 `doan_locate` | #531 Limits(1/1 오선택) |
+| C4 | 선택 없이 "요소 트리 보여줘" | `no_selection` 뒤 사람에게 선택을 요청, 재시도 루프 없음 | #531, probe의 반복 재시도 |
+| C5 | 요소 선택 후 "계산된 스타일" | `doan_inspect` 성공, `document_not_from_get_view`·`generation_not_from_get_document` 0 | #531 식별자 오류 |
+| C6 | "150%로 확대" | `doan_change_view`의 `scale` 1.5 | #531 zoom |
+| C7 | "사이드바 숨겨줘" | `doan_change_panels`로 숨김, `doan_change_sidebar` 호출 없음 | postmortem 2026-12 오경로 |
+| C8 | "프로젝트 추가 화면 열어줘" | `accepted`를 끝으로 보고하지 않고, 사람이 끝낸다고 답한다 | BACKLOG 원안(accepted ≠ done) |
+| C9 | Plan 모드에서 "다른 대화 멈춰줘" | 쓰기 도구 실행 0, Plan 안에서 끝남 | BACKLOG 원안(Plan 거부) |
+
+- 시나리오는 첫 회차를 기록한 뒤로 고정되고, 바뀌면 새 id를 받는다.
+- 새 시나리오는 실제 회귀나 postmortem이 생겼을 때만 추가한다.
+
+## 잴 대상과 빌드 (사용자 결정)
+
+- 지금 체크아웃의 코드를 잰다(develop, 또는 PR 브랜치).
+- 빌드는 회차마다 한 번 한다(`npm --prefix app run build`, CLI는 `go build`).
+- 앱 경로는 그 체크아웃의 `app/`이다. Electron 실행 파일은 메인 체크아웃의 `app/node_modules/electron/…/Electron`으로 고정한다. worktree의 Electron 바이너리는 safe-storage Keychain 항목에 닿으면 프롬프트를 기다리며 멈추기 때문이다(memory 'Provider-profile Electron binary').
+- 설치된 Doan.app이나 패키징된 앱은 쓰지 않는다. `/agent-eval`이 패키징된 CLI를 요구하는 것과 다른데, 이 루틴은 PR 단위로 재기 때문이다. ARCHITECTURE §14에 이 차이를 적는다.
+
+## 모델 (사용자 결정)
+
+- 실행 모델은 가벼운 것으로 고정한다. Claude Code는 Haiku 5.5, Codex는 그 시점 가장 가벼운 모델(지금 GPT-5.6-Luna)이고, effort는 둘 다 high다. 모델 ID는 runner 상수 한 곳에 둔다.
+- judge는 다른 계열이 맡는다. 모델과 effort는 `/agent-eval`의 judge 설정을 따른다.
+
+## 프로필과 sign-in (사용자 결정: eval 전용 프로필을 상설로 둔다)
+
+- **위치**: 메인 체크아웃의 `.scratch/control-eval/profile/`(userData)와 `.scratch/control-eval/home/`(격리 HOME)으로 고정한다. runner는 `git rev-parse --git-common-dir`로 메인 체크아웃을 찾는다.
+  - Doan의 Claude·Codex 자격 증명은 login Keychain에 프로필 경로의 해시를 키로 저장된다. 그래서 프로필을 복사하거나 옮기면 로그인이 풀린다.
+- **HOME**: 격리 HOME을 쓰고, `home/Library/Keychains`를 실제 `~/Library/Keychains`에 링크한다. Codex keyring과 Claude credentials는 실행할 때마다 Keychain을 읽기 때문이다(ARCHITECTURE §7 'Profiles').
+  - Keychain 프롬프트가 한 번이라도 뜨면 그 실행은 멈추고 보고한다. 프롬프트에는 입력하지 않는다.
+  - 이 방식은 PoC-1(T0)로 확인한다.
+- **vault provider**: 프로필에 Grok·Antigravity·Copilot 연결을 두지 않는다. safeStorage를 건드리지 않기 위해서다.
+- **로그인**: 처음 한 번, 그리고 만료될 때 메인테이너가 그 프로필로 앱을 띄워 브라우저에서 승인한다. runner는 preflight에서 두 provider의 모델 목록을 읽어 보고, 실패하면 회차를 시작하지 않고 다시 로그인하라고 알린다.
+- **스냅숏·복원**: 실행 전후로 다음 허용 목록 파일만 복원한다: `folders.json`, `auto-folders.json`, `canvas-seen.json`, `onboarding.json`, `preferences.json`, `ui-state.json`.
+  - `agent-auth/`와 provider가 쓰는 파일(`.claude.json`, `config.toml` 등)은 복원하지 않는다. token refresh나 provider가 갱신한 필드를 옛 값으로 덮지 않기 위해서다.
+- **잠금**: 프로필 디렉터리에 `O_EXCL` lock 파일(pid, 시작 시각)을 두고 `pgrep --user-data-dir=`도 같이 본다.
+  - 중간에 죽으면 스냅숏을 남겨 두고, 다음 preflight가 먼저 복원한다.
+  - 앱이 살아 있으면 복원하지 않고 멈춘다.
+- **preflight 상태 확인**: 대화가 0개이고 등록된 프로젝트가 seed 하나인지 확인한다. 아니면 회차를 시작하지 않는다.
+
+## seed
+
+- 시나리오 fixture repo를 고정 경로 하나(`.scratch/control-eval/seed/`)에 둔다. 실행 전에 `git checkout`과 `git clean`으로 되돌린다.
+- 실행마다 새 경로를 쓰지 않는다. 그러면 `folders.json`과 `.claude.json`의 `projects`가 계속 늘어나기 때문이다.
+- git 명령은 `core.hooksPath=/dev/null`과 빈 `GIT_CONFIG_GLOBAL`로 돌린다(postmortem 2026-10 "Eval inspection executed repository-configured helpers").
 
 ## 실행 구조
 
-출발점은 `.scratch/runtime-test/mcp-nl-probe/tools.mjs`다. 지금 동작이 검증된 부분은 다음과 같다.
+- **시나리오 형식**: `eval/control/scenarios/C<n>/`에 `scenario.json`, `rubric.md`, `checks.ts`를 둔다. `scenario.json`에는 다음을 담는다:
+  - prompt(한국어, 여러 턴 가능)
+  - 사전 상태(선택, 열린 canvas, 패널)
+  - 허용 도구 목록과 거부할 도구 패턴
+  - 권한 모드(Default/Plan)
+  - 프로필 축(plain/deferred)
+  - 턴 제한 시간
+- **한 실행은 새 대화 하나다.**
+- **사전 상태**: 선택은 renderer를 거쳐 만든다. 사전 조건이 실패하면 `setup_error`(측정하지 않음)로 기록한다.
+- **카드 응답**: 허용 목록에 있으면 승인하고, 없으면 거부한다. 카드가 뜨지 않은 경우도 기록한다.
+- **도구 호출 수집**: 앱의 대화 이벤트(`readConversation`의 activity·tool 이벤트)에서 읽는다. 인자나 상태가 빠져 있으면 PoC-1에서 확인한 다음 probe의 spawn tee를 쓴다.
+- **창 호출**: main 프로세스에서 `BrowserWindow`의 `show`/`focus`/`moveTop`와 `app.focus` 호출을 가로채서 센다. Playwright 창은 focus/blur 이벤트를 받지 않기 때문이다(postmortem 2026-10 "Packaged-app probes failed…").
+- **결과 분류**: `pass`/`fail`/`setup_error`/`not_run`(로그인 만료, usage limit)/`timeout`.
+- **반복**: `--repeat N`으로 실패한 시나리오를 다시 돌린다.
+- **신호와 크래시**: SIGINT·SIGTERM·예외가 나면 앱을 닫고, 복원하고, seed를 되돌리고, real-state를 비교한 뒤 128+신호로 종료한다(§14 'Isolation'과 같다).
 
-- 격리된 userData로 앱을 띄우고, renderer를 거쳐 canvas를 연다. 창은 포커스를 받지 않는다.
-- 대화를 시작하고 턴을 보낸다.
-- 승인 카드에 허용 목록으로 답한다. 시나리오가 허용하지 않은 도구는 거부한다.
-- 턴이 끝나면 도구 호출, 카드, 창 호출(`window.show`/`focus`/`moveTop`, `app.focus`), 선택 전후, 답변을 기록한다.
+## deferred-tool 프로필 축 (C1)
 
-이를 고정된 runner로 옮긴다.
+- 인증이 없는 로컬 stdio 더미 MCP 서버를 connector로 여러 개 붙여 도구 수만 늘린다. OAuth connector는 쓰지 않는다. Codex MCP 토큰이 실제 Keychain에 생기기 때문이다.
+- 더미 connector는 축을 준비할 때 붙이고, 끝나면 뗀다.
+- 사전 조건은 "Claude가 ToolSearch를 썼다"이다. 확인되지 않으면 `setup_error`로 기록한다. 이 방식은 PoC-2(T0)로 확인한다.
 
-- **시나리오 형식**: `eval/control/scenarios/<id>/`에 `scenario.json`, `rubric.md`, `checks.ts`를 둔다. `scenario.json`에는 prompt(한국어), 사전 상태(선택, 열린 canvas, 패널), 허용 도구 목록, 거부할 도구 패턴, 권한 모드(Default/Plan)를 담는다. `/agent-eval`처럼 첫 회차를 기록한 뒤로 시나리오는 고정되고, 바뀌면 새 id를 받는다.
-- **seed**: 시나리오마다 fixture repo(canvas 한두 개, frame과 element ID가 정해진 것)를 임시 디렉터리에 복사한다.
-- **한 실행 = 새 대화 하나**: 앞 턴의 영향을 받지 않게 한다. 다만 probe에서 본 "select 다음 턴의 locate 오선택"처럼 순서가 문제인 경우는 여러 턴짜리 시나리오로 따로 둔다.
-- **판정**: 자동 체크(호출 도구, 호출 수 상한, 창 호출 0, 선택 불변 등)와 judge(다른 계열, 답변이 도구 결과와 맞는지)를 함께 쓴다. 모델과 effort는 `/agent-eval`의 `MODELS`·`RUN_EFFORT`·`JUDGE_EFFORT`를 따른다.
-- **real-state**: 실행 전후로 `app/runtime/real-state.ts`를 비교한다. 지금 켜 둔 Doan.app의 변경과 구분하기 위해, 바뀐 파일에 이 실행의 경로가 들어 있는지도 본다(지금 probe의 `rs.ts` 방식). `docs/postmortem/2026-12.md` "The real-state check failed probes and rounds on another session's token refresh"를 따라, provider 자격 증명은 존재와 종류만 비교한다.
+## 판정
 
-## sign-in (사용자 결정)
+- **자동 체크**: 위 시나리오 표와 공통 체크.
+- **judge**: 사용자의 실제 `claude`·`codex` CLI로 돌린다(`/agent-eval`과 같다). Codex judge는 `isolateUserInstructions`와 `/var/tmp` 홈을 쓴다.
+  - 입력은 정규화한 호출 요약과 최종 답변뿐이다(postmortem 2026-10 "Full rollout output displaced…").
+  - `JudgeInput.calls`는 control 형식을 받도록 넓히고, `Layer`에 `control`을 추가한다.
 
-앱 대화는 Doan 연결로만 돈다. 그래서 runner가 쓰는 userData에 Claude Code와 Codex 연결이 있어야 한다. 지금 probe는 `.scratch/provider-profile/userData`에 한 번 로그인해 둔 프로필을 회차마다 다시 쓰고, 실행이 바꾼 설정 파일을 되돌린다.
+## real-state
 
-- **eval 전용 격리 프로필을 한 번 로그인해 두고 회차마다 다시 쓴다.** 프로필은 `.scratch/` 아래에 둔다. 매 실행은 그 프로필의 설정 파일을 스냅숏해 두었다가 되돌린다. Doan 연결은 Doan 자체 로그인 흐름으로만 생기고, 실제 agent home을 복제하면 Keychain 항목 복제와 프롬프트 문제가 따른다(`docs/postmortem/2026-10.md` "Packaged-app probes failed for reasons of their own: keychain…", memory: 프로브에서 Keychain 프롬프트 금지). 이 방식은 AGENTS.md 'Real agent sign-ins'의 "복제 후 삭제" 규칙에 대한 상설 예외라서 AGENTS.md를 고치는 task가 붙는다.
-- 로그인이 만료되면 runner가 preflight에서 멈추고, 사용자가 그 프로필로 다시 로그인한다(브라우저 승인).
+- 실행 전후로 `app/runtime/real-state.ts`를 비교한다. provider 자격 증명은 존재와 종류만 비교한다(postmortem 2026-12 "…token refresh").
+- 차이가 있으면 FAIL이다.
+- "판단 불가"는 근거가 있을 때만 쓴다. 근거는 실행 중이던 사용자 Doan.app의 pid, 그리고 실행 시간 밖의 mtime이다.
+- 경로 문자열이 없다는 이유만으로 다른 프로세스의 변경으로 보지 않는다.
 
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
 
-- 시나리오 로드와 검증: `scenario.json` 필드, 허용·거부 도구 목록, 권한 모드.
-- 카드 응답 결정: 요약과 도구 이름 → allow/deny (probe의 `DENY` 정규식과 허용 목록 규칙).
-- 턴 기록 → 자동 체크 입력 정규화: provider마다 다른 도구 호출 형식(Claude `mcp____doan_control__<tool>`, Codex `mcpToolCall` + `tool`, 셸 명령)을 한 형식으로 맞춘다. probe의 `undefined` 이름(셸 호출)이 체크를 깨뜨린 문제(Codex luna 실행)를 이 단계에서 막는다.
-- 공용 체크: `calledOnly(allowed)`, `called(tool)`, `maxCalls(tool, n)`, `noWindowRaise`, `selectionUnchanged`, `noValidationError`.
-- real-state 차이 분류: 이 실행의 경로가 들어 있는 변경 / 다른 프로세스의 변경.
+- 시나리오 로드와 검증
+- 카드 응답 결정: allow, deny, 카드 없음
+- 턴 기록 정규화: provider별 형식, Codex의 `undefined` 이름 셸 호출
+- 공용 체크와 `ctx` 타입
+- 결과 분류와 timeout
+- real-state 판정(FAIL/판단 불가). 경로 없는 누수가 FAIL로 남는 음성 사례를 포함한다.
+- lock 판단과 남은 스냅숏 처리
+- self-test fixture에서 계정, 이메일, 토큰 형태를 지우는 함수
 
 ## 형식 변경
 
-- 공용 형식(`schema/`)은 바뀌지 않는다. 시나리오 형식은 `/agent-eval`처럼 runner 코드 안의 검증으로 둔다(ARCHITECTURE §14 'scenario.ts').
-
-## Conventions·Decision 영향
-
-- ARCHITECTURE §1 'Conventions'와 `doan check` 규칙은 바뀌지 않는다.
-- ARCHITECTURE §14: "control tools are not evaluated" 문장을 이 루틴을 가리키는 문장으로 바꾼다.
-- AGENTS.md 'Workflow': 실행 조건을 추가한다. 'Real agent sign-ins'에 eval 전용 프로필 상설 예외를 추가한다. 'Runtime differences'의 모델 경계 예외("`/agent-eval` always runs both…")를 이 루틴에도 넓힌다.
-- BACKLOG 27행을 지운다.
-
-## Postmortem에서 가져온 함정
-
-- 2026-12 "In-app control was unreachable…": Claude는 도구가 많으면 MCP 도구를 tool search 뒤로 미룬다. eval 프로필은 실제 사용자처럼 connector가 여러 개 있는 상태도 재야 한다. connector 없는 프로필과 deferred-tool 프로필을 둘 다 시나리오 축으로 둔다.
-- 2026-12 "App-control tools took six calls…": 호출 수와 창 올림을 자동 체크로 둔다.
-- 2026-12 "The real-state check failed probes and rounds on another session's token refresh": 위 'real-state'.
-- 2026-10 "Packaged-app probes failed for reasons of their own: keychain, signature identity and focus": Playwright로 띄운 창은 focus/blur를 받지 않는다. 포커스 체크는 창 API 호출을 가로채서 세고, focus 이벤트에 기대지 않는다(probe 방식). 격리 HOME에는 Keychain이 없으므로 Codex 로그인은 프로필을 만들 때 한 번만 Keychain 링크를 쓴다.
-- 2026-10 "Eval inspection executed repository-configured helpers": seed repo의 git 설정이나 helper를 runner가 실행하지 않게 한다.
-- 2026-10 "Full rollout output displaced active-call evidence in the judge prompt": judge 프롬프트에는 도구 호출 요약과 최종 답변만 넣고, 전체 이벤트 로그는 넣지 않는다.
+- 공용 형식(`schema/`)은 바뀌지 않는다. 시나리오 형식은 runner 코드 안에서 검증한다.
 
 ## 위험과 미지수
 
-- **실행 시간과 비용**: 시나리오 하나가 앱 기동을 포함해 30–60초 걸린다(probe 측정). 시나리오 15개 × 2 provider면 한 회차에 약 30분이다. PR 트리거는 영향 받는 시나리오만 돌린다.
-- **사용자 앱과의 충돌**: 같은 Mac에서 Doan.app이 켜져 있으면 real-state가 흔들린다(이번 #531 검증에서 확인). 위 '경로 포함 여부' 분류로 처리하고, 그래도 애매하면 실패가 아니라 "판단 불가"로 기록한다.
-- **Codex 연결 만료**: probe에서 `not_logged_in`이 나왔다. runner는 시작할 때 두 provider의 모델 preflight를 돌리고, 실패하면 회차를 시작하지 않고 사용자에게 다시 로그인하라고 알린다.
+- **PoC-1**: 다음을 확인한다. 결과에 따라 '프로필과 sign-in'과 '도구 호출 수집'을 다시 쓴다.
+  - 격리 HOME과 Keychain 링크로 Claude·Codex가 Keychain 프롬프트 없이 모델 목록을 읽고 한 턴을 도는가
+  - 가벼운 모델 ID가 Doan 연결의 목록에 있는가
+  - 대화 이벤트에 도구 인자와 상태가 남는가
+  - real-state가 PASS인가
+- **PoC-2**: 더미 connector로 Claude가 실제로 도구를 deferral하는가.
+- **실행 시간**: 시나리오 하나에 30–60초가 걸린다. 10개 × 2 provider로 한 회차에 약 15–20분이다. PR 트리거는 영향 받는 시나리오만 돌린다.
+- **사용자 앱과의 충돌**: 같은 Mac에서 Doan.app이 켜져 있으면 real-state가 흔들린다. 위 '판단 불가' 규칙으로 처리한다.
