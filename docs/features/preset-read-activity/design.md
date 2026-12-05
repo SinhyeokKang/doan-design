@@ -24,6 +24,12 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
     - thread의 `STEP_ICONS`(`ConversationThread.tsx`)는 새 표를 만들지 않는다. 기존 `homeComposer.ts`의 `groupIcon`과 `ComposerParts.tsx`의 `GROUP_ICONS`를 다시 쓴다. group이 없으면 `PRESET_ICON`이다.
     - 색은 `--text-accent`(U4)다. `.activity-steps li svg`의 기본 `--text-subtle`에서 이 단계만 바꾼다. forced-colours 규칙을 두고(postmortem 2026-12-05 "Menu icons and checks kept their grey…"), dark에서도 확인한다.
 - **초안**: `.doan/canvases/00-upcoming/preset-read-activity.html`. 구현 뒤 `04-conversation/`으로 옮긴다.
+  - 초안 요청: canvas id `preset-read-activity`, 폭은 `04-conversation/`의 기존 대화 초안을 따른다(1440). 문구는 영어로, spec U5 표와 아래 '접힌 머리 요약' 규칙의 실제 문자열을 그린다. 문구를 확정하기 전에 `clarify` preset을 읽고 적용하며, 정해진 말을 바꾸고 싶으면 초안에서 바꾸지 않고 제안으로 보고한다. 토큰은 `app/src/renderer/tokens.css`를 쓰고, 펼친 프리셋 단계 아이콘의 액센트는 컴포저 프리셋 목록 타일 아이콘과 같은 토큰이다.
+  - `expanded-steps`: 펼친 활동 줄의 끝난 단계. 가장 짧은 title과 가장 긴 title(말줄임)의 프리셋 읽기, 액센트 색의 프리셋 그룹 아이콘 5종(`doan design-skill --json`의 id·title·group), spec U5 말의 Doan 명령 단계(중립색 Doan 명령 공통 아이콘), 일반 단계(+a −b 편집, Ran tests, Ran a command)와 섞인 단계, renderer 카탈로그에 없는 main 확인 id(`Read preset clarify`와 기본 프리셋 아이콘), 이전 기록의 단계("Ran a command").
+  - `collapsed-heads`: '접힌 머리 요약'에 따른 접힌 줄 머리. 프리셋 하나, 여러 프리셋(`+N`), 세 묶음 상한과 `· N more steps`에 이어 `+a −b`가 붙는 섞인 줄, 단계 하나뿐인 줄(단계 자체가 머리), 가장 좁은 캔버스 패널 폭에서의 말줄임 우선순위, 턴이 끝난 뒤 Codex MCP 시작 줄이 있는 줄, 표시기를 따르는 실행 중 머리. 머리는 글만이고 아이콘이 없다(사용자 결정).
+  - `turn-indicator`: 실행 중 턴 표시기의 "Reading preset <title>"과 Doan 명령의 실행 중 말(표시기에는 단계 아이콘이 없다).
+  - `with-canvas-card`: 접힌 머리가 "Edited N files"인 끝난 턴과 턴 끝 canvas 카드를 함께 그려 겹침을 판단한다.
+  - `themes`: 펼친 프리셋 단계와 접힌 머리의 dark·forced colours 타일.
 
 ## Doan 명령 판정 (U5)
 
