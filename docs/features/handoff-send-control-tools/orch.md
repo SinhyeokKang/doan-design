@@ -77,3 +77,4 @@
   - D1: C13은 canvas 형태 send를 요구한다. 명시형(`conversationId`) send는 실패로 보고 rubric에 적는다. 근거: R15가 재던 것은 canvas를 지목해 보내는 판단이다.
   - D2: 64 KiB pin은 지우지 않고 앱 `LINE_LIMIT`을 Go `maxResponseLine`에 묶는 테스트로 되살린다. 근거: ARCHITECTURE 'Connection contract'가 두 언어 일치를 요구한다.
   - 🟡1–5·⚪1–2는 E fix round 1로 보냈다. ⚪4(정리가 root의 모든 대화를 지움), ⚪5(앱이 죽으면 다음 preflight가 거부, 수동 복구), ⚪6(C12 문구 check 오탐 가능), ⚪7(파일 diff 자동 check가 judge로 넘어감, `MAX_SCENARIOS` 12 < 15)는 한계로 적는다(T14). RE release.
+- DOC 완료, 통합(cherry-pick 8개). conductor가 PRODUCT diff를 읽었다(In scope 10 예외, 승인은 모드를 따름, 받은 버블 chip 행, 도구 없는 턴의 Missed 없음). 남은 것: PRODUCT 승인 문장은 T12 결과(Accept edits와 Plan의 차단 위치)로 확인하고 고친다. chip은 사용자 답이 오기 전까지 누를 수 없는 것으로 적었다. 64 KiB pin 문장은 E fix의 테스트를 전제로 한다. DOC release.
