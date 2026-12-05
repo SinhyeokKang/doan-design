@@ -87,9 +87,10 @@ test("observeLock reports an absent, live, dead and unreadable lock and a leftov
 test("observeLock finds a process started with --user-data-dir=<profile> and ignores other profiles", async () => {
   const root = await mkdtemp(join(tmpdir(), "doan-control-lock-"));
   const profile = join(root, "pro.file");
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", `--user-data-dir=${profile}`]);
+  const child = spawn(process.execPath, ["-e", "process.stdout.write('ready\\n'); setInterval(() => {}, 1000)", "--", `--user-data-dir=${profile}`]);
   try {
-    await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+    // `spawn` fires before exec; the child's own output means its argv is the one pgrep sees.
+    await new Promise((resolve, reject) => { child.stdout.once("data", resolve); child.once("error", reject); child.once("exit", reject); });
     assert.deepEqual((await observeLock(profile, join(root, "snapshot"))).appPids, [child.pid]);
     // The profile path is matched literally: `.` must not match another character.
     assert.deepEqual((await observeLock(join(root, "proXfile"), join(root, "snapshot"))).appPids, []);
