@@ -38,7 +38,7 @@ import type { DeleteTarget } from "./ConversationDeleteDialog";
 import { refocusOnActivation } from "./activationFocus";
 import { useProjectDrag } from "./useProjectDrag";
 import { canvasArrow, canvasDisclosure, canvasRowMark, conversationArrow, conversationRowKey, deleteFocus, listPlace, viewedCanvasConversations, type SidebarConversation } from "./sidebarConversations";
-import { ariaPosition, keptOrder, pinnedRows, rowOffsets, visibleRange, type VirtualRow } from "./sidebarVirtual";
+import { ariaPosition, keptOrder, pinnedRows, rowOffsets, sameLayout, visibleRange, type VirtualRow } from "./sidebarVirtual";
 
 interface Props {
   // What the header's sidebar button points at with aria-controls.
@@ -619,6 +619,9 @@ export function ShellSidebar(props: Props) {
     const node = scroller.current, now = model.current;
     if (!node || !now) return;
     const before = anchored.current;
+    // A render a scroll alone caused moved nothing above the view: no layout read, and no second render (the user's
+    // scroll has its own redraw from its scroll event).
+    if (before && sameLayout(before, now.items, now.offsets)) return;
     anchored.current = { keys: now.items.map(item => item.key), offsets: now.offsets };
     const top = node.scrollTop - listTop.current;
     if (!before || top <= 0) return;

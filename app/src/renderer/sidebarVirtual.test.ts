@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ariaPosition, keptOrder, pinnedRows, rowOffsets, visibleRange } from "./sidebarVirtual";
+import { ariaPosition, keptOrder, pinnedRows, rowOffsets, sameLayout, visibleRange } from "./sidebarVirtual";
 
 // The sidebar draws only the rows near its view (PRODUCT §5 item 1 keeps every rule); these are the parts with no DOM.
 describe("rowOffsets", () => {
@@ -83,5 +83,17 @@ describe("keptOrder", () => {
   });
   test("a key that left is not kept", () => {
     expect([...keptOrder(["a", "b", "c"], at(["a", "c"]))!].sort()).toEqual(["a", "c"]);
+  });
+});
+
+describe("sameLayout", () => {
+  const items = (keys: string[]) => keys.map(key => ({ key }));
+  test("a render that only scrolled keeps the same keys and offsets", () => {
+    expect(sameLayout({ keys: ["a", "b"], offsets: [0, 32, 64] }, items(["a", "b"]), [0, 32, 64])).toBe(true);
+  });
+  test("a measurement, an item that opened or moved, or a new order is a change", () => {
+    expect(sameLayout({ keys: ["a", "b"], offsets: [0, 32, 64] }, items(["a", "b"]), [0, 40, 72])).toBe(false);
+    expect(sameLayout({ keys: ["a", "b"], offsets: [0, 32, 64] }, items(["a", "x", "b"]), [0, 32, 64, 96])).toBe(false);
+    expect(sameLayout({ keys: ["a", "b"], offsets: [0, 32, 64] }, items(["b", "a"]), [0, 32, 64])).toBe(false);
   });
 });

@@ -63,3 +63,11 @@ export function keptOrder(before: readonly string[], now: ReadonlyMap<string, nu
   for (let index = tails.at(-1) ?? -1; index >= 0; index = back[index]!) kept.add(before[index]!);
   return kept;
 }
+
+// Whether a render kept every item and offset of the layout drawn before: true for a render a scroll alone caused.
+export function sameLayout(before: { keys: readonly string[]; offsets: readonly number[] }, items: readonly { key: string }[], offsets: readonly number[]): boolean {
+  if (before.keys.length !== items.length || before.offsets.length !== offsets.length) return false;
+  for (let index = 0; index < items.length; index++) if (before.keys[index] !== items[index]!.key) return false;
+  for (let index = 0; index < offsets.length; index++) if (before.offsets[index] !== offsets[index]) return false;
+  return true;
+}
