@@ -1063,7 +1063,7 @@ describe("Doan's built-in control server on a Codex run", () => {
     const runner = await openRunner({ command: h.command, runtime: "codex", cwd: h.root, configDir: h.root, env: process.env, owner: h.owner, mcp: MCP_RUN, control, turnStarted }, e => events.push(e), () => {}, () => {});
     try {
       for (const [n, turn] of ["t1", "t2", "t3"].entries()) { await runner.send(turn, turn); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(n + 1)); }
-      const start = h.lines().map(t => JSON.parse(t) as { method?: string; params?: { ephemeral?: boolean; config?: { mcp_servers?: Record<string, unknown> } } }).find(r => r.method === "thread/start" && !r.params?.ephemeral);
+      const start = h.lines().filter(t => t.startsWith("{")).map(t => JSON.parse(t) as { method?: string; params?: { ephemeral?: boolean; config?: { mcp_servers?: Record<string, unknown> } } }).find(r => r.method === "thread/start" && !r.params?.ephemeral);
       expect(start?.params?.config?.mcp_servers).toEqual({ __doan_control: SERVER });
       for (const name of ["thread/unsubscribe", "thread/resume", "config/mcpServer/reload"]) expect(h.lines().filter(h.method(name))).toEqual([]);
       expect(control).toHaveBeenCalledTimes(1);

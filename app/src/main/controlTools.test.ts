@@ -83,9 +83,9 @@ const TOOLS = [
   "doan_trash_canvases",
   "doan_wait_conversation",
 ];
-const caller = (permissionMode: ControlCaller["permissionMode"]): ControlCaller => ({ root: "/repo", conversationId: "source", runnerId: "runner", turnId: "turn", provider: "codex", permissionMode });
+const caller = (permissionMode: NonNullable<ControlCaller["permissionMode"]>): ControlCaller => ({ root: "/repo", conversationId: "source", runnerId: "runner", turnId: "turn", provider: "codex", permissionMode });
 type Handler = (args: Record<string, unknown>, context: { mcpReq: { signal: AbortSignal } }) => Promise<{ structuredContent: Record<string, unknown> }>;
-function registered(host: Partial<ControlHost> = {}, mode: ControlCaller["permissionMode"] = "default") {
+function registered(host: Partial<ControlHost> = {}, mode: NonNullable<ControlCaller["permissionMode"]> = "default") {
   const tools = new Map<string, { config: { inputSchema: { safeParse(value: unknown): { success: boolean } } }; handler: Handler }>();
   const server = { registerTool: (name: string, config: never, handler: Handler) => { tools.set(name, { config, handler }); } } as unknown as McpServer;
   const operations = { run: vi.fn(), afterTurn: vi.fn(), request: vi.fn(), startFromUi: vi.fn() };

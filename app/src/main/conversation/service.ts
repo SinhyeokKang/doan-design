@@ -213,6 +213,8 @@ interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runn
   turnPermission?: PermissionModeId;
   // The provider reported that the current turn started (Prepared.turnStarted); control calls act only for such a turn.
   started?: true;
+  // Another conversation's agent stopped this turn (interruptInspected): its interrupted end records by.
+  stoppedBy?: { turnId: string; by: string };
   // The session a Claude run moved to during this turn (Prepared.sessionChanged), with the run's profile; judged at the
   // turn's done end (followSession).
   movedTo?: { sessionId: string; configDir: string };
@@ -240,7 +242,7 @@ interface HandoffTurn { root: string; turnId: string; snapshot: Canvas[]; chain:
 interface ControlMessageBudget { turnId: string; chain: string[]; targets: Set<string>; ended: "pending" | "done" | "stopped" }
 // via: a handoff or a send. taken while its turn runs, judging once the turn ended done, starting once every request of the turn is decided,
 // resolved once its handoff.resolved is written (or would be, after a quit). decision: its judgement, other than wait.
-interface HandoffRequest { path: string; text: string; via: HandoffVia; state: "taken" | "judging" | "starting" | "resolved"; decision?: HandoffDecision; resolution?: HandoffResolution; observed?: (resolution: HandoffResolution) => void }
+interface HandoffRequest { path: string; text: string; via: HandoffVia; state: "taken" | "judging" | "starting" | "resolved"; decision?: HandoffDecision; resolution?: HandoffResolution }
 // A guided turn that ended done, waiting for the handoff's deadline to write its missed lines. Kept apart from the
 // HandoffTurn, which the next send replaces: it holds neither the queue nor the working state, and outlives that send.
 interface MissedWait { id: string; root: string; snapshot: Canvas[]; edits: string[]; requested: string[]; endedAt: number; exitedAt?: number; timer?: ReturnType<typeof setTimeout> }
@@ -732,9 +734,9 @@ export class ConversationService {
     const key = input.owner ? randomBytes(32).toString("hex") : undefined;
     if (key) { this.handoffKeys.set(key, id); live.handoffKey = key; } else delete live.handoffKey;
     const runnerId = randomUUID();
-    // One credential for the runner's life; each call acts for the runner's turn then in progress. Without the control
-    // socket the runner goes on without the tools.
-    const control = this.control ? this.issueControl(this.control, { root, conversationId: id, runnerId, provider: input.runtime }, () => {
+    // One credential for the runner's life, for a Doan-account run only; each call acts for the runner's turn then in
+    // progress. Without the control socket the runner goes on without the tools.
+    const control = this.control && input.owner ? this.issueControl(this.control, { root, conversationId: id, runnerId, provider: input.runtime }, () => {
       try { input.recheck?.(); } catch { return null; }
       const ended = this.live.get(id) !== live || this.quitting || !!live.closed || live.exited || !!live.failedPersistence || live.terminal || this.stopped(live) || !!live.stopping;
       return controlTurn({ turnId: live.turnId, permissionMode: live.turnPermission ?? "default", accepted: live.accepted, busy: live.busy, started: live.started === true, ended });
@@ -756,27 +758,18 @@ export class ConversationService {
   requestHandoff(request: { root: string; handoff: string; path: string; text: string }): "not_app_conversation" | HandoffRefusal | null { return this.takeRequest(request, "handoff"); }
   // A `doan send` request, taken and judged as a handoff is.
   requestSend(request: { root: string; handoff: string; path: string; text: string }): "not_app_conversation" | HandoffRefusal | null { return this.takeRequest(request, "send"); }
-  // An authenticated app caller uses the same chain admission and deferred delivery as the terminal handoff workflow.
-  controlHandoff(id: string, turnId: string, root: string, path: string, text: string, via: HandoffVia): Promise<HandoffResolution> {
-    const live = this.live.get(id);
-    if (!live || live.turnId !== turnId || !live.handoffKey) throw new Error("caller_expired");
-    const refusal = this.takeRequest({ root, path, text, handoff: live.handoffKey }, via);
-    if (refusal) throw new Error(refusal);
-    const request = this.handoffTurns.get(id)?.requests.find(request => request.path === path);
-    if (!request) throw new Error("state_changed");
-    return new Promise(resolve => { if (request.resolution) resolve(request.resolution); else request.observed = resolve; });
-  }
-  // Reserves a fixed new/resumed target under the source turn's shared agent-message budget.
-  controlStart(id: string, turnId: string, request: { root: string; mode: "new" | "resume" | "newDesign"; canvas?: Canvas; text: string }): (content?: AgentMessageContent) => Promise<{ conversationId: string }> {
+  // Reserves a fixed new target under the source turn's shared agent-message budget. An agent never resumes a terminal
+  // session (legacy external).
+  controlStart(id: string, turnId: string, request: { root: string; mode: "new" | "newDesign"; canvas?: Canvas; text: string }): (content?: AgentMessageContent) => Promise<{ conversationId: string }> {
     const fixed = structuredClone(request);
+    if ((fixed.mode as string) !== "new" && fixed.mode !== "newDesign") throw new Error("bad_request");
     if (!fixed.text.trim()) throw new Error("bad_request");
     const source = this.acceptControlSource(id, turnId, fixed, "handoff"), runtime = source.metadata.session.runtime;
     if (!validProvider(runtime)) throw new Error("session_unavailable");
     return async (content) => {
       source.checkSource();
       if (content && (content.anchors.length > LIMITS.anchors || !content.anchors.every(validAnchor))) throw new Error("bad_request");
-      if (fixed.mode === "resume" && content?.files) throw new Error("bad_request");
-      const choices = fixed.mode === "resume" ? {} : { runtime, ...choice(source.metadata), ...fastOf(source.metadata), ...mode(source.metadata.permissionMode) };
+      const choices = { runtime, ...choice(source.metadata), ...fastOf(source.metadata), ...mode(source.metadata.permissionMode) };
       return this.start({ ...fixed, ...choices, anchors: content?.anchors ?? [] }, content?.files, { origin: source.origin, handoffText: fixed.text, checkSource: source.checkSource });
     };
   }
@@ -875,6 +868,7 @@ export class ConversationService {
         live.held = { event, timer: setTimeout(() => this.writeHeld(id, live, false), HELD_END_MS) }; live.held.timer.unref();
         return;
       }
+      if (event.type === "interrupted") { event = interruptRecord(event, live.stoppedBy?.turnId === live.turnId ? live.stoppedBy.by : undefined); delete live.stoppedBy; }
       if (event.type === "activity" && event.path && event.summary === event.path) {
         // A provider may report a path relative to its folder (`../mobile/a.css`) or with `..` in it; only the label reads it resolved.
         const reached = isAbsolute(event.path) ? normalize(event.path) : live.cwd ? resolve(live.cwd, event.path) : event.path;
@@ -1206,12 +1200,14 @@ export class ConversationService {
   // turnId: the turn a Stop was pressed for. A Stop of a done turn's background work (its line) ends that turn's group
   // and writes nothing; one that names a turn no longer current does nothing, so a late press never stops a newer send.
   // Stops only the inspected project/turn and reports whether its work actually ended.
-  async interruptInspected(root: string, id: string, turnId?: string): Promise<"missing" | "changed" | "not_running" | "stopped" | "stopping"> {
+  // by: the conversation whose agent asked, recorded on the turn's interrupted end (interruptRecord).
+  async interruptInspected(root: string, id: string, turnId?: string, by?: string): Promise<"missing" | "changed" | "not_running" | "stopped" | "stopping"> {
     const metadata = this.store.list().find(entry => entry.conversationId === id && entry.root === root);
     if (!metadata) return "missing";
     const live = this.live.get(id), actual = live?.busy ? live.turnId : live?.background?.turnId;
     if (turnId !== undefined && turnId !== actual) return "changed";
     if (!actual) return "not_running";
+    if (live && by !== undefined && live.busy) live.stoppedBy = { turnId: actual, by };
     await this.interrupt(id, actual);
     const after = this.live.get(id);
     return after?.busy || after?.background ? "stopping" : "stopped";
@@ -1942,7 +1938,6 @@ export class ConversationService {
   // Written with the requesting turn's id and the request's path once the turn ended. The last one resolves the turn.
   private resolveHandoff(id: string, turn: HandoffTurn, request: HandoffRequest, resolution: HandoffResolution): void {
     request.state = "resolved"; request.resolution = resolution;
-    request.observed?.(resolution); delete request.observed;
     if (!this.quitting) {
       try { this.append(id, turn.turnId, { type: "handoff.resolved", canvas: { path: request.path }, via: request.via, ...resolution }); }
       catch (error) { console.error("doan: handoff resolution could not be saved", error); }

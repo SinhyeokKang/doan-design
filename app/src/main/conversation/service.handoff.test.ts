@@ -68,17 +68,6 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
   return { dir, drained, sources, service, store, runners, open, prepare, listed, drafts, notices, published, key, ask, send, prompt, entry, on, all, last, turnOf, start, settled, resolutions, missed, texts, edit };
 }
 
-it("admits app-control handoff by exact live turn and reports the existing deferred workflow's result", async () => {
-  const h = fixture({ listed: [a, b] }), source = await h.start(), turn = h.turnOf(source);
-  expect(() => h.service.controlHandoff(source, "old", "/repo", b.path, "Go on", "handoff")).toThrow("caller_expired");
-  const result = h.service.controlHandoff(source, turn, "/repo", b.path, "Go on", "handoff");
-  expect(h.store.list()).toHaveLength(1);
-  h.service.receive(source, { type: "turn.done" });
-  await expect(result).resolves.toMatchObject({ outcome: "started", target: { canvas: b } });
-  const next = h.on(b)!;
-  expect(h.store.read(next.conversationId).find(event => event.type === "user.message")).toMatchObject({ origin: { conversationId: source, via: "handoff", chain: [source] } });
-});
-
 it("starts an agent-origin project conversation only after the exact source turn ends normally", async () => {
   const h = fixture({ listed: [a, b] }), source = await h.start(), turn = h.turnOf(source);
   const start = h.service.controlStart(source, turn, { root: "/repo", mode: "newDesign", text: "Continue {{1}} as agent data" });

@@ -15,7 +15,7 @@ import type { ControlOperations } from "./controlOperations";
 import type { ControlAttachments } from "./controlAttachments";
 import { validAnchor } from "./conversation/prompt";
 import type { AgentMessageContent, ConversationService } from "./conversation/service";
-import type { Anchor, HandoffResolution } from "./conversation/types";
+import type { Anchor } from "./conversation/types";
 import type { McpService, McpSnapshot } from "./mcpConnectors/service";
 import type { ModelCatalog } from "./conversation/models";
 import type { SkillCatalog } from "./conversation/skills";
@@ -349,6 +349,7 @@ export class AppControl {
       });
     tool("doan_change_queue", "Cancel or send now one inspected queued message through existing provider/steering rules. A changed conversation or queue is preserved and requires inspection again.",
       { root, conversationId: id, itemId: id, expectedState: z.string().regex(/^[a-f0-9]{64}$/), action: z.enum(["cancel", "send_now"]) }, operationOutput, false, (args, caller) => {
+        requireAgentMessagePermission(caller.permissionMode);
         this.conversation(args.root, args.conversationId);
         return this.host.operations.run(caller, async () => {
           this.conversation(args.root, args.conversationId);
@@ -404,18 +405,19 @@ export class AppControl {
       { operationId: z.string().uuid() }, operationOutput, true, (args, caller) => this.host.operations.get(caller, args.operationId));
     tool("doan_interrupt_conversations", "Accept turn-specific interruptions into app-owned state and return before a self-interruption can end the tool connection.",
       { root, targets: z.array(z.object({ conversationId: id, turnId: id.optional() }).strict()).min(1).max(100) }, operationOutput, false, (args, caller) => {
+        requireAgentMessagePermission(caller.permissionMode);
         for (const target of args.targets) this.conversation(args.root, target.conversationId);
         return this.host.operations.run(caller, async () => {
           const items = [];
           for (const target of args.targets) {
-            try { this.project(args.root); items.push({ conversationId: target.conversationId, outcome: await this.host.conversations.interruptInspected(args.root, target.conversationId, target.turnId) }); }
+            try { this.project(args.root); items.push({ conversationId: target.conversationId, outcome: await this.host.conversations.interruptInspected(args.root, target.conversationId, target.turnId, caller.conversationId) }); }
             catch { items.push({ conversationId: target.conversationId, outcome: "failed" }); }
           }
           return { status: items.every(item => item.outcome === "stopped" || item.outcome === "not_running") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_start_conversation", "Accept a new project/canvas conversation or eligible recorded terminal-session resume after this source turn ends normally. Uses shared start admission and agent-message provenance, same-root/Plan/chain restrictions and source choices. Report acceptance and finish this turn before collecting the result.",
-      { root, mode: z.enum(["project", "new", "resume"]), canvas: canvas.optional(), text: z.string().min(1).max(10000), ...messageReferences }, operationOutput, false, (args, caller) => {
+    tool("doan_start_conversation", "Accept a new project/canvas conversation after this source turn ends normally. Uses shared start admission and agent-message provenance, same-root/Plan/chain restrictions and source choices. Report acceptance and finish this turn before collecting the result.",
+      { root, mode: z.enum(["project", "new"]), canvas: canvas.optional(), text: z.string().min(1).max(10000), ...messageReferences }, operationOutput, false, (args, caller) => {
         requireAgentMessagePermission(caller.permissionMode);
         this.project(args.root);
         const anchors = messageAnchors(args.anchors ?? []);
@@ -445,16 +447,6 @@ export class AppControl {
             return { status: "completed", data: await send({ anchors, ...(references ? { files: references.files } : {}) }) };
           } catch (error) { return { status: "blocked", data: refused(error) }; } finally { references?.dispose(); }
         }, () => { send = this.host.conversations.controlSend(caller.conversationId, caller.turnId, args.root, args.conversationId, args.text); });
-      });
-    tool("doan_handoff", "Request a new conversation or a message to a canvas's latest eligible conversation after this turn ends normally. Preserves the existing same-root, Plan, chain and provider-profile rules; Stop cancels delivery.",
-      { root, path: z.string().min(1).max(4096), text: z.string().min(1).max(10000), via: z.enum(["handoff", "send"]) }, operationOutput, false, (args, caller) => {
-        requireAgentMessagePermission(caller.permissionMode);
-        this.project(args.root);
-        let result: Promise<HandoffResolution>;
-        return this.host.operations.afterTurn(caller, async () => {
-          const data = await result;
-          return { status: data.outcome === "cancelled" ? "cancelled" : data.outcome === "refused" ? "blocked" : "completed", data };
-        }, () => { result = this.host.conversations.controlHandoff(caller.conversationId, caller.turnId, args.root, args.path, args.text, args.via); });
       });
     tool("doan_get_workflow", "Read the existing CLI/file-tool workflow for canvas authoring, validation, design presets or work signals. Returned commands are token arrays for the bundled doan CLI, not shell scripts; execute them with the agent's existing authorized file/shell tools. This does not write files or claim checks have run.",
       { workflow: z.enum(["author", "check", "design", "work"]) }, z.object({ data: z.unknown() }), true, (args, caller) => {
@@ -596,7 +588,7 @@ export class AppControl {
       { root, path: z.string().min(1).max(4096).optional() }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "new_composer", root: args.root, ...(args.path !== undefined ? { path: args.path } : {}) }); });
     tool("doan_recover_composer_draft", "Recover a saved returned/start draft into the identified shown composer from doan_get_view. Wait for file-reference recovery and preserve the person's current typing by merging after it. An already recovered or absent saved draft returns none. This does not send a message.",
       { root, composerKey: z.string().min(1).max(8192) }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "recover_draft", ...args }, undefined, true); });
-    tool("doan_restore_failed_request", "Restore the identified shown conversation's failed or stopped person request into its editable composer. The existing Replace draft dialog requires the person's decision when needed. Preserve changed drafts, reject agent-origin requests and do not send. Retrieve the final operation outcome after the source turn completes.",
+    tool("doan_restore_failed_request", "Restore the identified shown conversation's failed or stopped person request into its editable composer. The existing Replace draft dialog requires the person's decision when needed; Replace takes the draft as it stands at that decision. Reject agent-origin requests and do not send. Retrieve the final operation outcome after the source turn completes.",
       { root, conversationId: id }, operationOutput, false, (args, caller) => {
         this.conversation(args.root, args.conversationId);
         return this.host.operations.request(caller, { kind: "restore_request", ...args }, undefined, true);

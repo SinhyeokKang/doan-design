@@ -12,7 +12,7 @@ export interface ControlCredential { key: string; signal: AbortSignal }
 export interface ControlTurnFacts { turnId: string; permissionMode: PermissionModeId; accepted: boolean; busy: boolean; started: boolean; ended: boolean }
 interface Grant { runner: Readonly<ControlRunner>; turn: () => ControlTurn | null; controller: AbortController }
 
-// Rejects agent-origin conversation requests from an issuing Plan turn.
+// A Plan turn's agent may not message, start, stop or reorder another conversation's work.
 export function requireAgentMessagePermission(mode: PermissionModeId | undefined): void {
   if (mode === "plan") throw new Error("plan_mode");
 }
