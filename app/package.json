@@ -56,14 +56,7 @@
   "version": "0.1.39",
   "productName": "Doan",
   "build": {
-    "protocols": [
-      {
-        "name": "Doan canvas",
-        "schemes": [
-          "doan"
-        ]
-      }
-    ],
+    "protocols": [{ "name": "Doan canvas", "schemes": ["doan"] }],
     "appId": "design.doan.app",
     "productName": "Doan",
     "directories": {
@@ -74,9 +67,7 @@
       "package.json",
       "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
     ],
-    "asarUnpack": [
-      "node_modules/node-pty/**"
-    ],
+    "asarUnpack": ["node_modules/node-pty/**"],
     "electronFuses": {
       "runAsNode": false,
       "enableNodeOptionsEnvironmentVariable": false,
@@ -111,18 +102,8 @@
       "icon": "resources/icon.icon",
       "identity": null,
       "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "arm64"
-          ]
-        }
+        { "target": "dmg", "arch": ["arm64"] },
+        { "target": "zip", "arch": ["arm64"] }
       ],
       "entitlements": "resources/entitlements.mac.plist",
       "entitlementsInherit": "resources/entitlements.mac.plist"
@@ -140,17 +121,8 @@
       "iconSize": 88,
       "iconTextSize": 13,
       "contents": [
-        {
-          "x": 200,
-          "y": 306,
-          "type": "file"
-        },
-        {
-          "x": 440,
-          "y": 306,
-          "type": "link",
-          "path": "/Applications"
-        }
+        { "x": 200, "y": 306, "type": "file" },
+        { "x": 440, "y": 306, "type": "link", "path": "/Applications" }
       ]
     }
   }
