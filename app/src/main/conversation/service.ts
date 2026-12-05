@@ -2538,7 +2538,7 @@ export class ConversationService {
       this.append(id, turnId, { type: "turn.started", ...(taskIds.length ? { report: { taskIds } } : {}) });
     } catch (error) { console.error("doan: a report turn could not be saved", error); return undefined; }
     live.turnId = turnId; live.busy = true; live.terminal = false; live.done = false; live.report = true; live.since = this.stops;
-    delete live.background; delete live.stage; delete live.stopping; delete live.cleaned; delete live.unheld; delete live.command; delete live.endedAt;
+    delete live.started; delete live.background; delete live.stage; delete live.stopping; delete live.cleaned; delete live.unheld; delete live.command; delete live.endedAt;
     live.quiet?.(false);
     this.suggestions.delete(id);
     this.watchDrawn(id, turnId, m.root);
@@ -2716,7 +2716,7 @@ function sameStage(a: TurnStage, b: TurnStage): boolean {
 }
 // The live entry becomes a newly accepted send's turn.
 function takeTurn(live: Live, turnId: string, since: number): void {
-  live.busy = true; live.exited = false; live.terminal = false; live.accepted = false; delete live.closed; delete live.stage; delete live.started; live.turnId = turnId; live.since = since;
+  live.busy = true; live.exited = false; live.terminal = false; live.accepted = false; delete live.closed; delete live.stage; delete live.started; delete live.stoppedBy; live.turnId = turnId; live.since = since;
   delete live.exitedAt; delete live.cleaned; delete live.background; delete live.stopping; delete live.transcript; delete live.unheld; delete live.cancelled; delete live.report;
 }
 // A send's choice is the one its Claude process was opened with; no effort is the model's default (defaultEffort).

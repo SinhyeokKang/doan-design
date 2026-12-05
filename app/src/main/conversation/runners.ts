@@ -1,5 +1,5 @@
 import { INTERNAL_CONTROL_SERVER } from "../controlTransport";
-import { codexReloadSettled, codexTurnServers, startupWaitNames } from "./mcpStartup";
+import { codexReloadSettled } from "./mcpStartup";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -217,7 +217,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   // is sent (new ones can follow its reply at once) and is awaited past a Stop to set reloadOwed. False: Stop ended it.
   const serversReady = async (phase: Start, reload: boolean, labels: Readonly<Record<string, string>>): Promise<boolean> => {
     if (!input.owner) return true;
-    const names = startupWaitNames(profileServers(input.configDir));
+    // The profile's connectors only: the control server given at thread/start is never waited for or shown as waiting.
+    const names = profileServers(input.configDir);
     if (reload) {
       startup.forget(sessionId, names);
       let applied = true;
@@ -268,8 +269,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
         activeTurn = turnId; localTurn = turnId;
         const labels = { ...(input.mcp?.labels() ?? connectorLabels([])), ...(input.control ? { [INTERNAL_CONTROL_SERVER]: "Doan" } : {}) };
         dispatcher.begin({ root: input.cwd, sessionId, turnId, labels });
-        const servers = codexTurnServers({ control: !!internal, reloadMcp: choice?.reloadMcp === true, reloadOwed });
-        if (!await serversReady(own, servers.reload, labels)) { stopped(); return; }
+        // Only a connector change (or a refused reload still owed) reloads; the control server never does.
+        if (!await serversReady(own, choice?.reloadMcp === true || reloadOwed, labels)) { stopped(); return; }
         startingTurn = true;
         let result: unknown;
         // A command runs only as its own request (text "/compact" reaches the model, which claims it compacted); the

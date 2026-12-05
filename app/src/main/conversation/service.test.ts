@@ -3554,6 +3554,27 @@ describe("internal control caller lifetime", () => {
     expect(h.store.read(id).at(-1)).not.toHaveProperty("by");
   });
 
+  it("records an agent that stopped its own conversation's turn with that conversation's own id", async () => {
+    const h = owned();
+    const id = (await h.service.start(request)).conversationId;
+    expect(await h.service.interruptInspected(request.root, id, undefined, id)).toBe("stopped");
+    h.service.receive(id, { type: "interrupted", reason: "user" });
+    expect(h.store.read(id).at(-1)).toMatchObject({ type: "interrupted", reason: "user", by: id });
+  });
+
+  it("acts for a Claude report turn only after that turn's own start signal", async () => {
+    const { authority, control } = controlled(), h = owned(control, "claude");
+    const id = (await h.service.start(request)).conversationId;
+    const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
+    input.turnStarted!();
+    h.service.receive(id, { type: "turn.done" });
+    const report = input.reportTurn!(["task-1"]);
+    expect(report).toBeDefined();
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
+    input.turnStarted!();
+    expect(authority.authorize(key).turnId).toBe(report);
+  });
+
   it("offers no agent-started resume of a terminal session", async () => {
     const h = owned(), id = (await h.service.start(request)).conversationId;
     expect(() => h.service.controlStart(id, h.store.read(id).at(-1)!.turnId, { root: request.root, mode: "resume" as never, text: "Go on" })).toThrow("bad_request");
