@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { ControlAuthority } from "../controlAuthority";
 import type { ConversationControl } from "./service";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -24,12 +25,12 @@ function fixture(control?: ConversationControl, drafts?: DraftStore) {
     const runner: Runner = { sessionId: input.sessionId ?? "new-session", send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) };
     runners.push(runner); return runner;
   });
-  const prepare = vi.fn<Prepare>(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} }));
+  const prepare = vi.fn<Prepare>(async () => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} }));
   const ended: string[] = [];
   const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, undefined, drafts ? { drafts } : {}, undefined, id => { ended.push(id); }, undefined, undefined, undefined, undefined, control);
   return { service, store, dir, runners, exits, prepare, open, ended, hold: () => { hold = () => {}; }, release: () => hold?.() };
 }
-const request = { root: "/repo", mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
+const request = { root: "/repo", mode: "new" as const, runtime: "codex" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
 it("reflects replaced, damaged and restored histories after listing a finished conversation", async () => {
   const h = fixture(), id = (await h.service.start(request)).conversationId;
   h.service.receive(id, { type: "message.done", messageId: "m", text: "First reply" });
@@ -88,7 +89,7 @@ it("tells prepare when a send reuses the conversation's live Codex server", asyn
 });
 it("labels a relative or unnormalized activity path by the source it reaches from the conversation folder", async () => {
   const h = fixture();
-  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/code/doan", sessionId: "same-session", command: "/fake", env: {},
+  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/code/doan", sessionId: "same-session", command: "/fake", env: {},
     sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }));
   const id = (await h.service.start(request)).conversationId;
   for (const path of ["../mobile/src/a.css", "/code/web/../mobile/b.css", "src/c.css"]) h.service.receive(id, { type: "activity", kind: "edit", summary: path, path });
@@ -98,7 +99,7 @@ it("labels a relative or unnormalized activity path by the source it reaches fro
 });
 it("labels an activity path by the linked source it falls in and keeps the provider path", async () => {
   const h = fixture();
-  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {},
+  h.prepare.mockImplementation(async () => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {},
     sources: [{ name: "web", path: "/code/web" }, { name: "mobile", path: "/code/mobile" }] }));
   const id = (await h.service.start(request)).conversationId;
   h.service.receive(id, { type: "activity", kind: "read", summary: "/code/mobile/src/a.css", path: "/code/mobile/src/a.css" });
@@ -120,7 +121,7 @@ it("replaces an idle Codex server whose sources changed while the send prepared,
   let held: (() => void) | undefined;
   const prepare = vi.fn<Prepare>(async () => {
     if (held === undefined && prepare.mock.calls.length === 2) await new Promise<void>(resolve => { held = resolve; });
-    return { runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {}, sources: current };
+    return { runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {}, sources: current };
   });
   const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, undefined, { sources: () => current });
   const id = (await service.start({ ...request, permissionMode: "acceptEdits" })).conversationId;
@@ -144,7 +145,7 @@ it("replaces an idle Codex server whose sources changed while the send prepared,
 describe("Codex MCP reload", () => {
   function connectors() {
     let generation = 4; const fake = fixture();
-    fake.prepare.mockImplementation(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {}, mcp: { generation: () => generation, labels: () => ({}) } }));
+    fake.prepare.mockImplementation(async () => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {}, mcp: { generation: () => generation, labels: () => ({}) } }));
     const choices = (runner = 0) => vi.mocked(fake.runners[runner]!.send).mock.calls.map(call => call[3]?.reloadMcp ?? false);
     return { ...fake, bump: () => { generation += 1; }, choices };
   }
@@ -183,19 +184,19 @@ it("persists quit interruption synchronously", async () => {
 });
 it("refuses acceptance when the owned process exits during opening", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-service-")); paths.push(dir); const store = new ConversationStore(dir);
-  const service = new ConversationService(store, async () => ({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "s", command: "/fake", env: {} }), async (_input, _emit, exited) => {
+  const service = new ConversationService(store, async () => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "s", command: "/fake", env: {} }), async (_input, _emit, exited) => {
     exited(); return { sessionId: "s", send: async () => {}, stop: async () => {}, close: async () => {}, answer: () => false };
   }, () => {});
   await expect(service.start(request)).rejects.toThrow("process_exited"); expect(store.list()).toEqual([]);
 });
 it("keeps different sessions independent", async () => {
   const h = fixture(); const first = await h.service.start(request); h.service.receive(first.conversationId, { type: "turn.done" });
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "other-session", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "other-session", command: "/fake", env: {} });
   await h.service.start({ ...request, canvas: { path: ".doan/canvases/b.html" } });
   expect(h.store.list()).toHaveLength(2);
 });
 it("does not log a start whose new session ID collides with another owner", async () => {
-  const h = fixture(); h.prepare.mockResolvedValue({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
+  const h = fixture(); h.prepare.mockResolvedValue({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
   const first = await h.service.start({ ...request, mode: "new", runtime: "codex" });
   await expect(h.service.start({ ...request, mode: "new", runtime: "codex" })).rejects.toThrow("session_in_use");
   expect(h.store.list()).toHaveLength(1);
@@ -205,7 +206,7 @@ it("does not log a start whose new session ID collides with another owner", asyn
 it("retains a failed opening reservation until the opener confirms process exit", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-service-")); paths.push(dir); let exit = () => {};
   const opening: OpenRunner = vi.fn(async (_input, _emit, exited, registerStop) => { exit = exited; registerStop(async () => {}); throw new Error("startup failed"); });
-  const service = new ConversationService(new ConversationStore(dir), async () => ({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "s", command: "/fake", env: {} }), opening, () => {});
+  const service = new ConversationService(new ConversationStore(dir), async () => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "s", command: "/fake", env: {} }), opening, () => {});
   await expect(service.start(request)).rejects.toThrow("startup failed");
   await expect(service.start(request)).rejects.toThrow("session_in_use"); expect(opening).toHaveBeenCalledOnce();
   exit(); await expect(service.start(request)).rejects.toThrow("startup failed"); expect(opening).toHaveBeenCalledTimes(2);
@@ -227,7 +228,7 @@ describe("a runner refused before it spawned", () => {
       const runner: Runner = { sessionId: input.sessionId ?? "new-session", send: vi.fn(async () => {}), answer: () => false, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) };
       runners.push(runner); return runner;
     });
-    const prepare = vi.fn<Prepare>(async () => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} }));
+    const prepare = vi.fn<Prepare>(async () => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} }));
     const service = new ConversationService(store, prepare, open, () => {}, undefined, 50);
     return { service, store, open, prepare, runners, exits, refuseNext: () => { refuse = true; } };
   }
@@ -256,7 +257,7 @@ describe("a runner refused before it spawned", () => {
     await h.service.send(id, "again", []);
     reject(); await expect(refused).rejects.toThrow("process_exited");
     // A new start whose generated session collides is refused only by the second send's reservation.
-    h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
+    h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
     h.open.mockImplementationOnce(async (_input, _emit, _exited, registerStop) => { registerStop(async () => {}); return { sessionId: "same-session", send: async () => {}, answer: () => false, stop: async () => {}, close: async () => {} }; });
     await expect(h.service.start({ ...request, mode: "new", runtime: "codex" })).rejects.toThrow("session_in_use");
   });
@@ -289,12 +290,12 @@ describe("a Codex server closed between turns", () => {
   });
 });
 it("keeps a colliding generated ID unavailable after the original owner exits", async () => {
-  const h = fixture(); h.prepare.mockResolvedValue({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
+  const h = fixture(); h.prepare.mockResolvedValue({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
   const first = (await h.service.start({ ...request, mode: "new", runtime: "codex" })).conversationId;
   await expect(h.service.start({ ...request, mode: "new", runtime: "codex" })).rejects.toThrow("session_in_use");
   // Deleted, the first conversation no longer holds the session; only the losing process's quarantine does.
   h.service.receive(first, { type: "turn.done" }); h.exits[0]?.(); h.service.delete(first);
-  h.prepare.mockResolvedValue({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "new-session", command: "/fake", env: {} });
+  h.prepare.mockResolvedValue({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "new-session", command: "/fake", env: {} });
   await expect(h.service.start(request)).rejects.toThrow("session_in_use");
   h.exits[1]?.(); await h.service.start(request);
 });
@@ -304,7 +305,7 @@ it("initiates cleanup while an opener is still awaiting its protocol handshake",
     registerStop(stop); await new Promise<void>(resolve => { release = resolve; });
     return { sessionId: "s", send: async () => {}, stop, close: stop, answer: () => false };
   };
-  const service = new ConversationService(new ConversationStore(dir), async () => ({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "s", command: "/fake", env: {} }), opening, () => {});
+  const service = new ConversationService(new ConversationStore(dir), async () => ({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "s", command: "/fake", env: {} }), opening, () => {});
   const pending = service.start(request); await vi.waitFor(() => expect(release.name).not.toBe("release"));
   await service.quit(); expect(stop).toHaveBeenCalledOnce(); release(); await expect(pending).rejects.toThrow("busy");
 });
@@ -313,9 +314,9 @@ it("lets a send prepared while another conversation starts on the same canvas ru
   const h = fixture(); const id = (await h.service.start(request)).conversationId;
   h.service.receive(id, { type: "turn.done" });
   let release = () => {};
-  h.prepare.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} }); }));
+  h.prepare.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} }); }));
   const pending = h.service.send(id, "late", []);
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
   const other = (await h.service.start(request)).conversationId;
   release(); await pending;
   expect(h.store.read(id).map(e => e.type)).toEqual(["user.message", "turn.started", "turn.done", "user.message", "turn.started"]);
@@ -327,7 +328,7 @@ it("lets a send prepared while another conversation starts on the same canvas ru
 it.each(["new-log", "index", "prompt"])("leaves the canvas's earlier conversation and its history as they were when another start there fails at %s", async boundary => {
   const h = fixture(); const id = (await h.service.start(request)).conversationId;
   h.service.receive(id, { type: "turn.done" }); const before = h.store.read(id); const index = h.store.list();
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
   if (boundary === "new-log") {
     const append = h.store.append.bind(h.store);
     vi.spyOn(h.store, "append").mockImplementation((cid, turn, body) => {
@@ -347,7 +348,7 @@ it("starts a conversation on a canvas whose other conversation's history cannot 
   h.service.receive(id, { type: "turn.done" });
   const log = join(paths.at(-1)!, "conversations", id + ".jsonl");
   writeFileSync(log, "corrupt\n");
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
   const next = (await h.service.start(request)).conversationId;
   expect(h.store.list().map(m => m.conversationId).sort()).toEqual([id, next].sort());
   expect(readFileSync(log, "utf8")).toBe("corrupt\n");
@@ -392,7 +393,7 @@ it("runs a send whose runner opened while another conversation started on the sa
   h.open.mockImplementationOnce(async () => { await new Promise<void>(resolve => { release = resolve; }); return { sessionId: "same-session", send, close, stop: close, answer: () => false }; });
   const pending = h.service.send(id, "late opening", []);
   await vi.waitFor(() => expect(h.open).toHaveBeenCalledTimes(2));
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
   await h.service.start(request);
   release(); await pending;
   expect(send).toHaveBeenCalledOnce(); expect(close).not.toHaveBeenCalled(); expect(h.store.read(id).at(-1)?.type).toBe("turn.started");
@@ -400,7 +401,7 @@ it("runs a send whose runner opened while another conversation started on the sa
 it("keeps the canvas's earlier conversation as it was when a new one starts and fails on transport", async () => {
   const h = fixture(); const old = (await h.service.start(request)).conversationId;
   h.service.receive(old, { type: "turn.done" }); const before = h.store.read(old);
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
   h.open.mockResolvedValueOnce({ sessionId: "replacement", send: async () => { throw new Error("transport broke"); }, close: async () => {}, stop: async () => {}, answer: () => false });
   const next = (await h.service.start(request)).conversationId;
   expect(h.store.read(old)).toEqual(before); expect(h.runners[0]?.close).not.toHaveBeenCalled();
@@ -416,7 +417,7 @@ it("stores a send rejection whose message holds U+0000", async () => {
 });
 
 // Claude spawns one process per turn; its reservation outlives turn.done until that process group is gone.
-const claudeTurn = { runtime: "claude" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} };
+const claudeTurn = { runtime: "claude" as const, owner: doanOwner("claude"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} };
 function perTurn(exitWaitMs?: number) {
   const h = fixture(); h.prepare.mockResolvedValue(claudeTurn);
   const service = new ConversationService(h.store, h.prepare, h.open, () => {}, undefined, exitWaitMs);
@@ -464,51 +465,20 @@ it("keeps a timed-out wait from orphaning a failed opening's reservation", async
 it("keeps the Codex server of a canvas's earlier conversation when another one starts there, and reuses it", async () => {
   const h = fixture(); const id = (await h.service.start(request)).conversationId;
   h.service.receive(id, { type: "turn.done" });
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "replacement", command: "/fake", env: {} });
   await h.service.start(request);
   expect(h.runners[0]?.close).not.toHaveBeenCalled();
   await h.service.send(id, "again", []);
   expect(h.open).toHaveBeenCalledTimes(2); expect(h.runners[0]?.send).toHaveBeenCalledTimes(2);
 });
-// One session is one conversation: a terminal session a conversation already holds is not resumed into another, also
-// once that conversation's process is gone and its reservation released.
-it("refuses with session_in_use a terminal session resume whose session a conversation already holds, and opens nothing", async () => {
-  const h = fixture(); const first = (await h.service.start(request)).conversationId;
-  h.service.receive(first, { type: "turn.done" }); h.exits[0]!();
-  const before = h.store.read(first);
-  await expect(h.service.start({ ...request, canvas: { path: ".doan/canvases/b.html" } })).rejects.toThrow("session_in_use");
-  expect(h.open).toHaveBeenCalledOnce();
-  expect(h.store.list().map(m => m.conversationId)).toEqual([first]); expect(h.store.read(first)).toEqual(before);
-  // The same session under another profile is another session.
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/other-profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} });
-  await h.service.start(request);
-  expect(h.store.list()).toHaveLength(2);
-});
-it("refuses a resume whose session a conversation took while it prepared", async () => {
-  const h = fixture(); let release = () => {};
-  h.prepare.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} }); }));
-  const pending = h.service.start(request);
-  await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledOnce());
-  const first = (await h.service.start(request)).conversationId;
-  h.service.receive(first, { type: "turn.done" }); h.exits[0]!();
-  release();
-  await expect(pending).rejects.toThrow("session_in_use");
-  expect(h.open).toHaveBeenCalledOnce(); expect(h.store.list().map(m => m.conversationId)).toEqual([first]);
-});
-it("resumes a deleted conversation's terminal session again", async () => {
-  const h = fixture(); const first = (await h.service.start(request)).conversationId;
-  h.service.receive(first, { type: "turn.done" }); h.exits[0]!();
-  h.service.delete(first);
-  const again = (await h.service.start(request)).conversationId;
-  expect(h.store.list().map(m => m.conversationId)).toEqual([again]);
-});
-it("resumes a terminal session on a canvas whose conversation is running, which goes on", async () => {
+
+it("starts another conversation on a canvas whose conversation is running, which goes on", async () => {
   const h = fixture(); const running = (await h.service.start(request)).conversationId;
-  h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", sessionId: "terminal-session", command: "/fake", env: {} });
+  h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "other-session", command: "/fake", env: {} });
   const resumed = (await h.service.start(request)).conversationId;
   expect(h.runners[0]?.stop).not.toHaveBeenCalled(); expect(h.runners[0]?.close).not.toHaveBeenCalled();
   expect(h.store.read(running).map(e => e.type)).toEqual(["user.message", "turn.started"]);
-  expect(h.store.list().find(m => m.conversationId === resumed)?.session.sessionId).toBe("terminal-session");
+  expect(h.store.list().find(m => m.conversationId === resumed)?.session.sessionId).toBe("other-session");
   h.service.receive(running, { type: "turn.done" });
   expect(h.store.read(running).at(-1)?.type).toBe("turn.done");
 });
@@ -587,7 +557,7 @@ it("a native start still pending after Stop cannot outlive project removal or st
     const native = new Promise<void>(resolve => { finish = resolve; });
     const runner: Runner = { sessionId: "codex-server", answer: () => false, send: () => native, stop: vi.fn(async () => {}), close: vi.fn(async () => {}) };
     h.open.mockResolvedValueOnce(runner);
-    h.prepare.mockResolvedValueOnce({ runtime: "codex", configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
+    h.prepare.mockResolvedValueOnce({ runtime: "codex", owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} });
     const { conversationId: id } = await h.service.start({ ...homeRequest, runtime: "codex" });
     const turn = h.store.read(id)[0]!.turnId;
     await expect(h.service.interruptProjectTurn(id, "replaced-turn")).rejects.toThrow();
@@ -657,7 +627,7 @@ it("accepts the observed exit of a reused Codex server while an indexed next tur
   vi.useFakeTimers();
   try {
     const h = homeFixture();
-    const prepared = { runtime: "codex" as const, configDir: "/profile", cwd: "/repo", command: "/fake", env: {} };
+    const prepared = { runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {} };
     h.prepare.mockResolvedValueOnce(prepared);
     const { conversationId: id } = await h.service.start({ ...homeRequest, runtime: "codex" });
     h.service.receive(id, { type: "turn.done" });
@@ -728,7 +698,7 @@ function listingFixture() {
   const dir = mkdtempSync(join(tmpdir(), "doan-service-")); paths.push(dir);
   const release = vi.fn(async () => {});
   let gate: Promise<void> = Promise.resolve();
-  const prepare = vi.fn<Prepare>(async request => { await gate; return { runtime: request.runtime!, configDir: "/p", cwd: "/repo", command: "/fake", env: {}, release }; });
+  const prepare = vi.fn<Prepare>(async request => { await gate; const runtime = request.mode === "send" ? "codex" : request.runtime; return { runtime, owner: doanOwner(runtime), configDir: "/p", cwd: "/repo", command: "/fake", env: {}, release }; });
   const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
   return { service, release, prepare, holdPrepare: () => { let open!: () => void; gate = new Promise(resolve => { open = resolve; }); return open; } };
 }
@@ -1543,7 +1513,7 @@ it.each([
   expect(h.store.list()[0]!.title).toBe(title);
   expect(h.store.read(id)[0]).toMatchObject({ type: "user.message", text });
 });
-it.each(["new", "newDesign", "resume"] as const)("stores a one-line chip title without changing the %s message", async mode => {
+it.each(["new", "newDesign"] as const)("stores a one-line chip title without changing the %s message", async mode => {
   const h = fixture();
   const anchors = [{ frame: { id: "hero", title: "Hero section" } }];
   const text = "  Update {{1}}\n\n" + "x".repeat(600);
@@ -2756,28 +2726,20 @@ describe("prompt suggestions", () => {
     h.suggest(1, "On the new connection");
     expect(h.shown(id)).toBe("On the new connection");
   });
-  it("keeps a legacy external conversation's suggestion across connection changes", async () => {
-    const h = suggesting();
-    h.prepare.mockImplementation(async (_request, stored) => ({ runtime: "claude" as const, configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
-    const id = await h.start();
-    h.service.receive(id, { type: "turn.done" }); h.suggest(0, "Run the tests");
-    h.service.connectionChanged("claude", undefined);
-    expect(h.shown(id)).toBe("Run the tests");
-  });
 });
 
 // Runs carry their conversation's id, main reads which turn may take an
 // update, and every end of a turn clears that conversation's work.
 describe("conversation work", () => {
-  const prepared = (env: NodeJS.ProcessEnv = {}) => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env });
+  const prepared = (env: NodeJS.ProcessEnv = {}) => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env });
   it("every runner opened for a conversation carries its id, for a new conversation and a resumed one", async () => {
     const h = fixture(); h.prepare.mockResolvedValue(prepared({ KEEP: "1" }));
     const id = (await h.service.start(request)).conversationId;
-    expect(h.open.mock.calls[0]?.[0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id });
+    expect(h.open.mock.calls[0]?.[0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id, DOAN_HANDOFF: expect.any(String) });
     h.service.receive(id, { type: "turn.done" }); h.exits[0]?.();
     await h.service.send(id, "after exit", []);
     expect(h.open).toHaveBeenCalledTimes(2);
-    expect(h.open.mock.calls[1]?.[0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id });
+    expect(h.open.mock.calls[1]?.[0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id, DOAN_HANDOFF: expect.any(String) });
   });
   it("a turn is running from its acceptance to its end, and the next one only once it is accepted", async () => {
     const h = fixture(); const id = (await h.service.start(request)).conversationId;
@@ -2797,11 +2759,11 @@ describe("conversation work", () => {
     expect(second).toMatchObject({ root: "/repo", running: true });
     expect(second?.turnId).not.toBe(first?.turnId);
   });
-  // `doan work` names other sessions on a canvas by kind and provider (a legacy conversation's session runtime, a
-  // doan-owned one's owner provider). Answered inside the CLI's 2 s deadline, so this reads memory only, never the index.
+  // `doan work` names other sessions on a canvas by kind and provider (the owner's provider). Answered inside the CLI's
+  // 2 s deadline, so this reads memory only, never the index.
   it("a turn carries its conversation's provider and bound canvas without reading the index", async () => {
     const legacy = fixture(); const external = (await legacy.service.start(request)).conversationId;
-    expect(legacy.store.list()[0]).toMatchObject({ owner: { kind: "legacy-external" }, session: { runtime: "codex" } });
+    expect(legacy.store.list()[0]).toMatchObject({ owner: { kind: "doan", provider: "codex" }, session: { runtime: "codex" } });
     const h = homeFixture(); const id = (await h.service.start(homeRequest)).conversationId;
     const read = (store: ConversationStore) => vi.spyOn(store, "list").mockImplementation(() => { throw new Error("Invalid conversation index"); });
     const reads = [read(legacy.store), read(h.store)];
@@ -3321,7 +3283,7 @@ describe("a history that stopped taking writes", () => {
   // A Codex server is reused between turns unless it is closed; the one closed over a failed write must be waited out.
   it("makes a Codex conversation's send wait for the closed server's exit instead of refusing it as busy", async () => {
     const h = homeFixture([a], { admit: true });
-    h.prepare.mockImplementation(async (_request, stored) => ({ runtime: "codex" as const, configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, sessionId: stored?.session.sessionId ?? "codex-session" }));
+    h.prepare.mockImplementation(async (_request, stored) => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, sessionId: stored?.session.sessionId ?? "codex-session" }));
     const current = (await h.service.start({ ...canvasStart, runtime: "codex" })).conversationId;
     const runner = h.runners.at(-1)!, exit = h.open.mock.calls.at(-1)![2];
     failOnce(h);
@@ -3449,12 +3411,6 @@ describe("internal control caller lifetime", () => {
     expect(revokeRunner).not.toHaveBeenCalled();
     await h.service.interrupt(id);
     expect(() => authority.authorize(key)).toThrow("caller_expired");
-  });
-  it("gives a legacy external run no control server and issues no credential", async () => {
-    const { control } = controlled(), issue = vi.spyOn(control, "issue"), h = fixture(control);
-    await h.service.start(request);
-    expect(h.open.mock.calls[0]![0].control).toBeUndefined();
-    expect(issue).not.toHaveBeenCalled();
   });
 
   it("issues one credential per runner, and a runner that could not get one goes on without control tools", async () => {

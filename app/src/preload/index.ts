@@ -18,7 +18,7 @@ import type { ConversationSummary } from "../main/conversation/summary";
 import type { ConversationHandoffNotice } from "../main/conversation/handoff";
 import type { AttachmentMeta, PastedTextMeta, AttachmentResult, RecheckResult } from "../main/attachments";
 import type { DesignSkillList, DesignSkillReply } from "../main/designSkills";
-import type { Anchor, BoundarySignal, Canvas, ConversationEvent, Runtime, SkillSummary, StageSignal, TasksSignal, UnavailableReason } from "../main/conversation/types";
+import type { Anchor, BoundarySignal, Canvas, ConversationEvent, SkillSummary, StageSignal, TasksSignal } from "../main/conversation/types";
 import type {
   OnboardingCancelRequest, OnboardingCompleteRequest, OnboardingProjectCloneRequest,
   OnboardingProjectInspectRequest, OnboardingProjectSelectRequest, OnboardingResponse, OnboardingState, OnboardingStatusRequest,
@@ -147,9 +147,8 @@ const api = {
   controlConfirmBatch: (request: { id: string; nonce: string }): Promise<ControlReceipt | null> => ipcRenderer.invoke("control:decision", { ...request, phase: "confirm", receipt: true }),
   // Reports this renderer workflow’s admission, decision or terminal outcome with its private nonce.
   controlDecision: (reply: { id: string; nonce: string; phase: "waiting" | "confirm" | "cancel" | "complete" | "begin"; status?: ControlTerminal; data?: unknown }): Promise<boolean> => ipcRenderer.invoke("control:decision", reply),
-  conversationResumeTarget: (request: { root: string; canvas: Canvas }): Promise<{ available: true; runtime: Runtime; lastCheckAt: string; session?: string } | { available: false; reason: "no_record" | UnavailableReason; runtime?: Runtime; session?: string } | ConversationError> => ipcRenderer.invoke("conversation:resumeTarget", request),
-  // newDesign takes `text`. model and effort only from this run's listConversationModels for that root and runtime; resume
-  // takes no model, effort, fast, mode or attachments. A moved or deleted attachment: attachment_missing, ids in `missing`.
+  // newDesign takes `text`. model and effort only from this run's listConversationModels for that root and runtime. A
+  // moved or deleted attachment: attachment_missing, ids in `missing`.
   startConversation: (request: Omit<StartRequest, "anchors" | "attachments"> & { anchors?: Anchor[]; attachments?: { id: string }[] }): Promise<{ conversationId: string } | ConversationError> => ipcRenderer.invoke("conversation:start", request),
   // model/effort/fast only when changed; no provider. canvas_not_found: canvas gone or ID listed twice. rate_limited may
   // carry resetsAt. A limit or schedule queues it, refusing picker fields (ARCHITECTURE §7 'Usage-limit schedule').
@@ -160,7 +159,7 @@ const api = {
   // or a restart returns the queue as a draft (row returnedDraft, taken once by takeConversationDraft; ARCHITECTURE §7 'Queue').
   queueConversation: (request: { conversationId: string; text: string; anchors?: Anchor[]; attachments?: { id: string }[] }): Promise<{ itemId: string } | ConversationError> => ipcRenderer.invoke("conversation:queue", request),
   // Stores and announces a picker change made without a send ("default" as none); a running turn keeps its mode, a queue
-  // flushes in the stored one. bad_request: unknown id or legacy external conversation.
+  // flushes in the stored one. bad_request: unknown id; session_unavailable: a read-only conversation.
   setConversationPermissionMode: (request: { conversationId: string; permissionMode: PermissionModeId }): Promise<void | ConversationError> => ipcRenderer.invoke("conversation:setPermissionMode", request),
   // stale: the item already went out, came back or was removed. A removal or draft take that cannot be saved answers an
   // error and keeps what it would have taken.

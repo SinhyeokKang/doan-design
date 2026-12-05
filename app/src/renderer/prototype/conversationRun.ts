@@ -1,10 +1,9 @@
 import type { ConversationSummary } from "../../main/conversation/summary";
 import type { PrototypeComposerSettings, PrototypeView, PrototypeWindowApi } from "../../main/prototype/ipc";
 import type { FolderEntry } from "../../main/view";
-import type { WorkItem } from "../../main/workState";
 import type { DoanApi } from "../../preload";
 import { canvasConversationTitle, type ConversationCalls } from "../CanvasConversationPanel";
-import { CanvasRun, canvasKey, type ResumeCalls } from "../canvasRun";
+import { CanvasRun, canvasKey } from "../canvasRun";
 import { ConversationStore, type ListView, type StoreCalls } from "../conversationStore";
 import { LIST_RETRY_IDLE, type ListRetry } from "../listRetry";
 import { DockedSupport, type DockedSupportCalls } from "../dockedSupport";
@@ -16,8 +15,8 @@ import { conversationButton, playingFrameChip, prototypeHeadTitle, prototypeShow
 // Keeps this window's own store and canvas run, so its drafts, picks and what it shows are its own; nothing this
 // window does reaches the main window's selection, panel or drafts. main answers only the playing canvas's rows.
 
-export type PrototypeConversationCalls = ConversationCalls & StoreCalls & DockedSupportCalls & ResumeCalls & VisibleCalls & ThumbnailCalls
-  & Pick<DoanApi, "deleteConversation" | "markConversationSeen" | "onConversationEvent" | "onConversationStage" | "onConversationTasks" | "onConversationBoundary" | "onConversationListChanged" | "getWork" | "onWorkChanged">
+export type PrototypeConversationCalls = ConversationCalls & StoreCalls & DockedSupportCalls & VisibleCalls & ThumbnailCalls
+  & Pick<DoanApi, "deleteConversation" | "markConversationSeen" | "onConversationEvent" | "onConversationStage" | "onConversationTasks" | "onConversationBoundary" | "onConversationListChanged">
   & Pick<PrototypeWindowApi, "listConversations" | "setShowing" | "reveal" | "rememberChoice" | "readComposerSettings" | "onComposerSettings" | "readTargetEntry" | "onTargetEntry" | "rememberedConversation" | "conversationListed">;
 
 export interface PrototypeRunHost {
@@ -62,7 +61,6 @@ export class PrototypeConversationRun {
   private last: PlayingFrameChip | null = null;
   private entryValue: FolderEntry | null = null;
   private entryReads = 0;
-  private workItems: readonly WorkItem[] = [];
   private settingsValue: PrototypeComposerSettings | null = null;
   // undefined: nothing sent yet.
   private showing: { id: string | null; key: string | null; gen: number | null } | undefined = undefined;
@@ -90,7 +88,7 @@ export class PrototypeConversationRun {
       focused: () => host.focused(),
       remembered: (root, canvas) => (this.key !== null && canvasKey({ root, canvas }) === this.key ? this.rememberedId : undefined),
       changed: () => this.changed(),
-    }, this.store, calls);
+    }, this.store);
     this.support = new DockedSupport(() => host.changed(), calls);
     this.bodyCalls = {
       ...calls,
@@ -116,11 +114,9 @@ export class PrototypeConversationRun {
         if (this.view.canvasRow === "present") this.read();
         this.askSourcesAgain(root);
       }),
-      this.calls.onWorkChanged(items => { this.workItems = items; this.host.changed(); }),
       this.calls.onTargetEntry(entry => { if (entry === null || entry.path === this.view?.root) { this.entryValue = entry; this.host.changed(); } }),
       this.calls.onComposerSettings(settings => { this.settingsValue = settings; this.host.changed(); }),
     ];
-    void this.calls.getWork().then(items => { this.workItems = items; this.host.changed(); }, console.error);
     void this.calls.readComposerSettings().then(settings => { if (settings && !this.settingsValue) { this.settingsValue = settings; this.host.changed(); } }, console.error);
     return () => { for (const off of offs) off(); };
   }
@@ -205,7 +201,6 @@ export class PrototypeConversationRun {
   }
   playing(): PlayingFrameChip | null { return this.last; }
   entry(): FolderEntry | null { return this.entryValue; }
-  work(): readonly WorkItem[] { return this.workItems; }
   settings(): PrototypeComposerSettings | null { return this.settingsValue; }
   seen(): ReadonlySet<string> { return new Set(this.seenMarks.keys()); }
   headTitle(): string { return prototypeHeadTitle(this.shown(), canvasConversationTitle(this.run, this.listView).title); }

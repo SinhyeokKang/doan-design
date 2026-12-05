@@ -14,10 +14,10 @@ const CONTEXT = { value: 42, percent: 42, used: 84_000, size: 200_000 };
 const win = (over: Partial<UsageWindow> = {}): UsageWindow => ({ id: "five_hour", label: "5h", usedPercent: 38, resetsAt: NOW + 2 * HOUR + 10 * MIN, ...over });
 const claude: UsageEntry = { provider: "claude", reading: { status: "ok", windows: [win(), win({ id: "seven_day", label: "Weekly", usedPercent: 61, resetsAt: NOW + 76 * HOUR })], readAt: NOW - 2 * MIN }, inFlight: false };
 
-function props(over: Partial<ContextRingViewProps> = {}, entries: UsageEntry[] = [claude], hidden = false): ContextRingViewProps {
+function props(over: Partial<ContextRingViewProps> = {}, entries: UsageEntry[] = [claude]): ContextRingViewProps {
   const context = over.context ?? CONTEXT, provider = over.provider === undefined ? "claude" : over.provider;
   return {
-    context, provider, view: contextDrawerView({ context, provider, usageHidden: hidden, entries, now: NOW }),
+    context, provider, view: contextDrawerView({ context, provider, entries, now: NOW }),
     open: false, tip: false, titleId: "ct",
     buttonRef: vi.fn(), bodyRef: vi.fn(), contentRef: vi.fn(),
     onOpenChange: vi.fn(), onTipChange: vi.fn(), onButtonFocus: vi.fn(), onRefresh: vi.fn(), onRefreshFocus: vi.fn(),
@@ -128,7 +128,7 @@ describe("ContextDrawerPanel", () => {
   });
 
   it("keeps only the logo and name in the head, and the Context window line in the body, without usage", () => {
-    for (const markup of [html(<ContextDrawerPanel {...props({}, [claude], true)} />), html(<ContextDrawerPanel {...props({}, [])} />)]) {
+    for (const markup of [html(<ContextDrawerPanel {...props({}, [])} />)]) {
       expect(markup).toMatch(/^<div class="usage-row-head context-drawer-head"><img class="logo" src="provider-logos\/claude.png" alt=""\/><span class="usage-name" id="ct">Claude Code<\/span><\/div><div class="usage-row-body context-drawer-body" tabindex="-1"><div class="usage-window">[^]*Context window[^]*<\/div><\/div>$/);
       expect(markup).not.toContain("Refresh usage");
       expect(markup).not.toContain("5h");

@@ -153,12 +153,6 @@ vi.mock("electron", () => ({
   systemPreferences: { subscribeLocalNotification: (name: string, callback: () => void) => { mocks.notifications.set(name, callback); return mocks.notifications.size; }, getUserDefault: (key: string) => key === "AppleICUForce24HourTime" },
   powerMonitor: { on: vi.fn() },
 }));
-// Conversations' environment names their own runtime file, never the terminal's runtime.json.
-const preparedRuntime = vi.hoisted(() => ({ external: [] as unknown[] }));
-vi.mock("./conversation/prepare", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./conversation/prepare")>();
-  return { ...actual, createPrepare: (...args: Parameters<typeof actual.createPrepare>) => { preparedRuntime.external.push(args[1]); return actual.createPrepare(...args); } };
-});
 vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } historyVersion(id: string) { return mocks.historyVersion(id); } readRequired(id: string) { return mocks.readRequired(id); } finishDeletions() {} relocate() { return 0; } } }));
 // The fake store makes no conversations directory, so the queue's drafts stay in memory.
 vi.mock("./conversation/drafts", async (importOriginal) => {
@@ -567,11 +561,6 @@ test("starts the runtime in userData with the open projects", () => {
   expect(runtimeState().isOpen(`${ROOT}/`)).toBe(false);
   expect(runtimeState().isOpen("/Users/sam/code")).toBe(false);
   expect(runtimeState().selection()).toBeNull();
-});
-
-test("gives app conversations the conversation runtime file", () => {
-  expect(preparedRuntime.external.length).toBeGreaterThan(0);
-  expect(new Set(preparedRuntime.external)).toEqual(new Set(["/tmp/doan-index-test/conversation-runtime.json"]));
 });
 
 test("keeps the selection the window sets, after the schema check", async () => {
@@ -2690,7 +2679,7 @@ test.each(["window", "app", "both"])("quit does not reveal hidden %s", async hid
 });
 
 test("conversation IPC rejects foreign windows and canvas frames", async () => {
-  for (const method of ["resumeTarget", "start", "send", "interrupt", "answerPermission", "read", "delete"]) {
+  for (const method of ["start", "send", "interrupt", "answerPermission", "read", "delete"]) {
     expect(await invoke(`conversation:${method}`, {}, null, {})).toEqual({ error: "bad_request" });
     expect(await invoke(`conversation:${method}`, window().webContents, {}, {})).toEqual({ error: "bad_request" });
   }

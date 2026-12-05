@@ -19,9 +19,11 @@ const TOOLS: readonly { tool: CanvasTool; label: string; key: string; Icon: type
 const EXPORT_REASON_ID = "canvas-export-reason";
 const PLAY_REASON_ID = "canvas-play-reason";
 const CAPTURE_REASON_ID = "canvas-capture-reason";
+const PICKER_REASON_ID = "canvas-picker-reason";
 // `button` lets App focus the Picker when the size bubble's Add to message goes away.
-export interface PickerTool { enabled: boolean; reason: string | null; onToggle(): void; button?: RefObject<HTMLButtonElement | null> }
-export interface CaptureTool { enabled: boolean; reason: string | null; onToggle(): void }
+export interface PickerTool { enabled: boolean; reason: string | null; description?: string; onToggle(): void; button?: RefObject<HTMLButtonElement | null> }
+// description: what a screen reader hears for the reason, when it says more than the tooltip.
+export interface CaptureTool { enabled: boolean; reason: string | null; description?: string; onToggle(): void }
 export interface ExportTool { reason: string | null; onExport(button: HTMLElement): void }
 export interface PlayTool {
   kind: Playability["kind"];
@@ -49,16 +51,18 @@ export function CanvasTools({ tool, picking, capturing, onTool, picker, capture,
     </TooltipTrigger><TooltipContent className="has-key" onEscapeKeyDown={onEscape}>{label}<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">{key}</span></TooltipContent></Tooltip>)}
     <Tooltip><TooltipTrigger asChild>
       <button onMouseDown={keepFocus} ref={picker.button} type="button" className="doan-icon-button doan-canvas-tool" data-ui-size="md" aria-pressed={picking} aria-label="Pick from canvas" aria-keyshortcuts="Meta+L"
-        aria-disabled={!picker.enabled || undefined} tabIndex={picking ? 0 : -1} onClick={() => { if (picker.enabled) picker.onToggle(); }}><Crosshair aria-hidden="true" /></button>
+        aria-disabled={!picker.enabled || undefined} aria-describedby={!picker.enabled && picker.description ? PICKER_REASON_ID : undefined}
+        tabIndex={picking ? 0 : -1} onClick={() => { if (picker.enabled) picker.onToggle(); }}><Crosshair aria-hidden="true" /></button>
     </TooltipTrigger>{picker.enabled
       ? <TooltipContent className="has-key" onEscapeKeyDown={onEscape}>Pick from canvas<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">⌘L</span></TooltipContent>
       : <TooltipContent onEscapeKeyDown={onEscape}>{picker.reason ?? "Pick from canvas"}</TooltipContent>}</Tooltip>
+    {!picker.enabled && picker.description && <span className="sr-only" id={PICKER_REASON_ID}>{picker.description}</span>}
     <Tooltip><TooltipTrigger asChild>
       <button onMouseDown={keepFocus} type="button" className="doan-icon-button doan-canvas-tool" data-ui-size="md" aria-pressed={capturing} aria-label="Capture area" tabIndex={capturing ? 0 : -1}
         {...(captureOff ? { "aria-disabled": true, "aria-describedby": CAPTURE_REASON_ID } : {})}
         onClick={() => { if (!captureOff) capture.onToggle(); }}><Scan aria-hidden="true" /></button>
     </TooltipTrigger><TooltipContent onEscapeKeyDown={onEscape}>{captureOff ? capture.reason ?? "Capture area" : "Capture area"}</TooltipContent></Tooltip>
-    {captureOff && <span className="sr-only" id={CAPTURE_REASON_ID}>{capture.reason ?? "Capture area"}</span>}
+    {captureOff && <span className="sr-only" id={CAPTURE_REASON_ID}>{capture.description ?? capture.reason ?? "Capture area"}</span>}
     <span className="doan-canvas-tools-sep" role="separator" aria-orientation="vertical" />
     <Popover.Root open={drawer !== null && player.open} onOpenChange={next => { if (!next || drawer !== null) player.onOpenChange(next); }}>
       <Tooltip><Popover.Trigger asChild><TooltipTrigger asChild>

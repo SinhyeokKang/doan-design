@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdtempSync, renameSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 });
 `, { mode: 0o700 });
   const events: EventPayload[] = []; const exited = vi.fn();
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, e => events.push(e), exited, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, e => events.push(e), exited, () => {});
   try { await runner.send("hello", "local-turn"); await vi.waitFor(() => expect(events).toContainEqual({ type: "turn.done" })); }
   finally { await runner.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce()); rmSync(root, { recursive: true, force: true }); }
 });
@@ -43,7 +44,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 });
 `, { mode: 0o700 });
   const events: EventPayload[] = []; const exited = vi.fn();
-  const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, e => events.push(e), exited, () => {});
+  const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, e => events.push(e), exited, () => {});
   try { await runner.send("hello", "local-turn"); expect(events).toContainEqual({ type: "turn.done" }); expect(events).toContainEqual({ type: "message.done", messageId: "m", text: "hello" }); }
   finally { await runner.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce()); rmSync(root, { recursive: true, force: true }); }
 }, 15000);
@@ -62,13 +63,10 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 `, { mode: 0o700 });
   const owner = { kind: "doan" as const, provider: "claude" as const, connectionId: "c1", accountId: "a1", workspaceId: "org-uuid-1", profile: "claude" };
   try {
-    for (const input of [{ owner }, {}]) {
-      const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, ...input }, () => {}, () => {}, () => {});
-      await runner.close();
-    }
-    const [pinned, legacy] = readFileSync(join(root, "seen"), "utf8").split("\n").filter(line => line.startsWith("[")).map(line => JSON.parse(line) as string[]);
+    const runner = await openRunner({ command, runtime: "claude", owner, cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, () => {}, () => {}, () => {});
+    await runner.close();
+    const [pinned] = readFileSync(join(root, "seen"), "utf8").split("\n").filter(line => line.startsWith("[")).map(line => JSON.parse(line) as string[]);
     expect(pinned!.slice(pinned!.indexOf("--managed-settings"), pinned!.indexOf("--managed-settings") + 2)).toEqual(["--managed-settings", '{"forceLoginOrgUUID":"org-uuid-1"}']);
-    expect(legacy).not.toContain("--managed-settings");
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 15000);
 it("refuses an unpinned doan Claude run and names the pin's refusal of a repo-supplied credential", async () => {
@@ -99,7 +97,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{const r=JSON.pa
 });
 `, { mode: 0o700 });
   const events: EventPayload[] = [], exited = vi.fn();
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root } }, e => events.push(e), exited, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root } }, e => events.push(e), exited, () => {});
   try { await runner.send("hello", "local"); await vi.waitFor(() => expect(events).toContainEqual({ type: "turn.failed", code: "session_unavailable" })); }
   finally { await runner.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce()); rmSync(root, { recursive: true, force: true }); }
 });
@@ -135,7 +133,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 `, { mode: 0o700 });
   const store = new ConversationStore(root), exited = vi.fn();
   const service = new ConversationService(store,
-    async () => ({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }),
+    async () => ({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }),
     (input, emit, onExit, registerStop) => openRunner(input, emit, () => { exited(); onExit(); }, registerStop), () => {});
   try {
     const { conversationId } = await service.start({ root, mode: "new", runtime: "claude", text: "hello", anchors: [] });
@@ -180,7 +178,7 @@ descendant.once('message',()=>{
 `, { mode: 0o700 });
   const store = new ConversationStore(root), exited = vi.fn();
   const service = new ConversationService(store,
-    async (request, session) => ({ command, runtime: "codex", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root }, ...(session || request.mode === "resume" ? { sessionId: "s" } : {}) }),
+    async () => ({ command, runtime: "codex", owner: CODEX_OWNER, cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root }, sessionId: "s" }),
     (input, emit, onExit, registerStop) => openRunner(input, emit, () => { exited(); onExit(); }, registerStop), () => {});
   try {
     const request = { root, mode: "new" as const, runtime: "codex" as const, text: "hello", anchors: [] };
@@ -198,7 +196,8 @@ descendant.once('message',()=>{
       expect(exited).not.toHaveBeenCalled();
       const pids: { server: number; child: number } = JSON.parse(readFileSync(join(root, "pids.json"), "utf8"));
       expect(() => process.kill(pids.child, 0)).not.toThrow();
-      await expect(service.start({ ...request, mode: "resume" })).rejects.toThrow("session_in_use");
+      // The dead server's surviving group still holds the session: another conversation cannot take it.
+      await expect(service.start({ ...request, canvas: { path: ".doan/canvases/b.html" } })).rejects.toThrow("session_in_use");
       if (mode === "resend") {
         await service.send(conversationId, "again", []);
         await vi.waitFor(() => expect(store.read(conversationId).filter(e => e.type === "turn.failed")).toEqual([expect.objectContaining(terminal), expect.objectContaining(terminal)]));
@@ -228,7 +227,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 });
 `, { mode: 0o700 });
   const exited = vi.fn();
-  const runner = await openRunner({ command, args: ["-c", 'cli_auth_credentials_store="keyring"'], runtime: "codex", cwd: root, configDir: root, env: process.env }, () => {}, exited, () => {});
+  const runner = await openRunner({ command, args: ["-c", 'cli_auth_credentials_store="keyring"'], runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, () => {}, exited, () => {});
   try { expect(JSON.parse(readFileSync(join(root, "argv.json"), "utf8"))).toEqual(["-c", 'cli_auth_credentials_store="keyring"', "app-server"]); }
   finally { await runner.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce()); rmSync(root, { recursive: true, force: true }); }
 });
@@ -251,7 +250,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 async function codexHandshake(mode: string, sessionId?: string) {
   const { root, command } = fakeCodex(); const order: string[] = [];
   const incompatible = vi.fn(() => { order.push("recorded"); }), compatible = vi.fn(() => { order.push("cleared"); }), exited = vi.fn();
-  const opened = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: { ...process.env, FAKE_CODEX: mode }, ...(sessionId ? { sessionId } : {}), incompatible, compatible }, () => {}, exited, () => {})
+  const opened = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: { ...process.env, FAKE_CODEX: mode }, ...(sessionId ? { sessionId } : {}), incompatible, compatible }, () => {}, exited, () => {})
     .then(runner => runner, (error: unknown) => { order.push("refused"); return error as Error; });
   if (!(opened instanceof Error)) { await opened.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce()); }
   rmSync(root, { recursive: true, force: true });
@@ -322,7 +321,7 @@ it("lists Claude's models from the SDK without sending a prompt and reports the 
   const root = mkdtempSync(join(tmpdir(), "doan-claude-models-")), command = listingClaude(root);
   const release = vi.fn();
   try {
-    const models = await listModels({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, release, () => {});
+    const models = await listModels({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, release, () => {});
     expect(models).toEqual({ models: [{ id: "default", label: "Default (recommended)", default: true, efforts: ["low", "high"] }, { id: "haiku", label: "Haiku", default: false }] });
     await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
     expect(readFileSync(join(root, "seen"), "utf8")).not.toContain('"type":"user"');
@@ -333,7 +332,7 @@ it("lists Claude's project skills from initialize without sending a prompt and r
   const root = mkdtempSync(join(tmpdir(), "doan-claude-skills-")), command = listingClaude(root);
   const release = vi.fn();
   try {
-    expect(await listSkills({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, release, () => {}))
+    expect(await listSkills({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, release, () => {}))
       .toEqual([{ kind: "skill", name: "deploy", description: "Ship to staging." }]);
     await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
     expect(readFileSync(join(root, "seen"), "utf8")).not.toContain('"type":"user"');
@@ -343,7 +342,7 @@ it("passes the chosen Claude model and effort on a new run and again on a resume
   const root = mkdtempSync(join(tmpdir(), "doan-claude-choice-")), command = listingClaude(root);
   try {
     for (const sessionId of [undefined, "11111111-1111-4111-8111-111111111111"]) {
-      const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, model: "haiku", effort: "low", ...(sessionId ? { sessionId } : {}) }, () => {}, () => {}, () => {});
+      const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, model: "haiku", effort: "low", ...(sessionId ? { sessionId } : {}) }, () => {}, () => {}, () => {});
       await runner.send("hello", "turn"); await runner.close();
     }
     const runs = readFileSync(join(root, "seen"), "utf8").split("\n").filter(line => line.startsWith("[")).map(line => (JSON.parse(line) as string[]).join(" "));
@@ -376,7 +375,7 @@ it("lists Codex models with model/list and starts no thread", async () => {
   const root = mkdtempSync(join(tmpdir(), "doan-codex-models-")), command = listingCodex(root);
   const release = vi.fn();
   try {
-    expect(await listModels({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, release, () => {})).toEqual({ models: [{ id: "gpt-6-luna", label: "GPT-6-Luna", default: true, efforts: ["low", "high"] }] });
+    expect(await listModels({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, release, () => {})).toEqual({ models: [{ id: "gpt-6-luna", label: "GPT-6-Luna", default: true, efforts: ["low", "high"] }] });
     const methods = readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(line => (JSON.parse(line) as { method?: string }).method);
     expect(methods).toEqual(["initialize", "initialized", "model/list"]);
     await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
@@ -386,7 +385,7 @@ it("lists Codex project skills with skills/list for the folder and starts no thr
   const root = mkdtempSync(join(tmpdir(), "doan-codex-skills-")), command = listingCodex(root);
   const release = vi.fn();
   try {
-    expect(await listSkills({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, release, () => {})).toEqual([{ kind: "skill", name: "migrate", description: "Run migrations." }]);
+    expect(await listSkills({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, release, () => {})).toEqual([{ kind: "skill", name: "migrate", description: "Run migrations." }]);
     const requests = readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { method?: string; params?: unknown });
     expect(requests.map(r => r.method)).toEqual(["initialize", "initialized", "skills/list"]);
     expect(requests[2]!.params).toEqual({ cwds: [root], forceReload: true });
@@ -398,8 +397,8 @@ it.each([["authentication required", "not_logged_in"], ["rate limit exceeded", "
   const root = mkdtempSync(join(tmpdir(), "doan-codex-list-error-")), command = listingCodex(root);
   try {
     const env = { ...process.env, FAKE_LIST_ERROR: message };
-    await expect(listModels({ command, runtime: "codex", cwd: root, configDir: root, env }, () => {}, () => {})).rejects.toThrow(new RegExp(`^${code}$`));
-    await expect(listSkills({ command, runtime: "codex", cwd: root, configDir: root, env }, () => {}, () => {})).rejects.toThrow(new RegExp(`^${code}$`));
+    await expect(listModels({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env }, () => {}, () => {})).rejects.toThrow(new RegExp(`^${code}$`));
+    await expect(listSkills({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env }, () => {}, () => {})).rejects.toThrow(new RegExp(`^${code}$`));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 it("names a Codex list request that loses its server process_exited", async () => {
@@ -413,18 +412,18 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 });
 `, { mode: 0o700 });
   try {
-    await expect(listSkills({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, () => {}, () => {})).rejects.toThrow(/^process_exited$/);
-    await expect(listModels({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, () => {}, () => {})).rejects.toThrow(/^process_exited$/);
+    await expect(listSkills({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, () => {}, () => {})).rejects.toThrow(/^process_exited$/);
+    await expect(listModels({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, () => {}, () => {})).rejects.toThrow(/^process_exited$/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 it("reads no skills for Cursor and Copilot", async () => {
   for (const runtime of ["grok", "copilot"] as const)
-    await expect(listSkills({ command: "/missing", runtime, cwd: "/", configDir: "/", env: {} }, () => {}, () => {})).rejects.toThrow("runtime_unsupported");
+    await expect(listSkills({ command: "/missing", runtime, owner: doanOwner(runtime), cwd: "/", configDir: "/", env: {} }, () => {}, () => {})).rejects.toThrow("runtime_unsupported");
 });
 it("passes the chosen Codex model and effort on every turn/start of the same server", async () => {
   const root = mkdtempSync(join(tmpdir(), "doan-codex-choice-")), command = listingCodex(root);
   const events: EventPayload[] = [];
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: process.env, model: "gpt-6-luna", effort: "high" }, e => events.push(e), () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env, model: "gpt-6-luna", effort: "high" }, e => events.push(e), () => {}, () => {});
   try {
     await runner.send("one", "t1"); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(1));
     await runner.send("two", "t2"); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(2));
@@ -435,7 +434,7 @@ it("passes the chosen Codex model and effort on every turn/start of the same ser
 it("lets a send change the Codex model and effort on the reused server for that turn on", async () => {
   const root = mkdtempSync(join(tmpdir(), "doan-codex-turn-choice-")), command = listingCodex(root);
   const events: EventPayload[] = [];
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: process.env, model: "gpt-6-luna", effort: "high" }, e => events.push(e), () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env, model: "gpt-6-luna", effort: "high" }, e => events.push(e), () => {}, () => {});
   try {
     await runner.send("one", "t1"); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(1));
     await runner.send("two", "t2", undefined, { model: "gpt-6-sol" }); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.done")).toHaveLength(2));
@@ -454,14 +453,11 @@ it("passes each mode to a doan-owned Claude run, with the dangerous skip only fo
       const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, owner, ...(permissionMode ? { permissionMode } : {}) }, () => {}, () => {}, () => {});
       await runner.send("hello", "turn"); await runner.close();
     }
-    // A terminal session's run (no doan owner) keeps the person's own profile settings, as Codex does.
-    const legacy = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, permissionMode: "bypass" }, () => {}, () => {}, () => {});
-    await legacy.send("hello", "turn"); await legacy.close();
     const runs = readFileSync(join(root, "seen"), "utf8").split("\n").filter(line => line.startsWith("[")).map(line => JSON.parse(line) as string[]);
     // The SDK writes the mode as --permission-mode=<mode> or as two arguments.
     const mode = (argv: string[]) => { const at = argv.findIndex(arg => arg.startsWith("--permission-mode")); return at < 0 ? null : argv[at]!.includes("=") ? argv[at]!.split("=")[1] : argv[at + 1]; };
     const flags = runs.map(argv => [mode(argv), argv.includes("--allow-dangerously-skip-permissions")]);
-    expect(flags).toEqual([[null, false], [null, false], ["acceptEdits", false], ["plan", false], ["bypassPermissions", true], [null, false]]);
+    expect(flags).toEqual([[null, false], [null, false], ["acceptEdits", false], ["plan", false], ["bypassPermissions", true]]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 }, 30000);
 // Answers initialize; a prompt reports a top-level system/init per mode in FAKE_INITS (a subagent's init after the
@@ -493,7 +489,7 @@ it("forwards the modes Claude reports in its own ids, init only on a turn sent w
   const root = mkdtempSync(join(tmpdir(), "doan-claude-plan-")), command = statusClaude(root);
   const run = async (permissionMode: "plan" | "default" | "acceptEdits" | "bypass" | undefined, env: { FAKE_STATUS?: string; FAKE_INITS?: string }) => {
     const modeReported = vi.fn(), events: EventPayload[] = [];
-    const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, modeReported, ...(permissionMode ? { permissionMode } : {}) }, e => events.push(e), () => {}, () => {});
+    const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, modeReported, ...(permissionMode ? { permissionMode } : {}) }, e => events.push(e), () => {}, () => {});
     await runner.send("hello", "turn"); await runner.close();
     expect(events).toContainEqual({ type: "turn.done" });
     // Each report names the turn it is for, last.
@@ -628,7 +624,7 @@ it("releases a Codex conversation's reservation when its server dies during the 
   const service = new ConversationService(store,
     async () => ({ command, runtime: "codex", owner: CODEX_OWNER, cwd: root, configDir: root, env: { ...process.env, FAKE_PROBE: probe }, sessionId: "session" }),
     (input, emit, onExit, registerStop) => openRunner(input, emit, () => { exited(); onExit(); }, registerStop), () => {});
-  const request = { root, mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
+  const request = { root, mode: "new" as const, runtime: "codex" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
   try {
     await expect(service.start(request)).rejects.toThrow("process_exited");
     await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
@@ -637,20 +633,6 @@ it("releases a Codex conversation's reservation when its server dies during the 
     const { conversationId } = await service.start(request);
     await vi.waitFor(() => expect(store.read(conversationId)).toContainEqual(expect.objectContaining({ type: "turn.done" })));
   } finally { await service.quit(); rmSync(root, { recursive: true, force: true }); }
-});
-// A terminal session runs on the person's own Codex profile and takes no mode: whatever override its thread carries
-// from the terminal stays.
-it("sends no probe and no approval or sandbox for a Codex run on an external profile", async () => {
-  const root = mkdtempSync(join(tmpdir(), "doan-codex-external-")), command = modeCodex(root);
-  const events: EventPayload[] = [];
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: { ...process.env, FAKE_PROBE: "error" }, sessionId: "session" }, e => events.push(e), () => {}, () => {});
-  try {
-    await runner.send("x", "t1", undefined, { permissionMode: "default" }); await vi.waitFor(() => expect(events).toContainEqual({ type: "turn.done" }));
-    const lines = seenLines(root);
-    expect(lines.map(r => r.method).filter(Boolean)).toEqual(["initialize", "initialized", "thread/resume", "turn/start"]);
-    expect(lines.find(r => r.method === "turn/start")!.params).not.toHaveProperty("approvalPolicy");
-    expect(lines.find(r => r.method === "turn/start")!.params).not.toHaveProperty("sandboxPolicy");
-  } finally { await runner.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 // Steer on the Codex runner. FAKE_STEER: "echo" (in the same turn), "error", "refused" (error, then echo), "early" (echo
@@ -701,7 +683,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 }
 async function codexSteerRun(mode: string, body: (h: { runner: Awaited<ReturnType<typeof openRunner>> & { steer?: (prompt: string, turnId: string, messageId: string) => Promise<void> }; seq: unknown[]; root: string }) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "doan-codex-steer-")), command = steerCodex(root), seq: unknown[] = [];
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: { ...process.env, FAKE_STEER: mode }, model: "gpt-6-luna", effort: "high", steerConsumed: (id: string) => seq.push({ consumed: id }) } as Parameters<typeof openRunner>[0], e => seq.push(e), () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: { ...process.env, FAKE_STEER: mode }, model: "gpt-6-luna", effort: "high", steerConsumed: (id: string) => seq.push({ consumed: id }) } as Parameters<typeof openRunner>[0], e => seq.push(e), () => {}, () => {});
   try { await body({ runner, seq, root }); } finally { vi.useRealTimers(); await runner.close(); rmSync(root, { recursive: true, force: true }); }
 }
 it("steers a running Codex turn with the native turn id and the message id, no overrides, and reports its echo in line", async () => {
@@ -836,7 +818,7 @@ input.on('close', () => { fs.writeFileSync(${JSON.stringify(join(root, "closed")
 const STEER_ID = "6190301c-24ce-42a9-8a51-ad4fdf91835e";
 async function claudeSteerRun(mode: string, body: (h: { runner: Awaited<ReturnType<typeof openRunner>> & { steer?: (prompt: string, turnId: string, messageId: string) => Promise<void> }; seq: unknown[]; root: string; exited: ReturnType<typeof vi.fn> }) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "doan-claude-steer-")), command = steerClaude(root), seq: unknown[] = [], exited = vi.fn();
-  const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STEER: mode }, steerConsumed: (id: string) => seq.push({ consumed: id }) } as Parameters<typeof openRunner>[0], e => seq.push(e), exited, () => {});
+  const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STEER: mode }, steerConsumed: (id: string) => seq.push({ consumed: id }) } as Parameters<typeof openRunner>[0], e => seq.push(e), exited, () => {});
   try { await body({ runner, seq, root, exited }); } finally { await runner.close(); rmSync(root, { recursive: true, force: true }); }
 }
 const userLines = (root: string) => readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>).filter(r => r.type === "user");
@@ -924,7 +906,7 @@ it("ends a Claude turn as done when its steered message stays unread 30 s after 
 // A done turn that leaves a steered message unread goes back to the queue; no suggestion of it counts.
 it("passes on no suggestion of a Claude turn that ended done with a steered message unread", async () => {
   const root = mkdtempSync(join(tmpdir(), "doan-claude-steer-")), command = steerClaude(root), seq: unknown[] = [], exited = vi.fn(), suggested = vi.fn();
-  const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STEER: "late", FAKE_SUGGEST: "1" }, suggested } as Parameters<typeof openRunner>[0], e => seq.push(e), exited, () => {});
+  const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STEER: "late", FAKE_SUGGEST: "1" }, suggested } as Parameters<typeof openRunner>[0], e => seq.push(e), exited, () => {});
   try {
     const { sending } = await lateSteer(runner, seq, root);
     await vi.advanceTimersByTimeAsync(30_500);
@@ -982,7 +964,7 @@ it("accepts a Claude send issued on turn.done, before the first CLI has exited",
   const root = mkdtempSync(join(tmpdir(), "doan-claude-next-")), command = steerClaude(root);
   const store = new ConversationStore(root);
   const service = new ConversationService(store,
-    async (_request, stored) => ({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STEER: "single" }, ...(stored ? { sessionId: stored.session.sessionId } : {}) }),
+    async (_request, stored) => ({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_STEER: "single" }, ...(stored ? { sessionId: stored.session.sessionId } : {}) }),
     openRunner, () => {});
   try {
     const { conversationId } = await service.start({ root, mode: "new", runtime: "claude", text: "hello", anchors: [] });
@@ -1120,12 +1102,6 @@ it("waits for the profile's doan- servers before turn/start, counting only its o
     expect(h.last(h.method("turn/start"))).toBeGreaterThan(h.at(t => t === "figma-settled"));
     expect(h.lines().filter(h.method("config/mcpServer/reload"))).toHaveLength(2);
   } finally { await runner.close(); h.cleanup(); }
-}, 15000);
-it("does not wait for a run on an external profile, which Doan registered nothing in", async () => {
-  const h = mcpCodex({ readyMs: null }); const events: EventPayload[] = [];
-  const runner = await openRunner({ command: h.command, runtime: "codex", cwd: h.root, configDir: h.root, env: process.env }, e => events.push(e), () => {}, () => {});
-  try { await runner.send("hello", "t1"); await vi.waitFor(() => expect(events).toContainEqual({ type: "turn.done" })); expect(events.filter(e => e.type === "activity")).toEqual([]); }
-  finally { await runner.close(); h.cleanup(); }
 }, 15000);
 // The profile's config.toml is read on main for every turn, and the agent running in the profile can replace it.
 it("names no servers for a FIFO in place of the profile's config.toml, without blocking main", async () => {
@@ -1326,7 +1302,7 @@ type AskRunner = Awaited<ReturnType<typeof openRunner>>;
 async function claudeAskRun(mode: string, body: (h: { runner: AskRunner; events: EventPayload[]; answers: () => { answered: string; response: Record<string, unknown> }[]; users: () => unknown[] }) => Promise<void>, owner = false) {
   const root = mkdtempSync(join(tmpdir(), "doan-claude-ask-")), command = askClaude(root), events: EventPayload[] = [];
   const doan = owner ? { owner: { kind: "doan" as const, provider: "claude" as const, connectionId: "c1", accountId: "a1", workspaceId: "org-1", profile: "claude" } } : {};
-  const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_ASK: mode }, ...doan }, e => events.push(e), () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_ASK: mode }, ...doan }, e => events.push(e), () => {}, () => {});
   const lines = () => existsSync(join(root, "seen")) ? readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>) : [];
   try { await body({ runner, events, answers: () => lines().filter(l => "answered" in l) as never, users: () => lines().filter(l => "user" in l).map(l => l.user) }); }
   finally { await runner.close(); rmSync(root, { recursive: true, force: true }); }
@@ -1483,7 +1459,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 });
 `, { mode: 0o700 });
   const events: EventPayload[] = [];
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, e => events.push(e), () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, e => events.push(e), () => {}, () => {});
   try {
     await runner.send("hello", "local-turn");
     await vi.waitFor(() => expect(events).toContainEqual({ type: "turn.done" }));
@@ -1507,7 +1483,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 });
 `, { mode: 0o700 });
   const events: EventPayload[] = [];
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, e => events.push(e), () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, e => events.push(e), () => {}, () => {});
   try {
     await runner.send("hello", "local-turn");
     await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "question.request", requestId: "call_q" })));
@@ -1549,7 +1525,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const replies: unknown[] = [];
     const usageAtTurnEnd = vi.fn(async (read: () => Promise<unknown>) => { replies.push(await read()); });
     const events: EventPayload[] = []; const exited = vi.fn();
-    const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, usageAtTurnEnd }, e => events.push(e), exited, () => {});
+    const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, usageAtTurnEnd }, e => events.push(e), exited, () => {});
     try {
       await runner.send("hello", "local-turn");
       expect(events).toContainEqual({ type: "turn.done" });
@@ -1567,7 +1543,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const calls: (true | undefined)[] = [], replies: unknown[] = [];
     const usageAtTurnEnd = vi.fn(async (read: () => Promise<unknown>, limit?: true) => { calls.push(limit); replies.push(await read()); });
     const events: EventPayload[] = []; const exited = vi.fn();
-    const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_LIMIT: "1" }, usageAtTurnEnd }, e => events.push(e), exited, () => {});
+    const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_LIMIT: "1" }, usageAtTurnEnd }, e => events.push(e), exited, () => {});
     try {
       await runner.send("hello", "local-turn");
       expect(events).toContainEqual(expect.objectContaining({ type: "turn.failed", code: "rate_limited" }));
@@ -1580,7 +1556,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const root = mkdtempSync(join(tmpdir(), "doan-usage-claude-")), command = fakeClaude(root);
       const usageAtTurnEnd = vi.fn(async () => {});
       const exited = vi.fn();
-      const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...(fail ? { FAKE_FAIL: "1" } : {}) }, usageAtTurnEnd }, () => {}, exited, () => {});
+      const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...(fail ? { FAKE_FAIL: "1" } : {}) }, usageAtTurnEnd }, () => {}, exited, () => {});
       try {
         await runner.send("hello", "local-turn");
         expect(usageAtTurnEnd).toHaveBeenCalledTimes(fail ? 0 : 1);
@@ -1595,7 +1571,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       const command = fakeClaude(root), store = new ConversationStore(root);
       const env = { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_NO_USAGE: "1", FAKE_EXIT_MS: "2100", FAKE_RESULT_MS: "500" };
       const service = new ConversationService(store, async (_request, stored) => ({
-        command, runtime: "claude", cwd: root, configDir: root, env, ...(stored ? { sessionId: stored.session.sessionId } : {}),
+        command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env, ...(stored ? { sessionId: stored.session.sessionId } : {}),
         usageAtTurnEnd: read => read().then(() => {}, () => {}),
       }), openRunner, () => {});
       return { store, service, start: () => service.start({ root, mode: "new", runtime: "claude", canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] }) };
@@ -1634,6 +1610,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
  const r = JSON.parse(line); fs.appendFileSync(log, line + '\\n');
  if(r.method==='initialize') send({id:r.id,result:{}});
  if(r.method==='thread/start') send({id:r.id,result:{thread:{id:'session'},approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});
+ if(r.method==='config/read') send({id:r.id,result:{config:{}}});
  if(r.method==='account/rateLimits/read') send({id:r.id,result:{rateLimits:{primary:{usedPercent:21,windowDurationMins:300}}}});
  if(r.method==='turn/start') { const id = 'native-' + (++turns); send({id:r.id,result:{turn:{id}}}); send({method:'turn/completed',params:{threadId:'session',turn:{id,status:'completed'}}}); }
 });
@@ -1641,7 +1618,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const replies: unknown[] = [];
     const usageAtTurnEnd = vi.fn(async (read: () => Promise<unknown>) => { replies.push(await read()); });
     const events: EventPayload[] = []; const exited = vi.fn();
-    const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: process.env, usageAtTurnEnd }, e => events.push(e), exited, () => {});
+    const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env, usageAtTurnEnd }, e => events.push(e), exited, () => {});
     try {
       await runner.send("one", "turn-1"); await vi.waitFor(() => expect(replies).toHaveLength(1));
       await runner.send("two", "turn-2"); await vi.waitFor(() => expect(replies).toHaveLength(2));
@@ -1660,6 +1637,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
  const r = JSON.parse(line);
  if(r.method==='initialize') send({id:r.id,result:{}});
  if(r.method==='thread/start') send({id:r.id,result:{thread:{id:'session'},approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});
+ if(r.method==='config/read') send({id:r.id,result:{config:{}}});
  if(r.method==='account/rateLimits/read') send({id:r.id,result:{rateLimits:{primary:{usedPercent:100,windowDurationMins:300,resetsAt:1794057000},rateLimitReachedType:'primary'}}});
  if(r.method==='turn/start') { const id = 'native-' + (++turns); send({id:r.id,result:{turn:{id}}}); send({method:'turn/completed',params:{threadId:'session',turn:{id,status:'failed',error:{message:turns===1?'Rate limit reached':'Something else broke'}}}}); }
 });
@@ -1667,7 +1645,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     const calls: (true | undefined)[] = [];
     const usageAtTurnEnd = vi.fn(async (read: () => Promise<unknown>, limit?: true) => { await read(); calls.push(limit); });
     const events: EventPayload[] = []; const exited = vi.fn();
-    const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: process.env, usageAtTurnEnd }, e => events.push(e), exited, () => {});
+    const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env, usageAtTurnEnd }, e => events.push(e), exited, () => {});
     try {
       await runner.send("one", "turn-1"); await vi.waitFor(() => expect(calls).toEqual([true]));
       await runner.send("two", "turn-2"); await vi.waitFor(() => expect(events.filter(e => e.type === "turn.failed")).toHaveLength(2));
@@ -1709,7 +1687,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   async function run(env: Record<string, string>, body: (h: { runner: Awaited<ReturnType<typeof openRunner>>; events: EventPayload[]; suggested: ReturnType<typeof vi.fn>; exited: ReturnType<typeof vi.fn>; root: string }) => Promise<void>, extra: Partial<Parameters<typeof openRunner>[0]> = {}) {
     const root = mkdtempSync(join(tmpdir(), "doan-suggest-claude-")), command = suggestClaude(root);
     const events: EventPayload[] = [], suggested = vi.fn(), exited = vi.fn();
-    const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, suggested, ...extra } as Parameters<typeof openRunner>[0], e => events.push(e), exited, () => {});
+    const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, suggested, ...extra } as Parameters<typeof openRunner>[0], e => events.push(e), exited, () => {});
     try { await body({ runner, events, suggested, exited, root }); }
     finally { await runner.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 5000 }); rmSync(root, { recursive: true, force: true }); }
   }
@@ -1774,11 +1752,9 @@ describe("fast arguments", () => {
     expect(claudeFastSettings(false)).toEqual({});
     expect(claudeFastSettings(undefined)).toEqual({});
   });
-  it("names Codex's tier on every doan turn, standard included, and none on a terminal session's turn", () => {
-    expect(codexServiceTierForTurn("doan", true)).toEqual({ serviceTierForTurn: "priority" });
-    expect(codexServiceTierForTurn("doan", false)).toEqual({ serviceTierForTurn: "default" });
-    expect(codexServiceTierForTurn("legacy-external", true)).toEqual({});
-    expect(codexServiceTierForTurn("legacy-external", false)).toEqual({});
+  it("names Codex's tier on every turn, standard included", () => {
+    expect(codexServiceTierForTurn(true)).toEqual({ serviceTierForTurn: "priority" });
+    expect(codexServiceTierForTurn(false)).toEqual({ serviceTierForTurn: "default" });
   });
 });
 
@@ -1807,7 +1783,7 @@ describe("fast on the wire", () => {
       const root = mkdtempSync(join(tmpdir(), "doan-claude-fast-")), command = fastClaude(root);
       const events: EventPayload[] = [];
       try {
-        const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: claudeEnv(root), ...(fast ? { fast: true as const } : {}) }, e => events.push(e), () => {}, () => {});
+        const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: claudeEnv(root), ...(fast ? { fast: true as const } : {}) }, e => events.push(e), () => {}, () => {});
         await runner.send("hello", "turn"); await runner.close();
         expect(readFileSync(join(root, "seen"), "utf8").includes("fastMode")).toBe(fast);
         expect(events.filter(e => e.type === "fast.unused")).toEqual(fast ? [{ type: "fast.unused", reason: "plan", turnedOff: true }] : []);
@@ -1819,7 +1795,7 @@ describe("fast on the wire", () => {
     for (const [reason, unavailable] of [["extra_usage_disabled", "extra_usage"], ["free", "plan"], ["preference", "policy"], ["model_not_allowed", undefined], ["", undefined]] as const) {
       const root = mkdtempSync(join(tmpdir(), "doan-claude-fast-list-")), command = fastClaude(root);
       try {
-        const listed = await listModels({ command, runtime: "claude", cwd: root, configDir: root, env: claudeEnv(root, reason ? { FAKE_REASON: reason } : {}) }, () => {}, () => {});
+        const listed = await listModels({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: claudeEnv(root, reason ? { FAKE_REASON: reason } : {}) }, () => {}, () => {});
         expect(listed.models).toEqual([
           { id: "default", label: "Default", default: true, efforts: ["low"], fast: unavailable ? { unavailable } : {} },
           { id: "haiku", label: "Haiku", default: false },
@@ -1829,7 +1805,7 @@ describe("fast on the wire", () => {
       } finally { rmSync(root, { recursive: true, force: true }); }
     }
   }, 60000);
-  it("names the tier on every doan Codex turn, standard included, the first after a resume too, and none on an external profile's", async () => {
+  it("names the tier on every Codex turn, standard included, the first after a resume too", async () => {
     const turns = (root: string) => seenLines(root).filter(r => r.method === "turn/start").map(r => r.params?.serviceTierForTurn);
     const doan = mkdtempSync(join(tmpdir(), "doan-codex-fast-")), events: EventPayload[] = [];
     const runner = await openRunner({ command: modeCodex(doan), runtime: "codex", owner: CODEX_OWNER, cwd: doan, configDir: doan, env: process.env, fast: true }, e => events.push(e), () => {}, () => {});
@@ -1846,12 +1822,6 @@ describe("fast on the wire", () => {
       expect(seenLines(resumed).filter(r => r.method === "thread/resume")).toHaveLength(1);
       expect(turns(resumed)).toEqual(["default"]);
     } finally { await restarted.close(); rmSync(resumed, { recursive: true, force: true }); }
-    const external = mkdtempSync(join(tmpdir(), "doan-codex-fast-external-")), outside: EventPayload[] = [];
-    const legacy = await openRunner({ command: modeCodex(external), runtime: "codex", cwd: external, configDir: external, env: process.env, sessionId: "session" }, e => outside.push(e), () => {}, () => {});
-    try {
-      await legacy.send("x", "t1"); await vi.waitFor(() => expect(outside).toContainEqual({ type: "turn.done" }));
-      expect(seenLines(external).find(r => r.method === "turn/start")!.params).not.toHaveProperty("serviceTierForTurn");
-    } finally { await legacy.close(); rmSync(external, { recursive: true, force: true }); }
   });
 });
 
@@ -1862,7 +1832,7 @@ describe("fast kept", () => {
   it("resumes a Claude session with Fast: --resume and settings fastMode true on the same run", async () => {
     const root = mkdtempSync(join(tmpdir(), "doan-claude-fast-resume-")), command = fastClaude(root);
     try {
-      const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: claudeEnv(root), sessionId: "11111111-1111-4111-8111-111111111111", fast: true }, () => {}, () => {}, () => {});
+      const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: claudeEnv(root), sessionId: "11111111-1111-4111-8111-111111111111", fast: true }, () => {}, () => {}, () => {});
       await runner.send("hello", "turn"); await runner.close();
       const runs = readFileSync(join(root, "seen"), "utf8").split("\n").filter(line => line.startsWith("[")).map(line => JSON.parse(line) as string[]);
       expect(runs).toHaveLength(1);
@@ -1878,7 +1848,7 @@ require('node:fs').appendFileSync(${JSON.stringify(join(root, "argv"))}, JSON.st
 require('node:child_process').spawn(${JSON.stringify(join(root, "claude-real"))}, process.argv.slice(2), { stdio: 'inherit', env: process.env }).on('exit', code => process.exit(code ?? 0));
 `, { mode: 0o700 });
     const seq: unknown[] = [];
-    const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: claudeEnv(root, { FAKE_STEER: "fold" }), fast: true, steerConsumed: (id: string) => seq.push({ consumed: id }) } as Parameters<typeof openRunner>[0], e => seq.push(e), () => {}, () => {});
+    const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: claudeEnv(root, { FAKE_STEER: "fold" }), fast: true, steerConsumed: (id: string) => seq.push({ consumed: id }) } as Parameters<typeof openRunner>[0], e => seq.push(e), () => {}, () => {});
     try {
       const sending = runner.send("hello", "turn-1");
       await vi.waitFor(() => expect(seq).toContainEqual(expect.objectContaining({ type: "activity" })));

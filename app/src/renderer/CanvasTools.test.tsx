@@ -143,6 +143,20 @@ describe("CanvasTools", () => {
     const tips = all(CanvasTools(props({ picker: { enabled: false, reason: UNAVAILABLE, onToggle: () => {} } }))).filter(element => element.type === TooltipContent);
     expect(text(tips[2]!.props.children as ReactNode)).toBe(UNAVAILABLE);
     expect(markup({ picker: { enabled: false, reason: UNAVAILABLE, onToggle: () => {} } })).toMatch(/aria-label="Pick from canvas"[^>]*aria-disabled="true"/);
+    expect(markup({ picker: { enabled: false, reason: UNAVAILABLE, onToggle: () => {} } })).not.toMatch(/canvas-picker-reason/);
+  });
+
+  // Off for a conversation that can't continue: the tooltip is the short reason, a screen reader hears the notice's
+  // first sentence.
+  it("an off Picker describes a read-only conversation with the notice's first sentence", () => {
+    const description = "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue.";
+    const html = markup({ picker: { enabled: false, reason: "This conversation can’t continue.", description, onToggle: () => {} } });
+    const tag = html.match(/<button[^>]*aria-label="Pick from canvas"[^>]*>/)?.[0] ?? "";
+    const id = tag.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`<span class="sr-only" id="${id}">${description}</span>`);
+    const tips = all(CanvasTools(props({ picker: { enabled: false, reason: "This conversation can’t continue.", description, onToggle: () => {} } }))).filter(element => element.type === TooltipContent);
+    expect(text(tips[2]!.props.children as ReactNode)).toBe("This conversation can’t continue.");
   });
 
   // aria-disabled like the Picker, with Export's sr-only reason.

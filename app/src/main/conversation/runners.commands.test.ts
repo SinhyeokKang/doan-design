@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,7 +40,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 async function claudeRun(mode: string, prompt: string, sessionId: string | undefined, body: (h: { events: EventPayload[]; changed: string[]; boundaries: string[]; runner: Awaited<ReturnType<typeof openRunner>> }) => void) {
   const root = mkdtempSync(join(tmpdir(), "doan-claude-command-")), command = fakeClaude(root);
   const events: EventPayload[] = [], changed: string[] = [], boundaries: string[] = [];
-  const input = { command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_CLAUDE: mode }, ...(sessionId ? { sessionId } : {}),
+  const input = { command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_CLAUDE: mode }, ...(sessionId ? { sessionId } : {}),
     sessionChanged: (id: string) => changed.push(id), boundary: (kind: string) => boundaries.push(kind) } as Prepared;
   const runner = await openRunner(input, e => events.push(e), () => {}, () => {});
   try { await runner.send(prompt, "turn-1"); body({ events, changed, boundaries, runner }); }
@@ -96,7 +97,7 @@ describe("Claude /clear", () => {
   }, 15000);
   it("sends the command text itself as the prompt", async () => {
     const root = mkdtempSync(join(tmpdir(), "doan-claude-command-")), command = fakeClaude(root);
-    const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_CLAUDE: "" } }, () => {}, () => {}, () => {});
+    const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, FAKE_CLAUDE: "" } }, () => {}, () => {}, () => {});
     try {
       await runner.send("/compact keep notes", "turn-1");
       const user = readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l) as { type?: string; message?: unknown }).find(r => r.type === "user");
@@ -119,7 +120,7 @@ describe("Claude /compact", () => {
 describe("listSkills with commands", () => {
   it("lists Claude's commands after its project skills on a confirmed CLI, with the SDK's own descriptions", async () => {
     const root = mkdtempSync(join(tmpdir(), "doan-claude-commands-")), command = fakeClaude(root);
-    const input = (installed?: string) => ({ command, runtime: "claude" as const, cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, ...(installed ? { installed } : {}) });
+    const input = (installed?: string) => ({ command, runtime: "claude" as const, owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, ...(installed ? { installed } : {}) });
     try {
       const rows = await listSkills(input("2.1.326"), () => {}, () => {});
       expect(rows[0]).toEqual({ kind: "skill", name: "deploy", description: "Ship to staging." });
@@ -131,7 +132,7 @@ describe("listSkills with commands", () => {
   }, 20000);
   it("lists Codex's two commands after its project skills on a confirmed CLI only", async () => {
     const root = mkdtempSync(join(tmpdir(), "doan-codex-commands-")), command = fakeCodex(root);
-    const input = (installed?: string) => ({ command, runtime: "codex" as const, cwd: root, configDir: root, env: process.env, ...(installed ? { installed } : {}) });
+    const input = (installed?: string) => ({ command, runtime: "codex" as const, owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env, ...(installed ? { installed } : {}) });
     try {
       expect(await listSkills(input("0.167.1"), () => {}, () => {})).toEqual([
         { kind: "skill", name: "migrate", description: "Run migrations." },
@@ -146,7 +147,7 @@ describe("listSkills with commands", () => {
       mkdirSync(join(root, ".agents", "skills", "ship"), { recursive: true });
       writeFileSync(join(root, ".agents", "skills", "ship", "SKILL.md"), "---\nname: ship\ndescription: Ship changes.\n---\n");
       const exited = vi.fn();
-      const input = (installed?: string) => ({ command: "/nonexistent/agy", runtime: "antigravity" as const, cwd: root, configDir: root, env: {}, ...(installed ? { installed } : {}) });
+      const input = (installed?: string) => ({ command: "/nonexistent/agy", runtime: "antigravity" as const, owner: doanOwner("antigravity"), cwd: root, configDir: root, env: {}, ...(installed ? { installed } : {}) });
       expect(await listSkills(input("1.5.21"), exited, () => {})).toEqual([
         { kind: "skill", name: "ship", description: "Ship changes." },
         { kind: "command", name: "compact", description: "Compact the conversation now (summarize history to free up the context window)." },
@@ -206,7 +207,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 }
 async function codexRun(mode: string, body: (h: { runner: Awaited<ReturnType<typeof openRunner>>; events: EventPayload[]; boundaries: string[]; requests: () => { method?: string; params?: Record<string, unknown> }[] }) => Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "doan-codex-command-")), command = fakeCodex(root), events: EventPayload[] = [], boundaries: string[] = [];
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: { ...process.env, FAKE_CODEX: mode }, sessionId: "session", boundary: (kind: string) => boundaries.push(kind) } as Prepared, e => events.push(e), () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: { ...process.env, FAKE_CODEX: mode }, sessionId: "session", boundary: (kind: string) => boundaries.push(kind) } as Prepared, e => events.push(e), () => {}, () => {});
   const requests = () => readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l) as { method?: string; params?: Record<string, unknown> });
   try { await body({ runner, events, boundaries, requests }); } finally { await runner.close(); rmSync(root, { recursive: true, force: true }); }
 }

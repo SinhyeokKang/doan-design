@@ -6,7 +6,6 @@ export const READ_INTERVAL_MS = 5 * 60_000;
 // the popover retries it at once, as it does a window whose reset time has passed.
 export function shouldRead(entry: Pick<UsageEntry, "reading" | "inFlight" | "blocked">, now: number, trigger: UsageTrigger, visible: boolean): boolean {
   if (entry.blocked !== undefined || entry.inFlight) return false;
-  if (trigger.kind === "turnEnd" && trigger.owner !== "doan") return false;
   // A turn the limit stopped needs the reset now for its message (service.ts limitEnded): read right after it, even within
   // the interval and hidden. A read in flight is joined instead.
   if (trigger.kind === "turnEnd" && trigger.limit) return true;

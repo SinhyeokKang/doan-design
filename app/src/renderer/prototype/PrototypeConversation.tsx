@@ -60,7 +60,7 @@ export function PrototypeConversationPanel({ run, calls, now, onNotice = () => {
     onOpenOverview={conversationId => reveal({ kind: "conversation", conversationId })}
     conversationListed={conversationId => run.conversationListed(conversationId)}
     onOpenHandoff={(canvas, conversationId) => reveal({ kind: "handoff", canvas, ...(conversationId ? { conversationId } : {}) })}
-    work={run.work()} playing={run.playing()} thumbnailHub={thumbnailHub} />;
+    playing={run.playing()} thumbnailHub={thumbnailHub} />;
 }
 
 // The menu's value for New conversation: conversation ids are never empty.

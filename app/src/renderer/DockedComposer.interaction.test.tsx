@@ -418,12 +418,12 @@ test("the field gets the draft key, which changes with the conversation while th
 });
 
 // the canvas panel's composer states.
-const RESUME: DockedMode = { kind: "resume", root: "/w", canvas: { path: ".doan/canvases/a.html", id: "a" }, provider: "codex" };
+const CANVAS_A = { path: ".doan/canvases/a.html", id: "a" };
 // Drawn text outside the agent menu, whose own note can read like a reason.
 const has = (tree: Record<string, unknown>[], text: string) => tree.some(item => item.children === text && item.className !== "menu-note");
 
 test("held, Send waits without a reason line while the draft is kept", () => {
-  const { render } = setup({ mode: { kind: "new", root: "/w", canvas: RESUME.canvas }, held: true }, [[draftKey(RESUME), draft("Fix the totals")]]);
+  const { render } = setup({ mode: { kind: "new", root: "/w", canvas: CANVAS_A }, held: true }, [[draftKey({ kind: "new", root: "/w", canvas: CANVAS_A }), draft("Fix the totals")]]);
   expect(button(render(), "Send").disabled).toBe(true);
   expect(render().some(item => item.className === "composer-reason docked-reason")).toBe(false);
   expect(shownText(render())).toBe("Fix the totals");
@@ -546,36 +546,10 @@ test("the reason line's buttons are subtle", async () => {
   expect(find(other.render(), item => item.children === "Start a new conversation")["data-ui-variant"]).toBe("subtle");
 });
 
-test("a terminal session keeps the trigger places, chosen by the terminal, and takes no files", () => {
-  const { render } = setup({ mode: RESUME, provider: "codex", fixed: true });
-  const agent = button(render(), "Model: set by the terminal session (Codex)");
-  expect(agent["aria-disabled"]).toBe("true");
-  expect(button(render(), "Effort: set by the terminal session")["aria-disabled"]).toBe("true");
-  expect(button(render(), "Attach files or folders")["aria-disabled"]).toBe("true");
-  expect(has(render(), "Terminal session")).toBe(true);
-  const tips = render().map(item => item.label);
-  expect(tips).toContain("Set in your terminal");
-  expect(tips).toContain("Attachments can’t be added to a terminal session");
-});
-
-test("a refused terminal session offers a new conversation, which keeps the draft and drops the notice", async () => {
-  const onStartNew = vi.fn();
-  const refuse = vi.fn(() => ({ kind: "notice" as const, text: "Couldn’t continue the terminal session: it’s open elsewhere.", startNew: true }));
-  const { store, render } = setup({ mode: RESUME, provider: "codex", fixed: true, refuse, onStartNew, onSend: async () => ({ error: "session_in_use" }) }, [[draftKey(RESUME), draft("Fix the totals")]]);
-  (button(render(), "Send").onClick as () => void)();
-  await flush();
-  expect(refuse).toHaveBeenCalledWith("session_in_use", "codex", null);
-  expect(has(render(), "Couldn’t continue the terminal session: it’s open elsewhere.")).toBe(true);
-  (find(render(), item => item.children === "Start a new conversation").onClick as () => void)();
-  expect(onStartNew).toHaveBeenCalledTimes(1);
-  expect(has(render(), "Couldn’t continue the terminal session: it’s open elsewhere.")).toBe(false);
-  expect(draftText(store.current.get(draftKey(RESUME)))).toBe("Fix the totals");
-});
-
 test("a notice with Retry sends the same draft again", async () => {
   const send = vi.fn(async (): Promise<DockedOutcome> => ({ error: "rate_limited" }));
   const refuse = () => ({ kind: "notice" as const, text: "Couldn’t start with Codex: it is rate limited.", retry: true });
-  const { render } = setup({ mode: { kind: "new", root: "/w", canvas: RESUME.canvas }, refuse, onSend: send }, [[draftKey({ kind: "new", root: "/w", canvas: RESUME.canvas }), draft("Fix")]]);
+  const { render } = setup({ mode: { kind: "new", root: "/w", canvas: CANVAS_A }, refuse, onSend: send }, [[draftKey({ kind: "new", root: "/w", canvas: CANVAS_A }), draft("Fix")]]);
   (button(render(), "Send").onClick as () => void)();
   await flush();
   // The notice's text can be selected and copied, as the Home composer's can; Retry stays a plain button.
@@ -1224,7 +1198,7 @@ test("the notice's Retry is busy while its send is out and described by the noti
   let answer!: (outcome: DockedOutcome) => void;
   const send = vi.fn(async (): Promise<DockedOutcome> => ({ error: "rate_limited" }));
   const refuse = () => ({ kind: "notice" as const, text: "Couldn’t start with Codex: it is rate limited.", retry: true });
-  const { render } = setup({ mode: { kind: "new", root: "/w", canvas: RESUME.canvas }, refuse, onSend: send }, [[draftKey({ kind: "new", root: "/w", canvas: RESUME.canvas }), draft("Fix")]]);
+  const { render } = setup({ mode: { kind: "new", root: "/w", canvas: CANVAS_A }, refuse, onSend: send }, [[draftKey({ kind: "new", root: "/w", canvas: CANVAS_A }), draft("Fix")]]);
   (button(render(), "Send").onClick as () => void)();
   await flush();
   const retry = find(render(), item => item.children === "Retry");
@@ -1357,8 +1331,8 @@ test("docked long text preserves selected segments and announces only after the 
   await vi.waitFor(() => expect(hooks.states).toContain("Pasted text attached, 2 lines\u00a0"));
 });
 
-test.each(["command", "chip", "composing", "readOnly", "locked", "fixed"])("docked %s text creates no attachment IPC", mode => {
-  const { render, props } = mountedPaste({ skills: mode === "command" ? [{ kind: "command", name: "compact", description: "Compact" }] : [], locked: mode === "locked", unavailable: mode === "locked" ? "Gone" : null, fixed: mode === "fixed" }, [["conversation:a", draft(mode === "command" ? "/compact " : "Keep")]]);
+test.each(["command", "chip", "composing", "readOnly", "locked"])("docked %s text creates no attachment IPC", mode => {
+  const { render, props } = mountedPaste({ skills: mode === "command" ? [{ kind: "command", name: "compact", description: "Compact" }] : [], locked: mode === "locked", unavailable: mode === "locked" ? "Gone" : null }, [["conversation:a", draft(mode === "command" ? "/compact " : "Keep")]]);
   if (mode === "composing" || mode === "readOnly") hooks.refs[2]!.current = { composing: () => mode === "composing", element: () => ({ isContentEditable: mode !== "readOnly" }) };
   const event = textPaste(undefined, mode === "chip" ? ["text/plain", "application/x-doan-field+json"] : undefined);
   (field(render()).onPaste as (event: unknown) => void)(event);
@@ -1879,7 +1853,7 @@ describe("a canvas row dragged onto the composer", () => {
 
 
 // Agent choices address the inspected composer and connection; they never edit its message or privilege picker.
-test("control choices preserve the draft and refuse stale connections, models and fixed sessions", () => {
+test("control choices preserve the draft and refuse stale connections, models and locked composers", () => {
   const link: { current: DockedFieldLink | null } = { current: null };
   const picker: ModelPickerView = { ...PICKER, groups: [{ provider: "claude", name: "Claude Code", selectable: true, cause: null, note: null, read: false,
     rows: [{ kind: "model", id: "opus", label: "Opus", effort: true, selected: true, isDefault: true }, { kind: "model", id: "sonnet", label: "Sonnet", effort: true, selected: false, isDefault: false }] }],
@@ -1893,20 +1867,20 @@ test("control choices preserve the draft and refuse stale connections, models an
   expect(h.props.onPickModel).not.toHaveBeenCalled(); expect(h.props.onPickFast).not.toHaveBeenCalled();
   expect(link.current!.controlPick(expected, { kind: "fast", on: true })).toBe(true);
   expect(h.props.onPickFast).toHaveBeenCalledWith(true);
-  h.props.fixed = true; h.render();
+  h.props.locked = true; h.render();
   expect(link.current!.controlPick(expected, { kind: "model", value: "sonnet" })).toBe(false);
-  h.props.fixed = false; h.props.mode = B; h.render();
+  h.props.locked = false; h.props.mode = B; h.render();
   expect(link.current!.controlPick(expected, { kind: "model", value: "sonnet" })).toBe(false);
   expect(draftText(h.store.current.get("conversation:a"))).toBe("Keep my unfinished message");
 });
 
 
-test("restoration cannot reach a different or fixed composer", async () => {
+test("restoration cannot reach a different or locked composer", async () => {
   const link: { current: DockedFieldLink | null } = { current: null };
   const restore = vi.fn(async () => "restored" as const), begin = vi.fn(async () => true), abort = new AbortController();
   const h = mountedPaste({ link, onRestoreRequest: restore }, [["conversation:a", draft("Keep my draft")]]);
   expect(await link.current!.controlRestore("b", begin, abort.signal)).toBe("unavailable");
-  h.props.fixed = true; h.render();
+  h.props.locked = true; h.render();
   expect(await link.current!.controlRestore("a", begin, abort.signal)).toBe("unavailable");
   expect(restore).not.toHaveBeenCalled(); expect(begin).not.toHaveBeenCalled();
   expect(draftText(h.store.current.get("conversation:a"))).toBe("Keep my draft");

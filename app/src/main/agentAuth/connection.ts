@@ -1,7 +1,6 @@
 import type { AuthState, ConnectionJudgment, ConversationOwner, SessionFacts } from "./types";
 // An account match is necessary but not sufficient: the stored session must exist and be free.
-export function judgeConnection(owner: ConversationOwner, state: AuthState, session: SessionFacts): ConnectionJudgment {
-  if (owner.kind === "legacy-external") return { decision: "legacy" };
+export function judgeConnection(owner: Extract<ConversationOwner, { kind: "doan" }>, state: AuthState, session: SessionFacts): ConnectionJudgment {
   if (owner.provider !== state.provider) return { decision: "reject", cause: "provider_mismatch" };
   if (state.attempt && state.attempt.kind !== "check") return { decision: "reject", cause: "busy" };
   if (state.error?.code === "sign_out_failed") return { decision: "reject", cause: "sign_out_failed" };

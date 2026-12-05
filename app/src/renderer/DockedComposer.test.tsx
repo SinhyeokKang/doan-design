@@ -151,12 +151,6 @@ test("the canvas panel's composer draws Pick from canvas first in the model row"
   expect(render()).not.toContain("composer-pick");
 });
 
-test("a terminal session's composer keeps Attach and Pick from canvas before its fixed triggers", () => {
-  const html = render({ fixed: true, pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} } });
-  expect(html.indexOf("composer-pick")).toBeGreaterThan(-1);
-  expect(html.indexOf("composer-pick")).toBeLessThan(html.indexOf("composer-agent"));
-  expect(html).toMatch(/<div class="composer-tray"><button type="button" class="doan-icon-button composer-attach" data-ui-size="xs" aria-label="Attach files or folders" aria-disabled="true"/);
-});
 
 // Attach sits outside the card, first in the tray: the card keeps only Presets and Send around the field.
 test("the card holds no Attach; the tray starts with it at xs", () => {
@@ -229,32 +223,9 @@ test("a run-mode trigger in the tray names Claude Code's mode and carries data-r
   expect(plain).not.toContain("data-warning");
 });
 
-// A terminal session takes no mode; its trigger keeps its place.
-test("a terminal session shows a fixed Permission trigger after its fixed Effort", () => {
-  const html = render({ fixed: true, permission: permissionPickerView("claude", undefined, "bypass"), onPickPermission: () => {} });
-  expect(html).toMatch(/class="composer-permission doan-button is-fixed" data-ui-size="xs" data-ui-variant="trigger" aria-disabled="true" aria-label="Permission: set by the terminal session"[^>]*><svg[^>]*lucide-shield[^-]/);
-  expect(html).toMatch(/aria-label="Permission: set by the terminal session"[^>]*>.*?<span class="label placeholder">Permission<\/span>/);
-  expect(html).not.toContain('data-mode="bypass"');
-  expect(html.indexOf("composer-effort")).toBeLessThan(html.indexOf("composer-permission"));
-});
-
-// A terminal session's fixed triggers name their drawers in the placeholder ink; the tooltip and the names still say the
-// terminal sets them.
-test("a terminal session's fixed Effort and Permission triggers read Effort and Permission", () => {
-  const html = render({ fixed: true, permission: permissionPickerView("claude", undefined, "default"), onPickPermission: () => {} });
-  expect(html).toMatch(/aria-label="Effort: set by the terminal session"[^>]*><svg[^>]*lucide-gauge[^>]*>.*?<\/svg><span class="label placeholder">Effort<\/span><\/button>/);
-  expect(html).toMatch(/aria-label="Permission: set by the terminal session"[^>]*><svg[^>]*lucide-shield[^>]*>.*?<\/svg><span class="label placeholder">Permission<\/span><\/button>/);
-  expect(html).toContain('aria-label="Model: set by the terminal session (Claude Code)"');
-  expect(html).not.toContain(">Default<");
-});
-
-// a terminal session's fixed Effort trigger never shows the Fast icon; the docked one does.
-test("the docked Effort trigger shows Fast on; a terminal session's fixed trigger never does", () => {
+test("the docked Effort trigger shows Fast on", () => {
   const picker = { ...PICKER, effort: { ...PICKER.effort!, ariaLabel: "Effort: High, Fast on", fast: { on: true } } };
   expect(render({ picker })).toMatch(/class="composer-effort doan-button" data-ui-size="xs"[^>]*aria-label="Effort: High, Fast on"[^>]*>.*?lucide-zap/);
-  const fixed = render({ picker, fixed: true });
-  expect(fixed).toContain('aria-label="Effort: set by the terminal session"');
-  expect(fixed).not.toContain("lucide-zap");
 });
 
 test("a folder chip in the draft shows the folder icon, its name and Folder; a replaced one the warning and Replaced", () => {
@@ -325,11 +296,10 @@ test("without a value the tray and the card are as before the ring", () => {
   expect(card(render({ ...running, context: CONTEXT }))).toBe(card(render(running)));
 });
 
-test("the ring stays last whichever pickers show, in a terminal session's fixed tray, and while the turn runs", () => {
+test("the ring stays last whichever pickers show, and while the turn runs", () => {
   const last = (html: string) => expect(tray(html)).toMatch(new RegExp(`^<div class="composer-tray">[^]*?${RING.source}`));
   last(render({ context: CONTEXT, pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, permission: permissionPickerView("claude", undefined, "plan") }));
   last(render({ context: CONTEXT, picker: { ...PICKER, effort: null } }));
-  last(render({ context: CONTEXT, fixed: true }));
   last(render({ context: CONTEXT, turn: "running" }));
   last(render({ context: CONTEXT, turn: "running", queued: [{ id: "q1", text: "x" }] }, { text: "more" }));
 });

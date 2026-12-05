@@ -1,7 +1,7 @@
 import type { DraftRecoveryOutcome, RestoreRequestOutcome } from "./conversationStore";
 import type { ControlComposerChoice, ControlComposerTarget } from "../main/controlOperations";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from "react";
-import { Clock, Crosshair, FileText, Folder, Frame, Gauge, Info, MessageSquareDashed, Plus, Shield, X } from "lucide-react";
+import { Clock, Crosshair, FileText, Folder, Frame, Info, MessageSquareDashed, X } from "lucide-react";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { ClaudeRunMode, PermissionModeId } from "../main/conversation/permissionMode";
@@ -14,7 +14,6 @@ import { CANVAS_CHIP_SENDING, chipFieldTakes, refreshCanvasSegments } from "./ca
 import { useCanvasChipDrop, type ChipComposerPlace } from "./canvasChipDrag";
 import { fieldSkillRuns } from "./skillWords";
 import { classifyFirstWord, commandCard, commandLists, planSend, PRESET_NOTICE, queuedCommand, STALE_MODE_CARD, type CommandCard, type CommandLists } from "./commandView";
-import { PROVIDER_NAMES } from "./agentAuthView";
 import { AlertIcon } from "./AlertIcon";
 import { sourceProviderNote } from "./sourcePresentation";
 import { retryButton, useRetry } from "./ListRetryButton";
@@ -24,11 +23,11 @@ import { distinctTargets, plainText, typedText } from "./anchorField";
 import { LIMITS } from "../main/conversation/messageText";
 import {
   AgentPicker, AttachButton, ComposerCard, ComposerChips, ComposerField, ComposerTools, EffortPicker, PermissionPicker, PresetsButton,
-  SendButton, SlashPresets, TriggerLabel, useComposerDrop, usePresetListOutside, type CanvasPress, type ComposerFieldHandle,
+  SendButton, SlashPresets, useComposerDrop, usePresetListOutside, type CanvasPress, type ComposerFieldHandle,
 } from "./ComposerParts";
 import { composerAction, composerShape, focusAfter, steerAllPlan, type ComposerAction, type ComposerTurn, type FocusAction } from "./composerRules";
 import {
-  canvasGoneText, composerPlaceholder, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, LEGACY_CURSOR_NOTICE, sameDraft, settleSent, waitReason,
+  canvasGoneText, composerPlaceholder, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, readOnlyNotice, sameDraft, settleSent, waitReason,
   type DockedDraft, type DockedMode, type DockedRefusal,
 } from "./dockedRules";
 import { slashKey, pasteAction } from "./HomeComposerView";
@@ -48,7 +47,6 @@ import { runModeAnnouncement, type PermissionPickerView } from "./permissionPick
 import type { SettingsTarget } from "./settingsSections";
 import { withPlayingFrame, type PlayingFrame, type PlayingFrameChip } from "./prototype/conversation";
 import { useActivationFocus } from "./activationFocus";
-import { CAPTURE_TERMINAL } from "./canvasCapture";
 
 // The docked composer's host (Overview, canvas panel) owns the conversation, the drafts map, the lists and every call to main; this component
 // decides shape, the Send slot, the reason line and focus.
@@ -65,7 +63,7 @@ export interface DockedFieldLink {
   focus(): void;
   composing(): boolean;
   element(): HTMLElement | null;
-  controlChoices(): (ControlComposerTarget & { effort: string | null; fast: boolean | null; picker: ModelPickerView; fixed: boolean; locked: boolean }) | null;
+  controlChoices(): (ControlComposerTarget & { effort: string | null; fast: boolean | null; picker: ModelPickerView; locked: boolean }) | null;
   controlPick(expected: ControlComposerTarget, change: ControlComposerChoice): boolean;
   controlRecover(composerKey: string): Promise<DraftRecoveryOutcome>;
   controlRestore(conversationId: string, begin: () => Promise<boolean>, signal: AbortSignal): Promise<RestoreRequestOutcome>;
@@ -102,8 +100,7 @@ export interface DockedComposerProps {
   provider: Provider | null; effort: string | null;
   mappedSources?: number;
   onPickerOpen(): void; onPickModel(provider: Provider, value: string | null): void; onPickEffort(value: string): void; onPickFast(on: boolean): void;
-  // The permission mode picker after Effort; null or absent: the provider offers no
-  // choice. A terminal session (`fixed`) shows its fixed trigger instead.
+  // The permission mode picker after Effort; null or absent: the provider offers no choice.
   permission?: PermissionPickerView | null; onPickPermission?(mode: PermissionModeId): void;
   // The conversation's claudeRunMode from the host's latest list read, for the status line; null: none (or a new
   // conversation); undefined: the host has not read the list yet, so a value that then appears is not announced.
@@ -134,11 +131,10 @@ export interface DockedComposerProps {
   unavailable?: string | null;
   // With `unavailable`, the field keeps the draft but takes no input (a canvas outside the list or sharing its ID).
   locked?: boolean;
-  // Send waits without a reason line (a canvas's terminal session not answered yet).
+  // Send waits without a reason line (a canvas's conversation not picked yet).
   held?: boolean;
-  // The provider, model and effort are the terminal session's own (a resume, or a legacy external conversation):
-  // the triggers keep their place but cannot be chosen, and nothing can be attached.
-  fixed?: boolean;
+  // A conversation shows whose owner the host does not know yet: the field takes nothing and Send waits, without a reason.
+  pending?: boolean;
   // The host's reading of a refused send (the canvas panel's canvasConversationError); dockedRefusal otherwise.
   // resets: a usage-limit refusal's reset time as limitReset.ts words it.
   refuse?(code: string, provider: Provider, resets: string | null): DockedRefusal;
@@ -147,7 +143,7 @@ export interface DockedComposerProps {
   limitResetsAt?: string | null;
   // The reset (ISO) the queued rows wait for: no Send now, and the status line under them names it.
   scheduledFor?: string | null;
-  // A refused terminal session's "Start a new conversation".
+  // "Start a new conversation" on a refusal that names it (a conversation another sign-in owns).
   onStartNew?(): void;
   // A message Send now has in flight is not among them: it shows in the thread. message: the request, whose attachments
   // a row with a folder names.
@@ -266,13 +262,14 @@ export function DockedComposer(props: DockedComposerProps) {
   // rule at once and the stored one catches up below.
   const text = plainText(draft.segments);
   const shape = composerShape(draft.shape, { empty: text === "", chips: chipCount(draft, pinned), overflows: text.includes("\n") });
-  const locked = !!props.locked && !!props.unavailable;
+  // A shown conversation the host's list has not named yet may be read-only, so its field takes nothing yet.
+  const locked = (!!props.locked && !!props.unavailable) || !!props.pending;
   // A blocked refusal holds Send with its reason until the person changes the draft.
   const blocked = refusal?.kind === "blocked" ? refusal : null;
   const skillNames = new Set(props.skills.filter(skill => skill.kind !== "command").map(skill => skill.name));
   const matched = fieldSkillRuns(draft.segments, skillNames).map(run => run.name);
-  const legacyCursor = mode.kind === "existing" && mode.provider === "cursor";
-  const commandProvider = mode.kind === "new" ? props.provider : mode.provider === "cursor" ? null : mode.provider;
+  const readOnly = readOnlyNotice(mode);
+  const commandProvider = mode.kind === "new" ? props.provider : readOnly || mode.provider === "cursor" ? null : mode.provider;
   const lists = commandProvider ? commandLists(commandProvider, props.skills, props.passthrough ?? []) : null;
   const commandNames = lists ? new Set([...lists.commands, ...lists.aliases.keys(), ...lists.unsupported]) : NO_NAMES;
   const commandFirst = isCommand(draft, lists);
@@ -284,9 +281,9 @@ export function DockedComposer(props: DockedComposerProps) {
   const lead = playing ? playingMessage(draft, matched, playing.frame) : undefined;
   // A command goes out alone, so neither the playing frame's place limit nor the attachments' state holds it.
   const checked = lead === null && !commandFirst && !isSending && !props.unavailable ? { enabled: false, reason: { text: ANCHOR_LIMIT_TEXT } }
-    : dockedAvailability({ mode, project: props.project, auth: props.auth, provider: props.provider, draft: commandFirst ? { ...draft, preset: null, attachments: [] } : draft, skills: commandFirst ? [] : matched, turn: props.turn, asks: props.asks ?? null, sending: isSending, unavailable: props.unavailable ?? null, external: !!props.fixed });
+    : dockedAvailability({ mode, project: props.project, auth: props.auth, provider: props.provider, draft: commandFirst ? { ...draft, preset: null, attachments: [] } : draft, skills: commandFirst ? [] : matched, turn: props.turn, asks: props.asks ?? null, sending: isSending, unavailable: props.unavailable ?? null });
   const availability = blocked && !isSending && !props.unavailable ? { enabled: false, reason: { text: blocked.text, ...(blocked.action ? { action: blocked.action } : {}) } }
-    : props.held && checked.enabled ? { enabled: false, reason: checked.reason } : checked;
+    : (props.held || props.pending) && checked.enabled ? { enabled: false, reason: checked.reason } : checked;
   // The person's own message decides Stop, Queue and Send: the pinned frame goes with every request but is not
   // something typed, so an empty field while a turn runs still offers Stop.
   const own = dockedMessage(draft, matched);
@@ -307,8 +304,6 @@ export function DockedComposer(props: DockedComposerProps) {
   const sendNowBlocked = sendNowShown && props.turn === "waiting" ? waitReason(props.asks) : null;
   const canSendNow = sendNowShown && sendNowBlocked === null;
   const picker = dockedPicker(props.picker, mode);
-  // The terminal's provider, drawn on the fixed trigger.
-  const fixedProvider = mode.kind === "new" ? props.provider : mode.provider;
   const presets = props.presets?.ok ? props.presets.result.presets : [];
   const presetsRetry = useRetry();
   // The `/` list reads a field of typed text only; a chip anywhere means the field holds a message, not a search.
@@ -409,7 +404,7 @@ export function DockedComposer(props: DockedComposerProps) {
     const text = event.clipboardData.getData("text/plain"), action = pasteAction(text, files);
     if (action === "files") { event.preventDefault(); props.onFiles(files, true, reportFor(key)); return; }
     if (action !== "text" || event.clipboardData.types.includes(CLIPBOARD_TYPE)) return;
-    const decision = pasteAsAttachment(text, { acceptsAttachments: !props.fixed, commandFirst, attached: draft.attachments.length, limit: MAX_ATTACHMENTS });
+    const decision = pasteAsAttachment(text, { commandFirst, attached: draft.attachments.length, limit: MAX_ATTACHMENTS });
     if (decision === "field") return;
     event.preventDefault();
     if (decision === "limit") { reportFor(key)(attachRefusal("limit", "Pasted text", "pastedText")); return; }
@@ -448,24 +443,24 @@ export function DockedComposer(props: DockedComposerProps) {
         const group = p.picker.groups.find(item => item.provider === p.provider), selected = group?.rows.find(row => row.selected);
         return { conversationId: p.mode.conversationId, provider: p.provider, generation: status.generation,
           model: selected?.kind === "model" ? selected.id : null, effort: p.effort, fast: p.picker.effort?.fast?.on ?? null,
-          picker: p.picker, fixed: p.fixed === true, locked: p.locked === true || p.canvasGone || !!p.unavailable };
+          picker: p.picker, locked: p.locked === true || p.canvasGone || !!p.unavailable };
       },
       // Recovers saved content only into the still-current composer key.
       controlRecover: expected => {
         const p = currentProps.current;
-        if (draftKey(p.mode) !== expected || p.fixed || p.locked || p.unavailable || !p.onRecoverDraft) return Promise.resolve("cancelled");
+        if (draftKey(p.mode) !== expected || p.locked || p.unavailable || !p.onRecoverDraft) return Promise.resolve("cancelled");
         return p.onRecoverDraft();
       },
       // Restores a failed person request only through the current target’s replacement flow.
       controlRestore: (conversationId, begin, signal) => {
         const p = currentProps.current;
-        if (p.mode.kind !== "existing" || p.mode.conversationId !== conversationId || p.fixed || p.locked || p.unavailable || !p.onRestoreRequest) return Promise.resolve("unavailable");
+        if (p.mode.kind !== "existing" || p.mode.conversationId !== conversationId || p.locked || p.unavailable || !p.onRestoreRequest) return Promise.resolve("unavailable");
         return p.onRestoreRequest(conversationId, begin, signal);
       },
       // Applies an offered choice only while its provider generation and current model still match.
       controlPick: (expected, change) => {
         const p = currentProps.current, facts = mine.controlChoices(), group = p.picker.groups.find(item => item.provider === p.provider);
-        if (!facts || facts.fixed || facts.locked || !group?.selectable || facts.conversationId !== expected.conversationId ||
+        if (!facts || facts.locked || !group?.selectable || facts.conversationId !== expected.conversationId ||
           facts.provider !== expected.provider || facts.generation !== expected.generation || facts.model !== expected.model) return false;
         if (change.kind === "model") {
           if (!group.rows.some(row => change.value === null ? row.kind === "default" : row.kind === "model" && row.id === change.value)) return false;
@@ -538,7 +533,7 @@ export function DockedComposer(props: DockedComposerProps) {
     } else if (outcome.error === "command_mode_stale") {
       showCard({ ...STALE_MODE_CARD });
     } else {
-      const provider = mode.kind === "new" ? props.provider : mode.provider === "cursor" ? null : mode.provider;
+      const provider = mode.kind === "new" ? props.provider : readOnly || mode.provider === "cursor" ? null : mode.provider;
       const resets = outcome.resetsAt ? resetTimeText(outcome.resetsAt, Date.now(), localClock()) : null;
       const refused = provider ? (props.refuse ? props.refuse(outcome.error, provider, resets) : dockedRefusal(outcome.error, mode, provider, props.project, resets)) : null;
       const code = outcome.error;
@@ -623,7 +618,7 @@ export function DockedComposer(props: DockedComposerProps) {
   const canvasChips = props.canvasChips ?? null;
   const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, canvas: canvasChips?.canvas ?? null, field, rootElement: root, draftKey: key, onLimit: () => setLimitAt(shownKey.current),
     // A chip taken while sending would stay in the field after the send settles, as dropped files and pastes would.
-    takes: anchor => chipFieldTakes({ blocked: legacyCursor ? LEGACY_CURSOR_NOTICE : props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
+    takes: anchor => chipFieldTakes({ blocked: readOnly ? readOnly.text : props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
       picking: !!props.pick?.pressed, composing: field.current?.composing() ?? false, segments: draft.segments, ...(reserved ? { reserved } : {}) }, anchor) });
   // A canvas renamed or moved since its chip went in: the chip follows it by id, in the field first so its caret and undo
   // history stay (a new value would rebuild it). While an IME composes the field refuses, and the commit's change comes
@@ -636,7 +631,7 @@ export function DockedComposer(props: DockedComposerProps) {
     onDrafts(drafts => { const current = drafts.get(key); return current?.segments === segments ? new Map(drafts).set(key, { ...current, segments: next }) : drafts; });
   }, [key, draft.segments, canvases, onDrafts]);
 
-  if (legacyCursor) return <div className="doan-notice" role="status"><img className="logo" src={providerLogo("cursor")} alt="" /><span className="grow-text selectable">{LEGACY_CURSOR_NOTICE}</span></div>;
+  if (readOnly) return <div className="doan-notice" role="status"><img className="logo" src={providerLogo(readOnly.provider)} alt="" /><span className="grow-text selectable">{readOnly.text}</span></div>;
   if (props.canvasGone || refusal?.kind === "gone") return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{canvasGoneText(props.project)}</span></div>;
   const reason = availability.reason;
   // Once the usage limit's state shows, the Queue tooltip says what an earlier usage-limit refusal said.
@@ -681,21 +676,11 @@ export function DockedComposer(props: DockedComposerProps) {
       {drop.cover}
     </ComposerCard>
     <div className="composer-tray">
-      {props.fixed ? <FixedTip label={CAPTURE_TERMINAL}><button type="button" className="doan-icon-button composer-attach" data-ui-size="xs" aria-label="Attach files or folders" aria-disabled="true"><Plus aria-hidden="true" /></button></FixedTip>
-        : <AttachButton tray disabled={isSending || locked} onClick={() => props.onAttach(reportFor(key))} />}
+      <AttachButton tray disabled={isSending || locked} onClick={() => props.onAttach(reportFor(key))} />
       {props.pick && <PickButton pick={props.pick} />}
-      {props.fixed && fixedProvider && fixedProvider !== "cursor" ? <>
-        <FixedTip label="Set in your terminal"><button type="button" className="composer-agent doan-button is-fixed" data-ui-size="xs" data-ui-variant="trigger" aria-disabled="true"
-          aria-label={`Model: set by the terminal session (${PROVIDER_NAMES[fixedProvider]})`}><img className="logo" src={providerLogo(fixedProvider)} alt="" /><span className="label">Terminal session</span></button></FixedTip>
-        <FixedTip label="Set in your terminal"><button type="button" className="composer-effort doan-button is-fixed" data-ui-size="xs" data-ui-variant="trigger" aria-disabled="true"
-          aria-label="Effort: set by the terminal session"><Gauge aria-hidden="true" /><TriggerLabel text="Effort" placeholder /></button></FixedTip>
-        <FixedTip label="Set in your terminal"><button type="button" className="composer-permission doan-button is-fixed" data-ui-size="xs" data-ui-variant="trigger" aria-disabled="true"
-          aria-label="Permission: set by the terminal session"><Shield aria-hidden="true" /><TriggerLabel text="Permission" placeholder /></button></FixedTip>
-      </> : <>
-        <AgentPicker size="xs" picker={picker} auth={props.auth} disabled={isSending} onOpen={props.onPickerOpen} onPick={props.onPickModel} onSettings={target => queueMicrotask(() => props.onSettings(target))} />
-        {picker.effort && <EffortPicker size="xs" view={picker.effort} effort={props.effort} disabled={isSending} onPick={props.onPickEffort} onPickFast={props.onPickFast} />}
-        {props.permission && <PermissionPicker size="xs" view={props.permission} disabled={isSending} onPick={mode => props.onPickPermission?.(mode)} />}
-      </>}
+      <AgentPicker size="xs" picker={picker} auth={props.auth} disabled={isSending} onOpen={props.onPickerOpen} onPick={props.onPickModel} onSettings={target => queueMicrotask(() => props.onSettings(target))} />
+      {picker.effort && <EffortPicker size="xs" view={picker.effort} effort={props.effort} disabled={isSending} onPick={props.onPickEffort} onPickFast={props.onPickFast} />}
+      {props.permission && <PermissionPicker size="xs" view={props.permission} disabled={isSending} onPick={mode => props.onPickPermission?.(mode)} />}
       {/* Keyed by conversation: another conversation's ring is a new one, so an open drawer closes (ContextRing). */}
       {props.context && <ContextRing key={mode.kind === "existing" ? mode.conversationId : ""} context={props.context} provider={mode.kind === "existing" && mode.provider !== "cursor" ? mode.provider : null}
         usage={props.usage} canvasPress={props.canvasPress} onLost={() => field.current?.focus()} />}
@@ -913,7 +898,3 @@ function PickButton({ pick }: { pick: DockedPicker }) {
     : <TooltipContent className="has-key">Pick from canvas<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">⌘L</span></TooltipContent>}</Tooltip>;
 }
 
-// A control that keeps its place but cannot be used: aria-disabled, so its tooltip still shows on hover and focus.
-function FixedTip({ label, children }: { label: string; children: ReactElement }) {
-  return <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>;
-}

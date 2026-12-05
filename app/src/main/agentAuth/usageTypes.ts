@@ -17,4 +17,4 @@ export interface UsageEntry { provider: Provider; reading?: UsageReading; inFlig
 // that turn, and the read tells when it resets.
 export type UsageTrigger =
   | { kind: "start" | "signIn" | "open" | "refresh" }
-  | { kind: "turnEnd"; owner: "doan" | "legacy-external"; limit?: true };
+  | { kind: "turnEnd"; limit?: true };

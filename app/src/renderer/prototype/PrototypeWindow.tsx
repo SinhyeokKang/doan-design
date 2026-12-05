@@ -27,6 +27,7 @@ import { announcedAgain } from "../listRetry";
 import { FrameListBody } from "../FrameListBody";
 import { useHeaderNoDrag } from "../headerNoDrag";
 import { useActivationFocus } from "../activationFocus";
+import { focusConversation } from "../ConversationThread";
 
 // The prototype window (PRODUCT §3 Show, one frame). Every decision is main's; this window draws its view, hosts the run's sandboxed
 // iframe, forwards the run's reports and shows its export's toasts.
@@ -188,6 +189,8 @@ export function PrototypeWindow({ api }: { api: PrototypeApi }) {
     if (!panelOpen) { convButton.current?.focus(); return; }
     const field = column.current?.querySelector<HTMLElement>(".ap [data-entry]") ?? composer();
     if (field) { field.focus(); return; }
+    // A conversation that can't continue has no field: its thread takes focus.
+    if (column.current?.querySelector(".cp-foot > .doan-notice")) { focusConversation(column.current); return; }
     headFallback.current = true;
     headTitle()?.focus();
   }, [panelOpen]);
@@ -200,11 +203,12 @@ export function PrototypeWindow({ api }: { api: PrototypeApi }) {
   // put elsewhere meanwhile stays.
   useEffect(() => {
     if (!headFallback.current) return;
-    const field = composer();
-    if (!field) return;
+    // A conversation that can't continue shows a notice in the field's place; its thread takes focus instead.
+    const field = composer(), readOnly = !field && !!column.current?.querySelector(".cp-foot > .doan-notice");
+    if (!field && !readOnly) return;
     headFallback.current = false;
     const head = headTitle();
-    if (head !== null && document.activeElement === head) field.focus();
+    if (head !== null && document.activeElement === head) { if (field) field.focus(); else focusConversation(column.current); }
   });
   // The column's docked buddy, its accent and the reasons it reads (docs/design/project.md 'Docked buddy').
   const buddy = run.settings()?.buddy;
@@ -445,7 +449,7 @@ export function PrototypeWindow({ api }: { api: PrototypeApi }) {
     onMode={mode => void api.setMode(mode)} onMenuOpen={setMenuOpen} exporting={exporting} onExport={onExport} toast={toast.element} dialog={deleteDialog}
     onChoose={frame => void api.choose(frame)} onClose={() => void api.close()} onDetails={() => setDetails(open => !open)}
     conversation={{ button: run.button(), open: panelOpen, motion: panelMotion, width: panelWidth, bounds: { min: panelBounds.min, max: panelBounds.max }, buttonRef: convButton, column,
-      title: <PrototypeHeadMenu run={run} now={clock} onPicked={() => composer()?.focus()} onDelete={openDelete} />,
+      title: <PrototypeHeadMenu run={run} now={clock} onPicked={() => focusConversation(column.current, field => field.focus())} onDelete={openDelete} />,
       body: <PrototypeConversationPanel run={run} calls={api} now={clock} onNotice={text => toastRef.current.show(text)} />,
       onToggle: togglePanel, preview: setDragWidth, onFocusOut: onColumnFocusOut,
       // The renderer cuts the width to the window's range; main fits the window, not the width.

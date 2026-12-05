@@ -41,15 +41,13 @@ beforeEach(() => {
     onConversationEvent: on("event", listener => { event = listener; }),
     onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"),
     onConversationListChanged: on("listChanged", listener => { listChanged = listener; }),
-    onWorkChanged: on("work"), onTargetEntry: on("entry"), onComposerSettings: on("settings"), onAgentAuth: on("auth"), onWindowVisible: on("visible"),
+    onTargetEntry: on("entry"), onComposerSettings: on("settings"), onAgentAuth: on("auth"), onWindowVisible: on("visible"),
     listConversations: vi.fn(({ root }: { root: string }) => { order.push(`list:${root}`); return new Promise(resolve => lists.set(root, resolve)); }),
-    getWork: vi.fn(async () => { order.push("getWork"); return []; }),
     readTargetEntry: vi.fn(async () => { order.push("entry"); return null; }),
     readComposerSettings: vi.fn(async () => { order.push("settings"); return { home: null, newConversation: null, buddy: "doany" as const }; }),
     readConversation: vi.fn(async ({ conversationId }: { conversationId: string }) => ({ events: [], lastSeq: 0, conversationId })),
     takeConversationDraft: vi.fn(async () => ({ text: "Returned", anchors: [], attachments: [], ids: [] })),
     markConversationSeen: vi.fn(async () => {}), setShowing: vi.fn(async () => {}), reveal: vi.fn(async () => {}), rememberChoice: vi.fn(async () => {}),
-    conversationResumeTarget: vi.fn(async () => ({ available: false as const, reason: "no_record" as const })),
     scheduledMessages: vi.fn(async () => []), sendQueuedNow: vi.fn(), removeAttachment: vi.fn(async () => true), releaseAttachments: vi.fn(async () => true),
     recheckAttachments: vi.fn(), attachmentsFromPaths: vi.fn(),
     // The body's sends: pending until a test answers them.
@@ -75,13 +73,12 @@ async function playing(over: Partial<PrototypeView> = {}, list: ConversationSumm
 }
 
 describe("subscribe first, then read", () => {
-  test("events, list changes and terminal work are subscribed before the first list read", () => {
+  test("events, list changes and the target entry are subscribed before the first list read", () => {
     run.connect();
     run.setView(view());
     const first = order.indexOf(`list:${ROOT}`);
     expect(first).toBeGreaterThan(-1);
-    for (const name of ["on:event", "on:stage", "on:tasks", "on:listChanged", "on:work", "on:entry", "on:settings"]) { expect(order.indexOf(name), name).toBeGreaterThan(-1); expect(order.indexOf(name), name).toBeLessThan(first); }
-    expect(order.indexOf("on:work")).toBeLessThan(order.indexOf("getWork"));
+    for (const name of ["on:event", "on:stage", "on:tasks", "on:listChanged", "on:entry", "on:settings"]) { expect(order.indexOf(name), name).toBeGreaterThan(-1); expect(order.indexOf(name), name).toBeLessThan(first); }
     expect(order.indexOf("on:entry")).toBeLessThan(order.indexOf("entry"));
   });
 
@@ -549,31 +546,6 @@ describe("the folded badge across the canvas", () => {
     expect(run.shown()).toEqual({ kind: "conversation", conversationId: "A" });
   });
 });
-
-// One session is one conversation: main offers no terminal session a conversation already holds, so the window asks
-// again whenever the new conversation state comes back or a list change can move who holds it.
-describe("the terminal session after it was resumed", () => {
-  test("New after resuming the session into a conversation no longer offers it; deleting that conversation offers it again", async () => {
-    calls.conversationResumeTarget!.mockResolvedValueOnce({ available: true, runtime: "claude", session: "S" });
-    calls.conversationResumeTarget!.mockResolvedValueOnce({ available: false, reason: "no_record" });
-    calls.conversationResumeTarget!.mockResolvedValueOnce({ available: true, runtime: "claude", session: "S" });
-    await playing({}, []);
-    expect(run.run.view()).toMatchObject({ kind: "new", start: { offer: "claude" } });
-    run.run.started({ root: ROOT, canvas: CHECKOUT }, "A", "claude", run.run.revision());
-    listChanged!({ root: ROOT });
-    await answer(ROOT, [summary({ conversationId: "A" })]);
-    run.run.select(null);
-    await flush();
-    expect(run.run.view()).toMatchObject({ kind: "new", start: { offer: null, mode: "new" } });
-    // The main window deletes A: the list no longer names it, and the session is offered again.
-    listChanged!({ root: ROOT });
-    await answer(ROOT, []);
-    await flush();
-    expect(calls.conversationResumeTarget).toHaveBeenCalledTimes(3);
-    expect(run.run.view()).toMatchObject({ kind: "new", start: { offer: "claude" } });
-  });
-});
-
 
 describe("read persistence across windows", () => {
   const folded = { panel: { open: false, width: 280 } };

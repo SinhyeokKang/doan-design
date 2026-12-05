@@ -14,7 +14,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); paths.splice(0).forE
 const a = { path: ".doan/canvases/a.html", id: "a" }, b = { path: ".doan/canvases/b.html", id: "b" };
 const c = { path: ".doan/canvases/c.html", id: "c" }, d = { path: ".doan/canvases/d.html", id: "d" };
 const at = (canvas: Canvas) => `/repo/${canvas.path}`;
-function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; legacy?: boolean } = {}) {
+function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[] } = {}) {
   const provider = options.provider ?? "codex";
   const dir = mkdtempSync(join(tmpdir(), "doan-drawn-")); paths.push(dir);
   const store = new ConversationStore(dir); const runners: Runner[] = []; let session = 0;
@@ -23,7 +23,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
     runners.push(runner); return runner;
   });
   const owner = { kind: "doan" as const, provider, connectionId: "conn", accountId: "acct", workspaceId: null, profile: provider };
-  const prepare = vi.fn<Prepare>(async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, ...(options.legacy ? {} : { owner }), ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
+  const prepare = vi.fn<Prepare>(async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, owner, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
   const listed: Canvas[] = [...options.listed ?? [a]];
   // Runs once each time main reads the root's listing, before it is returned.
   const hooks = { onList: undefined as undefined | (() => void) };
@@ -38,12 +38,11 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
     return (await service.start(full as StartRequest)).conversationId;
   };
   const project = () => start({ mode: "newDesign", text: "Draw two pages" }, ["canvas"]);
-  const legacy = () => start({ mode: "resume" }, ["runtime"]);
   const drawn = (id: string) => store.read(id).filter(e => e.type === "canvas.drawn");
   const turnOf = (id: string) => store.read(id).filter(e => e.type === "turn.started").at(-1)!.turnId;
   const edit = (id: string, path: string) => service.receive(id, { type: "activity", kind: "edit", path, insideDesign: true, summary: "Edit" });
   const list = (...canvases: Canvas[]) => { listed.push(...canvases); service.refreshed("/repo"); };
-  return { dir, service, store, open, runners, listed, hooks, published, start, project, legacy, drawn, turnOf, edit, list };
+  return { dir, service, store, open, runners, listed, hooks, published, start, project, drawn, turnOf, edit, list };
 }
 const fake = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 
@@ -63,13 +62,6 @@ describe("canvas.drawn", () => {
       expect(h.drawn(id)).toHaveLength(2);
     });
   }
-  it("writes one event per new canvas for a legacy external conversation", async () => {
-    fake();
-    const h = fixture({ legacy: true }); const id = await h.legacy();
-    expect(h.store.list()[0]!.owner.kind).toBe("legacy-external");
-    h.edit(id, at(c)); h.edit(id, at(d)); h.list(c, d);
-    expect(h.drawn(id)).toMatchObject([{ canvas: c }, { canvas: d }]);
-  });
   it("writes at once when the edited canvas is listed already", async () => {
     const h = fixture(); const id = await h.start();
     h.listed.push(c);

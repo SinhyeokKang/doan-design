@@ -18,7 +18,7 @@ const codex = ok("codex", [win({ usedPercent: 12 }), win({ id: "seven_day", labe
 const copilot = ok("copilot", [win({ id: "premium", label: "Premium requests", usedPercent: 74 })]);
 const ENTRIES = [claude, codex, copilot];
 const view = (over: Partial<Parameters<typeof contextDrawerView>[0]> = {}) =>
-  contextDrawerView({ context: CONTEXT, provider: "claude", usageHidden: false, entries: ENTRIES, now: NOW, ...over });
+  contextDrawerView({ context: CONTEXT, provider: "claude", entries: ENTRIES, now: NOW, ...over });
 
 describe("contextDrawerView", () => {
   it("shows Antigravity's usage and includes its read in Refresh busy state", () => {
@@ -52,8 +52,6 @@ describe("contextDrawerView", () => {
   });
 
   it.each<[string, Partial<Parameters<typeof contextDrawerView>[0]>]>([
-    ["a legacy external conversation", { usageHidden: true }],
-    ["a terminal session's composer", { provider: "codex", usageHidden: true }],
     ["a provider with no Doan connection", { provider: "copilot", entries: [claude, codex] }],
     ["no entries at all", { entries: [] }],
     ["a composer with no conversation provider", { provider: null }],

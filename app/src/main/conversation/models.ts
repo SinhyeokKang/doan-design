@@ -141,7 +141,7 @@ export class ModelCatalog {
     try {
       // The preparation reads the connection and installed version that key the cache, under the run's own lease.
       const input = await this.prepare(root, runtime);
-      const key = JSON.stringify([root, runtime, input.owner?.connectionId ?? "", input.installed ?? ""]);
+      const key = JSON.stringify([root, runtime, input.owner.connectionId, input.installed ?? ""]);
       let pending = this.cache.get(key);
       if (pending) void input.release?.().catch(error => console.error("doan: account lease release failed", error));
       else {

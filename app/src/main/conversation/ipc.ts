@@ -4,14 +4,14 @@ import { object } from "./sessions";
 import { validCanvas, validId } from "./store";
 import { validProvider, type Provider } from "../agentAuth/types";
 import { permissionModeId, type PermissionModeId } from "./permissionMode";
-import type { ConversationService, Prepare, QueueFiles, StartAttachments, StartRequest } from "./service";
+import type { ConversationService, QueueFiles, StartAttachments, StartRequest } from "./service";
 import type { ConversationSummary } from "./summary";
 import type { ModelCatalog } from "./models";
 import type { SkillCatalog } from "./skills";
 import { validMetadata, type AttachmentStore } from "../attachments";
 import { QUESTION_LIMITS, type QuestionAnswerInput } from "./question";
 import type { Anchor, AttachmentRecord, Canvas } from "./types";
-export const conversationMethods = ["resumeTarget", "start", "send", "interrupt", "answerPermission", "answerQuestion", "read", "models", "skills", "list", "markSeen", "queue", "removeQueued", "sendQueuedNow", "takeDraft", "takeStartDraft", "setPermissionMode", "delete", "scheduled"] as const;
+export const conversationMethods = ["start", "send", "interrupt", "answerPermission", "answerQuestion", "read", "models", "skills", "list", "markSeen", "queue", "removeQueued", "sendQueuedNow", "takeDraft", "takeStartDraft", "setPermissionMode", "delete", "scheduled"] as const;
 export type ConversationMethod = typeof conversationMethods[number];
 // attachment_missing: missing names attachments moved, deleted or forgotten since added; replaced, those now folders
 // leading elsewhere. resetsAt (ISO): with rate_limited, when the Doan connection's usage limit resets, if known.
@@ -52,17 +52,12 @@ function choice(value: unknown): value is string { return typeof value === "stri
 // fast: the person's Fast choice, stored with the conversation; whether a turn runs with it is judged apart (the send's fastTurn).
 export interface SendExtras { model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; ids: unknown[]; attachments?: AttachmentRecord[] }
 // The model, effort, Fast, permission mode and attachments a start or send may carry. The provider is the conversation's
-// and never changes; a legacy external conversation runs on the person's own CLI profile, so it takes none of them. A
-// mode is one of the common ids, whatever the renderer offered (the ACP runner sets Default for a mode the provider cannot take).
+// and never changes. A mode is one of the common ids, whatever the renderer offered (the ACP runner sets Default for a mode the provider cannot take).
 // Fast only for Claude and Codex, whose lists say which models take it; turning it on needs this run's list to say the
 // judged model takes it: the request's model, else the stored one, else the list's default row.
-export function validateSendExtras(request: Record<string, unknown>, root: string, provider: Provider, owner: "doan" | "legacy-external", home: { models?: Pick<ModelCatalog, "accepts" | "fast">; attachments?: Pick<AttachmentStore, "resolve"> }, stored: { model?: string } = {}): SendExtras {
+export function validateSendExtras(request: Record<string, unknown>, root: string, provider: Provider, home: { models?: Pick<ModelCatalog, "accepts" | "fast">; attachments?: Pick<AttachmentStore, "resolve"> }, stored: { model?: string } = {}): SendExtras {
   if (request.runtime !== undefined || request.provider !== undefined) throw new Error("bad_request");
   const extras: SendExtras = { ids: [] };
-  if (owner === "legacy-external") {
-    if (request.model !== undefined || request.effort !== undefined || request.fast !== undefined || request.permissionMode !== undefined || request.attachments !== undefined) throw new Error("bad_request");
-    return extras;
-  }
   if (request.fast !== undefined) {
     if (typeof request.fast !== "boolean" || (provider !== "claude" && provider !== "codex")) throw new Error("bad_request");
     const judged = choice(request.model) ? request.model : stored.model;
@@ -143,7 +138,7 @@ function startCause(error: unknown, code: string): string {
 }
 // allowed: the caller judged the sender (the main window, or the prototype window within the playing canvas's scope).
 // rows: what a sender may see of the root's list; the prototype window sees the playing canvas's conversations only.
-export function conversationHandler(service: ConversationService, prepare: Prepare, projects: () => Project[], home: { models?: ModelCatalog; skills?: SkillCatalog; attachments?: AttachmentStore } = {}) {
+export function conversationHandler(service: ConversationService, projects: () => Project[], home: { models?: ModelCatalog; skills?: SkillCatalog; attachments?: AttachmentStore } = {}) {
   return async (allowed: boolean, method: ConversationMethod, raw: unknown, rows?: (all: ConversationSummary[]) => ConversationSummary[]): Promise<unknown> => {
     if (!allowed || !object(raw)) return { error: "bad_request" };
     try {
@@ -175,58 +170,33 @@ export function conversationHandler(service: ConversationService, prepare: Prepa
         if (!projects().some(p => p.path === raw.root)) throw new Error("project_not_open");
         return service.takeStartDraft(raw.root, raw.canvas);
       }
-      if (["start", "resumeTarget"].includes(method)) {
+      if (method === "start") {
         if (typeof raw.root !== "string" || raw.root.length > LIMITS.path) throw new Error("bad_request");
         const project = projects().find(p => p.path === raw.root); if (!project) throw new Error("project_not_open");
         // The app blocks a project with an unavailable source in every window, so a late or other-window
         // start is refused here too.
-        if (method === "start" && project.sources?.some(source => source.state !== "mapped")) throw new Error("project_not_open");
+        if (project.sources?.some(source => source.state !== "mapped")) throw new Error("project_not_open");
         const canvas = raw.canvas;
-        if (!(method === "start" && raw.mode === "newDesign")) {
+        if (raw.mode !== "newDesign") {
           if (!validCanvas(canvas)) throw new Error("bad_request");
           if (!project.canvases?.some(c => c.path === canvas.path && c.id === canvas.id)) throw new Error("canvas_not_found");
         } else if (canvas !== undefined) throw new Error("bad_request");
         const input = message(raw);
-        if (method === "resumeTarget") {
-          // One session is one conversation: a session a conversation already holds is offered as none to continue,
-          // until that conversation is deleted (a start would refuse it as session_in_use).
-          const held = { available: false, reason: "no_record" };
-          try {
-            const ready = await prepare({ root: raw.root, mode: "resume", ...(validCanvas(canvas) ? { canvas } : {}), text: "", anchors: [] });
-            if (ready.sessionId && service.sessionHeld(ready.runtime, ready.configDir, ready.sessionId)) return held;
-            return { available: true, runtime: ready.runtime, lastCheckAt: ready.lastCheckAt ?? "", ...(ready.sessionId ? { session: ready.sessionId } : {}) };
-          } catch (error) {
-            const reason = error instanceof Error ? error.message : "session_unavailable";
-            // A session a terminal process holds cannot run now, but it is still the target: the renderer matches it
-            // with the terminal work list (createPrepare names it).
-            if (reason === "session_in_use" && error instanceof Error && "runtime" in error && validProvider(error.runtime) && "sessionId" in error && typeof error.sessionId === "string")
-              return service.sessionHeld(error.runtime, undefined, error.sessionId) ? held : { available: false, reason, runtime: error.runtime, session: error.sessionId };
-            // A Claude session no registry record can vouch for: not offered, and the panel says why.
-            if (reason === "session_unavailable" && error instanceof Error && "unverified" in error && "runtime" in error && validProvider(error.runtime) && "sessionId" in error && typeof error.sessionId === "string")
-              return service.sessionHeld(error.runtime, undefined, error.sessionId) ? held : { available: false, reason: "session_unverified", runtime: error.runtime };
-            return { available: false, reason: reason === "no_session" ? "no_record" : ["cli_missing", "outside_root", "session_unavailable", "session_in_use"].includes(reason) ? reason : "session_unavailable" };
-          }
-        }
-        if (!input || !["resume", "new", "newDesign"].includes(String(raw.mode))) throw new Error("bad_request");
+        const mode = raw.mode; if (!input || (mode !== "new" && mode !== "newDesign")) throw new Error("bad_request");
         if (raw.runtime !== undefined && !validProvider(raw.runtime)) throw new Error("bad_request");
-        if (raw.mode !== "resume" && !raw.runtime) throw new Error("no_agent");
-        const mode = raw.mode; if (mode !== "resume" && mode !== "new" && mode !== "newDesign") throw new Error("bad_request");
-        const request: StartRequest = { root: raw.root, mode, ...listedMessage(input, projects, raw.root), ...(validCanvas(canvas) ? { canvas } : {}), ...(validProvider(raw.runtime) ? { runtime: raw.runtime } : {}) };
-        let attachments: unknown[] = [];
+        if (!validProvider(raw.runtime)) throw new Error("no_agent");
+        const request: StartRequest = { root: raw.root, mode, ...listedMessage(input, projects, raw.root), ...(validCanvas(canvas) ? { canvas } : {}), runtime: raw.runtime };
         if (raw.subject !== undefined) throw new Error("bad_request");
-        if (mode === "newDesign" || mode === "new") {
-          if (!request.runtime) throw new Error("no_agent");
-          const extras = validateSendExtras({ model: raw.model, effort: raw.effort, fast: raw.fast, permissionMode: raw.permissionMode, attachments: raw.attachments }, raw.root, request.runtime, "doan", home);
-          if (extras.model !== undefined) request.model = extras.model;
-          if (extras.effort !== undefined) request.effort = extras.effort;
-          if (extras.fast !== undefined) request.fast = extras.fast;
-          if (extras.permissionMode !== undefined) request.permissionMode = extras.permissionMode;
-          if (extras.attachments) request.attachments = extras.attachments;
-          // The first turn names the model's default level as a send's does (models.ts defaultEffort).
-          const defaultEffort = request.model !== undefined && request.effort === undefined ? home.models?.defaultEffort(raw.root, request.runtime, request.model) : undefined;
-          if (defaultEffort) request.defaultEffort = defaultEffort;
-          attachments = extras.ids;
-        } else if (raw.model !== undefined || raw.effort !== undefined || raw.fast !== undefined || raw.permissionMode !== undefined || raw.attachments !== undefined) throw new Error("bad_request");
+        const extras = validateSendExtras({ model: raw.model, effort: raw.effort, fast: raw.fast, permissionMode: raw.permissionMode, attachments: raw.attachments }, raw.root, raw.runtime, home);
+        if (extras.model !== undefined) request.model = extras.model;
+        if (extras.effort !== undefined) request.effort = extras.effort;
+        if (extras.fast !== undefined) request.fast = extras.fast;
+        if (extras.permissionMode !== undefined) request.permissionMode = extras.permissionMode;
+        if (extras.attachments) request.attachments = extras.attachments;
+        // The first turn names the model's default level as a send's does (models.ts defaultEffort).
+        const defaultEffort = request.model !== undefined && request.effort === undefined ? home.models?.defaultEffort(raw.root, raw.runtime, request.model) : undefined;
+        if (defaultEffort) request.defaultEffort = defaultEffort;
+        const attachments = extras.ids;
         const store = home.attachments;
         const started = await service.start(request, store && attachments.length ? attachedHooks(store, attachments) : undefined);
         store?.consume(attachments);
@@ -251,21 +221,21 @@ export function conversationHandler(service: ConversationService, prepare: Prepa
           // While its usage limit holds, the message waits in main as a queued one does, and takes no picker change.
           if (service.scheduling(raw.conversationId)) {
             if (raw.model !== undefined || raw.effort !== undefined || raw.fast !== undefined || raw.permissionMode !== undefined) throw new Error("bad_request");
-            const extras = validateSendExtras(raw, target.root, target.provider, target.owner, home), store = home.attachments;
+            const extras = validateSendExtras(raw, target.root, target.provider, home), store = home.attachments;
             const ids = extras.ids.map(item => (item as { id: string }).id);
             if (store && ids.length) store.markSent(extras.ids);
             const scheduled = service.schedule(raw.conversationId, { ...sent, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}) });
             if (store && ids.length) store.consume(extras.ids);
             return { scheduled } satisfies ScheduledSend;
           }
-          const extras = validateSendExtras(raw, target.root, target.provider, target.owner, home, target), store = home.attachments;
+          const extras = validateSendExtras(raw, target.root, target.provider, home, target), store = home.attachments;
           const input = listedMessage(sent, projects, target.root);
           // The turn's model without an effort still names the model's default level (models.ts defaultEffort).
           const model = extras.model ?? target.model, effort = extras.model !== undefined ? extras.effort : target.effort;
           const defaultEffort = model !== undefined && effort === undefined ? home.models?.defaultEffort(target.root, target.provider, model) : undefined;
           // The turn runs with Fast only when it is chosen and this run's list says the turn's model takes it now; the
           // choice itself stays stored either way (a model without Fast and back keeps it).
-          const fastTurn = target.owner === "doan" && (extras.fast ?? target.fast === true) && !!home.models?.fast(target.root, target.provider, model);
+          const fastTurn = (extras.fast ?? target.fast === true) && !!home.models?.fast(target.root, target.provider, model);
           const picks = { ...(extras.model !== undefined ? { model: extras.model } : {}), ...(extras.effort !== undefined ? { effort: extras.effort } : {}), ...(extras.fast !== undefined ? { fast: extras.fast } : {}), ...(extras.permissionMode !== undefined ? { permissionMode: extras.permissionMode } : {}) };
           try {
             await service.send(raw.conversationId, input.text, input.anchors, { ...picks, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(fastTurn ? { fastTurn: true as const } : {}) },
@@ -289,7 +259,7 @@ export function conversationHandler(service: ConversationService, prepare: Prepa
           // and takes the mode and Fast stored when it is flushed (setPermissionMode).
           const sent = message(raw); if (!sent || raw.model !== undefined || raw.effort !== undefined || raw.fast !== undefined || raw.permissionMode !== undefined) throw new Error("bad_request");
           const target = service.sendTarget(raw.conversationId);
-          const extras = validateSendExtras(raw, target.root, target.provider, target.owner, home), store = home.attachments;
+          const extras = validateSendExtras(raw, target.root, target.provider, home), store = home.attachments;
           const ids = extras.ids.map(item => (item as { id: string }).id);
           // The marker that keeps a paste through a restart can fail; it is written before the item is accepted, so a refusal
           // leaves nothing queued and the files with the renderer. Nothing after the acceptance can fail.
@@ -299,8 +269,8 @@ export function conversationHandler(service: ConversationService, prepare: Prepa
           return queued;
         }
         case "setPermissionMode": {
-          // A terminal session runs on the person's own profile, so Doan stores no mode for it.
-          if (!permissionModeId(raw.permissionMode) || service.sendTarget(raw.conversationId).owner !== "doan") throw new Error("bad_request");
+          if (!permissionModeId(raw.permissionMode)) throw new Error("bad_request");
+          service.sendTarget(raw.conversationId);
           service.setPermissionMode(raw.conversationId, raw.permissionMode); return undefined;
         }
         case "removeQueued":

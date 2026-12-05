@@ -16,7 +16,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); paths.splice(0).forE
 type Hooks = Parameters<OpenRunner>[0];
 type Fake = Runner & { steer: NonNullable<Runner["steer"]>; endAfterTurn: ReturnType<typeof vi.fn> };
 type Run = { input: Hooks; emit: (event: EventPayload) => void; exited: () => void; runner: Fake };
-function fixture(options: { provider?: Provider; legacy?: boolean; listed?: Canvas[] } = {}) {
+function fixture(options: { provider?: Provider; listed?: Canvas[] } = {}) {
   const provider = options.provider ?? "claude";
   const dir = mkdtempSync(join(tmpdir(), "doan-turn-end-")); paths.push(dir);
   const store = new ConversationStore(dir), runs: Run[] = [];
@@ -26,7 +26,7 @@ function fixture(options: { provider?: Provider; legacy?: boolean; listed?: Canv
   });
   const quiet = vi.fn();
   const owner = { kind: "doan" as const, provider, connectionId: "conn", accountId: "acct", workspaceId: "org", profile: provider };
-  const prepare = vi.fn<Prepare>(async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, quiet, ...(options.legacy ? {} : { owner }), ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
+  const prepare = vi.fn<Prepare>(async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, quiet, owner, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
   const listed: Canvas[] = [...options.listed ?? [{ path: ".doan/canvases/a.html", id: "a" }]];
   const drafts = new DraftStore(join(dir, "conversations"));
   // The transcript the service reads after a turn whose steered message was never reported (io.ts in the app).
@@ -272,13 +272,6 @@ describe("a steered message the agent never reported (Claude)", () => {
     expect(h.transcripts.read).not.toHaveBeenCalled();
     h.runs[0]!.exited();
     expect(h.types(id)).not.toContain("turn.failed");
-  });
-  it("reads a legacy external conversation's transcript too, from its own profile", async () => {
-    const h = fixture({ legacy: true }); const { id, messageId } = await steered(h);
-    h.runs[0]!.emit({ type: "turn.done" });
-    h.setTranscript(h.userLine(messageId));
-    h.runs[0]!.exited();
-    expect(h.texts(id)).toEqual(["hello", "also this"]);
   });
   it("leaves a Codex turn's end as it was: written at once", async () => {
     const h = fixture({ provider: "codex" }); const { id } = await steered(h);

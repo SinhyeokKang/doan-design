@@ -1,6 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { DropdownMenu } from "radix-ui";
-import { ChevronDown, Info, SquarePen } from "lucide-react";
+import { ChevronDown, SquarePen } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
 import { readPermissionMode } from "../main/conversation/permissionMode";
 import { sendNowShown } from "../main/conversation/steerSupport";
@@ -12,18 +12,16 @@ import type { ReplyAnchor } from "../main/conversation/replyAnchor";
 import { messageLine, type FrameName } from "../main/conversation/messageText";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { ThumbnailHub } from "./thumbnails";
-import type { WorkItem } from "../main/workState";
 import type { HomeMemory } from "../restore/uiState";
 import type { DoanApi } from "../preload";
 import { requestTitleText, stripRequestLines } from "../main/conversation/requestLines";
 import { useProjectSkills, type SkillsCalls } from "./useProjectSkills";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipEscape } from "./components/ui/tooltip";
 import { textSegments } from "./anchorField";
-import { canvasConversationError, canvasConversationMenu, resumeHeld, titleMenuOrder } from "./canvasConversation";
+import { canvasConversationError, canvasConversationMenu, titleMenuOrder } from "./canvasConversation";
 import { sameCanvas } from "./canvasConversationRows";
-import { canvasKey, type CanvasRun, type CanvasTarget, type CanvasView, type ResumeReply } from "./canvasRun";
+import { canvasKey, type CanvasRun, type CanvasTarget } from "./canvasRun";
 import { useActivationFocus } from "./activationFocus";
-import { focusFieldEnd } from "./chipField";
 import { CommandCardNotice, focusPicker, SuggestionButton, type CanvasPress } from "./ComposerParts";
 import { commandTurnLabel, firstTitleMessage, threadCommands, type CommandCardTarget } from "./commandView";
 import { ConversationDeleteItem, type DeleteTarget } from "./ConversationDeleteDialog";
@@ -31,7 +29,7 @@ import { announcedAgain } from "./listRetry";
 import { LIST_FAILED_TEXT, listFailedNotice, listRetryItem } from "./ListRetryButton";
 import { ConversationHead } from "./ConversationLine";
 import { useEditAndResend } from "./useEditAndResend";
-import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
+import { ConversationLoading, ConversationThread, focusConversation, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import { dropAttachment, steerPhaseOf, type ConversationStore, type ListView, type QueuedMessage } from "./conversationStore";
 import type { PanelArrival } from "./rightPanelOpen";
 import { copyText } from "./copyText";
@@ -39,13 +37,12 @@ import { appendQuoteToDraft } from "./threadCopy";
 import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
 import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedPicker, type DockedRequest } from "./DockedComposer";
-import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, waitingAsk, type DockedMode, type DockedRefusal } from "./dockedRules";
+import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, existingMode, readOnlyNotice, waitingAsk, type DockedMode, type DockedRefusal } from "./dockedRules";
 import { generationOf, modelsKey, type DockedSupport } from "./dockedSupport";
 import {
   attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, defaultEffort, defaultFast, defaultModel, fastToSend, defaultProvider, fixedPreference, MAX_PASTED_BYTES, modelOption, modelPickerView,
   selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type NewConversationDefault, type ModelsState,
 } from "./homeComposer";
-import { PROVIDER_NAMES } from "./agentAuthView";
 import { entryTarget } from "./overviewRun";
 import type { SettingsTarget } from "./settingsSections";
 import { threadItems, withSending } from "./threadItems";
@@ -119,8 +116,6 @@ export interface CanvasConversationProps {
   conversationListed?(conversationId: string): boolean;
   // A conversation of this root's title, for a send card and a received send; null while unknown.
   conversationTitle?(conversationId: string): string | null;
-  // The canvases terminal sessions work on: the terminal session choice waits while its session is among them.
-  work: readonly WorkItem[];
   // The page's canvas press signal, for the composer's preset lists (the app's document never sees a canvas press).
   canvasPress?: CanvasPress | undefined;
   // The prototype window's playing frame, pinned on its composer and put first in every message.
@@ -136,12 +131,6 @@ const NEW = "";
 const NO_ROWS: readonly CanvasRow[] = [];
 // steerPhaseOf lives with the store, which also reads it when main answers Send now; exported here for its importers.
 export { steerPhaseOf };
-// The composer refuses attachments (Attach, paste, drop, Capture area) when it continues a terminal session or shows an
-// external agent's conversation. A resume held while its terminal works is a new conversation.
-export function composerFixed(view: CanvasView, list: ListView, work: readonly WorkItem[]): boolean {
-  if (view.kind === "new") return view.mode.kind === "resume" && !resumeHeld(view.resume, work);
-  return view.kind === "conversation" && Array.isArray(list) && list.find(c => c.conversationId === view.conversationId)?.owner === "legacy-external";
-}
 // Main's answers onto their chips, wherever the draft is now; image thumbnails go to the composers' cache. Refusals go
 // to `notice` as one line. The toolbar's Capture area settles its chip here too (App).
 export function settleChips(store: ConversationStore, support: DockedSupport, keys: string[], results: readonly (AttachmentResult | null)[], notice: (text: string) => void): void {
@@ -149,15 +138,6 @@ export function settleChips(store: ConversationStore, support: DockedSupport, ke
   if (typeof URL.createObjectURL === "function") for (const image of images) support.setThumbnail(image.key, URL.createObjectURL(new Blob([new Uint8Array(image.thumbnail)], { type: "image/png" })));
   if (notices.length) notice(notices.join(" "));
 }
-// "Linked by doan check at 14:02": the time of day, with the date when it was not today.
-export function linkedAt(at: string | undefined, now: number): string | null {
-  const time = at ? Date.parse(at) : NaN;
-  if (Number.isNaN(time)) return null;
-  const date = new Date(time), today = new Date(now);
-  const clock = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return date.toDateString() === today.toDateString() ? clock : `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clock}`;
-}
-
 // The header's New conversation button. On the new conversation state it is aria-disabled, still focusable with its
 // tooltip, and does nothing; while the list is read it focuses the composer.
 export function startNewConversation(current: string | null, isNew: boolean, select: (id: string | null) => void, focus: () => void): void {
@@ -263,28 +243,23 @@ export function CanvasConversation(props: CanvasConversationProps) {
     return stop;
   }, [store, conversationId]);
   const provider = conversationId ? summary?.provider ?? store.providerOf(conversationId) : null;
-  // The terminal session still works in a terminal: its choice waits and a new conversation is the mode. A chosen
-  // resume becomes new for good (the layout effect below), so it never comes back under a draft when the session ends.
-  const held = view.kind === "new" && resumeHeld(view.resume, props.work);
-  useLayoutEffect(() => { if (held) run.choose("new"); }, [held]);
-  const workKey = JSON.stringify(props.work);
-  useEffect(() => { run.recheckResume(); }, [workKey]);
-  const mode: DockedMode = conversationId && provider ? { kind: "existing", conversationId, provider }
-    : view.kind === "new" ? (held ? { kind: "new", root, canvas: target.canvas } : view.mode) : { kind: "new", root, canvas: target.canvas };
+  // A conversation this window started is a Doan connection's; any other is known once the list names it.
+  const mode: DockedMode = conversationId && provider ? existingMode(conversationId, provider, summary?.owner ?? (store.providerOf(conversationId) ? "doan" : undefined))
+    : view.kind === "new" ? view.mode : { kind: "new", root, canvas: target.canvas };
+  const readOnly = readOnlyNotice(mode) !== null;
+  // Until the list names the shown conversation its owner is unknown: it may be one that can't continue.
+  const pending = !!conversationId && !provider && list !== "error";
   const key = draftKey(mode);
   const draft = store.drafts.get(key) ?? EMPTY_DRAFT;
   const healthy = props.entry.kind === "list";
   const live = conversationId ? store.live(root, conversationId) : false;
-  const fixed = composerFixed(view, list, props.work);
 
   useEffect(() => { if (!support.presets?.ok) support.readPresets(); }, []);
   useEffect(() => calls.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
-  // The context ring's drawer: a conversation on the person's CLI profile shows no Doan connection's usage. Until the
-  // list holds its summary the owner is unknown, so a legacy conversation's first frame neither shows a row nor reads.
-  const ringUsage = useRingUsage(calls, summary === undefined || summary.owner === "legacy-external");
+  const ringUsage = useRingUsage(calls);
   // The body's own composer: the panel around it differs by window.
   const body = useRef<HTMLDivElement | null>(null);
-  const focusField = () => queueMicrotask(() => focusFieldEnd(body.current?.querySelector<HTMLElement>(".composer-input") ?? null));
+  const focusField = () => queueMicrotask(() => focusConversation(body.current));
   // Arrivals and replies can land with the window behind, so their focus is made again on activation (POSTMORTEM
   // 2026-11-17), and only while the same canvas shows the same conversation.
   const handFocus = useActivationFocus();
@@ -303,19 +278,18 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const lists: Partial<Record<Provider, ModelsState>> = Object.fromEntries((auth?.providers ?? []).map(status => [status.provider, support.models[modelsKey(root, status.provider, status.generation)]]));
   const listState = chosen ? lists[chosen] : undefined;
   const saved = mode.kind === "new" ? (chosen ? props.prefs?.models?.[chosen] : undefined) : summary?.model ? { model: summary.model, ...(summary.effort ? { effort: summary.effort } : {}) } : undefined;
-  const model = chosen && !fixed ? modelOption(listState, pick.model ?? null)?.id ?? defaultModel(listState, saved, preference) : null;
+  const model = chosen ? modelOption(listState, pick.model ?? null)?.id ?? defaultModel(listState, saved, preference) : null;
   const option = modelOption(listState, model);
   const keepDefault = mode.kind !== "new" && chosen === "claude" && saved?.model === "default" && pick.model === undefined && option?.default;
   const sendModel = keepDefault ? "default" : model;
-  const effort = fixed ? null : pick.effort !== undefined ? defaultEffort(option, pick.effort) : defaultEffort(option, saved?.model === sendModel ? saved.effort : undefined, preference);
+  const effort = pick.effort !== undefined ? defaultEffort(option, pick.effort) : defaultEffort(option, saved?.model === sendModel ? saved.effort : undefined, preference);
   // Fast, as effort: a new conversation's from its provider's Last used, an existing one's its own stored choice.
   const fast = pick.fast ?? (mode.kind === "new" ? defaultFast(props.prefs, chosen) : summary?.fast === true);
   const picker = modelPickerView(auth, lists, { provider: chosen, model, effort, fast });
-  // The mode, as the model: a new conversation's from Home's rules, an existing one's its own stored mode. A terminal
-  // session takes none; its fixed trigger shows instead.
+  // The mode, as the model: a new conversation's from Home's rules, an existing one's its own stored mode.
   const stored = readPermissionMode(summary?.permissionMode);
-  const choices = chosen && !fixed ? permissionChoices(chosen, listState) : [];
-  const permission = fixed ? null : permissionPickerView(chosen, listState, mode.kind === "new"
+  const choices = chosen ? permissionChoices(chosen, listState) : [];
+  const permission = permissionPickerView(chosen, listState, mode.kind === "new"
     ? defaultPermission(choices, pick.permissionMode, chosen ? props.prefs?.permissions?.[chosen] : undefined, preference)
     : defaultPermission(choices, pick.permissionMode ?? support.started[key] ?? stored, undefined, null), mode.kind === "new" ? undefined : summary?.claudeRunMode);
   // The run mode for the composer's status line: undefined until the list names the conversation (DockedComposer).
@@ -336,7 +310,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   // A new connection of the provider has a list of its own to read.
   const generation = chosen ? generationOf(auth, chosen) : 0;
   const projectSkills = useProjectSkills(calls, root, chosen, conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle", generation, conversationId);
-  useEffect(() => { if (healthy && chosen && ready && !fixed) support.readModels(root, chosen); }, [root, healthy, chosen, ready, fixed, generation]);
+  useEffect(() => { if (healthy && chosen && ready) support.readModels(root, chosen); }, [root, healthy, chosen, ready, generation]);
 
   const presets = support.presets?.ok ? support.presets.result.presets : [];
   const prompts = view.kind === "new" && mode.kind === "new" && ready && healthy ? suggestedPrompts(props.entry, project, presets) : [];
@@ -377,7 +351,9 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const viewTarget = run.target();
   useEffect(() => {
     const arrival = props.arrival;
-    if (!arrival || arrival.seq === arrived.current || view.kind === "wait") return;
+    // A conversation whose owner is not known yet may be read-only, and a read-only one's focus goes to its newest
+    // entry: either waits for what it lands on.
+    if (!arrival || arrival.seq === arrived.current || view.kind === "wait" || pending) return;
     // The item that takes focus, else the composer.
     let item: string | null = null;
     if (arrival.focus === "permission" && conversationId) {
@@ -404,13 +380,16 @@ export function CanvasConversation(props: CanvasConversationProps) {
         handle.current?.scrollToItem(card.key);
         item = card.key;
       }
-    } else { arrived.current = arrival.seq; props.onArrived(arrival.seq); }
+    } else {
+      if (readOnly && items === null) return;
+      arrived.current = arrival.seq; props.onArrived(arrival.seq);
+    }
     const shown = shownNow();
     handFocus(() => {
       if (shownNow() !== shown) return;
       if (item === null || !handle.current?.focusItem(item)) focusField();
     });
-  }, [props.arrival?.seq, view.kind, conversationId, Array.isArray(items) ? items.length : -1, asking]);
+  }, [props.arrival?.seq, view.kind, conversationId, Array.isArray(items) ? items.length : -1, asking, pending, readOnly]);
 
   // Attachments go through main, which checks each file; each answer lands on its chip wherever the draft is now.
   // Refusals go to the composer's own notice (`report`), as Home's go under its composer.
@@ -420,7 +399,6 @@ export function CanvasConversation(props: CanvasConversationProps) {
     return new Map(drafts).set(at, { ...current, attachments: [...current.attachments, ...chips] });
   });
   const addFiles = (files: File[], pasted: boolean, report: (text: string) => void) => {
-    if (fixed) return;
     const at = key;
     const limit = attachmentLimit(draft.attachments.length, files.map(file => ({ pasted: false, size: file.size })));
     if (limit.notices.length) report(limit.notices.join(" "));
@@ -445,7 +423,6 @@ export function CanvasConversation(props: CanvasConversationProps) {
     });
   };
   const addPastedText = async (text: string, meta: { lines: number; excerpt: string }, report: (text: string) => void): Promise<boolean> => {
-    if (fixed) return false;
     const at = key;
     // The store reserves the place immediately; a second paste can arrive before the next render.
     if ((store.drafts.get(at) ?? EMPTY_DRAFT).attachments.length >= MAX_ATTACHMENTS) { report(attachRefusal("limit", "Pasted text", "pastedText")); return false; }
@@ -456,7 +433,6 @@ export function CanvasConversation(props: CanvasConversationProps) {
     return !!result?.ok && [...store.drafts.values()].some(draft => draft.attachments.some(a => a.key === chip && a.status === "ready"));
   };
   const chooseFiles = (report: (text: string) => void) => {
-    if (fixed) return;
     const at = key;
     void calls.chooseAttachments().catch(() => []).then(results => {
       const { chosen: chosenFiles, release, notices } = chosenAttachments((store.drafts.get(at) ?? EMPTY_DRAFT).attachments.length, results);
@@ -471,24 +447,22 @@ export function CanvasConversation(props: CanvasConversationProps) {
   // Every reply carries the panel's revision from when it was sent, so a reply that lands after the person chose something
   // else, or after another canvas opened, leaves that choice alone (POSTMORTEM 2026-10-26).
   const changedModel = pick.model !== undefined || pick.effort !== undefined;
-  const changedFast = fastToSend(pick.fast, fixed ? null : chosen, picker.effort?.fast ?? null);
+  const changedFast = fastToSend(pick.fast, chosen, picker.effort?.fast ?? null);
   const send = async (request: DockedRequest): Promise<DockedOutcome> => {
     const revision = run.revision();
-    if (mode.kind === "new" || mode.kind === "resume") {
-      const runtime = mode.kind === "resume" ? mode.provider : chosen;
+    if (mode.kind === "new") {
+      const runtime = chosen;
       if (!runtime) return { error: "no_agent" };
-      const start = mode.kind === "resume"
-        ? { root, mode: "resume" as const, canvas: target.canvas, text: request.text, anchors: [...request.anchors] }
-        : { root, mode: "new" as const, runtime, canvas: target.canvas, text: request.text, anchors: [...request.anchors],
-          ...(model ? { model } : {}), ...(model && effort ? { effort } : {}), ...(picker.effort?.fast?.on ? { fast: true } : {}), ...(permissionMode && permissionMode !== "default" ? { permissionMode } : {}), ...(request.attachments.length ? { attachments: request.attachments } : {}) };
+      const start = { root, mode: "new" as const, runtime, canvas: target.canvas, text: request.text, anchors: [...request.anchors],
+        ...(model ? { model } : {}), ...(model && effort ? { effort } : {}), ...(picker.effort?.fast?.on ? { fast: true } : {}), ...(permissionMode && permissionMode !== "default" ? { permissionMode } : {}), ...(request.attachments.length ? { attachments: request.attachments } : {}) };
       const sending = run.startSending(target);
       const reply = await calls.startConversation(start).catch(() => ({ error: "unknown" })).finally(sending);
       if ("error" in reply) return sendRefusal(reply);
       store.markSent(reply.conversationId, request.text, 0);
       // Home's and the Overview's starts are remembered by App's run host; this one starts here.
-      if (mode.kind === "new") props.onRemember?.({ provider: runtime, model: model ?? null, effort: model ? effort : null, ...modelPicked, ...(permissionMode ? { permissionMode } : {}) });
+      props.onRemember?.({ provider: runtime, model: model ?? null, effort: model ? effort : null, ...modelPicked, ...(permissionMode ? { permissionMode } : {}) });
       support.clearPick(key);
-      if (mode.kind === "new" && permissionMode) support.startedIn(draftKey({ kind: "existing", conversationId: reply.conversationId, provider: runtime }), permissionMode);
+      if (permissionMode) support.startedIn(draftKey({ kind: "existing", conversationId: reply.conversationId, provider: runtime }), permissionMode);
       run.started(target, reply.conversationId, runtime, revision);
       // The panel shows the started conversation, by this reply or a list read that came first, unless the person chose
       // something else meanwhile; only then does a command's leftover follow it.
@@ -496,13 +470,13 @@ export function CanvasConversation(props: CanvasConversationProps) {
       const follows = view?.kind === "conversation" && view.conversationId === reply.conversationId;
       return { ok: true, ...(follows ? { conversationId: reply.conversationId } : {}) };
     }
-    if (mode.provider === "cursor") return { error: "session_unavailable" };
+    if (readOnly || mode.provider === "cursor") return { error: "session_unavailable" };
     // A message that waits for the usage limit's reset carries no picker change; the picks stay for the next send.
     const waits = waitsForReset(summary);
     const unmark = store.markSent(mode.conversationId, request.text);
     const reply = await calls.sendConversation({
       conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors],
-      ...(waits ? {} : { ...(changedModel && sendModel && !fixed ? { model: sendModel, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
+      ...(waits ? {} : { ...(changedModel && sendModel ? { model: sendModel, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
     }).catch(() => ({ error: "unknown" }));
     if (reply && ("error" in reply || "scheduled" in reply)) unmark();
     if (reply && "error" in reply) return sendRefusal(reply);
@@ -514,7 +488,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   };
   const queue = async (request: DockedRequest): Promise<DockedOutcome> => {
     if (mode.kind !== "existing") return { error: "not_running" };
-    if (mode.provider === "cursor") return { error: "session_unavailable" };
+    if (readOnly || mode.provider === "cursor") return { error: "session_unavailable" };
     const reply = await calls.queueConversation({ conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors], ...(request.attachments.length ? { attachments: request.attachments } : {}) }).catch(() => ({ error: "unknown" as const }));
     if ("error" in reply) return sendRefusal(reply);
     store.queued(root, mode.conversationId, queuedMessage(reply.itemId, request));
@@ -533,23 +507,19 @@ export function CanvasConversation(props: CanvasConversationProps) {
     }
   };
   const newView = view.kind === "new" ? view : null;
-  // A refused terminal session switches to the new conversation that shares its field; a conversation another sign-in
-  // owns leaves for a new one on this canvas, taking the refused draft along.
+  // A conversation another sign-in owns leaves for a new one on this canvas, taking the refused draft along.
   const startNewAfterRefusal = () => {
-    if (mode.kind !== "existing") { run.choose("new"); return; }
+    if (mode.kind !== "existing") return;
     store.setDrafts(drafts => carryDraft(drafts, key, draftKey({ kind: "new", root, canvas: target.canvas })));
     props.onChoose?.(); run.select(null);
   };
 
   // A preset's line and the suggestion stand in for it inside the composer (dockedRules composerPlaceholder).
   const placeholder = view.kind === "new" && mode.kind === "new" ? NEW_PLACEHOLDER : REPLY_PLACEHOLDER;
-  // A held session a terminal process holds is not offered to run, but its choice shows, waiting.
-  const offer = newView?.start.offer ?? (held && newView?.resume && "runtime" in newView.resume ? newView.resume.runtime ?? null : null);
-  const resume = offer ? newView : null;
 
   return <div className="doan-conv-content" ref={body}>
     <div className={`cp-scroll${conversationId ? "" : " end"}`}>
-      {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={calls}
+      {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} readOnly={readOnly} project={project} visibility={calls}
         liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, store.tasksOf(conversationId), sources) : null}
         tasks={store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => calls.interruptConversation(request)).then(failed => { if (failed) props.onNotice(failed); return failed === null; })} canvasListed={canvas => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row))}
@@ -567,7 +537,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         {...(props.conversationListed ? { conversationListed: props.conversationListed } : {})} {...(props.conversationTitle ? { conversationTitle: props.conversationTitle } : {})}
         onOpenLink={url => void openReplyLink(target => calls.openLink(target), url, props.onNotice)}
         onCopy={async (text, kind = "code") => { const ok = copyText(text); if (ok) props.onNotice(kind === "message" ? "Copied" : "Copied code"); return ok; }}
-        {...(provider === "cursor" ? {} : { onQuote: (quote: string) => { store.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); } })}
+        {...(readOnly ? {} : { onQuote: (quote: string) => { store.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); } })}
         quoteDisabled={unavailable !== null} quoteDisabledReason={unavailable}
         onLocate={props.onLocate} locateDisabled={props.locateDisabled} frames={props.frames}
         {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} fitCanvasId={fitCanvasId} openCanvasId={target.canvas.id ?? null} openCanvasPath={target.canvas.path} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
@@ -576,10 +546,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         : view.kind === "wait" || conversationId ? <ConversationLoading /> : <>
           {newView?.listError && listFailedNotice(run.listRetry(), () => run.retryList())}
           {card && <CommandCardNotice card={card} onAction={cardAction} onDismiss={dismissCard} />}
-          {resume && <ResumeChoice offer={offer!} reply={resume.resume} now={props.now} mode={held ? "new" : resume.start.mode} held={held} onChoose={choice => { run.choose(choice); focusField(); }} />}
-          {/* In place of the choice: a terminal session Doan could not check is not offered, and this says why. */}
-          {!resume && newView?.start.reason && <div className="doan-notice thread-notice" role="status"><Info className="doan-alert-icon" aria-hidden="true" /><span className="strip-text selectable"><span>{newView.start.reason}</span></span></div>}
-          {prompts.length > 0 && !started && !resume && <div className="ov-suggestions" role="group" aria-label="Suggested prompts">{prompts.map(prompt =>
+          {prompts.length > 0 && !started && <div className="ov-suggestions" role="group" aria-label="Suggested prompts">{prompts.map(prompt =>
             <SuggestionButton key={prompt.label} prompt={prompt} onPick={() => { store.setDrafts(drafts => new Map(drafts).set(key, { ...(drafts.get(key) ?? EMPTY_DRAFT), preset: prompt.preset, segments: textSegments(prompt.text) })); focusField(); }} />)}</div>}
         </>}
     </div>
@@ -588,7 +555,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         {...(props.pick ? { pick: props.pick } : {})} capturing={!!props.capturing} canvasChips={{ place: "canvas", root: target.root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS, canvas: target.canvas.path }} {...(props.composerLink ? { link: props.composerLink } : {})} onLocate={props.onLocate} onCanvasChip={props.onCanvasChip} fitCanvasId={fitCanvasId} canvasPress={props.canvasPress}
         drafts={store.drafts} onDrafts={update => store.setDrafts(update)}
         auth={auth} picker={picker} provider={chosen} effort={effort} mappedSources={sources?.filter(source => source.state === "mapped").length ?? 0}
-        onPickerOpen={() => { if (healthy && !fixed) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
+        onPickerOpen={() => { if (healthy) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
         onPickModel={(picked, value) => support.pick(key, { ...(mode.kind === "new" ? { provider: picked } : {}), ...(picked !== chosen ? { permissionMode: undefined, fast: undefined } : {}),
           // A picked level belongs to the model it was picked for (Home keeps one per provider and model).
           ...(picked !== chosen || (value ?? null) !== model ? { effort: undefined } : {}), model: value ?? undefined })}
@@ -600,14 +567,14 @@ export function CanvasConversation(props: CanvasConversationProps) {
         thumbnails={support.thumbnails} onAttach={chooseFiles} onFiles={addFiles} onPastedText={addPastedText}
         onAttachmentRemoved={attachment => dropAttachment(calls, attachment)}
         turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} context={thread ? contextRing(thread.events, commands?.usageStale) : null} usage={ringUsage}
-        unavailable={unavailable} locked={unavailable !== null} playing={props.playing ?? null} held={view.kind === "wait" || (newView?.start.pending ?? false)} fixed={fixed}
-        stepAside={{ waiting: asking, notice: !conversationId && view.kind !== "wait" && !!resume }}
+        unavailable={unavailable} locked={unavailable !== null} playing={props.playing ?? null} held={view.kind === "wait"} pending={pending}
+        stepAside={{ waiting: asking, notice: false }}
         refuse={refuse} onStartNew={startNewAfterRefusal}
         queued={conversationId ? store.queue(conversationId) : []}
         agentQueue={summary?.agentQueue}
         // Rows waiting for the usage limit's reset have no Send now: nothing runs to take them.
         limitResetsAt={summary?.limitResetsAt ?? null} scheduledFor={summary?.scheduledAt ?? null}
-        sendNow={!!conversationId && !!provider && provider !== "cursor" && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
+        sendNow={!!conversationId && !!provider && !readOnly && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
         onSendQueuedNow={itemId => conversationId ? store.sendQueuedNow(conversationId, itemId) : Promise.resolve({ error: "not_running" })}
         onSend={send} onQueue={queue}
         onStop={() => { if (conversationId) void calls.interruptConversation({ conversationId }).catch(console.error); }}
@@ -638,18 +605,3 @@ export function canvasScope(target: CanvasTarget): string {
   return draftKey({ kind: "new", root: target.root, canvas: target.canvas });
 }
 
-// `held`: the session still works in a terminal; its card is disabled and its line becomes the reason, which describes
-// the radio.
-function ResumeChoice({ offer, reply, now, mode, held, onChoose }: { offer: Provider; reply: ResumeReply | undefined; now: number; mode: "resume" | "new"; held: boolean; onChoose(choice: "resume" | "new"): void }) {
-  const at = linkedAt(reply && "available" in reply && reply.available ? reply.lastCheckAt : undefined, now);
-  const reason = useId();
-  // Enter picks the focused card, as ProjectChoice's do.
-  const enter = (event: KeyboardEvent<HTMLInputElement>, choice: "resume" | "new") => { if (event.key === "Enter") { event.preventDefault(); onChoose(choice); } };
-  return <div role="radiogroup" aria-label="How to continue" className="ob-choice-list cp-resume">
-    <label className="doan-panel ob-choice" data-disabled={held ? "" : undefined}><input type="radio" name="canvas-resume" checked={mode === "resume"} disabled={held} aria-describedby={held ? reason : undefined} onChange={() => onChoose("resume")} onKeyDown={event => enter(event, "resume")} /><span className="ob-radio" aria-hidden="true" />
-      <span className="ob-choice-text"><strong>{`Continue the ${PROVIDER_NAMES[offer]} session from your terminal`}</strong>
-        {held ? <small id={reason}>Still working in your terminal. You can continue it when it finishes.</small> : at && <small>{`Linked by doan check at ${at}`}</small>}</span></label>
-    <label className="doan-panel ob-choice"><input type="radio" name="canvas-resume" checked={mode === "new"} onChange={() => onChoose("new")} onKeyDown={event => enter(event, "new")} /><span className="ob-radio" aria-hidden="true" />
-      <span className="ob-choice-text"><strong>Start a new conversation</strong><small>Uses Doan’s sign-in and your Settings defaults</small></span></label>
-  </div>;
-}
