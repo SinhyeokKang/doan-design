@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { AppControl, type ControlHost } from "./controlTools";
+import { AppControl, contextView, type ControlHost } from "./controlTools";
 import type { ControlCaller } from "./controlAuthority";
 
 // The tools an in-app agent can discover; a change here is a change to PRODUCT In scope 10.
@@ -120,6 +120,14 @@ describe("registered app control tools", () => {
     const tools = registered().tools;
     expect([...tools].filter(([, tool]) => tool.config.description.startsWith("Only when the person asks. ")).map(([name]) => name).sort()).toEqual(ON_REQUEST);
     expect(tools.get("doan_get_operation")!.config.description).toContain("Accepted is not done: report it as accepted, and end your turn when the work waits for it.");
+  });
+  it("reports the shown screen in the context view even without a selection", () => {
+    expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, null)).toEqual({ screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, frame: null, element: null });
+    expect(contextView({ screen: "home" }, null, null)).toEqual({ screen: "home", root: null, canvas: null, frame: null, element: null });
+    expect(contextView({ screen: "canvas", overview: true }, null, null)).toEqual({ screen: "overview", root: null, canvas: null, frame: null, element: null });
+    const selected = { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" }, frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1", tag: "div" } } as never;
+    expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, selected)).toEqual({ screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" }, frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1" } });
+    expect(registered().tools.get("doan_get_context")!.config.description).toContain("doan_get_view");
   });
   it("names the panel tool, not the project-list tool, for hiding the sidebar", () => {
     const tools = registered().tools;
