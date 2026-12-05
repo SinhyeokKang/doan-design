@@ -146,7 +146,8 @@ test("the header tab opens the page: Add Projects is the current page, the sideb
   expect(bar.forward.props["aria-disabled"]).toBe(true);
   expect(bar.back.props["aria-disabled"]).toBeUndefined();
   expect(page()!.props.sidebar.props.home).toBe(true);
-  expect(doan.setMenuState!).toHaveBeenLastCalledWith({ screen: "addProjects", modal: false, choose: true });
+  // The loaded project shows unfolded, which Collapse All Projects folds on this page.
+  expect(doan.setMenuState!).toHaveBeenLastCalledWith({ screen: "addProjects", modal: false, choose: true, collapsible: true });
   // Reopening from the page does nothing; File > Add Projects… there runs Choose folder.
   const seq = page()!.props.choose;
   click(bar.add);
@@ -239,7 +240,7 @@ test("the lock shows on the header tabs and Back, and reaches the menu", () => {
   lock();
   const bar = topBar(page()!.props.header);
   for (const button of [bar.add, bar.projects, bar.back]) expect(button.props["aria-disabled"]).toBe(true);
-  expect(doan.setMenuState!).toHaveBeenLastCalledWith({ screen: "addProjects", modal: false, locked: true });
+  expect(doan.setMenuState!).toHaveBeenLastCalledWith({ screen: "addProjects", modal: false, locked: true, collapsible: true });
   page()!.props.onState({ locked: false, choose: false }); render();
   expect(topBar(page()!.props.header).projects.props["aria-disabled"]).toBeUndefined();
   click(topBar(page()!.props.header).projects);

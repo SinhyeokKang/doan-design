@@ -308,3 +308,74 @@ test("fullscreen marks the root element so the header drops the traffic-light sp
   // The header sits inside the shell's 8px margin, so its padding would put the first button at x16.
   expect(css).toContain(":root[data-fullscreen] .shell-top.top { padding-left: 0; }");
 });
+
+// Collapse all projects (PRODUCT §5 item 1): App holds the fold state, so the View menu and ⌥L fold with the sidebar
+// hidden too, and the menu's `collapsible` and the sidebar's button come from the same judgement.
+const FLOWS: CanvasRow = { path: ".doan/canvases/flows/pay.html", id: "pay", url: "u-pay" };
+type Projects = Record<string, { expanded: boolean; collapsed?: boolean; groups?: Record<string, false>; folders?: string[] }>;
+const savedProjects = () => (doan.saveUiState!.mock.lastCall?.[0] as { shellProjects?: Projects } | undefined)?.shellProjects ?? {};
+const UNFOLDED = { screen: "home", expanded: {}, lastByRoot: {}, home: {}, shellProjects: { "/w/a": { roots: ["/w/a"], expanded: true, folders: [".doan/canvases/flows"] } } };
+async function startUnfolded(restored: unknown = UNFOLDED) {
+  render();
+  folders([{ path: "/w/a", kind: "list", servedRev: 0, canvases: [screen, FLOWS] }]);
+  readUiState(restored); await Promise.resolve(); await Promise.resolve(); render();
+}
+
+test("View > Collapse All Projects folds every depth on Home, and the menu and the sidebar's button follow what is left", async () => {
+  await startUnfolded();
+  expect(menuState()).toMatchObject({ collapsible: true });
+  expect((sidebars()[0]!.props.collapseAll as { collapsible: boolean }).collapsible).toBe(true);
+  listeners.menu!("collapseAll" as never); render();
+  expect(savedProjects()["/w/a"]).toMatchObject({ expanded: false, groups: { ds: false, canvases: false } });
+  expect(savedProjects()["/w/a"]?.folders).toBeUndefined();
+  expect(menuState()).not.toHaveProperty("collapsible");
+  const collapse = sidebars()[0]!.props.collapseAll as { collapsible: boolean; collapsed: number };
+  expect(collapse).toMatchObject({ collapsible: false, collapsed: 1 });
+});
+
+test("with the sidebar hidden the View menu still folds, and the sidebar shows folded when it comes back", async () => {
+  await startUnfolded();
+  toggle();
+  expect(sidebars()).toHaveLength(0);
+  expect(menuState()).toMatchObject({ collapsible: true, sidebarHidden: true });
+  listeners.menu!("collapseAll" as never); render();
+  toggle();
+  expect((sidebars()[0]!.props.projects as Projects)["/w/a"]).toMatchObject({ expanded: false, groups: { ds: false, canvases: false } });
+});
+
+test("a collapse before the startup read is not undone by the read", async () => {
+  render();
+  folders([{ path: "/w/a", kind: "list", servedRev: 0, canvases: [screen, FLOWS] }]);
+  (sidebars()[0]!.props.disclose as (key: string) => void)("/w/a"); render();
+  listeners.menu!("collapseAll" as never); render();
+  readUiState(UNFOLDED); await Promise.resolve(); await Promise.resolve(); render();
+  expect(savedProjects()["/w/a"]).toMatchObject({ expanded: false, groups: { ds: false, canvases: false } });
+});
+
+test("⌥L folds outside text fields, leaves its character to a field, and nothing runs with nothing to fold", async () => {
+  const keydowns: ((event: unknown) => void)[] = [];
+  const stubbed = window as unknown as Record<string, unknown>;
+  stubbed.addEventListener = (name: string, listener: (event: unknown) => void) => { if (name === "keydown") keydowns.push(listener); };
+  await startUnfolded();
+  const key = (target: unknown, patch: Record<string, unknown> = {}) => {
+    const event = { type: "keydown", code: "KeyL", key: "¬", altKey: true, metaKey: false, ctrlKey: false, shiftKey: false, repeat: false, isComposing: false, keyCode: 76, defaultPrevented: false, target, preventDefault: vi.fn(), ...patch };
+    for (const listener of keydowns) listener(event);
+    render();
+    return event;
+  };
+  const input = { tagName: "INPUT", isContentEditable: false, closest: () => null };
+  expect(key(input).preventDefault).not.toHaveBeenCalled();
+  expect(savedProjects()["/w/a"]).toMatchObject({ expanded: true });
+  const body = { tagName: "BODY", isContentEditable: false, closest: () => null };
+  expect(key(body).preventDefault).toHaveBeenCalled();
+  expect(savedProjects()["/w/a"]).toMatchObject({ expanded: false });
+  const collapsed = (sidebars()[0]!.props.collapseAll as { collapsed: number }).collapsed;
+  key(body);
+  expect((sidebars()[0]!.props.collapseAll as { collapsed: number }).collapsed).toBe(collapsed);
+});
+
+test("the sidebar's Add Projects opens the Add Projects page as the header's tab does", async () => {
+  await startUnfolded();
+  (sidebars()[0]!.props.addProjects as () => void)(); render();
+  expect(menuState()).toMatchObject({ screen: "addProjects" });
+});

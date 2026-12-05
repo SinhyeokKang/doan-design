@@ -3,7 +3,7 @@ export { projectSlot } from "./canvasNotice";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowDownAZ, ArrowDownZA, ArrowUp, Bell, Bot, CalendarArrowDown, Check, CheckCheck, ChevronDown, CircleMinus, Copy, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowDownAZ, ArrowDownZA, ArrowUp, Bell, Bot, CalendarArrowDown, Check, CheckCheck, ChevronDown, ChevronsDownUp, CircleMinus, Copy, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Plus, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { ShellProject, SortOrder } from "../restore/uiState";
@@ -103,6 +103,11 @@ interface Props {
   // The project menu's Mark all as read: `saving` while a mark for the root is on its way; `mark` gets the targets fixed
   // when the item was chosen.
   markRead?: { saving(root: string): boolean; mark(root: string, canvases: string[], conversations: string[]): void };
+  // The Projects heading's actions. `collapsible`: a shown row outside the kept path is unfolded; `collapsed` counts the
+  // collapses App ran (button, ⌥L, View menu), each announced in the status line. Allowed while the page is locked.
+  collapseAll?: { collapsible: boolean; collapsed: number; run(): void };
+  // The header's Add Projects tab: a move, so a locked page shows it unavailable.
+  addProjects?(): void;
 }
 // `shown`: the panel's conversation, or the one it would show. `bare`: slots without conversation states, for a row whose list
 // carries them. `folded` is device-wide. `remove`'s `target.after`: focus after the delete, computed before the alert.
@@ -163,6 +168,8 @@ export function recoveryKey(previous: readonly TreeRow[], current: readonly Tree
     const before = previous.slice(0, index).reverse().find(row => shown(row.key));
     if (before) return before.key;
   }
+  // A group head folded away with its project (Collapse all projects) goes to that project row, not the row now at its place.
+  for (let at: string | undefined = parent; at !== undefined; at = previous.find(row => row.key === at)?.parent) if (shown(at)) return at;
   return current[Math.min(Math.max(0, index), current.length - 1)]?.key;
 }
 const SECTION_ICONS: Record<SettingsSection, typeof Bot> = { general: SlidersHorizontal, agents: Bot, mcp: Plug, notifications: Bell, about: Info };
@@ -321,6 +328,8 @@ export function ShellSidebar(props: Props) {
   const descriptionPrefix = useId();
   const host = useRef<HTMLElement>(null);
   const search = useRef<HTMLButtonElement>(null);
+  const addButton = useRef<HTMLButtonElement | null>(null);
+  const collapseHeld = useRef<HTMLButtonElement | null>(null);
   const [focused, setFocused] = useState("");
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [repairRoot, setRepairRoot] = useState<string | null>(null);
@@ -382,7 +391,7 @@ export function ShellSidebar(props: Props) {
   const observed = useRef(new Map<string, (node: HTMLDivElement | null) => void>());
   // The list's top in the scroller's content (below the Projects heading), and the layout last drawn, for the scroll
   // anchor and the drag's blocks.
-  const listTop = useRef(28);
+  const listTop = useRef(32);
   const model = useRef<{ items: Item[]; offsets: number[]; index: Map<string, number>; projects: number[] } | null>(null);
   const anchored = useRef<{ keys: string[]; offsets: number[] } | null>(null);
   // A row the keyboard or a recovery moved to while it was not drawn: `focused` pins it, and it takes focus once drawn.
@@ -690,6 +699,18 @@ export function ShellSidebar(props: Props) {
       if (!now || now === document.body || !now.isConnected) elements.current.get(key)?.focus();
     });
   };
+  // Add Projects keeps its place at the row's end, so focus on a Collapse all button that goes (whatever ran the collapse)
+  // moves to it. A re-render detaches and attaches the same node; a button still on the page keeps focus.
+  const collapseButton = (node: HTMLButtonElement | null) => {
+    if (node) { collapseHeld.current = node; return; }
+    const gone = collapseHeld.current;
+    collapseHeld.current = null;
+    if (!gone || gone !== document.activeElement) return;
+    queueMicrotask(() => {
+      const now = document.activeElement;
+      if (!now || now === document.body || !now.isConnected) addButton.current?.focus();
+    });
+  };
   const rowRef = (key: string) => (node: HTMLDivElement | null) => {
     if (node) elements.current.set(key, node);
     else { if (elements.current.get(key)?.contains(document.activeElement)) ownedFocus.current = key; elements.current.delete(key); }
@@ -714,7 +735,14 @@ export function ShellSidebar(props: Props) {
       return { top: top + now.offsets[at]! + now.items[at]!.pad[0], bottom: top + (next === undefined ? end : now.offsets[next]!) };
     });
   };
-  const drag = useProjectDrag({ host, keys: cardKeys, blocks, locked: !!props.locked, settled: !!props.reorder && props.reorderable !== false, menuOpen: menu !== null,
+  const collapsedCount = props.collapseAll?.collapsed ?? 0;
+  const announcedCollapse = useRef(collapsedCount);
+  useEffect(() => {
+    if (collapsedCount === announcedCollapse.current) return;
+    announcedCollapse.current = collapsedCount;
+    setStatus("Projects collapsed.");
+  }, [collapsedCount]);
+  const drag = useProjectDrag({ host, keys: cardKeys, blocks, locked: !!props.locked, settled: !!props.reorder && props.reorderable !== false, menuOpen: menu !== null, collapsed: collapsedCount,
     drop: (key, slot) => { focus(key); moveProject(key, slot, "pointer"); } });
   useEffect(() => {
     const move = moved.current;
@@ -950,11 +978,11 @@ export function ShellSidebar(props: Props) {
     drawnEnd = offsets[at + 1]!;
   }
   if (offsets.at(-1)! > drawnEnd) drawnItems.push(<div key="gap end" className="shell-tree-gap" style={{ height: offsets.at(-1)! - drawnEnd }} aria-hidden="true" />);
-  // The insertion line, centred in the gap before its place (the first project's is the 4px under the heading), or 4px
+  // The insertion line, centred in the gap before its place (the first project's is the 8px under the heading), or 4px
   // under the last block at the end.
   const lineSlot = drag.view?.slot ?? null;
   const lineTop = lineSlot === null || !projectItems.length ? null
-    : lineSlot < projectItems.length ? offsets[projectItems[lineSlot]!]! + (lineSlot ? items[projectItems[lineSlot]!]!.pad[0] / 2 : -2)
+    : lineSlot < projectItems.length ? offsets[projectItems[lineSlot]!]! + (lineSlot ? items[projectItems[lineSlot]!]!.pad[0] / 2 : -4)
     : offsets.at(-1)! - (items.at(-1)?.pad[1] ?? 0) + 4;
   return withHandle(<aside className="side shell-side" id={props.id} ref={host} aria-label="Projects" onFocus={event => {
     if (!(event.target instanceof HTMLElement)) return;
@@ -966,7 +994,15 @@ export function ShellSidebar(props: Props) {
     <button type="button" className="shell-home-row row" aria-current={props.homeCurrent ? "page" : undefined} aria-disabled={locked} onClick={() => props.goHome?.()}><House aria-hidden="true" /><span>Home</span></button>
     {lock && <span className="sr-only" id={lock.id}>{lock.reason}</span>}
     <div ref={attachScroller.current} className="shell-projects doan-scroll">
-      <h2 className="shell-projects-heading">Projects</h2>
+      <div className="shell-projects-head">
+        <h2 className="shell-projects-heading">Projects</h2>
+        {props.collapseAll?.collapsible && <Tooltip><TooltipTrigger asChild>
+          <button ref={collapseButton} type="button" className="doan-icon-button shell-projects-action" data-ui-size="xs" aria-label="Collapse all projects" onClick={() => props.collapseAll?.run()}><ChevronsDownUp aria-hidden="true" /></button>
+        </TooltipTrigger><TooltipContent className="has-key">Collapse all projects<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">⌥L</span></TooltipContent></Tooltip>}
+        {props.addProjects && <Tooltip><TooltipTrigger asChild>
+          <button ref={addButton} type="button" className="doan-icon-button shell-projects-action" data-ui-size="xs" aria-label="Add Projects" aria-disabled={locked} aria-describedby={locked && lock ? lock.id : undefined} onClick={() => { if (!props.locked) props.addProjects?.(); }}><Plus aria-hidden="true" /></button>
+        </TooltipTrigger><TooltipContent>{locked && lock ? lock.reason : "Add Projects"}</TooltipContent></Tooltip>}
+      </div>
       <div ref={tree} role="tree" className="shell-tree" aria-label="Projects and canvases">
         {drawnItems}
         {lineTop !== null && <div className="project-drop-line" style={{ top: lineTop }} aria-hidden="true" />}

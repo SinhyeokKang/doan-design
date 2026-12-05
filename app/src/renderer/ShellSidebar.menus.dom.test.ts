@@ -54,6 +54,7 @@ beforeAll(async () => {
               worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
               canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} }} goHome={() => count("home")}
               markRead={{ saving: () => false, mark: root => { document.body.dataset.marked = root; } }}
+              collapseAll={{ collapsible: !!state.collapsible, collapsed: state.collapsed ?? 0, run: () => { count("collapseRuns"); setState(previous => ({ ...previous, collapsible: false, collapsed: (previous.collapsed ?? 0) + 1 })); } }} addProjects={() => count("added")}
               slots={state.slots} locked={state.locked} lockReason={state.locked ? "Settings is in the middle of a change." : null}
               sort={(key, path, order) => { document.body.dataset.sorted = key + " " + path + " " + order; setState(previous => ({ ...previous, sort: chooseOrder(previous.sort, path, order) })); }} />
           </div></TooltipProvider>;
@@ -375,7 +376,8 @@ test("Tab enters the tree at its roving row while that row is scrolled out of vi
   await treeitem(frame, "demo").focus();
   await frame.page().keyboard.press("End");
   await expect.poll(() => focusedLabel(frame)).toBe("c-059");
-  await frame.locator(".shell-home-row").focus();
+  // The heading's Add Projects is the last stop before the tree.
+  await frame.getByRole("button", { name: "Add Projects", exact: true }).focus();
   await scrollTo(frame, 0);
   await frame.page().keyboard.press("Tab");
   expect(await focusedLabel(frame)).toBe("c-059");
@@ -454,7 +456,7 @@ test("a dragged project's insertion line sits centred in the gap before each pla
   await expect.poll(() => frame.locator("body").getAttribute("data-reordered")).toBe("p 3");
 });
 
-test("a project dragged to the top shows the line in the 4px under the Projects heading; over its own place none shows", { timeout: 60_000 }, async () => {
+test("a project dragged to the top shows the line centred in the 8px under the Projects heading; over its own place none shows", { timeout: 60_000 }, async () => {
   const frame = await probe(DRAG);
   const mouse = frame.page().mouse;
   const line = async () => { const node = frame.locator(".project-drop-line"); if (!await node.count()) return null; const b = await node.boundingBox(); return b && b.y + b.height / 2; };
@@ -463,7 +465,7 @@ test("a project dragged to the top shows the line in the 4px under the Projects 
   await mouse.down();
   await mouse.move(omega.x + 60, omega.y + 30, { steps: 3 });
   await mouse.move(demo.x + 60, demo.y + 4, { steps: 3 });
-  await expect.poll(line).toBeCloseTo(demo.y - 2, 0);
+  await expect.poll(line).toBeCloseTo(demo.y - 4, 0);
   await mouse.move(omega.x + 60, omega.y + 16, { steps: 3 });
   await expect.poll(line).toBeNull();
   await mouse.up();
@@ -487,24 +489,24 @@ test("a drag held at the list's top edge scrolls it up and shows the line once t
 });
 // Measured on the nested tree at 220px: [name or class, top in the scrolled list, left, width, height, lead's left].
 // A group head starts directly under its project row; a conversation row's title follows its 14px logo and the 8px gap.
-const GEOMETRY = { height: 596, boxes: [
-  ["demo", 28, 8, 204, 32, 18],
-  ["Design system", 60, 8, 204, 32, 18],
-  ["b-color", 92, 8, 204, 32, 42],
-  ["inputs", 124, 8, 204, 32, 42],
-  ["a-button", 156, 8, 204, 32, 66],
-  ["Conversations", 188, 8, 204, 64],
-  ["One", 188, 8, 204, 32, 112],
-  ["Two", 220, 8, 204, 32, 112],
-  ["Canvases", 252, 8, 204, 32, 18],
-  ["broken", 284, 8, 204, 32, 42],
-  ["zeta", 324, 8, 204, 32, 18],
-  ["omega", 364, 8, 204, 32, 18],
-  ["Design system", 396, 8, 204, 32, 18],
-  ["shell-empty", 430, 42, 160, 42],
-  ["Canvases", 480, 8, 204, 32, 18],
-  ["x", 512, 8, 204, 32, 42],
-  ["y", 544, 8, 204, 32, 42],
+const GEOMETRY = { height: 600, boxes: [
+  ["demo", 32, 8, 204, 32, 18],
+  ["Design system", 64, 8, 204, 32, 18],
+  ["b-color", 96, 8, 204, 32, 42],
+  ["inputs", 128, 8, 204, 32, 42],
+  ["a-button", 160, 8, 204, 32, 66],
+  ["Conversations", 192, 8, 204, 64],
+  ["One", 192, 8, 204, 32, 112],
+  ["Two", 224, 8, 204, 32, 112],
+  ["Canvases", 256, 8, 204, 32, 18],
+  ["broken", 288, 8, 204, 32, 42],
+  ["zeta", 328, 8, 204, 32, 18],
+  ["omega", 368, 8, 204, 32, 18],
+  ["Design system", 400, 8, 204, 32, 18],
+  ["shell-empty", 434, 42, 160, 42],
+  ["Canvases", 484, 8, 204, 32, 18],
+  ["x", 516, 8, 204, 32, 42],
+  ["y", 548, 8, 204, 32, 42],
 ] };
 
 // The virtual list (PRODUCT §5 item 1 rules kept with only the rows near the view drawn).
@@ -651,4 +653,52 @@ test("rows that stay drawn update when the page locks or the roving row moves, w
   await frame.page().keyboard.press("ArrowDown");
   await expect.poll(() => focusedLabel(frame)).toBe("Design system");
   await expect.poll(roving).toEqual(["Design system"]);
+});
+
+// The Projects heading's actions (PRODUCT §5 item 1): Tab order, focus when Collapse all goes, its status line and a drag.
+test("Tab goes Search, Home, Collapse all projects, Add Projects, then the tree", { timeout: 60_000 }, async () => {
+  const frame = await probe({ collapsible: true });
+  await frame.locator(".shell-search").focus();
+  const order: unknown[] = [];
+  for (let step = 0; step < 4; step++) { await frame.page().keyboard.press("Tab"); order.push(await frame.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent)); }
+  expect(order).toEqual(["Home", "Collapse all projects", "Add Projects", "demo"]);
+});
+
+test("Collapse all from its focused button hands focus to Add Projects and says Projects collapsed.; Add Projects keeps its place", { timeout: 60_000 }, async () => {
+  const frame = await probe({ collapsible: true });
+  const add = frame.getByRole("button", { name: "Add Projects", exact: true });
+  const before = (await add.boundingBox())!;
+  await frame.getByRole("button", { name: "Collapse all projects" }).focus();
+  await frame.page().keyboard.press("Enter");
+  await expect.poll(() => frame.locator("body").getAttribute("data-collapse-runs")).toBe("1");
+  await expect.poll(() => frame.getByRole("button", { name: "Collapse all projects" }).count()).toBe(0);
+  await expect.poll(() => focusedLabel(frame)).toBe("Add Projects");
+  expect(await frame.getByRole("status").textContent()).toBe("Projects collapsed.");
+  const after = (await add.boundingBox())!;
+  expect([after.x, after.y]).toEqual([before.x, before.y]);
+  await frame.page().keyboard.press("Enter");
+  await expect.poll(() => frame.locator("body").getAttribute("data-added")).toBe("1");
+});
+
+test("a collapse App runs (⌥L, the View menu) leaves focus elsewhere where it is", { timeout: 60_000 }, async () => {
+  const frame = await probe({ collapsible: true });
+  await treeitem(frame, "demo").focus();
+  await set(frame, { collapsible: false, collapsed: 1 });
+  await expect.poll(() => frame.getByRole("status").textContent()).toBe("Projects collapsed.");
+  expect(await focusedLabel(frame)).toBe("demo");
+});
+
+test("a collapse during a project drag cancels the drag", { timeout: 60_000 }, async () => {
+  const frame = await probe({ ...DRAG, collapsible: true });
+  const mouse = frame.page().mouse;
+  const demo = (await treeitem(frame, "demo").boundingBox())!, zeta = (await treeitem(frame, "zeta").boundingBox())!;
+  await mouse.move(demo.x + 60, demo.y + 16);
+  await mouse.down();
+  await mouse.move(demo.x + 60, demo.y + 30, { steps: 3 });
+  await mouse.move(zeta.x + 60, zeta.y + 24, { steps: 3 });
+  await expect.poll(() => frame.locator(".project-drop-line").count()).toBe(1);
+  await set(frame, { collapsible: false, collapsed: 1 });
+  await expect.poll(() => frame.locator(".project-drag-ghost").count()).toBe(0);
+  await mouse.up();
+  expect(await frame.locator("body").getAttribute("data-reordered")).toBeNull();
 });

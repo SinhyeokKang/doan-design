@@ -1568,3 +1568,85 @@ describe("Move Up and Move Down", () => {
     }
   });
 });
+
+// The Projects heading's two actions: Collapse all projects while a shown row can fold, Add Projects always.
+describe("Projects heading actions", () => {
+  const heading = (extra: Record<string, unknown> = {}) => {
+    const { props } = fixture();
+    const collapseAll = { collapsible: true, collapsed: 0, run: vi.fn() }, addProjects = vi.fn();
+    hooks.cursor = 0;
+    const all = { ...props, collapseAll, addProjects, ...extra };
+    const rendered = elements(ShellSidebar(all as never));
+    const button = (name: string) => rendered.find(item => item["aria-label"] === name && item.type === "button");
+    return { rendered, button, collapseAll, addProjects };
+  };
+  const tip = (rendered: Record<string, unknown>[], text: string) => rendered.find(item => [item.children].flat().includes(text) && typeof item.className === "string" && item.className.includes("has-key"));
+
+  it("shows both buttons in the heading row while something can fold, and only Add Projects otherwise", () => {
+    const { rendered, button } = heading();
+    expect(rendered.find(item => item.className === "shell-projects-head")).toBeDefined();
+    expect(button("Collapse all projects")).toBeDefined();
+    expect(button("Add Projects")).toBeDefined();
+    const none = heading({ collapseAll: { collapsible: false, collapsed: 0, run: vi.fn() } });
+    expect(none.button("Collapse all projects")).toBeUndefined();
+    expect(none.button("Add Projects")).toBeDefined();
+  });
+
+  it("names the shortcut in the collapse tooltip's key chip, not in the button's name", () => {
+    const { rendered } = heading();
+    const content = tip(rendered, "Collapse all projects");
+    expect(content).toBeDefined();
+    const chip = elements(content!.children as never).find(item => item.className === "doan-kbd");
+    expect(chip?.children).toBe("⌥L");
+  });
+
+  it("runs Collapse all and Add Projects from their buttons", () => {
+    const { button, collapseAll, addProjects } = heading();
+    (button("Collapse all projects")!.onClick as () => void)();
+    expect(collapseAll.run).toHaveBeenCalledOnce();
+    (button("Add Projects")!.onClick as () => void)();
+    expect(addProjects).toHaveBeenCalledOnce();
+  });
+
+  it("under a page lock only Add Projects is unavailable, with the lock's reason; Collapse all still runs", () => {
+    const { rendered, button, collapseAll, addProjects } = heading({ locked: true, lockReason: "Settings is in the middle of a change." });
+    const add = button("Add Projects")!;
+    expect(add["aria-disabled"]).toBe(true);
+    expect(add["aria-describedby"]).toBe("description-lock");
+    expect(rendered.find(item => item.id === "description-lock")?.children).toBe("Settings is in the middle of a change.");
+    expect(rendered.some(item => [item.children].flat().includes("Settings is in the middle of a change.") && item.className !== "sr-only")).toBe(true);
+    (add.onClick as () => void)();
+    expect(addProjects).not.toHaveBeenCalled();
+    const collapse = button("Collapse all projects")!;
+    expect(collapse["aria-disabled"]).toBeUndefined();
+    (collapse.onClick as () => void)();
+    expect(collapseAll.run).toHaveBeenCalledOnce();
+  });
+
+  it("the Settings sidebar's heading has no actions", () => {
+    const { props } = fixture();
+    hooks.cursor = 0;
+    const rendered = elements(ShellSidebar({ ...props, collapseAll: { collapsible: true, collapsed: 0, run: vi.fn() }, addProjects: vi.fn(), settings: { section: "general", select: vi.fn() } } as never));
+    expect(rendered.find(item => item.className === "shell-projects-head")).toBeUndefined();
+    expect(rendered.find(item => item["aria-label"] === "Add Projects")).toBeUndefined();
+    expect(rendered.find(item => item.className === "shell-projects-heading")?.children).toBe("Settings");
+  });
+
+  it("each collapse App runs (button, ⌥L or the View menu) says Projects collapsed. in the status line", () => {
+    hooks.stable = true;
+    const { props } = fixture();
+    let collapsed = 0;
+    const draw = () => {
+      hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0;
+      const rendered = elements(ShellSidebar({ ...props, collapseAll: { collapsible: true, collapsed, run: vi.fn() }, addProjects: vi.fn() } as never));
+      const run = hooks.pending; hooks.pending = []; for (const effect of run) effect();
+      return rendered;
+    };
+    const status = (rendered: Record<string, unknown>[]) => rendered.find(item => item.role === "status")?.children;
+    expect(status(draw())).toBe("");
+    expect(status(draw())).toBe("");
+    collapsed = 1;
+    draw();
+    expect(status(draw())).toBe("Projects collapsed.");
+  });
+});

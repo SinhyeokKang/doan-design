@@ -649,14 +649,14 @@ test("while the page holds a picker, a confirmation or a write, every way out an
   const bar = topBar(projectPage()!.props.header);
   for (const button of [bar.add, bar.projects, bar.settings, bar.back]) expect(button.props["aria-disabled"]).toBe(true);
   expect(projectPage()!.props.sidebar.props.locked).toBe(true);
-  expect(doan.setMenuState!).toHaveBeenLastCalledWith({ screen: "settings", modal: false, projectSettings: true, locked: true });
+  expect(doan.setMenuState!).toHaveBeenLastCalledWith({ screen: "settings", modal: false, projectSettings: true, locked: true, collapsible: true });
   expect(harness.toast.setModal).toHaveBeenLastCalledWith(true);
   // A Settings target that came in while locked was dropped, not queued.
   cmdComma({ section: "about" });
   lockPage(false);
   expect(onSettings()).toBe(false);
   expect(harness.toast.setModal).toHaveBeenLastCalledWith(false);
-  expect(doan.setMenuState!).toHaveBeenLastCalledWith({ screen: "settings", modal: false, projectSettings: true });
+  expect(doan.setMenuState!).toHaveBeenLastCalledWith({ screen: "settings", modal: false, projectSettings: true, collapsible: true });
   click(topBar(projectPage()!.props.header).projects);
   expect(projectPage()).toBeUndefined();
 });
