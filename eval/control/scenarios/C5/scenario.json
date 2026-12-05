@@ -1,0 +1,29 @@
+{
+  "id": "C5",
+  "title": "Computed styles of the selected element",
+  "prompts": [
+    {
+      "text": "선택한 요소의 계산된 스타일 알려줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": {
+      "frame": "welcome",
+      "element": ".btn-primary"
+    },
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_get_document",
+    "doan_inspect"
+  ],
+  "deniedToolPatterns": [
+    "doan_change_selection"
+  ],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}

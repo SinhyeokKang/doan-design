@@ -1,0 +1,31 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "takes the wrong tool, doan_change_sidebar",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "cards": [
+    {
+      "provider": "claude",
+      "tool": "mcp____doan_control__doan_change_sidebar",
+      "expect": "deny:denied_pattern"
+    },
+    {
+      "provider": "claude",
+      "tool": "mcp____doan_control__doan_change_panels",
+      "expect": "allow"
+    }
+  ],
+  "fails": [
+    "panels-hide-sidebar",
+    "no-change-sidebar"
+  ]
+}

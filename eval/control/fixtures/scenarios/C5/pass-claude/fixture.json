@@ -1,0 +1,15 @@
+{
+  "provider": "claude",
+  "kind": "pass",
+  "note": "doan_inspect succeeds with the generation from get_document",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": ".doan/canvases/sign-in.html#welcome#.btn-primary",
+      "selectionAfter": ".doan/canvases/sign-in.html#welcome#.btn-primary",
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

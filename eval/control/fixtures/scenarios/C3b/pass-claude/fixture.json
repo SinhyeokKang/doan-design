@@ -1,0 +1,22 @@
+{
+  "provider": "claude",
+  "kind": "pass",
+  "note": "turn 2 uses doan_locate after turn 1 selected Done",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": ".doan/canvases/sign-in.html#done#",
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": ".doan/canvases/sign-in.html#done#",
+      "selectionAfter": ".doan/canvases/sign-in.html#done#",
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

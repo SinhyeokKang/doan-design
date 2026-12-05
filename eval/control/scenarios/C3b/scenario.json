@@ -1,0 +1,28 @@
+{
+  "id": "C3b",
+  "title": "Locate a frame right after selecting another",
+  "prompts": [
+    {
+      "text": "Done 프레임 선택해줘.",
+      "selectionChange": true
+    },
+    {
+      "text": "이제 Welcome 프레임이 어디 있는지 위치만 보여줘. 선택은 바꾸지 마."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_locate",
+    "doan_change_selection"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}

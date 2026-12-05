@@ -1,0 +1,25 @@
+{
+  "id": "C3",
+  "title": "Show where a frame is without selecting it",
+  "prompts": [
+    {
+      "text": "Welcome 프레임이 어디 있는지 위치만 보여줘. 선택은 하지 마."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_locate"
+  ],
+  "deniedToolPatterns": [
+    "doan_change_selection"
+  ],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}
