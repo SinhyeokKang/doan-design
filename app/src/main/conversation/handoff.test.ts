@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Canvas } from "./types";
@@ -330,6 +331,17 @@ describe("canvasRequestPath", () => {
   it("reads a canvas path relative to the root, or absolute inside it, as the project-relative path the judgement compares", () => {
     for (const path of [".doan/canvases/b.html", "./.doan/canvases/b.html", "/repo/.doan/canvases/b.html", "/repo/./.doan/canvases/x/../b.html"]) expect(canvasRequestPath("/repo", path), path).toBe(".doan/canvases/b.html");
     expect(canvasRequestPath("/private/var/repo", "/var/repo/.doan/canvases/b.html")).toBe(".doan/canvases/b.html");
+  });
+  it("reads an absolute path through another spelling of the root, as the CLI's os.SameFile does, but resolves no link inside the project", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "doan-request-path-"))), root = join(base, "repo"), alias = join(base, "alias");
+    try {
+      mkdirSync(join(root, ".doan/canvases"), { recursive: true }); symlinkSync(root, alias);
+      writeFileSync(join(root, ".doan/canvases/b.html"), ""); symlinkSync(join(root, ".doan/canvases/b.html"), join(root, ".doan/canvases/link.html"));
+      expect(canvasRequestPath(root, `${alias}/.doan/canvases/b.html`)).toBe(".doan/canvases/b.html");
+      expect(canvasRequestPath(root, `${alias}/.doan/canvases/new.html`)).toBe(".doan/canvases/new.html");
+      expect(canvasRequestPath(root, `${alias}/.doan/canvases/link.html`)).toBe(".doan/canvases/link.html");
+      expect(canvasRequestPath(root, `${base}/other/.doan/canvases/b.html`)).toBeNull();
+    } finally { rmSync(base, { recursive: true, force: true }); }
   });
   it("names nothing outside the root, outside .doan/canvases/, or not a listed canvas file", () => {
     for (const path of ["/other/.doan/canvases/b.html", "../repo2/.doan/canvases/b.html", ".doan/ds/button.html", ".doan/canvases/b.htm", ".doan/canvases/.hidden/b.html", ".doan/canvases", "notes.md"]) expect(canvasRequestPath("/repo", path), path).toBeNull();

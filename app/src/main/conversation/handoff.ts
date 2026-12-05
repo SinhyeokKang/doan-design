@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { posix } from "node:path";
 import { sameCanvas } from "./sessions";
 import { canvasKind } from "../../formats/canvasPath";
@@ -116,10 +117,25 @@ export function canvasesAt(root: string, paths: readonly string[], rows: readonl
   return found;
 }
 // A canvas-form control request's path as the judgement compares it: project-relative, under .doan/canvases/ and a canvas file
-// the listing would name; null for any other path. The agent may give it relative to the root or absolute.
+// the listing would name; null for any other path. The agent may give it relative to the root or absolute, also through
+// another spelling of the root (a linked folder), found by realpath as the CLI's os.SameFile does. A link inside the
+// project is not resolved: the path names the link, as the listing does.
 export function canvasRequestPath(root: string, path: string): string | null {
-  const relative = inside(root, path);
+  const relative = inside(root, path) ?? throughRootAlias(root, path);
   return relative !== null && canvasKind(relative) === "canvases" ? relative : null;
+}
+// The path below the nearest existing ancestor that is the root under another name; the file itself need not exist.
+function throughRootAlias(root: string, path: string): string | null {
+  if (!posix.isAbsolute(path)) return null;
+  let real: string;
+  try { real = realpathSync.native(root); } catch { return null; }
+  const full = posix.resolve(path);
+  for (let dir = posix.dirname(full); dir !== "/"; dir = posix.dirname(dir)) {
+    let same = false;
+    try { same = realpathSync.native(dir) === real; } catch { continue; }
+    if (same) return posix.relative(dir, full);
+  }
+  return null;
 }
 // root is canonical, and on macOS /tmp and /var are links into /private, so an agent may report either spelling.
 function inside(root: string, path: string): string | null {
