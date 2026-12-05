@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { normalizeClaude, normalizeCodex, normalizeTurn } from "./normalize.ts";
+import { normalizeClaude, normalizeCodex, normalizeCodexTurns, normalizeTurn } from "./normalize.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
@@ -64,13 +64,13 @@ test("Claude: a call with no result stays an error, bare frames and stream_event
   assert.deepEqual(turn.calls.map(call => [call.tool, call.status, call.error]), [["doan_locate", "error", "no result recorded"]]);
 });
 
-test("Claude: rate-limit and usage-limit signals", () => {
+test("Claude: rate_limit and usage_limit signals", () => {
   const rejected = normalizeClaude(JSON.stringify({ frame: { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour" } } }));
-  assert.deepEqual(rejected.limit, { kind: "rate-limit", detail: "rejected (five_hour)" });
+  assert.deepEqual(rejected.limit, { kind: "rate_limit", detail: "rejected (five_hour)" });
   const warning = normalizeClaude(JSON.stringify({ frame: { type: "rate_limit_event", rate_limit_info: { status: "allowed_warning" } } }));
   assert.equal(warning.limit, null);
   const usage = normalizeClaude(JSON.stringify({ frame: { type: "result", subtype: "error_during_execution", is_error: true, result: "You've hit your usage limit" } }));
-  assert.equal(usage.limit?.kind, "usage-limit");
+  assert.equal(usage.limit?.kind, "usage_limit");
   assert.equal(usage.completed, true);
 });
 
@@ -131,17 +131,78 @@ test("Codex: a started row without completion stays an error; both turn/complete
   assert.equal(normalizeCodex(JSON.stringify({ method: "turn/completed", turnId: "t", status: "completed" })).completed, true);
 });
 
-test("Codex: usage-limit signals from the rate limit update and a failed turn", () => {
+test("Codex: usage_limit signals from the rate limit update and a failed turn", () => {
   const reached = normalizeCodex(JSON.stringify({ method: "account/rateLimits/updated", params: { rateLimits: { primary: { usedPercent: 40 }, rateLimitReachedType: "primary" } } }));
-  assert.deepEqual(reached.limit, { kind: "usage-limit", detail: "primary" });
+  assert.deepEqual(reached.limit, { kind: "usage_limit", detail: "primary" });
   const full = normalizeCodex(JSON.stringify({ method: "account/rateLimits/updated", params: { rateLimits: { primary: { usedPercent: 100 }, rateLimitReachedType: null } } }));
-  assert.equal(full.limit?.kind, "usage-limit");
+  assert.equal(full.limit?.kind, "usage_limit");
   const failed = normalizeCodex(JSON.stringify({ method: "turn/completed", params: { turn: { status: "failed", items: [], error: { message: "You've hit your usage limit" } } } }));
-  assert.equal(failed.limit?.kind, "usage-limit");
+  assert.equal(failed.limit?.kind, "usage_limit");
   assert.equal(failed.completed, true);
 });
 
 test("normalizeTurn dispatches by provider", () => {
   assert.equal(normalizeTurn("claude", fixture("claude-denied.jsonl")).provider, "claude");
   assert.equal(normalizeTurn("codex", fixture("codex-plain.jsonl")).provider, "codex");
+});
+
+const row = (value: object) => JSON.stringify(value);
+
+test("calls say whether they went to the control server", () => {
+  const claude = normalizeClaude(fixture("claude-wrong-name-toolsearch.jsonl"));
+  assert.deepEqual(claude.calls.map(call => [call.tool, call.control]), [
+    ["mcp__doan_control__doan_get_context", false], ["doan_get_context", true], ["doan_get_view", true], ["doan_get_operation", true],
+  ]);
+  const other = normalizeClaude(row({ frame: { type: "assistant", message: { content: [
+    { type: "tool_use", id: "a", name: "mcp__evil__doan_locate", input: {} }, { type: "tool_use", id: "b", name: "Bash", input: {} },
+  ] } } }));
+  assert.deepEqual(other.calls.map(call => [call.tool, call.control]), [["mcp__evil__doan_locate", false], ["Bash", false]]);
+  const codex = normalizeCodex(fixture("codex-shell-and-mcp.jsonl"));
+  assert.ok(codex.calls.filter(call => call.tool === "shell").every(call => !call.control));
+  assert.ok(codex.calls.filter(call => call.tool === "doan_get_models").every(call => call.control));
+  const rows = [
+    { method: "item/completed", item: { type: "mcpToolCall", id: "c", server: "other", tool: "search", status: "completed", arguments: {} } },
+    { method: "item/completed", item: { type: "mcpToolCall", id: "d", server: "__doan_control", tool: "undefined", status: "completed", arguments: {} } },
+  ].map(row).join("\n");
+  assert.deepEqual(normalizeCodex(rows).calls.map(call => [call.tool, call.control]), [["other:search", false], ["unknown", true]]);
+});
+
+test("Claude: the init tools list shows whether the control tools were already loaded (deferral gone)", () => {
+  const init = (tools: unknown) => row({ frame: { type: "system", subtype: "init", model: "m", ...(tools === undefined ? {} : { tools }) } });
+  assert.equal(normalizeClaude(init(["Bash", "ToolSearch", "mcp____doan_control__doan_locate"])).controlToolsAtInit, true);
+  assert.equal(normalizeClaude(init(["Bash", "ToolSearch", "mcp__evil__doan_locate", "mcp__doan_control__x"])).controlToolsAtInit, false);
+  assert.equal(normalizeClaude(init(undefined)).controlToolsAtInit, false);
+  assert.equal(normalizeClaude(fixture("claude-denied.jsonl")).controlToolsAtInit, false);
+  assert.equal(normalizeCodex(fixture("codex-plain.jsonl")).controlToolsAtInit, false);
+});
+
+test("Codex: turn/start model and effort are read from raw JSON-RPC params as well as the flat shape", () => {
+  const raw = normalizeCodex(row({ method: "turn/start", id: 7, params: { threadId: "t", model: "gpt-6-luna", effort: "high", input: [] } }));
+  assert.equal(raw.model, "gpt-6-luna");
+  assert.equal(raw.effort, "high");
+  const flat = normalizeCodex(row({ t: 1, method: "turn/start", model: "gpt-5.6-luna", effort: "low" }));
+  assert.equal(flat.model, "gpt-5.6-luna");
+  assert.equal(flat.effort, "low");
+  assert.equal(normalizeCodex(row({ method: "turn/start", params: { model: "m", effort: "high" } }), { effort: "low" }).effort, "low");
+});
+
+test("Codex: a raw item/started row with the item inside params is read like the flat one", () => {
+  const rows = [
+    { t: 1, method: "item/started", params: { item: { type: "mcpToolCall", id: "x", server: "__doan_control", tool: "doan_locate", status: "inProgress", arguments: {} } } },
+    { t: 2, method: "item/completed", params: { item: { type: "mcpToolCall", id: "x", server: "__doan_control", tool: "doan_locate", status: "completed", arguments: { a: 1 } } } },
+  ].map(row).join("\n");
+  assert.deepEqual(normalizeCodex(rows).calls.map(call => [call.tool, call.status, call.control]), [["doan_locate", "ok", true]]);
+});
+
+test("Codex: one tee text holding several turns normalizes per turn, split at each turn/start", () => {
+  const text = fixture("codex-shell-and-mcp.jsonl");
+  assert.equal(text.split("\n").filter(line => line.includes('"method":"turn/start"')).length, 2);
+  const turns = normalizeCodexTurns(text);
+  assert.equal(turns.length, 2);
+  assert.equal(turns.reduce((sum, turn) => sum + turn.calls.length, 0), normalizeCodex(text).calls.length);
+  assert.deepEqual(turns.map(turn => [turn.model, turn.completed]), [["gpt-5.6-luna", true], ["gpt-5.6-luna", true]]);
+  assert.equal(normalizeCodexTurns(fixture("codex-plain.jsonl")).length, 1);
+  assert.deepEqual(normalizeCodexTurns(""), []);
+  const noStart = normalizeCodexTurns(row({ method: "item/completed", item: { type: "commandExecution", id: "a", command: "ls", status: "completed", exitCode: 0 } }));
+  assert.equal(noStart.length, 1);
 });

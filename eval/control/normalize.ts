@@ -1,12 +1,22 @@
-import { CONTROL_SERVER, stripControlPrefix } from "./control-server.ts";
+import { CLAUDE_CONTROL_PREFIX, CONTROL_SERVER, stripControlPrefix } from "./control-server.ts";
 
 export type Provider = "claude" | "codex";
+
+// What the runner writes to the tee, one JSON object per line, so the input here is fixed by type.
+// Claude: every stream-json frame of the child's stdin and stdout; `dir` is "in" or "out".
+export interface ClaudeTeeLine { t: number; dir: "in" | "out"; frame: Record<string, unknown> }
+// Codex: every raw app-server JSON-RPC message of both directions with the time added, as the provider sent it
+// (`{ method, params, id }`), so turn/start carries `params.model` and `params.effort`. The first PoC tee put the
+// params' fields at the top level instead; both shapes are read.
+export interface CodexTeeLine { t: number; method?: string; id?: number | string; params?: Record<string, unknown> }
 export type CallStatus = "ok" | "error" | "denied";
 
 export interface NormalizedCall {
   id: string;
   // Server prefix already stripped: `doan_get_context`, not `mcp____doan_control__doan_get_context`.
   tool: string;
+  // The call went to the app's control server. Shell, built-in and other servers' calls are not control calls.
+  control: boolean;
   args: unknown;
   status: CallStatus;
   error?: string;
@@ -15,7 +25,7 @@ export interface NormalizedCall {
 }
 
 export interface LimitSignal {
-  kind: "rate-limit" | "usage-limit";
+  kind: "rate_limit" | "usage_limit";
   detail: string;
 }
 
@@ -25,7 +35,11 @@ export interface NormalizedTurn {
   effort?: string;
   // Every tool call except ToolSearch, in call order.
   calls: NormalizedCall[];
+  // Recorded only: a run that skipped ToolSearch is still measured.
   toolSearch: { used: boolean; queries: string[] };
+  // Claude: the init tools list already holds control tools, so Claude Code did not defer them and the run no longer
+  // measures the deferred default. Always false for Codex and when no tools list was recorded.
+  controlToolsAtInit: boolean;
   finalAnswer: string | null;
   limit: LimitSignal | null;
   // Whether the provider reported the end of the turn.
@@ -67,14 +81,14 @@ const DENIED_TEXT = /^(Denied by the user|user cancelled|The user (doesn't want|
 const UNKNOWN_TOOL = /No such tool available/i;
 
 function limitFromText(text: string): LimitSignal | null {
-  if (/usage limit|hit your limit|limit reached|out of (credits|usage)/i.test(text)) return { kind: "usage-limit", detail: clip(text) };
-  if (/rate.?limit|too many requests|\b429\b/i.test(text)) return { kind: "rate-limit", detail: clip(text) };
+  if (/usage limit|hit your limit|limit reached|out of (credits|usage)/i.test(text)) return { kind: "usage_limit", detail: clip(text) };
+  if (/rate.?limit|too many requests|\b429\b/i.test(text)) return { kind: "rate_limit", detail: clip(text) };
   return null;
 }
 
 export function normalizeClaude(text: string, options: NormalizeOptions = {}): NormalizedTurn {
   const turn: NormalizedTurn = {
-    provider: "claude", calls: [], toolSearch: { used: false, queries: [] }, finalAnswer: null, limit: null, completed: false,
+    provider: "claude", calls: [], toolSearch: { used: false, queries: [] }, controlToolsAtInit: false, finalAnswer: null, limit: null, completed: false,
     ...(options.effort !== undefined && { effort: options.effort }),
   };
   const byId = new Map<string, NormalizedCall>();
@@ -89,6 +103,7 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
     if (type === "system" && frame.subtype === "init") {
       const model = str(frame.model);
       if (model) turn.model = model;
+      if (Array.isArray(frame.tools)) turn.controlToolsAtInit = frame.tools.some(name => typeof name === "string" && name.startsWith(CLAUDE_CONTROL_PREFIX));
     } else if (type === "assistant") {
       const content = isObj(frame.message) ? frame.message.content : undefined;
       if (!Array.isArray(content)) continue;
@@ -105,7 +120,8 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
           continue;
         }
         // Unanswered until a tool_result arrives: a timeout leaves it visible as an error.
-        const call: NormalizedCall = { id, tool: stripControlPrefix(name), args: block.input ?? {}, status: "error", error: "no result recorded" };
+        const tool = stripControlPrefix(name);
+        const call: NormalizedCall = { id, tool, control: tool !== name, args: block.input ?? {}, status: "error", error: "no result recorded" };
         byId.set(id, call);
         turn.calls.push(call);
       }
@@ -130,7 +146,7 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
       const info = isObj(frame.rate_limit_info) ? frame.rate_limit_info : {};
       const status = str(info.status);
       if (status && status !== "allowed" && status !== "allowed_warning" && !turn.limit)
-        turn.limit = { kind: "rate-limit", detail: `${status}${str(info.rateLimitType) ? ` (${str(info.rateLimitType)})` : ""}` };
+        turn.limit = { kind: "rate_limit", detail: `${status}${str(info.rateLimitType) ? ` (${str(info.rateLimitType)})` : ""}` };
     } else if (type === "result") {
       turn.completed = true;
       const result = str(frame.result);
@@ -156,13 +172,14 @@ function codexCall(item: Json): NormalizedCall | null {
   const id = str(item.id) ?? "";
   if (item.type === "commandExecution") {
     // A shell item has no `tool` field; reading it as one is how the name became "undefined".
-    return { id, tool: "shell", args: { command: item.command ?? null }, ...codexStatus(item) };
+    return { id, tool: "shell", control: false, args: { command: item.command ?? null }, ...codexStatus(item) };
   }
   if (item.type === "mcpToolCall") {
     const raw = str(item.tool);
     const tool = raw && raw !== "undefined" ? raw : "unknown";
     const server = str(item.server);
-    return { id, tool: server && server !== CONTROL_SERVER ? `${server}:${tool}` : tool, args: item.arguments ?? {}, ...codexStatus(item) };
+    const control = server === CONTROL_SERVER;
+    return { id, tool: server && !control ? `${server}:${tool}` : tool, control, args: item.arguments ?? {}, ...codexStatus(item) };
   }
   return null;
 }
@@ -183,7 +200,7 @@ function codexStatus(item: Json): Pick<NormalizedCall, "status" | "error"> {
 
 export function normalizeCodex(text: string, options: NormalizeOptions = {}): NormalizedTurn {
   const turn: NormalizedTurn = {
-    provider: "codex", calls: [], toolSearch: { used: false, queries: [] }, finalAnswer: null, limit: null, completed: false,
+    provider: "codex", calls: [], toolSearch: { used: false, queries: [] }, controlToolsAtInit: false, finalAnswer: null, limit: null, completed: false,
     ...(options.effort !== undefined && { effort: options.effort }),
   };
   const byId = new Map<string, NormalizedCall>();
@@ -192,8 +209,8 @@ export function normalizeCodex(text: string, options: NormalizeOptions = {}): No
     const method = str(row.method);
     const params = isObj(row.params) ? row.params : {};
     if (method === "turn/start") {
-      const model = str(row.model);
-      const effort = str(row.effort);
+      const model = str(params.model) ?? str(row.model);
+      const effort = str(params.effort) ?? str(row.effort);
       if (model) turn.model = model;
       if (effort && options.effort === undefined) turn.effort = effort;
     } else if (method === "item/started" || method === "item/completed") {
@@ -225,8 +242,8 @@ export function normalizeCodex(text: string, options: NormalizeOptions = {}): No
       const reached = str(limits.rateLimitReachedType);
       const primary = isObj(limits.primary) ? limits.primary : null;
       const used = typeof primary?.usedPercent === "number" ? primary.usedPercent : null;
-      if (reached && !turn.limit) turn.limit = { kind: "usage-limit", detail: reached };
-      else if (used !== null && used >= 100 && !turn.limit) turn.limit = { kind: "usage-limit", detail: `primary window ${used}% used` };
+      if (reached && !turn.limit) turn.limit = { kind: "usage_limit", detail: reached };
+      else if (used !== null && used >= 100 && !turn.limit) turn.limit = { kind: "usage_limit", detail: `primary window ${used}% used` };
     } else if (method === "turn/completed") {
       turn.completed = true;
       const done = isObj(params.turn) ? params.turn : row;
@@ -245,6 +262,20 @@ export function normalizeCodex(text: string, options: NormalizeOptions = {}): No
   }
   turn.finalAnswer = lastMessage;
   return turn;
+}
+
+// A tee text with several turns holds one `turn/start` per turn; the runner may hand over a whole tee, and each turn
+// is normalized on its own so a check sees one record per prompt. Rows before the first turn/start join the first turn.
+export function normalizeCodexTurns(text: string, options: NormalizeOptions = {}): NormalizedTurn[] {
+  const segments: string[][] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let method: unknown;
+    try { method = (JSON.parse(line) as Json | null)?.method; } catch { /* kept in the current segment */ }
+    if (method === "turn/start" || segments.length === 0) segments.push([]);
+    segments.at(-1)!.push(line);
+  }
+  return segments.map(lines => normalizeCodex(lines.join("\n"), options));
 }
 
 export function normalizeTurn(provider: Provider, text: string, options: NormalizeOptions = {}): NormalizedTurn {

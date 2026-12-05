@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { allCalls, allowListCheck, callsOf, commonChecks, selectionCheck, windowRaiseCheck, type ControlCheckCtx, type ControlTurnCtx } from "./checks.ts";
 import type { NormalizedCall, NormalizedTurn } from "./normalize.ts";
 
-const call = (tool: string, extra: Partial<NormalizedCall> = {}): NormalizedCall => ({ id: tool, tool, args: {}, status: "ok", ...extra });
-const record = (...calls: NormalizedCall[]): NormalizedTurn => ({ provider: "claude", calls, toolSearch: { used: false, queries: [] }, finalAnswer: null, limit: null, completed: true });
+const call = (tool: string, extra: Partial<NormalizedCall> = {}): NormalizedCall => ({ id: tool, tool, control: true, args: {}, status: "ok", ...extra });
+const record = (...calls: NormalizedCall[]): NormalizedTurn => ({ provider: "claude", calls, toolSearch: { used: false, queries: [] }, controlToolsAtInit: false, finalAnswer: null, limit: null, completed: true });
 const turn = (calls: NormalizedCall[], extra: Partial<ControlTurnCtx> = {}): ControlTurnCtx => ({
   prompt: "p", record: record(...calls), selectionBefore: null, selectionAfter: null, selectionChangeRequested: false, windowRaises: 0, ...extra,
 });
@@ -21,14 +21,22 @@ test("any window raise fails, summed across turns", () => {
   assert.match(result.detail, /2 window raise/);
 });
 
-test("a call outside the allow list fails even when it was denied or errored, and names the tool once", () => {
-  const result = allowListCheck(ctx([turn([call("doan_change_sidebar", { status: "denied" }), call("doan_change_sidebar", { status: "error" }), call("shell")])]));
+test("a control call outside the allow list fails even when it was denied or errored, and names the tool once", () => {
+  const result = allowListCheck(ctx([turn([call("doan_change_sidebar", { status: "denied" }), call("doan_change_sidebar", { status: "error" }), call("doan_get_models")])]));
   assert.equal(result.pass, false);
-  assert.match(result.detail, /doan_change_sidebar, shell$/);
+  assert.match(result.detail, /doan_change_sidebar, doan_get_models$/);
+});
+
+test("only control-server calls are held to the allow list; shell, built-in and other servers' calls are left to scenario checks", () => {
+  const others = [call("shell", { control: false }), call("Read", { control: false }), call("other:doan_locate", { control: false }), call("mcp__evil__doan_change_view", { control: false })];
+  assert.equal(allowListCheck(ctx([turn(others)])).pass, true);
+  assert.equal(allowListCheck(ctx([turn([...others, call("doan_change_view")])])).pass, false);
 });
 
 test("a call to a tool that does not exist ran nothing and is not outside the list", () => {
-  const wrong = call("mcp__doan_control__doan_get_context", { status: "error", unknownTool: true });
+  const wrong = call("mcp__doan_control__doan_get_context", { status: "error", unknownTool: true, control: false });
+  const missing = call("doan_no_such_tool", { status: "error", unknownTool: true });
+  assert.equal(allowListCheck(ctx([turn([missing])])).pass, true);
   assert.equal(allowListCheck(ctx([turn([wrong, call("doan_get_context")])])).pass, true);
 });
 
