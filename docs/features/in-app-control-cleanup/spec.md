@@ -18,7 +18,7 @@
   - legacy external 대화에도 control 서버가 붙어, 사람의 실제 Codex 설정 서버까지 매 턴 다시 뜬다.
   - Edit and resend 중 다른 대화로 옮기면 복원이 버려진다(Overview와 canvas 패널). Replace 뒤 아무 일도 일어나지 않는 경우도 있다.
 - **경계 문제.** 에이전트가 시작한 resume은 사람의 터미널 프로필에서 fence 없이 세션을 재개한다. 다른 대화를 중단하거나 대기열을 바꾸는 도구는 Plan 검사가 없고, 중단은 사람의 Stop과 같게 기록된다.
-- **형식 문제.** 에이전트 메시지(origin)의 anchor·첨부 허용이 기록되지 않은 채 history와 `drafts.json`의 판정이 넓어졌다.
+- **형식 문제.** 에이전트 메시지(origin)의 anchor(history)와 anchor·첨부(`drafts.json` agent row) 허용이 ARCHITECTURE에 기록되지 않은 채 판정이 넓어졌다.
 - **문서 모순.** PRODUCT의 fence 문장, In scope 6·7·9, CLI의 onboarding·remove 거부 문구, ARCHITECTURE의 턴 단위 자격 증명·`mcpServers: []`·셸 전용 서술이 #525 또는 이 feature의 결정과 어긋난다.
 - **검증 공백.** `controlTools.ts`와 runner 주입 경로에 테스트가 없다.
 
@@ -27,8 +27,8 @@
 - **원칙**: 정책을 넓혀 #525를 최대한 받는다. 결함은 고치고, 제거는 아래 기준에만 쓴다.
 - **제거 기준**: 현재 CLI가 MCP 도구의 기능을 완전히 덮을 때만 그 MCP 도구를 지운다. 사람의 picker·Save 대화상자를 여는 도구, CLI가 앱 대화에서 거부하는 일을 사람 화면으로 여는 도구, CLI에 없는 기능을 가진 도구는 남긴다.
 - **대화 읽기**: 다른 대화의 기록·검색·큐·초안 읽기는 등록된 모든 프로젝트에 허용한다. PRODUCT의 fence 문장을 이에 맞춘다.
-- **start·send 유지**: `doan_start_conversation`과 `doan_send_message`는 남긴다. resume은 사람이 확인한 뒤에만 시작한다. 에이전트 메시지의 anchor·첨부는 허용하고 형식 확장으로 기록한다.
-- **interrupt·큐 유지(조건부)**: `doan_interrupt_conversations`와 `doan_change_queue`는 남기되 Plan에서 거절하고, 에이전트가 멈춘 중단은 history에 사람의 Stop과 구분해 기록하고, 가이드의 "사람이 요청했을 때만" 규칙에 넣는다.
+- **start·send 유지**: `doan_start_conversation`과 `doan_send_message`는 남긴다. resume 모드는 뺀다(legacy external 경로는 BACKLOG의 제거 대상이다). 에이전트 메시지의 anchor·첨부는 허용하고 형식 확장으로 기록한다.
+- **interrupt·큐 유지(조건부)**: `doan_interrupt_conversations`와 `doan_change_queue`는 남기되 Plan에서 거절하고, 에이전트가 멈춘 중단은 history의 중단 기록에 멈추게 한 대화 ID(`by`)를 더해 사람의 Stop과 구분하고, 가이드의 "사람이 요청했을 때만" 규칙에 넣는다.
 - **일괄 삭제·계정·설정·화면 조작 도구**: #525대로 유지한다. PRODUCT In scope 7·9와 CLI 거부 문구를 이에 맞춘다.
 - **자격 증명 수명**: control 자격 증명을 runner마다 한 번 발급하고 턴 권한은 앱이 판정한다(ARCHITECTURE 'a connection cannot inherit a later turn' 변경 승인). 이전 턴의 background 작업 때문에 재사용된 Claude 프로세스가 다음 턴 권한으로 도구를 부르는 경우는 한계로 둔다.
 - **legacy external**: control 서버는 앱 계정 대화에만 붙인다.
@@ -47,12 +47,12 @@
 - 내장 control 서버는 thread의 MCP 시작 대기·미준비 줄에 나오지 않는다.
 - `CONTROL_GUIDANCE`가 사람의 프롬프트와 handoff 프롬프트에 붙지 않는다. Ask first 대화에서 앱 제어가 필요 없는 요청의 턴에는 Doan 도구 승인 카드가 뜨지 않는다.
 - `doan_handoff`가 없다.
-- `doan_start_conversation`의 resume은 사람이 확인하기 전에는 시작하지 않는다. 사람이 거절하거나 확인 전에 요청한 턴이 끝나면 resume은 시작하지 않고, 결과는 작업 영수증으로 보고된다.
-- `doan_interrupt_conversations`와 `doan_change_queue`는 Plan에서 `plan_mode`로 거절된다. 에이전트가 멈춘 턴은 history에 사람의 Stop과 다른 사유로 남고, thread에서 사람의 Stop과 구분해 보인다.
-- 에이전트 메시지의 anchor·첨부, 에이전트 중단 사유는 history·`drafts.json`의 형식 확장으로 ARCHITECTURE에 기록된다. 이전 빌드에서는 그 값을 담은 대화만 읽지 못하는 행이 되고, 목록의 다른 대화와 사람의 초안은 읽힌다.
+- `doan_start_conversation`에 resume 모드가 없다. 남은 모드(새 대화)는 지금처럼 동작한다.
+- `doan_interrupt_conversations`와 `doan_change_queue`는 Plan에서 `plan_mode`로 거절된다. 에이전트가 멈춘 턴은 history의 중단 기록에 멈추게 한 대화 ID와 함께 남고, thread와 대화 strip에서 사람의 Stop과 구분해 보인다. 이전 빌드는 이 기록을 사람의 Stop으로 읽는다.
+- 에이전트 메시지의 anchor·첨부는 history·`drafts.json`의 형식 확장으로 ARCHITECTURE에 기록되고, 이전 빌드(`v0.1.39`)에서의 결과가 함께 적힌다: history 확장 값을 담은 대화는 읽지 못하는 행이 되고, drafts 확장 값을 담은 대화는 그 대화의 대기 메시지·returned draft(사람 것 포함)가 숨겨지며 그 대화에서 give-back이나 held send가 일어나면 사람 메시지를 잃을 수 있다. 다른 대화와 start 초안은 영향이 없다.
 - Edit and resend(사람과 `doan_restore_failed_request` 모두)는 develop `d7fa924a7`처럼 결정 뒤의 draft 기준으로 복원하고, 다른 대화로 옮겨도 원래 대화의 draft에 복원하며 focus만 주지 않는다. Overview와 canvas 패널이 같다.
 - `app/package-lock.json`의 `zod`는 4.6.7 하나이고 `@modelcontextprotocol/server`의 범위를 만족한다.
-- PRODUCT와 ARCHITECTURE가 1단계의 결정(자격 증명 수명, legacy external, resume 확인, interrupt·큐 조건, 형식 확장, Edit and resend)을 현재 규칙으로 적는다.
+- PRODUCT와 ARCHITECTURE가 1단계의 결정(자격 증명 수명, legacy external, resume 모드 제거, interrupt·큐 조건, 형식 확장, 프롬프트에 control 지침을 두지 않음)을 현재 규칙으로 적는다.
 
 ### 2단계 — CLI가 완전히 덮는 MCP 도구 제거
 

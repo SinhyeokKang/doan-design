@@ -3,10 +3,10 @@
 ## 영향 범위
 
 - 앱 main:
-  - `app/src/main/controlTools.ts`(도구 제거, 설명), `controlAuthority.ts`(턴 판정), `controlTransport.ts`(연결 수명·상한), `controlOperations.ts`(`turnEnded`, resume 확인), `controlMedia.ts`(+test, 2단계 뒤 고아), `controlAttachments.ts`(+test), `attachments.ts`(`attachmentsWithinRoots`)
-  - `conversation/runners.ts`·`acpRunner.ts`(주입 한 번, legacy external 제외), `conversation/mcpStartup.ts`(내장 서버를 대기 줄에서 제외), `conversation/service.ts`(`controlHandoff` 제거, `controlStart` resume 확인, interrupt·queue 조건, `revokeTurn` 분리), `conversation/prompt.ts`(`CONTROL_GUIDANCE`), `conversation/store.ts`·`drafts.ts`·`types.ts`(형식 확장 기록, `INTERRUPT_REASONS`)
+  - `app/src/main/controlTools.ts`(도구 제거, 설명), `controlAuthority.ts`(턴 판정), `controlTransport.ts`(연결 수명·상한), `controlOperations.ts`(`turnEnded`), `controlMedia.ts`(+test, 2단계 뒤 고아), `controlAttachments.ts`(+test), `attachments.ts`(`attachmentsWithinRoots`)
+  - `conversation/runners.ts`(주입 한 번, legacy external 제외, MCP 대기 대상 `names`에서 내장 서버 제외, 턴 시작 신호를 service로 알림)·`acpRunner.ts`, `conversation/service.ts`(`controlHandoff` 제거, `controlStart` resume 분기 제거, interrupt·queue 조건과 중단 기록의 `by`, `revokeTurn`을 runner 단위 폐기와 `turnEnded`로 분리, `accepted`와 턴 진행 판정 분리), `conversation/prompt.ts`(`CONTROL_GUIDANCE`), `conversation/store.ts`·`drafts.ts`(형식 확장 기록, 중단 기록의 선택 필드 `by`)
   - `app/src/main/index.ts`(`ConversationControl.issue/revokeTurn` 배선, 제거 도구의 ControlHost 구현)
-- 렌더러: `conversationStore.ts`(`restoreFailedRequest`), `useEditAndResend.tsx`, `ProjectOverview.tsx`, `CanvasConversationPanel.tsx`, `overviewRun.ts`(Edit and resend), thread의 중단 표시(`threadItems.ts`·`ConversationThread.tsx`), 제거 도구가 쓰던 `control:request` 분기, `app/src/preload/index.ts`
+- 렌더러: `conversationStore.ts`(`restoreFailedRequest`), `useEditAndResend.tsx`, `ProjectOverview.tsx`, `CanvasConversationPanel.tsx`, `overviewRun.ts`(Edit and resend), 중단 표시(`threadItems.ts`·`ConversationThread.tsx`·`conversationStrip.ts`의 `stripView`·`focusAfterStop`·`state.ts`의 `interruption`), 제거 도구가 쓰던 `control:request` 분기, `app/src/preload/index.ts`
 - `app/package.json`·lock(zod)
 - CLI: `cli/internal/cli/run.go`(`conversationRefused`), `skill.md`(앱 대화 도구 절), `run_test.go`의 `TestCLISourcesNameNoMCP`(의도 갱신)
 - 문서: 단계마다 해당 PRODUCT·ARCHITECTURE 문장('문서 갱신' 절), 4단계에 BACKLOG와 §14
@@ -29,7 +29,7 @@
 
 - `doan_read_project_config`, `doan_change_project_config`, `doan_export`, `doan_reveal_export`: 사람의 picker·Save 대화상자를 연다. CLI `doan export -o PATH`는 에이전트가 경로를 넘기고, workspace 밖이면 Accept edits·Ask first에서 승인을 묻는다.
 - `doan_remove_project`, `doan_open_add_projects`, `doan_request_connection`: CLI는 앱 대화에서 이 일을 거부한다.
-- `doan_start_conversation`, `doan_send_message`: 캔버스 없는 프로젝트 대화, 대화 지정 전송, anchor·첨부, resume이 CLI에 없다.
+- `doan_start_conversation`, `doan_send_message`: 캔버스 없는 프로젝트 대화, 대화 지정 전송, anchor·첨부가 CLI에 없다. `doan_start_conversation`의 resume 모드는 1단계에서 뺀다(legacy external은 BACKLOG의 제거 대상).
 - `doan_list_canvases`: 읽음 증명(fingerprint)을 준다.
 - `doan_get_view`, `doan_get_context`, `doan_read_selection_text`: 화면 조작 도구가 요구하는 문서 세대와 화면 상태를 준다.
 - `doan_locate`: 선택을 바꾸지 않고 강조한다.
@@ -42,35 +42,44 @@
 
 - **발급**: 앱 계정 대화의 runner를 열 때 한 번 발급하고 provider에 한 번 주입한다. legacy external runner에는 발급하지 않는다. control socket이 없으면 발급하지 않고 그 runner는 control 도구 없이 진행한다(다음 턴에도 없다).
 - **연결과 목록**: runner가 살아 있는 동안 연결과 tools/list는 허용한다. 첫 턴이 시작되기 전의 목록 조회도 포함한다.
-- **호출 판정**: 호출을 시작할 때 그 runner의 진행 중인 턴(turnId 포함)을 caller로 고정한다. 진행 중인 턴이 없으면 거절한다. await 뒤 재확인은 "runner의 현재 turnId가 고정한 turnId와 같다"로 판정하고, 다르면 거절한다. 실행 중인 턴의 권한 모드는 그 턴의 것이고, 턴 중 picker 변경은 판정을 바꾸지 않는다(postmortem 2026-12-05 'Next-send choices changed the executing turn's control permission').
-- **턴 시작 시점**: 새 턴은 provider의 턴 시작 신호(Codex `turn/started`, Claude 그 턴의 init) 뒤에만 진행 중으로 본다. 그래도 남는 늦은 호출의 창은 '한계'에 적는다.
-- **턴 종료와 폐기의 분리**: 턴 종료·Stop은 `controlOperations.turnEnded`(지연 작업 정리)만 부른다. 자격 증명 폐기는 runner exit·close에서만 한다. sign-out·교체는 이미 `stopRuns`가 runner를 닫으므로 폐기된다. 같은 계정 재로그인(rebound)은 runner를 유지하므로 폐기하지 않는다.
+- **호출 판정**: 호출을 시작할 때 그 runner의 진행 중인 턴(turnId 포함)을 caller로 고정한다. 진행 중인 턴이 없으면 자격 증명을 폐기하지 않고 그 호출만 거절한다(지금 `connection()`은 `phase() === "expired"`에서 revoke하므로, "runner 생존"과 "진행 중인 턴"을 나눈다). await 뒤 재확인(`requireActive`)은 caller 객체 동일성 대신 "runner의 현재 turnId가 고정한 turnId와 같다"로 판정하고, 다르면 거절한다. 실행 중인 턴의 권한 모드는 그 턴의 것이고, 턴 중 picker 변경은 판정을 바꾸지 않는다(postmortem 2026-12-05 'Next-send choices changed the executing turn's control permission').
+- **턴 시작 시점**: 새 턴은 provider의 턴 시작 신호(Codex `turn/started`, Claude 그 턴의 init) 뒤에만 진행 중으로 본다. 지금 service의 `accepted`는 Claude 재사용 send나 Codex `turn/start` 응답에서 먼저 켜지므로, runner가 턴 시작을 service로 알리는 경로를 새로 낸다. 그래도 남는 늦은 호출의 창은 '한계'에 적는다.
+- **턴 종료와 폐기의 분리**: 턴 종료·Stop은 `controlOperations.turnEnded`(지연 작업 정리)만 부른다. 자격 증명 폐기는 runner exit·close에서 runnerId 기준으로 한다(지금 `release`는 `live.turnId`로 폐기하는데 그 시점의 turnId는 발급 때와 다르다). 재로그인·교체·sign-out은 모두 `agentAuth/manager.ts`의 `drain`이 runner를 닫으므로 runner exit에서 폐기된다.
 - **Codex reload**: control 때문에 thread를 다시 열거나 reload하지 않는다. 커넥터 세대가 바뀌면 지금처럼 다음 턴 시작에 reload하고, 같은 자격 증명이 다시 인증된다. reload 거절은 지금처럼 `reloadOwed`로 넘긴다.
-- **연결 상한**: `controlTransport.ts`의 연결 상한(64)은 idle Codex runner가 연결을 계속 쥐므로 runner 수에 묶인다. 상한을 넘는 연결은 거절되고 그 runner는 control 도구 없이 진행한다. 상한 값은 바꾸지 않고 '한계'에 적는다.
-- **ACP**: ACP는 턴마다 세션을 열므로 자격 증명 수명이 턴과 같다. `session/new`·`session/load` 인자로 주입하고 턴 종료 때 폐기한다.
+- **연결 상한**: `controlTransport.ts`의 연결 상한(64)은 idle Codex runner가 연결을 계속 쥐므로 runner 수에 묶인다. 상한을 넘는 연결(커넥터 reload 때의 재연결 포함)은 거절되고 그 runner는 그때부터 control 도구 없이 진행한다. 상한 값은 바꾸지 않고 '한계'에 적는다.
+- **ACP**: ACP는 턴마다 runner를 열므로 자격 증명 수명이 턴과 같다. `session/new`·`session/load` 인자 주입은 #525에 이미 있다(`acpRunner.ts`).
 
 지키는 성질: Stop·턴 종료 뒤의 호출은 거절되고, 이전 턴의 작업 영수증은 같은 대화의 다음 턴만 읽는다. 바뀌는 성질(사용자 승인): 같은 runner의 MCP 연결이 다음 턴에도 이어진다.
 
-## resume 확인 (1단계)
+## resume 모드 제거 (1단계)
 
-`doan_start_conversation`의 `mode: "resume"`은 바로 시작하지 않고 작업 영수증을 돌려준다. 앱은 요청한 턴이 끝난 뒤 사람에게 기존 operation 확인 흐름으로 묻고(일괄 삭제·Trash와 같은 `requiresSourceTurnCompletion` 경로), 사람이 확인한 뒤에만 legacy external 실행을 시작한다. 거절·취소·요청 대화 삭제는 시작하지 않고 영수증의 결과로 남는다. 확인 화면 문구는 '어느 대화가 어느 터미널 세션을 이어받으려는지'를 적는다(clarify preset).
+`doan_start_conversation`의 `mode` 입력에서 `resume`을 빼고, `service.ts` `controlStart`의 resume 분기를 지운다. 에이전트는 legacy external 실행을 시작할 수 없다. 사람이 New conversation에서 Terminal session을 고르는 길은 legacy external 제거 feature(BACKLOG)까지 그대로다.
 
 ## interrupt·큐 조건 (1단계)
 
-- `doan_interrupt_conversations`와 `doan_change_queue`는 `requireAgentMessagePermission`(Plan → `plan_mode`)을 지나야 한다.
-- 에이전트 중단은 `INTERRUPT_REASONS`에 새 사유(예: `agent`)로 기록하고, 멈춘 쪽 대화 ID를 함께 남긴다. thread는 이 사유를 사람의 Stop과 다른 문구로 보인다.
+- `doan_interrupt_conversations`와 `doan_change_queue`는 `operations.run()` 앞, 호출 시점에 동기로 `requireAgentMessagePermission`(Plan → `plan_mode`)을 부른다(start·send와 같은 위치). 이 함수는 `mode === "plan"`만 보는 순수 검사라 그대로 쓰고, 손대는 주석만 의미에 맞게 고친다.
+- 기록: `interrupted` 이벤트의 `reason`은 `"user"` 그대로 두고 선택 필드 `by`(멈추게 한 대화 ID)를 더한다. 중단 사유는 runner가 `stop: "user"`로 만들므로, `interruptInspected`가 호출자를 넘기고 service가 그 턴의 Live에 표시를 둔 뒤 `receive`에서 `interrupted`에 `by`를 붙인다.
+- 표시: `threadItems.ts`·`ConversationThread.tsx`·`conversationStrip.ts`(지금 "You stopped the agent.")·`state.ts`의 `interruption`이 `by`를 읽어 사람의 Stop과 다른 문구를 보인다. Stop 뒤 focus 처리(`focusAfterStop`)는 사람이 누른 Stop에만 적용한다.
+- background 작업만 도는 대화를 멈추면 `interrupted`가 아니라 task 종료로 남는다. 이 경우는 구분 대상에서 빼고 '한계'에 적는다.
 - 가이드 '앱 대화 도구' 절의 "사람이 요청했을 때만" 묶음에 넣는다.
 
 ## 형식 확장
 
 - JSON Schema 변경은 없다. `control-auth.v1`은 그대로다.
-- history와 `drafts.json`은 TypeScript가 정의한다(`store.ts`, `drafts.ts`, `drafts.test.ts`가 스키마). 이번 확장은 둘이다: 에이전트 메시지(origin `user.message`, `drafts.json` agent row)의 anchor·첨부와 에이전트 중단 사유.
-- `index.json`과 `drafts.json`의 파일 `v`는 올리지 않는다. 올리면 이전 빌드가 모든 대화를 읽지 못한다. 확장 값은 그 대화의 history와 그 대화의 drafts 구획에만 쓰이므로, 이전 빌드에서는 그 대화만 읽지 못하는 행이 되고 목록의 다른 대화와 사람의 초안은 남는다(postmortem 2026-11-26 'A message queued behind a held send made the conversation's drafts unreadable two starts later'의 구획 단위 손상 처리).
-- ARCHITECTURE 'Device-local storage'에 이 확장과 이전 빌드 호환을 적는다.
+- history와 `drafts.json`은 TypeScript가 정의한다(`store.ts`, `drafts.ts`, `drafts.test.ts`가 스키마). 확장은 셋이다.
+  - history: 에이전트 메시지(origin `user.message`)의 anchor. 첨부는 `v0.1.39`도 이미 받는다.
+  - history: `interrupted`의 선택 필드 `by`. `v0.1.39`의 판정은 `reason`만 보고 다른 키를 거르지 않으므로 호환된다.
+  - `drafts.json`: agent row의 anchor·첨부.
+- `index.json`과 `drafts.json`의 파일 `v`는 올리지 않는다. 올리면 이전 빌드가 모든 대화를 읽지 못한다.
+- 이전 빌드(`v0.1.39`, `git diff v0.1.39 d7fa924a7`에서 두 파일 판정이 같다)에서의 결과:
+  - history 확장 값(anchor)을 담은 대화는 읽지 못하는 행이 된다. `list()`가 행 단위로 실패를 처리하므로 목록과 다른 대화는 읽힌다.
+  - drafts 확장 값을 담은 대화는 행은 읽히지만, 그 대화의 대기 메시지·returned draft(사람 것 포함)가 `unread`로 숨겨진다. 그 대화에 사람이 대기 메시지를 넣으려 하면 실패하고, 그 대화에서 give-back이 일어나면 디스크의 returned draft를 덮어쓰며, 그 대화로 가는 held send는 다음 시작 때 버려진다(postmortem 2026-11-26 'A message queued behind a held send made the conversation's drafts unreadable two starts later').
+  - 다른 대화와 start 초안은 영향이 없다.
+- 이 결과는 새 빌드를 쓴 뒤 이전 빌드로 내려가는 경우에만 생긴다. ARCHITECTURE 'Device-local storage'에 이 확장과 호환 결과를 적는다.
 
 ## 화면에 보이는 것
 
-- **대기 줄**: `mcpStartup.ts`의 시작 대기·미준비 판단에서 내장 control 서버를 뺀다. 내장 서버가 늦게 떠도 thread에 줄이 없고, 그 턴은 control 도구 없이 시작할 수 있다.
+- **대기 줄**: `runners.ts`가 만드는 MCP 대기 대상(`names`)에서 내장 control 서버를 뺀다. 내장 서버가 늦게 떠도 thread에 줄이 없고, 그 턴은 control 도구 없이 시작할 수 있다.
 - **승인 카드**: `CONTROL_GUIDANCE`가 없으므로 앱 제어를 요청하지 않은 턴은 도구를 부르지 않는다.
 - **Edit and resend**: 사람과 `doan_restore_failed_request` 모두 develop `d7fa924a7`의 복원 규칙으로 되돌린다. Replace를 고른 뒤에는 결정 시점의 draft 기준으로 복원해, 그사이 첨부 칩 정리나 반환된 큐 때문에 아무 일도 일어나지 않는 경우가 없다.
 - **제거된 도구·턴 밖 호출**: 사람에게 보이는 화면은 없다. 에이전트의 도구 실패로만 보인다(PRODUCT 'Resume and permissions'의 차단 접근과 같은 형식).
@@ -92,6 +101,8 @@
 
 가이드 크기 여유가 거의 없다(QA 측정: 출력 22,352 B, 예산 5,760 tokens 중 여유 170 tokens 미만). 그래서 가이드 절은 짧게 두고 도구별 세부는 도구 설명에 둔다. 가이드가 원본이고 도구 설명은 한 줄 요약이다.
 
+가이드 절은 'Agent rules' 뒤의 독립 `##` 절로 둔다. Canvas conventions의 1–15와 Agent rules의 A–H 번호를 rubric들(W5·W7·W11·W12·W14·W15·W16·R8d·R9b·S2·X3·X4)이 가리키므로 그 번호를 바꾸지 않는다.
+
 가이드 절에 들어갈 것:
 
 - 앱 대화에만 있는 도구이고 터미널에는 없다는 점, 같은 일을 CLI가 하면 CLI를 쓴다는 점.
@@ -105,8 +116,10 @@
 - `controlGrant(runner, call)`: 진행 중인 턴 고정, 턴 없음 거절, await 뒤 turnId 불일치 거절, 폐기된 runner 거절, picker 변경 무관, 재사용 턴은 그 턴의 권한 모드.
 - Codex 턴 시작 판단: control 때문에 thread 재개·reload 없음, 커넥터 세대 변경 시 다음 턴 시작에 reload, reload 거절 시 턴 계속.
 - MCP 대기 대상 목록: 내장 control 서버 제외.
-- 프롬프트 생성: `CONTROL_GUIDANCE` 없음.
-- history·drafts 판정: 에이전트 메시지의 anchor·첨부 허용(개수 상한), 에이전트 중단 사유 허용.
+- 턴 진행 판정: provider의 턴 시작 신호 전에는 진행 중이 아니다.
+- 중단 기록: 에이전트 중단에 `by`가 붙고 사람의 Stop에는 없다.
+- 프롬프트 생성: `turnPrompt`(Home·handoff extras 포함)와 `handoffPrompt`(`via: "send"`와 기본)에 `CONTROL_GUIDANCE`가 없다.
+- history·drafts 판정: 에이전트 메시지의 anchor(history)와 anchor·첨부(drafts, 개수 상한) 허용, `interrupted`의 `by` 허용.
 - CLI `conversationRefused(command, sub)`: 위 표의 메시지.
 - 등록 도구 목록은 순수 함수가 아니다. fake McpServer로 `registerTool` 이름을 모으는 테스트로 고정한다(`controlTools.ts`의 첫 테스트).
 
@@ -114,9 +127,9 @@
 
 | 단계 | PRODUCT | ARCHITECTURE |
 |---|---|---|
-| 1 | In scope 10(resume 확인, interrupt·큐 조건, 같은 runner 연결), In scope 6(사람이 요청하면 에이전트가 다른 대화를 멈추거나 대기 메시지를 보낼 수 있음), In scope 9(legacy external에는 내장 서버도 없음, Antigravity 재사용을 에이전트도 켤 수 있음), 'Resume and permissions'(fence 문장: 다른 대화는 앱 제어 도구로 읽는다, Doan 자체 확인창), Out of scope 4·7 | 'Built-in in-app control'(자격 증명 수명, 늦은 호출, 연결 상한), §4 대화 자격 증명, §7 ACP `mcpServers: []` 서술, 'Device-local storage'(형식 확장) |
+| 1 | In scope 10(resume 모드 없음, interrupt·큐 조건, 같은 runner 연결), In scope 6(사람이 요청하면 에이전트가 다른 대화를 멈추거나 대기 메시지를 보낼 수 있음), In scope 9(legacy external에는 내장 서버도 없음, Antigravity 재사용을 에이전트도 켤 수 있음), 'Resume and permissions'(fence 문장: 다른 대화는 앱 제어 도구로 읽는다, Doan 자체 확인창), Out of scope 4·7 | 'Built-in in-app control'(자격 증명 수명, 늦은 호출, 연결 상한), §4 대화 자격 증명, §7 ACP `mcpServers: []` 서술, 'Device-local storage'(형식 확장), §6 'Skills'(control 도구 지침은 프롬프트에 두지 않는다) |
 | 2 | In scope 10의 도구 목록 | 'Built-in in-app control'의 도구·`controlMedia.ts` 서술 |
-| 3 | 'Resume and permissions'와 §5 item 10의 CLI 거부 문구, In scope 7·9(sign-in은 앱 제어 도구로 사람 화면을 열 때만), §5 'About'·'Settings storage'·'Canvas row menu'(설정·재시작·일괄 Trash 도구) | §4 CLI 거부, §6 'Skills'(control 도구 지침은 프롬프트에 두지 않는다), 셸 전용 서술을 역할 분리로 |
+| 3 | 'Resume and permissions'와 §5 item 10의 CLI 거부 문구, In scope 7·9(sign-in은 앱 제어 도구로 사람 화면을 열 때만), §5 'About'·'Settings storage'·'Canvas row menu'(설정·재시작·일괄 Trash 도구) | §4 CLI 거부, §6 'Skills'의 가이드 절, 셸 전용 서술을 역할 분리로 |
 | 4 | §1에 In scope 10을 가리키는 문제 항목 | §14 Agent evaluation(MCP 도구는 평가하지 않는다) |
 
 ## 회고에서 가져온 함정
@@ -136,6 +149,8 @@
 - 이전 턴의 background 작업 때문에 재사용된 Claude 프로세스는 그 background가 다음 턴의 권한으로 도구를 부를 수 있다(사용자 결정).
 - provider의 턴 시작 신호 직전·직후에 도착한 늦은 호출의 창은 남는다.
 - control 연결 상한(64)을 넘는 idle runner는 control 도구 없이 진행한다.
-- 일괄 삭제·resume 확인창이 떠 있는 동안 요청한 대화가 지워지거나 앱이 다른 프로젝트를 보일 때의 동작은 1단계 runtime-test에서 확인해 여기에 적는다.
+- 일괄 삭제 확인창이 떠 있는 동안 요청한 대화가 지워지거나 앱이 다른 프로젝트를 보일 때의 동작은 1단계 runtime-test에서 확인해 여기에 적는다.
+- background 작업만 도는 대화를 에이전트가 멈추면 task 종료로 남아 사람의 Stop과 구분되지 않는다.
+- 새 빌드를 쓴 뒤 이전 빌드로 내려가면 '형식 확장'의 결과가 생긴다.
 - Grok Build·Antigravity·Copilot에서 control 서버가 실제로 뜨는지는 확인하지 않는다(BACKLOG).
 - `714f8bbcb`부터 1단계 머지 전까지의 develop 빌드가 쓴 기록은 1단계 판정과 같은 확장이므로 그대로 읽힌다.
