@@ -121,6 +121,11 @@ describe("registered app control tools", () => {
     expect([...tools].filter(([, tool]) => tool.config.description.startsWith("Only when the person asks. ")).map(([name]) => name).sort()).toEqual(ON_REQUEST);
     expect(tools.get("doan_get_operation")!.config.description).toContain("Accepted is not done: report it as accepted, and end your turn when the work waits for it.");
   });
+  it("names the panel tool, not the project-list tool, for hiding the sidebar", () => {
+    const tools = registered().tools;
+    expect(tools.get("doan_change_panels")!.config.description).toContain("Show or hide the sidebar");
+    expect(tools.get("doan_change_sidebar")!.config.description).toContain("never shows or hides the sidebar; use doan_change_panels for that");
+  });
   it("offers no resume mode for a started conversation", () => {
     const start = registered().tools.get("doan_start_conversation")!;
     expect(start.config.inputSchema.safeParse({ root: "/repo", mode: "resume", text: "Go on" }).success).toBe(false);
