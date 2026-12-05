@@ -22,7 +22,6 @@ import { canvasConversationError, canvasConversationMenu, titleMenuOrder } from 
 import { sameCanvas } from "./canvasConversationRows";
 import { canvasKey, type CanvasRun, type CanvasTarget } from "./canvasRun";
 import { useActivationFocus } from "./activationFocus";
-import { focusFieldEnd } from "./chipField";
 import { CommandCardNotice, focusPicker, SuggestionButton, type CanvasPress } from "./ComposerParts";
 import { commandTurnLabel, firstTitleMessage, threadCommands, type CommandCardTarget } from "./commandView";
 import { ConversationDeleteItem, type DeleteTarget } from "./ConversationDeleteDialog";
@@ -30,7 +29,7 @@ import { announcedAgain } from "./listRetry";
 import { LIST_FAILED_TEXT, listFailedNotice, listRetryItem } from "./ListRetryButton";
 import { ConversationHead } from "./ConversationLine";
 import { useEditAndResend } from "./useEditAndResend";
-import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
+import { ConversationLoading, ConversationThread, focusConversation, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import { dropAttachment, steerPhaseOf, type ConversationStore, type ListView, type QueuedMessage } from "./conversationStore";
 import type { PanelArrival } from "./rightPanelOpen";
 import { copyText } from "./copyText";
@@ -38,7 +37,7 @@ import { appendQuoteToDraft } from "./threadCopy";
 import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
 import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedPicker, type DockedRequest } from "./DockedComposer";
-import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, waitingAsk, type DockedMode, type DockedRefusal } from "./dockedRules";
+import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, existingMode, readOnlyNotice, waitingAsk, type DockedMode, type DockedRefusal } from "./dockedRules";
 import { generationOf, modelsKey, type DockedSupport } from "./dockedSupport";
 import {
   attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, defaultEffort, defaultFast, defaultModel, fastToSend, defaultProvider, fixedPreference, MAX_PASTED_BYTES, modelOption, modelPickerView,
@@ -244,8 +243,12 @@ export function CanvasConversation(props: CanvasConversationProps) {
     return stop;
   }, [store, conversationId]);
   const provider = conversationId ? summary?.provider ?? store.providerOf(conversationId) : null;
-  const mode: DockedMode = conversationId && provider ? { kind: "existing", conversationId, provider }
+  // A conversation this window started is a Doan connection's; any other is known once the list names it.
+  const mode: DockedMode = conversationId && provider ? existingMode(conversationId, provider, summary?.owner ?? (store.providerOf(conversationId) ? "doan" : undefined))
     : view.kind === "new" ? view.mode : { kind: "new", root, canvas: target.canvas };
+  const readOnly = readOnlyNotice(mode) !== null;
+  // Until the list names the shown conversation its owner is unknown: it may be one that can't continue.
+  const pending = !!conversationId && !provider;
   const key = draftKey(mode);
   const draft = store.drafts.get(key) ?? EMPTY_DRAFT;
   const healthy = props.entry.kind === "list";
@@ -253,12 +256,10 @@ export function CanvasConversation(props: CanvasConversationProps) {
 
   useEffect(() => { if (!support.presets?.ok) support.readPresets(); }, []);
   useEffect(() => calls.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
-  // The context ring's drawer: a conversation on the person's CLI profile shows no Doan connection's usage. Until the
-  // list holds its summary the owner is unknown, so a legacy conversation's first frame neither shows a row nor reads.
-  const ringUsage = useRingUsage(calls, summary === undefined || summary.owner === "legacy-external");
+  const ringUsage = useRingUsage(calls);
   // The body's own composer: the panel around it differs by window.
   const body = useRef<HTMLDivElement | null>(null);
-  const focusField = () => queueMicrotask(() => focusFieldEnd(body.current?.querySelector<HTMLElement>(".composer-input") ?? null));
+  const focusField = () => queueMicrotask(() => focusConversation(body.current));
   // Arrivals and replies can land with the window behind, so their focus is made again on activation (POSTMORTEM
   // 2026-11-17), and only while the same canvas shows the same conversation.
   const handFocus = useActivationFocus();
@@ -464,7 +465,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
       const follows = view?.kind === "conversation" && view.conversationId === reply.conversationId;
       return { ok: true, ...(follows ? { conversationId: reply.conversationId } : {}) };
     }
-    if (mode.provider === "cursor") return { error: "session_unavailable" };
+    if (readOnly || mode.provider === "cursor") return { error: "session_unavailable" };
     // A message that waits for the usage limit's reset carries no picker change; the picks stay for the next send.
     const waits = waitsForReset(summary);
     const unmark = store.markSent(mode.conversationId, request.text);
@@ -482,7 +483,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   };
   const queue = async (request: DockedRequest): Promise<DockedOutcome> => {
     if (mode.kind !== "existing") return { error: "not_running" };
-    if (mode.provider === "cursor") return { error: "session_unavailable" };
+    if (readOnly || mode.provider === "cursor") return { error: "session_unavailable" };
     const reply = await calls.queueConversation({ conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors], ...(request.attachments.length ? { attachments: request.attachments } : {}) }).catch(() => ({ error: "unknown" as const }));
     if ("error" in reply) return sendRefusal(reply);
     store.queued(root, mode.conversationId, queuedMessage(reply.itemId, request));
@@ -513,7 +514,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
 
   return <div className="doan-conv-content" ref={body}>
     <div className={`cp-scroll${conversationId ? "" : " end"}`}>
-      {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={calls}
+      {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} readOnly={readOnly} project={project} visibility={calls}
         liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, store.tasksOf(conversationId), sources) : null}
         tasks={store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => calls.interruptConversation(request)).then(failed => { if (failed) props.onNotice(failed); return failed === null; })} canvasListed={canvas => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row))}
@@ -531,7 +532,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         {...(props.conversationListed ? { conversationListed: props.conversationListed } : {})} {...(props.conversationTitle ? { conversationTitle: props.conversationTitle } : {})}
         onOpenLink={url => void openReplyLink(target => calls.openLink(target), url, props.onNotice)}
         onCopy={async (text, kind = "code") => { const ok = copyText(text); if (ok) props.onNotice(kind === "message" ? "Copied" : "Copied code"); return ok; }}
-        {...(provider === "cursor" ? {} : { onQuote: (quote: string) => { store.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); } })}
+        {...(readOnly ? {} : { onQuote: (quote: string) => { store.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); } })}
         quoteDisabled={unavailable !== null} quoteDisabledReason={unavailable}
         onLocate={props.onLocate} locateDisabled={props.locateDisabled} frames={props.frames}
         {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} fitCanvasId={fitCanvasId} openCanvasId={target.canvas.id ?? null} openCanvasPath={target.canvas.path} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
@@ -561,14 +562,14 @@ export function CanvasConversation(props: CanvasConversationProps) {
         thumbnails={support.thumbnails} onAttach={chooseFiles} onFiles={addFiles} onPastedText={addPastedText}
         onAttachmentRemoved={attachment => dropAttachment(calls, attachment)}
         turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} context={thread ? contextRing(thread.events, commands?.usageStale) : null} usage={ringUsage}
-        unavailable={unavailable} locked={unavailable !== null} playing={props.playing ?? null} held={view.kind === "wait"}
+        unavailable={unavailable} locked={unavailable !== null} playing={props.playing ?? null} held={view.kind === "wait"} pending={pending}
         stepAside={{ waiting: asking, notice: false }}
         refuse={refuse} onStartNew={startNewAfterRefusal}
         queued={conversationId ? store.queue(conversationId) : []}
         agentQueue={summary?.agentQueue}
         // Rows waiting for the usage limit's reset have no Send now: nothing runs to take them.
         limitResetsAt={summary?.limitResetsAt ?? null} scheduledFor={summary?.scheduledAt ?? null}
-        sendNow={!!conversationId && !!provider && provider !== "cursor" && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
+        sendNow={!!conversationId && !!provider && !readOnly && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
         onSendQueuedNow={itemId => conversationId ? store.sendQueuedNow(conversationId, itemId) : Promise.resolve({ error: "not_running" })}
         onSend={send} onQueue={queue}
         onStop={() => { if (conversationId) void calls.interruptConversation({ conversationId }).catch(console.error); }}

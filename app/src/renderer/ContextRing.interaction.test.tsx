@@ -43,7 +43,6 @@ const claude: UsageEntry = { provider: "claude", reading: { status: "ok", window
 let read: ReturnType<typeof vi.fn<(trigger: "open" | "refresh") => void>>;
 let onLost: ReturnType<typeof vi.fn<() => void>>;
 let entries: UsageEntry[];
-let hidden: boolean;
 let pressListener: (() => void) | null;
 const canvasPress = vi.fn((listener: () => void) => { pressListener = listener; return () => { pressListener = null; }; });
 // What document.activeElement is; null stands for <body>.
@@ -54,7 +53,7 @@ let header: { style: { declared: Map<string, string>; setProperty(name: string, 
 beforeEach(() => {
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
   vi.useFakeTimers(); vi.setSystemTime(NOW);
-  read = vi.fn<(trigger: "open" | "refresh") => void>(); onLost = vi.fn<() => void>(); entries = [claude]; hidden = false; pressListener = null; active = page.body;
+  read = vi.fn<(trigger: "open" | "refresh") => void>(); onLost = vi.fn<() => void>(); entries = [claude]; pressListener = null; active = page.body;
   header = { style: { declared: new Map<string, string>(), setProperty(name: string, value: string) { this.declared.set(name, value); }, removeProperty(name: string) { this.declared.delete(name); } } };
   vi.stubGlobal("document", { get body() { return page.body; }, get activeElement() { return active; }, querySelector: (selector: string) => selector === "header.top" ? header : null });
 });
@@ -64,7 +63,7 @@ function render(over: Partial<RingProps> = {}): ViewProps {
   let view: ReactElement<ViewProps> | null = null;
   for (let pass = 0; pass < 5; pass++) {
     hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0;
-    view = ContextRing({ context: CONTEXT, provider: "claude", usage: { entries, hidden, read }, canvasPress, onLost, ...over }) as ReactElement<ViewProps>;
+    view = ContextRing({ context: CONTEXT, provider: "claude", usage: { entries, read }, canvasPress, onLost, ...over }) as ReactElement<ViewProps>;
     if (!hooks.pending.length) break;
     for (const run of hooks.pending.splice(0)) run();
   }
@@ -120,10 +119,7 @@ test("Refresh reads with the refresh trigger on every press", () => {
 });
 
 test("a drawer without a usage row reads nothing on open", () => {
-  hidden = true;
-  opened();
   entries = [];
-  hidden = false;
   opened();
   expect(read).not.toHaveBeenCalled();
 });

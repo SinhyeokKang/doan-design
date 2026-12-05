@@ -19,7 +19,6 @@ import { AlertIcon } from "./AlertIcon";
 import { textSegments } from "./anchorField";
 import { queuedMessage, startNewConversation, steerPhaseOf } from "./CanvasConversationPanel";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipEscape } from "./components/ui/tooltip";
-import { focusFieldEnd } from "./chipField";
 import { useActivationFocus } from "./activationFocus";
 import { SuggestionButton } from "./ComposerParts";
 import { ConversationDeleteItem, type DeleteTarget } from "./ConversationDeleteDialog";
@@ -27,14 +26,15 @@ import { ConversationHead } from "./ConversationLine";
 import { announcedAgain, LIST_RETRY_IDLE, type ListRetry } from "./listRetry";
 import { LIST_FAILED_TEXT, listFailedNotice, listRetryItem } from "./ListRetryButton";
 import { useEditAndResend } from "./useEditAndResend";
-import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
+import { focusFieldEnd } from "./chipField";
+import { ConversationLoading, ConversationThread, focusConversation, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import type { ReplyAnchor } from "../main/conversation/replyAnchor";
 import { copyText } from "./copyText";
 import { appendQuoteToDraft } from "./threadCopy";
 import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
 import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedRequest } from "./DockedComposer";
-import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, waitingAsk, type DockedMode } from "./dockedRules";
+import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, existingMode, readOnlyNotice, waitingAsk, type DockedMode } from "./dockedRules";
 import { generationOf, modelsKey, type DockedSupport } from "./dockedSupport";
 import type { RowAction } from "./homeCards";
 import {
@@ -122,7 +122,12 @@ const NO_ROWS: readonly CanvasRow[] = [];
 export function sameCanvas(a: Canvas, b: Canvas): boolean {
   return a.id !== undefined || b.id !== undefined ? a.id !== undefined && a.id === b.id : a.path === b.path;
 }
-const focusField = () => queueMicrotask(() => { if (typeof document !== "undefined") focusFieldEnd(document.querySelector<HTMLElement>(".ov-main .composer-input")); });
+// A read-only conversation has no field: its newest thread entry takes focus instead.
+const focusField = () => queueMicrotask(() => {
+  if (typeof document === "undefined") return;
+  const field = document.querySelector<HTMLElement>(".ov-main .composer-input");
+  if (field) focusFieldEnd(field); else focusConversation(document.querySelector(".ov-main"));
+});
 
 // Presents a project conversation while preserving target-bound draft recovery, actions and focus.
 export function ProjectOverview(props: ProjectOverviewProps) {
@@ -148,7 +153,11 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     return stop;
   }, [run, conversationId]);
   const provider = conversationId ? summary?.provider ?? run.providerOf(conversationId) : null;
-  const mode: DockedMode = conversationId && provider ? { kind: "existing", conversationId, provider } : { kind: "new", root };
+  // A conversation this window started is a Doan connection's; any other is known once the list names it.
+  const mode: DockedMode = conversationId && provider ? existingMode(conversationId, provider, summary?.owner ?? (run.providerOf(conversationId) ? "doan" : undefined)) : { kind: "new", root };
+  const readOnly = readOnlyNotice(mode) !== null;
+  // Until the list names the shown conversation its owner is unknown: it may be one that can't continue.
+  const pending = !!conversationId && !provider;
   const key = draftKey(mode);
   const draft = run.drafts.get(key) ?? EMPTY_DRAFT;
   const healthy = props.entry.kind === "list" && !props.unavailable;
@@ -157,9 +166,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   // Presets are read once for the run; accounts come from main's snapshots.
   useEffect(() => { if (!support.presets?.ok) support.readPresets(); }, []);
   useEffect(() => window.doan.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
-  // The context ring's drawer: a conversation on the person's CLI profile shows no Doan connection's usage. Until the
-  // list holds its summary the owner is unknown, so a legacy conversation's first frame neither shows a row nor reads.
-  const ringUsage = useRingUsage(window.doan, summary === undefined || summary.owner === "legacy-external");
+  const ringUsage = useRingUsage(window.doan);
 
   // The composer's agent, model and effort, as Home decides them for a new conversation; an existing one keeps its
   // provider and starts from its own model.
@@ -305,7 +312,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   };
 
   const changedModel = pick.model !== undefined || pick.effort !== undefined;
-  const changedFast = fastToSend(pick.fast, summary?.owner === "legacy-external" ? null : chosen, picker.effort?.fast ?? null);
+  const changedFast = fastToSend(pick.fast, chosen, picker.effort?.fast ?? null);
   const send = async (request: DockedRequest): Promise<DockedOutcome> => {
     if (mode.kind === "new") {
       if (!chosen) return { error: "no_agent" };
@@ -331,7 +338,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
       }
       return "ok" in outcome ? { ok: true } : outcome;
     }
-    if (mode.provider === "cursor") return { error: "session_unavailable" };
+    if (readOnly || mode.provider === "cursor") return { error: "session_unavailable" };
     const revision = run.revision(root);
     // A message that waits for the usage limit's reset carries no picker change; the picks stay for the next send.
     const waits = waitsForReset(summary);
@@ -353,7 +360,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   };
   const queue = async (request: DockedRequest): Promise<DockedOutcome> => {
     if (mode.kind === "new") return { error: "not_running" };
-    if (mode.provider === "cursor") return { error: "session_unavailable" };
+    if (readOnly || mode.provider === "cursor") return { error: "session_unavailable" };
     const reply = await window.doan.queueConversation({ conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors], ...(request.attachments.length ? { attachments: request.attachments } : {}) }).catch(() => ({ error: "unknown" as const }));
     if ("error" in reply) return sendRefusal(reply);
     // The row keeps the request's text; the request itself is kept for the thread, where Send now moves it.
@@ -434,7 +441,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     </header>
     {props.notice && <div className="doan-notice ov-notice" role="status"><AlertIcon /><span className="grow-text selectable">{props.notice}</span></div>}
     <div className="ov-scroll">
-      {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} project={project} visibility={window.doan} homeDirectory={props.homeDirectory}
+      {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} readOnly={readOnly} project={project} visibility={window.doan} homeDirectory={props.homeDirectory}
         liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, run.store.tasksOf(conversationId), sources) : null}
         tasks={run.store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => window.doan.interruptConversation(request)).then(failed => { if (failed) props.onNotice?.(failed); return failed === null; })} canvasListed={canvasListed}
@@ -452,7 +459,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         onOpenCanvas={canvas => props.onOpenCanvas(canvas, conversationId)} onOpenHandoff={(canvas, id) => props.onOpenCanvas(canvas, id)}
         onOpenLink={url => void openReplyLink(target => window.doan.openLink(target), url, text => props.onNotice?.(text))}
         onCopy={async (text, kind = "code") => { const ok = copyText(text); if (ok) props.onNotice?.(kind === "message" ? "Copied" : "Copied code"); return ok; }}
-        {...(provider === "cursor" ? {} : { onQuote: (quote: string) => { run.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); } })}
+        {...(readOnly ? {} : { onQuote: (quote: string) => { run.setDrafts(drafts => new Map(drafts).set(key, appendQuoteToDraft(drafts.get(key) ?? EMPTY_DRAFT, quote))); focusField(); } })}
         {...(props.onReplyChip ? { onReplyChip: props.onReplyChip } : {})} {...(props.onCanvasChip ? { onCanvasChip: props.onCanvasChip } : {})} openCanvasId={null} canvasRows={props.entry.kind === "list" ? props.entry.canvases : NO_ROWS}
         now={props.now} {...(props.thumbnailHub ? { thumbnails: { hub: props.thumbnailHub, root } } : {})}
         localSends={run.store.localSends(conversationId)} onSpendSends={marks => run.store.spendSends(conversationId, marks)} stopping={summary?.stopping === true} />
@@ -478,13 +485,13 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         onPresetsOpen={() => { if (support.presets && !support.presets.ok) support.readPresets(); }} onPresetsRetry={() => support.retryPresets()}
         thumbnails={support.thumbnails} onAttach={chooseFiles} onFiles={addFiles} onPastedText={addPastedText}
         onAttachmentRemoved={attachment => dropAttachment(window.doan, attachment)}
-        turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} unavailable={props.unavailable} context={thread ? contextRing(thread.events, commands?.usageStale) : null} usage={ringUsage}
+        turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} unavailable={props.unavailable} context={thread ? contextRing(thread.events, commands?.usageStale) : null} pending={pending} usage={ringUsage}
         stepAside={{ waiting: asking, notice: false }}
         queued={conversationId ? run.queue(conversationId) : []}
         agentQueue={summary?.agentQueue}
         // Rows waiting for the usage limit's reset have no Send now: nothing runs to take them.
         limitResetsAt={summary?.limitResetsAt ?? null} scheduledFor={summary?.scheduledAt ?? null}
-        sendNow={!!conversationId && !!provider && provider !== "cursor" && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
+        sendNow={!!conversationId && !!provider && !readOnly && !summary?.scheduledAt && !commandRuns && sendNowShown({ provider, phase: steerPhaseOf(thread?.events ?? null, summary, live), sending: false })}
         onSendQueuedNow={itemId => conversationId ? run.store.sendQueuedNow(conversationId, itemId) : Promise.resolve({ error: "not_running" })}
         onSend={send} onQueue={queue}
         // A conversation another sign-in owns leaves for a new one in this project, taking the refused draft along.

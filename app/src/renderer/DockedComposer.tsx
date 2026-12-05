@@ -27,7 +27,7 @@ import {
 } from "./ComposerParts";
 import { composerAction, composerShape, focusAfter, steerAllPlan, type ComposerAction, type ComposerTurn, type FocusAction } from "./composerRules";
 import {
-  canvasGoneText, composerPlaceholder, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, LEGACY_CURSOR_NOTICE, sameDraft, settleSent, waitReason,
+  canvasGoneText, composerPlaceholder, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, readOnlyNotice, sameDraft, settleSent, waitReason,
   type DockedDraft, type DockedMode, type DockedRefusal,
 } from "./dockedRules";
 import { slashKey, pasteAction } from "./HomeComposerView";
@@ -133,6 +133,8 @@ export interface DockedComposerProps {
   locked?: boolean;
   // Send waits without a reason line (a canvas's conversation not picked yet).
   held?: boolean;
+  // A conversation shows whose owner the host does not know yet: the field takes nothing and Send waits, without a reason.
+  pending?: boolean;
   // The host's reading of a refused send (the canvas panel's canvasConversationError); dockedRefusal otherwise.
   // resets: a usage-limit refusal's reset time as limitReset.ts words it.
   refuse?(code: string, provider: Provider, resets: string | null): DockedRefusal;
@@ -260,13 +262,14 @@ export function DockedComposer(props: DockedComposerProps) {
   // rule at once and the stored one catches up below.
   const text = plainText(draft.segments);
   const shape = composerShape(draft.shape, { empty: text === "", chips: chipCount(draft, pinned), overflows: text.includes("\n") });
-  const locked = !!props.locked && !!props.unavailable;
+  // A shown conversation the host's list has not named yet may be read-only, so its field takes nothing yet.
+  const locked = (!!props.locked && !!props.unavailable) || !!props.pending;
   // A blocked refusal holds Send with its reason until the person changes the draft.
   const blocked = refusal?.kind === "blocked" ? refusal : null;
   const skillNames = new Set(props.skills.filter(skill => skill.kind !== "command").map(skill => skill.name));
   const matched = fieldSkillRuns(draft.segments, skillNames).map(run => run.name);
-  const legacyCursor = mode.kind === "existing" && mode.provider === "cursor";
-  const commandProvider = mode.kind === "new" ? props.provider : mode.provider === "cursor" ? null : mode.provider;
+  const readOnly = readOnlyNotice(mode);
+  const commandProvider = mode.kind === "new" ? props.provider : readOnly || mode.provider === "cursor" ? null : mode.provider;
   const lists = commandProvider ? commandLists(commandProvider, props.skills, props.passthrough ?? []) : null;
   const commandNames = lists ? new Set([...lists.commands, ...lists.aliases.keys(), ...lists.unsupported]) : NO_NAMES;
   const commandFirst = isCommand(draft, lists);
@@ -280,7 +283,7 @@ export function DockedComposer(props: DockedComposerProps) {
   const checked = lead === null && !commandFirst && !isSending && !props.unavailable ? { enabled: false, reason: { text: ANCHOR_LIMIT_TEXT } }
     : dockedAvailability({ mode, project: props.project, auth: props.auth, provider: props.provider, draft: commandFirst ? { ...draft, preset: null, attachments: [] } : draft, skills: commandFirst ? [] : matched, turn: props.turn, asks: props.asks ?? null, sending: isSending, unavailable: props.unavailable ?? null });
   const availability = blocked && !isSending && !props.unavailable ? { enabled: false, reason: { text: blocked.text, ...(blocked.action ? { action: blocked.action } : {}) } }
-    : props.held && checked.enabled ? { enabled: false, reason: checked.reason } : checked;
+    : (props.held || props.pending) && checked.enabled ? { enabled: false, reason: checked.reason } : checked;
   // The person's own message decides Stop, Queue and Send: the pinned frame goes with every request but is not
   // something typed, so an empty field while a turn runs still offers Stop.
   const own = dockedMessage(draft, matched);
@@ -530,7 +533,7 @@ export function DockedComposer(props: DockedComposerProps) {
     } else if (outcome.error === "command_mode_stale") {
       showCard({ ...STALE_MODE_CARD });
     } else {
-      const provider = mode.kind === "new" ? props.provider : mode.provider === "cursor" ? null : mode.provider;
+      const provider = mode.kind === "new" ? props.provider : readOnly || mode.provider === "cursor" ? null : mode.provider;
       const resets = outcome.resetsAt ? resetTimeText(outcome.resetsAt, Date.now(), localClock()) : null;
       const refused = provider ? (props.refuse ? props.refuse(outcome.error, provider, resets) : dockedRefusal(outcome.error, mode, provider, props.project, resets)) : null;
       const code = outcome.error;
@@ -615,7 +618,7 @@ export function DockedComposer(props: DockedComposerProps) {
   const canvasChips = props.canvasChips ?? null;
   const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, canvas: canvasChips?.canvas ?? null, field, rootElement: root, draftKey: key, onLimit: () => setLimitAt(shownKey.current),
     // A chip taken while sending would stay in the field after the send settles, as dropped files and pastes would.
-    takes: anchor => chipFieldTakes({ blocked: legacyCursor ? LEGACY_CURSOR_NOTICE : props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
+    takes: anchor => chipFieldTakes({ blocked: readOnly ? readOnly.text : props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
       picking: !!props.pick?.pressed, composing: field.current?.composing() ?? false, segments: draft.segments, ...(reserved ? { reserved } : {}) }, anchor) });
   // A canvas renamed or moved since its chip went in: the chip follows it by id, in the field first so its caret and undo
   // history stay (a new value would rebuild it). While an IME composes the field refuses, and the commit's change comes
@@ -628,7 +631,7 @@ export function DockedComposer(props: DockedComposerProps) {
     onDrafts(drafts => { const current = drafts.get(key); return current?.segments === segments ? new Map(drafts).set(key, { ...current, segments: next }) : drafts; });
   }, [key, draft.segments, canvases, onDrafts]);
 
-  if (legacyCursor) return <div className="doan-notice" role="status"><img className="logo" src={providerLogo("cursor")} alt="" /><span className="grow-text selectable">{LEGACY_CURSOR_NOTICE}</span></div>;
+  if (readOnly) return <div className="doan-notice" role="status"><img className="logo" src={providerLogo(readOnly.provider)} alt="" /><span className="grow-text selectable">{readOnly.text}</span></div>;
   if (props.canvasGone || refusal?.kind === "gone") return <div className="doan-notice" role="status"><AlertIcon /><span className="grow-text selectable">{canvasGoneText(props.project)}</span></div>;
   const reason = availability.reason;
   // Once the usage limit's state shows, the Queue tooltip says what an earlier usage-limit refusal said.

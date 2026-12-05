@@ -132,6 +132,27 @@ test("the canvas panel used by the prototype refuses to send or queue in a Curso
   expect(store.queue("legacy")).toEqual([]);
 });
 
+// One that ran on the person's own setup is read-only in the prototype window too: its thread has nothing that sends.
+test("the canvas panel used by the prototype reads a legacy external history and refuses to send or queue", async () => {
+  const calls = fakeCalls();
+  const { run, panel } = await headless(calls, [{
+    conversationId: "terminal", provider: "claude", owner: "legacy-external", canvas: CANVAS, title: "Checkout",
+    fromHome: false, phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00Z", preview: "",
+  }]);
+  run.select("terminal");
+  const tree = render(panel);
+  const composer = dockedProps(tree)! as unknown as import("./DockedComposer").DockedComposerProps;
+  expect(composer.mode).toEqual({ kind: "existing", provider: "claude", conversationId: "terminal", owner: "legacy-external" });
+  expect(composer.sendNow).toBe(false);
+  // Read-only: no Quote, and the thread hides what would send.
+  expect(threadProps(tree)).toMatchObject({ readOnly: true });
+  expect(threadProps(tree)).not.toHaveProperty("onQuote");
+  const message = { text: "Continue the layout", anchors: [], attachments: [] };
+  expect(await composer.onSend(message)).toEqual({ error: "session_unavailable" });
+  expect(await composer.onQueue(message)).toEqual({ error: "session_unavailable" });
+  expect(calls.sendConversation).not.toHaveBeenCalled();
+});
+
 // The open canvas's chips Fit in place in the main window's panel; with canvasChipFits false (the prototype window) every
 // canvas chip opens, so none takes the path-only tooltip.
 test("the composer's canvas chips Fit in place for the open canvas only while canvasChipFits is not false", async () => {

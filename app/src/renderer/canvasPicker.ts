@@ -3,14 +3,19 @@ import type { Anchor } from "../main/conversation/types";
 import type { SelectTarget } from "./canvasMessage";
 
 export const PICKER_UNAVAILABLE = "Pick from canvas isn’t available while the canvas can’t be shown.";
+// What a tool that adds to the message (Pick from canvas, Capture area, Add to message) says while the shown
+// conversation can't continue.
+export const READ_ONLY_REASON = "This conversation can’t continue.";
 export const ANCHOR_LIMIT_TEXT = `A message can point at up to ${LIMITS.anchors} places. Remove one to add another.`;
 
 export type CanvasLoad = "loaded" | "loading" | "failed" | "noWidth" | "unlisted";
 
 // `chips`: the different places the draft already points at. A disabled control keeps its reason as a tooltip.
-export function pickerAvailability(composer: string | null, canvas: CanvasLoad, chips: number): { enabled: boolean; reason: string | null } {
+// readOnly: the shown conversation can't continue, so nothing can be added to it.
+export function pickerAvailability(composer: string | null, canvas: CanvasLoad, chips: number, readOnly = false): { enabled: boolean; reason: string | null } {
   if (canvas !== "loaded") return { enabled: false, reason: PICKER_UNAVAILABLE };
   if (composer !== null) return { enabled: false, reason: composer };
+  if (readOnly) return { enabled: false, reason: READ_ONLY_REASON };
   if (chips >= LIMITS.anchors) return { enabled: false, reason: ANCHOR_LIMIT_TEXT };
   return { enabled: true, reason: null };
 }

@@ -21,7 +21,8 @@ const PLAY_REASON_ID = "canvas-play-reason";
 const CAPTURE_REASON_ID = "canvas-capture-reason";
 // `button` lets App focus the Picker when the size bubble's Add to message goes away.
 export interface PickerTool { enabled: boolean; reason: string | null; onToggle(): void; button?: RefObject<HTMLButtonElement | null> }
-export interface CaptureTool { enabled: boolean; reason: string | null; onToggle(): void }
+// description: what a screen reader hears for the reason, when it says more than the tooltip.
+export interface CaptureTool { enabled: boolean; reason: string | null; description?: string; onToggle(): void }
 export interface ExportTool { reason: string | null; onExport(button: HTMLElement): void }
 export interface PlayTool {
   kind: Playability["kind"];
@@ -58,7 +59,7 @@ export function CanvasTools({ tool, picking, capturing, onTool, picker, capture,
         {...(captureOff ? { "aria-disabled": true, "aria-describedby": CAPTURE_REASON_ID } : {})}
         onClick={() => { if (!captureOff) capture.onToggle(); }}><Scan aria-hidden="true" /></button>
     </TooltipTrigger><TooltipContent onEscapeKeyDown={onEscape}>{captureOff ? capture.reason ?? "Capture area" : "Capture area"}</TooltipContent></Tooltip>
-    {captureOff && <span className="sr-only" id={CAPTURE_REASON_ID}>{capture.reason ?? "Capture area"}</span>}
+    {captureOff && <span className="sr-only" id={CAPTURE_REASON_ID}>{capture.description ?? capture.reason ?? "Capture area"}</span>}
     <span className="doan-canvas-tools-sep" role="separator" aria-orientation="vertical" />
     <Popover.Root open={drawer !== null && player.open} onOpenChange={next => { if (!next || drawer !== null) player.onOpenChange(next); }}>
       <Tooltip><Popover.Trigger asChild><TooltipTrigger asChild>

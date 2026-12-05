@@ -29,7 +29,7 @@ import { CanvasTrashDialog, trashDialogView, type TrashMove } from "./CanvasTras
 import { ConversationDeleteDialog, unsentDraft, type DeleteTarget } from "./ConversationDeleteDialog";
 import { deleteAvailability, deleteDialogView, deleteRefusalText, quoted } from "./conversationDelete";
 import { focusFieldEnd } from "./chipField";
-import { draftKey, EMPTY_DRAFT, hasDraft } from "./dockedRules";
+import { draftKey, EMPTY_DRAFT, existingMode, hasDraft, readOnlyDescription, readOnlyNotice } from "./dockedRules";
 import type { OpenAsk, OpenLinkResult, OpenResult } from "../main/deepLinks";
 import type { SortAsk, SortResult } from "../main/sortRequests";
 import { chooseOrder } from "./canvasOrder";
@@ -61,7 +61,7 @@ import { ArrowLeft, ArrowRight, Crosshair, Plus, Scan, Settings, LayoutGrid, Mes
 import { Home } from "./Home";
 import { ProblemOverlay } from "./ProblemOverlay";
 import { problemView, resolvedFocus, workspaceBody, type ProblemKind, type ShownOverlay } from "./problemView";
-import { LOADING_DELAY_MS } from "./ConversationThread";
+import { focusConversation, LOADING_DELAY_MS } from "./ConversationThread";
 import { ProjectSetupDialog } from "./ProjectSetupDialog";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
 import { useToast } from "./Toast";
@@ -1012,7 +1012,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (item.status?.kind === "permission") { run.request(root, item.conversationId, "permission"); return; }
     const view = run.view(root);
     if (view.kind !== "conversation" || view.conversationId !== item.conversationId) run.select(root, item.conversationId);
-    queueMicrotask(() => focusFieldEnd(document.querySelector<HTMLElement>(".workspace .ov-main .composer-input")));
+    queueMicrotask(() => {
+      const field = document.querySelector<HTMLElement>(".workspace .ov-main .composer-input");
+      if (field) focusFieldEnd(field); else focusConversation(document.querySelector(".workspace .ov-main"));
+    });
   }
   // A project conversation in its root's Overview: the Overview opens, then asks for it.
   function openOverviewConversation(root: string, conversationId: string) {
@@ -2708,9 +2711,12 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const duplicated = panelCanvas?.row.id !== undefined && entry?.kind === "list" && entry.canvases.filter(row => row.id === panelCanvas.row.id).length > 1;
   const panelProject = panelTarget ? cards.find(card => card.rows.some(row => row.path === panelTarget.root))?.name ?? projectNames(entries.map(entry => entry.path)).get(panelTarget.root) ?? panelTarget.root : "";
   const panelBlocked = !panelTarget ? null : state.unlisted ? canvasUnlistedText(panelProject) : duplicated ? DUPLICATE_CANVAS_TEXT : null;
-  // The shown conversation ran on the person's own setup: nothing can be attached to it.
+  // The shown conversation can't continue (a retired provider's, or one that ran on the person's own setup): nothing can
+  // be added to its message.
   const panelView = canvasRun.current!.view();
-  const panelLegacy = panelView?.kind === "conversation" && Array.isArray(panelList) && panelList.find(c => c.conversationId === panelView.conversationId)?.owner === "legacy-external";
+  const panelSummary = panelView?.kind === "conversation" && Array.isArray(panelList) ? panelList.find(c => c.conversationId === panelView.conversationId) : undefined;
+  const panelNotice = panelSummary ? readOnlyNotice(existingMode(panelSummary.conversationId, panelSummary.provider, panelSummary.owner)) : null;
+  const panelReadOnly = panelNotice ? { description: readOnlyDescription(panelNotice) } : null;
   // The folded panel's badge: the strongest signal across the canvas's conversations, working included.
   const panelBadge = panelTarget && Array.isArray(panelList) && !rightPanel.open ? canvasStrongestSignal(panelList, panelTarget.canvas, homeRun.current.seenPending()) : null;
   // Show conversation: with a badge the panel unfolds on the conversation it stands for, focus on its request when it
@@ -2725,7 +2731,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const canvasLoad: CanvasLoad = state.unlisted ? "unlisted" : state.status === null && state.layout ? "loaded" : state.status === "failed" ? "failed" : state.status === "noWidth" ? "noWidth" : "loading";
   const composerKey = canvasRun.current!.composerKey();
   const composerChips = composerKey ? distinctTargets(overviewRun.current!.store.drafts.get(composerKey)?.segments ?? []) : 0;
-  const pickerView = panelTarget !== null ? pickerAvailability(panelBlocked, canvasLoad, composerChips) : { enabled: false, reason: PICKER_UNAVAILABLE };
+  const pickerView = panelTarget !== null ? pickerAvailability(panelBlocked, canvasLoad, composerChips, panelReadOnly !== null) : { enabled: false, reason: PICKER_UNAVAILABLE };
   const pickerReady = pickerView.enabled;
   // The size bubble's Add to message makes the chip a pick of the selection would; the selection itself stays.
   const bubbleAnchor = state.selection ? targetAnchor(state.selection) : null;
@@ -2765,10 +2771,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Capture area: the canvas, the composer's input, its Attach rule and its attachment count,
   // first match wins. Without the panel's composer the canvas counts as not shown, as for the Picker.
   const captureView = captureAvailability({ canvas: panelTarget !== null && composerKey !== null ? canvasLoad : "loading", composer: panelBlocked,
-    fixed: panelLegacy, attachments: composerKey ? overviewRun.current!.store.drafts.get(composerKey)?.attachments.length ?? 0 : 0 });
+    readOnly: panelReadOnly, attachments: composerKey ? overviewRun.current!.store.drafts.get(composerKey)?.attachments.length ?? 0 : 0 });
   // The second press ends capture mode. A pick in progress ends by this press, so focus stays on the button. A locked
   // page leaves the button looking usable and doing nothing, as Export does.
-  const capture: CaptureTool = { enabled: captureView.enabled, reason: captureView.reason, onToggle: () => {
+  const capture: CaptureTool = { enabled: captureView.enabled, reason: captureView.reason, ...(captureView.description ? { description: captureView.description } : {}), onToggle: () => {
     const instance = controller.current;
     if (!instance || locked()) return;
     if (state.capturing) { instance.cancelCapture(); return; }
@@ -2879,7 +2885,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (!composing) link.focus();
     link.insert(result.anchor);
   }
-  // Capture mode outlives composer changes (a terminal session, another conversation, a full draft), so the composer is
+  // Capture mode outlives composer changes (a read-only conversation, another conversation, a full draft), so the composer is
   // checked again with captureAvailability's order and copy; a folded panel unfolds only once main has read the pixels.
   function captured(rect: Rect): (() => Promise<unknown>) | null {
     const active = controlCapture.current, request = active?.request, action = request?.action;
@@ -2903,7 +2909,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const at = canvasRun.current!.composerKey();
     if (at === null) { finish("blocked", { reason: "composer_unavailable" }); return null; }
     const store = overviewRun.current!.store;
-    const now = captureAvailability({ canvas: canvasLoad, composer: panelBlocked, fixed: panelLegacy, attachments: 0 });
+    const now = captureAvailability({ canvas: canvasLoad, composer: panelBlocked, readOnly: panelReadOnly, attachments: 0 });
     if (!now.enabled) { if (now.reason) toast.show(now.reason); finish("blocked", { reason: "capture_unavailable" }); return null; }
     const limit = attachmentLimit((store.drafts.get(at) ?? EMPTY_DRAFT).attachments.length, [{ pasted: false, size: 0 }]);
     if (!limit.accept.length) { toast.show(limit.notices.join(" ")); finish("blocked", { reason: "attachment_limit" }); return null; }
@@ -3259,7 +3265,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // focus effect, so in the commit that shows the Overview it runs last.
   useEffect(() => {
     if (overviewComposerFocus === 0 || sceneRef.current) return;
-    document.querySelector<HTMLElement>(".workspace .ov-main .composer-input")?.focus();
+    const field = document.querySelector<HTMLElement>(".workspace .ov-main .composer-input");
+    if (field) field.focus(); else focusConversation(document.querySelector(".workspace .ov-main"));
   }, [overviewComposerFocus]);
   // The Overview's right panel: the root's project and canvas conversations, thumbnails asked for canvas rows only. Its
   // current row follows the conversation the main column shows, not the list read.

@@ -1,5 +1,6 @@
 import { createContext, forwardRef, Fragment, memo, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { focusFieldEnd } from "./chipField";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
@@ -51,6 +52,9 @@ export interface ConversationThreadProps {
   // null while the history is read; "error" when main could not read it.
   items: readonly ThreadItem[] | null | "error";
   provider: StoredProvider;
+  // A conversation that can't continue (a retired provider's, or one that ran on the person's own setup): its history
+  // reads as is, with nothing that would send.
+  readOnly?: boolean;
   project: string;
   // The window's native visibility (`window.doan`, or the prototype window's calls), which pauses the turn timer.
   visibility: VisibleCalls;
@@ -155,6 +159,13 @@ export interface ConversationThreadProps {
 // item has no such control drawn.
 export interface ConversationThreadHandle { scrollToItem(key: string): void; focusItem(key: string): boolean }
 const ENTRY_FOCUS = ":is([data-entry], .ap-bar)";
+// The composer's field, else (a conversation that can't continue has none) the newest thread entry.
+export function focusConversation(scope: ParentNode | null): void {
+  const field = scope?.querySelector<HTMLElement>(".composer-input") ?? null;
+  if (field) { focusFieldEnd(field); return; }
+  const entries = scope?.querySelectorAll<HTMLElement>(`.conversation-thread ${ENTRY_FOCUS}`);
+  entries?.[entries.length - 1]?.focus();
+}
 
 export const LOADING_DELAY_MS = 300;
 
@@ -202,9 +213,8 @@ export function useLocateNote(scroller?: () => EventTarget | null): [shown: bool
 
 // Codes without their own copy read as an unexpected stop. resend: false when the turn never began (body "" draws no second
 // line). resets: the live usage-limit reset, last turn only; it wins over the time Claude's detail names.
-export function endView(end: TurnEnd, provider: StoredProvider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
+export function endView(end: TurnEnd, provider: StoredProvider, resets: string | null = null, retired = provider === "cursor"): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
   const p = storedProviderName(provider);
-  const retired = provider === "cursor";
   if (end.kind === "interrupted") return { title: "Stopped", body: interruptedBody(end), tone: null, signIn: false };
   // The provider had no such model for this account; the turn did no work, so no file warning.
   if (end.code === "model_unavailable" && end.model) return { title: `${end.model} isn’t available for this account.`, body: "", tone: "error", signIn: false, resend: false };
@@ -1094,7 +1104,7 @@ export const ThreadEntry = memo(function ThreadEntry({ entry, draw }: { entry: T
 // Renders ordered conversation items while retaining their independent presentation and selection state.
 const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationThreadProps & { handle: Ref<ConversationThreadHandle> }) {
   const { provider } = props;
-  const legacy = provider === "cursor";
+  const legacy = provider === "cursor" || props.readOnly === true;
   const items = useMemo(() => {
     if (!legacy || props.items === null || props.items === "error") return props.items;
     return props.items.map((item): ThreadItem => waitsForPerson(item) ? { ...item, status: "expired" } : item);
@@ -1726,7 +1736,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
           <div key={i} className="activity"><div className="activity-head ask-answered">{legacyMark}<NameTip text={line}><span className="selectable">{line}</span></NameTip></div></div>)}</div>;
       case "end": {
         const isLast = entry.key === last?.key;
-        const view = endView(entry.end, provider, isLast ? props.limitResets ?? null : null);
+        const view = endView(entry.end, provider, isLast ? props.limitResets ?? null : null, legacy);
         const resend = !legacy && isLast && last.resend && view.resend !== false && !props.resendHidden;
         return <div className={`doan-notice${view.tone ? ` ${view.tone}` : ""} thread-notice`}>
           {legacyMark ?? (view.tone ? <AlertIcon /> : <CircleStop className="doan-alert-icon" aria-hidden="true" />)}

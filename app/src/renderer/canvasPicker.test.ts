@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Anchor } from "../main/conversation/types";
-import { ADD_TO_MESSAGE_CAPTURING, ADD_TO_MESSAGE_OUTSIDE_FRAMES, ADD_TO_MESSAGE_UNAVAILABLE, ANCHOR_LIMIT_TEXT, bubbleAddAvailability, PICKER_UNAVAILABLE, pickerAvailability, pointAnchor, resolveChipTarget, targetAnchor, type ChipReply } from "./canvasPicker";
+import { ADD_TO_MESSAGE_CAPTURING, ADD_TO_MESSAGE_OUTSIDE_FRAMES, ADD_TO_MESSAGE_UNAVAILABLE, ANCHOR_LIMIT_TEXT, bubbleAddAvailability, PICKER_UNAVAILABLE, pickerAvailability, pointAnchor, READ_ONLY_REASON, resolveChipTarget, targetAnchor, type ChipReply } from "./canvasPicker";
 
 describe("pickerAvailability", () => {
   test("on while the composer takes input and the canvas is loaded", () => {
@@ -16,6 +16,14 @@ describe("pickerAvailability", () => {
   test("a composer that takes no input gives its own reason line", () => {
     const reason = "This canvas isn’t listed in acme-web, so its conversation can’t continue.";
     expect(pickerAvailability(reason, "loaded", 0)).toEqual({ enabled: false, reason });
+  });
+
+  // A conversation that can't continue takes no chip, after the canvas and composer reasons and before the limit.
+  test("a conversation that can't continue gives its reason, ahead of the limit", () => {
+    expect(pickerAvailability(null, "loaded", 0, true)).toEqual({ enabled: false, reason: "This conversation can’t continue." });
+    expect(pickerAvailability(null, "loaded", 32, true).reason).toBe(READ_ONLY_REASON);
+    expect(pickerAvailability(null, "loading", 0, true).reason).toBe(PICKER_UNAVAILABLE);
+    expect(bubbleAddAvailability({ capturing: false, anchor: { frame: { id: "f" } }, picker: pickerAvailability(null, "loaded", 0, true), unlisted: null })).toEqual({ enabled: false, reason: READ_ONLY_REASON });
   });
 
   test("32 places give the limit reason", () => {

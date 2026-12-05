@@ -13,10 +13,28 @@ import {
 // The docked composer's rules: its host owns the conversation, lists and calls to main; these only decide.
 
 export const LEGACY_CURSOR_NOTICE = "Cursor was replaced by Grok Build, so this conversation can’t continue.";
+export const LEGACY_EXTERNAL_NOTICE = "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue. Start a new conversation to keep working.";
 
+// owner: absent for a Doan connection's conversation; "legacy-external" for one that ran on the person's own setup.
 export type DockedMode =
-  | { kind: "existing"; conversationId: string; provider: StoredProvider }
+  | { kind: "existing"; conversationId: string; provider: StoredProvider; owner?: "legacy-external" }
   | { kind: "new"; root: string; canvas?: Canvas };
+
+// A conversation that can't continue shows this notice in the composer's place: a retired provider's, or one that ran on
+// the person's own setup. The provider is the one whose mark the notice carries.
+export function readOnlyNotice(mode: DockedMode): { text: string; provider: StoredProvider } | null {
+  if (mode.kind !== "existing") return null;
+  if (mode.provider === "cursor") return { text: LEGACY_CURSOR_NOTICE, provider: "cursor" };
+  return mode.owner === "legacy-external" ? { text: LEGACY_EXTERNAL_NOTICE, provider: mode.provider } : null;
+}
+// The notice's first sentence, which describes a tool turned off by it.
+export function readOnlyDescription(notice: { text: string }): string {
+  return notice.text.split(/(?<=\.)\s/, 1)[0]!;
+}
+// The host's mode for a listed or started conversation, with its owner as the list names it.
+export function existingMode(conversationId: string, provider: StoredProvider, owner: ConversationSummary["owner"] | undefined): DockedMode {
+  return { kind: "existing", conversationId, provider, ...(owner === "legacy-external" ? { owner } : {}) };
+}
 
 export interface DockedDraft {
   // Converted to {text, anchors} only when sent.
@@ -79,10 +97,11 @@ export function dockedAvailability(input: DockedInput): { enabled: boolean; reas
   const { draft, mode } = input;
   const off = (reason: DockedReason | null) => ({ enabled: false, reason });
   const existing = mode.kind === "existing" ? mode.provider : null;
-  if (existing === "cursor") return off({ text: LEGACY_CURSOR_NOTICE });
+  const readOnly = readOnlyNotice(mode);
+  if (readOnly) return off({ text: readOnly.text });
   if (input.sending) return off(null);
   if (input.unavailable) return off({ text: input.unavailable });
-  const agent = mode.kind === "new" ? agentProblem(input.auth, input.provider) : existing === null ? null : providerProblem(input.auth, existing);
+  const agent = mode.kind === "new" ? agentProblem(input.auth, input.provider) : existing === null || existing === "cursor" ? null : providerProblem(input.auth, existing);
   if (agent) return off({ text: agent.text, ...("kind" in agent && agent.kind === "noAgent" ? { tipOnly: true as const } : {}), ...("action" in agent ? { action: agent.action } : {}) });
   if (input.turn === "waiting") return off({ text: waitReason(input.asks), tipOnly: true });
   if (!hasContent(draft.segments) && !draft.preset && draft.attachments.length === 0) return off(null);

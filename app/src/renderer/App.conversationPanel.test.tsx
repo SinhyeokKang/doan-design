@@ -75,7 +75,8 @@ const { InspectorColumn } = await import("./InspectorPanel");
 const { BubbleAdd } = await import("./BubbleAdd");
 const { ProjectOverview } = await import("./ProjectOverview");
 const { SettingsPage } = await import("./SettingsPage");
-const { CAPTURE_LIMIT, CAPTURE_TERMINAL, CAPTURE_UNAVAILABLE } = await import("./canvasCapture");
+const { CAPTURE_LIMIT, CAPTURE_UNAVAILABLE } = await import("./canvasCapture");
+const { READ_ONLY_REASON } = await import("./canvasPicker");
 const { DUPLICATE_CANVAS_TEXT } = await import("./canvasConversation");
 const { HomeRun } = await import("./homeRun");
 const { Home } = await import("./Home");
@@ -904,7 +905,7 @@ test("the canvas page hands the controller's press subscription to the panel's c
 // each captured area to App's listener, whose snapshot calls main.
 type CaptureProps = { capturing: boolean; capture: { enabled: boolean; reason: string | null; onToggle(): void } };
 type Store = { drafts: ReadonlyMap<string, { attachments: readonly { key: string; name: string; pasted: boolean; status: string; id?: string }[] }>; setDrafts(change: (drafts: Map<string, unknown>) => Map<string, unknown>): void };
-type Run = { store: Store; composerKey(): string | null; choose(choice: string): void };
+type Run = { store: Store; composerKey(): string | null };
 const captureTool = () => (pane() as unknown as CaptureProps).capture;
 const panelRun = () => (find<{ run: Run }>(CanvasConversation)[0]!.props.run);
 const composerChips = () => panelRun().store.drafts.get(panelRun().composerKey()!)?.attachments ?? [];
@@ -946,12 +947,13 @@ test("Capture area is unavailable, with the canvas's reason, while the canvas ca
   }
 });
 
-test("Capture area gives Attach's reason while the panel shows a legacy external conversation", async () => {
-  doan.listConversations!.mockResolvedValue([rowSummary({ owner: "legacy-external" })]);
+test.each([["a legacy external", { owner: "legacy-external" as const }], ["a retired Cursor", { provider: "cursor" as const }]])("Capture area and the Picker are off while the panel shows %s conversation", async (_name, row) => {
+  doan.listConversations!.mockResolvedValue([rowSummary(row)]);
   await canvasWithComposer();
   await flushAll();
   expect(panelRun().composerKey()).toBe("conversation:c1");
-  expect(captureTool()).toMatchObject({ enabled: false, reason: CAPTURE_TERMINAL });
+  expect(captureTool()).toMatchObject({ enabled: false, reason: READ_ONLY_REASON });
+  expect(toolbar().picker).toMatchObject({ enabled: false, reason: READ_ONLY_REASON });
 });
 
 test("Capture area is unavailable once the composer's draft holds 10 files", async () => {
@@ -1058,7 +1060,7 @@ test("capture mode shows its hint line above the tools, with Esc and a spoken ca
 
 // Capture mode does not end when the composer turns to one that refuses files, so the release checks the composer
 // again, with captureAvailability's order and copy.
-test("a release after the panel switched to a legacy external conversation takes no snapshot and gives Attach's reason", async () => {
+test("a release after the panel switched to a legacy external conversation takes no snapshot and gives its reason", async () => {
   doan.listConversations!.mockResolvedValue([rowSummary(), rowSummary({ conversationId: "c2", owner: "legacy-external" })]);
   await canvasWithComposer();
   await flushAll();
@@ -1072,7 +1074,7 @@ test("a release after the panel switched to a legacy external conversation takes
   expect(captureListener()(RECT)).toBeNull();
   expect(doan.captureCanvas).not.toHaveBeenCalled();
   expect([...panelRun().store.drafts.values()].flatMap(draft => draft.attachments)).toEqual([]);
-  expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith(CAPTURE_TERMINAL);
+  expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith(READ_ONLY_REASON);
 });
 
 test("a release after another canvas took the same ID takes no snapshot and gives the composer's reason", async () => {

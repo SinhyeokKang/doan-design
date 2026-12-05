@@ -7,8 +7,8 @@ import type { Anchor, ConversationEvent } from "../main/conversation/types";
 import { textSegments } from "./anchorField";
 import { composerAction } from "./composerRules";
 import {
-  canvasGoneText, composerPlaceholder, composerTurn, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, waitingAsk, type DockedDraft, type DockedInput,
-  type PlaceholderInput,
+  canvasGoneText, composerPlaceholder, composerTurn, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, existingMode, LEGACY_EXTERNAL_NOTICE,
+  readOnlyDescription, readOnlyNotice, waitingAsk, type DockedDraft, type DockedInput, type PlaceholderInput,
 } from "./dockedRules";
 import { presetPlaceholder, type AttachmentDraft, type ModelPickerView, type PresetSummary } from "./homeComposer";
 
@@ -45,7 +45,32 @@ describe("draftKey", () => {
   });
 });
 
+// A conversation that can't continue: a retired provider's, or one that ran on the person's own setup.
+describe("readOnlyNotice", () => {
+  test("a legacy external conversation reads with its provider's mark, a Cursor one with Cursor's, a Doan one not at all", () => {
+    expect(readOnlyNotice(existingMode("c", "claude", "legacy-external"))).toEqual({ text: LEGACY_EXTERNAL_NOTICE, provider: "claude" });
+    expect(readOnlyNotice(existingMode("c", "codex", "legacy-external"))).toEqual({ text: LEGACY_EXTERNAL_NOTICE, provider: "codex" });
+    expect(readOnlyNotice(existingMode("c", "cursor", "doan"))).toEqual({ text: "Cursor was replaced by Grok Build, so this conversation can’t continue.", provider: "cursor" });
+    expect(readOnlyNotice(existingMode("c", "claude", "doan"))).toBeNull();
+    expect(readOnlyNotice({ kind: "new", root: "/r" })).toBeNull();
+  });
+  test("keeps the confirmed copy, whose first sentence describes the tools it turns off", () => {
+    expect(LEGACY_EXTERNAL_NOTICE).toBe("This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue. Start a new conversation to keep working.");
+    expect(readOnlyDescription({ text: LEGACY_EXTERNAL_NOTICE })).toBe("This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue.");
+    expect(readOnlyDescription({ text: "Cursor was replaced by Grok Build, so this conversation can’t continue." })).toBe("Cursor was replaced by Grok Build, so this conversation can’t continue.");
+  });
+  test("a Doan conversation's mode carries no owner, so its draft key and every rule stay as they were", () => {
+    expect(existingMode("c", "claude", "doan")).toEqual({ kind: "existing", conversationId: "c", provider: "claude" });
+    expect(existingMode("c", "claude", undefined)).toEqual({ kind: "existing", conversationId: "c", provider: "claude" });
+    expect(draftKey(existingMode("c", "claude", "legacy-external"))).toBe("conversation:c");
+  });
+});
+
 describe("dockedAvailability", () => {
+  test("a legacy external conversation holds Send with its notice, whatever the draft or the account", () => {
+    expect(dockedAvailability(input({ mode: existingMode("c1", "claude", "legacy-external") }))).toEqual({ enabled: false, reason: { text: LEGACY_EXTERNAL_NOTICE } });
+    expect(dockedAvailability(input({ mode: existingMode("c1", "codex", "legacy-external"), auth: auth() }))).toEqual({ enabled: false, reason: { text: LEGACY_EXTERNAL_NOTICE } });
+  });
   test("an existing conversation needs its provider's Doan account", () => {
     expect(dockedAvailability(input({ mode: { kind: "existing", conversationId: "c", provider: "codex" }, auth: auth() })).enabled).toBe(false);
   });

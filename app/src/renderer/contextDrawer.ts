@@ -7,14 +7,12 @@ import { ringDanger } from "./ProgressRing";
 export interface ContextLineView { label: string; text: string; bar: number; full: boolean }
 export interface ContextDrawerView { context: ContextLineView; usage: RowView | null; busy: boolean }
 
-// usageHidden: a legacy external conversation or a terminal session runs on the person's CLI profile, so a Doan
-// connection's usage is not this conversation's.
-export function contextDrawerView({ context, provider, usageHidden, entries, now }: {
-  context: ContextUsage; provider: Provider | null; usageHidden: boolean; entries: readonly UsageEntry[]; now: number;
+export function contextDrawerView({ context, provider, entries, now }: {
+  context: ContextUsage; provider: Provider | null; entries: readonly UsageEntry[]; now: number;
 }): ContextDrawerView {
   const { used, size } = context;
   const line = { label: "Context window", text: `${Math.floor(used * 100 / size)}% used · ${tokenText(used)} of ${tokenText(size)}`, bar: context.value, full: ringDanger(context.percent) };
-  const entry = usageHidden || provider === null ? undefined : entries.find(candidate => candidate.provider === provider);
+  const entry = provider === null ? undefined : entries.find(candidate => candidate.provider === provider);
   if (!entry) return { context: line, usage: null, busy: false };
   // Refresh joins a read already running, so any read shows it busy, as in the header.
   return { context: line, usage: rowView(entry, now), busy: usageBusy(entries) };

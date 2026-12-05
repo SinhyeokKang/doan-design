@@ -61,7 +61,28 @@ beforeAll(async () => {
                 confirm={() => { document.body.dataset.deleted = "true"; setDeleting(false); }} />}
             </TooltipProvider>;
           }
-          createRoot(document.querySelector("main")).render(<Probe />);
+          // A conversation that ran on the person's own Claude Code setup: the upgrade cut its last turn off.
+          const stopped = { kind: "end", key: "e2", seq: 4, end: { kind: "interrupted", reason: "crashed" } };
+          function LegacyProbe() {
+            return <TooltipProvider>
+              <ConversationThread conversationId="terminal" provider="claude" readOnly items={[user, reply, stopped]} project="example"
+                visibility={{ onWindowVisible: () => noop }} now={Date.parse(at)} liveAfter={Number.MAX_SAFE_INTEGER}
+                turn={{ turnId: "t", at, status: { kind: "none" } }} background={{ turnId: "t" }} onStopBackground={preventRun}
+                canvasListed={() => true} onAnswer={preventRun} onStop={preventRun} onEditAndResend={preventRun}
+                onSignIn={preventRun} onQuote={preventRun} onRetry={noop} onOpenCanvas={noop} onOpenLink={noop}
+                onCopy={async text => { document.body.dataset.copied = text; return true; }} />
+              <DockedComposer mode={{ kind: "existing", conversationId: "terminal", provider: "claude", owner: "legacy-external" }}
+                project="example" homeDirectory={null} placeholder="Reply" drafts={new Map()} onDrafts={noop}
+                auth={null} picker={picker} provider={null} effort={null} onPickerOpen={noop} onPickModel={noop}
+                onPickEffort={noop} onPickFast={noop} onSettings={noop} skills={[]} onSkillsWanted={noop}
+                presets={undefined} suggested={[]} onPresetsOpen={noop} onPresetsRetry={async () => false}
+                thumbnails={{}} onAttach={noop} onFiles={noop} onAttachmentRemoved={noop}
+                onPastedText={async () => false} turn="idle" canvasGone={false} queued={[]}
+                onSend={preventRun} onQueue={preventRun} onStop={preventRun} onRemoveQueued={async () => false} />
+            </TooltipProvider>;
+          }
+          const main = document.querySelector("main");
+          createRoot(main).render(main.dataset.case === "legacy-external" ? <LegacyProbe /> : <Probe />);
         `;
       },
     }],
@@ -107,4 +128,27 @@ test("a mounted Cursor history allows copy and delete and shows historical reque
   expect(await dialog.textContent()).toContain("Cursor’s own session files stay.");
   await dialog.getByRole("button", { name: "Delete", exact: true }).click({ timeout: 2_000 });
   expect(await frame.locator("body").getAttribute("data-deleted")).toBe("true");
+});
+
+// A conversation that ran on the person's own Claude Code or Codex setup reads as a retired provider's does.
+test("a mounted legacy external history shows its notice and Claude Code's mark, and nothing that would send", async () => {
+  const frame = await dom.load('<meta charset="utf-8"><main data-case="legacy-external"></main>');
+  const errors: string[] = [];
+  frame.page().on("pageerror", error => { errors.push(error.message); });
+  await frame.addScriptTag({ content: script });
+  const text = "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue. Start a new conversation to keep working.";
+  await frame.locator(".doan-notice").getByText(text).waitFor({ timeout: 3_000 }).catch(error => { throw new Error(errors.join("\n"), { cause: error }); });
+  expect(await frame.locator('.doan-notice[role="status"] img[src$="claude.png"]').count()).toBe(1);
+  expect(await frame.locator(".composer-input").count()).toBe(0);
+  expect(await frame.locator(".composer-tray").count()).toBe(0);
+  expect(await frame.locator(".docked-buddy-slot").count()).toBe(0);
+  // The cut-off turn ends in Stopped, with the provider's mark where the stop icon would be and no way to send again.
+  const end = frame.locator(".thread-notice").filter({ hasText: "Stopped" });
+  expect(await end.locator('img[alt="Claude Code"][src$="claude.png"]').count()).toBe(1);
+  expect(await end.locator(".lucide-circle-stop").count()).toBe(0);
+  for (const name of ["Quote in message", "Edit and resend", "Resend", "Stop background work"]) expect(await frame.getByRole("button", { name }).count(), name).toBe(0);
+  const copy = frame.getByRole("button", { name: "Copy message" });
+  await copy.last().click({ timeout: 2_000 });
+  expect(await frame.locator("body").getAttribute("data-copied")).toBe("The checkout is ready.");
+  expect(await frame.locator("body").getAttribute("data-ran")).toBeNull();
 });
