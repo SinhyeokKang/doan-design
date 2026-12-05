@@ -15,7 +15,7 @@ import { ControlReads } from "./controlReads";
 import type { ControlOperations } from "./controlOperations";
 import type { ControlAttachments } from "./controlAttachments";
 import { validAnchor } from "./conversation/prompt";
-import { HANDOFF_TEXT_LIMIT, blankMessage, heldReferences } from "./conversation/handoff";
+import { HANDOFF_TEXT_LIMIT, blankMessage, canvasRequestPath, heldReferences } from "./conversation/handoff";
 import type { AgentMessageContent, ConversationService } from "./conversation/service";
 import type { Anchor, HandoffVia } from "./conversation/types";
 import type { Selection } from "../formats/types";
@@ -84,8 +84,8 @@ const canvasTarget = z.object({ path: z.string().min(1).max(4096) }).strict();
 // zod counts code points, as HANDOFF_TEXT_LIMIT does.
 const messageText = z.string().min(1).max(HANDOFF_TEXT_LIMIT);
 const canvasOutput = z.union([z.object({ requested: z.literal(true), canvas: z.object({ path: z.string() }) }), z.object({ refused: z.string() })]);
-const START_DESCRIPTION = "Hand work off to a new conversation on a canvas, or start a project conversation. Canvas form: give canvas.path (no id) of a canvas this turn created in .doan/canvases/, or of an existing canvas the person told you to hand the work off to; use the path you wrote this turn or one from doan_list_canvases. Doan takes the request now and, after this turn ends normally, starts a conversation on that canvas with this conversation's provider, model and permission mode. It returns {requested} or {refused: code} at once: do not wait for the new conversation, finish your turn. Refusals: same_canvas (this conversation's canvas), already_requested (this turn already asked for that path), plan_mode, chain_one (a turn another conversation's message started may pass work on once), chain_limit (a chain ends at five conversations), not_running, caller_expired (this turn is over), root_mismatch, bad_request (blank text, or both or neither of canvas and mode). After a refusal, do not ask again in this turn. Project form: mode \"project\" starts a project conversation after this turn ends normally and returns an operation; report it as accepted. text, anchors and files reach the new conversation as your message, not the person's.";
-const SEND_DESCRIPTION = "Send a message to another Doan conversation. Canvas form: give canvas.path (no id) of an existing canvas whose conversation the person told you to pass something to; use a path from doan_list_canvases. After this turn ends normally, Doan adds the message to that canvas's latest conversation it can reach (behind its running turn or queue), or starts one if it has none. It returns {requested} or {refused: code} at once: do not wait for the answer, finish your turn. Refusals are doan_start_conversation's, and the canvas card reports chain_return (the conversation your message came from) after the turn. After a refusal, do not ask again in this turn. Explicit form: conversationId from doan_list_conversations sends to that conversation and returns an operation. text, anchors and files reach it as your message, not the person's.";
+const START_DESCRIPTION = "Hand work off to a new conversation on a canvas, or start a project conversation. Canvas form: give canvas.path (relative to the project or absolute; no id) of a canvas this turn created in .doan/canvases/, or of an existing canvas the person told you to hand the work off to; use the path you wrote this turn or one from doan_list_canvases. Doan takes the request now and, after this turn ends normally, starts a conversation on that canvas with this conversation's provider, model and permission mode. It returns {requested} or {refused: code} at once: do not wait for the new conversation, finish your turn. Refusals: same_canvas (this conversation's canvas), already_requested (this turn already asked for that path), plan_mode, chain_one (a turn another conversation's message started may pass work on once), chain_limit (a chain ends at five conversations), not_running, caller_expired (this turn is over), root_mismatch, bad_request (blank text, or both or neither of canvas and mode). After a refusal, do not ask again in this turn. Project form: mode \"project\" starts a project conversation after this turn ends normally and returns an operation; report it as accepted. text, anchors and files reach the new conversation as your message, not the person's.";
+const SEND_DESCRIPTION = "Send a message to another Doan conversation. Canvas form: give canvas.path (relative to the project or absolute; no id) of an existing canvas whose conversation the person told you to pass something to; use a path from doan_list_canvases. After this turn ends normally, Doan adds the message to that canvas's latest conversation it can reach (behind its running turn or queue), or starts one if it has none. It returns {requested} or {refused: code} at once: do not wait for the answer, finish your turn. Refusals are doan_start_conversation's, and the canvas card reports chain_return (the conversation your message came from) after the turn. After a refusal, do not ask again in this turn. Explicit form: conversationId from doan_list_conversations sends to that conversation and returns an operation. text, anchors and files reach it as your message, not the person's.";
 const messageReferences = { anchors: z.array(messageAnchor).max(32).optional(), files: z.array(z.string().min(1).max(4096)).max(10).optional() };
 const selectionChange = z.union([z.object({ kind: z.literal("select"), anchor: elementAnchor }).strict(), z.object({ kind: z.enum(["parent", "clear"]) }).strict()]);
 const viewChange = z.discriminatedUnion("kind", [
@@ -165,16 +165,16 @@ export class AppControl {
   // were. Files are read at the call and held by the request until it resolves; a refusal releases them here.
   private canvasRequest(caller: Readonly<ControlCaller>, args: { root: string; path: string; text: string; anchors?: unknown[] | undefined; files?: string[] | undefined }, via: HandoffVia): unknown {
     requireAgentMessagePermission(caller.permissionMode);
-    const anchors = messageAnchors(args.anchors ?? []);
-    if (blankMessage(args.text)) throw new Error("bad_request");
+    const anchors = messageAnchors(args.anchors ?? []), path = canvasRequestPath(args.root, args.path);
+    if (blankMessage(args.text) || path === null) throw new Error("bad_request");
     // A root other than the caller's is refused as root_mismatch before any file is read.
     const read = args.files?.length && args.root === caller.root ? this.host.attachments.read(args.root, args.files) : undefined;
     const files = read && heldReferences(read.files, read.dispose);
     try {
-      const refusal = this.host.conversations.requestCanvas(caller.conversationId, caller.turnId, { root: args.root, path: args.path, text: args.text, via,
+      const refusal = this.host.conversations.requestCanvas(caller.conversationId, caller.turnId, { root: args.root, path, text: args.text, via,
         ...(anchors.length || files ? { content: { anchors, ...(files ? { files } : {}) } } : {}) });
       if (refusal) { files?.release(); return { refused: refusal }; }
-      return { requested: true, canvas: { path: args.path } };
+      return { requested: true, canvas: { path } };
     } catch (error) { files?.release(); throw error; }
   }
 

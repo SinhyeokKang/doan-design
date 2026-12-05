@@ -297,6 +297,14 @@ describe("the canvas message forms", () => {
     expect(h.dispose).not.toHaveBeenCalled();
     for (const fn of [h.operations.afterTurn, h.operations.request, h.operations.run]) expect(fn).not.toHaveBeenCalled();
   });
+  it("passes an absolute canvas path inside the project as the project-relative one, and refuses a path that is not a canvas", async () => {
+    const h = setup();
+    expect((await call(h.tools.get("doan_start_conversation")!.handler, { root: "/repo", canvas: { path: `/repo/${path}` }, text: "Go" })).structuredContent).toEqual({ requested: true, canvas: { path } });
+    expect(h.requestCanvas).toHaveBeenCalledWith("source", "turn", { root: "/repo", path, text: "Go", via: "handoff" });
+    for (const other of ["/other/.doan/canvases/b.html", ".doan/ds/button.html", "notes.md"])
+      expect((await call(h.tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path: other }, text: "Go" })).structuredContent).toEqual({ refused: "bad_request" });
+    expect(h.requestCanvas).toHaveBeenCalledOnce();
+  });
   it("returns the service's refusal as an ordinary result and releases the files it read", async () => {
     const h = setup("chain_one");
     const result = await call(h.tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path }, text: "Go", files: ["/repo/brief.txt"] });

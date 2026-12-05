@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Canvas } from "./types";
-import { CHAIN_STEPS, HANDOFF_TEXT_LIMIT, blankMessage, canvasesAt, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, heldReferences, latestConversation, missedHandoffs, nextOrigin, originLink, type HandoffAsker, type HandoffJudgement, type MissedInput, type SendCandidate } from "./handoff";
+import { CHAIN_STEPS, HANDOFF_TEXT_LIMIT, blankMessage, canvasRequestPath, canvasesAt, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, heldReferences, latestConversation, missedHandoffs, nextOrigin, originLink, type HandoffAsker, type HandoffJudgement, type MissedInput, type SendCandidate } from "./handoff";
 
 // The request-time order, the judgement and the prompt condition (ARCHITECTURE §4 'Handoff over app-socket v5' 'Dispatch',
 // §7 'Handoff').
@@ -323,6 +323,16 @@ describe("blankMessage", () => {
   it("reads a message as blank exactly when /\\S/u finds nothing, U+FEFF included as white space and U+0085 not", () => {
     for (const text of ["", " ", "\n\t", "\uFEFF", " \uFEFF\u00A0\u2028"]) expect(blankMessage(text), JSON.stringify(text)).toBe(true);
     for (const text of ["a", " a ", "\uFEFFa", "\u200B", "\u0085"]) expect(blankMessage(text), JSON.stringify(text)).toBe(false);
+  });
+});
+
+describe("canvasRequestPath", () => {
+  it("reads a canvas path relative to the root, or absolute inside it, as the project-relative path `doan handoff` sent", () => {
+    for (const path of [".doan/canvases/b.html", "./.doan/canvases/b.html", "/repo/.doan/canvases/b.html", "/repo/./.doan/canvases/x/../b.html"]) expect(canvasRequestPath("/repo", path), path).toBe(".doan/canvases/b.html");
+    expect(canvasRequestPath("/private/var/repo", "/var/repo/.doan/canvases/b.html")).toBe(".doan/canvases/b.html");
+  });
+  it("names nothing outside the root, outside .doan/canvases/, or not a listed canvas file", () => {
+    for (const path of ["/other/.doan/canvases/b.html", "../repo2/.doan/canvases/b.html", ".doan/ds/button.html", ".doan/canvases/b.htm", ".doan/canvases/.hidden/b.html", ".doan/canvases", "notes.md"]) expect(canvasRequestPath("/repo", path), path).toBeNull();
   });
 });
 
