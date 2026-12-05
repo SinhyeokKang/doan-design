@@ -39,7 +39,9 @@
 
 ## 모델 (사용자 결정)
 
-- 실행 모델은 가벼운 것으로 고정한다. Claude Code는 Haiku 5.5, Codex는 그 시점 가장 가벼운 모델(지금 GPT-5.6-Luna)이고, effort는 둘 다 high다. 모델 ID는 runner 상수 한 곳에 둔다.
+- 실행 모델은 가벼운 것으로 고정한다. effort는 둘 다 high다. 모델 ID는 runner 상수 한 곳에 둔다.
+  - Claude Code: Haiku 5.5. Doan 연결의 목록에는 별칭 `haiku`(label "Haiku 5.5")로 나오고, 실행된 모델은 `claude-haiku-5-5`다(PoC-1, stream-json `init.model`). `claude-haiku-5-5`라는 id는 목록에 없으므로 runner는 `haiku`를 보낸다.
+  - Codex: 목록에서 가장 새로운 Luna인 `gpt-6-luna`(label "GPT-6-Luna"). `gpt-5.6-luna`는 `older`로 표시된다.
 - judge는 다른 계열이 맡는다. 모델과 effort는 `/agent-eval`의 judge 설정을 따른다.
 
 ## 프로필과 sign-in (사용자 결정: eval 전용 프로필을 상설로 둔다)
@@ -47,9 +49,10 @@
 - **위치**: 메인 체크아웃의 `.scratch/control-eval/profile/`(userData)와 `.scratch/control-eval/home/`(격리 HOME)으로 고정한다. runner는 `git rev-parse --git-common-dir`로 메인 체크아웃을 찾는다.
   - Doan의 Claude·Codex 자격 증명은 login Keychain에 프로필 경로의 해시를 키로 저장된다. 그래서 프로필을 복사하거나 옮기면 로그인이 풀린다.
 - **HOME**: 격리 HOME을 쓰고, `home/Library/Keychains`를 실제 `~/Library/Keychains`에 링크한다. Codex keyring과 Claude credentials는 실행할 때마다 Keychain을 읽기 때문이다(ARCHITECTURE §7 'Profiles').
+  - PoC-1에서 이 방식으로 로그인, 모델 목록, Claude 4턴, Codex 1턴을 돌렸고 Keychain 프롬프트는 0건이었다. Electron은 메인 체크아웃의 바이너리를 썼다.
   - Keychain 프롬프트가 한 번이라도 뜨면 그 실행은 멈추고 보고한다. 프롬프트에는 입력하지 않는다.
-  - 이 방식은 PoC-1(T0)로 확인한다.
-- **vault provider**: 프로필에 Grok·Antigravity·Copilot 연결을 두지 않는다. safeStorage를 건드리지 않기 위해서다.
+- **vault provider**: 프로필에 vault provider 연결이 있어도 된다(메인테이너 결정, 나중에 쓰기 위해서다). 지금은 Grok·Antigravity가 연결되어 있다. runner는 이 연결을 쓰지 않고 `agent-auth/vault/`를 건드리지 않는다. 로그인 중 `doan Safe Storage` 프롬프트는 뜨지 않았다.
+- **계정의 claude.ai connector**: Claude 계정에 붙은 claude.ai connector(Slack, Notion, Figma, Google Drive, Atlassian 등)가 Doan 프로필의 Claude 실행에도 그대로 실린다. PoC-1에서 Claude 실행의 도구는 348개였고, 그중 claude.ai connector 도구가 249개였다. 그래서 이 프로필의 Claude 턴은 더미 connector 없이도 이미 도구를 deferral한다('deferred-tool 프로필 축').
 - **로그인**: 처음 한 번, 그리고 만료될 때 메인테이너가 그 프로필로 앱을 띄워 브라우저에서 승인한다. runner는 preflight에서 두 provider의 모델 목록을 읽어 보고, 실패하면 회차를 시작하지 않고 다시 로그인하라고 알린다.
 - **스냅숏·복원**: 실행 전후로 다음 허용 목록 파일만 복원한다: `folders.json`, `auto-folders.json`, `canvas-seen.json`, `onboarding.json`, `preferences.json`, `ui-state.json`.
   - `agent-auth/`와 provider가 쓰는 파일(`.claude.json`, `config.toml` 등)은 복원하지 않는다. token refresh나 provider가 갱신한 필드를 옛 값으로 덮지 않기 위해서다.
@@ -76,7 +79,11 @@
 - **한 실행은 새 대화 하나다.**
 - **사전 상태**: 선택은 renderer를 거쳐 만든다. 사전 조건이 실패하면 `setup_error`(측정하지 않음)로 기록한다.
 - **카드 응답**: 허용 목록에 있으면 승인하고, 없으면 거부한다. 카드가 뜨지 않은 경우도 기록한다.
-- **도구 호출 수집**: 앱의 대화 이벤트(`readConversation`의 activity·tool 이벤트)에서 읽는다. 인자나 상태가 빠져 있으면 PoC-1에서 확인한 다음 probe의 spawn tee를 쓴다.
+- **도구 호출 수집**: provider 프로세스의 출력을 main 프로세스의 spawn tee로 읽는다. 앱의 대화 이벤트에는 인자와 결과 상태가 남지 않기 때문이다(PoC-1).
+  - 앱 이벤트: Claude의 `activity`는 `summary: "Using a tool"`뿐이다. 도구 이름과 인자는 `permission.request`(`tool`, `summary` 둘째 줄의 JSON)에만 남고, 카드 없이 실패한 호출은 남지 않는다. Codex의 `activity`는 `"doan_get_context (Doan)"`처럼 이름만 있고, 읽기 전용 control 도구에는 카드가 뜨지 않았다. 두 provider 모두 결과 상태 이벤트가 없다.
+  - Claude tee: stream-json의 `system/init`(`model`, `tools`, `mcp_servers`), `assistant`의 `tool_use`(`id`, `name`, `input`), `user`의 `tool_result`(`tool_use_id`, `is_error`, `content`), `result`. `stream_event`는 버린다.
+  - Codex tee: `item/started`·`item/completed`의 `mcpToolCall`(`server`, `tool`, `arguments`, `status`, `result`/`error`), stdin의 `turn/start`(`model`, `effort`), `turn/completed`, `account/rateLimits/updated`.
+  - 카드 응답의 도구 이름은 Claude가 `mcp____doan_control__<tool>`, Codex가 `__doan_control` 서버의 `<tool>`이다. `doan_control`을 도구 이름으로 잘못 읽지 않도록 접두사를 먼저 떼고 판단한다.
 - **창 호출**: main 프로세스에서 `BrowserWindow`의 `show`/`focus`/`moveTop`와 `app.focus` 호출을 가로채서 센다. Playwright 창은 focus/blur 이벤트를 받지 않기 때문이다(postmortem 2026-10 "Packaged-app probes failed…").
 - **결과 분류**: `pass`/`fail`/`setup_error`/`not_run`(로그인 만료, usage limit)/`timeout`.
 - **반복**: `--repeat N`으로 실패한 시나리오를 다시 돌린다.
@@ -85,8 +92,11 @@
 ## deferred-tool 프로필 축 (C1)
 
 - 인증이 없는 로컬 stdio 더미 MCP 서버를 connector로 여러 개 붙여 도구 수만 늘린다. OAuth connector는 쓰지 않는다. Codex MCP 토큰이 실제 Keychain에 생기기 때문이다.
+  - 붙이는 방법: Doan connector는 URL 서버만 받으므로, Claude 프로필(`agent-auth/profiles/claude`)에 `claude mcp add -s user dummy<n> -- node dummy-mcp.mjs …`로 등록한다. `doan-*` 이름은 reconcile이 지우므로 쓰지 않는다. 떼기는 `claude mcp remove -s user`다.
 - 더미 connector는 축을 준비할 때 붙이고, 끝나면 뗀다.
-- 사전 조건은 "Claude가 ToolSearch를 썼다"이다. 확인되지 않으면 `setup_error`로 기록한다. 이 방식은 PoC-2(T0)로 확인한다.
+- 사전 조건은 "Claude가 ToolSearch를 썼다"이다. 확인되지 않으면 `setup_error`로 기록한다.
+- PoC-2 결과: 더미 5개(도구 150개)를 붙인 Haiku 2턴 모두 control 도구보다 먼저 ToolSearch(`select:mcp____doan_control__doan_get_context`)를 불렀다. 한 턴은 그 전에 `mcp__doan_control__doan_get_context`(밑줄 수가 틀린 이름)를 먼저 불러 실패했다.
+- 더미가 없는 턴도 deferral한다(계정의 claude.ai connector 때문). 2턴 중 1턴은 ToolSearch를 썼고, 1턴은 스키마 없이 control 도구를 바로 불러 입력 검증 오류("This tool's input schema was not in your prompt")를 받은 뒤 다시 불렀다. 그래서 지금 프로필에는 deferral이 없는 plain 축이 없다. plain 축을 어떻게 만들지는 정해지지 않았다('위험과 미지수').
 
 ## 판정
 
@@ -119,11 +129,16 @@
 
 ## 위험과 미지수
 
-- **PoC-1**: 다음을 확인한다. 결과에 따라 '프로필과 sign-in'과 '도구 호출 수집'을 다시 쓴다.
-  - 격리 HOME과 Keychain 링크로 Claude·Codex가 Keychain 프롬프트 없이 모델 목록을 읽고 한 턴을 도는가
-  - 가벼운 모델 ID가 Doan 연결의 목록에 있는가
-  - 대화 이벤트에 도구 인자와 상태가 남는가
-  - real-state가 PASS인가
-- **PoC-2**: 더미 connector로 Claude가 실제로 도구를 deferral하는가.
+- **PoC-1 결과**:
+  - 격리 HOME과 Keychain 링크: 로그인, 모델 목록, Claude 4턴, Codex 1턴에서 Keychain 프롬프트 0건. 모든 턴이 `turn.done`으로 끝났다.
+  - 모델: Claude는 `haiku`(실행 모델 `claude-haiku-5-5`), Codex는 `gpt-6-luna`(effort high가 `turn/start`에 실렸다).
+  - 대화 이벤트에는 인자와 결과 상태가 없어서 spawn tee로 수집한다('도구 호출 수집').
+  - real-state: 앱 실행 6회(모델 목록 1회, 턴 5회) 중 5회 PASS. 남은 1회(Claude 턴)는 실행 중 사용자 Doan.app(pid 6373)이 종료되어 실제 userData의 `runtime.json`·`conversation-runtime.json`이 지워지고 `ui-state.json`이 바뀐 경우다. 근거 있는 판단 불가에 해당한다. 로그인 실행도 같은 사용자 앱의 변경과, 새 프로필 경로를 키로 하는 Keychain 항목 생성(로그인이 만드는 것)으로 FAIL이 났다. 로그인은 runner 밖에서 하므로 runner의 비교 대상이 아니다.
+  - 허용 목록 파일 복원 후 sha256이 실행 전과 같았다. seed는 매 실행 뒤 변경이 없었다.
+  - `startConversation`의 `canvas`는 대화의 기준일 뿐 canvas를 열지 않는다. 실행 중 화면은 home이었다. 사전 상태의 canvas 열기도 renderer를 거쳐야 한다.
+- **PoC-2 결과**: 더미 connector를 붙인 Claude 턴은 ToolSearch를 썼다(2/2). 다만 계정의 claude.ai connector 때문에 더미 없이도 deferral된다('deferred-tool 프로필 축').
+- **미정: plain 축**: 지금 프로필에서는 Claude 턴이 항상 deferral 상태다. plain 축이 필요하면 claude.ai connector를 끄는 방법(앱 밖 설정이나 다른 계정)을 정해야 한다. 정하지 않으면 C1 외 시나리오도 deferral 상태에서 잰다.
+- **claude.ai connector 노출**: eval 턴의 에이전트가 Slack·Notion 같은 계정 connector 도구를 부를 수 있다. 카드 응답이 허용 목록 밖을 거부하므로 실행되지는 않지만, 카드 없이 실행되는 도구가 있는지는 확인하지 않았다.
+- **Codex 사용량**: PoC 시점 Codex 5시간 창 사용률이 97%였다(`account/rateLimits/updated`). 회차 전에 사용량을 확인하고, 한도에 걸린 실행은 `not_run`으로 기록한다. 한도 오류가 앱 이벤트에 어떤 모양으로 남는지는 확인하지 못했다.
 - **실행 시간**: 시나리오 하나에 30–60초가 걸린다. 10개 × 2 provider로 한 회차에 약 15–20분이다. PR 트리거는 영향 받는 시나리오만 돌린다.
 - **사용자 앱과의 충돌**: 같은 Mac에서 Doan.app이 켜져 있으면 real-state가 흔들린다. 위 '판단 불가' 규칙으로 처리한다.
