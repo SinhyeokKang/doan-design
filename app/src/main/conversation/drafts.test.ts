@@ -562,8 +562,8 @@ describe("DraftStore agent rows", () => {
     store.add(A, { itemId: "q1", text: "y".repeat(32_768 - 10), anchors: [], attachments: [] });
     expect(store.queued(A).map(item => item.itemId)).toEqual(["g1", "q1"]);
   });
-  it("reads unread a conversation whose agent row carries anchors, attachments or a bad origin, and keeps it on disk", () => {
-    for (const row of [{ ...agent("g1", "x"), anchors: [anchor] }, { ...agent("g1", "x"), attachments: [file] }, { ...agent("g1", "x"), origin: { ...origin, chain: ["other"] } }, { ...agent("g1", "x"), origin: { kind: "other", conversationId: "s" } }]) {
+  it("reads unread a conversation whose agent row carries invalid references or a bad origin, and keeps it on disk", () => {
+    for (const row of [{ ...agent("g1", "x"), anchors: [{ point: { dx: null, dy: 0 } }] }, { ...agent("g1", "x"), attachments: [{ ...file, path: "relative.txt" }] }, { ...agent("g1", "x"), origin: { ...origin, chain: ["other"] } }, { ...agent("g1", "x"), origin: { kind: "other", conversationId: "s" } }]) {
       const dir = directory(); vi.spyOn(console, "error").mockImplementation(() => {});
       writeFileSync(join(dir, "drafts.json"), JSON.stringify({ v: 1, queued: { [A]: [row], [B]: [agent("g2")] }, returned: {} }));
       const store = new DraftStore(dir);

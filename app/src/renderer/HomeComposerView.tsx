@@ -587,7 +587,7 @@ export function HeroComposer(props: HeroComposerProps) {
   // only once, so landing picks its own project again even if another was picked meanwhile.
   useEffect(() => {
     if (!root) return;
-    restoreStartDraft(window.doan, memory.current.startsAsked, root, { root }, returned => {
+    void restoreStartDraft(window.doan, memory.current.startsAsked, root, { root }, returned => {
       // It lands under its own root, so chips typed meanwhile under another one keep only their names.
       const land = () => update(current => {
         const kept = current.chipRoot !== null && current.chipRoot !== root ? homeRootChange(current.segments, current.chipRoot, root, props.entries) : { segments: current.segments, notice: null };

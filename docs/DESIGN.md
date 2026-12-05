@@ -262,6 +262,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Canvas conversation panel | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Context window ring | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Conversation delete | [design/canvas-conversation.md](design/canvas-conversation.md) |
+| Batch conversation deletion and canvas Trash | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Canvas tools, Send now in the thread and Canvas conversations Delete | [design/canvas-conversation.md](design/canvas-conversation.md) |
 | Canvas capture | [design/canvas.md](design/canvas.md) |
 | Terminal agent activity | [design/canvas.md](design/canvas.md) |

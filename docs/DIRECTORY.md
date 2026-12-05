@@ -33,6 +33,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 
 - `schema/`: JSON Schema sources for every shared format; `embed.go` embeds them for Go.
 - `schema/fixtures/<format>/`: shared inputs and expected results for Go and TypeScript tests, including valid and invalid format examples.
+  - `control-auth-v1/`: private app-control proxy authentication request/reply cases shared by both validators.
   - `config-v2/`: project configuration fixtures for one linked source and virtual source paths.
   - `git-remote/`: shared remote identity, config include and worktree cases for both Git config readers.
 

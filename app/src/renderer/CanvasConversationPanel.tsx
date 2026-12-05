@@ -30,8 +30,7 @@ import { ConversationDeleteItem, type DeleteTarget } from "./ConversationDeleteD
 import { announcedAgain } from "./listRetry";
 import { LIST_FAILED_TEXT, listFailedNotice, listRetryItem } from "./ListRetryButton";
 import { ConversationHead } from "./ConversationLine";
-import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
-import type { ReplaceDraftConfirm } from "./homeConversations";
+import { useEditAndResend } from "./useEditAndResend";
 import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import { dropAttachment, steerPhaseOf, type ConversationStore, type ListView, type QueuedMessage } from "./conversationStore";
 import type { PanelArrival } from "./rightPanelOpen";
@@ -241,13 +240,12 @@ export function canvasConversationTitle(run: CanvasRun, list: ListView): { title
   return { title: summary?.title || (first ? messageLine(requestTitleText(first.text), first.anchors) : untitled), current: view.conversationId };
 }
 
+// Presents the shown canvas conversation and keeps draft recovery and focus bound to that target.
 export function CanvasConversation(props: CanvasConversationProps) {
   const { calls, run, support, target, project, list } = props;
   const store = run.store;
   const root = target.root;
   const fitCanvasId = props.canvasChipFits === false ? null : target.canvas.id ?? null;
-  // Edit and resend's "Replace your draft?" while it asks, for the conversation it was pressed in.
-  const [replacing, setReplacing] = useState<{ conversationId: string; confirm: ReplaceDraftConfirm } | null>(null);
   const listed = Array.isArray(list) ? list : null;
   const view = run.view() ?? { kind: "wait" as const };
   const conversationId = view.kind === "conversation" ? view.conversationId : null;
@@ -291,10 +289,10 @@ export function CanvasConversation(props: CanvasConversationProps) {
   // 2026-11-17), and only while the same canvas shows the same conversation.
   const handFocus = useActivationFocus();
   const shownNow = () => { const target = run.target(); return target ? `${canvasKey(target)}\n${run.showing()?.conversationId ?? ""}` : null; };
-  const editAndResend = (id: string) => {
+  const editRequest = useEditAndResend(store, root, `${root}\n${key}`, () => {
     const shown = run.showing();
-    void store.editAndResend(id).then(applied => { if (applied && shown && run.stillShowing(shown)) handFocus(() => { if (run.stillShowing(shown)) focusField(); }); });
-  };
+    if (shown) handFocus(() => { if (run.stillShowing(shown)) focusField(); });
+  });
 
   // The composer's agent, model and effort, as the Overview's: a new conversation picks as Home does; an existing one
   // keeps its provider and starts from its own model.
@@ -561,10 +559,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         popoverCollapsed={waiting => store.popoverCollapsed(conversationId, waiting)} onCollapse={waiting => store.collapsePopover(conversationId, waiting)} onExpand={() => store.expandPopover(conversationId)}
         onFocusComposer={focusField}
         onStop={() => void calls.interruptConversation({ conversationId }).catch(console.error)}
-        onEditAndResend={() => {
-          const confirm = store.editAndResendConfirm(conversationId);
-          if (confirm) setReplacing({ conversationId, confirm }); else editAndResend(conversationId);
-        }}
+        onEditAndResend={() => { void editRequest.request(conversationId); }}
         onSignIn={() => props.onSettings({ section: "agents", ...(provider !== "cursor" ? { provider } : {}) })}
         limitResets={liveReset(summary?.limitResetsAt, props.now, localClock())} resendHidden={store.resendHidden(conversationId)}
         onRetry={() => store.retryThread(conversationId)} retry={thread ? { running: thread.read === "retrying", failures: thread.failures ?? 0 } : undefined}
@@ -589,7 +584,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         </>}
     </div>
     <div className="cp-foot">
-      <DockedComposer skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={null} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined} chipScope={canvasScope(target)}
+      <DockedComposer onRecoverDraft={() => conversationId ? store.takeDraft(root, conversationId) : store.takeStartDraft(root, target.canvas)} onRestoreRequest={editRequest.request} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={null} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined} chipScope={canvasScope(target)}
         {...(props.pick ? { pick: props.pick } : {})} capturing={!!props.capturing} canvasChips={{ place: "canvas", root: target.root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS, canvas: target.canvas.path }} {...(props.composerLink ? { link: props.composerLink } : {})} onLocate={props.onLocate} onCanvasChip={props.onCanvasChip} fitCanvasId={fitCanvasId} canvasPress={props.canvasPress}
         drafts={store.drafts} onDrafts={update => store.setDrafts(update)}
         auth={auth} picker={picker} provider={chosen} effort={effort} mappedSources={sources?.filter(source => source.state === "mapped").length ?? 0}
@@ -625,8 +620,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         }}
       />
     </div>
-    {replacing && <ReplaceDraftDialog confirm={replacing.confirm} onKeep={() => { setReplacing(null); focusField(); }}
-      onReplace={() => { setReplacing(null); editAndResend(replacing.conversationId); }} />}
+    {editRequest.dialog}
   </div>;
 }
 

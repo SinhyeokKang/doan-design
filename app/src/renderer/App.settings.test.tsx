@@ -101,7 +101,7 @@ function reset() {
   doan = {
     onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
-    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onControlRequest: on("controlRequest"), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null), setAntigravityReuseMcp: vi.fn(),
@@ -441,7 +441,7 @@ test("a notification click: a known conversation goes where the permission toast
   // Unknown with a registered root: that project's Overview.
   reset(); openFromWorkspace();
   click({ conversationId: "gone", root: "/w/b" });
-  expect(harness.controller!.openWorkspace).toHaveBeenCalledWith("/w/b", expect.any(Function), false, undefined, true);
+  expect(harness.controller!.openWorkspace).toHaveBeenCalledWith("/w/b", expect.any(Function), false, undefined, true, undefined);
   expect(onSettings()).toBe(false);
   // Unknown and unregistered: the window only.
   reset(); openFromWorkspace();
@@ -1189,4 +1189,25 @@ test("an entry from Settings keeps the focus the conversation's waiting request 
   host.openOverview("/w/a", () => true, vi.fn(), "c1"); render();
   expect(find<{ root: string }>(ProjectOverview)[0]!.props.root).toBe("/w/a");
   expect(focused).toEqual([]);
+});
+
+test("hidden MCP settings refuses connector admission and leaves later control requests available", async () => {
+  reset(); render(); readUiState(null); await Promise.resolve(); render();
+  doan.controlDecision!.mockResolvedValue(true);
+  const send = (id: string, action: unknown) => listeners.controlRequest!({ id, nonce: id, action } as never);
+  send("hidden", { kind: "connector_add" }); await Promise.resolve(); render();
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "hidden", phase: "complete", status: "blocked" }));
+  send("later", { kind: "navigation", destination: "home" }); await Promise.resolve(); render();
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "later", phase: "complete", status: "completed" }));
+});
+
+test("AI navigation preserves an open human confirmation", async () => {
+  reset(); render(); readUiState(null); await Promise.resolve(); render();
+  const dialog = { dispatchEvent: vi.fn() };
+  const query = document.querySelectorAll;
+  document.querySelectorAll = ((selector: string) => selector === "dialog[open]" ? [dialog] : []) as never;
+  listeners.controlRequest!({ id: "navigate", nonce: "private", action: { kind: "navigate_canvas", root: "/w/a", path: rowA.path, frame: "f" } } as never);
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "navigate", phase: "complete", status: "blocked", data: { reason: "ui_busy" } }));
+  expect(dialog.dispatchEvent).not.toHaveBeenCalled(); expect(harness.controller!.openCanvas).not.toHaveBeenCalled();
+  document.querySelectorAll = query;
 });

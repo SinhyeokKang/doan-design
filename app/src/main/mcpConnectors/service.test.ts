@@ -1472,3 +1472,53 @@ describe("Antigravity MCP reuse", () => {
     expect(log).toHaveBeenCalledWith("doan: could not write Antigravity MCP opt-in: disk full");
   });
 });
+
+
+it("pins control connector actions to an inspected URL and generation and waits for actual authentication", async () => {
+  const s = service(); s.refresh("codex"); await s.idle();
+  const target = s.connectorTarget("codex", "doan-notion"); if (!target) throw new Error("missing connector");
+  expect(await s.control({ ...target, serverState: "changed" }, "connect")).toMatchObject({ status: "blocked" });
+  expect(await s.control({ ...target, generation: target.generation + 1 }, "connect")).toMatchObject({ status: "blocked" });
+  expect(cli.logins("codex")).toHaveLength(0);
+  let settled = false;
+  const result = s.control(target, "connect").then(value => { settled = true; return value; });
+  const process = await login("codex");
+  expect(settled).toBe(false); expect(status(s, "codex", target.name)).toBe("connecting");
+  cli.approve(process);
+  expect(await result).toMatchObject({ status: "completed", data: { row: { view: { status: "connected" } } } });
+  expect(held.codex).toBe(0);
+});
+
+
+it("rechecks every account before an inspected global connector removal and reports the stored result", async () => {
+  const s = service(), added = s.add("https://example.test/control");
+  if (!added.ok) throw new Error("add refused");
+  const target = s.removalTarget(added.name); if (!target) throw new Error("not removable");
+  states.claude = { ...connected("claude", "replacement"), generation: states.claude.generation + 1 };
+  expect(await s.controlRemove(target)).toMatchObject({ status: "blocked" });
+  expect(s.snapshot().servers.some(server => server.name === added.name)).toBe(true);
+  const current = s.removalTarget(added.name); if (!current) throw new Error("not removable");
+  expect(await s.controlRemove(current)).toMatchObject({ status: "completed", data: { removed: true } });
+  expect(s.snapshot().servers.some(server => server.name === added.name)).toBe(false);
+});
+
+
+it("refuses an Antigravity reuse choice queued for an account replaced before execution", async () => {
+  const s = service(), result = s.setAntigravityReuse(true);
+  states.antigravity = { ...connected("antigravity", "replacement"), generation: states.antigravity.generation + 1 };
+  expect(await result).toMatchObject({ ok: false, reason: "not_ready" });
+  expect(preferences.read().preferences.antigravityReuseMcp).not.toBe(true);
+});
+
+
+it("does not retain Antigravity reuse when its account changes while preferences are being saved", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; }), update = preferences.update.bind(preferences);
+  const saving = vi.spyOn(preferences, "update").mockImplementationOnce(async patch => { await gate; return update(patch); });
+  const s = service(), result = s.setAntigravityReuse(true);
+  await vi.waitFor(() => expect(saving).toHaveBeenCalledOnce());
+  states.antigravity = { ...connected("antigravity", "replacement"), generation: states.antigravity.generation + 1 };
+  release();
+  expect(await result).toMatchObject({ ok: false, reason: "not_ready" });
+  expect(preferences.read().preferences.antigravityReuseMcp).toBe(false);
+});

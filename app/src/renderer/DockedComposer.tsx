@@ -1,3 +1,5 @@
+import type { DraftRecoveryOutcome, RestoreRequestOutcome } from "./conversationStore";
+import type { ControlComposerChoice, ControlComposerTarget } from "../main/controlOperations";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from "react";
 import { Clock, Crosshair, FileText, Folder, Frame, Gauge, Info, MessageSquareDashed, Plus, Shield, X } from "lucide-react";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
@@ -63,6 +65,10 @@ export interface DockedFieldLink {
   focus(): void;
   composing(): boolean;
   element(): HTMLElement | null;
+  controlChoices(): (ControlComposerTarget & { effort: string | null; fast: boolean | null; picker: ModelPickerView; fixed: boolean; locked: boolean }) | null;
+  controlPick(expected: ControlComposerTarget, change: ControlComposerChoice): boolean;
+  controlRecover(composerKey: string): Promise<DraftRecoveryOutcome>;
+  controlRestore(conversationId: string, begin: () => Promise<boolean>, signal: AbortSignal): Promise<RestoreRequestOutcome>;
 }
 // The composer's Pick from canvas button: pressed while the canvas picks; `reason` is the tooltip while unavailable.
 export interface DockedPicker { pressed: boolean; enabled: boolean; reason: string | null; onToggle(): void }
@@ -157,6 +163,8 @@ export interface DockedComposerProps {
   // Send in an existing conversation, a start in new-conversation mode.
   onSend(request: DockedRequest): Promise<DockedOutcome>;
   onQueue(request: DockedRequest): Promise<DockedOutcome>;
+  onRecoverDraft?(): Promise<DraftRecoveryOutcome>;
+  onRestoreRequest?(conversationId: string, begin: () => Promise<boolean>, signal: AbortSignal): Promise<RestoreRequestOutcome>;
   onStop(): void;
   // Whether main removed it (a row whose Send now is in flight is not).
   onRemoveQueued(id: string): Promise<boolean>;
@@ -207,6 +215,7 @@ function isCommand(draft: DockedDraft, lists: CommandLists | null): boolean {
 // above the tools, instead of a one-line capsule that clips them in the narrow panel.
 const chipCount = (draft: DockedDraft, pinned: number) => pinned + draft.attachments.length + (draft.preset ? 1 : 0) + distinctTargets(draft.segments);
 
+// Owns the editable draft, offered execution choices and person-owned request actions for the shown target.
 export function DockedComposer(props: DockedComposerProps) {
   const { mode } = props;
   const key = draftKey(mode);
@@ -418,6 +427,7 @@ export function DockedComposer(props: DockedComposerProps) {
   const stop = () => { props.onStop(); focus({ kind: "stopped" }); };
   // Read through a ref so the link the host holds always reaches this render's key.
   const shownKey = useRef(key); shownKey.current = key;
+  const currentProps = useRef(props); currentProps.current = props;
   useLayoutEffect(() => {
     const link = props.link;
     if (!link) return;
@@ -431,6 +441,44 @@ export function DockedComposer(props: DockedComposerProps) {
       focus: () => { if (!field.current?.composing()) field.current?.focus(); },
       composing: () => field.current?.composing() ?? false,
       element: () => field.current?.element() ?? null,
+      // Returns the shown editable composer’s offered choices and connection generation.
+      controlChoices: () => {
+        const p = currentProps.current, status = p.auth?.providers.find(item => item.provider === p.provider);
+        if (p.mode.kind !== "existing" || !p.provider || !status) return null;
+        const group = p.picker.groups.find(item => item.provider === p.provider), selected = group?.rows.find(row => row.selected);
+        return { conversationId: p.mode.conversationId, provider: p.provider, generation: status.generation,
+          model: selected?.kind === "model" ? selected.id : null, effort: p.effort, fast: p.picker.effort?.fast?.on ?? null,
+          picker: p.picker, fixed: p.fixed === true, locked: p.locked === true || p.canvasGone || !!p.unavailable };
+      },
+      // Recovers saved content only into the still-current composer key.
+      controlRecover: expected => {
+        const p = currentProps.current;
+        if (draftKey(p.mode) !== expected || p.fixed || p.locked || p.unavailable || !p.onRecoverDraft) return Promise.resolve("cancelled");
+        return p.onRecoverDraft();
+      },
+      // Restores a failed person request only through the current target’s replacement flow.
+      controlRestore: (conversationId, begin, signal) => {
+        const p = currentProps.current;
+        if (p.mode.kind !== "existing" || p.mode.conversationId !== conversationId || p.fixed || p.locked || p.unavailable || !p.onRestoreRequest) return Promise.resolve("unavailable");
+        return p.onRestoreRequest(conversationId, begin, signal);
+      },
+      // Applies an offered choice only while its provider generation and current model still match.
+      controlPick: (expected, change) => {
+        const p = currentProps.current, facts = mine.controlChoices(), group = p.picker.groups.find(item => item.provider === p.provider);
+        if (!facts || facts.fixed || facts.locked || !group?.selectable || facts.conversationId !== expected.conversationId ||
+          facts.provider !== expected.provider || facts.generation !== expected.generation || facts.model !== expected.model) return false;
+        if (change.kind === "model") {
+          if (!group.rows.some(row => change.value === null ? row.kind === "default" : row.kind === "model" && row.id === change.value)) return false;
+          p.onPickModel(facts.provider, change.value);
+        } else if (change.kind === "effort") {
+          if (!p.picker.effort?.options.some(option => option.id === change.value)) return false;
+          p.onPickEffort(change.value);
+        } else {
+          if (!p.picker.effort?.fast || p.picker.effort.fast.unavailable) return false;
+          p.onPickFast(change.on);
+        }
+        return true;
+      },
     };
     link.current = mine;
     return () => { if (link.current === mine) link.current = null; };

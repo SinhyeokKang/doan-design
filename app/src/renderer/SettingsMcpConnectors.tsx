@@ -1,4 +1,5 @@
-import { cloneElement, useEffect, useReducer, useRef, useState } from "react";
+import type { ControlExecution, ControlUiAction } from "../main/controlOperations";
+import { cloneElement, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DropdownMenu } from "radix-ui";
 import { Ellipsis, Plus, Server, Terminal } from "lucide-react";
@@ -16,7 +17,9 @@ import { retryButton, useRetry } from "./ListRetryButton";
 import { dialogKeys, NoticeView, openModal } from "./Onboarding";
 import { useActivationFocus } from "./activationFocus";
 
+export interface ConnectorDialogControl { id: string; action: Extract<ControlUiAction, { kind: "connector_add" | "connector_remove" }>; begin(): Promise<boolean>; confirm(): Promise<boolean>; waiting(): void; finish(result: ControlExecution): void }
 export interface SettingsMcpConnectorsProps {
+  control?: ConnectorDialogControl;
   // App's reader of main's snapshots: attempts and their notices outlive this page.
   watch: McpConnectorsWatch;
   signIn: Pick<AgentSignIn, "state" | "subscribe">;
@@ -46,7 +49,23 @@ const snapshotReply = (value: unknown): value is McpSnapshot => typeof value ===
 
 // Settings > MCP Connectors (PRODUCT §5 item 0 'MCP Connectors'). A control that goes away or is disabled hands focus to its row
 // group, as in Settings > Agents, and the page has one live region.
-export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actions, preferences, setAntigravityReuse, antigravityTurnDeferred, onAnnouncement }: SettingsMcpConnectorsProps) {
+export function SettingsMcpConnectors({ control, watch, signIn, onLock, openAgents, actions, preferences, setAntigravityReuse, antigravityTurnDeferred, onAnnouncement }: SettingsMcpConnectorsProps) {
+  const controlActive = useRef<ConnectorDialogControl | null>(null), controlStarted = useRef(false);
+  const finishedControls = useRef(new Set<string>());
+  // A pending preparation or dialog has one terminal result; admitted writes report their actual outcome.
+  const settleControl = (request: ConnectorDialogControl, result: ControlExecution): void => {
+    if (finishedControls.current.has(request.id)) return;
+    finishedControls.current.add(request.id); request.finish(result);
+  };
+  useEffect(() => () => {
+    if (control && !(controlActive.current?.id === control.id && controlStarted.current)) settleControl(control, { status: "cancelled" });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- request identity owns preparation; changing callback props keeps that request alive.
+  }, [control?.id]);
+  // Pending dialogs may be cancelled; a confirmed domain operation retains its own actual result in main.
+  const finishControl = (result: ControlExecution, active = controlActive.current): void => {
+    if (!active || controlActive.current !== active) return;
+    controlActive.current = null; controlStarted.current = false; settleControl(active, result);
+  };
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [dialog, setDialogState] = useState<Dialog | null>(null);
   const current = useRef<Dialog | null>(dialog);
@@ -84,6 +103,7 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
       offWatch(); offAuth();
       // A Remove alert opening after unmount would take a lock nothing releases.
       cancelAnimationFrame(removeFrame.current);
+      if (controlActive.current && !controlStarted.current) { const active = controlActive.current; controlActive.current = null; settleControl(active, { status: "cancelled" }); }
       current.current = null;
       if (locked.current) { locked.current = false; live.current.onLock(false); }
     };
@@ -184,11 +204,15 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
       case "remove": startRemove(row); break;
     }
   };
+  // Opens removal confirmation for the current inspected connector target.
   const startRemove = (row: McpRowView, alert = false) => {
     const names = view.sections.find(section => section.provider === row.provider)?.rows.map(item => item.name) ?? [];
     const waiting = { kind: "removed" as const, provider: row.provider, name: row.name, names, alert, replied: false };
     pending.current = waiting;
-    const answered = window.doan.removeMcpServer(row.name);
+    const active = controlActive.current;
+    if (active?.action.kind === "connector_remove") controlStarted.current = true;
+    const answered = active?.action.kind === "connector_remove" ? active.confirm().then(ok => ({ ok })) : window.doan.removeMcpServer(row.name);
+    if (active?.action.kind === "connector_remove") void answered.then(() => { if (controlActive.current === active) { controlActive.current = null; controlStarted.current = false; } }, () => { if (controlActive.current === active) { controlActive.current = null; controlStarted.current = false; } });
     if (!alert) { void answered; return; }
     void answered.catch(() => ({ ok: false as const })).then(reply => {
       if (pending.current !== waiting) return;
@@ -201,18 +225,27 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
   const removeFailed = () => { const open = current.current; if (open?.kind === "remove") setDialog({ ...open, busy: false, failed: true }); };
 
   const openAdd = () => setDialog({ kind: "add", value: "", error: null, busy: false });
+  // Cancels an editable Add server dialog and its pending control request.
   const closeAdd = () => {
     const open = current.current;
     if (open?.kind !== "add" || open.busy) return;
-    setDialog(null);
+    setDialog(null); finishControl({ status: "cancelled" });
     requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-mcp-add]")?.focus());
   };
+  // Adds the confirmed URL and settles its owning dialog from the saved server result.
   const submitAdd = async () => {
     const open = current.current;
     if (open?.kind !== "add" || open.busy || !open.value.trim()) return;
     const submission = { ...open, busy: true };
     setDialog(submission);
+    const active = controlActive.current;
+    if (active) {
+      controlStarted.current = true;
+      const accepted = await active.begin();
+      if (!accepted || current.current !== submission || controlActive.current !== active) { setDialog(null); finishControl({ status: "cancelled" }, active); return; }
+    }
     const reply = await window.doan.addMcpServer(open.value).catch(() => ({ ok: false as const, reason: "write_failed" as const }));
+    finishControl({ status: reply.ok ? "completed" : "failed", data: reply }, active);
     if (current.current !== submission) return;
     if (reply.ok) { pending.current = { kind: "added", name: reply.name }; setDialog(null); return; }
     setDialog({ kind: "add", value: open.value, error: addError(reply), busy: false });
@@ -223,7 +256,7 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
   const closeRemove = () => {
     const open = current.current;
     if (open?.kind === "remove" && open.busy) return;
-    setDialog(null);
+    setDialog(null); finishControl({ status: "cancelled" });
     if (open?.kind === "remove") requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-mcp-more="${rowKey(open.provider, open.name)}"]`)?.focus());
   };
   // The alert stays open, busy, until main answers (DESIGN 'Busy action'): the server gone closes it and focus goes to
@@ -236,6 +269,30 @@ export function SettingsMcpConnectors({ watch, signIn, onLock, openAgents, actio
     setDialog({ ...open, busy: true, failed: false });
     startRemove(row, true);
   };
+
+  const controlId = control?.id, handledControl = useRef<string | null>(null), controlShown = useRef<string | null>(null);
+  const controlContext = useRef({ control, view, snapshot: watch.snapshot, canAdd, setDialog });
+  controlContext.current = { control, view, snapshot: watch.snapshot, canAdd, setDialog };
+  useEffect(() => {
+    const context = controlContext.current, request = context.control, active = controlActive.current;
+    if (active && !controlStarted.current && request?.id !== active.id) { controlActive.current = null; context.setDialog(null); settleControl(active, { status: "cancelled" }); }
+    if (!request || handledControl.current === request.id || !context.snapshot) return;
+    handledControl.current = request.id;
+    if (current.current) { settleControl(request, { status: "blocked", data: { reason: "ui_busy" } }); return; }
+    if (request.action.kind === "connector_add") {
+      if (!context.canAdd || context.view.addDisabled) { settleControl(request, { status: "blocked", data: { reason: "not_ready" } }); return; }
+      controlActive.current = request; context.setDialog({ kind: "add", value: request.action.url ?? "", error: null, busy: false });
+    } else {
+      const target = request.action.target, server = context.snapshot.servers.find(server => server.name === target.name && server.removable);
+      const row = context.view.sections.flatMap(section => section.rows).find(row => row.name === target.name && row.menu && !row.menu.removeDisabled);
+      if (!server || !row) { settleControl(request, { status: "blocked", data: { reason: "state_changed" } }); return; }
+      controlActive.current = request; context.setDialog({ kind: "remove", provider: row.provider, name: row.name, label: row.label, busy: false, failed: false });
+    }
+  }, [controlId, watch.snapshot]);
+  useLayoutEffect(() => {
+    const active = controlActive.current;
+    if (active && dialog && controlShown.current !== active.id) { controlShown.current = active.id; active.waiting(); }
+  });
 
   // The page live region is the only announcement channel: notices keep their look without live roles. Every other announcement
   // ends in a zero-width space, so a message repeated word for word still changes the region.

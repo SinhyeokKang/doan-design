@@ -2,6 +2,7 @@ import type { AuthPromptEvent, AuthReason, AuthReply, AuthSnapshot } from "../ma
 import type { Provider } from "../main/agentAuth/types";
 import type { DoanApi } from "../preload";
 import { cancelledAnnouncement, readyAnnouncements, replyEffect, signInToast, type ProviderContext } from "./agentAuthView";
+import type { ControlConnectionAction } from "../main/controlOperations";
 import { newerAuth, ownedSignIns } from "./onboardingScene";
 
 type Api = Pick<DoanApi, "readAgentAuth" | "onAgentAuth" | "checkAgentAuth" | "signInAgent" | "signOutAgent" | "cancelAgentSignIn" |
@@ -20,6 +21,7 @@ export interface RowsConsumer {
   dialog(provider: Provider, intent: "signIn" | "signOut"): void;
 }
 export type SignInToast = ReturnType<typeof signInToast>;
+export interface ConnectionControlResult { status: "completed" | "cancelled" | "blocked" | "failed"; data: unknown }
 export interface AgentSignInState {
   // null: the account store is unreadable.
   auth: AuthSnapshot | null | undefined;
@@ -57,6 +59,7 @@ export class AgentSignIn {
   private replyAttempt = new Map<Provider, string>();
   // A second entry can come before its snapshot shows the attempt.
   private checking = new Set<Provider>();
+  private controlFlows = new Map<Provider, { intent: "signIn" | "signOut"; waiting(): void; cancel(): void; dispose(): void; result(): Promise<ConnectionControlResult> }>();
   constructor(private readonly deps: AgentSignInDeps) { this.ownedIds = deps.recall?.() ?? []; }
 
   start(): void {
@@ -67,6 +70,7 @@ export class AgentSignIn {
   }
   dispose(): void {
     this.live = false;
+    for (const flow of [...this.controlFlows.values()]) flow.dispose();
     for (const stop of this.stops.splice(0)) stop();
   }
   subscribe(listener: () => void): () => void {
@@ -93,18 +97,18 @@ export class AgentSignIn {
     if (snapshot === null) { this.set({ auth: null }); return; }
     this.apply(snapshot);
   }
-  check(provider: Provider): void {
+  // Refreshes one provider’s public account state while coalescing concurrent checks.
+  async check(provider: Provider): Promise<void> {
     if (!this.live || this.checking.has(provider)) return;
     this.checking.add(provider);
-    void this.settle(this.deps.api.checkAgentAuth(provider)).then(result => {
-      this.checking.delete(provider);
-      if (!result.ok) this.refuse(provider, result.reason, "signIn");
-    });
+    const result = await this.settle(this.deps.api.checkAgentAuth(provider));
+    this.checking.delete(provider);
+    if (!result.ok) this.refuse(provider, result.reason, "signIn");
   }
   // An earlier refusal shown on the row no longer applies.
-  checkAgain(provider: Provider): void {
+  checkAgain(provider: Provider): Promise<void> {
     this.context(provider, { reply: null });
-    this.check(provider);
+    return this.check(provider);
   }
   async signIn(provider: Provider, stop = false): Promise<void> {
     if (!this.live) return;
@@ -127,11 +131,60 @@ export class AgentSignIn {
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- dispose() can clear live while the sign-out call awaits
     if (this.live && !result.ok) this.refuse(provider, result.reason, "signOut");
   }
-  cancel(provider: Provider): void {
+  // Cancels only the provider’s current sign-in attempt and reports its actual reply.
+  async cancel(provider: Provider): Promise<void> {
     const attempt = this.status(provider)?.attempt;
     if (!this.live || attempt?.kind !== "signIn") return;
     this.cancelled.add(provider);
-    void this.reply(provider, this.deps.api.cancelAgentSignIn(provider, attempt.id), "signIn");
+    await this.reply(provider, this.deps.api.cancelAgentSignIn(provider, attempt.id), "signIn");
+  }
+
+  // An inspected connection request reuses the visible sign-in flow and resolves only from its actual public state.
+  control(provider: Provider, action: ControlConnectionAction, expectedGeneration: number): Promise<ConnectionControlResult> {
+    const before = this.status(provider), revision = this.state.auth?.revision ?? 0;
+    if (!this.live || !before || before.generation !== expectedGeneration) return Promise.resolve({ status: "blocked", data: { reason: "connection_changed" } });
+    if (action === "cancel" && before.attempt?.kind !== "signIn") return Promise.resolve({ status: "blocked", data: { reason: "not_running" } });
+    const existing = this.controlFlows.get(provider);
+    if (existing) {
+      if (action !== "cancel") return Promise.resolve({ status: "blocked", data: { reason: "busy" } });
+      return this.cancel(provider).then(() => existing.result()).then(result => ({ status: result.status === "cancelled" ? "completed" : "blocked", data: result.data }));
+    }
+    const result: Promise<ConnectionControlResult> = new Promise(resolve => {
+      let initiated = false, seenAttempt = false, waiting = false, finished = false, unsubscribe = () => {};
+      const finish = (status: ConnectionControlResult["status"], data: unknown = this.status(provider) ?? null) => {
+        if (finished) return; finished = true; clearTimeout(timer); unsubscribe(); this.controlFlows.delete(provider); resolve({ status, data });
+      };
+      const timer = setTimeout(() => finish("failed", { reason: "timeout", outcome: "unknown", provider: this.status(provider) ?? null }), 180000);
+      this.controlFlows.set(provider, { intent: action === "signOut" ? "signOut" : "signIn", waiting: () => { waiting = true; },
+        cancel: () => { if (waiting) finish("cancelled"); }, dispose: () => finish("failed", { reason: "renderer_lost", outcome: "unknown" }), result: () => result });
+      const changed = () => {
+        const current = this.status(provider); if (!current || finished) return;
+        if (current.attempt) { seenAttempt = true; waiting = false; }
+        const reply = this.state.contexts[provider]?.reply;
+        if (reply) { finish("blocked", { reason: reply, provider: current }); return; }
+        if (current.generation > expectedGeneration && (action === "signOut" ? current.phase === "disconnected" : current.phase === "connected")) { finish("completed"); return; }
+        if (!initiated || waiting || current.attempt) return;
+        if (action === "cancel") { finish("completed"); return; }
+        if (action === "check" && !this.checking.has(provider) && (this.state.auth?.revision ?? 0) > revision) { finish(current.phase === "error" ? "failed" : "completed"); return; }
+        if (seenAttempt) finish(current.phase === "error" ? "failed" : "cancelled");
+      };
+      unsubscribe = this.subscribe(changed);
+      void (async () => {
+        try {
+          if (action === "signOut") await this.signOut(provider);
+          else if (action === "check") await this.checkAgain(provider);
+          else if (action === "cancel") await this.cancel(provider);
+          else await this.signIn(provider);
+          initiated = true; changed();
+        } catch { finish("failed"); }
+      })();
+    });
+    return result;
+  }
+
+  // Cancelling a Stop confirmation never changes an account or stops another provider attempt.
+  cancelControl(provider: Provider, intent: "signIn" | "signOut"): void {
+    const flow = this.controlFlows.get(provider); if (flow?.intent === intent) flow.cancel();
   }
   openLink(provider: Provider): void {
     const attempt = this.status(provider)?.attempt;
@@ -160,7 +213,11 @@ export class AgentSignIn {
     if (!this.live) return;
     switch (replyEffect(reason)) {
       // A reply that lands after its screen went away opens nothing.
-      case "dialog": this.rows()?.dialog(provider, intent); return;
+      case "dialog": {
+        const flow = this.controlFlows.get(provider), rows = this.rows(); flow?.waiting();
+        if (rows) rows.dialog(provider, intent); else flow?.cancel();
+        return;
+      }
       case "reread": void this.read(); return;
       case "show": {
         const attempt = this.status(provider)?.attempt;

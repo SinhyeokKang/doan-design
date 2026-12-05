@@ -97,7 +97,7 @@ function reset() {
     readShellActivity: vi.fn(async () => []), setSelection: vi.fn(async () => {}), openSettings: vi.fn(async () => true),
     showCanvas: vi.fn(async () => true), retryReadState: vi.fn(async () => null), onReadStateProblem: vi.fn(() => () => {}), onFoldersSaveFailed: vi.fn(() => () => {}),
     onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(() => { calls.push("getWork"); return new Promise(resolve => { getWork = resolve; }); }),
-    onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => { calls.push("openLinksReady"); }), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => { calls.push("openLinksReady"); }), onOpenRequest: on("openRequest"), onControlRequest: vi.fn(() => () => {}), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
   };
   vi.stubGlobal("window", { doan, addEventListener: vi.fn(), removeEventListener: vi.fn() });
   vi.stubGlobal("document", { hasFocus: () => true, documentElement: { setAttribute: vi.fn(), removeAttribute: vi.fn(), style: { setProperty: vi.fn() } }, addEventListener: vi.fn(), removeEventListener: vi.fn(), activeElement: null, body: {}, querySelector: () => null, querySelectorAll: () => [] });
@@ -185,7 +185,7 @@ test("a canvas the destination does not list opens the destination's Overview", 
   await start();
   enter(MAIN); enter(W); show(W, C);
   folders([main(), other()]);
-  expect(controller().openWorkspace!).toHaveBeenLastCalledWith(MAIN, expect.any(Function), false, undefined, true);
+  expect(controller().openWorkspace!).toHaveBeenLastCalledWith(MAIN, expect.any(Function), false, undefined, true, undefined);
   expect(sidebar().loaded).toBe(MAIN);
   expect(home()).toBeUndefined();
   expect(harness.toast.show).not.toHaveBeenCalled();
@@ -195,7 +195,7 @@ test("hiding the worktree on screen (it can no longer be read) moves its Overvie
   await start();
   enter(OTHER); enter(W); showOverview();
   folders([main(), other(), hiddenW()]);
-  expect(controller().openWorkspace!).toHaveBeenLastCalledWith(OTHER, expect.any(Function), false, undefined, true);
+  expect(controller().openWorkspace!).toHaveBeenLastCalledWith(OTHER, expect.any(Function), false, undefined, true, undefined);
   expect(sidebar().loaded).toBe(OTHER);
   expect(home()).toBeUndefined();
   expect(controller().remember!).toHaveBeenCalledWith(W, null);

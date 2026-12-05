@@ -191,3 +191,14 @@ test("a failed read and a successful retry preserve focus moved into the shell a
   readPage(status("ready")); await flush(); render(page, heading);
   expect(heading.focus).not.toHaveBeenCalled();
 });
+
+
+test("control repository inspection preserves a different URL the person already typed", async () => {
+  const page = props(), human = "https://github.com/person/draft", blocked = vi.fn();
+  render(page); readPage(status("s")); await flush();
+  const screen = render(page); if (!screen) throw new Error("page not ready");
+  (screen.props.on.setUrl as (url: string) => void)(human);
+  const next = render({ ...page, inspect: { id: "inspect", url: "https://github.com/agent/requested", blocked } });
+  expect(blocked).toHaveBeenCalledOnce(); expect(doan.inspectAddPageProject).not.toHaveBeenCalled();
+  expect(renderToStaticMarkup(next!)).toContain(human);
+});

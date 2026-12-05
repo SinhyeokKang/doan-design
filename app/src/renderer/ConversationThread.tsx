@@ -4,7 +4,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
 import type { StoredProvider } from "../main/agentAuth/types";
-import type { Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
+import type { AttachmentRecord, Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
 import { editHeadName, editLinesLabel } from "./editLinesLabel";
 import type { QuestionAnswerInput } from "../main/conversation/question";
 import { refreshCanvasAnchor } from "../main/conversation/canvasAnchors";
@@ -607,6 +607,16 @@ function markColumn(block: BubbleList): number {
   return Math.round(Math.max(...block.items.map(item => width(item.marker))) * 100) / 100;
 }
 
+// File chips expose recorded attachment labels with the same folder, size and path tooltip rules.
+function messageFiles(files: readonly AttachmentRecord[], home: string | null) {
+  return files.length > 0 ? <div className="msg-files">{files.map((file, i) => {
+      const view = sentFileView(file, home);
+      const chip = <span className="attach-chip" aria-description={file.excerpt}>
+        <span className="file-icon" aria-hidden="true">{view.folder ? <Folder /> : <FileText />}</span><span className="attach-text"><b>{view.label}</b><small>{view.meta}</small></span></span>;
+      return <Fragment key={i}>{view.tooltip ? <Tooltip><TooltipTrigger asChild>{chip}</TooltipTrigger><TooltipContent>{view.tooltip}</TooltipContent></Tooltip> : chip}</Fragment>;
+    })}</div> : null;
+}
+
 // A sent message: its bubble, attachments and the chip locate note. One Send now has in flight ends with a Sending line and
 // has no actions.
 function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fitCanvasId, project, home, entryAge: age }: { entry: Extract<ThreadItem, { kind: "user" }>; frames: readonly FrameName[] | undefined; disabled: boolean;
@@ -652,12 +662,7 @@ function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fi
       {listed ? blocks.map((block, i) => block.kind === "list" ? <Fragment key={i}>{list(block, 0)}</Fragment>
         : <span key={i} className="bubble-text">{inline(block.parts)}{i < blocks.length - 1 && endsInBlankLine(block.parts) && "\n"}</span>)
         : inline(entry.parts)}</div>
-    {entry.attachments.length > 0 && <div className="msg-files">{entry.attachments.map((file, i) => {
-      const view = sentFileView(file, home);
-      const chip = <span className="attach-chip" aria-description={file.excerpt}>
-        <span className="file-icon" aria-hidden="true">{view.folder ? <Folder /> : <FileText />}</span><span className="attach-text"><b>{view.label}</b><small>{view.meta}</small></span></span>;
-      return <Fragment key={i}>{view.tooltip ? <Tooltip><TooltipTrigger asChild>{chip}</TooltipTrigger><TooltipContent>{view.tooltip}</TooltipContent></Tooltip> : chip}</Fragment>;
-    })}</div>}
+    {messageFiles(entry.attachments, home)}
     {entry.sending && <span className="msg-sending"><span className="doan-spinner" aria-hidden="true" />Sending</span>}
     {shownFor && <span className="chip-missing" id={`${shownFor}-missing`} role="status">{chip?.text}</span>}
     {failure && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{announcedAgain(COPY_MESSAGE_FAILED_TEXT, failure.seq - 1)}</span></p>}
@@ -833,11 +838,10 @@ function MetaName({ name, title }: { name: string; title: string | null }) {
     <TooltipContent>{tip}</TooltipContent>
   </Tooltip>;
 }
-// The received handoff: the person's bubble with a meta line naming the source, then the earlier agent's text as Markdown.
-// It takes focus after a move, so it is a labelled group; the time is its description, hidden on screen so it is read once.
-// timeId: the description's id, unique in the thread.
-export function HandoffBubble({ entry, project, now, timeId, canvasListed, conversationListed, conversationTitle, onOpen, onOpenOverview }: { entry: Extract<ThreadItem, { kind: "handoffCard" }>; project: string; now: number;
-  timeId: string; canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined;
+// Shows agent provenance, literal message text and recorded references in a labelled group that can receive focus.
+// The unique timeId describes its time once without repeating it in the visible message.
+export function HandoffBubble({ entry, project, now, timeId, home = null, canvasListed, conversationListed, conversationTitle, onOpen, onOpenOverview }: { entry: Extract<ThreadItem, { kind: "handoffCard" }>; project: string; now: number;
+  timeId: string; home?: string | null; canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined;
   conversationTitle?: ((conversationId: string) => string | null) | undefined;
   onOpen?: ((canvas: Canvas, conversationId: string) => void) | undefined; onOpenOverview?: ((conversationId: string) => void) | undefined }) {
   const source = entry.origin.canvas, conversationId = entry.origin.conversationId;
@@ -855,6 +859,8 @@ export function HandoffBubble({ entry, project, now, timeId, canvasListed, conve
         {open && <button type="button" className="doan-button" data-ui-size="xs" data-ui-variant="panel" aria-label={view.open ?? undefined} onClick={open}>Open</button>}
       </div>
     </AgentMessage>
+    {entry.anchors?.length ? <div className="msg-files">{entry.anchors.map((anchor, i) => <SentChip key={i} marker={i + 1} anchor={anchor} frames={undefined} disabled onLocate={undefined} />)}</div> : null}
+    {entry.attachments?.length ? messageFiles(entry.attachments, home) : null}
     {time && <span id={timeId} hidden>{time.words}</span>}
   </div>;
 }
@@ -1085,6 +1091,7 @@ export const ThreadEntry = memo(function ThreadEntry({ entry, draw }: { entry: T
   return <div className="thread-item" data-item={entry.key}>{draw(entry)}</div>;
 }, (a, b) => sameItem(a.deps, b.deps) && sameItem(a.entry, b.entry));
 
+// Renders ordered conversation items while retaining their independent presentation and selection state.
 const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationThreadProps & { handle: Ref<ConversationThreadHandle> }) {
   const { provider } = props;
   const legacy = provider === "cursor";
@@ -1658,6 +1665,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     const row = canvas && cardRow(canvas, rows, props.canvasListed);
     return [row ?? null, row ? images.get(row.path) ?? null : null, minute];
   };
+  // Captures the facts that invalidate one memoized conversation item.
   const depsOf = (entry: ThreadItem): readonly unknown[] => {
     switch (entry.kind) {
       case "user": return [props.frames, !!props.locateDisabled, !!props.onLocate, !!props.onCanvasChip, rows, props.fitCanvasId ?? null, props.project, props.homeDirectory ?? null, entered.current.get(entry.key) ?? null];
@@ -1672,7 +1680,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       }
       case "handoffCard": {
         const source = entry.origin.canvas, id = entry.origin.conversationId, send = entry.origin.via === "send";
-        return [props.project, source ? props.canvasListed(source) : props.conversationListed?.(id) ?? null, source ? !!props.onOpenHandoff : !!props.onOpenOverview, minute,
+        return [props.project, props.homeDirectory ?? null, source ? props.canvasListed(source) : props.conversationListed?.(id) ?? null, source ? !!props.onOpenHandoff : !!props.onOpenOverview, minute,
           send ? props.conversationListed?.(id) ?? null : null, send ? props.conversationTitle?.(id) ?? null : null];
       }
       case "marker": return [props.project, props.canvasListed(entry.canvas), openCanvasId, props.openCanvasPath];
@@ -1689,6 +1697,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   announcing.current = announcement;
   const flushes = (entry: ThreadItem) => flushesReply(entry, drawn, { stopping: props.stopping === true, notice: !!props.card });
   const toggle = (key: string) => setExpanded(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+  // Renders one typed conversation entry with its recorded references and actions.
   const item = (entry: ThreadItem): ReactNode => {
     switch (entry.kind) {
       case "user": return <UserMessage entry={entry} frames={props.frames} disabled={!!props.locateDisabled} onLocate={props.onLocate && locate} onCanvasChip={props.onCanvasChip && canvasChip}
@@ -1730,7 +1739,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       }
       case "canvasCard": return <CanvasCard entry={entry} context={cardContext} project={props.project} provider={provider} canvasListed={listed} conversationListed={conversationListed}
         conversationTitle={conversationTitle} onOpen={props.onOpenHandoff && openHandoff} />;
-      case "handoffCard": return <HandoffBubble entry={entry} project={props.project} now={minute} timeId={`${base}-${entry.key}-time`} canvasListed={listed}
+      case "handoffCard": return <HandoffBubble entry={entry} home={props.homeDirectory ?? null} project={props.project} now={minute} timeId={`${base}-${entry.key}-time`} canvasListed={listed}
         conversationListed={props.conversationListed && conversationListed} conversationTitle={conversationTitle} onOpen={props.onOpenHandoff && openHandoff} onOpenOverview={props.onOpenOverview && openOverview} />;
       case "boundary": return <div className="context-boundary" role="separator" aria-label={entry.label}><span>{entry.label}</span></div>;
       case "report": return <div className="report-mark"><CornerDownRight aria-hidden="true" /><span>{reportText(entry.task)}</span></div>;

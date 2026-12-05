@@ -1,10 +1,13 @@
+import { AttachmentStore } from "../attachments";
+import { ControlAttachments } from "../controlAttachments";
+import { queueFiles } from "./ipc";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConversationStore, type ConversationMetadata } from "./store";
 import { HANDOFF_GUIDANCE, RECEIVED_GUIDANCE } from "./prompt";
-import { ConversationService, resolveListedCanvas, type OpenRunner, type Prepare, type QueueFiles, type QueueOptions, type Runner, type StartRequest } from "./service";
+import { ConversationService, resolveListedCanvas, type OpenRunner, type Prepare, type QueueFiles, type QueueOptions, type Runner, type StartRequest, type ConversationControl } from "./service";
 import { foldConversation } from "./state";
 import { DraftStore, type QueuedItem } from "./drafts";
 import type { ConversationHandoffNotice } from "./handoff";
@@ -15,7 +18,7 @@ const paths: string[] = [];
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 const a = { path: ".doan/canvases/a.html", id: "a" }, b = { path: ".doan/canvases/b.html", id: "b" }, c = { path: ".doan/canvases/c.html", id: "c" };
 type Steering = Runner & { steer: NonNullable<Runner["steer"]> };
-function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; legacy?: boolean; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number } = {}) {
+function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; legacy?: boolean; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl; sources?: QueueOptions["sources"] } = {}) {
   const provider = options.provider ?? "codex";
   const dir = mkdtempSync(join(tmpdir(), "doan-handoff-")); paths.push(dir);
   const store = new ConversationStore(dir); const runners: Steering[] = []; let session = 0;
@@ -24,7 +27,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
     runners.push(runner); return runner;
   });
   const owner = { kind: "doan" as const, provider, connectionId: "conn", accountId: "acct", workspaceId: null, profile: provider };
-  const prepared: Prepare = async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: { KEEP: "1" }, ...(options.legacy ? {} : { owner }), ...(stored ? { sessionId: stored.session.sessionId } : {}) });
+  const prepared: Prepare = async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: { KEEP: "1" }, ...(options.sources ? { sources: options.sources(_request.root) } : {}), ...(options.legacy ? {} : { owner }), ...(stored ? { sessionId: stored.session.sessionId } : {}) });
   const prepare = vi.fn<Prepare>(prepared);
   const listed: Canvas[] = [...options.listed ?? [a]];
   const drafts = new DraftStore(options.draftsDir ?? null);
@@ -36,7 +39,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
     if (start && sources.unavailable) throw new Error("project_not_open");
     return canvas ? resolveListedCanvas(canvas, listed) : undefined;
   };
-  const service = new ConversationService(store, prepare, open, e => published.push(e), admit, options.exitWaitMs ?? 10_000, () => listed, () => {}, { drafts, ...(options.files ? { files: options.files } : {}), ...(options.fast ? { fast: options.fast } : {}), ...(options.defaultEffort ? { defaultEffort: options.defaultEffort } : {}), ...(options.limitWindows ? { limitWindows: options.limitWindows } : {}) }, undefined, undefined, notice => notices.push(notice));
+  const service = new ConversationService(store, prepare, open, e => published.push(e), admit, options.exitWaitMs ?? 10_000, () => listed, () => {}, { drafts, ...(options.sources ? { sources: options.sources } : {}), ...(options.files ? { files: options.files } : {}), ...(options.fast ? { fast: options.fast } : {}), ...(options.defaultEffort ? { defaultEffort: options.defaultEffort } : {}), ...(options.limitWindows ? { limitWindows: options.limitWindows } : {}) }, undefined, undefined, notice => notices.push(notice), undefined, undefined, undefined, options.control);
   const sourceRequest: StartRequest = { root: "/repo", mode: "new", runtime: provider, canvas: a, text: "Make a checkout page", anchors: [], model: "gpt-x", effort: "high", permissionMode: "acceptEdits" };
   const key = (runner: number) => open.mock.calls[runner]![0].env.DOAN_HANDOFF;
   const ask = (handoff: string | undefined, path: string, root = "/repo", text = "The person wants a checkout flow; the cart is next.") =>
@@ -64,6 +67,71 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
   const drained = async (call: number) => { await prepare.mock.results[call]!.value; for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
   return { dir, drained, sources, service, store, runners, open, prepare, listed, drafts, notices, published, key, ask, send, prompt, entry, on, all, last, turnOf, start, settled, resolutions, missed, texts, edit };
 }
+
+it("admits app-control handoff by exact live turn and reports the existing deferred workflow's result", async () => {
+  const h = fixture({ listed: [a, b] }), source = await h.start(), turn = h.turnOf(source);
+  expect(() => h.service.controlHandoff(source, "old", "/repo", b.path, "Go on", "handoff")).toThrow("caller_expired");
+  const result = h.service.controlHandoff(source, turn, "/repo", b.path, "Go on", "handoff");
+  expect(h.store.list()).toHaveLength(1);
+  h.service.receive(source, { type: "turn.done" });
+  await expect(result).resolves.toMatchObject({ outcome: "started", target: { canvas: b } });
+  const next = h.on(b)!;
+  expect(h.store.read(next.conversationId).find(event => event.type === "user.message")).toMatchObject({ origin: { conversationId: source, via: "handoff", chain: [source] } });
+});
+
+it("starts an agent-origin project conversation only after the exact source turn ends normally", async () => {
+  const h = fixture({ listed: [a, b] }), source = await h.start(), turn = h.turnOf(source);
+  const start = h.service.controlStart(source, turn, { root: "/repo", mode: "newDesign", text: "Continue {{1}} as agent data" });
+  await expect(start()).rejects.toThrow("handoff_cancelled"); expect(h.store.list()).toHaveLength(1);
+  h.service.receive(source, { type: "turn.done" });
+  const result = await start(), message = h.store.read(result.conversationId).find(event => event.type === "user.message");
+  expect(h.entry(result.conversationId).canvas).toBeUndefined();
+  expect(message).toMatchObject({ text: "Continue {{1}} as agent data", origin: { conversationId: source, chain: [source] } });
+  expect(h.prompt(1)).toContain('"handoffText":"Continue {{1}} as agent data"');
+});
+
+it("shares the agent-message request budget with CLI handoffs and preserves Plan and root restrictions", async () => {
+  const h = fixture({ listed: [a, b, c] }), source = await h.start(), turn = h.turnOf(source);
+  expect(() => h.service.controlStart(source, turn, { root: "/other", mode: "newDesign", text: "Go" })).toThrow("root_mismatch");
+  const start = h.service.controlStart(source, turn, { root: "/repo", mode: "new", canvas: b, text: "Go" });
+  expect(h.ask(h.key(0), b.path)).toBe("already_requested");
+  h.service.receive(source, { type: "turn.done" }); const target = (await start()).conversationId;
+  h.service.controlStart(target, h.turnOf(target), { root: "/repo", mode: "new", canvas: c, text: "Next" });
+  expect(h.ask(h.key(1), a.path)).toBe("chain_one");
+  const planned = fixture(), plan = await planned.start({ permissionMode: "plan" });
+  expect(() => planned.service.controlStart(plan, planned.turnOf(plan), { root: "/repo", mode: "newDesign", text: "Go" })).toThrow("plan_mode");
+});
+
+it("pins an agent send to its explicit conversation and preserves agent provenance in a busy target's queue", async () => {
+  const h = fixture({ listed: [a, b] }), source = await h.start(), target = await h.start({ canvas: b });
+  const send = h.service.controlSend(source, h.turnOf(source), "/repo", target, "Add {{1}} as agent data");
+  await expect(send()).rejects.toThrow("handoff_cancelled");
+  h.service.receive(source, { type: "turn.done" });
+  await expect(send()).resolves.toEqual({ conversationId: target, queued: true });
+  expect(h.service.inspectControl(target).queued[0]).toMatchObject({ text: "Add {{1}} as agent data", origin: { conversationId: source, via: "send", chain: [source] } });
+  expect(h.service.list("/repo").find(row => row.conversationId === target)?.queued).toBe(0);
+});
+
+it("refuses an explicit send when the target's session identity changed after acceptance", async () => {
+  const h = fixture({ listed: [a, b] }), source = await h.start(), target = await h.start({ canvas: b });
+  const send = h.service.controlSend(source, h.turnOf(source), "/repo", target, "Keep the target fixed");
+  const entries = h.store.list(); h.store.save(entries.map(row => row.conversationId === target && row.owner.kind === "doan" ? { ...row, owner: row.owner, session: { ...row.session, sessionId: "replacement" } } : row));
+  h.service.receive(source, { type: "turn.done" });
+  await expect(send()).rejects.toThrow("state_changed"); expect(h.service.inspectControl(target).queued).toEqual([]);
+});
+
+it("cancels accepted source-dependent control work when the source event cannot be persisted", async () => {
+  const revokeTurn = vi.fn();
+  const h = fixture({ control: { issue: () => ({ command: "/fake", args: [], env: {} }), revokeTurn } });
+  const source = await h.start(), turn = h.turnOf(source);
+  const start = h.service.controlStart(source, turn, { root: "/repo", mode: "newDesign", text: "Continue" });
+  vi.spyOn(h.store, "append").mockImplementation(() => { throw new Error("disk full"); });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  h.service.receive(source, { type: "turn.done" });
+  expect(revokeTurn).toHaveBeenCalledWith(source, turn, "stopped");
+  await expect(start()).rejects.toThrow("handoff_cancelled");
+  expect(h.store.list()).toHaveLength(1);
+});
 
 describe("the handoff key", () => {
   it("gives each runner of a Doan-connected conversation its own 64-hex DOAN_HANDOFF next to its id", async () => {
@@ -1955,4 +2023,122 @@ describe("what a send leaves for the renderer", () => {
     await vi.waitFor(() => expect(userMessages(h, x)).toHaveLength(2));
     expect(row().agentQueue?.map(r => [r.line, r.after])).toEqual([["second agent", p2], ["third agent", p2]]);
   });
+});
+
+
+it("retains agent anchors and files in a busy target queue without changing the person's queue", async () => {
+  const records = [{ name: "brief.txt", kind: "file" as const, path: "/repo/brief.txt", size: 4 }];
+  const files = { reissue: vi.fn(() => ["held"]), reclaim: vi.fn(() => ({ recheck: () => records, sent: () => {} })), consume: vi.fn(), release: vi.fn() };
+  const h = fixture({ listed: [a, b], files }), source = await h.start(), target = await h.start({ canvas: b });
+  const send = h.service.controlSend(source, h.turnOf(source), "/repo", target, "Review {{1}} literally");
+  h.service.receive(source, { type: "turn.done" });
+  const anchors = [{ frame: { id: "details" } }];
+  await expect(send({ anchors, files: { recheck: () => records, sent: () => {} } })).resolves.toMatchObject({ queued: true });
+  expect(h.service.inspectControl(target).queued[0]).toMatchObject({ anchors, attachments: records, origin: { conversationId: source } });
+  expect(h.service.list("/repo").find(row => row.conversationId === target)?.queued).toBe(0);
+  expect(files.reissue).toHaveBeenCalledWith(records);
+  h.service.receive(target, { type: "turn.done" });
+  await vi.waitFor(() => expect(h.runners[1]!.send).toHaveBeenCalledTimes(2));
+  expect(h.prompt(1, 1)).toContain('"handoffText":"Review {{1}} literally"');
+  expect(h.prompt(1, 1)).toContain('"anchorData":[{"frame":{"id":"details"}}]');
+});
+
+
+it("releases an agent queue's file handles when persisting the queue fails", async () => {
+  const records = [{ name: "brief.txt", kind: "file" as const, path: "/repo/brief.txt", size: 4 }];
+  const files = { reissue: vi.fn(() => ["held"]), reclaim: vi.fn(() => ({ recheck: () => records, sent: () => {} })), consume: vi.fn(), release: vi.fn() };
+  const h = fixture({ listed: [a, b], files }), source = await h.start(), target = await h.start({ canvas: b });
+  const send = h.service.controlSend(source, h.turnOf(source), "/repo", target, "Review the file");
+  h.service.receive(source, { type: "turn.done" });
+  vi.spyOn(h.drafts, "add").mockImplementation(() => { throw new Error("disk full"); });
+  await expect(send({ anchors: [], files: { recheck: () => records, sent: () => {} } })).rejects.toThrow("disk full");
+  expect(files.release).toHaveBeenCalledWith(["held"]); expect(h.service.inspectControl(target).queued).toEqual([]);
+});
+
+
+it.each(["removed", "retained"] as const)("queued agent files stay within current source mappings: %s", async state => {
+  const records = [{ name: "brief.txt", kind: "file" as const, path: "/linked/brief.txt", size: 4 }];
+  const files = { reissue: vi.fn(() => ["held"]), reclaim: vi.fn(() => ({ recheck: () => records, sent: () => {} })), consume: vi.fn(), release: vi.fn() };
+  let sources = [{ path: "/linked" }];
+  const h = fixture({ provider: "claude", listed: [a, b], files, sources: () => sources });
+  const source = await h.start(), target = await h.start({ canvas: b });
+  const send = h.service.controlSend(source, h.turnOf(source), "/repo", target, "Review the linked brief");
+  h.service.receive(source, { type: "turn.done" });
+  await expect(send({ anchors: [], files: { recheck: () => records, sent: () => {} } })).resolves.toMatchObject({ queued: true });
+  if (state === "removed") sources = [];
+  h.service.receive(target, { type: "turn.done" }); h.open.mock.calls[1]![2]();
+  await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(3));
+  await h.drained(2);
+  const messages = h.store.read(target).filter(event => event.type === "user.message");
+  if (state === "removed") {
+    expect(messages).toHaveLength(1);
+    const pending = h.service.inspectControl(target);
+    expect(pending.draft).toBeNull();
+    expect(pending.queued).toMatchObject([{ attachments: records, origin: { conversationId: source } }]);
+    expect(pending.queued[0]?.sending).not.toBe(true);
+    expect(h.runners[2]!.send).not.toHaveBeenCalled();
+  } else {
+    expect(messages).toHaveLength(2);
+    expect(messages.at(-1)).toMatchObject({ attachments: records, origin: { conversationId: source } });
+  }
+});
+
+it.each(["unchanged", "replaced"] as const)("retains agent file rechecks after Stop: %s", async state => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-agent-files-")); paths.push(dir);
+  const file = join(dir, "brief.txt"); writeFileSync(file, "original brief");
+  const store = new AttachmentStore(join(dir, "attachments"), { thumbnail: () => null, reencode: () => null });
+  const control = new ControlAttachments(store, root => root === "/repo" ? [dir] : null);
+  const refs = control.read("/repo", [file]), records = refs.files.recheck();
+  const h = fixture({ listed: [a, b], files: queueFiles(store), sources: () => [{ path: dir }] });
+  const source = await h.start(), target = await h.start({ canvas: b });
+  const send = h.service.controlSend(source, h.turnOf(source), "/repo", target, "Review the original brief");
+  h.service.receive(source, { type: "turn.done" });
+  await send({ anchors: [], files: refs.files }); refs.dispose();
+  await h.service.interrupt(target);
+  if (state === "replaced") { renameSync(file, file + ".old"); writeFileSync(file, "replacement brief"); }
+  await h.service.send(target, "Continue my work", []);
+  h.service.receive(target, { type: "turn.done" });
+  if (state === "replaced") {
+    await vi.waitFor(() => expect(h.service.list("/repo").find(row => row.conversationId === target)?.working).toBe(false));
+    expect(h.store.read(target).filter(event => event.type === "user.message")).toHaveLength(2);
+    expect(h.service.inspectControl(target).queued).toMatchObject([{ attachments: records, origin: { conversationId: source } }]);
+    expect(existsSync(file)).toBe(true); expect(existsSync(file + ".old")).toBe(true);
+  } else {
+    await vi.waitFor(() => expect(h.store.read(target).filter(event => event.type === "user.message")).toHaveLength(3));
+    expect(h.store.read(target).filter(event => event.type === "user.message").at(-1)).toMatchObject({ attachments: records });
+  }
+});
+
+it("keeps restored agent attachments queued when their file identity cannot be rechecked", async () => {
+  const h = fixture({ listed: [a, b] }), source = await h.start(), target = await h.start({ canvas: b });
+  const attachments = [{ name: "brief.txt", kind: "file" as const, path: "/repo/brief.txt", size: 4 }];
+  h.drafts.add(target, { itemId: "restored-agent", text: "Review the saved brief", anchors: [], attachments,
+    origin: { kind: "handoff", conversationId: source, via: "send", chain: [source] } });
+  h.service.receive(target, { type: "turn.done" });
+  await vi.waitFor(() => expect(h.service.list("/repo").find(row => row.conversationId === target)?.working).toBe(false));
+  expect(h.store.read(target).filter(event => event.type === "user.message")).toHaveLength(1);
+  expect(h.service.inspectControl(target).queued).toMatchObject([{ attachments, origin: { conversationId: source } }]);
+  expect(h.service.inspectControl(target).draft).toBeNull();
+});
+
+it("held agent attachments without identity proof do not displace the person's queued message", async () => {
+  const h = fixture({ listed: [a, b] }), source = await h.start(), target = await h.start({ canvas: b });
+  const attachments = [{ name: "brief.txt", kind: "file" as const, path: "/repo/brief.txt", size: 4 }];
+  h.drafts.add(target, { itemId: "restored-agent", text: "Review the saved brief", anchors: [], attachments,
+    origin: { kind: "handoff", conversationId: source, via: "send", chain: [source] } });
+  h.service.queue(target, { text: "Continue the person's queued work", anchors: [] });
+  h.service.receive(target, { type: "turn.done" });
+  await vi.waitFor(() => expect(h.store.read(target).filter(event => event.type === "user.message")).toHaveLength(2));
+  expect(h.store.read(target).filter(event => event.type === "user.message").at(-1)).toMatchObject({ text: "Continue the person's queued work" });
+  expect(h.service.inspectControl(target).draft).toBeNull();
+  expect(h.service.inspectControl(target).queued).toMatchObject([{ attachments, origin: { conversationId: source } }]);
+});
+
+it("Stop stays successful when draft inspection is unavailable", async () => {
+  const h = fixture(), target = await h.start();
+  vi.spyOn(h.drafts, "inspect").mockImplementation(() => { throw new Error("draft_unreadable"); });
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  await h.service.interrupt(target);
+  expect(h.store.read(target).at(-1)).toMatchObject({ type: "interrupted", reason: "user" });
+  expect(errors.mock.calls.some(call => call[0] === "doan: conversation event persistence failed")).toBe(false);
 });

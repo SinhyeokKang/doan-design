@@ -48,8 +48,11 @@ export interface Still {
 // `played`: the window opened or moved to the frame; `activated`: it was playing already and only came forward;
 // `refused`: the canvas is not a target any more (its row went, or its ID is now shared).
 export type CliPlayResult = "played" | "activated" | "refused";
+export type ControlPrototypeChange = { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "close" } | { kind: "choose"; frame: string } | { kind: "mode"; mode: PrototypeMode } | { kind: "panel"; open: boolean; width?: number };
 
 export interface PrototypeController {
+  snapshot(): PrototypeView | null;
+  control(target: { root: string; path: string; gen: number }, change: ControlPrototypeChange): boolean;
   play(kind: WindowKind, value: unknown): void;
   // `doan open --prototype`, already judged against main's list (cliPlay.ts).
   playFromCli(request: { target: PrototypeTarget; size: PrototypeSize }): CliPlayResult;
@@ -74,6 +77,7 @@ export interface PrototypeController {
   canvasGeneration(): number;
 }
 
+// Owns the visible prototype run and validates actions against its registered canvas and generation.
 export function createPrototypeController(host: PrototypeHost, entries: () => readonly FolderEntry[]): PrototypeController {
   let state: PrototypeState = CLOSED;
   let sent: string | null = null;
@@ -166,7 +170,31 @@ export function createPrototypeController(host: PrototypeHost, entries: () => re
     if (canvasMoved) host.canvasChanged?.();
   };
 
+  // Both entry points fit the same remembered panel width to the live window before changing state.
+  const setPanel = (request: { open: boolean; width?: number }): void => {
+    if (!state.open) return;
+    if (request.open && !state.panel.open) {
+      apply(transitions.setPanel(state, { open: true, width: host.openPanel(request.width ?? state.panel.width) })); return;
+    }
+    if (!request.open && state.panel.open) host.closePanel();
+    apply(transitions.setPanel(state, request.width === undefined ? request : { ...request, width: prototypePanelWidth(request.width, host.contentWidth()) }));
+  };
   return {
+    // Returns current visible-run facts resolved against the registered project list.
+    snapshot: () => transitions.prototypeView(state, resolve),
+    // Applies a visible prototype action only to the inspected root, path and run generation.
+    control(target, change) {
+      const view = transitions.prototypeView(state, resolve);
+      if (!view || view.root !== target.root || view.path !== target.path || view.gen !== target.gen) return false;
+      if (change.kind === "panel") { setPanel(change); return true; }
+      const step = change.kind === "mode" ? transitions.setMode(state, change.mode)
+        : change.kind === "reload" ? transitions.reload(state, target.gen)
+        : change.kind === "close" ? transitions.close(state)
+        : change.kind === "back" ? transitions.back(state, resolve)
+        : change.kind === "forward" ? transitions.forward(state, resolve)
+        : transitions.choose(state, change.frame, resolve);
+      if (!step) return false; apply(step); return true;
+    },
     play(kind, value) {
       const request = validatePlay(kind, value, entries());
       if (request !== null) apply(transitions.play(state, request, resolve));
@@ -187,6 +215,7 @@ export function createPrototypeController(host: PrototypeHost, entries: () => re
       if (exportTargetMatches(clicked, current)) return clicked;
       return { kind: "refused", reason: current === null ? "notListed" : "changed" };
     },
+    // Handles only the sender role and canvas scope admitted for the requested prototype channel.
     request(channel, kind, value) {
       switch (channel) {
         case PROTOTYPE_CHANNELS.read:
@@ -219,13 +248,7 @@ export function createPrototypeController(host: PrototypeHost, entries: () => re
         case PROTOTYPE_CHANNELS.panel: {
           const request = parsePanelRequest(kind, value);
           if (request === null || !state.open) return undefined;
-          if (request.open && !state.panel.open) {
-            apply(transitions.setPanel(state, { open: true, width: host.openPanel(request.width ?? state.panel.width) }));
-            return undefined;
-          }
-          if (!request.open && state.panel.open) host.closePanel();
-          // A width the renderer sent is cut to the window as it is now; it may have been sent before the window shrank.
-          apply(transitions.setPanel(state, request.width === undefined ? request : { ...request, width: prototypePanelWidth(request.width, host.contentWidth()) }));
+          setPanel(request);
           return undefined;
         }
         case PROTOTYPE_CHANNELS.choose: {

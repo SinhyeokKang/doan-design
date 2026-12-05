@@ -1732,6 +1732,15 @@ describe("canvasScript selected rect in layout", () => {
 });
 
 describe("canvasScript messages from the renderer", () => {
+  test("refuses an app-control selection for another document or after its deadline before changing selection", () => {
+    const { canvas } = heroCanvas(); canvas.fromParent({ type: "measure" });
+    const doc = (ofType(canvas, "layout").at(-1) as { document: string }).document;
+    canvas.fromParent({ type: "select-anchor", seq: 1, doanId: "cta", controlDocument: "old", controlExpires: Date.now() + 10000 });
+    canvas.fromParent({ type: "select-anchor", seq: 2, doanId: "cta", controlDocument: doc, controlExpires: 0 });
+    expect(ofType(canvas, "select")).toEqual([]);
+    canvas.fromParent({ type: "select-anchor", seq: 3, doanId: "cta", controlDocument: doc, controlExpires: Date.now() + 10000 });
+    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 3, answer: "select-anchor" });
+  });
   test("select-anchor finds a unique data-doan-id first and adopts the renderer's seq", () => {
     const { canvas } = heroCanvas();
     canvas.fromParent({ type: "select-anchor", seq: 4, doanId: "cta", selector: "!bad" });

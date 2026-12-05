@@ -604,6 +604,17 @@ test("an older Doan's raw-bytes records convert to fingerprints without a dot, s
   expect(restarted.marks(root)).toEqual({ b: "changed" });
 });
 
+// Explicit marking uses the inspected bytes and does not manufacture visible-document proof.
+test("explicit mark-read preserves edits made after inspection without showing the canvas", async () => {
+  const a = app(), root = project({ x: "one" }); await a.list(root);
+  touch(root, "x", "two"); await a.list(root); expect(a.marks(root)).toEqual({ x: "changed" });
+  expect(await a.state.markInspected(root, pathOf("x"), hashOf("two"))).toBe("marked");
+  expect(a.marks(root)).toEqual({});
+  touch(root, "x", "three"); await a.list(root);
+  expect(await a.state.markInspected(root, pathOf("x"), hashOf("two"))).toBe("changed");
+  expect(a.marks(root)).toEqual({ x: "changed" });
+});
+
 // Mark all as read: an explicit path beside the canvas page's proof.
 test("Mark all as read records every unread canvas of the root at the content judged, leaving other roots and the page's state alone", async () => {
   const root = project({ a: "A", b: "B", c: "C" }), other = project({ a: "A" });

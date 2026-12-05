@@ -1,3 +1,4 @@
+import { INTERNAL_CONTROL_SERVER } from "../controlTransport";
 import { agentDirectories } from "../source";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants } from "node:fs";
@@ -108,12 +109,14 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
       if (!methods.includes(input.authenticate)) throw new Error("runtime_unsupported");
       await acp.request("authenticate", { methodId: input.authenticate }, OPEN_TIMEOUT_MS);
     }
+    const internal = input.control?.();
+    const mcpServers = internal ? [{ name: INTERNAL_CONTROL_SERVER, command: internal.command, args: internal.args, env: Object.entries(internal.env).map(([name, value]) => ({ name, value })) }] : [];
     let current: unknown;
     const paths = agentDirectories(input.runtime, input.permissionMode ?? "default", (input.sources ?? []).map(source => source.path));
     const directories = paths.length ? { additionalDirectories: paths } : {};
-    if (input.sessionId) current = await acp.request("session/load", { sessionId: input.sessionId, cwd: input.cwd, mcpServers: [], ...directories }, OPEN_TIMEOUT_MS);
+    if (input.sessionId) current = await acp.request("session/load", { sessionId: input.sessionId, cwd: input.cwd, mcpServers, ...directories }, OPEN_TIMEOUT_MS);
     else {
-      const created = await acp.request("session/new", { cwd: input.cwd, mcpServers: [], ...directories }, OPEN_TIMEOUT_MS);
+      const created = await acp.request("session/new", { cwd: input.cwd, mcpServers, ...directories }, OPEN_TIMEOUT_MS);
       judge(acpSessionNew(input.runtime, { result: created }));
       if (!object(created) || typeof created.sessionId !== "string" || !created.sessionId || created.sessionId.length > 512) throw new Error("session_unavailable");
       sessionId = created.sessionId; models = parseAcpModels(created, input.runtime); modes = parseAcpModes(created, input.runtime); current = created;

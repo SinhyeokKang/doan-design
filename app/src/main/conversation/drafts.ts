@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { MAX_ATTACHMENTS } from "../attachments";
 import { canonicalDirectory, openRegular, readRegular } from "./io";
 import { combineQueued } from "./queue";
-import { anchorTokens, LIMITS } from "./prompt";
+import { anchorTokens, LIMITS, validAnchor } from "./prompt";
 import { absolutePath, object } from "./sessions";
 import { validAttachment, validCanvas, validId, validOrigin } from "./store";
 import type { Anchor, AttachmentRecord, Canvas, HandoffOrigin } from "./types";
@@ -38,7 +38,7 @@ function parts(value: unknown): value is DraftParts {
 }
 // An agent row is checked apart from the person's: its text as the history keeps an origin message's.
 function agentParts(value: Record<string, unknown>): boolean {
-  return validOrigin(value.origin) && text(value.text) && Array.isArray(value.anchors) && value.anchors.length === 0 && Array.isArray(value.attachments) && value.attachments.length === 0;
+  return validOrigin(value.origin) && text(value.text) && Array.isArray(value.anchors) && value.anchors.length <= LIMITS.anchors && [...value.anchors].every(validAnchor) && Array.isArray(value.attachments) && value.attachments.length <= MAX_ATTACHMENTS && [...value.attachments].every(validAttachment);
 }
 function queuedItems(value: unknown): value is QueuedItem[] {
   return Array.isArray(value) && [...value].every(item => object(item) && typeof item.itemId === "string" && item.itemId.length > 0 && item.itemId.length <= 64 &&
@@ -158,6 +158,20 @@ export class DraftStore {
   }
   // The messages still waiting, without those whose send has started.
   queued(id: string): readonly QueuedItem[] { return (this.file.queued[id] ?? []).filter(item => !item.sending); }
+  // Returns retained validated agent IDs, including sending rows, without requiring unread draft sections to load.
+  agentQueueIds(id: string): string[] { return agentRows(this.file.queued[id] ?? []).map(item => item.itemId); }
+  // Inspection copies all state relevant to cleanup without consuming the queue or returned draft.
+  inspect(id: string): { queued: QueuedItem[]; draft: ReturnedDraft | null; held: HeldMessage[] } {
+    if (this.broken || id in this.unread.queued || id in this.unread.returned) throw new Error("draft_unreadable");
+    return structuredClone({ queued: this.file.queued[id] ?? [], draft: this.file.returned[id] ?? null,
+      held: Object.values(this.file.sending).filter(message => "conversationId" in message && message.conversationId === id) });
+  }
+
+  // Reads the same recoverable start draft as takeStart while leaving it available to the person's composer.
+  inspectStart(rootPath: string, canvas?: Canvas): ReturnedDraft | null {
+    const drafts = Object.values(this.file.starts).filter(start => startOn(start, rootPath, canvas));
+    return drafts.length ? structuredClone({ ...joined(drafts), reason: "restarted" }) : null;
+  }
   // Refused (queue_limit) before any change when draft, held send, queue and item would not fit one message or the file limit; throws
   // when the queue cannot be saved. first: ahead of the waiting ones (a usage-limited turn's own message).
   add(id: string, item: QueuedItem, first = false): void {
