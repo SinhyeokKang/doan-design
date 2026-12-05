@@ -22,7 +22,6 @@ export type ControlConnectionAction = "signIn" | "reauth" | "signOut" | "check" 
 export type ControlUiAction =
   | { kind: "confirm_batch"; resource: "conversation" | "canvas"; root: string; targets: ControlDisplayTarget[] }
   | { kind: "read_view" }
-  | { kind: "navigate_canvas"; root: string; path: string; frame?: string }
   | { kind: "hide_ui"; hidden: boolean }
   | { kind: "remove_project"; root: string }
   | { kind: "recover_project"; root: string; action: "refresh" | "locate" }

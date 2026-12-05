@@ -1,6 +1,5 @@
 import { ControlAttachments } from "./controlAttachments";
 import { AppControl } from "./controlTools";
-import { ControlMedia } from "./controlMedia";
 import { ControlAuthority } from "./controlAuthority";
 import { ControlOperations } from "./controlOperations";
 import { startControlTransport, type ControlTransport } from "./controlTransport";
@@ -133,7 +132,7 @@ import { createTargetRelay } from "./prototype/targetRelay";
 import { parseUiState } from "../restore/uiState";
 import { createComposerSettings } from "./prototype/composerSettings";
 import { createPrototypeWindow } from "./prototypeWindow";
-import { answerCliPlay, cliPlayDecision } from "./prototype/cliPlay";
+import { answerCliPlay } from "./prototype/cliPlay";
 
 // Exits synchronously: `app.exit` would let the rest of this module run first.
 if (refusesRemoteDebugging(app.commandLine, app.isPackaged)) {
@@ -1481,14 +1480,15 @@ async function start(): Promise<void> {
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
   // A command turn's boundary, as a stage: its own channel to the same windows as events, never written to the history.
   signal => broadcast({ channel: "conversation:boundary", value: signal }), signal => broadcast({ channel: "conversation:tasks", value: signal }), controlTransport ? {
-    // Issues a runner/turn credential for the bundled proxy and private control socket.
-    issue(caller, phase, permission) {
+    // Issues a runner's credential for the bundled proxy and private control socket.
+    issue(runner, turn) {
       if (!controlTransport) throw new Error("session_unavailable");
-      const issued = controlAuthority.issue(caller, phase, permission);
+      const issued = controlAuthority.issue(runner, turn);
       return { command: cli, args: ["_control"], env: { DOAN_CONTROL_SOCKET: controlTransport.socket, DOAN_CONTROL_KEY: issued.key } };
     },
-    // Revokes the turn and settles source-dependent operations when its terminal reason is known.
-    revokeTurn(id, turnId, reason) { controlAuthority.revokeTurn(id, turnId); if (reason) controlOperations.turnEnded(id, turnId, reason === "stopped"); },
+    revokeRunner(runnerId) { controlAuthority.revokeRunner(runnerId); },
+    // Settles the turn's source-dependent operations once its terminal reason is known.
+    turnEnded(id, turnId, stopped) { controlOperations.turnEnded(id, turnId, stopped); },
   } : undefined);
   conversations = conversationService;
   // Mark all as read (the sidebar's project menu): the root and every target are checked again here.
@@ -1507,8 +1507,7 @@ async function start(): Promise<void> {
       return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
     }), conversations: conversationService, operations: controlOperations, models: modelCatalog, skills: skillCatalog, entries: () => seen.decorate(ready.entries()),
     fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markInspected(root, path, fingerprint),
-    sort: request => sortFolderRequests.sort({ v: 12, ...request }), trash: canvasTrash,
-    media: new ControlMedia({ play: playSessions, registered: root => ready.entries().some(entry => entry.path === root) }), render: renderTarget, check: createRenderCheck(() => ready.entries(), webpRenderer),
+    trash: canvasTrash,
     prototype: prototype.controller,
     // Reveals only handles recognized by the canvas or prototype export service.
     revealExport(reveal) { canvasExport.reveal(reveal); boardExport.reveal(reveal); },
@@ -1520,11 +1519,6 @@ async function start(): Promise<void> {
       controlReuse: async (generation, enabled) => await mcp?.controlReuse(generation, enabled) ?? { status: "blocked", data: { reason: "not_ready" } },
       removalTarget: name => mcp?.removalTarget(name) ?? null, controlRemove: async target => await mcp?.controlRemove(target) ?? { status: "blocked", data: { reason: "not_ready" } } },
     updates: { snapshot: () => updates?.snapshot() ?? null, check: () => updates?.check(), install: () => updates?.install() ?? null },
-    // Admits listed-frame Play through the shared first-run, readiness and mark rules.
-    openPrototype(request) {
-      const decision = cliPlayDecision({ ready: openLinksReady(), firstRun: onboardingOpen || buddyIntroOpen, entries: ready.entries(), request });
-      return decision.kind === "refuse" ? decision.response : { outcome: prototype.controller.playFromCli({ target: decision.target, size: decision.size }) };
-    },
     // Returns evidence only for the requested canvas’s currently shown main-frame document.
     async document(root, path) {
       const main = await windowDebugger?.mainFrame(); if (!main) return null;

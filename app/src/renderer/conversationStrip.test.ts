@@ -87,6 +87,22 @@ test("stopped offers Edit on Home; a stop the person did not make says so", () =
   expect(stripView({ kind: "interrupted", reason: "crashed" }, CTX).body).toBe("The agent stopped before it finished.");
 });
 
+// An agent's stop (`by`) reads apart from the person's Stop; Stop's focus goes to Dismiss as for any turn that ends.
+test("a stop another conversation's agent made says so and hands Stop's focus to Dismiss", () => {
+  const stopped = stripState(events(...started, { type: "interrupted", reason: "user", by: "c-other" }));
+  expect(stopped).toEqual({ kind: "interrupted", reason: "user", by: "c-other" });
+  expect(stripView(stopped, CTX)).toEqual({ title: "Stopped", body: "An agent in another conversation stopped this turn.", live: "status", alertKey: null, actions: recover });
+  expect(focusAfterStop(stripView(stopped, CTX).actions)).toBe("dismiss");
+});
+
+// The agent of this conversation stopped its own turn: `by` is this conversation's id.
+test("a stop the conversation's own agent made says so and hands Stop's focus to Dismiss", () => {
+  const stopped = stripState(events(...started, { type: "interrupted", reason: "user", by: "c1" }));
+  expect(stopped).toEqual({ kind: "interrupted", reason: "user", by: "c1", self: true });
+  expect(stripView(stopped, CTX).body).toBe("The agent stopped itself.");
+  expect(focusAfterStop(stripView(stopped, CTX).actions)).toBe("dismiss");
+});
+
 // A handoff's toast says where the work went (PRODUCT §5 item 2 'Handoff'), so Done names no canvas.
 test("done says Done with Dismiss only", () => {
   const done = stripState(events(...started, { type: "turn.done" }));

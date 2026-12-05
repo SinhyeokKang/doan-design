@@ -488,8 +488,8 @@ test("an attachment checked while its conversation goes lands in the moved draft
   expect(h.run.drafts.get(`root:${ROOT}`)?.attachments.map(a => a.key)).toEqual(["k1"]);
 });
 
-// Edit and resend restores the last request only into an unchanged draft, and focuses only there.
-test("Edit and resend restores the request unless the draft changed or the person moved on meanwhile", async () => {
+// Edit and resend restores the last request into its own conversation's draft unless that draft changed while the files were issued.
+test("Edit and resend restores the request unless the draft changed meanwhile, and into its own conversation when the person moved on", async () => {
   const h = harness();
   const message = event(A, { type: "user.message", text: "Draw it", anchors: [], attachments: [{ name: "a.png", size: 1, kind: "image", path: "/tmp/a.png" }] });
   histories.set(A, [message, event(A, { type: "turn.started" }), event(A, { type: "turn.failed", code: "unknown" })]);
@@ -512,15 +512,14 @@ test("Edit and resend restores the request unless the draft changed or the perso
   later.resolve([]);
   expect(await pending).toBe(false);
   expect(textOf(h.run.drafts.get(`conversation:${A}`))).toBe("new words");
-  // The shared hook's target guard rejects files returned after another conversation is selected.
+  // Another conversation chosen meanwhile: restored into A's draft; only the screen's focus stays where it is.
   const third = deferred<unknown[]>();
   doan.attachmentsFromPaths!.mockImplementation(() => third.promise);
-  const revision = h.run.revision(ROOT);
-  pending = h.run.store.editAndResend(A, () => h.run.revision(ROOT) === revision);
+  pending = h.run.store.editAndResend(A);
   h.run.select(ROOT, B);
   third.resolve([]);
-  expect(await pending).toBe(false);
-  expect(textOf(h.run.drafts.get(`conversation:${A}`))).toBe("new words");
+  expect(await pending).toBe(true);
+  expect(textOf(h.run.drafts.get(`conversation:${A}`))).toBe("Draw it");
 });
 
 // An entry for the conversation already open scrolls again; the request waits for its item.

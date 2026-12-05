@@ -880,14 +880,48 @@ describe("restoring a failed request with a draft decision", () => {
     h.store.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, draft("Person's draft")));
     return h;
   }
-  test("a changed draft while Replace is open is preserved without admitting restoration", async () => {
+  // Replace decides over the draft as it stands when it is chosen, so cleanup or a returned queue meanwhile never
+  // leaves the choice without effect.
+  test("a draft changed while Replace was open is replaced by the decision", async () => {
     const h = await failed(), consent = deferred<boolean>();
     const begin = vi.fn(async () => true);
     const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin, current: () => true });
     h.store.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, draft("New typing")));
     consent.resolve(true);
-    expect(await result).toBe("changed"); expect(begin).not.toHaveBeenCalled();
-    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("New typing").segments);
+    expect(await result).toBe("restored"); expect(begin).toHaveBeenCalledOnce();
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
+  });
+  test("a returned queue taken while Replace was open is replaced by the decision", async () => {
+    const h = await failed(), consent = deferred<boolean>();
+    h.read([summary({ phase: "ended", working: false, queued: 0, returnedDraft: true })]);
+    doan.takeConversationDraft = vi.fn(async () => ({ text: "Returned words", anchors: [], attachments: [], ids: [], reason: "stopped" }));
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin: async () => true, current: () => true });
+    expect(await h.store.takeDraft(ROOT, A)).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).not.toEqual(draft("Person's draft").segments);
+    consent.resolve(true);
+    expect(await result).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
+  });
+  test("a draft that shrank to nothing while Replace was open still takes the request", async () => {
+    const h = await failed(), consent = deferred<boolean>();
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin: async () => true, current: () => true });
+    h.store.setDrafts(drafts => { const next = new Map(drafts); next.delete(`conversation:${A}`); return next; });
+    consent.resolve(true);
+    expect(await result).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
+  });
+  // The draft is the person's from the decision point on: typing while the control admission waits is kept.
+  test.each(["without a dialog", "after Replace"] as const)("typing while the control admission is pending is kept %s", async stage => {
+    const h = await failed(), admission = deferred<boolean>(), key = `conversation:${A}`;
+    if (stage === "without a dialog") h.store.setDrafts(drafts => { const next = new Map(drafts); next.delete(key); return next; });
+    const consent = deferred<boolean>(), begin = vi.fn(() => admission.promise);
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin, current: () => true });
+    consent.resolve(true);
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+    h.store.setDrafts(drafts => new Map(drafts).set(key, draft("Typed during admission")));
+    admission.resolve(true);
+    expect(await result).toBe("changed");
+    expect(h.store.drafts.get(key)?.segments).toEqual(draft("Typed during admission").segments);
   });
   test("a new turn during Replace preserves the person's draft", async () => {
     const h = await failed(), consent = deferred<boolean>();

@@ -427,6 +427,14 @@ function threadProps(node: ReactNode): Record<string, unknown> | null {
   if ((element.type as { render?: { name?: string } } | null)?.render?.name === "ConversationThread") return element.props;
   return threadProps(element.props.children);
 }
+// Finds another rendered child's props without mounting its component.
+function componentProps(node: ReactNode, name: string): Record<string, unknown> | null {
+  if (Array.isArray(node)) { for (const child of node) { const found = componentProps(child, name); if (found) return found; } return null; }
+  if (!node || typeof node !== "object" || !("props" in node)) return null;
+  const element = node as { type: unknown; props: Record<string, unknown> & { children?: ReactNode } };
+  if ((element.type as { name?: string; render?: { name?: string } } | null)?.render?.name === name || (element.type as { name?: string } | null)?.name === name) return element.props;
+  return componentProps(element.props.children, name);
+}
 const threadRef = (node: ReactNode) => threadProps(node)?.ref as { current: { scrollToItem(key: string): void; focusItem(key: string): boolean } | null } | undefined;
 
 // A badge or sidebar entry (and the prototype window's badge, which has no arrival) asks the panel to show the waiting
@@ -645,4 +653,60 @@ test("Edit and resend answered with the window in the background focuses the fie
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(field.focus).toHaveBeenCalledTimes(switched ? 1 : 3);
   }
+});
+
+// A restoration belongs to the conversation it was asked in: choosing another one while Replace is open or the
+// control admission is pending still restores into the original draft, and the field keeps its focus.
+test.each(["Replace is open", "admission is pending"] as const)("Edit and resend reaches the original draft without moving focus when another conversation is chosen while %s", async stage => {
+  const row = (conversationId: string) => ({ conversationId, title: "t", owner: "doan", provider: "claude", fromHome: false, canvas: CANVAS,
+    phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" });
+  const list = [row("c1"), row("c2")] as never[];
+  const at = (seq: number, payload: Record<string, unknown>) => ({ v: 1, conversationId: "c1", seq, turnId: "t1", at: "2026-11-01T00:00:00Z", ...payload });
+  const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
+  doan.readConversation = vi.fn(async () => ({ events: [at(1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.failed", code: "unknown" })], lastSeq: 3, turn: "idle" }));
+  const win = Object.assign(new EventTarget(), { doan });
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => false, querySelectorAll: () => [] });
+  const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  run.show({ root: ROOT, canvas: CANVAS });
+  run.request({ root: ROOT, canvas: CANVAS }, "c1", null);
+  run.sync();
+  await flush();
+  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
+  const panel = () => CanvasConversation({
+    calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
+    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
+    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
+    onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+  });
+  const tree = render(panel) as ReactElement<{ ref: { current: unknown } }>;
+  const field = { focus: vi.fn() };
+  tree.props.ref.current = { querySelector: (selector: string) => selector === ".composer-input" ? field : null };
+  const key = "conversation:c1";
+  if (stage === "Replace is open") store.setDrafts(drafts => new Map(drafts).set(key, { segments: [{ kind: "text", text: "Keep this current draft" }], preset: null, attachments: [], shape: "capsule" }));
+  const restore = componentProps(render(panel), "DockedComposer")?.onRestoreRequest;
+  if (typeof restore !== "function") throw new Error("Canvas restoration is unavailable");
+  let admit!: (accepted: boolean) => void;
+  const begin = vi.fn(() => new Promise<boolean>(resolve => { admit = resolve; }));
+  const pending = restore("c1", begin, new AbortController().signal);
+  if (stage === "Replace is open") {
+    expect(componentProps(render(panel), "ReplaceDraftDialog")).not.toBeNull();
+    run.select("c2"); await flush();
+    const dialog = componentProps(render(panel), "ReplaceDraftDialog");
+    if (typeof dialog?.onReplace !== "function") throw new Error("Replacement decision is unavailable");
+    dialog.onReplace();
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+  } else {
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+    run.select("c2"); await flush();
+    render(panel);
+  }
+  admit(true);
+  expect(await pending).toBe("restored");
+  expect(store.drafts.get(key)?.segments).toEqual([{ kind: "text", text: "Draw the checkout" }]);
+  render(panel);
+  win.dispatchEvent(new Event("focus"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(field.focus).not.toHaveBeenCalled();
 });

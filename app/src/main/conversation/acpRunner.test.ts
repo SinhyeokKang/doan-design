@@ -763,3 +763,17 @@ it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the p
     expect(await release.mock.results[0]?.value).toEqual({ config: false, token: false });
   } finally { await service.quit(); }
 });
+
+describe("Doan's built-in control server on an ACP run", () => {
+  it("gives it at session/new and reports the turn start when the prompt goes out", async () => {
+    const log = logFile(), turnStarted = vi.fn();
+    const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
+    const { runner } = await open("grok", "allow", { env: { FAKE_ACP_LOG: log }, control, turnStarted });
+    const created = logged(log).find(r => r.method === "session/new") as { params: { mcpServers: unknown[] } } | undefined;
+    expect(created?.params.mcpServers).toEqual([{ name: "__doan_control", command: "/doan", args: ["_control"], env: [{ name: "DOAN_CONTROL_KEY", value: "k" }] }]);
+    expect(turnStarted).not.toHaveBeenCalled();
+    await runner.send("hi", "turn-1");
+    expect(turnStarted).toHaveBeenCalledTimes(1);
+    await runner.close();
+  });
+});
