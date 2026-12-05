@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { AppControl, contextView, shownCanvasAfter, type ControlHost } from "./controlTools";
@@ -138,6 +139,78 @@ describe("registered app control tools", () => {
     const tools = registered().tools;
     expect(tools.get("doan_change_panels")!.config.description).toContain("Show or hide the sidebar");
     expect(tools.get("doan_change_sidebar")!.config.description).toContain("never shows or hides the sidebar; use doan_change_panels for that");
+  });
+  it.each([
+    ["doan_get_models", "models"],
+    ["doan_get_skills", "skills"],
+  ] as const)("answers %s in one call for the calling conversation's root and provider", async (name, kind) => {
+    const read = vi.fn(async (root: string, provider: string) => ({ root, provider }));
+    const { tools } = registered({ [kind]: { [kind]: read } } as Partial<ControlHost>);
+    const tool = tools.get(name)!;
+    expect(tool.config.inputSchema.safeParse({}).success).toBe(true);
+    expect(tool.config.description).toContain("Defaults to this conversation's provider");
+    expect((await call(tool.handler, {})).structuredContent).toEqual({ data: { root: "/repo", provider: "codex" } });
+    expect((await call(tool.handler, { root: "/repo", provider: "grok" })).structuredContent).toEqual({ data: { root: "/repo", provider: "grok" } });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  const shown = { root: "/repo", path: ".doan/canvases/a.html" };
+  const viewTools: [string, Record<string, unknown>][] = [
+    ["doan_change_view", { change: { kind: "pan", dx: 1, dy: 1 } }],
+    ["doan_change_selection", { change: { kind: "clear" } }],
+    ["doan_capture_area", { composerKey: "k" }],
+    ["doan_get_element_tree", {}],
+    ["doan_copy_selection_text", {}],
+    ["doan_read_selection_text", {}],
+    ["doan_locate", { anchor: { frame: "welcome" } }],
+  ];
+  it.each(viewTools)("names doan_get_view's canvas.document as the identifier %s takes", name => {
+    expect(registered().tools.get(name)!.config.description).toContain("`document` is canvas.document from doan_get_view");
+  });
+  it.each(viewTools.flatMap(([name, rest]) => ["welcome", "8F1C2A3B4D5E6F708192A3B4C5D6E7F8"].map(document => [name, rest, document] as const)))("refuses %s given another kind of identifier with a code naming the right source", async (name, rest, document) => {
+    const { tools, operations } = registered();
+    expect((await call(tools.get(name)!.handler, { ...shown, document, ...rest })).structuredContent).toEqual({ status: "blocked", error: { code: "document_not_from_get_view" } });
+    expect(operations.request).not.toHaveBeenCalled();
+  });
+  it.each(viewTools)("passes a doan_get_view document token through %s", async (name, rest) => {
+    const { tools, operations } = registered();
+    operations.request.mockReturnValue({ operationId: "op", status: "accepted" });
+    await call(tools.get(name)!.handler, { ...shown, document: "1733390000000-0.123456789", ...rest });
+    expect(operations.request).toHaveBeenCalledTimes(1);
+  });
+  it("accepts the token the canvas script actually makes", async () => {
+    // The tools' format check mirrors this template; a new template must change both.
+    expect(readFileSync(new URL("./canvasScript.ts", import.meta.url), "utf8")).toContain("const documentToken = `${Date.now()}-${Math.random()}`;");
+    const { tools, operations } = registered();
+    operations.request.mockReturnValue({ operationId: "op", status: "accepted" });
+    for (const random of [Math.random(), 0, 1e-7]) await call(tools.get("doan_get_element_tree")!.handler, { ...shown, document: `${Date.now()}-${random}` });
+    expect(operations.request).toHaveBeenCalledTimes(3);
+  });
+  it("tells doan_inspect's generation from a doan_get_view token", async () => {
+    const document = vi.fn(async () => ({ generation: "8F1C2A3B4D5E6F708192A3B4C5D6E7F8", fingerprint: "f" }));
+    const inspect = vi.fn(async () => ({ ok: true }));
+    const tool = registered({ document, inspect } as Partial<ControlHost>).tools.get("doan_inspect")!;
+    expect(tool.config.description).toContain("`generation` is generation from doan_get_document");
+    const ask = (generation: string) => call(tool.handler, { ...shown, generation, selector: "h1" });
+    expect((await ask("1733390000000-0.123456789")).structuredContent).toEqual({ status: "blocked", error: { code: "generation_not_from_get_document" } });
+    expect((await ask("welcome")).structuredContent).toEqual({ status: "blocked", error: { code: "generation_not_from_get_document" } });
+    expect((await ask("0000000000000000000000000000000A")).structuredContent).toEqual({ status: "blocked", error: { code: "document_changed" } });
+    expect((await ask("8F1C2A3B4D5E6F708192A3B4C5D6E7F8")).structuredContent).toEqual({ data: { ok: true } });
+    expect(inspect).toHaveBeenCalledTimes(1);
+  });
+  it("takes zoom as the canvas's own scale factor and range", () => {
+    const tool = registered().tools.get("doan_change_view")!;
+    const zoom = (scale: number) => tool.config.inputSchema.safeParse({ ...shown, document: "1-0.5", change: { kind: "zoom", scale } }).success;
+    expect(tool.config.description).toContain("1.5 is 150%");
+    expect([zoom(1.5), zoom(0.05), zoom(4), zoom(150), zoom(4.01), zoom(0.04)]).toEqual([true, true, true, false, false, false]);
+  });
+  it("tells showing a frame or element apart from selecting it", () => {
+    const tools = registered().tools;
+    expect(tools.get("doan_locate")!.config.description).toContain("Use this to show where a frame or element is");
+    expect(tools.get("doan_change_selection")!.config.description).toContain("only when the person asks to select");
+    expect(tools.get("doan_change_selection")!.config.description).toContain("use doan_locate");
+  });
+  it("says doan_get_element_tree reads the selected element's frame", () => {
+    expect(registered().tools.get("doan_get_element_tree")!.config.description).toContain("no_selection");
   });
   it("offers no resume mode for a started conversation", () => {
     const start = registered().tools.get("doan_start_conversation")!;

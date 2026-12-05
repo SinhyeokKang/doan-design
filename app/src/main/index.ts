@@ -1,7 +1,7 @@
 import { ControlAttachments } from "./controlAttachments";
 import { AppControl, contextView, shownCanvasAfter } from "./controlTools";
 import { ControlAuthority } from "./controlAuthority";
-import { ControlOperations } from "./controlOperations";
+import { ControlOperations, controlRaisesWindow } from "./controlOperations";
 import { startControlTransport, type ControlTransport } from "./controlTransport";
 import { groupRoots as removalGroup } from "../renderer/homeCards";
 import { parseActivityRoots, readShellActivity, type ActivityCache } from "./shellActivity";
@@ -193,7 +193,7 @@ const controlOperations = new ControlOperations({
   // Presents a private request only to the registered, ready main renderer.
   present(request) {
     if (!win || win.isDestroyed() || win.webContents.isDestroyed() || !linksRendererReady) return false;
-    win.webContents.send("control:request", request); if (request.action.kind !== "read_view" && request.action.kind !== "tree" && request.action.kind !== "read_text" && request.action.kind !== "composer_choices") showWindow(win); return true;
+    win.webContents.send("control:request", request); if (controlRaisesWindow(request.action)) showWindow(win); return true;
   },
   // Withdraws the matching app-owned UI request from the main renderer.
   cancel(id) { send("control:cancelled", id); },

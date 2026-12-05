@@ -55,6 +55,17 @@ export type ControlUiAction =
   | { kind: "buddy"; buddy: BuddyId }
   | { kind: "connection"; provider: Provider; action: ControlConnectionAction; expectedGeneration: number };
 export interface ControlUiRequest { id: string; nonce: string; action: ControlUiAction }
+// Agent-driven screen changes keep window order and focus; only a request that waits on the person's confirmation,
+// input or a native picker brings the window forward.
+export function controlRaisesWindow(action: ControlUiAction): boolean {
+  switch (action.kind) {
+    case "confirm_batch": case "remove_project": case "capture": case "connector_add": case "connector_remove": case "connector":
+    case "restore_request": case "export": case "project_config": case "add_projects": case "buddy": return true;
+    case "recover_project": return action.action === "locate";
+    case "connection": return action.action === "signIn" || action.action === "reauth" || action.action === "signOut";
+    default: return false;
+  }
+}
 interface Operation { owner: Readonly<ControlCaller>; nonce: string; receipt: ControlReceipt; execute?: () => Promise<ControlExecution>; afterTurn?: true; ui?: true; present?: () => boolean; startFromUi?: true; admitted?: true }
 // Identifies receipts that can no longer accept execution or cancellation.
 const terminal = (status: ControlStatus): boolean => status !== "accepted" && status !== "waiting_for_user" && status !== "running";

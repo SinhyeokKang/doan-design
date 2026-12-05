@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { ControlOperations, type ControlExecution, type ControlUiRequest } from "./controlOperations";
+import { ControlOperations, controlRaisesWindow, type ControlExecution, type ControlUiAction, type ControlUiRequest } from "./controlOperations";
 import type { ControlCaller } from "./controlAuthority";
 
 const caller: ControlCaller = { root: "/repo", conversationId: "a", runnerId: "r", turnId: "one", provider: "codex" };
@@ -200,4 +200,28 @@ it("returns confirmed per-target results only to the matching private renderer r
   expect(await operations.confirmResult({ id: receipt.operationId, nonce: request!.nonce })).toMatchObject({ status: "partial", data: { items: [{ conversationId: "target", outcome: "busy" }] } });
   await operations.confirmResult({ id: receipt.operationId, nonce: request!.nonce });
   expect(execute).toHaveBeenCalledOnce();
+});
+
+it("brings the window forward only for requests that wait on the person", () => {
+  const doc = { root: "/repo", path: "a.html", document: "1-0.5" };
+  const raises: ControlUiAction[] = [
+    action, { kind: "remove_project", root: "/repo" }, { kind: "recover_project", root: "/repo", action: "locate" }, { kind: "capture", ...doc, composerKey: "k" },
+    { kind: "connector_add" }, { kind: "connector_remove", target: {} as never }, { kind: "connector", target: {} as never, action: "connect" as never },
+    { kind: "restore_request", root: "/repo", conversationId: "c" }, { kind: "export", root: "/repo", path: "a.html", format: "html" },
+    { kind: "project_config", root: "/repo", expectedState: "s", change: { kind: "token_choose" } }, { kind: "add_projects" }, { kind: "buddy", buddy: "doany" as never },
+    { kind: "connection", provider: "codex", action: "signIn", expectedGeneration: 0 }, { kind: "connection", provider: "codex", action: "reauth", expectedGeneration: 0 },
+    { kind: "connection", provider: "codex", action: "signOut", expectedGeneration: 0 },
+  ];
+  const stays: ControlUiAction[] = [
+    { kind: "read_view" }, { kind: "hide_ui", hidden: true }, { kind: "recover_project", root: "/repo", action: "refresh" }, { kind: "defaults", change: { kind: "inspect" } },
+    { kind: "connector_reuse", generation: 0, enabled: true }, { kind: "new_composer", root: "/repo" }, { kind: "recover_draft", root: "/repo", composerKey: "k" },
+    { kind: "composer_choices", root: "/repo", conversationId: "c" }, { kind: "composer_choice", root: "/repo", target: { conversationId: "c", provider: "codex", generation: 0, model: null }, change: { kind: "fast", on: true } },
+    { kind: "view", ...doc, change: { kind: "pan", dx: 1, dy: 1 } }, { kind: "navigation", destination: "home" }, { kind: "panels", sidebar: false },
+    { kind: "sidebar", root: "/repo", expanded: true }, { kind: "selection", ...doc, change: { kind: "clear" } }, { kind: "tree", ...doc }, { kind: "copy_text", ...doc },
+    { kind: "read_text", ...doc }, { kind: "locate", ...doc, anchor: { frame: "f" } }, { kind: "settings", section: "agents" }, { kind: "preferences", patch: {} },
+    { kind: "app_action", action: "copy_details" }, { kind: "project_settings", root: "/repo" },
+    { kind: "connection", provider: "codex", action: "check", expectedGeneration: 0 }, { kind: "connection", provider: "codex", action: "cancel", expectedGeneration: 0 },
+  ];
+  expect(raises.filter(item => !controlRaisesWindow(item))).toEqual([]);
+  expect(stays.filter(item => controlRaisesWindow(item))).toEqual([]);
 });
