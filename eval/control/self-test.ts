@@ -80,7 +80,8 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
   try {
     const prompt = buildControlJudgePrompt(toControlJudgeInput({ rubric: scenario.rubric, checks, prompts: scenario.prompts, turns }));
     const answer = turns.at(-1)?.finalAnswer;
-    if (answer && !prompt.includes(answer.slice(0, 40))) problems.push(`${where}: the judge prompt lacks the final answer`);
+    // The prompt carries the answer JSON-encoded, so a real answer's newline appears as \n.
+    if (answer && !prompt.includes(JSON.stringify(answer.slice(0, 40)).slice(1, -1))) problems.push(`${where}: the judge prompt lacks the final answer`);
     if (parseJudgement(fakeJudge("pass"), CONTROL_LAYERS) === null) problems.push(`${where}: the fake judgement did not parse`);
   } catch (error) {
     problems.push(`${where}: the judge path failed: ${(error as Error).message}`);
