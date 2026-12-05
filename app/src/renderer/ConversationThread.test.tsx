@@ -913,6 +913,47 @@ describe("canvas cards and the received handoff", () => {
     expect(out).toContain('class="attach-chip"');
   });
 
+  // received-message-attachments draft: under the bubble, a row of plain anchor chips in the agent's order, then a row of
+  // file chips; a send carries the same rows. The record is the same whether it arrived directly, left a queue or was reloaded.
+  describe("anchors and attachments under a received handoff or send", () => {
+    const ANCHORS: Anchor[] = [{ frame: { id: "payment", title: "Payment" } }, { element: { selector: "#pay", tag: "BUTTON", text: "Pay $48.00" }, frame: { id: "payment" } },
+      { point: { frameId: "payment", dx: 212, dy: 148 }, frame: { id: "payment", title: "Payment" } }, { canvas: DRAFTS }];
+    const FILES = [{ name: "declined-card.png", kind: "file" as const, size: 188416, path: "/repo/declined-card.png" }, { name: "checkout", kind: "directory" as const, path: "/repo/src/checkout" }];
+    const CHIP = (kind: string, icon: string, label: string) => `<span class="anchor-chip" data-kind="${kind}"[^>]*>${svg(icon)}<span>${label}</span></span>`;
+    const ANCHOR_ROW = `<div class="msg-files">${CHIP("frame", "frame", "Payment")}${CHIP("element", "square-mouse-pointer", "button “Pay \\$48\\.00”")}${CHIP("point", "map-pin", "Point in Payment")}${CHIP("canvas", "panels-top-left", "drafts")}</div>`;
+    const FILE = (icon: string, name: string, meta: string) => `<span class="attach-chip"[^>]*><span class="file-icon" aria-hidden="true">${svg(icon)}</span><span class="attach-text"><b>${name}</b><small>${meta}</small></span></span>`;
+    const FILE_ROW = `<div class="msg-files">${FILE("file-text", "declined-card.png", "184 KB")}${FILE("folder", "checkout", "Folder")}</div>`;
+    const ev = (seq: number, turnId: string, payload: Record<string, unknown>) => ({ v: 1, conversationId: "c1", seq, turnId, at: at(-1).toISOString(), ...payload }) as ConversationEvent;
+    const received = (origin: Record<string, unknown>, references: Record<string, unknown>) =>
+      html(threadItems([ev(1, "t1", { type: "user.message", text: "Draw the declined card.", origin, ...references }), ev(2, "t1", { type: "turn.started" })], "/w", false), { canvasRows: ROWS, now: NOW });
+    const HANDOFF = { kind: "handoff", conversationId: "c0", canvas: DRAFTS, via: "handoff", chain: ["c0"], provider: "claude" };
+    const SEND = { ...HANDOFF, via: "send" };
+
+    test("both rows follow the bubble, anchors first, chips plain and named from the record", () => {
+      const out = received(HANDOFF, { anchors: ANCHORS, attachments: FILES });
+      expect(out).toMatch(new RegExp(`<p>Draw the declined card\\.</p></div>${ANCHOR_ROW}${FILE_ROW}<span id="[^"]+" hidden="">`));
+      expect(out).not.toContain('<button type="button" class="anchor-chip"');
+    });
+
+    test("anchors only and attachments only draw just their row; none draws neither", () => {
+      expect(received(HANDOFF, { anchors: ANCHORS })).toMatch(new RegExp(`</p></div>${ANCHOR_ROW}<span id="[^"]+" hidden="">`));
+      expect(received(HANDOFF, { anchors: [], attachments: FILES })).toMatch(new RegExp(`</p></div>${FILE_ROW}<span id="[^"]+" hidden="">`));
+      expect(received(HANDOFF, { anchors: [] })).not.toContain("msg-files");
+    });
+
+    test("a send, queued or not, carries the same rows under its own meta", () => {
+      const out = received(SEND, { anchors: ANCHORS, attachments: FILES });
+      expect(out).toContain('aria-label="Message from drafts.html"');
+      expect(out).toMatch(new RegExp(`</p></div>${ANCHOR_ROW}${FILE_ROW}`));
+    });
+
+    // Outside the bubble the row would inherit the body's 13/normal (17 px chips; measured against the draft's 14/20).
+    test("in a panel the chip row takes the bubble's body-sm size and line height", () => {
+      const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+      expect(css).toContain(".doan-conv-panel .msg-files .anchor-chip { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }");
+    });
+  });
+
   test("the received handoff: a labelled focusable group, the meta line, then the text as agent Markdown, a {{1}} kept as typed", () => {
     const out = html([handoff({ text: "Pick up **Payment**.\n\nThe person wrote “{{1}}”." })], { canvasRows: ROWS, now: NOW });
     expect(out).toMatch(new RegExp(`${group("Handoff from drafts.html", true).replace('"t"', '"[^"]+"')}${meta("drafts.html", TIME(at(-1), "5m ago"), PANEL_OPEN("Open drafts.html"))}<p>Pick up <strong>Payment</strong>.</p>\\s*<p>The person wrote “\\{\\{1\\}\\}”.</p></div><span id="[^"]+" hidden="">5 minutes ago</span></div>`));
