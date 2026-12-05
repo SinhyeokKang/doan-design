@@ -17,6 +17,7 @@
 - task 10: Doan 커넥터는 https+OAuth만 Connect되므로 stdio 더미는 보관 프로필 설정에 직접 등록하고(바이트 단위 복원), 3번 항목은 턴 중 https 더미 Remove로 같은 커넥터 세대 증가를 일으켜 확인한다 — conductor 판단(계획과 코드의 차이, 같은 reload 경로). 확인 중 설치된 Doan.app 종료 — 사용자 허용.
 - 가이드 실제 여유는 2 tokens(번들 경로 JSON 기준)라 새 절은 묶음 이름 길이로 두고, rubric이 가리키지 않는 줄의 문구를 뜻을 바꾸지 않고 줄여 자리를 만든다. `skillOutputBudget`은 그대로 — conductor 판단(spec의 가이드 절 요구와 예산 테스트를 함께 지키는 유일한 길, eval로 확인).
 - 그래도 96 tokens가 넘어, rubric·Conventions·Agent rules 밖의 테스트 고정 문장도 뜻을 바꾸지 않고 줄이고 같은 커밋에서 고정 문자열을 갱신한다 — 사용자 결정.
+- 그래도 약 19 tokens가 모자라 가이드에서 옛 `doan/`·`design/` 디렉터리 문장을 뺀다. 'Globs match `error.code`.'는 남긴다 — 사용자 결정.
 - 사전 질문 없음: 열린 결정은 spec '사용자 결정'과 feature-review 두 번이 이미 답했다.
 
 ## 배치
