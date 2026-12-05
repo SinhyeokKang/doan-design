@@ -953,7 +953,10 @@ test.each([["a legacy external", { owner: "legacy-external" as const }], ["a ret
   await flushAll();
   expect(panelRun().composerKey()).toBe("conversation:c1");
   expect(captureTool()).toMatchObject({ enabled: false, reason: READ_ONLY_REASON });
-  expect(toolbar().picker).toMatchObject({ enabled: false, reason: READ_ONLY_REASON });
+  // A screen reader hears the notice's first sentence on both.
+  const first = "provider" in row ? "Cursor was replaced by Grok Build, so this conversation can’t continue." : "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue.";
+  expect(toolbar().picker).toMatchObject({ enabled: false, reason: READ_ONLY_REASON, description: first });
+  expect((captureTool() as { description?: string }).description).toBe(first);
 });
 
 test("Capture area is unavailable once the composer's draft holds 10 files", async () => {

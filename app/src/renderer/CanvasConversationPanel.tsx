@@ -248,7 +248,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
     : view.kind === "new" ? view.mode : { kind: "new", root, canvas: target.canvas };
   const readOnly = readOnlyNotice(mode) !== null;
   // Until the list names the shown conversation its owner is unknown: it may be one that can't continue.
-  const pending = !!conversationId && !provider;
+  const pending = !!conversationId && !provider && list !== "error";
   const key = draftKey(mode);
   const draft = store.drafts.get(key) ?? EMPTY_DRAFT;
   const healthy = props.entry.kind === "list";
@@ -351,7 +351,9 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const viewTarget = run.target();
   useEffect(() => {
     const arrival = props.arrival;
-    if (!arrival || arrival.seq === arrived.current || view.kind === "wait") return;
+    // A conversation whose owner is not known yet may be read-only, and a read-only one's focus goes to its newest
+    // entry: either waits for what it lands on.
+    if (!arrival || arrival.seq === arrived.current || view.kind === "wait" || pending) return;
     // The item that takes focus, else the composer.
     let item: string | null = null;
     if (arrival.focus === "permission" && conversationId) {
@@ -378,13 +380,16 @@ export function CanvasConversation(props: CanvasConversationProps) {
         handle.current?.scrollToItem(card.key);
         item = card.key;
       }
-    } else { arrived.current = arrival.seq; props.onArrived(arrival.seq); }
+    } else {
+      if (readOnly && items === null) return;
+      arrived.current = arrival.seq; props.onArrived(arrival.seq);
+    }
     const shown = shownNow();
     handFocus(() => {
       if (shownNow() !== shown) return;
       if (item === null || !handle.current?.focusItem(item)) focusField();
     });
-  }, [props.arrival?.seq, view.kind, conversationId, Array.isArray(items) ? items.length : -1, asking]);
+  }, [props.arrival?.seq, view.kind, conversationId, Array.isArray(items) ? items.length : -1, asking, pending, readOnly]);
 
   // Attachments go through main, which checks each file; each answer lands on its chip wherever the draft is now.
   // Refusals go to the composer's own notice (`report`), as Home's go under its composer.

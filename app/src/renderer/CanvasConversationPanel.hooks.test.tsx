@@ -579,3 +579,41 @@ test.each(["Replace is open", "admission is pending"] as const)("Edit and resend
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(field.focus).not.toHaveBeenCalled();
 });
+
+// A read-only conversation has no field: its arrival waits for the history it focuses, and a shown conversation the
+// list has not named yet waits for the list.
+test("a read-only conversation's arrival waits until its history and owner are known", async () => {
+  const row = { conversationId: "c-old", title: "c-old", owner: "legacy-external", provider: "claude", fromHome: false, canvas: CANVAS,
+    phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" };
+  let list = [] as never;
+  let answer!: (value: unknown) => void;
+  const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
+  doan.readConversation = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+  vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
+  run.show({ root: ROOT, canvas: CANVAS });
+  run.select("c-old");
+  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
+  const onArrived = vi.fn();
+  const panel = () => CanvasConversation({
+    calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
+    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: { focus: "composer", seq: 7 }, onArrived,
+    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
+    onSettings: vi.fn(), onNotice: vi.fn(),
+  });
+  // The list has not named it: its owner is unknown.
+  render(panel);
+  expect(onArrived).not.toHaveBeenCalled();
+  // Named read-only, with its history still being read.
+  list = [row] as never;
+  run.sync();
+  render(panel);
+  await flush();
+  expect(onArrived).not.toHaveBeenCalled();
+  answer({ events: [{ v: 1, conversationId: "c-old", seq: 1, turnId: "t1", at: "2026-11-01T00:00:00Z", type: "user.message", text: "Go", anchors: [] }], lastSeq: 1, turn: "idle" });
+  await flush();
+  render(panel);
+  expect(onArrived).toHaveBeenCalledWith(7);
+});

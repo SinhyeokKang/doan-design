@@ -159,12 +159,21 @@ export interface ConversationThreadProps {
 // item has no such control drawn.
 export interface ConversationThreadHandle { scrollToItem(key: string): void; focusItem(key: string): boolean }
 const ENTRY_FOCUS = ":is([data-entry], .ap-bar)";
-// The composer's field, else (a conversation that can't continue has none) the newest thread entry.
-export function focusConversation(scope: ParentNode | null): void {
-  const field = scope?.querySelector<HTMLElement>(".composer-input") ?? null;
-  if (field) { focusFieldEnd(field); return; }
-  const entries = scope?.querySelectorAll<HTMLElement>(`.conversation-thread ${ENTRY_FOCUS}`);
-  entries?.[entries.length - 1]?.focus();
+// A thread focus asked for while the history was still read: the thread takes it when its items draw, unless focus
+// moved meanwhile.
+let threadFocusWanted: { scope: ParentNode; active: Element | null } | null = null;
+// The composer's field, else (a conversation that can't continue has none) the thread's newest item. Most items have
+// no focusable element of their own, so the item takes focus outside the Tab order.
+export function focusConversation(scope: ParentNode | null, focusField: (field: HTMLElement) => void = focusFieldEnd): void {
+  threadFocusWanted = null;
+  if (!scope) return;
+  const field = scope.querySelector<HTMLElement>(".composer-input");
+  if (field) { focusField(field); return; }
+  const items = scope.querySelectorAll<HTMLElement>(".conversation-thread .thread > .thread-item");
+  const newest = items[items.length - 1];
+  if (!newest) { threadFocusWanted = { scope, active: document.activeElement }; return; }
+  if (!newest.hasAttribute("tabindex")) newest.tabIndex = -1;
+  newest.focus();
 }
 
 export const LOADING_DELAY_MS = 300;
@@ -1109,11 +1118,18 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     if (!legacy || props.items === null || props.items === "error") return props.items;
     return props.items.map((item): ThreadItem => waitsForPerson(item) ? { ...item, status: "expired" } : item);
   }, [legacy, props.items]);
+  const drawnItems = Array.isArray(items) ? items.length : -1;
   const turn = legacy ? null : props.turn;
   const latest = useRef(props);
   latest.current = props;
   const base = useId();
   const scroller = useRef<HTMLDivElement | null>(null), root = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const wanted = threadFocusWanted, node = root.current;
+    if (!wanted || drawnItems <= 0 || !node || !wanted.scope.contains(node)) return;
+    if (document.activeElement !== wanted.active) { threadFocusWanted = null; return; }
+    focusConversation(wanted.scope);
+  }, [drawnItems]);
   // content: the thread's own height; inset: the popover's height, kept clear at the thread's end (--ap-inset).
   const distance = useRef(0), opened = useRef(false), contentHeight = useRef(0), inset = useRef(0);
   // The follow (threadMotion nextFollow): easeTo is the bottom an eased follow heads for, wrote the scrollTop it last

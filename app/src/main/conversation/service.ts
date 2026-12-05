@@ -727,16 +727,15 @@ export class ConversationService {
     live.run = { ...choice(input), fast: input.fast === true, permissionMode: input.permissionMode ?? "default" };
     if (input.mcp) live.mcp = input.mcp; else delete live.mcp;
     const key = randomBytes(32).toString("hex");
-    if (key) { this.handoffKeys.set(key, id); live.handoffKey = key; } else delete live.handoffKey;
+    this.handoffKeys.set(key, id); live.handoffKey = key;
     const runnerId = randomUUID();
-    // One credential for the runner's life, for a Doan-account run only; each call acts for the runner's turn then in
-    // progress. Without the control socket the runner goes on without the tools.
+    // One credential for the runner's life; each call acts for the runner's turn then in progress. Without the control socket the runner goes on without the tools.
     const control = this.control ? this.issueControl(this.control, { root, conversationId: id, runnerId, provider: input.runtime }, () => {
       try { input.recheck?.(); } catch { return null; }
       const ended = this.live.get(id) !== live || this.quitting || !!live.closed || live.exited || !!live.failedPersistence || live.terminal || this.stopped(live) || !!live.stopping;
       return controlTurn({ turnId: live.turnId, permissionMode: live.turnPermission ?? "default", accepted: live.accepted, busy: live.busy, started: live.started === true, ended });
     }) : undefined;
-    const release = () => { this.control?.revokeRunner(runnerId); freeLease(input); if (key) this.handoffKeys.delete(key); };
+    const release = () => { this.control?.revokeRunner(runnerId); freeLease(input); this.handoffKeys.delete(key); };
     try {
       return await this.open({ ...input, ...(control ? { control: () => control } : {}), turnStarted: () => { if (this.live.get(id) === live) live.started = true; }, env: { ...input.env, DOAN_CONVERSATION_ID: id, ...(key ? { DOAN_HANDOFF: key } : {}) } }, event => { if (this.live.get(id) === live) this.receive(id, event); }, () => { release(); if (this.live.get(id) === live) this.exited(id); }, stop => {
         spawned = true; live.cleanup = stop;

@@ -157,7 +157,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   const mode: DockedMode = conversationId && provider ? existingMode(conversationId, provider, summary?.owner ?? (run.providerOf(conversationId) ? "doan" : undefined)) : { kind: "new", root };
   const readOnly = readOnlyNotice(mode) !== null;
   // Until the list names the shown conversation its owner is unknown: it may be one that can't continue.
-  const pending = !!conversationId && !provider;
+  const pending = !!conversationId && !provider && list !== "error";
   const key = draftKey(mode);
   const draft = run.drafts.get(key) ?? EMPTY_DRAFT;
   const healthy = props.entry.kind === "list" && !props.unavailable;

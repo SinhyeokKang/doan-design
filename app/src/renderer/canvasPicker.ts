@@ -11,11 +11,12 @@ export const ANCHOR_LIMIT_TEXT = `A message can point at up to ${LIMITS.anchors}
 export type CanvasLoad = "loaded" | "loading" | "failed" | "noWidth" | "unlisted";
 
 // `chips`: the different places the draft already points at. A disabled control keeps its reason as a tooltip.
-// readOnly: the shown conversation can't continue, so nothing can be added to it.
-export function pickerAvailability(composer: string | null, canvas: CanvasLoad, chips: number, readOnly = false): { enabled: boolean; reason: string | null } {
+// readOnly: the shown conversation can't continue, so nothing can be added to it; its notice's first sentence describes
+// the reason.
+export function pickerAvailability(composer: string | null, canvas: CanvasLoad, chips: number, readOnly: { description: string } | null = null): { enabled: boolean; reason: string | null; description?: string } {
   if (canvas !== "loaded") return { enabled: false, reason: PICKER_UNAVAILABLE };
   if (composer !== null) return { enabled: false, reason: composer };
-  if (readOnly) return { enabled: false, reason: READ_ONLY_REASON };
+  if (readOnly) return { enabled: false, reason: READ_ONLY_REASON, description: readOnly.description };
   if (chips >= LIMITS.anchors) return { enabled: false, reason: ANCHOR_LIMIT_TEXT };
   return { enabled: true, reason: null };
 }
@@ -25,13 +26,13 @@ export const ADD_TO_MESSAGE_CAPTURING = "Finish or cancel the capture first.";
 export const ADD_TO_MESSAGE_OUTSIDE_FRAMES = "Only frames and what’s in them can go in a message.";
 export const ADD_TO_MESSAGE_UNAVAILABLE = "Add to message isn’t available while the canvas can’t be shown.";
 
-export function bubbleAddAvailability(input: { capturing: boolean; anchor: Anchor | null; picker: { enabled: boolean; reason: string | null }; unlisted: string | null }): { enabled: boolean; reason: string | null } {
+export function bubbleAddAvailability(input: { capturing: boolean; anchor: Anchor | null; picker: { enabled: boolean; reason: string | null; description?: string }; unlisted: string | null }): { enabled: boolean; reason: string | null; description?: string } {
   if (input.capturing) return { enabled: false, reason: ADD_TO_MESSAGE_CAPTURING };
   // A pick never makes a chip of what is outside every frame (receivePicked), so neither does the bubble.
   if (!input.anchor?.frame) return { enabled: false, reason: ADD_TO_MESSAGE_OUTSIDE_FRAMES };
   if (input.picker.enabled) return { enabled: true, reason: null };
   if (input.picker.reason === PICKER_UNAVAILABLE) return { enabled: false, reason: input.unlisted ?? ADD_TO_MESSAGE_UNAVAILABLE };
-  return { enabled: false, reason: input.picker.reason };
+  return { enabled: false, reason: input.picker.reason, ...(input.picker.description ? { description: input.picker.description } : {}) };
 }
 
 export interface Rect { x: number; y: number; width: number; height: number }

@@ -76,7 +76,6 @@ export const validateSortV12Response = load<SortV12Response>(`${idOf(appSocketV1
 export const validateRenderRequest = load<RenderRequest>(`${idOf(appSocketV10Schema)}#/$defs/request`);
 export const validateRenderResponse = load<RenderResponse>(`${idOf(appSocketV10Schema)}#/$defs/response`);
 
-
 export const validateRenderCheckRequest = load<RenderCheckRequest>(`${idOf(appSocketV11Schema)}#/$defs/request`);
 export const validateRenderCheckResponse = load<RenderCheckResponse>(`${idOf(appSocketV11Schema)}#/$defs/response`);
 export const validateRenderCheckV13Request = load<RenderCheckV13Request>(`${idOf(appSocketV13Schema)}#/$defs/request`);

@@ -19,11 +19,14 @@ describe("pickerAvailability", () => {
   });
 
   // A conversation that can't continue takes no chip, after the canvas and composer reasons and before the limit.
-  test("a conversation that can't continue gives its reason, ahead of the limit", () => {
-    expect(pickerAvailability(null, "loaded", 0, true)).toEqual({ enabled: false, reason: "This conversation can’t continue." });
-    expect(pickerAvailability(null, "loaded", 32, true).reason).toBe(READ_ONLY_REASON);
-    expect(pickerAvailability(null, "loading", 0, true).reason).toBe(PICKER_UNAVAILABLE);
-    expect(bubbleAddAvailability({ capturing: false, anchor: { frame: { id: "f" } }, picker: pickerAvailability(null, "loaded", 0, true), unlisted: null })).toEqual({ enabled: false, reason: READ_ONLY_REASON });
+  // The tooltip says what the conversation can't do; a screen reader hears the notice's first sentence.
+  test("a conversation that can't continue gives its reason and description, ahead of the limit", () => {
+    const readOnly = { description: "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue." };
+    expect(pickerAvailability(null, "loaded", 0, readOnly)).toEqual({ enabled: false, reason: "This conversation can’t continue.", description: readOnly.description });
+    expect(pickerAvailability(null, "loaded", 32, readOnly).reason).toBe(READ_ONLY_REASON);
+    expect(pickerAvailability(null, "loading", 0, readOnly)).toEqual({ enabled: false, reason: PICKER_UNAVAILABLE });
+    expect(bubbleAddAvailability({ capturing: false, anchor: { frame: { id: "f" } }, picker: pickerAvailability(null, "loaded", 0, readOnly), unlisted: null }))
+      .toEqual({ enabled: false, reason: READ_ONLY_REASON, description: readOnly.description });
   });
 
   test("32 places give the limit reason", () => {

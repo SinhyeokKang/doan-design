@@ -9,15 +9,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip
 // so no onClick. The tooltip's Escape goes to the controller (ARCHITECTURE §3 'Actions and focus').
 const REASON_ID = "canvas-bubble-add-reason";
 
-interface BubbleAddProps { enabled: boolean; reason: string | null; button: RefObject<HTMLButtonElement | null>; onEscape(event: KeyboardEvent): void }
+// description: what a screen reader hears for the reason, when it says more than the tooltip.
+interface BubbleAddProps { enabled: boolean; reason: string | null; description?: string; button: RefObject<HTMLButtonElement | null>; onEscape(event: KeyboardEvent): void }
 
-export function BubbleAddButton({ enabled, reason, button, onEscape }: BubbleAddProps) {
+export function BubbleAddButton({ enabled, reason, description, button, onEscape }: BubbleAddProps) {
   return <>
     <Tooltip><TooltipTrigger asChild>
       <button ref={button} type="button" className="doan-icon-button bubble-button" data-ui-size="xs" data-bubble-action="add" aria-label="Add to message"
         {...(enabled ? {} : { "aria-disabled": true, "aria-describedby": REASON_ID })}><Crosshair aria-hidden="true" /></button>
     </TooltipTrigger><TooltipContent onEscapeKeyDown={onEscape}>{enabled ? "Add to message" : reason ?? "Add to message"}</TooltipContent></Tooltip>
-    {!enabled && <span className="sr-only" id={REASON_ID}>{reason ?? "Add to message"}</span>}
+    {!enabled && <span className="sr-only" id={REASON_ID}>{description ?? reason ?? "Add to message"}</span>}
   </>;
 }
 

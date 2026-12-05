@@ -132,6 +132,18 @@ test("the canvas panel used by the prototype refuses to send or queue in a Curso
   expect(store.queue("legacy")).toEqual([]);
 });
 
+// A shown conversation the list has not named holds its field until the list answers; a failed read gives the normal
+// composer back (main still refuses a send to a read-only one).
+test("a shown conversation's pending lock holds while the list is read and clears when the read fails", async () => {
+  const waiting = await headless(fakeCalls(), []);
+  waiting.run.select("unlisted");
+  expect(dockedProps(render(waiting.panel))).toMatchObject({ pending: true });
+  const failed = await headless(fakeCalls(), "error");
+  failed.run.select("unlisted");
+  expect(failed.run.view()).toMatchObject({ kind: "conversation", conversationId: "unlisted" });
+  expect(dockedProps(render(failed.panel))).toMatchObject({ pending: false });
+});
+
 // One that ran on the person's own setup is read-only in the prototype window too: its thread has nothing that sends.
 test("the canvas panel used by the prototype reads a legacy external history and refuses to send or queue", async () => {
   const calls = fakeCalls();
