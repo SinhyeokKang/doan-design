@@ -95,10 +95,10 @@
   - control 서버의 도구는 한 규칙(`eval/control/control-server.ts`)으로 가른다. Claude는 정확히 `mcp____doan_control__<tool>`이고, Codex는 `__doan_control` 서버의 `<tool>`이다. 접두사를 먼저 떼고 판단하며, 밑줄 수가 틀린 이름이나 다른 서버의 도구는 control 호출이 아니다. 기록된 호출은 `control` 표시를 달고, 공용 허용 목록 체크는 그 표시가 있는 호출만 센다.
   - 카드의 도구 이름 출처는 provider마다 다르다. Claude 카드의 `tool`은 위의 도구 이름 그대로다. Codex 카드의 `tool`은 항상 `"mcpToolCall"`이고, 이름과 서버는 `summary`("Run doan_locate on Doan")에만 있다(`app/src/main/mcpConnectors/codexApproval.ts`). 그래서 카드를 `{ server, tool }`로 바꾸는 순수 함수를 거친 뒤 응답을 결정한다.
 - **창 호출**: main 프로세스에서 `BrowserWindow`의 `show`/`focus`/`moveTop`와 `app.focus` 호출을 가로채서 센다. Playwright 창은 focus/blur 이벤트를 받지 않기 때문이다(postmortem 2026-10 "Packaged-app probes failed…").
-- **결과 분류**: `pass`/`fail`/`setup_error`/`not_run`(로그인 만료, usage limit)/`timeout`. `eval/control/outcome.ts`가 공용·시나리오 체크 결과와 정규화한 턴을 그대로 받아 정한다.
+- **결과 분류**: `pass`/`partial`/`fail`/`setup_error`/`not_run`(로그인 만료, usage limit)/`timeout`/`judge_error`. `eval/control/outcome.ts`의 `classifyOutcome`이 공용·시나리오 체크 결과와 정규화한 턴을 그대로 받아 체크 기준 결과(`pass`/`fail`/`setup_error`/`not_run`/`timeout`)를 정하고, `withJudge`가 judge를 더해 최종 결과를 정한다('판정').
   - rate limit과 usage limit은 둘 다 `not_run(usage_limit)`이다. 다만 한도 신호가 있어도 턴이 끝까지 완료됐으면 그 턴의 pass/fail을 유지하고 한도는 기록만 한다.
   - real-state 판정은 시나리오 결과가 아니다. runner를 판정하는 별도 기록이고, FAIL이면 runner가 0이 아닌 코드로 끝난다.
-- **반복**: `--repeat N`으로 실패한 시나리오를 다시 돌린다.
+- **반복**: `--repeat N`으로 `fail`·`timeout`·`setup_error`가 나온 시나리오를 다시 돌린다. judge가 정한 `partial`과 `judge_error`는 다시 돌리지 않는다.
 - **신호와 크래시**: SIGINT·SIGTERM·예외가 나면 실행의 대화를 지우고, 앱을 닫고, 복원하고, seed를 되돌리고, real-state를 비교한 뒤 128+신호로 종료한다(§14 'Isolation'과 같다).
   - Playwright의 Electron launch는 자기 SIGINT·SIGTERM 처리기를 늘 설치하고, 그 처리기는 앱을 죽인 뒤 프로세스를 끝낸다. 그러면 복원이 건너뛰어지므로 runner는 launch 뒤 자기 처리기만 남긴다.
 
@@ -115,9 +115,14 @@
 ## 판정
 
 - **자동 체크**: 위 시나리오 표와 공통 체크.
-- **judge**: 사용자의 실제 `claude`·`codex` CLI로 돌린다(`/agent-eval`과 같다). Codex judge는 `isolateUserInstructions`와 `/var/tmp` 홈을 쓴다.
-  - 입력은 정규화한 호출 요약과 최종 답변뿐이다(postmortem 2026-10 "Full rollout output displaced…").
-  - `JudgeInput.calls`는 control 형식을 받도록 넓히고, `Layer`에 `control`을 추가한다.
+- **judge**: 사용자의 실제 `claude`·`codex` CLI로 돌린다(`/agent-eval`과 같다). 다른 계열이 맡고(Claude 실행은 Codex, Codex 실행은 Claude), Codex judge는 `isolateUserInstructions`와 `/var/tmp` 홈을 쓴다. 호출은 `eval/lib/judge-run.ts`의 `runJudge`다.
+  - 입력은 정규화한 호출 요약과 최종 답변뿐이다(postmortem 2026-10 "Full rollout output displaced…"). control 실행은 diff·원본 transcript가 없으므로 `buildJudgePrompt`를 넓히지 않고 `buildControlJudgePrompt`를 따로 둔다. `Layer`에는 `control`을 추가했다.
+- **최종 결과**: `/agent-eval`의 `finalResult`와 같은 순서로 judge 판정이 결과를 정한다(`withJudge`).
+  - 체크 기준 결과가 `pass`가 아니면(`fail`, `timeout`, `setup_error`, `not_run`) 그대로 두고 judge를 부르지 않는다. 실패한 체크를 judge가 pass로 바꾸지 못하고, 계정 한도가 먼저다.
+  - `--no-judge`면 체크 기준 `pass`가 최종 결과다.
+  - judge가 쓸 만한 판정을 못 냈거나(`judge_error`) 부르지 못했으면 `judge_error`다. judge 자신의 usage limit은 `not_run`이다.
+  - 그 밖에는 judge의 `pass`/`partial`/`fail`이 최종 결과이고, `partial`과 `fail`의 사유는 judge의 reasons다.
+  - 결과가 어디에 남는지: 각 실행의 `run.json`은 judge 전에 쓰이므로 체크 기준 결과를 담고, `results.json`과 `summary.md`는 최종 결과와 judge 결과(`judge` 열, `judge.json`)를 담는다.
 
 ## real-state
 
