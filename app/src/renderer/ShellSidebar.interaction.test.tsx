@@ -555,7 +555,6 @@ describe("Mark all as read", () => {
   });
 
   it.each([
-    ["nothing is unread", { a: { path: "/a", kind: "list", servedRev: 0, canvases: [] } as FolderEntry, list: [] }, "Nothing unread in this worktree."],
     ["the worktree is still read", { a: { path: "/a", kind: "loading" } as FolderEntry }, "Reading this worktree…"],
     ["the conversation list is still read", { list: "loading" }, "Reading this worktree…"],
     ["a mark is being saved", { saving: true }, "Saving read state…"],
@@ -568,6 +567,16 @@ describe("Mark all as read", () => {
     (item.onSelect as (event: unknown) => void)(event);
     expect(event.preventDefault).toHaveBeenCalled();
     expect(tree.markRead.mark).not.toHaveBeenCalled();
+  });
+
+  it("is not drawn when nothing is unread in the worktree, but stays while the marks are being saved", () => {
+    const empty = { a: { path: "/a", kind: "list", servedRev: 0, canvases: [] } as FolderEntry, list: [ended("c-read", false)] };
+    const drawn = (tree: ReturnType<typeof markFixture>) => projectItems(tree.rendered()).some(entry => [entry.children].flat().includes("Mark all as read") || entry["aria-label"] === "Mark all as read" || elements([entry.children as ReactNode]).some(child => [child.children].flat().includes("Mark all as read")));
+    expect(drawn(markFixture(empty))).toBe(false);
+    expect(drawn(markFixture({ ...empty, list: [] }))).toBe(false);
+    const saving = markFixture({ ...empty, saving: true });
+    expect(drawn(saving)).toBe(true);
+    expect(saving.rendered().find(element => element.id === saving.item()["aria-describedby"])).toMatchObject({ children: "Saving read state…" });
   });
 
   it("is unavailable for a worktree the menu repairs, even with an unread ending there", () => {
