@@ -115,7 +115,7 @@ export function canvasesAt(root: string, paths: readonly string[], rows: readonl
   }
   return found;
 }
-// A canvas-form control request's path as `doan handoff` sent it: project-relative, under .doan/canvases/ and a canvas file
+// A canvas-form control request's path as the judgement compares it: project-relative, under .doan/canvases/ and a canvas file
 // the listing would name; null for any other path. The agent may give it relative to the root or absolute.
 export function canvasRequestPath(root: string, path: string): string | null {
   const relative = inside(root, path);

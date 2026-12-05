@@ -161,8 +161,8 @@ export class AppControl {
     if (!this.host.conversations.list(path).some(row => row.conversationId === conversationId)) throw new Error("conversation_not_found");
   }
 
-  // A canvas-form message: taken now for the caller's turn and judged after it ends, as `doan handoff` and `doan send`
-  // were. Files are read at the call and held by the request until it resolves; a refusal releases them here.
+  // A canvas-form message: taken now for the caller's turn and judged after it ends (ConversationService.requestCanvas).
+  // Files are read at the call and held by the request until it resolves; a refusal releases them here.
   private canvasRequest(caller: Readonly<ControlCaller>, args: { root: string; path: string; text: string; anchors?: unknown[] | undefined; files?: string[] | undefined }, via: HandoffVia): unknown {
     requireAgentMessagePermission(caller.permissionMode);
     const anchors = messageAnchors(args.anchors ?? []), path = canvasRequestPath(args.root, args.path);

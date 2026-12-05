@@ -327,7 +327,7 @@ describe("blankMessage", () => {
 });
 
 describe("canvasRequestPath", () => {
-  it("reads a canvas path relative to the root, or absolute inside it, as the project-relative path `doan handoff` sent", () => {
+  it("reads a canvas path relative to the root, or absolute inside it, as the project-relative path the judgement compares", () => {
     for (const path of [".doan/canvases/b.html", "./.doan/canvases/b.html", "/repo/.doan/canvases/b.html", "/repo/./.doan/canvases/x/../b.html"]) expect(canvasRequestPath("/repo", path), path).toBe(".doan/canvases/b.html");
     expect(canvasRequestPath("/private/var/repo", "/var/repo/.doan/canvases/b.html")).toBe(".doan/canvases/b.html");
   });

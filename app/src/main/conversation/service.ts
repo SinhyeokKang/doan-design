@@ -760,7 +760,7 @@ export class ConversationService {
   // A `doan send` request, taken and judged as a handoff is.
   requestSend(request: { root: string; handoff: string; path: string; text: string }): "not_app_conversation" | HandoffRefusal | null { return this.takeRequest(request, "send"); }
   // A canvas-form doan_start_conversation (handoff) or doan_send_message (send) of the caller's turn, taken and judged as
-  // a `doan handoff` or `doan send` request is: null when it was taken and written as handoff.requested, and the request
+  // a socket request is: null when it was taken and written as handoff.requested, and the request
   // then owns content's file references; on a refusal the caller still owns them.
   requestCanvas(id: string, turnId: string, request: { root: string; path: string; text: string; via: HandoffVia; content?: HandoffContent }): "caller_expired" | HandoffRefusal | null {
     const live = this.live.get(id);
