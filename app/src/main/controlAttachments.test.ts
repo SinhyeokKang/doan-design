@@ -27,3 +27,18 @@ it("admits only registered root/source files and rechecks identity and source me
     expect(() => control.read("/unregistered", [file])).toThrow("project_not_open");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+it("resolves a relative path against the request's project root and keeps every scope check", () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-control-files-"));
+  try {
+    const root = join(dir, "repo"), outside = join(dir, "outside.txt");
+    mkdirSync(join(root, "docs"), { recursive: true }); writeFileSync(outside, "private");
+    writeFileSync(join(root, "notes.txt"), "notes"); writeFileSync(join(root, "docs", "brief.txt"), "brief");
+    const store = new AttachmentStore(join(dir, "attachments"), { thumbnail: () => null, reencode: () => null });
+    const control = new ControlAttachments(store, requested => requested === root ? [root] : null);
+    const read = control.read(root, ["notes.txt", "./docs/brief.txt"]);
+    expect(read.files.recheck().map(record => record.name)).toEqual(["notes.txt", "brief.txt"]); read.dispose();
+    expect(() => control.read(root, ["../outside.txt"])).toThrow("file_outside_project");
+    expect(() => control.read(root, ["gone.txt"])).toThrow("attachment_missing");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
