@@ -40,3 +40,11 @@
   - P: dispatch `ctx_7e72fcfd99df`, 워크트리 `hsct-probe`(브랜치 `SinhyeokKang/hsct-probe`), T0
   - A: dispatch `ctx_be8365ee8521`, 워크트리 `hsct-app`(브랜치 `SinhyeokKang/hsct-app`), T1–T6
   - D: dispatch `ctx_cc1dadb35cde`, 워크트리 `hsct-draft`(브랜치 `SinhyeokKang/hsct-draft`), T7
+- D T7 완료: `4aef60033`(hsct-draft). 초안 `.doan/canvases/00-upcoming/received-message-attachments.html`, 프레임 6개(received-plain·anchors·files·both·long·send).
+- conductor 초안 리뷰(통과):
+  - 근거: `doan check` 0 errors(경고 56개는 기존과 같음), `doan ls`에 프레임 6개, `doan render`로 anchors·both·long·send 프레임을 직접 봤다.
+  - spec 완료 조건 3의 상태(anchor만, 첨부만, 둘 다, 긴 내용, send)가 모두 프레임에 있다. 새 제품 동작은 없다.
+  - 받은 버블은 이미 출시된 `HandoffBubble`(`ConversationThread.tsx` 881–882행)이 `entry.anchors`를 누를 수 없는 chip으로, `entry.attachments`를 파일 chip으로 그리는 모양을 그대로 옮겼다. 그래서 T8은 주로 데이터 연결(A)과 DOM 테스트이고, CSS 변경은 없을 것으로 본다.
+  - 발견: 280px 폭에서 긴 파일 chip이 버블 왼쪽 밖으로 나간다(`.msg-files`에 `max-width` 없음). 사람의 메시지도 같은 CSS를 쓰는 출시된 결함이다. 범위 밖이므로 T14에서 BACKLOG에 적는다(conductor's call).
+  - 사용자 결정 필요: 받은 chip을 눌러서 위치를 찾게 할지. 권장은 지금처럼 누를 수 없게 두는 것(레이아웃 변경 없음, 새 상태 없음).
+- 사용자 확인: 초안 확인과 chip 결정을 lead를 통해 요청했다. T8은 초안이 출시된 모양과 같으므로 A 통합 뒤 진행하고, 사용자 답을 PR 병합 조건으로 둔다.
