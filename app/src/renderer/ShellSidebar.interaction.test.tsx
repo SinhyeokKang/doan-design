@@ -43,7 +43,8 @@ vi.mock("./sidebarConversations", async original => {
 });
 beforeEach(() => { hooks.refs = []; hooks.states = []; hooks.cursor = 0; hooks.stable = false; hooks.stableRefs = []; hooks.refCursor = 0; hooks.effects = []; hooks.effectCursor = 0; hooks.pending = []; });
 function elements(node: ReactNode): Record<string, unknown>[] {
-  return Children.toArray(node).flatMap(child => isValidElement<{ children?: ReactNode; [key: string]: unknown }>(child) ? [child.props, ...elements(child.props.children)] : []);
+  // A drawn sidebar item renders its `draw()`, so that output is walked too.
+  return Children.toArray(node).flatMap(child => isValidElement<{ children?: ReactNode; draw?: () => ReactNode; [key: string]: unknown }>(child) ? [child.props, ...elements(child.props.children), ...(typeof child.props.draw === "function" ? elements(child.props.draw()) : [])] : []);
 }
 // The project menu's items, which end with Remove from Doan; the canvas rows' own menus follow in the tree.
 function projectItems(rendered: Record<string, unknown>[]) {

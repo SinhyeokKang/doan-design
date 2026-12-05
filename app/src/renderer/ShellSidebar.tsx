@@ -1,6 +1,6 @@
 import { SlotMark } from "./SlotMark";
 export { projectSlot } from "./canvasNotice";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowDownAZ, ArrowDownZA, ArrowUp, Bell, Bot, CalendarArrowDown, Check, CheckCheck, ChevronDown, CircleMinus, Copy, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
@@ -306,6 +306,9 @@ function itemPads(items: Item[]): void {
 // Before the list is measured (and without a DOM) the view is taken to be this tall; the overscan is 1.5 views a side
 // and a scroll redraws once it has moved half a view.
 const VIEW_GUESS = 1000;
+// A drawn item's content, drawn again only when `version` moves: a render that changed only the drawn range or the
+// measured heights (a scroll) leaves the rows that stay drawn as they were.
+const DrawnItem = memo(function DrawnItem({ draw }: { version: number; draw(): ReactElement }) { return draw(); }, (before, now) => before.version === now.version);
 export function ShellSidebar(props: Props) {
   const { cards, projects, loaded, canvas } = props;
   const descriptionPrefix = useId();
@@ -379,6 +382,8 @@ export function ShellSidebar(props: Props) {
   const pendingFocus = useRef<string | null>(null);
   // The scroll the drawn range was taken at and the view's height: a scroll redraws once it has moved half a view.
   const drawnScroll = useRef({ top: 0, view: VIEW_GUESS });
+  // What a drawn item's content can read besides the drawn range and measured heights; a change draws every item again.
+  const contentVersion = useRef<{ inputs: unknown[]; count: number }>({ inputs: [], count: 0 });
   // Each drawn item's height without its pad, keyed by the item; a change redraws.
   const measure = () => {
     if (observer.current || typeof ResizeObserver === "undefined") return observer.current;
@@ -917,13 +922,15 @@ export function ShellSidebar(props: Props) {
   const pinned = pinnedRows({ roving: active && itemOf(active), focused: within && itemOf(within), menu: menu && itemOf(menu.key), dragged: drag.view?.key, viewed: [viewedKey, listAt, listItem].filter((key): key is string => key !== null) });
   const drawnIndexes = [...new Set([...Array.from({ length: range.end - range.start }, (_, index) => range.start + index), ...[...pinned].flatMap(key => { const at = itemIndex.get(key); return at === undefined ? [] : [at]; })])].sort((a, b) => a - b);
   const draggedCard = drag.view ? cards.findIndex(card => card.key === drag.view!.key) : -1;
+  const contentInputs = [props, focused, menu, repairRoot, sidebarPointer, listPointer, listFocus, within, status, drag.view, slowRoots];
+  if (contentInputs.some((input, index) => !Object.is(input, contentVersion.current.inputs[index]))) contentVersion.current = { inputs: contentInputs, count: contentVersion.current.count + 1 };
   const drawnItems: ReactElement[] = [];
   let drawnEnd = 0;
   for (const at of drawnIndexes) {
     const item = items[at]!;
     if (offsets[at]! > drawnEnd) drawnItems.push(<div key={`gap ${item.key}`} className="shell-tree-gap" style={{ height: offsets[at]! - drawnEnd }} aria-hidden="true" />);
     drawnItems.push(<div key={item.key} ref={observe(item.key)} data-item={item.key} className={`shell-tree-item${item.kind === "project" ? " shell-project" : ""}${item.group ? " shell-group" : ""}${item.card === draggedCard ? " is-drag-source" : ""}`}
-      style={item.pad[0] || item.pad[1] ? { paddingTop: item.pad[0] || undefined, paddingBottom: item.pad[1] || undefined } : undefined}>{item.draw()}</div>);
+      style={item.pad[0] || item.pad[1] ? { paddingTop: item.pad[0] || undefined, paddingBottom: item.pad[1] || undefined } : undefined}><DrawnItem version={contentVersion.current.count} draw={item.draw} /></div>);
     drawnEnd = offsets[at + 1]!;
   }
   if (offsets.at(-1)! > drawnEnd) drawnItems.push(<div key="gap end" className="shell-tree-gap" style={{ height: offsets.at(-1)! - drawnEnd }} aria-hidden="true" />);

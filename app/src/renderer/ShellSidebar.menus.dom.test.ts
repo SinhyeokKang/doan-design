@@ -18,9 +18,11 @@ let script: string;
 beforeAll(async () => {
   const entry = fileURLToPath(new URL("./sidebar-menus-probe.tsx", import.meta.url));
   const result = await build({ configFile: false, logLevel: "silent", define: { __DOAN_BUILD_YEAR__: JSON.stringify(new Date().getFullYear()), "process.env.NODE_ENV": JSON.stringify("development") }, plugins: [{
-    name: "sidebar-menus-probe",
-    resolveId(id) { if (id === entry) return entry; },
+    name: "sidebar-menus-probe", enforce: "pre",
+    // NameTip counts its renders (one per drawn row's name), so a test can see which rows a render redrew.
+    resolveId(id, importer) { if (id === entry) return entry; if (id === "./NameTip" && importer?.endsWith("ShellSidebar.tsx")) return "\0counted-nametip"; },
     load(id) {
+      if (id === "\0counted-nametip") return `import { NameTip as Real } from ${JSON.stringify(fileURLToPath(new URL("./NameTip.tsx", import.meta.url)))}; export function NameTip(props) { window.NAMETIPS = (window.NAMETIPS ?? 0) + 1; return Real(props); }`;
       if (id !== entry) return;
       return `
         import { useState } from "react";
@@ -617,4 +619,19 @@ test("hundreds of rows opening above the view keep the rows in view drawn in the
   }));
   expect(blank).toBe(false);
   expect(await topOf(frame, "c-100")).not.toBeNull();
+});
+
+test("a scroll that keeps rows drawn renders only the rows it newly draws", { timeout: 60_000 }, async () => {
+  const frame = await probe({ height: 300, canvases: many(300), folders: [] });
+  const state = () => frame.evaluate(() => ({ names: [...document.querySelectorAll('[role="treeitem"]')].map(row => row.getAttribute("aria-label")!), renders: (window as unknown as { NAMETIPS?: number }).NAMETIPS ?? 0 }));
+  await scrollTo(frame, 50 * 32);
+  await expect.poll(() => topOf(frame, "c-050")).not.toBeNull();
+  await frame.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const before = await state();
+  await scrollTo(frame, 58 * 32);
+  await expect.poll(() => state().then(now => now.names.includes("c-066"))).toBe(true);
+  await frame.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const after = await state(), added = after.names.filter(name => !before.names.includes(name));
+  expect(after.names.filter(name => before.names.includes(name)).length).toBeGreaterThan(10);
+  expect(after.renders - before.renders).toBeLessThanOrEqual(added.length);
 });
