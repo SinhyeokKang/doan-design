@@ -18,6 +18,7 @@
 - 가이드 실제 여유는 2 tokens(번들 경로 JSON 기준)라 새 절은 묶음 이름 길이로 두고, rubric이 가리키지 않는 줄의 문구를 뜻을 바꾸지 않고 줄여 자리를 만든다. `skillOutputBudget`은 그대로 — conductor 판단(spec의 가이드 절 요구와 예산 테스트를 함께 지키는 유일한 길, eval로 확인).
 - 그래도 96 tokens가 넘어, rubric·Conventions·Agent rules 밖의 테스트 고정 문장도 뜻을 바꾸지 않고 줄이고 같은 커밋에서 고정 문자열을 갱신한다 — 사용자 결정.
 - 그래도 약 19 tokens가 모자라 가이드에서 옛 `doan/`·`design/` 디렉터리 문장을 뺀다. 'Globs match `error.code`.'는 남긴다 — 사용자 결정.
+- `doan_open_settings`·`doan_open_project_settings`·`doan_connector_action`도 '사람이 요청했을 때만' 묶음에 넣는다 — 사용자 결정(S3 리뷰 🟡2).
 - 사전 질문 없음: 열린 결정은 spec '사용자 결정'과 feature-review 두 번이 이미 답했다.
 
 ## 배치
