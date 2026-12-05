@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
 import type { StoredProvider } from "../main/agentAuth/types";
 import type { AttachmentRecord, Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
-import { editHeadName, editLinesLabel } from "./editLinesLabel";
+import { editLinesLabel, headName, stepCount } from "./editLinesLabel";
 import type { QuestionAnswerInput } from "../main/conversation/question";
 import { refreshCanvasAnchor } from "../main/conversation/canvasAnchors";
 import { chipLabel, type FrameName } from "../main/conversation/messageText";
@@ -25,7 +25,8 @@ import { canvasStem } from "./canvasTree";
 import { focusAfter, type FocusAction } from "./composerRules";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { isCut, NameTip } from "./NameTip";
-import { CommandCardNotice } from "./ComposerParts";
+import { CommandCardNotice, GroupIcon } from "./ComposerParts";
+import { DoanStepIcon } from "./DoanStepIcon";
 import type { CommandCard, CommandCardTarget } from "./commandView";
 import { handoffMetaView, handoffNameTip } from "./handoffView";
 import { useThumbnails, type ThumbnailHub, type ThumbnailState } from "./thumbnails";
@@ -35,7 +36,7 @@ import { EMPTY_QUESTION_DRAFT, questionDraft, questionInput, type QuestionDraft,
 import { AnswerPopover, popoverCramped, popoverFloor, type AskItem } from "./AnswerPopover";
 import { useActivationFocus } from "./activationFocus";
 import type { VisibleCalls } from "./visibleClock";
-import { anchorParts, interruptedBody, pendingAsks, questionLines, sameItem, scrollFollow, waitsForPerson, type ActivityStep, type MessagePart, type ThreadItem, type TurnEnd } from "./threadItems";
+import { anchorParts, collapsedSummary, headLevels, interruptedBody, moreSteps, pendingAsks, questionLines, sameItem, scrollFollow, waitsForPerson, type ActivityStep, type HeadSummary, type MessagePart, type ThreadItem, type TurnEnd } from "./threadItems";
 import { formatAgentCopyText, formatQuoteText, formatUserCopyText, replyChipView } from "./threadCopy";
 export { replyChipView };
 import { entering, FOLLOW_START, followBand, followResize, followStep, judgedBehind, nextFollow, revealBoundary, revealStep, timeMs, WHEEL_HOLD_MS, type FollowEvent, type FollowState, type LocalSend, type RevealPhase } from "./threadMotion";
@@ -702,11 +703,58 @@ function EditLinesRun({ lines }: { lines: EditLines }) {
   return <span className="lines" role="img" aria-label={label.name}><span className="add">{added}</span> <span className="del">{removed}</span></span>;
 }
 const STEP_ICONS = { read: Eye, edit: Pencil, command: Terminal, other: Terminal } as const;
+// A preset read leads with its group's icon in the accent; a Doan command with the Doan mark in the steps' ink.
+function StepIcon({ step }: { step: ActivityStep }) {
+  if (step.preset) return <GroupIcon name={step.preset.icon} className="preset-icon" />;
+  if (step.action?.startsWith("doan-")) return <DoanStepIcon />;
+  const Icon = STEP_ICONS[step.kind];
+  return <Icon aria-hidden="true" />;
+}
 export function Steps({ id, steps }: { id: string; steps: readonly ActivityStep[] }) {
-  return <ul className="activity-steps selectable" id={id}>{steps.map(step => {
-    const Icon = STEP_ICONS[step.kind];
-    return <li key={step.key}><Icon aria-hidden="true" /><span className={step.sentence ? "verb mcp-step" : "verb"}>{step.verb}</span>{step.path && <span className="path">{step.path}</span>}{step.lines && <EditLinesRun lines={step.lines} />}</li>;
-  })}</ul>;
+  return <ul className="activity-steps selectable" id={id}>{steps.map(step =>
+    <li key={step.key}><StepIcon step={step} /><span className={step.sentence ? "verb mcp-step" : step.preset ? "verb preset-step" : "verb"}>{step.verb}</span>{step.path && <span className="path">{step.path}</span>}{step.lines && <EditLinesRun lines={step.lines} />}</li>)}</ul>;
+}
+
+// The text up to the end of its second word: less than this of the first group says nothing of it.
+const FIRST_WORDS = /^\S+(?:\s+\S+)?/;
+function keptWidth(span: HTMLElement): number {
+  const text = span.firstChild, end = FIRST_WORDS.exec(span.textContent)?.[0].length ?? 0;
+  if (!(text instanceof Text) || end === 0 || typeof document.createRange !== "function") return 0;
+  const range = document.createRange();
+  range.setStart(text, 0); range.setEnd(text, end);
+  return typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect().width : 0;
+}
+// A finished row's head: trailing groups fold into "N more steps" until the first group shows whole, measured after
+// layout; if even the narrowest fold leaves the first group under its first words, the head is the step count.
+function FoldedHead({ summary }: { summary: HeadSummary }) {
+  const levels = headLevels(summary);
+  const id = levels.map(level => level.groups.length).join() + summary.name;
+  const [fold, setFold] = useState({ id, level: 0, count: false, width: -1 });
+  const current = fold.id === id ? fold : { id, level: 0, count: false, width: fold.width };
+  const first = useRef<HTMLSpanElement>(null), last = levels.length - 1;
+  useLayoutEffect(() => {
+    const span = first.current, at = fold.id === id ? fold : { id, level: 0, count: false, width: fold.width };
+    if (!span || at.count) return;
+    if (span.scrollWidth <= span.clientWidth + 0.5) { if (at !== fold) setFold(at); return; }
+    if (at.level < last) setFold({ ...at, level: at.level + 1 });
+    else if (span.clientWidth < keptWidth(span)) setFold({ ...at, count: true });
+  }, [fold, id, last]);
+  // A wider or narrower column starts the folding over.
+  useEffect(() => {
+    const column = first.current?.closest(".activity");
+    if (!column || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry?.contentRect.width ?? 0);
+      setFold(held => held.width === width ? held : { id: held.id, level: 0, count: false, width });
+    });
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, []);
+  if (current.count) return <span className="hp hp-first" ref={first}>{stepCount(summary.steps)}</span>;
+  const level = levels[Math.min(current.level, levels.length - 1)]!;
+  return <>{level.groups.map((group, i) => <Fragment key={i}>{i > 0 && <span className="head-sep" aria-hidden="true">·</span>}
+    <span className={i === 0 ? "hp hp-first" : "hp"} ref={i === 0 ? first : undefined}>{group.text}</span>{group.more ? <span className="hp-more">+{group.more}</span> : null}</Fragment>)}
+    {level.rest > 0 && <><span className="head-sep" aria-hidden="true">·</span><span className="hp">{moreSteps(level.rest)}</span></>}</>;
 }
 
 const CARD_ICONS = { check: Check, forward: Forward, ban: Ban, send: Send } as const;
@@ -1733,9 +1781,10 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       case "fast": return <div className="activity"><div className="activity-head fast-note"><Zap aria-hidden="true" /><span>{entry.text}</span></div></div>;
       case "activity": {
         const open = expanded.has(entry.key), id = `${base}-${entry.key}`;
+        const summary = entry.running ? null : collapsedSummary(entry.steps);
         return <div className="activity">
-          <button type="button" className="activity-head" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={entry.total && editHeadName(entry.steps.length, entry.total)} onClick={() => toggle(entry.key)}>
-            {entry.running && <span className="doan-spinner" aria-hidden="true" />}<span>{entry.head}</span>
+          <button type="button" className="activity-head" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={summary ? headName(summary, entry.total) : undefined} onClick={() => toggle(entry.key)}>
+            {entry.running && <span className="doan-spinner" aria-hidden="true" />}{summary ? <FoldedHead summary={summary} /> : <span>{entry.head}</span>}
             {entry.total && <><span className="head-sep" aria-hidden="true">·</span><EditLinesRun lines={entry.total} /></>}<ChevronDown className="chev" aria-hidden="true" /></button>
           {open && <Steps id={id} steps={entry.steps} />}
         </div>;

@@ -52,6 +52,8 @@ const violetAllowed = [
   ".row-slot.ended",
   ".composer-effort .fast-icon",
   ".fast-slot",
+  // A preset read's group icon in the thread's unfolded steps.
+  ".conversation-thread .activity-steps li svg.preset-icon",
   ".conversation-thread .activity-head.fast-note svg",
   ".conversation-thread .bubble",
   ".conversation-thread .bubble-preset",

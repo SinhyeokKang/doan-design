@@ -617,3 +617,39 @@ test("a read-only conversation's arrival waits until its history and owner are k
   render(panel);
   expect(onArrived).toHaveBeenCalledWith(7);
 });
+
+// The prototype window's panel is this same CanvasConversation with its own support, so it reads presets the same way.
+test("a preset read names its catalog title once the presets are read, the id while they are not, and a record without an action is a command", async () => {
+  const row = { conversationId: "c-preset", title: "t", owner: "doan", provider: "claude", fromHome: false, canvas: CANVAS,
+    phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" };
+  const list = [row] as never;
+  const at = (seq: number, payload: Record<string, unknown>) => ({ v: 1, conversationId: "c-preset", seq, turnId: "t1", at: "2026-11-01T00:00:00Z", ...payload });
+  const events = [at(1, { type: "user.message", text: "Go", anchors: [] }), at(2, { type: "turn.started" }),
+    at(3, { type: "activity", kind: "command", summary: "Running a command", action: "preset", preset: "clarify" }),
+    at(4, { type: "activity", kind: "command", summary: "Running a command" }), at(5, { type: "turn.done" })];
+  const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
+  doan.readConversation = vi.fn(async () => ({ events, lastSeq: 5, turn: "idle" }));
+  vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
+  run.show({ root: ROOT, canvas: CANVAS });
+  run.request({ root: ROOT, canvas: CANVAS }, "c-preset", null);
+  run.sync();
+  await flush();
+  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
+  const panel = () => CanvasConversation({
+    calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
+    prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
+    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
+    onSettings: vi.fn(), onNotice: vi.fn(),
+  });
+  const verbs = () => ((threadProps(render(panel))!.items as { kind: string; steps?: { verb: string }[] }[]).find(item => item.kind === "activity")?.steps ?? []).map(step => step.verb);
+  render(panel);
+  await flush();
+  expect(verbs()).toEqual(["Read preset clarify", "Ran a command"]);
+  support.presets = { v: 1, ok: false, error: { code: "cli_error", reason: "failed", message: "" } } as never;
+  expect(verbs()).toEqual(["Read preset clarify", "Ran a command"]);
+  support.presets = { v: 1, ok: true, result: { version: "1", presets: [{ id: "clarify", title: "Clarify copy", description: "", scope: "", group: "content" }] } } as never;
+  expect(verbs()).toEqual(["Read preset Clarify copy", "Ran a command"]);
+});

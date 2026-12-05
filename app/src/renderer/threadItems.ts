@@ -1,7 +1,7 @@
 import type { Question, QuestionOutcome, StoredAnswer } from "../main/conversation/question";
 import { ACTIVITY_ACTIONS } from "../main/conversation/types";
 import type { ActivityAction, Anchor, AttachmentRecord, Canvas, ConversationEvent, EditLines, FailureCode, FastUnusedReason, HandoffOrigin, HandoffVia, PermissionOption, TaskKind, TaskStatus } from "../main/conversation/types";
-import { fastReason, splitRequest, type PresetRef } from "./homeComposer";
+import { fastReason, groupIcon, splitRequest, type PresetRef } from "./homeComposer";
 import { boundaryLabel, type ThreadCommands } from "./commandView";
 import { PRESETS } from "../main/mcpConnectors/presets";
 import { stepCount } from "./editLinesLabel";
@@ -11,8 +11,12 @@ import type { TurnEdit } from "./turnChanges";
 
 export type MessagePart = { text: string } | { anchor: number };
 // sentence: wraps instead of staying on one line (Codex's MCP startup lines). lines: absent until the edit's
-// activity.result arrives. action: only on the kind it belongs to.
-export interface ActivityStep { key: string; kind: "edit" | "read" | "command" | "other"; verb: string; path: string | null; sentence?: true; lines?: EditLines; action?: ActivityAction }
+// activity.result arrives. action: only on the kind it belongs to. preset: a preset read's, always with action preset.
+export interface ActivityStep { key: string; kind: "edit" | "read" | "command" | "other"; verb: string; path: string | null; sentence?: true; lines?: EditLines; action?: ActivityAction; preset?: StepPreset }
+// name: the catalog title, else the id main checked; icon: groupIcon's name.
+export interface StepPreset { id: string; name: string; icon: string }
+// The design preset list this window read (designSkills.list); absent while unread or after a failed read.
+export type PresetCatalog = ReadonlyArray<{ id: string; title: string; group?: string }>;
 // A subagent or background command that ended (task.done). durationMs: the record's, else from the start this window
 // saw to the record; absent when neither is known.
 export interface EndedTask { taskId: string; kind: TaskKind; description: string; subagentType?: string; status: TaskStatus; toolUses?: number; durationMs?: number }
@@ -36,8 +40,8 @@ export type ThreadItem =
   | { kind: "agent"; key: string; messageId: string; text: string; streaming: boolean }
   | { kind: "noReply"; key: string }
   | { kind: "fast"; key: string; seq: number; text: string; turnedOff: boolean }
-  // head: "N steps", or the tool's words while this is the running turn's last item and the indicator names a tool
-  // (activityRun). total: the known counts' sum, never on a running head.
+  // head: the folded summary's unfolded text (collapsedSummary), or the tool's words while this is the running turn's
+  // last item and the indicator names a tool (activityRun). total: the known counts' sum, never on a running head.
   | { kind: "activity"; key: string; running: boolean; head: string; total?: EditLines; steps: ActivityStep[] }
   | { kind: "permission"; key: string; seq: number; requestId: string; summary: string; reason?: string; options: PermissionOption[]; status: "pending" | "answered" | "expired"; answer: PermissionOption | null }
   // answers: what main kept of an answered one, by question id.
@@ -108,12 +112,32 @@ export function fastUnusedText(event: { reason?: FastUnusedReason; turnedOff?: t
 
 const DONE_VERB = { read: "Read", edit: "Edited" } as const;
 const RUNNING_VERB = { read: "Reading", edit: "Editing" } as const;
-// The words name the call, never whether it passed.
-// An action without words here reads with its kind's words.
-const ACTION_WORDS: Partial<Record<ActivityAction, { running: string; done: string }>> = {
+// The words name the call, never whether it passed. A preset read's words carry its name (actionWords).
+type Words = { running: string; done: string };
+const ACTION_WORDS: Record<Exclude<ActivityAction, "preset">, Words> = {
   test: { running: "Running tests", done: "Ran tests" }, build: { running: "Running a build", done: "Ran a build" },
   list: { running: "Listing files", done: "Listed files" }, search: { running: "Searching files", done: "Searched files" },
+  "doan-check": { running: "Checking canvases", done: "Checked canvases" }, "doan-ls": { running: "Listing canvases", done: "Listed canvases" },
+  "doan-active": { running: "Reading the selection", done: "Read the selection" }, "doan-render": { running: "Rendering a preview", done: "Rendered a preview" },
+  "doan-export": { running: "Exporting a canvas", done: "Exported a canvas" }, "doan-open": { running: "Opening a canvas in Doan", done: "Opened a canvas in Doan" },
+  "doan-play": { running: "Playing a prototype", done: "Played a prototype" }, "doan-work": { running: "Updating work status", done: "Updated work status" },
+  "doan-presets": { running: "Listing presets", done: "Listed presets" },
 };
+function actionWords(action: ActivityAction, preset: StepPreset | undefined): Words | undefined {
+  if (action !== "preset") return Object.hasOwn(ACTION_WORDS, action) ? ACTION_WORDS[action] : undefined;
+  return preset && { running: `Reading preset ${preset.name}`, done: `Read preset ${preset.name}` };
+}
+// main names only a catalog id (store.ts); this window's catalog may lack it or be unread, so the id stands in.
+export function stepPreset(id: string, presets: PresetCatalog | undefined): StepPreset {
+  const found = presets?.find(preset => preset.id === id);
+  return { id, name: found?.title ?? id, icon: groupIcon(found?.group) };
+}
+// An action counts only on its own kind, and a preset read only with its id, as in a stored step.
+export function stepAction(kind: ActivityStep["kind"], action: ActivityAction | undefined, preset: string | undefined, presets: PresetCatalog | undefined): Pick<ActivityStep, "action" | "preset"> {
+  if (!action || ACTIVITY_ACTIONS[action] !== kind) return {};
+  if (action !== "preset") return Object.hasOwn(ACTION_WORDS, action) ? { action } : {};
+  return preset ? { action, preset: stepPreset(preset, presets) } : {};
+}
 type ActivityEvent = Extract<ConversationEvent, { type: "activity" }>;
 
 // main's label (`source/<rel>`, `sources/<name>/<rel>`) is kept when the path still ends with its <rel>: it was made for the
@@ -135,12 +159,13 @@ export function activityPath(path: string, root: string, sources: ReadonlyArray<
 }
 
 // A command's text is never shown, only that one ran or the action main named (transport.ts).
-function step(event: ActivityEvent, root: string, sources?: ReadonlyArray<{ name?: string; path?: string }>): ActivityStep {
+function step(event: ActivityEvent, root: string, sources?: ReadonlyArray<{ name?: string; path?: string }>, presets?: PresetCatalog): ActivityStep {
   const path = event.path && (event.kind === "read" || event.kind === "edit") ? activityPath(event.path, root, sources, event.summary) : null;
-  const action = event.action && ACTIVITY_ACTIONS[event.action] === event.kind && !path && ACTION_WORDS[event.action] ? event.action : undefined;
-  const verb = action ? ACTION_WORDS[action]!.done : event.kind === "command" ? "Ran a command" : event.kind === "other" || !path ? event.summary : DONE_VERB[event.kind];
+  const named = path ? {} : stepAction(event.kind, event.action, event.preset, presets);
+  const words = named.action && actionWords(named.action, named.preset);
+  const verb = words ? words.done : event.kind === "command" ? "Ran a command" : event.kind === "other" || !path ? event.summary : DONE_VERB[event.kind];
   const sentence = event.kind === "other" && startupServers(event.summary) !== null;
-  return { key: `s${event.seq}`, kind: event.kind, verb, path, ...(sentence ? { sentence: true as const } : {}), ...(action ? { action } : {}) };
+  return { key: `s${event.seq}`, kind: event.kind, verb, path, ...(sentence ? { sentence: true as const } : {}), ...named };
 }
 // Codex's MCP startup lines (main/conversation/mcpStartup.ts). History is append-only, so main writes the not-ready
 // line after its Waiting line; the thread shows them as one step.
@@ -181,7 +206,7 @@ function endsWaiting(previous: ActivityStep, next: ActivityStep): boolean {
   return after.names.every(waited) && (after.cut === null || begins(after.cut));
 }
 export function runningHead(last: ActivityStep): string {
-  const words = last.action && ACTION_WORDS[last.action];
+  const words = last.action && actionWords(last.action, last.preset);
   if (words) return words.running;
   if (last.kind === "command") return "Running a command";
   return (last.kind === "read" || last.kind === "edit") && last.path ? `${RUNNING_VERB[last.kind]} ${last.path}` : last.verb;
@@ -190,10 +215,70 @@ export function runningHead(last: ActivityStep): string {
 const PROGRESS = new Set<ConversationEvent["type"]>(["message.delta", "message.done", "activity", "activity.result", "permission.request", "permission.resolved", "question.request", "question.resolved"]);
 // Re-exported where turnStatus.ts reads it; it lives beside the head's accessible name.
 export { stepCount };
+
+// The folded head (design 'collapsed head summary'): groups by kind in a fixed order, text only. more: a preset group's
+// other presets. steps: how many of the row's steps the group stands for, which "N more steps" counts.
+export interface HeadGroup { text: string; steps: number; more?: number }
+// name: the accessible name before any folding, without the line counts (headName adds them).
+export interface HeadSummary { groups: HeadGroup[]; steps: number; name: string }
+const plural = (n: number, one: string, many: string) => n === 1 ? one : many.replace("N", String(n));
+const CAP = 3;
+export const moreSteps = (n: number) => plural(n, "1 more step", "N more steps");
+const COUNTED: Partial<Record<ActivityAction, string>> = { "doan-render": "Rendered N previews", "doan-export": "Exported N canvases" };
+// Distinct paths; a step without one counts as one.
+const fileCount = (steps: readonly ActivityStep[]) => new Set(steps.map(step => step.path ?? step.key)).size;
+export function collapsedSummary(all: readonly ActivityStep[]): HeadSummary {
+  // Codex's MCP startup lines stay steps but say nothing of what the row did.
+  const steps = all.some(step => !step.sentence) ? all.filter(step => !step.sentence) : all;
+  if (steps.length === 0) return { groups: [{ text: stepCount(0), steps: 0 }], steps: 0, name: stepCount(0) };
+  if (steps.length === 1) {
+    const only = steps[0]!, text = only.path ? `${only.verb} ${only.path}` : only.verb;
+    return { groups: [{ text, steps: 1 }], steps: 1, name: text };
+  }
+  const groups: (HeadGroup & { name: string })[] = [];
+  const add = (members: readonly ActivityStep[], text: (n: number) => string, name?: string) => {
+    if (members.length > 0) { const words = text(members.length); groups.push({ text: words, steps: members.length, name: name ?? words }); }
+  };
+  const presets = steps.filter(step => step.preset), ids = [...new Map(presets.map(step => [step.preset!.id, step.preset!])).values()];
+  if (ids.length > 0) {
+    const first = ids[0]!.name, more = ids.length - 1;
+    groups.push({ text: `Preset ${first}`, steps: presets.length, ...(more ? { more } : {}), name: `Read preset ${first}${more ? ` and ${plural(more, "1 more preset", "N more presets")}` : ""}` });
+  }
+  const edits = steps.filter(step => step.kind === "edit");
+  add(edits, () => plural(fileCount(edits), "Edited a file", "Edited N files"));
+  for (const action of ["test", "build"] as const) add(steps.filter(step => step.action === action), () => ACTION_WORDS[action].done);
+  const doan = [...new Set(steps.flatMap(step => step.action?.startsWith("doan-") ? [step.action as Exclude<ActivityAction, "preset">] : []))];
+  for (const action of doan) {
+    const counted = COUNTED[action];
+    add(steps.filter(step => step.action === action), n => counted ? plural(n, ACTION_WORDS[action].done, counted) : ACTION_WORDS[action].done);
+  }
+  add(steps.filter(step => step.kind === "command" && !step.action), n => plural(n, "Ran a command", "Ran N commands"));
+  const reads = steps.filter(step => step.kind === "read" && !step.action);
+  add(reads, () => plural(fileCount(reads), "Read a file", "Read N files"));
+  for (const action of ["list", "search"] as const) add(steps.filter(step => step.action === action), () => ACTION_WORDS[action].done);
+  add(steps.filter(step => step.kind === "other"), n => plural(n, "Used a tool", "Used N tools"));
+  const shown = groups.slice(0, CAP), rest = groups.slice(CAP).reduce((n, group) => n + group.steps, 0);
+  const name = [...shown.map(group => group.name), ...(rest ? [moreSteps(rest)] : [])].join(", ");
+  return { groups: groups.map(({ name: _name, ...group }) => group), steps: steps.length, name };
+}
+// What the head shows at each fold, widest first: at most three groups, then fewer, with the rest as "N more steps".
+// Before any group is folded, a single trailing group is never folded alone. rest: the folded steps, 0 for none.
+export interface HeadLevel { groups: HeadGroup[]; rest: number }
+export function headLevels(summary: HeadSummary): HeadLevel[] {
+  const n = summary.groups.length, levels: HeadLevel[] = [];
+  for (let shown = Math.min(CAP, n); shown >= 1; shown--) {
+    if (n - shown === 1 && shown < Math.min(CAP, n)) continue;
+    const groups = summary.groups.slice(0, shown);
+    levels.push({ groups, rest: summary.steps - groups.reduce((sum, group) => sum + group.steps, 0) });
+  }
+  return levels;
+}
+export const headText = (level: HeadLevel) => [...level.groups.map(group => group.more ? `${group.text} +${group.more}` : group.text), ...(level.rest ? [moreSteps(level.rest)] : [])].join(" · ");
 export function countHead(steps: readonly ActivityStep[]): { head: string; total?: EditLines } {
   const known = steps.flatMap(step => step.lines ? [step.lines] : []);
-  if (known.length === 0) return { head: stepCount(steps.length) };
-  return { head: stepCount(steps.length), total: { added: known.reduce((n, l) => n + l.added, 0), removed: known.reduce((n, l) => n + l.removed, 0) } };
+  const head = headText(headLevels(collapsedSummary(steps))[0]!);
+  if (known.length === 0) return { head };
+  return { head, total: { added: known.reduce((n, l) => n + l.added, 0), removed: known.reduce((n, l) => n + l.removed, 0) } };
 }
 
 // threadItems builds new objects on every call, so the thread compares by value; items hold plain data only (no
@@ -218,7 +303,7 @@ function endedTask(event: TaskRecord, starts: ReadonlyMap<string, number> | unde
 // A last turn without an end while nothing is live was cut by a quit or crash: main never writes that end, so the
 // thread shows it as stopped. A turn with a boundary draws it in place of No reply. starts: when the tasks this window
 // saw running started (ConversationStore taskStarts).
-export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, starts?: ReadonlyMap<string, number>, sources?: ReadonlyArray<{ name?: string; path?: string }>): ThreadItem[] {
+export function threadItems(events: readonly ConversationEvent[], root: string, live: boolean, commands?: ThreadCommands, starts?: ReadonlyMap<string, number>, sources?: ReadonlyArray<{ name?: string; path?: string }>, presets?: PresetCatalog): ThreadItem[] {
   const items: ThreadItem[] = [];
   // A task's record comes after its Agent call's activity, and can come after its turn's end (even in a later turn),
   // so records are gathered first; the first record of a task counts.
@@ -374,7 +459,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
       case "activity": {
         const record = event.kind === "edit" || event.callId === undefined ? undefined : byCall.get(`${event.turnId}\0${event.callId}`);
         if (record) { const row = taskRow(record); push(row, event.turnId); work.set(event.turnId, row); break; }
-        const next = step(event, root, sources);
+        const next = step(event, root, sources, presets);
         if (event.kind === "edit" && event.callId !== undefined) {
           const id = `${event.turnId}\0${event.callId}`;
           edits.set(id, [...(edits.get(id) ?? []), { step: next, path: event.path }]);

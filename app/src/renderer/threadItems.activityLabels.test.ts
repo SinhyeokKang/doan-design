@@ -27,7 +27,7 @@ describe("ended steps", () => {
     seq = 0;
     const events = [...turn("t1"), read("t1", "src/a.tsx"), list("t1"), search("t1"), tests("t1"), build("t1"), command("t1"), ev("t1", { type: "turn.done" })];
     expect(verbs(threadItems(events, ROOT, false))).toEqual([["Read src/a.tsx", "Listed files", "Searched files", "Ran tests", "Ran a build", "Ran a command"]]);
-    expect(rows(threadItems(events, ROOT, false))[0]).toMatchObject({ head: "6 steps" });
+    expect(rows(threadItems(events, ROOT, false))[0]).toMatchObject({ head: "Ran tests · Ran a build · Ran a command · 3 more steps" });
   });
   test("a reopened conversation reads each turn as it was recorded", () => {
     seq = 0;
@@ -117,6 +117,6 @@ describe("recorded Grok Build and Antigravity commands in the thread", () => {
     events.push(ev("t1", { type: "turn.done" }));
     const items = threadItems(events, ROOT, false);
     expect(verbs(items)).toEqual([["Ran tests", "Ran a build", "Ran a command", "Ran a command"]]);
-    expect(rows(items)[0]).toMatchObject({ head: "4 steps" });
+    expect(rows(items)[0]).toMatchObject({ head: "Ran tests · Ran a build · Ran 2 commands" });
   });
 });

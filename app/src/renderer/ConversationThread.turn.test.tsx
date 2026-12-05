@@ -82,7 +82,7 @@ const textOf = (node: ReactNode): string => Array.isArray(node) ? node.map(textO
 
 const noop = () => {};
 const user: ThreadItem = { kind: "user", key: "u1", seq: 1, parts: [{ text: "Make the checkout button full width" }], anchors: [], preset: null, attachments: [] };
-const running: ThreadItem = { kind: "activity", key: "a3", running: true, head: "Running a command", steps: [{ key: "s3", kind: "command", verb: "Running a command", path: null }] };
+const running: ThreadItem = { kind: "activity", key: "a3", running: true, head: "Running a command", steps: [{ key: "s3", kind: "command", verb: "Ran a command", path: null }] };
 const AT = "2026-11-06T10:00:00.000Z";
 // The window's native visibility (main's window-visible event), which document.hidden does not follow.
 let nativeListeners: Set<(visible: boolean) => void>;
@@ -153,7 +153,7 @@ describe("the turn indicator in the thread", () => {
     expect(tool).toContain('<span class="ti-text ti-shimmer">Running a command</span>');
     const general = html([user, running], at({ kind: "general" }));
     expect(general).not.toContain('<span class="doan-spinner" aria-hidden="true"></span><span>');
-    expect(general).toContain("<span>1 step</span>");
+    expect(general).toContain('<span class="hp hp-first">Ran a command</span>');
     expect(general).toContain('<span class="ti-text ti-shimmer">Claude Code is working</span>');
   });
 
@@ -161,7 +161,7 @@ describe("the turn indicator in the thread", () => {
     const read: ThreadItem = { kind: "activity", key: "a3", running: false, head: "1 step", steps: [{ key: "s3", kind: "read", verb: "Read", path: "a.ts" }] };
     const acp = { provider: "copilot" } as const;
     const event = html([user, read], at({ kind: "tool", activity: "read", text: "Reading a.ts", step: "s3" }), acp);
-    expect(event).toContain("<span>1 step</span>");
+    expect(event).toContain('<span class="hp hp-first">Read a.ts</span>');
     expect(event).not.toContain('<span class="doan-spinner" aria-hidden="true"></span><span>');
     const stage = html([user, read], at({ kind: "tool", activity: "command", text: "Running a command" }), acp);
     expect(stage).toContain('<span class="doan-spinner" aria-hidden="true"></span><span>Running a command</span>');
@@ -211,7 +211,7 @@ describe("settle and the screen reader's status", () => {
     const head = (tree: ReactNode) => renderToStaticMarkup(<TooltipProvider>{tree}</TooltipProvider>).match(/class="activity-head"[^>]*>(.*?)<svg/)?.[1];
     const shown = run();
     expect(indicator(shown)?.props.text).toBe("Claude Code is working");
-    expect(head(shown)).toBe("<span>1 step</span>");
+    expect(head(shown)).toBe('<span class="hp hp-first">Ran a command</span>');
     vi.advanceTimersByTime(299);
     expect(indicator(run())?.props.text).toBe("Claude Code is working");
     vi.advanceTimersByTime(1);

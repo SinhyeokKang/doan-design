@@ -1270,6 +1270,12 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .conversation-thread .activity-steps li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; list-style: none; }
 .conversation-thread .activity-steps li svg { width: var(--size-icon-sm); height: var(--size-icon-sm); flex: none; color: var(--text-subtle); }
 .conversation-thread .activity-steps .verb { flex: none; color: var(--text-subtle); }
+/* A preset read's group icon reads the accent, as the composer's preset rows do (DESIGN 'Accent places'). */
+.conversation-thread .activity-steps li svg.preset-icon { color: var(--text-accent); }
+/* A preset title is the only step words that can run long. */
+.conversation-thread .activity-steps .verb.preset-step { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Out-specifies the accent rule, which would otherwise keep its ink under forced colours. */
+@media (forced-colors: active) { .conversation-thread ul.activity-steps li :is(svg, svg.preset-icon) { color: CanvasText; } }
 /* A sentence step wraps instead of staying on one line. */
 .conversation-thread .activity-steps li:has(> .mcp-step) { align-items: flex-start; }
 .conversation-thread .activity-steps li:has(> .mcp-step) svg { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon-sm)) / 2); }
@@ -1282,6 +1288,10 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .conversation-thread .activity-steps .lines { font-family: var(--type-family); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 /* The step count ellipsizes before the separator and the total. */
 .conversation-thread .activity-head .head-sep { flex: none; margin-inline: calc(-1 * var(--space-1)); color: var(--text-metadata); }
+/* Only the first group of a folded head shrinks; the rest fold into "N more steps" instead (ConversationThread FoldedHead). */
+.conversation-thread .activity-head .hp { flex: none; }
+.conversation-thread .activity-head .hp.hp-first { flex: 0 1 auto; }
+.conversation-thread .activity-head .hp-more { flex: none; margin-inline-start: calc(-1 * var(--space-1)); }
 .conversation-thread .activity-head .lines { overflow: visible; font-family: var(--type-family); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 .conversation-thread .activity-head .lines span { overflow: visible; }
 .conversation-thread .ask-answered { color: var(--text-subtle); }
