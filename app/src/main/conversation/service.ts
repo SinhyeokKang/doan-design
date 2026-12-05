@@ -1,5 +1,5 @@
 import { attachmentsWithinRoots } from "../attachments";
-import type { ControlCaller, ControlMcpServer, ControlPhase } from "../controlAuthority";
+import { controlTurn, type ControlMcpServer, type ControlRunner, type ControlTurn } from "../controlAuthority";
 import { isAbsolute, normalize, resolve } from "node:path";
 import { sameLinkedSources, sourceLabel, type LinkedSource } from "../source";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -48,9 +48,14 @@ type AgentMessageSource = { turnId: string; path: string } | { checkSource(): vo
 // attachments were rechecked just now. defaultEffort: the first turn's level when its model has none; never stored.
 export interface StartRequest { root: string; mode: "resume" | "new" | "newDesign"; runtime?: Provider; canvas?: Canvas; text: string; anchors: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: AttachmentRecord[]; defaultEffort?: string }
 // Main-owned issuance is available only to actual conversation runners.
-export interface ConversationControl { issue(caller: ControlCaller, phase: () => ControlPhase, permission?: () => PermissionModeId): ControlMcpServer; revokeTurn(conversationId: string, turnId: string, reason?: "completed" | "stopped"): void }
+// One credential per runner, revoked when that runner exits or closes; turnEnded settles a turn's deferred control work.
+export interface ConversationControl { issue(runner: ControlRunner, turn: () => ControlTurn | null): ControlMcpServer; revokeRunner(runnerId: string): void; turnEnded(conversationId: string, turnId: string, stopped: boolean): void }
 export interface Prepared {
+  // Doan-account runs only: the built-in control server issued once for the runner.
   control?: () => ControlMcpServer;
+  // The provider's own sign that the turn it runs now started (Codex turn/started, Claude the turn's system/init, an ACP
+  // prompt). It names no turn, as stage: the service takes the live turn of that moment.
+  turnStarted?: () => void;
   // The project's mapped sources, given to the provider as extra directories.
   sources?: readonly LinkedSource[];
   runtime: Provider; configDir: string; cwd: string; sessionId?: string; command: string; env: NodeJS.ProcessEnv; lastCheckAt?: string;
@@ -206,6 +211,8 @@ interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runn
   statedMode?: PermissionModeId;
   // The executing turn keeps its admitted mode independently of the next-send picker.
   turnPermission?: PermissionModeId;
+  // The provider reported that the current turn started (Prepared.turnStarted); control calls act only for such a turn.
+  started?: true;
   // The session a Claude run moved to during this turn (Prepared.sessionChanged), with the run's profile; judged at the
   // turn's done end (followSession).
   movedTo?: { sessionId: string; configDir: string };
@@ -725,24 +732,24 @@ export class ConversationService {
     const key = input.owner ? randomBytes(32).toString("hex") : undefined;
     if (key) { this.handoffKeys.set(key, id); live.handoffKey = key; } else delete live.handoffKey;
     const runnerId = randomUUID();
-    const control = this.control;
-    // Issuance captures this exact turn; a reused runner must explicitly request a fresh connection.
-    const issue = control ? () => {
-      const turnId = live.turnId, permissionMode = live.turnPermission ?? "default";
-      return control.issue({ root, conversationId: id, runnerId, turnId, provider: input.runtime, permissionMode }, () => {
-        try { input.recheck?.(); } catch { return "expired"; }
-        if (this.live.get(id) !== live || live.turnId !== turnId || this.quitting || live.closed || live.exited || live.failedPersistence || live.terminal || this.stopped(live) || live.stopping) return "expired";
-        return live.accepted && live.busy ? "active" : "pending";
-      }, () => live.turnId === turnId ? live.turnPermission ?? permissionMode : permissionMode);
-    } : undefined;
-    const release = () => { this.control?.revokeTurn(id, live.turnId); freeLease(input); if (key) this.handoffKeys.delete(key); };
+    // One credential for the runner's life; each call acts for the runner's turn then in progress. Without the control
+    // socket the runner goes on without the tools.
+    const control = this.control ? this.issueControl(this.control, { root, conversationId: id, runnerId, provider: input.runtime }, () => {
+      try { input.recheck?.(); } catch { return null; }
+      const ended = this.live.get(id) !== live || this.quitting || !!live.closed || live.exited || !!live.failedPersistence || live.terminal || this.stopped(live) || !!live.stopping;
+      return controlTurn({ turnId: live.turnId, permissionMode: live.turnPermission ?? "default", accepted: live.accepted, busy: live.busy, started: live.started === true, ended });
+    }) : undefined;
+    const release = () => { this.control?.revokeRunner(runnerId); freeLease(input); if (key) this.handoffKeys.delete(key); };
     try {
-      return await this.open({ ...input, ...(issue ? { control: issue } : {}), env: { ...input.env, DOAN_CONVERSATION_ID: id, ...(key ? { DOAN_HANDOFF: key } : {}) } }, event => { if (this.live.get(id) === live) this.receive(id, event); }, () => { release(); if (this.live.get(id) === live) this.exited(id); }, stop => {
+      return await this.open({ ...input, ...(control ? { control: () => control } : {}), turnStarted: () => { if (this.live.get(id) === live) live.started = true; }, env: { ...input.env, DOAN_CONVERSATION_ID: id, ...(key ? { DOAN_HANDOFF: key } : {}) } }, event => { if (this.live.get(id) === live) this.receive(id, event); }, () => { release(); if (this.live.get(id) === live) this.exited(id); }, stop => {
         spawned = true; live.cleanup = stop;
         if (!this.closeRemovalRunner(live) && (this.quitting || this.stopped(live))) void stop();
       });
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the spawn callback sets this while the runner opens
     } catch (error) { if (!spawned) release(); throw error; }
+  }
+  private issueControl(control: ConversationControl, runner: ControlRunner, turn: () => ControlTurn | null): ControlMcpServer | undefined {
+    try { return control.issue(runner, turn); } catch (error) { console.error("doan: app control not issued", error); return undefined; }
   }
   // A `doan handoff` request after the socket's own checks: null when it was taken and written as handoff.requested. The
   // key must be the current runner's, so a previous turn's still-exiting process asks for no turn.
@@ -880,9 +887,9 @@ export class ConversationService {
       if (event.type === "activity" && event.kind === "edit" && event.path) this.drewAt(live.turnId, event.path);
       if (event.type === "permission.request" || event.type === "question.request") (live.asking ??= new Set()).add(askingKey(event));
       else if (event.type === "permission.resolved" || event.type === "question.resolved") live.asking?.delete(askingKey(event));
-      if (event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") { this.endControlSource(id, live.turnId, event.type === "turn.done"); this.control?.revokeTurn(id, live.turnId, event.type === "turn.done" ? "completed" : "stopped"); live.terminal = true; live.busy = false; live.done = event.type === "turn.done"; live.endedAt = Date.now(); delete live.asking; delete live.stage; delete live.stopping; this.endWork(id); this.dropSteers(id); this.ended(id, live, saved); }
+      if (event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") { this.endControlSource(id, live.turnId, event.type === "turn.done"); this.control?.turnEnded(id, live.turnId, event.type !== "turn.done"); live.terminal = true; live.busy = false; live.done = event.type === "turn.done"; live.endedAt = Date.now(); delete live.asking; delete live.stage; delete live.stopping; this.endWork(id); this.dropSteers(id); this.ended(id, live, saved); }
     } catch (error) {
-      live.failedPersistence = true; this.endControlSource(id, live.turnId, false); this.control?.revokeTurn(id, live.turnId, "stopped"); delete live.stage; console.error("doan: conversation event persistence failed", error); void live.runner?.close();
+      live.failedPersistence = true; this.endControlSource(id, live.turnId, false); this.control?.turnEnded(id, live.turnId, true); delete live.stage; console.error("doan: conversation event persistence failed", error); void live.runner?.close();
       // Its end is never recorded, yet its turn/start may have told the thread its mode: the thread's mode is unknown
       // until an ordinary turn in the picker's mode ends done (checkReview).
       if (live.statedMode !== undefined) { delete live.statedMode; this.statedModes.delete(id); }
@@ -1226,7 +1233,7 @@ export class ConversationService {
     }
     if (turnId !== undefined && current?.turnId !== turnId) return;
     this.cancelWait(id); const live = this.live.get(id);
-    if (live) this.control?.revokeTurn(id, live.turnId, "stopped");
+    if (live) this.control?.turnEnded(id, live.turnId, true);
     // Stop while the usage read after a limited turn runs: that turn is not sent again; its queue comes back below.
     if (live?.limitLookup) this.cancelLimit(id, live);
     // Stop while the queue waits to go out (for the handoffs or the previous process) hands it back instead.
@@ -2699,6 +2706,10 @@ function agentRow(item: QueuedItem, origin: HandoffOrigin, held: boolean, after:
   const { provider } = originLink(origin);
   return { itemId: item.itemId, ...(provider ? { provider } : {}), source: { conversationId: origin.conversationId, ...(origin.canvas ? { canvas: origin.canvas } : {}) }, line: messageLine(item.text, []), held, ...(after !== undefined ? { after } : {}) };
 }
+// A Stop another conversation's agent made is recorded with that conversation's id; the person's own Stop has none.
+export function interruptRecord(event: EventPayload, by: string | undefined): EventPayload {
+  return event.type === "interrupted" && event.reason === "user" && by !== undefined ? { ...event, by } : event;
+}
 // A refusal's code for a draft's reason; anything else is unknown.
 function reason(error: unknown): string { return error instanceof Error && /^[a-z_]{1,64}$/.test(error.message) ? error.message : "unknown"; }
 function choice(source: { model?: string; effort?: string }): { model?: string; effort?: string } {
@@ -2710,7 +2721,7 @@ function sameStage(a: TurnStage, b: TurnStage): boolean {
 }
 // The live entry becomes a newly accepted send's turn.
 function takeTurn(live: Live, turnId: string, since: number): void {
-  live.busy = true; live.exited = false; live.terminal = false; live.accepted = false; delete live.closed; delete live.stage; live.turnId = turnId; live.since = since;
+  live.busy = true; live.exited = false; live.terminal = false; live.accepted = false; delete live.closed; delete live.stage; delete live.started; live.turnId = turnId; live.since = since;
   delete live.exitedAt; delete live.cleaned; delete live.background; delete live.stopping; delete live.transcript; delete live.unheld; delete live.cancelled; delete live.report;
 }
 // A send's choice is the one its Claude process was opened with; no effort is the model's default (defaultEffort).

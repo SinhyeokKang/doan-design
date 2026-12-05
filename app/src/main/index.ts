@@ -1478,14 +1478,15 @@ async function start(): Promise<void> {
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
   // A command turn's boundary, as a stage: its own channel to the same windows as events, never written to the history.
   signal => broadcast({ channel: "conversation:boundary", value: signal }), signal => broadcast({ channel: "conversation:tasks", value: signal }), controlTransport ? {
-    // Issues a runner/turn credential for the bundled proxy and private control socket.
-    issue(caller, phase, permission) {
+    // Issues a runner's credential for the bundled proxy and private control socket.
+    issue(runner, turn) {
       if (!controlTransport) throw new Error("session_unavailable");
-      const issued = controlAuthority.issue(caller, phase, permission);
+      const issued = controlAuthority.issue(runner, turn);
       return { command: cli, args: ["_control"], env: { DOAN_CONTROL_SOCKET: controlTransport.socket, DOAN_CONTROL_KEY: issued.key } };
     },
-    // Revokes the turn and settles source-dependent operations when its terminal reason is known.
-    revokeTurn(id, turnId, reason) { controlAuthority.revokeTurn(id, turnId); if (reason) controlOperations.turnEnded(id, turnId, reason === "stopped"); },
+    revokeRunner(runnerId) { controlAuthority.revokeRunner(runnerId); },
+    // Settles the turn's source-dependent operations once its terminal reason is known.
+    turnEnded(id, turnId, stopped) { controlOperations.turnEnded(id, turnId, stopped); },
   } : undefined);
   conversations = conversationService;
   // Mark all as read (the sidebar's project menu): the root and every target are checked again here.

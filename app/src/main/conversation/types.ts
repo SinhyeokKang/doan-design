@@ -87,7 +87,8 @@ export type EventPayload =
   // model: the model ID the provider's error named, kept so the thread reads the same cause once loaded again; only and
   // always with model_unavailable.
   | { type: "turn.failed"; code: FailureCode; detail?: string; model?: string }
-  | { type: "interrupted"; reason: (typeof INTERRUPT_REASONS)[number] }
+  // by: the conversation whose agent stopped this turn; absent for the person's own Stop. Builds before it read it as that Stop.
+  | { type: "interrupted"; reason: (typeof INTERRUPT_REASONS)[number]; by?: string }
   // archived and restored: written only by earlier builds, which archived a canvas's previous conversation and made an
   // archived one current again; still read, never written by this build.
   | { type: "conversation.archived" }

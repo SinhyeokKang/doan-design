@@ -2,51 +2,66 @@ import { randomBytes } from "node:crypto";
 import type { Provider } from "./agentAuth/types";
 import type { PermissionModeId } from "./conversation/permissionMode";
 
-export interface ControlCaller { root: string; conversationId: string; runnerId: string; turnId: string; provider: Provider; permissionMode?: PermissionModeId }
+export interface ControlRunner { root: string; conversationId: string; runnerId: string; provider: Provider }
+export interface ControlTurn { turnId: string; permissionMode: PermissionModeId }
+export interface ControlCaller extends ControlRunner { turnId: string; permissionMode?: PermissionModeId }
 export interface ControlMcpServer { command: string; args: string[]; env: Record<string, string> }
-export type ControlPhase = "pending" | "active" | "expired";
-interface Grant { caller: Readonly<ControlCaller>; phase(): ControlPhase; controller: AbortController }
 export interface ControlCredential { key: string; signal: AbortSignal }
+// A conversation turn as the service sees it. started: the provider's own turn start signal for this turn arrived.
+// ended: anything that ends the turn's authority (its end, a Stop, a close, a failed write, quitting).
+export interface ControlTurnFacts { turnId: string; permissionMode: PermissionModeId; accepted: boolean; busy: boolean; started: boolean; ended: boolean }
+interface Grant { runner: Readonly<ControlRunner>; turn: () => ControlTurn | null; controller: AbortController }
 
 // Rejects agent-origin conversation requests from an issuing Plan turn.
 export function requireAgentMessagePermission(mode: PermissionModeId | undefined): void {
   if (mode === "plan") throw new Error("plan_mode");
 }
 
-// Keeps every connection bound to the runner and turn that issued its credential.
+// The turn a control call may act for: none before the provider started it, so a late call of the previous turn cannot
+// pass as the next one's.
+export function controlTurn(facts: ControlTurnFacts): ControlTurn | null {
+  return facts.accepted && facts.busy && facts.started && !facts.ended ? { turnId: facts.turnId, permissionMode: facts.permissionMode } : null;
+}
+
+// A call is pinned to the runner's turn in progress at its start; after an await (pinned) that turn must still be the
+// runner's current one. A refusal never revokes the runner's credential.
+export function controlGrant(runner: { runner: ControlRunner; turn: ControlTurn | null } | undefined, pinned?: string): Readonly<ControlCaller> {
+  const turn = runner?.turn;
+  if (!runner || !turn || (pinned !== undefined && turn.turnId !== pinned)) throw new Error("caller_expired");
+  return Object.freeze({ ...runner.runner, turnId: turn.turnId, permissionMode: turn.permissionMode });
+}
+
+// One credential per runner for the runner's life; every call is judged by the runner's turn at that moment.
 export class ControlAuthority {
   private grants = new Map<string, Grant>();
   private closed = false;
 
   // Replaces a runner's preceding credential without granting authority to its old connections.
-  issue(caller: ControlCaller, phase: () => ControlPhase, permission?: () => PermissionModeId): ControlCredential {
+  issue(runner: ControlRunner, turn: () => ControlTurn | null): ControlCredential {
     if (this.closed) throw new Error("app_closing");
-    for (const [key, grant] of this.grants) if (grant.caller.runnerId === caller.runnerId) this.revoke(key);
+    this.revokeRunner(runner.runnerId);
     const key = randomBytes(32).toString("hex"), controller = new AbortController();
-    this.grants.set(key, { caller: Object.freeze(permission ? { ...caller, get permissionMode() { return permission(); } } : { ...caller }), phase, controller });
+    this.grants.set(key, { runner: Object.freeze({ ...runner }), turn, controller });
     return { key, signal: controller.signal };
   }
 
-  // Pending turns may discover schemas; expired turns cannot establish or retain a connection.
-  connection(key: string): { caller: Readonly<ControlCaller>; signal: AbortSignal } | null {
+  // A live runner's connection and tool listing are allowed between turns too.
+  connection(key: string): { signal: AbortSignal } | null {
     const grant = this.grants.get(key);
-    if (!grant) return null;
-    if (grant.phase() === "expired") { this.revoke(key); return null; }
-    return { caller: grant.caller, signal: grant.controller.signal };
+    return grant ? { signal: grant.controller.signal } : null;
   }
 
-  // Domain calls require the fixed issuing turn to remain accepted and active.
+  // At a call's start: the caller fixed to the runner's turn in progress.
   authorize(key: string): Readonly<ControlCaller> {
-    const connection = this.connection(key);
-    if (!connection) throw new Error("caller_expired");
-    if (this.grants.get(key)?.phase() !== "active") throw new Error("caller_pending");
-    return connection.caller;
+    const grant = this.grants.get(key);
+    return controlGrant(grant && { runner: grant.runner, turn: grant.turn() });
   }
 
-  // Admission after an awaited inspection requires the original live grant object, never reconstructed caller fields.
+  // After an awaited step: the same runner must still be on the caller's turn.
   requireActive(caller: Readonly<ControlCaller>): void {
-    for (const [key, grant] of this.grants) if (grant.caller === caller) { this.authorize(key); return; }
-    throw new Error("caller_expired");
+    const grant = [...this.grants.values()].find(g => g.runner.runnerId === caller.runnerId);
+    const same = grant && grant.runner.conversationId === caller.conversationId && grant.runner.root === caller.root && grant.runner.provider === caller.provider;
+    controlGrant(same ? { runner: grant.runner, turn: grant.turn() } : undefined, caller.turnId);
   }
 
   // Revocation closes only the connections carrying this exact credential.
@@ -54,9 +69,9 @@ export class ControlAuthority {
     const grant = this.grants.get(key); this.grants.delete(key); grant?.controller.abort();
   }
 
-  // An earlier turn's exit never revokes a later turn on the same conversation.
-  revokeTurn(conversationId: string, turnId: string): void {
-    for (const [key, grant] of this.grants) if (grant.caller.conversationId === conversationId && grant.caller.turnId === turnId) this.revoke(key);
+  // A runner's exit or close; a later runner of the same conversation keeps its own credential.
+  revokeRunner(runnerId: string): void {
+    for (const [key, grant] of this.grants) if (grant.runner.runnerId === runnerId) this.revoke(key);
   }
 
   // App shutdown revokes all outstanding grants.

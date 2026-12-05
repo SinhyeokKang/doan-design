@@ -3372,9 +3372,13 @@ describe("a history that stopped taking writes", () => {
 
 
 describe("internal control caller lifetime", () => {
+  const controlled = () => {
+    const authority = new ControlAuthority(), revokeRunner = vi.fn((runnerId: string) => authority.revokeRunner(runnerId)), turnEnded = vi.fn();
+    const control: ConversationControl = { issue(runner, turn) { const grant = authority.issue(runner, turn); return { command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: grant.key } }; }, revokeRunner, turnEnded };
+    return { authority, control, revokeRunner, turnEnded };
+  };
   it.each(["plan", "default"] as const)("pins a %s send while the opposite next-send mode is picked during preparation", async permissionMode => {
-    const authority = new ControlAuthority();
-    const h = fixture({ issue(caller, phase, permission) { const grant = authority.issue(caller, phase, permission); return { command: "/doan", args: [], env: { key: grant.key } }; }, revokeTurn: (id, turn) => authority.revokeTurn(id, turn) });
+    const { authority, control } = controlled(), h = fixture(control);
     const id = (await h.service.start(request)).conversationId;
     h.service.receive(id, { type: "turn.done" });
     let resume!: () => void;
@@ -3384,68 +3388,61 @@ describe("internal control caller lifetime", () => {
     await vi.waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(2));
     h.service.setPermissionMode(id, permissionMode === "plan" ? "default" : "plan");
     resume(); await sending;
-    const grant = h.open.mock.calls.at(-1)![0].control!();
-    expect(authority.authorize(grant.env.key!).permissionMode).toBe(permissionMode);
+    const input = h.open.mock.calls.at(-1)![0];
+    input.turnStarted!();
+    expect(authority.authorize(input.control!().env.DOAN_CONTROL_KEY!).permissionMode).toBe(permissionMode);
   });
 
-  it("applies a verified Claude Plan approval to the issuing grant even when the next-send picker changed", async () => {
-    const authority = new ControlAuthority();
-    const h = fixture({ issue(caller, phase, permission) { const grant = authority.issue(caller, phase, permission); return { command: "/doan", args: [], env: { key: grant.key } }; }, revokeTurn: (id, turn) => authority.revokeTurn(id, turn) });
+  it("acts for the turn only after the provider's start signal", async () => {
+    const { authority, control } = controlled(), h = fixture(control);
+    await h.service.start(request);
+    const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
+    input.turnStarted!();
+    expect(() => authority.authorize(key)).not.toThrow();
+  });
+
+  it("applies a verified Claude Plan approval to the executing turn even when the next-send picker changed", async () => {
+    const { authority, control } = controlled(), h = fixture(control);
     h.prepare.mockResolvedValue({ runtime: "claude", configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} });
     const id = (await h.service.start({ ...request, permissionMode: "plan" })).conversationId;
-    const input = h.open.mock.calls[0]![0], grant = input.control!();
-    const caller = authority.authorize(grant.env.key!);
+    const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
+    input.turnStarted!();
     h.service.setPermissionMode(id, "bypass");
     input.modeReported!({ source: "status", mode: "acceptEdits" }, "plan", "plan");
+    const caller = authority.authorize(key);
     expect(caller.permissionMode).toBe("acceptEdits");
     expect(h.store.list()[0]?.permissionMode).toBe("bypass");
     expect(() => h.service.controlStart(id, caller.turnId, { root: request.root, mode: "new", canvas: { path: ".doan/canvases/b.html" }, text: "Draw" })).not.toThrow();
     await h.service.interrupt(id);
-    input.modeReported!({ source: "status", mode: "bypassPermissions" }, "plan", "plan");
-    expect(caller.permissionMode).toBe("acceptEdits");
-    expect(() => authority.authorize(grant.env.key!)).toThrow("caller_expired");
-  });
-  it("keeps reused turn permission independent of the next-send picker", async () => {
-    const authority = new ControlAuthority();
-    const h = fixture({ issue(caller, phase, permission) { const grant = authority.issue(caller, phase, permission); return { command: "/doan", args: [], env: { key: grant.key } }; }, revokeTurn: (id, turn) => authority.revokeTurn(id, turn) });
-    const id = (await h.service.start({ ...request, permissionMode: "plan" })).conversationId;
-    const create = h.open.mock.calls[0]![0].control!;
-    h.service.setPermissionMode(id, "default");
-    const first = create();
-    expect(authority.authorize(first.env.key!).permissionMode).toBe("plan");
-    const firstCaller = authority.authorize(first.env.key!);
-    expect(() => h.service.controlStart(id, firstCaller.turnId, { root: request.root, mode: "new", canvas: { path: ".doan/canvases/b.html" }, text: "Draw" })).toThrow("plan_mode");
-    h.service.receive(id, { type: "turn.done" });
-    await h.service.send(id, "Default turn", [], { permissionMode: "default" });
-    h.service.setPermissionMode(id, "plan");
-    const next = create();
-    expect(authority.authorize(next.env.key!).permissionMode).toBe("default");
-    const nextCaller = authority.authorize(next.env.key!);
-    expect(() => h.service.controlStart(id, nextCaller.turnId, { root: request.root, mode: "new", canvas: { path: ".doan/canvases/b.html" }, text: "Draw" })).not.toThrow();
-    await h.service.interrupt(id);
-    expect(() => authority.authorize(next.env.key!)).toThrow("caller_expired");
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
+    expect(() => authority.requireActive(caller)).toThrow("caller_expired");
   });
 
-  it("expires the finished turn without granting its old connection authority on a reused Codex runner", async () => {
-    const authority = new ControlAuthority();
-    const control: ConversationControl = {
-      issue(caller, phase, permission) { const grant = authority.issue(caller, phase, permission); return { command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: grant.key } }; },
-      revokeTurn: (id, turn) => authority.revokeTurn(id, turn),
-    };
-    const h = fixture(control), id = (await h.service.start(request)).conversationId;
-    const create = h.open.mock.calls[0]?.[0].control;
-    if (!create) throw new Error("conversation runner has no internal control issuer");
-    const first = create();
-    const caller = authority.authorize(first.env.DOAN_CONTROL_KEY!);
-    expect(caller.conversationId).toBe(id); expect(caller.root).toBe(request.root);
+  it("judges a reused runner's later turn by that turn, never by the earlier turn's connection or the picker", async () => {
+    const { authority, control, revokeRunner, turnEnded } = controlled(), h = fixture(control);
+    const id = (await h.service.start({ ...request, permissionMode: "plan" })).conversationId;
+    const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
+    input.turnStarted!();
+    const first = authority.authorize(key);
+    expect(first.permissionMode).toBe("plan");
     h.service.receive(id, { type: "turn.done" });
-    expect(() => authority.authorize(first.env.DOAN_CONTROL_KEY!)).toThrow("caller_expired");
-    await h.service.send(id, "Next turn", []);
-    const next = create();
-    expect(authority.authorize(next.env.DOAN_CONTROL_KEY!).turnId).not.toBe(caller.turnId);
-    expect(() => authority.authorize(first.env.DOAN_CONTROL_KEY!)).toThrow("caller_expired");
+    expect(turnEnded).toHaveBeenCalledWith(id, first.turnId, false);
+    // Between turns the call is refused and the credential stays.
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
+    expect(authority.connection(key)).not.toBeNull();
+    await h.service.send(id, "Default turn", [], { permissionMode: "default" });
+    expect(h.open).toHaveBeenCalledTimes(1);
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
+    input.turnStarted!();
+    h.service.setPermissionMode(id, "plan");
+    const next = authority.authorize(key);
+    expect(next.turnId).not.toBe(first.turnId);
+    expect(next.permissionMode).toBe("default");
+    expect(() => authority.requireActive(first)).toThrow("caller_expired");
+    expect(revokeRunner).not.toHaveBeenCalled();
     await h.service.interrupt(id);
-    expect(() => authority.authorize(next.env.DOAN_CONTROL_KEY!)).toThrow("caller_expired");
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
   });
 });
 

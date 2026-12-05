@@ -2,6 +2,7 @@ import { codexStartupGate, STARTUP_LIMIT_MS, STARTUP_NOTICE_MS } from "../mcpCon
 import { CONNECTOR_NAME_PATTERN } from "../mcpConnectors/names";
 import { serverLabel } from "../mcpConnectors/presets";
 import { object } from "./sessions";
+import { INTERNAL_CONTROL_SERVER } from "../controlTransport";
 import type { EventPayload } from "./types";
 
 // The doan- servers a Codex profile registers: every [mcp_servers.doan-<slug>] table header in its config.toml, which
@@ -15,6 +16,17 @@ export function codexProfileServers(toml: string): string[] {
   }
   return names;
 }
+
+// The servers a Codex turn waits for: the profile's connectors, never Doan's built-in control server, so its start never
+// shows a waiting line and a turn may begin without its tools.
+export function startupWaitNames(names: readonly string[]): string[] { return names.filter(name => name !== INTERNAL_CONTROL_SERVER); }
+// What a Codex send does with its servers before turn/start. The control server was given once at thread/start and stays
+// for the runner's life: it never reopens the thread or reloads. A reload is only the connectors' (or one still owed).
+export function codexTurnServers(state: { control: boolean; reloadMcp: boolean; reloadOwed: boolean }): { resumeThread: false; reload: boolean } {
+  return { resumeThread: false, reload: state.reloadMcp || state.reloadOwed };
+}
+// A refused reload keeps the server's tools and settled statuses: the turn goes on without waiting and the next owes it.
+export function codexReloadSettled(applied: boolean): { owed: boolean; wait: boolean } { return { owed: !applied, wait: applied }; }
 
 function connectors(names: readonly string[], labels: Readonly<Record<string, string>>): string {
   const shown = names.map(name => serverLabel(name, labels));
