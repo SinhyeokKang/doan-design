@@ -82,10 +82,12 @@ export class AgentStepSession {
     this.onStep = true;
     void this.signIn.read().then(() => {
       if (!this.live) return;
-      for (const status of this.providers()) if (status.provider !== "copilot" && !status.attempt && !status.readiness.ready && AUTO_CHECK.has(status.readiness.cause)) this.signIn.check(status.provider);
+      for (const status of this.providers()) if (status.provider !== "copilot" && !status.attempt && !status.readiness.ready && AUTO_CHECK.has(status.readiness.cause)) void this.signIn.check(status.provider);
     });
   }
   dispose(): void {
+    const dialog = this.own.dialog;
+    if (dialog?.kind === "stop") this.signIn.cancelControl(dialog.provider, dialog.intent);
     this.live = false;
     for (const stop of this.stops.splice(0)) stop();
     if (this.owner) this.signIn.dispose();
@@ -103,7 +105,7 @@ export class AgentStepSession {
       if (!this.live) return;
       for (const provider of installed) {
         const r = this.status(provider)?.readiness;
-        if (provider !== "copilot" || (r && !r.ready && (r.cause === "cli_missing" || r.cause.startsWith("version_")))) this.signIn.check(provider);
+        if (provider !== "copilot" || (r && !r.ready && (r.cause === "cli_missing" || r.cause.startsWith("version_")))) void this.signIn.check(provider);
       }
       // While the cause stays, the row offers Check again. A request made meanwhile owns the row and has not been checked.
       const shown = this.own.install;
@@ -119,10 +121,10 @@ export class AgentStepSession {
     switch (command) {
       case "signIn": case "reauth": void this.signIn.signIn(provider); return;
       case "signOut": void this.signIn.signOut(provider); return;
-      case "check": this.signIn.checkAgain(provider); return;
+      case "check": void this.signIn.checkAgain(provider); return;
       case "install": case "update": return this.install(provider);
       case "installPage": return this.installPage(provider);
-      case "cancel": this.signIn.cancel(provider); return;
+      case "cancel": void this.signIn.cancel(provider); return;
       case "openLink": this.signIn.openLink(provider); return;
       case "pasteAddress":
         if (attempt?.kind !== "signIn") return;
@@ -161,6 +163,7 @@ export class AgentStepSession {
     // A submitted address is answered before the modal goes, so a late reply cannot close a newer one.
     if (!d || (d.kind === "paste" && d.submitting)) return;
     this.set({ dialog: null });
+    if (d.kind === "stop") this.signIn.cancelControl(d.provider, d.intent);
     if (d.kind === "paste") this.focusOn("paste", d.provider);
   }
 

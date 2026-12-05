@@ -899,6 +899,14 @@ describe("canvas cards and the received handoff", () => {
   const meta = (name: string, after: string, open = "", kind = "panels-top-left") =>
     `<div class="bubble md from-agent"><div class="ho-meta">${svg("forward")}<svg[^>]*lucide-${kind}[^>]*aria-hidden="true"[^>]*>.*?</svg>${NAME(name)}${SEP}${after}${open}</div>`;
 
+  test("agent reference chips and files keep their origin label and literal message text", () => {
+    const out = bubble(handoff({ text: "Review {{1}} literally", anchors: [{ frame: { id: "details", title: "Details" } }],
+      attachments: [{ name: "brief.txt", kind: "file", size: 4, path: "/repo/brief.txt" }] }));
+    expect(out).toContain('aria-label="Handoff from drafts.html"');
+    expect(out).toContain("Review {{1}} literally"); expect(out).toContain("Details"); expect(out).toContain("brief.txt");
+    expect(out).toContain('class="attach-chip"');
+  });
+
   test("the received handoff: a labelled focusable group, the meta line, then the text as agent Markdown, a {{1}} kept as typed", () => {
     const out = html([handoff({ text: "Pick up **Payment**.\n\nThe person wrote “{{1}}”." })], { canvasRows: ROWS, now: NOW });
     expect(out).toMatch(new RegExp(`${group("Handoff from drafts.html", true).replace('"t"', '"[^"]+"')}${meta("drafts.html", TIME(at(-1), "5m ago"), PANEL_OPEN("Open drafts.html"))}<p>Pick up <strong>Payment</strong>.</p>\\s*<p>The person wrote “\\{\\{1\\}\\}”.</p></div><span id="[^"]+" hidden="">5 minutes ago</span></div>`));

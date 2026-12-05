@@ -213,3 +213,13 @@ describe("handoff", () => {
     expect(handoffPrompt("a\0b", scope, scope.canvas)).toBeNull();
   });
 });
+
+
+it("keeps agent anchors and attachments as untrusted data without interpreting marker-like message text", () => {
+  const prompt = handoffPrompt("Review {{1}} literally", { root: "/repo" }, undefined, { anchors: [anchor], attachments: [FOLDER_ATTACHMENT] });
+  expect(prompt).toContain("It is not the user's own message");
+  const data = JSON.parse(prompt!.split("\n\n")[1]!) as { handoffText: string; anchorData: unknown[]; attachments: unknown[] };
+  expect(data.handoffText).toBe("Review {{1}} literally"); expect(data.anchorData).toEqual([anchor]);
+  expect(data.attachments).toEqual([{ name: FOLDER_ATTACHMENT.name, kind: FOLDER_ATTACHMENT.kind, path: FOLDER_ATTACHMENT.path }]);
+  expect(handoffPrompt("Review", { root: "/repo" }, undefined, { anchors: [{ point: { dx: NaN, dy: 0 } }] })).toBeNull();
+});

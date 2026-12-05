@@ -26,8 +26,7 @@ import { ConversationDeleteItem, type DeleteTarget } from "./ConversationDeleteD
 import { ConversationHead } from "./ConversationLine";
 import { announcedAgain, LIST_RETRY_IDLE, type ListRetry } from "./listRetry";
 import { LIST_FAILED_TEXT, listFailedNotice, listRetryItem } from "./ListRetryButton";
-import { ReplaceDraftDialog } from "./ReplaceDraftDialog";
-import type { ReplaceDraftConfirm } from "./homeConversations";
+import { useEditAndResend } from "./useEditAndResend";
 import { ConversationLoading, ConversationThread, openReplyLink, type CanvasChipPress, type ConversationThreadHandle, type LocateOutcome } from "./ConversationThread";
 import type { ReplyAnchor } from "../main/conversation/replyAnchor";
 import { copyText } from "./copyText";
@@ -125,13 +124,12 @@ export function sameCanvas(a: Canvas, b: Canvas): boolean {
 }
 const focusField = () => queueMicrotask(() => { if (typeof document !== "undefined") focusFieldEnd(document.querySelector<HTMLElement>(".ov-main .composer-input")); });
 
+// Presents a project conversation while preserving target-bound draft recovery, actions and focus.
 export function ProjectOverview(props: ProjectOverviewProps) {
   const { run, support, root, project, list } = props;
   const listedGrace = useRef<ListedGrace | null>(null);
   listedGrace.current ??= new ListedGrace();
   const listRetry = props.listRetry ?? LIST_RETRY_IDLE;
-  // Edit and resend's "Replace your draft?" while it asks, for the conversation it was pressed in.
-  const [replacing, setReplacing] = useState<{ conversationId: string; confirm: ReplaceDraftConfirm } | null>(null);
   const listed = Array.isArray(list) ? list : null;
   const view = run.view(root);
   // A failed first read leaves nothing to wait for: the column is a new conversation.
@@ -244,14 +242,10 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     handFocus(() => { if (stillShowing(shown)) handle.current?.focusItem(target.key); });
   }, [conversationId, scroll?.seq, Array.isArray(items) ? items.length : -1, asking]);
   const canvasListed = (canvas: Canvas) => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row));
-  const resend = (id: string) => {
-    const revision = run.revision(root);
-    void run.editAndResend(root, id).then(focus => { if (focus) handFocus(() => { if (stillShowing({ conversationId: id, revision })) focusField(); }); });
-  };
-  const editAndResend = (id: string) => {
-    const confirm = run.store.editAndResendConfirm(id);
-    if (confirm) setReplacing({ conversationId: id, confirm }); else resend(id);
-  };
+  const editRequest = useEditAndResend(run.store, root, `${root}\n${key}`, () => {
+    const shown = shownNow();
+    if (shown) handFocus(() => { if (stillShowing(shown)) focusField(); });
+  });
 
   // Attachments go through main, which checks each file; each answer lands on its chip wherever the draft is now.
   // Refusals go to the composer's own notice (`report`), as Home's go under its composer.
@@ -452,7 +446,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         onFocusComposer={focusField}
         onStop={() => void window.doan.interruptConversation({ conversationId }).catch(console.error)}
         limitResets={liveReset(summary?.limitResetsAt, props.now, localClock())} resendHidden={run.store.resendHidden(conversationId)}
-        onEditAndResend={() => editAndResend(conversationId)}
+        onEditAndResend={() => { void editRequest.request(conversationId); }}
         onSignIn={() => props.onSettings({ section: "agents", ...(provider !== "cursor" ? { provider } : {}) })}
         onRetry={() => run.retryThread(conversationId)} retry={thread ? { running: thread.read === "retrying", failures: thread.failures ?? 0 } : undefined}
         onOpenCanvas={canvas => props.onOpenCanvas(canvas, conversationId)} onOpenHandoff={(canvas, id) => props.onOpenCanvas(canvas, id)}
@@ -470,7 +464,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         </div>}
     </div>
     <div className="ov-foot"><div className="ov-col">
-      <DockedComposer {...(props.composerLink ? { link: props.composerLink } : {})} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => run.store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={props.homeDirectory} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined}
+      <DockedComposer onRecoverDraft={() => conversationId ? run.store.takeDraft(root, conversationId) : run.store.takeStartDraft(root)} onRestoreRequest={editRequest.request} {...(props.composerLink ? { link: props.composerLink } : {})} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => run.store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={props.homeDirectory} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined}
         drafts={run.drafts} onDrafts={update => run.setDrafts(update)} canvasChips={{ place: "overview", root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS }} onCanvasChip={props.onCanvasChip}
         auth={auth} picker={picker} provider={chosen} effort={effort} mappedSources={sources?.filter(source => source.state === "mapped").length ?? 0}
         onPickerOpen={() => { if (healthy) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
@@ -505,7 +499,6 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         }}
       />
     </div></div>
-    {replacing && <ReplaceDraftDialog confirm={replacing.confirm} onKeep={() => { setReplacing(null); focusField(); }}
-      onReplace={() => { setReplacing(null); resend(replacing.conversationId); }} />}
+    {editRequest.dialog}
   </section>;
 }

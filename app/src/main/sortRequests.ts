@@ -41,7 +41,8 @@ function shown(entry: SortFolder, path: string): boolean {
   return GROUPS.includes(path) || (entry.canvases ?? []).some(row => row.path.startsWith(`${path}/`));
 }
 
-export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): { sort(request: SortRequest): Promise<SortResponse>; answer(value: unknown): void } {
+// Resolves folder sort requests through the current main-renderer ordering workflow.
+export function sortRequests(host: SortRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): { sort(request: Pick<SortRequest, "v" | "root" | "path" | "order">): Promise<SortResponse>; answer(value: unknown): void } {
   const pending = new Map<string, { order: SortOrder | undefined; expires: number; settle(answer: SortAnswer | null): void }>();
   let next = 0;
   return {

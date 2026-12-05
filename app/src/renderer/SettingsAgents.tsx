@@ -1,11 +1,13 @@
-import { Fragment, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import type { ControlDefaultChange, ControlExecution } from "../main/controlOperations";
+import { Fragment, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Check, ChevronDown, Gauge } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
 import { readPermissionMode } from "../main/conversation/permissionMode";
 import type { NewConversationPreference, PreferencesPatch, PreferencesSnapshot, PreferencesWriteReply } from "../main/preferences";
 import { agentsSettingsView, PROVIDER_NAMES, providerUnavailableReason, type AuthButton, type AuthCommand, type ProviderView } from "./agentAuthView";
-import type { AgentSignIn } from "./agentSignIn";
+import type { AgentSignIn, ConnectionControlResult } from "./agentSignIn";
+import type { ControlConnectionAction } from "../main/controlOperations";
 import { AgentStepSession } from "./agentStep";
 import { AlertIcon } from "./AlertIcon";
 import { retryButton, useRetry } from "./ListRetryButton";
@@ -14,12 +16,14 @@ import { PermissionIconView, PermissionMenuItems, useOlderFold } from "./Compose
 import { generationOf, modelsKey } from "./dockedSupport";
 import { foldRows, olderOrder, modelPickerView, providerLogo, selectableProvider, type ModelsState } from "./homeComposer";
 import { firstUsable, focusLost, NoticeView, PasteDialog, StopDialog } from "./Onboarding";
-import { settingsEffortLabel, settingsEffortMenu, settingsEffortPick, settingsModelMenu, settingsModelPick } from "./newConversationSettings";
+import { settingsEffortLabel, settingsEffortMenu, settingsEffortPick, settingsModelMenu, settingsModelPick, controlDefaultChoice } from "./newConversationSettings";
 import { permissionPickerView } from "./permissionPicker";
 import { preferencesNotice } from "./SettingsNotifications";
 import { useActivationFocus } from "./activationFocus";
 
 export interface SettingsAgentsProps {
+  control?: ConnectionControlRequest;
+  defaultsControl?: DefaultsControlRequest;
   // The renderer's sign-in controller: a sign-in outlives this page.
   signIn: AgentSignIn;
   // A provider to focus and flash once; seq makes a repeated arrival distinct.
@@ -32,13 +36,15 @@ export interface SettingsAgentsProps {
   // The project Home starts with; models are listed per project, so Model reads this one. null: no healthy project.
   project: { root: string; name: string } | null;
 }
+export interface DefaultsControlRequest { id: string; change: ControlDefaultChange; expected?: string; begin(): Promise<boolean>; finish(result: ControlExecution): void }
+export interface ConnectionControlRequest { id: string; provider: Provider; action: ControlConnectionAction; expectedGeneration: number; begin(): Promise<boolean>; waiting(): void; finish(result: ConnectionControlResult): void }
 
 const groupSelector = (provider: Provider) => `.doan-preference-row[role="group"][data-provider="${provider}"]`;
 const LAST_USED = "last";
 
 // Settings > Agents (PRODUCT §5 item 0 'Agents'). The rows reuse the first-run Agent step's session and copy (agentAuthView's
 // Settings context); it never starts or sends a conversation, and reads models with conversation:models.
-export function SettingsAgents({ signIn, arrival, onLock, preferences, save, project }: SettingsAgentsProps) {
+export function SettingsAgents({ signIn, arrival, onLock, preferences, save, project, control, defaultsControl }: SettingsAgentsProps) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const live = useRef({ onLock });
   live.current = { onLock };
@@ -69,6 +75,34 @@ export function SettingsAgents({ signIn, arrival, onLock, preferences, save, pro
   }, []);
   const { state } = session;
   const list = agentsSettingsView(state.auth, state.contexts, { autoCheck: true });
+  const controlFinished = useRef(new Set<string>()), controlStarted = useRef<string | null>(null);
+  // Settles each request once while retaining the outcome of an admitted sign-in operation.
+  const finishConnection = (request: ConnectionControlRequest, result: Parameters<ConnectionControlRequest["finish"]>[0]) => {
+    if (controlFinished.current.has(request.id)) return;
+    controlFinished.current.add(request.id); request.finish(result);
+  };
+  useEffect(() => () => {
+    if (control && controlStarted.current !== control.id) finishConnection(control, { status: "cancelled", data: { reason: "request_expired" } });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- request identity owns preparation; changing callback props keeps that request alive.
+  }, [control?.id]);
+  const controlSeen = useRef<string | null>(null), stopShown = useRef<string | null>(null), controlConfirming = useRef(false);
+  const controlLive = useRef(true), controlCurrent = useRef(control); controlCurrent.current = control;
+  useEffect(() => { controlLive.current = true; return () => { controlLive.current = false; }; }, []);
+  useEffect(() => {
+    if (!control || controlSeen.current === control.id || state.auth === undefined) return;
+    controlSeen.current = control.id;
+    const status = state.auth?.providers.find(row => row.provider === control.provider);
+    const view = list.sections.flatMap(section => section.providers).find(row => row.provider === control.provider);
+    const buttons = view ? [view.button, view.signOut, ...(view.notice?.actions ?? [])] : [];
+    if (!status || status.generation !== control.expectedGeneration || (control.action !== "check" && !buttons.some(button => button?.command === control.action && !button.disabled))) {
+      finishConnection(control, { status: "blocked", data: { reason: "connection_changed" } }); return;
+    }
+    void control.begin().then(accepted => {
+      if (!accepted || !controlLive.current || controlCurrent.current?.id !== control.id) { finishConnection(control, { status: "cancelled", data: { reason: "request_expired" } }); return; }
+      controlStarted.current = control.id;
+      return signIn.control(control.provider, control.action, control.expectedGeneration).then(result => finishConnection(control, result));
+    }).catch(() => finishConnection(control, { status: "failed", data: { reason: "request_failed" } }));
+  }, [control, state.auth, list, signIn]);
 
   // The row whose control the person used, or the row an arrival focused. A control that goes away or is disabled hands
   // focus on within its row, else to the row group, which also follows the row into the other section.
@@ -147,15 +181,26 @@ export function SettingsAgents({ signIn, arrival, onLock, preferences, save, pro
   }, [state.focus?.seq, handFocus]);
 
   const stop = session.stopView(), paste = session.pasteView();
+  useLayoutEffect(() => {
+    if (!stop) { stopShown.current = null; return; }
+    if (control && state.dialog?.kind === "stop" && state.dialog.provider === control.provider && stopShown.current !== control.id) { stopShown.current = control.id; control.waiting(); }
+  });
+  // A human Stop confirmation rechecks the app operation before any provider work is stopped.
+  const confirmStop = () => {
+    if (!control || state.dialog?.kind !== "stop" || state.dialog.provider !== control.provider) { void session.confirmStop(); return; }
+    if (controlConfirming.current) return;
+    controlConfirming.current = true; redraw();
+    void control.begin().then(accepted => accepted ? session.confirmStop() : session.closeDialog()).finally(() => { controlConfirming.current = false; redraw(); });
+  };
   return <>
     {list.notice && <div className="settings-notice"><NoticeView notice={list.notice} run={command => { if (command === "read") session.retryRead(); }} /></div>}
     {list.sections.map(section => <section key={section.id} className="settings-section" aria-labelledby={`settings-agents-${section.id}`}>
       <div className="settings-section-header"><div className="settings-header-copy"><h2 className="settings-section-title" id={`settings-agents-${section.id}`}>{section.title}</h2></div></div>
       <div className="doan-settings-group" data-layout="rows">{section.providers.map(row)}</div>
     </section>)}
-    <NewConversations auth={state.auth} preferences={preferences} save={save} project={project} />
+    <NewConversations auth={state.auth} preferences={preferences} save={save} project={project} {...(defaultsControl ? { defaultsControl } : {})} />
     <p className="ob-live" role="status">{state.announcement?.text}</p>
-    {stop && <StopDialog view={stop} busy={false} confirm={() => void session.confirmStop()} close={() => session.closeDialog()} />}
+    {stop && <StopDialog view={stop} busy={controlConfirming.current} confirm={confirmStop} close={() => session.closeDialog()} />}
     {paste && state.dialog?.kind === "paste" && <PasteDialog view={paste} value={state.dialog.value} submittable={session.pasteSubmittable()} tooLong={session.pasteTooLong()} busy={state.dialog.submitting}
       change={value => session.setPaste(value)} submit={() => void session.submitPaste()} close={() => session.closeDialog()} />}
   </>;
@@ -165,7 +210,7 @@ const SAVE_FAILED = "Couldn’t save your new conversation choices. Your last sa
 
 // The pickers are menus like Home's (role=menu): a listbox Select would let the Escape that closes it
 // reach the page and leave Settings.
-function NewConversations({ auth, preferences, save, project }: Pick<SettingsAgentsProps, "preferences" | "save" | "project"> & { auth: AgentSignIn["state"]["auth"] }) {
+function NewConversations({ auth, preferences, save, project, defaultsControl }: Pick<SettingsAgentsProps, "preferences" | "save" | "project" | "defaultsControl"> & { auth: AgentSignIn["state"]["auth"] }) {
   const [lists, setLists] = useState<Record<string, ModelsState>>({});
   const [failed, setFailed] = useState<PreferencesPatch | null>(null);
   const pref = preferences?.preferences.newConversation ?? null;
@@ -230,6 +275,31 @@ function NewConversations({ auth, preferences, save, project }: Pick<SettingsAge
   // cannot offer reads as Default. An ACP provider offers its modes only once the project's list is read.
   const permission = provider ? permissionPickerView(provider, listState, readPermissionMode(pref?.permissionMode)) : null;
   const keepMode = pref?.permissionMode ? { permissionMode: pref.permissionMode } : {};
+
+  const defaultsContext = useRef({ auth, preferences, project, list: listState, save });
+  defaultsContext.current = { auth, preferences, project, list: listState, save };
+  const defaultsRequest = useRef(defaultsControl); defaultsRequest.current = defaultsControl;
+  const defaultsId = defaultsControl?.id;
+  useEffect(() => {
+    const control = defaultsRequest.current;
+    if (!control) return;
+    const context = defaultsContext.current;
+    if (control.change.kind === "inspect") {
+      control.finish({ status: "completed", data: { expected: JSON.stringify(context.preferences?.preferences.newConversation ?? null),
+        preferences: context.preferences, project: context.project, models: context.list ?? null,
+        providers: context.auth?.providers.map(item => ({ provider: item.provider, generation: item.generation, selectable: !!item.account && selectableProvider(item) })) ?? [] } }); return;
+    }
+    const change = control.change;
+    if (controlDefaultChoice(context, control.expected, change) === undefined) { control.finish({ status: "blocked", data: { reason: "choice_changed_or_unavailable" } }); return; }
+    let current = true;
+    void control.begin().then(async accepted => {
+      const next = current ? controlDefaultChoice(defaultsContext.current, control.expected, change) : undefined;
+      if (!accepted || next === undefined) { control.finish({ status: "blocked", data: { reason: "choice_changed_or_unavailable" } }); return; }
+      const reply = await defaultsContext.current.save({ newConversation: next });
+      control.finish({ status: reply?.ok ? "completed" : "failed", data: reply });
+    }).catch(() => control.finish({ status: "failed" }));
+    return () => { current = false; };
+  }, [defaultsId]);
 
   // folded: the Model menu, whose older models fold under a line.
   const trigger = (label: string, aria: string, content: ReactNode, disabled: boolean, menu: ReactNode, folded?: typeof fold) => <DropdownMenu.Root {...(folded ? { onOpenChange: folded.onOpenChange } : {})}>

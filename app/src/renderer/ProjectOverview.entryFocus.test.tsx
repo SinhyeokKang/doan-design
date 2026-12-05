@@ -113,13 +113,13 @@ test.each(["permission", "question"] as const)("a waiting %s entry opens a colla
   expect(run.store.popoverCollapsed(A, [requestId])).toBe(false);
 });
 
-// The props the Overview hands its ConversationThread.
-function threadProps(node: ReactNode): Record<string, unknown> | null {
-  if (Array.isArray(node)) { for (const child of node) { const found = threadProps(child); if (found) return found; } return null; }
+// Finds a rendered child’s props without mounting its component.
+function componentProps(node: ReactNode, name = "ConversationThread"): Record<string, unknown> | null {
+  if (Array.isArray(node)) { for (const child of node) { const found = componentProps(child, name); if (found) return found; } return null; }
   if (!node || typeof node !== "object" || !("props" in node)) return null;
   const element = node as { type: unknown; props: Record<string, unknown> & { children?: ReactNode } };
-  if ((element.type as { render?: { name?: string } } | null)?.render?.name === "ConversationThread") return element.props;
-  return threadProps(element.props.children);
+  if ((element.type as { name?: string; render?: { name?: string } } | null)?.render?.name === name || (element.type as { name?: string } | null)?.name === name) return element.props;
+  return componentProps(element.props.children, name);
 }
 
 // A notification's or the strip's entry lands in the renderer before main raises the window, and a reply can come back
@@ -176,17 +176,52 @@ test("Edit and resend answered with the window in the background focuses the fie
   const B = "bbbbbbbb-0000-4000-8000-000000000002";
   for (const switched of [false, true]) {
     hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
-    const events = [at(1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.done" })];
+    const events = [at(1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.failed", code: "unknown" })];
     const { run, overview, field, activate } = backgroundOverview(events, [{ ...waiting, phase: "ended" }, { ...waiting, conversationId: B, phase: "ended" }]);
     run.request(ROOT, A, null);
     run.store.track(A);
     render(overview);
     await flush();
-    (threadProps(render(overview))!.onEditAndResend as () => void)();
+    (componentProps(render(overview))!.onEditAndResend as () => void)();
     await flush();
     expect(field.focus).toHaveBeenCalledOnce();
     if (switched) { run.select(ROOT, B); render(overview); }
     await activate();
     expect(field.focus).toHaveBeenCalledTimes(switched ? 1 : 3);
   }
+});
+
+// A failed request may replace an Overview draft only after the person's current decision.
+test.each([false, true].flatMap(replace => [false, true].map(crashed => ({ replace, crashed }))))("Overview restoration preserves human draft ownership (replace=$replace, crashed=$crashed)", async ({ replace, crashed }) => {
+  const events = [at(1, { type: "user.message", text: "Original failed request", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.failed", code: "unknown" })];
+  if (crashed) events.pop();
+  const list: ConversationSummary[] = [{ ...waiting, phase: "ended", queued: 0 }];
+  const { run, overview } = backgroundOverview(events, list);
+  const send = vi.fn();
+  window.doan.sendConversation = send;
+  run.request(ROOT, A, null);
+  run.store.track(A);
+  await flush();
+  const key = `conversation:${A}`;
+  run.setDrafts(drafts => new Map(drafts).set(key, { segments: [{ kind: "text", text: "Keep this current draft" }], preset: null, attachments: [], shape: "capsule" }));
+  const composer = componentProps(render(overview), "DockedComposer");
+  const restore = composer?.onRestoreRequest, recover = composer?.onRecoverDraft;
+  expect(typeof restore).toBe("function");
+  expect(typeof recover).toBe("function");
+  if (typeof restore !== "function" || typeof recover !== "function") throw new Error("Overview recovery is unavailable");
+  const before = run.drafts.get(key), begin = vi.fn(async () => true), abort = new AbortController();
+  expect(await recover()).toBe("none");
+  expect(run.drafts.get(key)).toBe(before);
+  const pending = restore(A, begin, abort.signal);
+  const confirmation = componentProps(render(overview), "ReplaceDraftDialog");
+  expect(confirmation).not.toBeNull();
+  expect(run.drafts.get(key)).toBe(before);
+  expect(begin).not.toHaveBeenCalled();
+  const decide = confirmation?.[replace ? "onReplace" : "onKeep"];
+  if (typeof decide !== "function") throw new Error("Replacement decision is unavailable");
+  decide();
+  expect(await pending).toBe(replace ? "restored" : "cancelled");
+  expect(run.drafts.get(key)?.segments).toEqual([{ kind: "text", text: replace ? "Original failed request" : "Keep this current draft" }]);
+  expect(begin).toHaveBeenCalledTimes(replace ? 1 : 0);
+  expect(send).not.toHaveBeenCalled();
 });

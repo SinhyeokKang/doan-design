@@ -75,6 +75,7 @@ export function entryTarget(items: readonly ThreadItem[], waiting: boolean): { k
   return waiting ? { kind: "wait" } : { kind: "drop" };
 }
 
+// Owns each project Overview’s shown conversation, new composer and target-bound draft recovery.
 export class OverviewRun {
   readonly store: ConversationStore;
   private roots = new Map<string, RootState>();
@@ -98,7 +99,7 @@ export class OverviewRun {
     this.store.subscribe((conversationId, change) => {
       this.checkSeen();
       const root = change === "read" ? this.rootShowing(conversationId) : undefined;
-      if (root) this.store.takeDraft(root, conversationId);
+      if (root) void this.store.takeDraft(root, conversationId);
     });
   }
 
@@ -194,13 +195,6 @@ export class OverviewRun {
   settleAttachments(keys: readonly string[], results: readonly (AttachmentResult | null)[]): { notices: string[]; images: { key: string; thumbnail: Uint8Array }[] } {
     return this.store.settleAttachments(keys, results);
   }
-  // true when the field should take focus, the same conversation still showing.
-  async editAndResend(root: string, conversationId: string): Promise<boolean> {
-    const revision = this.state(root).revision;
-    if (!await this.store.editAndResend(conversationId)) return false;
-    const s = this.roots.get(root);
-    return this.visible === root && s?.revision === revision && s.current?.conversationId === conversationId;
-  }
   live(root: string, conversationId: string): boolean { return this.store.live(root, conversationId); }
   // A root that showed it gets the new state at a newer revision, so an earlier reply cannot replace that; waiting
   // requests are dropped. The store's records go through its own deleted.
@@ -237,9 +231,9 @@ export class OverviewRun {
       this.afterList(root, s, list);
       if (root === this.visible) this.toastWaiting(root, s, list);
       const shown = s.current?.conversationId;
-      if (shown && this.store.thread(shown)?.read === "ready") this.store.takeDraft(root, shown);
+      if (shown && this.store.thread(shown)?.read === "ready") void this.store.takeDraft(root, shown);
       // Once a run; main hands it over once.
-      if (root === this.visible) this.store.takeStartDraft(root);
+      if (root === this.visible) void this.store.takeStartDraft(root);
       // The store forgets a schedule the list moved past on every read.
       if (shown && root === this.visible) this.store.readScheduled(root, shown);
     }
@@ -259,7 +253,7 @@ export class OverviewRun {
     s.revision++;
     s.current = { conversationId, listed };
     this.host.remember(root, conversationId);
-    if (this.store.track(conversationId)) this.store.takeDraft(root, conversationId);
+    if (this.store.track(conversationId)) void this.store.takeDraft(root, conversationId);
     this.checkSeen();
   }
   // Only the first pick of a root reads the memory, so a list read that lands later never replaces a person's choice.

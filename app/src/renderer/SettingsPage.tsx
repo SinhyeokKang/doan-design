@@ -4,7 +4,7 @@ import { SettingsAbout } from "./SettingsAbout";
 import { SettingsAgents, type SettingsAgentsProps } from "./SettingsAgents";
 import { SettingsMcpConnectors, type SettingsMcpConnectorsProps } from "./SettingsMcpConnectors";
 import { SettingsNotifications } from "./SettingsNotifications";
-import { SettingsGeneral } from "./SettingsGeneral";
+import { SettingsGeneral, type BuddyControlRequest } from "./SettingsGeneral";
 import type { BuddySelection } from "./buddySelection";
 import { SETTINGS_SECTIONS, type settingsArrival, type SettingsSection } from "./settingsSections";
 
@@ -21,14 +21,15 @@ const LEADS: Record<SettingsSection, string> = {
 
 // Home's white panel scrolls a 48rem column of the category's title, lead and sections. App owns navigation, the lock and the
 // queue; a category only reports whether it holds a confirmation or a write.
-export function SettingsPage({ header, sidebar, section, arrival, onState, agents, buddy, mcp, announcement }: {
+export function SettingsPage({ header, sidebar, section, arrival, onState, agents, buddy, mcp, announcement, buddyControl }: {
   header: ReactNode; sidebar: ReactNode; section: SettingsSection; arrival: SettingsArrival | null;
   onState(report: { locked: boolean }): void;
   // Notifications saves the same preferences snapshot as Agents' New conversations.
   agents: Omit<SettingsAgentsProps, "arrival" | "onLock">;
   // General's Buddy group: App's buddy selection, shared with first run and Home.
   buddy: BuddySelection;
-  mcp?: Pick<SettingsMcpConnectorsProps, "watch" | "openAgents" | "setAntigravityReuse" | "antigravityTurnDeferred">;
+  buddyControl?: BuddyControlRequest;
+  mcp?: Pick<SettingsMcpConnectorsProps, "watch" | "openAgents" | "setAntigravityReuse" | "antigravityTurnDeferred" | "control">;
   // Read once by the page: MCP Connectors turning into Agents while shown.
   announcement?: string | undefined;
 }) {
@@ -60,7 +61,7 @@ export function SettingsPage({ header, sidebar, section, arrival, onState, agent
           <p className="settings-lead">{LEADS[section]}</p>
         </div><div className="settings-header-actions" ref={setActions} /></div>
         <div className="settings-sections">
-          {section === "general" && <SettingsGeneral key="general" preferences={agents.preferences} buddy={buddy} onLock={onLock} />}
+          {section === "general" && <SettingsGeneral key="general" preferences={agents.preferences} buddy={buddy} onLock={onLock} {...(buddyControl ? { control: buddyControl } : {})} />}
           {section === "agents" && <SettingsAgents key="agents" {...agents} arrival={provider} onLock={onLock} />}
           {section === "mcp" && mcp && <SettingsMcpConnectors key="mcp" {...mcp} signIn={agents.signIn} preferences={agents.preferences}
             onLock={onLock} actions={actions} onAnnouncement={setMcpAnnouncement} />}

@@ -21,7 +21,7 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "app-socket.v11", "app-socket.v12", "sessions.v1"}
+	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "app-socket.v11", "app-socket.v12", "sessions.v1"}
 	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
 	for _, name := range files {
 		filename := name + ".schema.json"
@@ -38,6 +38,8 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 		}
 	}
 	targets := map[string]string{
+		"control-request":     schemaBase + "control-auth.v1.schema.json#/$defs/request",
+		"control-response":    schemaBase + "control-auth.v1.schema.json#/$defs/response",
 		"config":              schemaBase + "config.v1.schema.json",
 		"config-v2":           schemaBase + "config.v2.schema.json",
 		"config-v3":           schemaBase + "config.v3.schema.json",
@@ -89,6 +91,12 @@ func validate(name string, value any) error {
 	}
 	return compiled[name].Validate(value)
 }
+
+// ValidateControlRequest checks the private transport authentication preamble.
+func ValidateControlRequest(value any) error { return validate("control-request", value) }
+
+// ValidateControlResponse checks acceptance before the proxy forwards MCP bytes.
+func ValidateControlResponse(value any) error { return validate("control-response", value) }
 
 func ValidateConfig(value any) error {
 	if obj, ok := value.(map[string]any); ok {

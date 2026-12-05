@@ -2242,3 +2242,10 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .pw-conv[hidden] { display: none; }
 /* As tall as a chip in the field, with the frame chip's look. */
 .composer-chips > .pw-playing { font-size: var(--type-body-sm-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-body-sm-letter-spacing); margin-inline: 0; }
+
+/* A fixed cleanup target set scrolls independently of its explanation and confirmation controls. */
+.control-target-list { list-style: none; padding: 0; margin: 0; max-height: 240px; overflow: auto; border-block: 1px solid var(--border-standard); }
+.control-target-list li { padding: var(--space-2) 0; overflow-wrap: anywhere; }
+.control-target-list li + li { border-top: 1px solid var(--border-standard); }
+.control-target-label { font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); font-weight: var(--type-weight-medium); }
+.control-target-detail { color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }

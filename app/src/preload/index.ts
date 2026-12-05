@@ -1,3 +1,4 @@
+import type { ControlUiRequest, ControlTerminal, ControlReceipt } from "../main/controlOperations";
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
@@ -132,6 +133,20 @@ const api = {
     return () => ipcRenderer.removeListener("doan-sort:request", receive);
   },
   answerSortRequest: (answer: SortAnswer): Promise<void> => ipcRenderer.invoke("doan-sort:answer", answer),
+  // Only main's renderer receives interactive app-control requests; prototype preload exposes none of these channels.
+  onControlRequest(listener: (request: ControlUiRequest) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, request: ControlUiRequest) => listener(request);
+    ipcRenderer.on("control:request", receive); return () => ipcRenderer.removeListener("control:request", receive);
+  },
+  // Relays cancellation only for an operation previously owned by main’s renderer bridge.
+  onControlCancelled(listener: (id: string) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, id: string) => listener(id);
+    ipcRenderer.on("control:cancelled", receive); return () => ipcRenderer.removeListener("control:cancelled", receive);
+  },
+  // Returns the private batch confirmation’s actual domain receipt.
+  controlConfirmBatch: (request: { id: string; nonce: string }): Promise<ControlReceipt | null> => ipcRenderer.invoke("control:decision", { ...request, phase: "confirm", receipt: true }),
+  // Reports this renderer workflow’s admission, decision or terminal outcome with its private nonce.
+  controlDecision: (reply: { id: string; nonce: string; phase: "waiting" | "confirm" | "cancel" | "complete" | "begin"; status?: ControlTerminal; data?: unknown }): Promise<boolean> => ipcRenderer.invoke("control:decision", reply),
   conversationResumeTarget: (request: { root: string; canvas: Canvas }): Promise<{ available: true; runtime: Runtime; lastCheckAt: string; session?: string } | { available: false; reason: "no_record" | UnavailableReason; runtime?: Runtime; session?: string } | ConversationError> => ipcRenderer.invoke("conversation:resumeTarget", request),
   // newDesign takes `text`. model and effort only from this run's listConversationModels for that root and runtime; resume
   // takes no model, effort, fast, mode or attachments. A moved or deleted attachment: attachment_missing, ids in `missing`.

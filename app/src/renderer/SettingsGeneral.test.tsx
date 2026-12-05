@@ -22,6 +22,7 @@ vi.mock("react", async original => {
   return {
     ...actual,
     useId: () => "id",
+    useCallback: (callback: unknown) => callback,
     useState: (initial: unknown) => {
       const index = hooks.cursor++;
       if (!(index in hooks.states)) hooks.states[index] = typeof initial === "function" ? (initial as () => unknown)() : initial;
@@ -78,9 +79,9 @@ const selection = (patch: Partial<BuddySelection> = {}): BuddySelection => ({ sh
 
 let nodes: ReactElement<Record<string, unknown>>[];
 let onLock: ReturnType<typeof vi.fn<(locked: boolean) => void>>;
-function render(buddy: BuddySelection, preferences: PreferencesSnapshot | null = snapshot()) {
+function render(buddy: BuddySelection, preferences: PreferencesSnapshot | null = snapshot(), control?: Parameters<typeof SettingsGeneral>[0]["control"]) {
   hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0;
-  nodes = all(SettingsGeneral({ preferences, buddy, onLock }));
+  nodes = all(SettingsGeneral({ preferences, buddy, onLock, ...(control ? { control } : {}) }));
   return nodes;
 }
 function effects() { const pending = hooks.pending; hooks.pending = []; for (const run of pending) run(); }
@@ -96,6 +97,30 @@ const buddyFocus = () => focused[".settings-panel .buddy-lock .doany"];
 beforeEach(() => { onLock = vi.fn<(locked: boolean) => void>(); });
 
 describe("asking before a switch", () => {
+  test("revoked app-control admission preserves Buddy selection without saving", async () => {
+    const buddy = selection(), control = { id: "revoked", buddy: "popo" as const, shown: vi.fn(), begin: vi.fn(async () => false), finish: vi.fn() };
+    render(buddy, snapshot(), control); effects(); render(buddy, snapshot(), control); effects();
+    (button("Switch to Popo").props.onClick as () => void)(); await settle();
+    expect(buddy.select).not.toHaveBeenCalled(); expect(buddy.shown).toBe("doany");
+    expect(control.finish).toHaveBeenCalledWith("cancelled", { reason: "request_expired" });
+  });
+
+  test("app control presents the same confirmation and saves only after human confirmation and write admission", async () => {
+    const buddy = selection(), control = { id: "request", buddy: "popo" as const, shown: vi.fn(), begin: vi.fn(async () => true), finish: vi.fn() };
+    render(buddy, snapshot(), control); effects(); render(buddy, snapshot(), control); effects();
+    expect(dialog()!.props).toMatchObject({ "aria-label": "Switch to Popo?" });
+    expect(control.shown).toHaveBeenCalledTimes(1); expect(buddy.select).not.toHaveBeenCalled();
+    (button("Switch to Popo").props.onClick as () => void)(); await settle();
+    expect(control.begin).toHaveBeenCalledTimes(1); expect(buddy.select).toHaveBeenCalledWith("popo", new Date(NOW).toISOString());
+    expect(control.finish).toHaveBeenCalledWith("completed", { buddy: "popo" });
+  });
+
+  test("app control cannot open a switch during the existing cooldown", () => {
+    const buddy = selection({ lockedUntil: NOW + H }), control = { id: "request", buddy: "popo" as const, shown: vi.fn(), begin: vi.fn(async () => true), finish: vi.fn() };
+    render(buddy, snapshot(), control); effects(); render(buddy, snapshot(), control); effects();
+    expect(dialog()).toBeUndefined(); expect(buddy.select).not.toHaveBeenCalled();
+    expect(control.finish).toHaveBeenCalledWith("blocked", { reason: "buddy_unavailable" });
+  });
   test("another buddy's row opens the alert; the rows keep the saved buddy and nothing saves; the page locks", () => {
     const buddy = selection();
     render(buddy); effects();

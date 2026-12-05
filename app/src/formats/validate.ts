@@ -1,4 +1,5 @@
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
+import controlAuthSchema from "../../../schema/control-auth.v1.schema.json";
 import appSocketSchema from "../../../schema/app-socket.v1.schema.json";
 import appSocketV2Schema from "../../../schema/app-socket.v2.schema.json";
 import appSocketV3Schema from "../../../schema/app-socket.v3.schema.json";
@@ -22,7 +23,7 @@ import type { DiscoveredRoot, HandoffRequest, HandoffResponse, OpenRequest, Open
 const ajv = new Ajv2020();
 
 // addSchema every file before the first getSchema: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
-for (const schema of [configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV5Schema, appSocketV6Schema, appSocketV7Schema, appSocketV8Schema, appSocketV9Schema, appSocketV10Schema, appSocketV11Schema, appSocketV12Schema, sessionsSchema]) {
+for (const schema of [controlAuthSchema, configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV5Schema, appSocketV6Schema, appSocketV7Schema, appSocketV8Schema, appSocketV9Schema, appSocketV10Schema, appSocketV11Schema, appSocketV12Schema, sessionsSchema]) {
   ajv.addSchema(schema);
 }
 
@@ -40,6 +41,10 @@ const validateConfigV3 = load<{ sources: { name: string; remote: string }[] }>(i
 // JSON Schema uniqueItems compares whole items, so a repeated name or remote is refused here, as Go's ParseConfig does.
 const distinctSources = (sources: { name: string; remote: string }[]): boolean =>
   new Set(sources.map((source) => source.name)).size === sources.length && new Set(sources.map((source) => source.remote)).size === sources.length;
+// Validates the private Go-to-main authentication preamble against its shared contract.
+export const validateControlRequest = load<{ key: string }>(`${idOf(controlAuthSchema)}#/$defs/request`);
+// Validates authentication acceptance before any MCP stream is forwarded.
+export const validateControlResponse = load<{ ok: true }>(`${idOf(controlAuthSchema)}#/$defs/response`);
 export const validateConfig = (value: unknown): boolean => {
   if (validateConfigV3(value)) return distinctSources(value.sources);
   return validateConfigV1(value) || validateConfigV2(value);

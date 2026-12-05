@@ -897,3 +897,26 @@ test.each([{ ok: true, name: "old" }, { ok: false, reason: "write_failed" }])("a
   expect(onLock.mock.calls).toEqual([[true], [false], [true], [false]]);
   expect(byLabel("Server URL")).toBeUndefined();
 });
+
+
+test("control connector addition requires the person's URL submission and current operation admission", async () => {
+  const begin = vi.fn(async () => false), finish = vi.fn();
+  await settle({ control: { id: "add", action: { kind: "connector_add", url: "https://new.example.com/mcp" }, begin, confirm: vi.fn(async () => true), waiting: vi.fn(), finish } });
+  expect(all(tree).find(element => element.type === "input")?.props.value).toBe("https://new.example.com/mcp");
+  expect(api.addMcpServer).not.toHaveBeenCalled();
+  (all(tree).find(element => element.type === "form")!.props.onSubmit as (event: { preventDefault(): void }) => void)({ preventDefault: () => {} });
+  await settle();
+  expect(begin).toHaveBeenCalledOnce(); expect(api.addMcpServer).not.toHaveBeenCalled();
+  expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "cancelled" }));
+});
+
+test("pending connector preparation settles once on replacement and departure", () => {
+  watch.snapshot = null;
+  const make = (id: string) => ({ id, action: { kind: "connector_add" as const }, confirm: vi.fn(async () => true), waiting: vi.fn(), begin: vi.fn(async () => true), finish: vi.fn() });
+  const first = make("first"), next = make("next");
+  render({ control: first }); render({ control: next });
+  expect(first.finish).toHaveBeenCalledExactlyOnceWith({ status: "cancelled" });
+  for (const slot of hooks.effects) slot?.cleanup?.();
+  expect(next.finish).toHaveBeenCalledExactlyOnceWith({ status: "cancelled" });
+  expect(api.addMcpServer).not.toHaveBeenCalled();
+});

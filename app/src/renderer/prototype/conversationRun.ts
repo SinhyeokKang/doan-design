@@ -31,6 +31,7 @@ interface SeenMark {
   confirmFromRead: number | null;
 }
 
+// Owns the prototype conversation’s displayed target and its draft recovery within the playing canvas.
 export class PrototypeConversationRun {
   readonly store: ConversationStore;
   readonly run: CanvasRun;
@@ -154,7 +155,7 @@ export class PrototypeConversationRun {
     if (view.panel.open) this.run.panel(true);
     // Opening the panel takes the returned queue it left to the main window while folded, if that one has not.
     const shown = this.run.view();
-    if (view.panel.open && !before?.panel.open && shown?.kind === "conversation") this.store.takeDraft(view.root, shown.conversationId);
+    if (view.panel.open && !before?.panel.open && shown?.kind === "conversation") void this.store.takeDraft(view.root, shown.conversationId);
     this.changed();
   }
 
