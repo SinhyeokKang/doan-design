@@ -88,3 +88,4 @@
   - Plan은 두 provider 모두 provider가 먼저 막는다. Accept edits는 control 호출마다 카드를 띄운다 → PRODUCT 반영.
   - Codex에서 connector가 여러 개인 경우는 미검증이다(프로필을 바꾸지 않았다).
 - conductor 결정: 상대 경로 첨부는 project root 기준으로 받는다(포함 검사 유지). F 배치 시작(dispatch `ctx_8f78dbd10285`, 워크트리 `hsct-fix`, Opus `medium`): 첨부 경로, 도구 선택 문구, anchor 모양, 받은 턴 재전송. E fix round 2(dispatch `ctx_fe77ccd8bc3f`): C11–C15 카드 정책. 둘 다 끝나면 P가 C11–C15와 바뀐 프롬프트에 걸리는 R8e·R9c·R13b, T12의 Codex 흐름을 다시 돈다.
+- E fix round 2 통합(`1d275e1bf`): scenario.json `builtinWork`(C11–C15만)가 seed 안 파일 쓰기 카드와 셸 카드를 허용한다. 셸은 내용과 상관없이 허용하므로 범위는 provider의 sandbox·권한과 real-state 비교가 지킨다(T0·T12 probe도 모든 카드를 허용했다, conductor 수용). C1–C9는 그대로 모든 built-in 카드를 거부한다. 받은 대화 추적·interrupt·정리는 여전히 실제로 돈 적이 없다.
