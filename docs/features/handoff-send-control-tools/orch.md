@@ -62,3 +62,5 @@
 - 리뷰 A: 🔴0 🟡3 ⚪8(`hsct-review-a/.scratch/review-A.md`). 🟡1(transport가 거부한 runner)은 conductor's call로 한계 기록(design.md). 근거: AGENTS 'rare edge cases → design.md limits', ARCHITECTURE가 이미 받아들인 경우. 🟡2·🟡3·⚪1·2·3·5는 A fix round 1(dispatch `ctx_dc197481bf44`), ⚪6은 E로.
 - A fix round 1 통합(`5e4d8832c`, `d1ec7d0ac` cherry-pick): 🟡2·🟡3·⚪1·2·3·5. app test에서 `renderWindow.pixels.test.ts` 1건 실패(앱 포커스에 따라 달라짐, 단독으로 50/50 통과, 이번 변경과 무관). A와 리뷰 RA worker를 release했다(워크트리는 정리 때 지운다).
 - E 시작: dispatch `ctx_4a8f35b0b46f`, 워크트리 `hsct-remove`, Opus `medium`, T9→T10과 리뷰 A ⚪6.
+- D T8 완료(`c64e066f9` + docs `6c06083fb`·`5424a7a5e`, hsct-draft). 받은 chip 행 글자 크기만 body-sm으로 바꿨다. 리뷰 RD 시작(dispatch `ctx_bbe56fff57ce`, 워크트리 `hsct-review-d`, Opus `medium`): 새 CSS 규칙이 사람의 메시지 chip에도 닿는지 본다.
+- E 질문 → conductor 결정: control-eval runner가 받는 대화를 기다리고 기록·삭제하도록 넓힌다(`"received": true` 시나리오만 받은 턴을 기다리고 나머지는 interrupt). 정리는 실패에서도 도는 cleanup 단계에 둔다. R14·R15는 seed를 고치지 않고 2턴 시나리오로 짠다. 근거: R17 판단을 옮기는 것은 spec 완료 조건 7이고, runner 확장은 그 구현이다.
