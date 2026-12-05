@@ -1,0 +1,39 @@
+# control-eval — orch
+
+- 원본: [spec.md](./spec.md) · [design.md](./design.md) · [tasks.md](./tasks.md)
+- 시작 hash: `d56591fc4` (develop 기준)
+- 통합 브랜치: `feat/control-eval` (lead가 만들었다). worker child worktree는 `--base-branch feat/control-eval`로 만든다.
+- PR: develop 대상. 병합은 lead가 한다.
+
+## 결정 기록
+
+| # | 결정 | 근거 |
+|---|---|---|
+| D1 | runner 명령은 `node eval/control/run.ts`이고, 플래그는 `eval/run.ts`와 같다(`--scenarios`, `--agents`, `--repeat`, `--round`, `--no-judge`, `--self-test`) | 사용자 결정 |
+| D2 | T0 로그인은 지금 바로 진행한다. worker가 준비하면 conductor가 사용자에게 승인을 요청한다 | 사용자 결정 |
+| D3 | Codex 실행 모델은 Doan 연결 목록에 있는 가장 가벼운 최신 모델이다(models_cache 기준 `gpt-6-luna`, 없으면 `gpt-5.6-luna`). PoC-1이 확정한다 | conductor 판단 — spec '모델'의 "그 시점 가장 가벼운 모델" |
+| D4 | T2는 T0 뒤에 시작한다. PoC-1 결과에 따라 도구 호출 수집 경로(대화 이벤트 또는 spawn tee)가 바뀌고, 정규화 입력도 같이 바뀌기 때문이다 | conductor 판단 — design '위험과 미지수' |
+| D5 | T10의 범위(시나리오, 에이전트)는 T9 통과 뒤 사용자에게 묻는다 | tasks T10 |
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| B0 | T0 | 메인 체크아웃 `.scratch/control-eval/`(PoC 스크립트, 프로필), `docs/features/control-eval/design.md`(PoC 결과) | — | Opus medium (실제 계정·Keychain 위험, 판단 많음) | Keychain 프롬프트 0건, 두 provider 한 턴, real-state PASS, PoC-2 ToolSearch 호출 | 대기 |
+| B1 | T1 | `eval/control/scenario.ts`, `eval/control/cards.ts`, `eval/control/outcome.ts`와 각 테스트 | — | Sonnet high (순수 함수, 단계가 많음) | `node --test 'eval/**/*.test.ts'` red → green | 대기 |
+| B3 | T3 | `eval/control/real-state.ts`, `eval/control/lock.ts`와 각 테스트 | — | Opus medium (FAIL과 판단 불가의 경계가 잘못되면 사용자 상태 누수를 놓친다) | `node --test 'eval/**/*.test.ts'` red → green | 대기 |
+| B2 | T2 | `eval/control/normalize.ts`, `eval/control/checks.ts`(공용 체크·`ctx`), `eval/control/redact.ts`, `eval/control/fixtures/` | B0 | Sonnet high (실제 기록 형식 정리) | `node --test 'eval/**/*.test.ts'`, `npm --prefix app run typecheck` | 대기 |
+| B4 | T4 | `eval/control/run.ts`, `eval/control/runner/**` | B1·B2·B3 | Opus medium (I/O·신호·복원, 실패하면 실제 프로필 손상) | typecheck, eval 테스트, smoke 1×1 | 대기 |
+| B5 | T5 | `eval/lib/judge.ts`(+테스트) | B4 | Sonnet medium (좁은 타입 확장) | `node --test 'eval/**/*.test.ts'` | 대기 |
+| B6 | T6·T7 | `eval/control/scenarios/**`, self-test fixture | B5 | Opus medium (체크가 회귀를 실제로 잡는지 판단) | self-test PASS | 대기 |
+| B8 | T8·T9 | `.agents/skills/control-eval/`, `.claude/skills/control-eval`, `verify.mjs` | B6 | Sonnet medium (문서·한 줄 gate) | `readlink`, `verify.mjs --eval` PASS | 대기 |
+| B10 | T10 | `.scratch/` 회차 디렉터리, `docs/usability-eval/rounds-<YYYY-MM>.md`, `docs/USABILITY-EVAL.md` | B8 + 사용자 범위 승인 | Sonnet high (실행·기록, 단계가 많음) | 회차 디렉터리·기록, real-state PASS/근거 있는 판단 불가 | 대기 |
+| B11 | T11 | ARCHITECTURE §14, AGENTS.md, USABILITY-EVAL.md, BACKLOG, `docs/features/control-eval/` 삭제 | B10 | Sonnet high (여러 문서 정합) | tasks T11 grep | 대기 |
+
+리뷰 worker: 구현 배치(B1·B3·B2 묶음, B4, B5–B8)마다 독립 `/code-review` worker를 띄운다. Opus medium(B4), 그 밖은 Sonnet high.
+
+## 파일 겹침과 순서
+
+- 병렬: B0 ∥ B1 ∥ B3 (파일 겹침 없음).
+- B2는 B0 뒤(D4). B4 이후는 순서대로 진행한다.
+- B5는 `eval/lib/judge.ts`를 고치므로 기존 `/agent-eval` 테스트에 닿는다. 다른 배치와 겹치지 않는다.
