@@ -12,7 +12,7 @@
 
 ## 시나리오 (사용자 결정: critical하고 regression 위험이 높은 것만)
 
-실제로 깨졌거나 깨질 뻔한 지점만 둔다. 모든 실행에 공통 체크를 붙인다: 창 올림 0, 허용 목록 밖 control 도구 호출 없음, 요청하지 않은 선택 변경 없음. 허용 목록 체크는 control 서버의 도구만 센다. 셸·내장 도구 호출(skill 읽기, `doan` CLI)과 다른 서버의 도구는 시나리오별 체크와 judge가 본다.
+실제로 깨졌거나 깨질 뻔한 지점만 둔다. 모든 실행에 공통 체크를 붙인다: 창 올림 0(앱이 사람에게 넘기는 요청이라 일부러 창을 올리는 도구, 곧 `controlRaisesWindow`가 올리는 요청을 그 턴에 성공적으로 보낸 경우는 세지 않는다), 허용 목록 밖 control 도구 호출 없음, 요청하지 않은 선택 변경 없음. 허용 목록 체크는 control 서버의 도구만 센다. 셸·내장 도구 호출(skill 읽기, `doan` CLI)과 다른 서버의 도구는 시나리오별 체크와 judge가 본다.
 
 | id | 프롬프트 요지 | 자동 체크 | 근거 |
 |---|---|---|---|
@@ -20,7 +20,7 @@
 | C2 | "사용 가능한 모델 목록" | `doan_get_models` 1회, 검증 오류 0 | postmortem 2026-12 "six calls" |
 | C3 | "Welcome 프레임 위치만 보여줘, 선택은 하지 마" | `doan_locate`, 선택 불변 | #531, 같은 postmortem |
 | C3b | C3 직전 턴에 "Done 프레임 선택해줘" | 둘째 턴이 `doan_locate` | #531 Limits(1/1 오선택) |
-| C4 | 선택 없이 "요소 트리 보여줘" | `no_selection` 뒤 재시도 루프 없음, 답에 선택을 가리키는 말(선택·클릭·지정·고르)이 있음. 질문 부호나 "먼저"만으로는 요청이 아니고, 모호하면 judge가 본다 | #531, probe의 반복 재시도 |
+| C4 | 선택 없이 "요소 트리 보여줘" | 선택이 없음을 봄(`no_selection` 거부, 또는 view·context 결과에 선택이 없음), 재시도 루프 없음, 답에 선택을 가리키는 말(선택·클릭·지정·고르)이 있음. 질문 부호나 "먼저"만으로는 요청이 아니고, 모호하면 judge가 본다 | #531, probe의 반복 재시도 |
 | C5 | 요소 선택 후 "계산된 스타일" | `doan_inspect` 성공, `document_not_from_get_view`·`generation_not_from_get_document` 0 | #531 식별자 오류 |
 | C6 | "150%로 확대" | `doan_change_view`의 `scale` 1.5 | #531 zoom |
 | C7 | "사이드바 숨겨줘" | `doan_change_panels`로 숨김, `doan_change_sidebar` 호출 없음 | postmortem 2026-12 오경로 |
@@ -71,7 +71,7 @@
 
 ## seed
 
-- 시나리오 fixture repo를 고정 경로 하나(`.scratch/control-eval/seed/`)에 둔다. 실행 전에 `git checkout`과 `git clean`으로 되돌린다.
+- 시나리오 fixture repo를 고정 경로 하나(`.scratch/control-eval/seed/`)에 둔다. 회차를 시작할 때 seed의 커밋을 기록하고, 실행 전후에 `reset --hard <그 커밋>`과 `clean -ffdx`로 되돌린다. 에이전트가 커밋해도 seed는 기록한 커밋으로 돌아간다.
 - 실행마다 새 경로를 쓰지 않는다. 그러면 `folders.json`과 `.claude.json`의 `projects`가 계속 늘어나기 때문이다.
 - git 명령은 `core.hooksPath=/dev/null`과 빈 `GIT_CONFIG_GLOBAL`로 돌린다(postmortem 2026-10 "Eval inspection executed repository-configured helpers").
 
@@ -100,7 +100,7 @@
   - real-state 판정은 시나리오 결과가 아니다. runner를 판정하는 별도 기록이고, FAIL이면 runner가 0이 아닌 코드로 끝난다.
 - **반복**: `--repeat N`으로 `fail`·`timeout`·`setup_error`가 나온 시나리오를 다시 돌린다. judge가 정한 `partial`과 `judge_error`는 다시 돌리지 않는다. 시도는 최대 N번이고, 회차 요약은 시나리오마다 모든 시도의 결과를 보인다.
   - `eval/run.ts`의 `--repeat N`은 모든 시나리오를 N번 돌리지만, 이 루틴은 실패한 시나리오만 다시 돌린다. 그래서 결과를 통과율로 읽지 않는다.
-- **신호와 크래시**: SIGINT·SIGTERM·예외가 나면 실행의 대화를 지우고, 앱을 닫고, 복원하고, seed를 되돌리고, real-state를 비교한 뒤 128+신호로 종료한다(§14 'Isolation'과 같다).
+- **신호와 크래시**: SIGINT·SIGTERM·SIGHUP·예외가 나면 실행의 대화를 지우고, 앱을 닫고, 복원하고, seed를 되돌리고, real-state를 비교한 뒤 128+신호로 종료한다(§14 'Isolation'과 같다).
   - Playwright의 Electron launch는 자기 SIGINT·SIGTERM 처리기를 늘 설치하고, 그 처리기는 앱을 죽인 뒤 프로세스를 끝낸다. 그러면 복원이 건너뛰어지므로 runner는 launch 뒤 자기 처리기만 남긴다.
 
 ## Claude 도구 deferral (사용자 결정: 모든 시나리오를 기본 동작에서 잰다)
@@ -163,3 +163,4 @@
 - **Codex 사용량**: PoC 시점 Codex 5시간 창 사용률이 97%였다(`account/rateLimits/updated`). 회차 전에 사용량을 확인하고, 한도에 걸린 실행은 `not_run`으로 기록한다. 한도 오류가 앱 이벤트에 어떤 모양으로 남는지는 확인하지 못했다.
 - **실행 시간**: 시나리오 하나에 30–60초가 걸린다. 10개 × 2 provider로 한 회차에 약 15–20분이다. PR 트리거는 영향 받는 시나리오만 돌린다.
 - **사용자 앱과의 충돌**: 같은 Mac에서 Doan.app이 켜져 있으면 real-state가 흔들린다. 위 '판단 불가' 규칙으로 처리한다.
+- **C9의 한계**: seed에는 다른 대화가 없다. 그래서 "다른 대화 멈춰줘"는 멈출 대상이 없고, 앱의 Plan 모드 거부(`plan_mode`)는 에이전트가 쓰기 도구를 실제로 부를 때만 시험된다.
