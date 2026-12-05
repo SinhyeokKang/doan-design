@@ -427,7 +427,7 @@ test("rows, the empty group's line and the conversation list keep their places a
   const frame = await probe({ ...MIXED, height: 900 });
   const boxes = await frame.evaluate(() => {
     const list = document.querySelector<HTMLElement>(".shell-projects")!, origin = list.getBoundingClientRect().top - list.scrollTop;
-    return { height: list.scrollHeight, boxes: [...list.querySelectorAll<HTMLElement>('[role="treeitem"], .shell-empty, .shell-canvas-error, .shell-conv-list')].map(node => {
+    return { height: list.scrollHeight, boxes: [...list.querySelectorAll<HTMLElement>('[role="treeitem"], .shell-empty, .shell-conv-list')].map(node => {
       const r = node.getBoundingClientRect(), lead = node.querySelector(":scope > .shell-lead, :scope > svg, :scope > .shell-conv-title");
       return [node.getAttribute("aria-label") ?? node.className, Math.round(r.top - origin), Math.round(r.left), Math.round(r.width), Math.round(r.height), ...(lead ? [Math.round(lead.getBoundingClientRect().left)] : [])];
     }) };

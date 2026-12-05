@@ -178,9 +178,8 @@ function groupUnreadable(group: { open: boolean; rows: readonly CanvasRow[] }): 
   return group.open ? null : unreadableLabel(group.rows.filter(row => row.error).map(row => row.path));
 }
 const NO_SLOTS: ReadonlyMap<string, Slot> = new Map();
-// A row's slot: a problem icon or the reading spinner, which are hidden from assistive technology and named by the row's
-// own description instead (PRODUCT §5 item 1), or a conversation state. A head's or folder's mark has no tooltip
-// (`tip`): hover gives its place to the row's menu.
+// A problem icon or the reading spinner is hidden from assistive technology; the row's description names it (PRODUCT §5
+// item 1). No `tip` on a head or folder: hover gives the mark's place to the row's menu.
 export function RowSlotMark({ slot, tip = true }: { slot: RowSlot | null | undefined; tip?: boolean }) {
   if (slot?.kind === "problem") {
     const Icon = slot.icon, mark = <span className="row-slot problem" aria-hidden="true"><Icon aria-hidden="true" /></span>;

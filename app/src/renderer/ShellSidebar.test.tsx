@@ -465,7 +465,6 @@ test("on the project row a conversation slot beats a canvas notice; among notice
   expect(projectSlot(new Map<string, Slot>([...notices, ["/a\n.doan/canvases/z.html", unseen]]), ["/a"], [])).toBe(unseen);
 });
 
-// An empty group's line is a dashed box under its head; the project-level line (info.chip) stays plain text.
 // The rows under a project row start directly below it; project blocks stay 8px apart.
 test("a project row's first group head has no gap above it", () => {
   const html = groups(["ds/button", "canvases/checkout"]);
@@ -482,6 +481,7 @@ test("CSS: an unreadable canvas row's warning stays beside its menu button on ho
   expect(css).not.toContain(".shell-canvas-error");
 });
 
+// An empty group's line is a dashed box under its head; the project-level line (info.chip) stays plain text.
 test("an empty group's line is a dashed box", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
