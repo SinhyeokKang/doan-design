@@ -537,8 +537,8 @@ body:has(.shell-top) { background: transparent; }
    itself: Chromium's scroll anchoring cannot see items that are not drawn. */
 .shell-projects { overflow: auto; overflow-anchor: none; min-height: 0; padding-bottom: 20px; }
 .shell-projects-heading { margin: 0 0 4px; padding: 4px 10px; color: var(--text-metadata); font: 400 10px/16px var(--type-family); letter-spacing: .08em; }
-/* Each item's wrapper holds the space around it as padding (8px between project blocks, 4px under a project row, 2px
-   above and 8px under an empty group's line) and is what the list measures, so the rows inside keep no vertical margin. */
+/* Each item's wrapper holds the space around it as padding (8px between project blocks, 2px above and 8px under an
+   empty group's line) and is what the list measures, so the rows inside keep no vertical margin. */
 .shell-tree { position: relative; }
 .shell-tree-item { display: flow-root; }
 .shell-side .row { display: flex; align-items: center; gap: 8px; height: 32px; min-height: 32px; padding: 0 8px; border-radius: 8px; font: 400 14px/20px var(--type-family); color: var(--text-subtle); position: relative; white-space: nowrap; cursor: pointer; }
@@ -599,15 +599,13 @@ body:has(.shell-top) { background: transparent; }
 .shell-canvas-row > .shell-more { margin-left: auto; }
 .shell-side .shell-canvas-row:is(:hover, :focus-visible, :has(:focus-visible), :has(> .shell-more[aria-expanded="true"])) { padding-right: 0; }
 .shell-canvas-row:is(:hover, :focus-visible, :has(:focus-visible), :has(> .shell-more[aria-expanded="true"])) > .row-slot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* An unreadable canvas's warning stays before the menu button, as on a project row, so its tooltip stays reachable. */
+.shell-canvas-row:has(> .row-slot.problem):is(:hover, :focus-visible, :has(:focus-visible), :has(> .shell-more[aria-expanded="true"])) > .row-slot.problem { position: static; width: var(--size-icon); height: var(--size-icon); overflow: visible; clip-path: none; }
+.shell-canvas-row:has(> .row-slot.problem) > .shell-more { margin-left: 0; }
 /* Disabled while the page is locked (the project row's menu still works). Outweighs controls.css's hover and press. */
 .shell-more[aria-disabled="true"] { color: var(--text-disabled); cursor: default; }
 .shell-side .shell-canvas-row.row > .shell-more.doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
-.shell-empty, .shell-canvas-error { padding: 4px 8px 4px 32px; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); overflow-wrap: anywhere; }
-.shell-empty { padding: 6px 10px 10px 34px; }
-.shell-canvas-error pre { white-space: pre-wrap; }
-.shell-canvas-error { display: flex; align-items: flex-start; gap: var(--space-1h); color: var(--text-danger); }
-.shell-canvas-error > div { min-width: 0; }
-.shell-canvas-error .doan-alert-icon { width: var(--size-icon-sm); height: var(--size-icon-sm); margin-block: calc((var(--type-caption-line-height) - var(--size-icon-sm)) / 2); }
+.shell-empty { padding: 6px 10px 10px 34px; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); overflow-wrap: anywhere; }
 /* Rows inside a group indent by the chevron and its gap, so a row's icon sits under the group label. */
 .shell-side .shell-group-head { padding-inline: 10px; color: var(--text-subtle); font-weight: var(--type-weight-medium); letter-spacing: var(--type-body-sm-letter-spacing); }
 .shell-group-head > svg { width: var(--size-icon); height: var(--size-icon); flex: none; color: var(--text-metadata); transition: transform var(--time-state) var(--ease-state); }
@@ -650,6 +648,7 @@ body:has(.shell-top) { background: transparent; }
 .shell-conv-check svg { width: var(--size-icon); height: var(--size-icon); }
 /* Pressed fill, so the shown conversation stays apart from the hovered rows around it. */
 .shell-side .shell-conv-row[aria-current="true"]:hover { background: var(--affordance-backdrop-pressed); }
+.shell-conv-row > .logo { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .shell-conv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-conv-row > .shell-more { margin-left: auto; }
 /* Hidden visually, never display: none or visibility: hidden, since the alert returns focus to it. The row still
@@ -660,7 +659,6 @@ body:has(.shell-top) { background: transparent; }
 .shell-side .shell-conv-row.row > .shell-more.doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
 /* The 34px inset starts the box where the group's canvas row icons start. */
 .shell-group .shell-empty { margin: 0 10px 0 34px; padding: var(--space-3); border: 1px dashed var(--border-standard); border-radius: var(--radius-chip); text-align: center; }
-.shell-group .shell-canvas-error { padding-left: calc(32px + var(--sidebar-depth) * (var(--size-icon) + var(--space-2))); }
 .shell-project-menu { width: 204px; max-width: calc(100vw - 16px); max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; -webkit-app-region: no-drag; }
 /* The sidebar is transparent over native vibrancy, which backdrop-filter cannot sample, so its menus take the opaque
    popover fill; so does the shared context menu anywhere. `shell-side-menu` also marks focus as the sidebar's (⌘B). */

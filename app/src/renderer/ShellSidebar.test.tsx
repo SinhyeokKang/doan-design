@@ -32,10 +32,11 @@ it("shows only the remembered worktree and keeps other projects collapsed", () =
   expect(render(null, "/other", true)).toContain("No canvases yet");
   expect(render(null, "/other", true)).not.toContain('aria-label="canvas"');
 });
-it("shows an unreadable canvas's sentence and Details under its row", () => {
+it("describes an unreadable canvas row by its sentence, with no Details or raw error", () => {
   const html = render("/repo", "/repo", true, true);
   expect(html).toContain("Can’t read this canvas. Run doan check in a terminal.");
-  expect(html).toContain('aria-label="Details"');
+  expect(html).not.toContain('aria-label="Details"');
+  expect(html).not.toContain("Unreadable");
 });
 
 // Comment counts are not part of a canvas row's description.
