@@ -28,10 +28,10 @@
 ## 완료 조건
 
 - 캔버스와 프로토타입 창의 새 대화 상태에 Terminal session 선택지와 "Linked by doan check at …" 줄이 없다. 새 대화는 언제나 Doan 연결로 시작한다.
-- legacy owner 대화를 캔버스 패널, Project Overview, 프로토타입 창, Quick Open 어디서 열어도 기록이 보이고 composer 자리에 위 안내가 보인다. 안내에는 버튼이 없다. tray와 context ring이 없고, thread의 Resend·Edit and resend·Quote·restore가 없다. 복사와 삭제는 된다.
+- legacy owner 대화를 캔버스 패널, Project Overview, 프로토타입 창, Quick Open 어디서 열어도 기록이 보이고 composer 자리에 위 안내가 보인다. 안내에는 버튼이 없다. tray와 context ring이 없고, thread의 Resend·Edit and resend·Quote·restore가 없고, 끝 줄의 아이콘 자리에는 provider mark가 들어간다(Cursor 대화와 같다). 복사와 삭제는 된다.
 - owner를 아직 모르는 첫 프레임에는 입력란이 입력을 받지 않는다(Cursor 대화와 같은 처리).
 - 열 때 포커스는 thread로 가고, 안내는 읽기 순서에서 thread 다음에 온다. header의 New conversation에 키보드로 닿는다.
-- Picker, Capture area, 크기 bubble의 Add to message, Edit > Pick from Canvas는 legacy owner 대화가 보일 때 꺼지고, tooltip은 같은 안내의 첫 문장을 쓴다.
+- Picker, Capture area, 크기 bubble의 Add to message, Edit > Pick from Canvas는 legacy owner 대화가 보일 때 꺼지고, tooltip은 "This conversation can’t continue."를 쓴다.
 - docked buddy는 legacy owner 대화에서 "입력을 받지 않는 card" 규칙을 따른다.
 - 메인 프로세스는 legacy owner 대화로 가는 send, queue, send now, take draft, 사용량 한도 대기 send, 에이전트 Send 수신자 선택, in-app control의 대화 메시지를 `session_unavailable`로 거절한다(Cursor 대화를 거절하는 같은 입구). 이때 runner 예약이나 working 상태가 생기지 않는다. IPC start의 `mode: "resume"`은 `bad_request`다.
 - legacy owner 대화가 남아 있어도 대화 목록 전체가 읽힌다(`index.json` v1·v3의 legacy owner를 지금처럼 받는다). 그 대화의 `drafts.json` 초안은 열어도, 재시작해도 바뀌지 않고, 대화를 지우면 함께 지워진다.

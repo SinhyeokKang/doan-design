@@ -43,13 +43,17 @@ Cursor 퇴역 대화의 처리(`LEGACY_CURSOR_NOTICE`, `dockedRules.ts`·`Docked
 
 - **새 대화 상태**: Terminal session 선택지와 "Linked by doan check at …" 줄이 없다. 지금 선택지가 없을 때의 새 대화 상태와 같다(이미 출시된 상태).
 - **legacy owner 대화**: composer 전체가 안내로 바뀐다(tray·context ring 없음). 문구: "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue. Start a new conversation to keep working." clarify preset 기준으로 무엇이 안 되는지·이유·남은 길을 말하고, 남은 길의 명사는 header 버튼 New conversation과 맞춘다. 내부 용어(legacy external, terminal session)는 쓰지 않는다.
-- **thread**: `ConversationThread`가 Cursor 대화에서 숨기는 것(Resend, Edit and resend, Quote, restore, turn indicator, background line)을 legacy owner 대화에서도 숨긴다. 업그레이드 때 중단된 legacy turn에도 Resend가 없다.
+- **thread**: `ConversationThread`가 Cursor 대화에서 숨기는 것(Resend, Edit and resend, Quote, restore, turn indicator, background line)을 legacy owner 대화에서도 숨긴다. 업그레이드 때 중단된 legacy turn에도 Resend가 없다. 끝 줄과 answered 줄의 아이콘 자리에는 Cursor 대화처럼 provider mark(`legacyMark`)가 들어간다(사용자 결정).
 - **첫 프레임**: 목록이 오기 전에는 owner를 모르므로, Cursor 대화와 같이 owner를 알 때까지 입력을 받지 않는다.
 - **포커스와 읽힘**: 열 때 포커스는 thread로 간다. 안내는 읽기 순서에서 thread 다음이다.
-- **Picker·Capture area·Add to message·Pick from Canvas**: legacy owner 대화가 보이면 꺼지고 tooltip은 안내의 첫 문장을 쓴다(`CAPTURE_TERMINAL` 대신).
+- **Picker·Capture area·Add to message·Pick from Canvas**: legacy owner 대화가 보이면 꺼지고 tooltip은 "This conversation can’t continue."를 쓴다(`CAPTURE_TERMINAL` 대신, 사용자 결정). 화면 읽기용 이유(`aria-describedby`)는 안내의 첫 문장이다.
 - **docked buddy**: "입력을 받지 않는 card" 규칙(캔버스 페이지는 toolbar, Overview는 숨김)을 따른다.
 - **초안**: 그 대화의 `drafts.json` 초안은 디스크에 그대로 두고 보이지 않으며, 대화를 지울 때 함께 지운다(postmortem 2026-12-02 'Opening retired Cursor history consumed its saved draft').
-- 새 draft canvas는 그리지 않는다. 새 대화 상태는 이미 출시된 상태이고, 읽기 전용 표시는 Cursor 처리를 그대로 쓰므로 새 시각 상태가 아니다.
+- **draft 요청**: 읽기 전용 표시는 Cursor 처리를 재사용하지만 그린 적이 없고 문구가 두 문장으로 길어지므로, 한 프레임만 그려 앱에서 확인한다(사용자 결정 2026-12-05).
+  - canvas: `.doan/canvases/00-upcoming/legacy-conversation-read-only.html`, id `legacy-conversation-read-only`. 구현 PR의 마지막 문서 정리에서 `04-conversation/`로 옮긴다.
+  - frame `legacy-read-only-panel` "Legacy conversation, read-only": 캔버스 페이지의 오른쪽 conversation panel에서 Claude Code legacy owner 대화를 연 상태. thread는 사람 메시지와 에이전트 답 몇 개(마지막 turn은 중단), Resend·Edit and resend·Quote 없음. composer 자리는 `doan-notice`와 Claude Code provider mark, 위 안내 문구. tray·context ring 없음. header와 board는 출시된 화면을 복사한다.
+  - 새 대화 상태(Terminal session 선택지 없음)는 이미 출시된 상태라 그리지 않는다.
+  - 사용자가 앱에서 확인했다(2026-12-05): 문구와 5줄 감김 그대로, 끝 줄은 provider mark.
 - 기존 canvas 5개(`04-conversation/doan-canvas-conversation.html`, `03-canvas/canvas-capture.html`, `06-prototype-export/prototype-conversation.html`, `05-composer/context-window-ring.html`, `05-composer/context-ring-drawer.html`)에서 Terminal session 상태만 지운다(사용자 결정). canvas·frame ID는 지우는 frame 말고는 그대로 둔다.
 
 ## 순수 함수 (`/tdd` 대상)
