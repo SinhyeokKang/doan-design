@@ -352,4 +352,27 @@ describe("the canvas message forms", () => {
     }
     expect(tools.get("doan_start_conversation")!.config.description).toContain("a canvas this turn created in .doan/canvases/");
   });
+  // Agents sent a message where the person asked to hand off to an existing canvas, gave up on relative files and put a
+  // canvas and a frame in one anchor.
+  it("tells handing off from sending, how to give files and what one anchor holds", () => {
+    const tools = registered().tools;
+    const start = tools.get("doan_start_conversation")!.config.description, send = tools.get("doan_send_message")!.config.description;
+    expect(start).toContain("whether the canvas is new or already existed");
+    expect(send).toContain("To hand the work off to a canvas, even one that already exists, use doan_start_conversation");
+    for (const description of [start, send]) {
+      expect(description).toContain("files: paths absolute or relative to the project root");
+      expect(description).toContain("{canvas: {path, id}} alone");
+      expect(description).toContain("mode \"project\" with canvas");
+    }
+  });
+  it("names the anchor shape when an anchor mixes a canvas with a frame", () => {
+    const tools = registered().tools;
+    for (const name of ["doan_start_conversation", "doan_send_message"]) {
+      const schema = tools.get(name)!.config.inputSchema as unknown as { safeParse(value: unknown): { success: boolean; error?: { issues: { message: string }[] } } };
+      const parsed = schema.safeParse({ root: "/repo", canvas: { path: ".doan/canvases/a.html" }, text: "Go", anchors: [{ canvas: { path: ".doan/canvases/b.html", id: "b" }, frame: { id: "f" } }] });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues[0]!.message).toContain("{canvas: {path, id}} alone");
+      expect(schema.safeParse({ root: "/repo", canvas: { path: ".doan/canvases/a.html" }, text: "Go", anchors: [{ canvas: { path: ".doan/canvases/b.html", id: "b" } }, { frame: { id: "f" } }] }).success).toBe(true);
+    }
+  });
 });

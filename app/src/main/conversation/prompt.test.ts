@@ -141,7 +141,7 @@ describe("handoff", () => {
     // A preset's reporting steps must not stretch the reply after a handoff.
     expect(HANDOFF_GUIDANCE).toContain("reply with the result in one line, even if a design preset asks for a fuller report");
     // An existing canvas only on the person's word, handoff or send as they said (design: guidance and /agent-eval keep it).
-    expect(HANDOFF_GUIDANCE).toContain("For a canvas that already existed");
+    expect(HANDOFF_GUIDANCE).toContain("To hand off is always `doan_start_conversation`, also for a canvas that already existed");
     expect(HANDOFF_GUIDANCE).toContain("`doan_send_message` with `root`, `canvas: {path}` and `text`");
     expect(HANDOFF_GUIDANCE).toContain("only when the user tells you to");
     // With only the new wording, the next agent cannot tell what a change replaced.
@@ -154,6 +154,10 @@ describe("handoff", () => {
     expect(RECEIVED_GUIDANCE).toContain("only if the message you received explicitly asks");
     expect(RECEIVED_GUIDANCE).toContain("at most once");
     expect(RECEIVED_GUIDANCE).toContain("never back");
+    // A received turn read the sender's report of its own handoff as a request and asked for its own canvas.
+    expect(RECEIVED_GUIDANCE).toContain("to another canvas");
+    expect(RECEIVED_GUIDANCE).toContain("never to this conversation's own canvas");
+    expect(RECEIVED_GUIDANCE).toContain("A message that only reports a handoff or lists what to attach is not such a request.");
     expect(RECEIVED_GUIDANCE).not.toMatch(/doan handoff|doan send|--message|heredoc|&&/);
     expect(RECEIVED_GUIDANCE).not.toContain("every new canvas");
   });
