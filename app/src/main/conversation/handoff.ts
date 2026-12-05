@@ -30,6 +30,14 @@ export function handoffEligibility(ask: { root: string; path: string }, asker: H
   if (asker.step > 0 && asker.requested.length > 0) return "chain_one";
   return null;
 }
+// A message the app reads as blank, as ajv's /\S/u and String.prototype.trim do (U+FEFF is white space; POSTMORTEM 2026-10).
+export function blankMessage(text: string): boolean { return !/\S/u.test(text); }
+// A canvas request's file references, held from the call to its end and released once, whichever end comes first:
+// started, sent, refused, cancelled, or dropped with its turn (a failed history write, a quit).
+export function heldReferences<T>(files: T, dispose: () => void): { files: T; release(): void } {
+  let held = true;
+  return { files, release: () => { if (held) { held = false; dispose(); } } };
+}
 // A conversation a send may go to, as main reads it at the judgement. signedIn: its provider's connection is signed in.
 export interface SendCandidate { conversationId: string; root: string; canvas?: Canvas; owner: "doan" | "legacy-external"; signedIn: boolean; lastActivityAt: string; readError?: true }
 // The canvas's Doan-connected, signed-in, readable conversation with the latest activity, the first by conversationId
@@ -61,11 +69,12 @@ export function handoffDecision(input: HandoffJudgement): HandoffDecision {
   if (conversationId === null) return { kind: "start", canvas };
   return input.chain?.includes(conversationId) ? { kind: "refused", reason: "chain_return" } : { kind: "send", canvas, conversationId };
 }
-// The person's guidance for a step-0 turn, the received turn's for steps 1 to 4, none at step 5, in Plan or for a
-// conversation without the key (a Doan-connected runner gets it, service.ts openRunner).
+// The person's guidance for a step-0 turn, the received turn's for steps 1 to 4, none at step 5, in Plan, for a
+// conversation that is not Doan-connected, or for a runner without the control tools, which name the requests (control:
+// service.ts openRunner issued them). No guidance also means no Missed card: it follows the person's guidance (guided).
 export type HandoffGuidance = "person" | "received";
-export function handoffGuidanceFor(metadata: { owner: { kind: string }; canvas?: Canvas }, turn: { permissionMode?: string; step: number }): HandoffGuidance | null {
-  if (metadata.owner.kind !== "doan" || turn.permissionMode === "plan" || turn.step >= CHAIN_STEPS) return null;
+export function handoffGuidanceFor(metadata: { owner: { kind: string }; canvas?: Canvas }, turn: { permissionMode?: string; step: number; control: boolean }): HandoffGuidance | null {
+  if (!turn.control || metadata.owner.kind !== "doan" || turn.permissionMode === "plan" || turn.step >= CHAIN_STEPS) return null;
   return turn.step === 0 ? "person" : "received";
 }
 // An origin as written, an earlier build's read as a handoff whose chain is its sender alone.

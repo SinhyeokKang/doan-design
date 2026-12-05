@@ -224,6 +224,8 @@ interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runn
   sources?: readonly LinkedSource[]; cwd?: string; run?: RunChoice; mcp?: McpRun;
   // The current turn is a report turn Claude Code opened by itself.
   report?: true;
+  // The runner was opened with the control tools (openRunner): only then does a turn get the handoff guidance.
+  controlled?: true;
   // The runner's background line for this done turn, reported while a queue was going out (backgroundChanged).
   lineOwed?: string }
 interface RunChoice { model?: string; effort?: string; fast: boolean; permissionMode: PermissionModeId }
@@ -434,7 +436,7 @@ export class ConversationService {
       // The files may have moved while the runner was prepared and opened; the prompt and history use this check.
       const attachments = attached ? attached.recheck() : request.attachments ?? [];
       const link = handoff ? originLink(handoff.origin) : undefined, chain = link?.chain ?? [];
-      const guidance = handoffGuidanceFor(metadata, { ...mode(request.permissionMode), step: chain.length }), guided = guidance === "person";
+      const guidance = handoffGuidanceFor(metadata, { ...mode(request.permissionMode), step: chain.length, control: live.controlled === true }), guided = guidance === "person";
       // A command goes out as its own text: the provider runs it only as the whole message.
       const prompt = handoff ? handoffPrompt(handoff.handoffText, metadata, handoff.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors: request.anchors, attachments }) : command ? request.text
         : turnPrompt(request.anchors, request.text, metadata, { home: fromHome, attachments, ...(guidance ? { handoff: guidance } : {}) });
@@ -587,7 +589,7 @@ export class ConversationService {
 
       // Home's paragraph only while the conversation has no canvas: one an earlier build promoted works on its canvas.
       const link = agent ? originLink(agent.origin) : undefined, chain = link?.chain ?? [];
-      const guidance = handoffGuidanceFor(metadata, { ...chosen, step: chain.length }), guided = guidance === "person";
+      const guidance = handoffGuidanceFor(metadata, { ...chosen, step: chain.length, control: live.controlled === true }), guided = guidance === "person";
       const prompt = agent ? handoffPrompt(text, metadata, agent.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors, attachments })
         : asIs ? text : turnPrompt(anchors, text, metadata, { home: metadata.fromHome === true && !metadata.canvas, attachments, ...(guidance ? { handoff: guidance } : {}) });
       if (prompt === null) throw new Error("bad_request");
@@ -735,6 +737,7 @@ export class ConversationService {
       const ended = this.live.get(id) !== live || this.quitting || !!live.closed || live.exited || !!live.failedPersistence || live.terminal || this.stopped(live) || !!live.stopping;
       return controlTurn({ turnId: live.turnId, permissionMode: live.turnPermission ?? "default", accepted: live.accepted, busy: live.busy, started: live.started === true, ended });
     }) : undefined;
+    if (control) live.controlled = true; else delete live.controlled;
     const release = () => { this.control?.revokeRunner(runnerId); freeLease(input); this.handoffKeys.delete(key); };
     try {
       return await this.open({ ...input, ...(control ? { control: () => control } : {}), turnStarted: () => { if (this.live.get(id) === live) live.started = true; }, env: { ...input.env, DOAN_CONVERSATION_ID: id, ...(key ? { DOAN_HANDOFF: key } : {}) } }, event => { if (this.live.get(id) === live) this.receive(id, event); }, () => { release(); if (this.live.get(id) === live) this.exited(id); }, stop => {
@@ -1424,7 +1427,7 @@ export class ConversationService {
       attachments = attached ? attached.recheck() : item.attachments;
       // The prompt a send of this message would carry. A message steered into a received turn keeps that turn's step.
       const turn = this.handoffTurns.get(id), current = turn?.turnId === live.turnId ? turn : undefined;
-      const handoff = handoffGuidanceFor(m, { ...mode(m.permissionMode), step: current?.chain.length ?? 0 });
+      const handoff = handoffGuidanceFor(m, { ...mode(m.permissionMode), step: current?.chain.length ?? 0, control: live.controlled === true });
       prompt = turnPrompt(checked.anchors, checked.text, m, { home: m.fromHome === true && !m.canvas, attachments, ...(handoff ? { handoff } : {}) }); if (prompt === null) throw new Error("bad_request");
     } catch (error) { this.drafts.unmarkSending(id, itemId); throw error; }
     const turnId = live.turnId, messageId = randomUUID();

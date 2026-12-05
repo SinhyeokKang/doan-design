@@ -16,7 +16,7 @@ import type { ControlOperations } from "./controlOperations";
 import type { ControlAttachments } from "./controlAttachments";
 import { validAnchor } from "./conversation/prompt";
 import type { AgentMessageContent, ConversationService } from "./conversation/service";
-import type { Anchor } from "./conversation/types";
+import type { Anchor, HandoffVia } from "./conversation/types";
 import type { Selection } from "../formats/types";
 import type { McpService, McpSnapshot } from "./mcpConnectors/service";
 import type { ModelCatalog } from "./conversation/models";
@@ -103,6 +103,21 @@ const failureCodes = new Set(["caller_expired", "project_not_open", "conversatio
 // Domain refusals stay distinct from MCP protocol failures and never echo exception details or credentials.
 function refused(error: unknown): { status: "blocked"; error: { code: string } } {
   return { status: "blocked", error: { code: error instanceof Error && failureCodes.has(error.message) ? error.message : "failed" } };
+}
+
+// Which path a message tool call takes, by its arguments alone. A canvas path goes through the canvas handoff and send
+// judgement (ConversationService.requestCanvas); an explicit conversation and a project start stay operations.
+export type MessageForm = { kind: "canvas"; via: HandoffVia; path: string } | { kind: "explicit_send"; conversationId: string } | { kind: "project_start" } | { kind: "bad_request" };
+export function messageForm(tool: "doan_start_conversation" | "doan_send_message", args: { mode?: "project"; canvas?: { path: string }; conversationId?: string }): MessageForm {
+  if (tool === "doan_start_conversation") return args.canvas && args.mode === undefined ? { kind: "canvas", via: "handoff", path: args.canvas.path } : !args.canvas && args.mode === "project" ? { kind: "project_start" } : { kind: "bad_request" };
+  if (args.canvas && args.conversationId === undefined) return { kind: "canvas", via: "send", path: args.canvas.path };
+  return !args.canvas && args.conversationId !== undefined ? { kind: "explicit_send", conversationId: args.conversationId } : { kind: "bad_request" };
+}
+const canvasCodes = new Set(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "file_outside_project", "project_not_open"]);
+// A canvas-form refusal is an ordinary result, not isError, so a provider does not draw it as a failed call.
+export function canvasRefused(error: unknown): { refused: string } {
+  const code = error instanceof Error ? error.message : error;
+  return { refused: typeof code === "string" && canvasCodes.has(code) ? code : "failed" };
 }
 
 // Rejects malformed references without dropping them or treating marker-like agent text as a person's message.
