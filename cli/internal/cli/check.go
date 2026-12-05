@@ -25,11 +25,11 @@ func checkState(s repo.State) check.State {
 	}
 }
 func CheckInput(r repo.Repository) (check.Input, error) {
-	return checkInput(r, repo.NewSourceResolver(r.Root, r.Sources), nil)
+	return checkInput(r, repo.NewSourceResolver(r.Root, r.Sources))
 }
 
 // resolver is shared by every canvas, stylesheet and implements path of one check.
-func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]canvasFile)) (check.Input, error) {
+func checkInput(r repo.Repository, resolver *repo.Resolver) (check.Input, error) {
 	in := check.Input{Canvases: []canvas.Canvas{}, Unparsable: map[string]string{}, Reach: map[string][]check.CSSRef{}, CSS: map[string]canvas.Scan{}, CustomCSS: map[string]canvas.CustomText{}, Implements: map[string]check.State{}, ComponentTargets: map[string]bool{}}
 	in.UnmappedSources = map[string]bool{}
 	for _, source := range r.Sources {
@@ -43,15 +43,6 @@ func checkInput(r repo.Repository, resolver *repo.Resolver, inspected func([]can
 	}
 	if in.MiscasedCanvases, e = repo.MiscasedCanvases(r.Root); e != nil {
 		return in, e
-	}
-	if inspected != nil {
-		readable := make([]canvasFile, 0, len(files))
-		for _, file := range files {
-			if file.ReadError == nil {
-				readable = append(readable, file)
-			}
-		}
-		inspected(readable)
 	}
 	for _, file := range files {
 		if file.ReadError != nil {
@@ -232,11 +223,9 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			return Outcome{}, failure
 		}
 	}
-	var inspected []canvasFile
 	resolver := repo.NewSourceResolver(r.Root, r.Sources)
-	in, e := checkInput(r, resolver, func(files []canvasFile) { inspected = files })
+	in, e := checkInput(r, resolver)
 	if e != nil {
-		recordSessions(ctx, r.Root, inspected)
 		return Outcome{}, internal(e)
 	}
 	checked := len(in.Canvases) + len(in.Unparsable)
@@ -253,8 +242,6 @@ func Check(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			return Outcome{}, failure
 		}
 	}
-	// A path error records nothing, so this waits until the paths are resolved.
-	defer recordSessions(ctx, r.Root, inspected)
 	findings := check.Run(in)
 	if in.Scope != nil {
 		inScope = scopeSize(in.Scope, findings)
