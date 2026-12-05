@@ -19,6 +19,7 @@
 
 - `doan_start_conversation`: `canvas.path`로 새 canvas(턴이 끝날 때 아직 목록에 없을 수 있음)와 기존 canvas를 모두 받는다. 판정은 지금의 handoff 판정 그대로다. 정확히 한 canvas로 목록에 오르고 source의 canvas가 아니어야 하며, settle deadline은 10초다. `mode: "project"`(project 대화 시작)는 그대로 둔다.
 - `doan_send_message`: `conversationId` 대신 `canvas.path`도 받는다. 그러면 지금 `doan send`처럼 그 canvas의 최신 reachable 대화로 보내고, 없으면 새 대화를 시작한다. `conversationId`를 주면 지금처럼 그 대화로 고정한다.
+- 두 도구의 기존 기능(project 대화 시작, `conversationId`로 고정한 send, anchor, 첨부 파일)은 그대로 남는다. anchor와 첨부 파일은 canvas 경로로 보내는 handoff·send에도 붙일 수 있다. 결과적으로 CLI 두 명령과 control 도구 두 개의 기능을 모두 이 두 도구가 맡는다.
 - 두 도구 모두 지금처럼 턴이 정상으로 끝난 뒤 실행되고(`afterTurn`), receipt를 돌려준다. 카드("Hands off when this turn ends"/"Sends when this turn ends")는 요청을 받은 순간부터 보인다. 지금 socket 요청과 같다.
 - 거부 코드(`same_canvas`, `already_requested`, `plan_mode`, `chain_one`, `chain_limit`, `chain_return`, `root_mismatch`, `not_running`)는 `blocked` 결과 데이터로 돌려준다. `not_app_conversation`은 control 도구에서는 생길 수 없으므로 사라진다.
 
