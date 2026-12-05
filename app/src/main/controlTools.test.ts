@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { AppControl, contextView, shownCanvasAfter, type ControlHost } from "./controlTools";
+import { AppControl, canvasRefused, contextView, messageForm, shownCanvasAfter, type ControlHost } from "./controlTools";
+import { HANDOFF_TEXT_LIMIT } from "./conversation/handoff";
 import type { ControlCaller } from "./controlAuthority";
 
 // The tools an in-app agent can discover; a change here is a change to PRODUCT In scope 10.
@@ -232,5 +233,48 @@ describe("registered app control tools", () => {
     const args = name === "doan_change_queue" ? { root: "/repo", conversationId: "target", itemId: "item", expectedState: "a".repeat(64), action: "cancel" } : { root: "/repo", targets: [{ conversationId: "target" }] };
     await call(tools.get(name)!.handler, args);
     expect(operations.run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("messageForm", () => {
+  const path = ".doan/canvases/b.html";
+  it("sends a canvas start to the handoff path and a canvas send to the send path", () => {
+    expect(messageForm("doan_start_conversation", { canvas: { path } })).toEqual({ kind: "canvas", via: "handoff", path });
+    expect(messageForm("doan_send_message", { canvas: { path } })).toEqual({ kind: "canvas", via: "send", path });
+  });
+  it("keeps an explicit send and a project start on the control path", () => {
+    expect(messageForm("doan_send_message", { conversationId: "target" })).toEqual({ kind: "explicit_send", conversationId: "target" });
+    expect(messageForm("doan_start_conversation", { mode: "project" })).toEqual({ kind: "project_start" });
+  });
+  it("refuses both targets or neither as bad_request", () => {
+    expect(messageForm("doan_send_message", { canvas: { path }, conversationId: "target" })).toEqual({ kind: "bad_request" });
+    expect(messageForm("doan_send_message", {})).toEqual({ kind: "bad_request" });
+    expect(messageForm("doan_start_conversation", { mode: "project", canvas: { path } })).toEqual({ kind: "bad_request" });
+    expect(messageForm("doan_start_conversation", {})).toEqual({ kind: "bad_request" });
+  });
+});
+
+describe("canvasRefused", () => {
+  it.each(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request"])("returns %s as an ordinary refused result", code => {
+    expect(canvasRefused(code)).toEqual({ refused: code });
+    expect(canvasRefused(new Error(code))).toEqual({ refused: code });
+  });
+  it("never echoes an unknown error's text", () => {
+    expect(canvasRefused(new Error("EACCES /Users/someone/secret"))).toEqual({ refused: "failed" });
+    expect(canvasRefused("not_app_conversation")).toEqual({ refused: "failed" });
+  });
+});
+
+describe("the canvas message tools' text limit", () => {
+  it.each(["doan_start_conversation", "doan_send_message"])("takes up to HANDOFF_TEXT_LIMIT UTF-16 units in %s, so a supplementary character counts twice", name => {
+    const tool = registered().tools.get(name)!, path = ".doan/canvases/b.html";
+    const parses = (text: string) => tool.config.inputSchema.safeParse({ root: "/repo", canvas: { path }, text }).success;
+    expect(HANDOFF_TEXT_LIMIT).toBe(10_000);
+    expect([parses("a".repeat(HANDOFF_TEXT_LIMIT)), parses("a".repeat(HANDOFF_TEXT_LIMIT + 1))]).toEqual([true, false]);
+    expect([parses("\u{1F600}".repeat(HANDOFF_TEXT_LIMIT / 2)), parses("\u{1F600}".repeat(HANDOFF_TEXT_LIMIT / 2 + 1))]).toEqual([true, false]);
+  });
+  it("takes no canvas id on the canvas form", () => {
+    const tool = registered().tools.get("doan_send_message")!;
+    expect(tool.config.inputSchema.safeParse({ root: "/repo", canvas: { path: ".doan/canvases/b.html", id: "b" }, text: "Go" }).success).toBe(false);
   });
 });

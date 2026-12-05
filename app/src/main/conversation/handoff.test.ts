@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Canvas } from "./types";
-import { CHAIN_STEPS, HANDOFF_TEXT_LIMIT, canvasesAt, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, latestConversation, missedHandoffs, nextOrigin, originLink, type HandoffAsker, type HandoffJudgement, type MissedInput, type SendCandidate } from "./handoff";
+import { CHAIN_STEPS, HANDOFF_TEXT_LIMIT, blankMessage, canvasesAt, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, heldReferences, latestConversation, missedHandoffs, nextOrigin, originLink, type HandoffAsker, type HandoffJudgement, type MissedInput, type SendCandidate } from "./handoff";
 
 // The request-time order, the judgement and the prompt condition (ARCHITECTURE §4 'Handoff over app-socket v5' 'Dispatch',
 // §7 'Handoff').
@@ -300,17 +300,39 @@ describe("handoffGuidanceFor", () => {
   const doan = { owner: { kind: "doan" }, canvas: source };
   it("teaches a Doan-connected conversation's step-0 turn the person's guidance, steps 1 to 4 the received one, step 5 none", () => {
     for (const conversation of [doan, { owner: { kind: "doan" } }]) {
-      expect(handoffGuidanceFor(conversation, { step: 0 })).toBe("person");
-      expect(handoffGuidanceFor(conversation, { step: 0, permissionMode: "bypass" })).toBe("person");
-      for (const step of [1, 2, 3, 4]) expect(handoffGuidanceFor(conversation, { step }), String(step)).toBe("received");
-      expect(handoffGuidanceFor(conversation, { step: 5 })).toBeNull();
+      expect(handoffGuidanceFor(conversation, { step: 0, control: true })).toBe("person");
+      expect(handoffGuidanceFor(conversation, { step: 0, permissionMode: "bypass", control: true })).toBe("person");
+      for (const step of [1, 2, 3, 4]) expect(handoffGuidanceFor(conversation, { step, control: true }), String(step)).toBe("received");
+      expect(handoffGuidanceFor(conversation, { step: 5, control: true })).toBeNull();
     }
   });
   it("teaches nothing in Plan or to a legacy external conversation", () => {
-    expect(handoffGuidanceFor(doan, { step: 0, permissionMode: "plan" })).toBeNull();
-    expect(handoffGuidanceFor(doan, { step: 2, permissionMode: "plan" })).toBeNull();
-    expect(handoffGuidanceFor({ owner: { kind: "legacy-external" }, canvas: source }, { step: 0 })).toBeNull();
-    expect(handoffGuidanceFor({ owner: { kind: "legacy-external" } }, { step: 1 })).toBeNull();
+    expect(handoffGuidanceFor(doan, { step: 0, permissionMode: "plan", control: true })).toBeNull();
+    expect(handoffGuidanceFor(doan, { step: 2, permissionMode: "plan", control: true })).toBeNull();
+    expect(handoffGuidanceFor({ owner: { kind: "legacy-external" }, canvas: source }, { step: 0, control: true })).toBeNull();
+    expect(handoffGuidanceFor({ owner: { kind: "legacy-external" } }, { step: 1, control: true })).toBeNull();
+  });
+  it("teaches nothing to a runner without the control tools, at any step, on a canvas or the project", () => {
+    for (const conversation of [doan, { owner: { kind: "doan" } }]) {
+      for (const step of [0, 1, 4, 5]) expect(handoffGuidanceFor(conversation, { step, control: false }), String(step)).toBeNull();
+    }
+  });
+});
+
+describe("blankMessage", () => {
+  it("reads a message as blank exactly when /\\S/u finds nothing, U+FEFF included as white space and U+0085 not", () => {
+    for (const text of ["", " ", "\n\t", "\uFEFF", " \uFEFF\u00A0\u2028"]) expect(blankMessage(text), JSON.stringify(text)).toBe(true);
+    for (const text of ["a", " a ", "\uFEFFa", "\u200B", "\u0085"]) expect(blankMessage(text), JSON.stringify(text)).toBe(false);
+  });
+});
+
+describe("heldReferences", () => {
+  it("releases a request's file references once, whichever end comes first or comes again", () => {
+    const dispose = vi.fn(), held = heldReferences("files", dispose);
+    expect(held.files).toBe("files");
+    expect(dispose).not.toHaveBeenCalled();
+    held.release(); held.release();
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });
 
