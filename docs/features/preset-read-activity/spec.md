@@ -45,13 +45,13 @@
   | `doan render` | Rendering a preview | Rendered a preview |
   | `doan export` | Exporting a canvas | Exported a canvas |
   | `doan open` | Opening a canvas in Doan | Opened a canvas in Doan |
-  | `doan play open`, `doan play <session> …` | Trying a prototype | Tried a prototype |
+  | `doan play open`, `doan play <session> …` | Playing a prototype | Played a prototype |
   | `doan work start·update·done` | Updating work status | Updated work status |
   | `doan design-skill`(id 없음) | Listing presets | Listed presets |
 
   판정(사용자 결정 포함): 맨 `doan`이 첫 단어이고 명령이 둘째 단어여야 한다(`doan --json ls`처럼 CLI가 거부하는 형태는 아니다). 하위 명령은 화이트리스트(`work start|update|done`, `play open|<session>`)다. `--help`·`-h`가 있거나 `doan help`면 아니다. Doan 명령에 한해 `$`·백틱·`\`가 없는 따옴표 인자(`--note "…"`)를 받는다(사용자 결정). 인자는 기록하지 않는다. `#`이 든 `play` 셀렉터처럼 그 밖의 형태는 받아들인 한계다. 말은 시도의 기록이다(완료 조건 4). 최종 말은 초안에서 `clarify` preset으로 확정한다.
 
-  `doan skill`(guide), `doan init`·`config`·`remove`·`onboarding`·`help`는 지금처럼 "Ran a command"다. 아이콘은 Doan 명령 공통 아이콘(중립색)이고, 액센트는 프리셋에만 쓴다. 접힌 머리 요약(U3)에서 Doan 명령은 design.md 규칙으로 센다.
+  `doan skill`(guide), `doan init`·`config`·`remove`·`onboarding`·`help`는 지금처럼 "Ran a command"다. 아이콘은 Doan 명령 공통 아이콘(중립색)이고, 액센트는 프리셋에만 쓴다. 공통 아이콘은 Doan 마크를 lucide 아이콘과 같은 2px 선 윤곽으로 다시 그린 것이다(사용자 결정, 초안 A안). `doan play`의 말은 제품이 프로토타입에 쓰는 동사 "play"에 맞춰 "Playing a prototype"·"Played a prototype"이다(사용자 결정). 접힌 머리 요약(U3)에서 Doan 명령은 design.md 규칙으로 센다.
 - U4. DESIGN.md 'Accent places'와 Icon colour 행에 스레드의 프리셋 단계 아이콘을 더한다.
 
 ## 비목표

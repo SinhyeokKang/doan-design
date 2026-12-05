@@ -22,7 +22,7 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
     - 프로토타입 창은 `CanvasConversation`을 다시 쓰고, mount할 때 `support.readPresets()`를 부르므로 카탈로그를 받는다. Overview도 같다.
   - 아이콘
     - thread의 `STEP_ICONS`(`ConversationThread.tsx`)는 새 표를 만들지 않는다. 기존 `homeComposer.ts`의 `groupIcon`과 `ComposerParts.tsx`의 `GROUP_ICONS`를 다시 쓴다. group이 없으면 `PRESET_ICON`이다.
-    - 색은 `--text-accent`(U4)다. `.activity-steps li svg`의 기본 `--text-subtle`에서 이 단계만 바꾼다. forced-colours 규칙을 두고(postmortem 2026-12-05 "Menu icons and checks kept their grey…"), dark에서도 확인한다.
+    - 색은 `--text-accent`(U4)다. `.activity-steps li svg`의 기본 `--text-subtle`에서 이 단계만 바꾼다. forced-colours 규칙을 두고(postmortem 2026-12-05 "Menu icons and checks kept their grey…"), 그 선택자는 `svg.preset-icon`을 포함해 액센트 규칙보다 우선해야 한다. 앱은 Light only(DESIGN.md)이므로 dark 테마는 없다. 여기서 dark는 dark scheme의 forced colours이고, light와 함께 확인한다.
 - **초안**: `.doan/canvases/00-upcoming/preset-read-activity.html`. 구현 뒤 `04-conversation/`으로 옮긴다.
   - 초안 요청: canvas id `preset-read-activity`, 폭은 `04-conversation/`의 기존 대화 초안을 따른다(1440). 문구는 영어로, spec U5 표와 아래 '접힌 머리 요약' 규칙의 실제 문자열을 그린다. 문구를 확정하기 전에 `clarify` preset을 읽고 적용하며, 정해진 말을 바꾸고 싶으면 초안에서 바꾸지 않고 제안으로 보고한다. 토큰은 `app/src/renderer/tokens.css`를 쓰고, 펼친 프리셋 단계 아이콘의 액센트는 컴포저 프리셋 목록 타일 아이콘과 같은 토큰이다.
   - `expanded-steps`: 펼친 활동 줄의 끝난 단계. 가장 짧은 title과 가장 긴 title(말줄임)의 프리셋 읽기, 액센트 색의 프리셋 그룹 아이콘 5종(`doan design-skill --json`의 id·title·group), spec U5 말의 Doan 명령 단계(중립색 Doan 명령 공통 아이콘), 일반 단계(+a −b 편집, Ran tests, Ran a command)와 섞인 단계, renderer 카탈로그에 없는 main 확인 id(`Read preset clarify`와 기본 프리셋 아이콘), 이전 기록의 단계("Ran a command").
@@ -37,7 +37,7 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
 - `ActivityAction`과 `ACTIVITY_ACTIONS`(command 종류)에 이 값을 더한다. 이전 빌드는 모르는 action을 버리므로 "Ran a command"로 읽는다.
 - renderer `ACTION_WORDS`에 말(spec U5 표)을 더하고, 단계 아이콘은 Doan 명령 공통 아이콘(중립)이다.
 - `handoff`·`send`·`sort`는 표에 없으므로 "Ran a command"다(체인에서 은퇴한다).
-- 단계 아이콘: `STEP_ICONS`는 kind 키이므로, action으로 덮어쓰는 표(`ACTION_ICONS`)를 둔다. Doan 명령 공통 아이콘은 lucide `Terminal`이 아닌 Doan 마크(`DoanMark`, 중립색)를 쓴다. 초안에서 확정한다.
+- 단계 아이콘: `STEP_ICONS`는 kind 키이므로, action으로 덮어쓰는 표(`ACTION_ICONS`)를 둔다. Doan 명령 공통 아이콘은 lucide `Terminal`이 아닌 Doan 마크(중립색)다. renderer에 아직 없는 컴포넌트이고, Doany 실루엣을 lucide와 같은 2px 선 윤곽으로 그린다(사용자 결정, 초안 `expanded-steps` A안).
 
 ## 프리셋 명령 판정
 
@@ -59,15 +59,15 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
 
 - 글만이고 아이콘은 없다(사용자 결정). 한 줄이다.
 - 끝난 줄의 머리는 종류별 묶음을 순서대로 ` · `로 잇는다. 순서는 프리셋 → 편집 → 테스트·빌드 → Doan 명령 → 그 밖의 명령 → 읽기·목록·검색 → 기타다.
-  - 프리셋: `Read preset <첫 title>`이고, 다른 프리셋이 있으면 ` +N`을 붙인다. 같은 프리셋을 두 번 읽으면 한 번으로 센다. 카탈로그가 없으면 id를 쓴다.
+  - 프리셋: `Read preset <첫 title>`이고, 다른 프리셋이 있으면 ` +N`을 붙인다. `+N`은 줄어들지 않는 자기 span에 두고, 접근 이름에서는 `and N more presets`로 읽는다(lead 결정). 같은 프리셋을 두 번 읽으면 한 번으로 센다. 카탈로그가 없으면 id를 쓴다.
   - 편집: `Edited a file` / `Edited N files`. 서로 다른 경로를 세고, 경로가 없는 편집은 각각 한 개로 센다. 읽기도 같은 규칙으로 `Read a file` / `Read N files`다.
   - 테스트·빌드: `Ran tests`, `Ran a build`. 여러 번이어도 한 번이다.
-  - Doan 명령: 명령마다 끝난 말을 쓴다. 셀 수 있는 것만 개수를 붙인다(`Rendered N previews`, `Exported N canvases`). 나머지는 한 번이다(`Checked canvases`, `Tried a prototype`, `Updated work status`).
+  - Doan 명령: 명령마다 끝난 말을 쓴다. 셀 수 있는 것만 개수를 붙인다(`Rendered N previews`, `Exported N canvases`). 나머지는 한 번이다(`Checked canvases`, `Played a prototype`, `Updated work status`). Doan 명령 묶음끼리는 줄에 처음 나온 순서로 둔다.
   - 그 밖의 명령: `Ran a command` / `Ran N commands`.
   - 목록·검색: `Listed files`, `Searched files`.
   - 기타(MCP·provider 도구): `Used a tool` / `Used N tools`.
-- 상한: 묶음은 세 개까지 보인다. 나머지는 ` · N more steps`(남은 단계 수)로 접는다. 그 뒤에 지금의 `+a −b`를 붙인다. 폭이 모자라면 `+a −b`는 남기고 앞쪽 묶음 문자열을 말줄임한다(프리셋 title부터).
-- 단계가 하나뿐인 줄은 지금처럼 그 단계 자체를 머리로 둔다.
+- 상한: 묶음은 세 개까지 보인다. 나머지는 ` · N more steps`(남은 단계 수)로 접는다. 그 뒤에 지금의 `+a −b`를 붙인다. 폭이 모자라면 머리가 들어갈 때까지 뒤쪽 묶음부터 ` · N more steps`로 접는다. 첫 묶음(대개 프리셋 title)만 말줄임하고, `+N`·`N more steps`·`+a −b`는 줄어들지 않는다. 묶음 조각(`E…`)은 보이지 않는다(lead 결정).
+- 단계가 하나뿐인 줄은 그 단계 자체를 머리로 둔다(새 동작이다. 지금은 "1 step"이다). 편집 하나뿐인 줄은 `Edited <path>`와 `+a −b`다.
 - Codex MCP 시작 줄: 턴이 도는 동안은 지금처럼 머리에서 돈다. 턴이 끝나면 시작 줄은 요약에서 빼고, 펼친 단계의 첫 줄로 남는다.
 - 실행 중에 머리가 표시기를 따르는 규칙은 그대로다. 표시기가 도구를 말하지 않는 동안에는 지금까지의 요약을 보인다(지금 "N steps" 자리).
 - 접근 이름: 잘리지 않은 요약 전체에, 줄 수가 있으면 `, N lines added, M removed`를 붙인다. 지금 `editHeadName`을 대신한다.
@@ -117,7 +117,7 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
 ## 한계
 
 - `#`이나 그 밖의 셸 문자가 든 Doan 명령(예: `play` 셀렉터)은 "Ran a command"로 남는다.
-- 접힌 머리의 "Edited N files"와 턴 끝 canvas 카드가 같은 사실을 겹쳐 보일 수 있다. 초안에서 확인한다.
+- 활동 줄이 하나뿐인 턴에서는 접힌 머리의 "Edited N files"와 턴 끝 카드의 "N files changed"가 같은 개수를 겹쳐 보인다. 머리는 줄의 단계를, 카드는 턴의 파일을 세므로 둘 다 둔다(lead 결정).
 
 - 셸 문법이 섞인 프리셋 읽기는 "Ran a command"로 남는다.
 - 앱 실행 직후 CLI가 실패하면 그동안 읽은 프리셋은 "Ran a command"로 기록된다.
