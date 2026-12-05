@@ -20,7 +20,9 @@
 | D10 | ToolSearch 사용은 기록만 한다. Claude `system/init` 도구 목록에 control 도구가 바로 실려 있으면(deferral 없음) `setup_error`다 | 사용자 결정 (R1 🟡2) |
 | D11 | 공용 체크 '허용 목록 밖 호출 없음'은 control 서버 도구만 본다. 셸·내장 도구와 `doan` CLI 우회는 시나리오 체크와 judge가 본다 | 사용자 결정 (R1 🟡9) |
 | D12 | real-state 판정은 시나리오 결과(outcome)에 넣지 않고 따로 기록한다. FAIL이면 runner가 0이 아닌 코드로 끝난다 | conductor 판단 — real-state는 에이전트가 아니라 runner를 판정한다 |
-| D5 | T10의 범위(시나리오, 에이전트)는 T9 통과 뒤 사용자에게 묻는다 | tasks T10 |
+| D5 | T10은 모든 C 시나리오를 에이전트(Claude Code, Codex)마다 한 번씩 돌리는 첫 기준 회차다. 회차를 기록하고 PR까지 간다. 사용자가 꼭 필요한 일(로그인 만료, Keychain 프롬프트, 새 제품·범위 결정)만 멈추고, 나머지를 먼저 끝낸 뒤 PR 본문이나 lead 메일로 남긴다 | lead 전달(사용자 취침 중 계속 진행 요청) |
+| D13 | R2 🟡6: deferral 소실 기준은 'init에 control 도구가 있고 ToolSearch 도구가 없음'이다. 첫 control 호출 전 ToolSearch 여부와 스키마 없음 오류는 기록만 한다. R2 ⚪7: `--repeat`는 design대로 실패 뒤 최대 N번 재시도이고, 요약에 시도 수를 보인다 | conductor 판단 — D10의 의도를 지키는 기술적 교정, design의 기존 규칙 |
+| D14 | judge 판정이 최종 결과를 정한다(`/agent-eval` finalResult와 같다) | conductor 판단 — spec 완료 조건 4 |
 
 ## 배치
 
