@@ -5,7 +5,7 @@ it("keeps hidden sessions and rendered bytes private to their originating conver
   let open = true, now = 0;
   const play = { openPlay: vi.fn(async () => ({ ok: true as const, session: "session", frame: "f", viewport: { width: 800, height: 600 } })),
     actPlay: vi.fn(async () => ({ ok: false as const, code: "bad_action" as const })), closePlay: vi.fn(async () => {}),
-    renderPlay: vi.fn(async () => ({ ok: true as const, width: 1, height: 1, tiles: [{ x: 0, y: 0, width: 1, height: 1, png: Buffer.from("bytes") }] })), hasSession: () => true };
+    renderPlay: vi.fn(async () => ({ ok: true as const, width: 1, height: 1, scale: 1 as const, tiles: [{ x: 0, y: 0, width: 1, height: 1, png: Buffer.from("bytes") }] })), hasSession: () => true };
   const media = new ControlMedia({ play, registered: () => open, now: () => now });
   const result = await media.open("owner", "/repo", "a.html", "f", { width: 800, height: 600 }, new AbortController().signal);
   expect(result).toMatchObject({ ok: true, session: "session" });
