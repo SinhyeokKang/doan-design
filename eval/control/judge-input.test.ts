@@ -13,14 +13,14 @@ test("each turn pairs its prompt with its normalized calls, ToolSearch queries a
   const input = toControlJudgeInput({
     rubric: "R", checks, prompts: [{ text: "첫째" }, { text: "둘째", selectionChange: true }],
     turns: [
-      turn({ calls: [{ id: "toolu_1", tool: "doan_get_context", control: true, args: { a: 1 }, status: "ok" }], toolSearch: { used: true, queries: ["select:x"] } }),
+      turn({ calls: [{ id: "toolu_1", tool: "doan_get_context", control: true, args: { a: 1 }, status: "ok", result: '{"data":{}}' }], toolSearch: { used: true, queries: ["select:x"] } }),
       turn({ calls: [{ id: "toolu_2", tool: "doan_locate", control: true, args: {}, status: "error", error: "bad", unknownTool: true }], finalAnswer: null }),
     ],
   });
   assert.equal(input.rubric, "R");
   assert.equal(input.checks, checks);
   assert.deepEqual(input.turns.map(t => t.prompt), ["첫째", "둘째"]);
-  assert.deepEqual(input.turns[0], { prompt: "첫째", calls: [{ tool: "doan_get_context", control: true, args: { a: 1 }, status: "ok" }], toolSearches: ["select:x"], finalAnswer: "답" });
+  assert.deepEqual(input.turns[0], { prompt: "첫째", calls: [{ tool: "doan_get_context", control: true, args: { a: 1 }, status: "ok", result: '{"data":{}}' }], toolSearches: ["select:x"], finalAnswer: "답" });
   assert.deepEqual(input.turns[1]?.calls, [{ tool: "doan_locate", control: true, args: {}, status: "error", error: "bad" }]);
   assert.equal(input.turns[1]?.finalAnswer, null);
 });

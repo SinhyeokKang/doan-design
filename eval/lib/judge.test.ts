@@ -362,15 +362,27 @@ test("a control call keeps its status, error and whether it went to the control 
 
 test("long args, errors and answers are cut with a marker, and calls cannot evict the final answer", () => {
   const long = "x".repeat(5_000);
-  const calls = Array.from({ length: 400 }, (_, i) => controlCall(`doan_tool_${i}`, { args: { text: long }, status: "error" as const, error: long }));
+  const calls = Array.from({ length: 400 }, (_, i) => controlCall(`doan_tool_${i}`, { args: { text: long }, status: "error" as const, error: long, result: long }));
   const prompt = buildControlJudgePrompt(controlInput({ turns: [{ prompt: "p", toolSearches: [], calls, finalAnswer: `ANSWER-HEAD ${"y".repeat(20_000)}` }] }));
   assert.ok(prompt.length < 100_000, String(prompt.length));
   assert.ok(!prompt.includes(long));
   assert.match(prompt, /ANSWER-HEAD/);
-  assert.match(prompt, /truncated to the first 20000 characters/);
+  assert.match(prompt, /truncated to the first 40000 characters/);
   assert.match(prompt, /Final answers \(each cut to 8000 characters/);
   assert.match(prompt, /"toolCounts":\{"doan_tool_0":1/);
   assert.match(prompt, /"calls":400/);
+});
+
+test("a call's result reaches the judge, cut at its own limit", () => {
+  const body = JSON.stringify({ data: { models: [{ id: "haiku" }] } });
+  const long = `RESULT-HEAD ${"z".repeat(5_000)}`;
+  const prompt = buildControlJudgePrompt(controlInput({ turns: [{ prompt: "p", toolSearches: [], finalAnswer: "답", calls: [controlCall("doan_get_models", { result: body }), controlCall("doan_get_view", { result: long })] }] }));
+  assert.ok(prompt.includes(JSON.stringify(body).slice(1, -1)), "a short result is carried whole");
+  assert.match(prompt, /RESULT-HEAD/);
+  assert.ok(!prompt.includes(long));
+  assert.match(prompt, new RegExp(`\\[\\.\\.\\. ${long.length - CONTROL_JUDGE_LIMITS.result} characters cut\\]`));
+  assert.match(prompt, /results.*are cut|cut.*results/);
+  assert.doesNotMatch(buildControlJudgePrompt(controlInput({ turns: [{ prompt: "p", toolSearches: [], finalAnswer: null, calls: [controlCall("doan_locate")] }] })), /"result"/);
 });
 
 test("every turn's prompt, calls and answer stay paired and in order", () => {
