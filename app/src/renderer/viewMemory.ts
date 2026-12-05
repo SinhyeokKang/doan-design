@@ -19,7 +19,7 @@ export function emptyViewMemory(): ViewMemory {
 }
 
 // A hand-over view (header worktree switch) wins; a frame or element target opens at the fit its jump follows.
-export function initialView(input: { keepView?: View; target: boolean; remembered?: RememberedView; fit: View; viewportLeft: number | null }): { view: View; firstFit: boolean; checkEmpty: boolean } {
+export function initialView(input: { keepView?: View | undefined; target: boolean; remembered?: RememberedView | undefined; fit: View; viewportLeft: number | null }): { view: View; firstFit: boolean; checkEmpty: boolean } {
   if (input.keepView) return { view: input.keepView, firstFit: false, checkEmpty: false };
   if (input.target || !input.remembered) return { view: input.fit, firstFit: true, checkEmpty: false };
   const { view, viewportLeft } = input.remembered;
