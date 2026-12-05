@@ -34,6 +34,11 @@ export function contextView(menu: { screen: string; overview?: boolean }, shown:
   return { screen, root: shown?.root ?? null, canvas: shown ? { path: shown.path } : null, frame: null, element: null };
 }
 
+// A showing read state refused names no canvas the page shows, so the last accepted one is forgotten.
+export function shownCanvasAfter(value: unknown, accepted: boolean): { root: string; path: string } | null {
+  return accepted && typeof value === "object" && value !== null && "root" in value && typeof value.root === "string" && "path" in value && typeof value.path === "string" ? { root: value.root, path: value.path } : null;
+}
+
 export interface ControlHost {
   attachments: ControlAttachments;
   conversations: ConversationService; operations: ControlOperations; models: ModelCatalog; skills: SkillCatalog;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { AppControl, contextView, type ControlHost } from "./controlTools";
+import { AppControl, contextView, shownCanvasAfter, type ControlHost } from "./controlTools";
 import type { ControlCaller } from "./controlAuthority";
 
 // The tools an in-app agent can discover; a change here is a change to PRODUCT In scope 10.
@@ -128,6 +128,11 @@ describe("registered app control tools", () => {
     const selected = { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" }, frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1", tag: "div" } } as never;
     expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, selected)).toEqual({ screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" }, frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1" } });
     expect(registered().tools.get("doan_get_context")!.config.description).toContain("doan_get_view");
+  });
+  it("forgets the shown canvas when read state refuses the next one", () => {
+    expect(shownCanvasAfter({ root: "/repo", path: "a.html" }, true)).toEqual({ root: "/repo", path: "a.html" });
+    expect(shownCanvasAfter(null, true)).toBeNull();
+    expect(shownCanvasAfter({ root: "/unlisted", path: "b.html" }, false)).toBeNull();
   });
   it("names the panel tool, not the project-list tool, for hiding the sidebar", () => {
     const tools = registered().tools;

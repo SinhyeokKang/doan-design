@@ -1,5 +1,5 @@
 import { ControlAttachments } from "./controlAttachments";
-import { AppControl, contextView } from "./controlTools";
+import { AppControl, contextView, shownCanvasAfter } from "./controlTools";
 import { ControlAuthority } from "./controlAuthority";
 import { ControlOperations } from "./controlOperations";
 import { startControlTransport, type ControlTransport } from "./controlTransport";
@@ -1640,9 +1640,9 @@ async function start(): Promise<void> {
   handle("folders:get", [], (event) => (fromWindow(event) ? seen.decorate(ready.entries()) : []));
   handle("folders:save-again", false, (event) => (fromWindow(event) ? ready.saveAgain() : false));
   handle("read-state:showing", false, (event, value: unknown) => {
-    if (!fromWindow(event) || !seen.showing(value)) return false;
-    shownCanvas = typeof value === "object" && value !== null && "root" in value && typeof value.root === "string" && "path" in value && typeof value.path === "string" ? { root: value.root, path: value.path } : null;
-    return true;
+    if (!fromWindow(event)) return false;
+    const accepted = seen.showing(value); shownCanvas = shownCanvasAfter(value, accepted);
+    return accepted;
   });
   handle("read-state:retry", false, (event, value: unknown) => fromWindow(event) ? seen.retry(value) : false);
   handle("canvas:copy-path", { kind: "stale" }, (event, value: unknown) => fromWindow(event) ? copyCanvasPath(shellEntries(), value, text => clipboard.writeText(text)) : { kind: "stale" });
