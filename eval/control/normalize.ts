@@ -1,3 +1,5 @@
+import { CONTROL_SERVER, stripControlPrefix } from "./control-server.ts";
+
 export type Provider = "claude" | "codex";
 export type CallStatus = "ok" | "error" | "denied";
 
@@ -35,15 +37,7 @@ export interface NormalizeOptions {
   effort?: string;
 }
 
-const CLAUDE_PREFIX = "mcp____doan_control__";
-const CODEX_SERVER = "__doan_control";
 const MAX_ERROR = 2000;
-
-// Strip only the exact control prefix. A wrong-count prefix such as `mcp__doan_control__x`
-// stays whole so it is never mistaken for a real control call.
-export function stripControlPrefix(name: string): string {
-  return name.startsWith(CLAUDE_PREFIX) ? name.slice(CLAUDE_PREFIX.length) : name;
-}
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -168,7 +162,7 @@ function codexCall(item: Json): NormalizedCall | null {
     const raw = str(item.tool);
     const tool = raw && raw !== "undefined" ? raw : "unknown";
     const server = str(item.server);
-    return { id, tool: server && server !== CODEX_SERVER ? `${server}:${tool}` : tool, args: item.arguments ?? {}, ...codexStatus(item) };
+    return { id, tool: server && server !== CONTROL_SERVER ? `${server}:${tool}` : tool, args: item.arguments ?? {}, ...codexStatus(item) };
   }
   return null;
 }

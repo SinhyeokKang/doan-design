@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { normalizeClaude, normalizeCodex, normalizeTurn, stripControlPrefix } from "./normalize.ts";
+import { normalizeClaude, normalizeCodex, normalizeTurn } from "./normalize.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
-
-test("the control prefix is stripped exactly, and a wrong-count prefix stays whole", () => {
-  assert.equal(stripControlPrefix("mcp____doan_control__doan_get_view"), "doan_get_view");
-  assert.equal(stripControlPrefix("mcp__doan_control__doan_get_view"), "mcp__doan_control__doan_get_view");
-  assert.equal(stripControlPrefix("ToolSearch"), "ToolSearch");
-});
 
 test("Claude: wrong-name call fails, ToolSearch is split out, control calls lose the prefix", () => {
   const turn = normalizeClaude(fixture("claude-wrong-name-toolsearch.jsonl"));
