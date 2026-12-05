@@ -913,8 +913,8 @@ describe("canvas cards and the received handoff", () => {
     expect(out).toContain('class="attach-chip"');
   });
 
-  // received-message-attachments draft: under the bubble, a row of plain anchor chips in the agent's order, then a row of
-  // file chips; a send carries the same rows. The record is the same whether it arrived directly, left a queue or was reloaded.
+  // The renderer reads only the stored record, so a message that left a queue or was reloaded draws as a direct one
+  // (the record itself is pinned in service.handoff.test.ts and formatExtension.test.ts).
   describe("anchors and attachments under a received handoff or send", () => {
     const ANCHORS: Anchor[] = [{ frame: { id: "payment", title: "Payment" } }, { element: { selector: "#pay", tag: "BUTTON", text: "Pay $48.00" }, frame: { id: "payment" } },
       { point: { frameId: "payment", dx: 212, dy: 148 }, frame: { id: "payment", title: "Payment" } }, { canvas: DRAFTS }];
@@ -941,16 +941,18 @@ describe("canvas cards and the received handoff", () => {
       expect(received(HANDOFF, { anchors: [] })).not.toContain("msg-files");
     });
 
-    test("a send, queued or not, carries the same rows under its own meta", () => {
+    test("a send carries the same rows under its own meta", () => {
       const out = received(SEND, { anchors: ANCHORS, attachments: FILES });
       expect(out).toContain('aria-label="Message from drafts.html"');
       expect(out).toMatch(new RegExp(`</p></div>${ANCHOR_ROW}${FILE_ROW}`));
     });
 
-    // Outside the bubble the row would inherit the body's 13/normal (17 px chips; measured against the draft's 14/20).
-    test("in a panel the chip row takes the bubble's body-sm size and line height", () => {
-      const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-      expect(css).toContain(".doan-conv-panel .msg-files .anchor-chip { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }");
+    // Outside the bubble the row would inherit the body's 13/normal.
+    test("in a panel the chip row takes the bubble's body-sm role whole", () => {
+      const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const body = /\.doan-conv-panel \.msg-files \.anchor-chip\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+      const declarations = new Set(body.split(";").map(part => part.trim().replace(/\s+/g, " ")).filter(Boolean));
+      expect(declarations).toEqual(new Set(["font-size: var(--type-body-sm-size)", "line-height: var(--type-body-sm-line-height)", "letter-spacing: var(--type-body-sm-letter-spacing)"]));
     });
   });
 
