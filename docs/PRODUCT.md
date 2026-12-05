@@ -7,7 +7,7 @@
 
 Doan is a design app for coding with agents. When the screens are settled on a canvas before the code, the agent implements a design the person already agreed on: its result is predictable, and fewer revision rounds spend fewer tokens on rework.
 
-The design drafts that coding agents make live outside the code, in external design services. This causes the first five problems below; the sixth comes from running agents inside Doan. The arrow after each names the §3 'In scope' item that addresses it.
+The design drafts that coding agents make live outside the code, in external design services. This causes the first five problems below; the sixth and seventh come from running agents inside Doan. The arrow after each names the §3 'In scope' item that addresses it.
 
 1. **Conversations split.** Design-draft and implementation conversations pile up separately in two tools, and some runtimes cannot reach the draft at all (Codex could not use Claude Design or DesignSync). → Deliver
 2. **Agents cannot read design drafts properly.** Large files get truncated (DesignSync `get_file` caps at 256 KiB), and the agent does not know where the human pointed. → Show · Let humans point
@@ -15,6 +15,7 @@ The design drafts that coding agents make live outside the code, in external des
 4. **Records are locked into an external service.** A service shutdown can separate drafts from their feedback: standalone Claude Design closes on 2026-12-14, and projects can move to Claude, but chats and comments cannot move and are deleted later ([migration notice](https://support.claude.com/en/articles/17440474-move-from-standalone-claude-design-to-claude)). → Show (the canvas is a file in the repo; in a project whose Doan files are kept out of Git it is on this Mac only, outside the repository's history, and can be lost with the checkout) · Conversation (kept on this device)
 5. **A draft cannot be shown to someone outside the repo.** A canvas reads the repo's token CSS, shared CSS and assets by relative paths, so sending the HTML file alone does not open it, and a reviewer without the repo or Doan cannot see it. → Export
 6. **Agents in Doan cannot read the spec.** A canvas follows one spec or ticket (§4 'Unit of review'), and specs and tickets often live in Notion or Jira. A Doan conversation runs on Doan's own agent profile, which does not see the MCP servers the person set up for a terminal, so the person has to paste the spec into the message. → MCP connectors
+7. **Agents in Doan cannot act in the app.** The CLI reaches canvases and work signals, not the app around them: an agent asked to show a frame, read another conversation, pass work to one or open the person's settings leaves the person to do those steps by hand. → In-app agent control
 
 Source: the Malmoi case. These problems were hit while running a Claude Design handoff → `/design-sync` loop during malmoi development (2026-09 to 10). Beyond the evidence above: a modal pinned to the pixel diverged in 29 places with all tests green, and drafts showed commands and images that did not exist; an old canvas was lost, the rule for when the draft stops being the source of truth was revised three times, and which board had been approved was recorded nowhere on the draft side; access to drafts differed per machine, session and runtime, and in orchestrations only some workers could read them.
 
