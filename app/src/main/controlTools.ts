@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { storedProviderName } from "../renderer/agentAuthView";
 import { canvasStem } from "../renderer/canvasTree";
+import { MAX_SCALE, MIN_SCALE } from "../renderer/viewport";
 import { parseGitHubUrl } from "./onboarding/repository";
 import { publicConnectorFacts } from "./controlPublic";
 import type { ConfigReply } from "./configBridge";
@@ -63,6 +64,11 @@ type Row = ReturnType<ConversationService["controlList"]>[number];
 interface RecordChunk { key: string; offset: number; json: string; complete: boolean; seq?: number }
 const root = z.string().min(1).max(4096), id = z.string().min(1).max(512);
 const page = { limit: z.number().int().min(1).max(100).default(50), cursor: z.string().uuid().optional() };
+// The canvas script's document token (`documentToken` in canvasScript.ts) and the CDP loader id doan_get_document
+// returns look nothing alike, so an identifier of the other kind is refused as unknown rather than as a changed document.
+const VIEW_DOCUMENT = /^\d+-[\d.e-]+$/, GENERATION = /^[0-9A-F]+$/i;
+const VIEW_DOCUMENT_NOTE = " `document` is canvas.document from doan_get_view, not a canvas id or doan_get_document's generation.";
+function viewDocument(document: string): void { if (!VIEW_DOCUMENT.test(document)) throw new Error("document_unknown"); }
 const provider = z.enum(["claude", "codex", "grok", "antigravity", "copilot"]);
 const canvas = z.object({ path: z.string().min(1).max(4096), id: z.string().optional() }).strict();
 const elementAnchor = z.object({ selector: z.string().min(1).max(4096).optional(), doanId: id.optional(), frame: id.optional() }).strict();
@@ -76,7 +82,7 @@ const messageReferences = { anchors: z.array(messageAnchor).max(32).optional(), 
 const selectionChange = z.union([z.object({ kind: z.literal("select"), anchor: elementAnchor }).strict(), z.object({ kind: z.enum(["parent", "clear"]) }).strict()]);
 const viewChange = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("command"), command: z.enum(["zoomIn", "zoomOut", "actualSize", "fit", "zoomSelection", "reload"]) }).strict(),
-  z.object({ kind: z.literal("zoom"), scale: z.number().finite().positive().max(100) }).strict(),
+  z.object({ kind: z.literal("zoom"), scale: z.number().finite().min(MIN_SCALE).max(MAX_SCALE) }).strict(),
   z.object({ kind: z.literal("pan"), dx: z.number().finite().min(-100000).max(100000), dy: z.number().finite().min(-100000).max(100000) }).strict(),
   z.object({ kind: z.literal("tool"), tool: z.enum(["select", "hand"]) }).strict(),
 ]);
@@ -92,7 +98,7 @@ const prototypeChange = z.union([
 const errorOutput = z.object({ status: z.literal("blocked"), error: z.object({ code: z.string() }) });
 const pageOutput = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
 const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional() });
-const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_shown", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "file_outside_project", "result_limit"]);
+const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_unknown", "document_not_shown", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "file_outside_project", "result_limit"]);
 
 // Domain refusals stay distinct from MCP protocol failures and never echo exception details or credentials.
 function refused(error: unknown): { status: "blocked"; error: { code: string } } {
@@ -487,9 +493,9 @@ export class AppControl {
         this.project(args.root); const document = await this.host.document(args.root, args.path);
         if (!document) throw new Error("document_not_shown"); return { data: { root: args.root, path: args.path, ...document } };
       });
-    tool("doan_inspect", "Read computed layout, typography, colors, tokens and inheritance from a selector on the identified shown generation.",
+    tool("doan_inspect", "Read computed layout, typography, colors, tokens and inheritance from a selector on the identified shown generation. `generation` is generation from doan_get_document, not doan_get_view's canvas.document.",
       { root, path: z.string().min(1).max(4096), generation: id, selector: z.string().min(1).max(4096) }, z.object({ data: z.unknown() }), true, async args => {
-        this.project(args.root);
+        this.project(args.root); if (!GENERATION.test(args.generation)) throw new Error("document_unknown");
         if ((await this.host.document(args.root, args.path))?.generation !== args.generation) throw new Error("document_changed");
         const data = await this.host.inspect(args.root, args.path, args.selector);
         if ((await this.host.document(args.root, args.path))?.generation !== args.generation) throw new Error("document_changed");
@@ -523,19 +529,19 @@ export class AppControl {
       });
     tool("doan_get_view", "Request current screen, bound canvas document, selection, viewport, panels, sidebar folders and navigation facts. Read operation data with doan_get_operation.",
       {}, operationOutput, true, (_args, caller) => this.host.operations.request(caller, { kind: "read_view" }));
-    tool("doan_change_view", "Only when the person asks. Apply a zoom, pan, tool or view command only to the exact shown document returned by doan_get_view. Read its actual result with doan_get_operation.",
+    tool("doan_change_view", "Only when the person asks. Apply a zoom, pan, tool or view command only to the exact shown document returned by doan_get_view. A zoom scale is a factor: 1 is 100%, 1.5 is 150% (0.05 to 4). Read its actual result with doan_get_operation." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id, change: viewChange }, operationOutput, false, (args, caller) => {
-        this.project(args.root); return this.host.operations.request(caller, { kind: "view", ...args });
+        this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "view", ...args });
       });
-    tool("doan_change_selection", "Only when the person asks. Select an element/frame, step to its ancestor or clear selection on the exact shown document. Completion waits for its actual selection answer.",
+    tool("doan_change_selection", "Only when the person asks. Select an element/frame, step to its ancestor or clear selection on the exact shown document. Use it only when the person asks to select; to show where something is, use doan_locate. Completion waits for its actual selection answer." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id, change: selectionChange }, operationOutput, false, (args, caller) => {
-        this.project(args.root);
+        this.project(args.root); viewDocument(args.document);
         if (args.change.kind === "select" && !Object.values(args.change.anchor).some(Boolean)) throw new Error("bad_request");
         const change = args.change.kind === "select" ? { kind: "select" as const, anchor: Object.fromEntries(Object.entries(args.change.anchor).filter(([, value]) => value !== undefined)) } : args.change;
         return this.host.operations.request(caller, { kind: "selection", root: args.root, path: args.path, document: args.document, change });
       });
-    tool("doan_capture_area", "Only when the person asks. Start the existing human area-capture interaction on the inspected canvas and composer key from doan_get_view. The person drags the area; its image is added to that composer only after the target is rechecked. No message is sent and changing document/composer refuses the capture.",
-      { root, path: z.string().min(1).max(4096), document: id, composerKey: z.string().min(1).max(8192) }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "capture", ...args }); });
+    tool("doan_capture_area", "Only when the person asks. Start the existing human area-capture interaction on the inspected canvas and composer key from doan_get_view. The person drags the area; its image is added to that composer only after the target is rechecked. No message is sent and changing document/composer refuses the capture." + VIEW_DOCUMENT_NOTE,
+      { root, path: z.string().min(1).max(4096), document: id, composerKey: z.string().min(1).max(8192) }, operationOutput, false, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "capture", ...args }); });
     tool("doan_open_new_composer", "Only when the person asks. Open the existing New conversation composer on the identified shown Overview or canvas (path required for a canvas). Existing drafts stay in their own composers. This sends nothing; saved start-draft recovery uses the normal composer workflow.",
       { root, path: z.string().min(1).max(4096).optional() }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "new_composer", root: args.root, ...(args.path !== undefined ? { path: args.path } : {}) }); });
     tool("doan_recover_composer_draft", "Only when the person asks. Recover a saved returned/start draft into the identified shown composer from doan_get_view. Wait for file-reference recovery and preserve the person's current typing by merging after it. An already recovered or absent saved draft returns none. This does not send a message.",
@@ -551,15 +557,15 @@ export class AppControl {
       { root, target: z.object({ conversationId: id, provider, generation: z.number().int().nonnegative(), model: z.string().nullable() }).strict(), change: z.discriminatedUnion("kind", [
         z.object({ kind: z.literal("model"), value: z.string().max(512).nullable() }).strict(), z.object({ kind: z.literal("effort"), value: id }).strict(), z.object({ kind: z.literal("fast"), on: z.boolean() }).strict(),
       ]) }, operationOutput, false, (args, caller) => { this.conversation(args.root, args.target.conversationId); return this.host.operations.request(caller, { kind: "composer_choice", ...args }); });
-    tool("doan_get_element_tree", "Read the existing inspector's bounded element tree without changing selection or replacing its listener. Read the completed operation's nodes.",
-      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "tree", ...args }); });
-    tool("doan_copy_selection_text", "Only when the person asks. Copy the actual selected canvas text range to the clipboard through the existing plain-text copy workflow. Pin its shown document; this copies the full current range and does not alter the composer or focus.",
-      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "copy_text", ...args }); });
-    tool("doan_read_selection_text", "Read bounded selected canvas text from an identified shown document. It is returned as data and does not alter the clipboard or composer.",
-      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "read_text", ...args }); });
-    tool("doan_locate", "Only when the person asks. Locate and highlight a frame or element without changing selection or the composer. The request is bound to the shown document.",
+    tool("doan_get_element_tree", "Read the existing inspector's bounded element tree of the selected element's frame without changing selection or replacing its listener; with nothing selected it is blocked as no_selection. Read the completed operation's nodes." + VIEW_DOCUMENT_NOTE,
+      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "tree", ...args }); });
+    tool("doan_copy_selection_text", "Only when the person asks. Copy the actual selected canvas text range to the clipboard through the existing plain-text copy workflow. Pin its shown document; this copies the full current range and does not alter the composer or focus." + VIEW_DOCUMENT_NOTE,
+      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, false, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "copy_text", ...args }); });
+    tool("doan_read_selection_text", "Read bounded selected canvas text from an identified shown document. It is returned as data and does not alter the clipboard or composer." + VIEW_DOCUMENT_NOTE,
+      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "read_text", ...args }); });
+    tool("doan_locate", "Only when the person asks. Locate and highlight a frame or element without changing selection or the composer. Use this to show where a frame or element is; doan_change_selection is only for selecting. The request is bound to the shown document." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id, anchor: elementAnchor }, operationOutput, false, (args, caller) => {
-        this.project(args.root); if (!Object.values(args.anchor).some(Boolean)) throw new Error("bad_request");
+        this.project(args.root); viewDocument(args.document); if (!Object.values(args.anchor).some(Boolean)) throw new Error("bad_request");
         return this.host.operations.request(caller, { kind: "locate", root: args.root, path: args.path, document: args.document, anchor: Object.fromEntries(Object.entries(args.anchor).filter(([, value]) => value !== undefined)) });
       });
     tool("doan_change_screen", "Only when the person asks. Use Home, Overview, navigation history, Quick Open or an identified conversation through the existing main-window workflow.",

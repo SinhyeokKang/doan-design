@@ -748,6 +748,8 @@ export class CanvasController {
   // The inspector retains its existing listener while an independent bounded read observes the same tree answer.
   controlTree(target: { root: string; path: string; document: string }): Promise<{ outcome: string; nodes?: ElementTreeMessage["nodes"]; truncated?: boolean }> {
     if (!this.controlMatches(target)) return Promise.resolve({ outcome: "changed" });
+    // The canvas answers the selected element's frame tree, so with nothing selected it would answer an empty tree.
+    if (this.state.selection === null) return Promise.resolve({ outcome: "no_selection" });
     this.finishControlTree("superseded");
     if (!this.requestElementTree()) return Promise.resolve({ outcome: "unavailable" });
     return new Promise(finish => { const timer = setTimeout(() => this.finishControlTree("timeout"), 2000); this.controlTreeRead = { target: { ...target }, seq: this.treeSeq, finish, timer }; });
