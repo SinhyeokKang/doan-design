@@ -107,8 +107,8 @@ test("a move into another folder expands the new ancestors and moves the canvas 
   expect(moveExpanded([".doan/canvases/old"], ".doan/canvases/old/a.html", ".doan/canvases/flows/a.html")).toEqual([".doan/canvases/old", ".doan/canvases", ".doan/canvases/flows"]);
 });
 
-test("rowProblem names an unreadable canvas with the raw error as detail", () => {
+test("rowProblem names an unreadable canvas and says to run doan check", () => {
   const error = { code: "canvas_unreadable", message: "EACCES" };
   expect(rowProblem(row(".doan/canvases/a.html"))).toBeNull();
-  expect(rowProblem(row(".doan/canvases/a.html", { error }))).toEqual({ sentence: "Can’t read this canvas. Run doan check in a terminal.", detail: "canvas_unreadable: EACCES" });
+  expect(rowProblem(row(".doan/canvases/a.html", { error }))).toEqual({ sentence: "Can’t read this canvas. Run doan check in a terminal." });
 });

@@ -5,7 +5,7 @@ import type { FolderEntry } from "../main/view";
 import { cardRow } from "./homeCards";
 import type { SidebarSlot } from "./canvasNotice";
 import type { Slot } from "./homeConversations";
-import { problemView, resolvedFocus, sidebarSlot, sourcesUnavailable, workspaceBody } from "./problemView";
+import { problemView, resolvedFocus, sidebarSlot, sourcesUnavailable, unreadableLabel, workspaceBody } from "./problemView";
 
 const root = "/Users/me/code/acme";
 const home = "/Users/me";
@@ -196,6 +196,28 @@ describe("sidebarSlot", () => {
   test("a list row keeps its conversation slot, or has none", () => {
     for (const slot of [permission, working, unseen]) expect(sidebarSlot(list, "acme", slot, true)).toBe(slot);
     expect(sidebarSlot(list, "acme", null, true)).toBeNull();
+  });
+  // A folded project row stands for its unreadable canvases: after a permission request or question, before working.
+  test("a folded project's unreadable canvases warn between a permission request and working", () => {
+    const one = [".doan/canvases/checkout.html"], two = [".doan/canvases/checkout.html", ".doan/canvases/refunds.html"];
+    const warning = { kind: "problem", icon: FileWarning, label: "Can’t read checkout. Run doan check in a terminal." };
+    for (const slot of [working, unseen, null]) expect(sidebarSlot(list, "acme", slot, false, one)).toEqual(warning);
+    expect(sidebarSlot(list, "acme", permission, false, one)).toBe(permission);
+    expect(sidebarSlot(list, "acme", working, false, two)).toEqual({ ...warning, label: "Can’t read 2 canvases. Run doan check in a terminal." });
+    expect(sidebarSlot(list, "acme", working, false, [])).toBe(working);
+  });
+
+  test("a project's own problem beats its unreadable canvases", () => {
+    const blocked: FolderEntry = { ...list, sources: [{ remote: "git@github.com:me/ui.git", state: "not_mapped" } as ProjectSource] };
+    expect(sidebarSlot(blocked, "acme", null, false, [".doan/canvases/checkout.html"])).toMatchObject({ icon: Unlink });
+  });
+});
+
+describe("unreadableLabel", () => {
+  test("names one canvas by its stem, several by their count, none as null", () => {
+    expect(unreadableLabel([".doan/canvases/flows/checkout.html"])).toBe("Can’t read checkout. Run doan check in a terminal.");
+    expect(unreadableLabel([".doan/canvases/a.html", ".doan/ds/b.html", ".doan/canvases/c.html"])).toBe("Can’t read 3 canvases. Run doan check in a terminal.");
+    expect(unreadableLabel([])).toBeNull();
   });
 });
 
