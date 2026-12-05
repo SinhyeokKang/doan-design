@@ -15,6 +15,7 @@ import { ControlReads } from "./controlReads";
 import type { ControlOperations } from "./controlOperations";
 import type { ControlAttachments } from "./controlAttachments";
 import { validAnchor } from "./conversation/prompt";
+import { HANDOFF_TEXT_LIMIT, blankMessage, heldReferences } from "./conversation/handoff";
 import type { AgentMessageContent, ConversationService } from "./conversation/service";
 import type { Anchor, HandoffVia } from "./conversation/types";
 import type { Selection } from "../formats/types";
@@ -78,6 +79,13 @@ const messageAnchor = z.union([
     element: z.object({ selector: z.string().min(1).max(4096), doanId: id.optional(), text: z.string().max(10000).optional(), tag: z.string().max(512).optional() }).strict().optional(),
     point: z.object({ frameId: id.optional(), dx: z.number().finite(), dy: z.number().finite() }).strict().optional() }).strict(),
 ]);
+// Canvas-form targets take only a path: the judgement after the turn reads the listed canvas at that path.
+const canvasTarget = z.object({ path: z.string().min(1).max(4096) }).strict();
+// zod counts code points, as HANDOFF_TEXT_LIMIT does.
+const messageText = z.string().min(1).max(HANDOFF_TEXT_LIMIT);
+const canvasOutput = z.union([z.object({ requested: z.literal(true), canvas: z.object({ path: z.string() }) }), z.object({ refused: z.string() })]);
+const START_DESCRIPTION = "Hand work off to a new conversation on a canvas, or start a project conversation. Canvas form: give canvas.path (no id) of a canvas this turn created in .doan/canvases/, or of an existing canvas the person told you to hand the work off to; use the path you wrote this turn or one from doan_list_canvases. Doan takes the request now and, after this turn ends normally, starts a conversation on that canvas with this conversation's provider, model and permission mode. It returns {requested} or {refused: code} at once: do not wait for the new conversation, finish your turn. Refusals: same_canvas (this conversation's canvas), already_requested (this turn already asked for that path), plan_mode, chain_one (a turn another conversation's message started may pass work on once), chain_limit (a chain ends at five conversations), not_running, caller_expired (this turn is over), root_mismatch, bad_request (blank text, or both or neither of canvas and mode). After a refusal, do not ask again in this turn. Project form: mode \"project\" starts a project conversation after this turn ends normally and returns an operation; report it as accepted. text, anchors and files reach the new conversation as your message, not the person's.";
+const SEND_DESCRIPTION = "Send a message to another Doan conversation. Canvas form: give canvas.path (no id) of an existing canvas whose conversation the person told you to pass something to; use a path from doan_list_canvases. After this turn ends normally, Doan adds the message to that canvas's latest conversation it can reach (behind its running turn or queue), or starts one if it has none. It returns {requested} or {refused: code} at once: do not wait for the answer, finish your turn. Refusals are doan_start_conversation's, and the canvas card reports chain_return (the conversation your message came from) after the turn. After a refusal, do not ask again in this turn. Explicit form: conversationId from doan_list_conversations sends to that conversation and returns an operation. text, anchors and files reach it as your message, not the person's.";
 const messageReferences = { anchors: z.array(messageAnchor).max(32).optional(), files: z.array(z.string().min(1).max(4096)).max(10).optional() };
 const selectionChange = z.union([z.object({ kind: z.literal("select"), anchor: elementAnchor }).strict(), z.object({ kind: z.enum(["parent", "clear"]) }).strict()]);
 const viewChange = z.discriminatedUnion("kind", [
@@ -108,7 +116,7 @@ function refused(error: unknown): { status: "blocked"; error: { code: string } }
 // Which path a message tool call takes, by its arguments alone. A canvas path goes through the canvas handoff and send
 // judgement (ConversationService.requestCanvas); an explicit conversation and a project start stay operations.
 export type MessageForm = { kind: "canvas"; via: HandoffVia; path: string } | { kind: "explicit_send"; conversationId: string } | { kind: "project_start" } | { kind: "bad_request" };
-export function messageForm(tool: "doan_start_conversation" | "doan_send_message", args: { mode?: "project"; canvas?: { path: string }; conversationId?: string }): MessageForm {
+export function messageForm(tool: "doan_start_conversation" | "doan_send_message", args: { mode?: "project" | undefined; canvas?: { path: string } | undefined; conversationId?: string | undefined }): MessageForm {
   if (tool === "doan_start_conversation") return args.canvas && args.mode === undefined ? { kind: "canvas", via: "handoff", path: args.canvas.path } : !args.canvas && args.mode === "project" ? { kind: "project_start" } : { kind: "bad_request" };
   if (args.canvas && args.conversationId === undefined) return { kind: "canvas", via: "send", path: args.canvas.path };
   return !args.canvas && args.conversationId !== undefined ? { kind: "explicit_send", conversationId: args.conversationId } : { kind: "bad_request" };
@@ -153,16 +161,34 @@ export class AppControl {
     if (!this.host.conversations.list(path).some(row => row.conversationId === conversationId)) throw new Error("conversation_not_found");
   }
 
+  // A canvas-form message: taken now for the caller's turn and judged after it ends, as `doan handoff` and `doan send`
+  // were. Files are read at the call and held by the request until it resolves; a refusal releases them here.
+  private canvasRequest(caller: Readonly<ControlCaller>, args: { root: string; path: string; text: string; anchors?: unknown[] | undefined; files?: string[] | undefined }, via: HandoffVia): unknown {
+    requireAgentMessagePermission(caller.permissionMode);
+    const anchors = messageAnchors(args.anchors ?? []);
+    if (blankMessage(args.text)) throw new Error("bad_request");
+    // A root other than the caller's is refused as root_mismatch before any file is read.
+    const read = args.files?.length && args.root === caller.root ? this.host.attachments.read(args.root, args.files) : undefined;
+    const files = read && heldReferences(read.files, read.dispose);
+    try {
+      const refusal = this.host.conversations.requestCanvas(caller.conversationId, caller.turnId, { root: args.root, path: args.path, text: args.text, via,
+        ...(anchors.length || files ? { content: { anchors, ...(files ? { files } : {}) } } : {}) });
+      if (refusal) { files?.release(); return { refused: refusal }; }
+      return { requested: true, canvas: { path: args.path } };
+    } catch (error) { files?.release(); throw error; }
+  }
+
   // Registers separate discoverable reads and mutations; no arbitrary IPC channel is exposed to an agent.
   register(server: McpServer, authorize: () => Readonly<ControlCaller>): void {
     // Shares authorization and sanitized replies; workflows retain conservative external-world and mutation hints.
+    // canvasForm: the call's refusals, its caller's included, are canvasRefused results.
     const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, output: z.ZodType, readOnly: boolean,
-      invoke: (args: z.output<z.ZodObject<S>>, caller: Readonly<ControlCaller>, signal: AbortSignal) => unknown | Promise<unknown>): void => {
+      invoke: (args: z.output<z.ZodObject<S>>, caller: Readonly<ControlCaller>, signal: AbortSignal) => unknown | Promise<unknown>, canvasForm?: (args: z.output<z.ZodObject<S>>) => boolean): void => {
       server.registerTool(name, { description, inputSchema: z.object(shape).strict(), outputSchema: z.union([output, errorOutput]),
         annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, idempotentHint: readOnly, openWorldHint: true } }, async (args, context) => {
         let result: unknown;
         try { const caller = authorize(); this.project(caller.root); result = await invoke(args, caller, context.mcpReq.signal); }
-        catch (error) { result = refused(error); }
+        catch (error) { result = canvasForm?.(args) ? canvasRefused(error) : refused(error); }
         const value = typeof result === "object" && result !== null ? { ...result } : { data: result };
         return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
       });
@@ -432,12 +458,14 @@ export class AppControl {
           return { status: items.every(item => item.outcome === "stopped" || item.outcome === "not_running") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_start_conversation", "Accept a new project/canvas conversation after this source turn ends normally. Uses shared start admission and agent-message provenance, same-root/Plan/chain restrictions and source choices. Report acceptance and finish this turn before collecting the result.",
-      { root, mode: z.enum(["project", "new"]), canvas: canvas.optional(), text: z.string().min(1).max(10000), ...messageReferences }, operationOutput, false, (args, caller) => {
+    tool("doan_start_conversation", START_DESCRIPTION,
+      { root, mode: z.literal("project").optional(), canvas: canvasTarget.optional(), text: messageText, ...messageReferences }, z.union([operationOutput, canvasOutput]), false, (args, caller) => {
+        const form = messageForm("doan_start_conversation", args);
+        if (form.kind === "canvas") return this.canvasRequest(caller, { ...args, path: form.path }, form.via);
         requireAgentMessagePermission(caller.permissionMode);
         this.project(args.root);
         const anchors = messageAnchors(args.anchors ?? []);
-        if ((args.mode === "project") === !!args.canvas) throw new Error("bad_request");
+        if (form.kind !== "project_start") throw new Error("bad_request");
         let start: (content?: AgentMessageContent) => Promise<{ conversationId: string }>;
         return this.host.operations.afterTurn(caller, async () => {
           let references: ReturnType<ControlAttachments["read"]> | undefined;
@@ -446,14 +474,16 @@ export class AppControl {
             return { status: "completed", data: await start({ anchors, ...(references ? { files: references.files } : {}) }) };
           } catch (error) { return { status: "blocked", data: refused(error) }; } finally { references?.dispose(); }
         }, () => {
-          start = this.host.conversations.controlStart(caller.conversationId, caller.turnId, { root: args.root, mode: args.mode === "project" ? "newDesign" : args.mode,
-            ...(args.canvas ? { canvas: { path: args.canvas.path, ...(args.canvas.id !== undefined ? { id: args.canvas.id } : {}) } } : {}), text: args.text });
+          start = this.host.conversations.controlStart(caller.conversationId, caller.turnId, { root: args.root, mode: "newDesign", text: args.text });
         });
-      });
-    tool("doan_send_message", "Send agent-origin text and permitted anchor/file references to an explicit eligible Doan conversation after this source turn ends normally. The target ID/session stays fixed; busy targets use the existing agent queue. Same-root, different-canvas, Plan and chain constraints remain. Finish this turn before collecting the result.",
-      { root, conversationId: id, text: z.string().min(1).max(10000), ...messageReferences }, operationOutput, false, (args, caller) => {
+      }, args => args.canvas !== undefined);
+    tool("doan_send_message", SEND_DESCRIPTION,
+      { root, conversationId: id.optional(), canvas: canvasTarget.optional(), text: messageText, ...messageReferences }, z.union([operationOutput, canvasOutput]), false, (args, caller) => {
+        const form = messageForm("doan_send_message", args);
+        if (form.kind === "canvas") return this.canvasRequest(caller, { ...args, path: form.path }, form.via);
+        if (form.kind !== "explicit_send") throw new Error("bad_request");
         requireAgentMessagePermission(caller.permissionMode);
-        this.conversation(args.root, args.conversationId);
+        this.conversation(args.root, form.conversationId);
         const anchors = messageAnchors(args.anchors ?? []);
         let send: (content?: AgentMessageContent) => Promise<{ conversationId: string; queued: boolean }>;
         return this.host.operations.afterTurn(caller, async () => {
@@ -462,8 +492,8 @@ export class AppControl {
             if (args.files?.length) references = this.host.attachments.read(args.root, args.files);
             return { status: "completed", data: await send({ anchors, ...(references ? { files: references.files } : {}) }) };
           } catch (error) { return { status: "blocked", data: refused(error) }; } finally { references?.dispose(); }
-        }, () => { send = this.host.conversations.controlSend(caller.conversationId, caller.turnId, args.root, args.conversationId, args.text); });
-      });
+        }, () => { send = this.host.conversations.controlSend(caller.conversationId, caller.turnId, args.root, form.conversationId, args.text); });
+      }, args => args.canvas !== undefined);
     tool("doan_get_models", "Read actual provider models, effort and Fast capabilities without creating another conversation. Defaults to this conversation's provider and project; name another provider to read its models.", { root: root.optional(), provider: provider.optional() }, z.object({ data: z.unknown() }), true, async (args, caller) => {
       const at = args.root ?? caller.root; this.project(at); return { data: await this.host.models.models(at, args.provider ?? caller.provider) };
     });
