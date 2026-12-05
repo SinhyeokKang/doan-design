@@ -152,9 +152,8 @@ export type TokenCssChoice = { kind: "selected"; choiceId: string; path: string 
 export type ViewCommand = "zoomIn" | "zoomOut" | "actualSize" | "fit" | "zoomSelection" | "reload";
 // Menu items whose work belongs to the renderer's screen state.
 export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "toggleSidebar" | "toggleUi" | "collapseAll";
-// What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project
-// Settings, which enables the menu as Settings does but keeps Collapse All Projects; otherwise only `doan remove`'s busy
-// sentence tells them apart. `collapsible`: the sidebar's tree has a shown row to fold.
+// What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project Settings,
+// which enables the menu as Settings does except Collapse All Projects (`collapsible`: the sidebar has a row to fold).
 export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean }
 export type RemoveResult = { kind: "removed" } | { kind: "unavailable" } | { kind: "busy" } | { kind: "loading" } | { kind: "groupChanged"; paths: string[] };
 export type LocateResult = { kind: "located"; root: string } | { kind: "refused"; message: string } | { kind: "cancelled" } | { kind: "unavailable" };

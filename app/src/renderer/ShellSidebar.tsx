@@ -153,7 +153,8 @@ function selectedRoot(card: HomeCard, project: ShellProject | undefined, loaded:
 const contextClick = (event: MouseEvent | undefined) => event?.ctrlKey === true;
 // When the focused row leaves the tree: a canvas row hands focus to the next row of its folder or group, else the previous,
 // else its nearest parent still shown (a folder closed over it, else the head); a conversation row does the same within its
-// list, else goes to its canvas row. A folder row goes to the row before it. Any other row: the row now at its place.
+// list, else goes to its canvas row. A folder row goes to the row before it, a group head to its project row while shown.
+// Any other row: the row now at its place.
 export function recoveryKey(previous: readonly TreeRow[], current: readonly TreeRow[], lost: string): string | undefined {
   const index = previous.findIndex(row => row.key === lost);
   const parent = previous[index]?.parent;
@@ -168,7 +169,6 @@ export function recoveryKey(previous: readonly TreeRow[], current: readonly Tree
     const before = previous.slice(0, index).reverse().find(row => shown(row.key));
     if (before) return before.key;
   }
-  // A group head folded away with its project (Collapse all projects) goes to that project row, not the row now at its place.
   for (let at: string | undefined = parent; at !== undefined; at = previous.find(row => row.key === at)?.parent) if (shown(at)) return at;
   return current[Math.min(Math.max(0, index), current.length - 1)]?.key;
 }
@@ -718,7 +718,8 @@ export function ShellSidebar(props: Props) {
   // A move is announced once main's list shows it; a refused one is forgotten.
   const cardKeys = cards.map(card => card.key), order = cardKeys.join("\n");
   const moved = useRef<{ key: string; before: string } | null>(null);
-  const [status, setStatus] = useState("");
+  const [status, setStatusLine] = useState({ text: "", seq: 0 });
+  const setStatus = (text: string) => setStatusLine(previous => ({ text, seq: previous.seq + 1 }));
   const reorderable = !!props.reorder && props.reorderable !== false && !props.locked && cards.length > 1;
   const moveProject = (key: string, slot: number, via: "pointer" | "menu") => {
     if (!props.reorder) return;
@@ -1008,7 +1009,7 @@ export function ShellSidebar(props: Props) {
         {lineTop !== null && <div className="project-drop-line" style={{ top: lineTop }} aria-hidden="true" />}
       </div>
     </div>
-    <div className="sr-only" role="status">{status}</div>
+    <div className="sr-only" role="status"><span key={status.seq}>{status.text}</span></div>
     {drag.view && createPortal(<>
       <div className="project-drag-cover" aria-hidden="true" />
       {(() => {

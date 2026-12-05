@@ -546,7 +546,8 @@ body:has(.shell-top) { background: transparent; }
 /* Inset, as the Home row's: the scroller would clip an outside ring at its top edge. */
 .shell-projects-action:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .shell-projects-action[aria-disabled="true"] { color: var(--text-disabled); cursor: default; }
-.shell-projects-action[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
+/* Above the shared icon-button hover and pressed fills, which skip only [data-disabled]. */
+.shell-side .shell-projects-head > .shell-projects-action.doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
 /* Each item's wrapper holds the space around it as padding (8px between project blocks, 2px above and 8px under an
    empty group's line) and is what the list measures, so the rows inside keep no vertical margin. */
 .shell-tree { position: relative; }

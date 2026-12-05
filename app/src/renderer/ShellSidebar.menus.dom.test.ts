@@ -702,3 +702,17 @@ test("a collapse during a project drag cancels the drag", { timeout: 60_000 }, a
   await mouse.up();
   expect(await frame.locator("body").getAttribute("data-reordered")).toBeNull();
 });
+
+test("a locked Add Projects takes no hover or pressed fill and reads as unavailable", { timeout: 60_000 }, async () => {
+  const frame = await probe({ locked: true });
+  const add = frame.getByRole("button", { name: "Add Projects", exact: true });
+  const fill = () => add.evaluate(node => getComputedStyle(node).backgroundColor);
+  await add.hover();
+  await expect.poll(() => add.evaluate(node => node.matches(":hover"))).toBe(true);
+  await expect.poll(fill, { timeout: 2_000 }).toBe("rgba(0, 0, 0, 0)");
+  await frame.page().mouse.down();
+  await expect.poll(fill, { timeout: 2_000 }).toBe("rgba(0, 0, 0, 0)");
+  await frame.page().mouse.up();
+  expect(await add.getAttribute("aria-disabled")).toBe("true");
+  expect(await frame.locator("body").getAttribute("data-added")).toBeNull();
+});

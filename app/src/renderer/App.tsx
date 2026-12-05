@@ -1661,8 +1661,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (next) void savePreferences({ newConversation: next });
   }
   // Escape leaves a page unless a field or IME composition holds it, or an overlay closes itself first. A Radix popover
-  // closes on Escape and prevents the default, so a handled Escape is skipped as CanvasController skips it. ⌥L collapses
-  // all projects outside text fields (no menu key equivalent, which would take its character from them).
+  // closes on Escape and prevents the default, so a handled Escape is skipped as CanvasController skips it.
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (isCollapseShortcut(event, { modal: live.current.modal, settings: currentScreen.current === "settings" })) { event.preventDefault(); live.current.collapseAll(); return; }

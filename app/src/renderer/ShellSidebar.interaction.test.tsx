@@ -1642,11 +1642,18 @@ describe("Projects heading actions", () => {
       const run = hooks.pending; hooks.pending = []; for (const effect of run) effect();
       return rendered;
     };
-    const status = (rendered: Record<string, unknown>[]) => rendered.find(item => item.role === "status")?.children;
-    expect(status(draw())).toBe("");
-    expect(status(draw())).toBe("");
+    // The line's text sits in a child keyed per announcement, so the same sentence again is a new node a screen reader reads.
+    const line = (rendered: Record<string, unknown>[]) => rendered.find(item => item.role === "status")?.children as { key: unknown; props: { children: unknown } } | undefined;
+    expect(line(draw())?.props.children).toBe("");
+    expect(line(draw())?.props.children).toBe("");
     collapsed = 1;
     draw();
-    expect(status(draw())).toBe("Projects collapsed.");
+    const first = line(draw());
+    expect(first?.props.children).toBe("Projects collapsed.");
+    collapsed = 2;
+    draw();
+    const second = line(draw());
+    expect(second?.props.children).toBe("Projects collapsed.");
+    expect(second?.key).not.toBe(first?.key);
   });
 });
