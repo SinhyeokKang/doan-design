@@ -76,6 +76,5 @@ export interface AuthStatusDto {
 export interface SessionFacts { exists: boolean; occupancy: "free" | "occupied" | "unknown" }
 export type ConnectionJudgment =
   | { decision: "resume"; rebind: boolean }
-  | { decision: "legacy" }
   | { decision: "reauth"; cause: "not_connected" | "reauth_required" }
   | { decision: "reject"; cause: "provider_mismatch" | "busy" | "sign_out_failed" | "unverified" | "account_unverifiable" | "account_mismatch" | "workspace_mismatch" | "profile_mismatch" | "session_unavailable" | "session_in_use"; organizationsKnown?: true };

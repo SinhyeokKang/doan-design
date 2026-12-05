@@ -28,8 +28,6 @@ describe("prototype channels", () => {
       reveal: "prototype:reveal",
       auth: "prototype:auth",
       authChanged: "prototype:authChanged",
-      work: "prototype:work",
-      workChanged: "prototype:workChanged",
       composer: "prototype:composer",
       composerChanged: "prototype:composerChanged",
       rememberedConversation: "prototype:rememberedConversation",
@@ -43,7 +41,7 @@ describe("prototype channels", () => {
     });
     expect(PROTOTYPE_WINDOW_REQUESTS).toEqual(["prototype:read", "prototype:result", "prototype:frames", "prototype:goto", "prototype:reload", "prototype:back", "prototype:forward", "prototype:choose", "prototype:close", "prototype:mode",
       "prototype:export", "prototype:revealExport", "prototype:visible", "prototype:panel", "prototype:showing", "prototype:reveal",
-      "prototype:auth", "prototype:work", "prototype:composer", "prototype:remember", "prototype:entry",
+      "prototype:auth", "prototype:composer", "prototype:remember", "prototype:entry",
       "prototype:rememberedConversation", "prototype:conversationListed"]);
   });
 

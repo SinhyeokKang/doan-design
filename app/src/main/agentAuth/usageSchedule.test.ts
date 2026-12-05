@@ -8,7 +8,7 @@ const failed = (ago: number): UsageReading => ({ status: "unavailable", reason: 
 const entry = (reading?: UsageReading, more: Partial<UsageEntry> = {}): Pick<UsageEntry, "reading" | "inFlight" | "blocked"> => ({ ...(reading ? { reading } : {}), inFlight: false, ...more });
 const T = {
   start: { kind: "start" }, signIn: { kind: "signIn" }, open: { kind: "open" }, refresh: { kind: "refresh" },
-  turnEnd: { kind: "turnEnd", owner: "doan" }, legacyTurnEnd: { kind: "turnEnd", owner: "legacy-external" },
+  turnEnd: { kind: "turnEnd" },
 } satisfies Record<string, UsageTrigger>;
 const SOON = READ_INTERVAL_MS - 1;
 
@@ -26,7 +26,7 @@ describe("shouldRead", () => {
 
   // One read right after the turn, which the schedule needs whether or not the window shows.
   it("reads at the end of a turn the usage limit stopped despite the interval and a hidden window, but not blocked or in flight", () => {
-    const limit = { kind: "turnEnd", owner: "doan", limit: true } satisfies UsageTrigger;
+    const limit = { kind: "turnEnd", limit: true } satisfies UsageTrigger;
     expect(shouldRead(entry(ok(SOON)), NOW, limit, true)).toBe(true);
     expect(shouldRead(entry(ok(SOON)), NOW, limit, false)).toBe(true);
     expect(shouldRead(entry(ok(SOON), { inFlight: true }), NOW, limit, false)).toBe(false);
@@ -66,10 +66,5 @@ describe("shouldRead", () => {
 
   it.each([T.start, T.open, T.refresh, T.turnEnd])("does not read a connection that can't be used: %o", trigger => {
     expect(shouldRead(entry(undefined, { blocked: { readiness: { ready: false, cause: "reauth_required", action: "reauth" }, phase: "reauthRequired" } }), NOW, trigger, true)).toBe(false);
-  });
-
-  it("does not count a legacy external turn", () => {
-    expect(shouldRead(entry(), NOW, T.legacyTurnEnd, true)).toBe(false);
-    expect(shouldRead(entry(ok(READ_INTERVAL_MS)), NOW, T.legacyTurnEnd, true)).toBe(false);
   });
 });

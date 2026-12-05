@@ -7,7 +7,7 @@ import { groupRoots as removalGroup } from "../renderer/homeCards";
 import { parseActivityRoots, readShellActivity, type ActivityCache } from "./shellActivity";
 import { ConversationService, resolveListedCanvas, type Prepare } from "./conversation/service";
 import { ConversationStore } from "./conversation/store";
-import { connectorFacts, createAccountPrepare, createPrepare, routePrepare, wireAccountPrepare } from "./conversation/prepare";
+import { connectorFacts, createAccountPrepare, routePrepare, wireAccountPrepare } from "./conversation/prepare";
 import { listModels, listSkills, openRunner } from "./conversation/runners";
 import { ModelCatalog } from "./conversation/models";
 import { SkillCatalog } from "./conversation/skills";
@@ -121,10 +121,9 @@ import { applyConversationWork, endConversationWork, type ConversationWork } fro
 import { othersOnCanvas } from "./workOthers";
 import { PROTOTYPE_CHANNELS, PROTOTYPE_WINDOW_REQUESTS } from "./prototype/ipc";
 import {
-  prototypeAuthSnapshot, prototypeConversationListed, prototypeConversationScope, prototypeEntry, prototypeListElsewhere, prototypeListRows, prototypeReceives, prototypeRememberedConversation, prototypeRevealRequest, prototypeWorkItems,
-  type ConversationBroadcast, type ResumeSession, type ScopedConversation,
+  prototypeAuthSnapshot, prototypeConversationListed, prototypeConversationScope, prototypeEntry, prototypeListElsewhere, prototypeListRows, prototypeReceives, prototypeRememberedConversation, prototypeRevealRequest,
+  type ConversationBroadcast, type ScopedConversation,
 } from "./prototype/conversationScope";
-import { canvasKeyString } from "./prototype/targets";
 import { prototypeThumbnailRoot } from "./prototype/thumbnailScope";
 import { parseComposerChoice, parseRevealRequest } from "./prototype/requests";
 import { createPrototypeShowing } from "./prototype/showing";
@@ -227,7 +226,6 @@ function updateWork(next: WorkState): void {
   }
   armWorkTimer();
   if (workItemsChanged(previous, items)) send("work:changed", items);
-  sendPrototypeWork();
 }
 // App conversations' work updates, kept apart from terminal work so they never count as a terminal.
 let conversationWork: readonly ConversationWork[] = [];
@@ -327,10 +325,6 @@ const HOME: MenuInputs = { screen: "home", modal: false };
 let menuInputs: MenuInputs = HOME;
 // The prototype window has focus: the main window's own menu items go off (menuState `prototypeFocused`).
 let prototypeFocused = false;
-// The terminal session the playing canvas would resume, from main's last resumeTarget answer to the prototype window,
-// with the canvas it was for: its composer sees only that session's terminal work.
-let prototypeResume: { canvas: string; held: ResumeSession } | null = null;
-let prototypeWorkSent = "[]";
 let prototypeEntrySent: string | null = null;
 // Set once the draft store exists. A removal or a Move to Trash can reach main before then (the runtime socket and the
 // IPC handlers start earlier in `start`), so they reach the store through this rather than its later const.
@@ -408,8 +402,6 @@ const prototype = createPrototypeWindow({
     thumbnails?.viewerClosed("prototype");
     if (replaced) return;
     prototypeShowing.closed();
-    prototypeResume = null;
-    prototypeWorkSent = "[]";
     prototypeEntrySent = null;
     send(PROTOTYPE_CHANNELS.closed);
     prototypeRelay.changed();
@@ -443,21 +435,6 @@ const prototypeRelay = createTargetRelay({
 
 // The buddy a new prototype window's page starts with; the saved one once preferences are read.
 let prototypeBuddy: () => BuddyId = () => "doany";
-
-// The playing canvas's resume session, while it is still the canvas playing.
-function prototypeHeldSession(): ResumeSession | null {
-  const playing = prototype.controller.playing();
-  return playing !== null && prototypeResume !== null && prototypeResume.canvas === canvasKeyString(playing) ? prototypeResume.held : null;
-}
-
-function sendPrototypeWork(): void {
-  if (prototype.window() === undefined) return;
-  const items = prototypeWorkItems(workItems(workState), prototypeHeldSession());
-  const text = JSON.stringify(items);
-  if (text === prototypeWorkSent) return;
-  prototypeWorkSent = text;
-  prototype.send(PROTOTYPE_CHANNELS.workChanged, items);
-}
 
 function sendPrototypeEntry(): void {
   if (prototype.window() === undefined) return;
@@ -999,7 +976,7 @@ async function start(): Promise<void> {
   // conversation panel's requests other than its open state, which reach the main window, settings and work state.
   const hostRequests: ReadonlySet<string> = new Set([
     PROTOTYPE_CHANNELS.export, PROTOTYPE_CHANNELS.revealExport, PROTOTYPE_CHANNELS.visible, PROTOTYPE_CHANNELS.showing, PROTOTYPE_CHANNELS.reveal,
-    PROTOTYPE_CHANNELS.auth, PROTOTYPE_CHANNELS.work, PROTOTYPE_CHANNELS.composer, PROTOTYPE_CHANNELS.remember, PROTOTYPE_CHANNELS.entry,
+    PROTOTYPE_CHANNELS.auth, PROTOTYPE_CHANNELS.composer, PROTOTYPE_CHANNELS.remember, PROTOTYPE_CHANNELS.entry,
     PROTOTYPE_CHANNELS.rememberedConversation, PROTOTYPE_CHANNELS.conversationListed,
   ]);
   handle(PROTOTYPE_CHANNELS.visible, null, (_event, value: unknown) => value === undefined ? { visible: prototype.visible() } : null);
@@ -1387,12 +1364,10 @@ async function start(): Promise<void> {
       return fromWindow(event) && request !== null ? page.answer(request) : sessionRefused;
     });
   }
-  // The legacy external prepare gets no records: its runs use the user's own profile and readiness does not cover them.
   // Runs read the MCP connectors' generation and names when they ask.
   const accountPrepare = createAccountPrepare(auth, cli, provider => void authIpc?.refreshTools(provider), authIpc, connectorFacts(() => mcp), { userData, socket: () => runtime?.socket });
-  // Without readable account storage a doan-account run is refused; it never falls back to the external profile.
-  const prepareBase = routePrepare(createPrepare(userData, join(userData, CONVERSATION_RUNTIME), process.env),
-    wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage) : prepared));
+  // Without readable account storage a doan-account run is refused.
+  const prepareBase = routePrepare(wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage) : prepared));
   const sources = (root: string) => {
     const entry = ready.entries().find(item => item.path === root);
     return linkedSources(entry?.kind === "list" ? entry.sources : undefined);
@@ -1498,7 +1473,7 @@ async function start(): Promise<void> {
   attachments.cleanup();
   modelCatalog = new ModelCatalog((root, runtime) => conversationService.prepareListing(root, runtime), input => conversationService.readListing(input, listModels));
   const skillCatalog = new SkillCatalog((root, provider) => conversationService.prepareListing(root, provider), input => conversationService.readListing(input, listSkills));
-  const conversationRequest = conversationHandler(conversationService, prepareConversation, () => ready.entries(), { models: modelCatalog, skills: skillCatalog, attachments });
+  const conversationRequest = conversationHandler(conversationService, () => ready.entries(), { models: modelCatalog, skills: skillCatalog, attachments });
   control = new AppControl({ attachments: new ControlAttachments(attachments, root => {
       const entry = ready.entries().find(item => item.path === root); if (entry?.kind !== "list") return null;
       return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
@@ -1554,12 +1529,6 @@ async function start(): Promise<void> {
         : conversationRequest(allowed, method, value, all => prototypeListRows(all, playing, entries));
       const reply = allowed && carriesAttachments(method) ? await attachmentHandlers.conversation(`prototype:${event.sender.id}`, value, run) : await run();
       if (allowed && method === "takeDraft") draftTaken(`prototype:${event.sender.id}`, reply);
-      if (allowed && method === "resumeTarget" && playing !== null) {
-        const held = typeof reply === "object" && reply !== null && "session" in reply && typeof reply.session === "string" && "runtime" in reply && typeof reply.runtime === "string"
-          ? { session: reply.session, runtime: reply.runtime } : null;
-        prototypeResume = held === null ? null : { canvas: canvasKeyString(playing), held };
-        sendPrototypeWork();
-      }
       return reply;
     });
   }
@@ -1717,7 +1686,7 @@ async function start(): Promise<void> {
   handle("shell:activity", null, (event, value: unknown) => {
     if (!fromWindow(event)) return null;
     const roots = parseActivityRoots(value, ready.entries().map(entry => entry.path));
-    return roots === null ? null : readShellActivity(userData, conversationStore, roots, activityCache);
+    return roots === null ? null : readShellActivity(conversationStore, roots, activityCache);
   });
   // A canvas click reaches the renderer only as the canvas's own message, and the renderer gets no pointer events over
   // the canvas's out-of-process iframe, so it asks where the OS cursor is before moving focus to the canvas.
@@ -1792,7 +1761,6 @@ async function start(): Promise<void> {
     prototypeEntrySent = JSON.stringify(entry);
     return entry;
   });
-  handle(PROTOTYPE_CHANNELS.work, [], (_event, value: unknown) => value === undefined ? prototypeWorkItems(workItems(workState), prototypeHeldSession()) : []);
   handle(PROTOTYPE_CHANNELS.composer, null, (_event, value: unknown) => value === undefined ? composerSettings.read() : null);
   // The main window's remembered conversation of the playing canvas: its last save in this run, else ui-state.json as
   // the previous run left it. Only that one id leaves ui-state (conversationScope.ts prototypeRememberedConversation).

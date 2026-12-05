@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ const paths = (provider: string) => ({ userData: "/u", profile: `/u/agent-auth/p
 
 const SERVER = join(__dirname, "fixtures", "fake-acp-server.cjs");
 function acpInput(root: string, over: Partial<Prepared> = {}): Prepared {
-  return { runtime: "grok", command: process.execPath, args: [SERVER, join(__dirname, "fixtures", "acp-grok.json")], cwd: root, configDir: "/profile", env: { PATH: process.env.PATH ?? "" }, ...over };
+  return { runtime: "grok", owner: doanOwner("grok"), command: process.execPath, args: [SERVER, join(__dirname, "fixtures", "acp-grok.json")], cwd: root, configDir: "/profile", env: { PATH: process.env.PATH ?? "" }, ...over };
 }
 it("starts a fenced ACP server under sandbox-exec with the policy, its parameters and the original command line", async () => {
   const root = temp(), exec = fakeExec(root);
@@ -101,7 +102,7 @@ it("wraps every fenced Claude turn and list read in sandbox-exec and passes sand
 }, 20000);
 it("leaves a Claude run without a fence (a terminal session's) outside sandbox-exec with no settings", async () => {
   const root = temp(), command = fakeClaude(root);
-  const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, () => {}, () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root } }, () => {}, () => {}, () => {});
   await runner.close();
   expect(execArgs(root)).toBeNull();
   expect(JSON.parse(readFileSync(join(root, "claude-argv"), "utf8"))).not.toContain("--settings");
@@ -172,7 +173,7 @@ it("runs a Full access Codex server inside sandbox-exec with dangerFullAccess tu
 }, 20000);
 it("starts an unfenced Codex server (a terminal session's) as before", async () => {
   const root = temp(), exec = fakeExec(root), command = fakeCodex(root);
-  const runner = await openRunner({ command, runtime: "codex", cwd: root, configDir: root, env: process.env }, () => {}, () => {}, () => {});
+  const runner = await openRunner({ command, runtime: "codex", owner: doanOwner("codex"), cwd: root, configDir: root, env: process.env }, () => {}, () => {}, () => {});
   try { expect(runner.mechanism).toBeUndefined(); expect(execArgs(root)).toBeNull(); expect(JSON.parse(readFileSync(join(root, "codex-argv"), "utf8"))).toEqual(["app-server"]); void exec; }
   finally { await runner.close(); }
 }, 20000);

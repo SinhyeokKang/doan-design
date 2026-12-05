@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +23,7 @@ it.each(["antigravity", "grok", "copilot"] as const)("sends bounded regular past
   symlinkSync(outside, link); execFileSync("mkfifo", [fifo]); mkdirSync(folder);
   const parentLink = join(root, "alias"); symlinkSync(dir, parentLink);
   const log = join(dir, "rpc.jsonl");
-  const runner = await openAcp({ runtime, command: process.execPath, args: [join(__dirname, "fixtures/fake-acp-server.cjs"), join(__dirname, "fixtures/acp-copilot.json")],
+  const runner = await openAcp({ runtime, owner: doanOwner(runtime), command: process.execPath, args: [join(__dirname, "fixtures/fake-acp-server.cjs"), join(__dirname, "fixtures/acp-copilot.json")],
     cwd: dir, configDir: "/profile", env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log, FAKE_ACP_NO_IMAGE: "1" },
     fence: { paths: { userData, profile: dir, attachments: [store] } } }, () => {}, () => {}, () => {});
   try {

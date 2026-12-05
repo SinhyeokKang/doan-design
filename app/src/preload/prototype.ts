@@ -13,26 +13,25 @@ import type { PermissionModeId } from "../main/conversation/permissionMode";
 import type { QuestionAnswerInput } from "../main/conversation/question";
 import type { ConversationService, ScheduledItem, StartRequest, TakenDraft } from "../main/conversation/service";
 import type { ConversationSummary } from "../main/conversation/summary";
-import type { Anchor, BoundarySignal, Canvas, ConversationEvent, Runtime, SkillSummary, StageSignal, TasksSignal, UnavailableReason } from "../main/conversation/types";
+import type { Anchor, BoundarySignal, Canvas, ConversationEvent, SkillSummary, StageSignal, TasksSignal } from "../main/conversation/types";
 import type { DesignSkillList, DesignSkillReply } from "../main/designSkills";
 import type {
   ExportTarget, FramesMessage, GotoMessage, PanelRequest, PrototypeComposerSettings, PrototypeMode, PrototypeSnapshot, PrototypeView, PrototypeWindowApi, RevealPayload, RunMessage,
 } from "../main/prototype/ipc";
 import type { ThumbnailReply, ThumbnailTarget } from "../main/thumbnails";
 import type { FolderEntry } from "../main/view";
-import type { WorkItem } from "../main/workState";
 import type { ComposerChoice } from "../renderer/rememberChoice";
 import type { DoanApi } from "./index";
 
 // Same names and signatures as `window.doan`, so the renderer passes either preload as the panel's calls object.
-// onAgentAuth and work calls carry less: no account identity, only the playing canvas's resumable session.
+// onAgentAuth carries less: no account identity.
 export type SharedWithMain =
-  | "conversationResumeTarget" | "startConversation" | "sendConversation" | "scheduledMessages" | "queueConversation"
+  | "startConversation" | "sendConversation" | "scheduledMessages" | "queueConversation"
   | "setConversationPermissionMode" | "removeQueuedMessage" | "sendQueuedNow" | "takeConversationDraft" | "markConversationSeen"
   | "onConversationListChanged" | "onConversationHandoff" | "openLink" | "interruptConversation" | "answerConversationPermission"
   | "answerConversationQuestion" | "readConversation" | "listConversationModels" | "listConversationSkills"
   | "chooseAttachments" | "addAttachmentFiles" | "addPastedImage" | "addPastedText" | "removeAttachment" | "recheckAttachments" | "attachmentsFromPaths" | "releaseAttachments"
-  | "onConversationEvent" | "onConversationStage" | "onConversationBoundary" | "onConversationTasks" | "onAgentAuth" | "getWork" | "onWorkChanged" | "designSkills" | "onWindowVisible" | "droppedPath"
+  | "onConversationEvent" | "onConversationStage" | "onConversationBoundary" | "onConversationTasks" | "onAgentAuth" | "designSkills" | "onWindowVisible" | "droppedPath"
   | "deleteConversation" | "readAgentUsage" | "onAgentUsage" | "clockHour12"
   | "getThumbnail" | "setThumbnailVisibility" | "onThumbnailChanged";
 
@@ -138,13 +137,7 @@ const api = {
     ipcRenderer.invoke("agent-usage:read", {}).then((entries: UsageEntry[]) => { if (active && !changed) listener(entries); }, () => {});
     return () => { active = false; ipcRenderer.removeListener("agent-usage:changed", receive); };
   },
-  // Only the terminal work of the session the playing canvas would resume (its last resumeTarget answer), whatever
-  // project it works in. Subscribe first, then read.
-  getWork: (): Promise<WorkItem[]> => ipcRenderer.invoke("prototype:work"),
-  onWorkChanged: (listener: (items: WorkItem[]) => void): (() => void) => listen("prototype:workChanged", listener),
-
-  conversationResumeTarget: (request: { root: string; canvas: Canvas }): Promise<{ available: true; runtime: Runtime; lastCheckAt: string; session?: string } | { available: false; reason: "no_record" | UnavailableReason; runtime?: Runtime; session?: string } | ConversationError> => ipcRenderer.invoke("conversation:resumeTarget", request),
-  // Only `new` and `resume` on the playing canvas; main refuses newDesign here.
+  // Only `new` on the playing canvas; main refuses newDesign here.
   startConversation: (request: Omit<StartRequest, "anchors" | "attachments"> & { anchors?: Anchor[]; attachments?: { id: string }[] }): Promise<{ conversationId: string } | ConversationError> => ipcRenderer.invoke("conversation:start", request),
   sendConversation: (request: { conversationId: string; text: string; anchors?: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: { id: string }[] }): Promise<void | ScheduledSend | ConversationError> => ipcRenderer.invoke("conversation:send", request),
   scheduledMessages: (request: { conversationId: string }): Promise<ScheduledItem[] | ConversationError> => ipcRenderer.invoke("conversation:scheduled", request),

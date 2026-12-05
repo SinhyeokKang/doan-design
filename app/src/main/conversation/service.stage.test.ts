@@ -24,7 +24,7 @@ function fixture(runtime: "claude" | "codex" = "claude") {
   const last = () => opened.at(-1)!;
   return { service, store, opened, signals, listChanged, prepare, last, stage: (stage: TurnStage) => last().input.stage!(stage), history: (id: string) => readFileSync(join(dir, "conversations", `${id}.jsonl`), "utf8") };
 }
-const request = { root: "/repo", mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
+const request = { root: "/repo", mode: "new" as const, runtime: "claude" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
 
 it("sends a running turn's stage with the turn, the last written seq and a rising rev, and keeps it for a read", async () => {
   const h = fixture(); const { conversationId: id } = await h.service.start(request);

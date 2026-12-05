@@ -46,7 +46,7 @@ beforeEach(() => {
   doan = {
     readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null), onAgentAuth: vi.fn(() => () => {}), onAgentUsage: vi.fn(() => () => {}), readAgentUsage: vi.fn(async () => []),
     listConversationSkills: vi.fn(async () => ({ skills: [] })), listConversationModels: vi.fn(() => new Promise(() => {})), setConversationPermissionMode: vi.fn(async () => undefined),
-    conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), attachmentsFromPaths: vi.fn(async () => []),
+    attachmentsFromPaths: vi.fn(async () => []),
     startConversation: vi.fn(async () => ({ conversationId: A })), sendConversation: vi.fn(async () => undefined),
   };
   vi.stubGlobal("window", { doan: { ...doan, designSkills: { list: vi.fn(() => new Promise(() => {})) } } });
@@ -82,7 +82,7 @@ function overview(patch: Partial<ProjectOverviewProps> = {}) {
 async function panel(patch: Partial<CanvasConversationProps> = {}) {
   let list: ListView = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -93,7 +93,7 @@ async function panel(patch: Partial<CanvasConversationProps> = {}) {
       calls: window.doan, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme", entry: ENTRY,
       list, seen: new Set(), prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
       onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
-      onSettings: vi.fn(), onNotice: vi.fn(), work: [], ...patch,
+      onSettings: vi.fn(), onNotice: vi.fn(), ...patch,
     };
     effects.length = 0;
     renderToStaticMarkup(<TooltipProvider><CanvasConversation {...props} /></TooltipProvider>);
@@ -174,15 +174,6 @@ for (const [name, { setup, row }] of Object.entries(setups)) test(`${name}: a pe
 });
 
 // a terminal session keeps its own mode: no picker, and its start names none.
-test("canvas panel: a terminal session has no picker and starts without a mode", async () => {
-  doan.conversationResumeTarget!.mockImplementation(async () => ({ available: true, runtime: "claude", lastCheckAt: "2026-11-01T14:02:00" }));
-  const { render } = await panel({ prefs: { permissions: { claude: "bypass" } } });
-  expect(render()).toMatchObject({ fixed: true, permission: null });
-  await render().onSend(REQUEST);
-  expect(doan.startConversation!.mock.calls[0]![0]).toMatchObject({ mode: "resume" });
-  expect(doan.startConversation!.mock.calls[0]![0]).not.toHaveProperty("permissionMode");
-});
-
 // A docked effort pick belongs to the model it was picked for: switching the provider or the model drops it, even when the new model
 // lists the same level.
 for (const [name, { setup }] of Object.entries(setups)) test(`${name}: a provider or model switch drops the picked effort`, async () => {

@@ -95,6 +95,6 @@ describe.each([
       expect(listed.find(m => m.conversationId === id)?.owner).toEqual({ kind: "legacy-external" });
       expect(() => service.sendTarget(id)).toThrow("session_unavailable");
     }
-    for (const id of doanIds) expect(service.sendTarget(id)).toMatchObject({ owner: "doan" });
+    for (const id of doanIds) expect(service.sendTarget(id)).toMatchObject({ root: "/repo" });
   });
 });

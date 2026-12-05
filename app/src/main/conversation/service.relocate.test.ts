@@ -18,7 +18,7 @@ function fixture() {
   const service = new ConversationService(store, prepare, open, () => {}, undefined, undefined, undefined, listChanged);
   return { service, store, prepare, open, listChanged };
 }
-const start = (root: string, canvas?: string) => ({ root, mode: "new" as const, ...(canvas ? { canvas: { path: canvas } } : {}), text: "hello", anchors: [] });
+const start = (root: string, canvas?: string) => ({ root, mode: "new" as const, runtime: "codex" as const, ...(canvas ? { canvas: { path: canvas } } : {}), text: "hello", anchors: [] });
 
 it("shows the old root's conversations with their history at the located root, and no other root's", async () => {
   const h = fixture();

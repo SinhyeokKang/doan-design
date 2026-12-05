@@ -74,7 +74,7 @@ import { groupProjects, groupRoots } from "./homeCards";
 import { cardsSettled, moveProject } from "./projectOrder";
 import { CanvasConversations } from "./RightPanel";
 import { CanvasRun, type CanvasTarget } from "./canvasRun";
-import { CanvasConversation, CanvasConversationTitle, canvasConversationTitle, composerFixed, settleChips } from "./CanvasConversationPanel";
+import { CanvasConversation, CanvasConversationTitle, canvasConversationTitle, settleChips } from "./CanvasConversationPanel";
 import { captureAvailability } from "./canvasCapture";
 import { canvasUnlistedText, DUPLICATE_CANVAS_TEXT, sidebarRowRequest } from "./canvasConversation";
 import { overlayOpen } from "./canvasTool";
@@ -622,7 +622,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       conversationByCanvas.current = { ...current, [root]: { ...current[root], [key]: conversationId } }; setMemoryTick(tick => tick + 1);
     },
     changed: () => setRunTick(tick => tick + 1),
-  }, overviewRun.current.store, window.doan);
+  }, overviewRun.current.store);
   // Where focus goes once the panel shows what an entry asked for; a new seq per entry.
   // The seq only grows: the panel applies an arrival once by its seq, so a later entry must never reuse one.
   const [arrival, setArrival] = useState<PanelArrival | null>(null);
@@ -2708,6 +2708,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const duplicated = panelCanvas?.row.id !== undefined && entry?.kind === "list" && entry.canvases.filter(row => row.id === panelCanvas.row.id).length > 1;
   const panelProject = panelTarget ? cards.find(card => card.rows.some(row => row.path === panelTarget.root))?.name ?? projectNames(entries.map(entry => entry.path)).get(panelTarget.root) ?? panelTarget.root : "";
   const panelBlocked = !panelTarget ? null : state.unlisted ? canvasUnlistedText(panelProject) : duplicated ? DUPLICATE_CANVAS_TEXT : null;
+  // The shown conversation ran on the person's own setup: nothing can be attached to it.
+  const panelView = canvasRun.current!.view();
+  const panelLegacy = panelView?.kind === "conversation" && Array.isArray(panelList) && panelList.find(c => c.conversationId === panelView.conversationId)?.owner === "legacy-external";
   // The folded panel's badge: the strongest signal across the canvas's conversations, working included.
   const panelBadge = panelTarget && Array.isArray(panelList) && !rightPanel.open ? canvasStrongestSignal(panelList, panelTarget.canvas, homeRun.current.seenPending()) : null;
   // Show conversation: with a badge the panel unfolds on the conversation it stands for, focus on its request when it
@@ -2762,7 +2765,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Capture area: the canvas, the composer's input, its Attach rule and its attachment count,
   // first match wins. Without the panel's composer the canvas counts as not shown, as for the Picker.
   const captureView = captureAvailability({ canvas: panelTarget !== null && composerKey !== null ? canvasLoad : "loading", composer: panelBlocked,
-    fixed: composerFixed(canvasRun.current!.view() ?? { kind: "wait" }, panelList, work), attachments: composerKey ? overviewRun.current!.store.drafts.get(composerKey)?.attachments.length ?? 0 : 0 });
+    fixed: panelLegacy, attachments: composerKey ? overviewRun.current!.store.drafts.get(composerKey)?.attachments.length ?? 0 : 0 });
   // The second press ends capture mode. A pick in progress ends by this press, so focus stays on the button. A locked
   // page leaves the button looking usable and doing nothing, as Export does.
   const capture: CaptureTool = { enabled: captureView.enabled, reason: captureView.reason, onToggle: () => {
@@ -2900,7 +2903,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const at = canvasRun.current!.composerKey();
     if (at === null) { finish("blocked", { reason: "composer_unavailable" }); return null; }
     const store = overviewRun.current!.store;
-    const now = captureAvailability({ canvas: canvasLoad, composer: panelBlocked, fixed: composerFixed(canvasRun.current!.view() ?? { kind: "wait" }, panelList, work), attachments: 0 });
+    const now = captureAvailability({ canvas: canvasLoad, composer: panelBlocked, fixed: panelLegacy, attachments: 0 });
     if (!now.enabled) { if (now.reason) toast.show(now.reason); finish("blocked", { reason: "capture_unavailable" }); return null; }
     const limit = attachmentLimit((store.drafts.get(at) ?? EMPTY_DRAFT).attachments.length, [{ pasted: false, size: 0 }]);
     if (!limit.accept.length) { toast.show(limit.notices.join(" ")); finish("blocked", { reason: "attachment_limit" }); return null; }
@@ -3521,7 +3524,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
           onSettings={target => openSettings(target)} onNotice={text => toast.show(text)}
           onOpenHandoff={(canvas, id) => openConversationCanvas(panelTarget.root, canvas, id, { kind: "card" })}
           onOpenOverview={id => openOverviewConversation(panelTarget.root, id)}
-          conversationListed={id => listedGrace.current!.listed(panelTarget.root, panelList, id, overviewRun.current!.listReads(panelTarget.root))} conversationTitle={id => listedTitle(panelList, id)} work={work} thumbnailHub={thumbnailHub} />}
+          conversationListed={id => listedGrace.current!.listed(panelTarget.root, panelList, id, overviewRun.current!.listReads(panelTarget.root))} conversationTitle={id => listedTitle(panelList, id)} thumbnailHub={thumbnailHub} />}
       </ConversationPanel></>}
     {/* Its own key space: the Overview beside it is keyed by the same root, and siblings sharing a key remount on every render. */}
     {problem && <ProblemOverlay key={`problem\n${loadedRoot}`} view={problem} details={detailsOpen} detail={detailText} pressed={retryPending ? "retry" : pressed && pressed.root === loadedRoot ? pressed.name : null}

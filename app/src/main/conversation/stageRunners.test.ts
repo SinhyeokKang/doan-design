@@ -128,7 +128,7 @@ describe("Codex", () => {
   it("sends each turn's stages under that turn on a reused server, and none for the earlier turn's notification", async () => {
     const root = temp("doan-stage-codex-"), h = service(root, prepare(root));
     try {
-      const { conversationId: id } = await h.service.start({ root, mode: "resume", canvas, text: "hello", anchors: [] });
+      const { conversationId: id } = await h.service.start({ root, mode: "new", runtime: "codex", canvas, text: "hello", anchors: [] });
       await vi.waitFor(() => expect(terminalOf(h.store.read(id))).toHaveLength(1));
       const first = h.signals.splice(0);
       // The listFiles and read commands' activity names them while they run; each one's completion is general again.
@@ -150,7 +150,7 @@ describe("Codex", () => {
   it("sends no stage from frames after Stop, though the server reports a read's end before its interrupted end", async () => {
     const root = temp("doan-stage-codex-"), h = service(root, prepare(root, "hold"));
     try {
-      const { conversationId: id } = await h.service.start({ root, mode: "resume", canvas, text: "hello", anchors: [] });
+      const { conversationId: id } = await h.service.start({ root, mode: "new", runtime: "codex", canvas, text: "hello", anchors: [] });
       await vi.waitFor(() => expect(h.store.read(id).at(-1)!.type).toBe("turn.started"));
       await new Promise(resolve => setTimeout(resolve, 100));
       await h.service.interrupt(id);

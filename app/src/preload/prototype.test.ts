@@ -48,7 +48,6 @@ test("every request goes to its prototype channel with the payload main parses",
   await api.setShowing(null);
   await api.reveal({ kind: "settings", provider: "claude" });
   api.onAgentAuth(() => {})();
-  await api.getWork();
   await api.readComposerSettings();
   await api.rememberChoice({ provider: "claude", model: "sonnet", effort: null, modelPicked: true });
   await api.readTargetEntry();
@@ -61,7 +60,7 @@ test("every request goes to its prototype channel with the payload main parses",
     [PROTOTYPE_CHANNELS.close], [PROTOTYPE_CHANNELS.mode, { mode: "responsive" }],
     [PROTOTYPE_CHANNELS.export, { root: "/r", path: ".doan/canvases/a.html", frame: "checkout" }], [PROTOTYPE_CHANNELS.revealExport, "id-1"], [PROTOTYPE_CHANNELS.visible],
     [PROTOTYPE_CHANNELS.panel, { open: true, width: 300 }], [PROTOTYPE_CHANNELS.showing, { conversationId: "c1" }], [PROTOTYPE_CHANNELS.showing, { conversationId: null }],
-    [PROTOTYPE_CHANNELS.reveal, { kind: "settings", provider: "claude" }], [PROTOTYPE_CHANNELS.auth], [PROTOTYPE_CHANNELS.work], [PROTOTYPE_CHANNELS.composer],
+    [PROTOTYPE_CHANNELS.reveal, { kind: "settings", provider: "claude" }], [PROTOTYPE_CHANNELS.auth], [PROTOTYPE_CHANNELS.composer],
     [PROTOTYPE_CHANNELS.remember, { provider: "claude", model: "sonnet", effort: null, modelPicked: true }], [PROTOTYPE_CHANNELS.entry], [PROTOTYPE_CHANNELS.conversationListed, { root: "/r", conversationId: "c-project" }],
     [PROTOTYPE_CHANNELS.rememberedConversation], [PROTOTYPE_CHANNELS.reveal, { kind: "settings" }],
   ]);
@@ -153,7 +152,6 @@ test("has no conversationForCanvas, which main no longer answers", () => {
 // channels and payloads, so the renderer passes either one as its calls object.
 const canvas = { id: "proto", path: ".doan/canvases/proto.html" };
 const SHARED_CALLS: [SharedWithMain, (api: Pick<DoanApi, SharedWithMain>) => Promise<unknown>][] = [
-  ["conversationResumeTarget", a => a.conversationResumeTarget({ root: "/r", canvas })],
   ["deleteConversation", a => a.deleteConversation({ conversationId: "c" })],
   ["startConversation", a => a.startConversation({ root: "/r", mode: "new", runtime: "claude", canvas, text: "hi", attachments: [{ id: "a" }] })],
   ["sendConversation", a => a.sendConversation({ conversationId: "c", text: "{{1}} x", anchors: [{ frame: { id: "f" } }], model: "opus" })],
@@ -313,21 +311,16 @@ test("provider readiness carries no account identity and delivers only newer rev
   expect(seen.mock.calls.map(call => (call[0] as { revision: number }).revision)).toEqual([2, 3]);
 });
 
-test("terminal work, composer settings and the target root's entry arrive from their pushes until unsubscribed", () => {
-  const work = vi.fn();
+test("composer settings and the target root's entry arrive from their pushes until unsubscribed", () => {
   const settings = vi.fn();
   const entry = vi.fn();
-  const stopWork = api.onWorkChanged(work);
   const stopSettings = api.onComposerSettings(settings);
   const stopEntry = api.onTargetEntry(entry);
-  emitter.emit(PROTOTYPE_CHANNELS.workChanged, {}, []);
   emitter.emit(PROTOTYPE_CHANNELS.composerChanged, {}, { home: null, newConversation: null, buddy: "doany" });
   emitter.emit(PROTOTYPE_CHANNELS.entryChanged, {}, { path: "/r", kind: "loading" });
-  stopWork(); stopSettings(); stopEntry();
-  emitter.emit(PROTOTYPE_CHANNELS.workChanged, {}, [{}]);
+  stopSettings(); stopEntry();
   emitter.emit(PROTOTYPE_CHANNELS.composerChanged, {}, null);
   emitter.emit(PROTOTYPE_CHANNELS.entryChanged, {}, null);
-  expect(work.mock.calls).toEqual([[[]]]);
   expect(settings.mock.calls).toEqual([[{ home: null, newConversation: null, buddy: "doany" }]]);
   expect(entry.mock.calls).toEqual([[{ path: "/r", kind: "loading" }]]);
 });

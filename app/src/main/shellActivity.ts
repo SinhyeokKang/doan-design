@@ -1,4 +1,3 @@
-import { readSessionTail } from "./conversation/io";
 import { object } from "./conversation/sessions";
 import type { ConversationStore } from "./conversation/store";
 import type { ConversationEvent } from "./conversation/types";
@@ -38,14 +37,13 @@ export function parseActivityRoots(value: unknown, registered: readonly string[]
   }
   return roots;
 }
-export function readShellActivity(userData: string, store: ConversationStore, roots: readonly string[], cache: ActivityCache): ShellActivity[] {
+// From the app's conversation histories only; incomplete: one could not be read.
+export function readShellActivity(store: ConversationStore, roots: readonly string[], cache: ActivityCache): ShellActivity[] {
   const result = new Map<string, ShellActivity>(roots.map(root => [root, { root, incomplete: false }]));
   const record = (root: string, at: number | undefined) => {
     const item = result.get(root), latest = later(item?.at, at);
     if (item && latest !== undefined) item.at = latest;
   };
-  try { for (const session of readSessionTail(userData)) record(session.root, activityTime(session.at)); }
-  catch { for (const item of result.values()) item.incomplete = true; }
   try {
     const indexed = store.list();
     pruneActivityCache(cache, indexed.map(metadata => metadata.conversationId));

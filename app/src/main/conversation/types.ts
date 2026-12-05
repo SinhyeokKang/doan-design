@@ -1,15 +1,6 @@
 import type { Question, QuestionOutcome, StoredAnswer } from "./question";
 export type Runtime = "claude" | "codex";
 export interface Canvas { path: string; id?: string }
-export interface SessionRecord {
-  v: 1; at: string; root: string; canvas: Canvas; hash: string;
-  runtime: Runtime; sessionId: string; cwd: string; configDir: string;
-}
-export type UnavailableReason = "cli_missing" | "outside_root" | "session_unavailable" | "session_in_use" | "session_unverified";
-export interface DirectoryFacts {
-  // Each non-null value is a caller-verified, existing canonical directory.
-  root: string | null; cwd: string | null; configDir: string | null;
-}
 export interface Anchor {
   frame?: { id: string; title?: string };
   // selector is absent only on a reply chip: it names the element by its doan id alone. A person's
@@ -105,7 +96,7 @@ export type EventPayload =
   // A new canvas the guided turn edited and asked no handoff for, with the turn's id; Doan starts nothing on it. The ID
   // tells later whether that canvas is gone or was renamed.
   | { type: "handoff.missed"; canvas: Canvas }
-  // A new canvas the turn drew (any turn: project, canvas or legacy external), written once it is listed, with the turn's
+  // A new canvas the turn drew (any turn: project or canvas), written once it is listed, with the turn's
   // id; the canvas's card is built from it.
   | { type: "canvas.drawn"; canvas: Canvas }
   // A subagent or background command that ended, written once with the turn that started it (tasks.ts). description: the

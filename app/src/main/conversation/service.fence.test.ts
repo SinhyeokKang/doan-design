@@ -22,7 +22,7 @@ function fixture() {
   const prepare = vi.fn<Prepare>(async () => ({ runtime: "codex" as const, owner: doanOwner("codex"), configDir: "/u/agent-auth/profiles/codex", cwd: "/repo", sessionId: "thread-1", command: "/fake", env: {}, fence: FENCE }));
   return { service: new ConversationService(store, prepare, open, () => {}), runners, inputs, open, prepare };
 }
-const request = { root: "/repo", mode: "resume" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
+const request = { root: "/repo", mode: "new" as const, runtime: "codex" as const, canvas: { path: ".doan/canvases/a.html" }, text: "hello", anchors: [] };
 
 it("restarts a fenced Codex server when a send moves into or out of Full access, and reuses it otherwise", async () => {
   const h = fixture(); const id = (await h.service.start(request)).conversationId;

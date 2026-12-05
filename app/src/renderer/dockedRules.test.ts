@@ -32,7 +32,7 @@ describe("draftKey", () => {
     expect(draftKey({ kind: "new", root: "/code/doan" })).toBe("root:/code/doan");
     expect(draftKey({ kind: "new", root: "/code/doan" })).not.toBe(draftKey({ kind: "new", root: "/code/acme" }));
   });
-  test("a canvas panel's new conversation keeps its draft per canvas of a root, shared with the terminal session", () => {
+  test("a canvas panel's new conversation keeps its draft per canvas of a root", () => {
     const billing = { path: ".doan/canvases/billing.html", id: "billing" };
     const canvasNew = draftKey({ kind: "new", root: "/code/doan", canvas: billing });
     expect(canvasNew).not.toBe(draftKey({ kind: "new", root: "/code/doan" }));
@@ -40,18 +40,14 @@ describe("draftKey", () => {
     expect(canvasNew).not.toBe(draftKey({ kind: "new", root: "/code/doan", canvas: { path: ".doan/canvases/home.html", id: "home" } }));
     // A moved canvas keeps its id and its draft.
     expect(draftKey({ kind: "new", root: "/code/doan", canvas: { ...billing, path: ".doan/canvases/pay/billing.html" } })).toBe(canvasNew);
-    expect(draftKey({ kind: "resume", root: "/code/doan", canvas: billing, provider: "codex" })).toBe(canvasNew);
     // Without an id, the path; an id and a path that read alike stay apart.
     expect(draftKey({ kind: "new", root: "/code/doan", canvas: { path: "billing" } })).not.toBe(draftKey({ kind: "new", root: "/code/doan", canvas: { path: "x", id: "billing" } }));
   });
 });
 
 describe("dockedAvailability", () => {
-  test("a terminal session, and a conversation continued from one, do not need a Doan account for the provider", () => {
-    const resume = { kind: "resume", root: "/r", canvas: { path: ".doan/canvases/billing.html" }, provider: "codex" } as const;
-    expect(dockedAvailability(input({ mode: resume, auth: auth() }))).toEqual({ enabled: true, reason: null });
+  test("an existing conversation needs its provider's Doan account", () => {
     expect(dockedAvailability(input({ mode: { kind: "existing", conversationId: "c", provider: "codex" }, auth: auth() })).enabled).toBe(false);
-    expect(dockedAvailability(input({ mode: { kind: "existing", conversationId: "c", provider: "codex" }, auth: auth(), external: true })).enabled).toBe(true);
   });
   // A problem project's open Overview keeps its thread readable and Send says why, as Home does.
   test("an unavailable project holds Send with its reason before anything else", () => {
@@ -184,10 +180,6 @@ describe("dockedRefusal", () => {
     }
     expect(dockedRefusal("busy", EXISTING, "claude", "doan-design")).not.toHaveProperty("retry");
   });
-  test("a terminal session's refusal names the session, not another agent", () => {
-    const resume = { kind: "resume", root: "/r", canvas: { path: ".doan/canvases/billing.html" }, provider: "codex" } as const;
-    expect(dockedRefusal("session_in_use", resume, "codex", "doan-design")).toEqual({ kind: "notice", text: "Couldn’t continue the terminal session: Codex is still using it." });
-  });
 });
 
 describe("dockedPicker", () => {
@@ -242,7 +234,6 @@ describe("composerPlaceholder", () => {
   test("only an existing conversation shows one; the hosts' own texts pass through unchanged", () => {
     expect(placeholder({ mode: "new", text: "Ask or describe what to design, / for presets" })).toEqual({ text: "Ask or describe what to design, / for presets", suggestion: null });
     expect(placeholder({ mode: "new", text: "Ask, / for presets" })).toEqual({ text: "Ask, / for presets", suggestion: null });
-    expect(placeholder({ mode: "resume", text: "Reply, / for presets" })).toEqual({ text: "Reply, / for presets", suggestion: null });
     expect(placeholder({ suggestion: "" })).toEqual({ text: "Reply, / for presets", suggestion: null });
   });
 });

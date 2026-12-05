@@ -43,7 +43,7 @@ test("settles shortly after exit when a daemon keeps the pipe open", async () =>
   expect(await runProcess("/bin/sh", ["-c", "sleep 30 & echo x"], env, 10_000)).toMatchObject({ stdout: "x\n", exitCode: 0, timedOut: false });
   expect(Date.now() - started).toBeLessThan(3000);
 });
-test("the login shell sees only the launchd environment, and the rc file still selects the profile", async () => {
+test("the login shell sees only the launchd environment, and the probe reads no agent profile", async () => {
   const dump = join(temp, "env.txt");
   const inherited = { ...env, SSH_AUTH_SOCK: "/tmp/agent.sock", TMPDIR: temp, ORCA_TERMINAL_HANDLE: "term_1", ORCA_AGENT_HOOK_TOKEN: "tok",
     CLAUDE_CODE_SESSION_ID: "s", TERM_PROGRAM: "Orca", FOO: "bar" };
@@ -52,8 +52,8 @@ test("the login shell sees only the launchd environment, and the rc file still s
   const seen = Object.fromEntries(readFileSync(dump, "utf8").trim().split("\n").map(line => line.split(/=(.*)/s).slice(0, 2)));
   expect(seen).toMatchObject({ HOME: home, SSH_AUTH_SOCK: "/tmp/agent.sock", TMPDIR: temp, SHELL: env.SHELL });
   for (const name of ["ORCA_TERMINAL_HANDLE", "ORCA_AGENT_HOOK_TOKEN", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "TERM_PROGRAM", "FOO"]) expect(seen).not.toHaveProperty(name);
-  file(env.SHELL!, `#!/bin/sh\nCLAUDE_CONFIG_DIR=${home}/rc-claude; export CLAUDE_CONFIG_DIR\neval "$2"\n`, 0o755);
-  expect(await probeShell(inherited)).toMatchObject({ ok: true, claudeConfigDir: `${home}/rc-claude` });
+  file(env.SHELL!, `#!/bin/sh\nCLAUDE_CONFIG_DIR=${home}/rc-claude; export CLAUDE_CONFIG_DIR\nCODEX_HOME=${home}/rc-codex; export CODEX_HOME\neval "$2"\n`, 0o755);
+  expect(await probeShell(inherited)).toEqual({ ok: true, path: "/usr/bin:/bin:/usr/sbin:/sbin" });
 });
 // The only way to turn Claude's suggestions off is the login shell's own value.
 test("reads CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION from the login shell only", async () => {

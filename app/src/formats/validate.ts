@@ -18,13 +18,12 @@ import configV2Schema from "../../../schema/config.v2.schema.json";
 import configV3Schema from "../../../schema/config.v3.schema.json";
 import envelopeSchema from "../../../schema/cli-envelope.v1.schema.json";
 import runtimeSchema from "../../../schema/runtime.v1.schema.json";
-import sessionsSchema from "../../../schema/sessions.v1.schema.json";
 import type { DiscoveredRoot, HandoffRequest, HandoffResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckResponse, RenderCheckV13Request, RenderCheckV13Response, SendRequest, SendResponse, SortV9Request, SortV9Response, SortV12Request, SortV12Response, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
 
 const ajv = new Ajv2020();
 
 // addSchema every file before the first getSchema: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
-for (const schema of [controlAuthSchema, configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV5Schema, appSocketV6Schema, appSocketV7Schema, appSocketV8Schema, appSocketV9Schema, appSocketV10Schema, appSocketV11Schema, appSocketV12Schema, appSocketV13Schema, sessionsSchema]) {
+for (const schema of [controlAuthSchema, configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV5Schema, appSocketV6Schema, appSocketV7Schema, appSocketV8Schema, appSocketV9Schema, appSocketV10Schema, appSocketV11Schema, appSocketV12Schema, appSocketV13Schema]) {
   ajv.addSchema(schema);
 }
 
@@ -77,7 +76,6 @@ export const validateSortV12Response = load<SortV12Response>(`${idOf(appSocketV1
 export const validateRenderRequest = load<RenderRequest>(`${idOf(appSocketV10Schema)}#/$defs/request`);
 export const validateRenderResponse = load<RenderResponse>(`${idOf(appSocketV10Schema)}#/$defs/response`);
 
-export const validateSessionRecord = load(idOf(sessionsSchema));
 
 export const validateRenderCheckRequest = load<RenderCheckRequest>(`${idOf(appSocketV11Schema)}#/$defs/request`);
 export const validateRenderCheckResponse = load<RenderCheckResponse>(`${idOf(appSocketV11Schema)}#/$defs/response`);

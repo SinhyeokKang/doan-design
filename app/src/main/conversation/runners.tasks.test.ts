@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,7 +57,7 @@ type Run = { runner: Awaited<ReturnType<typeof openRunner>>; events: EventPayloa
 async function run(frames: Frame[], body: (h: Run) => Promise<void>, take = true, extra: Record<string, unknown> = {}, env: Record<string, string> = {}, onEvent?: (event: EventPayload, runner: Run["runner"]) => void) {
   const root = mkdtempSync(join(tmpdir(), "doan-tasks-claude-")), command = fakeClaude(root, frames);
   const events: EventPayload[] = [], reports: TaskReport[] = [], reported: string[][] = [], exited = vi.fn(), background = vi.fn();
-  const input = { command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, ...extra,
+  const input = { command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, ...extra,
     backgroundChanged: background, tasks: (report: TaskReport) => reports.push(report), reportTurn: (ids: string[]) => { reported.push(ids); return take ? `report-${reported.length}` : undefined; } };
   let opened: Run["runner"] | undefined;
   const runner = await openRunner(input as Parameters<typeof openRunner>[0], e => { events.push(e); if (opened) onEvent?.(e, opened); }, exited, () => {});

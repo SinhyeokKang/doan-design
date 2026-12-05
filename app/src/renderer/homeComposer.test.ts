@@ -1111,7 +1111,7 @@ test("a queue shows Pasted text only and keeps its line count in the tooltip and
 // main's Fast gate (validateSendExtras) is a literal check; this keeps the renderer's list the same set.
 test("the providers that offer Fast are the ones main's send accepts Fast for", () => {
   for (const provider of PROVIDERS) {
-    const send = () => validateSendExtras({ fast: false }, "/w", provider, "doan", {});
+    const send = () => validateSendExtras({ fast: false }, "/w", provider, {});
     if (FAST_PROVIDERS.includes(provider)) expect(send()).toMatchObject({ fast: false }); else expect(send).toThrow("bad_request");
   }
 });

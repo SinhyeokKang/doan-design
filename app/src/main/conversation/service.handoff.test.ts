@@ -18,7 +18,7 @@ const paths: string[] = [];
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 const a = { path: ".doan/canvases/a.html", id: "a" }, b = { path: ".doan/canvases/b.html", id: "b" }, c = { path: ".doan/canvases/c.html", id: "c" };
 type Steering = Runner & { steer: NonNullable<Runner["steer"]> };
-function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; legacy?: boolean; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl; sources?: QueueOptions["sources"] } = {}) {
+function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl; sources?: QueueOptions["sources"] } = {}) {
   const provider = options.provider ?? "codex";
   const dir = mkdtempSync(join(tmpdir(), "doan-handoff-")); paths.push(dir);
   const store = new ConversationStore(dir); const runners: Steering[] = []; let session = 0;
@@ -27,7 +27,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
     runners.push(runner); return runner;
   });
   const owner = { kind: "doan" as const, provider, connectionId: "conn", accountId: "acct", workspaceId: null, profile: provider };
-  const prepared: Prepare = async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: { KEEP: "1" }, ...(options.sources ? { sources: options.sources(_request.root) } : {}), ...(options.legacy ? {} : { owner }), ...(stored ? { sessionId: stored.session.sessionId } : {}) });
+  const prepared: Prepare = async (_request, stored) => ({ runtime: provider, configDir: "/profile", cwd: "/repo", command: "/fake", env: { KEEP: "1" }, ...(options.sources ? { sources: options.sources(_request.root) } : {}), owner, ...(stored ? { sessionId: stored.session.sessionId } : {}) });
   const prepare = vi.fn<Prepare>(prepared);
   const listed: Canvas[] = [...options.listed ?? [a]];
   const drafts = new DraftStore(options.draftsDir ?? null);
@@ -52,7 +52,7 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; le
   const all = (canvas: Canvas) => store.list().filter(m => m.canvas?.id === canvas.id).map(m => m.conversationId);
   const last = (id: string) => store.read(id).at(-1)!;
   const turnOf = (id: string) => store.read(id).filter(e => e.type === "turn.started").at(-1)!.turnId;
-  // omit: fields of the canvas request a project or legacy start leaves out.
+  // omit: fields of the canvas request a project start leaves out.
   const start = async (request: Partial<StartRequest> = {}, omit: ("canvas" | "runtime" | "effort")[] = []) => {
     const full: Partial<StartRequest> = { ...sourceRequest, ...request };
     for (const field of omit) delete full[field];
@@ -132,14 +132,10 @@ describe("the handoff key", () => {
     expect(h.open.mock.calls[0]![0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: first, DOAN_HANDOFF: h.key(0) });
     expect(h.open.mock.calls[1]![0].env.DOAN_CONVERSATION_ID).toBe(second);
   });
-  it("gives a project conversation a key too, but never a legacy external one", async () => {
+  it("gives a project conversation a key too", async () => {
     const project = fixture();
     await project.start({ mode: "newDesign" }, ["canvas"]);
     expect(project.key(0)).toMatch(/^[0-9a-f]{64}$/);
-    const legacy = fixture({ legacy: true });
-    const id = await legacy.start({ mode: "resume" }, ["runtime"]);
-    expect(legacy.open.mock.calls[0]![0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id });
-    expect(legacy.prompt(0)).not.toContain(HANDOFF_GUIDANCE);
   });
   it("forgets a key once its runner's process is gone, and the next runner has a new one", async () => {
     const h = fixture({ provider: "claude" });
@@ -735,7 +731,6 @@ describe("a project with an unavailable source", () => {
     const h = fixture(); h.sources.unavailable = true;
     await expect(h.start()).rejects.toThrow("project_not_open");
     await expect(h.start({ mode: "newDesign" }, ["canvas"])).rejects.toThrow("project_not_open");
-    await expect(h.start({ mode: "resume" }, ["runtime"])).rejects.toThrow("project_not_open");
     expect(h.prepare).not.toHaveBeenCalled();
   });
 });

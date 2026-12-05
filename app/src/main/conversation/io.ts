@@ -1,7 +1,7 @@
-import { accessSync, constants, closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync, readdirSync, statSync, type Stats } from "node:fs";
+import { constants, closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync, readdirSync, statSync, type Stats } from "node:fs";
 import { join, dirname } from "node:path";
 import { execFile } from "node:child_process";
-import { absolutePath, CODEX_ROLLOUT_FLOOR, mergeOccupancy, object, parseSessionRecords, registryIdentity, registryRecordVerdict, type RegistryVerdict, SESSION_TAIL_BYTES, storedVersionAtLeast } from "./sessions";
+import { absolutePath, CODEX_ROLLOUT_FLOOR, mergeOccupancy, object, registryIdentity, registryRecordVerdict, type RegistryVerdict, storedVersionAtLeast } from "./sessions";
 
 export const CONVERSATION_HISTORY_BYTES = 256 * 1024 * 1024;
 
@@ -39,18 +39,6 @@ export function readDescriptor(fd: number, limit: number, prefixSize?: number): 
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
-export function readSessionTail(userData: string) {
-  const root = canonicalDirectory(userData);
-  let fd: number;
-  try { fd = openRegular(join(root, "sessions.jsonl")); }
-  catch (error) { if (object(error) && error.code === "ENOENT") return []; throw error; }
-  try {
-    const size = fstatSync(fd).size, length = Math.min(size, SESSION_TAIL_BYTES);
-    const bytes = Buffer.alloc(length); const read = readSync(fd, bytes, 0, length, size - length);
-    const complete = bytes.subarray(0, read).lastIndexOf(10);
-    return complete < 0 ? [] : parseSessionRecords(bytes.subarray(0, complete + 1).toString("utf8"), size > length);
-  } finally { closeSync(fd); }
-}
 export function processStart(pid: number): Promise<string | null> {
   return new Promise((resolve, reject) => {
     execFile("/bin/ps", ["-p", String(pid), "-o", "lstart="], { env: { ...process.env, TZ: "UTC" }, timeout: 2000, maxBuffer: 4096 }, (error, stdout) => {
@@ -97,52 +85,6 @@ async function claudeRecordVerdict(directory: string, listed: Stats, name: strin
     // resume of the session it names.
     const live = actual !== null && (identity.procStart === undefined || actual.replace(/\s+/g, " ").trim() === identity.procStart.replace(/\s+/g, " ").trim());
     return registryRecordVerdict(raw, sessionId, live ? "live" : "dead");
-  } catch { return "unknown"; }
-}
-
-// Holders read with lsof, read-only: Node has no flock call, and lockf(1) would take the lock itself and refuse a Codex
-// writer. It is slow, so callers run it only when a lock file exists. Exit 1 with no output: nobody has it open.
-export interface FileHolder { pid: number; pgid: number; ppid: number }
-export function fileHolders(path: string): Promise<FileHolder[]> {
-  return new Promise((resolve, reject) => {
-    execFile("/usr/sbin/lsof", ["-FpgR", "-n", "-P", "-l", "-w", "--", path], { timeout: 2000, maxBuffer: 65536 }, (error, stdout, stderr) => {
-      if (error) { if (error.code === 1 && !stdout.trim() && !stderr.trim()) resolve([]); else reject(error); return; }
-      const holders = parseHolders(stdout); if (holders) resolve(holders); else reject(new Error("Malformed lsof output"));
-    });
-  });
-}
-// -F output: a p<pid> line opens each process, followed by its g<pgid> and R<ppid> and then f<fd> lines.
-function parseHolders(stdout: string): FileHolder[] | null {
-  const holders: Partial<FileHolder>[] = [];
-  for (const line of stdout.split("\n")) {
-    if (!line) continue;
-    const field = line[0], value = line.slice(1), current = holders.at(-1);
-    if (field === "f") { if (!current) return null; continue; }
-    if (!/^(?:0|[1-9][0-9]*)$/.test(value)) return null;
-    if (field === "p") holders.push({ pid: Number(value) });
-    else if ((field === "g" || field === "R") && current) {
-      const key = field === "g" ? "pgid" : "ppid"; if (current[key] !== undefined) return null; current[key] = Number(value);
-    } else return null;
-  }
-  if (!holders.length || holders.some(h => !h.pid || h.pgid === undefined || h.ppid === undefined)) return null;
-  return holders as FileHolder[];
-}
-// Codex admits one writer per thread by an exclusive flock on <CODEX_HOME>/thread-writer-locks/<id>.lock; a SIGKILL
-// leaves the file unheld, so only a holder is occupancy. Holders in a group Doan's runners lead are Doan's own.
-export async function codexOccupancy(config: string, threadId: string, inspect = fileHolders, self = process.pid): Promise<"free" | "occupied" | "unknown"> {
-  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(threadId)) return "unknown";
-  try {
-    const directory = join(canonicalDirectory(config), "thread-writer-locks");
-    try { lstatSync(directory); } catch (error) { if (object(error) && error.code === "ENOENT") return "free"; throw error; }
-    if (canonicalDirectory(directory) !== directory) return "unknown";
-    accessSync(directory, constants.R_OK | constants.X_OK);
-    const lock = join(directory, `${threadId}.lock`);
-    let entry;
-    try { entry = lstatSync(lock); } catch (error) { if (object(error) && error.code === "ENOENT") return "free"; throw error; }
-    if (!entry.isFile()) return "unknown";
-    const holders = await inspect(lock);
-    const doan = new Set(holders.filter(h => h.pid === h.pgid && h.ppid === self).map(h => h.pid));
-    return holders.some(h => !doan.has(h.pgid)) ? "occupied" : "free";
   } catch { return "unknown"; }
 }
 

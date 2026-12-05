@@ -126,7 +126,7 @@ describe("attachments in a conversation request", () => {
     const conversations = join(dir, "conversations");
     mkdirSync(conversations);
     const service = new ConversationService(new ConversationStore(conversations), prepare, open, () => {});
-    const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments: store });
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { attachments: store });
     const id = (await handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x" }) as { conversationId: string }).conversationId;
     // The turn is running: a send goes in, a queue waits.
     const queued = vi.spyOn(service, "queue").mockReturnValue({ itemId: "q1" });
