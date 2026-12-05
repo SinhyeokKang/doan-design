@@ -715,10 +715,10 @@ export function Steps({ id, steps }: { id: string; steps: readonly ActivityStep[
     <li key={step.key}><StepIcon step={step} /><span className={step.sentence ? "verb mcp-step" : step.preset ? "verb preset-step" : "verb"}>{step.verb}</span>{step.path && <span className="path">{step.path}</span>}{step.lines && <EditLinesRun lines={step.lines} />}</li>)}</ul>;
 }
 
-// The text up to the end of its second word: less than this of the first group says nothing of it.
-const FIRST_WORDS = /^\S+(?:\s+\S+)?/;
+// The first group's first word: a head that cannot keep even that falls back to the step count.
+const FIRST_WORD = /^\S+/;
 function keptWidth(span: HTMLElement): number {
-  const text = span.firstChild, end = FIRST_WORDS.exec(span.textContent)?.[0].length ?? 0;
+  const text = span.firstChild, end = FIRST_WORD.exec(span.textContent)?.[0].length ?? 0;
   if (!(text instanceof Text) || end === 0 || typeof document.createRange !== "function") return 0;
   const range = document.createRange();
   range.setStart(text, 0); range.setEnd(text, end);
