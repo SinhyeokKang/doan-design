@@ -48,3 +48,4 @@
   - 발견: 280px 폭에서 긴 파일 chip이 버블 왼쪽 밖으로 나간다(`.msg-files`에 `max-width` 없음). 사람의 메시지도 같은 CSS를 쓰는 출시된 결함이다. 범위 밖이므로 T14에서 BACKLOG에 적는다(conductor's call).
   - 사용자 결정 필요: 받은 chip을 눌러서 위치를 찾게 할지. 권장은 지금처럼 누를 수 없게 두는 것(레이아웃 변경 없음, 새 상태 없음).
 - 사용자 확인: 초안 확인과 chip 결정을 lead를 통해 요청했다. T8은 초안이 출시된 모양과 같으므로 A 통합 뒤 진행하고, 사용자 답을 PR 병합 조건으로 둔다.
+- develop의 preset-read-activity 병합(`712f8fdbc`)을 feat 브랜치에 merge했다(`ba4c4489d`). A에게 handoff 전에 feat 브랜치를 merge하라고 보냈다.
