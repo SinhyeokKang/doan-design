@@ -59,7 +59,7 @@
 
 - `doan_interrupt_conversations`와 `doan_change_queue`는 `operations.run()` 앞, 호출 시점에 동기로 `requireAgentMessagePermission`(Plan → `plan_mode`)을 부른다(start·send와 같은 위치). 이 함수는 `mode === "plan"`만 보는 순수 검사라 그대로 쓰고, 손대는 주석만 의미에 맞게 고친다.
 - 기록: `interrupted` 이벤트의 `reason`은 `"user"` 그대로 두고 선택 필드 `by`(멈추게 한 대화 ID)를 더한다. 중단 사유는 runner가 `stop: "user"`로 만들므로, `interruptInspected`가 호출자를 넘기고 service가 그 턴의 Live에 표시를 둔 뒤 `receive`에서 `interrupted`에 `by`를 붙인다.
-- 표시: `threadItems.ts`·`ConversationThread.tsx`·`conversationStrip.ts`(지금 "You stopped the agent.")·`state.ts`의 `interruption`이 `by`를 읽어 사람의 Stop과 다른 문구를 보인다. Stop 뒤 focus 처리(`focusAfterStop`)는 사람이 누른 Stop에만 적용한다.
+- 표시: `threadItems.ts`·`ConversationThread.tsx`·`conversationStrip.ts`(지금 "You stopped the agent.")·`state.ts`의 `interruption`이 `by`를 읽어 사람의 Stop과 다른 문구를 보인다: 사람의 Stop "You stopped the agent.", 다른 대화의 에이전트 "An agent in another conversation stopped this turn.", 자기 대화의 에이전트(`by`가 자기 대화 ID) "The agent stopped itself.". 멈춘 대화의 제목은 넣지 않는다. Stop이 focus를 쥔 채 사라지면 중단 주체와 관계없이 focus를 Dismiss로 넘긴다(`focusAfterStop`).
 - background 작업만 도는 대화를 멈추면 `interrupted`가 아니라 task 종료로 남는다. 이 경우는 구분 대상에서 빼고 '한계'에 적는다.
 - 가이드 '앱 대화 도구' 절의 "사람이 요청했을 때만" 묶음에 넣는다.
 

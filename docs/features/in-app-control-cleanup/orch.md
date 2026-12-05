@@ -13,6 +13,7 @@
 - 4단계(task 21)는 문서 승격만이라 conductor가 직접 한다 — orchestrate §5.
 - 에이전트가 자기 대화의 턴을 멈추면 `by`에 자기 대화 ID를 그대로 두고, thread·strip은 '스스로 멈춤' 문구를 따로 보인다 — 사용자 결정(S1A 리뷰 🟡1).
 - task 10의 실제 sign-in은 main checkout의 `.scratch/provider-profile/userData`(실제 HOME)를 재사용하고, 만료됐으면 사용자가 브라우저에서 승인한다 — 사용자 결정.
+- 에이전트가 멈춘 턴에서도 Stop이 focus를 쥔 채 사라지면 Dismiss로 넘긴다; 다른 대화의 에이전트 문구는 "An agent in another conversation stopped this turn."(제목 없음) — 사용자 결정(S1B 표시 리뷰 🟡1·🟡2). design.md '표시' 줄을 고쳤다.
 - 사전 질문 없음: 열린 결정은 spec '사용자 결정'과 feature-review 두 번이 이미 답했다.
 
 ## 배치
