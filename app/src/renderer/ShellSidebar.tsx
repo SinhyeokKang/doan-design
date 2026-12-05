@@ -383,6 +383,7 @@ export function ShellSidebar(props: Props) {
   // The scroll the drawn range was taken at and the view's height: a scroll redraws once it has moved half a view.
   const drawnScroll = useRef({ top: 0, view: VIEW_GUESS });
   // What a drawn item's content can read besides the drawn range and measured heights; a change draws every item again.
+  // The conversation list's place is listed itself: it follows refs too (`placed`, `pressedRow`), so a scroll can move it.
   const contentVersion = useRef<{ inputs: unknown[]; count: number }>({ inputs: [], count: 0 });
   // Each drawn item's height without its pad, keyed by the item; a change redraws.
   const measure = () => {
@@ -922,7 +923,7 @@ export function ShellSidebar(props: Props) {
   const pinned = pinnedRows({ roving: active && itemOf(active), focused: within && itemOf(within), menu: menu && itemOf(menu.key), dragged: drag.view?.key, viewed: [viewedKey, listAt, listItem].filter((key): key is string => key !== null) });
   const drawnIndexes = [...new Set([...Array.from({ length: range.end - range.start }, (_, index) => range.start + index), ...[...pinned].flatMap(key => { const at = itemIndex.get(key); return at === undefined ? [] : [at]; })])].sort((a, b) => a - b);
   const draggedCard = drag.view ? cards.findIndex(card => card.key === drag.view!.key) : -1;
-  const contentInputs = [props, focused, menu, repairRoot, sidebarPointer, listPointer, listFocus, within, status, drag.view, slowRoots];
+  const contentInputs = [props, focused, menu, repairRoot, sidebarPointer, listPointer, listFocus, within, status, drag.view, slowRoots, listAt];
   if (contentInputs.some((input, index) => !Object.is(input, contentVersion.current.inputs[index]))) contentVersion.current = { inputs: contentInputs, count: contentVersion.current.count + 1 };
   const drawnItems: ReactElement[] = [];
   let drawnEnd = 0;
