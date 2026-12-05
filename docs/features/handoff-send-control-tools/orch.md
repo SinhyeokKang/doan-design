@@ -65,3 +65,5 @@
 - D T8 완료(`c64e066f9` + docs `6c06083fb`·`5424a7a5e`, hsct-draft). 받은 chip 행 글자 크기만 body-sm으로 바꿨다. 리뷰 RD 시작(dispatch `ctx_bbe56fff57ce`, 워크트리 `hsct-review-d`, Opus `medium`): 새 CSS 규칙이 사람의 메시지 chip에도 닿는지 본다.
 - E 질문 → conductor 결정: control-eval runner가 받는 대화를 기다리고 기록·삭제하도록 넓힌다(`"received": true` 시나리오만 받은 턴을 기다리고 나머지는 interrupt). 정리는 실패에서도 도는 cleanup 단계에 둔다. R14·R15는 seed를 고치지 않고 2턴 시나리오로 짠다. 근거: R17 판단을 옮기는 것은 spec 완료 조건 7이고, runner 확장은 그 구현이다.
 - 리뷰 D: 🔴0 🟡1 ⚪3. 새 CSS 규칙은 받은 anchor 행에만 닿는다(사람의 chip은 버블 안, `.msg-files`의 다른 행은 첨부 chip). 다만 출시된 행의 크기가 13/normal에서 body-sm으로 바뀌므로, "초안 = 출시 모양"이라고 했던 lead 안내를 정정해 보냈다. 초안 확인이 이 변경의 승인이 된다. 🟡(테스트 주석)·⚪는 D fix round 1로 보냈다. RD release.
+- D fix round 1(`907b77ada`) 뒤 D 전체 통합: `20a65f701..87e480478`(초안·renderer·docs/design·테스트). develop에서 `00-upcoming/`이 비어 사라져 git이 초안을 `04-conversation/`으로 옮겨 붙였다. conductor가 `00-upcoming/`으로 되돌렸다. `doan check` 0 errors(경고 56), `doan ls`에 초안이 있다. D worker는 사용자 답(chip 누르기)에 따른 후속을 위해 남겨 둔다.
+- T14 메모: `docs/design/conversation.md` 216행 Reference 경로를 초안 이동 뒤 고치고, Regression pointers에 `formatExtension.test.ts`를 더한다(리뷰 D ⚪3).
