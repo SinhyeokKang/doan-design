@@ -1,6 +1,6 @@
-# 스레드에 프리셋 읽기 표시 — design
+# 스레드에 프리셋 읽기·Doan 명령 표시 — design
 
-spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
+spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 진행한다(사용자 결정).
 
 ## 영향 받는 컴포넌트
 
@@ -27,10 +27,11 @@ spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
 
 ## Doan 명령 판정 (U5)
 
-- `commandAction`이 맨 `doan <명령>`(첫 단어 `doan`, 절대 경로 아님)을 표의 action으로 바꾼다: `doan-check`, `doan-ls`, `doan-active`, `doan-render`, `doan-export`, `doan-open`, `doan-play`, `doan-work`, `doan-presets`. 뒤 인자는 `PLAIN`을 만족하면 무엇이든 받되 기록하지 않는다.
+- `commandAction`이 맨 `doan <명령>`(첫 단어 `doan`, 둘째 단어 명령, 절대 경로 아님)을 표의 action으로 바꾼다: `doan-check`, `doan-ls`, `doan-active`, `doan-render`, `doan-export`, `doan-open`, `doan-play`, `doan-work`, `doan-presets`. 하위 명령은 화이트리스트다. `--help`·`-h`·`doan help`는 제외한다. Doan 명령에 한해 `PLAIN` 대신 `DOAN_ARGS`(따옴표 인자 허용, `$`·백틱·`\`·셸 연산자 금지)로 판정한다. 인자는 기록하지 않는다.
 - `ActivityAction`과 `ACTIVITY_ACTIONS`(command 종류)에 이 값을 더한다. 이전 빌드는 모르는 action을 버리므로 "Ran a command"로 읽는다.
 - renderer `ACTION_WORDS`에 말(spec U5 표)을 더하고, 단계 아이콘은 Doan 명령 공통 아이콘(중립)이다.
-- 체인 링크(handoff·send·sort 은퇴)가 병합되면 그 명령은 CLI에서 사라지므로 표에 넣지 않는다.
+- `handoff`·`send`·`sort`는 표에 없으므로 "Ran a command"다(체인에서 은퇴한다).
+- 단계 아이콘: `STEP_ICONS`는 kind 키이므로, action으로 덮어쓰는 표(`ACTION_ICONS`)를 둔다. Doan 명령 공통 아이콘은 lucide `Terminal`이 아닌 Doan 마크(`DoanMark`, 중립색)를 쓴다. 초안에서 확정한다.
 
 ## 프리셋 명령 판정
 
@@ -46,20 +47,38 @@ spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
 - main이 id를 실었는데 renderer 카탈로그 읽기가 실패했거나 그 id가 없으면 `Read preset <id>`와 기본 `PRESET_ICON`(액센트)을 쓴다.
 - 기록에 action이 없거나 이전 기록이면 "Ran a command"다.
 - 턴 표시기에는 단계 아이콘이 없다(PRODUCT의 표시기 정의). 말만 바뀐다.
-- 접힌 활동 줄 머리(U3): 줄의 단계를 종류별로 묶어 요약한다. 프리셋 읽기는 첫 이름과 `+N`, 편집은 파일 수(`Edited N files`), 읽기는 `Read N files`, 테스트·빌드는 한 번(`Ran tests`, `Ran a build`), 목록·검색은 `Listed files`·`Searched files`, 그 밖의 명령은 `Ran N commands`, MCP·기타는 개수로 적는다. 뒤에는 지금의 줄 수(`+a −b`)가 온다. 순서(시안: 프리셋 → 편집 → 테스트·빌드 → 명령 → 읽기·목록·검색 → 기타), 보일 항목 수의 상한과 나머지를 `· N more`로 접는 규칙, 좁은 폭의 말줄임은 초안에서 정하고 `/design-sync`로 맞춘다. 요약은 순수 함수(`collapsedSummary`)로 뗀다.
+- 접힌 활동 줄 머리(U3): 아래 '접힌 머리 요약'.
+
+## 접힌 머리 요약 (U3)
+
+- 글만이고 아이콘은 없다(사용자 결정). 한 줄이다.
+- 끝난 줄의 머리는 종류별 묶음을 순서대로 ` · `로 잇는다. 순서는 프리셋 → 편집 → 테스트·빌드 → Doan 명령 → 그 밖의 명령 → 읽기·목록·검색 → 기타다.
+  - 프리셋: `Read preset <첫 title>`이고, 다른 프리셋이 있으면 ` +N`을 붙인다. 같은 프리셋을 두 번 읽으면 한 번으로 센다. 카탈로그가 없으면 id를 쓴다.
+  - 편집: `Edited a file` / `Edited N files`. 서로 다른 경로를 세고, 경로가 없는 편집은 각각 한 개로 센다. 읽기도 같은 규칙으로 `Read a file` / `Read N files`다.
+  - 테스트·빌드: `Ran tests`, `Ran a build`. 여러 번이어도 한 번이다.
+  - Doan 명령: 명령마다 끝난 말을 쓴다. 셀 수 있는 것만 개수를 붙인다(`Rendered N previews`, `Exported N canvases`). 나머지는 한 번이다(`Checked canvases`, `Tried a prototype`, `Updated work status`).
+  - 그 밖의 명령: `Ran a command` / `Ran N commands`.
+  - 목록·검색: `Listed files`, `Searched files`.
+  - 기타(MCP·provider 도구): `Used a tool` / `Used N tools`.
+- 상한: 묶음은 세 개까지 보인다. 나머지는 ` · N more steps`(남은 단계 수)로 접는다. 그 뒤에 지금의 `+a −b`를 붙인다. 폭이 모자라면 `+a −b`는 남기고 앞쪽 묶음 문자열을 말줄임한다(프리셋 title부터).
+- 단계가 하나뿐인 줄은 지금처럼 그 단계 자체를 머리로 둔다.
+- Codex MCP 시작 줄: 턴이 도는 동안은 지금처럼 머리에서 돈다. 턴이 끝나면 시작 줄은 요약에서 빼고, 펼친 단계의 첫 줄로 남는다.
+- 실행 중에 머리가 표시기를 따르는 규칙은 그대로다. 표시기가 도구를 말하지 않는 동안에는 지금까지의 요약을 보인다(지금 "N steps" 자리).
+- 접근 이름: 잘리지 않은 요약 전체에, 줄 수가 있으면 `, N lines added, M removed`를 붙인다. 지금 `editHeadName`을 대신한다.
+- 영향 받는 곳: `editLinesLabel.ts`(`editHeadName`, `stepCount`), `turnStatus.ts`(`activityRun`, `countHead`), `ThreadItem.head`(말줄임 우선순위를 위해 parts 구조로 바꾼다), `threadItems`가 요약에 쓸 카탈로그를 받는다.
 
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
 
-- `commandAction`(Doan 명령): 표의 명령마다 맨 호출, 인자 있는 호출(`doan render a.html --frame x`), 셸 문법 섞임, 절대 경로, 표에 없는 명령(`doan init`, `doan skill`)
+- `commandAction`(Doan 명령): 표의 명령마다 맨 호출, 인자 있는 호출(`doan render a.html --frame x`), 따옴표 인자(`doan work update a.html --note "x y"`), `$`·백틱이 든 따옴표 인자, `--help`·`-h`·`doan help`, `doan --json ls`, 하위 명령 화이트리스트 밖(`doan work foo`), `cd x && doan ls`, 셸 문법 섞임, 절대 경로, 표에 없는 명령(`doan init`, `doan skill`), `doan design-skill <없는 id>`(프리셋도 `doan-presets`도 아님)
 - `commandAction`(프리셋)
   - 받는 경우: 받는 형태 3가지, Codex 래퍼(`/bin/zsh -c '…'`, `-lc`)
-  - 받지 않는 경우: 절대 경로 `doan`, `--`, 다른 인자, `&&`, 리다이렉트(`> /tmp/x`, `2>&1`), `$(…)`, 앞의 `env`·`timeout`, 줄 이음, `doan design-skill`(id 없음), `doan skill`, 다른 실행 파일 이름(`doan2`), 대문자
+  - 받지 않는 경우: 절대 경로 `doan`, `--`, 다른 인자, `&&`, 리다이렉트(`> /tmp/x`, `2>&1`), `$(…)`, 앞의 `env`·`timeout`, 줄 이음, `doan skill`, 다른 실행 파일 이름(`doan2`), 대문자. `doan design-skill`(id 없음)은 프리셋이 아니라 `doan-presets`다.
 - id 검증: 메모 있음·없음·빈 메모
 - `codexCommandActivity({command: "/bin/zsh -c 'doan design-skill clarify --json'", commandActions: [{type: "unknown", …}]})`
 - ACP: `rawInput.command`, Antigravity의 `rawInput.CommandLine`, 제목만 있는 경우, 업데이트 사이에 명령이 바뀌는 경우(`inputAction`은 마지막 `rawInput`을 따른다), 실행 중 `TurnStage.preset`
 - store: append 검증 경계, `readable()`가 모르는 action과 함께 `preset`도 버림
 - 말·아이콘 고르기: 카탈로그 있음 / renderer 카탈로그 없음 / 기록에 action 없음 / group 없음
-- `collapsedSummary`: 단계 종류별 묶음과 개수, 프리셋 0·1·여러 개(같은 프리셋 두 번은 한 번), 같은 파일을 여러 번 편집(파일 수로 센다), 상한을 넘는 항목의 `N more`, 단계 하나뿐인 줄, 이전 기록(action 없음), 접근 이름
+- `collapsedSummary`: 위 '접힌 머리 요약'의 모든 규칙(단수·복수, 경로 없는 편집, 같은 프리셋 두 번, 세 묶음 상한과 `N more steps`, 단계 하나뿐인 줄, MCP 시작 줄, 실행 중 요약, 이전 기록, 접근 이름, 말줄임 우선순위)
 
 ## 형식 변경
 
@@ -69,12 +88,12 @@ spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
 ## Conventions·Decision 영향
 
 - ARCHITECTURE §1 'Conventions'와 `doan check`는 바뀌지 않는다.
-- **PRODUCT**: 아래 네 곳을 고친다.
+- **PRODUCT**: 아래 곳을 고친다.
   - §5 item 3 'Stages': 단계 말 목록에 "Reading preset <name>"·"Read preset <name>"과 Doan 명령의 말(U5)을 더한다.
   - 같은 절의 "every other call … reads as a command" 문장: 프리셋 읽기를 예외로 둔다.
   - 같은 절의 "no command text … is shown" 문장: 카탈로그 title은 명령 텍스트가 아니라는 점을 적는다.
   - §3 'Turn stages': provider가 명령 원문을 알려 줄 때만 프리셋 읽기를 보인다고 적는다.
-  - §5 item 3 활동 줄의 접힌 머리 규칙: "N steps · +a −b"를 종류별 요약으로 바꾼다(U3).
+  - §5 item 3 활동 줄의 접힌 머리 규칙: "N steps · +a −b"를 종류별 요약으로 바꾼다(U3). "otherwise shows its step count" 문장과 접근 이름 "6 steps, 42 lines added, 10 removed" 문장도 함께 고친다.
 - **ARCHITECTURE**: 아래 네 절을 고친다.
   - §7 'Summaries': "never carry shell command text"에 카탈로그 id 예외를 적는다(U1).
   - 'Command actions': `ActivityAction` 목록(Doan 명령 action 포함)과 "Only a single known test or build command counts" 문장.
@@ -90,6 +109,9 @@ spec '바뀌는 결정' U1–U4(사용자 결정)를 따른다.
 - 2026-11-16·17(실제 호출 형태): heredoc, `$(…)`, 반복문, 리다이렉트로 읽는 경우가 많다. 이런 호출은 "Ran a command"로 남는다(spec의 받아들인 한계).
 
 ## 한계
+
+- `#`이나 그 밖의 셸 문자가 든 Doan 명령(예: `play` 셀렉터)은 "Ran a command"로 남는다.
+- 접힌 머리의 "Edited N files"와 턴 끝 canvas 카드가 같은 사실을 겹쳐 보일 수 있다. 초안에서 확인한다.
 
 - 셸 문법이 섞인 프리셋 읽기는 "Ran a command"로 남는다.
 - 앱 실행 직후 CLI가 실패하면 그동안 읽은 프리셋은 "Ran a command"로 기록된다.
