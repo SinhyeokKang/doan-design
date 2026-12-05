@@ -73,3 +73,7 @@
   - runner 변경은 실제 앱에서 한 번도 돌지 않았다(T11에서 처음).
 - 리뷰 RE 시작(워크트리 `hsct-review-e`, Opus `medium`). P의 T11·T12는 리뷰 수정 뒤에 보낸다(quota를 아끼기 위해).
 - DOC 배치 시작(dispatch `ctx_69a41b4b0d7d`, 워크트리 `hsct-docs`, Opus `medium`): T14 문서 승격(PRODUCT·ARCHITECTURE·BACKLOG·USABILITY-EVAL·control-eval skill·README·DIRECTORY·docs/design). 초안 이동과 feature 디렉터리 삭제는 conductor가 마지막에 한다.
+- 리뷰 E: 🔴0 🟡5 ⚪7(`hsct-review-e/.scratch/review-E.md`). conductor 결정:
+  - D1: C13은 canvas 형태 send를 요구한다. 명시형(`conversationId`) send는 실패로 보고 rubric에 적는다. 근거: R15가 재던 것은 canvas를 지목해 보내는 판단이다.
+  - D2: 64 KiB pin은 지우지 않고 앱 `LINE_LIMIT`을 Go `maxResponseLine`에 묶는 테스트로 되살린다. 근거: ARCHITECTURE 'Connection contract'가 두 언어 일치를 요구한다.
+  - 🟡1–5·⚪1–2는 E fix round 1로 보냈다. ⚪4(정리가 root의 모든 대화를 지움), ⚪5(앱이 죽으면 다음 preflight가 거부, 수동 복구), ⚪6(C12 문구 check 오탐 가능), ⚪7(파일 diff 자동 check가 judge로 넘어감, `MAX_SCENARIOS` 12 < 15)는 한계로 적는다(T14). RE release.
