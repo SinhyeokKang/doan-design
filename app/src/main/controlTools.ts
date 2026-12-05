@@ -443,11 +443,11 @@ export class AppControl {
           } catch (error) { return { status: "blocked", data: refused(error) }; } finally { references?.dispose(); }
         }, () => { send = this.host.conversations.controlSend(caller.conversationId, caller.turnId, args.root, args.conversationId, args.text); });
       });
-    tool("doan_get_models", "Read actual provider models, effort and Fast capabilities without creating another conversation.", { root, provider }, z.object({ data: z.unknown() }), true, async args => {
-      this.project(args.root); return { data: await this.host.models.models(args.root, args.provider) };
+    tool("doan_get_models", "Read actual provider models, effort and Fast capabilities without creating another conversation. Defaults to this conversation's provider and project; name another provider to read its models.", { root: root.optional(), provider: provider.optional() }, z.object({ data: z.unknown() }), true, async (args, caller) => {
+      const at = args.root ?? caller.root; this.project(at); return { data: await this.host.models.models(at, args.provider ?? caller.provider) };
     });
-    tool("doan_get_skills", "Read actual project skills and supported built-in commands for a provider.", { root, provider }, z.object({ data: z.unknown() }), true, async args => {
-      this.project(args.root); return { data: await this.host.skills.skills(args.root, args.provider) };
+    tool("doan_get_skills", "Read actual project skills and supported built-in commands for a provider. Defaults to this conversation's provider and project; name another provider to read its skills.", { root: root.optional(), provider: provider.optional() }, z.object({ data: z.unknown() }), true, async (args, caller) => {
+      const at = args.root ?? caller.root; this.project(at); return { data: await this.host.skills.skills(at, args.provider ?? caller.provider) };
     });
     tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state and inspected read proofs within an explicit project or folder.",
       { root, folder: z.string().max(4096).optional(), query: z.string().max(500).optional(), unread: z.boolean().optional(), ...page }, pageOutput, true, async (args, caller) => {
