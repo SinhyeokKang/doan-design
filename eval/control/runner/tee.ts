@@ -26,3 +26,16 @@ export function turnTeeStarted(provider: "claude" | "codex", text: string): bool
   }
   return false;
 }
+
+// The hook names each tee file `<kind>-<pid>.jsonl` after the provider process it watched.
+export function teePids(names: readonly string[]): { kind: "claude" | "codex"; pid: number }[] {
+  return names.flatMap(name => {
+    const match = /^(claude|codex)-([1-9][0-9]*)\.jsonl$/.exec(name);
+    return match ? [{ kind: match[1] as "claude" | "codex", pid: Number(match[2]) }] : [];
+  });
+}
+
+// `ps -o comm=` of a pid: a provider only if a path segment names it (Claude's binary file is named by its version).
+export function isProviderProcess(kind: "claude" | "codex", comm: string): boolean {
+  return comm.split("/").includes(kind);
+}

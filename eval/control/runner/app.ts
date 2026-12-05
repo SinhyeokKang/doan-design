@@ -6,39 +6,58 @@ import type { ElectronApplication, Page } from "../../../app/node_modules/playwr
 import { cardTool, decideCard, type ProviderCard, type ToolPolicy } from "../cards.ts";
 import type { Provider } from "../normalize.ts";
 import type { LoadedControlScenario, PanelName } from "../scenario.ts";
+import { Abort, guarded } from "./guard.ts";
 import { readSelection, selectionKey } from "./selection.ts";
 import { teeLine } from "./tee.ts";
 
 const { _electron }: typeof import("../../../app/node_modules/playwright") = createRequire(new URL("../../../app/package.json", import.meta.url))("playwright");
 
-export interface AppLaunch { electron: string; appDir: string; profile: string; env: Record<string, string>; teeDir: string; logFile: string }
-export interface Session { app: ElectronApplication; page: Page; call<T = unknown>(name: string, ...args: unknown[]): Promise<T> }
+export { Abort } from "./guard.ts";
 
-// Thrown from inside a turn loop when the runner must stop at once (a signal, a Keychain prompt).
-export class Abort extends Error { cleanup: import("./cleanup.ts").CleanupReport | null = null; }
+export interface AppLaunch { electron: string; appDir: string; profile: string; env: Record<string, string>; teeDir: string; logFile: string; abort: () => string | null }
+// `cleaning`: cleanup has started, so calls no longer stop on the abort request (the conversation still gets deleted)
+// and get a shorter bound.
+export interface Session { app: ElectronApplication; page: Page; cleaning: boolean; call<T = unknown>(name: string, ...args: unknown[]): Promise<T> }
 
-// Playwright's Electron launch always installs SIGINT/SIGTERM handlers that kill the app and exit the process, which
+const CALL_MS = 60_000, CLEANUP_CALL_MS = 10_000;
+
+// Playwright's Electron launch always installs SIGINT/SIGTERM/SIGHUP handlers that kill the app and exit the process, which
 // would skip the runner's restore; only the handlers marked here stay.
 export const RUNNER_SIGNAL = Symbol("control-eval signal handler");
 export function keepRunnerSignalHandlers(): void {
-  for (const signal of ["SIGINT", "SIGTERM"] as const)
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     for (const listener of process.listeners(signal)) if (!(RUNNER_SIGNAL in listener)) process.removeListener(signal, listener);
 }
 
+// A launch that fails after Electron started closes it here: the session has no app to close yet.
 export async function launchApp(launch: AppLaunch): Promise<Session> {
-  const app = await _electron.launch({
+  const launching = _electron.launch({
     executablePath: launch.electron, env: launch.env, timeout: 60_000,
     args: [launch.appDir, `--user-data-dir=${launch.profile}`, "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"],
   });
+  let app: ElectronApplication;
+  try { app = await guarded(launching, { timeoutMs: 90_000, abort: launch.abort, what: "launching the app" }); }
+  catch (error) { void launching.then(late => closeElectron(late), () => {}); throw error; }
   keepRunnerSignalHandlers();
-  for (const stream of [app.process().stdout, app.process().stderr]) stream?.on("data", chunk => void appendFile(launch.logFile, chunk).catch(() => {}));
-  const page = await app.firstWindow();
-  await page.waitForFunction(() => "doan" in window, null, { timeout: 60_000 });
-  // The window stays out of the person's way: hidden app, window shown without focus.
-  await app.evaluate(({ app, BrowserWindow }) => { app.hide(); for (const win of BrowserWindow.getAllWindows()) win.showInactive(); });
-  await installHooks(app, launch.teeDir);
-  const call = <T,>(name: string, ...args: unknown[]) => page.evaluate(([name, args]) => (window as unknown as { doan: Record<string, (...a: unknown[]) => unknown> }).doan[name as string]!(...(args as unknown[])), [name, args] as const) as Promise<T>;
-  return { app, page, call };
+  try {
+    for (const stream of [app.process().stdout, app.process().stderr]) stream?.on("data", chunk => void appendFile(launch.logFile, chunk).catch(() => {}));
+    const step = <T,>(work: Promise<T>, what: string) => guarded(work, { timeoutMs: 90_000, abort: launch.abort, what });
+    const page = await step(app.firstWindow(), "the first window");
+    await step(page.waitForFunction(() => "doan" in window, null, { timeout: 60_000 }), "the preload");
+    // The window stays out of the person's way: hidden app, window shown without focus.
+    await step(app.evaluate(({ app, BrowserWindow }) => { app.hide(); for (const win of BrowserWindow.getAllWindows()) win.showInactive(); }), "hiding the window");
+    await step(installHooks(app, launch.teeDir), "installing the hooks");
+    const session: Session = {
+      app, page, cleaning: false,
+      call: <T,>(name: string, ...args: unknown[]) => guarded(
+        page.evaluate(([name, args]) => (window as unknown as { doan: Record<string, (...a: unknown[]) => unknown> }).doan[name as string]!(...(args as unknown[])), [name, args] as const) as Promise<T>,
+        { timeoutMs: session.cleaning ? CLEANUP_CALL_MS : CALL_MS, abort: () => (session.cleaning ? null : launch.abort()), what: name }),
+    };
+    return session;
+  } catch (error) {
+    await closeElectron(app);
+    throw error;
+  }
 }
 
 // The spawn tee and the window-call counter live in the app's main process. teeLine's own source is evaluated there so
@@ -95,9 +114,15 @@ export async function raiseCount(session: Session): Promise<number> {
 }
 
 export async function closeApp(session: Session | null): Promise<void> {
-  if (!session) return;
-  await session.app.evaluate(({ app }) => app.quit()).catch(() => {});
-  await Promise.race([session.app.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 15_000))]);
+  if (session) await closeElectron(session.app);
+}
+
+// Quit, then close, then kill: an app stuck behind a prompt must not outlive the run.
+async function closeElectron(app: ElectronApplication): Promise<void> {
+  await guarded(app.evaluate(({ app }) => app.quit()), { timeoutMs: CLEANUP_CALL_MS, abort: () => null, what: "quit" }).catch(() => {});
+  await Promise.race([app.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 15_000))]);
+  const child = app.process();
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
 }
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -165,34 +190,38 @@ export async function setPanel(page: Page, name: PanelName, shown: boolean): Pro
   await other.first().waitFor({ timeout: 5_000 });
 }
 
-export interface PreStateTarget { runtimeFile: string; root: string; seed: string; projectName: string }
+export interface PreStateTarget { runtimeFile: string; root: string; seed: string; projectName: string; abort: () => string | null }
 
 // The scenario's opening state, made the way a person makes it; null on success, otherwise why it did not take.
 export async function applyPreState(page: Page, scenario: LoadedControlScenario, target: PreStateTarget): Promise<string | null> {
-  const { preState } = scenario;
-  try {
-    if (preState.canvas) {
-      const canvas = canvasRef(target.seed, preState.canvas);
-      await openCanvas(page, canvas, target.projectName);
-      await page.keyboard.press("Escape");
-      if (preState.selection) {
-        const frame = canvas.frames.find(f => f.id === preState.selection!.frame);
-        if (!frame) return `frame ${preState.selection.frame} is not in ${preState.canvas}`;
-        if (preState.selection.element) await selectElement(page, frame.id, preState.selection.element);
-        else await selectFrame(page, frame.title);
-      }
-    }
-    for (const [name, shown] of Object.entries(preState.panels)) await setPanel(page, name as PanelName, shown);
-    await sleep(500);
-    const selection = await readSelection(target.runtimeFile, target.root);
-    const want = preState.selection;
-    if (!want) return selection === null ? null : `a selection is set (${selectionKey(selection)}) where none was wanted`;
-    if (selection?.canvas.path !== preState.canvas || selection.frame?.id !== want.frame) return `selection is ${selectionKey(selection)}, wanted frame ${want.frame}`;
-    if (want.element && !selection.element) return `selection is the frame, wanted element ${want.element}`;
-    return null;
-  } catch (error) {
+  try { return await guarded(preStateSteps(page, scenario, target), { timeoutMs: 120_000, abort: target.abort, what: "the pre-state" }); }
+  catch (error) {
+    if (error instanceof Abort) throw error;
     return (error as Error).message.split("\n")[0]!;
   }
+}
+
+async function preStateSteps(page: Page, scenario: LoadedControlScenario, target: PreStateTarget): Promise<string | null> {
+  const { preState } = scenario;
+  if (preState.canvas) {
+    const canvas = canvasRef(target.seed, preState.canvas);
+    await openCanvas(page, canvas, target.projectName);
+    await page.keyboard.press("Escape");
+    if (preState.selection) {
+      const frame = canvas.frames.find(f => f.id === preState.selection!.frame);
+      if (!frame) return `frame ${preState.selection.frame} is not in ${preState.canvas}`;
+      if (preState.selection.element) await selectElement(page, frame.id, preState.selection.element);
+      else await selectFrame(page, frame.title);
+    }
+  }
+  for (const [name, shown] of Object.entries(preState.panels)) await setPanel(page, name as PanelName, shown);
+  await sleep(500);
+  const selection = await readSelection(target.runtimeFile, target.root);
+  const want = preState.selection;
+  if (!want) return selection === null ? null : `a selection is set (${selectionKey(selection)}) where none was wanted`;
+  if (selection?.canvas.path !== preState.canvas || selection.frame?.id !== want.frame) return `selection is ${selectionKey(selection)}, wanted frame ${want.frame}`;
+  if (want.element && !selection.element) return `selection is the frame, wanted element ${want.element}`;
+  return null;
 }
 
 // ---- one turn ----
@@ -214,6 +243,8 @@ export interface TurnRequest {
 // Starts (or continues) the conversation and answers every card from the policy until the turn ends.
 export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { conversationId: string | null }> {
   const { session, provider } = request;
+  const stop = request.abort();
+  if (stop) throw new Abort(stop);
   const startedAt = Date.now();
   const drive: TurnDrive & { conversationId: string | null } = { startedAt, endedAt: startedAt, timedOut: false, terminal: null, cards: [], questions: 0, error: null, conversationId: request.conversationId };
   const read = async () => session.call<ReadReply>("readConversation", { conversationId: drive.conversationId });

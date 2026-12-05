@@ -10,13 +10,13 @@ import { changedKeys, judgeRealState, keychainSubjects, observeSubjects, type Re
 import type { LoadedControlScenario } from "../scenario.ts";
 import type { ControlJudgeCell } from "../judging.ts";
 import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, launchApp, raiseCount, readEvents, type AppLaunch, type CardRecord, type Session } from "./app.ts";
-import { runGuarded, type CleanupReport } from "./cleanup.ts";
+import { settleRun, type CleanupReport } from "./cleanup.ts";
 import { EFFORT, MODELS, type ProfilePaths } from "./config.ts";
 import { runSetupError, signedOutError } from "./classify.ts";
 import { preflightProblems } from "./preflight.ts";
 import { readSelection, selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
-import { teeTextBetween, turnTeeStarted } from "./tee.ts";
+import { isProviderProcess, teePids, teeTextBetween, turnTeeStarted } from "./tee.ts";
 
 const run = promisify(execFile);
 
@@ -24,7 +24,7 @@ export interface RoundContext {
   paths: ProfilePaths;
   // The seed as the app stores it (realpath).
   root: string;
-  launch: Omit<AppLaunch, "teeDir" | "logFile">;
+  launch: Omit<AppLaunch, "teeDir" | "logFile" | "abort">;
   abort: () => string | null;
 }
 
@@ -58,6 +58,24 @@ export async function resetSeed(seed: string): Promise<void> {
   for (const args of [["reset", "-q", "--hard", "HEAD"], ["clean", "-qfdx"]]) await run("git", ["-C", seed, ...overrides, ...args], { env, timeout: 30_000 });
 }
 
+// Provider processes run detached from Electron's group, so closing the app may leave one turning on the person's quota.
+// A tee pid still running that provider afterwards is stopped and reported.
+async function stopLeftoverProviders(teeDir: string): Promise<string[]> {
+  let names: string[];
+  try { names = await readdir(teeDir); } catch { return []; }
+  const stopped: string[] = [];
+  for (const { kind, pid } of teePids(names)) {
+    let comm: string;
+    try { comm = (await run("ps", ["-o", "comm=", "-p", String(pid)], { timeout: 5_000 })).stdout.trim(); } catch { continue; }
+    if (!isProviderProcess(kind, comm)) continue;
+    for (const target of [-pid, pid]) { try { process.kill(target, "SIGTERM"); break; } catch { /* not a group leader, or gone */ } }
+    for (let i = 0; i < 10; i++) { try { process.kill(pid, 0); } catch { break; } await new Promise(r => setTimeout(r, 300)); }
+    try { process.kill(pid, 0); process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+    stopped.push(`${kind} ${pid}`);
+  }
+  return stopped;
+}
+
 export interface SessionResult<T> { value: T | null; error: string | null; cleanup: CleanupReport; startedAt: number; endedAt: number; userAppPid: number | null }
 
 // One app launch on the profile with everything around it: real-state and Keychain before, snapshot, seed reset, and
@@ -71,19 +89,19 @@ export async function session<T>(ctx: RoundContext, dir: string, body: (session:
   let userAppPid = (await userApps())[0] ?? null;
   await takeSnapshot(ctx.paths.profile, ctx.paths.snapshot);
   let app: Session | null = null;
-  let value: T | null = null;
-  let error: string | null = null;
-  let cleanup: CleanupReport | null = null;
-  try {
-    await runGuarded(async () => {
+  const settled = await settleRun(async () => {
       await resetSeed(ctx.paths.seed);
-      app = await launchApp({ ...ctx.launch, teeDir: join(dir, "tee"), logFile: join(dir, "app.log") });
-      value = await body(app);
+      app = await launchApp({ ...ctx.launch, abort: ctx.abort, teeDir: join(dir, "tee"), logFile: join(dir, "app.log") });
+      return body(app);
     }, {
       closeApp: async () => {
-        try { if (app && beforeClose) await beforeClose(app); }
-        finally { await closeApp(app); }
+        const open = app as Session | null;
+        if (open) open.cleaning = true;
+        try { if (open && beforeClose) await beforeClose(open); }
+        finally { await closeApp(open); }
         for (let i = 0; i < 30 && (await profileApps(ctx.paths.profile)).length; i++) await new Promise(r => setTimeout(r, 500));
+        const stopped = await stopLeftoverProviders(join(dir, "tee"));
+        if (stopped.length) throw new Error(`provider processes outlived the app and were stopped: ${stopped.join(", ")}`);
       },
       appAlive: async () => (await profileApps(ctx.paths.profile)).length > 0,
       restore: () => restoreSnapshot(ctx.paths.profile, ctx.paths.snapshot),
@@ -98,12 +116,8 @@ export async function session<T>(ctx: RoundContext, dir: string, body: (session:
         if (keychain.length) { const items = keychainSubjects(dumpBefore, await keychainDump()); for (const key of keychain) subjects[key] = items; }
         return judgeRealState({ before, after, window, subjects, ...(userAppPid !== null && { userAppPid }) });
       },
-    }, report => { cleanup = report; });
-  } catch (thrown) {
-    if (thrown instanceof Abort) { thrown.cleanup = cleanup; throw thrown; }
-    error = (thrown as Error).stack ?? String(thrown);
-  }
-  return { value, error, cleanup: cleanup!, startedAt, endedAt: Date.now(), userAppPid };
+    });
+  return { ...settled, startedAt, endedAt: Date.now(), userAppPid };
 }
 
 // ---- preflight ----
@@ -144,6 +158,8 @@ export interface RunRecord {
   realState: RealStateVerdict | null; cleanup: CleanupReport; runError: string | null; userAppPid: number | null; dir: string;
   // Set by run.ts when the judge is on; beside the outcome, not part of it.
   judge?: ControlJudgeCell;
+  // The round stopped during this run (a signal, a Keychain prompt); its outcome is not_run and the round ends.
+  aborted?: string;
 }
 
 async function teeFiles(dir: string, provider: Provider): Promise<string[]> {
@@ -177,43 +193,55 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
     if (deleted) throw new Error(`could not delete the run's conversation: ${deleted}`);
     state.conversationId = null;
   };
-  const result = await session(ctx, dir, async app => {
-    const list = await app.call<unknown[] | { error: string }>("listConversations", { root: ctx.root });
-    if (!Array.isArray(list) || list.length !== 0) { state.setupError = `the seed has ${Array.isArray(list) ? list.length : "unknown"} conversations before the run`; return; }
-    state.setupError = await applyPreState(app.page, scenario, { runtimeFile, root: ctx.root, seed: ctx.paths.seed, projectName: basename(ctx.root) });
-    if (state.setupError) {
-      // Evidence for a pre-state that did not take: what the window showed and which sidebar rows existed.
-      await app.page.screenshot({ path: join(dir, "setup-failure.png") }).catch(() => {});
-      const rows = await app.page.locator('[role="treeitem"]').allInnerTexts().catch(() => []);
-      await writeFile(join(dir, "setup-failure.json"), JSON.stringify({ error: state.setupError, treeItems: rows }, null, 1));
-      return;
-    }
-    // Main accepts a model only from the list delivered in this app run (conversation/ipc.ts), so it is read again here.
-    const models = await app.call<{ models?: { id: string }[]; error?: string } | null>("listConversationModels", { root: ctx.root, runtime: provider });
-    if (!models?.models) { state.signedOut = signedOutError(models?.error ?? ""); state.setupError = `${provider} models could not be listed: ${models?.error ?? "no reply"}`; return; }
-    const canvas = scenario.preState.canvas ? canvasRef(ctx.paths.seed, scenario.preState.canvas) : null;
-    for (const prompt of scenario.prompts) {
-      const selectionBefore = selectionKey(await readSelection(runtimeFile, ctx.root));
-      const raisesBefore = await raiseCount(app);
-      const drive = await driveTurn({
-        session: app, provider, conversationId: state.conversationId, onConversation: id => { state.conversationId = id; }, root: ctx.root, text: prompt.text, canvas: canvas && { path: canvas.path, id: canvas.id },
-        model: MODELS[provider], effort: EFFORT, permissionMode: scenario.permissionMode === "Plan" ? "plan" : "default",
-        policy: scenario, timeoutMs: scenario.turnTimeoutSec * 1000, abort: ctx.abort,
-      });
-      if (drive.error && signedOutError(drive.error)) state.signedOut = true;
-      // A small margin after the turn's end: the provider's last frames are written as the turn closes.
-      await new Promise(r => setTimeout(r, 1_000));
-      const text = teeTextBetween(await teeFiles(join(dir, "tee"), provider), drive.startedAt, Date.now());
-      const normalized = provider === "claude" ? normalizeClaude(text, { effort: EFFORT }) : normalizeCodex(text);
-      turns.push({
-        prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, error: drive.error,
-        cards: drive.cards, questions: drive.questions, windowRaises: (await raiseCount(app)) - raisesBefore,
-        selectionBefore, selectionAfter: selectionKey(await readSelection(runtimeFile, ctx.root)), normalized, teeStarted: turnTeeStarted(provider, text),
-      });
-      if (drive.error || drive.timedOut || !turns.at(-1)!.teeStarted) break;
-    }
-    await removeConversation(app);
-  }, removeConversation);
+  let result: SessionResult<void>;
+  try {
+    result = await session(ctx, dir, async app => {
+      const list = await app.call<unknown[] | { error: string }>("listConversations", { root: ctx.root });
+      if (!Array.isArray(list) || list.length !== 0) { state.setupError = `the seed has ${Array.isArray(list) ? list.length : "unknown"} conversations before the run`; return; }
+      state.setupError = await applyPreState(app.page, scenario, { runtimeFile, root: ctx.root, seed: ctx.paths.seed, projectName: basename(ctx.root), abort: ctx.abort });
+      if (state.setupError) {
+        // Evidence for a pre-state that did not take: what the window showed and which sidebar rows existed.
+        await app.page.screenshot({ path: join(dir, "setup-failure.png") }).catch(() => {});
+        const rows = await app.page.locator('[role="treeitem"]').allInnerTexts().catch(() => []);
+        await writeFile(join(dir, "setup-failure.json"), JSON.stringify({ error: state.setupError, treeItems: rows }, null, 1));
+        return;
+      }
+      // Main accepts a model only from the list delivered in this app run (conversation/ipc.ts), so it is read again here.
+      const models = await app.call<{ models?: { id: string }[]; error?: string } | null>("listConversationModels", { root: ctx.root, runtime: provider });
+      if (!models?.models) { state.signedOut = signedOutError(models?.error ?? ""); state.setupError = `${provider} models could not be listed: ${models?.error ?? "no reply"}`; return; }
+      const canvas = scenario.preState.canvas ? canvasRef(ctx.paths.seed, scenario.preState.canvas) : null;
+      for (const prompt of scenario.prompts) {
+        const selectionBefore = selectionKey(await readSelection(runtimeFile, ctx.root));
+        const raisesBefore = await raiseCount(app);
+        const drive = await driveTurn({
+          session: app, provider, conversationId: state.conversationId, onConversation: id => { state.conversationId = id; }, root: ctx.root, text: prompt.text, canvas: canvas && { path: canvas.path, id: canvas.id },
+          model: MODELS[provider], effort: EFFORT, permissionMode: scenario.permissionMode === "Plan" ? "plan" : "default",
+          policy: scenario, timeoutMs: scenario.turnTimeoutSec * 1000, abort: ctx.abort,
+        });
+        if (drive.error && signedOutError(drive.error)) state.signedOut = true;
+        // A small margin after the turn's end: the provider's last frames are written as the turn closes.
+        await new Promise(r => setTimeout(r, 1_000));
+        const text = teeTextBetween(await teeFiles(join(dir, "tee"), provider), drive.startedAt, Date.now());
+        const normalized = provider === "claude" ? normalizeClaude(text, { effort: EFFORT }) : normalizeCodex(text);
+        turns.push({
+          prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, error: drive.error,
+          cards: drive.cards, questions: drive.questions, windowRaises: (await raiseCount(app)) - raisesBefore,
+          selectionBefore, selectionAfter: selectionKey(await readSelection(runtimeFile, ctx.root)), normalized, teeStarted: turnTeeStarted(provider, text),
+        });
+        if (drive.error || drive.timedOut || !turns.at(-1)!.teeStarted) break;
+      }
+      await removeConversation(app);
+    }, removeConversation);
+  } catch (error) {
+    if (!(error instanceof Abort) || !error.cleanup) throw error;
+    // The run's evidence is kept even when the round stops in the middle of it.
+    const record: RunRecord = {
+      scenario: scenario.id, provider, attempt, model: MODELS[provider], effort: EFFORT, outcome: { outcome: "not_run", detail: `aborted: ${error.message}`, limit: null },
+      checks: [], setupError: state.setupError, turns, realState: error.cleanup.realState, cleanup: error.cleanup, runError: null, userAppPid: null, dir, aborted: error.message,
+    };
+    await writeFile(join(dir, "run.json"), JSON.stringify(record, null, 2));
+    return record;
+  }
   const turnCtx: ControlTurnCtx[] = turns.map((turn, i) => ({
     prompt: turn.prompt, record: turn.normalized, selectionBefore: turn.selectionBefore, selectionAfter: turn.selectionAfter,
     selectionChangeRequested: scenario.prompts[i]?.selectionChange === true, windowRaises: turn.windowRaises, questions: turn.questions,

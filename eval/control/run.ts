@@ -20,9 +20,9 @@ const run = promisify(execFile);
 const ROOT = dirname(dirname(import.meta.dirname));
 const SCENARIOS = join(import.meta.dirname, "scenarios");
 
-let interrupted: "SIGINT" | "SIGTERM" | null = null;
+let interrupted: "SIGINT" | "SIGTERM" | "SIGHUP" | null = null;
 let keychain = false;
-const signalCode = (signal: "SIGINT" | "SIGTERM") => 128 + constants.signals[signal];
+const signalCode = (signal: "SIGINT" | "SIGTERM" | "SIGHUP") => 128 + constants.signals[signal];
 
 // The directory on PATH, not the link target: Claude's real file is named by version, so its folder has no `claude`.
 async function which(name: string): Promise<string> {
@@ -88,7 +88,7 @@ async function main(): Promise<number> {
     await run("npm", ["--prefix", join(ROOT, "app"), "run", "build"], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024, timeout: 600_000 });
     const cli = join(build, "doan");
     await run("go", ["build", "-o", cli, "./cli/cmd/doan"], { cwd: ROOT, timeout: 600_000 });
-    const toolPath = [...new Set([dirname(await which("claude")), dirname(await which("codex")), "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":");
+    const toolPath = [...new Set([...await Promise.all(agents.map(async agent => dirname(await which(agent)))), "/opt/homebrew/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":");
     const env: Record<string, string> = {
       HOME: paths.home, SHELL: fakeShell(build, toolPath), USER: process.env.USER ?? "", LOGNAME: process.env.LOGNAME ?? "", TMPDIR: process.env.TMPDIR ?? tmpdir(),
       PATH: "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", LANG: "en_US.UTF-8", DOAN_CLI: cli, DOAN_RUNTIME: join(paths.profile, "runtime.json"),
@@ -108,7 +108,7 @@ async function main(): Promise<number> {
         while (planRepeat(outcomes, options.repeat)) {
           if (ctx.abort()) break;
           const record = await scenarioRun(ctx, out, scenario, agent, outcomes.length + 1);
-          if (options.judge) await judgeRecord(scenario, agent, record);
+          if (options.judge && !record.aborted) await judgeRecord(scenario, agent, record);
           records.push(record);
           outcomes.push(record.outcome.outcome);
           console.log(`control-eval: ${scenario.id} ${agent}${outcomes.length > 1 ? ` (attempt ${outcomes.length})` : ""} -> ${record.outcome.outcome}${record.outcome.detail ? ` (${record.outcome.detail.slice(0, 160)})` : ""}; real-state ${record.realState?.verdict ?? "not compared"}`);
@@ -117,6 +117,8 @@ async function main(): Promise<number> {
           if (record.realState?.verdict === "undetermined") console.log(`control-eval: real-state undetermined: ${record.realState.reasons.join("; ")}`);
         }
       }
+    const stopped = ctx.abort();
+    if (stopped) problems.push(`stopped: ${stopped}`);
   } catch (error) {
     if (!(error instanceof Abort)) throw error;
     problems.push(`stopped: ${error.message}`, ...(error.cleanup?.problems ?? []));
@@ -137,7 +139,7 @@ async function main(): Promise<number> {
 }
 
 if (import.meta.main) {
-  for (const signal of ["SIGINT", "SIGTERM"] as const)
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, Object.assign(() => {
       if (interrupted) process.exit(signalCode(interrupted));
       interrupted = signal;

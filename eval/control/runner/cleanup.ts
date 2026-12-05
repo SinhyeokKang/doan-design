@@ -1,4 +1,5 @@
 import type { RealStateVerdict } from "../real-state.ts";
+import { Abort } from "./guard.ts";
 import type { RestoreResult } from "./snapshot.ts";
 
 export interface CleanupSteps {
@@ -45,4 +46,17 @@ export async function cleanupAfterRun(steps: CleanupSteps): Promise<CleanupRepor
 export async function runGuarded<T>(body: () => Promise<T>, steps: CleanupSteps, onReport: (report: CleanupReport) => void = () => {}): Promise<T> {
   try { return await body(); }
   finally { onReport(await cleanupAfterRun(steps)); }
+}
+
+// A run's body settled: an Abort goes on up with the cleanup report attached (the round stops); any other error is the
+// run's own and is returned beside the report.
+export async function settleRun<T>(body: () => Promise<T>, steps: CleanupSteps): Promise<{ value: T | null; error: string | null; cleanup: CleanupReport }> {
+  let cleanup: CleanupReport | null = null;
+  try {
+    const value = await runGuarded(body, steps, report => { cleanup = report; });
+    return { value, error: null, cleanup: cleanup! };
+  } catch (thrown) {
+    if (thrown instanceof Abort) { thrown.cleanup = cleanup; throw thrown; }
+    return { value: null, error: (thrown as Error).stack ?? String(thrown), cleanup: cleanup! };
+  }
 }
