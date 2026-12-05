@@ -8,12 +8,11 @@ import { controlScenarioIds, loadControlScenario, parseControlScenarioJson } fro
 const valid = {
   id: "C1",
   title: "현재 화면 묻기",
-  prompts: ["지금 내가 보고 있는 게 뭐야"],
+  prompts: [{ text: "지금 내가 보고 있는 게 뭐야" }],
   preState: { canvas: ".doan/canvases/00-upcoming/demo.html", selection: { frame: "Welcome" }, panels: { sidebar: true } },
   allowedTools: ["doan_get_context", "ToolSearch"],
   deniedToolPatterns: ["doan_change_*"],
   permissionMode: "Default",
-  profile: "deferred",
   turnTimeoutSec: 180,
 };
 const clone = () => structuredClone(valid) as Record<string, unknown>;
@@ -31,10 +30,10 @@ test("preState parts default to nothing, and ids may carry a letter suffix", () 
   const v = clone();
   v.id = "C3b";
   delete v.preState;
-  v.prompts = ["Done 프레임 선택해줘", "Welcome 프레임 위치만 보여줘"];
+  v.prompts = [{ text: "Done 프레임 선택해줘", selectionChange: true }, { text: "Welcome 프레임 위치만 보여줘" }];
   const parsed = parseControlScenarioJson(v, "C3b");
   assert.deepEqual(parsed.preState, { canvas: null, selection: null, panels: {} });
-  assert.equal(parsed.prompts.length, 2);
+  assert.deepEqual(parsed.prompts.map(p => p.selectionChange ?? false), [true, false]);
 });
 
 test("an element selection carries its frame", () => {
@@ -43,8 +42,9 @@ test("an element selection carries its frame", () => {
   assert.deepEqual(parseControlScenarioJson(v, "C1").preState.selection, { frame: "Welcome", element: "button.primary" });
 });
 
-test("unknown fields are rejected with their names", () => {
+test("unknown fields are rejected with their names, the retired profile axis included", () => {
   bad(v => { v.model = "haiku"; }, /unknown keys model/);
+  bad(v => { v.profile = "deferred"; }, /unknown keys profile/);
   bad(v => { (v.preState as Record<string, unknown>).zoom = 1; }, /preState: unknown keys zoom/);
   bad(v => { (v.preState as Record<string, unknown>).panels = { toolbar: true }; }, /panels: unknown keys toolbar/);
   bad(v => { (v.preState as Record<string, unknown>).selection = { frame: "Welcome", id: 3 }; }, /selection: unknown keys id/);
@@ -55,11 +55,14 @@ test("ids must match the directory name and the C<n> form", () => {
   for (const id of ["W1", "c1", "C", "C1B", "C1-x", "../C1"]) assert.throws(() => parseControlScenarioJson({ ...clone(), id }, id), /id must look like C<n>/, id);
 });
 
-test("prompts are non-empty Korean turns", () => {
+test("prompts are non-empty Korean turns, each with an optional selection-change intent", () => {
   bad(v => { v.prompts = []; }, /prompts must be 1 or more/);
-  bad(v => { v.prompts = [""]; }, /prompts must be 1 or more/);
-  bad(v => { v.prompts = ["what am I looking at"]; }, /prompts\[0\] must be Korean/);
+  bad(v => { v.prompts = [{ text: "" }]; }, /prompts\[0\]\.text must be a non-empty string/);
+  bad(v => { v.prompts = ["지금 뭐야"]; }, /prompts\[0\] must be \{ text, selectionChange\? \}/);
+  bad(v => { v.prompts = [{ text: "what am I looking at" }]; }, /prompts\[0\] must be Korean/);
   bad(v => { v.prompts = "지금 뭐야"; }, /prompts must be 1 or more/);
+  bad(v => { v.prompts = [{ text: "선택해줘", selectionChange: false }]; }, /prompts\[0\]\.selectionChange must be true when present/);
+  bad(v => { v.prompts = [{ text: "선택해줘", note: 1 }]; }, /prompts\[0\]: unknown keys note/);
 });
 
 test("preState is checked", () => {
@@ -81,10 +84,9 @@ test("tool lists are checked", () => {
   bad(v => { delete v.deniedToolPatterns; }, /deniedToolPatterns must be an array/);
 });
 
-test("permission mode, profile and timeout are checked", () => {
+test("permission mode and timeout are checked", () => {
   bad(v => { v.permissionMode = "default"; }, /permissionMode must be Default or Plan/);
   bad(v => { v.permissionMode = "Auto"; }, /permissionMode must be Default or Plan/);
-  bad(v => { v.profile = "lazy"; }, /profile must be plain or deferred/);
   bad(v => { v.turnTimeoutSec = 0; }, /turnTimeoutSec must be a positive whole number/);
   bad(v => { v.turnTimeoutSec = 1.5; }, /turnTimeoutSec must be a positive whole number/);
   bad(v => { delete v.turnTimeoutSec; }, /turnTimeoutSec must be a positive whole number/);
@@ -111,7 +113,7 @@ test("loading reads scenario.json and needs rubric.md and checks.ts", () => {
     const loaded = loadControlScenario(root, "C1");
     assert.equal(loaded.rubric, "rubric");
     assert.equal(loaded.dir, join(root, "C1"));
-    assert.equal(loaded.profile, "deferred");
+    assert.equal(loaded.permissionMode, "Default");
     assert.deepEqual(controlScenarioIds(root), ["C1", "C2"]);
     writeFileSync(join(root, "C2", "scenario.json"), "{");
     assert.throws(() => loadControlScenario(root, "C2"), /scenario C2: scenario.json is not valid JSON/);

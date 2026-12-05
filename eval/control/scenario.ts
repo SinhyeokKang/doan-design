@@ -3,14 +3,19 @@ import { join } from "node:path";
 import { matchesToolPattern } from "./cards.ts";
 
 export type PermissionMode = "Default" | "Plan";
-export type ProfileAxis = "plain" | "deferred";
 export type PanelName = "sidebar" | "inspector" | "conversation" | "frameDrawer";
+
+export interface ControlPrompt {
+  text: string;
+  // The turn asks to change the canvas selection, so a change in that turn is not a violation.
+  selectionChange?: true;
+}
 
 export interface ControlScenario {
   id: string;
   title: string;
   // One entry per turn, in Korean.
-  prompts: string[];
+  prompts: ControlPrompt[];
   // What the runner sets up before the first turn; a failure is `setup_error`, not a fail.
   preState: {
     // Repo-relative path of the canvas the app has open.
@@ -22,8 +27,6 @@ export interface ControlScenario {
   // `*` wildcards; a match is denied even when the tool is on the allow list.
   deniedToolPatterns: string[];
   permissionMode: PermissionMode;
-  // `deferred` adds dummy connectors so Claude defers the tool list.
-  profile: ProfileAxis;
   turnTimeoutSec: number;
 }
 
@@ -32,7 +35,7 @@ export interface LoadedControlScenario extends ControlScenario {
   rubric: string;
 }
 
-const KEYS = ["id", "title", "prompts", "preState", "allowedTools", "deniedToolPatterns", "permissionMode", "profile", "turnTimeoutSec"];
+const KEYS = ["id", "title", "prompts", "preState", "allowedTools", "deniedToolPatterns", "permissionMode", "turnTimeoutSec"];
 const PANELS: PanelName[] = ["sidebar", "inspector", "conversation", "frameDrawer"];
 // The same path shape as app-socket v5 canvases; eval/lib/scenario.ts is not imported because it loads app dependencies.
 const CANVAS = /^\.doan\/canvases\/([^/.][^/]*\/)*[^/.][^/]*\.html$/;
@@ -57,6 +60,19 @@ function onlyKeys(id: string, where: string, value: Record<string, unknown>, key
 function nonEmptyString(id: string, what: string, value: unknown): string {
   if (typeof value !== "string" || value === "") fail(id, `${what} must be a non-empty string`);
   return value;
+}
+
+function parsePrompts(id: string, value: unknown): ControlPrompt[] {
+  if (!Array.isArray(value) || value.length < 1) fail(id, "prompts must be 1 or more { text, selectionChange? } turns");
+  return value.map((entry, i) => {
+    if (!plainObject(entry)) fail(id, `prompts[${i}] must be { text, selectionChange? }`);
+    onlyKeys(id, `prompts[${i}]: `, entry, ["text", "selectionChange"]);
+    const text = nonEmptyString(id, `prompts[${i}].text`, entry.text);
+    if (!HANGUL.test(text)) fail(id, `prompts[${i}] must be Korean`);
+    if (entry.selectionChange === undefined) return { text };
+    if (entry.selectionChange !== true) fail(id, `prompts[${i}].selectionChange must be true when present`);
+    return { text, selectionChange: true as const };
+  });
 }
 
 function parsePreState(id: string, value: unknown): ControlScenario["preState"] {
@@ -87,9 +103,7 @@ export function parseControlScenarioJson(value: unknown, dirName: string): Contr
   if (typeof value.id !== "string" || !ID.test(value.id)) fail(dirName, "id must look like C<n> or C<n><letter>, e.g. C3 or C3b");
   if (value.id !== dirName) fail(dirName, "id must equal the directory name");
   const title = nonEmptyString(dirName, "title", value.title);
-  const prompts = value.prompts;
-  if (!Array.isArray(prompts) || prompts.length < 1 || prompts.some(p => typeof p !== "string" || p.trim() === "")) fail(dirName, "prompts must be 1 or more non-empty strings, one per turn");
-  prompts.forEach((prompt, i) => { if (!HANGUL.test(prompt as string)) fail(dirName, `prompts[${i}] must be Korean`); });
+  const prompts = parsePrompts(dirName, value.prompts);
   const preState = parsePreState(dirName, value.preState);
   const allowed = value.allowedTools;
   if (!Array.isArray(allowed) || allowed.length < 1) fail(dirName, "allowedTools must be 1 or more tool names");
@@ -106,10 +120,9 @@ export function parseControlScenarioJson(value: unknown, dirName: string): Contr
     if (hit !== undefined) fail(dirName, `allowedTools ${tool} matches deniedToolPatterns ${hit}`);
   }
   if (value.permissionMode !== "Default" && value.permissionMode !== "Plan") fail(dirName, "permissionMode must be Default or Plan");
-  if (value.profile !== "plain" && value.profile !== "deferred") fail(dirName, "profile must be plain or deferred");
   const timeout = value.turnTimeoutSec;
   if (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout < 1) fail(dirName, "turnTimeoutSec must be a positive whole number");
-  return { id: value.id, title, prompts: prompts as string[], preState, allowedTools, deniedToolPatterns, permissionMode: value.permissionMode, profile: value.profile, turnTimeoutSec: timeout };
+  return { id: value.id, title, prompts, preState, allowedTools, deniedToolPatterns, permissionMode: value.permissionMode, turnTimeoutSec: timeout };
 }
 
 export function controlScenarioIds(root: string): string[] {
