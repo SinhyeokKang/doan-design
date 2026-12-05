@@ -99,7 +99,8 @@
   - rate limit과 usage limit은 둘 다 `not_run(usage_limit)`이다. 다만 한도 신호가 있어도 턴이 끝까지 완료됐으면 그 턴의 pass/fail을 유지하고 한도는 기록만 한다.
   - real-state 판정은 시나리오 결과가 아니다. runner를 판정하는 별도 기록이고, FAIL이면 runner가 0이 아닌 코드로 끝난다.
 - **반복**: `--repeat N`으로 실패한 시나리오를 다시 돌린다.
-- **신호와 크래시**: SIGINT·SIGTERM·예외가 나면 앱을 닫고, 복원하고, seed를 되돌리고, real-state를 비교한 뒤 128+신호로 종료한다(§14 'Isolation'과 같다).
+- **신호와 크래시**: SIGINT·SIGTERM·예외가 나면 실행의 대화를 지우고, 앱을 닫고, 복원하고, seed를 되돌리고, real-state를 비교한 뒤 128+신호로 종료한다(§14 'Isolation'과 같다).
+  - Playwright의 Electron launch는 자기 SIGINT·SIGTERM 처리기를 늘 설치하고, 그 처리기는 앱을 죽인 뒤 프로세스를 끝낸다. 그러면 복원이 건너뛰어지므로 runner는 launch 뒤 자기 처리기만 남긴다.
 
 ## Claude 도구 deferral (사용자 결정: 모든 시나리오를 기본 동작에서 잰다)
 
