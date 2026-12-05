@@ -56,6 +56,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 - Refactors left out of the inspector feature: the six inline code chips in `app/src/renderer/styles.css` could use the shared `.doan-code`, and the app's 12 px literals (menu check, branch icon, glyphs) `--size-icon-xs`; the panel head and empty-state classes the inspector borrows from the conversation panel (`.doan-conv-head`, `.doan-conv-empty`) could move to shared names.
 - A Stop per task in the thread's task rows (PRODUCT §5 item 3 'Task rows'): Claude Code has `stop_task`, but a client that declares it uses it (`perTaskStopAffordance` in the Agent SDK's `sdk.d.ts`) changes what the turn's Stop does, so the turn's Stop and the background work line's Stop stay the only ones until that is decided.
 - Whether a project with an unavailable source (PRODUCT §5 'Unavailable sources') should also hold sends into its existing conversations: queued rows, a message waiting out a usage limit and `doan send` to a canvas that already has a conversation still go out. Only new conversations are refused today, from every path (audit-261202 A-2).
+- A canvas conversation bound by canvas ID leaves the viewed canvas's conversation list when the canvas becomes unreadable: an unreadable row has no ID in `ls`, and `listed()` in `conversationList.ts` does not match an ID-bound conversation back by path, so the list and its rows disappear while the row shows the warning (lead check after PR #522 on develop 42ee3919d; conversations bound by path keep their list). Whether the sidebar should keep those conversations under the unreadable row is undecided.
 
 ## Not verified in the real app
 
@@ -216,6 +217,8 @@ What Doan has not settled or not shown yet: product questions without a decision
 - Buddy Dock icon (PRODUCT §5 item 1 'Buddy', PR #503): an isolated built app at develop 2da68cde1 saw a real Settings > General switch to Puri, confirmed in its dialog, set a non-empty 1024 px Dock image; the PR's probes saw the packaged copy's pictures and fallbacks. Not seen: a signed build installed in `/Applications` (Liquid Glass icon registration), and the Dock with auto-hide, magnification or a non-default size.
 
 ## Known defects
+
+- Under emulated dark forced colours the Codex and Grok Build logos (black glyphs, no forced-colour handling) draw black on the Canvas colour wherever the background is painted, in the sidebar's conversation rows (PR #522) as in the other conversation lists that show them; the Claude logo is fine. Seen by computed values only (CDP emulation, lead check on develop 42ee3919d), not under a real macOS high-contrast theme.
 
 - A canvas row's `draggable` and its menu's Add to message reason read the composer's `canTake` at render; rows kept drawn refresh them only when the sidebar's row content version moves, so after a chip is removed from the composer a row can refuse a drag until the pointer leaves and re-enters the sidebar (a wrongly allowed drag cannot happen; `startDrag` judges again).
 - Bounded root discovery (`doan ls --below`). If the scan reaches a limit before finding any root, Doan warns and still offers setup. A person can create another root in a large repository that already has one beyond the search limit.
