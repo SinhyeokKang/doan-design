@@ -75,6 +75,9 @@ const mocks = await vi.hoisted(async () => {
     conversations: [] as unknown[],
     historyVersion: vi.fn<(id: string) => string>(), readRequired: vi.fn<(id: string) => unknown[]>(),
     publishConversation: undefined as ((event: unknown) => void) | undefined,
+    // The conversation service's prepare as index.ts wires it, over a stand-in account prepare.
+    prepareConversation: undefined as ((request: unknown, stored?: unknown, use?: "run" | "listing") => Promise<unknown>) | undefined,
+    prepareBase: vi.fn(),
     // The callback main gave the service for a deleted conversation.
     deletedConversation: undefined as ((id: string) => void) | undefined,
     // The callback main gave the service for a turn that can no longer take a work update.
@@ -166,9 +169,10 @@ vi.mock("./conversation/drafts", async (importOriginal) => {
 vi.mock("./conversation/service", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./conversation/service")>();
   return { ...actual, ConversationService: class extends actual.ConversationService {
-    constructor(...args: ConstructorParameters<typeof actual.ConversationService>) { super(...args); mocks.publishConversation = args[3] as never; mocks.deletedConversation = args[9] as never; mocks.workEnded = args[10] as never; mocks.stageConversation = args[12] as never; mocks.tasksConversation = args[14] as never; mocks.conversationService = this; }
+    constructor(...args: ConstructorParameters<typeof actual.ConversationService>) { super(...args); mocks.prepareConversation = args[1] as never; mocks.publishConversation = args[3] as never; mocks.deletedConversation = args[9] as never; mocks.workEnded = args[10] as never; mocks.stageConversation = args[12] as never; mocks.tasksConversation = args[14] as never; mocks.conversationService = this; }
   } };
 });
+vi.mock("./conversation/prepare", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/prepare")>(), routePrepare: () => mocks.prepareBase }));
 // Control transport is exercised in its own socket tests; main wiring fixtures never open machine runtime sockets.
 vi.mock("./controlTransport", () => ({ startControlTransport: vi.fn(async () => ({ socket: "/tmp/doan-x/control.sock", close: async () => {} })) }));
 vi.mock("./starPromptStore", () => ({ createStarPrompt: mocks.createStarPrompt }));
@@ -839,6 +843,55 @@ describe("design skills", () => {
     }
     expect(await invoke("design-skills:list", window().webContents, null, { all: true })).toEqual(REFUSED);
     expect(mocks.runDesignSkill).not.toHaveBeenCalled();
+  });
+});
+
+describe("the preset memo in a run's prepare", () => {
+  const LIST = { v: 1, ok: true, result: { version: "1", presets: [{ id: "clarify", title: "Clarify copy", description: "", scope: "" }] } };
+  const PREPARED = { command: "claude" };
+  const REQUEST = { root: "/repo" };
+  const listed = () => ({ exitCode: 0, timedOut: false, stdout: JSON.stringify(LIST), stderr: "" });
+
+  test("a run fills an empty memo through the bundled CLI before it starts; a listing never reads it", async () => {
+    mocks.prepareBase.mockResolvedValue(PREPARED);
+    mocks.runDesignSkill.mockResolvedValue(listed());
+    const { presetMemo } = await import("./designSkills");
+    expect(await mocks.prepareConversation!(REQUEST, undefined, "listing")).toEqual(PREPARED);
+    expect(mocks.runDesignSkill).not.toHaveBeenCalled();
+    expect(await mocks.prepareConversation!(REQUEST, undefined, "run")).toEqual(PREPARED);
+    expect(mocks.runDesignSkill).toHaveBeenCalledExactlyOnceWith("/bundled/doan");
+    expect(presetMemo.known("clarify")).toBe(true);
+    // A filled memo is not read again.
+    await mocks.prepareConversation!(REQUEST, undefined, "run");
+    expect(mocks.runDesignSkill).toHaveBeenCalledOnce();
+  });
+
+  test("a failed read never fails the run", async () => {
+    mocks.prepareBase.mockResolvedValue(PREPARED);
+    mocks.runDesignSkill.mockRejectedValueOnce(new Error("spawn")).mockResolvedValueOnce({ exitCode: null, timedOut: true, stdout: "", stderr: "" });
+    expect(await mocks.prepareConversation!(REQUEST, undefined, "run")).toEqual(PREPARED);
+    expect(await mocks.prepareConversation!(REQUEST, undefined, "run")).toEqual(PREPARED);
+    const { presetMemo } = await import("./designSkills");
+    expect(presetMemo.known("clarify")).toBe(false);
+  });
+
+  test("a hanging read delays the run by two seconds at most, and fills the memo when it ends", async () => {
+    mocks.prepareBase.mockResolvedValue(PREPARED);
+    let finish: (run: unknown) => void = () => {};
+    mocks.runDesignSkill.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    let prepared: unknown;
+    void mocks.prepareConversation!(REQUEST, undefined, "run").then(value => { prepared = value; });
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(prepared).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(prepared).toEqual(PREPARED);
+    const { presetMemo } = await import("./designSkills");
+    expect(presetMemo.known("clarify")).toBe(false);
+    finish(listed());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(presetMemo.known("clarify")).toBe(true);
   });
 });
 

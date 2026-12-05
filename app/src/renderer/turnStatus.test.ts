@@ -201,7 +201,7 @@ describe("activityRun", () => {
 
   test("the general stage sent with the tool's result (same seq): step count, the command ran", () => {
     const events = command();
-    expect(row(runOf(events, signal("t1", { kind: "general" }, seq)))).toEqual({ kind: "activity", key: "a3", running: false, head: "1 step",
+    expect(row(runOf(events, signal("t1", { kind: "general" }, seq)))).toEqual({ kind: "activity", key: "a3", running: false, head: "Ran a command",
       steps: [{ key: "s3", kind: "command", verb: "Ran a command", path: null }] });
   });
 
@@ -219,14 +219,14 @@ describe("activityRun", () => {
   test("ACP: a completed activity without a stage is a step count; a running tool's stage makes the row run", () => {
     seq = 0;
     const events = [...turn("t1"), ev("t1", { type: "activity", kind: "read", path: `${ROOT}/a.ts`, summary: "a.ts" })];
-    expect(row(runOf(events, null, true))).toEqual({ kind: "activity", key: "a3", running: false, head: "1 step", steps: [{ key: "s3", kind: "read", verb: "Read", path: "a.ts" }] });
+    expect(row(runOf(events, null, true))).toEqual({ kind: "activity", key: "a3", running: false, head: "Read a.ts", steps: [{ key: "s3", kind: "read", verb: "Read", path: "a.ts" }] });
     // A stage older than the activity loses to the event rule, which names the completed tool.
-    expect(row(runOf(events, signal("t1", { kind: "tool", activity: "command", summary: "Running a command" }, seq - 1), true))).toMatchObject({ running: false, head: "1 step" });
+    expect(row(runOf(events, signal("t1", { kind: "tool", activity: "command", summary: "Running a command" }, seq - 1), true))).toMatchObject({ running: false, head: "Read a.ts" });
     // The tool still running may not be a step yet.
     expect(row(runOf(events, signal("t1", { kind: "tool", activity: "command", summary: "Running a command" }, seq), true))).toMatchObject({
       running: true, head: "Running a command", steps: [{ verb: "Read" }] });
     expect(row(runOf([...events, ev("t1", { type: "activity", kind: "command", summary: "Running a command" })], null, true))).toMatchObject({
-      running: false, head: "2 steps", steps: [{ verb: "Read" }, { verb: "Ran a command" }] });
+      running: false, head: "Ran a command · Read a file", steps: [{ verb: "Read" }, { verb: "Ran a command" }] });
   });
 
   // The indicator holds the tool stage for the settle time after the general stage replaced it; the ACP row reads the
@@ -247,11 +247,11 @@ describe("activityRun", () => {
     const done = [...started, ev("t1", { type: "activity", kind: "command", summary: "Running a command" })];
     const general = signal("t1", { kind: "general" }, 3);
     // The completed activity alone (its stage not in yet), then the general stage 4 ms later, then past the settle time.
-    expect(acpRow([[started, tool, 0], [done, tool, 1000]]).drawn).toMatchObject({ running: false, head: "1 step", steps: [{ verb: "Ran a command" }] });
+    expect(acpRow([[started, tool, 0], [done, tool, 1000]]).drawn).toMatchObject({ running: false, head: "Ran a command", steps: [{ verb: "Ran a command" }] });
     const held = acpRow([[started, tool, 0], [done, tool, 1000], [done, general, 1004]]);
     expect(held.shown).toMatchObject({ kind: "tool", text: "Running a command" });
-    expect(held.drawn).toMatchObject({ running: false, head: "1 step" });
-    expect(acpRow([[started, tool, 0], [done, tool, 1000], [done, general, 1004], [done, general, 1004 + SETTLE_MS]]).drawn).toMatchObject({ running: false, head: "1 step" });
+    expect(held.drawn).toMatchObject({ running: false, head: "Ran a command" });
+    expect(acpRow([[started, tool, 0], [done, tool, 1000], [done, general, 1004], [done, general, 1004 + SETTLE_MS]]).drawn).toMatchObject({ running: false, head: "Ran a command" });
   });
 
   test("ACP: a completion followed at once by the next tool's stage does not run with the completed tool's words while the indicator settles (Antigravity, command then read)", () => {
@@ -261,7 +261,7 @@ describe("activityRun", () => {
     const read = signal("t1", { kind: "tool", activity: "read", path: `${ROOT}/src/b.ts`, summary: "src/b.ts" }, 3);
     const held = acpRow([[started, command, 0], [done, read, 1000]]);
     expect(held.shown).toMatchObject({ kind: "tool", text: "Running a command" });
-    expect(held.drawn).toMatchObject({ running: false, head: "1 step", steps: [{ verb: "Ran a command" }] });
+    expect(held.drawn).toMatchObject({ running: false, head: "Ran a command", steps: [{ verb: "Ran a command" }] });
     // Once the indicator settles on the next tool, the row runs with its words.
     expect(acpRow([[started, command, 0], [done, read, 1000], [done, read, 1000 + SETTLE_MS]]).drawn).toMatchObject({
       running: true, head: "Reading src/b.ts", steps: [{ verb: "Ran a command" }] });
@@ -277,21 +277,21 @@ describe("activityRun", () => {
       running: true, head: "Running a command", steps: [{ verb: "Ran a command" }, { verb: "Ran a command" }] });
     // The last completion's general stage stops the row once the indicator shows it.
     const last = [...second, ev("t1", { type: "activity", kind: "command", summary: "Running a command" })];
-    expect(acpRow([[started, stage(2), 0], [first, stage(3), 1004], [last, signal("t1", { kind: "general" }, 5), 5000]]).drawn).toMatchObject({ running: false, head: "3 steps" });
+    expect(acpRow([[started, stage(2), 0], [first, stage(3), 1004], [last, signal("t1", { kind: "general" }, 5), 5000]]).drawn).toMatchObject({ running: false, head: "Ran 3 commands" });
   });
 
   test("thinking, general, replying, waiting and none: step count", () => {
     const items = threadItems(command(), ROOT, true);
     for (const status of [{ kind: "thinking" }, { kind: "general" }, { kind: "reply" }, { kind: "waiting" }, { kind: "none" }] as TurnStatus[]) {
-      expect(row(activityRun(items, status, null))).toMatchObject({ running: false, head: "1 step", steps: [{ verb: "Ran a command" }] });
+      expect(row(activityRun(items, status, null))).toMatchObject({ running: false, head: "Ran a command", steps: [{ verb: "Ran a command" }] });
     }
   });
 
   test("an ended turn and a turn folded by a restart: step count", () => {
     const ended = [...command(), ev("t1", { type: "turn.done" })];
-    expect(row(runOf(ended, null))).toMatchObject({ running: false, head: "1 step" });
+    expect(row(runOf(ended, null))).toMatchObject({ running: false, head: "Ran a command" });
     expect(runOf(command(), null, false, false).at(-1)).toMatchObject({ kind: "end", end: { kind: "interrupted", reason: "crashed" } });
-    expect(row(runOf(command(), null, false, false))).toMatchObject({ running: false, head: "1 step" });
+    expect(row(runOf(command(), null, false, false))).toMatchObject({ running: false, head: "Ran a command" });
   });
 
   test("a Codex MCP startup line keeps its sentence while the turn runs, whatever the stage says", () => {
@@ -300,14 +300,14 @@ describe("activityRun", () => {
     expect(row(runOf(events, null))).toEqual({ kind: "activity", key: "a3", running: true, head: "Waiting for Notion",
       steps: [{ key: "s3", kind: "other", verb: "Waiting for Notion", path: null, sentence: true }] });
     expect(row(runOf(events, signal("t1", { kind: "thinking" }, seq)))).toMatchObject({ running: true, head: "Waiting for Notion" });
-    expect(row(runOf([...events, ev("t1", { type: "turn.done" })], null))).toMatchObject({ running: false, head: "1 step" });
+    expect(row(runOf([...events, ev("t1", { type: "turn.done" })], null))).toMatchObject({ running: false, head: "Waiting for Notion" });
   });
 
   test("only the thread's last item: a reply or a card after the row leaves the list as it is", () => {
     const events = [...command(), ev("t1", { type: "message.done", messageId: "m1", text: "Done." })];
     const items = threadItems(events, ROOT, true);
     expect(activityRun(items, { kind: "tool", activity: "command", text: "Running a command" }, null)).toBe(items);
-    expect(row(items)).toMatchObject({ running: false, head: "1 step" });
+    expect(row(items)).toMatchObject({ running: false, head: "Ran a command" });
   });
 
   test("judges the list before Send now's messages: one in flight under the row changes nothing", () => {
@@ -316,7 +316,7 @@ describe("activityRun", () => {
     const tool: TurnStatus = { kind: "tool", activity: "read", text: "Reading src/b.ts" };
     expect(activityRun(sending, tool, null).map(item => item.key)).toEqual(["u1", "a3", "qq1"]);
     expect(row(activityRun(sending, tool, null))).toMatchObject({ running: true, head: "Reading src/b.ts" });
-    expect(row(activityRun(sending, { kind: "general" }, null))).toMatchObject({ running: false, head: "1 step" });
+    expect(row(activityRun(sending, { kind: "general" }, null))).toMatchObject({ running: false, head: "Ran a command" });
   });
 
   test("canvas cards after the row are skipped: the row still runs with the indicator's words", () => {
@@ -476,12 +476,12 @@ describe("edit line counts and the turn indicator", () => {
     const events = [...turn("t1"), ev("t1", { type: "activity", kind: "edit", path: "a.ts", summary: "a.ts", callId: "c1" }), result("c1", "a.ts", 12, 3)];
     const items = threadItems(events, ROOT, true);
     const general = activityRun(items, { kind: "general" }, null).at(-1);
-    expect(general).toMatchObject({ running: false, head: "1 step", total: { added: 12, removed: 3 } });
+    expect(general).toMatchObject({ running: false, head: "Edited a.ts", total: { added: 12, removed: 3 } });
     const running = activityRun(items, { kind: "tool", activity: "read", text: "Reading b.ts" }, null).at(-1);
     expect(running).toMatchObject({ running: true, head: "Reading b.ts" });
     expect(running).not.toHaveProperty("total");
     // Back from running, the total returns.
-    expect(activityRun([running!], { kind: "general" }, null).at(-1)).toMatchObject({ running: false, head: "1 step", total: { added: 12, removed: 3 } });
+    expect(activityRun([running!], { kind: "general" }, null).at(-1)).toMatchObject({ running: false, head: "Edited a.ts", total: { added: 12, removed: 3 } });
   });
 
   test("a row already as the status says, total included, is the same list", () => {

@@ -52,9 +52,15 @@ export const TASK_STATUSES = ["completed", "failed", "stopped"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 // agent: a subagent (Claude's Agent tool, a Codex subagent); command: a background shell command.
 export type TaskKind = "agent" | "command";
-// A fixed action, never the command or its arguments, and only on its own kind (ACTIVITY_ACTIONS).
-export type ActivityAction = "test" | "build" | "list" | "search";
-export const ACTIVITY_ACTIONS: Readonly<Record<ActivityAction, "command" | "read">> = { test: "command", build: "command", list: "read", search: "read" };
+// A fixed action, never the command or its arguments, and only on its own kind (ACTIVITY_ACTIONS). preset: a design
+// preset read, whose catalog id goes beside it as the only part of a command a record keeps.
+export type DoanAction = "doan-check" | "doan-ls" | "doan-active" | "doan-render" | "doan-export" | "doan-open" | "doan-play" | "doan-work" | "doan-presets";
+export type ActivityAction = "test" | "build" | "list" | "search" | "preset" | DoanAction;
+export const ACTIVITY_ACTIONS: Readonly<Record<ActivityAction, "command" | "read">> = {
+  test: "command", build: "command", list: "read", search: "read", preset: "command",
+  "doan-check": "command", "doan-ls": "command", "doan-active": "command", "doan-render": "command", "doan-export": "command",
+  "doan-open": "command", "doan-play": "command", "doan-work": "command", "doan-presets": "command",
+};
 export type EventPayload =
   | { type: "user.message"; text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; origin?: HandoffOrigin }
   // report: only on a turn the agent's CLI opened by itself when top-level background work ended, with no person's
@@ -64,8 +70,8 @@ export type EventPayload =
   | { type: "message.done"; messageId: string; text: string }
   // callId: an edit's, the key of its activity.result (ARCHITECTURE §7 'Edit line counts'); Claude's Agent call's, the
   // tool_use_id its task.done names. action: what the call was, a test or build on a command, a list or search on a
-  // read; absent in records from before it existed.
-  | { type: "activity"; kind: "edit" | "read" | "command" | "other"; path?: string; insideDesign?: boolean; summary: string; callId?: string; action?: ActivityAction }
+  // read; absent in records from before it existed. preset: the catalog id, always and only with action preset.
+  | { type: "activity"; kind: "edit" | "read" | "command" | "other"; path?: string; insideDesign?: boolean; summary: string; callId?: string; action?: ActivityAction; preset?: string }
   // An older Doan cannot read a history that holds one.
   | { type: "activity.result"; callId: string; path?: string; lines: EditLines }
   | PermissionRequest
@@ -154,7 +160,7 @@ export type FastUnused = Extract<EventPayload, { type: "fast.unused" }>;
 // activity rules: a path, a summary of at most 512 characters, no shell command text, no connector tool input.
 export type TurnStage =
   | { kind: "thinking" }
-  | { kind: "tool"; activity: "read" | "edit" | "command" | "other"; path?: string; summary: string; action?: ActivityAction }
+  | { kind: "tool"; activity: "read" | "edit" | "command" | "other"; path?: string; summary: string; action?: ActivityAction; preset?: string }
   // Every call the turn runs only waits on subagents; the count is the renderer's, from the turn's live agent tasks.
   | { kind: "subagents" }
   | { kind: "general" };
