@@ -26,17 +26,19 @@
 - 단축키는 ⌥L이다. macOS 메뉴에 단축키를 표시만 할 수 없으므로(Electron `registerAccelerator`는 Linux·Windows 전용), View 메뉴 항목에는 단축키를 표시하지 않고 ⌥L은 렌더러가 입력란 밖에서 처리한다. ⌥L은 버튼 tooltip에 보인다(줌 ⇧2와 같은 선례).
 - "+" 버튼은 Add Projects 페이지를 연다.
 - heading은 지금처럼 목록과 함께 스크롤된다.
+- heading 레이블("Projects", Settings 사이드바의 "Settings")을 10px에서 caption type(12px/16px, `--type-caption-*`)으로 키운다. 두 버튼 아이콘은 16px이다.
 
 ## 완료 조건
 
 - 사이드바 "Projects" heading 줄 오른쪽에 두 아이콘 버튼이 있다: 전체 접기(왼쪽), "+" Add Projects(오른쪽 끝). 두 버튼은 hover로 숨지 않는다.
 - 전체 접기는 위 규칙대로 모든 깊이를 접는다. 대상은 목록을 읽은 프로젝트와 그 안의 group·폴더이고, 접기는 프로젝트(worktree 묶음) 단위로 판정한다. 접힘은 지금 chevron으로 접을 때와 같은 규칙으로 저장된다(불러온 프로젝트 행의 접힘은 불러온 동안만, group·폴더 접힘은 지금처럼 저장).
-- 전체 접기 버튼은 남길 경로 밖에서 펼쳐진 행(프로젝트·group·폴더)이 하나라도 있을 때만 보인다. 버튼이 사라져도 "+"의 자리는 바뀌지 않는다. 포커스가 있던 전체 접기 버튼이 사라지면 어떤 경로든 포커스는 "+"로 간다. 접혀 사라지는 행에 있던 포커스는 가장 가까운 보이는 조상 행으로 간다.
+- 전체 접기 버튼은 남길 경로 밖에서 화면에 보이는 펼쳐진 행(프로젝트·group·폴더)이 하나라도 있을 때만 보인다. 누르면 접힌 부모 안에 숨어 있던 펼쳐진 group·폴더도 함께 접는다. 열린 캔버스 행의 대화 목록은 접기 대상이 아니다. 버튼이 사라져도 "+"의 자리는 바뀌지 않는다. 포커스가 있던 전체 접기 버튼이 사라지면 어떤 경로든 포커스는 "+"로 간다. 접혀 사라지는 행에 있던 포커스는 가장 가까운 보이는 조상 행으로 간다.
 - 접고 나면 사이드바의 status가 "Projects collapsed."를 읽는다.
 - ⌥L과 View > Collapse All Projects가 같은 동작을 한다. ⌥L은 입력란(편집 가능한 요소), IME 조합 중, 열린 메뉴·대화상자·popover, modal·first run에서는 동작하지 않고 입력란에서는 평소처럼 "¬"가 들어간다. 메뉴 항목은 접을 프로젝트가 없거나, Settings 페이지이거나, modal·first run·프로토타입 창 포커스일 때 꺼진다. 캔버스 화면과 Project Settings에서는 켜진다.
 - 페이지 잠금 중에도 전체 접기(버튼·⌥L·메뉴)는 동작한다(지금 프로젝트 접기와 같다).
 - 프로젝트 행을 드래그하는 중에 ⌥L이나 메뉴가 오면 드래그를 취소하고 접는다(⌘B와 같다).
 - "+"는 header Add Projects 탭과 같은 동작(`openAddProjects`)이고 같은 조건(페이지 잠금, modal)에서 꺼진다. 잠겨 꺼지면 tooltip과 `aria-describedby`가 잠금 이유를 보인다.
+- "Projects"와 "Settings" heading 레이블은 `--type-caption-size`·`--type-caption-line-height`·`--type-caption-letter-spacing`을 쓴다. heading 줄 높이 24px은 그대로이고, heading과 첫 프로젝트 사이 간격은 4px에서 8px로 넓힌다(Settings 사이드바의 heading과 첫 행 사이도 같다).
 - 두 버튼의 이름은 "Collapse all projects", "Add Projects"다. tooltip은 이름이고, 전체 접기 tooltip에는 ⌥L이 `doan-kbd` chip으로 붙는다(⌘B tooltip과 같은 형식). 접근 이름에는 단축키를 넣지 않는다. Tab 순서는 검색 → Home → 두 버튼 → tree다.
 - 사이드바를 숨긴 상태에서도 ⌥L·메뉴는 동작하고, 다시 보이면 접힌 상태다.
 

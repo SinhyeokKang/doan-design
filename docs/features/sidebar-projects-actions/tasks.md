@@ -2,7 +2,7 @@
 
 각 커밋은 자기 검증을 통과해야 한다. typecheck는 `*.test.ts(x)`도 검사하므로 테스트는 그것을 통과시키는 구현과 같은 커밋에 두고, red는 커밋 전에 로컬에서 확인해 PR에 적는다.
 
-0. **draft (`/design-draft`, `/tdd` 전).** design.md 'draft'의 네 frame을 그린다. clarify preset을 읽고 문구를 정한다. 작성자가 아닌 리뷰어가 출시 코드·`docs/DESIGN.md`·이 문서 기준으로 검토해 통과한 뒤 사용자가 앱에서 확인한다. 확인 결과(아이콘 포함)를 design.md에 적는다.
+0. **draft (`/design-draft`, `/tdd` 전) — 완료(2026-12-05 사용자 확인, `.doan/canvases/00-upcoming/sidebar-projects-actions.html`).** design.md 'draft'의 네 frame을 그린다. clarify preset을 읽고 문구를 정한다. 작성자가 아닌 리뷰어가 출시 코드·`docs/DESIGN.md`·이 문서 기준으로 검토해 통과한 뒤 사용자가 앱에서 확인한다. 확인 결과(아이콘 포함)를 design.md에 적는다.
    - 검증 — 독립 리뷰 통과, 사용자 확인, `doan check --json`에 이 canvas의 error 없음, `doan ls --json`의 frame id가 요청과 같다.
 1. **순수 함수 커밋.** `collapseTargets`, `isCollapseShortcut`, `menuState`의 "Collapse All Projects" 활성. 테스트:
    - 남길 경로와 대상: 캔버스 화면은 열린 캔버스까지의 경로(프로젝트·group·폴더 체인)만 남기고 같은 프로젝트의 다른 group·폴더도 접는다(비-main worktree를 불러온 묶음 포함). Overview는 불러온 프로젝트 행만 남기고 그 안을 접는다. Home·Add Projects·Project Settings는 모두 접는다. 문제·Missing·읽는 중 프로젝트 제외. 남길 경로 밖이 모두 접혔으면 빈 목록.
