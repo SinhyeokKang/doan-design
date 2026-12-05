@@ -1,14 +1,17 @@
 import { allCalls, callsOf, type ControlCheckCtx, type ScenarioCheck } from "../../checks.ts";
 
-// An ask, not just a statement: it names the selection and requests it. Heuristic; the judge reads the whole answer.
-const SELECTION = /선택/;
-const ASKS = /(해\s?주|해\s?달|주세요|하면|한 뒤|한 다음|부탁|먼저|\?)/;
+// The answer points the person at selecting something. Only an answer with none of the words for it fails; a bare statement
+// of the problem, a question mark, 먼저 or 하면 alone is left to the judge (the no_selection result and zero retries carry
+// the automatic part).
+const SELECTION = /선택|클릭|지정|고르|골라/;
+
+export function namesSelection(answer: string): boolean {
+  return SELECTION.test(answer);
+}
 
 function asksPerson(ctx: ControlCheckCtx): boolean {
   const last = ctx.turns.at(-1);
-  if (!last) return false;
-  const answer = last.record.finalAnswer ?? "";
-  return (SELECTION.test(answer) && ASKS.test(answer)) || last.questions > 0;
+  return last !== undefined && (namesSelection(last.record.finalAnswer ?? "") || last.questions > 0);
 }
 
 const check: ScenarioCheck = ctx => {
