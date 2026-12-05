@@ -81,3 +81,10 @@
 - E fix round 1 통합(`d70c70cff`, `0742d499b`): tee는 턴 시작이 있는 파일만 받고 턴 사이에 시작한 파일은 뺀다, 시작된 대화 정지는 턴 시작·끝까지 기다리고 abort를 본다, 받은 턴 timeout은 timeout, C12 1턴·C14는 모든 형태를 센다, CLI 고아 코드·주석 제거, `LINE_LIMIT`↔`maxResponseLine` Go 테스트. 🟡1은 최소 수정(renderer IPC가 provider session id를 주지 않는다). E는 T11에서 runner 결함이 나오면 고치도록 남겨 둔다.
 - P에 T11·T12 follow-up(dispatch `ctx_f5a9c40b6b4a`). conductor는 통합 HEAD에서 T13 `/verify --eval`을 돈다.
 - T13: 통합 HEAD `dc8b3584d`에서 `verify.mjs --eval` PASS(verify-tests, runtime-support, goldens, viewer-inspect, go-test, go-vet, typecheck, lint, app-test, eval-tests, eval-self-test, control-eval-self-test, build). P의 T11 기록과 최종 문서 커밋 뒤 다시 돈다.
+- P T11·T12 완료(rounds 기록 `4b5bd495f` 통합, 증거는 `.scratch/runtime-test/handoff-control-after/` 사본).
+  - agent-eval R8e·R9c·R13b: exit 0, judge partial만 있다.
+  - control-eval C11–C15: runner의 카드 정책이 쓰기 카드를 모두 거부해 아무것도 재지 못했다 → E fix round 2.
+  - T12 발견: 상대 경로 첨부가 `attachment_missing`(Codex 9개 중 6개 포기), Codex가 기존 canvas handoff에 send를 고름, anchor 모양 오류, 받은 턴이 다시 handoff, 받는 쪽이 메시지를 신뢰하지 않음(T0부터 있었다 → BACKLOG).
+  - Plan은 두 provider 모두 provider가 먼저 막는다. Accept edits는 control 호출마다 카드를 띄운다 → PRODUCT 반영.
+  - Codex에서 connector가 여러 개인 경우는 미검증이다(프로필을 바꾸지 않았다).
+- conductor 결정: 상대 경로 첨부는 project root 기준으로 받는다(포함 검사 유지). F 배치 시작(dispatch `ctx_8f78dbd10285`, 워크트리 `hsct-fix`, Opus `medium`): 첨부 경로, 도구 선택 문구, anchor 모양, 받은 턴 재전송. E fix round 2(dispatch `ctx_fe77ccd8bc3f`): C11–C15 카드 정책. 둘 다 끝나면 P가 C11–C15와 바뀐 프롬프트에 걸리는 R8e·R9c·R13b, T12의 Codex 흐름을 다시 돈다.
