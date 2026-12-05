@@ -67,3 +67,8 @@
 - 리뷰 D: 🔴0 🟡1 ⚪3. 새 CSS 규칙은 받은 anchor 행에만 닿는다(사람의 chip은 버블 안, `.msg-files`의 다른 행은 첨부 chip). 다만 출시된 행의 크기가 13/normal에서 body-sm으로 바뀌므로, "초안 = 출시 모양"이라고 했던 lead 안내를 정정해 보냈다. 초안 확인이 이 변경의 승인이 된다. 🟡(테스트 주석)·⚪는 D fix round 1로 보냈다. RD release.
 - D fix round 1(`907b77ada`) 뒤 D 전체 통합: `20a65f701..87e480478`(초안·renderer·docs/design·테스트). develop에서 `00-upcoming/`이 비어 사라져 git이 초안을 `04-conversation/`으로 옮겨 붙였다. conductor가 `00-upcoming/`으로 되돌렸다. `doan check` 0 errors(경고 56), `doan ls`에 초안이 있다. D worker는 사용자 답(chip 누르기)에 따른 후속을 위해 남겨 둔다.
 - T14 메모: `docs/design/conversation.md` 216행 Reference 경로를 초안 이동 뒤 고치고, Regression pointers에 `formatExtension.test.ts`를 더한다(리뷰 D ⚪3).
+- E 완료, 통합: `f04d28670..5624f5958`(C11–C15와 runner 변경, 옛 agent-eval 시나리오·eval/lib handoff 삭제, CLI·socket 제거). E 보고 게이트: go test·vet, app test 20977, typecheck·lint, eval test 776, 두 self-test PASS, schema grep 0. 텍스트 grep에 남긴 것 4종(녹화된 C1–C8 tee, 옛 Codex 규칙 파일 이름, 부정 단언, types.ts 오탐).
+  - 계획과 다른 점: `LINE_LIMIT`↔`socketLineLimit` pin을 옮기지 않고 지웠다. Go에서 줄 길이를 제한하는 곳이 없어졌다(conductor 수용).
+  - C 매핑: C11=R10+R11, C12=R14, C13=R15(대화가 있는 canvas로 send), C14=R16, C15=R17(handoff로 받은 턴).
+  - runner 변경은 실제 앱에서 한 번도 돌지 않았다(T11에서 처음).
+- 리뷰 RE 시작(워크트리 `hsct-review-e`, Opus `medium`). P의 T11·T12는 리뷰 수정 뒤에 보낸다(quota를 아끼기 위해).
