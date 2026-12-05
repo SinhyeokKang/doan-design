@@ -181,3 +181,26 @@ test("observeSubjects reports a directory as changed inside the window when any 
     assert.deepEqual(await observeSubjects([conversations], window), { [conversations]: [{ path: conversations, modifiedMs: after.getTime() }] });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+// `doan*:names` compares only the names of the sibling folders, so its evidence is the parent's own mtime, not a glob path.
+test("a doan*:names key points at the real parent folder and is judged by its own mtime only", async () => {
+  assert.equal(keyPath("/h/Library/Application Support/doan*:names"), "/h/Library/Application Support");
+  const support = await mkdtemp(join(tmpdir(), "doan-control-state-"));
+  try {
+    await mkdir(join(support, "doan-dev"));
+    const nested = join(support, "doan-dev", "busy.json");
+    await writeFile(nested, "{}");
+    const inside = new Date(START + 1000);
+    await utimes(nested, inside, inside);
+    const before = new Date(START - 60_000);
+    await utimes(join(support, "doan-dev"), before, before);
+    await utimes(support, before, before);
+    const key = `${join(support, "doan*")}:names`;
+    const subjects = await observeSubjects([key], window);
+    assert.deepEqual(subjects, { [key]: [{ path: support, modifiedMs: before.getTime() }] });
+    const result = judgeRealState({ before: { [key]: "a" }, after: { [key]: "b" }, window, subjects });
+    assert.equal(result.verdict, "undetermined");
+    assert.ok(!result.reasons.join("\n").includes("doan*,"), result.reasons.join("\n"));
+    assert.match(result.reasons.join("\n"), new RegExp(`: ${support.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} changed at`));
+  } finally { await rm(support, { recursive: true, force: true }); }
+});

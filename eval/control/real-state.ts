@@ -1,5 +1,5 @@
 import { lstat, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { keychainItems, keychainState } from "../../app/runtime/real-state.ts";
 
 // What a changed real-state key is about: a path, or a Keychain item as `service|account`, with its modification time when known.
@@ -20,8 +20,11 @@ export function changedKeys(before: Record<string, string>, after: Record<string
 }
 
 // Keys from app/runtime/real-state.ts are a path, optionally followed by `:<what was compared>`; `keychain:` keys carry none.
+// A `<dir>/doan*:names` key compares the names in `<dir>`, so it points at that folder.
 export function keyPath(key: string): string | undefined {
-  return key.startsWith("/") ? key.replace(/:[^/]*$/, "") : undefined;
+  if (!key.startsWith("/")) return undefined;
+  const path = key.replace(/:[^/]*$/, "");
+  return key.endsWith(":names") ? dirname(path) : path;
 }
 
 const name = (subject: Subject) => "path" in subject ? subject.path : `Keychain item ${subject.keychainItem}`;
@@ -83,7 +86,8 @@ export async function observeSubjects(keys: string[], window: RealStateFacts["wi
     const path = keyPath(key);
     if (!path) continue;
     try {
-      const mtimes = await treeMtimes(path);
+      // Only the folder's own entries matter to a names key; walking it would read every app's Application Support.
+      const mtimes = key.endsWith(":names") ? [(await lstat(path)).mtimeMs] : await treeMtimes(path);
       result[key] = [{ path, modifiedMs: mtimes.find(ms => ms >= window.startMs && ms <= window.endMs) ?? Math.max(...mtimes) }];
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; result[key] = [{ path }]; }
   }
