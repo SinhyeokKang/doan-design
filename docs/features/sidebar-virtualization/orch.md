@@ -15,6 +15,7 @@
 - 프로파일 결과(긴 작업 52–73ms: 그려진 행 전부 재렌더 ~30%, 보정 effect의 두 번째 동기 렌더 ~40%, 대화 찾기 O(대화×캔버스) ~17%) — 사용자 결정: 셋 다 고치고 다시 잰다(SB 수정 3회차).
 - 사이드바 오류 줄(Details) — 사용자 결정: 확정된 초안 `sidebar-row-marks`가 오류 줄을 행 slot의 경고 아이콘으로 바꾸므로 여기서 고치지 않는다. `5af9b65f8`을 되돌리고, 180px에서 오류 행이 그려질 때만 가로 스크롤바 띠가 생기는 것은 그 기능이 들어올 때까지 한계로 둔다.
 - 1000행 동작 확인(check 2): 29개 중 28개 통과, 페이지 잠김으로 드래그 취소는 probe로 재현하지 못해 단위 테스트에만 기댄다.
+- 3회차 리뷰(Opus medium): 🔴 0, 🟡 0, ⚪ 5. ⚪1(목록 위치가 version에 없음)·⚪4(memo 갱신 테스트)는 SB 수정 4회차로, ⚪2(칩 지운 뒤 행 draggable이 늦게 갱신)·⚪3(드래그 중 행 재렌더, 이전과 같음)·⚪5(창 크기 변경 클램프는 프레임 안에서 다시 그리지 않음)는 한계로 둔다.
 - PR #518(`sidebarRowActions.ts`, `ds/surfaces.css`, export viewer CSS)과 겹치지 않게 그 파일들은 건드리지 않는다. 필요하면 #518이 들어간 뒤 origin/develop을 병합한다.
 
 ## 배치
@@ -24,7 +25,7 @@
 | CAP | tasks 3 | `.scratch/runtime-test/sidebar-virtualization/`만 (코드 없음) | 없음 | Sonnet high — 단계는 많고 판단은 적다 | 220/180/360px 캡처 파일과 생성 스크립트 존재 | 끝남 — 지휘자 checkout `.scratch/runtime-test/sidebar-virtualization/before/`, 39/39 표본, 재실행 동일, real-state 같음 |
 | CLK | tasks 5 | `conversationList.ts`, `conversationList.test.ts` | 없음 | Sonnet medium — 한 함수의 조건 분기 | 테스트 커밋 red(새 테스트만), 수정 커밋 `npm --prefix app test` 통과 | 통합 `4b6c388fc`, `bfb9e8f3f` — red 1/21193, 수정 뒤 verify PASS. 리뷰는 SB 리뷰에 함께 |
 | SB | tasks 4, 6, 7 | `ShellSidebar.tsx`, `ShellSidebar*.test.tsx`, `useProjectDrag.ts`, `projectOrder.ts`(+테스트), `styles.css` 사이드바 부분, 새 순수 함수 모듈과 테스트 | 없음(내부 4 → 6 → 7 순서) | Opus medium — 접근성·포커스·드래그가 얽혀 틀리면 사이드바 규칙이 깨진다 | 4: develop에서 test 통과, 6: 새 테스트만 red, 7: `verify.mjs` 통과 | 대기 |
-| RT | tasks 8 | `.scratch/`만 | CAP, CLK, SB 통합 | Opus medium — 측정 해석과 접근성 비교 판단 | `/runtime-test` 항목 통과, real-state 전후 같음, 스크롤 최장 프레임 ≤ 50ms | 대기 |
+| RT | tasks 8 | `.scratch/`만 | CAP, CLK, SB 통합 | Opus medium — 측정 해석과 접근성 비교 판단 | `/runtime-test` 항목 통과, real-state 전후 같음, 스크롤 최장 프레임 ≤ 50ms | 끝남(`3c30fdf10` 기준) — 스크롤 최장 프레임 33.4ms(33.4/32.7/33.7, 60Hz), 펼침 long task 66ms, DOM 1301. 수십 행 220/360px 스크린샷 바이트 동일, AX 값 같음. 1000행 동작 28/29 통과, 페이지 잠김 드래그 취소는 실행 못 함 |
 | DOC | tasks 9 | `docs/ARCHITECTURE.md`, `docs/design/shell.md`, 이 디렉터리 삭제 | RT | 지휘자 | ARCHITECTURE 재확인, `verify.mjs`, 디렉터리 없음 | 대기 |
 
 리뷰: SB 통합 전 독립 리뷰 worker(Opus medium, `/code-review`), CLK는 Sonnet medium 리뷰.
