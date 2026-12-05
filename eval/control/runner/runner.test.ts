@@ -198,3 +198,22 @@ test("a failing cleanup step is reported and does not skip the steps after it", 
   assert.equal(unknown.restored, false);
   assert.equal(unknown.snapshotKept, true);
 });
+
+// Live run: a SIGINT mid-turn let Playwright's own handler kill the app and exit, leaving the lock and the snapshot.
+test("after a launch only the runner's marked SIGINT/SIGTERM handlers stay", async () => {
+  const { keepRunnerSignalHandlers, RUNNER_SIGNAL } = await import("./app.ts");
+  const foreign = () => {};
+  const ours = Object.assign(() => {}, { [RUNNER_SIGNAL]: true });
+  const before = { SIGINT: process.listeners("SIGINT"), SIGTERM: process.listeners("SIGTERM") };
+  try {
+    process.on("SIGINT", foreign);
+    process.on("SIGINT", ours);
+    process.on("SIGTERM", foreign);
+    keepRunnerSignalHandlers();
+    assert.deepEqual(process.listeners("SIGINT"), [ours]);
+    assert.deepEqual(process.listeners("SIGTERM"), []);
+  } finally {
+    process.removeListener("SIGINT", ours);
+    for (const signal of ["SIGINT", "SIGTERM"] as const) for (const listener of before[signal]) process.on(signal, listener);
+  }
+});

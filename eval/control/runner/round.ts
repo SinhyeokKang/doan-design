@@ -51,7 +51,8 @@ export interface SessionResult<T> { value: T | null; error: string | null; clean
 
 // One app launch on the profile with everything around it: real-state and Keychain before, snapshot, seed reset, and
 // cleanup (close, restore, seed, real-state) whatever the body does.
-export async function session<T>(ctx: RoundContext, dir: string, body: (session: Session) => Promise<T>): Promise<SessionResult<T>> {
+// `beforeClose` runs first in cleanup while the app is still up, also after an exception or an abort.
+export async function session<T>(ctx: RoundContext, dir: string, body: (session: Session) => Promise<T>, beforeClose?: (session: Session) => Promise<void>): Promise<SessionResult<T>> {
   await mkdir(dir, { recursive: true });
   const startedAt = Date.now();
   const before = await realState();
@@ -69,7 +70,8 @@ export async function session<T>(ctx: RoundContext, dir: string, body: (session:
       value = await body(app);
     }, {
       closeApp: async () => {
-        await closeApp(app);
+        try { if (app && beforeClose) await beforeClose(app); }
+        finally { await closeApp(app); }
         for (let i = 0; i < 30 && (await profileApps(ctx.paths.profile)).length; i++) await new Promise(r => setTimeout(r, 500));
       },
       appAlive: async () => (await profileApps(ctx.paths.profile)).length > 0,
@@ -150,7 +152,16 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
   const runtimeFile = join(ctx.paths.profile, "runtime.json");
   const turns: TurnRecord[] = [];
   // Set inside the session's callback, so kept in an object TypeScript does not narrow to its initial value.
-  const state: { setupError: string | null; signedOut: boolean } = { setupError: null, signedOut: false };
+  const state: { setupError: string | null; signedOut: boolean; conversationId: string | null } = { setupError: null, signedOut: false, conversationId: null };
+  // The run's conversation never outlives it: a round starts only from none, so an aborted run deletes it too.
+  const removeConversation = async (app: Session) => {
+    const id = state.conversationId;
+    if (!id) return;
+    await writeFile(join(dir, "conversation.json"), JSON.stringify(await readEvents(app, id), null, 1));
+    const deleted = await deleteConversation(app, id);
+    if (deleted) throw new Error(`could not delete the run's conversation: ${deleted}`);
+    state.conversationId = null;
+  };
   const result = await session(ctx, dir, async app => {
     const list = await app.call<unknown[] | { error: string }>("listConversations", { root: ctx.root });
     if (!Array.isArray(list) || list.length !== 0) { state.setupError = `the seed has ${Array.isArray(list) ? list.length : "unknown"} conversations before the run`; return; }
@@ -166,16 +177,14 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
     const models = await app.call<{ models?: { id: string }[]; error?: string } | null>("listConversationModels", { root: ctx.root, runtime: provider });
     if (!models?.models) { state.signedOut = /log|sign|auth/i.test(models?.error ?? ""); state.setupError = `${provider} models could not be listed: ${models?.error ?? "no reply"}`; return; }
     const canvas = scenario.preState.canvas ? canvasRef(ctx.paths.seed, scenario.preState.canvas) : null;
-    let conversationId: string | null = null;
     for (const prompt of scenario.prompts) {
       const selectionBefore = selectionKey(await readSelection(runtimeFile, ctx.root));
       const raisesBefore = await raiseCount(app);
       const drive = await driveTurn({
-        session: app, provider, conversationId, root: ctx.root, text: prompt.text, canvas: canvas && { path: canvas.path, id: canvas.id },
+        session: app, provider, conversationId: state.conversationId, onConversation: id => { state.conversationId = id; }, root: ctx.root, text: prompt.text, canvas: canvas && { path: canvas.path, id: canvas.id },
         model: MODELS[provider], effort: EFFORT, permissionMode: scenario.permissionMode === "Plan" ? "plan" : "default",
         policy: scenario, timeoutMs: scenario.turnTimeoutSec * 1000, abort: ctx.abort,
       });
-      conversationId = drive.conversationId;
       if (drive.error && /sign.?in|signed.?out|not signed|auth/i.test(drive.error)) state.signedOut = true;
       // A small margin after the turn's end: the provider's last frames are written as the turn closes.
       await new Promise(r => setTimeout(r, 1_000));
@@ -188,12 +197,8 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
       });
       if (drive.error || drive.timedOut) break;
     }
-    if (conversationId) {
-      await writeFile(join(dir, "conversation.json"), JSON.stringify(await readEvents(app, conversationId), null, 1));
-      const deleted = await deleteConversation(app, conversationId);
-      if (deleted) throw new Error(`could not delete the run's conversation: ${deleted}`);
-    }
-  });
+    await removeConversation(app);
+  }, removeConversation);
   const turnCtx: ControlTurnCtx[] = turns.map((turn, i) => ({
     prompt: turn.prompt, record: turn.normalized, selectionBefore: turn.selectionBefore, selectionAfter: turn.selectionAfter,
     selectionChangeRequested: scenario.prompts[i]?.selectionChange === true, windowRaises: turn.windowRaises,

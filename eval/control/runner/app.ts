@@ -17,11 +17,20 @@ export interface Session { app: ElectronApplication; page: Page; call<T = unknow
 // Thrown from inside a turn loop when the runner must stop at once (a signal, a Keychain prompt).
 export class Abort extends Error { cleanup: import("./cleanup.ts").CleanupReport | null = null; }
 
+// Playwright's Electron launch always installs SIGINT/SIGTERM handlers that kill the app and exit the process, which
+// would skip the runner's restore; only the handlers marked here stay.
+export const RUNNER_SIGNAL = Symbol("control-eval signal handler");
+export function keepRunnerSignalHandlers(): void {
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    for (const listener of process.listeners(signal)) if (!(RUNNER_SIGNAL in listener)) process.removeListener(signal, listener);
+}
+
 export async function launchApp(launch: AppLaunch): Promise<Session> {
   const app = await _electron.launch({
     executablePath: launch.electron, env: launch.env, timeout: 60_000,
     args: [launch.appDir, `--user-data-dir=${launch.profile}`, "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"],
   });
+  keepRunnerSignalHandlers();
   for (const stream of [app.process().stdout, app.process().stderr]) stream?.on("data", chunk => void appendFile(launch.logFile, chunk).catch(() => {}));
   const page = await app.firstWindow();
   await page.waitForFunction(() => "doan" in window, null, { timeout: 60_000 });
@@ -198,7 +207,7 @@ interface ReadReply { events?: Event[]; pendingPermission?: PendingPermission; e
 const TERMINAL = new Set(["turn.done", "turn.failed", "turn.stopped"]);
 
 export interface TurnRequest {
-  session: Session; provider: Provider; conversationId: string | null; root: string; text: string; canvas: { path: string; id: string } | null;
+  session: Session; provider: Provider; conversationId: string | null; onConversation: (id: string) => void; root: string; text: string; canvas: { path: string; id: string } | null;
   model: string; effort: string; permissionMode: "default" | "plan"; policy: ToolPolicy; timeoutMs: number; abort: () => string | null;
 }
 
@@ -216,6 +225,7 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     });
     if (!sent?.conversationId) { drive.error = `start failed: ${sent?.error ?? JSON.stringify(sent)}`; return drive; }
     drive.conversationId = sent.conversationId;
+    request.onConversation(sent.conversationId);
   } else {
     terminalsBefore = ((await read()).events ?? []).filter(e => TERMINAL.has(e.type)).length;
     const sent = await session.call<{ error?: string } | undefined>("sendConversation", { conversationId: drive.conversationId, text: request.text, model: request.model, effort: request.effort, permissionMode: request.permissionMode });

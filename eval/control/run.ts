@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { acquireLock, decideLock, observeLock, releaseLock, type LockRecord } from "./lock.ts";
 import type { Provider } from "./normalize.ts";
 import { controlScenarioIds, loadControlScenario } from "./scenario.ts";
-import { Abort } from "./runner/app.ts";
+import { Abort, RUNNER_SIGNAL } from "./runner/app.ts";
 import { mainCheckoutFrom, profilePaths, type ProfilePaths } from "./runner/config.ts";
 import { parseControlArgs, planRepeat } from "./runner/plan.ts";
 import { keychainPrompt, preflight, scenarioRun, summaryMarkdown, type RoundContext, type RunRecord } from "./runner/round.ts";
@@ -110,6 +110,7 @@ async function main(): Promise<number> {
   } catch (error) {
     if (!(error instanceof Abort)) throw error;
     problems.push(`stopped: ${error.message}`, ...(error.cleanup?.problems ?? []));
+    console.log(`control-eval: real-state after the stop: ${error.cleanup?.realState?.verdict ?? "not compared"}`);
     if (error.cleanup?.realState?.verdict === "fail") problems.push(`real-state FAIL: ${error.cleanup.realState.reasons.join("; ")}`);
   } finally {
     clearInterval(keychainWatch);
@@ -127,10 +128,10 @@ async function main(): Promise<number> {
 
 if (import.meta.main) {
   for (const signal of ["SIGINT", "SIGTERM"] as const)
-    process.on(signal, () => {
+    process.on(signal, Object.assign(() => {
       if (interrupted) process.exit(signalCode(interrupted));
       interrupted = signal;
-    });
+    }, { [RUNNER_SIGNAL]: true }));
   main().then(code => { process.exitCode = code; }, error => {
     console.error(`control-eval: ${(error as Error).message}`);
     process.exitCode = interrupted ? signalCode(interrupted) : 1;
