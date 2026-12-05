@@ -6,7 +6,7 @@
 
 - `.doan/canvases/00-upcoming/preset-read-activity.html`에 다음 상태를 그린다.
   - 펼친 활동 줄의 끝난 단계: 가장 짧은 title과 가장 긴 title(말줄임), 그룹 5종의 아이콘
-  - 다른 단계와 섞인 줄, 접힌 줄 머리(U3: 프리셋 1개, 여러 개 `+N`, 좁은 폭의 말줄임)
+  - 다른 단계와 섞인 줄과 접힌 줄 머리의 요약(U3): 프리셋 1개, 여러 개 `+N`, 편집·테스트·명령이 섞인 줄, 상한을 넘는 줄의 `N more`, 단계 하나뿐인 줄, 좁은 폭의 말줄임, 이전 기록
   - 실행 중 턴 표시기
   - renderer 카탈로그가 없을 때의 `Read preset <id>`
   - 이전 기록의 "Ran a command"
@@ -16,7 +16,7 @@
 
 ---
 
-## T2. 순수 함수: `commandAction`, id 검증, 말·아이콘 고르기
+## T2. 순수 함수: `commandAction`, id 검증, 말·아이콘 고르기, `collapsedSummary`
 
 - design.md '순수 함수'의 케이스를 모두 넣는다.
 - 검증: `npm --prefix app test` (새 테스트 red → green)

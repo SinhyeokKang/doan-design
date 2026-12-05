@@ -27,13 +27,13 @@
 7. 같은 결과가 Claude Code, Codex, 그리고 명령 원문을 보고하는 ACP provider에서 나온다. ACP의 실행 중 표시기도 같은 말을 쓴다. ACP provider가 원문 없이 제목만 보고하면 지금처럼 "Ran a command"다. PRODUCT에 "provider가 명령 원문을 알려 줄 때만"이라고 적는다.
    - main이 확인한 id인데 renderer가 카탈로그를 읽지 못했으면 "Read preset <id>"와 기본 프리셋 아이콘으로 읽는다.
 8. 캔버스 패널, Overview, 프로토타입 창의 스레드가 모두 같은 규칙을 따른다.
-9. 접힌 활동 줄의 머리에도 그 줄에서 읽은 프리셋이 보인다(U3). 머리의 프리셋 아이콘도 액센트다. 접힌 머리의 접근 이름에 프리셋 이름이 들어간다.
+9. 접힌 활동 줄의 머리는 줄 안의 단계를 종류별로 요약한다(U3). 프리셋 읽기는 이름으로, 나머지는 종류와 개수로 나타낸다(예: "Edited 3 files", "Ran tests", "Ran 2 commands"). 머리의 프리셋 아이콘은 액센트다. 접근 이름은 보이는 요약 그대로다. 실행 중에 줄이 스피너로 돌며 표시기를 따르는 규칙은 그대로다.
 
 ## 바뀌는 결정 (사용자 결정)
 
 - U1. 기록에는 카탈로그로 확인한 프리셋 id만 남긴다. ARCHITECTURE §7 "activity와 stage summary에는 셸 명령 텍스트를 싣지 않는다" 불변식에 이 예외를 둔다.
 - U2. main은 앱이 실행되는 동안 프리셋 카탈로그를 메모한다. 턴을 준비할 때 메모가 비어 있으면 읽어 채운다. ARCHITECTURE 'Design preset reads'의 "no cache"를 바꾼다.
-- U3. 활동 줄이 접혀 있을 때도 머리에 읽은 프리셋을 드러낸다. 모양은 초안(T1)에서 정한다. 시안은 `Read preset Clarify copy · 5 steps`이고, 여러 개를 읽었으면 첫 프리셋 이름 뒤에 "+N"을 붙인다. PRODUCT의 접힌 머리 규칙("N steps · +a −b")이 바뀐다.
+- U3. 접힌 활동 줄 머리는 프리셋만이 아니라 줄 안의 단계를 종류별로 요약한다(사용자 결정, 접힌 줄 다양화). 대상은 지금 있는 단계 종류다: 프리셋 읽기, 편집, 읽기, 테스트, 빌드, 목록, 검색, 그 밖의 명령, MCP·기타. 시안은 `Read preset Clarify copy · Edited 3 files · Ran tests · +12 −3`이다. 순서, 개수 상한, 말줄임 규칙은 초안(T1)에서 정한다. PRODUCT의 접힌 머리 규칙("N steps · +a −b")이 바뀐다. doan CLI 명령별 이름과 일반 개발 명령 추가 인식은 이번 범위가 아니다(사용자 결정).
 - U4. DESIGN.md 'Accent places'와 Icon colour 행에 스레드의 프리셋 단계 아이콘을 더한다.
 
 ## 비목표
