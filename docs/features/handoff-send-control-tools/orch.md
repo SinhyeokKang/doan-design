@@ -72,3 +72,4 @@
   - C 매핑: C11=R10+R11, C12=R14, C13=R15(대화가 있는 canvas로 send), C14=R16, C15=R17(handoff로 받은 턴).
   - runner 변경은 실제 앱에서 한 번도 돌지 않았다(T11에서 처음).
 - 리뷰 RE 시작(워크트리 `hsct-review-e`, Opus `medium`). P의 T11·T12는 리뷰 수정 뒤에 보낸다(quota를 아끼기 위해).
+- DOC 배치 시작(dispatch `ctx_69a41b4b0d7d`, 워크트리 `hsct-docs`, Opus `medium`): T14 문서 승격(PRODUCT·ARCHITECTURE·BACKLOG·USABILITY-EVAL·control-eval skill·README·DIRECTORY·docs/design). 초안 이동과 feature 디렉터리 삭제는 conductor가 마지막에 한다.
