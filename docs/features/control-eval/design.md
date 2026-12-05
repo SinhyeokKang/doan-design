@@ -65,6 +65,9 @@
   - 중간에 죽으면 스냅숏을 남겨 두고, 다음 preflight가 먼저 복원한다.
   - 앱이 살아 있으면 복원하지 않고 멈춘다.
 - **preflight 상태 확인**: 대화가 0개이고 등록된 프로젝트가 seed 하나인지 확인한다. 아니면 회차를 시작하지 않는다.
+  - seed는 프로필에 한 번 등록해 두고 계속 둔다. `folders.json`은 복원 목록에 있으므로 실행 전후로 `[seed]`가 유지된다. runner는 프로젝트를 등록하거나 지우지 않는다.
+  - 목록이 정확히 `[seed]`가 아니면 preflight는 고치는 방법을 함께 알린다: eval 프로필을 열어 다른 프로젝트를 지우거나, 메인 체크아웃의 `.scratch/control-eval/poc/prepare-profile.mjs`를 다시 돌린다. 이 일회용 스크립트는 다른 프로젝트를 목록에서만 빼고(저장소는 건드리지 않는다) seed를 등록한다.
+- **모델 목록**: 앱은 그 실행에서 받은 모델 목록에 있는 모델만 받는다(`conversation/ipc.ts`). 그래서 runner는 실행마다 첫 턴 전에 그 provider의 모델 목록을 다시 읽는다. 실패하면 그 실행은 `setup_error`이고, 로그인 문제면 `not_run(signed_out)`이다.
 
 ## seed
 
@@ -103,7 +106,8 @@
 - Claude Code는 `ENABLE_TOOL_SEARCH`가 없으면 tool-search 모드가 `tst`여서 도구 수와 상관없이 MCP 도구를 deferral한다. 그래서 모든 Claude 실행은 deferral 상태이고, 기본 설정으로 쓰는 Doan 사용자와 같다. 별도의 프로필 축이나 더미 connector는 두지 않는다.
 - 프로필은 `disableClaudeAiConnectors`로 계정의 claude.ai connector를 끈다('프로필과 sign-in'). 그래서 계정에 connector를 더하거나 빼도 회차 결과가 달라지지 않는다.
 - ToolSearch를 썼는지는 기록(`toolSearch.used`)일 뿐 사전 조건이 아니다. ToolSearch 없이 스키마 없는 control 도구를 바로 불러 실패하는 것도 측정 대상이다.
-- deferral이 사라진 것은 `system/init`의 `tools`에 control 도구(`mcp____doan_control__*`)가 이미 들어 있는지로 본다. 들어 있으면 그 실행은 `setup_error`다(Claude Code 버전이 바뀌어 deferral이 없어진 경우). Codex에는 이 확인이 없다.
+- deferral이 사라진 것은 `system/init`의 `tools`에 control 도구(`mcp____doan_control__*`)가 있는데 `ToolSearch`가 없는지로 본다. 그러면 그 실행은 `setup_error`다(Claude Code 버전이 바뀌어 deferral이 없어진 경우). Codex에는 이 확인이 없다.
+  - deferral 상태에서도 `init.tools`에는 deferred 도구 이름이 모두 실린다(runner smoke: 도구 96개에 control 도구와 `ToolSearch`가 함께 있었고, 에이전트는 ToolSearch로 `doan_get_context`를 불러왔다). deferral이 꺼지면(`ENABLE_TOOL_SEARCH=false`) `ToolSearch`가 목록에서 빠진다(PoC).
 - runner의 preflight는 프로필 `settings.json`에 `disableClaudeAiConnectors: true`가 있고 `env.ENABLE_TOOL_SEARCH`가 없는지 확인한다. 아니면 회차를 시작하지 않는다.
 - PoC(Claude Code 2.1.337, Haiku 5.5): 이 상태의 턴은 도구 96개였고, control 도구 전에 ToolSearch(`select:mcp____doan_control__doan_get_context`)를 불렀다. 다른 턴에서는 밑줄 수가 틀린 이름(`mcp__doan_control__…`)이나 스키마 없는 호출("This tool's input schema was not in your prompt")로 한 번 실패한 뒤 다시 불렀다.
 
