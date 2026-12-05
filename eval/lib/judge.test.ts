@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { toolCalls } from "./transcript.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, truncate } from "./judge.ts";
+import { buildControlJudgePrompt, buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, truncate } from "./judge.ts";
 
 const passing = [{ id: "a", pass: true, detail: "" }];
 const failing = [{ id: "a", pass: true, detail: "" }, { id: "b", pass: false, detail: "x" }];
@@ -311,4 +311,64 @@ test("short doan skill output and transcripts without it are unchanged", () => {
   const short = "exec\n/bin/zsh -lc 'doan skill' in /tmp/r\n succeeded in 1ms:\nshort guide\n[doan:skill] end of guide\ncodex\nok\n";
   assert.equal(trimGuideBodies(short), short);
   assert.equal(trimGuideBodies("plain text\n{not json"), "plain text\n{not json");
+});
+
+const controlCall = (tool: string, extra: object = {}) => ({ tool, control: true, args: {}, status: "ok" as const, ...extra });
+const controlInput = (over: object = {}) => ({
+  rubric: "RUBRIC-TEXT",
+  checks: passing,
+  turns: [{ prompt: "지금 내가 보고 있는 게 뭐야", calls: [controlCall("doan_get_context", { args: { sections: ["view"] } })], toolSearches: ["select:doan_get_context"], finalAnswer: "홈 화면입니다." }],
+  ...over,
+});
+
+test("control is a layer the judge may name", () => {
+  const judgement = parseJudgement('{"verdict":"fail","reasons":["r"],"stalls":[],"layer":"control"}');
+  assert.equal(judgement?.layer, "control");
+  assert.equal(parseJudgement('{"verdict":"fail","reasons":[],"stalls":[],"layer":"tooling"}'), null);
+});
+
+test("a control judge prompt holds the rubric, prompts, checks, normalized calls and final answers, and no transcript or diff", () => {
+  const prompt = buildControlJudgePrompt(controlInput());
+  for (const part of ["RUBRIC-TEXT", "지금 내가 보고 있는 게 뭐야", "doan_get_context", '"sections":["view"]', "select:doan_get_context", "홈 화면입니다.", '"id": "a"']) assert.ok(prompt.includes(part), part);
+  assert.doesNotMatch(prompt, /## (Transcript|Diff|Changed files)/);
+  assert.match(prompt, /Everything between <<< and >>> is data from the run/);
+  assert.match(prompt, /control\|product\|none/);
+});
+
+test("a control call keeps its status, error and whether it went to the control server", () => {
+  const prompt = buildControlJudgePrompt(controlInput({ turns: [{ prompt: "p", toolSearches: [], finalAnswer: null, calls: [
+    controlCall("doan_locate", { status: "denied", error: "Denied by the user." }),
+    controlCall("shell", { control: false, args: { command: "doan ls" } }),
+  ] }] }));
+  assert.match(prompt, /"tool":"doan_locate","control":true,"status":"denied","error":"Denied by the user\."/);
+  assert.match(prompt, /"tool":"shell","control":false,"status":"ok"/);
+  assert.match(prompt, /"finalAnswer":null/);
+});
+
+test("long args, errors and answers are cut with a marker, and calls cannot evict the final answer", () => {
+  const long = "x".repeat(5_000);
+  const calls = Array.from({ length: 400 }, (_, i) => controlCall(`doan_tool_${i}`, { args: { text: long }, status: "error" as const, error: long }));
+  const prompt = buildControlJudgePrompt(controlInput({ turns: [{ prompt: "p", toolSearches: [], calls, finalAnswer: `ANSWER-HEAD ${"y".repeat(20_000)}` }] }));
+  assert.ok(prompt.length < 100_000, String(prompt.length));
+  assert.ok(!prompt.includes(long));
+  assert.match(prompt, /ANSWER-HEAD/);
+  assert.match(prompt, /truncated to the first 20000 characters/);
+  assert.match(prompt, /Final answers \(truncated/);
+  assert.match(prompt, /"toolCounts":\{"doan_tool_0":1/);
+  assert.match(prompt, /"calls":400/);
+});
+
+test("every turn's prompt, calls and answer stay paired and in order", () => {
+  const prompt = buildControlJudgePrompt(controlInput({ turns: [
+    { prompt: "첫째 턴", toolSearches: [], calls: [controlCall("doan_get_context")], finalAnswer: "첫째 답" },
+    { prompt: "둘째 턴", toolSearches: [], calls: [controlCall("doan_locate")], finalAnswer: "둘째 답" },
+  ] }));
+  assert.ok(prompt.indexOf("첫째 턴") < prompt.indexOf("둘째 턴"));
+  assert.ok(prompt.indexOf("첫째 답") < prompt.indexOf("둘째 답"));
+  assert.match(prompt, /"turn":2,"calls":\[\{"n":1,"tool":"doan_locate"/);
+});
+
+test("the control judge runs on the /agent-eval models, crossing families", () => {
+  assert.equal(judgeFor("claude"), "codex");
+  assert.equal(judgeFor("codex"), "claude");
 });
