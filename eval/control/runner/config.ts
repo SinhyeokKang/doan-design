@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-// The one place for the run models (design.md 'Models'): Claude's list has the alias, not claude-haiku-5-5.
+// The one place for the run models (the control-eval skill, 'Model boundary'): Claude's list has the alias, not claude-haiku-5-5.
 export const MODELS = { claude: "haiku", codex: "gpt-6-luna" } as const;
 export const EFFORT = "high";
 // Ten scenarios today; the cap keeps a typo in --scenarios from starting an hour of real turns.

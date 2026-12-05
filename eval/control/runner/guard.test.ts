@@ -55,3 +55,12 @@ test("a pid is only a provider when its command is that provider, so a reused pi
   assert.equal(isProviderProcess("claude", "/System/Applications/Mail.app/Contents/MacOS/Mail"), false);
   assert.equal(isProviderProcess("claude", ""), false);
 });
+
+// R3: a stopped round must not send another request to the app, so the call is built only after the stop check.
+test("guarded does not start a call given as a function once the round is stopping", async () => {
+  let started = 0;
+  await assert.rejects(guarded(() => { started++; return Promise.resolve(1); }, { timeoutMs: 1_000, abort: () => "interrupted by SIGINT", what: "x" }), Abort);
+  assert.equal(started, 0);
+  assert.equal(await guarded(() => { started++; return Promise.resolve(2); }, { timeoutMs: 1_000, abort: () => null, what: "x" }), 2);
+  assert.equal(started, 1);
+});

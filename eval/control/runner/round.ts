@@ -22,8 +22,9 @@ const run = promisify(execFile);
 
 export interface RoundContext {
   paths: ProfilePaths;
-  // The seed as the app stores it (realpath).
+  // The seed as the app stores it (realpath), and its commit recorded at round start.
   root: string;
+  seedCommit: string;
   launch: Omit<AppLaunch, "teeDir" | "logFile" | "abort">;
   abort: () => string | null;
 }
@@ -45,8 +46,15 @@ async function keychainDump(): Promise<string> {
 
 // Back to the seed commit, staged and ignored files included. No repository-configured hook, fsmonitor or filter runs:
 // an agent can write them into the seed's .git (postmortem 2026-10-25, same overrides as eval/lib/context.ts checkedGit).
-export async function resetSeed(seed: string): Promise<void> {
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+const SEED_ENV = () => ({ ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
+
+// Recorded at round start: an agent's commit would move HEAD, so the reset goes back to this hash, not to HEAD.
+export async function seedCommit(seed: string): Promise<string> {
+  return (await run("git", ["-C", seed, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "rev-parse", "--verify", "HEAD^{commit}"], { env: SEED_ENV(), timeout: 30_000 })).stdout.trim();
+}
+
+export async function resetSeed(seed: string, commit: string): Promise<void> {
+  const env = SEED_ENV();
   let filters = "";
   try { filters = (await run("git", ["-C", seed, "config", "--null", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], { env, timeout: 30_000 })).stdout; }
   catch (error) { if ((error as { code?: unknown }).code !== 1) throw error; }
@@ -55,7 +63,8 @@ export async function resetSeed(seed: string): Promise<void> {
     const key = entry.split("\n")[0]!;
     overrides.push("-c", `${key}=${key.endsWith(".required") ? "false" : ""}`);
   }
-  for (const args of [["reset", "-q", "--hard", "HEAD"], ["clean", "-qfdx"]]) await run("git", ["-C", seed, ...overrides, ...args], { env, timeout: 30_000 });
+  // -ff also removes a nested repository an agent created.
+  for (const args of [["reset", "-q", "--hard", commit], ["clean", "-qffdx"]]) await run("git", ["-C", seed, ...overrides, ...args], { env, timeout: 30_000 });
 }
 
 // Provider processes run detached from Electron's group, so closing the app may leave one turning on the person's quota.
@@ -90,7 +99,7 @@ export async function session<T>(ctx: RoundContext, dir: string, body: (session:
   await takeSnapshot(ctx.paths.profile, ctx.paths.snapshot);
   let app: Session | null = null;
   const settled = await settleRun(async () => {
-      await resetSeed(ctx.paths.seed);
+      await resetSeed(ctx.paths.seed, ctx.seedCommit);
       app = await launchApp({ ...ctx.launch, abort: ctx.abort, teeDir: join(dir, "tee"), logFile: join(dir, "app.log") });
       return body(app);
     }, {
@@ -105,7 +114,7 @@ export async function session<T>(ctx: RoundContext, dir: string, body: (session:
       },
       appAlive: async () => (await profileApps(ctx.paths.profile)).length > 0,
       restore: () => restoreSnapshot(ctx.paths.profile, ctx.paths.snapshot),
-      resetSeed: () => resetSeed(ctx.paths.seed),
+      resetSeed: () => resetSeed(ctx.paths.seed, ctx.seedCommit),
       compareRealState: async () => {
         userAppPid ??= (await userApps())[0] ?? null;
         const after = await realState();

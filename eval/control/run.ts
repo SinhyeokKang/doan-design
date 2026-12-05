@@ -1,5 +1,5 @@
 // node eval/control/run.ts [--scenarios C1,C3b] [--agents claude,codex] [--repeat N] [--round <name>] [--no-judge] [--self-test]
-// Real Doan app conversations on the eval profile in the main checkout's .scratch/control-eval/ (design: docs/features/control-eval).
+// Real Doan app conversations on the eval profile in the main checkout's .scratch/control-eval/ (docs/ARCHITECTURE.md §14 and the control-eval skill).
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync, chmodSync, mkdirSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
@@ -10,11 +10,11 @@ import type { Provider } from "./normalize.ts";
 import { judgeRecord } from "./judging.ts";
 import { controlScenarioIds, loadControlScenario } from "./scenario.ts";
 import { runSelfTest } from "./self-test.ts";
-import { Abort, RUNNER_SIGNAL } from "./runner/app.ts";
+import { Abort, refuseForeignSignalHandlers, RUNNER_SIGNAL } from "./runner/app.ts";
 import { mainCheckoutFrom, profilePaths, type ProfilePaths } from "./runner/config.ts";
 import { parseControlArgs, planRepeat } from "./runner/plan.ts";
 import { providerPath } from "./runner/toolpath.ts";
-import { keychainPrompt, preflight, runProblems, scenarioRun, skippedRun, summaryMarkdown, usageLimited, type RoundContext, type RunRecord } from "./runner/round.ts";
+import { keychainPrompt, preflight, runProblems, seedCommit, scenarioRun, skippedRun, summaryMarkdown, usageLimited, type RoundContext, type RunRecord } from "./runner/round.ts";
 import { restoreSnapshot } from "./runner/snapshot.ts";
 
 const run = promisify(execFile);
@@ -74,7 +74,7 @@ async function main(): Promise<number> {
   const agents = options.agents as Provider[];
   const commonDir = (await run("git", ["rev-parse", "--git-common-dir"], { cwd: ROOT })).stdout.trim();
   const paths = profilePaths(mainCheckoutFrom(commonDir, ROOT));
-  for (const path of [paths.profile, paths.home, paths.seed, paths.electron]) if (!existsSync(path)) throw new Error(`missing ${path} (design.md 'Profile and sign-in')`);
+  for (const path of [paths.profile, paths.home, paths.seed, paths.electron]) if (!existsSync(path)) throw new Error(`missing ${path} (see the control-eval skill, 'Requirements and hard rules')`);
   const out = join(ROOT, ".scratch/control-eval", options.round);
   if (existsSync(out)) throw new Error(`${out} already exists; pick another --round`);
   mkdirSync(out, { recursive: true });
@@ -96,7 +96,7 @@ async function main(): Promise<number> {
       CODEX_HOME: join(paths.home, ".codex"), CLAUDE_CONFIG_DIR: join(paths.home, ".claude"),
     };
     const ctx: RoundContext = {
-      paths, root: realpathSync(paths.seed), launch: { electron: paths.electron, appDir: join(ROOT, "app"), profile: paths.profile, env },
+      paths, root: realpathSync(paths.seed), seedCommit: await seedCommit(paths.seed), launch: { electron: paths.electron, appDir: join(ROOT, "app"), profile: paths.profile, env },
       abort: () => (interrupted ? `interrupted by ${interrupted}` : keychain ? "a Keychain prompt appeared; it was not answered" : null),
     };
     const stop = ctx.abort();
@@ -143,6 +143,7 @@ async function main(): Promise<number> {
 }
 
 if (import.meta.main) {
+  refuseForeignSignalHandlers();
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, Object.assign(() => {
       if (interrupted) process.exit(signalCode(interrupted));

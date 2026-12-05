@@ -24,6 +24,21 @@ const CALL_MS = 60_000, CLEANUP_CALL_MS = 10_000;
 // Playwright's Electron launch always installs SIGINT/SIGTERM/SIGHUP handlers that kill the app and exit the process, which
 // would skip the runner's restore; only the handlers marked here stay.
 export const RUNNER_SIGNAL = Symbol("control-eval signal handler");
+// Installed once before any launch: a foreign handler for these signals is never added, so one arriving during a launch
+// still reaches the runner's own handler and its restore. Returns the undo (tests).
+export function refuseForeignSignalHandlers(): () => void {
+  const signals = new Set<string | symbol>(["SIGINT", "SIGTERM", "SIGHUP"]);
+  const methods = ["on", "addListener", "prependListener", "once", "prependOnceListener"] as const;
+  const originals = methods.map(name => [name, process[name]] as const);
+  for (const [name, original] of originals) {
+    (process as unknown as Record<string, unknown>)[name] = function (this: NodeJS.Process, event: string | symbol, listener: (...a: unknown[]) => void) {
+      if (signals.has(event) && !(RUNNER_SIGNAL in listener)) return this;
+      return (original as (...a: unknown[]) => NodeJS.Process).call(this, event, listener);
+    };
+  }
+  return () => { for (const [name, original] of originals) (process as unknown as Record<string, unknown>)[name] = original; };
+}
+
 export function keepRunnerSignalHandlers(): void {
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     for (const listener of process.listeners(signal)) if (!(RUNNER_SIGNAL in listener)) process.removeListener(signal, listener);
@@ -49,7 +64,7 @@ export async function launchApp(launch: AppLaunch): Promise<Session> {
     await step(installHooks(app, launch.teeDir), "installing the hooks");
     const session: Session = {
       app, page, cleaning: false,
-      call: <T,>(name: string, ...args: unknown[]) => guarded(
+      call: <T,>(name: string, ...args: unknown[]) => guarded(() =>
         page.evaluate(([name, args]) => (window as unknown as { doan: Record<string, (...a: unknown[]) => unknown> }).doan[name as string]!(...(args as unknown[])), [name, args] as const) as Promise<T>,
         { timeoutMs: session.cleaning ? CLEANUP_CALL_MS : CALL_MS, abort: () => (session.cleaning ? null : launch.abort()), what: name }),
     };
@@ -252,10 +267,20 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
   const read = async () => session.call<ReadReply>("readConversation", { conversationId: drive.conversationId });
   let terminalsBefore = 0;
   if (drive.conversationId === null) {
-    const sent = await session.call<{ conversationId?: string; error?: string } | null>("startConversation", {
-      root: request.root, mode: "new", runtime: provider, text: request.text, permissionMode: request.permissionMode, model: request.model, effort: request.effort,
-      ...(request.canvas ? { canvas: request.canvas } : {}),
-    });
+    let sent: { conversationId?: string; error?: string } | null;
+    try {
+      sent = await session.call<{ conversationId?: string; error?: string } | null>("startConversation", {
+        root: request.root, mode: "new", runtime: provider, text: request.text, permissionMode: request.permissionMode, model: request.model, effort: request.effort,
+        ...(request.canvas ? { canvas: request.canvas } : {}),
+      });
+    } catch (error) {
+      // The app may have made the conversation before the call timed out; the seed had none, so any listed one is this
+      // run's and goes to cleanup for deletion.
+      const rows = await session.call<{ conversationId: string }[] | { error: string }>("listConversations", { root: request.root }).catch(() => null);
+      const made = Array.isArray(rows) ? rows[0]?.conversationId : undefined;
+      if (made) request.onConversation(made);
+      throw error;
+    }
     if (!sent?.conversationId) { drive.error = `start failed: ${sent?.error ?? JSON.stringify(sent)}`; return drive; }
     drive.conversationId = sent.conversationId;
     request.onConversation(sent.conversationId);

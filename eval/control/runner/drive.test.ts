@@ -44,3 +44,18 @@ test("driveTurn starts nothing once the round is stopping", async () => {
   await assert.rejects(driveTurn(request(session, () => "interrupted by SIGINT")), Abort);
   assert.deepEqual(calls, []);
 });
+
+// R3: a start that timed out may still have made the conversation; it is found and handed to cleanup for deletion.
+test("driveTurn hands cleanup the conversation a timed-out start made", async () => {
+  const handed: string[] = [];
+  const session = {
+    cleaning: false,
+    call: async (name: string) => {
+      if (name === "startConversation") throw new Error("startConversation timed out after 60000 ms");
+      if (name === "listConversations") return [{ conversationId: "made-late", working: true }];
+      return undefined;
+    },
+  } as unknown as Session;
+  await assert.rejects(driveTurn({ ...request(session), onConversation: id => { handed.push(id); } }), /timed out/);
+  assert.deepEqual(handed, ["made-late"]);
+});

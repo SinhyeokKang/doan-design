@@ -244,3 +244,27 @@ test("after a usage-limit run the provider's later runs are skipped as not_run a
   assert.match(runProblems("C2", "claude", run("not_run", "signed_out") as never).join("\n"), /C2-claude: not_run \(signed_out\)/);
   assert.deepEqual(runProblems("C1", "claude", run("pass", "") as never), []);
 });
+
+// R3: Playwright installs its own SIGINT/SIGTERM/SIGHUP handlers during launch; one firing there would exit without restoring.
+test("once refused, a handler other than the runner's is never added for SIGINT, SIGTERM or SIGHUP", async () => {
+  const { refuseForeignSignalHandlers, RUNNER_SIGNAL } = await import("./app.ts");
+  const before = { SIGINT: process.listeners("SIGINT"), SIGTERM: process.listeners("SIGTERM"), SIGHUP: process.listeners("SIGHUP") };
+  const foreign = () => {};
+  const ours = Object.assign(() => {}, { [RUNNER_SIGNAL]: true });
+  const restore = refuseForeignSignalHandlers();
+  try {
+    process.on("SIGINT", foreign);
+    process.addListener("SIGTERM", foreign);
+    process.prependListener("SIGHUP", foreign);
+    process.on("SIGINT", ours);
+    process.on("exit", foreign);
+    assert.deepEqual(process.listeners("SIGINT").filter(l => !before.SIGINT.includes(l)), [ours]);
+    assert.deepEqual(process.listeners("SIGTERM").filter(l => !before.SIGTERM.includes(l)), []);
+    assert.deepEqual(process.listeners("SIGHUP").filter(l => !before.SIGHUP.includes(l)), []);
+    assert.ok(process.listeners("exit").includes(foreign));
+  } finally {
+    restore();
+    process.removeListener("SIGINT", ours);
+    process.removeListener("exit", foreign);
+  }
+});

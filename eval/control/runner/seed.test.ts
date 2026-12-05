@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { resetSeed } from "./round.ts";
+import { resetSeed, seedCommit } from "./round.ts";
 
 const git = (repo: string, ...args: string[]) => execFileSync("git", ["-C", repo, ...args], { env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }, encoding: "utf8" });
 
@@ -32,7 +32,7 @@ test("resetSeed runs no repo-configured filter, fsmonitor or hook while resettin
     git(repo, "config", "core.fsmonitor", `sh -c 'touch ${marker}'`);
     writeFileSync(join(repo, ".gitattributes"), "*.txt filter=evil\n");
     writeFileSync(join(repo, "notes.txt"), "changed\n");
-    await resetSeed(repo);
+    await resetSeed(repo, await seedCommit(repo));
     assert.equal(existsSync(marker), false, "a repo-configured helper ran");
     assert.equal(readFileSync(join(repo, "notes.txt"), "utf8"), "seed\n");
     assert.equal(existsSync(join(repo, ".gitattributes")), false);
@@ -47,9 +47,25 @@ test("resetSeed resets to HEAD, so staged changes and ignored files go too", asy
     git(repo, "add", "notes.txt", "new.txt");
     writeFileSync(join(repo, "ignored.txt"), "ignored\n");
     writeFileSync(join(repo, "untracked.txt"), "untracked\n");
-    await resetSeed(repo);
+    await resetSeed(repo, await seedCommit(repo));
     assert.equal(readFileSync(join(repo, "notes.txt"), "utf8"), "seed\n");
     for (const name of ["new.txt", "ignored.txt", "untracked.txt"]) assert.equal(existsSync(join(repo, name)), false, name);
     assert.equal(git(repo, "status", "--porcelain", "--ignored"), "");
+  } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+// R3: HEAD is not the seed once an agent commits; the commit recorded at round start is.
+test("resetSeed goes back to the recorded seed commit after an agent commit, and removes a nested repository", async () => {
+  const repo = seedRepo();
+  try {
+    const seed = await seedCommit(repo);
+    writeFileSync(join(repo, "notes.txt"), "agent\n");
+    git(repo, "commit", "-qam", "agent commit");
+    git(join(repo), "init", "-q", "nested");
+    writeFileSync(join(repo, "nested", "inside.txt"), "x\n");
+    await resetSeed(repo, seed);
+    assert.equal(git(repo, "rev-parse", "HEAD").trim(), seed);
+    assert.equal(readFileSync(join(repo, "notes.txt"), "utf8"), "seed\n");
+    assert.equal(existsSync(join(repo, "nested")), false);
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
