@@ -393,7 +393,7 @@ export class ConversationStore {
       && draft.attachments.length === records.length && draft.attachments.every((a, i) => a.path === records[i]!.path);
     return same ? null : { ...REPLACE_DRAFT, body: "Your draft will be replaced by the last request you sent in this conversation." };
   }
-  // Restores a failed person's request only while its turn, draft and shown target remain unchanged.
+  // Restores a failed person's request while its turn is unchanged; Replace decides over the draft as it stands then.
   async restoreFailedRequest(root: string, conversationId: string, decisions: { replace(confirm: ReplaceDraftConfirm): Promise<boolean>; begin(): Promise<boolean>; current(): boolean }): Promise<RestoreRequestOutcome> {
     const events = this.threads.get(conversationId)?.events ?? [];
     const message = [...events].reverse().find(event => event.type === "user.message");
@@ -406,11 +406,10 @@ export class ConversationStore {
       return end >= 0 && user > end && items[user]?.kind === "user";
     };
     if (message?.type !== "user.message" || message.origin || !boundary || boundary.turnId !== message.turnId || !recoverable() || this.resendHidden(conversationId)) return "unavailable";
-    const key = `conversation:${conversationId}`, before = this.drafts.get(key);
-    // The inspected request and the draft are immutable store snapshots.
+    // The inspected request is an immutable store snapshot.
     const unchanged = () => {
       const current = this.threads.get(conversationId)?.events ?? [];
-      return decisions.current() && !this.deletedIds.has(conversationId) && this.drafts.get(key) === before &&
+      return decisions.current() && !this.deletedIds.has(conversationId) &&
         [...current].reverse().find(event => event.type === "user.message") === message &&
         [...current].reverse().find(event => event.type === "turn.started" || event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") === boundary && recoverable() && !this.resendHidden(conversationId);
     };
