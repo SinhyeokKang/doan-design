@@ -230,3 +230,17 @@ test("the round summary lists the attempts of each scenario and agent", async ()
   assert.match(text, /- C1-claude: 3 attempts \(fail, timeout, pass\)/);
   assert.match(text, /- C2-claude: 1 attempt \(pass\)/);
 });
+
+// R3: a usage limit ends that provider's round; later runs are recorded without a launch and the round exits 1.
+test("after a usage-limit run the provider's later runs are skipped as not_run and every not_run is a round problem", async () => {
+  const { runProblems, skippedRun, usageLimited } = await import("./round.ts");
+  const run = (outcome: string, detail: string) => ({ outcome: { outcome, detail, limit: null }, cleanup: { restored: true, snapshotKept: false, realState: { verdict: "pass", reasons: [] }, problems: [] }, realState: { verdict: "pass", reasons: [] } });
+  assert.equal(usageLimited(run("not_run", "usage_limit") as never), true);
+  assert.equal(usageLimited(run("not_run", "signed_out") as never), false);
+  assert.equal(usageLimited(run("fail", "usage_limit") as never), false);
+  const skipped = skippedRun("C4", "codex", 1, "/out/C4-codex");
+  assert.deepEqual([skipped.outcome.outcome, skipped.outcome.detail, skipped.turns.length, skipped.skipped], ["not_run", "usage_limit", 0, "an earlier codex run hit its usage limit"]);
+  assert.match(runProblems("C4", "codex", skipped).join("\n"), /C4-codex: not_run \(usage_limit\)/);
+  assert.match(runProblems("C2", "claude", run("not_run", "signed_out") as never).join("\n"), /C2-claude: not_run \(signed_out\)/);
+  assert.deepEqual(runProblems("C1", "claude", run("pass", "") as never), []);
+});

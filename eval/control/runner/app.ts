@@ -228,10 +228,11 @@ async function preStateSteps(page: Page, scenario: LoadedControlScenario, target
 // ---- one turn ----
 
 export interface CardRecord { tool: string; summary: string; decision: string; answered: string | null }
-export interface TurnDrive { startedAt: number; endedAt: number; timedOut: boolean; terminal: string | null; cards: CardRecord[]; questions: number; error: string | null }
+// failure: the app's turn.failed code and detail, one line.
+export interface TurnDrive { startedAt: number; endedAt: number; timedOut: boolean; terminal: string | null; failure: string | null; cards: CardRecord[]; questions: number; error: string | null }
 
 interface PendingPermission { requestId: string; tool: string; summary: string; options: { id: string; kind: string }[] }
-interface Event { type: string; requestId?: string }
+interface Event { type: string; requestId?: string; code?: string; detail?: string }
 interface ReadReply { events?: Event[]; pendingPermission?: PendingPermission; error?: string }
 
 const TERMINAL = new Set(["turn.done", "turn.failed", "turn.stopped"]);
@@ -247,7 +248,7 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
   const stop = request.abort();
   if (stop) throw new Abort(stop);
   const startedAt = Date.now();
-  const drive: TurnDrive & { conversationId: string | null } = { startedAt, endedAt: startedAt, timedOut: false, terminal: null, cards: [], questions: 0, error: null, conversationId: request.conversationId };
+  const drive: TurnDrive & { conversationId: string | null } = { startedAt, endedAt: startedAt, timedOut: false, terminal: null, failure: null, cards: [], questions: 0, error: null, conversationId: request.conversationId };
   const read = async () => session.call<ReadReply>("readConversation", { conversationId: drive.conversationId });
   let terminalsBefore = 0;
   if (drive.conversationId === null) {
@@ -289,7 +290,12 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     if (terminals.length > terminalsBefore) {
       const rows = await session.call<{ conversationId: string; working: boolean }[] | { error: string }>("listConversations", { root: request.root });
       const row = Array.isArray(rows) ? rows.find(r => r.conversationId === drive.conversationId) : undefined;
-      if (!row?.working) { drive.terminal = terminals.at(-1)!.type; break; }
+      if (!row?.working) {
+        const last = terminals.at(-1)!;
+        drive.terminal = last.type;
+        if (last.type === "turn.failed") drive.failure = [last.code, last.detail].filter(Boolean).join(": ").split("\n")[0] || "turn.failed";
+        break;
+      }
     }
     if (Date.now() - startedAt > request.timeoutMs) {
       drive.timedOut = true;

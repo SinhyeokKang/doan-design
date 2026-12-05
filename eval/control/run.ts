@@ -14,7 +14,7 @@ import { Abort, RUNNER_SIGNAL } from "./runner/app.ts";
 import { mainCheckoutFrom, profilePaths, type ProfilePaths } from "./runner/config.ts";
 import { parseControlArgs, planRepeat } from "./runner/plan.ts";
 import { providerPath } from "./runner/toolpath.ts";
-import { keychainPrompt, preflight, scenarioRun, summaryMarkdown, type RoundContext, type RunRecord } from "./runner/round.ts";
+import { keychainPrompt, preflight, runProblems, scenarioRun, skippedRun, summaryMarkdown, usageLimited, type RoundContext, type RunRecord } from "./runner/round.ts";
 import { restoreSnapshot } from "./runner/snapshot.ts";
 
 const run = promisify(execFile);
@@ -103,18 +103,21 @@ async function main(): Promise<number> {
     if (stop) throw new Abort(stop);
     const pre = await preflight(ctx, join(out, "preflight"), agents);
     if (pre.length) { for (const p of pre) console.error(`control-eval preflight: ${p}`); return 1; }
+    const limited = new Set<Provider>();
     for (const scenario of scenarios)
       for (const agent of agents) {
         const outcomes: RunRecord["outcome"]["outcome"][] = [];
         while (planRepeat(outcomes, options.repeat)) {
           if (ctx.abort()) break;
-          const record = await scenarioRun(ctx, out, scenario, agent, outcomes.length + 1);
-          if (options.judge && !record.aborted) await judgeRecord(scenario, agent, record);
+          const record = limited.has(agent)
+            ? skippedRun(scenario.id, agent, outcomes.length + 1, join(out, `${scenario.id}-${agent}`))
+            : await scenarioRun(ctx, out, scenario, agent, outcomes.length + 1);
+          if (usageLimited(record)) limited.add(agent);
+          if (options.judge && !record.aborted && !record.skipped) await judgeRecord(scenario, agent, record);
           records.push(record);
           outcomes.push(record.outcome.outcome);
           console.log(`control-eval: ${scenario.id} ${agent}${outcomes.length > 1 ? ` (attempt ${outcomes.length})` : ""} -> ${record.outcome.outcome}${record.outcome.detail ? ` (${record.outcome.detail.slice(0, 160)})` : ""}; real-state ${record.realState?.verdict ?? "not compared"}`);
-          problems.push(...record.cleanup.problems.map(p => `${scenario.id}-${agent}: ${p}`));
-          if (record.realState?.verdict === "fail") problems.push(`${scenario.id}-${agent}: real-state FAIL: ${record.realState.reasons.join("; ")}`);
+          problems.push(...runProblems(scenario.id, agent, record));
           if (record.realState?.verdict === "undetermined") console.log(`control-eval: real-state undetermined: ${record.realState.reasons.join("; ")}`);
         }
       }

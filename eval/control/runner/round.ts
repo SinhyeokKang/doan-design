@@ -12,7 +12,7 @@ import type { ControlJudgeCell } from "../judging.ts";
 import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, launchApp, raiseCount, readEvents, type AppLaunch, type CardRecord, type Session } from "./app.ts";
 import { settleRun, type CleanupReport } from "./cleanup.ts";
 import { EFFORT, MODELS, type ProfilePaths } from "./config.ts";
-import { runSetupError, signedOutError } from "./classify.ts";
+import { runSetupError, runSignedOut, signedOutError } from "./classify.ts";
 import { preflightProblems } from "./preflight.ts";
 import { readSelection, selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
@@ -147,7 +147,7 @@ export async function preflight(ctx: RoundContext, dir: string, agents: readonly
 // ---- one scenario run ----
 
 export interface TurnRecord {
-  prompt: string; startedAt: number; endedAt: number; timedOut: boolean; terminal: string | null; error: string | null; cards: CardRecord[]; questions: number;
+  prompt: string; startedAt: number; endedAt: number; timedOut: boolean; terminal: string | null; failed: string | null; error: string | null; cards: CardRecord[]; questions: number;
   windowRaises: number; selectionBefore: string | null; selectionAfter: string | null; normalized: NormalizedTurn;
   // The tee window held the provider's init or turn/start; without it the record is empty, not the agent's.
   teeStarted: boolean;
@@ -160,6 +160,30 @@ export interface RunRecord {
   judge?: ControlJudgeCell;
   // The round stopped during this run (a signal, a Keychain prompt); its outcome is not_run and the round ends.
   aborted?: string;
+  // Not started: its provider's usage limit was hit earlier in the round.
+  skipped?: string;
+}
+
+export const usageLimited = (record: Pick<RunRecord, "outcome">): boolean => record.outcome.outcome === "not_run" && record.outcome.detail === "usage_limit";
+
+// A run not started because its provider already hit a usage limit this round: nothing launched, nothing to judge.
+export function skippedRun(scenario: string, provider: Provider, attempt: number, dir: string): RunRecord {
+  return {
+    scenario, provider, attempt, model: MODELS[provider], effort: EFFORT, outcome: { outcome: "not_run", detail: "usage_limit", limit: null }, checks: [],
+    setupError: null, turns: [], realState: null, cleanup: { restored: false, snapshotKept: false, realState: null, problems: [] }, runError: null, userAppPid: null, dir,
+    skipped: `an earlier ${provider} run hit its usage limit`,
+  };
+}
+
+// What makes a round exit non-zero: cleanup problems, a real-state FAIL, and a run that measured nothing because of the
+// account (not_run), so a round a limit or a sign-in emptied is never read as complete.
+export function runProblems(scenario: string, provider: Provider, record: Pick<RunRecord, "outcome" | "cleanup" | "realState">): string[] {
+  const at = `${scenario}-${provider}`;
+  return [
+    ...record.cleanup.problems.map(problem => `${at}: ${problem}`),
+    ...(record.realState?.verdict === "fail" ? [`${at}: real-state FAIL: ${record.realState.reasons.join("; ")}`] : []),
+    ...(record.outcome.outcome === "not_run" ? [`${at}: not_run (${record.outcome.detail})`] : []),
+  ];
 }
 
 async function teeFiles(dir: string, provider: Provider): Promise<string[]> {
@@ -224,11 +248,11 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
         const text = teeTextBetween(await teeFiles(join(dir, "tee"), provider), drive.startedAt, Date.now());
         const normalized = provider === "claude" ? normalizeClaude(text, { effort: EFFORT }) : normalizeCodex(text);
         turns.push({
-          prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, error: drive.error,
+          prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, failed: drive.failure, error: drive.error,
           cards: drive.cards, questions: drive.questions, windowRaises: (await raiseCount(app)) - raisesBefore,
           selectionBefore, selectionAfter: selectionKey(await readSelection(runtimeFile, ctx.root)), normalized, teeStarted: turnTeeStarted(provider, text),
         });
-        if (drive.error || drive.timedOut || !turns.at(-1)!.teeStarted) break;
+        if (drive.error || drive.timedOut || drive.failure || !turns.at(-1)!.teeStarted) break;
       }
       await removeConversation(app);
     }, removeConversation);
@@ -247,7 +271,8 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
     selectionChangeRequested: scenario.prompts[i]?.selectionChange === true, windowRaises: turn.windowRaises, questions: turn.questions,
   }));
   const checkCtx: ControlCheckCtx = { scenarioId: scenario.id, provider, allowedTools: scenario.allowedTools, turns: turnCtx };
-  const { setupError, signedOut } = state;
+  const { setupError } = state;
+  const signedOut = state.signedOut || runSignedOut(turns);
   const unmeasured = runSetupError({ setupError, runError: result.error, prompts: scenario.prompts.length, turns });
   const checks = unmeasured === null && !turns.some(t => t.timedOut) ? [...commonChecks(checkCtx), ...await scenarioChecks(scenario, checkCtx)] : [];
   const outcome = classifyOutcome({

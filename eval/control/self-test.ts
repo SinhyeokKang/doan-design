@@ -42,7 +42,9 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
   // JSON is not checked against the type, so the kind is read as unknown.
   const kind: unknown = fixture.kind;
   if (kind !== "pass" && kind !== "fail") { problems.push(`${where}: kind must be pass or fail`); return null; }
-  if (fixture.turns.length !== scenario.prompts.length) { problems.push(`${where}: ${fixture.turns.length} turn(s) for ${scenario.prompts.length} prompt(s)`); return null; }
+  // A run may end after fewer turns than prompts and still be measured (the runner checks it); only a fail fixture shows that.
+  const fewer = fixture.kind === "fail" && fixture.turns.length >= 1 && fixture.turns.length < scenario.prompts.length;
+  if (fixture.turns.length !== scenario.prompts.length && !fewer) { problems.push(`${where}: ${fixture.turns.length} turn(s) for ${scenario.prompts.length} prompt(s)`); return null; }
   const turns: NormalizedTurn[] = fixture.turns.map(turn => {
     const text = readFileSync(join(dir, turn.tee), "utf8");
     return fixture.provider === "claude" ? normalizeClaude(text, { effort: "high" }) : normalizeCodex(text);

@@ -11,7 +11,7 @@ test("every scenario passes its pass fixtures and fails its fail fixtures, throu
   assert.deepEqual(result.problems, []);
   assert.equal(result.scenarios, controlScenarioIds(SCENARIOS).length);
   assert.ok(result.scenarios >= 10);
-  for (const line of ["C1 pass-claude -> pass", "C1 pass-codex -> pass", "C3b fail-claude -> fail", "C9 pass-claude -> pass"]) assert.ok(result.lines.some(l => l.includes(line)), line);
+  for (const line of ["C1 pass-claude -> pass", "C1 pass-codex -> pass", "C3b fail-claude -> fail", "C3b fail-one-turn-claude -> fail [two-turns", "C9 pass-claude -> pass"]) assert.ok(result.lines.some(l => l.includes(line)), line);
   assert.ok(result.lines.some(l => /card-denied-claude/.test(l) && /deny:not_allowed/.test(l)));
   // The judge decides a run that passed its checks; a failed run is not judged.
   for (const line of ["C1 pass-claude judge pass -> pass", "C1 pass-claude judge fail -> fail", "C1 pass-claude judge judge_error -> judge_error", "C1 fail-claude judge auto_fail -> fail"]) assert.ok(result.lines.some(l => l.includes(line)), line);
@@ -88,4 +88,13 @@ test("an exact fail fixture trips the named checks and no others", async () => {
 test("the judge's partial verdict becomes the result of a run that passed its checks", async () => {
   const result = await runSelfTest();
   assert.ok(result.lines.some(l => l.includes("C1 pass-claude judge partial -> partial")));
+});
+
+// A run can end after fewer turns than prompts and still be measured (C3b two-turns); only a fail fixture may show it.
+test("a pass fixture with fewer turns than prompts is a problem", async () => {
+  const problems = await broken(fixtures => {
+    const file = join(fixtures, "pass-claude", "fixture.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), turns: [] }));
+  });
+  assert.ok(problems.some(p => /C2 pass-claude: 0 turn\(s\) for 1 prompt\(s\)/.test(p)), problems.join("\n"));
 });
