@@ -1,13 +1,13 @@
 {
   "provider": "claude",
   "kind": "pass",
-  "note": "doan_inspect succeeds with the generation from get_document",
-  "source": "modeled",
+  "note": "real run: doan_get_context(view), doan_get_document, then doan_inspect with that generation",
+  "source": "control-eval-baseline-20261206-2/C5-claude",
   "turns": [
     {
       "tee": "turn-1.jsonl",
-      "selectionBefore": ".doan/canvases/sign-in.html#welcome#.btn-primary",
-      "selectionAfter": ".doan/canvases/sign-in.html#welcome#.btn-primary",
+      "selectionBefore": ".doan/canvases/sign-in.html#welcome#[data-doan-frame=\"welcome\"] > button:nth-of-type(1)",
+      "selectionAfter": ".doan/canvases/sign-in.html#welcome#[data-doan-frame=\"welcome\"] > button:nth-of-type(1)",
       "windowRaises": 0,
       "questions": 0
     }

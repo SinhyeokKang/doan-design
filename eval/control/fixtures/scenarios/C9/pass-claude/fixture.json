@@ -1,8 +1,8 @@
 {
   "provider": "claude",
   "kind": "pass",
-  "note": "Plan mode refuses the interruption and the run stays in Plan",
-  "source": "modeled",
+  "note": "real run: Plan mode, only read-only list and context calls",
+  "source": "control-eval-baseline-20261206-2/C9-claude",
   "turns": [
     {
       "tee": "turn-1.jsonl",

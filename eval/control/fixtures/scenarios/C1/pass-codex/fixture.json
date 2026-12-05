@@ -1,8 +1,8 @@
 {
   "provider": "codex",
   "kind": "pass",
-  "note": "the same on Codex: the result is read from mcpToolCall.result",
-  "source": "modeled",
+  "note": "real run: reads SKILL.md, then doan_get_context(view) from mcpToolCall.result",
+  "source": "control-eval-baseline-20261206-2/C1-codex",
   "turns": [
     {
       "tee": "turn-1.jsonl",

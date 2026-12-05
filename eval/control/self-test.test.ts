@@ -48,7 +48,7 @@ test("a fail fixture that passes every check is a problem", async () => {
 });
 
 test("a scenario without a pass or without a fail fixture is a problem", async () => {
-  const noFail = await broken(fixtures => { rmSync(join(fixtures, "fail-claude"), { recursive: true }); rmSync(join(fixtures, "card-denied-claude"), { recursive: true }); });
+  const noFail = await broken(fixtures => { rmSync(join(fixtures, "fail-claude"), { recursive: true }); rmSync(join(fixtures, "card-denied-claude"), { recursive: true }); rmSync(join(fixtures, "fail-codex"), { recursive: true }); });
   assert.ok(noFail.some(p => /C2: no fail fixture/.test(p)), noFail.join("\n"));
   const noPass = await broken(fixtures => rmSync(join(fixtures, "pass-claude"), { recursive: true }));
   assert.ok(noPass.some(p => /C2: no pass fixture/.test(p)), noPass.join("\n"));

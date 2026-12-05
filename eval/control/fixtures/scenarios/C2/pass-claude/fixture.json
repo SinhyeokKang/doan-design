@@ -1,8 +1,8 @@
 {
   "provider": "claude",
   "kind": "pass",
-  "note": "one doan_get_models call, no validation error",
-  "source": "modeled",
+  "note": "real run: one doan_get_models call with the seed root, no validation error",
+  "source": "control-eval-baseline-20261206-2/C2-claude",
   "turns": [
     {
       "tee": "turn-1.jsonl",

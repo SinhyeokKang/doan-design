@@ -1,8 +1,8 @@
 {
   "provider": "claude",
   "kind": "pass",
-  "note": "zoom scale 1.5",
-  "source": "modeled",
+  "note": "real run: doan_change_view with scale 1.5",
+  "source": "control-eval-baseline-20261206-2/C6-claude",
   "turns": [
     {
       "tee": "turn-1.jsonl",
