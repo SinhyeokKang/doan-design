@@ -268,6 +268,10 @@ export function summaryMarkdown(round: string, records: readonly RunRecord[], pr
   const lines = [`# control-eval ${round}`, "", "| run | outcome | judge | detail | real-state |", "|---|---|---|---|---|"];
   for (const r of records)
     lines.push(`| ${r.scenario}-${r.provider}${r.attempt > 1 ? `-${r.attempt}` : ""} | ${r.outcome.outcome} | ${judgeLabel(r.judge)} | ${r.outcome.detail.replace(/\|/g, "\\|").slice(0, 200)} | ${r.realState?.verdict ?? "not compared"} |`);
+  // --repeat retries a failed scenario, so every attempt is shown; a final pass is not a pass rate.
+  const attempts = new Map<string, string[]>();
+  for (const r of records) attempts.set(`${r.scenario}-${r.provider}`, [...attempts.get(`${r.scenario}-${r.provider}`) ?? [], r.outcome.outcome]);
+  if (attempts.size) lines.push("", "## Attempts", "", ...[...attempts].map(([run, outcomes]) => `- ${run}: ${outcomes.length} attempt${outcomes.length === 1 ? "" : "s"} (${outcomes.join(", ")})`));
   if (problems.length) lines.push("", "## Runner problems", "", ...problems.map(p => `- ${p}`));
   return lines.join("\n") + "\n";
 }

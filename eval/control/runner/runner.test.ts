@@ -219,3 +219,14 @@ test("after a launch only the runner's marked SIGINT/SIGTERM/SIGHUP handlers sta
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) for (const listener of before[signal]) process.on(signal, listener);
   }
 });
+
+// --repeat retries a failed scenario; read as a pass rate, a pass after a retry would hide the failures, so the
+// summary shows every attempt.
+test("the round summary lists the attempts of each scenario and agent", async () => {
+  const { summaryMarkdown } = await import("./round.ts");
+  const run = (scenario: string, attempt: number, outcome: string) => ({ scenario, provider: "claude", attempt, outcome: { outcome, detail: "", limit: null }, realState: { verdict: "pass", reasons: [] } });
+  const text = summaryMarkdown("r", [run("C1", 1, "fail"), run("C1", 2, "timeout"), run("C1", 3, "pass"), run("C2", 1, "pass")] as never, []);
+  assert.match(text, /## Attempts/);
+  assert.match(text, /- C1-claude: 3 attempts \(fail, timeout, pass\)/);
+  assert.match(text, /- C2-claude: 1 attempt \(pass\)/);
+});
