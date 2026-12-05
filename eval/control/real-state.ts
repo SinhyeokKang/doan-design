@@ -1,0 +1,76 @@
+import { lstat } from "node:fs/promises";
+import { keychainItems, keychainState } from "../../app/runtime/real-state.ts";
+
+// What a changed real-state key is about: a path, or a Keychain item as `service|account`, with its modification time when known.
+export type Subject = { path: string; modifiedMs?: number } | { keychainItem: string; modifiedMs?: number };
+export interface RealStateFacts {
+  before: Record<string, string>;
+  after: Record<string, string>;
+  window: { startMs: number; endMs: number };
+  /** A user Doan.app (not the runner's) that was running during the run. */
+  userAppPid?: number;
+  /** Per changed key; a key missing here falls back to the path its name carries. */
+  subjects?: Record<string, Subject[]>;
+}
+export interface RealStateVerdict { verdict: "pass" | "fail" | "undetermined"; reasons: string[] }
+
+export function changedKeys(before: Record<string, string>, after: Record<string, string>): string[] {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => before[key] !== after[key]).sort();
+}
+
+// Keys from app/runtime/real-state.ts are a path, optionally followed by `:<what was compared>`; `keychain:` keys carry none.
+export function keyPath(key: string): string | undefined {
+  return key.startsWith("/") ? key.replace(/:[^/]*$/, "") : undefined;
+}
+
+const name = (subject: Subject) => "path" in subject ? subject.path : `Keychain item ${subject.keychainItem}`;
+const when = (subject: Subject) => subject.modifiedMs === undefined ? "" : ` changed at ${new Date(subject.modifiedMs).toISOString()}`;
+
+export function judgeRealState(facts: RealStateFacts): RealStateVerdict {
+  const { startMs, endMs } = facts.window;
+  const failed: string[] = [];
+  const undetermined: string[] = [];
+  for (const key of changedKeys(facts.before, facts.after)) {
+    const path = keyPath(key);
+    const subjects = facts.subjects?.[key] ?? (path ? [{ path }] : []);
+    // A difference nothing can be attributed to is never taken as another process's change.
+    if (subjects.length === 0) { failed.push(`${key}: changed with no path or Keychain item to attribute it to`); continue; }
+    if (subjects.every(subject => subject.modifiedMs !== undefined && (subject.modifiedMs < startMs || subject.modifiedMs > endMs))) {
+      undetermined.push(`${key}: ${subjects.map(s => name(s) + when(s)).join(", ")}, outside the run window`);
+    } else if (facts.userAppPid !== undefined) {
+      undetermined.push(`${key}: ${subjects.map(name).join(", ")} changed while a user Doan.app (pid ${facts.userAppPid}) was running`);
+    } else {
+      failed.push(`${key}: ${subjects.map(name).join(", ")} changed during the run`);
+    }
+  }
+  if (failed.length > 0) return { verdict: "fail", reasons: [...failed, ...undetermined] };
+  return undetermined.length > 0 ? { verdict: "undetermined", reasons: undetermined } : { verdict: "pass", reasons: [] };
+}
+
+// Items whose compared identity differs between two `security dump-keychain` outputs; a provider item's refresh is not one.
+export function keychainSubjects(beforeDump: string, afterDump: string): Subject[] {
+  const before = new Set(keychainState(beforeDump));
+  const after = new Set(keychainState(afterDump));
+  const identity = (entry: string) => entry.split("|").slice(0, 2).join("|");
+  const changed = new Set([...before].filter(entry => !after.has(entry)).concat([...after].filter(entry => !before.has(entry))).map(identity));
+  const items = keychainItems(afterDump);
+  return [...changed].sort().map(keychainItem => {
+    const modified = items.find(item => `${item.service ?? ""}|${item.account ?? ""}` === keychainItem)?.modified;
+    const parts = modified?.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/);
+    if (!parts) return { keychainItem };
+    const [year = 0, month = 1, day = 1, hour = 0, minute = 0, second = 0] = parts.slice(1).map(Number);
+    return { keychainItem, modifiedMs: Date.UTC(year, month - 1, day, hour, minute, second) };
+  });
+}
+
+// I/O edge: the mtime of each changed key's path; absent paths and pathless keys carry no evidence.
+export async function observeSubjects(keys: string[]): Promise<Record<string, Subject[]>> {
+  const result: Record<string, Subject[]> = {};
+  for (const key of keys) {
+    const path = keyPath(key);
+    if (!path) continue;
+    try { result[key] = [{ path, modifiedMs: (await lstat(path)).mtimeMs }]; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; result[key] = [{ path }]; }
+  }
+  return result;
+}
