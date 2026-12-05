@@ -84,7 +84,7 @@ import { createFingerprints } from "./seenFingerprint";
 import { shownDocument } from "./seenProof";
 import { readSeen } from "./seenRecords";
 import { readGitSignal } from "./gitSignal";
-import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, interpretGet, interpretList, presetMemo } from "./designSkills";
+import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, fillWithin, interpretGet, interpretList, presetMemo } from "./designSkills";
 import { initOutcome, folderState, realHome } from "./folderState";
 import { revealTarget, type FolderEntry } from "./view";
 import { createWindowDebugger, type WindowDebugger } from "./windowDebugger";
@@ -333,6 +333,7 @@ let prototypeEntrySent: string | null = null;
 let conversationDraftStore: DraftStore | undefined;
 // Set once the attachment store exists: forget the draft attachments the closed prototype window still holds.
 let prototypeAttachmentsClosed: (owner: AttachmentOwner) => void = () => {};
+const PRESET_FILL_WAIT_MS = 2_000;
 const FULLSCREEN_EXIT_WAIT_MS = 2000;
 
 // Nothing is captured while the window is hidden (closed, or the app hidden with ⌘H). Tracked here because macOS
@@ -1377,8 +1378,9 @@ async function start(): Promise<void> {
     return linkedSources(entry?.kind === "list" ? entry.sources : undefined);
   };
   const prepareConversation: Prepare = async (request, stored, use, reusing) => {
-    // A run's events name a preset read only by an id the memo holds; it never fails the run.
-    const [prepared] = await Promise.all([prepareBase(request, stored, use, reusing), use === "listing" ? undefined : presetMemo.fill(async () => interpretList(await runDesignSkill(cli)))]);
+    // A run's events name a preset read only by an id the memo holds; filling it never fails a run and delays one by
+    // PRESET_FILL_WAIT_MS at most.
+    const [prepared] = await Promise.all([prepareBase(request, stored, use, reusing), use === "listing" ? undefined : fillWithin(presetMemo, async () => interpretList(await runDesignSkill(cli)), PRESET_FILL_WAIT_MS)]);
     // A source whose folder moved since the listing is left out until the next read; the others still go.
     const linked = use === "listing" ? [] : sources(request.root).filter(source => realOrNull(source.path) === source.path);
     return linked.length ? { ...prepared, sources: linked } : prepared;

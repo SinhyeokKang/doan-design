@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { validateEnvelope } from "../formats/validate";
-import { createPresetMemo, DESIGN_SKILL_REFUSED, designSkillGetRequest, interpretGet, interpretList, type DesignSkillList, type DesignSkillReply } from "./designSkills";
+import { createPresetMemo, fillWithin, DESIGN_SKILL_REFUSED, designSkillGetRequest, interpretGet, interpretList, type DesignSkillList, type DesignSkillReply } from "./designSkills";
 import type { CliRun } from "./folderState";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../../../schema/fixtures/cli-envelope/design-skill/${name}`, import.meta.url), "utf8"));
@@ -238,5 +238,29 @@ describe("createPresetMemo", () => {
     // A failed fill leaves it empty, so the next turn reads again.
     await empty.fill(read);
     expect(empty.known("clarify")).toBe(true);
+  });
+});
+
+describe("fillWithin", () => {
+  const ok: DesignSkillReply<DesignSkillList> = { v: 1, ok: true, result: { version: "1", presets: [{ id: "clarify", title: "Clarify copy", description: "", scope: "" }] } };
+  test("ends with a quick read, filled", async () => {
+    const memo = createPresetMemo();
+    await fillWithin(memo, async () => ok, 2_000);
+    expect(memo.known("clarify")).toBe(true);
+  });
+  test("ends at the cap while the read runs on, and the read still fills the memo", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const memo = createPresetMemo();
+    let finish: (reply: DesignSkillReply<DesignSkillList>) => void = () => {};
+    let ended = false;
+    void fillWithin(memo, () => new Promise(resolve => { finish = resolve; }), 2_000).then(() => { ended = true; });
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([ended, memo.known("clarify")]).toEqual([true, false]);
+    finish(ok);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(memo.known("clarify")).toBe(true);
   });
 });

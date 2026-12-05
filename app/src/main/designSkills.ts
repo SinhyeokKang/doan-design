@@ -120,7 +120,7 @@ function text(value: object, key: string): string | null {
   return typeof field === "string" ? field : null;
 }
 
-// The catalog's ids while the app runs (U2): the last list that succeeded, kept so a turn's events can name a preset
+// The catalog's ids while the app runs: the last list that succeeded, kept so a turn's events can name a preset
 // read synchronously. A turn's prepare fills it while empty; a failed list leaves the last success.
 export interface PresetMemo {
   known(id: string): boolean;
@@ -145,3 +145,9 @@ export function createPresetMemo(): PresetMemo {
   return memo;
 }
 export const presetMemo = createPresetMemo();
+// A turn waits at most ms for an empty memo; the read goes on and fills it when it ends.
+export function fillWithin(memo: PresetMemo, read: () => Promise<DesignSkillReply<DesignSkillList>>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cap = new Promise<void>(resolve => { timer = setTimeout(resolve, ms); });
+  return Promise.race([memo.fill(read), cap]).finally(() => clearTimeout(timer));
+}
