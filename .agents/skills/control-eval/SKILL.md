@@ -1,6 +1,6 @@
 ---
 name: control-eval
-description: Use to measure whether real coding agents (Claude Code and Codex) pick the right in-app control tools and use them to the end in a Doan app conversation, by running the fixed Korean scenarios C1-C9 in eval/control/ against the real app on the eval-only profile, scoring them, and recording rounds in docs/usability-eval/ and issues in docs/USABILITY-EVAL.md. Reports and records only; fixes go through /deliver or /feature.
+description: Use to measure whether real coding agents (Claude Code and Codex) pick the right in-app control tools and use them to the end in a Doan app conversation, by running the fixed Korean scenarios (C…) in eval/control/ against the real app on the eval-only profile, scoring them, and recording rounds in docs/usability-eval/ and issues in docs/USABILITY-EVAL.md. Reports and records only; fixes go through /deliver or /feature.
 ---
 
 The control-tool half of doan's usability loop. `/agent-eval` measures the shell CLI; this measures the `doan_*` control tools an agent gets inside a Doan app conversation (tool choice, arguments, refusals, whether it reports `accepted` as done). The loop and the issue list live in `docs/USABILITY-EVAL.md`; the design is `docs/ARCHITECTURE.md` §14 and the runner is `eval/control/`.
@@ -12,8 +12,8 @@ The control-tool half of doan's usability loop. `/agent-eval` measures the shell
 Runner commands, from the checkout being measured (never against another checkout's app):
 
 - `node eval/control/run.ts --self-test` — fake agent over the recorded/modeled turn fixtures: every scenario's checks, the outcome rule and the judge path. No app, no provider. Run it first; it must print `self-test PASS (<n> scenarios)`.
-- `node eval/control/run.ts --scenarios C1,C3b --agents claude --repeat 2 --round control-eval-<slug>-<yymmdd>` — a real round. Flags: `--scenarios` (at most 12), `--agents claude,codex` (default both), `--repeat N` (another attempt after `fail`, `timeout` or `setup_error`, up to N; a judge `partial` or `judge_error` is not repeated), `--round` (a name that already exists is refused), `--no-judge` (checks only).
-- The runner builds the app and CLI from this checkout once per round, launches the main checkout's Electron on the eval profile, and writes the round to `.scratch/control-eval/<round>/` of the checkout being measured (not of the main checkout, whose `.scratch/control-eval/` holds the profile, home and seed; they coincide only when the measured checkout is the main one) (`summary.md`, `results.json`, `preflight/`, one `<id>-<agent>[-n]/` per run with `run.json`, `conversation.json`, `app.log`, `tee/`, `judge.json`).
+- `node eval/control/run.ts --scenarios C1,C3b --agents claude --repeat 2 --round control-eval-<slug>-<yymmdd>` — a real round. Flags: `--scenarios` (at most 12, fewer than the scenarios that exist), `--agents claude,codex` (default both), `--repeat N` (another attempt after `fail`, `timeout` or `setup_error`, up to N; a judge `partial` or `judge_error` is not repeated), `--round` (a name that already exists is refused), `--no-judge` (checks only).
+- The runner builds the app and CLI from this checkout once per round, launches the main checkout's Electron on the eval profile, and writes the round to `.scratch/control-eval/<round>/` of the checkout being measured (not of the main checkout, whose `.scratch/control-eval/` holds the profile, home and seed; they coincide only when the measured checkout is the main one) (`summary.md`, `results.json`, `preflight/`, one `<id>-<agent>[-n]/` per run with `run.json`, `conversation.json`, `started-<id>.json` for every other conversation in the seed root, `app.log`, `tee/`, `judge.json`).
 
 Always pass a round name that starts with `control-eval`.
 
@@ -35,7 +35,9 @@ Only the scenarios the change affects, to keep the maintainer's quota down; the 
 | `doan_change_panels`, `doan_change_sidebar` | C7 |
 | `doan_open_add_projects`, `doan_get_operation`, accepted/completed wording | C8 |
 | Plan mode refusals, write-tool permission | C9 |
-| The cue or prompt guidance for all control tools | C1-C9 |
+| `doan_start_conversation`, `doan_send_message` (canvas handoff and send, refusal codes), the handoff judgement and delivery | C11–C15 |
+| The app-control cue (`CONTROL_GUIDANCE`) | C1–C9 |
+| The handoff and send guidance (`HANDOFF_GUIDANCE`, `RECEIVED_GUIDANCE`) | C11–C15 |
 
 ## Model boundary
 
@@ -48,6 +50,7 @@ A round runs Claude Code and Codex for real on the lightest models at `high` eff
 - One Electron per profile: the runner holds a lock and checks for a running app on the profile. If an app is up or another round runs, stop; never restore over a live app.
 - Never type into or click a macOS Keychain dialog. If one appears the runner aborts the turn and says so; stop and tell the user.
 - Never run in, or change, the real `~/.claude`, `~/.codex`, Doan's real userData or the installed Doan.app. Real-state is compared before and after every run; a FAIL is a runner/isolation problem, not a measurement.
+- Handoff and send scenarios (C11–C15) start conversations. After every run, also after a failure or abort, the runner records every conversation in the seed root, not only the run's own, and deletes it. If the app dies mid-run they stay and the next preflight refuses the round: open the app on the eval profile as 'When the eval profile's sign-in expired' describes, delete the seed's conversations, close the app and rerun. C15 follows the started conversation's first turn; the others interrupt it. C11–C15 check only the tool calls and the app's answers, with no automatic check of the canvas files: the judge reads the edits and the messages. C13 needs the canvas form (`canvas: {path}`); a send by `conversationId` fails it.
 - Do not edit the seed, the profile's files or the scenarios by hand to get a pass. A scenario's prompt, seed or intent changes only under a new id (a scenario is frozen after its first recorded round).
 
 ## When the eval profile's sign-in expired
