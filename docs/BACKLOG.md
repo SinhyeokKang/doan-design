@@ -62,6 +62,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Not verified in the real app
 
+- Collapse all projects (PRODUCT §5 item 1): ⌥L typing "¬" in the composer and search fields and during Korean IME composition was not tried with native input (synthesized keys cannot produce it); the heading under a held page lock (the locked Add Projects was read with `aria-disabled` set by hand and by a DOM test); and the menu item with the prototype window focused (unit and menu tests only).
 - The built-in in-app control server under Grok Build, Antigravity and GitHub Copilot (ARCHITECTURE §4 'Built-in in-app control'): ACP runners pass it on `session/new` and `session/load`, but no real turn of these three has been seen listing or calling its tools; only Codex and Claude Code were checked in an isolated app.
 - In-app control in a packaged, signed build: the private `_control` entry of the bundled CLI and its owner-only socket were checked from a worktree build only, not from a Developer ID signed and notarized `Doan.app`.
 - The batch conversation deletion and canvas Trash confirmation (`ControlBatchDialog.tsx`, PRODUCT §3 In scope 10) has no confirmed draft canvas: it was built without `/design-draft`, so its layout has not been confirmed by the person.
@@ -224,6 +225,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- Collapse all projects run before the startup ui-state read (PRODUCT §5 item 1) folds only what the not-yet-read state shows: a project or folder unfolded only in the saved state unfolds again when the read merges in (groups stay folded, since every group is marked). The window is the first moments after launch.
 - After a connector is removed, Codex 0.173 refuses every `config/mcpServer/reload` (`invalid transport` for the removed server), so a Codex runner keeps the reload owed and sends it again before each later turn (ARCHITECTURE §4 'Built-in in-app control'). Turns and the control tools are unaffected; each turn carries one refused request until the runner ends. Seen in the in-app-control-cleanup isolated check.
 - A Claude Code permission card for a built-in control tool names the internal server (`Run doan_get_context on __doan_control`), while Codex's activity line says "Doan".
 - Under emulated dark forced colours the Codex and Grok Build logos (black glyphs, no forced-colour handling) draw black on the Canvas colour wherever the background is painted, in the sidebar's conversation rows (PR #522) as in the other conversation lists that show them; the Claude logo is fine. Seen by computed values only (CDP emulation, lead check on develop 42ee3919d), not under a real macOS high-contrast theme.

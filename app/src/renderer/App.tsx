@@ -7,6 +7,7 @@ import { useBuddySelection } from "./buddySelection";
 import { useBuddyIntroLock } from "./buddyIntroLock";
 import type { BuddyPaint } from "./buddyPaint";
 import type { BuddyId } from "./buddies";
+import { canCollapseAll, collapseTargets, isCollapseShortcut, keepPath } from "./collapseAll";
 import { commitVisit, emptyHistory, fallbackWorktree, historyTarget, loadedProjectRow, projectExpanded, projectsTab, reconcileProjects, selectProjectRoot, shownFolders, type Visit } from "./shellNavigation";
 import { afterRemoved } from "./afterRemoved";
 import { foldersToOpen, openGroup, toggleGroup, withFolders, type GroupId, type ShownCanvas } from "./sidebarGroups";
@@ -147,8 +148,9 @@ import type { PreferencesPatch, PreferencesSnapshot } from "../main/preferences"
 import { preferenceAfterPick, rememberChoice, rememberFast, rememberPermission, shouldTurnOffFast, withFastChanges, type ComposerChoice } from "./rememberChoice";
 
 // Each command names its handler; one App does not know does nothing.
-export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void }): void {
+export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void }): void {
   if (name === "home") to.home();
+  else if (name === "collapseAll") to.collapseAll();
   else if (name === "toggleSidebar") to.toggleSidebar();
   else if (name === "toggleUi") to.toggleUi();
   else if (name === "newConversation") to.newConversation();
@@ -549,6 +551,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The viewed canvas's conversation list under its sidebar row, folded for every canvas at once and remembered with the
   // sidebar's other values; a fold before the read wins.
   const [conversationsFolded, setConversationsFolded] = useState(false);
+  // Counts the collapses run, so the sidebar announces each and cancels a project drag.
+  const [collapsedCount, setCollapsedCount] = useState(0);
   const conversationsFoldTouched = useRef(false);
   // Focus was in the sidebar (or one of its menus) when it was hidden: the header's Show sidebar button takes it.
   const sidebarFocus = useRef(false);
@@ -1278,8 +1282,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // itself is not modal (POSTMORTEM 2026-10-25).
   const toastHeld = modal || (screen === "projectSettings" && projectSettings.locked);
   useLayoutEffect(() => { toast.setModal(toastHeld); }, [toastHeld]);
-  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, sortRequest: (_request: SortAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
-  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, sortRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
+  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, sortRequest: (_request: SortAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
+  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, sortRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
   const rememberFocus = () => { beforeModal.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
   const modalClosed = () => { focusAfterModal.current = true; };
   useEffect(() => {
@@ -1660,6 +1664,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // closes on Escape and prevents the default, so a handled Escape is skipped as CanvasController skips it.
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
+      if (isCollapseShortcut(event, { modal: live.current.modal, settings: currentScreen.current === "settings" })) { event.preventDefault(); live.current.collapseAll(); return; }
       if (event.key !== "Escape" || event.defaultPrevented || (currentScreen.current !== "addProjects" && currentScreen.current !== "settings" && currentScreen.current !== "projectSettings")) return;
       live.current.leavePage(pageEscape(event, live.current.modal || !!document.querySelector('dialog[open], [role="menu"], [role="tooltip"]')));
     };
@@ -2037,6 +2042,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       pickFromCanvas: () => live.current.pickFromCanvas(),
       toggleSidebar: () => live.current.toggleSidebar(),
       toggleUi: () => live.current.toggleHiddenUi(),
+      collapseAll: () => live.current.collapseAll(),
     });
   }), []);
   const onPage = screen === "addProjects", onSettings = screen === "settings", onProjectSettings = screen === "projectSettings";
@@ -2936,13 +2942,43 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const locateChip = (anchor: Anchor) => new Promise<LocateOutcome>(settle => {
     if (!controller.current?.locate(anchor, settle)) settle("unavailable");
   });
+  // Collapse all projects keeps the path to what is shown: the open canvas, or the Overview's project row.
+  const collapseKeep = keepPath(screen !== "workspace" ? "other" : shownOverview !== null ? "overview" : state.open ? "canvas" : "other", loadedRoot, state.shown);
+  const collapsible = !onSettings && canCollapseAll(cards, shellProjects, loadedRoot, collapseKeep);
+  // App owns the fold state, so the View menu and ⌥L fold with the sidebar hidden too. Each fold is marked touched like
+  // the chevron's, so a startup read that lands later does not undo it.
+  function collapseAllProjects() {
+    if (live.current.modal || onSettings) return;
+    const projects = shellLatest.current;
+    if (!canCollapseAll(cards, projects, loadedRoot, collapseKeep)) return;
+    const targets = collapseTargets(cards, projects, loadedRoot, collapseKeep);
+    for (const target of targets) {
+      if (target.project) touchFold(target.key);
+      if (target.groups.length && !memoryRead.current) shellTouched.current.groups.set(target.key, new Set([...shellTouched.current.groups.get(target.key) ?? [], ...target.groups]));
+      if (target.folders.length) touchFolders(target.key, target.folders, false);
+    }
+    updateShellProjects(previous => {
+      const next = { ...previous };
+      for (const target of targets) {
+        const card = cards.find(item => item.key === target.key); if (!card) continue;
+        let project: ShellProject = { ...(previous[target.key] ?? { expanded: false }), roots: card.rows.map(row => row.path) };
+        // As the chevron: only the loaded project needs the mark, since projectExpanded opens it regardless of `expanded`.
+        if (target.project) { const { collapsed: _, ...rest } = project; project = { ...rest, expanded: false, ...(target.loaded ? { collapsed: true } : {}) }; }
+        if (target.groups.length) project = withGroups(project, groups => ({ ...groups, ...Object.fromEntries(target.groups.map(id => [id, false])) }));
+        if (target.folders.length) project = withOpenFolders(project, folders => withFolders(folders, target.folders, false));
+        next[target.key] = project;
+      }
+      return next;
+    });
+    setCollapsedCount(count => count + 1);
+  }
   useEffect(() => {
     // The Project Settings page enables the menu as Settings does; its flag only names the page in `doan remove`'s busy
     // sentence. Under the overlay there are no canvas or Overview items (ARCHITECTURE §7 'Problem overlay').
     void window.doan.setMenuState({ screen: onPage ? "addProjects" : onSettings || onProjectSettings ? "settings" : screen === "home" ? "home" : state.open && !overlaid ? "canvas" : "workspace", modal,
       ...(onPage && page.choose ? { choose: true } : {}), ...(pageLocked ? { locked: true } : {}), ...(shownOverview !== null && !overlaid ? { overview: true } : {}),
-      ...(menuPicker && !overlaid ? { pickerAvailable: true } : {}), ...(sidebarHidden ? { sidebarHidden: true } : {}), ...(menuUiHidden ? { uiHidden: true } : {}), ...(onProjectSettings ? { projectSettings: true } : {}) });
-  }, [screen, state.open, modal, page.choose, pageLocked, shownOverview, menuPicker, sidebarHidden, menuUiHidden, overlaid, onProjectSettings]);
+      ...(menuPicker && !overlaid ? { pickerAvailable: true } : {}), ...(sidebarHidden ? { sidebarHidden: true } : {}), ...(menuUiHidden ? { uiHidden: true } : {}), ...(onProjectSettings ? { projectSettings: true } : {}), ...(collapsible ? { collapsible: true } : {}) });
+  }, [screen, state.open, modal, page.choose, pageLocked, shownOverview, menuPicker, sidebarHidden, menuUiHidden, overlaid, onProjectSettings, collapsible]);
   // A covered Overview's thread is not seen (PRODUCT §5 item 3 'Problem states').
   useLayoutEffect(() => { overviewRun.current!.show(overlaid ? null : shownOverview); }, [shownOverview, overlaid]);
   // The window's focus decides whether the shown conversation is seen; the focus listener is the
@@ -3380,6 +3416,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     canvasMenu={{ blocked: trashWorking, exporting: (root, path) => exporting.has(`${root}\n${path}`), exportCanvas, copyPath: copyCanvasPath, trash: openTrash }}
     markRead={{ saving: root => markingRoots.has(root), mark: (root, canvases, conversations) => void markAllRead(root, canvases, conversations) }}
     chipDrag={{ reason: (root, row) => chipTarget(root, row), judge: chipTarget, add: addCanvasChip }}
+    collapseAll={{ collapsible, collapsed: collapsedCount, run: collapseAllProjects }} addProjects={openAddProjects}
     home={home} homeCurrent={screen === "home"} goHome={() => live.current.home()} slots={shellSlots} highlight={highlight} locked={pageLocked} lockReason={lockReason} {...(onSettings ? { settings: { section: settings.section, select: selectSection, mcp: mcpShown !== false } } : {})}
     resize={{ width: shownSidebar, bounds: SIDEBAR_BOUNDS, preview: previewSidebar, onResize: width => { sidebarTouched.current = true; setSidebarSaved(width); } }}
     conversations={{ list: root => run.listState(root), shown: canvasRun.current!.showing()?.conversationId ?? null, seen: run.seenPending(), now: clock, folded: conversationsFolded,
