@@ -238,8 +238,13 @@ test("a very long result is cut, so a check that parses it finds no JSON rather 
     { frame: { type: "assistant", message: { content: [{ type: "tool_use", id: "a", name: "mcp____doan_control__doan_get_view", input: {} }] } } },
     { frame: { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", content: long }] } } },
   ].map(row).join("\n");
-  const result = normalizeClaude(text).calls[0]?.result ?? "";
-  assert.ok(result.length < 21_000 && result.endsWith("…"));
+  const call = normalizeClaude(text).calls[0];
+  assert.ok((call?.result ?? "").length < 21_000 && (call?.result ?? "").endsWith("…"));
+  assert.equal(call?.resultTruncated, true);
+  const short = normalizeClaude(text.replace(long, "short")).calls[0];
+  assert.equal(short?.resultTruncated, undefined);
+  const codex = normalizeCodex(row({ method: "item/completed", params: { item: { type: "mcpToolCall", id: "m", server: "__doan_control", tool: "doan_get_view", status: "completed", arguments: {}, result: { content: [{ type: "text", text: long }] } } } }));
+  assert.equal(codex.calls[0]?.resultTruncated, true);
 });
 
 // Recorded beside D10's init rule, which reads deferral only indirectly: how the turn's first control call was reached.

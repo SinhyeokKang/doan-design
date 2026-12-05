@@ -24,6 +24,8 @@ export interface NormalizedCall {
   unknownTool?: boolean;
   // The tool's result text as the agent got it (a control tool's is JSON), cut at MAX_RESULT; absent for a call without one.
   result?: string;
+  // `result` was cut, so it is no longer JSON and a check cannot tell what the rest said.
+  resultTruncated?: true;
 }
 
 export interface LimitSignal {
@@ -149,7 +151,7 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
         const call = byId.get(str(block.tool_use_id) ?? "");
         if (!call) continue;
         const body = textOf(block.content);
-        if (body) call.result = clipResult(body);
+        if (body) { call.result = clipResult(body); if (body.length > MAX_RESULT) call.resultTruncated = true; }
         if (block.is_error === true) {
           call.status = DENIED_TEXT.test(body) ? "denied" : "error";
           call.error = clip(body);
@@ -198,7 +200,7 @@ function codexCall(item: Json): NormalizedCall | null {
     const server = str(item.server);
     const control = server === CONTROL_SERVER;
     const result = isObj(item.result) ? textOf(item.result.content) : "";
-    return { id, tool: server && !control ? `${server}:${tool}` : tool, control, args: item.arguments ?? {}, ...codexStatus(item), ...(result && { result: clipResult(result) }) };
+    return { id, tool: server && !control ? `${server}:${tool}` : tool, control, args: item.arguments ?? {}, ...codexStatus(item), ...(result && { result: clipResult(result) }), ...(result.length > MAX_RESULT && { resultTruncated: true as const }) };
   }
   return null;
 }
